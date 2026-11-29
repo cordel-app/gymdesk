@@ -7,6 +7,8 @@ import { useToast } from '@/components/Toast';
 import { CrudModal } from '@/components/CrudModal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { formFieldLabelStyle, formControlStyle } from '@/components/formChrome';
+import { CommunicationIconPicker } from '@/components/CommunicationIconPicker';
+import type { CommunicationIconId } from '@/components/communicationIcons';
 import {
   EMPTY_MASS_SELECTION, canSend, hasAnyScope, newSendKey, scopeBullets, selectionKey, toggleCenter,
   type MassScopeSelection,
@@ -36,6 +38,8 @@ export function MassCommunicationModal({ onClose }: { onClose: () => void }) {
   const [countError, setCountError] = useState(false);
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
+  // #3563 stage 2: kept in this component, so it survives the confirmation step and Cancel back.
+  const [icon, setIcon] = useState<CommunicationIconId | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [audienceChanged, setAudienceChanged] = useState(false);
@@ -93,7 +97,7 @@ export function MassCommunicationModal({ onClose }: { onClose: () => void }) {
       const res = await apiFetch<{ recipients: number }>('/mass-communications', {
         method: 'POST',
         body: JSON.stringify({
-          scopes: selection, title: title.trim(), message: message.trim(),
+          scopes: selection, title: title.trim(), message: message.trim(), icon,
           send_key: sendKey.current, expected_recipients: count,
         }),
       });
@@ -154,13 +158,16 @@ export function MassCommunicationModal({ onClose }: { onClose: () => void }) {
                 : count != null ? t('mass_count', { count }) : t('mass_count_loading')}
         </p>
         <label style={formFieldLabelStyle} htmlFor="mass-comm-title">{t('mass_subject')}</label>
-        <input
-          id="mass-comm-title"
-          value={title}
-          maxLength={TITLE_MAX}
-          onChange={(e) => setTitle(e.target.value)}
-          style={{ ...formControlStyle, marginBottom: 12 }}
-        />
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12 }}>
+          <CommunicationIconPicker value={icon} onChange={setIcon} disabled={sending} />
+          <input
+            id="mass-comm-title"
+            value={title}
+            maxLength={TITLE_MAX}
+            onChange={(e) => setTitle(e.target.value)}
+            style={formControlStyle}
+          />
+        </div>
         <label style={formFieldLabelStyle} htmlFor="mass-comm-message">{t('mass_message')}</label>
         <textarea
           id="mass-comm-message"

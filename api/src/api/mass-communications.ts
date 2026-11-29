@@ -27,7 +27,9 @@ import { resolveRequestActor } from '../domain/auditActor';
 import { deriveAccessRights } from '../domain/memberAccessRights';
 import { memberPaymentStatusSql } from '../domain/memberPaymentStatus';
 import { resolveCenterAccess } from '../domain/planCenterAccess';
-import { parseCommunicationInput, senderFirstName, MEMBER_COMMUNICATIONS_FEATURE } from '../domain/staffCommunication';
+import {
+  communicationPayloadFields, parseCommunicationInput, senderFirstName, MEMBER_COMMUNICATIONS_FEATURE,
+} from '../domain/staffCommunication';
 import {
   memberInScopes, parseMassCommunicationScopes, parseSendKey, scopesNeedCenterAccess,
   type MassCommunicationScopes,
@@ -151,8 +153,9 @@ massCommunicationsRouter.post('/', ...gates, async (req, res, next) => {
       throw e;
     }
 
+    // #3563 stage 2: title, message and the optional icon, as every sender writes them.
     const payload = {
-      title: parsed.title, message: parsed.message, sender_first_name: senderFirstName(ctx.actorName),
+      ...communicationPayloadFields(parsed), sender_first_name: senderFirstName(ctx.actorName),
       mass_communication_id: claimId,
     };
     let recipients: number;
@@ -174,7 +177,7 @@ massCommunicationsRouter.post('/', ...gates, async (req, res, next) => {
       action: 'send_communication',
       entityType: 'mass_communication',
       entityId: claimId,
-      next: { title: parsed.title, scopes: parsedScopes.scopes, recipients },
+      next: { title: parsed.title, icon: parsed.icon, scopes: parsedScopes.scopes, recipients },
     });
     res.json({ recipients, already_sent: false });
   } catch (e) {

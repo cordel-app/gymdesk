@@ -190,4 +190,18 @@ describe('POST /mass-communications', () => {
     expect(res.body.recipients).toBe(1);
     expect(await alertsOf(mNoPlan)).toHaveLength(0);
   });
+  // #3563 stage 2: a mass communication carries the same optional icon as a one-Member one.
+  it('stores a chosen icon in every alert, refuses an unknown one, and writes none when none is chosen', async () => {
+    const send = (over: Record<string, unknown>) => request.post('/mass-communications').set(h(gymId))
+      .send({ scopes: { online: true }, title: 'Iconed', message: 'm', send_key: key(), expected_recipients: 1, ...over });
+    expect((await send({ icon: 'not_an_icon' })).status).toBe(400);
+    expect((await send({ icon: 'trophy' })).status).toBe(200);
+    expect((await send({ icon: null })).status).toBe(200);
+    const payloads = (await alertsOf(mOnline))
+      .map((r) => (typeof r.payload === 'string' ? JSON.parse(r.payload) : r.payload))
+      .filter((p) => p.title === 'Iconed');
+    expect(payloads).toHaveLength(2);
+    expect(payloads.filter((p) => p.icon === 'trophy')).toHaveLength(1);
+    expect(payloads.filter((p) => !('icon' in p))).toHaveLength(1);
+  });
 });
