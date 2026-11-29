@@ -1,14 +1,15 @@
 // #3574: how the Nutrition Progress sub-tab shapes the API's answer for its charts.
 import { describe, expect, it } from 'vitest';
 import {
-  AVERAGE_SERIES_ID, mealBars, percentText, trendAxisLabel, trendSeries, trendYRange,
+  AVERAGE_SERIES_ID, dailyBarGroups, mealBars, percentText, percentTick, shortDayMonth, trendAxisLabel, trendMonthGroups, trendSeries, trendYRange,
   type NutritionComplianceDashboard,
 } from '@/app/[locale]/members/nutritionProgressView';
 import { NUTRITION_SUBTABS, DEFAULT_NUTRITION_SUBTAB } from '@/app/[locale]/members/memberTabs';
 
-const bucket = (month: string, week: number) => ({ month, week, from: '', to: '' });
+const bucket = (month: string, week: number, from = '') => ({ month, week, from, to: '' });
 const data: NutritionComplianceDashboard = {
   today: '2026-11-18', current_week_days: [], previous_week_days: [],
+  day: { completed: 0, total: 0, percent: null },
   week: { completed: 1, total: 2, percent: 50 }, month: { completed: 0, total: 0, percent: null },
   meals: [
     { key: '1', name: 'Breakfast', value: { completed: 26, total: 30, percent: 87 } },
@@ -55,8 +56,36 @@ describe('nutritionProgressView', () => {
     expect(trendYRange([])).toEqual({ min: 0, max: 100 });
   });
 
-  it('labels the axis by month on each month\'s first week only', () => {
-    expect(trendAxisLabel(data, 0, (m) => m)).toBe('2026-11');
-    expect(trendAxisLabel(data, 1, (m) => m)).toBe('');
+  it('labels each weekly point with its Monday as a short day/month (#3600)', () => {
+    const d = { trend: { ...data.trend, buckets: [bucket('2026-10', 4, '2026-10-26'), bucket('2026-11', 1, '2026-11-02')] } };
+    const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+    expect(trendAxisLabel(d, 1, ddmm)).toBe('2/11');
+    expect(trendAxisLabel(d, 0, ddmm)).toBe('26/10');
+    expect(trendAxisLabel(d, 0.5, ddmm)).toBe('');
+    expect(shortDayMonth('11-02')).toBe('11-02');
+    expect(percentTick(80, n)).toBe('80 %');
+  });
+
+  it('centres one month label under the four or five weeks of each month (#3600)', () => {
+    const d = { trend: { ...data.trend, buckets: [
+      bucket('2026-09', 1), bucket('2026-09', 2), bucket('2026-09', 3), bucket('2026-09', 4),
+      bucket('2026-10', 1), bucket('2026-10', 2), bucket('2026-10', 3), bucket('2026-10', 4), bucket('2026-10', 5),
+    ] } };
+    expect(trendMonthGroups(d, (m) => m)).toEqual([{ label: '2026-09', center: 1.5 }, { label: '2026-10', center: 6 }]);
+  });
+
+  it('compares the two weeks day by day as two bar series, the exact value on each bar (#3600)', () => {
+    const day = (date: string, percent: number | null, future = false) => ({ date, percent, future });
+    const d = { ...data,
+      previous_week_days: [day('2026-11-09', 50), day('2026-11-10', null)],
+      current_week_days: [day('2026-11-16', 100), day('2026-11-17', null, true)],
+    };
+    const groups = dailyBarGroups(d, {
+      previous: 'Previous week', current: 'This week', weekday: (i) => ['Mon', 'Tue'][i], date: (iso) => iso, number: n,
+    });
+    expect(groups.map((g) => g.name)).toEqual(['Previous week', 'This week']);
+    expect(groups[0].bars[0]).toEqual({ category: 'Mon', value: 50, valueLabel: '50 %', label: 'Mon 2026-11-09' });
+    expect(groups[0].bars[1]).toMatchObject({ value: null, valueLabel: '' });
+    expect(groups[1].bars[1]).toMatchObject({ value: null, valueLabel: '' });
   });
 });

@@ -1093,6 +1093,7 @@
     "nutrition_progress_day_sat": "Sat",
     "nutrition_progress_day_sun": "Sun",
     "nutrition_progress_summary": "Compliance",
+    "nutrition_progress_today": "Today",
     "nutrition_progress_this_week": "Current week",
     "nutrition_progress_this_month": "Current month",
     "nutrition_progress_items_done": "{done} of {total} meals done",
@@ -1102,7 +1103,7 @@
     "nutrition_progress_trend_legend": "Meals shown",
     "nutrition_progress_average": "Average",
     "nutrition_progress_average_legend": "The dashed line is the average across all meals.",
-    "nutrition_progress_week_of": "{month} · week {week}",
+    "nutrition_progress_week_of": "Week of {date}",
     "training_subtabs_label": "Training Plan sections",
     "training_subtab_plan": "Training Plan",
     "training_subtab_progress": "Progress",
@@ -1120,6 +1121,7 @@
     "training_progress_day_sat": "Sat",
     "training_progress_day_sun": "Sun",
     "training_progress_summary": "Compliance",
+    "training_progress_today": "Today",
     "training_progress_this_week": "Current week",
     "training_progress_this_month": "Current month",
     "training_progress_items_done": "{done} of {total} workouts done",
@@ -1129,7 +1131,7 @@
     "training_progress_trend_legend": "Workouts shown",
     "training_progress_average": "Average",
     "training_progress_average_legend": "The dashed line is the average across all workouts.",
-    "training_progress_week_of": "{month} · week {week}"
+    "training_progress_week_of": "Week of {date}"
   },
   "member_payments": {
     "title": "Member Payments",

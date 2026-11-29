@@ -25,7 +25,7 @@ import { type ChartPoint, type ChartSeries, segmentPoints } from './series';
  */
 export function LineChart({
   points, series, height, ariaLabel, reference, area, zoom = true,
-  xAxisType, axisLabelFormatter, style, onPointClick, selectedX, legend, xMarker, xMinInterval, legendPosition, yRange, xRange,
+  xAxisType, axisLabelFormatter, style, onPointClick, selectedX, legend, xMarker, xMinInterval, legendPosition, yRange, xRange, valueAxisFormatter, xAxisGroups,
 }: {
   /** One series' points. Ignored when `series` is given. */
   points?: ChartPoint[];
@@ -47,17 +47,19 @@ export function LineChart({
   legendPosition?: LineChartInput['legendPosition'];
   yRange?: LineChartInput['yRange'];
   xRange?: LineChartInput['xRange'];
+  valueAxisFormatter?: (value: number) => string;
+  xAxisGroups?: LineChartInput['xAxisGroups'];
 }) {
   const resolved: ChartSeries[] = series ?? segmentPoints(points ?? []);
 
   const build = useCallback(
     (theme: ChartTheme) => lineChartOption(
-      { series: resolved, reference, area, zoom, xAxisType, axisLabelFormatter, selectedX, legend, xMarker, xMinInterval, legendPosition, yRange, xRange },
+      { series: resolved, reference, area, zoom, xAxisType, axisLabelFormatter, selectedX, legend, xMarker, xMinInterval, legendPosition, yRange, xRange, valueAxisFormatter, xAxisGroups },
       theme,
     ),
     // The series are rebuilt on every render by the caller's own memoisation, so
     // the option is keyed on their content rather than on their identity.
-    [JSON.stringify(resolved), reference?.value, reference?.label, area, zoom, xAxisType, axisLabelFormatter, selectedX, JSON.stringify(legend), xMarker?.value, xMarker?.label, xMinInterval, legendPosition, JSON.stringify(yRange), JSON.stringify(xRange)],
+    [JSON.stringify(resolved), reference?.value, reference?.label, area, zoom, xAxisType, axisLabelFormatter, selectedX, JSON.stringify(legend), xMarker?.value, xMarker?.label, xMinInterval, legendPosition, JSON.stringify(yRange), JSON.stringify(xRange), valueAxisFormatter, JSON.stringify(xAxisGroups)],
   );
 
   return <EChartCanvas build={build} height={height} ariaLabel={ariaLabel} style={style} onPointClick={onPointClick} />;
