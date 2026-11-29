@@ -374,7 +374,7 @@ export default function BaseProductsPage() {
     // toggle right, `ProductFlagRow`), then Sharing Type under its own label.
     return (
       <div style={{ ...productFlagsColumnStyle, marginTop: 12 }}>
-        <ProductFlagRow label={tp('label_mandatory')}>
+        <ProductFlagRow label={tp('label_mandatory')} help={f ? tp('help_mandatory') : undefined}>
           {f ? (
             <YesNoToggle
               checked={f.mandatory}
@@ -387,7 +387,7 @@ export default function BaseProductsPage() {
             <div style={productValueStyle}>{p?.mandatory ? tp('yes') : tp('no')}</div>
           )}
         </ProductFlagRow>
-        <ProductFlagRow label={t('one_time_purchase')}>
+        <ProductFlagRow label={t('one_time_purchase')} help={f ? tp('help_one_time_purchase') : undefined}>
           {f ? (
             <YesNoToggle
               checked={f.one_time_purchase}
@@ -400,7 +400,7 @@ export default function BaseProductsPage() {
             <div style={productValueStyle}>{p?.one_time_purchase ? tp('yes') : tp('no')}</div>
           )}
         </ProductFlagRow>
-        <ProductFlagRow label={t('one_per_member')}>
+        <ProductFlagRow label={t('one_per_member')} help={f ? tp('help_one_per_member') : undefined}>
           {f ? (
             <YesNoToggle
               checked={f.one_per_member}
