@@ -16,7 +16,7 @@ import { billingAuditEntry, type BillingAuditAction, type BillingAuditState, typ
  * it records.
  *
  * Idempotency is the callers' guard, not a dedupe table: an attempt is audited by
- * `recordPaymentAttempt()`, which runs once per `INSERT INTO payment_requests`
+ * `recordPaymentAttempt()`, which runs once per inserted Payment Transaction
  * (so each retry is its own entry, carrying its own request id), and an outcome
  * is audited only on the branch that actually moves the request's status — a
  * webhook or a read-back delivered again finds the row already terminal and
