@@ -84,6 +84,10 @@ describe('job processing metrics (#3009)', () => {
       .toEqual({ processed: 10, updated: 7, skipped: 3 });
     expect(jobRunMetrics('recurring_bookings', { processed: 8, created: 5, skipped: 2, failed: 1 }))
       .toEqual({ processed: 8, updated: 5, skipped: 3 });
+    // #3597: a run that stored `skipped` counts every status transition as updated.
+    expect(jobRunMetrics('billing_run', { processed: 10, succeeded: 1, failed: 2, waived: 0, skipped: 3 }))
+      .toEqual({ processed: 10, updated: 7, skipped: 3 });
+    expect(jobRunMetrics('billing_run', { processed: 2, succeeded: 0, waived: 0, skipped: 5 })).toBeNull();
     expect(jobRunMetrics('billing_run', { processed: 2, succeeded: 5, waived: 0 })).toBeNull();
     expect(jobRunMetrics('promotion_lifecycle', { expired: 2 })).toBeNull();
   });

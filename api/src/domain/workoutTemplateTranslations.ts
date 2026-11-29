@@ -17,7 +17,7 @@ import {
  * The configuration of `domain/nameTranslations.ts` for `workout_templates`,
  * exactly as `domain/exerciseTranslations.ts` is for exercises (the ticket's
  * reference implementation): one row per `(workout_template_id, locale)` in
- * `workout_template_translations` (migration 501), `workout_templates.name`
+ * `workout_template_translations` (migration 502), `workout_templates.name`
  * staying the base value and the fallback. A Base Workout Template and a gym's
  * own are one table, so both routers use this one module.
  */

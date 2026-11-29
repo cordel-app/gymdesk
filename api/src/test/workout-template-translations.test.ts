@@ -1,6 +1,6 @@
 // #3604 stage 1 — multilingual Workout Template names, following Base
 // Exercises (#967): `workout_templates.name` is the base value and fallback,
-// `workout_template_translations` (migration 501) holds one row per locale, and
+// `workout_template_translations` (migration 502) holds one row per locale, and
 // every read reports `display_name` for the caller's `x-locale` beside the
 // stored `translations` map.
 
