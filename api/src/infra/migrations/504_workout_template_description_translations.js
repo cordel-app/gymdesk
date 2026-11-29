@@ -1,5 +1,5 @@
 /**
- * #3604 stage 2: multilingual Workout Template descriptions.
+ * #3604 stage 2 (migration 504): multilingual Workout Template descriptions.
  *
  * The sibling of migration 502's `workout_template_translations`, exactly as
  * migration 275 (#1419) is the sibling of 210 for exercises: that table's

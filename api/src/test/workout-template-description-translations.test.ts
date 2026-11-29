@@ -1,6 +1,6 @@
 // #3604 stage 2 — multilingual Workout Template descriptions, following Base
 // Exercises (#1419): `workout_templates.description` is the base value and
-// fallback, `workout_template_description_translations` (migration 503) holds
+// fallback, `workout_template_description_translations` (migration 504) holds
 // one row per locale, and every read reports `display_description` for the
 // caller's `x-locale` beside the stored `description_translations` map.
 

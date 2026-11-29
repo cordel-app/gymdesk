@@ -7,7 +7,7 @@ import { DESCRIPTION_MAX } from './exerciseDescriptionTranslations';
  *
  * `workout_templates.description` is the base-locale value and the fallback;
  * every other locale is a row of `workout_template_description_translations`
- * (migration 503). The rules are #1419's for exercise descriptions, the
+ * (migration 504). The rules are #1419's for exercise descriptions, the
  * ticket's reference: a locale with no (or a blank) value falls back to the
  * base one, a write that omits `description_translations` leaves the stored
  * rows alone and an explicit `{}` clears them, and the wire shape is the same

@@ -307,8 +307,8 @@ export async function createGym(
   // prices are stored VAT-inclusive of it — a seed that ran the other way
   // round would leave every default Product un-rated.
   await db.query(
-    `INSERT IGNORE INTO tax_rates (gym_id, name, rate_percent, is_system, status, created_at, created_by)
-     VALUES (?, 'Standard VAT', 21.00, 1, 'active', UTC_TIMESTAMP(), ?)`,
+    `INSERT IGNORE INTO tax_rates (gym_id, name, rate_percent, is_system, is_default, status, created_at, created_by)
+     VALUES (?, 'Standard VAT', 21.00, 1, 1, 'active', UTC_TIMESTAMP(), ?)`,
     [id, actorName],
   );
   await db.query(
@@ -496,8 +496,8 @@ platformRouter.post('/gyms/:id/duplicate', requireSuperadmin, async (req, res) =
   // from scratch receives — the duplicate is a new gym, and its own insert had
   // drifted (it wrote no `is_system`, so every seeded Product read as Custom).
   await db.query(
-    `INSERT IGNORE INTO tax_rates (gym_id, name, rate_percent, is_system, status, created_at, created_by)
-     VALUES (?, 'Standard VAT', 21.00, 1, 'active', UTC_TIMESTAMP(), ?)`,
+    `INSERT IGNORE INTO tax_rates (gym_id, name, rate_percent, is_system, is_default, status, created_at, created_by)
+     VALUES (?, 'Standard VAT', 21.00, 1, 1, 'active', UTC_TIMESTAMP(), ?)`,
     [newId, actorName],
   );
   await db.query(
