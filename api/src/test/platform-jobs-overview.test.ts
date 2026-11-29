@@ -72,8 +72,8 @@ describe('Cordel Jobs overview (#3471)', () => {
       http_status: 200, details: { expired: 2 },
     });
     expect(promo.manual).toBe(true);
-    // The nightly billing run charges stored cards: never a button.
-    expect(res.body.items.find((i: any) => i.job === 'billing_run').manual).toBe(false);
+    // #3566: the billing run may be started from Cordel → Jobs too.
+    expect(res.body.items.find((i: any) => i.job === 'billing_run').manual).toBe(true);
   });
 
   it('starts a job through its own route and answers the run it recorded', async () => {
@@ -88,11 +88,21 @@ describe('Cordel Jobs overview (#3471)', () => {
     expect(JSON.stringify(res.body)).not.toContain(process.env.BILLING_INTERNAL_SECRET!);
   });
 
-  it('refuses the billing run, an unknown job and a job whose secret is not configured', async () => {
-    const billing = await auth(request.post('/platform/job-runs/jobs/billing_run/run'));
-    expect(billing.status).toBe(409);
-    expect(billing.body.error).toBe('manual_run_not_supported');
+  it('#3566: starts the billing run even after today\u2019s scheduled run completed', async () => {
+    await db.query(
+      `INSERT INTO billing_run_log (run_date, status, started_at, finished_at)
+       VALUES (UTC_DATE(), 'completed', UTC_TIMESTAMP(), UTC_TIMESTAMP())`);
+    const res = await auth(request.post('/platform/job-runs/jobs/billing_run/run'));
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ job: 'billing_run', http_status: 200 });
+    // The manual run really ran: a second completed row for today, beside the scheduled one.
+    const { rows } = await db.query<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM billing_run_log WHERE status = 'completed' AND run_date = UTC_DATE()");
+    expect(Number(rows[0].n)).toBeGreaterThanOrEqual(2);
+    await db.query('DELETE FROM billing_run_log WHERE run_date = UTC_DATE()');
+  });
 
+  it('refuses an unknown job and a job whose secret is not configured', async () => {
     expect((await auth(request.post('/platform/job-runs/jobs/nope/run'))).status).toBe(404);
 
     delete process.env.BOOKING_REMINDERS_INTERNAL_SECRET;

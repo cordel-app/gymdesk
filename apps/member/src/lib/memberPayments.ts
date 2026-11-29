@@ -28,7 +28,7 @@
 import { DEFAULT_GYM_FORMAT, formatGymAmount, formatGymDateOnly, type GymFormatSettings } from './gymFormat';
 
 /** #3332: no `recorded` fallback; `null` = the event records no payment. */
-export type MemberBillingEventStatus = 'paid' | 'failed' | 'pending' | 'scheduled' | 'waived' | 'cancelled';
+export type MemberBillingEventStatus = 'paid' | 'failed' | 'pending' | 'scheduled' | 'waived' | 'cancelled' | 'overdue';
 
 /** Why a forecast line's charge differs from its regular price. */
 export interface ForecastBenefit {
@@ -171,9 +171,9 @@ export function paymentScheduledDate(event: MemberBillingEvent): string {
   return (event.scheduled_date || event.created_at).slice(0, 10);
 }
 
-/** #3297 — a payment still needing the member's attention, whatever its date. */
+/** #3297 — a payment still needing the member's attention, whatever its date (#3566: Overdue too). */
 export function isUnresolvedPayment(event: MemberBillingEvent): boolean {
-  return event.status === 'failed' || event.status === 'pending';
+  return event.status === 'failed' || event.status === 'pending' || event.status === 'overdue';
 }
 
 /** #3297 — whether a payment belongs under *Planned Payments* on `today` (`YYYY-MM-DD`, UTC). */

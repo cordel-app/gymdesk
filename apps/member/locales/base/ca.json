@@ -741,7 +741,8 @@
       "scheduled": "Programat",
       "waived": "Condonat",
       "cancelled": "Cancel·lat",
-      "expired_24h": "Caducat (24 h)"
+      "expired_24h": "Caducat (24 h)",
+      "overdue": "Vençut"
     },
     "prepaid_payment_month": "Prepagament de {count, plural, one {# mes} other {# mesos}}",
     "prepaid_payment_week": "Prepagament de {count, plural, one {# setmana} other {# setmanes}}",
@@ -784,6 +785,7 @@
       "waived": "Condonat",
       "cancelled": "Cancel·lat",
       "expired_24h": "Caducat (24 h)",
+      "overdue": "Vençut",
       "refunded": "Reemborsat",
       "partially_refunded": "Reemborsat parcialment"
     },

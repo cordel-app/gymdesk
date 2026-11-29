@@ -146,6 +146,12 @@ describe('#3297 — the API’s answers', () => {
     expect(ledgerEventStatus('payment_recorded', 'completed', false, false)).toBe('paid');
     // #3435 stage 2: a cancelled obligation is resolved, never `scheduled`.
     expect(ledgerEventStatus('payment_recorded', null, true, true)).toBe('cancelled');
+    // #3566: an Overdue mark reads `overdue` while the event is unresolved, and nothing else.
+    expect(ledgerEventStatus('charge_created', null, false, true, true)).toBe('overdue');
+    expect(ledgerEventStatus('failed_billing', 'failed', false, false, true)).toBe('overdue');
+    expect(ledgerEventStatus('recurring_payment', 'completed', false, false, true)).toBe('paid');
+    expect(ledgerEventStatus('failed_billing', 'pending', false, false, true)).toBe('pending');
+    expect(ledgerEventStatus('charge_created', null, true, true, true)).toBe('cancelled');
   });
 
   it('dates a payment by its billing date, else the day it was written', () => {
