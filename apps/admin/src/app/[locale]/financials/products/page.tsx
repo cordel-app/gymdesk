@@ -659,7 +659,7 @@ export default function ProductsPage() {
         // `PUT /:id`'s `is_system` guard, unlike the three fields above it.
         return (
           <div style={productFlagsColumnStyle}>
-            <ProductFlagRow label={t('label_mandatory')}>
+            <ProductFlagRow label={t('label_mandatory')} help={t('help_mandatory')}>
               <YesNoToggle
                 checked={form.mandatory}
                 onChange={(v) => setForm({ mandatory: v })}
@@ -668,7 +668,7 @@ export default function ProductsPage() {
                 ariaLabel={t('label_mandatory')}
               />
             </ProductFlagRow>
-            <ProductFlagRow label={t('one_time_purchase')}>
+            <ProductFlagRow label={t('one_time_purchase')} help={t('help_one_time_purchase')}>
               <YesNoToggle
                 checked={form.one_time_purchase}
                 onChange={(v) => setForm({ one_time_purchase: v })}
@@ -677,7 +677,7 @@ export default function ProductsPage() {
                 ariaLabel={t('one_time_purchase')}
               />
             </ProductFlagRow>
-            <ProductFlagRow label={t('one_per_member')}>
+            <ProductFlagRow label={t('one_per_member')} help={t('help_one_per_member')}>
               <YesNoToggle
                 checked={form.one_per_member}
                 onChange={(v) => setForm({ one_per_member: v })}

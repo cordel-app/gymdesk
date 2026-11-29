@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { formFieldLabelStyle } from '@/components/formChrome';
+import { formFieldLabelStyle, formHelpTextStyle } from '@/components/formChrome';
 
 /** #2623: one boolean setting's row — label left, toggle (or Yes/No) right. */
 export const productFlagRowStyle: React.CSSProperties = {
@@ -24,13 +24,25 @@ const productFlagLabelStyle: React.CSSProperties = {
  * control (`YesNoToggle` in Edit mode, the Yes/No value otherwise) on the right,
  * so every flag of the group shares one right edge. Both product forms (Gym
  * Products and Base Products) draw their flags through it. It holds no state and
- * resolves no locale key: the label and the control are the page's.
+ * resolves no locale key: the label, the control and the help are the page's.
+ *
+ * #3625: `help` is the sentence under the row explaining what turning the flag
+ * on does. The forms pass it; the read-only view does not, since a value nobody
+ * can change there needs no instructions (#797). It wraps below the row, so it
+ * stays readable at phone width.
  */
-export function ProductFlagRow({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
+export function ProductFlagRow({ label, help, children }: { label: string; help?: string; children: React.ReactNode }) {
+  const row = (
     <div style={productFlagRowStyle}>
       <span style={productFlagLabelStyle}>{label}</span>
       {children}
+    </div>
+  );
+  if (!help) return row;
+  return (
+    <div>
+      {row}
+      <div style={formHelpTextStyle}>{help}</div>
     </div>
   );
 }

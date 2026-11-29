@@ -5476,7 +5476,10 @@
     "sharing_type": "Tipus d'ús compartit",
     "sharing_individual": "Individual",
     "sharing_shared": "Familiar",
-    "sharing_family_required": "Un producte vinculat a un servei professional sempre és Familiar."
+    "sharing_family_required": "Un producte vinculat a un servei professional sempre és Familiar.",
+    "help_mandatory": "Si està activat, aquest producte s'afegeix a tots els plans de membresia i no se'n pot treure. Els membres que no l'han pagat apareixen a Inici.",
+    "help_one_time_purchase": "Si està activat, el producte es marca com de compra única en lloc de repetida. És només informatiu: no impedeix que un membre el torni a comprar (per a això, fes servir Un per membre).",
+    "help_one_per_member": "Si està activat, un membre només pot tenir un d'aquest producte alhora, tant si l'ha comprat, afegit com a element recurrent o inclòs en el seu pla de membresia. Se'n rebutja un altre fins que el primer acabi."
   },
   "assigned_plans_page": {
     "item_action_value_percentage_discount": "Descompte (%)",
