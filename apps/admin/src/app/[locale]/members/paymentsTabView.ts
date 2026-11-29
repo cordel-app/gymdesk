@@ -26,7 +26,7 @@ export interface PaymentsTabEvent {
  * stage 2): the API reports a cancelled event as `cancelled` even when it was
  * a persisted obligation (`ledgerEventStatus()`), and the tab hides none.
  */
-export const UNRESOLVED_STATUSES = ['scheduled', 'failed', 'pending'] as const;
+export const UNRESOLVED_STATUSES = ['scheduled', 'failed', 'overdue', 'pending'] as const;
 
 export function isUnresolvedEvent(status: string | null): boolean {
   return status != null && (UNRESOLVED_STATUSES as readonly string[]).includes(status);
@@ -46,7 +46,7 @@ export function splitPaymentsTabEvents(events: readonly PaymentsTabEvent[]): {
   past: PaymentsTabEvent[];
 } {
   const actual = events.filter(isActualEvent);
-  const rank = (s: string | null) => (s === 'failed' ? 0 : s === 'pending' ? 1 : 2);
+  const rank = (s: string | null) => (s === 'failed' || s === 'overdue' ? 0 : s === 'pending' ? 1 : 2);
   const unresolved = actual
     .filter((e) => isUnresolvedEvent(e.status))
     .sort((a, b) => rank(a.status) - rank(b.status) || (a.billing_date < b.billing_date ? -1 : a.billing_date > b.billing_date ? 1 : 0));
@@ -102,4 +102,27 @@ const EVENT_TYPES = [
 /** The locale key (in `members`) an event type reads under, `null` for an unknown one. */
 export function paymentEventTypeKey(eventType: string): string | null {
   return EVENT_TYPES.includes(eventType) ? `payments_event_${eventType}` : null;
+}
+
+/**
+ * #3569 — the Billing Event a link asks the tab to open (`?member=<id>&billing_event=<id>`,
+ * from Home's pending payments card). Only for the Member the URL names, so a
+ * second expanded card never reacts to it; anything unusable is `null`.
+ */
+export function focusEventIdFromSearch(search: string, memberId: number | string): number | null {
+  const params = new URLSearchParams(search);
+  if (String(params.get('member') ?? '') !== String(memberId)) return null;
+  const id = Number(params.get('billing_event'));
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+/** #3569 — which of the tab's three sections lists the focused event (`null` when none does). */
+export function focusedEventSection(
+  id: number,
+  sections: { unresolved: readonly Pick<PaymentsTabEvent, 'id'>[]; last: Pick<PaymentsTabEvent, 'id'> | null; rest: readonly Pick<PaymentsTabEvent, 'id'>[] },
+): 'unresolved' | 'last' | 'past' | null {
+  if (sections.unresolved.some((e) => e.id === id)) return 'unresolved';
+  if (sections.last?.id === id) return 'last';
+  if (sections.rest.some((e) => e.id === id)) return 'past';
+  return null;
 }

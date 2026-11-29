@@ -83,6 +83,14 @@ export function memberHref(id: number, locale: string, tab = 'products_services'
   return `/${locale}/members?member=${id}&tab=${tab}`;
 }
 
+/**
+ * #3569: a Billing Event listed on Home's pending payments card opens the
+ * Member's Payments tab at that event (`billing_event`, read by `MemberPayments`).
+ */
+export function pendingEventHref(memberId: number, billingEventId: number, locale: string): string {
+  return `${memberHref(memberId, locale, 'payments')}&billing_event=${billingEventId}`;
+}
+
 export const TASK_ACTION_KEY: Record<HomeTaskKey, 'action_review' | 'action_welcome' | 'action_view'> = {
   events_without_space: 'action_review',
   events_without_trainer: 'action_review',
@@ -136,7 +144,11 @@ export interface HomeData {
   };
   pending_payment_members?: {
     count: number;
-    members: { member_id: number; name: string; outstanding_amount: number; plan_name: string | null; payment_status: string }[];
+    members: {
+      member_id: number; name: string; outstanding_amount: number; plan_name: string | null; payment_status: string;
+      /** #3569: each due, unresolved Billing Event of the member, oldest due first. */
+      events: { billing_event_id: number; status: 'pending' | 'overdue' | 'failed'; billing_date: string; attempt_count: number; amount: number }[];
+    }[];
   };
   /** #3186: members whose running plan's Mandatory recurring Product is unpaid. */
   unpaid_mandatory_products?: {

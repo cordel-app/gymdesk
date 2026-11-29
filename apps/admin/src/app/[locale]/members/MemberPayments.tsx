@@ -9,7 +9,8 @@ import {
   BillingEventsTable, useBillingEventActions, type BillingEventsTableRow,
 } from '../payments/billing-events/BillingEventShared';
 import {
-  PAYMENTS_TAB_INITIAL_OPEN, initialExpandedEventIds, splitPastEvents, splitPaymentsTabEvents, type PaymentsTabEvent,
+  PAYMENTS_TAB_INITIAL_OPEN, focusEventIdFromSearch, focusedEventSection, initialExpandedEventIds, splitPastEvents,
+  splitPaymentsTabEvents, type PaymentsTabEvent,
 } from './paymentsTabView';
 import { PaymentsTimelineChart } from './PaymentsTimelineChart';
 
@@ -65,12 +66,33 @@ export function MemberPayments({ memberId }: { memberId: number | string }) {
     seededFor.current = memberId;
     setExpanded(new Set(initialExpandedEventIds(last)));
   }, [events, last, memberId]);
+  // #3569: a link from Home's pending payments card names one event
+  // (`?billing_event=`): once the ledger is loaded, its section is opened, its
+  // row expanded, outlined and scrolled into view. Read once per member.
+  const [focusId, setFocusId] = useState<number | null>(null);
+  const focusedFor = useRef<number | string | null>(null);
+  useEffect(() => {
+    if (events === null || focusedFor.current === memberId || typeof window === 'undefined') return;
+    focusedFor.current = memberId;
+    const id = focusEventIdFromSearch(window.location.search, memberId);
+    if (id == null) return;
+    const section = focusedEventSection(id, { unresolved, last, rest });
+    if (section == null) return;
+    setFocusId(id);
+    setOpen((o) => ({ ...o, [section]: true }));
+    setExpanded((p) => new Set(p).add(id));
+  }, [events, unresolved, last, rest, memberId]);
+  useEffect(() => {
+    if (focusId == null) return;
+    const el = document.getElementById(`billing-event-${focusId}`);
+    if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [focusId, open]);
   const toggle = (id: number) => setExpanded((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const { menuItems, modal, canWrite, readOnlyTitle } = useBillingEventActions<MemberBillingEvent>({
     onChanged: load,
     openDetails: (id) => setExpanded((p) => new Set(p).add(id)),
   });
-  const table = { gym, t, expanded, onToggle: toggle, menuItems, onChanged: load, canWrite, readOnlyTitle, emptyLabel: '' };
+  const table = { gym, t, expanded, onToggle: toggle, menuItems, onChanged: load, canWrite, readOnlyTitle, emptyLabel: '', highlightedId: focusId };
 
   if (failed) return <p style={formErrorStyle}>{t('members.payments_error')}</p>;
   if (events === null) return <p style={cardMutedTextStyle}>{t('members.payments_loading')}</p>;
