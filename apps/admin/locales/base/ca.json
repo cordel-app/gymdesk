@@ -1199,7 +1199,7 @@
     "col_member": "Membre",
     "col_plan": "Pla",
     "col_event_name": "Nom",
-    "col_date": "Data",
+    "col_date": "Data de venciment",
     "col_created": "Creat",
     "col_normalized_payment_status": "Estat de pagament normalitzat",
     "col_amount": "Import",
@@ -1427,7 +1427,11 @@
     "pay_now_col_item": "Concepte",
     "pay_now_col_amount": "Import (IVA incl.)",
     "pay_now_items_empty": "Aquest esdeveniment de facturació no té conceptes.",
-    "pay_now_changed": "L'import o els conceptes d'aquest esdeveniment de facturació han canviat. Revisa les xifres actualitzades i torna a prémer Pagar."
+    "pay_now_changed": "L'import o els conceptes d'aquest esdeveniment de facturació han canviat. Revisa les xifres actualitzades i torna a prémer Pagar.",
+    "col_last_transaction": "Última transacció de pagament",
+    "col_actor": "Actor",
+    "col_tx_actor": "Actor",
+    "actor_job": "Procés"
   },
   "payment_providers": {
     "title": "Proveïdors de pagament",

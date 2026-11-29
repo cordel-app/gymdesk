@@ -1198,7 +1198,7 @@
     "col_member": "Miembro",
     "col_plan": "Plan",
     "col_event_name": "Nombre",
-    "col_date": "Fecha",
+    "col_date": "Fecha de vencimiento",
     "col_created": "Creado",
     "col_normalized_payment_status": "Estado de pago normalizado",
     "col_amount": "Importe",
@@ -1426,7 +1426,11 @@
     "pay_now_col_item": "Concepto",
     "pay_now_col_amount": "Importe (IVA incl.)",
     "pay_now_items_empty": "Este evento de facturación no tiene conceptos.",
-    "pay_now_changed": "El importe o los conceptos de este evento de facturación han cambiado. Revisa las cifras actualizadas y pulsa Pagar de nuevo."
+    "pay_now_changed": "El importe o los conceptos de este evento de facturación han cambiado. Revisa las cifras actualizadas y pulsa Pagar de nuevo.",
+    "col_last_transaction": "Última transacción de pago",
+    "col_actor": "Actor",
+    "col_tx_actor": "Actor",
+    "actor_job": "Proceso"
   },
   "payment_providers": {
     "title": "Proveedores de pago",
