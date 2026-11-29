@@ -29,7 +29,7 @@ import { writeEventLines } from './billing-event-lines-writer';
 import { initialEventNameFor } from './billing-event-name';
 import { loadInitialChargeTaxRates } from './initial-charge-taxes';
 import { initialLineTaxRate, withLineTax } from '../domain/initialChargeTaxes';
-import { applyInitialPaymentWaivers, initialPaymentLineKeys, lineWaivable, splitPrepaidMembershipFees } from '../domain/initialPaymentWaiver';
+import { applyInitialPaymentWaivers, applyWaiversToSimulationLines, initialPaymentLineKeys, lineWaivable, splitPrepaidMembershipFees } from '../domain/initialPaymentWaiver';
 import { loadInitialPaymentWaivers } from './initial-payment-waivers';
 import { recordBillingEventCreatedAudit } from './billing-event-audit';
 
@@ -262,7 +262,9 @@ export async function initialCharge(
   const planEvent = first.find((e) => e.scheduleKey === PLAN_SCHEDULE_KEY);
   return {
     amount: linesTotal(lines), lines,
-    simulationLines: [...first.flatMap((e) => e.lines), ...purchases.map((p) => p.simulation)],
+    // #3606: the forecast's Initial Payment shows the same waivers the review charges.
+    simulationLines: applyWaiversToSimulationLines(
+      [...first.flatMap((e) => e.lines), ...purchases.map((p) => p.simulation)], lines, split.index),
     scheduleKey: planEvent && opts.previousProductSetId == null ? PLAN_SCHEDULE_KEY : null,
     periodEnd: planEvent && opts.previousProductSetId == null ? proratedPeriodEnd(planEvent) : null,
     cartPurchases: cart.map((p) => ({ id: p.id, amount: p.amount, product_name: p.product_name })),

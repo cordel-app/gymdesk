@@ -441,9 +441,10 @@ export interface SimulationBenefit {
    * #3284 — the explicit evidence of a manual adjustment: `direct_discount` on the Direct Discount (%)
    * of a Plan line (#2490), `personal_fee_benefit` on the Personal Membership Fee Benefit (#772, the
    * fee's own Direct Discount). Set only by the two functions that apply them, so a reader never
-   * guesses a manual adjustment from a `percentage_discount` action.
+   * guesses a manual adjustment from a `percentage_discount` action. #3606: `initial_payment_waive`
+   * on a Draft simulation's Initial Payment line staff waived (`applyWaiversToSimulationLines()`).
    */
-  code?: 'direct_discount' | 'personal_fee_benefit' | null;
+  code?: 'direct_discount' | 'personal_fee_benefit' | 'initial_payment_waive' | null;
   /**
    * Which period the charge fell in — only set for Membership Fee lines. A
    * Promotion's own timeline (`free_promotion`, …) for a promotion-sourced

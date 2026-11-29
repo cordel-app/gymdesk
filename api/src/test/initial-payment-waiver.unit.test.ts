@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BillingEventLineRow } from '../domain/billingEventLines';
 import {
-  applyInitialPaymentWaivers, initialPaymentLineKeys, INITIAL_PAYMENT_WAIVE_REASON, splitPrepaidMembershipFees, waiveRefusal,
+  applyInitialPaymentWaivers, applyWaiversToSimulationLines, initialPaymentLineKeys, INITIAL_PAYMENT_WAIVE_REASON, splitPrepaidMembershipFees, waiveRefusal,
 } from '../domain/initialPaymentWaiver';
 
 const line = (key: string, amount: number, extra: Partial<BillingEventLineRow> = {}): BillingEventLineRow => ({
@@ -132,5 +132,29 @@ describe('which lines are offered Waive (#3440)', () => {
     const shown = applyInitialPaymentWaivers([fee, included, free], new Set());
     expect(shown.map((l) => l.waivable)).toEqual([true, true, false]);
     expect(waiveRefusal([fee, included, free], 'fee', new Set())).toBeNull();
+  });
+});
+
+// #3606 — the Draft simulation's Initial Payment lines lose exactly what the review waived.
+describe('applyWaiversToSimulationLines()', () => {
+  const sim = (label: string, actual: number) => ({
+    kind: 'product' as const, label, user_membership_id: 1, plan_name: null, product_id: 1, quantity: 1,
+    unit_price: actual, regular_price: actual, benefits: [], actual_charge: actual,
+    price_may_change: false, prepaid_periods: null,
+  });
+  it('maps each simulation line to its charge lines, a split fee to both parts', () => {
+    // A fee split into a prorated stretch (10) and a prepayment (30), then a product (25).
+    const charged = applyInitialPaymentWaivers(
+      [line('fee', 10), line('fee:prepaid', 30), line('kit', 25)], new Set(['fee:prepaid']));
+    const out = applyWaiversToSimulationLines([sim('fee', 40), sim('kit', 25)], charged, [0, 2]);
+    expect(out[0].actual_charge).toBe(10);
+    expect(out[0].benefits).toEqual([expect.objectContaining({ action: 'waive', code: 'initial_payment_waive', source: 'personal' })]);
+    expect(out[1]).toEqual(sim('kit', 25));
+  });
+  it('takes a fully waived line to zero and leaves nothing waived untouched', () => {
+    const charged = applyInitialPaymentWaivers([line('kit', 25)], new Set(['kit']));
+    expect(applyWaiversToSimulationLines([sim('kit', 25)], charged, [0])[0].actual_charge).toBe(0);
+    const none = applyInitialPaymentWaivers([line('kit', 25)], new Set());
+    expect(applyWaiversToSimulationLines([sim('kit', 25)], none, [0])[0]).toEqual(sim('kit', 25));
   });
 });

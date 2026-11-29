@@ -20,6 +20,7 @@
  */
 
 import { roundCents, type BillingEventLineRow, type LineReason } from './billingEventLines';
+import type { SimulationLine } from './billingSimulation';
 
 export const INITIAL_PAYMENT_WAIVE_CODE = 'initial_payment_waive';
 
@@ -184,6 +185,37 @@ export function applyInitialPaymentWaivers(
       waived: true,
       waivable: false,
       waive_refusal: null,
+    };
+  });
+}
+
+/**
+ * #3606 — the same waivers on the charge's simulation lines, so the Draft's Billing Event
+ * Simulation (the chart above the Summary and the one the Save & Pay review opens) shows the
+ * Initial Payment the review charges. `charged` is `applyInitialPaymentWaivers()`' output and
+ * `index` `splitPrepaidMembershipFees()`' (each simulation line's first charge line; a split fee
+ * spans two). A line loses exactly what was waived of it, never more, and carries one `waive`
+ * benefit coded `initial_payment_waive`; an un-waived line is returned as it is. Pure.
+ */
+export function applyWaiversToSimulationLines(
+  lines: readonly SimulationLine[], charged: readonly BillingEventLineRow[], index: readonly number[],
+): SimulationLine[] {
+  return lines.map((line, i) => {
+    const from = index[i];
+    if (from == null) return line;
+    const to = i + 1 < index.length ? index[i + 1] : charged.length;
+    let waived = 0;
+    for (const l of charged.slice(from, to)) {
+      if (l.waived) waived += Number(l.price_before_waive ?? 0);
+    }
+    if (!(waived > 0)) return line;
+    return {
+      ...line,
+      actual_charge: Math.max(0, roundCents(Number(line.actual_charge) - waived)),
+      benefits: [...line.benefits, {
+        source: 'personal', name: null, action: 'waive', value: null,
+        code: INITIAL_PAYMENT_WAIVE_CODE, period_status: null,
+      }],
     };
   });
 }
