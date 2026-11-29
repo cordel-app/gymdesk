@@ -5811,7 +5811,9 @@
     "assigned_members": "Miembros asignados",
     "loading": "Cargando…",
     "empty": "No hay planes de membresía que mostrar.",
-    "error_generic": "Algo ha salido mal. Inténtalo de nuevo."
+    "error_generic": "Algo ha salido mal. Inténtalo de nuevo.",
+    "monthly_billing": "Facturación mensual — próximos 18 meses",
+    "monthly_billing_hint": "Importes de Eventos de Facturación programados y previstos por mes, empezando por el mes actual. Un pago realizado este mes por un cargo que vence este mes o más adelante se cuenta en este mes."
   },
   "nutrition_dashboard": {
     "title": "Panel de nutrición",

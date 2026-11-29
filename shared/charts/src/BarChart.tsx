@@ -9,17 +9,18 @@ import { type BarChartInput, type ChartBar, barChartOption } from './barChartOpt
  * #3574 — **BarChart**, the layer's second chart type: categorical bars with the
  * exact value printed above each one. Props in, `EChartCanvas` out, like `LineChart`.
  */
-export function BarChart({ bars, height, ariaLabel, yRange, valueAxisFormatter, style }: {
+export function BarChart({ bars, height, ariaLabel, yRange, valueAxisFormatter, labelPosition, style }: {
   bars: ChartBar[];
   height?: number;
   ariaLabel?: string;
   yRange?: BarChartInput['yRange'];
   valueAxisFormatter?: (value: number) => string;
+  labelPosition?: BarChartInput['labelPosition'];
   style?: CSSProperties;
 }) {
   const build = useCallback(
-    (theme: ChartTheme) => barChartOption({ bars, yRange, valueAxisFormatter }, theme),
-    [JSON.stringify(bars), JSON.stringify(yRange), valueAxisFormatter],
+    (theme: ChartTheme) => barChartOption({ bars, yRange, valueAxisFormatter, labelPosition }, theme),
+    [JSON.stringify(bars), JSON.stringify(yRange), valueAxisFormatter, labelPosition],
   );
   return <EChartCanvas build={build} height={height} ariaLabel={ariaLabel} style={style} />;
 }
