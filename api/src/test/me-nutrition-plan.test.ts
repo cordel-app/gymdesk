@@ -186,7 +186,8 @@ describe('GET /me/nutrition-plan', () => {
       `INSERT INTO members (gym_id, name, email) VALUES (?, 'Other Member', ?)`,
       [gymId, `other-member-${Date.now()}@test.com`],
     );
-    await insertActivePlan(gymId, otherMemberId, 3);
+    // Weekday 0: no plan of the caller in this gym uses it (the #3491 test above adds a weekday-3 plan).
+    await insertActivePlan(gymId, otherMemberId, 0);
 
     const res = await request
       .get('/me/nutrition-plan')
@@ -195,7 +196,7 @@ describe('GET /me/nutrition-plan', () => {
     expect(res.status).toBe(200);
     // Still resolves to the caller's own plan (inserted earlier in this file), never the other member's.
     expect(res.body.plan.name).toBe('Test Plan');
-    expect(res.body.plan.days.some((d: any) => d.weekday === 3)).toBe(false);
+    expect(res.body.plan.days.some((d: any) => d.weekday === 0)).toBe(false);
   });
 });
 
