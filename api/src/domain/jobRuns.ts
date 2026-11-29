@@ -128,6 +128,11 @@ export function jobRunMetrics(
   if (processed === null) return null;
   let updated: number | null = null;
   if (job === 'billing_run') {
+    // #3597: a run since migration 501 stores what it left unchanged, so every status
+    // transition (Overdue, Failed, paid, waived) is updated. An older row has no
+    // `skipped` and keeps the earlier derivation.
+    const skipped = count(details.skipped);
+    if (skipped !== null) return skipped <= processed ? { processed, updated: processed - skipped, skipped } : null;
     const succeeded = count(details.succeeded);
     const waived = count(details.waived);
     if (succeeded !== null && waived !== null) updated = succeeded + waived;

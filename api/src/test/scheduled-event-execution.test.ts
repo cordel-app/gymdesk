@@ -92,12 +92,70 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
     expect(await attempts(eventId)).toEqual([expect.objectContaining({ method: 'waive', status: 'completed' })]);
   });
 
-  it('attempts nothing without a stored card and leaves the event scheduled and past due', async () => {
+  it('#3597: an Automated payer with no stored card: the event becomes Failed, no transaction, payment status null', async () => {
     const { eventId } = await setup({ card: false, date: YESTERDAY });
     await executeDueScheduledEvents({ today: TODAY });
     expect(provider.calls.length).toBe(0);
-    expect(Number((await event(eventId)).is_scheduled)).toBe(1);
+    const row = await event(eventId);
+    expect(row.event_type).toBe('failed_billing');
+    expect(Number(row.is_scheduled)).toBe(0);
     expect((await attempts(eventId)).length).toBe(0);
+  });
+
+  it('#3597: a Failed no-card event is charged once a card is stored', async () => {
+    const { eventId, memberId } = await setup({ card: false, date: YESTERDAY });
+    await executeDueScheduledEvents({ today: TODAY });
+    expect((await event(eventId)).event_type).toBe('failed_billing');
+    await db.query(
+      `INSERT INTO payment_methods (gym_id, member_id, provider, payment_token, sequence_id) VALUES (?, ?, 'monei', 'tok', 'seq')`,
+      [gymId, memberId]);
+    await executeDueScheduledEvents({ today: TODAY });
+    expect(await attempts(eventId)).toEqual([expect.objectContaining({ method: 'provider', status: 'completed' })]);
+    expect((await event(eventId)).event_type).toBe('recurring_payment');
+  });
+
+  describe('#3597: status transitions count as updated, unchanged events as skipped', () => {
+    // Files run one at a time (vitest `fileParallelism: false`), so after a flush run
+    // every leftover due event of this file is unchanged on a second run the same day.
+    async function run() {
+      const s = await executeDueScheduledEvents({ today: TODAY });
+      expect(s.processed).toBe(s.skipped + s.overdue + s.waived + s.succeeded + s.failed);
+      return s;
+    }
+
+    it('a non-Automated payer: Overdue counts once, then skipped', async () => {
+      await run();
+      const { memberId } = await setup({ date: YESTERDAY });
+      await db.query("UPDATE members SET default_payment_method = 'cash' WHERE id = ?", [memberId]);
+      const first = await run();
+      expect(first.overdue).toBe(1);
+      expect(first.skipped).toBe(first.processed - 1);
+      const second = await run();
+      expect(second.overdue).toBe(0);
+      expect(second.skipped).toBe(second.processed);
+    });
+
+    it('an Automated payer with no card: Failed counts once as updated, then skipped', async () => {
+      await run();
+      await setup({ card: false, date: YESTERDAY });
+      const first = await run();
+      expect(first.failed).toBe(1);
+      expect(first.noToken).toBe(1);
+      expect(first.skipped).toBe(first.processed - 1);
+      const second = await run();
+      expect(second.noToken).toBe(0);
+      expect(second.skipped).toBe(second.processed);
+    });
+
+    it('a rejected Automated charge: Failed counts as updated', async () => {
+      await run();
+      provider.next = { success: false, providerRef: 'ref', providerStatus: 'FAILED', errorCode: 'E' };
+      const { eventId } = await setup({ date: YESTERDAY });
+      const first = await run();
+      expect(first.failed).toBe(1);
+      expect(first.skipped).toBe(first.processed - 1);
+      expect((await event(eventId)).event_type).toBe('failed_billing');
+    });
   });
 
   it('#3497: a payer whose Default Payment Method is not Automated is not charged; Automated is', async () => {

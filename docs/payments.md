@@ -710,9 +710,9 @@ SELECT be.id, be.gym_id, be.product_set_id, be.member_id, be.amount, pm.payment_
 
 Only an **Active** set's events are executed (a Draft or a Pending Payment version bills
 nothing), and a `failed_billing` event is selected again for its retry. The stored card is a
-LEFT JOIN: an event with no card is not skipped silently — it stays scheduled and past due,
-which blocks the next ProductSet edit (the editing lock) until a card or a cash payment
-resolves it.
+LEFT JOIN: an event with no card is not skipped silently — since #3597 it is marked Failed
+(`failed_billing`, no payment row), which blocks the next ProductSet edit (the editing lock) and
+puts it in the failed-payments queue until a card or a manual payment resolves it.
 
 Before the loop the run resolves `charge_types.code = 'membership_fee'` and **fails the
 whole run** (`500`, log row closed as `failed`) if it is missing — since migration 195 made
@@ -847,12 +847,18 @@ Per due event, under the event's row lock, exactly one of these:
 | **Refused by the charge guard** (an earlier attempt settled, is in flight, has an unknown outcome or was refunded) | no | untouched | untouched; logged for reconciliation |
 | **Already attempted today**, or `MAX_FAILED_DAYS` (2) failed days reached | no | untouched | untouched |
 | **Waived** (`amount = 0`) | no | `is_scheduled = 0`, `event_type = 'waived_billing'` | one `completed` row, `method 'waive'` |
-| **No stored card** | no | untouched — stays scheduled, past due | nothing attempted |
+| **No stored card** (payer on Automated) | no | **Failed** (#3597): `is_scheduled = 0`, `event_type = 'failed_billing'`; one already Failed is left untouched (skipped). It never counts towards a pause (#785) and is charged by a later run once a card is stored | nothing written — both payment status fields stay NULL |
 | **Payer's Default Payment Method is not Automated** (#3497: `members.default_payment_method` is `members_app`, `cash` or `card`; a non-zero amount) | no | **Overdue** (#3566): `overdue_at` set once (the event stays `is_scheduled` or `failed_billing`, and reads `overdue` through `ledgerEventStatus()`), for staff or a payment link to collect. Decided after the charge guard, so an event with a pending or unknown attempt is left alone, and before the per-day cadence, since marking is not an attempt | nothing written — both payment status fields stay NULL |
 | **Success** | yes | `is_scheduled = 0`, `event_type = 'recurring_payment'` | the attempt row, written **before** the call, closed `completed` with the raw `provider_status` (NULL when the answer named none, #3289) |
 | **Rejected** | yes, declined | `event_type = 'failed_billing'` | the attempt closed `failed`, with `failure_code`/`failure_message` and the raw status |
 | **In flight** (`PENDING_PROCESSING`, …) | yes | unchanged | the attempt stays `pending` with the raw status — the webhook settles it |
 | **Provider error** (threw / never answered) | attempted | unchanged | the attempt stays `pending` with **no** provider status: an unknown outcome, never a failure |
+
+**Counting (#3597).** Every status transition above (Overdue, Failed, waived, paid, an attempt left
+in flight) counts as an updated item; only an event left as it was (refused by the guard, already
+attempted today, past its failed days, already Overdue, already Failed with no card) counts as
+`skipped`. The run answers `skipped` and stores it in `billing_run_log.skipped` (migration 501),
+and the Job Runs page reads Updated Items as `processed - skipped` (`jobRunMetrics()`).
 
 A cancelled event is never selected (#3566). When the run does attempt a charge (or a waiver) on an
 Overdue event — its payer moved back to Automated — it clears `overdue_at`.
@@ -936,7 +942,8 @@ committed and in one of its own, with any failure logged and swallowed (see
   not a ledger row.
 - Only a **provider rejection** counts. An unknown outcome (the provider threw, timed out or
   answered in flight) leaves an attempt with no definite status, which the charge guard then
-  refuses to charge again until it is reconciled; a missing card attempts nothing.
+  refuses to charge again until it is reconciled; a missing card attempts nothing (the event is
+  marked Failed with no payment row, #3597, and counts no failed day).
 - The surfaces that still show the pair (`failed_attempts`, `last_failed_at` on an assignment)
   derive it from the ledger: `domain/derivedBilling.ts` counts the failed provider attempts of
   the latest unresolved failed event by distinct UTC date.
