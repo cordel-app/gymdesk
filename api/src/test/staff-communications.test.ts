@@ -114,6 +114,20 @@ describe('POST /class-sessions/:id/communications', () => {
     const payload = typeof got[0].payload === 'string' ? JSON.parse(got[0].payload) : got[0].payload;
     expect(payload.title).toBe('Room change');
     expect(payload.message).toBe('We moved to Studio B.');
+    expect('icon' in payload).toBe(false);
+    expect((await rows(waitlistedMember)).length).toBe(0);
+  });
+
+  it('#3563: a class communication carries the same icon contract', async () => {
+    const bad = await request.post(`/class-sessions/${eventId}/communications`).set(h(gymId)).send({ ...body, icon: 'Dumbbell' });
+    expect(bad.status).toBe(400);
+    const before = (await rows(bookedMember)).length;
+    const res = await request.post(`/class-sessions/${eventId}/communications`).set(h(gymId)).send({ ...body, icon: 'bell' });
+    expect(res.status).toBe(200);
+    const got = await rows(bookedMember);
+    expect(got.length).toBe(before + 1);
+    const icons = got.map((r: any) => (typeof r.payload === 'string' ? JSON.parse(r.payload) : r.payload).icon);
+    expect(icons).toContain('bell');
     expect((await rows(waitlistedMember)).length).toBe(0);
   });
 
