@@ -194,6 +194,31 @@ describe('POST /billing/run', () => {
     });
   });
 
+  it('#3566: a manual run (Cordel → Jobs) is not refused after today\u2019s run completed', async () => {
+    expect((await request.post('/billing/run').set('x-internal-secret', SECRET)).status).toBe(200);
+
+    const res = await request.post('/billing/run')
+      .set('x-internal-secret', SECRET).set('x-job-trigger', 'manual');
+    expect(res.status).toBe(200);
+    expect(res.body).not.toHaveProperty('skipped_reason');
+    expect(res.body).toHaveProperty('overdue');
+
+    // Both runs are in the one history.
+    const { rows } = await db.query<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM billing_run_log WHERE status = 'completed' AND run_date = UTC_DATE()");
+    expect(Number(rows[0].n)).toBe(2);
+  });
+
+  it('#3566: a manual run is still refused while another run is in progress', async () => {
+    await db.query(
+      `INSERT INTO billing_run_log (run_date, status, started_at)
+       VALUES (UTC_DATE(), 'in_progress', UTC_TIMESTAMP())`,
+    );
+    const res = await request.post('/billing/run')
+      .set('x-internal-secret', SECRET).set('x-job-trigger', 'manual');
+    expect(res.status).toBe(429);
+  });
+
   it('runs again when the only completed run is on an earlier date, 22 hours ago', async () => {
     // Exactly the case that used to be refused: Monday ran late, Tuesday is on
     // time, and the gap is under 23 hours.

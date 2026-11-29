@@ -43,6 +43,8 @@ type EntityMeta = SimpleEntity | ComposedEntity | UnresolvableEntity;
 export const AUDIT_ENTITY_REGISTRY: Record<string, EntityMeta> = {
   gym:                            { kind: 'simple',   label: 'Gyms',                     table: 'gyms',                    nameColumn: 'name', pkColumn: 'id' },
   member:                         { kind: 'simple',   label: 'Members',                  table: 'members',                 nameColumn: 'name' },
+  // #3562: one bulk send from Home → Send Mass Communication.
+  mass_communication:             { kind: 'simple',   label: 'Mass Communications',      table: 'mass_communications',     nameColumn: 'title' },
   gym_user:                       { kind: 'simple',   label: 'Users',                    table: 'gym_memberships',         nameColumn: 'name' },
   membership_plan:                { kind: 'simple',   label: 'Membership Plans',         table: 'membership_plans',        nameColumn: 'name' },
   training_plan:                  { kind: 'simple',   label: 'Training Plans',           table: 'training_plans',          nameColumn: 'name' },

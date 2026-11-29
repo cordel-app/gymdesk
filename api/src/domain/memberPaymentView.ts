@@ -34,9 +34,16 @@ export function ledgerEventStatus(
   latestTransactionStatus: string | null | undefined,
   cancelled: boolean,
   isScheduled: boolean,
+  overdue: boolean = false,
 ): BillingEventStatus | null {
-  if (isScheduled && !cancelled) return 'scheduled';
-  return deriveBillingEventStatus(eventType, latestTransactionStatus, cancelled);
+  const status = isScheduled && !cancelled
+    ? 'scheduled'
+    : deriveBillingEventStatus(eventType, latestTransactionStatus, cancelled);
+  // #3566: a due obligation the billing run marked Overdue (`billing_events.overdue_at`)
+  // reads `overdue` while it is still unresolved — scheduled or failed. A payment, a
+  // pending attempt, a waiver or a cancellation afterwards wins.
+  if (overdue && (status === 'scheduled' || status === 'failed')) return 'overdue';
+  return status;
 }
 
 /** The day an event is (or was) executed on: its billing date, else the day it was written. */

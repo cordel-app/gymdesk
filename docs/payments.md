@@ -846,13 +846,23 @@ Per due event, under the event's row lock, exactly one of these:
 | **Already attempted today**, or `MAX_FAILED_DAYS` (2) failed days reached | no | untouched | untouched |
 | **Waived** (`amount = 0`) | no | `is_scheduled = 0`, `event_type = 'waived_billing'` | one `completed` row, `method 'waive'` |
 | **No stored card** | no | untouched — stays scheduled, past due | nothing attempted |
-| **Payer's Default Payment Method is not Automated** (#3497: `members.default_payment_method` is `members_app`, `cash` or `card`) | no | untouched — stays scheduled, past due, for staff or a payment link to collect | nothing attempted |
+| **Payer's Default Payment Method is not Automated** (#3497: `members.default_payment_method` is `members_app`, `cash` or `card`; a non-zero amount) | no | **Overdue** (#3566): `overdue_at` set once (the event stays `is_scheduled` or `failed_billing`, and reads `overdue` through `ledgerEventStatus()`), for staff or a payment link to collect. Decided after the charge guard, so an event with a pending or unknown attempt is left alone, and before the per-day cadence, since marking is not an attempt | nothing written — both payment status fields stay NULL |
 | **Success** | yes | `is_scheduled = 0`, `event_type = 'recurring_payment'` | the attempt row, written **before** the call, closed `completed` with the raw `provider_status` (NULL when the answer named none, #3289) |
 | **Rejected** | yes, declined | `event_type = 'failed_billing'` | the attempt closed `failed`, with `failure_code`/`failure_message` and the raw status |
 | **In flight** (`PENDING_PROCESSING`, …) | yes | unchanged | the attempt stays `pending` with the raw status — the webhook settles it |
 | **Provider error** (threw / never answered) | attempted | unchanged | the attempt stays `pending` with **no** provider status: an unknown outcome, never a failure |
 
-Counters returned: `{ processed, succeeded, failed, waived, paused, receipts_issued,
+A cancelled event is never selected (#3566). When the run does attempt a charge (or a waiver) on an
+Overdue event — its payer moved back to Automated — it clears `overdue_at`.
+
+**Manual run (#3566).** A superadmin may start the run from Cordel → Jobs at any time: the in-process
+trigger sends `X-Job-Trigger: manual`, and `claimRun(…, { allowAfterCompleted: true })` then skips
+the once-per-UTC-day rule while still refusing an overlap (`429`). Both runs are rows of
+`billing_run_log`. The per-event safeguards are unchanged, so a manual run after the scheduled one
+retries nothing attempted today and charges nothing the guard refuses. The admin relay does not
+forward that header, so the scheduler's runs keep #780's rule.
+
+Counters returned: `{ processed, succeeded, failed, waived, paused, overdue, receipts_issued,
 invoices_issued, invoices_failed, paid_documents, scheduled_events }`. The first four are also written to
 `billing_run_log`; the rest are reported only — a pause is explicable from its audit row, and a
 receipt or invoice that failed to auto-issue is not a failed run.

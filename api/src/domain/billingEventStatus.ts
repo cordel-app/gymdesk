@@ -31,10 +31,17 @@ export type TransactionStatus = 'pending' | 'completed' | 'failed' | 'expired' |
  */
 export type BillingEventStatus =
   | 'paid' | 'failed' | 'pending' | 'scheduled' | 'waived' | 'cancelled'
-  | 'refunded' | 'partially_refunded' | 'expired_24h';
+  | 'refunded' | 'partially_refunded' | 'expired_24h' | 'overdue';
 
+/**
+ * #3566: `overdue` is a due obligation the billing run did not collect because its
+ * payer does not pay automatically (`billing_events.overdue_at`). It is a ledger
+ * status (`ledgerEventStatus()`), never `deriveBillingEventStatus()`'s answer, so the
+ * money and action readers keep reading the event as scheduled or failed.
+ */
 export const BILLING_EVENT_STATUSES = [
   'paid', 'failed', 'pending', 'scheduled', 'waived', 'cancelled', 'refunded', 'partially_refunded', 'expired_24h',
+  'overdue',
 ] as const;
 
 /**

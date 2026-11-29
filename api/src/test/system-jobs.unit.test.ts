@@ -14,7 +14,7 @@ describe('system job registry (#3471)', () => {
   it('decides a manual start', () => {
     expect(manualRunRefusal('billing_cleanup', true)).toBeNull();
     expect(manualRunRefusal('billing_cleanup', false)).toBe('not_configured');
-    expect(manualRunRefusal('billing_run', true)).toBe('manual_run_not_supported');
+    expect(manualRunRefusal('billing_run', true)).toBeNull(); // #3566
     expect(manualRunRefusal('drop_tables', true)).toBe('unknown_job');
   });
 });

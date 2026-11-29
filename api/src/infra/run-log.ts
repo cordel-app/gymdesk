@@ -85,7 +85,11 @@ function assertKnownTable(table: RunLogTable): void {
  * that lock for the milliseconds the insert takes, once a night, on a table
  * that grows by one row a day.
  */
-export async function claimRun(table: RunLogTable, now: Date = new Date()): Promise<ClaimResult> {
+export async function claimRun(
+  table: RunLogTable,
+  now: Date = new Date(),
+  opts: { allowAfterCompleted?: boolean } = {},
+): Promise<ClaimResult> {
   assertKnownTable(table);
   const today = utcDateString(now);
 
@@ -99,7 +103,7 @@ export async function claimRun(table: RunLogTable, now: Date = new Date()): Prom
       [today],
     );
 
-    const decision = evaluateRunGuard(rows, now);
+    const decision = evaluateRunGuard(rows, now, opts);
     if (!decision.allow) {
       return decision.reason === 'already_completed_today'
         ? { claimed: false, reason: 'already_completed_today', runDate: decision.runDate }
