@@ -1,3 +1,4 @@
+import { insertImplicitMandatoryPlanLines } from './implicit-mandatory-plan-lines';
 import { stampAssignmentId } from './plan-assignment-sync';
 import { stampSnapshotPurchase } from './purchases';
 import type { Tx } from '../infra/db';
@@ -107,6 +108,8 @@ export async function addPlanSnapshotToVersion(tx: Tx, input: {
         WHERE b.membership_plan_id = ? AND b.gym_id = ? ${declinedClause}`,
       [gymId, insertId, membershipPlanId, gymId, ...declined]);
   }
+  // #3618: the Products the Plan presents implicitly (#893 mandatory ones with no stored row) too.
+  await insertImplicitMandatoryPlanLines(tx, { gymId, planSnapshotId: Number(insertId), membershipPlanId });
   return Number(insertId);
 }
 

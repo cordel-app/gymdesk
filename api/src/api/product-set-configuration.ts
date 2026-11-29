@@ -18,6 +18,7 @@ import {
   SimulationService, computeBillingSimulation,
 } from '../domain/billingSimulation';
 import { ProductBenefitCategory, planBenefitTableForCategory } from '../domain/productClassification';
+import { insertImplicitMandatoryPlanLines } from './implicit-mandatory-plan-lines';
 import { BillingEventLineRow, linesMatchTotal, linesTotal, lineFromSimulation, lineSource } from '../domain/billingEventLines';
 import { calendarAnchorOnOrBefore } from '../domain/calendarSchedule';
 import { findScheduleWithIdentity } from '../domain/scheduleConsolidation';
@@ -334,6 +335,8 @@ export async function snapshotProductSetFromPlan(tx: Tx, input: {
       [gymId, snapshotId, membershipPlanId, gymId, ...declined],
     );
   }
+  // #3618: the Products the Plan presents implicitly (#893 mandatory ones with no stored row) too.
+  await insertImplicitMandatoryPlanLines(tx, { gymId, planSnapshotId: snapshotId, membershipPlanId });
   await allocateItemSchedules(tx, gymId, productSetId);
   await syncPlanSnapshot(tx, gymId, productSetId);
 }
