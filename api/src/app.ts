@@ -108,6 +108,7 @@ import { meProgressRouter } from './api/me-progress';
 import { meStandaloneExercisesRouter } from './api/me-standalone-exercises';
 import { meMusclesRouter } from './api/me-muscles';
 import { memberProgressRouter } from './api/member-progress';
+import { memberTrainingProgressRouter } from './api/member-training-progress';
 import { memberBookingsRouter } from './api/member-bookings';
 import { meProfileImageRouter } from './api/me-profile-image';
 import { meMembershipPlansRouter } from './api/me-membership-plans';
@@ -411,6 +412,8 @@ app.use('/training-plan-templates', requireAuth(), tenantContext, requireModuleA
 app.use('/training-plans',   requireAuth(), tenantContext, requireModuleAccess('TRAINING'), requireFeatureEnabled('training.training_plans'), gymTrainingPlansRouter);
 app.use('/members/:memberId/training-plans', requireAuth(), tenantContext, requireModuleAccess('TRAINING'), requireFeatureEnabled('training.training_plans'), trainingPlansRouter);
 app.use('/members/:memberId/member-training-plans', requireAuth(), tenantContext, requireModuleAccess('TRAINING'), requireFeatureEnabled('training.training_plans'), memberTrainingPlansRouter);
+// #3575: the Progress sub-tab of a Member's Training Plan section (read only).
+app.use('/members/:memberId/training-progress', requireAuth(), tenantContext, requireModuleAccess('TRAINING'), requireFeatureEnabled('training.training_plans'), memberTrainingProgressRouter);
 app.use('/members/:memberId/exercise-logs', requireAuth(), tenantContext, requireModuleAccess('TRAINING'), requireFeatureEnabled('training'), exerciseLogsRouter);
 app.use('/members/:memberId/progress', requireAuth(), tenantContext, requireModuleAccess('TRAINING'), requireFeatureEnabled('training'), memberProgressRouter);
 app.use('/members/:memberId/workout-block-logs', requireAuth(), tenantContext, requireModuleAccess('TRAINING'), requireFeatureEnabled('training'), workoutBlockLogsRouter);

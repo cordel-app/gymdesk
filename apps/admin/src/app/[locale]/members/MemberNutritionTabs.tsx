@@ -9,7 +9,7 @@ import React, { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Tabs } from '@/components/Tabs';
 import { DEFAULT_NUTRITION_SUBTAB, NUTRITION_SUBTABS, type NutritionSubtabId } from './memberTabs';
-import { MemberNutritionProgress } from './MemberNutritionProgress';
+import { MemberNutritionProgress } from './MemberComplianceProgress';
 
 export function MemberNutritionTabs({ memberId, plan }: { memberId: number | string; plan: React.ReactNode }) {
   const t = useTranslations('members');

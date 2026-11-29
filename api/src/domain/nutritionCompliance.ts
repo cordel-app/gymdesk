@@ -73,11 +73,11 @@ export const TREND_MONTHS = 3;
 /** The first day of each of the four weekly points of a month; the fourth runs to the month's end. */
 const WEEK_STARTS = [1, 8, 15, 22];
 
-function percentOf(completed: number, total: number): number | null {
+export function percentOf(completed: number, total: number): number | null {
   return total === 0 ? null : Math.round((completed / total) * 100);
 }
 
-function datesBetween(from: string, to: string): string[] {
+export function datesBetween(from: string, to: string): string[] {
   const out: string[] = [];
   for (let d = DateTime.fromISO(from, { zone: 'UTC' }); (d.toISODate() as string) <= to; d = d.plus({ days: 1 })) {
     out.push(d.toISODate() as string);

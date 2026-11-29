@@ -63,6 +63,7 @@ import { defaultPaymentMethodLabel, optionFor, type DefaultPaymentMethodView } f
 import { MemberImagePreview, memberImagePreviewSrc } from '@/components/MemberImageField';
 import type { MemberTabId } from './memberTabs';
 import { MemberNutritionTabs } from './MemberNutritionTabs';
+import { MemberTrainingTabs } from './MemberTrainingTabs';
 import { MemberProfessionalServices } from './MemberProfessionalServices';
 import { NewTrainingPlanDialog } from '../training-plans/NewTrainingPlanDialog';
 import { PlanWorkoutTree, type Workout } from '../training-plans/PlanWorkoutTree';
@@ -883,7 +884,9 @@ export function MemberExpandedRow({
 
       {tab === 'training_plan' && (
         <>
-          {/* Training Plans */}
+          {/* #3575 — Training Plan | Progress; the plans' section below is the Training Plan sub-tab. */}
+          <MemberTrainingTabs memberId={memberId} plan={(
+          /* Training Plans */
           <Section label={t('members.section_training_plans')} divider={false}>
             {trainingPlans.length === 0 ? (
               <div>
@@ -938,6 +941,7 @@ export function MemberExpandedRow({
               </>
             )}
           </Section>
+          )} />
           <NewTrainingPlanDialog
             open={assignTrainingOpen}
             presetMember={{ id: memberId, name: member.name }}
