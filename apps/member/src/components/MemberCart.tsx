@@ -24,6 +24,9 @@ import { PreparingCartCard } from '@/components/PreparingCartCard';
 import { preparingCartContent } from '@/lib/preparingCart';
 import {
   EMPTY_STANDALONE_CART,
+  eventPaymentItems,
+  eventPaymentPath,
+  type MemberEventPayment,
   cartCommitAction,
   cartCounts,
   cartErrorKey,
@@ -119,6 +122,12 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout }: MemberC
   const [consentSubmitting, setConsentSubmitting] = useState(false);
   const [consentError, setConsentError] = useState<string | null>(null);
   const [consentCadence, setConsentCadence] = useState<{ interval: number | null; unit: string | null }>({ interval: null, unit: null });
+  // #3498 stage 2: Billing Events staff sent with Pay now, each its own card with Pay / Cancel.
+  const [eventPayments, setEventPayments] = useState<MemberEventPayment[]>([]);
+  const [consentEvent, setConsentEvent] = useState<MemberEventPayment | null>(null);
+  const [confirmEventCancel, setConfirmEventCancel] = useState<MemberEventPayment | null>(null);
+  const [eventBusy, setEventBusy] = useState(false);
+  const [eventError, setEventError] = useState<{ id: number; key: string } | null>(null);
 
   // A ref, so a host passing a fresh callback each render does not re-run the read.
   const pendingCheckoutRef = useRef(onPendingCheckout);
@@ -131,6 +140,7 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout }: MemberC
         awaiting_staff_setup: c?.awaiting_staff_setup === true,
       }))
       .catch(() => EMPTY_STANDALONE_CART);
+    const events = await apiFetch<MemberEventPayment[]>('/me/event-payments').catch(() => [] as MemberEventPayment[]);
     let v: MemberCartView | null = null;
     let expired = false;
     try {
@@ -158,6 +168,7 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout }: MemberC
       summary = await apiFetch<MemberSetReview>('/me/cart/summary').catch(() => null);
     }
     setStandalone(cart);
+    setEventPayments(Array.isArray(events) ? events : []);
     setStandaloneSeconds(standaloneSecondsLeft(cart, Date.now()));
     setView(v);
     pendingCheckoutRef.current?.(pendingCheckoutSetId(v, viewerId, cart));
@@ -192,7 +203,7 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout }: MemberC
   );
 
   const phase = cartPhase(view, viewerId, standalone);
-  if (phase == null) return null;
+  if (phase == null && eventPayments.length === 0) return null;
 
   const currencyOf = (c?: string | null) => c ?? 'EUR';
   const money = (a: number | null | undefined, c?: string | null) => (a == null ? null : formatPaymentAmount(a, currencyOf(c), gymFmt));
@@ -301,10 +312,13 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout }: MemberC
     }
   }
 
-  async function openConsent() {
+  async function openConsent(ev: MemberEventPayment | null = null) {
+    setConsentEvent(ev);
     setConsentChecked(false);
     setConsentError(null);
     setConsentOpen(true);
+    // An event payment is one charge of an amount already decided: no cadence to state.
+    if (ev) { setConsentCadence({ interval: null, unit: null }); return; }
     // The cadence the member is told is the plan awaiting payment's (#1081); none = a single payment.
     try {
       const m = await apiFetch<{ membership?: any; pending_membership?: any }>('/me/membership');
@@ -317,12 +331,30 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout }: MemberC
     setConsentSubmitting(true);
     setConsentError(null);
     try {
-      const result = await apiFetch<{ id: number; checkoutUrl: string }>('/me/payment-requests', { method: 'POST' });
+      const result = consentEvent
+        ? await apiFetch<{ id: number; checkoutUrl: string }>(eventPaymentPath(consentEvent, 'pay'), { method: 'POST' })
+        : await apiFetch<{ id: number; checkoutUrl: string }>('/me/payment-requests', { method: 'POST' });
       window.location.href = result.checkoutUrl;
     } catch (err: any) {
       setConsentError(err?.message?.toLowerCase().includes('too many') || err?.message?.includes('429')
         ? t('payment_consent.rate_limited') : (err?.message ?? t('common.error')));
       setConsentSubmitting(false);
+    }
+  }
+
+  async function cancelEventPayment() {
+    const ev = confirmEventCancel;
+    if (!ev || eventBusy) return;
+    setEventBusy(true);
+    setEventError(null);
+    try {
+      await apiFetch(eventPaymentPath(ev, 'cancel'), { method: 'POST' });
+    } catch (err: any) {
+      setEventError({ id: ev.billing_event_id, key: pendingCartCancelErrorKey(err?.message) });
+    } finally {
+      setEventBusy(false);
+      setConfirmEventCancel(null);
+      await changed();
     }
   }
 
@@ -412,10 +444,35 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout }: MemberC
     );
   }
 
+  const eventCards = eventPayments.map((ev) => (
+    <CartCard
+      key={`event-${ev.billing_event_id}`}
+      dataAttrs={{ 'data-cart-pending': true, 'data-cart-event-payment': true }}
+      headingKey="membership.cart_pending_heading"
+      counts={ev.name ?? ''}
+      total={ev.amount == null ? '—' : formatPaymentAmount(ev.amount, ev.currency ?? 'EUR', gymFmt)}
+      hintKeys={['membership.event_payment_hint']}
+      items={eventPaymentItems(ev).map((i) => ({ key: i.key, kind: i.kind, name: i.name, amount: money(i.amount, i.currency) }))}
+      actions={(
+        <>
+          <button type="button" style={{ ...primaryButtonStyle, ...cartBtn, ...(eventBusy ? busyStyle : null) }} disabled={eventBusy} onClick={() => openConsent(ev)}>
+            {t('membership.cart_pay')}
+          </button>
+          <button type="button" style={{ ...cartSecondaryButtonStyle, ...cartBtn }} disabled={eventBusy} onClick={() => setConfirmEventCancel(ev)}>
+            {t('membership.cart_cancel')}
+          </button>
+        </>
+      )}
+      footer={errorLine(eventError?.id === ev.billing_event_id ? eventError.key : null)}
+    />
+  ));
+
   const separate = separateStandaloneCart(view, viewerId, standalone) ? standaloneCard(true) : null;
   const { plans, products } = cartCounts(view, viewerId, standalone);
-  let main: JSX.Element;
-  if (phase === 'standalone') {
+  let main: JSX.Element | null;
+  if (phase == null) {
+    main = null;
+  } else if (phase === 'standalone') {
     main = standaloneCard(false);
   } else if (phase === 'awaiting_staff') {
     const due = cartSummary?.amount_due;
@@ -440,7 +497,7 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout }: MemberC
         hintKeys={['membership.cart_pending_hint']}
         summary={cartSummary ? <CartSummary review={cartSummary} /> : undefined}
         items={cardItems(cartItems(view, viewerId))}
-        actions={payCancel(openConsent, () => setConfirmPendingCancel(true), true)}
+        actions={payCancel(() => openConsent(), () => setConfirmPendingCancel(true), true)}
         footer={errorLine(commitError)}
       />
     );
@@ -465,7 +522,7 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout }: MemberC
     );
   }
 
-  const pendingAmount = cartPendingAmount(view);
+  const pendingAmount = consentEvent ? consentEvent.amount : cartPendingAmount(view);
   const consentAmount = pendingAmount != null ? pendingAmount.toFixed(2) : '';
   const recurring = consentCadence.interval != null && consentCadence.unit != null;
 
@@ -473,6 +530,27 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout }: MemberC
     <div data-cart>
       {main}
       {separate}
+      {eventCards}
+
+      {confirmEventCancel && (
+        <MemberDialog
+          labelledBy="event-payment-cancel-title"
+          title={t('membership.cart_pending_cancel_title')}
+          onClose={eventBusy ? () => {} : () => setConfirmEventCancel(null)}
+          actions={(
+            <>
+              <button type="button" style={dialogSecondary} onClick={() => setConfirmEventCancel(null)} disabled={eventBusy}>
+                {t('membership.cart_pending_cancel_keep')}
+              </button>
+              <button type="button" style={{ ...dialogPrimary, ...(eventBusy ? busyStyle : null) }} onClick={cancelEventPayment} disabled={eventBusy}>
+                {t('membership.cart_pending_cancel_confirm')}
+              </button>
+            </>
+          )}
+        >
+          <p style={modalBody}>{t('membership.event_payment_cancel_body')}</p>
+        </MemberDialog>
+      )}
 
       {confirmDiscard && (
         <MemberDialog

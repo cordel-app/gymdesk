@@ -11,6 +11,7 @@ import { bookingsRouter } from './api/bookings';
 import { userMembershipsRouter } from './api/user-memberships';
 import { productSetsRouter, meProductSetsRouter } from './api/product-sets-router';
 import { meCartRouter } from './api/me-cart';
+import { meEventPaymentsRouter } from './api/me-event-payments';
 import { mePurchaseHistoryRouter } from './api/me-purchase-history';
 import { mePaymentGatewayRouter } from './api/me-payment-gateway';
 import { meDefaultPaymentMethodRouter } from './api/me-default-payment-method';
@@ -361,6 +362,8 @@ app.use('/me/profile/image', requireAuth(), tenantContext, centerContext, meProf
 app.use('/me/membership-plans', requireAuth(), tenantContext, centerContext, meMembershipPlansRouter);
 // #2949 stage 4: the member's standalone cart purchases (no Product Set). Mounted BEFORE /me.
 app.use('/me/cart', requireAuth(), tenantContext, centerContext, meCartRouter);
+// #3498 stage 2: a Billing Event staff sent to the Members App to be paid.
+app.use('/me/event-payments', requireAuth(), tenantContext, centerContext, meEventPaymentsRouter);
 // #3443: the Members App's Purchases tab (the member's own purchases, read-only). Mounted BEFORE /me.
 app.use('/me/purchase-history', requireAuth(), tenantContext, centerContext, mePurchaseHistoryRouter);
 app.use('/me/payment-gateway-status', requireAuth(), tenantContext, centerContext, mePaymentGatewayRouter);

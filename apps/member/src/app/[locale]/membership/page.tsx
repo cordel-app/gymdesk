@@ -129,7 +129,7 @@ import {
   productPackageNote,
   productPriceText,
   productTaxNoteKey,
-  isMembershipFeeRequest,
+  isFeePromptRequest,
   promotionBenefitNote,
   promotionDurationNote,
   purchaseErrorKey,
@@ -286,6 +286,8 @@ interface PaymentRequest {
    */
   source: string;
   status: 'pending' | 'completed' | 'failed' | 'expired' | 'cancelled';
+  /** #3498 stage 2: a request on an event staff sent with Pay now — the cart card's, not this prompt's. */
+  event_payment?: boolean | number | null;
   billing_interval: number | null;
   billing_unit: 'day' | 'week' | 'month' | 'year' | null;
   created_at: string;
@@ -740,7 +742,7 @@ export default function MembershipPage() {
   }
 
   const pendingRequest = paymentRequests
-    .find(r => r.status === 'pending' && isMembershipFeeRequest(r.source)) ?? null;
+    .find(r => r.status === 'pending' && isFeePromptRequest(r)) ?? null;
   const showStartPayment = !pendingRequest
     && membership?.status === 'active'
     && membership?.membership_fee != null

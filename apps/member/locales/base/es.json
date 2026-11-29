@@ -654,6 +654,8 @@
     "cart_error_one_per_member": "Ya tienes este producto y solo se puede tener una vez.",
     "cart_pending_heading": "Tienes un pago pendiente",
     "cart_pending_hint": "El pago de esta compra ya se ha iniciado. Paga para completarla o cancela la compra entera.",
+    "event_payment_hint": "Tu gimnasio te ha pedido que pagues este cargo. Paga para completarlo o cancela la solicitud.",
+    "event_payment_cancel_body": "Se cancelará la solicitud de pago y no se cobrará nada ahora. El importe sigue pendiente con tu gimnasio, que puede volver a solicitártelo.",
     "cart_staff_heading": "Tu gimnasio está preparando un cambio",
     "cart_staff_editing": "Tu gimnasio está editando este carrito en este momento.",
     "cart_staff_hint": "Tu gimnasio todavía lo está preparando. Podrás pagarlo aquí cuando tu gimnasio lo ponga a tu disposición.",

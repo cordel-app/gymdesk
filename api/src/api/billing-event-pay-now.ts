@@ -270,9 +270,21 @@ export interface PayNowCheckoutResult {
  * may still settle refuses. The provider is called outside the lock, and the
  * insert re-checks under it, so two concurrent submissions leave one link.
  */
+export interface PayNowMembersAppOptions {
+  /**
+   * #3498 stage 2: the member paying from the Members App, never named by the
+   * request. The event is refused (404) unless that member is its payer, the
+   * attempt is the member's own (`source = 'customer'`, consent stamped) and
+   * the link is localised from their request.
+   */
+  payerMemberId?: number;
+  requestLocale?: string | null;
+}
+
 export async function payNowMembersApp(
-  gymId: string, billingEventId: number, actor: string | null,
+  gymId: string, billingEventId: number, actor: string | null, opts: PayNowMembersAppOptions = {},
 ): Promise<{ failure: PayNowFailure } | { result: PayNowCheckoutResult }> {
+  const byMember = opts.payerMemberId != null;
   // Phase 1 — decide (reuse, or go to the provider).
   const decided = await db.transaction(async (tx) => {
     await tx.query('SELECT id FROM billing_events WHERE id = ? AND gym_id = ? FOR UPDATE', [billingEventId, gymId]);
@@ -292,10 +304,22 @@ export async function payNowMembersApp(
   if ('failure' in decided && decided.failure) return { failure: decided.failure };
   const ev = (decided as any).ev as PayNowContext;
   const payer = await resolvePayerFor(db, gymId, ev.member_id);
+  if (byMember && payer.payerMemberId !== opts.payerMemberId) {
+    return { failure: { status: 404, error: 'Billing event not found' } };
+  }
+  const linkFor = (pageToken: string) => payerCheckoutUrl({
+    gymId, memberId: payer.payerMemberId, pageToken, requestLocale: byMember ? opts.requestLocale ?? null : undefined,
+  });
   if ((decided as any).reuse) {
     const r = (decided as any).reuse as { id: number; pageToken: string };
-    return { result: { billing_event_id: ev.id, payment_request_id: r.id, reused: true,
-      checkoutUrl: await payerCheckoutUrl({ gymId, memberId: payer.payerMemberId, pageToken: r.pageToken }) } };
+    if (byMember) {
+      // Opening the link from the Members App is the member's consent to this charge.
+      await db.query(
+        `UPDATE payment_requests SET consent_given_at = COALESCE(consent_given_at, UTC_TIMESTAMP()),
+                modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id = ?`,
+        [actor, r.id, gymId]);
+    }
+    return { result: { billing_event_id: ev.id, payment_request_id: r.id, reused: true, checkoutUrl: await linkFor(r.pageToken) } };
   }
 
   // Phase 2 — the hosted checkout (no money moves until the member pays).
@@ -322,8 +346,7 @@ export async function payNowMembersApp(
     const reuse = reusableCheckout(pendingView(attempts), new Date());
     if (reuse) {
       // Another submission raised a link meanwhile: that one is the link.
-      return { result: { billing_event_id: ev.id, payment_request_id: reuse.id, reused: true,
-        checkoutUrl: await payerCheckoutUrl({ gymId, memberId: payer.payerMemberId, pageToken: reuse.pageToken! }) } };
+      return { result: { billing_event_id: ev.id, payment_request_id: reuse.id, reused: true, checkoutUrl: await linkFor(reuse.pageToken!) } };
     }
     const lapsed = unopenedPendingAttempts(pendingView(attempts), new Date(), { includeLive: false });
     const guard = chargeGuard(guardView(attempts, lapsed));
@@ -338,13 +361,13 @@ export async function payNowMembersApp(
       `INSERT INTO payment_requests
          (gym_id, anchor_plan_snapshot_id, member_id, payer_member_id, amount, currency, charge_type_id, billing_event_id,
           status, provider, provider_order, provider_ref, page_token, page_token_expires,
-          created_by, source, attempt)
-       VALUES (?, ${ANCHOR_PLAN_SNAPSHOT_VALUE_SQL}, ?, ?, ?, 'EUR', ?, ?, 'pending', 'monei', ?, ?, ?, ?, ?, 'admin', ?)`,
+          created_by, source, attempt, consent_given_at)
+       VALUES (?, ${ANCHOR_PLAN_SNAPSHOT_VALUE_SQL}, ?, ?, ?, 'EUR', ?, ?, 'pending', 'monei', ?, ?, ?, ?, ?, ?, ?,
+               ${byMember ? 'UTC_TIMESTAMP()' : 'NULL'})`,
       [gymId, ev.user_membership_id, gymId, ev.member_id, payer.payerMemberId, amount.toFixed(2), await chargeTypeIdFor(ev), ev.id,
-        orderId, created.providerOrderId, pageToken, pageTokenExpires, actor, attempt],
+        orderId, created.providerOrderId, pageToken, pageTokenExpires, actor, byMember ? 'customer' : 'admin', attempt],
     );
     await recordPaymentAttempt(tx, insertId);
-    return { result: { billing_event_id: ev.id, payment_request_id: Number(insertId), reused: false,
-      checkoutUrl: await payerCheckoutUrl({ gymId, memberId: payer.payerMemberId, pageToken }) } };
+    return { result: { billing_event_id: ev.id, payment_request_id: Number(insertId), reused: false, checkoutUrl: await linkFor(pageToken) } };
   });
 }

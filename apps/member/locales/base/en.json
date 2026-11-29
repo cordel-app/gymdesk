@@ -654,6 +654,8 @@
     "cart_error_one_per_member": "You already have this product, and it can only be held once.",
     "cart_pending_heading": "You have a pending payment",
     "cart_pending_hint": "Payment has started for this purchase. Pay to complete it, or cancel the whole purchase.",
+    "event_payment_hint": "Your gym has asked you to pay this charge. Pay to complete it, or cancel the request.",
+    "event_payment_cancel_body": "The payment request will be cancelled and nothing will be charged now. The amount is still owed to your gym, which may ask you for it again.",
     "cart_staff_heading": "Your gym is preparing a change",
     "cart_staff_editing": "Your gym is currently editing this cart.",
     "cart_staff_hint": "Your gym is still setting this up. You will be able to pay for it here once your gym makes it available.",

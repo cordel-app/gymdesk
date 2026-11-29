@@ -654,6 +654,8 @@
     "cart_error_one_per_member": "Ja tens aquest producte i només se’n pot tenir un.",
     "cart_pending_heading": "Tens un pagament pendent",
     "cart_pending_hint": "El pagament d'aquesta compra ja s'ha iniciat. Paga per completar-la o cancel·la la compra sencera.",
+    "event_payment_hint": "El teu gimnàs t'ha demanat que paguis aquest càrrec. Paga per completar-lo o cancel·la la sol·licitud.",
+    "event_payment_cancel_body": "Es cancel·larà la sol·licitud de pagament i no es cobrarà res ara. L'import continua pendent amb el teu gimnàs, que te'l pot tornar a demanar.",
     "cart_staff_heading": "El teu gimnàs està preparant un canvi",
     "cart_staff_editing": "El teu gimnàs està editant aquest carret ara mateix.",
     "cart_staff_hint": "El teu gimnàs encara ho està preparant. Podràs pagar-ho aquí quan el teu gimnàs ho posi a la teva disposició.",
