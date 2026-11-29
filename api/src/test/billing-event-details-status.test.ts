@@ -25,8 +25,8 @@ beforeAll(async () => {
     return d.productSet.id;
   });
   const { insertId } = await db.query(
-    `INSERT INTO billing_events (gym_id, member_id, product_set_id, event_type, amount, billing_date, is_scheduled, created_by)
-     VALUES (?, ?, ?, 'recurring_payment', 30.00, ?, 1, 'System')`,
+    `INSERT INTO billing_events (gym_id, member_id, product_set_id, event_type, amount, source, billing_date, is_scheduled, created_by)
+     VALUES (?, ?, ?, 'recurring_payment', 30.00, 'system', ?, 1, 'System')`,
     [gymId, memberId, setId, TOMORROW]);
   eventId = insertId;
 });
