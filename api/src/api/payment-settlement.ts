@@ -13,6 +13,7 @@ import { activeProductSetIdForMember, productSetIdForAssignment } from './produc
 import { activateWithEvents } from './product-set-configuration';
 import { closeAsPaid } from './billing-event-pay-now';
 import { cancelProductPurchase, completeProductPurchase } from './me-products';
+import { billingAuditState, recordPaymentOutcomeAudit } from './billing-event-audit';
 
 /**
  * #2087: the one place a provider's answer about a payment becomes our rows.
@@ -79,14 +80,24 @@ async function closeSiblingAttempts(
   gymId: string,
   billingEventId: number | null,
   completedRequestId: number,
+  via: SettleVia,
 ): Promise<void> {
   if (billingEventId == null) return;
+  // #3571: each sibling closed is its own outcome entry.
+  const { rows: siblings } = await tx.query<{ id: number }>(
+    `SELECT id FROM payment_requests
+      WHERE gym_id = ? AND billing_event_id = ? AND id <> ? AND status = 'pending' FOR UPDATE`,
+    [gymId, billingEventId, completedRequestId]);
+  const before = await Promise.all(siblings.map((r) => billingAuditState(tx, Number(r.id))));
   await tx.query(
     `UPDATE payment_requests
      SET status = 'expired', page_token = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ?
      WHERE gym_id = ? AND billing_event_id = ? AND id <> ? AND status = 'pending'`,
     [SYSTEM_ACTOR, gymId, billingEventId, completedRequestId],
   );
+  for (let i = 0; i < siblings.length; i += 1) {
+    await recordPaymentOutcomeAudit(tx, Number(siblings[i].id), before[i], via);
+  }
 }
 
 /** #2123: the card belongs to whoever pays — the Family Owner for a family obligation. */
@@ -182,6 +193,14 @@ async function settleInTransaction(
     // refund.
     const eventCancelled = await isEventCancelled(tx, pr.gym_id, pr.billing_event_id);
 
+    // #3571: the outcome is audited in this transaction, only on a branch that
+    // settles — a payload delivered again returned above and records nothing.
+    const auditBefore = await billingAuditState(tx, pr.id);
+    const settled = async (status: 'completed' | 'failed' | 'expired'): Promise<SettleOutcome> => {
+      await recordPaymentOutcomeAudit(tx, pr.id, auditBefore, via);
+      return { kind: 'settled', status };
+    };
+
     if (payload.status === 'completed' && pr.source === CARD_UPDATE_SOURCE) {
       // #788: a card replacement is a zero-amount verification, not a payment.
       // It settles no cycle, so it writes no Billing Event and clears none of
@@ -204,7 +223,7 @@ async function settleInTransaction(
       }
 
       log.info({ ...ctx, paymentRequestId: pr.id }, 'Payment settlement: card updated');
-      return { kind: 'settled', status: 'completed' };
+      return settled('completed');
     }
 
     if (payload.status === 'completed' && pr.source === PRODUCT_PURCHASE_SOURCE) {
@@ -235,11 +254,11 @@ async function settleInTransaction(
         );
       }
 
-      await closeSiblingAttempts(tx, pr.gym_id, pr.billing_event_id, pr.id);
+      await closeSiblingAttempts(tx, pr.gym_id, pr.billing_event_id, pr.id, via);
       if (eventCancelled) {
         log.warn({ ...ctx, paymentRequestId: pr.id, billingEventId: pr.billing_event_id },
           'Payment settlement: payment collected on a cancelled billing event; purchase not completed, review for refund');
-        return { kind: 'settled', status: 'completed' };
+        return settled('completed');
       }
       const completed = await completeProductPurchase(tx, pr.gym_id, pr.id);
       if (completed === 0) {
@@ -250,7 +269,7 @@ async function settleInTransaction(
       }
 
       log.info({ ...ctx, paymentRequestId: pr.id }, 'Payment settlement: product purchase completed');
-      return { kind: 'settled', status: 'completed' };
+      return settled('completed');
     }
 
     if (payload.status === 'completed') {
@@ -265,7 +284,7 @@ async function settleInTransaction(
          WHERE id = ?`,
         [payload.providerRef, normaliseProviderStatus(payload.providerStatus ?? null), SYSTEM_ACTOR, pr.id],
       );
-      await closeSiblingAttempts(tx, pr.gym_id, pr.billing_event_id, pr.id);
+      await closeSiblingAttempts(tx, pr.gym_id, pr.billing_event_id, pr.id, via);
 
       if (payload.paymentToken && payload.sequenceId) {
         await storeCard(tx, pr, payload);
@@ -274,7 +293,7 @@ async function settleInTransaction(
       if (eventCancelled) {
         log.warn({ ...ctx, paymentRequestId: pr.id, billingEventId: pr.billing_event_id },
           'Payment settlement: payment collected on a cancelled billing event; nothing activated, review for refund');
-        return { kind: 'settled', status: 'completed' };
+        return settled('completed');
       }
 
       // #1108 stage 2: a first payment on a Pending Payment row activates it,
@@ -347,7 +366,7 @@ async function settleInTransaction(
       }
 
       log.info({ ...ctx, paymentRequestId: pr.id }, 'Payment settlement: completed');
-      return { kind: 'settled', status: 'completed' };
+      return settled('completed');
     }
 
     if (payload.status === 'failed' || payload.status === 'expired') {
@@ -364,7 +383,7 @@ async function settleInTransaction(
         await cancelProductPurchase(tx, pr.gym_id, pr.id);
       }
       log.info({ ...ctx, status: payload.status }, 'Payment settlement: terminal non-success status');
-      return { kind: 'settled', status: payload.status };
+      return settled(payload.status);
     }
 
     // 'pending' is intermediate (MONEI's AUTHORIZED/PENDING/PROCESSING). The

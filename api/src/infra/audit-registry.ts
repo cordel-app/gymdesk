@@ -9,6 +9,8 @@ export const AUDIT_ACTIONS: string[] = [
   'impersonation_started', 'impersonation_ended',
   // #640: manual financial interventions on a Billing Event.
   'retry_payment', 'manual_payment',
+  // #3571: a Billing Event's payment history (api/billing-event-audit.ts).
+  'payment_attempt_created', 'payment_outcome_changed', 'refund_created', 'refund_outcome_changed',
   // Written by recordAudit() across the API but missing from the filter list.
   'activate', 'deactivate', 'approve', 'reject', 'restore', 'duplicate', 'clone',
   'close', 'complete', 'waive', 'extend_expiration', 'issue_receipt', 'refund_credit',

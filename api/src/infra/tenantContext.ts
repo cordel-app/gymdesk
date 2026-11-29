@@ -13,6 +13,8 @@ import { AppRole, AppModule, canAccess, canAccessFeature, canWrite, canWriteFeat
 import { isAllowedWhileRevoked, isMemberAccessRevoked, memberAccessRevokedBody } from '../domain/memberAccessRevocation';
 import { purchaseChannelForPath } from '../domain/purchaseChannel';
 import { runInRequestChannel } from './requestChannel';
+import { sourceForRole } from './audit';
+import { resolveRequestActor } from '../domain/auditActor';
 import { getRequestLocale } from './locale';
 
 /** Gym-scoped role stored in gym_memberships.role. */
@@ -68,7 +70,12 @@ declare global {
 export async function tenantContext(req: Request, res: Response, next: NextFunction) {
   const channel = purchaseChannelForPath(req.originalUrl);
   return resolveTenantContext(req, res, (err?: unknown) => (
-    err ? next(err) : runInRequestChannel(channel, () => next(), getRequestLocale(req))
+    err ? next(err) : runInRequestChannel(channel, () => next(), getRequestLocale(req), req.tenantCtx ? {
+      // #3571: the actor the Billing Event audit trail records for this request.
+      userId: req.tenantCtx.userId ?? null,
+      name: resolveRequestActor(req.tenantCtx),
+      source: sourceForRole(req.tenantCtx.role),
+    } : null)
   ));
 }
 
