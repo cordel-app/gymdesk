@@ -10,6 +10,8 @@ import {
   formControlStyle, formErrorStyle, formFieldLabelStyle, formHelpTextStyle, inlineActionsRowStyle,
   secondaryBtnSmall,
 } from '@/components/formChrome';
+import { CommunicationIconPicker } from '@/components/CommunicationIconPicker';
+import type { CommunicationIconId } from '@/components/communicationIcons';
 import { useFeatureFlags } from '@/context/FeatureFlagsContext';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
@@ -216,6 +218,7 @@ export function ClassSessionDetailPanel({
   const [showCommunication, setShowCommunication] = useState(false);
   const [commTitle, setCommTitle] = useState('');
   const [commMessage, setCommMessage] = useState('');
+  const [commIcon, setCommIcon] = useState<CommunicationIconId | null>(null);
   const [sendingComm, setSendingComm] = useState(false);
   const [commError, setCommError] = useState<string | null>(null);
 
@@ -659,12 +662,13 @@ export function ClassSessionDetailPanel({
     try {
       const res = await apiFetch<{ recipients: number }>(`/class-sessions/${sessionId}/communications`, {
         method: 'POST',
-        body: JSON.stringify({ title: commTitle, message: commMessage }),
+        body: JSON.stringify({ title: commTitle, message: commMessage, icon: commIcon }),
       });
       toast(res.recipients > 0 ? t('communication_sent', { count: res.recipients }) : t('communication_none'), 'success');
       setShowCommunication(false);
       setCommTitle('');
       setCommMessage('');
+      setCommIcon(null);
     } catch (err: any) {
       setCommError(err?.message ?? t('communication_error'));
     } finally {
@@ -729,13 +733,16 @@ export function ClassSessionDetailPanel({
                   <div style={{ fontSize: 13, fontWeight: 600 }}>{t('communication_title')}</div>
                   <div style={{ fontSize: 12, color: '#6b7280' }}>{t('communication_hint')}</div>
                   <label style={formFieldLabelStyle} htmlFor="comm-title">{t('communication_title_label')}</label>
-                  <input
-                    id="comm-title"
-                    value={commTitle}
-                    maxLength={120}
-                    onChange={(e) => setCommTitle(e.target.value)}
-                    style={formControlStyle}
-                  />
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <CommunicationIconPicker value={commIcon} onChange={setCommIcon} disabled={sendingComm} />
+                    <input
+                      id="comm-title"
+                      value={commTitle}
+                      maxLength={120}
+                      onChange={(e) => setCommTitle(e.target.value)}
+                      style={formControlStyle}
+                    />
+                  </div>
                   <label style={formFieldLabelStyle} htmlFor="comm-message">{t('communication_message_label')}</label>
                   <textarea
                     id="comm-message"

@@ -6,6 +6,8 @@ import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
 import { CrudModal } from '@/components/CrudModal';
 import { formFieldLabelStyle, formControlStyle } from '@/components/formChrome';
+import { CommunicationIconPicker } from '@/components/CommunicationIconPicker';
+import type { CommunicationIconId } from '@/components/communicationIcons';
 
 // Mirrors `COMMUNICATION_TITLE_MAX` / `COMMUNICATION_MESSAGE_MAX` in
 // api/src/domain/staffCommunication.ts; the API enforces them again.
@@ -29,6 +31,7 @@ export function MemberCommunicationModal({ memberId, memberName, onClose, onSent
   const { toast } = useToast();
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
+  const [icon, setIcon] = useState<CommunicationIconId | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,7 +46,7 @@ export function MemberCommunicationModal({ memberId, memberName, onClose, onSent
     try {
       await apiFetch(`/members/${memberId}/communications`, {
         method: 'POST',
-        body: JSON.stringify({ title: cleanTitle, message: cleanMessage }),
+        body: JSON.stringify({ title: cleanTitle, message: cleanMessage, icon }),
       });
       toast(t('communication_sent', { name: memberName }), 'success');
       onSent?.();
@@ -67,13 +70,16 @@ export function MemberCommunicationModal({ memberId, memberName, onClose, onSent
     >
       <p style={{ margin: '0 0 12px', fontSize: 13, color: '#6b7280' }}>{t('communication_hint')}</p>
       <label style={formFieldLabelStyle} htmlFor="member-comm-title">{t('communication_title_label')}</label>
-      <input
-        id="member-comm-title"
-        value={title}
-        maxLength={TITLE_MAX}
-        onChange={(e) => setTitle(e.target.value)}
-        style={{ ...formControlStyle, marginBottom: 12 }}
-      />
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12 }}>
+        <CommunicationIconPicker value={icon} onChange={setIcon} disabled={sending} />
+        <input
+          id="member-comm-title"
+          value={title}
+          maxLength={TITLE_MAX}
+          onChange={(e) => setTitle(e.target.value)}
+          style={formControlStyle}
+        />
+      </div>
       <label style={formFieldLabelStyle} htmlFor="member-comm-message">{t('communication_message_label')}</label>
       <textarea
         id="member-comm-message"

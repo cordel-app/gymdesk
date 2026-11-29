@@ -14,7 +14,7 @@ import { canWriteFeature, canAccessFeature } from '../infra/permissions';
 describe('parseCommunicationInput', () => {
   it('trims and accepts a valid body', () => {
     expect(parseCommunicationInput({ title: '  Hi ', message: ' Room changed ' }))
-      .toEqual({ ok: true, title: 'Hi', message: 'Room changed' });
+      .toEqual({ ok: true, title: 'Hi', message: 'Room changed', icon: null });
   });
   it('rejects missing, blank and non-string values', () => {
     expect(parseCommunicationInput(undefined).ok).toBe(false);

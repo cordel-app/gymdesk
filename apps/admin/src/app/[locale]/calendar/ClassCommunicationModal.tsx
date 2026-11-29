@@ -6,6 +6,8 @@ import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
 import { CrudModal } from '@/components/CrudModal';
 import { formFieldLabelStyle, formControlStyle } from '@/components/formChrome';
+import { CommunicationIconPicker } from '@/components/CommunicationIconPicker';
+import type { CommunicationIconId } from '@/components/communicationIcons';
 
 // Mirrors COMMUNICATION_TITLE_MAX / COMMUNICATION_MESSAGE_MAX (api/src/domain/staffCommunication.ts).
 const TITLE_MAX = 120;
@@ -29,6 +31,7 @@ export function ClassCommunicationModal({ sessionId, sessionName, onClose, onSen
   const { toast } = useToast();
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
+  const [icon, setIcon] = useState<CommunicationIconId | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -40,7 +43,7 @@ export function ClassCommunicationModal({ sessionId, sessionName, onClose, onSen
     try {
       const res = await apiFetch<{ recipients: number }>(`/class-sessions/${sessionId}/communications`, {
         method: 'POST',
-        body: JSON.stringify({ title: title.trim(), message: message.trim() }),
+        body: JSON.stringify({ title: title.trim(), message: message.trim(), icon }),
       });
       toast(res.recipients > 0 ? t('communication_sent', { count: res.recipients }) : t('communication_none'), 'success');
       onSent?.();
@@ -64,7 +67,10 @@ export function ClassCommunicationModal({ sessionId, sessionName, onClose, onSen
     >
       <p style={{ margin: '0 0 12px', fontSize: 13, color: '#6b7280' }}>{t('communication_hint')}</p>
       <label style={formFieldLabelStyle} htmlFor="class-comm-title">{t('communication_title_label')}</label>
-      <input id="class-comm-title" value={title} maxLength={TITLE_MAX} onChange={(e) => setTitle(e.target.value)} style={{ ...formControlStyle, marginBottom: 12 }} />
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12 }}>
+        <CommunicationIconPicker value={icon} onChange={setIcon} disabled={sending} />
+        <input id="class-comm-title" value={title} maxLength={TITLE_MAX} onChange={(e) => setTitle(e.target.value)} style={formControlStyle} />
+      </div>
       <label style={formFieldLabelStyle} htmlFor="class-comm-message">{t('communication_message_label')}</label>
       <textarea id="class-comm-message" value={message} maxLength={MESSAGE_MAX} rows={5} onChange={(e) => setMessage(e.target.value)} style={{ ...formControlStyle, resize: 'vertical' }} />
     </CrudModal>
