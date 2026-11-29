@@ -13,6 +13,7 @@ import { NutritionFoodCarousel } from '@/components/NutritionFoodCarousel';
 import { NutritionItemRow, nutritionItemGridStyle } from '@/components/NutritionItemRow';
 import { MealThumbnail } from '@/components/MealThumbnail';
 import { NutritionPlanHeader } from '@/components/NutritionPlanHeader';
+import { ExpandableNotes } from '@/components/ExpandableNotes';
 import type { MealImageFields } from '@/lib/mealThumbnail';
 import { TrainingSummaryCards } from '@/components/TrainingSummaryCards';
 import { TrainingStatusLegend, DAY_STATUS_COLOR } from '@/components/TrainingStatusLegend';
@@ -345,10 +346,17 @@ export default function NutritionPage() {
                       <div style={styles.mealHead}>
                         {/* #3404: the meal's Base Meal picture, a fixed circle left of its name. */}
                         <MealThumbnail meal={meal} title={title.title} />
-                        <h3 style={styles.mealName}>
-                          {title.title}
-                          {title.suffix && <span style={styles.mealType}> · {title.suffix}</span>}
-                        </h3>
+                        {/* #3564: the meal's own notes sit right under its name, on the
+                            page background and outside the foods' card, clamped to two
+                            lines; tapping the text expands and collapses it. */}
+                        <div style={styles.mealTitleCol}>
+                          <h3 style={styles.mealName}>
+                            {title.title}
+                            {title.suffix && <span style={styles.mealType}> · {title.suffix}</span>}
+                          </h3>
+                          <ExpandableNotes notes={meal.notes} style={styles.mealNotes}
+                            expandLabel={t('nutrition.plan_notes_expand')} collapseLabel={t('nutrition.plan_notes_collapse')} />
+                        </div>
                         {/* #3546: the status and the completion actions are one group that
                             stays beside the name while it fits and otherwise wraps onto a row
                             of its own under it, aligned right — the name is never squeezed. */}
@@ -373,13 +381,12 @@ export default function NutritionPage() {
                         </div>
                         )}
                       </div>
-                      {(meal.items.length > 0 || meal.notes) && (
+                      {meal.items.length > 0 && (
                       <div style={styles.mealCard}>
                         {/* #722: the meal's foods are swipeable image cards, one
                             carousel per meal — the items of a meal are the
                             alternatives the member chooses between. */}
                         <NutritionFoodCarousel items={meal.items} label={title.title} />
-                        {meal.notes && <p style={{ ...styles.mealNotes, ...(meal.items.length === 0 ? { marginTop: 0 } : {}) }}>{meal.notes}</p>}
                       </div>
                       )}
                     </div>
@@ -464,9 +471,10 @@ const styles: Record<string, React.CSSProperties> = {
   statusBtn:  { background: 'none', border: 'none', padding: 6, cursor: 'pointer', display: 'flex' },
   statusDot:  { width: 12, height: 12, borderRadius: '50%', display: 'block' },
   srOnly:     { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' },
-  mealName:   { margin: 0, flex: '1 1 9rem', minWidth: 0, fontSize: 22, fontWeight: 700, lineHeight: 1.2, color: memberTheme.title2, fontFamily: memberTheme.title2Font, overflowWrap: 'anywhere' },
+  mealTitleCol: { flex: '1 1 9rem', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 },
+  mealName:   { margin: 0, minWidth: 0, fontSize: 22, fontWeight: 700, lineHeight: 1.2, color: memberTheme.title2, fontFamily: memberTheme.title2Font, overflowWrap: 'anywhere' },
   mealType:   { fontSize: 14, fontWeight: 500, color: memberTheme.textMuted, textTransform: 'none' },
-  mealNotes:  { margin: '8px 0 0', fontSize: 12, color: memberTheme.textMuted, fontStyle: 'italic' },
+  mealNotes:  { fontSize: 13, lineHeight: 1.45, color: memberTheme.textMuted, fontStyle: 'italic' },
   sectionEmpty: { color: memberTheme.textMuted, fontSize: 13, margin: '14px 0' },
   emptyCard:  { ...sectionCardStyle, padding: '40px 24px', textAlign: 'center' },
   hint:       { color: memberTheme.textMuted, fontSize: 14, textAlign: 'center', margin: '20px 0' },

@@ -8,6 +8,7 @@ import { join } from 'path';
 const SRC = join(__dirname, '..');
 const page = readFileSync(join(SRC, 'app', '[locale]', 'nutrition', 'page.tsx'), 'utf-8');
 const header = readFileSync(join(SRC, 'components', 'NutritionPlanHeader.tsx'), 'utf-8');
+const notes = readFileSync(join(SRC, 'components', 'ExpandableNotes.tsx'), 'utf-8');
 
 describe('My Nutrition layout (#3491)', () => {
   it('orders the sections as the design does', () => {
@@ -36,9 +37,10 @@ describe('My Nutrition layout (#3491)', () => {
   });
 
   it('clamps notes to two lines and toggles them with a button, rendering nothing without notes', () => {
-    expect(header).toContain('WebkitLineClamp: 2');
-    expect(header).toContain('aria-expanded={expanded}');
-    expect(header).toMatch(/\{text && \(/);
+    expect(header).toContain('<ExpandableNotes notes={notes}');
+    expect(notes).toContain('WebkitLineClamp: 2');
+    expect(notes).toContain('aria-expanded={expanded}');
+    expect(notes).toContain('if (!text) return null;');
   });
 
   it('has its labels in every locale', () => {
@@ -48,5 +50,39 @@ describe('My Nutrition layout (#3491)', () => {
         expect(msgs.nutrition[k], `${loc} ${k}`).toBeTruthy();
       }
     }
+  });
+});
+
+// #3564 — each meal's own notes sit under the meal's name, in the meal header on
+// the page background, through the same two-line clamp; the foods' grey card
+// holds the carousel alone and is not rendered for a meal with no foods.
+describe('My Nutrition meal notes (#3564)', () => {
+  const mealBlock = page.slice(page.indexOf('<div style={styles.mealHead}>'), page.indexOf("t('nutrition.goals')"));
+
+  it('renders the notes right under the meal name, inside the header', () => {
+    const name = mealBlock.indexOf('<h3 style={styles.mealName}>');
+    const meal = mealBlock.indexOf('<ExpandableNotes notes={meal.notes}');
+    const card = mealBlock.indexOf('<div style={styles.mealCard}>');
+    expect(name).toBeGreaterThan(-1);
+    expect(meal).toBeGreaterThan(name);
+    expect(card).toBeGreaterThan(meal);
+  });
+
+  it('no longer renders the notes inside the foods card', () => {
+    const card = mealBlock.slice(mealBlock.indexOf('<div style={styles.mealCard}>'));
+    expect(card).not.toContain('meal.notes');
+    expect(page).toContain('{meal.items.length > 0 && (');
+  });
+
+  it('gives the notes no background, border or card of their own', () => {
+    const style = page.match(/mealNotes:\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(style).toBeTruthy();
+    expect(style).not.toMatch(/background|border|padding/);
+  });
+
+  it('expands from the text itself, with no separate button, and only when clamped', () => {
+    expect(notes).toMatch(/overflows \|\| expanded \?/);
+    expect(notes).toContain("whiteSpace: 'pre-wrap'");
+    expect(notes).toContain('ResizeObserver');
   });
 });
