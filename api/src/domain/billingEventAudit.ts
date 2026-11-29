@@ -112,7 +112,9 @@ export type BillingEventAuditAction = 'billing_event_created' | 'billing_event_s
 
 /** Why a Billing Event's status moved, when the writer says so. */
 export type BillingEventChangeReason =
-  | 'cancelled' | 'expired' | 'checkout_cancelled' | 'overdue_marked' | 'attempt_started' | 'waived';
+  | 'cancelled' | 'expired' | 'checkout_cancelled' | 'overdue_marked' | 'attempt_started' | 'waived'
+  /** #3597: an Automated payer holding no stored card; the due event is marked Failed. */
+  | 'no_payment_token';
 
 /**
  * A Billing Event's own state: its status as `ledgerEventStatus()` reads it for

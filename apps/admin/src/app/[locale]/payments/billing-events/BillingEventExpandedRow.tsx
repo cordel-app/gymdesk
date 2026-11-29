@@ -114,9 +114,11 @@ export function fmtAmount(amount: string | null) {
 
 // ── Status badge ──────────────────────────────────────────────────────────────
 
-const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
+export const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
   paid:      { bg: '#dcfce7', text: '#166534' },
   failed:    { bg: '#fee2e2', text: '#991b1b' },
+  // #3603: an Overdue event (#3566) wears the Failed red; display only.
+  overdue:   { bg: '#fee2e2', text: '#991b1b' },
   pending:   { bg: '#ffedd5', text: '#9a3412' },
   scheduled: { bg: '#fef9c3', text: '#92400e' },
   recorded:  { bg: '#e0f2fe', text: '#075985' },

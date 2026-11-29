@@ -174,7 +174,9 @@ billingRouter.post('/run', async (req: Request, res: Response) => {
       req.log.error({ err: (err as Error).message }, 'billing/run: paid document reconciliation failed');
     }
 
-    await finishRun(BILLING_RUN_LOG, claim.runId, 'completed', { processed, succeeded, failed, waived });
+    // #3597: `skipped` is what lets the Job Runs page report every status transition
+    // (Overdue, Failed, paid, waived) as updated (`jobRunMetrics()`).
+    await finishRun(BILLING_RUN_LOG, claim.runId, 'completed', { processed, succeeded, failed, waived, skipped: s.skipped });
 
     req.log.info(
       { processed, succeeded, failed, waived, paused, receiptsIssued, invoices, paidDocuments, scheduledEvents },
@@ -183,6 +185,7 @@ billingRouter.post('/run', async (req: Request, res: Response) => {
     res.json({
       processed, succeeded, failed, waived, paused,
       overdue: s.overdue,
+      skipped: s.skipped,
       receipts_issued: receiptsIssued,
       invoices_issued: invoices.issued,
       invoices_failed: invoices.failed,

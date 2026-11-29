@@ -95,7 +95,8 @@ describe('family payer in the nightly run', () => {
     await executeDueScheduledEvents({ today: TODAY });
     expect(provider.calls.map((c) => c.paymentToken)).not.toContain('child-token');
     expect(await attempt(eventId)).toEqual([]);
-    expect(Number((await eventPayer(eventId)).is_scheduled)).toBe(1);
+    // #3597: the owner holds no card, so the event is marked Failed with no transaction.
+    expect(Number((await eventPayer(eventId)).is_scheduled)).toBe(0);
   });
 
   it('a member without a family pays for themselves', async () => {

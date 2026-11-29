@@ -27,7 +27,7 @@ const SOURCES_SQL = `
   SELECT 'billing_run_log' AS source, id AS source_id, 'billing_run' AS job, status,
          started_at, finished_at, NULL AS http_status, NULL AS error_summary,
          JSON_OBJECT('run_date', run_date, 'processed', processed, 'succeeded', succeeded,
-                     'failed', failed, 'waived', waived) AS details
+                     'failed', failed, 'waived', waived, 'skipped', skipped) AS details
     FROM billing_run_log
   UNION ALL
   SELECT 'recurring_booking_run_log', id, 'recurring_bookings', status,
