@@ -7,7 +7,14 @@ import { resolvePlatformActor } from '../domain/auditActor';
 import { recordAudit } from '../infra/audit';
 import { insertAndFetch } from '../infra/db-helpers';
 import { localizedExerciseNameSql } from '../domain/exerciseTranslations';
-import { getRequestLocale } from '../infra/locale';
+import { getRequestLocale, SupportedLocale } from '../infra/locale';
+import {
+  parseWorkoutTemplateTranslations,
+  replaceWorkoutTemplateTranslations,
+  withWorkoutTemplateTranslations,
+  workoutTemplateNameColumns,
+  workoutTemplateNameSearchSql,
+} from '../domain/workoutTemplateTranslations';
 import { workoutTemplateEditSessionRouter } from './workout-template-edit-session';
 
 export const platformWorkoutTemplatesRouter = Router();
@@ -101,6 +108,15 @@ async function reorder(tx: Tx, table: string, parentColumn: string, parentId: st
   }
 }
 
+/** #3604: a Base Workout Template as every write answers it, with its names. */
+async function readTemplateRow(id: number | string, locale: SupportedLocale) {
+  const { rows } = await db.query(
+    `SELECT wt.*, ${workoutTemplateNameColumns('wt', locale)} FROM workout_templates wt WHERE wt.id = ?`,
+    [id],
+  );
+  return rows[0] ? withWorkoutTemplateTranslations(rows[0]) : undefined;
+}
+
 /* ── WorkoutTemplate ─────────────────────────────────────────────────────── */
 
 platformWorkoutTemplatesRouter.get('/', requireSuperadmin, async (req, res, next) => {
@@ -117,11 +133,11 @@ platformWorkoutTemplatesRouter.get('/', requireSuperadmin, async (req, res, next
     const where: string[] = ['wt.gym_id IS NULL', 'wt.deleted_at IS NULL'];
     const params: any[] = [];
     if (status) { where.push('wt.status = ?'); params.push(status); }
-    if (name) { where.push('wt.name LIKE ?'); params.push(`%${name}%`); }
+    if (name) { where.push(workoutTemplateNameSearchSql('wt')); params.push(`%${name}%`, `%${name}%`); }
     const whereSql = where.join(' AND ');
     const { rows: countRows } = await db.query(`SELECT COUNT(*) AS total FROM workout_templates wt WHERE ${whereSql}`, params);
     const { rows } = await db.query(
-      `SELECT wt.*,
+      `SELECT wt.*, ${workoutTemplateNameColumns('wt', getRequestLocale(req))},
               (SELECT COUNT(*) FROM workout_template_blocks wtb
                WHERE wtb.workout_template_id = wt.id AND wtb.deleted_at IS NULL) AS blocks_count
        FROM workout_templates wt
@@ -130,7 +146,7 @@ platformWorkoutTemplatesRouter.get('/', requireSuperadmin, async (req, res, next
       params,
     );
     // #3335: `num_blocks` is the live block count, derived on read (never stored).
-    const items = rows.map((r: any) => ({ ...r, blocks_count: Number(r.blocks_count), num_blocks: Number(r.blocks_count) }));
+    const items = rows.map((r: any) => ({ ...withWorkoutTemplateTranslations(r), blocks_count: Number(r.blocks_count), num_blocks: Number(r.blocks_count) }));
     res.json({ items, total: Number(countRows[0].total), limit, offset });
   } catch (err) { next(err); }
 });
@@ -139,7 +155,7 @@ platformWorkoutTemplatesRouter.get('/:id', requireSuperadmin, async (req, res, n
   const { id } = req.params as { id: string };
   try {
     const { rows } = await db.query(
-      `SELECT wt.*,
+      `SELECT wt.*, ${workoutTemplateNameColumns('wt', getRequestLocale(req))},
         (SELECT JSON_ARRAYAGG(item) FROM (
           SELECT JSON_OBJECT(
               'id', b.id, 'position', b.position, 'name', b.name, 'description', b.description,
@@ -171,7 +187,7 @@ platformWorkoutTemplatesRouter.get('/:id', requireSuperadmin, async (req, res, n
       [id],
     );
     if (rows.length === 0) return res.status(404).json({ error: 'Workout template not found' });
-    res.json(rows[0]);
+    res.json(withWorkoutTemplateTranslations(rows[0]));
   } catch (err) { next(err); }
 });
 
@@ -182,15 +198,20 @@ platformWorkoutTemplatesRouter.post('/', requireSuperadmin, async (req, res, nex
   if (status && !SETTABLE_STATUSES.includes(status)) {
     return res.status(400).json({ error: `status must be one of: ${SETTABLE_STATUSES.join(', ')}` });
   }
+  const { translations, error: translationsError } = parseWorkoutTemplateTranslations(req.body);
+  if (translationsError) return res.status(400).json({ error: translationsError });
   try {
-    const row = await insertAndFetch(
-      `INSERT INTO workout_templates
-        (gym_id, name, description, status, notes, created_by, modified_at, modified_by)
-       VALUES (NULL, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)`,
-      [name.trim(), description ?? null, status ?? 'active', notes ?? null, actor, actor],
-      'SELECT * FROM workout_templates WHERE id = ?',
-      (id) => [id],
-    );
+    const createdId = await db.transaction(async (tx) => {
+      const { insertId } = await tx.query(
+        `INSERT INTO workout_templates
+          (gym_id, name, description, status, notes, created_by, modified_at, modified_by)
+         VALUES (NULL, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)`,
+        [name.trim(), description ?? null, status ?? 'active', notes ?? null, actor, actor],
+      );
+      if (translations) await replaceWorkoutTemplateTranslations(tx, insertId, translations);
+      return insertId as number;
+    });
+    const row = await readTemplateRow(createdId, getRequestLocale(req));
     recordAudit(req, { action: 'create', entityType: 'workout_template', entityId: row.id, next: row });
     res.status(201).json(row);
   } catch (err) { next(err); }
@@ -203,8 +224,11 @@ platformWorkoutTemplatesRouter.put('/:id', requireSuperadmin, async (req, res, n
   if (status && !SETTABLE_STATUSES.includes(status)) {
     return res.status(400).json({ error: `status must be one of: ${SETTABLE_STATUSES.join(', ')}` });
   }
+  const { translations, error: translationsError } = parseWorkoutTemplateTranslations(req.body);
+  if (translationsError) return res.status(400).json({ error: translationsError });
   try {
-    const { rowCount } = await db.query(
+    const rowCount = await db.transaction(async (tx) => {
+    const { rowCount } = await tx.query(
       `UPDATE workout_templates
           SET name = COALESCE(?, name),
               description = IF(?, ?, description),
@@ -219,10 +243,13 @@ platformWorkoutTemplatesRouter.put('/:id', requireSuperadmin, async (req, res, n
        'notes' in req.body ? 1 : 0, notes ?? null,
        actor, id],
     );
+    if (rowCount > 0 && translations) await replaceWorkoutTemplateTranslations(tx, id, translations);
+    return rowCount;
+    });
     if (rowCount === 0) return res.status(404).json({ error: 'Workout template not found' });
-    const { rows } = await db.query('SELECT * FROM workout_templates WHERE id = ?', [id]);
-    recordAudit(req, { action: 'update', entityType: 'workout_template', entityId: id, next: rows[0] });
-    res.json(rows[0]);
+    const row = await readTemplateRow(id, getRequestLocale(req));
+    recordAudit(req, { action: 'update', entityType: 'workout_template', entityId: id, next: row });
+    res.json(row);
   } catch (err) { next(err); }
 });
 

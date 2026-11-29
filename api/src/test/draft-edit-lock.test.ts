@@ -88,13 +88,16 @@ describe('editing lock agrees with the Payments tab (#2811)', () => {
     expect((await auth(request.post('/product-sets/draft')).send({ member_id: memberId })).status).toBe(201);
   });
 
-  it('a genuine unresolved obligation still refuses a new Draft and shows on the Payments tab', async () => {
+  it('a genuine unresolved obligation shows on the Payments tab but does not refuse a new Draft (#3599)', async () => {
     const { memberId, setId } = await activeMember();
     const evId = await failedEvent(memberId, setId);
     expect((await unresolvedOnPaymentsTab(memberId)).map((e: any) => e.id)).toContain(evId);
     const res = await auth(request.post('/product-sets/draft')).send({ member_id: memberId });
-    expect(res.status).toBe(409);
-    expect(res.body.error).toBe('edit_locked');
+    expect(res.status).toBe(201);
+    // Committing it is still the editing lock's.
+    const commit = await auth(request.post(`/product-sets/${res.body.id}/activate`)).send({});
+    expect(commit.status).toBe(409);
+    expect(commit.body.error).toBe('edit_locked');
   });
 });
 
