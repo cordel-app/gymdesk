@@ -26,6 +26,7 @@ import { db } from '../infra/db';
 import {
   TEST_AUTH_HEADER, cleanupTestGyms, createTestDraftAssignment, createTestGym, createTestMembership, request,
 } from './helpers';
+import { withMemberPay } from './memberPay';
 
 const SECRET = 'test-3251-purchase-links-webhook';
 let gymId: string;
@@ -177,7 +178,7 @@ describe('recurring Product lines (#3251 stage 2)', () => {
     const [lineA] = await linesOf(setA);
     expect(lineA.purchase_id).toBe(cartA);
 
-    const pay = must(await staff('post', `/product-sets/${setA}/save-and-pay`).send({}), 'save-and-pay A');
+    const pay = must(await withMemberPay(await staff('post', `/product-sets/${setA}/save-and-pay`).send({})), 'save-and-pay A');
     const initialA = (await eventsOf(m.id)).find((e: any) => e.id === Number(pay.body.billing_event_id));
     expect(initialA.purchase_id).toBe(cartA);
     expect((await webhook(await orderOfEvent(initialA.id), 'SUCCEEDED')).status).toBe(200);

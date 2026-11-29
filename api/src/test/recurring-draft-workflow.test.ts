@@ -26,6 +26,7 @@ import { advanceBillingDate } from '../domain/billingDate';
 import { daysBetween, daysInMonthOf } from '../domain/proration';
 import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER, productProratedToNextFirst as proratedToNextFirst } from './helpers';
 import { TEST_RECURRING_LINES } from './productSnapshotReads';
+import { withMemberPay } from './memberPay';
 
 const SECRET = 'test-1537-webhook';
 let gymId: string;
@@ -110,7 +111,7 @@ async function activePlan(m: number, price = 40, startsAt = TODAY): Promise<numb
   const planId = await plan(price);
   const created = await auth(request.post('/product-sets')).send({ member_id: m, membership_plan_id: planId, starts_at: startsAt });
   expect(created.status).toBe(201);
-  const paid = await auth(request.post(`${mset(created.body.id)}/save-and-pay`)).send({});
+  const paid = await withMemberPay(await auth(request.post(`${mset(created.body.id)}/save-and-pay`)).send({}));
   expect((await pay(paid.body.payment_request_id)).status).toBe(200);
   return created.body.id as number;
 }
@@ -265,7 +266,7 @@ describe('Review your changes (#1537)', () => {
     const eventsBefore = await db.query<any>('SELECT COUNT(*) AS n FROM billing_events WHERE gym_id = ? AND product_set_id = ?', [gymId, draftId]);
     expect(Number(eventsBefore.rows[0].n)).toBe(0); // reading it wrote nothing
 
-    const sp = await auth(request.post(`${mset(draftId)}/save-and-pay`)).send({});
+    const sp = await withMemberPay(await auth(request.post(`${mset(draftId)}/save-and-pay`)).send({}));
     expect(sp.status).toBe(201);
     expect(sp.body.amount).toBe(review.body.amount_due);
   });
@@ -275,7 +276,7 @@ describe('Review your changes (#1537)', () => {
     const towel = await product({ name: 'Towel Z', frequency: 'month', amount: '5.00', type: 'service' });
     const buy = await auth(request.post(base(m))).send({ product_id: towel });
     const first = buy.body.product_set_id as number;
-    const sp = await auth(request.post(`${mset(first)}/save-and-pay`)).send({});
+    const sp = await withMemberPay(await auth(request.post(`${mset(first)}/save-and-pay`)).send({}));
     expect((await pay(sp.body.payment_request_id)).status).toBe(200);
 
     const d = await auth(request.post('/product-sets/draft')).send({ member_id: m });
@@ -288,7 +289,7 @@ describe('Review your changes (#1537)', () => {
     expect(review.body.amount_due).toBe(0);
     expect(review.body.payment_required).toBe(false);
 
-    expect((await auth(request.post(`${mset(draftId)}/save-and-pay`)).send({})).body.error).toBe('nothing_to_pay');
+    expect((await withMemberPay(await auth(request.post(`${mset(draftId)}/save-and-pay`)).send({}))).body.error).toBe('nothing_to_pay');
     const act = await auth(request.post(`${mset(draftId)}/activate`)).send({});
     expect(act.status).toBe(200);
     expect((await auth(request.get(mset(first)))).body.status).toBe('superseded');
@@ -301,7 +302,7 @@ describe('Review your changes (#1537)', () => {
     const locker = await product({ name: 'Locker L', frequency: 'month', amount: '12.00', type: 'service' });
     const first = (await auth(request.post(base(m))).send({ product_id: towel })).body.product_set_id as number;
     await auth(request.post(base(m))).send({ product_id: locker });
-    const sp = await auth(request.post(`${mset(first)}/save-and-pay`)).send({});
+    const sp = await withMemberPay(await auth(request.post(`${mset(first)}/save-and-pay`)).send({}));
     expect((await pay(sp.body.payment_request_id)).status).toBe(200);
     const activeLines = await openLines(first);
     expect(activeLines).toHaveLength(2);
@@ -363,7 +364,7 @@ describe('cancellation and payment lifecycle (#1537)', () => {
     const towel = await product({ name: 'Towel P', frequency: 'month', amount: '5.00', type: 'service' });
     const buy = await auth(request.post(base(m))).send({ product_id: towel });
     const draftId = buy.body.product_set_id as number;
-    const sp = await auth(request.post(`${mset(draftId)}/save-and-pay`)).send({});
+    const sp = await withMemberPay(await auth(request.post(`${mset(draftId)}/save-and-pay`)).send({}));
     expect(sp.status).toBe(201);
 
     // The Draft is now pending: it is not activated, the Active one is intact…
@@ -376,7 +377,7 @@ describe('cancellation and payment lifecycle (#1537)', () => {
     const edit = await auth(request.put(`${mset(draftId)}/services/1`)).send({ quantity: 2 });
     expect(edit.status).toBe(409);
     // …and a repeated Save & Pay reuses the same payment request.
-    const retry = await auth(request.post(`${mset(draftId)}/save-and-pay`)).send({});
+    const retry = await withMemberPay(await auth(request.post(`${mset(draftId)}/save-and-pay`)).send({}));
     expect(retry.status).toBe(201);
     expect(retry.body.billing_event_id).toBe(sp.body.billing_event_id);
     const { rows } = await db.query<any>('SELECT COUNT(*) AS n FROM billing_events WHERE gym_id = ? AND product_set_id = ? AND event_type = ?', [gymId, draftId, 'payment_recorded']);
@@ -389,7 +390,7 @@ describe('cancellation and payment lifecycle (#1537)', () => {
     const towel = await product({ name: 'Towel S', frequency: 'month', amount: '5.00', type: 'service' });
     const buy = await auth(request.post(base(m))).send({ product_id: towel });
     const draftId = buy.body.product_set_id as number;
-    const sp = await auth(request.post(`${mset(draftId)}/save-and-pay`)).send({});
+    const sp = await withMemberPay(await auth(request.post(`${mset(draftId)}/save-and-pay`)).send({}));
     expect((await pay(sp.body.payment_request_id)).status).toBe(200);
     expect((await auth(request.get(mset(draftId)))).body.status).toBe('active');
     expect((await auth(request.get(mset(activeId)))).body.status).toBe('superseded');

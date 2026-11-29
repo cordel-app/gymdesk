@@ -39,7 +39,7 @@ import {
   activateWithEvents, loadProductSetSimulationAssignment, snapshotProductSetFromPlan,
 } from './product-set-configuration';
 import {
-  createProductSetCheckout, ensureInitialEvent, commitCharge, loadEditLock, loadEditLockForDraftEdit,
+  createProductSetCheckout, ensureInitialEvent, writeAwaitingMemberInitialEvent, commitCharge, loadEditLock,
 } from './product-set-checkout';
 import { methodAvailability, payFlowFor } from '../domain/productSetPayment';
 import { chargeGuard, EarlierAttempt } from '../domain/chargeGuard';
@@ -226,16 +226,8 @@ productSetsRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, res) => 
     }
   }
 
-  // Q1: an unresolved past obligation of the active configuration blocks a new
-  // version — enforced here, not only by the editor that opened the page.
-  const blocking = await loadEditLock(gymId, memberId, todayUtc());
-  if (blocking.length > 0) {
-    return res.status(409).json({
-      error: 'edit_locked',
-      message: 'The ProductSet cannot be modified until its unresolved Billing Events are resolved.',
-      blocking,
-    });
-  }
+  // #3599: opening a cart is an edit; a member's unresolved Billing Events never block it.
+  // Committing it (Save & Pay, activation) still asks the editing lock.
 
   const out = await db.transaction(async (tx) => {
     const draft = await createDraft(tx, { gymId, ownerMemberId: memberId, membershipPlanId: planId, startsAt: starts_at, actor: actorOf(req) });
@@ -337,6 +329,19 @@ async function saveAndPayHandler(req: any, res: any, opts: { member?: boolean } 
     if (moved.kind === 'amount_changed') return res.status(409).json(amountChangedBody(moved.amount));
     if (moved.kind !== 'ok') return res.status(409).json({ error: moved.kind });
   }
+  if (!opts.member) {
+    // #3609: staff sending the cart to the Members App only leave it awaiting the member's decision.
+    // The initial event is written (the cart's Pay shows its amount) and nothing else: no payment
+    // request, no provider call. The member's Pay creates the attempt and the checkout.
+    const billingEventId = await db.transaction((tx) => writeAwaitingMemberInitialEvent(tx, {
+      gymId, productSetId: Number(set.id), memberId: Number(set.owner_member_id), startsAt, charge, actor: actorOf(req).name,
+    }));
+    recordAudit(req, { action: 'save_and_pay', entityType: 'product_set', entityId: set.id, next: { status: 'pending_payment' } });
+    return res.status(201).json({
+      product_set_id: Number(set.id), status: 'pending_payment',
+      payment_request_id: null, billing_event_id: billingEventId, checkout_url: null, amount: charge.amount,
+    });
+  }
   const { rows: m } = await db.query<{ email: string | null }>('SELECT email FROM members WHERE id = ? AND gym_id = ?', [set.owner_member_id, gymId]);
   const checkout = await createProductSetCheckout({
     gymId, productSetId: Number(set.id), memberId: Number(set.owner_member_id),
@@ -346,7 +351,7 @@ async function saveAndPayHandler(req: any, res: any, opts: { member?: boolean } 
   });
   recordAudit(req, {
     action: 'save_and_pay', entityType: 'product_set', entityId: set.id,
-    next: opts.member ? { status: 'pending_payment', source: 'members_app' } : { status: 'pending_payment' },
+    next: { status: 'pending_payment', source: 'members_app' },
   });
   res.status(201).json({
     product_set_id: Number(set.id), status: 'pending_payment',
@@ -647,9 +652,7 @@ productSetsRouter.post('/draft', requireModuleWrite('PAYMENTS'), async (req, res
     const { rows: memberRows } = await db.query('SELECT id FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL', [memberId, gymId]);
     if (memberRows.length === 0) return res.status(404).json({ error: 'Member not found' });
 
-    const blocking = await loadEditLockForDraftEdit(gymId, memberId, todayUtc(), { staff: true });
-    if (blocking.length > 0) return res.status(409).json({ error: 'edit_locked', blocking });
-
+    // #3599: unresolved Billing Events never block editing the cart.
     const out = await db.transaction((tx) => ensureRecurringDraft(tx, {
       gymId, memberId, actor: actorOf(req), today: todayUtc(), staff: true,
     }));
@@ -988,8 +991,6 @@ meProductSetsRouter.post('/draft', async (req, res, next) => {
     if (await refuseUnlessMayAdd(res, ctx.gymId, memberId)) return;
     // #3305: a cart staff are still preparing is not opened for the member to add to.
     if (await refuseIfStaffPreparesCart(res, ctx.gymId, memberId)) return;
-    const blocking = await loadEditLockForDraftEdit(ctx.gymId, memberId, todayUtc());
-    if (blocking.length > 0) return res.status(409).json({ error: 'edit_locked', blocking });
     const out = await db.transaction((tx) => ensureRecurringDraft(tx, {
       gymId: ctx.gymId, memberId, actor: actorOf(req), today: todayUtc(),
     }));

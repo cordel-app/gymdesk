@@ -23,6 +23,7 @@ vi.mock('../payments', async (importOriginal) => {
 
 import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER, proratedToNextFirst, snapshotTestAssignment } from './helpers';
 import { testAssignmentWrite } from './assignmentFixture';
+import { withMemberPay } from './memberPay';
 
 const SECRET = 'test-productset-webhook';
 let gymId: string;
@@ -89,7 +90,7 @@ describe('/product-sets — Save & Pay to Active (#1325 PR 2d)', () => {
     expect(again.status).toBe(409);
     expect(again.body.error).toBe('in_flight');
 
-    const pay = await auth(request.post(`/product-sets/${id}/save-and-pay`)).send({});
+    const pay = await withMemberPay(await auth(request.post(`/product-sets/${id}/save-and-pay`)).send({}));
     expect(pay.status).toBe(201);
     expect(pay.body.status).toBe('pending_payment');
     expect(pay.body.amount).toBe(proratedToNextFirst(40));
@@ -130,7 +131,7 @@ describe('/product-sets — Save & Pay to Active (#1325 PR 2d)', () => {
     const free = await plan(0);
     const c = await auth(request.post('/product-sets')).send({ member_id: memberId, membership_plan_id: free, starts_at: TODAY });
     expect(c.status).toBe(201);
-    const paid = await auth(request.post(`/product-sets/${c.body.id}/save-and-pay`)).send({});
+    const paid = await withMemberPay(await auth(request.post(`/product-sets/${c.body.id}/save-and-pay`)).send({}));
     expect(paid.status).toBe(409);
     expect(paid.body.error).toBe('nothing_to_pay');
     const act = await auth(request.post(`/product-sets/${c.body.id}/activate`)).send({});
@@ -138,7 +139,7 @@ describe('/product-sets — Save & Pay to Active (#1325 PR 2d)', () => {
     expect(act.body.status).toBe('active');
   });
 
-  it('refuses a new version while a past obligation is unresolved, and says which', async () => {
+  it('a past unresolved obligation never blocks opening a cart, only committing it (#3599), and says which', async () => {
     const memberId = await member();
     const free = await plan(0);
     const c = await auth(request.post('/product-sets')).send({ member_id: memberId, membership_plan_id: free, starts_at: TODAY });
@@ -154,14 +155,52 @@ describe('/product-sets — Save & Pay to Active (#1325 PR 2d)', () => {
     expect(check.body.editable).toBe(false);
     expect(check.body.blocking[0]).toMatchObject({ id: ev.insertId, reason: 'unsuccessful', providerStatus: 'FAILED' });
 
-    const blocked = await auth(request.post('/product-sets')).send({ member_id: memberId, membership_plan_id: free, starts_at: TODAY });
-    expect(blocked.status).toBe(409);
-    expect(blocked.body.error).toBe('edit_locked');
+    // #3599: the unresolved event does not stop the cart from being opened and edited…
+    const cart = await auth(request.post('/product-sets')).send({ member_id: memberId, membership_plan_id: free, starts_at: TODAY });
+    expect(cart.status).toBe(201);
+    expect(cart.body.status).toBe('in_cart');
+    // …nor is the event touched by it; committing the cart still waits for it.
+    const { rows: evRows } = await db.query<any>('SELECT cancelled_at FROM billing_events WHERE id = ?', [ev.insertId]);
+    expect(evRows[0].cancelled_at).toBeNull();
+    const { rows: prRows } = await db.query<any>('SELECT status, provider_status FROM payment_requests WHERE billing_event_id = ?', [ev.insertId]);
+    expect(prRows).toEqual([{ status: 'failed', provider_status: 'FAILED' }]);
+    const commit = await auth(request.post(`/product-sets/${cart.body.id}/activate`)).send({});
+    expect(commit.status).toBe(409);
+    expect(commit.body.error).toBe('edit_locked');
 
     // A refund is not a failure: the same event, refunded, no longer blocks.
     await db.query(`UPDATE payment_requests SET provider_status = 'REFUNDED', status = 'completed' WHERE billing_event_id = ?`, [ev.insertId]);
     const ok = await auth(request.get(`/product-sets/edit-check?member_id=${memberId}`));
     expect(ok.body.editable).toBe(true);
+  });
+
+  it('a cart awaiting payment cannot have Products or Membership Plans added or removed (#3599)', async () => {
+    const memberId = await member();
+    const planId = await plan(40);
+    const c = await auth(request.post('/product-sets')).send({ member_id: memberId, membership_plan_id: planId, starts_at: TODAY });
+    expect(c.status).toBe(201);
+    const pay = await auth(request.post(`/product-sets/${c.body.id}/save-and-pay`)).send({});
+    expect(pay.body.status).toBe('pending_payment');
+
+    const draft = await auth(request.post('/product-sets/draft')).send({ member_id: memberId });
+    expect(draft.status).toBe(409);
+    expect(draft.body.error).toBe('in_flight');
+
+    const { insertId: productId } = await db.query(
+      `INSERT INTO products (gym_id, name, type, billing_frequency, status, enrollment_status, is_system, currency, amount, tax_behavior)
+       VALUES (?, ?, 'service', 'month', 'active', 'public', 0, 'EUR', '5.00', 'inclusive')`, [gymId, `PP-Towel-${uniq()}`]);
+    const add = await auth(request.post(`/members/${memberId}/product-purchases`)).send({ product_id: productId });
+    expect(add.status).toBe(409);
+    // #3355's guard answers first on the staff Product add: the purchase awaiting payment.
+    expect(add.body.code).toBe('purchase_pending_payment');
+
+    const otherPlan = await plan(10);
+    const addPlan = await auth(request.post('/product-sets')).send({ member_id: memberId, membership_plan_id: otherPlan, starts_at: TODAY });
+    expect(addPlan.status).toBe(409);
+    expect(addPlan.body.error).toBe('in_flight');
+
+    const still = await auth(request.get(`/product-sets/${c.body.id}`));
+    expect(still.body.status).toBe('pending_payment');
   });
 
   it('cancelling a Draft deletes only the Draft; the Active version stays', async () => {
@@ -218,7 +257,7 @@ describe('/product-sets — Save & Pay to Active (#1325 PR 2d)', () => {
     expect(cfg1.status).toBe(200);
     expect(cfg1.body.product_sets).toEqual([expect.objectContaining({ id: c.body.id, status: 'in_cart', expired: false })]);
 
-    const pay = await auth(request.post(`/product-sets/${c.body.id}/save-and-pay`)).send({});
+    const pay = await withMemberPay(await auth(request.post(`/product-sets/${c.body.id}/save-and-pay`)).send({}));
     expect(pay.status).toBe(201);
     const cfg2 = await auth(request.get(`/user-memberships/member/${memberId}/configuration`));
     expect(cfg2.body.product_sets[0]).toMatchObject({ status: 'pending_payment', amount_due: proratedToNextFirst(25) });
@@ -283,7 +322,7 @@ describe('Save & Pay on an assignment’s version moves the assignment to Pendin
     const { rows: sets } = await db.query<any>(
       `SELECT id FROM product_sets WHERE gym_id = ? AND ${productSetOfLegacyAssignmentSql('?', 'product_sets')}`, [gymId, created.body.id]);
 
-    const pay = await auth(request.post(`/product-sets/${sets[0].id}/save-and-pay`)).send({});
+    const pay = await withMemberPay(await auth(request.post(`/product-sets/${sets[0].id}/save-and-pay`)).send({}));
     expect(pay.status).toBe(201);
 
     const { rows: um } = await db.query<any>(`SELECT status FROM ${TEST_ASSIGNMENTS} um WHERE id = ?`, [created.body.id]);

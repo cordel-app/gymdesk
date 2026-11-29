@@ -24,6 +24,7 @@ import { verifyToken } from '@clerk/backend';
 import { db } from '../infra/db';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, openMemberCart, request } from './helpers';
 import { TEST_PURCHASES } from './productSnapshotReads';
+import { withMemberPay } from './memberPay';
 
 const SECRET = 'test-2949-stage-5-webhook';
 let gymId: string;
@@ -132,7 +133,7 @@ describe('Product Set Save & Pay with standalone cart purchases (#2949 stage 5)'
     // The review's amount due is the figure Save & Pay takes, cart included.
     expect(await amountDue(m.setId)).toBeCloseTo(before + 32.5, 2);
 
-    const res = await staff('post', `/product-sets/${m.setId}/save-and-pay`).send({});
+    const res = await withMemberPay(await staff('post', `/product-sets/${m.setId}/save-and-pay`).send({}));
     expect(res.status).toBe(201);
     expect(res.body.amount).toBeCloseTo(before + 32.5, 2);
     const eventId = Number(res.body.billing_event_id);
@@ -162,7 +163,7 @@ describe('Product Set Save & Pay with standalone cart purchases (#2949 stage 5)'
     const m = await memberWithDraft();
     const other = await member();
     const theirs = await asMember(other.clerk, 'post', '/purchases').send({ product_id: await product('7.00') });
-    const res = await staff('post', `/product-sets/${m.setId}/save-and-pay`).send({});
+    const res = await withMemberPay(await staff('post', `/product-sets/${m.setId}/save-and-pay`).send({}));
     expect(res.status).toBe(201);
     const late = await asMember(m.clerk, 'post', '/purchases').send({ product_id: await product('9.00') });
     expect(late.status).toBe(201);
@@ -176,7 +177,7 @@ describe('Product Set Save & Pay with standalone cart purchases (#2949 stage 5)'
   it('puts the joined purchases back in the cart when the checkout returns to Draft', async () => {
     const m = await memberWithDraft();
     const p = await asMember(m.clerk, 'post', '/purchases').send({ product_id: await product('5.00') });
-    const res = await staff('post', `/product-sets/${m.setId}/save-and-pay`).send({});
+    const res = await withMemberPay(await staff('post', `/product-sets/${m.setId}/save-and-pay`).send({}));
     expect(res.status).toBe(201);
     expect(await purchaseStatus(p.body.purchase_id)).toBe('pending_payment');
 
@@ -190,7 +191,7 @@ describe('Product Set Save & Pay with standalone cart purchases (#2949 stage 5)'
     expect(await purchaseStatus(p.body.purchase_id)).toBe('in_cart');
     expect(await eventOf(p.body.purchase_id)).toBeNull();
     // Back in the cart, it is paid by the next Save & Pay.
-    const again = await staff('post', `/product-sets/${m.setId}/save-and-pay`).send({});
+    const again = await withMemberPay(await staff('post', `/product-sets/${m.setId}/save-and-pay`).send({}));
     expect(again.status).toBe(201);
     expect(await eventOf(p.body.purchase_id)).toBe(Number(again.body.billing_event_id));
   });
@@ -198,7 +199,7 @@ describe('Product Set Save & Pay with standalone cart purchases (#2949 stage 5)'
   it('cancels the joined purchases with a cancelled checkout', async () => {
     const m = await memberWithDraft();
     const p = await asMember(m.clerk, 'post', '/purchases').send({ product_id: await product('6.00') });
-    const res = await staff('post', `/product-sets/${m.setId}/save-and-pay`).send({});
+    const res = await withMemberPay(await staff('post', `/product-sets/${m.setId}/save-and-pay`).send({}));
     expect(res.status).toBe(201);
     const pr = await orderOfEvent(Number(res.body.billing_event_id));
     expect((await webhook(pr.provider_order, 'FAILED')).status).toBe(200);
@@ -247,7 +248,7 @@ describe('the cart views list the standalone purchases (#2949 stage 6)', () => {
     expect(contracted[0].members.map((x: any) => x.member_id)).toEqual([m.id]);
 
     // Once Save & Pay joined it, the pending read still lists it; one added later is not part of it.
-    expect((await staff('post', `/product-sets/${m.setId}/save-and-pay`).send({})).status).toBe(201);
+    expect((await withMemberPay(await staff('post', `/product-sets/${m.setId}/save-and-pay`).send({}))).status).toBe(201);
     const late = await asMember(m.clerk, 'post', '/purchases').send({ product_id: await product('4.00') });
     expect(late.status).toBe(201);
     const pending = await memberSet(m.clerk, m.setId);

@@ -28,6 +28,7 @@ vi.mock('../payments', async (importOriginal) => {
 import { advanceBillingDate } from '../domain/billingDate';
 import { daysBetween, daysInMonthOf } from '../domain/proration';
 import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER } from './helpers';
+import { withMemberPay } from './memberPay';
 
 const SECRET = 'test-2964-webhook';
 let gymId: string;
@@ -155,7 +156,7 @@ describe('a 4-weekly item is prorated to the shared 28-day calendar (#2964)', ()
     // Recalculating the cart writes nothing (AC 6).
     expect(await eventCount(setId)).toBe(0);
 
-    const sp = await auth(request.post(`${mset(setId)}/save-and-pay`)).send({});
+    const sp = await withMemberPay(await auth(request.post(`${mset(setId)}/save-and-pay`)).send({}));
     expect(sp.status).toBe(201);
     const { rows: initialEvent } = await db.query<any>('SELECT amount FROM billing_events WHERE product_set_id = ?', [setId]);
     expect(Number(initialEvent[0].amount)).toBe(amount);
@@ -245,7 +246,7 @@ describe('a Product a plan includes bills on the plan schedule (#2964)', () => {
     expect(lockerLine.actual_charge).toBe(amount);
     expect(lockerLine.proration).toEqual({ prorated_days: days, period_days: daysInMonthOf(TODAY) });
 
-    const sp = await auth(request.post(`${mset(setId)}/save-and-pay`)).send({});
+    const sp = await withMemberPay(await auth(request.post(`${mset(setId)}/save-and-pay`)).send({}));
     expect((await pay(sp.body.payment_request_id)).status).toBe(200);
     const { rows } = await db.query<any>(
       `SELECT DATE_FORMAT(billing_date, '%Y-%m-%d') AS d FROM billing_events

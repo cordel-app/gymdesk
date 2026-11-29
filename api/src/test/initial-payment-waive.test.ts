@@ -16,6 +16,7 @@ vi.mock('../payments', async (importOriginal) => {
 import { productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 import { db } from '../infra/db';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
+import { withMemberPay } from './memberPay';
 
 const uniq = () => `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 const firstOfNextMonth = () => {
@@ -163,7 +164,7 @@ describe('Initial Payment per-line waive (#3284 stage 2)', () => {
   it('Save & Pay charges the waived review and persists the same lines, keys and reasons', async () => {
     expect((await waive(setId, kitKey)).status).toBe(200);
     const shown = await review(setId);
-    const pay = await staff('post', `/product-sets/${setId}/save-and-pay`).send({});
+    const pay = await withMemberPay(await staff('post', `/product-sets/${setId}/save-and-pay`).send({}));
     expect(pay.status).toBe(201);
     expect(pay.body.amount).toBeCloseTo(shown.amount_due, 2);
     const { rows: pr } = await db.query<any>('SELECT amount FROM payment_requests WHERE id = ?', [pay.body.payment_request_id]);
@@ -237,7 +238,7 @@ describe('Initial Payment waive of a prorated Membership Fee (#3284 stage 3)', (
     const other = after.initial_payment.lines.find((l: any) => l.line_key !== fee.line_key);
     expect(other).toMatchObject({ waivable: true, waive_refusal: null });
 
-    const pay = await staff('post', `/product-sets/${setId}/save-and-pay`).send({});
+    const pay = await withMemberPay(await staff('post', `/product-sets/${setId}/save-and-pay`).send({}));
     expect(pay.status).toBe(201);
     expect(pay.body.amount).toBeCloseTo(after.amount_due, 2);
     const { rows: lines } = await db.query<any>(
@@ -288,7 +289,7 @@ describe('Initial Payment split of a prorated fee with a prepayment (#3440 stage
     expect(byKey(prorated.line_key)).toMatchObject({ amount: prorated.amount, waived: false, waivable: true });
     expect(after.amount_due).toBeCloseTo(prorated.amount, 2);
 
-    const pay = await staff('post', `/product-sets/${setId}/save-and-pay`).send({});
+    const pay = await withMemberPay(await staff('post', `/product-sets/${setId}/save-and-pay`).send({}));
     expect(pay.status).toBe(201);
     expect(pay.body.amount).toBeCloseTo(prorated.amount, 2);
     const { rows: lines } = await db.query<any>(
@@ -330,7 +331,7 @@ describe('Initial Payment waived down to zero (#3284 stage 4)', () => {
 
   it('Save & Pay owes nothing; activation records the waived first period and charges it nowhere', async () => {
     const shown = await review(setId);
-    expect((await staff('post', `/product-sets/${setId}/save-and-pay`).send({})).body.error).toBe('nothing_to_pay');
+    expect((await withMemberPay(await staff('post', `/product-sets/${setId}/save-and-pay`).send({}))).body.error).toBe('nothing_to_pay');
 
     const act = await staff('post', `/product-sets/${setId}/activate`).send({});
     expect(act.status).toBe(200);

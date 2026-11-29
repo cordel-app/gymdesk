@@ -21,6 +21,7 @@ vi.mock('../payments', async (importOriginal) => {
 
 import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER, linkTestSetToAssignment } from './helpers';
 import { testAssignmentWrite } from './assignmentFixture';
+import { withMemberPay } from './memberPay';
 
 const SECRET = 'test-return-to-draft';
 let gymId: string;
@@ -69,7 +70,7 @@ async function pending() {
   const memberId = await member();
   const planId = await plan(40);
   const c = await auth(request.post('/product-sets')).send({ member_id: memberId, membership_plan_id: planId, starts_at: TODAY });
-  const pay = await auth(request.post(`/product-sets/${c.body.id}/save-and-pay`)).send({});
+  const pay = await withMemberPay(await auth(request.post(`/product-sets/${c.body.id}/save-and-pay`)).send({}));
   expect(pay.body.status).toBe('pending_payment');
   const { insertId: umId } = await testAssignmentWrite(
     `INSERT INTO user_memberships (gym_id, member_id, status, starts_at) VALUES (?, ?, 'pending_payment', ?)`,
@@ -99,7 +100,7 @@ describe('Pending Payment returns to Draft (#1991 stage 4)', () => {
     const { rows: um } = await db.query<any>(`SELECT status FROM ${TEST_ASSIGNMENTS} um WHERE id = ?`, [p.umId]);
     expect(um[0].status).toBe('in_cart');
     // It is a real Draft again: it can be paid once more, or discarded for good.
-    const again = await auth(request.post(`/product-sets/${p.id}/save-and-pay`)).send({});
+    const again = await withMemberPay(await auth(request.post(`/product-sets/${p.id}/save-and-pay`)).send({}));
     expect(again.status).toBe(201);
     expect(again.body.status).toBe('pending_payment');
   });

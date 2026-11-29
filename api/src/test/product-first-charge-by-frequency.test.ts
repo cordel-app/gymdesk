@@ -26,6 +26,7 @@ vi.mock('../payments', async (importOriginal) => {
 import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER, productProratedToNextFirst as proratedToNextFirst } from './helpers';
 import { calendarAnchorOnOrBefore } from '../domain/calendarSchedule';
 import { daysBetween } from '../domain/proration';
+import { withMemberPay } from './memberPay';
 
 const SECRET = 'test-3165-webhook';
 let gymId: string;
@@ -122,7 +123,7 @@ async function initialForecast(setId: number) {
 
 /** Save & Pay, settle the payment, and answer the initial event's amount and the scheduled rows. */
 async function saveAndPay(setId: number) {
-  const paid = await auth(request.post(`${mset(setId)}/save-and-pay`)).send({});
+  const paid = await withMemberPay(await auth(request.post(`${mset(setId)}/save-and-pay`)).send({}));
   expect(paid.status).toBe(201);
   const { rows: initial } = await db.query<any>(
     `SELECT amount FROM billing_events WHERE product_set_id = ? AND event_type = 'payment_recorded'`, [setId]);

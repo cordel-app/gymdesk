@@ -24,6 +24,7 @@ vi.mock('../payments', async (importOriginal) => {
 });
 
 import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER } from './helpers';
+import { withMemberPay } from './memberPay';
 
 const SECRET = 'test-3508-webhook';
 let gymId: string;
@@ -80,7 +81,7 @@ async function pay(paymentRequestId: number) {
 }
 
 async function saveAndPay(setId: number) {
-  const sp = await auth(request.post(`/product-sets/${setId}/save-and-pay`)).send({});
+  const sp = await withMemberPay(await auth(request.post(`/product-sets/${setId}/save-and-pay`)).send({}));
   expect(sp.status).toBe(201);
   await pay(sp.body.payment_request_id);
 }

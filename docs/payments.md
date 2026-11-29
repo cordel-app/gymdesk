@@ -106,6 +106,8 @@ the pending version and activates it through `activateWithEvents()`: the Active 
 superseded, its obsolete future events replaced, the new version's generated, the assignment
 re-projected.
 
+**Since #3609 staff sending a ProductSet cart to the Members App raise no attempt.** The Admin's Save & Pay with the Members App method moves the version to Pending Payment and writes its initial Billing Event (`writeAwaitingMemberInitialEvent()`) and nothing else: no `payment_requests` row, no provider call, `attempt_count` 0. The member's Pay (`POST /me/payment-requests`) is the first attempt on that event, through `createProductSetCheckout()`, which charges the open initial event's own amount (the cart's `pending_amount`) rather than re-pricing; the member's own Save & Pay still starts the checkout at once. A cart cancelled or expired before Pay has no attempt to reconcile. The standalone cart's staff checkout (`POST /members/:id/product-purchases/checkout`) and the legacy assignment link are unchanged.
+
 **A version that follows a running one owes only what it adds (#1521, #2899).** `commitCharge()`
 prices such a version (`previous_product_set_id` set) dated today as a delta against the previous
 version: a carried line is not asked for again (a grown quantity owes the added units), an
@@ -709,8 +711,9 @@ SELECT be.id, be.gym_id, be.product_set_id, be.member_id, be.amount, pm.payment_
 Only an **Active** set's events are executed (a Draft or a Pending Payment version bills
 nothing), and a `failed_billing` event is selected again for its retry. The stored card is a
 LEFT JOIN: an event with no card is not skipped silently — since #3597 it is marked Failed
-(`failed_billing`, no payment row), which blocks the next ProductSet edit (the editing lock) and
-puts it in the failed-payments queue until a card or a manual payment resolves it.
+(`failed_billing`, no payment row), which blocks committing the next ProductSet version (the
+editing lock: Save & Pay and activation, never editing the cart, #3599) and puts it in the
+failed-payments queue until a card or a manual payment resolves it.
 
 Before the loop the run resolves `charge_types.code = 'membership_fee'` and **fails the
 whole run** (`500`, log row closed as `failed`) if it is missing — since migration 195 made

@@ -1,5 +1,4 @@
 import { planSnapshotInheritedSql } from './plan-snapshot-lines';
-import { productSetAssignmentSql } from '../domain/planAssignments';
 import { recordPaymentAttempt } from './payment-attempt';
 import { AttemptMethod } from '../domain/paymentAttemptMethod';
 import { payerCheckoutUrl } from './checkout-url';
@@ -11,8 +10,6 @@ import { getPaymentProvider } from '../payments';
 import { toMinorUnits } from '../payments/money';
 import { BlockingEvent, blockingEvents, LockEvent } from '../domain/billingEventEditLock';
 import { normaliseProviderStatus } from '../domain/providerPaymentStatus';
-import { setCartLiveSql } from '../domain/cartExpiry';
-import { staffProductDraftSql } from './editable-draft';
 import { BillingEventLineRow, lineFromSimulation, lineSource, linesTotal } from '../domain/billingEventLines';
 import { addedPlansFirstCycle, firstCycleEvents, planScheduledEvents } from './product-set-configuration';
 
@@ -79,28 +76,6 @@ export async function loadEditLock(gymId: string, ownerMemberId: number, today: 
       : null,
   }));
   return blockingEvents(events, today);
-}
-
-/**
- * #2811 — the lock asked by a route that opens the member's Draft for editing
- * (`POST /product-sets/draft`, its Members App twin, a recurring Product added by
- * staff). A Draft that already exists is always editable: the lock guards opening a
- * **new** one and committing one (Save & Pay, activation), never an edit of a Draft
- * the member already holds. So the lock is empty while the owner holds a live plain
- * Draft (the one `ensureRecurringDraft()` reuses: no linked assignment, not expired).
- */
-export async function loadEditLockForDraftEdit(
-  gymId: string, ownerMemberId: number, today: string, opts: { staff?: boolean } = {},
-): Promise<BlockingEvent[]> {
-  // #2858/#2891: for staff, any live Draft of the owner is one they keep editing (`staffProductDraftSql()`).
-  const { rows } = await db.query<any>(
-    `SELECT ps.id FROM product_sets ps
-      WHERE ps.gym_id = ? AND ps.owner_member_id = ?
-        AND ${opts.staff ? staffProductDraftSql('ps') : `${setCartLiveSql('ps')} AND ${productSetAssignmentSql('ps')} IS NULL`}
-      LIMIT 1`,
-    [gymId, ownerMemberId]);
-  if (rows.length > 0) return [];
-  return loadEditLock(gymId, ownerMemberId, today);
 }
 
 async function carriesInheritedNativePlans(gymId: string, productSetId: number, exec: Exec): Promise<boolean> {
@@ -452,6 +427,31 @@ export async function ensureInitialEvent(tx: Tx, input: {
  * returned. The Active version and its future events are untouched; nothing is
  * activated until the trusted webhook confirms the money.
  */
+/** The amount of the version's open (uncancelled, unpaid) initial event, or `null` when it has none. */
+async function openInitialEventAmount(gymId: string, productSetId: number): Promise<number | null> {
+  const { rows } = await db.query<{ amount: string | number }>(
+    `SELECT be.amount FROM billing_events be
+      WHERE be.gym_id = ? AND be.product_set_id = ? AND be.event_type = 'payment_recorded'
+        AND be.cancelled_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM payment_requests pr WHERE pr.billing_event_id = be.id AND pr.status = 'completed')
+      ORDER BY be.id DESC LIMIT 1`,
+    [gymId, productSetId]);
+  return rows[0] ? Number(rows[0].amount) : null;
+}
+
+/**
+ * #3609 — the Admin's *Send to Members App*: the version (already `pending_payment`) gets its
+ * initial event, so the Members App cart shows what its Pay charges, and nothing else. No payment
+ * request, no provider call, no attempt count: the member's Pay (`POST /me/payment-requests`)
+ * creates the first attempt through `createProductSetCheckout()`.
+ */
+export async function writeAwaitingMemberInitialEvent(tx: Tx, input: {
+  gymId: string; productSetId: number; memberId: number; startsAt: string; charge: InitialCharge; actor: string | null;
+}): Promise<number> {
+  const { rows: ct } = await tx.query<{ id: number }>("SELECT id FROM charge_types WHERE code = 'membership_fee' LIMIT 1");
+  return ensureInitialEvent(tx, { ...input, chargeTypeId: ct[0]?.id ?? null });
+}
+
 export async function createProductSetCheckout(input: {
   gymId: string; productSetId: number; memberId: number; memberEmail: string; startsAt: string; charge: InitialCharge;
   /** #1182: who caused the checkout (staff request actor, or the member). */
@@ -461,6 +461,11 @@ export async function createProductSetCheckout(input: {
 }): Promise<{ paymentRequestId: number; billingEventId: number; checkoutUrl: string }> {
   const { rows: ct } = await db.query<{ id: number }>("SELECT id FROM charge_types WHERE code = 'membership_fee' LIMIT 1");
   const chargeTypeId = ct[0]?.id ?? null;
+  // #3609: Save & Pay to the Members App writes the version's initial event and no attempt; the
+  // member's Pay is the first attempt on it and charges that event's amount — the figure the cart
+  // showed (`pending_amount`), never one re-priced for the click.
+  const openAmount = await openInitialEventAmount(input.gymId, input.productSetId);
+  const charge: InitialCharge = openAmount != null ? { ...input.charge, amount: openAmount } : input.charge;
 
   const orderId = crypto.randomUUID();
   const pageToken = crypto.randomUUID();
@@ -472,7 +477,7 @@ export async function createProductSetCheckout(input: {
     ?? 'Membership';
   const result = await getPaymentProvider().createPaymentRequest({
     orderId,
-    amount: toMinorUnits(input.charge.amount),
+    amount: toMinorUnits(charge.amount),
     currency: 'EUR',
     description,
     memberEmail: input.memberEmail,
@@ -484,7 +489,7 @@ export async function createProductSetCheckout(input: {
   const out = await db.transaction(async (tx) => {
     const billingEventId = await ensureInitialEvent(tx, {
       gymId: input.gymId, productSetId: input.productSetId, memberId: input.memberId,
-      startsAt: input.startsAt, charge: input.charge, chargeTypeId, actor: input.actor,
+      startsAt: input.startsAt, charge, chargeTypeId, actor: input.actor,
     });
     const { rows: prev } = await tx.query<{ n: number }>(
       'SELECT COALESCE(MAX(attempt), 0) AS n FROM payment_requests WHERE billing_event_id = ?', [billingEventId]);
@@ -493,7 +498,7 @@ export async function createProductSetCheckout(input: {
          (gym_id, member_id, amount, currency, charge_type_id, billing_event_id, status, provider,
           provider_order, provider_ref, page_token, page_token_expires, consent_given_at, source, attempt, method, created_by)
        VALUES (?, ?, ?, 'EUR', ?, ?, 'pending', 'monei', ?, ?, ?, ?, UTC_TIMESTAMP(), 'customer', ?, 'provider', ?)`,
-      [input.gymId, input.memberId, input.charge.amount.toFixed(2), chargeTypeId, billingEventId,
+      [input.gymId, input.memberId, charge.amount.toFixed(2), chargeTypeId, billingEventId,
         orderId, result.providerOrderId, pageToken, pageTokenExpires, Number(prev[0]?.n ?? 0) + 1, input.actor],
     );
     await recordPaymentAttempt(tx, insertId);

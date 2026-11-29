@@ -52,7 +52,6 @@ import { cancelServiceImmediately, isRefusal, lockDraft, removeService } from '.
 import { DateTime } from 'luxon';
 import { endDateOnCancel } from '../domain/productValidity';
 import { resolveTimeZone } from '../domain/homeDashboard';
-import { loadEditLockForDraftEdit } from './product-set-checkout';
 import { recurringLineCancellationEnd } from './cancellation-entitlement';
 import { AssigneeRefused, loadEligibleAssignees, resolveAssignedMember } from './product-assignee';
 import { CartCheckoutRefused, cartChargeLine, cartTotal, deleteStandaloneCartPurchases, loadCartPurchases, startCartCheckout } from './cart-checkout';
@@ -376,8 +375,6 @@ async function createPurchase(req: any, res: any, next: any, isRequiredExtra: bo
     }
 
     const today = todayUtc();
-    const blocking = await loadEditLockForDraftEdit(gymId, memberId, today, { staff: true });
-    if (blocking.length > 0) return res.status(409).json({ error: 'edit_locked', blocking });
 
     // A refusal is a returned value, which `db.transaction` would commit: the
     // line added before a refused Promotion would stay in the Draft while the
@@ -505,8 +502,6 @@ memberProductPurchasesRouter.put('/recurring/:lineId', requireModuleWrite('MEMBE
       }
     }
 
-    const blocking = await loadEditLockForDraftEdit(gymId, memberId, todayUtc(), { staff: true });
-    if (blocking.length > 0) return res.status(409).json({ error: 'edit_locked', blocking });
     const requiredFailed = await addRequiredProducts(req, requiredPlans);
     if (requiredFailed) return res.status(requiredFailed.status).json(requiredFailed.body);
 
@@ -550,8 +545,6 @@ memberProductPurchasesRouter.post('/recurring/:lineId/cancel-immediately', requi
     const member = await loadMember(gymId, memberId);
     if (!member) return res.status(404).json({ error: 'Member not found' });
     if (!Number.isInteger(lineId) || lineId <= 0) return res.status(404).json({ error: 'Draft line not found' });
-    const blocking = await loadEditLockForDraftEdit(gymId, memberId, todayUtc(), { staff: true });
-    if (blocking.length > 0) return res.status(409).json({ error: 'edit_locked', blocking });
     const actorName = resolveRequestActor(tenantCtx) ?? member.name;
     class Refused extends Error { constructor(public out: any) { super('draft refused'); } }
     let out: { productSetId: number; endsAt: string };

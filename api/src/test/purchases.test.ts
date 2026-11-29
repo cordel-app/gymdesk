@@ -25,6 +25,7 @@ import { db } from '../infra/db';
 import { createDraft } from '../api/product-sets';
 import { expireCarts } from '../api/cart-expiry';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request, openMemberCart } from './helpers';
+import { withMemberPay } from './memberPay';
 
 const SECRET = 'test-3251-purchases-webhook';
 let gymId: string;
@@ -152,7 +153,7 @@ describe('the purchase follows its checkout (#3251)', () => {
     const line = await asMember(m.clerk, 'post', '/purchases').send({ product_id: await product('8.00') });
     const cart = await cartOfSet(m.setId);
 
-    const res = await staff('post', `/product-sets/${m.setId}/save-and-pay`).send({});
+    const res = await withMemberPay(await staff('post', `/product-sets/${m.setId}/save-and-pay`).send({}));
     expect(res.status).toBe(201);
     expect((await purchase(cart))?.status).toBe('pending_payment');
     expect(await cartOfLine(line.body.purchase_id)).toBe(cart);
@@ -180,7 +181,7 @@ describe('the purchase follows its checkout (#3251)', () => {
   it('a checkout returned to Draft is the cart again, taking in what was added meanwhile', async () => {
     const m = await memberWithDraft();
     const cart = await cartOfSet(m.setId);
-    const res = await staff('post', `/product-sets/${m.setId}/save-and-pay`).send({});
+    const res = await withMemberPay(await staff('post', `/product-sets/${m.setId}/save-and-pay`).send({}));
     expect(res.status).toBe(201);
     // Added while the checkout is pending: a cart of its own.
     const late = await asMember(m.clerk, 'post', '/purchases').send({ product_id: await product('9.00') });
@@ -212,7 +213,7 @@ describe('the purchase follows its checkout (#3251)', () => {
   it('a cancelled Pending Payment checkout keeps its purchase, cancelled', async () => {
     const m = await memberWithDraft();
     const cart = await cartOfSet(m.setId);
-    const res = await staff('post', `/product-sets/${m.setId}/save-and-pay`).send({});
+    const res = await withMemberPay(await staff('post', `/product-sets/${m.setId}/save-and-pay`).send({}));
     expect((await webhook(await orderOfEvent(Number(res.body.billing_event_id)), 'FAILED')).status).toBe(200);
     expect((await staff('post', `/product-sets/${m.setId}/cancel`).send({})).status).toBe(200);
     expect((await purchase(cart))?.status).toBe('cancelled');
@@ -267,7 +268,7 @@ describe('the paid cart the Products view keeps showing (#3307 stage 2)', () => 
   async function paidCart() {
     const m = await memberWithDraft();
     const cart = await cartOfSet(m.setId);
-    const res = await staff('post', `/product-sets/${m.setId}/save-and-pay`).send({});
+    const res = await withMemberPay(await staff('post', `/product-sets/${m.setId}/save-and-pay`).send({}));
     expect(res.status).toBe(201);
     // Awaiting payment: not a paid cart yet.
     expect((await config(m.id)).body.paid_cart).toBeNull();
