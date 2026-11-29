@@ -91,6 +91,11 @@ export interface ThemeTokens {
    */
   membersApp?: Record<string, string | number | null>;
   /**
+   * #3565 — the Members App's feature toggles. A toggle is off unless stored
+   * `true`; see lib/membersAppFeatures.ts.
+   */
+  membersAppFeatures?: Record<string, boolean>;
+  /**
    * #1755 — the gym's own motivational sentence (Theme → General). Optional
    * free text, stored with the other tokens; absent means none is configured.
    */
