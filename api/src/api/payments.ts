@@ -55,6 +55,8 @@ import {
   priceMembershipFeesFor,
 } from './membership-fee-pricing';
 import { recordBillingEventCreatedAudit } from './billing-event-audit';
+import { loadPaymentActivity } from './payment-activity';
+import { paymentTransactionActor } from '../domain/paymentActors';
 
 /**
  * #129: Payments module — operational payment actions over billing_events.
@@ -432,6 +434,7 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
       receipt_number: string | null;
       has_full_invoice: number | boolean;
       completed_attempts: number | string;
+      be_created_by: string | null; modified_at: Date | null; modified_by: string | null;
       cart_status: string | null;
       cart_clock_expired: number | boolean | null;
     }>(
@@ -449,6 +452,7 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
               COALESCE(mp.name, mpp.name) AS plan_name,
               be.name AS event_name, be.purchase_id,
               be.created_at, be.amount, be.event_type, NULL AS currency,
+              be.created_by AS be_created_by, be.modified_at, be.modified_by,
               be.billing_date AS event_billing_date, be.is_scheduled, (be.overdue_at IS NOT NULL) AS overdue,
               (be.product_set_id IS NOT NULL) AS from_product_set,
               be.cancelled_at, be.expired_at, be.attempt_count,
@@ -532,6 +536,11 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
       has_full_invoice: boolean;
       /** #2935: the event's Refund Receipts, one per completed refund, oldest first. */
       refund_receipts: { id: number; receipt_number: string; payment_request_id: number; issued_at: string | null }[];
+      /** #3605: when the event's latest Payment Transaction was created; null with none. */
+      last_transaction_at: string | null;
+      /** #3605: who took the event's latest action; `actor_is_job` for a run or webhook. */
+      actor: string | null;
+      actor_is_job: boolean;
     };
 
     // #1325: the persisted, not-yet-executed events of a ProductSet are
@@ -544,6 +553,10 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
     const mayRefund = await callerMayRefund(req);
     const refundsByEvent = await loadRefundSummaries(gymId, realRows.map((r) => Number(r.id)));
     const refundReceiptsByEvent = await loadRefundReceiptsForEvents(db, gymId, realRows.map((r) => Number(r.id)));
+    const activityByEvent = await loadPaymentActivity(gymId, realRows.map((r) => ({
+      id: Number(r.id), created_at: r.created_at, created_by: r.be_created_by,
+      modified_at: r.modified_at, modified_by: r.modified_by,
+    })));
     const past: BillingEventRow[] = realRows.map((r) => {
       const scheduledEvent = Number(r.is_scheduled) === 1;
       const cancelled = r.cancelled_at != null;
@@ -588,6 +601,9 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
             id: rr.id, receipt_number: rr.receipt_number, payment_request_id: rr.payment_request_id,
             issued_at: rr.issued_at ? new Date(rr.issued_at).toISOString() : null,
           })),
+        last_transaction_at: activityByEvent.get(Number(r.id))?.last_transaction_at ?? null,
+        actor: activityByEvent.get(Number(r.id))?.actor ?? null,
+        actor_is_job: activityByEvent.get(Number(r.id))?.actor_is_job ?? false,
         // A transaction needs a membership to hang off, and a charge needs an
         // amount — an event missing either offers no payment action.
         ...(() => {
@@ -785,7 +801,12 @@ paymentsRouter.get('/billing-events/:id/transactions', async (req, res, next) =>
        ORDER BY pr.created_at DESC, pr.id DESC`,
       [gymId, billingEventId, billingEventId, gymId],
     );
-    res.json({ items: rows.map((r: any) => ({ ...r, normalized_payment_status: normalizePaymentStatus(r.provider_status) })) });
+    res.json({ items: rows.map((r: any) => ({
+      ...r,
+      normalized_payment_status: normalizePaymentStatus(r.provider_status),
+      // #3605: the staff member who recorded it, or the job for an automated one.
+      ...paymentTransactionActor({ source: r.source, created_by: r.created_by }),
+    })) });
   } catch (err) {
     next(err);
   }
