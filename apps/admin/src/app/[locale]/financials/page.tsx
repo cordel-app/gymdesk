@@ -4,6 +4,9 @@
  * #638: Finance → Dashboard — one card per Membership Plan with the number of
  * Assigned Members on it. Read-only: the page never writes, so there are no
  * write controls and no read-only tooltips to gate.
+ *
+ * #3576: above the cards, an 18-month bar chart of what each month bills (Scheduled and
+ * Forecasted Billing Event amounts, plus this month's payments), from the API alone.
  */
 
 import { useEffect, useState } from 'react';
@@ -15,6 +18,9 @@ import { useModuleAccess } from '@/lib/useModuleAccess';
 import { useToast } from '@/components/Toast';
 import { StatusBadge } from '@/components/StatusBadge';
 import { cardSurfaceStyle } from '@/components/ui';
+import { BarChart } from '@gymdesk/charts';
+import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
+import { type MonthlyBillingChart, euroAxisLabel, monthlyBillingBars } from './monthlyBillingView';
 
 interface MembershipPlanCard {
   id: number;
@@ -35,6 +41,8 @@ export default function FinancialsDashboard() {
 
   const [plans, setPlans] = useState<MembershipPlanCard[]>([]);
   const [loading, setLoading] = useState(true);
+  const [billing, setBilling] = useState<MonthlyBillingChart | null>(null);
+  const formatSettings = useGymFormatSettings();
 
   useEffect(() => {
     if (gymLoading) return;
@@ -49,7 +57,12 @@ export default function FinancialsDashboard() {
     if (!activeGymId) { setLoading(false); return; }
     setLoading(true);
     try {
-      setPlans(await apiFetch<MembershipPlanCard[]>('/financials/dashboard/membership-plans'));
+      const [planCards, chart] = await Promise.all([
+        apiFetch<MembershipPlanCard[]>('/financials/dashboard/membership-plans'),
+        apiFetch<MonthlyBillingChart>('/financials/dashboard/monthly-billing'),
+      ]);
+      setPlans(planCards);
+      setBilling(chart);
     } catch (err: any) {
       toast(err.message ?? t('error_generic'));
     } finally {
@@ -61,6 +74,22 @@ export default function FinancialsDashboard() {
     <div>
       <h1 style={{ margin: '0 0 4px' }}>{t('title')}</h1>
       <p style={{ margin: '0 0 24px', color: 'var(--gd-text-muted, #6b7280)', fontSize: 14 }}>{t('subtitle')}</p>
+
+      <h2 style={sectionTitleStyle}>{t('monthly_billing')}</h2>
+      <div style={{ ...cardStyle, marginBottom: 24 }}>
+        <p style={{ margin: '0 0 12px', color: 'var(--gd-text-muted, #6b7280)', fontSize: 13 }}>{t('monthly_billing_hint')}</p>
+        {loading || !billing ? (
+          <p style={{ color: 'var(--gd-text-muted, #6b7280)', fontSize: 14 }}>{t('loading')}</p>
+        ) : (
+          <BarChart
+            bars={monthlyBillingBars(billing, formatSettings)}
+            height={320}
+            labelPosition="insideTop"
+            ariaLabel={t('monthly_billing')}
+            valueAxisFormatter={(v) => euroAxisLabel(v, formatSettings)}
+          />
+        )}
+      </div>
 
       <h2 style={sectionTitleStyle}>{t('membership_plans')}</h2>
 

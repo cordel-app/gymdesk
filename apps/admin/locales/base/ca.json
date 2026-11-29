@@ -5838,7 +5838,9 @@
     "assigned_members": "Membres assignats",
     "loading": "Carregant…",
     "empty": "No hi ha plans de membresia per mostrar.",
-    "error_generic": "Alguna cosa ha anat malament. Torna-ho a provar."
+    "error_generic": "Alguna cosa ha anat malament. Torna-ho a provar.",
+    "monthly_billing": "Facturació mensual — propers 18 mesos",
+    "monthly_billing_hint": "Imports d'Esdeveniments de Facturació programats i previstos per mes, començant pel mes actual. Un pagament fet aquest mes per un càrrec que venç aquest mes o més endavant es compta en aquest mes."
   },
   "nutrition_dashboard": {
     "title": "Tauler de nutrició",

@@ -13,6 +13,9 @@ import { Router } from 'express';
 import { db } from '../infra/db';
 import { getTenantContext } from '../infra/tenantContext';
 import { isCurrentAssignmentSnapshotSql } from '../domain/planAssignments';
+import { buildPaymentsTimeline } from '../domain/paymentsTimeline';
+import { buildMonthlyBillingChart, chartMonths, type ChartForecastPoint } from '../domain/monthlyBillingChart';
+import { loadForecastObligationsUntil, loadTimelineEventInputs } from './payments-timeline';
 
 export const financialsDashboardRouter = Router();
 
@@ -89,4 +92,47 @@ financialsDashboardRouter.get('/membership-plans', async (req, res) => {
     lifecycle_status: r.lifecycle_status,
     assigned_members: Number(r.assigned_members),
   })));
+});
+
+/**
+ * #3576 — GET /financials/dashboard/monthly-billing
+ *
+ * The 18 calendar months starting with the current one, each with what it bills:
+ * `paid` (collected this month for something due this month or later), `scheduled`
+ * (persisted Billing Events due that month, still scheduled or unresolved) and
+ * `forecasted` (the Active Product Sets' engine obligations not yet persisted),
+ * decided by `domain/monthlyBillingChart.ts`. Read-only: nothing is written.
+ */
+financialsDashboardRouter.get('/monthly-billing', async (req, res, next) => {
+  const { gymId } = getTenantContext(req);
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const months = chartMonths(today);
+    const since = months[0].start;
+    const until = months[months.length - 1].end;
+
+    const events = await loadTimelineEventInputs(gymId, { since });
+    const byOwner = new Map<number, typeof events>();
+    for (const e of events) byOwner.set(e.owner_member_id, [...(byOwner.get(e.owner_member_id) ?? []), e]);
+
+    const { rows: sets } = await db.query<{ id: number; owner_member_id: number }>(
+      `SELECT ps.id, ps.owner_member_id FROM product_sets ps
+         JOIN members m ON m.id = ps.owner_member_id AND m.gym_id = ps.gym_id AND m.deleted_at IS NULL
+        WHERE ps.gym_id = ? AND ps.status = 'active'
+        ORDER BY ps.id`,
+      [gymId],
+    );
+    const forecast: ChartForecastPoint[] = [];
+    for (const set of sets) {
+      const obligations = await loadForecastObligationsUntil(gymId, Number(set.id), today, until);
+      if (obligations.length === 0) continue;
+      // The Member card's own match of a forecast against what is already persisted (#3446).
+      const timeline = buildPaymentsTimeline({ today, events: byOwner.get(Number(set.owner_member_id)) ?? [], forecast: obligations });
+      for (const p of timeline.points) if (p.kind === 'forecast') forecast.push({ date: p.date, amount: p.amount });
+    }
+
+    res.json(buildMonthlyBillingChart({ today, events, forecast }));
+  } catch (err) {
+    next(err);
+  }
 });

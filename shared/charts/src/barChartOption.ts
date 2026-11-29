@@ -27,6 +27,11 @@ export interface BarChartInput {
   yRange?: { min?: number; max?: number } | null;
   /** Formats a value-axis tick. The page's. */
   valueAxisFormatter?: (value: number) => string;
+  /**
+   * #3576 — where each bar's value label sits: `top` (above the bar, the default) or
+   * `insideTop` (inside the upper part of the bar, in the surface colour so it reads on the bar).
+   */
+  labelPosition?: 'top' | 'insideTop';
 }
 
 export function barChartOption(input: BarChartInput, theme: ChartTheme): ChartOption {
@@ -76,8 +81,8 @@ export function barChartOption(input: BarChartInput, theme: ChartTheme): ChartOp
       itemStyle: { color, borderRadius: [4, 4, 0, 0] },
       label: {
         show: true,
-        position: 'top',
-        color: theme.text,
+        position: input.labelPosition === 'insideTop' ? 'insideTop' : 'top',
+        color: input.labelPosition === 'insideTop' ? theme.surface : theme.text,
         fontSize: 11,
         formatter: (params: unknown) => (params as { data?: { valueLabel?: string } }).data?.valueLabel ?? '',
       },

@@ -24,10 +24,25 @@ function todayUtc(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-export async function loadPaymentsTimeline(gymId: string, memberId: number, today = todayUtc()) {
+/**
+ * #3576 — the persisted Billing Events the timeline reads, as `TimelineEventInput`s, each with
+ * the member whose schedules it belongs to (`owner_member_id`: the schedule's owner, else the
+ * Product Set's owner, else the event's member). Scoped to one member (the Member card) or to
+ * every event of the gym that can matter from `since` on (Finance → Dashboard's monthly chart):
+ * due, covering a period or created from that day, or carrying a line that covers one.
+ */
+export async function loadTimelineEventInputs(
+  gymId: string, scope: { memberId: number } | { since: string },
+): Promise<(TimelineEventInput & { owner_member_id: number })[]> {
+  const where = 'memberId' in scope
+    ? 'be.member_id = ?'
+    : `(be.billing_date >= ? OR be.period_start >= ? OR be.created_at >= ?
+        OR EXISTS (SELECT 1 FROM billing_event_lines bl2 WHERE bl2.billing_event_id = be.id AND bl2.period_start >= ?))`;
+  const whereParams = 'memberId' in scope ? [scope.memberId] : [scope.since, scope.since, scope.since, scope.since];
   const { rows } = await db.query<any>(
     `SELECT be.id, be.event_type, be.amount, be.name, be.billing_date, be.created_at,
             be.is_scheduled, sch.schedule_key, be.period_start, be.cancelled_at,
+            COALESCE(sch.owner_member_id, ps.owner_member_id, be.member_id) AS owner_member_id,
             (SELECT pr.status FROM payment_requests pr
               WHERE pr.billing_event_id = be.id
               ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx_status,
@@ -36,9 +51,10 @@ export async function loadPaymentsTimeline(gymId: string, memberId: number, toda
               ORDER BY pr.completed_at DESC, pr.id DESC LIMIT 1) AS paid_at
        FROM billing_events be
        LEFT JOIN product_set_schedules sch ON sch.id = be.schedule_id
-      WHERE be.gym_id = ? AND be.member_id = ?
+       LEFT JOIN product_sets ps ON ps.id = be.product_set_id
+      WHERE be.gym_id = ? AND ${where}
       ORDER BY be.id`,
-    [gymId, memberId],
+    [gymId, ...whereParams],
   );
   const ids = rows.map((r: any) => Number(r.id));
   const linesByEvent = new Map<number, TimelineLine[]>();
@@ -66,8 +82,9 @@ export async function loadPaymentsTimeline(gymId: string, memberId: number, toda
       }
     }
   }
-  const events: TimelineEventInput[] = rows.map((r: any) => ({
+  return rows.map((r: any) => ({
     id: Number(r.id),
+    owner_member_id: Number(r.owner_member_id),
     event_type: r.event_type,
     amount: Number(r.amount ?? 0),
     name: r.name ?? null,
@@ -83,6 +100,11 @@ export async function loadPaymentsTimeline(gymId: string, memberId: number, toda
     paid_at: r.paid_at ?? null,
     lines: linesByEvent.get(Number(r.id)) ?? [],
   }));
+}
+
+export async function loadPaymentsTimeline(gymId: string, memberId: number, today = todayUtc()) {
+  const events: TimelineEventInput[] = (await loadTimelineEventInputs(gymId, { memberId }))
+    .map(({ owner_member_id: _owner, ...e }) => e);
 
   const setId = await activeProductSetIdForMember(db, gymId, memberId);
   const forecast = setId != null ? await loadForecastObligations(gymId, setId, today) : [];
@@ -90,13 +112,27 @@ export async function loadPaymentsTimeline(gymId: string, memberId: number, toda
 }
 
 /** #3446 — every projected obligation of the set from today to the common horizon. */
-async function loadForecastObligations(gymId: string, setId: number, today: string): Promise<TimelineForecastObligation[]> {
+export async function loadForecastObligations(gymId: string, setId: number, today: string): Promise<TimelineForecastObligation[]> {
   const all = Number.POSITIVE_INFINITY;
   const perStream = await planScheduledEvents(gymId, setId, today, all);
   const horizon = commonForecastHorizon(perStream.map((e) => ({ schedule_key: e.scheduleKey, date: e.date })));
   const planned = horizon == null ? perStream
     : await planScheduledEvents(gymId, setId, today, all, db, { horizonUntil: horizon });
   const obligations = planned.filter((e) => horizon == null || e.date <= horizon).map(toObligation);
+  await nameObligations(gymId, obligations);
+  return obligations;
+}
+
+/**
+ * #3576 — every projected obligation of the set from today to a fixed date (Finance → Dashboard's
+ * 18-month chart): the engine run once with every stream to `until`. Not named; nothing reads a name.
+ */
+export async function loadForecastObligationsUntil(gymId: string, setId: number, today: string, until: string): Promise<TimelineForecastObligation[]> {
+  const planned = await planScheduledEvents(gymId, setId, today, Number.POSITIVE_INFINITY, db, { horizonUntil: until });
+  return planned.filter((e) => e.date <= until).map(toObligation);
+}
+
+async function nameObligations(gymId: string, obligations: TimelineForecastObligation[]): Promise<void> {
   // Named per schedule, as the real events of that schedule would be (#3045).
   const bySchedule = new Map<string, TimelineForecastObligation[]>();
   for (const o of obligations) {
@@ -104,7 +140,6 @@ async function loadForecastObligations(gymId: string, setId: number, today: stri
     bySchedule.set(key, [...(bySchedule.get(key) ?? []), o]);
   }
   for (const group of bySchedule.values()) await nameSimulatedEvents(db, gymId, { dates: group });
-  return obligations;
 }
 
 function toObligation(e: PlannedEvent): TimelineForecastObligation {
