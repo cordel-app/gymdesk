@@ -26,6 +26,22 @@ export const COMMUNICATION_ICONS = [
 
 export type CommunicationIcon = (typeof COMMUNICATION_ICONS)[number];
 
+/**
+ * #3563 follow-up: the emoji a communication's icon stands for in a **push**.
+ * FCM has no per-message small icon (Android's is a drawable bundled in the app,
+ * iOS has none) and a hosted `image` would need a Notification Service Extension
+ * on iOS, so the one thing that reaches every handset is a character in the
+ * title. `Record<CommunicationIcon, string>` makes the compiler refuse an icon
+ * added to the list above without its emoji. Plain, widely supported emoji only
+ * (there is no dumbbell, kettlebell or bottle emoji, hence the nearest ones).
+ */
+export const COMMUNICATION_ICON_EMOJI: Record<CommunicationIcon, string> = {
+  info: 'ℹ️', warning: '⚠️', flexed_biceps: '💪', dumbbell: '🏋️', hourglass: '⏳', trumpet: '🎺',
+  trophy: '🏆', target: '🎯', water_bottle: '💧', heart_rate: '❤️', calendar: '📅', bell: '🔔',
+  medal: '🏅', stopwatch: '⏱️', stretching: '🤸', running_shoe: '👟', checklist: '✅', star: '⭐',
+  moon: '🌙', apple: '🍎', kettlebell: '🏋️‍♀️', boxing_glove: '🥊', bicycle: '🚴', yoga: '🧘',
+};
+
 export function isCommunicationIcon(value: unknown): value is CommunicationIcon {
   return typeof value === 'string' && (COMMUNICATION_ICONS as readonly string[]).includes(value);
 }
