@@ -34,6 +34,17 @@ describe('#1282 what the menu offers', () => {
     expect(userMenuItemPath('family', 'ca')).toBe('/ca/family');
   });
 
+  it('ending an impersonation removes this device\'s push token before the audit call, for both exits', () => {
+    const end = source('src', 'lib', 'endImpersonation.ts');
+    const unregister = end.indexOf('await unregisterPushToken(apiFetch)');
+    const stop = end.indexOf("'/platform/impersonation/stop'");
+    expect(unregister).toBeGreaterThan(-1);
+    expect(stop).toBeGreaterThan(unregister);
+    // The banner's Stop and the dialog's Log out both end through that one function.
+    expect(dialog).toContain('reportImpersonationStopped(apiFetch, session)');
+    expect(source('src', 'components', 'ImpersonationBanner.tsx')).toContain('reportImpersonationStopped(apiFetch, session)');
+  });
+
   it('while impersonating, Log out returns to Support mode and keeps the superadmin signed in', () => {
     expect(dialog).toContain('reportImpersonationStopped(apiFetch, session)');
     expect(dialog).toContain('stopImpersonation()');

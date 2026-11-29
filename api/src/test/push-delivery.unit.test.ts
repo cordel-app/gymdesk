@@ -133,6 +133,27 @@ describe('buildPushMessage', () => {
     expect(message.message.notification.body).toBeUndefined();
   });
 
+  it('carries the gym\'s own text as the body of a staff message, and of nothing else', () => {
+    const staff = buildPushMessage('tok-1', {
+      type: 'staff_message', entityType: null, entityId: null,
+      payload: { title: 'Gym closed', message: '  We are closed on Friday.  ', sender_first_name: 'Oscar' },
+    }) as any;
+    expect(staff.message.notification).toEqual({ title: 'Gym closed', body: 'We are closed on Friday.' });
+
+    // A `message` on another type is not a sentence we may show unrendered.
+    const other = buildPushMessage('tok-1', { ...content, payload: { title: 'Yoga', message: 'x' } }) as any;
+    expect(other.message.notification).toEqual({ title: 'Yoga' });
+  });
+
+  it('sends a staff message with a blank or non-string message as title only', () => {
+    for (const message of ['', '   ', 7, undefined]) {
+      const m = buildPushMessage('tok-1', {
+        type: 'staff_message', entityType: null, entityId: null, payload: { title: 'Hi', message },
+      }) as any;
+      expect(m.message.notification).toEqual({ title: 'Hi' });
+    }
+  });
+
   it('omits the notification block entirely when there is no title', () => {
     for (const payload of [{}, { title: '' }, { title: '   ' }, { title: 7 }]) {
       const message = buildPushMessage('tok-1', { ...content, payload }) as any;
