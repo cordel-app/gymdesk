@@ -180,6 +180,7 @@ interface TaxRate {
   name: string;
   rate_percent: string;
   status: 'active' | 'inactive';
+  is_default?: number | boolean;
 }
 
 interface ProfessionalService {
@@ -285,6 +286,12 @@ export default function ProductsPage() {
     return key ? `${price} ${t(key)}` : price;
   }
 
+  // #3615 — the gym's default tax rate, preselected on a new Product.
+  function defaultTaxRateId(): string {
+    const def = taxRates.find((tr) => Number(tr.is_default) === 1);
+    return def ? String(def.id) : '';
+  }
+
   function taxRateOptions(currentId: string) {
     const options = taxRates.filter((tr) => tr.status === 'active');
     if (currentId && !options.some((tr) => String(tr.id) === currentId)) {
@@ -366,7 +373,7 @@ export default function ProductsPage() {
   // ─── Inline new ─────────────────────────────────────────────────────────────
 
   function openInlineNew() {
-    setInlineNew({ ...newProductFormValues(), image: null, saving: false, error: null });
+    setInlineNew({ ...newProductFormValues(defaultTaxRateId()), image: null, saving: false, error: null });
   }
 
   function cancelInlineNew() { setInlineNew(null); }

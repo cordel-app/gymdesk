@@ -5817,7 +5817,9 @@
     "error_name_required": "El nom és obligatori.",
     "error_rate_invalid": "El tipus ha de ser un nombre entre 0 i 100.",
     "error_generic": "Alguna cosa ha anat malament.",
-    "system_delete_blocked": "Els tipus impositius del sistema no es poden eliminar."
+    "system_delete_blocked": "Els tipus impositius del sistema no es poden eliminar.",
+    "default_badge": "Predeterminat",
+    "set_default": "Estableix com a predeterminat"
   },
   "payments_dashboard": {
     "title": "Tauler de pagaments",
