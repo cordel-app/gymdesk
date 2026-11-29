@@ -1,3 +1,10 @@
+import {
+  copyWorkoutTemplateDescriptionTranslations,
+  parseWorkoutTemplateDescriptionTranslations,
+  replaceWorkoutTemplateDescriptionTranslations,
+  syncWorkoutTemplateDescriptionTranslationsFromBase,
+  workoutTemplateDescriptionColumns,
+} from '../domain/workoutTemplateDescriptionTranslations';
 import { Router } from 'express';
 import { effectiveImageUrlSql, effectiveImageThumbnailUrlSql, exerciseGenderImagePairsSql, exerciseGenderImageColumnsSql, effectiveVideoPosterSql, effectiveVideoUrlSql } from '../domain/effectiveExerciseImage';
 import { db, Tx } from '../infra/db';
@@ -182,7 +189,7 @@ const NUM_BLOCKS_SQL = `(SELECT COUNT(*) FROM workout_template_blocks wtb
                WHERE wtb.workout_template_id = wt.id AND wtb.deleted_at IS NULL)`;
 /** #3604: every read carries `display_name` (localized) and the `translations` map. */
 const listColumns = (locale: SupportedLocale) =>
-  `wt.*, ${NUM_BLOCKS_SQL} AS num_blocks, ${NUM_BLOCKS_SQL} AS blocks_count, ${workoutTemplateNameColumns('wt', locale)}`;
+  `wt.*, ${NUM_BLOCKS_SQL} AS num_blocks, ${NUM_BLOCKS_SQL} AS blocks_count, ${workoutTemplateNameColumns('wt', locale)}, ${workoutTemplateDescriptionColumns('wt', locale)}`;
 
 /** #3335: every gym row reports a derived `source` (`system` | `custom`), never stored. */
 function withSource<T extends { cloned_from_id?: number | null; num_blocks?: unknown; blocks_count?: unknown }>(row: T) {
@@ -240,7 +247,7 @@ workoutTemplatesRouter.get('/', async (req, res, next) => {
 
     if (!paginated) {
       const { rows } = await db.query(
-        `SELECT wt.*, ${workoutTemplateNameColumns('wt', locale)} FROM workout_templates wt WHERE ${whereSql} ORDER BY wt.name ASC`,
+        `SELECT wt.*, ${workoutTemplateNameColumns('wt', locale)}, ${workoutTemplateDescriptionColumns('wt', locale)} FROM workout_templates wt WHERE ${whereSql} ORDER BY wt.name ASC`,
         params,
       );
       return res.json(rows.map(withWorkoutTemplateTranslations));
@@ -393,7 +400,7 @@ workoutTemplatesRouter.get('/:id', async (req, res, next) => {
     // MySQL's JSON_ARRAYAGG has no ORDER BY of its own — aggregate over a
     // derived table pre-sorted by position instead.
     const { rows } = await db.query(
-      `SELECT wt.*, ${workoutTemplateNameColumns('wt', getRequestLocale(req))},
+      `SELECT wt.*, ${workoutTemplateNameColumns('wt', getRequestLocale(req))}, ${workoutTemplateDescriptionColumns('wt', getRequestLocale(req))},
         (SELECT JSON_ARRAYAGG(item) FROM (
           SELECT JSON_OBJECT(
               'id', b.id, 'position', b.position, 'name', b.name, 'description', b.description,
@@ -442,6 +449,8 @@ workoutTemplatesRouter.post('/', requireModuleWrite('TRAINING'), async (req, res
   }
   const { translations, error: translationsError } = parseWorkoutTemplateTranslations(req.body);
   if (translationsError) return res.status(400).json({ error: translationsError });
+  const { descriptionTranslations, error: descriptionTranslationsError } = parseWorkoutTemplateDescriptionTranslations(req.body);
+  if (descriptionTranslationsError) return res.status(400).json({ error: descriptionTranslationsError });
   try {
     let createdId: number;
     await db.transaction(async (tx) => {
@@ -455,6 +464,7 @@ workoutTemplatesRouter.post('/', requireModuleWrite('TRAINING'), async (req, res
       );
       createdId = insertId;
       if (translations) await replaceWorkoutTemplateTranslations(tx, insertId, translations);
+      if (descriptionTranslations) await replaceWorkoutTemplateDescriptionTranslations(tx, insertId, descriptionTranslations);
     });
     const row = await readListRow(createdId!, getRequestLocale(req));
     recordAudit(req, { action: 'create', entityType: 'workout_template', entityId: row.id, next: row });
@@ -478,6 +488,8 @@ workoutTemplatesRouter.put('/:id', requireModuleWrite('TRAINING'), async (req, r
   }
   const { translations, error: translationsError } = parseWorkoutTemplateTranslations(req.body);
   if (translationsError) return res.status(400).json({ error: translationsError });
+  const { descriptionTranslations, error: descriptionTranslationsError } = parseWorkoutTemplateDescriptionTranslations(req.body);
+  if (descriptionTranslationsError) return res.status(400).json({ error: descriptionTranslationsError });
   try {
     const rowCount = await db.transaction(async (tx) => {
     const { rowCount } = await tx.query(
@@ -497,6 +509,7 @@ workoutTemplatesRouter.put('/:id', requireModuleWrite('TRAINING'), async (req, r
        id, gymId],
     );
     if (rowCount > 0 && translations) await replaceWorkoutTemplateTranslations(tx, id, translations);
+    if (rowCount > 0 && descriptionTranslations) await replaceWorkoutTemplateDescriptionTranslations(tx, id, descriptionTranslations);
     return rowCount;
     });
     if (rowCount === 0) return res.status(404).json({ error: 'Workout template not found' });
@@ -563,6 +576,7 @@ workoutTemplatesRouter.post('/:id/duplicate', requireModuleWrite('TRAINING'), as
       createdId = newId;
       await copyTemplateBlocksTx(tx, gymId, id, newId);
       await copyWorkoutTemplateTranslations(tx, id, newId);
+      await copyWorkoutTemplateDescriptionTranslations(tx, id, newId);
     });
     const created = await readListRow(createdId!, getRequestLocale(req));
     recordAudit(req, { action: 'create', entityType: 'workout_template', entityId: createdId!, next: created });
@@ -599,6 +613,7 @@ workoutTemplatesRouter.post('/:id/clone', requireModuleWrite('TRAINING'), async 
       createdId = newId;
       await copyTemplateBlocksTx(tx, gymId, id, newId);
       await copyWorkoutTemplateTranslations(tx, id, newId);
+      await copyWorkoutTemplateDescriptionTranslations(tx, id, newId);
     });
     const created = await readListRow(createdId!, getRequestLocale(req));
     recordAudit(req, { action: 'create', entityType: 'workout_template', entityId: createdId!, next: created });
@@ -655,6 +670,8 @@ workoutTemplatesRouter.post('/:id/resync-with-system', requireModuleWrite('TRAIN
       );
       // #3604: the translations travel with the name they translate.
       if (changed.includes('name')) await syncTranslationsFromBase(tx, base.id, copy.id);
+      // #3604 stage 2: the System description always moves onto the copy, so its translations do too.
+      await syncWorkoutTemplateDescriptionTranslationsFromBase(tx, base.id, copy.id);
     });
     const template = await readListRow(copy.id, getRequestLocale(req));
     recordAudit(req, { action: 'update', entityType: 'workout_template', entityId: copy.id, previous: copy, next: template });
