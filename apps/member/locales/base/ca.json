@@ -726,7 +726,7 @@
     "documents_download_failed": "No s'ha pogut descarregar el document. Torna-ho a provar.",
     "total": "Total",
     "tax_included": "Impostos inclosos.",
-    "line_kind_membership_fee": "Pla de membresia",
+    "line_kind_plan": "Pla",
     "line_kind_product": "Producte",
     "quantity": "× {count}",
     "treatment_waived": "Inclòs",
