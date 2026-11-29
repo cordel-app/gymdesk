@@ -80,7 +80,8 @@ describe('GET /members/:memberId/nutrition-progress', () => {
     expect(lunch.value.percent).toBe(0);
     expect(res.body.week.total).toBeGreaterThan(0);
     expect(res.body.month.completed).toBe(today.slice(0, 7) === yesterday.slice(0, 7) ? 1.5 : 1);
-    expect(res.body.trend.buckets).toHaveLength(12);
+    expect(res.body.trend.buckets.length).toBeGreaterThanOrEqual(11);
+    expect(res.body.day).toEqual(expect.objectContaining({ total: expect.any(Number) }));
     expect(res.body.trend.series.map((s: any) => s.name)).toEqual(['Breakfast', 'Lunch']);
   });
 

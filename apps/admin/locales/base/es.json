@@ -1093,6 +1093,7 @@
     "nutrition_progress_day_sat": "Sáb",
     "nutrition_progress_day_sun": "Dom",
     "nutrition_progress_summary": "Cumplimiento",
+    "nutrition_progress_today": "Hoy",
     "nutrition_progress_this_week": "Semana actual",
     "nutrition_progress_this_month": "Mes actual",
     "nutrition_progress_items_done": "{done} de {total} comidas hechas",
@@ -1102,7 +1103,7 @@
     "nutrition_progress_trend_legend": "Comidas mostradas",
     "nutrition_progress_average": "Media",
     "nutrition_progress_average_legend": "La línea discontinua es la media de todas las comidas.",
-    "nutrition_progress_week_of": "{month} · semana {week}",
+    "nutrition_progress_week_of": "Semana del {date}",
     "training_subtabs_label": "Secciones del plan de entrenamiento",
     "training_subtab_plan": "Plan de entrenamiento",
     "training_subtab_progress": "Progreso",
@@ -1120,6 +1121,7 @@
     "training_progress_day_sat": "Sáb",
     "training_progress_day_sun": "Dom",
     "training_progress_summary": "Cumplimiento",
+    "training_progress_today": "Hoy",
     "training_progress_this_week": "Semana actual",
     "training_progress_this_month": "Mes actual",
     "training_progress_items_done": "{done} de {total} entrenamientos hechos",
@@ -1129,7 +1131,7 @@
     "training_progress_trend_legend": "Entrenamientos mostrados",
     "training_progress_average": "Media",
     "training_progress_average_legend": "La línea discontinua es la media de todos los entrenamientos.",
-    "training_progress_week_of": "{month} · semana {week}"
+    "training_progress_week_of": "Semana del {date}"
   },
   "member_payments": {
     "title": "Pagos del miembro",

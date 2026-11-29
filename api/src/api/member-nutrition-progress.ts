@@ -26,8 +26,8 @@ memberNutritionProgressRouter.get('/', async (req: Request, res: Response, next:
     );
     if (members.length === 0) return res.status(404).json({ error: 'Member not found' });
     const today = gymToday(new Date(), members[0].time_zone ?? 'Europe/Madrid');
-    // The earliest date any figure reads is the trend's first bucket (two months before this one's
-    // first), which is always before the previous week's Monday and the 30-day meal window.
+    // The earliest date any figure reads is the trend's first bucket (the first Monday of the month
+    // two months before this one), always before the previous week's Monday and the 30-day meal window.
     const from = trendBuckets(today)[0].from;
     const meals = await planComplianceMeals(gymId, memberId, getRequestLocale(req));
     const { rows: logs } = await db.query(

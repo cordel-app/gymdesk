@@ -7,6 +7,7 @@ import { DEFAULT_TRAINING_SUBTAB, TRAINING_SUBTABS } from '@/app/[locale]/member
 const bucket = (month: string, week: number) => ({ month, week, from: '', to: '' });
 const data: TrainingComplianceDashboard = {
   today: '2026-11-29', current_week_days: [], previous_week_days: [],
+  day: { completed: 0, total: 0, percent: null },
   week: { completed: 1, total: 2, percent: 50 }, month: { completed: 0, total: 0, percent: null },
   workouts: [
     { key: 'legs', name: 'Legs', value: { completed: 3, total: 4, percent: 75 } },

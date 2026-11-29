@@ -38,6 +38,8 @@ export interface TrainingComplianceDashboard {
   /** The Monday-first week containing today, and the one before it. */
   current_week_days: ComplianceDay[];
   previous_week_days: ComplianceDay[];
+  /** Today alone (#3600). */
+  day: ComplianceValue;
   /** Monday of the current week → today. */
   week: ComplianceValue;
   /** First of the current calendar month → today. */
@@ -45,7 +47,7 @@ export interface TrainingComplianceDashboard {
   /** Each workout over the last 30 days (today included), in plan order. */
   workouts: { key: string; name: string; value: ComplianceValue }[];
   workouts_from: string;
-  /** The weekly trend: four points per month over the last three months (#3574's buckets). */
+  /** The weekly trend: one point per Monday-first week over the last three months (#3600's buckets). */
   trend: {
     buckets: ComplianceBucket[];
     series: { key: string; name: string; values: (number | null)[] }[];
@@ -124,6 +126,7 @@ export function trainingComplianceDashboard(
     today,
     current_week_days: week.map(day),
     previous_week_days: previous.map(day),
+    day: value(today, today),
     week: value(week[0], today),
     month: value(...calendarMonthRange(today, today)),
     workouts: ordered
