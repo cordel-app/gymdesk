@@ -68,6 +68,14 @@ export interface LineChartInput {
    * under the x-axis, so a labelled `xMarker` has the space above the plot to itself.
    */
   legendPosition?: 'top' | 'bottom';
+  /**
+   * #3574 — fixed bounds for the (left) value axis, for a chart whose values sit near a
+   * ceiling (a percentage near 100 %): the page decides the range, so the scale stays honest.
+   * Absent keeps ECharts' `scale` behaviour.
+   */
+  yRange?: { min?: number; max?: number } | null;
+  /** #3574 — fixed bounds and tick step of a value x-axis (an index of evenly spaced points). */
+  xRange?: { min?: number; max?: number; interval?: number } | null;
 }
 
 /** What the tooltip renders for one hovered point. Exported so it is assertable. */
@@ -159,6 +167,8 @@ export function lineChartOption(input: LineChartInput, theme: ChartTheme): Chart
     // flatten the whole history into one line.
     scale: true,
     position: right ? 'right' : 'left',
+    ...(!right && input.yRange?.min !== undefined ? { min: input.yRange.min } : {}),
+    ...(!right && input.yRange?.max !== undefined ? { max: input.yRange.max } : {}),
     axisLine: { show: false },
     axisTick: { show: false },
     axisLabel: { color: theme.textMuted, fontSize: 11 },
@@ -309,6 +319,9 @@ export function lineChartOption(input: LineChartInput, theme: ChartTheme): Chart
     xAxis: {
       type: axisType,
       minInterval: input.xMinInterval,
+      ...(input.xRange?.min !== undefined ? { min: input.xRange.min } : {}),
+      ...(input.xRange?.max !== undefined ? { max: input.xRange.max } : {}),
+      ...(input.xRange?.interval !== undefined ? { interval: input.xRange.interval } : {}),
       axisLine: { lineStyle: { color: theme.axisLine } },
       axisTick: { show: false },
       axisLabel: {
