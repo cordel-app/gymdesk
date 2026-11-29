@@ -14,6 +14,7 @@ import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, OWNED_ASSIGNMENTS_FROM_SQL, OWNED_ASSIG
 import { promotionHolderSql } from './plan-snapshot-lines';
 import { resolveMemberProfessionalServices } from '../domain/memberProfessionalServices';
 import { payerCheckoutUrl } from './checkout-url';
+import { eventPaymentSql } from '../domain/memberEventPayment';
 import { loadDerivedBilling, withDerivedBilling } from './derived-billing';
 import { createProductSetCheckout, initialCharge } from './product-set-checkout';
 import { openInitialEventForAssignment } from './product-set-bridge';
@@ -2777,7 +2778,10 @@ meRouter.get('/payment-requests', requireRole('member'), async (req: Request, re
               bp.recurring_billing_interval AS billing_interval,
               bp.recurring_billing_unit AS billing_unit,
               -- #3286: the Product Set whose checkout this request is an attempt on.
-              be.product_set_id
+              be.product_set_id,
+              pr.billing_event_id,
+              -- #3498 stage 2: an event staff sent to be paid; the cart card's to show, not the fee prompt's.
+              (be.id IS NOT NULL AND ${eventPaymentSql('be')}) AS event_payment
        FROM payment_requests pr
        LEFT JOIN billing_events be ON be.id = pr.billing_event_id AND be.gym_id = pr.gym_id
        -- #2125 M6b-16: the assignment's plan is its current plan snapshot's.
