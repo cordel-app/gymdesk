@@ -47,6 +47,16 @@ export function PlusIcon({ size = 20 }: P) {
   return <Shell size={size}><path d="M12 5v14M5 12h14" /></Shell>;
 }
 
+/** #3562: the Quick actions section marker — a lightning bolt, never an "add" glyph. */
+export function LightningIcon({ size = 20 }: P) {
+  return <Shell size={size}><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></Shell>;
+}
+
+/** #3562: Send Mass Communication. */
+export function MegaphoneIcon({ size = 20 }: P) {
+  return <Shell size={size}><path d="M3 10v4a1 1 0 0 0 1 1h3l6 4V5L7 9H4a1 1 0 0 0-1 1z" /><path d="M17 9a4 4 0 0 1 0 6M19.5 6.5a7.5 7.5 0 0 1 0 11" /></Shell>;
+}
+
 export function ArrowRightIcon({ size = 16 }: P) {
   return <Shell size={size}><path d="M5 12h14M13 6l6 6-6 6" /></Shell>;
 }

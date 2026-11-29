@@ -841,6 +841,10 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
     const ev = rows[0];
 
     const status = deriveBillingEventStatus(ev.event_type, ev.latest_tx_status, ev.cancelled_at != null);
+    // #3570: the status shown is the list's (`ledgerEventStatus()`), so a persisted
+    // obligation reads `scheduled` here too rather than no status at all.
+    const ledgerStatus = ledgerEventStatus(
+      ev.event_type, ev.latest_tx_status, ev.cancelled_at != null, Number(ev.is_scheduled) === 1);
     const refund = (await loadRefundSummaries(gymId, [billingEventId])).get(billingEventId);
     const mayRefund = await callerMayRefund(req);
     const actions = paymentActionsFor({
@@ -894,7 +898,7 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
       status: displayBillingEventStatus(
         Number(ev.overdue) === 1
           ? ledgerEventStatus(ev.event_type, ev.latest_tx_status, ev.cancelled_at != null, Number(ev.is_scheduled) === 1, true)
-          : status,
+          : ledgerStatus,
         refund?.refund_state, ev.expired_at != null),
       payment_status: ev.latest_provider_status ?? null,
       normalized_payment_status: normalizePaymentStatus(ev.latest_provider_status),
@@ -902,7 +906,7 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
       attempt_count: Number(ev.attempt_count ?? 0),
       cancelled_at: ev.cancelled_at ? new Date(ev.cancelled_at).toISOString() : null,
       cancelled_by: auditActorField(ev.cancelled_by),
-      can_cancel: canCancelBillingEvent(status),
+      can_cancel: canCancelBillingEvent(ledgerStatus),
       can_refund: mayRefund && isPaymentCollected(ev.event_type, ev.latest_tx_status) && refund != null && Number(refund.refundable_amount) > 0,
       refunded_amount: refund?.refunded_amount ?? null,
       refundable_amount: refund?.refundable_amount ?? null,

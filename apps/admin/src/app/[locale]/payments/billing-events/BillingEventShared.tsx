@@ -24,15 +24,11 @@ import { menuFullInvoiceBlock, menuReceiptState, operationChipKeys, refundReceip
 import { listNameBadgeStyle } from '@/components/listChrome';
 import { notifyBillingEventDocumentsChanged } from './documentsChanged';
 import { BillingEventDetailsModal } from './BillingEventDetailsModal';
+import { billingEventStatusLabelKey } from './billingEventStatusLabel';
 
 type T = ReturnType<typeof useTranslations>;
 
-// #2480 follow-up: `refunded` / `partially_refunded` are the API's display statuses of a paid event.
-export const BILLING_EVENT_STATUS_VALUES = [
-  'paid', 'failed', 'pending', 'scheduled', 'waived', 'cancelled', 'refunded', 'partially_refunded', 'expired_24h',
-  // #3566: a due obligation the billing run did not collect (payer not on Automated).
-  'overdue',
-] as const;
+export { BILLING_EVENT_STATUS_VALUES } from './billingEventStatusLabel';
 
 /** The fields of a list row the header and the actions read. */
 export interface BillingEventHeaderRow {
@@ -222,11 +218,9 @@ interface RetryResult {
 
 /** The label of an event's status badge (a waived event reads *Waived*). */
 export function billingEventStatusLabel(row: Pick<BillingEventHeaderRow, 'status' | 'event_type'>, t: T): string {
-  if (row.event_type === 'waived_billing') return t('billing_events_page.status_waived');
-  if (!row.status) return '';
-  return (BILLING_EVENT_STATUS_VALUES as readonly string[]).includes(row.status)
-    ? t(`billing_events_page.status_${row.status}` as any)
-    : row.status;
+  const key = billingEventStatusLabelKey(row);
+  if (key) return t(key as any);
+  return row.status ?? '';
 }
 
 export function BillingEventStatusBadge({ row, t }: { row: Pick<BillingEventHeaderRow, 'status' | 'event_type'>; t: T }) {

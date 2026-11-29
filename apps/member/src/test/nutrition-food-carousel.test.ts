@@ -130,7 +130,7 @@ describe('My Nutrition page (#722 §15, §16)', () => {
     expect(src).toContain("t('nutrition.goals')");
     expect(src).toContain('weekdayLabel(day.weekday)');
     expect(src).toContain('mealTypeLabel(meal.meal_type)');
-    expect(src).toContain('{meal.notes && ');
+    expect(src).toContain('<ExpandableNotes notes={meal.notes}');
   });
 
   it('reuses the existing /me/nutrition-plan request — no per-food fetch', () => {
