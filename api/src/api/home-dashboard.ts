@@ -14,7 +14,8 @@
 import { RUNNING_ASSIGNMENT_STATUSES_SQL } from '../domain/assignmentStatus';
 import { themeHomeImageUrl } from '../domain/themeHomeImage';
 import { effectiveImageUrlSql } from '../domain/effectiveExerciseImage';
-import { isCurrentAssignmentSnapshotSql } from '../domain/planAssignments';
+import { assignmentCoversMemberSql, isCurrentAssignmentSnapshotSql } from '../domain/planAssignments';
+import { BADGE_PLAN_STATUSES } from './member-tab-counts';
 import { Router } from 'express';
 import { db } from '../infra/db';
 import { getTenantContext } from '../infra/tenantContext';
@@ -31,6 +32,7 @@ import { memberPaymentStatusSql } from '../domain/memberPaymentStatus';
 import { PAYMENT_PROBLEM_STATUSES } from '../domain/memberAccessRights';
 import { DEFAULT_GYM_LOCALIZATION } from '../domain/gymLocalization';
 import { loadServiceCapacityViews } from './service-capacity';
+import { purchaseSnapshotParams, purchaseSnapshotsSql } from './purchase-snapshots';
 import { incompleteServiceRows, type IncompleteServiceRow } from '../domain/incompleteClasses';
 
 export const homeDashboardRouter = Router();
@@ -302,7 +304,7 @@ async function loadUnpaidMandatoryProducts(gymId: string) {
       if (dueKey < cur.oldest_due) cur.oldest_due = dueKey;
     }
   }
-  if (items.size === 0) return { count: 0, items: [] as unknown[] };
+  if (items.size === 0) return [];
 
   const snapshotIds = [...new Set([...items.values()].map((i) => i.snapshot_id))];
   const { rows: bens } = await db.query<{ plan_snapshot_id: number; member_id: number }>(
@@ -342,15 +344,64 @@ async function loadUnpaidMandatoryProducts(gymId: string) {
     .sort((a, b) => a.oldest_due.localeCompare(b.oldest_due)
       || String(names.get(a.member_id)).localeCompare(String(names.get(b.member_id)))
       || a.product_id - b.product_id);
-  return {
-    count: listed.length,
-    items: listed.slice(0, UNPAID_MANDATORY_PRODUCT_LIMIT).map((e) => ({
-      member_id: e.member_id, name: names.get(e.member_id) as string,
-      product_id: e.product_id, product_name: e.product_name,
-      membership_plan_id: e.membership_plan_id, plan_name: e.plan_name,
-      payment_status: e.status,
-    })),
-  };
+  return listed.map((e) => ({
+    reason: 'unpaid_mandatory' as const,
+    member_id: e.member_id, name: names.get(e.member_id) as string,
+    product_id: e.product_id, product_name: e.product_name,
+    membership_plan_id: e.membership_plan_id, plan_name: e.plan_name,
+    payment_status: e.status,
+  }));
+}
+
+/** The plan statuses a Member holds a plan's Products in: the Products badge's (#3243) plus paused. */
+const HELD_PLAN_STATUSES_SQL = [...BADGE_PLAN_STATUSES, 'paused'].map((s) => `'${s}'`).join(', ');
+
+/**
+ * #3186 stage 2: the Members with Granted access who hold no current Product at all — no
+ * Membership Plan (owner or beneficiary of a running, paused or cancelling plan's current
+ * snapshot, the Products badge's rule), no recurring Product line of an Active Product Set
+ * that has not ended (owned, or assigned to them), and no active one-time purchase still
+ * valid (bought by them or for them). "Granted" is the stored decision (`access_rights`),
+ * so a member To be reviewed (#1238, a derived state of a stored grant) is included and a
+ * revoked one is not. Nothing is written. Ordered by name.
+ */
+async function loadMembersWithoutProducts(gymId: string) {
+  const { rows } = await db.query<{ id: number; name: string }>(
+    `SELECT m.id, m.name FROM members m
+      WHERE m.gym_id = ? AND m.deleted_at IS NULL AND m.access_rights = 'granted'
+        AND NOT EXISTS (
+          SELECT 1 FROM plan_snapshots pa
+           WHERE pa.gym_id = m.gym_id AND pa.status IN (${HELD_PLAN_STATUSES_SQL})
+             AND ${isCurrentAssignmentSnapshotSql('pa')}
+             AND (pa.member_id = m.id OR ${assignmentCoversMemberSql('pa', 'm.id')}))
+        AND NOT EXISTS (
+          SELECT 1 FROM product_sets ps
+            JOIN product_set_periodical_snapshots lnk ON lnk.product_set_id = ps.id
+            JOIN product_periodical_snapshots s
+              ON s.id = lnk.product_periodical_snapshot_id AND s.gym_id = ps.gym_id AND s.source_id IS NOT NULL
+           WHERE ps.gym_id = m.gym_id AND ps.status = 'active'
+             AND (s.assigned_member_id = m.id OR (s.assigned_member_id IS NULL AND ps.owner_member_id = m.id))
+             AND (s.ends_at IS NULL OR s.ends_at >= UTC_DATE()))
+        AND NOT EXISTS (
+          SELECT 1 FROM ${purchaseSnapshotsSql('gym_id = ?')} mp
+           WHERE (mp.member_id = m.id OR mp.assigned_member_id = m.id)
+             AND mp.status = 'active' AND mp.cancelled_on IS NULL
+             AND (mp.valid_until IS NULL OR mp.valid_until >= UTC_DATE()))
+      ORDER BY m.name, m.id`,
+    [gymId, ...purchaseSnapshotParams([gymId])],
+  );
+  return rows.map((r) => ({ reason: 'no_products' as const, member_id: Number(r.id), name: r.name }));
+}
+
+/**
+ * #3186: the "Members without mandatory product" card — the unpaid Mandatory recurring
+ * Products (most overdue first), then the Members with no Product at all (by name). One
+ * count over both, capped at `UNPAID_MANDATORY_PRODUCT_LIMIT` rows.
+ */
+async function loadMandatoryProductCard(gymId: string) {
+  const [unpaid, none] = await Promise.all([loadUnpaidMandatoryProducts(gymId), loadMembersWithoutProducts(gymId)]);
+  const all = [...unpaid, ...none];
+  return { count: all.length, items: all.slice(0, UNPAID_MANDATORY_PRODUCT_LIMIT) };
 }
 
 /** Task D: members holding plan-included service sessions with none booked ahead. */
@@ -644,7 +695,7 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
       cards.outstanding_payments = { count: p.outstandingCount, amount: p.outstandingAmount, paid_count: p.paidOnDay, currency: 'EUR' };
       tasks.push({ key: 'payments_with_issues', count: p.outstandingCount });
       out.pending_payment_members = await loadPendingPaymentMembers(gymId);
-      out.unpaid_mandatory_products = await loadUnpaidMandatoryProducts(gymId);
+      out.unpaid_mandatory_products = await loadMandatoryProductCard(gymId);
     }
 
     const themeImage = await loadThemeHomeImage(gymId);

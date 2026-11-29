@@ -132,8 +132,11 @@ describe('GET /dashboard/home — members without mandatory product (#3186)', ()
     const res = await get(gym);
     expect(res.status).toBe(200);
     const section = res.body.unpaid_mandatory_products;
-    const byName = Object.fromEntries(section.items.map((i: any) => [i.name, i]));
+    const unpaid = section.items.filter((i: any) => i.reason === 'unpaid_mandatory');
+    const byName = Object.fromEntries(unpaid.map((i: any) => [i.name, i]));
     expect(Object.keys(byName).sort()).toEqual(['Due Dora', 'Failed Fiona', 'Pending Pablo']);
+    // Every member here holds a plan, so none is listed as having no products.
+    expect(section.items.filter((i: any) => i.reason === 'no_products')).toEqual([]);
     expect(section.count).toBe(3);
     expect(byName['Failed Fiona']).toMatchObject({
       member_id: failed.memberId, product_id: insuranceId, product_name: 'Insurance',
@@ -153,10 +156,41 @@ describe('GET /dashboard/home — members without mandatory product (#3186)', ()
       [gym, failed.memberId, rows[0].id, `h3186-paid-${Date.now()}`]);
     const after = await get(gym);
     expect(after.body.unpaid_mandatory_products.items.map((i: any) => i.name)).not.toContain('Failed Fiona');
+    expect(after.body.unpaid_mandatory_products.items.find((i: any) => i.member_id === failed.memberId)).toBeUndefined();
 
     // Another gym never sees them.
     const other = await get(gymB);
     expect(other.body.unpaid_mandatory_products).toEqual({ count: 0, items: [] });
+  });
+
+  it('lists a Granted member with no plan and no products as "no products assigned" (stage 2)', async () => {
+    const g = await createTestGym('Home No Products');
+    await createTestMembership(g, 'admin');
+    const member = async (name: string, access = 'granted') => Number((await db.query(
+      'INSERT INTO members (gym_id, name, email, access_rights) VALUES (?, ?, ?, ?)',
+      [g, name, `${name.replace(/\W/g, '')}-${Date.now()}@example.com`, access])).insertId);
+    const test2 = await member('Test2');
+    await member('Revoked Rita', 'revoked');
+    const deleted = await member('Deleted Dan');
+    await db.query('UPDATE members SET deleted_at = UTC_TIMESTAMP() WHERE id = ?', [deleted]);
+
+    // A member holding a valid, paid one-time purchase has a product.
+    const buyer = await member('Buyer Bea');
+    const prod = Number((await db.query(
+      `INSERT INTO products (gym_id, name, type, amount, currency, billing_frequency, status, is_system)
+       VALUES (?, 'Towel pack', 'service', '5.00', 'EUR', 'once', 'active', 0)`, [g])).insertId);
+    const lineId = Number((await db.query('INSERT INTO product_line_ids (gym_id) VALUES (?)', [g])).insertId);
+    await db.query(
+      `INSERT INTO product_oneoff_snapshots
+         (id, source_id, gym_id, member_id, product_id, product_name, product_type, billing_frequency, status)
+       VALUES (?, ?, ?, ?, ?, 'Towel pack', 'service', 'once', 'active')`,
+      [lineId, lineId, g, buyer, prod]);
+
+    const res = await get(g);
+    expect(res.status).toBe(200);
+    const section = res.body.unpaid_mandatory_products;
+    expect(section.items).toEqual([{ reason: 'no_products', member_id: test2, name: 'Test2' }]);
+    expect(section.count).toBe(1);
   });
 
   it('is absent for a role that cannot read payments', async () => {
