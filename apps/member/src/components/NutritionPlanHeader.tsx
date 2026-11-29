@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState } from 'react';
+import { ExpandableNotes } from './ExpandableNotes';
 import { memberTheme, sectionCardStyle } from '@/lib/memberChrome';
 
 /**
@@ -12,7 +12,8 @@ import { memberTheme, sectionCardStyle } from '@/lib/memberChrome';
  *
  * Notes that fit in two lines are shown whole. Longer ones are clamped to two
  * lines with an ellipsis, and the clamped text is a button that expands them;
- * pressing it again collapses them. No notes means no notes area at all.
+ * pressing it again collapses them (`ExpandableNotes`, shared with each meal's
+ * own notes, #3564). No notes means no notes area at all.
  */
 export function NutritionPlanHeader({ name, notes, expandLabel, collapseLabel }: {
   name: string;
@@ -20,38 +21,10 @@ export function NutritionPlanHeader({ name, notes, expandLabel, collapseLabel }:
   expandLabel: string;
   collapseLabel: string;
 }) {
-  const text = notes?.trim() ? notes : null;
-  const [expanded, setExpanded] = useState(false);
-  const [overflows, setOverflows] = useState(false);
-  const ref = useRef<HTMLSpanElement>(null);
-
-  // A new text starts collapsed and is measured again.
-  useLayoutEffect(() => { setExpanded(false); }, [text]);
-
-  // Measured while clamped: the notes overflow two lines when the clamped box
-  // is shorter than its content. Re-measured when the width changes.
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el || expanded) return;
-    const measure = () => setOverflows(el.scrollHeight > el.clientHeight + 1);
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [text, expanded]);
-
   return (
     <section style={styles.card}>
       <h2 style={styles.name}>{name}</h2>
-      {text && (overflows || expanded ? (
-        <button type="button" onClick={() => setExpanded((e) => !e)} aria-expanded={expanded}
-                title={expanded ? collapseLabel : expandLabel} style={styles.toggle}>
-          <span ref={ref} style={{ ...styles.notes, ...(expanded ? {} : styles.clamped) }}>{text}</span>
-        </button>
-      ) : (
-        <span ref={ref} style={{ ...styles.notes, ...styles.clamped }}>{text}</span>
-      ))}
+      <ExpandableNotes notes={notes} expandLabel={expandLabel} collapseLabel={collapseLabel} style={styles.notes} />
     </section>
   );
 }
@@ -70,14 +43,6 @@ const styles: Record<string, React.CSSProperties> = {
     color: memberTheme.title1, fontFamily: memberTheme.title1Font, overflowWrap: 'anywhere',
   },
   notes: {
-    display: 'block', margin: '8px 0 0', fontSize: 14, lineHeight: 1.45, color: memberTheme.textSecondary,
-    whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', textAlign: 'left',
-  },
-  clamped: {
-    display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden',
-  },
-  toggle: {
-    display: 'block', width: '100%', padding: 0, margin: 0, background: 'none', border: 'none',
-    font: 'inherit', color: 'inherit', textAlign: 'left', cursor: 'pointer',
+    margin: '8px 0 0', fontSize: 14, lineHeight: 1.45, color: memberTheme.textSecondary,
   },
 };
