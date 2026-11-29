@@ -11,6 +11,7 @@ import { moveSetPurchases, unlinkSetPurchasesFromEvents } from './set-purchases'
 import { releaseJoinedCartPurchases } from './cart-checkout';
 import { syncPlanSnapshot } from './plan-snapshot-sync';
 import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
+import { withBillingEventAudit } from './billing-event-audit';
 
 /**
  * #2747 stage 1 — cancelling a Product Set that awaits its first payment.
@@ -151,16 +152,19 @@ export async function cancelPendingProductSet(
   if (decision !== 'cancellable') return { kind: decision };
 
   if (eventIds.length > 0) {
-    await tx.query(
-      `UPDATE payment_requests SET status = 'expired', page_token = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ?
-        WHERE gym_id = ? AND transaction_type = 'payment' AND status = 'pending' AND billing_event_id IN (${marks})`,
-      [actor, gymId, ...eventIds]);
-    await tx.query(
-      `UPDATE billing_events SET cancelled_at = UTC_TIMESTAMP(), cancelled_by = ?,
-              expired_at = ${expire ? 'UTC_TIMESTAMP()' : 'expired_at'},
-              modified_at = UTC_TIMESTAMP(), modified_by = ?
-        WHERE gym_id = ? AND cancelled_at IS NULL AND id IN (${marks})`,
-      [actor, actor, gymId, ...eventIds]);
+    // #3571: audited in this transaction (the cancellation, or the 24-hour expiry, and each expired attempt).
+    await withBillingEventAudit(tx, gymId, eventIds, expire ? 'expired' : 'cancelled', async () => {
+      await tx.query(
+        `UPDATE payment_requests SET status = 'expired', page_token = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ?
+          WHERE gym_id = ? AND transaction_type = 'payment' AND status = 'pending' AND billing_event_id IN (${marks})`,
+        [actor, gymId, ...eventIds]);
+      await tx.query(
+        `UPDATE billing_events SET cancelled_at = UTC_TIMESTAMP(), cancelled_by = ?,
+                expired_at = ${expire ? 'UTC_TIMESTAMP()' : 'expired_at'},
+                modified_at = UTC_TIMESTAMP(), modified_by = ?
+          WHERE gym_id = ? AND cancelled_at IS NULL AND id IN (${marks})`,
+        [actor, actor, gymId, ...eventIds]);
+    }, expire ? 'pending_expiry' : null);
   }
   // A Pay-now request the set names directly (no event) closes too.
   await tx.query(
@@ -280,14 +284,16 @@ export async function returnCancelledCheckoutToCart(
   // The standalone cart purchases this checkout joined go back to the cart (unlinked from its events).
   await releaseJoinedCartPurchases(tx, gymId, productSetId, 'in_cart', actor ?? undefined);
   if (eventIds.length > 0) {
-    await tx.query(
-      `UPDATE payment_requests SET status = 'cancelled', page_token = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ?
-        WHERE gym_id = ? AND transaction_type = 'payment' AND status = 'pending' AND billing_event_id IN (${marks})`,
-      [actor, gymId, ...eventIds]);
-    await tx.query(
-      `UPDATE billing_events SET cancelled_at = UTC_TIMESTAMP(), cancelled_by = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
-        WHERE gym_id = ? AND cancelled_at IS NULL AND id IN (${marks})`,
-      [actor, actor, gymId, ...eventIds]);
+    await withBillingEventAudit(tx, gymId, eventIds, 'checkout_cancelled', async () => {
+      await tx.query(
+        `UPDATE payment_requests SET status = 'cancelled', page_token = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ?
+          WHERE gym_id = ? AND transaction_type = 'payment' AND status = 'pending' AND billing_event_id IN (${marks})`,
+        [actor, gymId, ...eventIds]);
+      await tx.query(
+        `UPDATE billing_events SET cancelled_at = UTC_TIMESTAMP(), cancelled_by = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
+          WHERE gym_id = ? AND cancelled_at IS NULL AND id IN (${marks})`,
+        [actor, actor, gymId, ...eventIds]);
+    });
     await unlinkSetPurchasesFromEvents(tx, gymId, productSetId, eventIds);
   }
   // A Pay-now request the set names directly (no event) is cancelled too.

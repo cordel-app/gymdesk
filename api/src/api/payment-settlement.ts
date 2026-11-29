@@ -13,7 +13,7 @@ import { activeProductSetIdForMember, productSetIdForAssignment } from './produc
 import { activateWithEvents } from './product-set-configuration';
 import { closeAsPaid } from './billing-event-pay-now';
 import { cancelProductPurchase, completeProductPurchase } from './me-products';
-import { billingAuditState, recordPaymentOutcomeAudit } from './billing-event-audit';
+import { billingAuditState, recordBillingEventCreatedAudit, recordPaymentOutcomeAudit } from './billing-event-audit';
 
 /**
  * #2087: the one place a provider's answer about a payment becomes our rows.
@@ -252,6 +252,7 @@ async function settleInTransaction(
           `UPDATE payment_requests SET billing_event_id = ?, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`,
           [billingEventId, SYSTEM_ACTOR, pr.id],
         );
+        await recordBillingEventCreatedAudit(tx, pr.gym_id, Number(billingEventId), via);
       }
 
       await closeSiblingAttempts(tx, pr.gym_id, pr.billing_event_id, pr.id, via);
@@ -336,6 +337,7 @@ async function settleInTransaction(
             `UPDATE payment_requests SET billing_event_id = ?, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`,
             [billingEventId, SYSTEM_ACTOR, pr.id],
           );
+          await recordBillingEventCreatedAudit(tx, pr.gym_id, Number(billingEventId), via);
         }
       }
 

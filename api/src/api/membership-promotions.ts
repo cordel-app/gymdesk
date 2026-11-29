@@ -36,6 +36,7 @@ import {
   isNewMemberForNewAssignment,
   NEW_MEMBERS_ONLY_ERROR,
 } from './new-member-eligibility';
+import { recordBillingEventCreatedAudit } from './billing-event-audit';
 
 /**
  * P4.4: apply/revoke promotions on a user_membership.
@@ -450,12 +451,13 @@ async function recordFeeAdjustment(tx: Tx, params: {
   if (setId == null) return;
   const { rows: ctRows } = await tx.query("SELECT id FROM charge_types WHERE code = 'membership_fee'");
   const chargeTypeId = ctRows[0]?.id ?? null;
-  await tx.query(
+  const { insertId } = await tx.query(
     `INSERT INTO billing_events
      (gym_id, product_set_id, member_id, event_type, charge_type_id, source, created_by, amount, notes)
      VALUES (?, ?, ?, 'adjustment', ?, ?, ?, ?, ?)`,
     [gymId, setId, memberId, chargeTypeId, source, actor, after - before, note],
   );
+  await recordBillingEventCreatedAudit(tx, gymId, Number(insertId));
 }
 
 /**

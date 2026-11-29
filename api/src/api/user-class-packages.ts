@@ -4,6 +4,7 @@ import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
 import { productPurchaseEventNameFor } from './billing-event-name';
+import { recordBillingEventCreatedAudit } from './billing-event-audit';
 
 /**
  * P3.2: user class packages nested under members.
@@ -136,12 +137,13 @@ userClassPackagesRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, re
         // #2940: a one-time purchase is named for what was bought.
         const eventName = await productPurchaseEventNameFor(
           tx, gymId, String(pkgRows[0].name ?? ''), new Date().toISOString().slice(0, 10));
-        await tx.query(
+        const { insertId: eventId } = await tx.query(
           `INSERT INTO billing_events
            (gym_id, member_id, event_type, name, charge_type_id, source, created_by, amount, notes)
            VALUES (?, ?, 'product_purchase', ?, ?, ?, ?, ?, 'Class package purchase')`,
           [gymId, memberId, eventName, ctRows[0].id, role === 'admin' ? 'admin' : 'employee', resolveRequestActor(ctx), pkgRows[0].price],
         );
+        await recordBillingEventCreatedAudit(tx, gymId, Number(eventId));
       }
       return insertId;
     });

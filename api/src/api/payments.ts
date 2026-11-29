@@ -54,6 +54,7 @@ import {
   FeeAssignmentRow,
   priceMembershipFeesFor,
 } from './membership-fee-pricing';
+import { recordBillingEventCreatedAudit } from './billing-event-audit';
 
 /**
  * #129: Payments module — operational payment actions over billing_events.
@@ -223,6 +224,7 @@ paymentsRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, res, next) 
           notes && String(notes).trim() ? String(notes).trim() : null,
         ],
       );
+      await recordBillingEventCreatedAudit(tx, gymId, Number(insertId));
       if (event_type === 'payment_recorded' && user_membership_id) {
         const outcome = await commitAssignment(tx, {
           gymId, userMembershipId: user_membership_id, fromStatuses: [PENDING_PAYMENT_STATUS],

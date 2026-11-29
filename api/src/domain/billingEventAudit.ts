@@ -20,7 +20,7 @@ export type BillingAuditAction = 'payment_attempt_created' | 'payment_outcome_ch
 
 /** The job or delivery that acted when no person did. */
 export type BillingAuditSystemSource =
-  | 'system' | 'billing_run' | 'webhook' | 'confirm' | 'cleanup';
+  | 'system' | 'billing_run' | 'webhook' | 'confirm' | 'cleanup' | 'pending_expiry';
 
 export interface BillingAuditState {
   billing_event_status: string | null;
@@ -103,4 +103,84 @@ export function billingAuditEntry(input: BillingAuditInput): BillingAuditEntry {
     system_source: input.systemSource,
   };
   return { action, previous: input.previous, next };
+}
+
+// ── Stage 2: the Billing Event's own lifecycle ──────────────────────────────
+
+/** What a Billing Event's own entries are about (its creation, a change of its status). */
+export type BillingEventAuditAction = 'billing_event_created' | 'billing_event_status_changed';
+
+/** Why a Billing Event's status moved, when the writer says so. */
+export type BillingEventChangeReason =
+  | 'cancelled' | 'expired' | 'checkout_cancelled' | 'overdue_marked' | 'attempt_started' | 'waived';
+
+/**
+ * A Billing Event's own state: its status as `ledgerEventStatus()` reads it for
+ * a persisted obligation (`scheduled` while `is_scheduled`, else the derived
+ * status), the Overdue mark (#3566), its type and whether it is still a
+ * scheduled obligation. Kept apart from every payment status.
+ */
+export interface BillingEventAuditState {
+  billing_event_status: string | null;
+  overdue: boolean;
+  event_type: string | null;
+  is_scheduled: boolean;
+}
+
+export interface BillingEventFacts {
+  id: number;
+  productSetId: number | null;
+  memberId: number | null;
+  payerMemberId: number | null;
+  eventType: string | null;
+  name: string | null;
+  amount: string | number | null;
+  source: string | null;
+  billingDate: string | null;
+  periodStart: string | null;
+  periodEnd: string | null;
+  scheduleId: number | null;
+  purchaseId: number | null;
+}
+
+/** True when anything an entry reports about the event moved. */
+export function billingEventStateChanged(a: BillingEventAuditState, b: BillingEventAuditState): boolean {
+  return a.billing_event_status !== b.billing_event_status || a.overdue !== b.overdue
+    || a.event_type !== b.event_type || a.is_scheduled !== b.is_scheduled;
+}
+
+export function billingEventAuditEntry(input: {
+  action: BillingEventAuditAction;
+  event: BillingEventFacts;
+  previous: BillingEventAuditState | null;
+  next: BillingEventAuditState;
+  reason: BillingEventChangeReason | null;
+  systemSource: BillingAuditSystemSource | null;
+}): { action: BillingEventAuditAction; previous: BillingEventAuditState | null; next: Record<string, unknown> } {
+  const e = input.event;
+  return {
+    action: input.action,
+    previous: input.previous,
+    next: {
+      billing_event_id: e.id,
+      product_set_id: e.productSetId,
+      purchase_id: e.purchaseId,
+      member_id: e.memberId,
+      payer_member_id: e.payerMemberId,
+      event_type: input.next.event_type,
+      name: e.name,
+      amount: money(e.amount),
+      currency: 'EUR',
+      event_source: e.source,
+      billing_date: e.billingDate,
+      period_start: e.periodStart,
+      period_end: e.periodEnd,
+      schedule_id: e.scheduleId,
+      is_scheduled: input.next.is_scheduled,
+      billing_event_status: input.next.billing_event_status,
+      overdue: input.next.overdue,
+      reason: input.reason,
+      system_source: input.systemSource,
+    },
+  };
 }

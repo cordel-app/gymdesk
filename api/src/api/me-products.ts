@@ -76,6 +76,7 @@ import {
   loadPromotionOffers,
 } from './member-product-promotions';
 import { productPurchaseEventNameFor } from './billing-event-name';
+import { recordBillingEventCreatedAudit } from './billing-event-audit';
 
 /**
  * A catalogue row plus what this member has done about it (stage 2, §6) and
@@ -647,6 +648,7 @@ export async function startProductPurchase(
            VALUES (?, ?, ?, 'product_purchase', ?, ?, ?, 'provider', ?)`,
           [input.gymId, input.memberId, payer.payerMemberId, eventName, '0.00', row.charge_type_id ?? null, actorName],
         );
+        await recordBillingEventCreatedAudit(tx, input.gymId, Number(billingEventId));
         const id = await insertPurchase(tx, {
           gymId: input.gymId, memberId: input.memberId, productId: input.productId, status: PENDING_PURCHASE_STATUS,
           productName: snapshot.product_name, productType: snapshot.product_type,
@@ -753,6 +755,7 @@ export async function startProductPurchase(
          VALUES (?, ?, ?, 'product_purchase', ?, ?, ?, 'provider', ?)`,
         [input.gymId, input.memberId, payer.payerMemberId, eventName, snapshot.amount.toFixed(2), row.charge_type_id ?? null, actorName],
       );
+      await recordBillingEventCreatedAudit(tx, input.gymId, Number(billingEventId));
       await tx.query(
         `UPDATE payment_requests SET billing_event_id = ? WHERE id = ? AND gym_id = ?`,
         [billingEventId, paymentRequestId, input.gymId],
