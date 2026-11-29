@@ -1,0 +1,23 @@
+/**
+ * #3570 — which locale key a Billing Event's status reads under, decided once
+ * for the list row and the expanded Details (which had spelled
+ * `status_${status}` for itself and printed `billing_events_page.status_null`).
+ *
+ * Pure (no React, no `t()`): `null` means no badge — the status is absent or
+ * one this app has no label for — so a caller never prints a missing key.
+ */
+
+// #2480 follow-up: `refunded` / `partially_refunded` are the API's display statuses of a paid event.
+export const BILLING_EVENT_STATUS_VALUES = [
+  'paid', 'failed', 'pending', 'scheduled', 'waived', 'cancelled', 'refunded', 'partially_refunded', 'expired_24h',
+] as const;
+
+export function billingEventStatusLabelKey(
+  row: { status: string | null | undefined; event_type: string },
+): string | null {
+  if (row.event_type === 'waived_billing') return 'billing_events_page.status_waived';
+  if (!row.status) return null;
+  return (BILLING_EVENT_STATUS_VALUES as readonly string[]).includes(row.status)
+    ? `billing_events_page.status_${row.status}`
+    : null;
+}

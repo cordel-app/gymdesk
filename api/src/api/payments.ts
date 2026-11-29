@@ -809,7 +809,7 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
               be.previous_status, be.new_status,
               be.receipt_number, be.receipt_issued_at,
               be.modified_at, be.modified_by,
-              be.cancelled_at, be.cancelled_by, be.expired_at, be.attempt_count,
+              be.cancelled_at, be.cancelled_by, be.expired_at, be.attempt_count, be.is_scheduled,
               (SELECT pr.payment_method_name FROM payment_requests pr
                 WHERE pr.billing_event_id = be.id AND pr.payment_method_name IS NOT NULL
                 ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS payment_method_name,
@@ -840,6 +840,10 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
     const ev = rows[0];
 
     const status = deriveBillingEventStatus(ev.event_type, ev.latest_tx_status, ev.cancelled_at != null);
+    // #3570: the status shown is the list's (`ledgerEventStatus()`), so a persisted
+    // obligation reads `scheduled` here too rather than no status at all.
+    const ledgerStatus = ledgerEventStatus(
+      ev.event_type, ev.latest_tx_status, ev.cancelled_at != null, Number(ev.is_scheduled) === 1);
     const refund = (await loadRefundSummaries(gymId, [billingEventId])).get(billingEventId);
     const mayRefund = await callerMayRefund(req);
     const actions = paymentActionsFor({
@@ -889,14 +893,14 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
       purchase_id: ev.purchase_id != null ? Number(ev.purchase_id) : null,
       amount: ev.amount,
       currency: 'EUR',
-      status: displayBillingEventStatus(status, refund?.refund_state, ev.expired_at != null),
+      status: displayBillingEventStatus(ledgerStatus, refund?.refund_state, ev.expired_at != null),
       payment_status: ev.latest_provider_status ?? null,
       normalized_payment_status: normalizePaymentStatus(ev.latest_provider_status),
       payment_method_name: ev.payment_method_name ?? null,
       attempt_count: Number(ev.attempt_count ?? 0),
       cancelled_at: ev.cancelled_at ? new Date(ev.cancelled_at).toISOString() : null,
       cancelled_by: auditActorField(ev.cancelled_by),
-      can_cancel: canCancelBillingEvent(status),
+      can_cancel: canCancelBillingEvent(ledgerStatus),
       can_refund: mayRefund && isPaymentCollected(ev.event_type, ev.latest_tx_status) && refund != null && Number(refund.refundable_amount) > 0,
       refunded_amount: refund?.refunded_amount ?? null,
       refundable_amount: refund?.refundable_amount ?? null,
