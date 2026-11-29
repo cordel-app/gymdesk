@@ -355,7 +355,8 @@ export function applyProductTextValues(v: ProductTexts, field: ProductTextField,
  * for a new row (`POST /products`), so an untouched field saves exactly what
  * leaving it out of the body did before.
  */
-export function newProductFormValues(): ProductFormValues {
+/** #3615 — a new Product starts on the gym's default tax rate (`defaultTaxRateId`, '' when none). */
+export function newProductFormValues(defaultTaxRateId = ''): ProductFormValues {
   return {
     name: '',
     type: 'fee',
@@ -369,7 +370,7 @@ export function newProductFormValues(): ProductFormValues {
     notes: '',
     package_information: '',
     validity_days: '',
-    tax_rate_id: '',
+    tax_rate_id: defaultTaxRateId,
     mandatory: false,
     one_time_purchase: false,
     one_per_member: false,
