@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { focusEventIdFromSearch, focusedEventSection, splitPaymentsTabEvents, splitPastEvents, initialExpandedEventIds, PAYMENTS_TAB_INITIAL_OPEN, isUnresolvedEvent, type PaymentsTabEvent } from '../app/[locale]/members/paymentsTabView';
+import { focusEventIdFromSearch, focusedEventSection, splitPaymentsTabEvents, initialExpandedEventIds, PAYMENTS_TAB_INITIAL_OPEN, isUnresolvedEvent, type PaymentsTabEvent } from '../app/[locale]/members/paymentsTabView';
 
 const ev = (id: number | null, status: string, date: string, type?: 'real' | 'virtual'): PaymentsTabEvent => ({
   id, type, status, billing_date: date, created_at: null, amount: '10.00', event_type: 'payment_recorded', plan_name: null,
@@ -28,7 +28,7 @@ describe('Member Payments tab (#2099)', () => {
     expect(isUnresolvedEvent('failed')).toBe(true);
   });
 
-  it('#3435 stage 2: a cancelled event is resolved, listed under Past and can be the Last one', () => {
+  it('#3435 stage 2: a cancelled event is resolved, listed under Past and can be its newest row', () => {
     expect(isUnresolvedEvent('cancelled')).toBe(false);
     const { unresolved, past } = splitPaymentsTabEvents([
       ev(1, 'paid', '2026-01-01'), ev(2, 'cancelled', '2026-03-01'), ev(3, 'scheduled', '2026-12-01'),
@@ -36,37 +36,25 @@ describe('Member Payments tab (#2099)', () => {
     ]);
     expect(unresolved.map((e) => e.id)).toEqual([5, 4, 3]);
     expect(past.map((e) => e.id)).toEqual([2, 1]);
-    expect(splitPastEvents(past).last?.id).toBe(2);
+    expect(past[0]?.id).toBe(2);
   });
 
-  describe('Last billing event (#2778)', () => {
-    it('shows the newest past event once and keeps the rest in their order', () => {
+  describe('Past Payments holds the former Last billing event (#3573)', () => {
+    it('lists the newest past event once, first, followed by the rest in their order', () => {
       const { past } = splitPaymentsTabEvents([
         ev(1, 'paid', '2026-01-01'), ev(2, 'failed', '2026-10-01'), ev(5, 'waived', '2026-02-01'), ev(7, 'paid', '2026-03-01'),
       ]);
-      const { last, rest } = splitPastEvents(past);
-      expect(last?.id).toBe(7);
-      expect(rest.map((e) => e.id)).toEqual([5, 1]);
+      expect(past.map((e) => e.id)).toEqual([7, 5, 1]);
     });
 
-    it('a single past event is the last one and leaves Past empty', () => {
-      const { last, rest } = splitPastEvents([ev(1, 'paid', '2026-01-01')]);
-      expect(last?.id).toBe(1);
-      expect(rest).toEqual([]);
-    });
-
-    it('no past events means no last one', () => {
-      expect(splitPastEvents([])).toEqual({ last: null, rest: [] });
-    });
-
-    it('starts with the last event row expanded onto its lines, and no other', () => {
+    it('starts with the newest past event row expanded onto its lines, and no other', () => {
       const { past } = splitPaymentsTabEvents([ev(1, 'paid', '2026-01-01'), ev(7, 'paid', '2026-03-01'), ev(2, 'failed', '2026-10-01')]);
-      expect(initialExpandedEventIds(splitPastEvents(past).last)).toEqual([7]);
-      expect(initialExpandedEventIds(null)).toEqual([]);
+      expect(initialExpandedEventIds(past)).toEqual([7]);
+      expect(initialExpandedEventIds([])).toEqual([]);
     });
 
-    it('opens Unresolved and Last, keeps Past closed', () => {
-      expect(PAYMENTS_TAB_INITIAL_OPEN).toEqual({ unresolved: true, last: true, past: false });
+    it('opens both sections, so the newest past event stays on screen', () => {
+      expect(PAYMENTS_TAB_INITIAL_OPEN).toEqual({ unresolved: true, past: true });
     });
   });
 });
@@ -79,9 +67,9 @@ describe('focus from a Home link (#3569)', () => {
     expect(focusEventIdFromSearch('?member=7', '7')).toBeNull();
   });
   it('finds the section that lists the event', () => {
-    const sections = { unresolved: [{ id: 1 }], last: { id: 2 }, rest: [{ id: 3 }] };
+    const sections = { unresolved: [{ id: 1 }], past: [{ id: 2 }, { id: 3 }] };
     expect(focusedEventSection(1, sections)).toBe('unresolved');
-    expect(focusedEventSection(2, sections)).toBe('last');
+    expect(focusedEventSection(2, sections)).toBe('past');
     expect(focusedEventSection(3, sections)).toBe('past');
     expect(focusedEventSection(9, sections)).toBeNull();
   });

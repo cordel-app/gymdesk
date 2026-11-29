@@ -9,7 +9,7 @@ import {
   BillingEventsTable, useBillingEventActions, type BillingEventsTableRow,
 } from '../payments/billing-events/BillingEventShared';
 import {
-  PAYMENTS_TAB_INITIAL_OPEN, focusEventIdFromSearch, focusedEventSection, initialExpandedEventIds, splitPastEvents,
+  PAYMENTS_TAB_INITIAL_OPEN, focusEventIdFromSearch, focusedEventSection, initialExpandedEventIds,
   splitPaymentsTabEvents, type PaymentsTabEvent,
 } from './paymentsTabView';
 import { PaymentsTimelineChart } from './PaymentsTimelineChart';
@@ -19,16 +19,16 @@ type MemberBillingEvent = PaymentsTabEvent & BillingEventsTableRow;
 
 /**
  * #2099 — the Member card's **Payments** tab. Read-only: the member's actual
- * billing events (unresolved ones first, the rest under a collapsed *Past
- * billing events*) and, on expanding one, its own payment transactions
+ * billing events (unresolved ones under *Unresolved Payments*, the rest under
+ * *Past Payments*, #3573) and, on expanding one, its own payment transactions
  * (`payment_requests.billing_event_id`). Since #3311 the tab opens with
  * *Payments History and Forecast* (`PaymentsTimelineChart`), which reloads
  * with the ledger after an action.
  * Both lists are Payments → Billing Events' own table (`BillingEventsTable`),
- * header included (#2449 follow-up). Since #2778 the newest past event sits
- * on its own under *Last billing event* (open by default) and is not repeated
- * under *Past billing events*; every section collapses independently. That
- * last event's row starts expanded, so its Billing Event lines are on screen.
+ * header included (#2449 follow-up). Since #3573 the newest past event is the
+ * first row of *Past Payments* (#2778's separate *Last billing event* section
+ * is gone); both sections start open and collapse independently, and that
+ * newest row starts expanded, so its Billing Event lines are on screen.
  * The tables read the whole ledger (#3435 stage 2): a cancelled event is
  * resolved and listed under Past; only the chart leaves out a cancelled event
  * that collected nothing.
@@ -40,7 +40,7 @@ export function MemberPayments({ memberId }: { memberId: number | string }) {
   const [events, setEvents] = useState<MemberBillingEvent[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [loads, setLoads] = useState(0);
-  const [open, setOpen] = useState<{ unresolved: boolean; last: boolean; past: boolean }>({ ...PAYMENTS_TAB_INITIAL_OPEN });
+  const [open, setOpen] = useState<{ unresolved: boolean; past: boolean }>({ ...PAYMENTS_TAB_INITIAL_OPEN });
   const flip = (k: keyof typeof open) => setOpen((o) => ({ ...o, [k]: !o[k] }));
 
   const load = useCallback(() => {
@@ -54,18 +54,17 @@ export function MemberPayments({ memberId }: { memberId: number | string }) {
   const { unresolved, past } = useMemo(() => splitPaymentsTabEvents(events ?? []) as {
     unresolved: MemberBillingEvent[]; past: MemberBillingEvent[];
   }, [events]);
-  const { last, rest } = useMemo(() => splitPastEvents(past), [past]);
 
   // Expansion lives here (not per row) so an action can open the event it acted on.
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
-  // The last event's row is opened once per member, on the first load: a reload
+  // The newest past event's row is opened once per member, on the first load: a reload
   // after an action must not reopen a row the administrator closed.
   const seededFor = useRef<number | string | null>(null);
   useEffect(() => {
     if (events === null || seededFor.current === memberId) return;
     seededFor.current = memberId;
-    setExpanded(new Set(initialExpandedEventIds(last)));
-  }, [events, last, memberId]);
+    setExpanded(new Set(initialExpandedEventIds(past)));
+  }, [events, past, memberId]);
   // #3569: a link from Home's pending payments card names one event
   // (`?billing_event=`): once the ledger is loaded, its section is opened, its
   // row expanded, outlined and scrolled into view. Read once per member.
@@ -76,12 +75,12 @@ export function MemberPayments({ memberId }: { memberId: number | string }) {
     focusedFor.current = memberId;
     const id = focusEventIdFromSearch(window.location.search, memberId);
     if (id == null) return;
-    const section = focusedEventSection(id, { unresolved, last, rest });
+    const section = focusedEventSection(id, { unresolved, past });
     if (section == null) return;
     setFocusId(id);
     setOpen((o) => ({ ...o, [section]: true }));
     setExpanded((p) => new Set(p).add(id));
-  }, [events, unresolved, last, rest, memberId]);
+  }, [events, unresolved, past, memberId]);
   useEffect(() => {
     if (focusId == null) return;
     const el = document.getElementById(`billing-event-${focusId}`);
@@ -106,15 +105,10 @@ export function MemberPayments({ memberId }: { memberId: number | string }) {
           ? <p style={cardMutedTextStyle}>{t('members.payments_unresolved_empty')}</p>
           : <BillingEventsTable rows={unresolved} {...table} />}
       </CollapsibleSection>
-      {last && (
-        <CollapsibleSection open={open.last} onToggle={() => flip('last')} label={t('members.payments_last')}>
-          <BillingEventsTable rows={[last]} {...table} />
-        </CollapsibleSection>
-      )}
-      <CollapsibleSection open={open.past} onToggle={() => flip('past')} label={`${t('members.payments_past')} (${rest.length})`}>
-        {rest.length === 0
+      <CollapsibleSection open={open.past} onToggle={() => flip('past')} label={`${t('members.payments_past')} (${past.length})`}>
+        {past.length === 0
           ? <p style={cardMutedTextStyle}>{t('members.payments_past_empty')}</p>
-          : <BillingEventsTable rows={rest} {...table} />}
+          : <BillingEventsTable rows={past} {...table} />}
       </CollapsibleSection>
     </div>
   );
