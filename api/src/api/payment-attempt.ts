@@ -1,9 +1,13 @@
 import { db, type Tx } from '../infra/db';
 import { paymentMethodCodeFor } from '../domain/paymentAttemptSnapshot';
+import type { BillingAuditSystemSource } from '../domain/billingEventAudit';
+import { recordPaymentAttemptAudit } from './billing-event-audit';
 
 type Exec = Pick<Tx, 'query'> | typeof db;
 
-async function stamp(tx: Pick<Tx, 'query'>, paymentRequestId: number): Promise<number | null> {
+async function stamp(
+  tx: Pick<Tx, 'query'>, paymentRequestId: number, systemSource: BillingAuditSystemSource | null,
+): Promise<number | null> {
   const { rows } = await tx.query<any>(
     'SELECT gym_id, billing_event_id, method, source FROM payment_requests WHERE id = ? FOR UPDATE', [paymentRequestId]);
   const pr = rows[0];
@@ -34,6 +38,8 @@ async function stamp(tx: Pick<Tx, 'query'>, paymentRequestId: number): Promise<n
         SET attempt = COALESCE(?, attempt), base_payment_method_id = ?, payment_method_code = ?, payment_method_name = ?
       WHERE id = ?`,
     [attempt, snap?.id ?? null, snap ? snap.code : null, snap ? snap.name : null, paymentRequestId]);
+  // #3571: every Payment Transaction (a retry included) is its own audit entry, in this transaction.
+  await recordPaymentAttemptAudit(tx, paymentRequestId, systemSource);
   return attempt;
 }
 
@@ -43,7 +49,9 @@ async function stamp(tx: Pick<Tx, 'query'>, paymentRequestId: number): Promise<n
  * right after every `INSERT INTO payment_requests`, in the same transaction
  * (given the pool it opens its own, so the counter is still atomic).
  */
-export async function recordPaymentAttempt(exec: Exec, paymentRequestId: number): Promise<number | null> {
-  if ('transaction' in exec) return exec.transaction((tx) => stamp(tx, paymentRequestId));
-  return stamp(exec, paymentRequestId);
+export async function recordPaymentAttempt(
+  exec: Exec, paymentRequestId: number, systemSource: BillingAuditSystemSource | null = null,
+): Promise<number | null> {
+  if ('transaction' in exec) return exec.transaction((tx) => stamp(tx, paymentRequestId, systemSource));
+  return stamp(exec, paymentRequestId, systemSource);
 }

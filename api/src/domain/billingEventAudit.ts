@@ -1,0 +1,106 @@
+/**
+ * #3571: what one Billing Event audit entry says — pure, no DB.
+ *
+ * Every entry is keyed to the Billing Event (`entity_type = 'billing_event'`) so
+ * the Audit Log's entity filter shows an event's whole history, and carries the
+ * Payment Transaction it is about (`payment_request_id`) so attempts and
+ * transactions trace back to the event and to each other (`prior_attempt_id`,
+ * `refund_of_payment_request_id`).
+ *
+ * Three statuses are kept apart and reported verbatim: the Billing Event's
+ * derived status, the request's own `status` (the payment status) and the
+ * provider's raw `provider_status` with its normalized reading. A null provider
+ * status stays null — nothing here infers one. No card data, token, secret or
+ * provider order id is ever part of an entry: only what the request row itself
+ * reports about the method (its snapshot name and code) and the provider's
+ * payment reference.
+ */
+
+export type BillingAuditAction = 'payment_attempt_created' | 'payment_outcome_changed';
+
+/** The job or delivery that acted when no person did. */
+export type BillingAuditSystemSource =
+  | 'system' | 'billing_run' | 'webhook' | 'confirm' | 'cleanup';
+
+export interface BillingAuditState {
+  billing_event_status: string | null;
+  payment_status: string | null;
+  provider_status: string | null;
+  normalized_payment_status: string | null;
+}
+
+export interface BillingAuditRequest {
+  id: number;
+  memberId: number | null;
+  payerMemberId: number | null;
+  amount: string | number | null;
+  currency: string | null;
+  status: string | null;
+  providerStatus: string | null;
+  method: string | null;
+  provider: string | null;
+  providerRef: string | null;
+  paymentMethodCode: string | null;
+  paymentMethodName: string | null;
+  attempt: number | null;
+  transactionType: string | null;
+  source: string | null;
+  refundOfPaymentRequestId: number | null;
+}
+
+export interface BillingAuditInput {
+  action: BillingAuditAction;
+  request: BillingAuditRequest;
+  event: { id: number; productSetId: number | null; eventType: string | null; status: string | null };
+  priorAttemptId: number | null;
+  previous: BillingAuditState | null;
+  systemSource: BillingAuditSystemSource | null;
+  /** The provider status's normalized reading (`normalizePaymentStatus()`), null when it is null. */
+  normalized: string | null;
+}
+
+export interface BillingAuditEntry {
+  action: BillingAuditAction | 'refund_created' | 'refund_outcome_changed';
+  previous: BillingAuditState | null;
+  next: Record<string, unknown>;
+}
+
+function money(v: string | number | null): number | null {
+  if (v == null) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+}
+
+export function billingAuditEntry(input: BillingAuditInput): BillingAuditEntry {
+  const r = input.request;
+  const isRefund = r.transactionType === 'refund';
+  const action = isRefund
+    ? (input.action === 'payment_attempt_created' ? 'refund_created' : 'refund_outcome_changed')
+    : input.action;
+  const next: Record<string, unknown> = {
+    billing_event_id: input.event.id,
+    product_set_id: input.event.productSetId,
+    event_type: input.event.eventType,
+    member_id: r.memberId,
+    payer_member_id: r.payerMemberId,
+    payment_request_id: r.id,
+    attempt: r.attempt,
+    prior_attempt_id: input.priorAttemptId,
+    refund_of_payment_request_id: r.refundOfPaymentRequestId,
+    transaction_type: r.transactionType,
+    request_source: r.source,
+    amount: money(r.amount),
+    currency: r.currency,
+    method: r.method,
+    provider: r.method === 'provider' ? r.provider : null,
+    provider_ref: r.providerRef,
+    payment_method_code: r.paymentMethodCode,
+    payment_method_name: r.paymentMethodName,
+    billing_event_status: input.event.status,
+    payment_status: r.status,
+    provider_status: r.providerStatus,
+    normalized_payment_status: input.normalized,
+    system_source: input.systemSource,
+  };
+  return { action, previous: input.previous, next };
+}
