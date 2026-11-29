@@ -27,7 +27,7 @@ import { requireFeatureEnabled } from '../infra/featureFlags';
 import { resolveCenterId } from '../infra/centerContext';
 import { recordAudit } from '../infra/audit';
 import { recordNotifications, sendBulkNotification } from '../infra/notifications';
-import { parseCommunicationInput, STAFF_COMMUNICATIONS_FEATURE } from '../domain/staffCommunication';
+import { parseCommunicationInput, communicationPayloadFields, STAFF_COMMUNICATIONS_FEATURE } from '../domain/staffCommunication';
 import { bookMemberOnSession } from './bookings';
 import { loadServiceCapacityViews } from './service-capacity';
 import { spendSessionForBooking } from './service-consumption';
@@ -939,7 +939,7 @@ classSessionsRouter.post(
         type: 'staff_message' as const,
         entityType: 'session' as const,
         entityId: eventId,
-        payload: { title: parsed.title, message: parsed.message, starts_at: session.starts_at },
+        payload: { ...communicationPayloadFields(parsed), starts_at: session.starts_at },
       })));
 
       recordAudit(req, {

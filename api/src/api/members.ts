@@ -12,7 +12,7 @@ import { soleActiveCenterId } from '../infra/centerContext';
 import { getTenantContext, requireRole, requireModuleWrite, requireFeatureWrite } from '../infra/tenantContext';
 import { requireFeatureEnabled } from '../infra/featureFlags';
 import { recordNotifications } from '../infra/notifications';
-import { parseCommunicationInput, senderFirstName, MEMBER_COMMUNICATIONS_FEATURE } from '../domain/staffCommunication';
+import { parseCommunicationInput, communicationPayloadFields, senderFirstName, MEMBER_COMMUNICATIONS_FEATURE } from '../domain/staffCommunication';
 import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
 import { deriveAccessRights } from '../domain/memberAccessRights';
@@ -624,8 +624,7 @@ membersRouter.post(
         entityType: null,
         entityId: null,
         payload: {
-          title: parsed.title,
-          message: parsed.message,
+          ...communicationPayloadFields(parsed),
           sender_first_name: senderFirstName(getTenantContext(req).actorName),
         },
       }]);

@@ -4,6 +4,7 @@
 // validation verbatim.
 
 import { validateMembersApp } from './membersAppTokens';
+import { validateMembersAppFeatures } from './membersAppFeatures';
 
 // Re-exported from `themeTokenFormats.ts`, which both this module and
 // `membersAppTokens.ts` read (#833) — the two cannot import each other.
@@ -103,6 +104,9 @@ export function validateTokens(tokens: any): string | null {
   // setting is not stored, so an empty or absent map is the normal case.
   const membersAppError = validateMembersApp(tokens.membersApp);
   if (membersAppError) return membersAppError;
+  // #3565 — the Members App's feature toggles; absent means every toggle is off.
+  const featuresError = validateMembersAppFeatures(tokens.membersAppFeatures);
+  if (featuresError) return featuresError;
   // #1755 — optional free text; empty is stored as an absent key by the editor.
   if (tokens.motivationalSentence !== undefined) {
     if (typeof tokens.motivationalSentence !== 'string') return 'motivationalSentence must be a string';

@@ -11,6 +11,7 @@ import { useFeatureFlags } from '@/context/FeatureFlagsContext';
 import { canWriteFeature, canWriteModule } from '@/config/permissions';
 import { MemberCommunicationModal } from '../members/MemberCommunicationModal';
 import { ClassCommunicationModal } from '../calendar/ClassCommunicationModal';
+import { MassCommunicationModal } from './MassCommunicationModal';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { formatGymAmount, formatGymDate, formatGymNumber, formatGymTime } from '@/lib/gymFormat';
@@ -22,7 +23,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { InlineStyle } from '@/components/InlineStyle';
 import { secondaryBtnSmall, cardMutedTextStyle as mutedTextStyle } from '@/components/formChrome';
 import { HomeClassAttendees, HomeClassCancel, type AttendeesMode } from '@/components/home/HomeClassAttendees';
-import { CalendarClockIcon, CheckIcon, ListIcon, XCircleIcon, ClipboardCheckIcon, ContactsIcon, PlusIcon, UserPlusIcon, WalletIcon, ArrowRightIcon } from '@/components/home/HomeIcons';
+import { CalendarClockIcon, CheckIcon, ListIcon, XCircleIcon, ClipboardCheckIcon, ContactsIcon, LightningIcon, MegaphoneIcon, UserPlusIcon, WalletIcon, ArrowRightIcon } from '@/components/home/HomeIcons';
 import { CalendarIcon, CreditCardIcon, UsersIcon, DumbbellIcon, BuildingIcon } from '@/components/icons/NavIcons';
 import {
   HomeData, TASK_ACTION_KEY, canStartClass, editClassHref, memberHref, orderedTasks, quickActionHref, startClassHref, taskHref,
@@ -87,6 +88,11 @@ export default function HomePage() {
       && canWriteFeature(activeGym.role, 'MEMBERS', 'membership.staff_communications')
       && canWriteModule(activeGym.role, 'MEMBERS')))
     && featureFlags['membership.staff_communications'] !== false;
+  // #3562: the bulk send is gated exactly as the one-Member send it reuses.
+  const canMassMessage = (isSuperadmin
+    || (activeGym?.role != null && canWriteFeature(activeGym.role, 'MEMBERS', 'membership.staff_communications')))
+    && featureFlags['membership.staff_communications'] !== false;
+  const [massOpen, setMassOpen] = useState(false);
   const { user } = useUser();
   const fmt = useGymFormatSettings();
   const [data, setData] = useState<HomeData | null>(null);
@@ -168,7 +174,7 @@ export default function HomePage() {
           </div>
 
           <div style={{ marginBottom: 24 }}>
-            <Panel title={t('quick_title')} icon={<PlusIcon size={18} />} testId="home-quick-actions">
+            <Panel title={t('quick_title')} icon={<LightningIcon size={18} />} testId="home-quick-actions">
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
                 {quickActions.map((qa) => (
                   <Link key={qa.key} href={quickActionHref(qa.key, locale)} data-testid={`home-quick-${qa.key}`}
@@ -176,6 +182,12 @@ export default function HomePage() {
                     <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>{QUICK_ICON[qa.key]}{t(`quick_${qa.key}`)}</span>
                   </Link>
                 ))}
+                {data.access.members && canMassMessage && (
+                  <button type="button" onClick={() => setMassOpen(true)} data-testid="home-quick-mass_communication"
+                    style={{ ...primaryBtnSmall(), textAlign: 'center', display: 'block', width: '100%', boxSizing: 'border-box', padding: '10px 12px' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}><MegaphoneIcon size={16} />{t('quick_mass_communication')}</span>
+                  </button>
+                )}
               </div>
             </Panel>
           </div>
@@ -393,6 +405,7 @@ export default function HomePage() {
           </div>
         </>
       )}
+      {massOpen && <MassCommunicationModal onClose={() => setMassOpen(false)} />}
       {messageClass && (
         <ClassCommunicationModal sessionId={messageClass.id} sessionName={messageClass.name} onClose={() => setMessageClass(null)} />
       )}
