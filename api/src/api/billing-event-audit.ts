@@ -286,7 +286,7 @@ async function writeEventEntry(
 
 /**
  * A Billing Event was just inserted: one `billing_event_created` entry, in the
- * inserting transaction. Every `INSERT INTO billing_events` calls this right
+ * inserting transaction. Every insert of a Billing Event row calls this right
  * after it (`billing-event-creation-audit.unit.test.ts` is the gate).
  */
 export async function recordBillingEventCreatedAudit(
