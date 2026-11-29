@@ -726,7 +726,7 @@
     "documents_download_failed": "The document could not be downloaded. Please try again.",
     "total": "Total",
     "tax_included": "Tax included.",
-    "line_kind_membership_fee": "Membership Plan",
+    "line_kind_plan": "Plan",
     "line_kind_product": "Product",
     "quantity": "× {count}",
     "treatment_waived": "Included",
