@@ -43,6 +43,12 @@ describe('My Nutrition layout (#3491)', () => {
     expect(notes).toContain('if (!text) return null;');
   });
 
+  it('draws the plan name and notes on the page background, with no card frame', () => {
+    expect(header).not.toContain('sectionCardStyle');
+    const style = header.slice(header.indexOf('const styles'));
+    expect(style).not.toMatch(/background|border|borderRadius|padding/);
+  });
+
   it('has its labels in every locale', () => {
     for (const loc of ['en', 'es', 'ca']) {
       const msgs = JSON.parse(readFileSync(join(SRC, '..', 'locales', 'base', `${loc}.json`), 'utf-8'));

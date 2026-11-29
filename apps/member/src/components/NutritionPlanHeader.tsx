@@ -1,12 +1,13 @@
 'use client';
 
 import { ExpandableNotes } from './ExpandableNotes';
-import { memberTheme, sectionCardStyle } from '@/lib/memberChrome';
+import { memberTheme } from '@/lib/memberChrome';
 
 /**
  * #3491 — My Nutrition's plan header: the Assigned Nutrition Plan's name and
- * its Member Notes, in a Section Card marked by the Theme's accent (the
- * primary button colour) on its left edge. It decides nothing about the plan
+ * its Member Notes, directly on the page background: no card, border, accent
+ * rail or background of its own (the issue's reopened visual correction).
+ * It decides nothing about the plan
  * and resolves no locale key: the page hands it the name, the notes and the
  * two accessible labels.
  *
@@ -22,20 +23,15 @@ export function NutritionPlanHeader({ name, notes, expandLabel, collapseLabel }:
   collapseLabel: string;
 }) {
   return (
-    <section style={styles.card}>
+    <header style={styles.header}>
       <h2 style={styles.name}>{name}</h2>
       <ExpandableNotes notes={notes} expandLabel={expandLabel} collapseLabel={collapseLabel} style={styles.notes} />
-    </section>
+    </header>
   );
 }
 
 const styles: Record<string, React.CSSProperties> = {
-  card: {
-    ...sectionCardStyle,
-    borderLeftWidth: 4,
-    borderLeftStyle: 'solid',
-    borderLeftColor: memberTheme.primaryButton,
-    padding: '16px 18px',
+  header: {
     marginBottom: 20,
   },
   name: {
