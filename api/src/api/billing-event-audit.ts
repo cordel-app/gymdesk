@@ -154,13 +154,21 @@ async function write(
     normalized: normalizePaymentStatus(pr.provider_status),
   });
 
+  // The name the registry composes for a `billing_event` (member — event type),
+  // read in this transaction: taking a pool connection while holding this one
+  // could wait on itself under load.
+  const { rows: named } = await tx.query<{ member_name: string | null }>(
+    'SELECT m.name AS member_name FROM billing_events be LEFT JOIN members m ON m.id = be.member_id WHERE be.id = ?',
+    [eventId]);
+  const memberName = named[0]?.member_name ?? null;
+  const entityName = ev.eventType ? (memberName ? `${memberName} — ${ev.eventType}` : ev.eventType) : null;
   await tx.query(
     `INSERT INTO audit_logs
        (gym_id, actor_user_id, actor_name, action, entity_type, entity_id, entity_name,
         previous_values, new_values, source)
-     VALUES (?, ?, ?, ?, 'billing_event', ?, NULL, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, 'billing_event', ?, ?, ?, ?, ?)`,
     [
-      pr.gym_id, actor?.userId ?? null, actor ? actor.name : SYSTEM_ACTOR, entry.action, String(eventId),
+      pr.gym_id, actor?.userId ?? null, actor ? actor.name : SYSTEM_ACTOR, entry.action, String(eventId), entityName ?? null,
       entry.previous != null ? JSON.stringify(entry.previous) : null,
       JSON.stringify(entry.next),
       actor ? actor.source : 'system',
