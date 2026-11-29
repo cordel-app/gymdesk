@@ -82,7 +82,9 @@ describe('My Nutrition meal rows', () => {
     expect(fully).toBeGreaterThan(group);
     expect(partially).toBeGreaterThan(fully);
     expect(PAGE).toMatch(/mealHead:[^\n]*flexWrap: 'wrap'/);
-    expect(PAGE).toMatch(/mealName:[^\n]*flex: '1 1 9rem', minWidth: 0/);
+    // #3564: the name sits in a column with the meal's notes under it, and that
+    // column is what holds the name's place beside the actions.
+    expect(PAGE).toMatch(/mealTitleCol:[^\n]*flex: '1 1 9rem', minWidth: 0/);
     expect(PAGE).toMatch(/mealActions:[^\n]*flexWrap: 'wrap', justifyContent: 'flex-end'[^\n]*marginLeft: 'auto'/);
   });
 
