@@ -520,6 +520,7 @@
     "add_product_error_purchase_pending": "Aquest producte ja té un pagament en curs.",
     "add_product_error_duplicate_submission": "Aquest producte s'acaba d'afegir. Espera un moment abans d'afegir-lo de nou.",
     "add_product_error_in_flight": "El carretó d'aquest membre està pendent de pagament: no es poden afegir ni treure productes ni plans de membresia fins que el pagament es completi o es cancel·li.",
+    "add_product_error_one_per_member": "Aquest membre ja té aquest producte, i només es pot assignar una vegada per membre.",
     "purchase_col_assigned_to": "Assignat a",
     "add_product_assigned_to": "Assignat a",
     "add_product_assigned_to_help": "El membre de la família per a qui és aquest producte.",

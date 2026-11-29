@@ -519,6 +519,7 @@
     "add_product_error_purchase_pending": "This product already has a payment in progress.",
     "add_product_error_duplicate_submission": "This product was just added. Wait a moment before adding it again.",
     "add_product_error_in_flight": "This member's cart is awaiting payment, so Products and Membership Plans cannot be added or removed until the payment completes or is cancelled.",
+    "add_product_error_one_per_member": "This member already has this product, and it can only be assigned once per member.",
     "purchase_col_assigned_to": "Assigned to",
     "add_product_assigned_to": "Assigned to",
     "add_product_assigned_to_help": "The family member this product is for.",
