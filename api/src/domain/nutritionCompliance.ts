@@ -39,11 +39,13 @@ export interface ComplianceValue {
 export interface ComplianceDay { date: string; percent: number | null; future: boolean }
 
 export interface ComplianceBucket {
-  /** `YYYY-MM`. */
+  /** `YYYY-MM` — the month of the week's Monday, which is the month the point is grouped under. */
   month: string;
-  /** 1..4 — the four weekly points of a month (days 1–7, 8–14, 15–21, 22–end). */
+  /** 1..5 — the week's position among the Mondays of that month (#3600). */
   week: number;
+  /** The Monday. */
   from: string;
+  /** The Sunday. */
   to: string;
 }
 
@@ -52,6 +54,8 @@ export interface NutritionComplianceDashboard {
   /** The Monday-first week containing today, and the one before it. */
   current_week_days: ComplianceDay[];
   previous_week_days: ComplianceDay[];
+  /** Today alone (#3600). */
+  day: ComplianceValue;
   /** Monday of the current week → today. */
   week: ComplianceValue;
   /** First of the current calendar month → today. */
@@ -59,7 +63,7 @@ export interface NutritionComplianceDashboard {
   /** Each meal over the last 30 days (today included), in Base Meal order. */
   meals: { key: string; name: string; value: ComplianceValue }[];
   meals_from: string;
-  /** The weekly trend: four points per month over the last `TREND_MONTHS` months. */
+  /** The weekly trend: one point per Monday-first week over the last `TREND_MONTHS` months. */
   trend: {
     buckets: ComplianceBucket[];
     series: { key: string; name: string; values: (number | null)[] }[];
@@ -70,8 +74,6 @@ export interface NutritionComplianceDashboard {
 
 export const MEAL_WINDOW_DAYS = 30;
 export const TREND_MONTHS = 3;
-/** The first day of each of the four weekly points of a month; the fourth runs to the month's end. */
-const WEEK_STARTS = [1, 8, 15, 22];
 
 export function percentOf(completed: number, total: number): number | null {
   return total === 0 ? null : Math.round((completed / total) * 100);
@@ -85,18 +87,25 @@ export function datesBetween(from: string, to: string): string[] {
   return out;
 }
 
-/** The four weekly points of each of the last `months` calendar months ending with today's. */
+/**
+ * #3600 — the trend's points: every Monday-first week (Monday → Sunday) whose Monday
+ * falls in one of the last `months` calendar months ending with today's, up to the
+ * week containing today. A week belongs to its Monday's month, so a month has four or
+ * five points. A week's days after today are never counted (`value()` stops at today).
+ */
 export function trendBuckets(today: string, months = TREND_MONTHS): ComplianceBucket[] {
-  const first = DateTime.fromISO(today, { zone: 'UTC' }).startOf('month');
+  const firstMonth = DateTime.fromISO(today, { zone: 'UTC' }).startOf('month').minus({ months: months - 1 });
+  // The first Monday on or after the first day of the window.
+  let monday = firstMonth.plus({ days: (8 - firstMonth.weekday) % 7 });
   const buckets: ComplianceBucket[] = [];
-  for (let i = months - 1; i >= 0; i--) {
-    const m = first.minus({ months: i });
-    const end = m.endOf('month').toISODate() as string;
-    WEEK_STARTS.forEach((day, index) => {
-      const from = m.set({ day }).toISODate() as string;
-      const to = index === WEEK_STARTS.length - 1 ? end : (m.set({ day: WEEK_STARTS[index + 1] - 1 }).toISODate() as string);
-      buckets.push({ month: m.toFormat('yyyy-MM'), week: index + 1, from, to });
-    });
+  let month = '';
+  let week = 0;
+  while ((monday.toISODate() as string) <= today) {
+    const m = monday.toFormat('yyyy-MM');
+    week = m === month ? week + 1 : 1;
+    month = m;
+    buckets.push({ month, week, from: monday.toISODate() as string, to: monday.plus({ days: 6 }).toISODate() as string });
+    monday = monday.plus({ weeks: 1 });
   }
   return buckets;
 }
@@ -141,6 +150,7 @@ export function nutritionComplianceDashboard(
     today,
     current_week_days: week.map(day),
     previous_week_days: previous.map(day),
+    day: value(today, today),
     week: value(week[0], today),
     month: value(...calendarMonthRange(today, today)),
     meals: ordered

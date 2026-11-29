@@ -9,13 +9,24 @@ const breakfast = (over: Partial<ComplianceMeal> = {}): ComplianceMeal =>
 const lunchMonday: ComplianceMeal = { id: 2, weekday: 0, key: '2', name: 'Lunch', position: 2 };
 
 describe('trendBuckets', () => {
-  it('gives four weekly points per month over three months, the fourth running to the month end', () => {
+  it('gives one Monday-first week per point, grouped under its Monday\'s month, up to the week of today (#3600)', () => {
     const b = trendBuckets(TODAY);
-    expect(b).toHaveLength(12);
-    expect(b.map((x) => x.month)).toEqual(['2026-09', '2026-09', '2026-09', '2026-09', '2026-10', '2026-10', '2026-10', '2026-10', '2026-11', '2026-11', '2026-11', '2026-11']);
-    expect(b[0]).toEqual({ month: '2026-09', week: 1, from: '2026-09-01', to: '2026-09-07' });
-    expect(b[3]).toEqual({ month: '2026-09', week: 4, from: '2026-09-22', to: '2026-09-30' });
-    expect(b[7].to).toBe('2026-10-31');
+    // Mondays from 2026-09-01: Sep 7, 14, 21, 28; Oct 5, 12, 19, 26; Nov 2, 9, 16.
+    expect(b.map((x) => x.from)).toEqual([
+      '2026-09-07', '2026-09-14', '2026-09-21', '2026-09-28',
+      '2026-10-05', '2026-10-12', '2026-10-19', '2026-10-26',
+      '2026-11-02', '2026-11-09', '2026-11-16',
+    ]);
+    expect(b[3]).toEqual({ month: '2026-09', week: 4, from: '2026-09-28', to: '2026-10-04' });
+    expect(b[4]).toEqual({ month: '2026-10', week: 1, from: '2026-10-05', to: '2026-10-11' });
+    expect(b[10].to).toBe('2026-11-22');
+  });
+
+  it('gives a month five points when it has five Mondays', () => {
+    // June 2026 has Mondays 1, 8, 15, 22, 29.
+    const b = trendBuckets('2026-06-30');
+    expect(b.filter((x) => x.month === '2026-06').map((x) => x.week)).toEqual([1, 2, 3, 4, 5]);
+    expect(b[0].from).toBe('2026-04-06');
   });
 });
 
@@ -76,16 +87,41 @@ describe('nutritionComplianceDashboard', () => {
 
   it('averages the meals that have a value at each point', () => {
     const d = nutritionComplianceDashboard(
-      [breakfast({ from: '2026-11-01' }), { ...lunchMonday, from: '2026-11-01' }],
+      [breakfast({ from: '2026-11-02' }), { ...lunchMonday, from: '2026-11-02' }],
       [{ mealId: 2, date: '2026-11-02' }],
       TODAY,
     );
-    const nov1 = d.trend.buckets.findIndex((b) => b.from === '2026-11-01');
-    const series = Object.fromEntries(d.trend.series.map((s) => [s.name, s.values[nov1]]));
+    const nov2 = d.trend.buckets.findIndex((b) => b.from === '2026-11-02');
+    const series = Object.fromEntries(d.trend.series.map((s) => [s.name, s.values[nov2]]));
     expect(series).toEqual({ Breakfast: 0, Lunch: 100 });
-    expect(d.trend.average[nov1]).toBe(50);
+    expect(d.trend.average[nov2]).toBe(50);
     expect(d.trend.average[0]).toBeNull();
-    // The last bucket of the month has not started yet.
-    expect(d.trend.average[d.trend.buckets.length - 1]).toBeNull();
+  });
+
+  it('reads a week of the applicable plan with no log as 0 %, and a meal absent from it as no value (#3600)', () => {
+    // Plan 10 (breakfast daily) until 2026-11-08, then plan 11 (Monday lunch) from 2026-11-09.
+    const d = nutritionComplianceDashboard(
+      [breakfast({ plan: 10, from: '2026-11-02', to: '2026-11-08' }), { ...lunchMonday, id: 6, plan: 11, from: '2026-11-09' }],
+      [{ mealId: 6, date: '2026-11-16', level: 'partial' }],
+      TODAY,
+      [{ id: 10, order: 0, from: '2026-11-02', to: '2026-11-08' }, { id: 11, order: 1, from: '2026-11-09' }],
+    );
+    const at = (from: string) => d.trend.buckets.findIndex((b) => b.from === from);
+    const values = (key: string) => d.trend.series.find((s) => s.key === key)!.values;
+    // Week of Nov 2: breakfast in the plan, nothing logged → 0 %; lunch not in that week's plan → no value.
+    expect(values('1')[at('2026-11-02')]).toBe(0);
+    expect(values('2')[at('2026-11-02')]).toBeNull();
+    expect(d.trend.average[at('2026-11-02')]).toBe(0);
+    // Week of Nov 9: lunch planned, not logged → 0 %; breakfast no longer planned → no value.
+    expect(values('2')[at('2026-11-09')]).toBe(0);
+    expect(values('1')[at('2026-11-09')]).toBeNull();
+    // Week of Nov 16: partially done → 50 %.
+    expect(values('2')[at('2026-11-16')]).toBe(50);
+    expect(d.trend.average[at('2026-11-16')]).toBe(50);
+  });
+
+  it('reports today on its own', () => {
+    const d = nutritionComplianceDashboard([breakfast(), lunchMonday], [{ mealId: 1, date: TODAY, level: 'partial' }], TODAY);
+    expect(d.day).toEqual({ completed: 0.5, total: 1, percent: 50 });
   });
 });

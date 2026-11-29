@@ -76,6 +76,15 @@ export interface LineChartInput {
   yRange?: { min?: number; max?: number } | null;
   /** #3574 — fixed bounds and tick step of a value x-axis (an index of evenly spaced points). */
   xRange?: { min?: number; max?: number; interval?: number } | null;
+  /** #3600 — formats a (left) value-axis tick, say `80 %`. The page's. */
+  valueAxisFormatter?: (value: number) => string;
+  /**
+   * #3600 — a second row of x-axis labels under the first, one per group of points:
+   * `center` is the x the label is centred on (the midpoint of its group's first and
+   * last point, so a multiple of 0.5 on an index axis), `label` the page's text. Used
+   * for a value x-axis only.
+   */
+  xAxisGroups?: { label: string; center: number }[] | null;
 }
 
 /** What the tooltip renders for one hovered point. Exported so it is assertable. */
@@ -124,6 +133,8 @@ const SELECTED_SYMBOL_SIZE = 14;
 /** #3311 stage 2 — room above the plot for a labelled `xMarker`, so the label clears the data. */
 const MARKER_LABEL_SPACE = 22;
 const LEGEND_SPACE = 26;
+/** #3600 — room under the x-axis labels for the group labels' row. */
+const GROUP_LABEL_SPACE = 16;
 
 const ALERT_SIZE = 14;
 
@@ -171,7 +182,11 @@ export function lineChartOption(input: LineChartInput, theme: ChartTheme): Chart
     ...(!right && input.yRange?.max !== undefined ? { max: input.yRange.max } : {}),
     axisLine: { show: false },
     axisTick: { show: false },
-    axisLabel: { color: theme.textMuted, fontSize: 11 },
+    axisLabel: {
+      color: theme.textMuted,
+      fontSize: 11,
+      formatter: !right && input.valueAxisFormatter ? (value: number) => input.valueAxisFormatter!(Number(value)) : undefined,
+    },
     // Only the left axis draws grid lines, so two scales never double the grid.
     splitLine: { show: !right, lineStyle: { color: theme.axisLine, type: 'solid' } },
   });
@@ -283,7 +298,48 @@ export function lineChartOption(input: LineChartInput, theme: ChartTheme): Chart
   const legendAtBottom = showLegend && input.legendPosition === 'bottom';
   const markerLabelSpace = input.xMarker?.label ? MARKER_LABEL_SPACE : 0;
   const gridTop = (showLegend && !legendAtBottom ? 34 : 18) + markerLabelSpace;
-  const gridBottom = legendAtBottom ? 6 + LEGEND_SPACE : 6;
+  const groups = input.xAxisGroups && input.xAxisGroups.length > 0 ? input.xAxisGroups : null;
+  const gridBottom = (legendAtBottom ? 6 + LEGEND_SPACE : 6) + (groups ? GROUP_LABEL_SPACE : 0);
+
+  const mainXAxis = {
+    type: axisType,
+    minInterval: input.xMinInterval,
+    ...(input.xRange?.min !== undefined ? { min: input.xRange.min } : {}),
+    ...(input.xRange?.max !== undefined ? { max: input.xRange.max } : {}),
+    ...(input.xRange?.interval !== undefined ? { interval: input.xRange.interval } : {}),
+    axisLine: { lineStyle: { color: theme.axisLine } },
+    axisTick: { show: false },
+    axisLabel: {
+      color: theme.textMuted,
+      fontSize: 11,
+      hideOverlap: true,
+      formatter: input.axisLabelFormatter
+        ? (value: number) => input.axisLabelFormatter!(Number(value))
+        : undefined,
+    },
+    splitLine: { show: false },
+  };
+  // #3600 — the group row: a silent copy of the x-axis, offset below it, whose ticks every
+  // half step print a group's label only at that group's centre.
+  const groupXAxis = (entries: { label: string; center: number }[]) => ({
+    type: 'value',
+    position: 'bottom',
+    offset: 18,
+    silent: true,
+    ...(input.xRange?.min !== undefined ? { min: input.xRange.min } : {}),
+    ...(input.xRange?.max !== undefined ? { max: input.xRange.max } : {}),
+    interval: 0.5,
+    axisLine: { show: false },
+    axisTick: { show: false },
+    splitLine: { show: false },
+    axisLabel: {
+      color: theme.textMuted,
+      fontSize: 11,
+      fontWeight: 'bold',
+      hideOverlap: false,
+      formatter: (value: number) => entries.find((g) => Math.abs(g.center - Number(value)) < 1e-6)?.label ?? '',
+    },
+  });
 
   return {
     // ECharts' own palette is replaced rather than merged: the first entry is
@@ -316,24 +372,7 @@ export function lineChartOption(input: LineChartInput, theme: ChartTheme): Chart
           : '';
       },
     },
-    xAxis: {
-      type: axisType,
-      minInterval: input.xMinInterval,
-      ...(input.xRange?.min !== undefined ? { min: input.xRange.min } : {}),
-      ...(input.xRange?.max !== undefined ? { max: input.xRange.max } : {}),
-      ...(input.xRange?.interval !== undefined ? { interval: input.xRange.interval } : {}),
-      axisLine: { lineStyle: { color: theme.axisLine } },
-      axisTick: { show: false },
-      axisLabel: {
-        color: theme.textMuted,
-        fontSize: 11,
-        hideOverlap: true,
-        formatter: input.axisLabelFormatter
-          ? (value: number) => input.axisLabelFormatter!(Number(value))
-          : undefined,
-      },
-      splitLine: { show: false },
-    },
+    xAxis: groups ? [mainXAxis, groupXAxis(groups)] : mainXAxis,
     yAxis: dualAxis ? [yAxis(false), yAxis(true)] : yAxis(false),
     // ECharts' own interaction rather than a hand-rolled one. The wheel is left
     // to the page: a chart inside a scrolling card that swallowed the wheel
