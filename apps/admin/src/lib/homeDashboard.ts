@@ -150,13 +150,19 @@ export interface HomeData {
       events: { billing_event_id: number; status: 'pending' | 'overdue' | 'failed'; billing_date: string; attempt_count: number; amount: number }[];
     }[];
   };
-  /** #3186: members whose running plan's Mandatory recurring Product is unpaid. */
+  /**
+   * #3186: members whose running plan's Mandatory recurring Product is unpaid, then (stage 2)
+   * members with Granted access who hold no Product at all.
+   */
   unpaid_mandatory_products?: {
     count: number;
-    items: {
-      member_id: number; name: string; product_id: number; product_name: string;
-      membership_plan_id: number; plan_name: string; payment_status: 'failed' | 'pending' | 'overdue';
-    }[];
+    items: (
+      | {
+        reason: 'unpaid_mandatory'; member_id: number; name: string; product_id: number; product_name: string;
+        membership_plan_id: number; plan_name: string; payment_status: 'failed' | 'pending' | 'overdue';
+      }
+      | { reason: 'no_products'; member_id: number; name: string }
+    )[];
   };
   tasks: HomeTask[];
   classes?: { id: number; name: string; starts_at: string; ends_at: string; status: string; trainer_name: string | null; space_name: string | null; service_name: string | null; center_name: string | null; has_service: boolean; attendees: { member_id: number; name: string; image_url: string | null; last_attended: string | null }[]; capacity: number | null; booked_count: number; waitlist_count: number }[];

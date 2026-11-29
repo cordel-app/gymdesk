@@ -295,7 +295,15 @@ export default function HomePage() {
                 <p style={{ ...mutedTextStyle, margin: '0 0 8px' }}>{t('mandatory_sub', { count: data.unpaid_mandatory_products.count })}</p>
                 {data.unpaid_mandatory_products.items.length === 0 ? (
                   <p style={{ ...mutedTextStyle, margin: '12px 0 0' }}>{t('mandatory_empty')}</p>
-                ) : data.unpaid_mandatory_products.items.map((i) => (
+                ) : data.unpaid_mandatory_products.items.map((i) => i.reason === 'no_products' ? (
+                  <div key={`none-${i.member_id}`} className="gd-home-row" style={row}
+                    data-testid={`home-no-products-${i.member_id}`}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <Link href={memberHref(i.member_id, locale)} style={{ color: 'inherit', fontWeight: 600 }}>{i.name}</Link>
+                      <div style={{ fontSize: 12, color: 'var(--gd-text-muted, #6b7280)' }}>{t('mandatory_reason_no_products')}</div>
+                    </div>
+                  </div>
+                ) : (
                   <div key={`${i.member_id}-${i.membership_plan_id}-${i.product_id}`} className="gd-home-row" style={row}
                     data-testid={`home-unpaid-mandatory-${i.member_id}-${i.product_id}`}>
                     <div style={{ flex: 1, minWidth: 0 }}>
