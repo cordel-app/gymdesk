@@ -2350,7 +2350,8 @@
     "assign_beneficiaries_label": "Beneficiaris ({limit})",
     "assign_beneficiaries_hint": "Tria a qui cobreix el pla entre la família del membre. El titular de la família paga i no cal que sigui beneficiari.",
     "assign_family_loading": "Carregant la família…",
-    "assign_not_enough_family": "La família no té prou membres per assignar aquest pla: en requereix {count}."
+    "assign_not_enough_family": "La família no té prou membres per assignar aquest pla: en requereix {count}.",
+    "one_per_member_quantity": "1 per membre"
   },
   "prices": {
     "title": "Preus",
