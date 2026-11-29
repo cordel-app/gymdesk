@@ -34,6 +34,8 @@ export function loadECharts(): Promise<EChartsModule> {
       ]);
       core.use([
         charts.LineChart,
+        // #3574 — the Nutrition Progress meal-compliance bars.
+        charts.BarChart,
         components.GridComponent,
         components.TooltipComponent,
         components.MarkLineComponent,

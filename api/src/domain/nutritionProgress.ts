@@ -81,6 +81,27 @@ export function mondayWeek(date: string): string[] {
   return Array.from({ length: 7 }, (_, i) => start.plus({ days: i }).toISODate() as string);
 }
 
+/**
+ * #2338: the page shows one plan per date (the newest in force), so only that plan counts.
+ * Exported for #3574's staff dashboard, which must count exactly what My Nutrition counts.
+ */
+export function planWinsOn(plans: PlanWindow[] | undefined, plan: number | undefined, date: string): boolean {
+  if (!plans || plan === undefined) return true;
+  let win: PlanWindow | undefined;
+  for (const p of plans) if (inWindow(p, date) && (!win || p.order > win.order)) win = p;
+  return !win || win.id === plan;
+}
+
+/** #3489: a meal's credit on a date — 1 Fully Done, PARTIAL_CREDIT Partially Done, 0 otherwise. */
+export function mealCreditReader(completions: MealCompletion[]): (m: PlanMeal, date: string) => number {
+  const mealLevel = new Map<string, RequirementLevel>();
+  for (const c of completions) mealLevel.set(`${c.mealId}|${String(c.date).slice(0, 10)}`, c.level ?? 'done');
+  return (m, date) => {
+    const level = mealLevel.get(`${m.id}|${date}`);
+    return level === 'done' ? 1 : level === 'partial' ? PARTIAL_CREDIT : 0;
+  };
+}
+
 export function nutritionProgress(
   meals: PlanMeal[],
   completions: MealCompletion[],
@@ -89,21 +110,8 @@ export function nutritionProgress(
   requirements: PlanRequirements = { goalIds: [], restrictionIds: [] },
   requirementLogs: RequirementCompletion[] = [],
 ): NutritionProgress {
-  // #2338: the page shows one plan per date (the newest in force), so only that plan counts.
-  const planWins = (plan: number | undefined, date: string): boolean => {
-    const plans = requirements.plans;
-    if (!plans || plan === undefined) return true;
-    let win: PlanWindow | undefined;
-    for (const p of plans) if (inWindow(p, date) && (!win || p.order > win.order)) win = p;
-    return !win || win.id === plan;
-  };
-  const mealLevel = new Map<string, RequirementLevel>();
-  for (const c of completions) mealLevel.set(`${c.mealId}|${String(c.date).slice(0, 10)}`, c.level ?? 'done');
-  /** #3489: a meal's credit on a date — 1 Fully Done, PARTIAL_CREDIT Partially Done, 0 otherwise. */
-  const mealCredit = (m: PlanMeal, date: string): number => {
-    const level = mealLevel.get(`${m.id}|${date}`);
-    return level === 'done' ? 1 : level === 'partial' ? PARTIAL_CREDIT : 0;
-  };
+  const planWins = (plan: number | undefined, date: string): boolean => planWinsOn(requirements.plans, plan, date);
+  const mealCredit = mealCreditReader(completions);
   const range = (from: string, to: string): ProgressCounts => {
     let c = 0, t = 0;
     for (let d = DateTime.fromISO(from, { zone: 'UTC' }); (d.toISODate() as string) <= to; d = d.plus({ days: 1 })) {

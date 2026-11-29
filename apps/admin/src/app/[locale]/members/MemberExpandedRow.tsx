@@ -62,6 +62,7 @@ import { PaymentMethodValue } from './MemberDefaultPaymentMethod';
 import { defaultPaymentMethodLabel, optionFor, type DefaultPaymentMethodView } from './defaultPaymentMethod';
 import { MemberImagePreview, memberImagePreviewSrc } from '@/components/MemberImageField';
 import type { MemberTabId } from './memberTabs';
+import { MemberNutritionTabs } from './MemberNutritionTabs';
 import { MemberProfessionalServices } from './MemberProfessionalServices';
 import { NewTrainingPlanDialog } from '../training-plans/NewTrainingPlanDialog';
 import { PlanWorkoutTree, type Workout } from '../training-plans/PlanWorkoutTree';
@@ -738,7 +739,9 @@ export function MemberExpandedRow({
 
       {tab === 'nutrition' && (
         <>
-          {/* Nutrition Plans */}
+          {/* #3574 — Nutrition Plan | Progress; the plan's section below is the Nutrition Plan sub-tab. */}
+          <MemberNutritionTabs memberId={memberId} plan={(
+          /* Nutrition Plans */
           <Section label={t('members.section_nutrition_plans')} divider={false}>
             {nutritionPlans.length === 0 ? (
               <>
@@ -850,6 +853,7 @@ export function MemberExpandedRow({
               </div>
             )}
           </Section>
+          )} />
         </>
       )}
 
