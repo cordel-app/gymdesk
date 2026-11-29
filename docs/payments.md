@@ -2043,6 +2043,20 @@ the webhook does. Refused under the event's row lock, with `chargeGuard()`, for 
 Pending payment event whose cart was cancelled or expired (`409 cart_cancelled` / `cart_expired`,
 shown in the modal before any method). Never a new Billing Event.
 
+**12c. Pay now → Members App, seen by the member (#3498 stage 2).** The request Pay now raises is
+the Members App cart card's (`GET /me/event-payments`: an event not cancelled, carrying a
+staff-raised request, not a Pending Payment Product Set's initial event, which the set's own card
+already pays; only to its payer). The card shows the event's amount and persisted lines with
+**Pay** and **Cancel**. Pay (`POST /me/event-payments/:id/pay`) goes through the same
+`payNowMembersApp()`: the open link if still valid (consent stamped), else a new member attempt
+(`source = 'customer'`) on the same event. Cancel (`…/cancel`) asks the provider first and closes
+the open attempts as `expired` — the event is **not** cancelled and stays owed (a scheduled one
+still reads Scheduled, a failed one Failed); a settled or in-flight payment refuses
+(`409 payment_settled` / `payment_unresolved`). `GET /me/payment-requests` reports
+`event_payment` so the fee prompt never offers to pay the plan's fee for that request. Check: Pay
+now → Members App on a failed event; the member sees the card; Cancel leaves the event Failed with
+Pay now offered again.
+
 **13. Receipts.** `POST /payments/:id/receipt` on the settled event issues a number if the
 run did not; calling it twice must return the **same** number. `GET /me/receipts/:id` serves
 it to the member. A `waived_billing` event must be refused with a reason.

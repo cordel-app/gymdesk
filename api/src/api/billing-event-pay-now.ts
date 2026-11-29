@@ -315,8 +315,9 @@ export async function payNowMembersApp(
     if (byMember) {
       // Opening the link from the Members App is the member's consent to this charge.
       await db.query(
-        'UPDATE payment_requests SET consent_given_at = COALESCE(consent_given_at, UTC_TIMESTAMP()) WHERE id = ? AND gym_id = ?',
-        [r.id, gymId]);
+        `UPDATE payment_requests SET consent_given_at = COALESCE(consent_given_at, UTC_TIMESTAMP()),
+                modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id = ?`,
+        [actor, r.id, gymId]);
     }
     return { result: { billing_event_id: ev.id, payment_request_id: r.id, reused: true, checkoutUrl: await linkFor(r.pageToken) } };
   }

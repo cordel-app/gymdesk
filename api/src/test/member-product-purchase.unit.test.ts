@@ -351,7 +351,9 @@ describe('a purchase is not a membership cycle (the money paths)', () => {
     expect(isMembershipFeeRequest(MEMBER_APP_PURCHASE_SOURCE)).toBe(false);
     const page = withoutComments(read(MEMBER, 'src', 'app', '[locale]', 'membership', 'page.tsx'));
     const pending = page.slice(page.indexOf('const pendingRequest'));
-    expect(pending.slice(0, 200)).toContain('isMembershipFeeRequest(r.source)');
+    // #3498 stage 2: through `isFeePromptRequest()`, which asks `isMembershipFeeRequest()` itself.
+    expect(pending.slice(0, 200)).toContain('isFeePromptRequest(r)');
+    expect(read(MEMBER, 'src', 'lib', 'memberProducts.ts')).toMatch(/isFeePromptRequest[\s\S]{0,200}isMembershipFeeRequest\(r\.source\)/);
     expect(page).not.toContain("'product_purchase'");
   });
 
