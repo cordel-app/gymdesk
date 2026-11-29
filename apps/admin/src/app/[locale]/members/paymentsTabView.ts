@@ -39,7 +39,7 @@ export function isActualEvent(ev: Pick<PaymentsTabEvent, 'id' | 'type'>): boolea
 
 /**
  * Unresolved events first (failed, then pending, then the scheduled ones soonest
- * first), everything else under Past billing events, newest first.
+ * first), everything else under Past Payments, newest first (#3573).
  */
 export function splitPaymentsTabEvents(events: readonly PaymentsTabEvent[]): {
   unresolved: PaymentsTabEvent[];
@@ -57,25 +57,21 @@ export function splitPaymentsTabEvents(events: readonly PaymentsTabEvent[]): {
 }
 
 /**
- * #2778 — the newest past event is shown on its own under *Last billing event*
- * and the rest under *Past billing events*, so it is never listed twice. The
- * input is `splitPaymentsTabEvents()`' `past` (already newest first); the order
- * of the rest is unchanged. No past events means no last one (`null`).
+ * #3573 — the tab's two sections' initial open state. #2778's *Last billing
+ * event* section is gone: its event is the first row of *Past Payments*, which
+ * therefore starts open so that event stays on screen as it was.
  */
-export function splitPastEvents<T>(past: readonly T[]): { last: T | null; rest: T[] } {
-  return past.length === 0 ? { last: null, rest: [] } : { last: past[0], rest: past.slice(1) };
-}
-
-/** #2778 — the three sections' initial open state: Past is the only one closed. */
-export const PAYMENTS_TAB_INITIAL_OPEN = { unresolved: true, last: true, past: false } as const;
+export const PAYMENTS_TAB_INITIAL_OPEN = { unresolved: true, past: true } as const;
 
 /**
- * #2778 follow-up — the Billing Event rows open when the tab first loads: the
- * one under *Last billing event*, so its Billing Event lines are read without
- * a click. Nothing else starts open, and no last event means none.
+ * #2778 follow-up, kept by #3573 — the Billing Event row open when the tab
+ * first loads: the newest past event (the first row of *Past Payments*), so its
+ * Billing Event lines are read without a click. Nothing else starts open, and
+ * no past events means none. `past` is `splitPaymentsTabEvents()`' (newest first).
  */
-export function initialExpandedEventIds(last: Pick<PaymentsTabEvent, 'id'> | null): number[] {
-  return last?.id != null ? [last.id] : [];
+export function initialExpandedEventIds(past: readonly Pick<PaymentsTabEvent, 'id'>[]): number[] {
+  const newest = past[0];
+  return newest?.id != null ? [newest.id] : [];
 }
 
 /** The locale key (in `members`) a status reads under, `null` for an unknown one. */
@@ -116,13 +112,12 @@ export function focusEventIdFromSearch(search: string, memberId: number | string
   return Number.isInteger(id) && id > 0 ? id : null;
 }
 
-/** #3569 — which of the tab's three sections lists the focused event (`null` when none does). */
+/** #3569 — which of the tab's two sections lists the focused event (`null` when none does). */
 export function focusedEventSection(
   id: number,
-  sections: { unresolved: readonly Pick<PaymentsTabEvent, 'id'>[]; last: Pick<PaymentsTabEvent, 'id'> | null; rest: readonly Pick<PaymentsTabEvent, 'id'>[] },
-): 'unresolved' | 'last' | 'past' | null {
+  sections: { unresolved: readonly Pick<PaymentsTabEvent, 'id'>[]; past: readonly Pick<PaymentsTabEvent, 'id'>[] },
+): 'unresolved' | 'past' | null {
   if (sections.unresolved.some((e) => e.id === id)) return 'unresolved';
-  if (sections.last?.id === id) return 'last';
-  if (sections.rest.some((e) => e.id === id)) return 'past';
+  if (sections.past.some((e) => e.id === id)) return 'past';
   return null;
 }
