@@ -2,7 +2,8 @@
 
 // #3574 / #3575 — the **Progress** sub-tab of a Member's Nutrition tab and of their
 // Training Plan tab, one dashboard over two measures: daily compliance for the
-// current and previous week, the current week's and month's compliance, each
+// current and previous week as a two-series bar chart (#3600), today's, the current
+// week's and month's compliance, each
 // item's (meal's, workout's) compliance over the last 30 days and the weekly trend
 // by item. It reads `GET /members/:id/nutrition-progress` or `…/training-progress`
 // (which decide every figure) and writes nothing; `nutritionProgressView.ts` and
@@ -20,8 +21,8 @@ import {
   cardMutedTextStyle, cardSubLabelStyle, formCheckboxLabelStyle, formErrorStyle, innerCardStyle,
 } from '@/components/formChrome';
 import {
-  type ComplianceBucket, type ComplianceDashboard, type ComplianceDay, type ComplianceItem, type NutritionComplianceDashboard,
-  complianceBars, percentText, trendAxisLabel, trendSeries, trendYRange,
+  type ComplianceBucket, type ComplianceDashboard, type ComplianceItem, type NutritionComplianceDashboard,
+  complianceBars, dailyBarGroups, percentText, percentTick, trendAxisLabel, trendMonthGroups, trendSeries, trendYRange,
 } from './nutritionProgressView';
 import { WORKOUT_SERIES_PREFIX, type TrainingComplianceDashboard } from './trainingProgressView';
 
@@ -82,7 +83,9 @@ function MemberComplianceProgress({ memberId, kind: kindId }: { memberId: number
     const [y, m] = yyyyMm.split('-').map(Number);
     return monthTickLabel(Date.UTC(y, m - 1, 1), gym);
   };
-  const weekLabel = (b: ComplianceBucket) => t('week_of', { month: month(b.month), week: b.week });
+  const dayMonth = (iso: string) => formatGymDayMonth(iso, gym);
+  const tick = (v: number) => percentTick(v, number);
+  const weekLabel = (b: ComplianceBucket) => t('week_of', { date: formatGymDateOnly(b.from, gym) });
 
   const visible = useMemo(
     () => new Set((data?.trend.series ?? []).map((s) => s.key).filter((k) => !hidden.has(k))),
@@ -103,39 +106,25 @@ function MemberComplianceProgress({ memberId, kind: kindId }: { memberId: number
     return next;
   });
 
-  const weekRow = (label: string, days: ComplianceDay[]) => (
-    <tr>
-      <th scope="row" style={rowHead}>{label}</th>
-      {days.map((d) => (
-        <td key={d.date} style={cell} title={formatGymDayMonth(d.date, gym)}>
-          <span style={d.future ? cardMutedTextStyle : undefined}>{d.future ? '' : pct(d.percent)}</span>
-        </td>
-      ))}
-    </tr>
-  );
-
   return (
     <div>
       <CardSection label={t('daily')} first>
-        <div style={{ overflowX: 'auto' }}>
-          <table style={table}>
-            <thead>
-              <tr>
-                <th style={rowHead} />
-                {WEEKDAY_KEYS.map((k) => <th key={k} scope="col" style={colHead}>{t(`day_${k}`)}</th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {weekRow(t('current_week'), data.current_week_days)}
-              {weekRow(t('previous_week'), data.previous_week_days)}
-            </tbody>
-          </table>
-        </div>
+        <BarChart
+          bars={[]}
+          groups={dailyBarGroups(data, {
+            previous: t('previous_week'), current: t('current_week'),
+            weekday: (i) => t(`day_${WEEKDAY_KEYS[i]}`), date: dayMonth, number,
+          })}
+          height={240}
+          yRange={{ min: 0, max: 100 }}
+          ariaLabel={t('daily')}
+          valueAxisFormatter={tick}
+        />
       </CardSection>
 
       <CardSection label={t('summary')}>
         <div style={tiles}>
-          {([['this_week', data.week], ['this_month', data.month]] as const).map(([key, v]) => (
+          {([['today', data.day], ['this_week', data.week], ['this_month', data.month]] as const).map(([key, v]) => (
             <div key={key} style={tile}>
               <p style={cardSubLabelStyle}>{t(key)}</p>
               <p style={tileValue}>{pct(v.percent)}</p>
@@ -149,7 +138,11 @@ function MemberComplianceProgress({ memberId, kind: kindId }: { memberId: number
         <p style={cardMutedTextStyle}>{t('since', { date: formatGymDateOnly(kind.itemsFrom(data), gym) })}</p>
         {kind.items(data).length === 0
           ? <p style={cardMutedTextStyle}>{t('empty')}</p>
-          : <BarChart bars={complianceBars(kind.items(data), number)} height={240} yRange={{ min: 0, max: 100 }} ariaLabel={t('by_item')} valueAxisFormatter={(v) => `${number(v)} %`} />}
+          : (
+            <div style={halfWidth}>
+              <BarChart bars={complianceBars(kind.items(data), number)} height={240} yRange={{ min: 0, max: 100 }} ariaLabel={t('by_item')} valueAxisFormatter={tick} />
+            </div>
+          )}
       </CardSection>
 
       <CardSection label={t('trend')}>
@@ -171,7 +164,9 @@ function MemberComplianceProgress({ memberId, kind: kindId }: { memberId: number
               zoom={false}
               xRange={{ min: 0, max: data.trend.buckets.length - 1, interval: 1 }}
               yRange={trendYRange(series)}
-              axisLabelFormatter={(x) => trendAxisLabel(data, x, month)}
+              axisLabelFormatter={(x) => trendAxisLabel(data, x, dayMonth)}
+              xAxisGroups={trendMonthGroups(data, month)}
+              valueAxisFormatter={tick}
               legendPosition="bottom"
             />
           </>
@@ -181,10 +176,11 @@ function MemberComplianceProgress({ memberId, kind: kindId }: { memberId: number
   );
 }
 
-const table: React.CSSProperties = { borderCollapse: 'collapse', width: '100%', fontSize: 13 };
-const colHead: React.CSSProperties = { ...cardSubLabelStyle, textAlign: 'center', padding: '4px 6px' };
-const rowHead: React.CSSProperties = { ...cardSubLabelStyle, textAlign: 'left', padding: '4px 6px', whiteSpace: 'nowrap' };
-const cell: React.CSSProperties = { textAlign: 'center', padding: '6px', borderTop: '1px solid var(--gd-border, #e5e7eb)' };
+/**
+ * #3600 — half the dashboard's width on a wide screen, the whole of it below 840px
+ * (the clamp switches between the two with no media query, which inline styles lack).
+ */
+const halfWidth: React.CSSProperties = { width: 'clamp(50%, calc((840px - 100%) * 999), 100%)' };
 const tiles: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 12 };
 const tile: React.CSSProperties = { ...innerCardStyle, flex: '1 1 160px', padding: 12 };
 const tileValue: React.CSSProperties = { margin: '4px 0', fontSize: 28, fontWeight: 700 };

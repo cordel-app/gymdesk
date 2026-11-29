@@ -450,3 +450,40 @@ describe('the bar chart option and fixed axis ranges (#3574)', () => {
     expect(free.xAxis.interval).toBeUndefined();
   });
 });
+
+describe('#3600 — grouped bars and grouped x-axis labels', () => {
+  it('draws one bar series per group, side by side, with a legend and the exact value above each bar', () => {
+    const o = barChartOption({
+      bars: [],
+      groups: [
+        { id: 'previous', name: 'Previous week', colorIndex: 0, bars: [{ category: 'Mon', value: 50, valueLabel: '50 %' }] },
+        { id: 'current', name: 'This week', colorIndex: 1, bars: [{ category: 'Mon', value: 100, valueLabel: '100 %' }] },
+      ],
+    }, THEME) as any;
+    expect(o.series.map((s: any) => s.name)).toEqual(['Previous week', 'This week']);
+    expect(o.legend.data).toEqual(['Previous week', 'This week']);
+    expect(o.xAxis.data).toEqual(['Mon']);
+    expect(o.series[1].label.formatter({ data: o.series[1].data[0] })).toBe('100 %');
+    expect(o.series[0].itemStyle.color).not.toBe(o.series[1].itemStyle.color);
+    expect(o.tooltip.formatter({ data: o.series[1].data[0] })).toContain('This week');
+  });
+
+  it('formats the value axis and prints each group label once, at its centre, on a second axis row', () => {
+    const o = lineChartOption({
+      series: [{ id: 'a', points: [{ x: 0, y: 50 }, { x: 4, y: 80 }] }],
+      xAxisType: 'value',
+      xRange: { min: 0, max: 4, interval: 1 },
+      valueAxisFormatter: (v) => `${v} %`,
+      xAxisGroups: [{ label: '09/2026', center: 1.5 }, { label: '10/2026', center: 4 }],
+    }, THEME) as any;
+    expect(o.yAxis.axisLabel.formatter(80)).toBe('80 %');
+    expect(Array.isArray(o.xAxis)).toBe(true);
+    const row = o.xAxis[1];
+    expect(row.interval).toBe(0.5);
+    expect(row.axisLabel.formatter(1.5)).toBe('09/2026');
+    expect(row.axisLabel.formatter(1)).toBe('');
+    expect(row.axisLabel.formatter(4)).toBe('10/2026');
+    // Without groups the axis is the single object it always was.
+    expect(Array.isArray((lineChartOption({ series: [] }, THEME) as any).xAxis)).toBe(false);
+  });
+});
