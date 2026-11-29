@@ -436,12 +436,8 @@ export function useBillingEventActions<R extends BillingEventHeaderRow>(opts: {
     if (row.can_pay_now) {
       items.push({ label: t('billing_events_page.action_pay_now'), onClick: () => setPayingNow(row), disabled: !canWrite, title: readOnlyTitle });
     }
-    if (row.can_pay_cash) {
-      items.push({ label: t('billing_events_page.action_pay_cash'), onClick: () => openAction('cash', row), disabled: !canWrite, title: readOnlyTitle });
-    }
-    if (row.can_pay_card) {
-      items.push({ label: t('billing_events_page.action_pay_card'), onClick: () => openAction('card', row), disabled: !canWrite, title: readOnlyTitle });
-    }
+    // #3442 follow-up: Pay Cash and Pay Card are not menu items any more —
+    // Pay now's method choice covers both. The API still reports their flags.
     if (row.can_retry) {
       items.push({
         label: busy ? t('billing_events_page.retry_running') : t('billing_events_page.action_retry'),
