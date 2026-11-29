@@ -38,6 +38,7 @@ import {
   TEST_AUTH_HEADER, activateTestAssignment, cleanupTestGyms, createTestDraftAssignment, createTestGym,
   createTestMembership, request,
 } from './helpers';
+import { withMemberPay } from './memberPay';
 
 const SECRET = 'test-purchase-cancel';
 let gymId: string;
@@ -109,7 +110,7 @@ async function pendingSetWithMarkedPlan() {
   const add = await auth(request.post(`/members/${m}/product-purchases`)).send({ product_id: await product('month', '20.00') });
   expect(add.status).toBe(201);
   expect(Number(add.body.product_set_id)).toBe(Number(mark.body.product_set_id));
-  const sp = await auth(request.post(`/product-sets/${mark.body.product_set_id}/save-and-pay`)).send({});
+  const sp = await withMemberPay(await auth(request.post(`/product-sets/${mark.body.product_set_id}/save-and-pay`)).send({}));
   expect(sp.status).toBe(201);
   expect(sp.body.status).toBe('pending_payment');
   const set = await one('SELECT id, purchase_id FROM product_sets WHERE id = ?', [mark.body.product_set_id]);

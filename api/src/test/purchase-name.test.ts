@@ -28,6 +28,7 @@ import { db } from '../infra/db';
 import { productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 import { canonicalPurchaseName } from '../domain/purchaseName';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
+import { withMemberPay } from './memberPay';
 
 let gymId: string;
 let seq = 0;
@@ -124,7 +125,7 @@ describe('a purchase name, generated once in canonical form (#3288)', () => {
     // (#3305: a cart staff opened is theirs to edit until they submit it, so staff make the edit.)
     expect((await staff('post', `/members/${m.id}/product-purchases`).set('x-locale', 'es')
       .send({ product_id: await product('9.00', 'month') })).status).toBe(201);
-    const pay = await staff('post', `/product-sets/${setId}/save-and-pay`).send({});
+    const pay = await withMemberPay(await staff('post', `/product-sets/${setId}/save-and-pay`).send({}));
     expect(pay.status).toBe(201);
     const after = await purchaseRow(cartId);
     expect(after.status).toBe('pending_payment');
@@ -203,12 +204,12 @@ describe('an Admin Save & Pay purchase is named after what it pays for (#3553)',
     expect(add.status).toBe(201);
     const setId = Number(add.body.product_set_id);
     const cartId = await cartOfSet(setId);
-    expect((await staff('post', `/product-sets/${setId}/save-and-pay`).send({})).status).toBe(201);
+    expect((await withMemberPay(await staff('post', `/product-sets/${setId}/save-and-pay`).send({}))).status).toBe(201);
     const expected = `Purchase Name Gym - ${await productName(productId)}`;
     expect((await purchaseRow(cartId)).name).toBe(expected);
 
     // A second Save & Pay of the version awaiting payment is a retry: same name, same description.
-    expect((await staff('post', `/product-sets/${setId}/save-and-pay`).send({})).status).toBe(201);
+    expect((await withMemberPay(await staff('post', `/product-sets/${setId}/save-and-pay`).send({}))).status).toBe(201);
     expect((await purchaseRow(cartId)).name).toBe(expected);
     const events = await eventOfPurchase(cartId);
     expect(events).toHaveLength(1);

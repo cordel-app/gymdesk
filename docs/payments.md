@@ -106,6 +106,8 @@ the pending version and activates it through `activateWithEvents()`: the Active 
 superseded, its obsolete future events replaced, the new version's generated, the assignment
 re-projected.
 
+**Since #3609 staff sending a ProductSet cart to the Members App raise no attempt.** The Admin's Save & Pay with the Members App method moves the version to Pending Payment and writes its initial Billing Event (`writeAwaitingMemberInitialEvent()`) and nothing else: no `payment_requests` row, no provider call, `attempt_count` 0. The member's Pay (`POST /me/payment-requests`) is the first attempt on that event, through `createProductSetCheckout()`, which charges the open initial event's own amount (the cart's `pending_amount`) rather than re-pricing; the member's own Save & Pay still starts the checkout at once. A cart cancelled or expired before Pay has no attempt to reconcile. The standalone cart's staff checkout (`POST /members/:id/product-purchases/checkout`) and the legacy assignment link are unchanged.
+
 **A version that follows a running one owes only what it adds (#1521, #2899).** `commitCharge()`
 prices such a version (`previous_product_set_id` set) dated today as a delta against the previous
 version: a carried line is not asked for again (a grown quantity owes the added units), an

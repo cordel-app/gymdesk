@@ -39,7 +39,7 @@ import {
   activateWithEvents, loadProductSetSimulationAssignment, snapshotProductSetFromPlan,
 } from './product-set-configuration';
 import {
-  createProductSetCheckout, ensureInitialEvent, commitCharge, loadEditLock, loadEditLockForDraftEdit,
+  createProductSetCheckout, ensureInitialEvent, writeAwaitingMemberInitialEvent, commitCharge, loadEditLock, loadEditLockForDraftEdit,
 } from './product-set-checkout';
 import { methodAvailability, payFlowFor } from '../domain/productSetPayment';
 import { chargeGuard, EarlierAttempt } from '../domain/chargeGuard';
@@ -337,6 +337,19 @@ async function saveAndPayHandler(req: any, res: any, opts: { member?: boolean } 
     if (moved.kind === 'amount_changed') return res.status(409).json(amountChangedBody(moved.amount));
     if (moved.kind !== 'ok') return res.status(409).json({ error: moved.kind });
   }
+  if (!opts.member) {
+    // #3609: staff sending the cart to the Members App only leave it awaiting the member's decision.
+    // The initial event is written (the cart's Pay shows its amount) and nothing else: no payment
+    // request, no provider call. The member's Pay creates the attempt and the checkout.
+    const billingEventId = await db.transaction((tx) => writeAwaitingMemberInitialEvent(tx, {
+      gymId, productSetId: Number(set.id), memberId: Number(set.owner_member_id), startsAt, charge, actor: actorOf(req).name,
+    }));
+    recordAudit(req, { action: 'save_and_pay', entityType: 'product_set', entityId: set.id, next: { status: 'pending_payment' } });
+    return res.status(201).json({
+      product_set_id: Number(set.id), status: 'pending_payment',
+      payment_request_id: null, billing_event_id: billingEventId, checkout_url: null, amount: charge.amount,
+    });
+  }
   const { rows: m } = await db.query<{ email: string | null }>('SELECT email FROM members WHERE id = ? AND gym_id = ?', [set.owner_member_id, gymId]);
   const checkout = await createProductSetCheckout({
     gymId, productSetId: Number(set.id), memberId: Number(set.owner_member_id),
@@ -346,7 +359,7 @@ async function saveAndPayHandler(req: any, res: any, opts: { member?: boolean } 
   });
   recordAudit(req, {
     action: 'save_and_pay', entityType: 'product_set', entityId: set.id,
-    next: opts.member ? { status: 'pending_payment', source: 'members_app' } : { status: 'pending_payment' },
+    next: { status: 'pending_payment', source: 'members_app' },
   });
   res.status(201).json({
     product_set_id: Number(set.id), status: 'pending_payment',

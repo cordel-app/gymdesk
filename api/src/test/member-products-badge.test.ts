@@ -20,6 +20,7 @@ import {
   TEST_AUTH_HEADER, activateTestAssignment, cleanupTestGyms, createTestDraftAssignment, createTestGym,
   createTestMembership, request,
 } from './helpers';
+import { withMemberPay } from './memberPay';
 
 const SECRET = 'test-3243-webhook';
 let gymId: string;
@@ -121,7 +122,7 @@ describe('Products tab badge (#3243)', () => {
     const draftId = Number(added.body.product_set_id);
     expect(await badge(m)).toBe(1); // In Cart: not yet counted
 
-    const saved = must(await auth(request.post(`/product-sets/${draftId}/save-and-pay`)).send({}), 'save & pay');
+    const saved = must(await withMemberPay(await auth(request.post(`/product-sets/${draftId}/save-and-pay`)).send({})), 'save & pay');
     expect(await badge(m)).toBe(1); // Pending Payment: not yet counted
     expect((await pay(saved.body.payment_request_id)).status).toBe(200);
     expect(await badge(m)).toBe(2);
