@@ -8,6 +8,7 @@ import { useApiClient } from '@/lib/apiClient';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime } from '@/lib/gymFormat';
 import { memberTheme, primaryButtonStyle, secondaryButtonStyle, sectionCardStyle } from '@/lib/memberChrome';
+import { CommunicationIcon, isCommunicationIconId } from '@/components/communicationIcons';
 
 interface Notification {
   id: number;
@@ -169,7 +170,16 @@ export default function NotificationsPage() {
                 <span style={styles.timeLabel}>{timeAgo(n.created_at, locale)}</span>
               </div>
               {n.payload?.title && (
-                <div style={styles.title2}>{n.payload.title}</div>
+                n.type === 'staff_message' && isCommunicationIconId(n.payload.icon) ? (
+                  // #3563: the communication's icon, left of the title, in the
+                  // message text's own colour, with no background of its own.
+                  <div style={styles.titleWithIcon}>
+                    <span style={styles.titleIcon}><CommunicationIcon id={n.payload.icon} size={20} /></span>
+                    <div style={styles.title2}>{n.payload.title}</div>
+                  </div>
+                ) : (
+                  <div style={styles.title2}>{n.payload.title}</div>
+                )
               )}
               {n.type === 'staff_message' && n.payload?.message && (
                 <div style={styles.message}>{n.payload.message}</div>
@@ -215,6 +225,8 @@ const styles: Record<string, React.CSSProperties> = {
   senderName: { fontWeight: 800, color: memberTheme.text },
   timeLabel: { fontSize: 12, color: memberTheme.textMuted },
   title2: { fontSize: 15, fontWeight: 600, color: memberTheme.text },
+  titleWithIcon: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 },
+  titleIcon: { display: 'inline-flex', color: memberTheme.text, flexShrink: 0 },
   sub: { fontSize: 13, color: memberTheme.textMuted, marginTop: 2 },
   unreadDot: {
     position: 'absolute', top: 12, right: 12, width: 8, height: 8,

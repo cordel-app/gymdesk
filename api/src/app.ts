@@ -5,6 +5,7 @@ import swaggerUi from 'swagger-ui-express';
 import { verifyToken } from '@clerk/backend';
 import { Request, Response, NextFunction } from 'express';
 import { membersRouter } from './api/members';
+import { massCommunicationsRouter } from './api/mass-communications';
 import { memberProductPurchasesRouter } from './api/member-product-purchases';
 import { bookingsRouter } from './api/bookings';
 import { userMembershipsRouter } from './api/user-memberships';
@@ -380,6 +381,8 @@ app.use('/operating-hours', requireAuth(), tenantContext, requireModuleAccess('O
 
 // MEMBERS module — admin/front_desk=RW, trainer*/nutritionist=R_ASSIGNED, accountant/member=NONE
 app.use('/members',       requireAuth(), tenantContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('membership.members'), membersRouter);
+// #3562: Home → Send Mass Communication (#1390's alert, to a resolved audience).
+app.use('/mass-communications', requireAuth(), tenantContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('membership.members'), massCommunicationsRouter);
 app.use('/members/:memberId/centers', requireAuth(), tenantContext, centerContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('membership.members'), memberCentersRouter);
 app.use('/members/:memberId/default-payment-method', requireAuth(), tenantContext, centerContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('membership.members'), memberDefaultPaymentMethodRouter);
 // #2123: Family (stage 1).

@@ -15,7 +15,7 @@ import { payFlowFor } from './productSetPayment';
 import type { ManualPaymentMethod } from './paymentAttemptMethod';
 
 /** The event states Pay now is offered for (the ledger's status, `scheduled` included). */
-export const PAY_NOW_STATUSES: readonly BillingEventStatus[] = ['failed', 'pending', 'scheduled'];
+export const PAY_NOW_STATUSES: readonly BillingEventStatus[] = ['failed', 'pending', 'scheduled', 'overdue'];
 
 /** Why a Pending payment event cannot be paid: the cart it was checked out from is over. */
 export type PayNowBlock = 'cart_cancelled' | 'cart_expired';

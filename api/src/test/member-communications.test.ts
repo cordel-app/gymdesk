@@ -96,7 +96,27 @@ describe('POST /members/:id/communications', () => {
     const payload = typeof got[0].payload === 'string' ? JSON.parse(got[0].payload) : got[0].payload;
     expect(payload.title).toBe('Welcome');
     expect(payload.message).toBe('Your plan is ready.');
+    // #3563: no icon chosen → nothing stored for it, exactly as before.
+    expect('icon' in payload).toBe(false);
     expect((await rows(gymId, otherMemberId)).length).toBe(0);
+  });
+
+  it('#3563: stores the chosen icon, clears an explicit no-icon and refuses an unknown one', async () => {
+    const bad = await request.post(`/members/${otherMemberId}/communications`)
+      .set(h(gymId)).send({ ...body, icon: 'rocket' });
+    expect(bad.status).toBe(400);
+    expect((await rows(gymId, otherMemberId)).length).toBe(0);
+
+    const ok = await request.post(`/members/${otherMemberId}/communications`)
+      .set(h(gymId)).send({ ...body, icon: 'dumbbell' });
+    expect(ok.status).toBe(200);
+    const none = await request.post(`/members/${otherMemberId}/communications`)
+      .set(h(gymId)).send({ ...body, icon: null });
+    expect(none.status).toBe(200);
+
+    const payloads = (await rows(gymId, otherMemberId))
+      .map((r: any) => (typeof r.payload === 'string' ? JSON.parse(r.payload) : r.payload));
+    expect(payloads.map((p: any) => p.icon ?? null).sort()).toEqual(['dumbbell', null].sort());
   });
 
   it('is rejected when the feature flag is off', async () => {

@@ -105,10 +105,16 @@ export function isStaleRun(startedAt: string | Date | null, now: Date): boolean 
  * to give the caller — the work is done, and a second attempt is a no-op
  * rather than something to retry later.
  */
-export function evaluateRunGuard(rows: RunGuardRow[], now: Date): RunGuardDecision {
+export function evaluateRunGuard(
+  rows: RunGuardRow[],
+  now: Date,
+  opts: { allowAfterCompleted?: boolean } = {},
+): RunGuardDecision {
   const today = utcDateString(now);
 
-  const completedToday = rows.find(
+  // #3566: a manual run (Cordel → Jobs) is not refused because today's run already
+  // completed; it is still refused while another run is in progress.
+  const completedToday = opts.allowAfterCompleted ? undefined : rows.find(
     (r) => r.status === 'completed' && toDateOnly(r.run_date) === today,
   );
   if (completedToday) {

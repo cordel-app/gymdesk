@@ -146,6 +146,12 @@ describe('#3297 — the API’s answers', () => {
     expect(ledgerEventStatus('payment_recorded', 'completed', false, false)).toBe('paid');
     // #3435 stage 2: a cancelled obligation is resolved, never `scheduled`.
     expect(ledgerEventStatus('payment_recorded', null, true, true)).toBe('cancelled');
+    // #3566: an Overdue mark reads `overdue` while the event is unresolved, and nothing else.
+    expect(ledgerEventStatus('charge_created', null, false, true, true)).toBe('overdue');
+    expect(ledgerEventStatus('failed_billing', 'failed', false, false, true)).toBe('overdue');
+    expect(ledgerEventStatus('recurring_payment', 'completed', false, false, true)).toBe('paid');
+    expect(ledgerEventStatus('failed_billing', 'pending', false, false, true)).toBe('pending');
+    expect(ledgerEventStatus('charge_created', null, true, true, true)).toBe('cancelled');
   });
 
   it('dates a payment by its billing date, else the day it was written', () => {
@@ -239,8 +245,15 @@ describe('a line’s treatment is the server’s, never an amount comparison', (
   });
 
   it('names what a line is from its kind', () => {
-    expect(lineKindKey(line())).toBe('line_kind_membership_fee');
+    expect(lineKindKey(line())).toBe('line_kind_plan');
     expect(lineKindKey(line({ kind: 'product' }))).toBe('line_kind_product');
+  });
+
+  it('#3572 labels a line by its origin, never its kind: a Plan\'s included Product is Plan', () => {
+    expect(lineKindKey(line({ kind: 'product', source: 'plan' }))).toBe('line_kind_plan');
+    expect(lineKindKey(line({ kind: 'product', source: 'product' }))).toBe('line_kind_product');
+    expect(lineKindKey(line({ kind: 'membership_fee', source: 'plan' }))).toBe('line_kind_plan');
+    expect(lineKindKey(line({ kind: 'product', source: null }))).toBe('line_kind_product');
   });
 });
 

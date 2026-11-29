@@ -25,7 +25,7 @@
 // `advanceBillingDate()`, `classifyPlanDurationPeriod()`). Nothing is persisted
 // and nothing is charged.
 
-import { BillingSimulationResult, FeeChargeSplit, SimulationBenefit } from './billingSimulation';
+import { BillingSimulationResult, FeeChargeSplit, LineSource, SimulationBenefit } from './billingSimulation';
 import { ExampleTimelineCycle } from './exampleTimeline';
 
 /**
@@ -70,6 +70,8 @@ export interface BillingEventLine {
   benefits: SimulationBenefit[];
   /** #3235 — the assignment whose forecast the line came from; set only by the member's forecast. */
   user_membership_id?: number;
+  /** #3572 — the engine line's own origin (#3254, `plan` | `product`); absent where the builder set none. */
+  source?: LineSource;
 }
 
 /** Every line that falls on one billing date, and what that date costs. */
@@ -210,6 +212,7 @@ export function groupBillingEventsByDate(
           proration: line.proration ?? null,
           fee_split: line.fee_split ?? null,
           benefits: line.benefits,
+          ...(line.source ? { source: line.source } : {}),
         });
       }
     }

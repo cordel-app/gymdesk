@@ -11,7 +11,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Application } from 'express';
-import type { SystemJob } from '../domain/systemJobs';
+import { MANUAL_RUN_HEADER, MANUAL_RUN_HEADER_VALUE, type SystemJob } from '../domain/systemJobs';
 
 export interface JobRouteAnswer {
   status: number;
@@ -42,7 +42,10 @@ export async function callJobRoute(app: Application, job: SystemJob, secret: str
         port,
         method: 'POST',
         path: job.path,
-        headers: { 'content-type': 'application/json', 'x-internal-secret': secret },
+        headers: {
+          'content-type': 'application/json', 'x-internal-secret': secret,
+          [MANUAL_RUN_HEADER]: MANUAL_RUN_HEADER_VALUE,
+        },
         timeout: MANUAL_RUN_TIMEOUT_MS,
       }, (res) => {
         const chunks: Buffer[] = [];

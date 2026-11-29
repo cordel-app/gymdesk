@@ -41,7 +41,9 @@ import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
  *      no provider call;
  *   4. no stored card: nothing is attempted and the event stays scheduled and
  *      past due (which blocks a ProductSet edit; it never counts towards a
- *      pause, #785);
+ *      pause, #785); a payer whose Default Payment Method is not Automated
+ *      (#3566) gets no attempt either, and the event is marked **Overdue**
+ *      (`overdue_at`), with no payment row;
  *   5. otherwise the attempt row is written **before** the provider is called,
  *      so a crash or timeout leaves an attempt with no provider status — an
  *      unknown outcome the guard and the editing lock both treat as unresolved —
@@ -59,6 +61,11 @@ export interface ExecutionSummary {
   /** Assignments paused after `MAX_FAILED_DAYS` failed days on one event (#785). */
   paused: number;
   receiptsIssued: number;
+  /**
+   * #3566: due events left Overdue because their payer's Default Payment Method is
+   * not Automated — nothing attempted, no payment row, `billing_events.overdue_at` set.
+   */
+  overdue: number;
 }
 
 interface DueEvent {
@@ -137,11 +144,15 @@ export async function executeDueScheduledEvents(opts: {
   today: string;
   log?: { info: (o: object, m: string) => void; warn: (o: object, m: string) => void; error: (o: object, m: string) => void };
 }): Promise<ExecutionSummary> {
-  const summary: ExecutionSummary = { processed: 0, succeeded: 0, failed: 0, waived: 0, skipped: 0, paused: 0, receiptsIssued: 0 };
+  const summary: ExecutionSummary = {
+    processed: 0, succeeded: 0, failed: 0, waived: 0, skipped: 0, paused: 0, receiptsIssued: 0, overdue: 0,
+  };
   const log = opts.log;
   const feeTypeId = await chargeTypeId();
 
-  // First attempts (scheduled and due) and retries (failed, set still Active).
+  // First attempts (scheduled and due, Overdue included: it is still `is_scheduled`)
+  // and retries (failed, set still Active). #3566: a cancelled event is resolved and
+  // never selected; a pending attempt is refused by the charge guard below.
   const { rows: due } = await db.query<DueEvent>(
     `SELECT be.id, be.gym_id, be.product_set_id, be.member_id, ${payerMemberSql('be.member_id', 'be.gym_id')} AS payer_member_id, be.amount, pm.payment_token, pm.sequence_id, pm.provider,
             (SELECT pay.default_payment_method FROM members pay
@@ -150,6 +161,7 @@ export async function executeDueScheduledEvents(opts: {
        JOIN product_sets ps ON ps.id = be.product_set_id AND ps.status = 'active'
        LEFT JOIN payment_methods pm ON pm.member_id = ${payerMemberSql('be.member_id', 'be.gym_id')} AND pm.gym_id = be.gym_id
       WHERE be.billing_date <= ?
+        AND be.cancelled_at IS NULL
         AND (be.is_scheduled = 1 OR be.event_type = 'failed_billing')
       ORDER BY be.billing_date ASC, be.id ASC`,
     [opts.today],
@@ -163,11 +175,12 @@ export async function executeDueScheduledEvents(opts: {
     let amount = Number(event.amount);
 
     // Phase 1 — decide, and write the attempt row before any provider call.
-    const decided = await db.transaction(async (tx): Promise<'go' | 'waived' | 'skip'> => {
-      const { rows: locked } = await tx.query<{ is_scheduled: number; event_type: string; amount: string }>(
-        'SELECT is_scheduled, event_type, amount FROM billing_events WHERE id = ? FOR UPDATE', [event.id]);
+    const decided = await db.transaction(async (tx): Promise<'go' | 'waived' | 'skip' | 'overdue'> => {
+      const { rows: locked } = await tx.query<{ is_scheduled: number; event_type: string; amount: string; cancelled_at: Date | null }>(
+        'SELECT is_scheduled, event_type, amount, cancelled_at FROM billing_events WHERE id = ? FOR UPDATE', [event.id]);
       const ev = locked[0];
-      if (!ev || (Number(ev.is_scheduled) !== 1 && ev.event_type !== 'failed_billing')) return 'skip';
+      if (!ev || ev.cancelled_at != null) return 'skip';
+      if (Number(ev.is_scheduled) !== 1 && ev.event_type !== 'failed_billing') return 'skip';
       amount = Number(ev.amount);
 
       const attempts = await loadAttempts(tx, event.id);
@@ -180,6 +193,21 @@ export async function executeDueScheduledEvents(opts: {
         log?.warn({ eventId: event.id, reason: guard.reason, attemptIds: guard.attemptIds },
           'scheduled events: charge refused by the guard — needs reconciliation');
         return 'skip';
+      }
+      // #3566: a payer whose Default Payment Method is not Automated (#3497) is
+      // collected by staff or a payment link: the due event is marked Overdue and
+      // nothing is attempted — no payment row, so both payment status fields stay
+      // NULL. Decided after the guard, so an event with a pending or unknown attempt
+      // is left alone, and before the per-day cadence, since marking is not an attempt.
+      if (amount !== 0 && !chargesAutomatically(event.payer_default_payment_method)) {
+        await tx.query(
+          // MySQL assigns left to right, so the two IFs read `overdue_at` before it is set.
+          `UPDATE billing_events SET modified_at = IF(overdue_at IS NULL, UTC_TIMESTAMP(), modified_at),
+                  modified_by = IF(overdue_at IS NULL, ?, modified_by),
+                  overdue_at = COALESCE(overdue_at, UTC_TIMESTAMP())
+            WHERE id = ?`,
+          [SYSTEM_ACTOR, event.id]);
+        return 'overdue';
       }
       if (attempts.some((a: any) => Number(a.today) === 1)) return 'skip'; // one attempt per run day
       const failedDays = new Set(attempts.filter((a: any) => a.method === 'provider').map((a: any) => String(a.attempt_day)));
@@ -200,16 +228,14 @@ export async function executeDueScheduledEvents(opts: {
         attemptId = insertId;
         await recordPaymentAttempt(tx, insertId);
         await tx.query(
-          `UPDATE billing_events SET is_scheduled = 0, event_type = 'waived_billing', payer_member_id = ?,
+          `UPDATE billing_events SET is_scheduled = 0, event_type = 'waived_billing', payer_member_id = ?, overdue_at = NULL,
                 modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`, [event.payer_member_id, SYSTEM_ACTOR, event.id]);
         return 'waived';
       }
 
       if (!event.payment_token || !event.sequence_id) return 'skip'; // nothing attempted; stays scheduled
-      // #3497: only a payer whose Default Payment Method is Automated is charged by
-      // the run. Another method is collected by staff or a payment link, so the
-      // event stays scheduled and past due, as with no stored card: nothing attempted.
-      if (!chargesAutomatically(event.payer_default_payment_method)) return 'skip';
+      // #3497: only a payer whose Default Payment Method is Automated reaches here
+      // (#3566 marked any other one Overdue above).
 
       const { insertId } = await tx.query(
         `INSERT INTO payment_requests
@@ -223,12 +249,13 @@ export async function executeDueScheduledEvents(opts: {
       // The event leaves "scheduled" the moment an attempt exists; its status is
       // now its latest attempt's. The type is settled below.
       await tx.query(
-        'UPDATE billing_events SET is_scheduled = 0, payer_member_id = ?, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?',
+        'UPDATE billing_events SET is_scheduled = 0, payer_member_id = ?, overdue_at = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?',
         [event.payer_member_id, SYSTEM_ACTOR, event.id]);
       return 'go';
     });
 
     if (decided === 'skip') { summary.skipped += 1; continue; }
+    if (decided === 'overdue') { summary.overdue += 1; continue; }
     if (decided === 'waived') { summary.waived += 1; continue; }
 
     // Phase 2 — the provider, outside any transaction.

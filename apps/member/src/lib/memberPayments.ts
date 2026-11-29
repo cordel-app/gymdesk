@@ -28,7 +28,7 @@
 import { DEFAULT_GYM_FORMAT, formatGymAmount, formatGymDateOnly, type GymFormatSettings } from './gymFormat';
 
 /** #3332: no `recorded` fallback; `null` = the event records no payment. */
-export type MemberBillingEventStatus = 'paid' | 'failed' | 'pending' | 'scheduled' | 'waived' | 'cancelled';
+export type MemberBillingEventStatus = 'paid' | 'failed' | 'pending' | 'scheduled' | 'waived' | 'cancelled' | 'overdue';
 
 /** Why a forecast line's charge differs from its regular price. */
 export interface ForecastBenefit {
@@ -56,6 +56,8 @@ export interface ForecastLine {
   benefits: ForecastBenefit[];
   /** #3235 — the assignment whose forecast the line came from (the API's own tag). */
   user_membership_id?: number;
+  /** #3572 — the line's origin as the engine decided it (#3254); absent on an older response. */
+  source?: 'plan' | 'product' | null;
 }
 
 /** Every line that falls on one future billing date, and what that date costs. */
@@ -169,9 +171,9 @@ export function paymentScheduledDate(event: MemberBillingEvent): string {
   return (event.scheduled_date || event.created_at).slice(0, 10);
 }
 
-/** #3297 — a payment still needing the member's attention, whatever its date. */
+/** #3297 — a payment still needing the member's attention, whatever its date (#3566: Overdue too). */
 export function isUnresolvedPayment(event: MemberBillingEvent): boolean {
-  return event.status === 'failed' || event.status === 'pending';
+  return event.status === 'failed' || event.status === 'pending' || event.status === 'overdue';
 }
 
 /** #3297 — whether a payment belongs under *Planned Payments* on `today` (`YYYY-MM-DD`, UTC). */
@@ -354,13 +356,18 @@ export function formatPaymentDate(value: string, gym: GymFormatSettings = DEFAUL
 }
 
 /**
- * Which locale key names what a forecast line *is* — `Membership Plan` or
- * `Product`, §2's first line of each item. The name beside it is the server's
- * (`label`: the Plan's own name, or the Product's), so this is the only part of
- * an item's heading the Members App words itself.
+ * #3572 — which locale key names where a line comes from: `Plan` for the
+ * Membership Fee and every Product a Plan includes, `Product` for a Product
+ * bought or assigned on its own. It reads the line's own `source` — decided by
+ * the builder that made the line and stored with it (#3254) — and never the
+ * catalogue item's kind or name, so a Plan's included Product reads `Plan`. A
+ * line with no source (one written before #3254) falls back to its kind: a
+ * Membership Fee is always the Plan's.
  */
-export function lineKindKey(line: { kind: string }): string {
-  return line.kind === 'membership_fee' ? 'line_kind_membership_fee' : 'line_kind_product';
+export function lineKindKey(line: { kind: string; source?: string | null }): string {
+  if (line.source === 'plan') return 'line_kind_plan';
+  if (line.source === 'product') return 'line_kind_product';
+  return line.kind === 'membership_fee' ? 'line_kind_plan' : 'line_kind_product';
 }
 
 /**

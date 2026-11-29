@@ -15,6 +15,7 @@ import { formatGymDate, formatGymDateTime, formatGymDateOnly, type GymFormatSett
 import { ReceiptsInvoicesSection } from './InvoicesSection';
 import { receiptPending } from './receiptsInvoicesView';
 import { useBillingEventDocumentsChanged } from './documentsChanged';
+import { billingEventStatusLabelKey } from './billingEventStatusLabel';
 
 export interface Transaction {
   id: number;
@@ -58,7 +59,7 @@ interface BillingEventDetails {
   purchase_id?: number | null;
   amount: string | null;
   currency: string | null;
-  status: string;
+  status: string | null;
   payment_status?: string | null;
   normalized_payment_status?: string | null;
   event_type: string;
@@ -270,12 +271,11 @@ export function ExpandedRow({
                 {fmtAmount(details.amount)} {details.currency ?? ''}
               </DetailField>
               <DetailField label={t('billing_events_page.det_status')}>
-                <StatusBadge
-                  status={details.status}
-                  label={details.event_type === 'waived_billing'
-                    ? t('billing_events_page.status_waived')
-                    : t(`billing_events_page.status_${details.status}` as any)}
-                />
+                {(() => {
+                  // #3570: the list's own label rule, so a status with no label reads `—`, never a key.
+                  const key = billingEventStatusLabelKey(details);
+                  return key ? <StatusBadge status={details.status ?? ''} label={t(key as any)} /> : '—';
+                })()}
               </DetailField>
               <DetailField label={t('billing_events_page.det_normalized_payment_status')}>
                 {details.normalized_payment_status

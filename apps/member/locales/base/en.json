@@ -726,7 +726,7 @@
     "documents_download_failed": "The document could not be downloaded. Please try again.",
     "total": "Total",
     "tax_included": "Tax included.",
-    "line_kind_membership_fee": "Membership Plan",
+    "line_kind_plan": "Plan",
     "line_kind_product": "Product",
     "quantity": "× {count}",
     "treatment_waived": "Included",
@@ -741,7 +741,8 @@
       "scheduled": "Scheduled",
       "waived": "Waived",
       "cancelled": "Cancelled",
-      "expired_24h": "24h expired"
+      "expired_24h": "24h expired",
+      "overdue": "Overdue"
     },
     "prepaid_payment_month": "{count, plural, one {# month} other {# months}} pre-payment",
     "prepaid_payment_week": "{count, plural, one {# week} other {# weeks}} pre-payment",
@@ -784,6 +785,7 @@
       "waived": "Waived",
       "cancelled": "Cancelled",
       "expired_24h": "24h expired",
+      "overdue": "Overdue",
       "refunded": "Refunded",
       "partially_refunded": "Partially refunded"
     },

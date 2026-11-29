@@ -11,8 +11,27 @@ export const STAFF_COMMUNICATIONS_FEATURE = 'calendar.staff_communications';
 /** #1390: the same alert sent to one Member from the Members page. */
 export const MEMBER_COMMUNICATIONS_FEATURE = 'membership.staff_communications';
 
+/**
+ * #3563: the optional icon a communication carries, by stable semantic id. The
+ * drawings are the apps' (`components/communicationIcons.tsx`, one identical copy
+ * per app); this list is the accepted set and the order of the picker's grid, after
+ * its first "no icon" cell. No icon is `null` (absent from the payload), never an id.
+ */
+export const COMMUNICATION_ICONS = [
+  'info', 'warning', 'flexed_biceps', 'dumbbell', 'hourglass', 'trumpet',
+  'trophy', 'target', 'water_bottle', 'heart_rate', 'calendar', 'bell',
+  'medal', 'stopwatch', 'stretching', 'running_shoe', 'checklist', 'star',
+  'moon', 'apple', 'kettlebell', 'boxing_glove', 'bicycle', 'yoga',
+] as const;
+
+export type CommunicationIcon = (typeof COMMUNICATION_ICONS)[number];
+
+export function isCommunicationIcon(value: unknown): value is CommunicationIcon {
+  return typeof value === 'string' && (COMMUNICATION_ICONS as readonly string[]).includes(value);
+}
+
 export type CommunicationParse =
-  | { ok: true; title: string; message: string }
+  | { ok: true; title: string; message: string; icon: CommunicationIcon | null }
   | { ok: false; error: string };
 
 export function parseCommunicationInput(body: unknown): CommunicationParse {
@@ -30,7 +49,26 @@ export function parseCommunicationInput(body: unknown): CommunicationParse {
   if (message.length > COMMUNICATION_MESSAGE_MAX) {
     return { ok: false, error: `message must be at most ${COMMUNICATION_MESSAGE_MAX} characters` };
   }
-  return { ok: true, title, message };
+  // #3563: absent, null or '' is "no icon"; anything else must be a known id.
+  let icon: CommunicationIcon | null = null;
+  if (b.icon !== undefined && b.icon !== null && b.icon !== '') {
+    if (!isCommunicationIcon(b.icon)) return { ok: false, error: 'icon is not a supported communication icon' };
+    icon = b.icon;
+  }
+  return { ok: true, title, message, icon };
+}
+
+/**
+ * #3563: the payload fields a communication writes, shared by every sender so an
+ * individual and a group communication carry the same contract. `icon` is written
+ * only when one was chosen, so a communication without one is stored exactly as before.
+ */
+export function communicationPayloadFields(parsed: { title: string; message: string; icon: CommunicationIcon | null }) {
+  return {
+    title: parsed.title,
+    message: parsed.message,
+    ...(parsed.icon ? { icon: parsed.icon } : {}),
+  };
 }
 
 /**

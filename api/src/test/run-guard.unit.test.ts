@@ -71,6 +71,14 @@ describe('evaluateRunGuard', () => {
     expect(evaluateRunGuard([], NOW)).toEqual({ allow: true });
   });
 
+  it('#3566: a manual run is allowed after today completed, never during an overlap', () => {
+    const done = row({ run_date: '2026-09-26', status: 'completed', started_at: hoursAgo(1) });
+    expect(evaluateRunGuard([done], NOW, { allowAfterCompleted: true })).toEqual({ allow: true });
+    const running = row({ run_date: '2026-09-26', status: 'in_progress', started_at: hoursAgo(0.1) });
+    expect(evaluateRunGuard([done, running], NOW, { allowAfterCompleted: true }))
+      .toMatchObject({ allow: false, reason: 'in_progress' });
+  });
+
   // The defect the ticket opens with: Monday ran late at 07:30, Tuesday fires
   // on time at 06:00, and the old 23-hour window refused it — so nobody was
   // charged on Tuesday.
