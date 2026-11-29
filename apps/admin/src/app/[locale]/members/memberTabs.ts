@@ -144,3 +144,16 @@ export const NUTRITION_SUBTABS = [
 
 export type NutritionSubtabId = (typeof NUTRITION_SUBTABS)[number]['id'];
 export const DEFAULT_NUTRITION_SUBTAB: NutritionSubtabId = 'plan';
+
+/**
+ * #3575 — the two sub-tabs of the Training Plan tab: the Member's Training Plans as
+ * before, and the workout-compliance Progress dashboard. Plan is the one it opens on.
+ * (The top-level `progress` tab is #1231's exercise history, a different read.)
+ */
+export const TRAINING_SUBTABS = [
+  { id: 'plan', labelKey: 'training_subtab_plan' },
+  { id: 'progress', labelKey: 'training_subtab_progress' },
+] as const;
+
+export type TrainingSubtabId = (typeof TRAINING_SUBTABS)[number]['id'];
+export const DEFAULT_TRAINING_SUBTAB: TrainingSubtabId = 'plan';

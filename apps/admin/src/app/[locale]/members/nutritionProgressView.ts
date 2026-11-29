@@ -8,19 +8,25 @@ import type { ChartSeries, ChartBar } from '@gymdesk/charts';
 export interface ComplianceValue { completed: number; total: number; percent: number | null }
 export interface ComplianceDay { date: string; percent: number | null; future: boolean }
 export interface ComplianceBucket { month: string; week: number; from: string; to: string }
-export interface NutritionComplianceDashboard {
+export interface ComplianceItem { key: string; name: string; value: ComplianceValue }
+/** The weekly trend, the same shape for meals (#3574) and workouts (#3575). */
+export interface ComplianceTrend {
+  buckets: ComplianceBucket[];
+  series: { key: string; name: string; values: (number | null)[] }[];
+  average: (number | null)[];
+}
+/** What both Progress dashboards share; each adds its own per-item list. */
+export interface ComplianceDashboard {
   today: string;
   current_week_days: ComplianceDay[];
   previous_week_days: ComplianceDay[];
   week: ComplianceValue;
   month: ComplianceValue;
-  meals: { key: string; name: string; value: ComplianceValue }[];
+  trend: ComplianceTrend;
+}
+export interface NutritionComplianceDashboard extends ComplianceDashboard {
+  meals: ComplianceItem[];
   meals_from: string;
-  trend: {
-    buckets: ComplianceBucket[];
-    series: { key: string; name: string; values: (number | null)[] }[];
-    average: (number | null)[];
-  };
 }
 
 /** The average's own series id, so it is never mistaken for a meal's. */
@@ -31,8 +37,13 @@ export function percentText(value: number | null, number: (n: number) => string)
   return value === null ? '—' : `${number(value)} %`;
 }
 
+/** One bar per item (a meal, a workout), its exact percentage printed above it. */
+export function complianceBars(items: ComplianceItem[], number: (n: number) => string): ChartBar[] {
+  return items.map((m) => ({ category: m.name, value: m.value.percent, valueLabel: percentText(m.value.percent, number) }));
+}
+
 export function mealBars(d: NutritionComplianceDashboard, number: (n: number) => string): ChartBar[] {
-  return d.meals.map((m) => ({ category: m.name, value: m.value.percent, valueLabel: percentText(m.value.percent, number) }));
+  return complianceBars(d.meals, number);
 }
 
 /**
@@ -41,9 +52,11 @@ export function mealBars(d: NutritionComplianceDashboard, number: (n: number) =>
  * names the meal (or the average), the week and the exact percentage.
  */
 export function trendSeries(
-  d: NutritionComplianceDashboard,
+  d: { trend: ComplianceTrend },
   visible: ReadonlySet<string>,
   labels: { average: string; week: (bucket: ComplianceBucket) => string; number: (n: number) => string },
+  /** The prefix of an item's series id: `meal` (#3574) or `workout` (#3575). */
+  idPrefix = 'meal',
 ): ChartSeries[] {
   const toPoints = (values: (number | null)[], heading: string) => values.map((y, x) => ({
     x, y, heading, label: labels.week(d.trend.buckets[x]), valueLabel: percentText(y, labels.number),
@@ -51,7 +64,7 @@ export function trendSeries(
   const meals = d.trend.series
     .map((s, index) => ({ s, index }))
     .filter(({ s }) => visible.has(s.key))
-    .map(({ s, index }) => ({ id: `meal-${s.key}`, name: s.name, colorIndex: index, points: toPoints(s.values, s.name) }));
+    .map(({ s, index }) => ({ id: `${idPrefix}-${s.key}`, name: s.name, colorIndex: index, points: toPoints(s.values, s.name) }));
   if (d.trend.average.every((v) => v === null)) return meals;
   return [...meals, {
     id: AVERAGE_SERIES_ID, name: labels.average, dashed: true,
@@ -73,7 +86,7 @@ export function trendYRange(series: ChartSeries[]): { min: number; max: number }
 }
 
 /** The x-axis label of a trend point: the month's name on its first week, nothing on the others. */
-export function trendAxisLabel(d: NutritionComplianceDashboard, x: number, month: (yyyyMm: string) => string): string {
+export function trendAxisLabel(d: { trend: ComplianceTrend }, x: number, month: (yyyyMm: string) => string): string {
   const bucket = d.trend.buckets[Math.round(x)];
   if (!bucket || bucket.week !== 1) return '';
   return month(bucket.month);
