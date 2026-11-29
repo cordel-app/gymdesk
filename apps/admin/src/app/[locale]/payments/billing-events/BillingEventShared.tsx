@@ -25,6 +25,7 @@ import { listNameBadgeStyle } from '@/components/listChrome';
 import { notifyBillingEventDocumentsChanged } from './documentsChanged';
 import { BillingEventDetailsModal } from './BillingEventDetailsModal';
 import { billingEventStatusLabelKey } from './billingEventStatusLabel';
+import { paymentActorLabel } from './paymentActorLabel';
 
 type T = ReturnType<typeof useTranslations>;
 
@@ -85,10 +86,15 @@ export interface BillingEventsTableRow extends BillingEventHeaderRow {
   name?: string | null;
   billing_date: string;
   created_at: string | null;
+  /** #3605: when the event's latest Payment Transaction was created; null with none. */
+  last_transaction_at?: string | null;
+  /** #3605: who took the event's latest action (`actor_is_job` for a run or webhook). */
+  actor?: string | null;
+  actor_is_job?: boolean;
 }
 
 /** Columns of the shared table; the expanded row spans them all. */
-export const BILLING_EVENTS_TABLE_COLUMNS = 12;
+export const BILLING_EVENTS_TABLE_COLUMNS = 14;
 
 /**
  * #2449 follow-up: the Billing Events **table** — header, rows, chevron and
@@ -126,10 +132,12 @@ export function BillingEventsTable<R extends BillingEventsTableRow>({
             <th style={th}>{t('billing_events_page.header_method')}</th>
             <th style={{ ...th, textAlign: 'right' }}>{t('billing_events_page.header_attempts')}</th>
             <th style={th}>{t('billing_events_page.col_date')}</th>
+            <th style={th}>{t('billing_events_page.col_last_transaction')}</th>
             <th style={th}>{t('billing_events_page.col_created')}</th>
             <th style={{ ...th, textAlign: 'right' }}>{t('billing_events_page.col_amount')}</th>
             <th style={th}>{t('billing_events_page.col_status')}</th>
             <th style={th}>{t('billing_events_page.col_normalized_payment_status')}</th>
+            <th style={th}>{t('billing_events_page.col_actor')}</th>
             <th style={{ ...th, width: 48 }}>{t('billing_events_page.col_actions')}</th>
           </tr>
         </thead>
@@ -172,6 +180,9 @@ export function BillingEventsTable<R extends BillingEventsTableRow>({
                   <td style={{ padding: '8px 12px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{row.attempt_count ?? 0}</td>
                   <td style={{ padding: '8px 12px', whiteSpace: 'nowrap' }}>{fmtDate(row.billing_date, gym)}</td>
                   <td style={{ padding: '8px 12px', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                    {row.last_transaction_at ? fmtDateTime(row.last_transaction_at, gym) : ''}
+                  </td>
+                  <td style={{ padding: '8px 12px', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                     {fmtDateTime(row.created_at, gym)}
                   </td>
                   <td style={{ padding: '8px 12px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
@@ -184,6 +195,7 @@ export function BillingEventsTable<R extends BillingEventsTableRow>({
                   <td style={{ padding: '8px 12px' }}>
                     <NormalizedPaymentStatusBadge status={row.normalized_payment_status} t={t} />
                   </td>
+                  <td style={{ padding: '8px 12px' }}>{paymentActorLabel(row, t as (k: string) => string)}</td>
                   <td style={{ padding: '8px 12px' }} onClick={(e) => e.stopPropagation()}>
                     {isExpandable && (() => {
                       // #2836: a row with no applicable action gets no ⋮ at all

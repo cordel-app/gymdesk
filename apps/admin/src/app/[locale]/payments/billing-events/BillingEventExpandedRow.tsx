@@ -16,6 +16,7 @@ import { ReceiptsInvoicesSection } from './InvoicesSection';
 import { receiptPending } from './receiptsInvoicesView';
 import { useBillingEventDocumentsChanged } from './documentsChanged';
 import { billingEventStatusLabelKey } from './billingEventStatusLabel';
+import { paymentActorLabel } from './paymentActorLabel';
 
 export interface Transaction {
   id: number;
@@ -44,6 +45,9 @@ export interface Transaction {
   provider_refund_ref?: string | null;
   /** #2935: the Refund Receipt a completed refund was documented by. */
   refund_receipt_number?: string | null;
+  /** #3605: the staff member who recorded it, or `actor_is_job` for an automated one. */
+  actor?: string | null;
+  actor_is_job?: boolean;
 }
 
 export /** #640 §2 — the read-only Billing Event details view. */
@@ -247,7 +251,7 @@ export function ExpandedRow({
 
   if (loading) {
     return asCell ? (
-      <td colSpan={11} style={{ padding: '12px 16px', fontSize: 13, color: '#6b7280' }}>
+      <td colSpan={13} style={{ padding: '12px 16px', fontSize: 13, color: '#6b7280' }}>
         {t('billing_events_page.loading')}
       </td>
     ) : (
@@ -372,7 +376,7 @@ export function ExpandedRow({
           <table style={{ borderCollapse: 'collapse', fontSize: 13, width: '100%' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
-                {(['col_tx_date', 'col_tx_status', 'col_tx_provider_status', 'col_tx_amount', 'col_tx_source', 'col_tx_attempt', 'col_tx_method', 'col_tx_card', 'col_tx_ref', 'col_tx_reason'] as const).map((k) => (
+                {(['col_tx_date', 'col_tx_status', 'col_tx_provider_status', 'col_tx_amount', 'col_tx_source', 'col_tx_actor', 'col_tx_attempt', 'col_tx_method', 'col_tx_card', 'col_tx_ref', 'col_tx_reason'] as const).map((k) => (
                   <th key={k} style={{ padding: '4px 10px', textAlign: 'left', fontWeight: 600, color: '#374151' }}>
                     {t(`billing_events_page.${k}`)}
                   </th>
@@ -403,6 +407,7 @@ export function ExpandedRow({
                     {tx.transaction_type === 'refund' ? '−' : ''}{fmtAmount(tx.amount)} {tx.currency ?? ''}
                   </td>
                   <td style={{ padding: '6px 10px' }}>{tx.source ?? '—'}</td>
+                  <td style={{ padding: '6px 10px' }}>{paymentActorLabel(tx, t as (k: string) => string)}</td>
                   <td style={{ padding: '6px 10px', fontVariantNumeric: 'tabular-nums' }}>{tx.transaction_type === 'refund' ? '—' : (tx.attempt ?? '—')}</td>
                   <td style={{ padding: '6px 10px' }}>{tx.payment_method_name ?? '—'}</td>
                   <td style={{ padding: '6px 10px' }}>
@@ -422,6 +427,6 @@ export function ExpandedRow({
         </CollapsibleSection>
       </div>
   );
-  return asCell ? <td colSpan={11} style={{ padding: '0 0 0 48px', background: '#f9fafb' }}>{body}</td> : body;
+  return asCell ? <td colSpan={13} style={{ padding: '0 0 0 48px', background: '#f9fafb' }}>{body}</td> : body;
 }
 

@@ -1198,7 +1198,7 @@
     "col_member": "Member",
     "col_plan": "Plan",
     "col_event_name": "Name",
-    "col_date": "Date",
+    "col_date": "Due Date",
     "col_created": "Created",
     "col_normalized_payment_status": "Normalized payment status",
     "col_amount": "Amount",
@@ -1426,7 +1426,11 @@
     "pay_now_col_item": "Item",
     "pay_now_col_amount": "Amount (incl. VAT)",
     "pay_now_items_empty": "This Billing Event lists no items.",
-    "pay_now_changed": "The amount or the items of this Billing Event changed. Review the updated figures and press Pay again."
+    "pay_now_changed": "The amount or the items of this Billing Event changed. Review the updated figures and press Pay again.",
+    "col_last_transaction": "Last Payment Transaction",
+    "col_actor": "Actor",
+    "col_tx_actor": "Actor",
+    "actor_job": "Job"
   },
   "payment_providers": {
     "title": "Payment Providers",
