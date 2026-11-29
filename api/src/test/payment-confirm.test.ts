@@ -37,6 +37,7 @@ vi.mock('../payments', async (importOriginal) => {
 });
 
 import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER } from './helpers';
+import { withMemberPay } from './memberPay';
 
 const WEBHOOK_SECRET = 'test-payment-confirm-webhook';
 const BILLING_SECRET = 'test-payment-confirm-billing';
@@ -102,7 +103,7 @@ async function checkout(): Promise<Checkout> {
   const created = await auth(request.post('/product-sets'))
     .send({ member_id: await member(), membership_plan_id: await plan(30), starts_at: today() });
   expect(created.status).toBe(201);
-  const pay = await auth(request.post(`/product-sets/${created.body.id}/save-and-pay`)).send({});
+  const pay = await withMemberPay(await auth(request.post(`/product-sets/${created.body.id}/save-and-pay`)).send({}));
   expect(pay.status).toBe(201);
   const { rows } = await db.query<{ provider_ref: string; provider_order: string }>(
     'SELECT provider_ref, provider_order FROM payment_requests WHERE id = ?', [pay.body.payment_request_id]);

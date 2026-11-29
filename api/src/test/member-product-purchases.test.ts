@@ -30,6 +30,7 @@ import { ageTestCart, cleanupTestGyms, createTestGym, createTestMembership, requ
 import { TEST_PURCHASES, TEST_RECURRING_LINES } from './productSnapshotReads';
 import { legacyProductInsert } from './legacyProductFixture';
 import { testAssignmentWrite } from './assignmentFixture';
+import { withMemberPay } from './memberPay';
 
 const SECRET = 'test-1521-webhook';
 let gymId: string;
@@ -423,7 +424,7 @@ describe('a recurring purchase is a Draft ProductSet, activated only by Save & P
     const planId = await plan(40);
     // The member's Active version, through the existing workflow.
     const created = await auth(request.post('/product-sets')).send({ member_id: m, membership_plan_id: planId, starts_at: TODAY });
-    const paid = await auth(request.post(`/product-sets/${created.body.id}/save-and-pay`)).send({});
+    const paid = await withMemberPay(await auth(request.post(`/product-sets/${created.body.id}/save-and-pay`)).send({}));
     expect((await pay(paid.body.payment_request_id)).status).toBe(200);
     const active = await auth(request.get(`/product-sets/${created.body.id}`));
     expect(active.body.status).toBe('active');
@@ -449,7 +450,7 @@ describe('a recurring purchase is a Draft ProductSet, activated only by Save & P
 
     // Save & Pay asks for what the new line owes — not the plan's first cycle
     // again — and only its payment makes the version the member's.
-    const sp = await auth(request.post(`/product-sets/${buy.body.product_set_id}/save-and-pay`)).send({});
+    const sp = await withMemberPay(await auth(request.post(`/product-sets/${buy.body.product_set_id}/save-and-pay`)).send({}));
     expect(sp.status).toBe(201);
     expect(sp.body.amount).toBe(proratedToNextFirst(20));
     expect((await pay(sp.body.payment_request_id)).status).toBe(200);
@@ -511,7 +512,7 @@ describe('a recurring purchase is a Draft ProductSet, activated only by Save & P
     expect(left.map((l: any) => Number(l.id))).toEqual([Number(lines[1].id)]);
 
     // Save & Pay + the webhook is the only way it becomes the member's…
-    const sp = await auth(request.post(`/product-sets/${first.body.product_set_id}/save-and-pay`)).send({});
+    const sp = await withMemberPay(await auth(request.post(`/product-sets/${first.body.product_set_id}/save-and-pay`)).send({}));
     expect(sp.status).toBe(201);
     expect((await pay(sp.body.payment_request_id)).status).toBe(200);
     const active = await auth(request.get(`/product-sets/${first.body.product_set_id}`));
@@ -596,7 +597,7 @@ describe('#1923 — a promoted line survives the next Draft clone', () => {
     const m = await member();
     const planId = await plan(40);
     const created = await auth(request.post('/product-sets')).send({ member_id: m, membership_plan_id: planId, starts_at: TODAY });
-    const paid0 = await auth(request.post(`/product-sets/${created.body.id}/save-and-pay`)).send({});
+    const paid0 = await withMemberPay(await auth(request.post(`/product-sets/${created.body.id}/save-and-pay`)).send({}));
     expect((await pay(paid0.body.payment_request_id)).status).toBe(200);
 
     const locker = await product({ name: 'Locker Rental 1923b', frequency: 'month', amount: '20.00', type: 'service' });
@@ -604,7 +605,7 @@ describe('#1923 — a promoted line survives the next Draft clone', () => {
     await grant(promo, locker, 'periodical', 'percentage_discount', 50);
     const add = await auth(request.post(base(m))).send({ product_id: locker, promotion_ids: [promo] });
     expect(add.status).toBe(201);
-    const sp = await auth(request.post(`/product-sets/${add.body.product_set_id}/save-and-pay`)).send({});
+    const sp = await withMemberPay(await auth(request.post(`/product-sets/${add.body.product_set_id}/save-and-pay`)).send({}));
     expect((await pay(sp.body.payment_request_id)).status).toBe(200);
 
     const other = await product({ name: 'Towel 1923', frequency: 'month', amount: '5.00', type: 'service' });
@@ -622,7 +623,7 @@ describe('#2479 — the Products list shows every line of the Draft being edited
     const m = await member();
     const planId = await plan(40);
     const created = await auth(request.post('/product-sets')).send({ member_id: m, membership_plan_id: planId, starts_at: TODAY });
-    const paid0 = await auth(request.post(`/product-sets/${created.body.id}/save-and-pay`)).send({});
+    const paid0 = await withMemberPay(await auth(request.post(`/product-sets/${created.body.id}/save-and-pay`)).send({}));
     expect((await pay(paid0.body.payment_request_id)).status).toBe(200);
 
     const locker = await product({ name: 'Locker 2479', frequency: 'month', amount: '20.00', type: 'service' });
@@ -630,7 +631,7 @@ describe('#2479 — the Products list shows every line of the Draft being edited
     await grant(lockerPromo, locker, 'periodical', 'percentage_discount', 50);
     const add = await auth(request.post(base(m))).send({ product_id: locker, promotion_ids: [lockerPromo] });
     expect(add.status).toBe(201);
-    const sp = await auth(request.post(`/product-sets/${add.body.product_set_id}/save-and-pay`)).send({});
+    const sp = await withMemberPay(await auth(request.post(`/product-sets/${add.body.product_set_id}/save-and-pay`)).send({}));
     expect((await pay(sp.body.payment_request_id)).status).toBe(200);
 
     // A second Product, with its own Promotion, added to a new Draft cloned from the Active version.

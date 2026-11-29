@@ -23,6 +23,7 @@ vi.mock('../payments', async (importOriginal) => {
 });
 
 import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER, productProratedToNextFirst as proratedToNextFirst } from './helpers';
+import { withMemberPay } from './memberPay';
 
 const SECRET = 'test-3167-webhook';
 let gymId: string;
@@ -160,7 +161,7 @@ describe('a recurring Product added beside a plan that starts later (#3167)', ()
     }
 
     // Save & Pay charges exactly the reviewed figure, and the payment activates the version.
-    const paid = await auth(request.post(`${mset(draftId)}/save-and-pay`)).send({});
+    const paid = await withMemberPay(await auth(request.post(`${mset(draftId)}/save-and-pay`)).send({}));
     expect(paid.status).toBe(201);
     const { rows: initialEvent } = await db.query<any>(
       `SELECT amount, DATE_FORMAT(billing_date, '%Y-%m-%d') AS billing_date FROM billing_events
@@ -190,7 +191,7 @@ describe('a recurring Product added beside a plan that starts later (#3167)', ()
     const review = await auth(request.get(`${mset(draftId)}/review`));
     expect(Number(review.body.amount_due)).toBeCloseTo(planOnlyDue + 120, 2);
 
-    const paid = await auth(request.post(`${mset(draftId)}/save-and-pay`)).send({});
+    const paid = await withMemberPay(await auth(request.post(`${mset(draftId)}/save-and-pay`)).send({}));
     expect((await pay(paid.body.payment_request_id)).status).toBe(200);
     const { rows: scheduled } = await db.query<any>(
       `SELECT DATE_FORMAT(be.billing_date, '%Y-%m-%d') AS d FROM billing_events be

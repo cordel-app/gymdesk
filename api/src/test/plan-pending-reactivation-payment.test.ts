@@ -24,6 +24,7 @@ vi.mock('../payments', async (importOriginal) => {
 import {
   TEST_AUTH_HEADER, cleanupTestGyms, createTestDraftAssignment, createTestGym, createTestMembership, request,
 } from './helpers';
+import { withMemberPay } from './memberPay';
 
 const SECRET = 'test-3114-webhook';
 let gymId: string;
@@ -99,7 +100,7 @@ describe('reactivation committed by a paid cart (#3114)', () => {
   it('is audited and applied only when the payment is confirmed', async () => {
     const { umId, setId } = await cartWithReactivation();
     const before = await statusAudits(umId);
-    const sp = await authed(request.post(`/product-sets/${setId}/save-and-pay`)).send({});
+    const sp = await withMemberPay(await authed(request.post(`/product-sets/${setId}/save-and-pay`)).send({}));
     expect(sp.status).toBe(201);
     // Payment pending: nothing is reactivated, nothing is audited.
     expect(await planStatus(umId)).toBe('to_be_reactivated');
@@ -113,7 +114,7 @@ describe('reactivation committed by a paid cart (#3114)', () => {
   it('a failed payment reactivates and audits nothing', async () => {
     const { umId, setId } = await cartWithReactivation();
     const before = await statusAudits(umId);
-    const sp = await authed(request.post(`/product-sets/${setId}/save-and-pay`)).send({});
+    const sp = await withMemberPay(await authed(request.post(`/product-sets/${setId}/save-and-pay`)).send({}));
     expect(sp.status).toBe(201);
     expect((await settle(sp.body.payment_request_id, false)).status).toBe(200);
     expect(await planStatus(umId)).toBe('to_be_reactivated');

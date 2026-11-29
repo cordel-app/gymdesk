@@ -4,6 +4,7 @@ import { db } from '../infra/db';
 
 let providerBehaviour: 'succeed' | 'fail' | 'throw' = 'succeed';
 let providerCalls = 0;
+let checkoutCalls = 0;
 vi.mock('../payments', async (importOriginal) => {
   const mod = await importOriginal<typeof import('../payments')>();
   return {
@@ -11,7 +12,10 @@ vi.mock('../payments', async (importOriginal) => {
     getPaymentProvider: () => {
       const real = mod.getPaymentProvider();
       return Object.assign(Object.create(real), {
-        createPaymentRequest: async (p: { orderId: string }) => ({ providerOrderId: `monei-${p.orderId}`, checkoutUrl: 'https://pay.test/x' }),
+        createPaymentRequest: async (p: { orderId: string }) => {
+          checkoutCalls += 1;
+          return { providerOrderId: `monei-${p.orderId}`, checkoutUrl: 'https://pay.test/x' };
+        },
         executeRecurring: async () => {
           providerCalls += 1;
           if (providerBehaviour === 'throw') throw new Error('timeout');
@@ -24,6 +28,7 @@ vi.mock('../payments', async (importOriginal) => {
   };
 });
 
+import { withMemberPay } from './memberPay';
 import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER, proratedToNextFirst } from './helpers';
 
 let gymId: string;
@@ -147,12 +152,46 @@ describe('POST /product-sets/:id/pay (#1664)', () => {
     providerBehaviour = 'succeed';
   });
 
-  it('members_app is the existing Save & Pay (pending checkout)', async () => {
+  // #3609 — Send to Members App only leaves the cart awaiting the member's decision.
+  it('members_app makes the cart Pending Payment with its initial event, and creates no payment attempt or provider call', async () => {
     const id = await draft(await member());
+    const before = checkoutCalls;
     const res = await auth(request.post(`/product-sets/${id}/pay`)).send({ method: 'members_app' });
     expect(res.status).toBe(201);
-    expect(res.body.status).toBe('pending_payment');
-    expect(res.body.checkout_url).toContain('/checkout?token=');
+    expect(res.body).toMatchObject({ status: 'pending_payment', payment_request_id: null, checkout_url: null });
+    expect(checkoutCalls).toBe(before);
+    expect(await statusOf(id)).toBe('pending_payment');
+    const { rows: ev } = await db.query<any>('SELECT id, amount, attempt_count FROM billing_events WHERE id = ?', [res.body.billing_event_id]);
+    expect(Number(ev[0].amount)).toBe(res.body.amount);
+    expect(Number(ev[0].attempt_count)).toBe(0);
+    const { rows: pr } = await db.query<any>('SELECT id FROM payment_requests WHERE billing_event_id = ?', [res.body.billing_event_id]);
+    expect(pr).toHaveLength(0);
+    const { rows: set } = await db.query<any>('SELECT payment_request_id FROM product_sets WHERE id = ?', [id]);
+    expect(set[0].payment_request_id).toBeNull();
+
+    // The member's Pay is the first attempt on that event, at the event's amount.
+    const paid = await withMemberPay(res);
+    expect(checkoutCalls).toBe(before + 1);
+    expect(paid.body.checkout_url).toContain('/checkout?token=');
+    const { rows: attempts } = await db.query<any>(
+      'SELECT amount, attempt, status FROM payment_requests WHERE billing_event_id = ?', [res.body.billing_event_id]);
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]).toMatchObject({ attempt: 1, status: 'pending' });
+    expect(Number(attempts[0].amount)).toBe(res.body.amount);
+  });
+
+  it('a cart cancelled before the member clicked Pay leaves no payment attempt and calls no provider', async () => {
+    const id = await draft(await member());
+    const before = checkoutCalls;
+    const res = await auth(request.post(`/product-sets/${id}/pay`)).send({ method: 'members_app' });
+    expect(res.status).toBe(201);
+    const cancel = await auth(request.post(`/product-sets/${id}/cancel`)).send({});
+    expect(cancel.status).toBe(200);
+    expect(await statusOf(id)).toBe('cancelled');
+    expect(checkoutCalls).toBe(before);
+    const { rows: pr } = await db.query<any>(
+      'SELECT pr.id FROM payment_requests pr JOIN billing_events be ON be.id = pr.billing_event_id WHERE be.product_set_id = ?', [id]);
+    expect(pr).toHaveLength(0);
   });
 
   it('requires auth and is tenant scoped', async () => {

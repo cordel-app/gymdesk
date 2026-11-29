@@ -38,6 +38,7 @@ import { verifyToken } from '@clerk/backend';
 import { db } from '../infra/db';
 import { cleanupTestGyms, createTestGym, createTestMembership, linkTestSetToAssignment, request, TEST_AUTH_HEADER } from './helpers';
 import { testAssignmentWrite } from './assignmentFixture';
+import { withMemberPay } from './memberPay';
 
 const SECRET = 'test-member-cancel-in-cart';
 let gymId: string;
@@ -81,7 +82,7 @@ async function pending(memberId?: number, opts: { assignment?: boolean; cadence?
   const ownerId = memberId ?? await member();
   const c = await auth(request.post('/product-sets')).send({ member_id: ownerId, membership_plan_id: await plan(40, opts.cadence), starts_at: TODAY });
   expect(c.status).toBe(201);
-  const pay = await auth(request.post(`/product-sets/${c.body.id}/save-and-pay`)).send({});
+  const pay = await withMemberPay(await auth(request.post(`/product-sets/${c.body.id}/save-and-pay`)).send({}));
   expect(pay.body.status).toBe('pending_payment');
   // A plan chosen in the Members App has no assignment until it is paid (#2743);
   // an Admin Save & Pay is linked to one.
@@ -171,7 +172,7 @@ describe('Members App Cancel returns the purchase to In Cart (#3309)', () => {
     expect(again.status).toBe(200);
     expect(again.body.status).toBe('in_cart');
 
-    const retry = await auth(request.post(`/product-sets/${p.id}/save-and-pay`)).send({});
+    const retry = await withMemberPay(await auth(request.post(`/product-sets/${p.id}/save-and-pay`)).send({}));
     expect(retry.status).toBeLessThan(300);
     expect(retry.body.status).toBe('pending_payment');
 
