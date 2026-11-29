@@ -90,9 +90,14 @@ describe('Billing Events payment actions (#640)', () => {
     expect(pageSrc).toContain('const items: ContextMenuItem[] = [];');
     // A row with no applicable action renders no ⋮ rather than an empty menu.
     expect(pageSrc).toContain('return items.length > 0');
-    for (const flag of ['can_pay_cash', 'can_pay_card', 'can_retry', 'can_waive']) {
+    for (const flag of ['can_retry', 'can_waive']) {
       expect(pageSrc).toContain(`if (row.${flag}) {`);
     }
+    // #3442 follow-up: Pay Cash / Pay Card are no longer offered in the ⋮ menu.
+    expect(pageSrc).not.toContain("t('billing_events_page.action_pay_cash')");
+    expect(pageSrc).not.toContain("t('billing_events_page.action_pay_card')");
+    expect(pageSrc).not.toContain("openAction('cash'");
+    expect(pageSrc).not.toContain("openAction('card'");
   });
 
   it('offers Cancel (the event, #2480) and Refund only on the API flags, never as a dismissal (#1459 §2)', () => {
