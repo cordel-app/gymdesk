@@ -24,6 +24,7 @@ vi.mock('../payments', async (importOriginal) => {
 });
 
 import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER, legacyChildQuery } from './helpers';
+import { withMemberPay } from './memberPay';
 
 const SECRET = 'test-2856-webhook';
 let gymId: string;
@@ -108,7 +109,7 @@ async function activePlan(m: number, price = 40, startsAt = TODAY): Promise<numb
   const planId = await plan(price);
   const created = await auth(request.post('/product-sets')).send({ member_id: m, membership_plan_id: planId, starts_at: startsAt });
   expect(created.status).toBe(201);
-  const paid = await auth(request.post(`${mset(created.body.id)}/save-and-pay`)).send({});
+  const paid = await withMemberPay(await auth(request.post(`${mset(created.body.id)}/save-and-pay`)).send({}));
   expect((await pay(paid.body.payment_request_id)).status).toBe(200);
   return created.body.id as number;
 }
@@ -195,7 +196,7 @@ describe('editing a Draft line (#2856)', () => {
     expect(referenced).toHaveLength(1);
     expect(referenced[0].snapshot_confirmed_at).toBeNull();
 
-    const sp = await auth(request.post(`${mset(draftId)}/save-and-pay`)).send({});
+    const sp = await withMemberPay(await auth(request.post(`${mset(draftId)}/save-and-pay`)).send({}));
     expect(sp.status).toBe(201);
     apps = await applications(draftId);
     expect(apps).toHaveLength(1);
@@ -256,7 +257,7 @@ describe('editing a Draft line (#2856)', () => {
     const towel = await product({ name: 'Towel A', frequency: 'month', amount: '5.00', type: 'service' });
     const buy = await auth(request.post(base(m))).send({ product_id: towel });
     const activeId = buy.body.product_set_id as number;
-    const sp = await auth(request.post(`${mset(activeId)}/save-and-pay`)).send({});
+    const sp = await withMemberPay(await auth(request.post(`${mset(activeId)}/save-and-pay`)).send({}));
     expect((await pay(sp.body.payment_request_id)).status).toBe(200);
     // No open Draft: the Active line offers nothing to edit.
     const before = (await listed(m)).find((i) => i.product_id === towel);
@@ -293,7 +294,7 @@ describe('editing a Draft line (#2856)', () => {
     const buy = await auth(request.post(base(m))).send({ product_id: towel, promotion_ids: [half] });
     expect(buy.status).toBe(201);
     const activeId = buy.body.product_set_id as number;
-    const sp = await auth(request.post(`${mset(activeId)}/save-and-pay`)).send({});
+    const sp = await withMemberPay(await auth(request.post(`${mset(activeId)}/save-and-pay`)).send({}));
     expect((await pay(sp.body.payment_request_id)).status).toBe(200);
 
     const d = await auth(request.post('/product-sets/draft')).send({ member_id: m });

@@ -26,6 +26,7 @@ vi.mock('../payments', async (importOriginal) => {
 });
 
 import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER } from './helpers';
+import { withMemberPay } from './memberPay';
 
 const SECRET = 'test-3358-webhook';
 let gymId: string;
@@ -98,14 +99,14 @@ async function memberWithLine(name: string): Promise<{ memberId: number; product
   const planId = await plan(40);
   const set = await auth(request.post('/product-sets')).send({ member_id: memberId, membership_plan_id: planId, starts_at: TODAY });
   expect(set.status).toBeLessThan(300);
-  const first = await auth(request.post(`/product-sets/${set.body.id}/save-and-pay`)).send({});
+  const first = await withMemberPay(await auth(request.post(`/product-sets/${set.body.id}/save-and-pay`)).send({}));
   expect(first.status).toBeLessThan(300);
   expect((await pay(first.body.payment_request_id)).status).toBe(200);
 
   const productId = await product(name);
   const add = await auth(request.post(base(memberId))).send({ product_id: productId });
   expect(add.status).toBeLessThan(300);
-  const sp = await auth(request.post(`/product-sets/${add.body.product_set_id}/save-and-pay`)).send({});
+  const sp = await withMemberPay(await auth(request.post(`/product-sets/${add.body.product_set_id}/save-and-pay`)).send({}));
   expect(sp.status).toBeLessThan(300);
   expect((await pay(sp.body.payment_request_id)).status).toBe(200);
   return { memberId, productId };
