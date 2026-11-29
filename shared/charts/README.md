@@ -71,7 +71,7 @@ layer starts resolving locale keys.
 4. Export both from `src/index.ts` and extend the unit test above.
 
 An **area** chart is `LineChart` with `area`, because that is what an area chart
-is. A bar or a scatter chart is the four steps above.
+is. A scatter chart is the four steps above; a bar chart is `BarChart` (#3574).
 
 ## Why the source is TypeScript and not a build
 

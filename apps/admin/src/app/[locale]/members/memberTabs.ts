@@ -132,3 +132,15 @@ export function memberTabFromParam(value: string | null | undefined): MemberTabI
 export function sectionsForTab(id: MemberTabId): readonly MemberSectionKey[] {
   return MEMBER_TABS.find((tab) => tab.id === id)?.sections ?? [];
 }
+
+/**
+ * #3574 — the two sub-tabs of the Nutrition tab: the Member's Nutrition Plans as
+ * before, and the Progress dashboard. Plan is the one the tab opens on.
+ */
+export const NUTRITION_SUBTABS = [
+  { id: 'plan', labelKey: 'nutrition_subtab_plan' },
+  { id: 'progress', labelKey: 'nutrition_subtab_progress' },
+] as const;
+
+export type NutritionSubtabId = (typeof NUTRITION_SUBTABS)[number]['id'];
+export const DEFAULT_NUTRITION_SUBTAB: NutritionSubtabId = 'plan';

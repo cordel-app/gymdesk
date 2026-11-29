@@ -99,6 +99,7 @@ import { platformTransferRouter } from './api/platform-transfer';
 import { platformWorkoutTemplatesRouter } from './api/platform-workout-templates';
 import { platformTrainingPlanTemplatesRouter } from './api/platform-training-plan-templates';
 import { memberNutritionPlansRouter } from './api/member-nutrition-plans';
+import { memberNutritionProgressRouter } from './api/member-nutrition-progress';
 // #948 §4: the Personal Goals a member actually holds. The catalogue says which
 // goals exist; this says who holds which.
 import { memberPersonalGoalsRouter } from './api/member-personal-goals';
@@ -421,6 +422,8 @@ app.use('/shared-training-requests', requireAuth(), tenantContext, requireModule
 // NUTRITION module — admin=RW, trainer_perf_nutrition/nutritionist=RW_ASSIGNED, trainer_performance=R_ASSIGNED, front_desk=R, accountant/member=NONE
 app.use('/nutrition-plan-templates', requireAuth(), tenantContext, requireModuleAccess('NUTRITION'), requireFeatureEnabled('nutrition.nutrition_plan_templates'), nutritionPlanTemplatesRouter);
 app.use('/member-nutrition-plans', requireAuth(), tenantContext, requireModuleAccess('NUTRITION'), requireFeatureEnabled('nutrition.nutrition_plans'), memberNutritionPlansRouter);
+// #3574: the Progress sub-tab of a Member's Nutrition Plan section (read only).
+app.use('/members/:memberId/nutrition-progress', requireAuth(), tenantContext, requireModuleAccess('NUTRITION'), requireFeatureEnabled('nutrition.nutrition_plans'), memberNutritionProgressRouter);
 // Global read-only catalog — no gym_id required; only requireAuth + module gate
 app.use('/nutrition-library', requireAuth(), tenantContext, requireModuleAccess('NUTRITION'), requireFeatureEnabled('nutrition.nutrition_library'), nutritionLibraryRouter);
 // #947/#948: the two goal catalogues. **Nutrition Goals** is still a tab of the
