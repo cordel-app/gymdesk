@@ -14,7 +14,7 @@ import { ClassCommunicationModal } from '../calendar/ClassCommunicationModal';
 import { MassCommunicationModal } from './MassCommunicationModal';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { useModuleAccess } from '@/lib/useModuleAccess';
-import { formatGymAmount, formatGymDate, formatGymNumber, formatGymTime } from '@/lib/gymFormat';
+import { formatGymAmount, formatGymDate, formatGymDateOnly, formatGymNumber, formatGymTime } from '@/lib/gymFormat';
 import { primaryBtnSmall } from '@/components/ui';
 import {
   Avatar, CountBadge, HomeHeader, HomeTone, METRIC_ICONS, Panel, SummaryCard, ToneIcon, cardsGrid, homeFocusCss, linkStyle, panelsGrid, rowStyle as row,
@@ -26,7 +26,7 @@ import { HomeClassAttendees, HomeClassCancel, type AttendeesMode } from '@/compo
 import { CalendarClockIcon, CheckIcon, ListIcon, XCircleIcon, ClipboardCheckIcon, ContactsIcon, LightningIcon, MegaphoneIcon, UserPlusIcon, WalletIcon, ArrowRightIcon } from '@/components/home/HomeIcons';
 import { CalendarIcon, CreditCardIcon, UsersIcon, DumbbellIcon, BuildingIcon } from '@/components/icons/NavIcons';
 import {
-  HomeData, TASK_ACTION_KEY, canStartClass, editClassHref, memberHref, orderedTasks, quickActionHref, startClassHref, taskHref,
+  HomeData, TASK_ACTION_KEY, canStartClass, editClassHref, memberHref, orderedTasks, pendingEventHref, quickActionHref, startClassHref, taskHref,
   type HomeTaskKey, type QuickActionKey,
 } from '@/lib/homeDashboard';
 
@@ -261,13 +261,29 @@ export default function HomePage() {
                 {data.pending_payment_members.members.length === 0 ? (
                   <p style={{ ...mutedTextStyle, margin: '12px 0 0' }}>{t('pending_empty')}</p>
                 ) : data.pending_payment_members.members.map((m) => (
-                  <div key={m.member_id} className="gd-home-row" style={row} data-testid={`home-pending-${m.member_id}`}>
+                  <div key={m.member_id} className="gd-home-row" style={{ ...row, flexWrap: 'wrap' }} data-testid={`home-pending-${m.member_id}`}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <Link href={memberHref(m.member_id, locale, 'profile')} style={{ color: 'inherit', fontWeight: 600 }}>{m.name}</Link>
                       <div style={{ fontSize: 12, color: 'var(--gd-text-muted, #6b7280)' }}>{m.plan_name ?? t('members_plan_none')}</div>
                     </div>
                     <strong>{formatGymAmount(m.outstanding_amount, fmt)}</strong>
                     <StatusBadge status={m.payment_status} label={tm(`payment_status_${m.payment_status}`)} />
+                    {/* #3569: each due, unresolved Billing Event, opening the member's Payments tab at it. */}
+                    {(m.events ?? []).length > 0 && (
+                      <div style={{ flexBasis: '100%', display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
+                        {m.events.map((e) => (
+                          <Link key={e.billing_event_id} href={pendingEventHref(m.member_id, e.billing_event_id, locale)}
+                            aria-label={t('pending_event_open', { id: e.billing_event_id })}
+                            data-testid={`home-pending-event-${e.billing_event_id}`}
+                            style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12, color: 'inherit', textDecoration: 'none' }}>
+                            <StatusBadge status={e.status} label={t(`mandatory_status_${e.status}`)} />
+                            <span style={mutedTextStyle}>#{e.billing_event_id} · {t('pending_event_due', { date: formatGymDateOnly(e.billing_date, fmt) })}</span>
+                            <span style={mutedTextStyle}>{t('pending_event_attempts', { count: e.attempt_count })}</span>
+                            <span style={{ marginLeft: 'auto', fontVariantNumeric: 'tabular-nums' }}>{formatGymAmount(e.amount, fmt)}</span>
+                          </Link>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ))}
               </Panel>

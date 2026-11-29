@@ -98,7 +98,7 @@ export const BILLING_EVENTS_TABLE_COLUMNS = 12;
  * reload are the host's.
  */
 export function BillingEventsTable<R extends BillingEventsTableRow>({
-  rows, gym, t, expanded, onToggle, menuItems, onChanged, canWrite, readOnlyTitle, emptyLabel,
+  rows, gym, t, expanded, onToggle, menuItems, onChanged, canWrite, readOnlyTitle, emptyLabel, highlightedId,
 }: {
   rows: R[];
   gym: GymFormatSettings;
@@ -110,6 +110,8 @@ export function BillingEventsTable<R extends BillingEventsTableRow>({
   canWrite: boolean;
   readOnlyTitle?: string;
   emptyLabel: string;
+  /** #3569: the event a link opened the table at, outlined and addressable as `billing-event-<id>`. */
+  highlightedId?: number | null;
 }) {
   const th: React.CSSProperties = { padding: '8px 12px' };
   return (
@@ -146,10 +148,14 @@ export function BillingEventsTable<R extends BillingEventsTableRow>({
             return (
               <React.Fragment key={rowKey}>
                 <tr
+                  id={row.id != null ? `billing-event-${row.id}` : undefined}
+                  data-highlighted={highlightedId != null && row.id === highlightedId ? 'true' : undefined}
                   style={{
                     borderBottom: isExpanded ? 'none' : '1px solid #f3f4f6',
                     background: isExpanded ? '#f9fafb' : undefined,
                     cursor: isExpandable ? 'pointer' : undefined,
+                    ...(highlightedId != null && row.id === highlightedId
+                      ? { outline: '2px solid var(--brand, #6c63ff)', outlineOffset: -2 } : {}),
                   }}
                   onClick={isExpandable ? () => onToggle(row.id!) : undefined}
                   aria-expanded={isExpandable ? isExpanded : undefined}

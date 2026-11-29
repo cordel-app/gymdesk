@@ -23,9 +23,9 @@ import { isAwaitingAction, deriveBillingEventStatus } from '../domain/billingEve
 import { resolveMemberProfessionalServices } from '../domain/memberProfessionalServices';
 import {
   dayWindow, weekWindow, nowSql, todayInZone, resolveTimeZone, completedWeekWindows,
-  attendanceKpis, FOUR_WEEKS, homeAccess, visibleTasks, groupPendingPaymentMembers, PENDING_PAYMENT_MEMBER_LIMIT,
+  attendanceKpis, FOUR_WEEKS, homeAccess, visibleTasks, groupPendingPaymentEvents, PENDING_PAYMENT_MEMBER_LIMIT,
   unpaidMandatoryStatus, UNPAID_MANDATORY_PRODUCT_LIMIT, type UnpaidMandatoryStatus,
-  type HomeTask, type OutstandingEventRow, type UtcWindow,
+  type HomeTask, type PendingPaymentEventRow, type UtcWindow,
 } from '../domain/homeDashboard';
 import { memberPaymentStatusSql } from '../domain/memberPaymentStatus';
 import { PAYMENT_PROBLEM_STATUSES } from '../domain/memberAccessRights';
@@ -150,10 +150,8 @@ async function loadPayments(gymId: string, day: UtcWindow) {
   let outstandingCount = 0;
   let outstandingAmount = 0;
   let paidOnDay = 0;
-  const outstanding: OutstandingEventRow[] = [];
   for (const r of rows) {
     if (isAwaitingAction(r.event_type, r.latest_tx_status)) {
-      outstanding.push(r);
       outstandingCount += 1;
       outstandingAmount += Number(r.amount ?? 0);
     }
@@ -162,16 +160,40 @@ async function loadPayments(gymId: string, day: UtcWindow) {
       paidOnDay += 1;
     }
   }
-  return { outstandingCount, outstandingAmount: Math.round(outstandingAmount * 100) / 100, paidOnDay, outstanding };
+  return { outstandingCount, outstandingAmount: Math.round(outstandingAmount * 100) / 100, paidOnDay };
 }
 
 /**
- * #1466: members with something outstanding, one row each. Eligibility is the
- * same `isAwaitingAction()` set the Outstanding payments card counts; the
- * status shown is the member's own aggregated Payment Status (#1235).
+ * #1466 / #3569: members with a due, unresolved Billing Event, one row each,
+ * carrying every such event (status, due date, attempts, amount). Eligibility is
+ * `pendingPaymentEventStatus()` — pending, overdue or failed, due today or
+ * earlier — over the gym's events; the SQL only narrows the candidates to those
+ * that could qualify. The member status shown beside them stays the member's own
+ * aggregated Payment Status (#2574).
  */
-async function loadPendingPaymentMembers(gymId: string, outstanding: OutstandingEventRow[]) {
-  const all = groupPendingPaymentMembers(outstanding);
+async function loadPendingPaymentMembers(gymId: string) {
+  const { rows: candidates } = await db.query<PendingPaymentEventRow>(
+    `SELECT be.id AS billing_event_id, be.member_id, be.event_type, be.is_scheduled,
+            (be.overdue_at IS NOT NULL) AS overdue, (be.cancelled_at IS NOT NULL) AS cancelled,
+            be.billing_date, be.created_at, be.attempt_count, be.amount,
+            (SELECT pr.status FROM payment_requests pr
+              WHERE pr.billing_event_id = be.id
+              ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx_status
+       FROM billing_events be
+      WHERE be.gym_id = ?
+        AND be.member_id IS NOT NULL
+        AND be.cancelled_at IS NULL
+        AND be.event_type NOT IN ('product_purchase', 'card_verification', 'waived_billing')
+        AND COALESCE(be.billing_date, DATE(be.created_at)) <= UTC_DATE()
+        AND (be.is_scheduled = 1
+             OR be.overdue_at IS NOT NULL
+             OR be.event_type = 'failed_billing'
+             OR EXISTS (SELECT 1 FROM payment_requests pq
+                         WHERE pq.billing_event_id = be.id AND pq.status IN ('pending', 'failed', 'expired')))`,
+    [gymId],
+  );
+  const today = new Date().toISOString().slice(0, 10);
+  const all = groupPendingPaymentEvents(candidates, today);
   if (all.length === 0) return { count: 0, members: [] as unknown[] };
   // A soft-deleted member is gone from every screen, so is not counted either.
   const { rows: live } = await db.query<{ id: number }>(
@@ -197,7 +219,8 @@ async function loadPendingPaymentMembers(gymId: string, outstanding: Outstanding
       const r: any = byId.get(g.member_id);
       return {
         member_id: g.member_id, name: r.name, outstanding_amount: g.outstanding_amount,
-        plan_name: r.plan_name ?? null, payment_status: r.payment_status ?? 'failed',
+        plan_name: r.plan_name ?? null, payment_status: r.payment_status ?? g.events[0].status,
+        events: g.events,
       };
     });
   return { count: groups.length, members };
@@ -615,7 +638,7 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
       const p = await loadPayments(gymId, day);
       cards.outstanding_payments = { count: p.outstandingCount, amount: p.outstandingAmount, paid_count: p.paidOnDay, currency: 'EUR' };
       tasks.push({ key: 'payments_with_issues', count: p.outstandingCount });
-      out.pending_payment_members = await loadPendingPaymentMembers(gymId, p.outstanding);
+      out.pending_payment_members = await loadPendingPaymentMembers(gymId);
       out.unpaid_mandatory_products = await loadUnpaidMandatoryProducts(gymId);
     }
 
