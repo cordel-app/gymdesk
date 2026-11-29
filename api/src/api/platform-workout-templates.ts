@@ -1,3 +1,8 @@
+import {
+  parseWorkoutTemplateDescriptionTranslations,
+  replaceWorkoutTemplateDescriptionTranslations,
+  workoutTemplateDescriptionColumns,
+} from '../domain/workoutTemplateDescriptionTranslations';
 import { Router } from 'express';
 import { effectiveImageUrlSql, effectiveImageThumbnailUrlSql, exerciseGenderImagePairsSql, exerciseGenderImageColumnsSql, effectiveVideoPosterSql, effectiveVideoUrlSql } from '../domain/effectiveExerciseImage';
 import { db, Tx } from '../infra/db';
@@ -111,7 +116,7 @@ async function reorder(tx: Tx, table: string, parentColumn: string, parentId: st
 /** #3604: a Base Workout Template as every write answers it, with its names. */
 async function readTemplateRow(id: number | string, locale: SupportedLocale) {
   const { rows } = await db.query(
-    `SELECT wt.*, ${workoutTemplateNameColumns('wt', locale)} FROM workout_templates wt WHERE wt.id = ?`,
+    `SELECT wt.*, ${workoutTemplateNameColumns('wt', locale)}, ${workoutTemplateDescriptionColumns('wt', locale)} FROM workout_templates wt WHERE wt.id = ?`,
     [id],
   );
   return rows[0] ? withWorkoutTemplateTranslations(rows[0]) : undefined;
@@ -137,7 +142,7 @@ platformWorkoutTemplatesRouter.get('/', requireSuperadmin, async (req, res, next
     const whereSql = where.join(' AND ');
     const { rows: countRows } = await db.query(`SELECT COUNT(*) AS total FROM workout_templates wt WHERE ${whereSql}`, params);
     const { rows } = await db.query(
-      `SELECT wt.*, ${workoutTemplateNameColumns('wt', getRequestLocale(req))},
+      `SELECT wt.*, ${workoutTemplateNameColumns('wt', getRequestLocale(req))}, ${workoutTemplateDescriptionColumns('wt', getRequestLocale(req))},
               (SELECT COUNT(*) FROM workout_template_blocks wtb
                WHERE wtb.workout_template_id = wt.id AND wtb.deleted_at IS NULL) AS blocks_count
        FROM workout_templates wt
@@ -155,7 +160,7 @@ platformWorkoutTemplatesRouter.get('/:id', requireSuperadmin, async (req, res, n
   const { id } = req.params as { id: string };
   try {
     const { rows } = await db.query(
-      `SELECT wt.*, ${workoutTemplateNameColumns('wt', getRequestLocale(req))},
+      `SELECT wt.*, ${workoutTemplateNameColumns('wt', getRequestLocale(req))}, ${workoutTemplateDescriptionColumns('wt', getRequestLocale(req))},
         (SELECT JSON_ARRAYAGG(item) FROM (
           SELECT JSON_OBJECT(
               'id', b.id, 'position', b.position, 'name', b.name, 'description', b.description,
@@ -200,6 +205,8 @@ platformWorkoutTemplatesRouter.post('/', requireSuperadmin, async (req, res, nex
   }
   const { translations, error: translationsError } = parseWorkoutTemplateTranslations(req.body);
   if (translationsError) return res.status(400).json({ error: translationsError });
+  const { descriptionTranslations, error: descriptionTranslationsError } = parseWorkoutTemplateDescriptionTranslations(req.body);
+  if (descriptionTranslationsError) return res.status(400).json({ error: descriptionTranslationsError });
   try {
     const createdId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
@@ -209,6 +216,7 @@ platformWorkoutTemplatesRouter.post('/', requireSuperadmin, async (req, res, nex
         [name.trim(), description ?? null, status ?? 'active', notes ?? null, actor, actor],
       );
       if (translations) await replaceWorkoutTemplateTranslations(tx, insertId, translations);
+      if (descriptionTranslations) await replaceWorkoutTemplateDescriptionTranslations(tx, insertId, descriptionTranslations);
       return insertId as number;
     });
     const row = await readTemplateRow(createdId, getRequestLocale(req));
@@ -226,6 +234,8 @@ platformWorkoutTemplatesRouter.put('/:id', requireSuperadmin, async (req, res, n
   }
   const { translations, error: translationsError } = parseWorkoutTemplateTranslations(req.body);
   if (translationsError) return res.status(400).json({ error: translationsError });
+  const { descriptionTranslations, error: descriptionTranslationsError } = parseWorkoutTemplateDescriptionTranslations(req.body);
+  if (descriptionTranslationsError) return res.status(400).json({ error: descriptionTranslationsError });
   try {
     const rowCount = await db.transaction(async (tx) => {
     const { rowCount } = await tx.query(
@@ -244,6 +254,7 @@ platformWorkoutTemplatesRouter.put('/:id', requireSuperadmin, async (req, res, n
        actor, id],
     );
     if (rowCount > 0 && translations) await replaceWorkoutTemplateTranslations(tx, id, translations);
+    if (rowCount > 0 && descriptionTranslations) await replaceWorkoutTemplateDescriptionTranslations(tx, id, descriptionTranslations);
     return rowCount;
     });
     if (rowCount === 0) return res.status(404).json({ error: 'Workout template not found' });

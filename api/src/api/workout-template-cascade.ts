@@ -1,3 +1,7 @@
+import {
+  copyWorkoutTemplateDescriptionTranslations,
+  syncWorkoutTemplateDescriptionTranslationsFromBase,
+} from '../domain/workoutTemplateDescriptionTranslations';
 import { copyWorkoutTemplateTranslations } from '../domain/workoutTemplateTranslations';
 import { Tx } from '../infra/db';
 import type { SupportedLocale as Locale } from '../infra/locale';
@@ -187,6 +191,7 @@ export async function executeWorkoutPlan(
       await copyTemplateBlocksTx(tx, gymId, wt.id, gymWtId);
       // #3604: a copy carries the names its System template has in every language.
       await copyWorkoutTemplateTranslations(tx, wt.id, gymWtId);
+      await copyWorkoutTemplateDescriptionTranslations(tx, wt.id, gymWtId);
       result.created.push(gymWtId);
     } else {
       gymWtId = wt.gym_template_id as number;
@@ -245,6 +250,8 @@ async function resyncWorkoutCopy(tx: Tx, gymId: string, copyId: number, baseId: 
     await tx.query('DELETE FROM workout_template_translations WHERE workout_template_id = ?', [copyId]);
     await copyWorkoutTemplateTranslations(tx, baseId, copyId);
   }
+  // #3604 stage 2: the System description always moves, so its translations do too.
+  await syncWorkoutTemplateDescriptionTranslationsFromBase(tx, baseId, copyId);
 }
 
 /* ── #3339: the standalone import ─────────────────────────────────────────── */
