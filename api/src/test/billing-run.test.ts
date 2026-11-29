@@ -325,7 +325,7 @@ describe('POST /billing/run', () => {
     expect(txs[0]).toMatchObject({ status: 'failed', failure_code: 'E101', failure_message: 'Card declined' });
   });
 
-  it('attempts nothing for a due event with no stored card, and leaves it scheduled', async () => {
+  it('#3597: attempts nothing for a due event with no stored card, and marks it Failed', async () => {
     const gymId = await createTestGym('Billing No-PM Gym');
     await createTestMembership(gymId);
     const memberId = await createMember(gymId);
@@ -333,10 +333,22 @@ describe('POST /billing/run', () => {
 
     await request.post('/billing/run').set('x-internal-secret', SECRET);
 
-    const { rows } = await db.query<any>('SELECT is_scheduled FROM billing_events WHERE id = ?', [eventId]);
-    expect(Number(rows[0].is_scheduled)).toBe(1);
+    const { rows } = await db.query<any>('SELECT is_scheduled, event_type FROM billing_events WHERE id = ?', [eventId]);
+    expect(Number(rows[0].is_scheduled)).toBe(0);
+    expect(rows[0].event_type).toBe('failed_billing');
     const { rows: txs } = await db.query('SELECT id FROM payment_requests WHERE billing_event_id = ?', [eventId]);
     expect(txs).toHaveLength(0);
+  });
+
+  it('#3597: the run log stores skipped, and the response reports it', async () => {
+    await db.query("DELETE FROM billing_run_log WHERE run_date = UTC_DATE()");
+    const res = await request.post('/billing/run').set('x-internal-secret', SECRET);
+    expect(res.status).toBe(200);
+    expect(typeof res.body.skipped).toBe('number');
+    const { rows } = await db.query<any>(
+      "SELECT processed, skipped FROM billing_run_log WHERE status = 'completed' ORDER BY id DESC LIMIT 1");
+    expect(Number(rows[0].skipped)).toBe(res.body.skipped);
+    expect(Number(rows[0].skipped)).toBeLessThanOrEqual(Number(rows[0].processed));
   });
 
   it('does not execute an event due in the future', async () => {
