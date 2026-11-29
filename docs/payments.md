@@ -709,8 +709,8 @@ SELECT be.id, be.gym_id, be.product_set_id, be.member_id, be.amount, pm.payment_
 Only an **Active** set's events are executed (a Draft or a Pending Payment version bills
 nothing), and a `failed_billing` event is selected again for its retry. The stored card is a
 LEFT JOIN: an event with no card is not skipped silently — it stays scheduled and past due,
-which blocks the next ProductSet edit (the editing lock) until a card or a cash payment
-resolves it.
+which blocks committing the next ProductSet version (the editing lock: Save & Pay and
+activation, never editing the cart, #3599) until a card or a cash payment resolves it.
 
 Before the loop the run resolves `charge_types.code = 'membership_fee'` and **fails the
 whole run** (`500`, log row closed as `failed`) if it is missing — since migration 195 made

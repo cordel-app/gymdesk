@@ -1,5 +1,4 @@
 import { planSnapshotInheritedSql } from './plan-snapshot-lines';
-import { productSetAssignmentSql } from '../domain/planAssignments';
 import { recordPaymentAttempt } from './payment-attempt';
 import { AttemptMethod } from '../domain/paymentAttemptMethod';
 import { payerCheckoutUrl } from './checkout-url';
@@ -11,8 +10,6 @@ import { getPaymentProvider } from '../payments';
 import { toMinorUnits } from '../payments/money';
 import { BlockingEvent, blockingEvents, LockEvent } from '../domain/billingEventEditLock';
 import { normaliseProviderStatus } from '../domain/providerPaymentStatus';
-import { setCartLiveSql } from '../domain/cartExpiry';
-import { staffProductDraftSql } from './editable-draft';
 import { BillingEventLineRow, lineFromSimulation, lineSource, linesTotal } from '../domain/billingEventLines';
 import { addedPlansFirstCycle, firstCycleEvents, planScheduledEvents } from './product-set-configuration';
 
@@ -79,28 +76,6 @@ export async function loadEditLock(gymId: string, ownerMemberId: number, today: 
       : null,
   }));
   return blockingEvents(events, today);
-}
-
-/**
- * #2811 — the lock asked by a route that opens the member's Draft for editing
- * (`POST /product-sets/draft`, its Members App twin, a recurring Product added by
- * staff). A Draft that already exists is always editable: the lock guards opening a
- * **new** one and committing one (Save & Pay, activation), never an edit of a Draft
- * the member already holds. So the lock is empty while the owner holds a live plain
- * Draft (the one `ensureRecurringDraft()` reuses: no linked assignment, not expired).
- */
-export async function loadEditLockForDraftEdit(
-  gymId: string, ownerMemberId: number, today: string, opts: { staff?: boolean } = {},
-): Promise<BlockingEvent[]> {
-  // #2858/#2891: for staff, any live Draft of the owner is one they keep editing (`staffProductDraftSql()`).
-  const { rows } = await db.query<any>(
-    `SELECT ps.id FROM product_sets ps
-      WHERE ps.gym_id = ? AND ps.owner_member_id = ?
-        AND ${opts.staff ? staffProductDraftSql('ps') : `${setCartLiveSql('ps')} AND ${productSetAssignmentSql('ps')} IS NULL`}
-      LIMIT 1`,
-    [gymId, ownerMemberId]);
-  if (rows.length > 0) return [];
-  return loadEditLock(gymId, ownerMemberId, today);
 }
 
 async function carriesInheritedNativePlans(gymId: string, productSetId: number, exec: Exec): Promise<boolean> {
