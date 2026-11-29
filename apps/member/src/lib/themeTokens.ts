@@ -75,6 +75,11 @@ export interface ThemeTokens {
    * lib/membersAppTokens.ts, which resolves them.
    */
   membersApp?: Record<string, string | number | null>;
+  /**
+   * #3565 — the Members App's feature toggles. A toggle is off unless stored
+   * `true`; see lib/membersAppFeatures.ts.
+   */
+  membersAppFeatures?: Record<string, boolean>;
 }
 
 // Mirrors apps/admin/src/lib/themeTokens.ts — the calendar `advanced` defaults

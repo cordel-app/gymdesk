@@ -16,6 +16,7 @@ import {
   withMembersAppOverride,
   type MembersAppSetting,
 } from '@/lib/membersAppTokens';
+import { MEMBERS_APP_FEATURES, isMembersAppFeatureEnabled, withMembersAppFeature } from '@/lib/membersAppFeatures';
 
 /**
  * #833 — the Members App's visual settings, inside the existing Theme editor.
@@ -64,6 +65,12 @@ interface Props {
  * `themes`).
  */
 export const MEMBERS_APP_IMAGES_SECTION = 'group_members_images';
+
+/**
+ * #3565 — the FEATURES subsection's key, named like the Images one. It sits
+ * above Images and lists one checkbox per Members App feature toggle.
+ */
+export const MEMBERS_APP_FEATURES_SECTION = 'group_members_features';
 
 const BADGE: React.CSSProperties = {
   fontSize: 11, padding: '2px 8px', borderRadius: 12, fontWeight: 600,
@@ -211,6 +218,27 @@ export function ThemeMembersAppEditor({ tokens, onChange, t, readOnly, images }:
       {/* #1038 — Images first, then the settings groups: the images were the
           section above this one, so the reading order the admin had is the one
           they keep. */}
+      {/* #3565 — FEATURES above Images: one checkbox per toggle, off unless
+          the theme stores it on. Like every setting here it edits the token
+          draft, so the Theme editor's own Save persists it. */}
+      {renderSubsection(MEMBERS_APP_FEATURES_SECTION, (
+        <>
+          {MEMBERS_APP_FEATURES.map((feature) => (
+            <label
+              key={feature.key}
+              style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', fontSize: 13, fontWeight: 500, cursor: readOnly ? 'default' : 'pointer' }}
+            >
+              <input
+                type="checkbox"
+                disabled={readOnly}
+                checked={isMembersAppFeatureEnabled(tokens, feature.key)}
+                onChange={(e) => onChange(withMembersAppFeature(tokens, feature.key, e.target.checked))}
+              />
+              {t(feature.labelKey)}
+            </label>
+          ))}
+        </>
+      ))}
       {images !== undefined && renderSubsection(MEMBERS_APP_IMAGES_SECTION, images)}
       {MEMBERS_APP_SECTIONS.map((sectionKey) => {
         const settings = membersAppSettingsFor(sectionKey);

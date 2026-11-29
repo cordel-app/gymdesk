@@ -292,6 +292,27 @@ describe('PUT /platform/themes/:id', () => {
     expect(res.body.status).toBe('inactive');
   });
 
+  it('persists the #3565 Members App feature toggle on a Base Theme, off by default', async () => {
+    const before = await db.query<{ tokens: any }>('SELECT tokens FROM themes WHERE id = ?', [putThemeId]);
+    const stored = typeof before.rows[0].tokens === 'string' ? JSON.parse(before.rows[0].tokens) : before.rows[0].tokens;
+    expect(stored?.membersAppFeatures).toBeUndefined();
+
+    const res = await request
+      .put(`/platform/themes/${putThemeId}`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .send({ tokens: { ...defaultTokensFixture(), membersAppFeatures: { showTodaysNutritionPlanHome: true } } });
+    expect(res.status).toBe(200);
+    const { rows } = await db.query<{ tokens: any }>('SELECT tokens FROM themes WHERE id = ?', [putThemeId]);
+    const after = typeof rows[0].tokens === 'string' ? JSON.parse(rows[0].tokens) : rows[0].tokens;
+    expect(after.membersAppFeatures).toEqual({ showTodaysNutritionPlanHome: true });
+
+    const bad = await request
+      .put(`/platform/themes/${putThemeId}`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .send({ tokens: { membersAppFeatures: { showTodaysNutritionPlanHome: 'yes' } } });
+    expect(bad.status).toBe(400);
+  });
+
   it('accepts active as a valid status', async () => {
     const res = await request
       .put(`/platform/themes/${putThemeId}`)
