@@ -5449,7 +5449,10 @@
     "sharing_type": "Tipo de uso compartido",
     "sharing_individual": "Individual",
     "sharing_shared": "Familiar",
-    "sharing_family_required": "Un producto vinculado a un servicio profesional siempre es Familiar."
+    "sharing_family_required": "Un producto vinculado a un servicio profesional siempre es Familiar.",
+    "help_mandatory": "Si está activado, este producto se añade a todos los planes de membresía y no se puede quitar de ellos. Los miembros que no lo han pagado aparecen en Inicio.",
+    "help_one_time_purchase": "Si está activado, el producto se marca como de compra única en lugar de repetida. Es solo informativo: no impide que un miembro lo vuelva a comprar (para eso, usa Uno por miembro).",
+    "help_one_per_member": "Si está activado, un miembro solo puede tener uno de este producto a la vez, ya sea comprado, añadido como elemento recurrente o incluido en su plan de membresía. Se rechaza otro hasta que el primero termine."
   },
   "assigned_plans_page": {
     "item_action_value_percentage_discount": "Descuento (%)",
@@ -5790,7 +5793,9 @@
     "error_name_required": "El nombre es obligatorio.",
     "error_rate_invalid": "El tipo debe ser un número entre 0 y 100.",
     "error_generic": "Algo salió mal.",
-    "system_delete_blocked": "Los tipos impositivos del sistema no se pueden eliminar."
+    "system_delete_blocked": "Los tipos impositivos del sistema no se pueden eliminar.",
+    "default_badge": "Predeterminado",
+    "set_default": "Establecer como predeterminado"
   },
   "payments_dashboard": {
     "title": "Panel de pagos",

@@ -118,7 +118,7 @@ interface Product extends ProductOption {
   amount: string | null;
   availability: string;
 }
-interface TaxRate { id: number; name: string; rate_percent: string; status: 'active' | 'inactive'; is_system: boolean | number; }
+interface TaxRate { id: number; name: string; rate_percent: string; status: 'active' | 'inactive'; is_system: boolean | number; is_default?: boolean | number; }
 
 // #816: the plan's own General columns are declared once, in `planProfile.ts`,
 // and the row type extends that declaration — the expanded card's read-only
@@ -449,6 +449,16 @@ export default function PlansPage() {
     }
   }, [gymLoading, activeGymId]);
 
+  // #3615 — there is no "Gym default" option: an unset value reads as the gym's
+  // concrete default rate, which is what is submitted and saved on the plan.
+  function defaultTaxRateId(): string {
+    const def = taxRates.find((tr) => Number(tr.is_default) === 1);
+    return def ? String(def.id) : '';
+  }
+  function taxRateValue(id: string): string {
+    return id !== '' ? id : defaultTaxRateId();
+  }
+
   function taxRateOptions(currentId: string) {
     const options = taxRates.filter((tr) => tr.status === 'active');
     if (currentId && !options.some((tr) => String(tr.id) === currentId)) {
@@ -576,7 +586,7 @@ export default function PlansPage() {
           lifecycle_status: inlineNew.lifecycle_status,
           enrollment_status: inlineNew.enrollment_status,
           member_limit: inlineNew.member_limit,
-          tax_rate_id: inlineNew.tax_rate_id !== '' ? parseInt(inlineNew.tax_rate_id, 10) : null,
+          tax_rate_id: taxRateValue(inlineNew.tax_rate_id) !== '' ? parseInt(taxRateValue(inlineNew.tax_rate_id), 10) : null,
           // #547: a plan's price is always the final VAT-inclusive customer price.
           tax_behavior: 'inclusive',
         }),
@@ -648,7 +658,7 @@ export default function PlansPage() {
         method: 'PUT',
         body: JSON.stringify({
           price,
-          tax_rate_id: pricingForm.tax_rate_id !== '' ? parseInt(pricingForm.tax_rate_id, 10) : null,
+          tax_rate_id: taxRateValue(pricingForm.tax_rate_id) !== '' ? parseInt(taxRateValue(pricingForm.tax_rate_id), 10) : null,
           membership_fee_scope: toMembershipFeeScope(pricingForm.membership_fee_scope),
         }),
       });
@@ -971,12 +981,11 @@ export default function PlansPage() {
             <div>
               <label style={inlineLabelStyle}>{t('plans.label_tax_rate')}</label>
               <select
-                value={inlineNew.tax_rate_id}
+                value={taxRateValue(inlineNew.tax_rate_id)}
                 onChange={(e) => setInlineNew({ ...inlineNew, tax_rate_id: e.target.value })}
                 style={inlineSelectStyle}
               >
-                <option value="">{t('plans.tax_rate_default')}</option>
-                {taxRateOptions(inlineNew.tax_rate_id).map((tr) => (
+                {taxRateOptions(taxRateValue(inlineNew.tax_rate_id)).map((tr) => (
                   <option key={tr.id} value={tr.id}>{tr.name} ({parseFloat(tr.rate_percent)}%)</option>
                 ))}
               </select>
@@ -1269,12 +1278,11 @@ export default function PlansPage() {
                             <label htmlFor={`plan-${plan.id}-tax-rate`} style={inlineLabelStyle}>{t('plans.label_tax_rate')}</label>
                             <select
                               id={`plan-${plan.id}-tax-rate`}
-                              value={pricingForm.tax_rate_id}
+                              value={taxRateValue(pricingForm.tax_rate_id)}
                               onChange={(e) => setPricingForm({ ...pricingForm, tax_rate_id: e.target.value })}
                               style={inlineSelectStyle}
                             >
-                              <option value="">{t('plans.tax_rate_default')}</option>
-                              {taxRateOptions(pricingForm.tax_rate_id).map((tr) => (
+                              {taxRateOptions(taxRateValue(pricingForm.tax_rate_id)).map((tr) => (
                                 <option key={tr.id} value={tr.id}>{tr.name} ({parseFloat(tr.rate_percent)}%)</option>
                               ))}
                             </select>
@@ -1300,9 +1308,7 @@ export default function PlansPage() {
                           // Req. 6/7/11/12: the entered price is always the final VAT-inclusive
                           // customer price — the net is derived from it live, and picking another
                           // VAT re-splits the same gross rather than stacking tax on top of it.
-                          const selected = pricingForm.tax_rate_id !== ''
-                            ? taxRates.find((tr) => String(tr.id) === pricingForm.tax_rate_id)
-                            : taxRates.find((tr) => tr.is_system);
+                          const selected = taxRates.find((tr) => String(tr.id) === taxRateValue(pricingForm.tax_rate_id));
                           const ratePercent = selected ? parseFloat(selected.rate_percent) : null;
                           if (ratePercent == null || isNaN(ratePercent)) return null;
                           const priceNum = parseFloat(pricingForm.price);

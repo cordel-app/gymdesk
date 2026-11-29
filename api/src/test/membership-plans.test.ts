@@ -976,8 +976,8 @@ describe('Applicable tax on membership plans', () => {
     isSystem = false,
   ): Promise<number> {
     const { insertId } = await db.query(
-      `INSERT INTO tax_rates (gym_id, name, rate_percent, is_system, status) VALUES (?, ?, ?, ?, 'active')`,
-      [gId, `Tax ${ratePercent}%`, ratePercent, isSystem ? 1 : 0],
+      `INSERT INTO tax_rates (gym_id, name, rate_percent, is_system, is_default, status) VALUES (?, ?, ?, ?, ?, 'active')`,
+      [gId, `Tax ${ratePercent}%`, ratePercent, isSystem ? 1 : 0, isSystem ? 1 : 0],
     );
     return insertId;
   }
@@ -987,7 +987,7 @@ describe('Applicable tax on membership plans', () => {
     await createTestMembership(gymId, 'admin');
   });
 
-  it('defaults tax_behavior to inclusive and tax_rate_id to the gym system tax rate on create', async () => {
+  it('defaults tax_behavior to inclusive and tax_rate_id to the gym default tax rate on create (#3615)', async () => {
     const systemTaxRateId = await createTaxRate(gymId, 21, true);
     const res = await request
       .post('/membership-plans')
@@ -1844,9 +1844,9 @@ describe('Membership Plan Pricing (#547)', () => {
     expect(await priceRows(planId)).toHaveLength(1);
   });
 
-  it("an explicit null tax_rate_id falls back to the gym's system tax rate", async () => {
+  it("an explicit null tax_rate_id falls back to the gym's default tax rate (#3615)", async () => {
     const { insertId: systemRateId } = await db.query(
-      `INSERT INTO tax_rates (gym_id, name, rate_percent, is_system, status) VALUES (?, 'System VAT', 21, 1, 'active')`,
+      `INSERT INTO tax_rates (gym_id, name, rate_percent, is_system, is_default, status) VALUES (?, 'System VAT', 21, 1, 1, 'active')`,
       [gymId],
     );
     const planId = await createPlan(gymId, { name: 'Pricing Default Tax Plan' });

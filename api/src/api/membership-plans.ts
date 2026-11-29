@@ -580,9 +580,11 @@ membershipPlansRouter.get('/:id', async (req, res) => {
   res.json(await enrichPlan(rows[0], gymId));
 });
 
-async function getSystemTaxRateId(gymId: string): Promise<number | null> {
+// #3615 — a plan created (or set back to "gym default") takes the gym's
+// concrete default tax rate (`tax_rates.is_default`), stored on the plan.
+async function getDefaultTaxRateId(gymId: string): Promise<number | null> {
   const { rows } = await db.query(
-    'SELECT id FROM tax_rates WHERE gym_id = ? AND is_system = 1 AND deleted_at IS NULL LIMIT 1',
+    'SELECT id FROM tax_rates WHERE gym_id = ? AND is_default = 1 AND deleted_at IS NULL LIMIT 1',
     [gymId],
   );
   return rows.length > 0 ? rows[0].id : null;
@@ -600,7 +602,7 @@ membershipPlansRouter.post('/', requireRole('admin'), async (req, res, next) => 
   }
   const taxRateErr = await validateTaxRateId(gymId, tax_rate_id);
   if (taxRateErr) return res.status(400).json({ error: taxRateErr });
-  const resolvedTaxRateId = tax_rate_id != null ? Number(tax_rate_id) : await getSystemTaxRateId(gymId);
+  const resolvedTaxRateId = tax_rate_id != null ? Number(tax_rate_id) : await getDefaultTaxRateId(gymId);
   // #2834 — the Membership Fee scope; a new plan defaults to one fee per assignment.
   const feeScope = parseMembershipFeeScopeInput(req.body);
   if (feeScope.kind === 'error') return res.status(400).json({ error: feeScope.error });
@@ -1514,14 +1516,14 @@ membershipPlansRouter.put('/:id/pricing', requireRole('admin'), async (req, res,
   const previousFeeScope = toMembershipFeeScope(plan.membership_fee_scope);
   const nextFeeScope = feeScope.kind === 'value' ? feeScope.value : previousFeeScope;
 
-  // An explicit tax_rate_id wins; an explicit null/'' means "gym default" (the
-  // system rate, mirroring POST /); omitting the key leaves the plan's rate as is.
+  // An explicit tax_rate_id wins; an explicit null/'' means the gym's default
+  // rate (#3615, mirroring POST /); omitting the key leaves the plan's rate as is.
   const providedTaxRateId = req.body.tax_rate_id;
   const nextTaxRateId = providedTaxRateId != null && providedTaxRateId !== ''
     ? Number(providedTaxRateId)
     : 'tax_rate_id' in req.body
-      ? await getSystemTaxRateId(gymId)
-      : (plan.tax_rate_id ?? await getSystemTaxRateId(gymId));
+      ? await getDefaultTaxRateId(gymId)
+      : (plan.tax_rate_id ?? await getDefaultTaxRateId(gymId));
 
   const value = round2(price);
   const callerActor = resolveRequestActor(getTenantContext(req));
