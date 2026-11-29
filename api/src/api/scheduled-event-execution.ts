@@ -40,11 +40,16 @@ import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
  *      counter; reactivating is explicit, as it always was;
  *   3. a zero amount is **waived**: a `payment_requests` row of method `waive`,
  *      no provider call;
- *   4. no stored card: nothing is attempted and the event stays scheduled and
- *      past due (which blocks a ProductSet edit; it never counts towards a
- *      pause, #785); a payer whose Default Payment Method is not Automated
- *      (#3566) gets no attempt either, and the event is marked **Overdue**
- *      (`overdue_at`), with no payment row;
+ *   4. a payer whose Default Payment Method is not Automated (#3566) gets no
+ *      attempt, and the event is marked **Overdue** (`overdue_at`), with no
+ *      payment row; an Automated payer with no stored card (#3597) gets no
+ *      attempt either, and the event is marked **Failed** (`failed_billing`),
+ *      with no payment row (it never counts towards a pause, #785);
+ *
+ * #3597: every status transition counts as updated and only an event left as it
+ * was (refused by the guard, already Overdue, already Failed with no card, already
+ * attempted today, past its failed days) counts as `skipped`, so
+ * `processed = skipped + overdue + waived + succeeded + failed` always holds.
  *   5. otherwise the attempt row is written **before** the provider is called,
  *      so a crash or timeout leaves an attempt with no provider status — an
  *      unknown outcome the guard and the editing lock both treat as unresolved —
@@ -67,6 +72,11 @@ export interface ExecutionSummary {
    * not Automated — nothing attempted, no payment row, `billing_events.overdue_at` set.
    */
   overdue: number;
+  /**
+   * #3597: of `failed`, the due events marked Failed because their Automated payer
+   * holds no stored card — nothing attempted, no payment row.
+   */
+  noToken: number;
 }
 
 interface DueEvent {
@@ -146,7 +156,7 @@ export async function executeDueScheduledEvents(opts: {
   log?: { info: (o: object, m: string) => void; warn: (o: object, m: string) => void; error: (o: object, m: string) => void };
 }): Promise<ExecutionSummary> {
   const summary: ExecutionSummary = {
-    processed: 0, succeeded: 0, failed: 0, waived: 0, skipped: 0, paused: 0, receiptsIssued: 0, overdue: 0,
+    processed: 0, succeeded: 0, failed: 0, waived: 0, skipped: 0, paused: 0, receiptsIssued: 0, overdue: 0, noToken: 0,
   };
   const log = opts.log;
   const feeTypeId = await chargeTypeId();
@@ -176,9 +186,9 @@ export async function executeDueScheduledEvents(opts: {
     let amount = Number(event.amount);
 
     // Phase 1 — decide, and write the attempt row before any provider call.
-    const decided = await db.transaction(async (tx): Promise<'go' | 'waived' | 'skip' | 'overdue'> => {
-      const { rows: locked } = await tx.query<{ is_scheduled: number; event_type: string; amount: string; cancelled_at: Date | null }>(
-        'SELECT is_scheduled, event_type, amount, cancelled_at FROM billing_events WHERE id = ? FOR UPDATE', [event.id]);
+    const decided = await db.transaction(async (tx): Promise<'go' | 'waived' | 'skip' | 'overdue' | 'no_token'> => {
+      const { rows: locked } = await tx.query<{ is_scheduled: number; event_type: string; amount: string; cancelled_at: Date | null; overdue_at: Date | null }>(
+        'SELECT is_scheduled, event_type, amount, cancelled_at, overdue_at FROM billing_events WHERE id = ? FOR UPDATE', [event.id]);
       const ev = locked[0];
       if (!ev || ev.cancelled_at != null) return 'skip';
       if (Number(ev.is_scheduled) !== 1 && ev.event_type !== 'failed_billing') return 'skip';
@@ -201,12 +211,11 @@ export async function executeDueScheduledEvents(opts: {
       // NULL. Decided after the guard, so an event with a pending or unknown attempt
       // is left alone, and before the per-day cadence, since marking is not an attempt.
       if (amount !== 0 && !chargesAutomatically(event.payer_default_payment_method)) {
+        // #3597: an event the run already marked Overdue is unchanged — skipped.
+        if (ev.overdue_at != null) return 'skip';
         await withBillingEventAudit(tx, event.gym_id, [event.id], 'overdue_marked', () => tx.query(
-          // MySQL assigns left to right, so the two IFs read `overdue_at` before it is set.
-          `UPDATE billing_events SET modified_at = IF(overdue_at IS NULL, UTC_TIMESTAMP(), modified_at),
-                  modified_by = IF(overdue_at IS NULL, ?, modified_by),
-                  overdue_at = COALESCE(overdue_at, UTC_TIMESTAMP())
-            WHERE id = ?`,
+          `UPDATE billing_events SET modified_at = UTC_TIMESTAMP(), modified_by = ?, overdue_at = UTC_TIMESTAMP()
+            WHERE id = ? AND overdue_at IS NULL`,
           [SYSTEM_ACTOR, event.id]), 'billing_run');
         return 'overdue';
       }
@@ -235,9 +244,20 @@ export async function executeDueScheduledEvents(opts: {
         return 'waived';
       }
 
-      if (!event.payment_token || !event.sequence_id) return 'skip'; // nothing attempted; stays scheduled
       // #3497: only a payer whose Default Payment Method is Automated reaches here
       // (#3566 marked any other one Overdue above).
+      if (!event.payment_token || !event.sequence_id) {
+        // #3597: an Automated payer with no stored card cannot be charged. The due
+        // event becomes Failed (`failed_billing`) with no payment row, so both payment
+        // status fields stay NULL and no pause is counted (#785: only a provider
+        // rejection counts). One already Failed is unchanged — skipped.
+        if (ev.event_type === 'failed_billing') return 'skip';
+        await withBillingEventAudit(tx, event.gym_id, [event.id], 'no_payment_token', () => tx.query(
+          `UPDATE billing_events SET is_scheduled = 0, event_type = 'failed_billing', payer_member_id = ?,
+                  modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`,
+          [event.payer_member_id, SYSTEM_ACTOR, event.id]), 'billing_run');
+        return 'no_token';
+      }
 
       const { insertId } = await tx.query(
         `INSERT INTO payment_requests
@@ -259,6 +279,7 @@ export async function executeDueScheduledEvents(opts: {
     if (decided === 'skip') { summary.skipped += 1; continue; }
     if (decided === 'overdue') { summary.overdue += 1; continue; }
     if (decided === 'waived') { summary.waived += 1; continue; }
+    if (decided === 'no_token') { summary.failed += 1; summary.noToken += 1; continue; }
 
     // Phase 2 — the provider, outside any transaction.
     try {
