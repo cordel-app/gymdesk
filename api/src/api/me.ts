@@ -2727,6 +2727,13 @@ meRouter.post('/devices', requireRole('member'), async (req: Request, res: Respo
   const parsed = parseDeviceRegistration(req.body);
   if (!parsed.registration) return res.status(400).json({ error: parsed.error });
   const { platform, token, appId } = parsed.registration;
+  // A superadmin impersonating a member is on **their own** handset: filing its
+  // token under the member would send that member's alerts (a staff message
+  // included) to the superadmin's phone, for as long as the row lives. The token
+  // identifies a device, and the device is not the member's, so nothing is
+  // registered; the answer is the same 204 an uneventful call gets, because the
+  // client has nothing to do about it.
+  if (ctx.impersonatedUserId) return res.status(204).send();
   try {
     const memberId = await resolveMemberId(gymId, ctx);
     await db.query(
