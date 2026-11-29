@@ -6,6 +6,7 @@
 // decisions are assertable without one.
 
 import { describe, expect, it } from 'vitest';
+import { COMMUNICATION_ICONS } from '../domain/staffCommunication';
 import {
   buildPushMessage,
   fcmErrorCode,
@@ -151,6 +152,34 @@ describe('buildPushMessage', () => {
         type: 'staff_message', entityType: null, entityId: null, payload: { title: 'Hi', message },
       }) as any;
       expect(m.message.notification).toEqual({ title: 'Hi' });
+    }
+  });
+
+  it('prefixes a staff message title with its icon\'s emoji, and nothing else gets one', () => {
+    const staff = (payload: Record<string, unknown>, type = 'staff_message') =>
+      (buildPushMessage('tok-1', { type, entityType: null, entityId: null, payload }) as any).message;
+
+    const withIcon = staff({ title: 'Gym closed', message: 'Friday', icon: 'trophy' });
+    expect(withIcon.notification).toEqual({ title: '🏆 Gym closed', body: 'Friday' });
+    // The stored payload (and so the Alerts page's drawing) is untouched.
+    expect(JSON.parse(withIcon.data.payload).icon).toBe('trophy');
+
+    // No icon, an unknown one, or a blank title: the title stays as it was.
+    expect(staff({ title: 'Hi' }).notification).toEqual({ title: 'Hi' });
+    expect(staff({ title: 'Hi', icon: 'not_an_icon' }).notification).toEqual({ title: 'Hi' });
+    expect(staff({ title: '  ', icon: 'trophy' }).notification).toBeUndefined();
+
+    // An icon on another type is not ours to draw.
+    expect(staff({ title: 'Yoga', icon: 'trophy' }, 'booking_confirmed').notification).toEqual({ title: 'Yoga' });
+  });
+
+  it('has an emoji for every communication icon', () => {
+    for (const icon of COMMUNICATION_ICONS) {
+      const m = buildPushMessage('tok-1', {
+        type: 'staff_message', entityType: null, entityId: null, payload: { title: 'T', icon },
+      }) as any;
+      expect(m.message.notification.title).toMatch(/^\S+ T$/);
+      expect(m.message.notification.title).not.toBe('T');
     }
   });
 

@@ -10,6 +10,8 @@
  * delete rule are each a unit test rather than a mocked round trip.
  */
 
+import { COMMUNICATION_ICON_EMOJI, isCommunicationIcon } from './staffCommunication';
+
 /** One Firebase project's service account, as this deployment holds it. */
 export interface FcmServiceAccount {
   /** The app (Bundle ID / package) whose tokens this account may send to. */
@@ -161,6 +163,21 @@ export function pushBody(content: PushNotificationContent): string {
 }
 
 /**
+ * The title of a push. It is the payload's own text, and for a staff
+ * communication that carries an icon (#3563) it is prefixed with that icon's
+ * emoji (`COMMUNICATION_ICON_EMOJI`): the only way an icon reaches a handset,
+ * since FCM has no per-message small icon. The stored payload is never touched,
+ * so the Alerts page still draws the real icon from `payload.icon`. An absent or
+ * unknown icon, and every other type, leaves the title as it is.
+ */
+export function pushTitle(content: PushNotificationContent): string {
+  const title = typeof content.payload?.title === 'string' ? content.payload.title.trim() : '';
+  if (!title || content.type !== 'staff_message') return title;
+  const icon = content.payload.icon;
+  return isCommunicationIcon(icon) ? `${COMMUNICATION_ICON_EMOJI[icon]} ${title}` : title;
+}
+
+/**
  * One FCM HTTP v1 message for one token.
  *
  * Two deliberate restraints.
@@ -182,7 +199,7 @@ export function pushBody(content: PushNotificationContent): string {
  * so the payload travels as JSON text and the ids as decimal strings.
  */
 export function buildPushMessage(token: string, content: PushNotificationContent): object {
-  const title = typeof content.payload.title === 'string' ? content.payload.title.trim() : '';
+  const title = pushTitle(content);
   const data: Record<string, string> = {
     type: content.type,
     entity_type: content.entityType ?? '',
