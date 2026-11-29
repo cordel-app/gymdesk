@@ -10,6 +10,7 @@ import {
   translationsAggregateExpr,
   validateTranslationsPayload,
 } from './nameTranslations';
+import { withWorkoutTemplateDescriptionTranslations } from './workoutTemplateDescriptionTranslations';
 
 /**
  * Workout Template names in every supported language (#3604 stage 1).
@@ -52,9 +53,12 @@ export function workoutTemplateNameSearchSql(alias: string): string {
   return translatedNameSearchSql(WORKOUT_TEMPLATE_TRANSLATIONS, alias);
 }
 
-/** `{}` rather than `NULL` for a template with no translations. */
+/**
+ * `{}` rather than `NULL` for a template with no translations — the name map
+ * and, where the read projected it, the description map (#3604 stage 2).
+ */
 export function withWorkoutTemplateTranslations<T extends { translations?: unknown }>(row: T): T {
-  return normalizeTranslationsField(row);
+  return withWorkoutTemplateDescriptionTranslations(normalizeTranslationsField(row) as any) as T;
 }
 
 /** Replace a template's translations inside the caller's transaction. */
