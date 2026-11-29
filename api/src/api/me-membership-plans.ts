@@ -24,7 +24,6 @@ import { toPlanMemberLimit } from '../domain/planBeneficiaries';
 import { judgeMemberBeneficiaries } from './member-plan-beneficiaries';
 import { ensureRecurringDraft } from './recurring-purchase-draft';
 import { addMemberPlanToDraft, isRefusal, lockDraft } from './product-set-draft';
-import { loadEditLockForDraftEdit } from './product-set-checkout';
 import { syncPlanSnapshot } from './plan-snapshot-sync';
 import { initialCharge } from './product-set-checkout';
 import { PENDING_PAYMENT_STATUS } from './assignment-commit';
@@ -344,9 +343,6 @@ meMembershipPlansRouter.post('/:id/assign', async (req, res, next) => {
     // #3091: who the plan covers, chosen while contracting (absent = the member alone).
     const picked = await judgeMemberBeneficiaries(gymId, memberId, planId, req.body?.beneficiary_member_ids);
     if ('status' in picked) return res.status(picked.status).json(picked.body);
-    // #3312: the cart is the one `POST /me/product-sets/draft` opens, so the same edit lock applies.
-    const blocking = await loadEditLockForDraftEdit(gymId, memberId, startsAt);
-    if (blocking.length > 0) return res.status(409).json({ error: 'edit_locked', blocking });
 
     // #3312: the plan goes into the member's own In Cart Draft — the one they
     // already have, else a new one cloned from their Active version

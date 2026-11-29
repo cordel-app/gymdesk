@@ -39,7 +39,7 @@ import {
   activateWithEvents, loadProductSetSimulationAssignment, snapshotProductSetFromPlan,
 } from './product-set-configuration';
 import {
-  createProductSetCheckout, ensureInitialEvent, commitCharge, loadEditLock, loadEditLockForDraftEdit,
+  createProductSetCheckout, ensureInitialEvent, commitCharge, loadEditLock,
 } from './product-set-checkout';
 import { methodAvailability, payFlowFor } from '../domain/productSetPayment';
 import { chargeGuard, EarlierAttempt } from '../domain/chargeGuard';
@@ -226,16 +226,8 @@ productSetsRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, res) => 
     }
   }
 
-  // Q1: an unresolved past obligation of the active configuration blocks a new
-  // version — enforced here, not only by the editor that opened the page.
-  const blocking = await loadEditLock(gymId, memberId, todayUtc());
-  if (blocking.length > 0) {
-    return res.status(409).json({
-      error: 'edit_locked',
-      message: 'The ProductSet cannot be modified until its unresolved Billing Events are resolved.',
-      blocking,
-    });
-  }
+  // #3599: opening a cart is an edit; a member's unresolved Billing Events never block it.
+  // Committing it (Save & Pay, activation) still asks the editing lock.
 
   const out = await db.transaction(async (tx) => {
     const draft = await createDraft(tx, { gymId, ownerMemberId: memberId, membershipPlanId: planId, startsAt: starts_at, actor: actorOf(req) });
@@ -647,9 +639,7 @@ productSetsRouter.post('/draft', requireModuleWrite('PAYMENTS'), async (req, res
     const { rows: memberRows } = await db.query('SELECT id FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL', [memberId, gymId]);
     if (memberRows.length === 0) return res.status(404).json({ error: 'Member not found' });
 
-    const blocking = await loadEditLockForDraftEdit(gymId, memberId, todayUtc(), { staff: true });
-    if (blocking.length > 0) return res.status(409).json({ error: 'edit_locked', blocking });
-
+    // #3599: unresolved Billing Events never block editing the cart.
     const out = await db.transaction((tx) => ensureRecurringDraft(tx, {
       gymId, memberId, actor: actorOf(req), today: todayUtc(), staff: true,
     }));
@@ -988,8 +978,6 @@ meProductSetsRouter.post('/draft', async (req, res, next) => {
     if (await refuseUnlessMayAdd(res, ctx.gymId, memberId)) return;
     // #3305: a cart staff are still preparing is not opened for the member to add to.
     if (await refuseIfStaffPreparesCart(res, ctx.gymId, memberId)) return;
-    const blocking = await loadEditLockForDraftEdit(ctx.gymId, memberId, todayUtc());
-    if (blocking.length > 0) return res.status(409).json({ error: 'edit_locked', blocking });
     const out = await db.transaction((tx) => ensureRecurringDraft(tx, {
       gymId: ctx.gymId, memberId, actor: actorOf(req), today: todayUtc(),
     }));
