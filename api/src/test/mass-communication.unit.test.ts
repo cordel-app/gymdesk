@@ -17,6 +17,15 @@ describe('parseMassCommunicationScopes', () => {
     const r = parseMassCommunicationScopes({ center_ids: [3, '1', 3] });
     expect(r).toEqual({ ok: true, scopes: { all_members: false, all_centers: false, online: false, center_ids: [1, 3] } });
   });
+  it('#3619: refuses overlapping scopes, allows online with either center choice', () => {
+    expect(parseMassCommunicationScopes({ all_members: true, online: true }).ok).toBe(false);
+    expect(parseMassCommunicationScopes({ all_members: true, all_centers: true }).ok).toBe(false);
+    expect(parseMassCommunicationScopes({ all_members: true, center_ids: [1] }).ok).toBe(false);
+    expect(parseMassCommunicationScopes({ all_centers: true, center_ids: [1] }).ok).toBe(false);
+    expect(parseMassCommunicationScopes({ all_centers: true, online: true }).ok).toBe(true);
+    expect(parseMassCommunicationScopes({ center_ids: [1], online: true }).ok).toBe(true);
+    expect(parseMassCommunicationScopes({ all_members: true, online: false, center_ids: [] }).ok).toBe(true);
+  });
 });
 
 describe('memberInScopes', () => {

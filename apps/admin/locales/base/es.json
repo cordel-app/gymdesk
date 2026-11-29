@@ -6311,6 +6311,8 @@
     "mass_recipients": "Destinatarios",
     "mass_all_members": "Todos los miembros",
     "mass_all_centers": "Todos los centros",
+    "mass_specific_centers": "Centros específicos",
+    "mass_specific_centers_required": "Selecciona al menos un centro.",
     "mass_online": "Online",
     "mass_count": "{count, plural, =0 {Ningún miembro la recibirá} one {# miembro la recibirá} other {# miembros la recibirán}}",
     "mass_count_loading": "Contando destinatarios…",

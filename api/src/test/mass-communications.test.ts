@@ -99,6 +99,11 @@ describe('POST /mass-communications/audience', () => {
     expect((await audience(gymId, { center_ids: [otherGymCenter] })).status).toBe(400);
   });
 
+  it('#3619: 400 for overlapping scopes', async () => {
+    expect((await audience(gymId, { all_members: true, online: true })).status).toBe(400);
+    expect((await audience(gymId, { all_centers: true, center_ids: [centerA] })).status).toBe(400);
+  });
+
   it('counts unique Granted members per scope, deduplicating overlaps', async () => {
     // All members: everyone Granted, revoked excluded, other gym excluded.
     expect((await audience(gymId, { all_members: true })).body.count).toBe(5);
@@ -107,6 +112,7 @@ describe('POST /mass-communications/audience', () => {
     expect((await audience(gymId, { all_centers: true })).body.count).toBe(3);
     expect((await audience(gymId, { online: true })).body.count).toBe(1);
     expect((await audience(gymId, { online: true, center_ids: [centerB] })).body.count).toBe(3);
+    expect((await audience(gymId, { online: true, all_centers: true })).body.count).toBe(4); // 3 physical + mOnline
     expect((await audience(otherGymId, { all_members: true })).body.count).toBe(1);
   });
 });

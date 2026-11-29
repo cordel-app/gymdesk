@@ -6338,6 +6338,8 @@
     "mass_recipients": "Destinataris",
     "mass_all_members": "Tots els membres",
     "mass_all_centers": "Tots els centres",
+    "mass_specific_centers": "Centres específics",
+    "mass_specific_centers_required": "Selecciona almenys un centre.",
     "mass_online": "Online",
     "mass_count": "{count, plural, =0 {Cap membre la rebrà} one {# membre la rebrà} other {# membres la rebran}}",
     "mass_count_loading": "Comptant destinataris…",

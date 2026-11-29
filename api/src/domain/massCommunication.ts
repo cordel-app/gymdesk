@@ -11,6 +11,10 @@
  *    (`resolveCenterAccess().online`, #2406/#2420);
  *  - `center_ids` — Granted Members whose live plans give them that center.
  *
+ * Since #3619 the scopes are mutually exclusive where they overlap: `all_members`
+ * stands alone, and `all_centers` is never combined with `center_ids` (the picker's
+ * All centers / Specific centers pair). `online` combines with either center choice.
+ *
  * "Granted" is `deriveAccessRights()` answering `granted` (#1238): a revoked Member
  * and one To be Reviewed are both left out. Center access is `resolveCenterAccess()`
  * over the Member's live plans (#2383) — the booking gate's own rule — and a Member
@@ -29,7 +33,11 @@ export type ScopesParse =
   | { ok: true; scopes: MassCommunicationScopes }
   | { ok: false; error: string };
 
-/** Judges a request's `scopes`. At least one scope; center ids are positive integers, deduplicated. */
+/**
+ * Judges a request's `scopes`. At least one scope; center ids are positive integers,
+ * deduplicated; `all_members` with any other scope, or `all_centers` with `center_ids`,
+ * is a 400 (#3619) rather than a silent widening.
+ */
 export function parseMassCommunicationScopes(raw: unknown): ScopesParse {
   if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) {
     return { ok: false, error: 'scopes is required' };
@@ -58,6 +66,12 @@ export function parseMassCommunicationScopes(raw: unknown): ScopesParse {
   };
   if (!scopes.all_members && !scopes.all_centers && !scopes.online && scopes.center_ids.length === 0) {
     return { ok: false, error: 'select at least one recipient scope' };
+  }
+  if (scopes.all_members && (scopes.all_centers || scopes.online || scopes.center_ids.length > 0)) {
+    return { ok: false, error: 'scopes.all_members cannot be combined with another scope' };
+  }
+  if (scopes.all_centers && scopes.center_ids.length > 0) {
+    return { ok: false, error: 'scopes.all_centers cannot be combined with scopes.center_ids' };
   }
   return { ok: true, scopes };
 }
