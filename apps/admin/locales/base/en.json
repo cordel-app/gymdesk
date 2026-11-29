@@ -6329,6 +6329,8 @@
     "mass_recipients": "Recipients",
     "mass_all_members": "All members",
     "mass_all_centers": "All centres",
+    "mass_specific_centers": "Specific centres",
+    "mass_specific_centers_required": "Select at least one centre.",
     "mass_online": "Online",
     "mass_count": "{count, plural, =0 {No members will receive it} one {# member will receive it} other {# members will receive it}}",
     "mass_count_loading": "Counting recipients…",

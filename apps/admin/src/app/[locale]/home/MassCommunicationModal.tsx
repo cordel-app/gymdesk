@@ -10,8 +10,9 @@ import { formFieldLabelStyle, formControlStyle } from '@/components/formChrome';
 import { CommunicationIconPicker } from '@/components/CommunicationIconPicker';
 import type { CommunicationIconId } from '@/components/communicationIcons';
 import {
-  EMPTY_MASS_SELECTION, canSend, hasAnyScope, newSendKey, scopeBullets, selectionKey, toggleCenter,
-  type MassScopeSelection,
+  EMPTY_MASS_SELECTION, canSend, disabledControls, hasAnyScope, missingSpecificCenter, newSendKey, scopeBullets,
+  selectionKey, toRequestScopes, toggleAllCenters, toggleAllMembers, toggleCenter, toggleOnline,
+  toggleSpecificCenters, type MassScopeSelection,
 } from '@/lib/massCommunication';
 
 // Mirrors `COMMUNICATION_TITLE_MAX` / `COMMUNICATION_MESSAGE_MAX` in
@@ -56,12 +57,12 @@ export function MassCommunicationModal({ onClose }: { onClose: () => void }) {
   async function refreshCount(sel: MassScopeSelection): Promise<number | null> {
     const key = selectionKey(sel);
     latest.current = key;
-    if (!hasAnyScope(sel)) { setCount(null); setCountFor(null); setCountError(false); return null; }
+    if (!hasAnyScope(sel) || missingSpecificCenter(sel)) { setCount(null); setCountFor(null); setCountError(false); return null; }
     setCounting(true);
     setCountError(false);
     try {
       const res = await apiFetch<{ count: number }>('/mass-communications/audience', {
-        method: 'POST', body: JSON.stringify({ scopes: sel }),
+        method: 'POST', body: JSON.stringify({ scopes: toRequestScopes(sel) }),
       });
       if (latest.current !== key) return null;
       setCount(res.count);
@@ -80,6 +81,7 @@ export function MassCommunicationModal({ onClose }: { onClose: () => void }) {
   function openConfirmation() {
     if (!title.trim()) { setError(t('mass_subject_required')); return; }
     if (!message.trim()) { setError(t('mass_message_required')); return; }
+    if (missingSpecificCenter(selection)) { setError(t('mass_specific_centers_required')); return; }
     if (!hasAnyScope(selection)) { setError(t('mass_no_scope')); return; }
     if (!canSend({ selection, count, countFor, title, message })) {
       setError(count === 0 ? t('mass_no_recipients') : t('mass_count_error'));
@@ -97,7 +99,7 @@ export function MassCommunicationModal({ onClose }: { onClose: () => void }) {
       const res = await apiFetch<{ recipients: number }>('/mass-communications', {
         method: 'POST',
         body: JSON.stringify({
-          scopes: selection, title: title.trim(), message: message.trim(), icon,
+          scopes: toRequestScopes(selection), title: title.trim(), message: message.trim(), icon,
           send_key: sendKey.current, expected_recipients: count,
         }),
       });
@@ -119,12 +121,16 @@ export function MassCommunicationModal({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const checkbox = (checked: boolean, onChange: () => void, label: string, testId: string) => (
-    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, cursor: 'pointer' }}>
-      <input type="checkbox" checked={checked} onChange={onChange} data-testid={testId} />
+  const checkbox = (checked: boolean, onChange: () => void, label: string, testId: string, disabled = false) => (
+    <label
+      key={testId}
+      style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.5 : 1 }}
+    >
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={onChange} data-testid={testId} />
       {label}
     </label>
   );
+  const disabled = disabledControls(selection);
 
   const bullets = scopeBullets(selection, centers);
 
@@ -144,15 +150,19 @@ export function MassCommunicationModal({ onClose }: { onClose: () => void }) {
         <p style={{ margin: '0 0 12px', fontSize: 13, color: '#6b7280' }}>{t('mass_hint')}</p>
         <fieldset style={{ border: 'none', padding: 0, margin: '0 0 12px' }}>
           <legend style={formFieldLabelStyle}>{t('mass_recipients')}</legend>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 8 }}>
-            {checkbox(selection.all_members, () => setSelection((s) => ({ ...s, all_members: !s.all_members })), t('mass_all_members'), 'mass-scope-all-members')}
-            {checkbox(selection.all_centers, () => setSelection((s) => ({ ...s, all_centers: !s.all_centers })), t('mass_all_centers'), 'mass-scope-all-centers')}
-            {checkbox(selection.online, () => setSelection((s) => ({ ...s, online: !s.online })), t('mass_online'), 'mass-scope-online')}
-            {centers.map((c) => checkbox(selection.center_ids.includes(c.id), () => setSelection((s) => toggleCenter(s, c.id)), c.name, `mass-scope-center-${c.id}`))}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {checkbox(selection.all_members, () => setSelection(toggleAllMembers), t('mass_all_members'), 'mass-scope-all-members')}
+            {checkbox(selection.all_centers, () => setSelection(toggleAllCenters), t('mass_all_centers'), 'mass-scope-all-centers', disabled.others)}
+            {checkbox(selection.specific_centers, () => setSelection(toggleSpecificCenters), t('mass_specific_centers'), 'mass-scope-specific-centers', disabled.others)}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 8, paddingLeft: 24 }}>
+              {centers.map((c) => checkbox(selection.center_ids.includes(c.id), () => setSelection((s) => toggleCenter(s, c.id)), c.name, `mass-scope-center-${c.id}`, disabled.centers))}
+            </div>
+            {checkbox(selection.online, () => setSelection(toggleOnline), t('mass_online'), 'mass-scope-online', disabled.others)}
           </div>
         </fieldset>
         <p aria-live="polite" data-testid="mass-recipient-count" style={{ margin: '0 0 14px', fontSize: 14, fontWeight: 600 }}>
-          {!hasAnyScope(selection) ? t('mass_no_scope')
+          {missingSpecificCenter(selection) ? t('mass_specific_centers_required')
+            : !hasAnyScope(selection) ? t('mass_no_scope')
             : counting ? t('mass_count_loading')
               : countError ? t('mass_count_error')
                 : count != null ? t('mass_count', { count }) : t('mass_count_loading')}
