@@ -10,13 +10,22 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { PurchaseChannel } from '../domain/purchaseChannel';
 
-interface RequestContext { channel: PurchaseChannel; locale: string | null }
+/**
+ * #3571: who the request acts as, for the Billing Event audit trail written inside a transaction
+ * far from the route (`recordBillingEventAudit()`). `name` is the #1182 actor text, impersonation
+ * included; `source` the audit log's own (`admin` | `employee` | `customer`).
+ */
+export interface RequestActor { userId: string | null; name: string | null; source: string }
+
+interface RequestContext { channel: PurchaseChannel; locale: string | null; actor: RequestActor | null }
 
 const storage = new AsyncLocalStorage<RequestContext>();
 
 /** Runs `fn` (and everything it awaits) as a request of `channel`, in `locale` when known. */
-export function runInRequestChannel<T>(channel: PurchaseChannel, fn: () => T, locale: string | null = null): T {
-  return storage.run({ channel, locale }, fn);
+export function runInRequestChannel<T>(
+  channel: PurchaseChannel, fn: () => T, locale: string | null = null, actor: RequestActor | null = null,
+): T {
+  return storage.run({ channel, locale, actor }, fn);
 }
 
 /** The current request's channel, or null outside an authenticated tenant request. */
@@ -27,4 +36,9 @@ export function currentRequestChannel(): PurchaseChannel | null {
 /** #3288: the current request's locale, or null outside an authenticated tenant request. */
 export function currentRequestLocale(): string | null {
   return storage.getStore()?.locale ?? null;
+}
+
+/** #3571: the current request's actor, or null outside an authenticated tenant request (a job, a webhook). */
+export function currentRequestActor(): RequestActor | null {
+  return storage.getStore()?.actor ?? null;
 }
