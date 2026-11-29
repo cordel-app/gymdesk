@@ -5807,7 +5807,9 @@
     "error_name_required": "Name is required.",
     "error_rate_invalid": "Rate must be a number between 0 and 100.",
     "error_generic": "Something went wrong.",
-    "system_delete_blocked": "System tax rates cannot be deleted."
+    "system_delete_blocked": "System tax rates cannot be deleted.",
+    "default_badge": "Default",
+    "set_default": "Set as default"
   },
   "payments_dashboard": {
     "title": "Payments Dashboard",

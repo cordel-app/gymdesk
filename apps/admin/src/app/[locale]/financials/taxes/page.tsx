@@ -18,7 +18,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { btnSmall, cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
 import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, type ListGridColumn,
-  listCellClasses, listNameBadgeStyle, listScrollerClass,
+  listCellClasses, listNameBadgeAccentStyle, listNameBadgeStyle, listScrollerClass,
 } from '@/components/listChrome';
 import { inlineActionsRowStyle } from '@/components/formChrome';
 
@@ -39,6 +39,7 @@ interface TaxRate {
   description: string | null;
   rate_percent: string;
   is_system: number;
+  is_default: number;
   status: TaxStatus;
   deleted_at: string | null;
   created_at: string;
@@ -284,6 +285,13 @@ export default function TaxesPage() {
     } catch (err: any) { toast(err.message ?? t('error_generic')); }
   }
 
+  async function handleSetDefault(item: TaxRate) {
+    try {
+      await apiFetch(`/taxes/${item.id}/default`, { method: 'POST' });
+      load();
+    } catch (err: any) { toast(err.message ?? t('error_generic')); }
+  }
+
   async function handleDeactivate(item: TaxRate) {
     try {
       await apiFetch(`/taxes/${item.id}/deactivate`, { method: 'POST' });
@@ -359,16 +367,22 @@ export default function TaxesPage() {
 
   function renderRow(item: TaxRate) {
     const isSystem = Boolean(item.is_system);
+    const isDefault = Number(item.is_default) === 1;
     const isExpanded = expanded.has(item.id);
     const isEditing = editingId === item.id;
 
     const menuItems: ContextMenuItem[] = [
       { kind: 'details' as const, label: t('details'), onClick: () => setDetails(item) },
       { kind: 'edit' as const, label: t('edit'), onClick: () => openEdit(item), disabled: !canWrite, title: readOnlyTitle },
-      item.status === 'active'
-        ? { label: t('deactivate'), onClick: () => handleDeactivate(item), disabled: !canWrite, title: readOnlyTitle }
-        : { label: t('activate'), onClick: () => handleActivate(item), disabled: !canWrite, title: readOnlyTitle },
-      ...(!isSystem ? [{ kind: 'delete' as const, label: t('delete'), onClick: () => setDeleting(item), danger: true, disabled: !canWrite, title: readOnlyTitle }] : []),
+      // #3615 — the default is replaced by making another rate the default; it
+      // is never deactivated or deleted (the API refuses both with a 409).
+      ...(!isDefault && item.status === 'active'
+        ? [{ label: t('set_default'), onClick: () => handleSetDefault(item), disabled: !canWrite, title: readOnlyTitle }]
+        : []),
+      ...(isDefault ? [] : [item.status === 'active'
+        ? { label: t('deactivate'), onClick: () => handleDeactivate(item), danger: true, disabled: !canWrite, title: readOnlyTitle }
+        : { label: t('activate'), onClick: () => handleActivate(item), disabled: !canWrite, title: readOnlyTitle }]),
+      ...(!isSystem && !isDefault ? [{ kind: 'delete' as const, label: t('delete'), onClick: () => setDeleting(item), danger: true, disabled: !canWrite, title: readOnlyTitle }] : []),
     ];
 
     return (
@@ -378,6 +392,11 @@ export default function TaxesPage() {
           <div className={CELL_CLASS.name} title={item.name} style={{ minWidth: 0 }}>
             <div style={{ fontWeight: 600, fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {item.name}
+              {isDefault && (
+                <span style={listNameBadgeAccentStyle}>
+                  {t('default_badge')}
+                </span>
+              )}
               {isSystem && (
                 <span style={listNameBadgeStyle}>
                   {t('system_badge')}
@@ -469,7 +488,7 @@ export default function TaxesPage() {
   if (gymLoading || !canRead) return null;
 
   return (
-    <div style={{ padding: '24px 32px', maxWidth: 900 }}>
+    <div style={{ padding: '24px 32px' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
         <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700 }}>{t('title')}</h1>
         <button onClick={openInlineNew} title={readOnlyTitle} style={readOnlyStyle(primaryBtnStyle(), !canWrite)} disabled={!canWrite || inlineNew !== null}>{t('add')}</button>

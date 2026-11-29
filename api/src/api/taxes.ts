@@ -16,6 +16,7 @@ const SELECT = `
     tr.description,
     tr.rate_percent,
     tr.is_system,
+    tr.is_default,
     tr.status,
     tr.deleted_at,
     tr.created_at,
@@ -27,6 +28,21 @@ const SELECT = `
 `;
 
 const VALID_STATUSES = ['active', 'inactive'] as const;
+
+// #3615 — the gym's default rate can only be replaced, never left without one:
+// it cannot be deactivated or deleted while it is the default.
+const DEFAULT_LOCKED = {
+  error: 'default_tax_rate',
+  message: 'The default tax rate cannot be deactivated or deleted. Make another tax rate the default first.',
+};
+
+async function isDefaultRate(gymId: string, id: string): Promise<boolean> {
+  const { rows } = await db.query(
+    'SELECT is_default FROM tax_rates WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
+    [id, gymId],
+  );
+  return rows.length > 0 && Number(rows[0].is_default) === 1;
+}
 
 // ─── GET / ────────────────────────────────────────────────────────────────────
 
@@ -40,7 +56,7 @@ taxesRouter.get('/', async (req, res, next) => {
     const params: unknown[] = [gymId];
     let sql = `${SELECT} WHERE tr.gym_id = ? AND tr.deleted_at IS NULL`;
     if (status) { sql += ' AND tr.status = ?'; params.push(status); }
-    sql += ' ORDER BY tr.is_system DESC, tr.name ASC';
+    sql += ' ORDER BY tr.is_default DESC, tr.is_system DESC, tr.name ASC';
     const { rows } = await db.query(sql, params);
     res.json(rows);
   } catch (err) { next(err); }
@@ -138,10 +154,13 @@ taxesRouter.put('/:id', requireRole('admin'), requireFeatureEnabled('financials.
 
   try {
     const { rows: existing } = await db.query(
-      'SELECT id, is_system FROM tax_rates WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
+      'SELECT id, is_system, is_default FROM tax_rates WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
       [req.params.id, gymId],
     );
     if (existing.length === 0) return res.status(404).json({ error: 'Not found' });
+    if (status === 'inactive' && Number(existing[0].is_default) === 1) {
+      return res.status(409).json(DEFAULT_LOCKED);
+    }
 
     // Determine the impact before persisting anything. A caller must explicitly confirm
     // (confirmImpact: true) once the count is non-zero — this can't be bypassed by only
@@ -208,6 +227,65 @@ taxesRouter.post('/:id/activate', requireRole('admin'), requireFeatureEnabled('f
   } catch (err) { next(err); }
 });
 
+// ─── POST /:id/default — make this rate the gym's one default (#3615) ────────
+//
+// Replaces the previous default in one transaction under the gym's row lock, so
+// the gym never holds zero or two (`tax_rates_one_default` backstops the second).
+// Only an active rate may become the default.
+
+taxesRouter.post('/:id/default', requireRole('admin'), requireFeatureEnabled('financials.taxes'), async (req, res, next) => {
+  const ctx = getTenantContext(req);
+  const { gymId } = ctx;
+  const actor = resolveRequestActor(ctx);
+  try {
+    let previous: { id: number; name: string } | null = null;
+    let target: { id: number; name: string; status: string; is_default: number } | undefined;
+    await db.transaction(async (tx) => {
+      await tx.query('SELECT id FROM gyms WHERE id = ? FOR UPDATE', [gymId]);
+      const { rows } = await tx.query(
+        `SELECT id, name, status, is_default FROM tax_rates
+          WHERE id = ? AND gym_id = ? AND deleted_at IS NULL FOR UPDATE`,
+        [req.params.id, gymId],
+      );
+      target = rows[0];
+      if (!target || target.status !== 'active' || Number(target.is_default) === 1) return;
+      const { rows: prev } = await tx.query(
+        `SELECT id, name FROM tax_rates
+          WHERE gym_id = ? AND is_default = 1 AND deleted_at IS NULL FOR UPDATE`,
+        [gymId],
+      );
+      previous = prev[0] ?? null;
+      await tx.query(
+        `UPDATE tax_rates SET is_default = 0, modified_at = UTC_TIMESTAMP(), modified_by = ?
+          WHERE gym_id = ? AND is_default = 1`,
+        [actor, gymId],
+      );
+      await tx.query(
+        `UPDATE tax_rates SET is_default = 1, modified_at = UTC_TIMESTAMP(), modified_by = ?
+          WHERE id = ? AND gym_id = ?`,
+        [actor, req.params.id, gymId],
+      );
+    });
+    if (!target) return res.status(404).json({ error: 'Not found' });
+    if (target.status !== 'active') {
+      return res.status(409).json({ error: 'tax_rate_inactive', message: 'Only an active tax rate can be the default.' });
+    }
+    const { rows } = await db.query(`${SELECT} WHERE tr.id = ? AND tr.gym_id = ?`, [req.params.id, gymId]);
+    if (Number(target.is_default) !== 1) {
+      const prev = previous as { id: number; name: string } | null;
+      recordAudit(req, {
+        action: 'set_default',
+        entityType: 'tax_rate',
+        entityId: String(req.params.id),
+        entityName: rows[0]?.name,
+        previous: { default_tax_rate: prev?.name ?? null },
+        next: { default_tax_rate: rows[0]?.name },
+      });
+    }
+    res.json(rows[0]);
+  } catch (err) { next(err); }
+});
+
 // ─── POST /:id/deactivate ─────────────────────────────────────────────────────
 
 taxesRouter.post('/:id/deactivate', requireRole('admin'), requireFeatureEnabled('financials.taxes'), async (req, res, next) => {
@@ -215,6 +293,7 @@ taxesRouter.post('/:id/deactivate', requireRole('admin'), requireFeatureEnabled(
   const { gymId } = ctx;
   const actor = resolveRequestActor(ctx);
   try {
+    if (await isDefaultRate(gymId, String(req.params.id))) return res.status(409).json(DEFAULT_LOCKED);
     const { rowCount } = await db.query(
       `UPDATE tax_rates SET status = 'inactive', modified_at = UTC_TIMESTAMP(),
          modified_by = ?
@@ -236,10 +315,11 @@ taxesRouter.delete('/:id', requireRole('admin'), requireFeatureEnabled('financia
   const actor = resolveRequestActor(ctx);
   try {
     const { rows: existing } = await db.query(
-      'SELECT id, is_system, name FROM tax_rates WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
+      'SELECT id, is_system, is_default, name FROM tax_rates WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
       [req.params.id, gymId],
     );
     if (existing.length === 0) return res.status(404).json({ error: 'Not found' });
+    if (Number(existing[0].is_default) === 1) return res.status(409).json(DEFAULT_LOCKED);
     if (existing[0].is_system) return res.status(403).json({ error: 'System tax rates cannot be deleted.' });
 
     await db.query(
