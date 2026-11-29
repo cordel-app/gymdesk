@@ -113,42 +113,93 @@ export function visibleTasks(tasks: HomeTask[]): HomeTask[] {
 /** #1466: members listed under Home's pending-payments summary (most overdue first). */
 export const PENDING_PAYMENT_MEMBER_LIMIT = 10;
 
-export interface OutstandingEventRow {
+/** #3569: the status a listed Billing Event shows. */
+export type PendingPaymentEventStatus = 'pending' | 'overdue' | 'failed';
+
+export interface PendingPaymentEventRow {
+  billing_event_id: number | string;
   member_id: number | string | null;
+  event_type: string;
+  latest_tx_status: string | null;
+  is_scheduled: number | boolean;
+  /** `billing_events.overdue_at IS NOT NULL` (#3566). */
+  overdue: number | boolean;
+  cancelled: number | boolean;
+  billing_date: string | Date | null;
+  created_at: string | Date;
+  attempt_count: number | string | null;
   amount: number | string | null;
-  created_at: Date | string;
+}
+
+export interface PendingPaymentEvent {
+  billing_event_id: number;
+  status: PendingPaymentEventStatus;
+  /** `YYYY-MM-DD`: the event's `billing_date`, else the day it was written. */
+  billing_date: string;
+  attempt_count: number;
+  amount: number;
 }
 
 export interface PendingPaymentGroup {
   member_id: number;
   outstanding_amount: number;
-  oldest_at: string;
+  oldest_due: string;
+  events: PendingPaymentEvent[];
 }
 
 /**
- * One group per member from the outstanding Billing Events `isAwaitingAction()`
- * already selected: a member with several is counted once, their amounts are
- * summed, and the groups are ordered by their oldest outstanding event so the
- * most overdue member leads. Pure; the caller decides what an event is.
+ * #3569: whether a Billing Event needs staff attention on Home's pending
+ * payments card, and how. It decides nothing new: a rejected or expired attempt
+ * is `deriveBillingEventStatus()`'s `failed`, an attempt in flight its
+ * `pending`, an event the billing run marked Overdue (`overdue_at`, #3566) reads
+ * `overdue` while still unresolved (as `ledgerEventStatus()` does), and a
+ * persisted obligation due today or earlier with no attempt is the same "due"
+ * `unpaidMandatoryStatus()` calls `overdue`. A cancelled, paid or waived event,
+ * a non-obligation event and anything due after `today` answer `null`.
  */
-export function groupPendingPaymentMembers(rows: OutstandingEventRow[]): PendingPaymentGroup[] {
-  const byMember = new Map<number, { cents: number; oldest: number }>();
+export function pendingPaymentEventStatus(row: PendingPaymentEventRow, today: string): PendingPaymentEventStatus | null {
+  if (Number(row.cancelled) === 1 || row.cancelled === true) return null;
+  if (isNonObligationEvent(row.event_type) || row.event_type === 'waived_billing') return null;
+  const due = dateOnly(row.billing_date) ?? dateOnly(row.created_at);
+  if (due == null || due > today) return null;
+  const overdue = Number(row.overdue) === 1 || row.overdue === true;
+  if (row.latest_tx_status == null && Number(row.is_scheduled) === 1) return 'overdue';
+  const status = deriveBillingEventStatus(row.event_type, row.latest_tx_status);
+  if (status === 'failed') return overdue ? 'overdue' : 'failed';
+  if (status === 'pending') return 'pending';
+  return null;
+}
+
+/**
+ * One group per member from the events `pendingPaymentEventStatus()` lists: a
+ * member with several is counted once, their amounts are summed, each event is
+ * kept (oldest due first), and the groups are ordered by their oldest due date
+ * so the most overdue member leads. Pure.
+ */
+export function groupPendingPaymentEvents(rows: PendingPaymentEventRow[], today: string): PendingPaymentGroup[] {
+  const byMember = new Map<number, PendingPaymentEvent[]>();
   for (const r of rows) {
     if (r.member_id == null) continue;
+    const status = pendingPaymentEventStatus(r, today);
+    if (!status) continue;
     const id = Number(r.member_id);
-    const at = new Date(r.created_at).getTime();
-    const cents = Math.round(Number(r.amount ?? 0) * 100);
-    const g = byMember.get(id);
-    if (g) { g.cents += cents; g.oldest = Math.min(g.oldest, at); }
-    else byMember.set(id, { cents, oldest: at });
+    const list = byMember.get(id) ?? [];
+    list.push({
+      billing_event_id: Number(r.billing_event_id),
+      status,
+      billing_date: (dateOnly(r.billing_date) ?? dateOnly(r.created_at)) as string,
+      attempt_count: Number(r.attempt_count ?? 0),
+      amount: Math.round(Number(r.amount ?? 0) * 100) / 100,
+    });
+    byMember.set(id, list);
   }
   return [...byMember.entries()]
-    .map(([member_id, g]) => ({
-      member_id,
-      outstanding_amount: g.cents / 100,
-      oldest_at: new Date(g.oldest).toISOString(),
-    }))
-    .sort((a, b) => a.oldest_at.localeCompare(b.oldest_at) || a.member_id - b.member_id);
+    .map(([member_id, events]) => {
+      events.sort((a, b) => a.billing_date.localeCompare(b.billing_date) || a.billing_event_id - b.billing_event_id);
+      const cents = events.reduce((sum, e) => sum + Math.round(e.amount * 100), 0);
+      return { member_id, outstanding_amount: cents / 100, oldest_due: events[0].billing_date, events };
+    })
+    .sort((a, b) => a.oldest_due.localeCompare(b.oldest_due) || a.member_id - b.member_id);
 }
 
 /**

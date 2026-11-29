@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { splitPaymentsTabEvents, splitPastEvents, initialExpandedEventIds, PAYMENTS_TAB_INITIAL_OPEN, isUnresolvedEvent, type PaymentsTabEvent } from '../app/[locale]/members/paymentsTabView';
+import { focusEventIdFromSearch, focusedEventSection, splitPaymentsTabEvents, splitPastEvents, initialExpandedEventIds, PAYMENTS_TAB_INITIAL_OPEN, isUnresolvedEvent, type PaymentsTabEvent } from '../app/[locale]/members/paymentsTabView';
 
 const ev = (id: number | null, status: string, date: string, type?: 'real' | 'virtual'): PaymentsTabEvent => ({
   id, type, status, billing_date: date, created_at: null, amount: '10.00', event_type: 'payment_recorded', plan_name: null,
@@ -68,5 +68,24 @@ describe('Member Payments tab (#2099)', () => {
     it('opens Unresolved and Last, keeps Past closed', () => {
       expect(PAYMENTS_TAB_INITIAL_OPEN).toEqual({ unresolved: true, last: true, past: false });
     });
+  });
+});
+
+describe('focus from a Home link (#3569)', () => {
+  it('reads the event only for the member the URL names', () => {
+    expect(focusEventIdFromSearch('?member=7&tab=payments&billing_event=42', 7)).toBe(42);
+    expect(focusEventIdFromSearch('?member=7&tab=payments&billing_event=42', 8)).toBeNull();
+    expect(focusEventIdFromSearch('?member=7&billing_event=abc', 7)).toBeNull();
+    expect(focusEventIdFromSearch('?member=7', '7')).toBeNull();
+  });
+  it('finds the section that lists the event', () => {
+    const sections = { unresolved: [{ id: 1 }], last: { id: 2 }, rest: [{ id: 3 }] };
+    expect(focusedEventSection(1, sections)).toBe('unresolved');
+    expect(focusedEventSection(2, sections)).toBe('last');
+    expect(focusedEventSection(3, sections)).toBe('past');
+    expect(focusedEventSection(9, sections)).toBeNull();
+  });
+  it('keeps an overdue event among the unresolved ones', () => {
+    expect(isUnresolvedEvent('overdue')).toBe(true);
   });
 });

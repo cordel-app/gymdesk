@@ -136,6 +136,56 @@ describe('GET /dashboard/home — pending payment members (#1466)', () => {
     expect(other.body.pending_payment_members.count).toBe(0);
   });
 
+  it('lists each due pending, overdue or failed event of a member, counted once (#3569)', async () => {
+    const gym = await createTestGym('Home Pending Events');
+    await createTestMembership(gym, 'admin');
+    const { insertId: memberId } = await db.query(
+      'INSERT INTO members (gym_id, name, email) VALUES (?, ?, ?)', [gym, 'Events Member', `ev-${Date.now()}@example.com`],
+    );
+    const setId = await ensureTestProductSet(gym, Number(memberId));
+    const event = async (fields: { type?: string; amount: string; due: string; scheduled?: number; attempts?: number; overdue?: boolean; cancelled?: boolean }) => {
+      const r = await db.query(
+        `INSERT INTO billing_events (gym_id, product_set_id, member_id, event_type, amount, source, billing_date,
+                                     is_scheduled, attempt_count, overdue_at, cancelled_at)
+         VALUES (?, ?, ?, ?, ?, 'system', ${fields.due}, ?, ?, ${fields.overdue ? 'UTC_TIMESTAMP()' : 'NULL'}, ${fields.cancelled ? 'UTC_TIMESTAMP()' : 'NULL'})`,
+        [gym, setId, memberId, fields.type ?? 'recurring_payment', fields.amount, fields.scheduled ?? 0, fields.attempts ?? 0],
+      );
+      return Number(r.insertId);
+    };
+    const attempt = (eventId: number, status: string) => db.query(
+      `INSERT INTO payment_requests (gym_id, member_id, billing_event_id, amount, status, source)
+       VALUES (?, ?, ?, 10, ?, 'billing_run')`,
+      [gym, memberId, eventId, status],
+    );
+    const failed = await event({ amount: '20.00', due: 'DATE_SUB(UTC_DATE(), INTERVAL 5 DAY)', attempts: 2 });
+    await attempt(failed, 'failed');
+    const overdue = await event({ amount: '15.00', due: 'DATE_SUB(UTC_DATE(), INTERVAL 3 DAY)', scheduled: 1, overdue: true });
+    const pending = await event({ amount: '7.50', due: 'UTC_DATE()', attempts: 1 });
+    await attempt(pending, 'pending');
+    // Excluded: a paid one, a cancelled one, a waived one and a future obligation.
+    const paid = await event({ amount: '50.00', due: 'DATE_SUB(UTC_DATE(), INTERVAL 10 DAY)', attempts: 1 });
+    await attempt(paid, 'completed');
+    const cancelled = await event({ amount: '60.00', due: 'DATE_SUB(UTC_DATE(), INTERVAL 2 DAY)', cancelled: true });
+    await attempt(cancelled, 'failed');
+    await event({ type: 'waived_billing', amount: '70.00', due: 'DATE_SUB(UTC_DATE(), INTERVAL 2 DAY)' });
+    await event({ amount: '80.00', due: 'DATE_ADD(UTC_DATE(), INTERVAL 5 DAY)', scheduled: 1 });
+
+    const res = await get(gym);
+    expect(res.status).toBe(200);
+    const section = res.body.pending_payment_members;
+    expect(section.count).toBe(1);
+    expect(section.members).toHaveLength(1);
+    const m = section.members[0];
+    expect(m.member_id).toBe(Number(memberId));
+    expect(m.outstanding_amount).toBe(42.5);
+    expect(m.events.map((e: any) => [e.billing_event_id, e.status, e.attempt_count, e.amount])).toEqual([
+      [failed, 'failed', 2, 20],
+      [overdue, 'overdue', 0, 15],
+      [pending, 'pending', 1, 7.5],
+    ]);
+    expect(m.events[0].billing_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
   it('is absent for a role that cannot read payments', async () => {
     const gym = await createTestGym('Home Pending Role');
     await createTestMembership(gym, 'trainer_performance');

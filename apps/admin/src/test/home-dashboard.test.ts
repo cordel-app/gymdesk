@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { navigationGroups, filterNavGroups } from '@/config/navigationGroups';
-import { nextHalfHour, quickActionHref, startClassHref, editClassHref, canStartClass, taskHref, orderedTasks, memberHref, TASK_ORDER, TASK_ACTION_KEY } from '@/lib/homeDashboard';
+import { nextHalfHour, quickActionHref, startClassHref, editClassHref, canStartClass, taskHref, orderedTasks, memberHref, pendingEventHref, TASK_ORDER, TASK_ACTION_KEY } from '@/lib/homeDashboard';
 
 const LOCALES = ['en', 'es', 'ca'].map((l) => JSON.parse(readFileSync(join(__dirname, '..', '..', 'locales', 'base', `${l}.json`), 'utf-8')));
 
@@ -54,6 +54,9 @@ describe('tasks', () => {
     expect(taskHref('payments_with_issues', 'es')).toBe('/es/payments/billing-events?status=failed');
     expect(taskHref('events_without_space', 'ca')).toBe('/ca/calendar');
     expect(memberHref(7, 'en')).toBe('/en/members?member=7&tab=products_services');
+  });
+  it('opens a pending Billing Event on the member\'s Payments tab (#3569)', () => {
+    expect(pendingEventHref(7, 42, 'es')).toBe('/es/members?member=7&tab=payments&billing_event=42');
   });
 });
 
