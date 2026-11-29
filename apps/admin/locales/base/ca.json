@@ -1356,6 +1356,7 @@
     "doc_link_rectified_by": "Rectificada per {number}",
     "doc_link_replaces": "Substitueix {number}",
     "status_expired_24h": "Caducat (24 h)",
+    "status_overdue": "Vençut",
     "action_pay_now": "Pagar ara",
     "pay_now_title": "Pagar ara",
     "pay_now_confirm": "Pagar {amount}",

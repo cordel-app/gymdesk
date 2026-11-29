@@ -1355,6 +1355,7 @@
     "doc_link_rectified_by": "Rectificada por {number}",
     "doc_link_replaces": "Sustituye {number}",
     "status_expired_24h": "Caducado (24 h)",
+    "status_overdue": "Vencido",
     "action_pay_now": "Pagar ahora",
     "pay_now_title": "Pagar ahora",
     "pay_now_confirm": "Pagar {amount}",

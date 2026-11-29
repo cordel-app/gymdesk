@@ -11,10 +11,10 @@
  * route's guards (#780's once-per-UTC-day rule, the overlap 429) apply and the run
  * writes its row in the history the scheduler's runs write. Nothing here runs a job.
  *
- * `manual: false` is the one job a button must not start: the nightly billing run
- * charges members' stored cards, and starting it before its scheduled time would
- * charge the day's obligations at an hour nobody chose. It stays the scheduler's
- * (or a `workflow_dispatch` an operator starts deliberately).
+ * #3566: every job may be started from the application, the billing run included.
+ * A manual billing run is told so (`MANUAL_RUN_HEADER`) and is then not refused
+ * because a scheduled run already completed that UTC date — the overlap guard and
+ * the per-event duplicate-charge safeguards still apply (`api/billing.ts`).
  */
 import { JOB_RUN_JOBS, type JobRunJob } from './jobRuns';
 
@@ -29,7 +29,7 @@ export interface SystemJob {
 }
 
 export const SYSTEM_JOBS: readonly SystemJob[] = [
-  { job: 'billing_run', path: '/billing/run', secretEnv: 'BILLING_INTERNAL_SECRET', manual: false },
+  { job: 'billing_run', path: '/billing/run', secretEnv: 'BILLING_INTERNAL_SECRET', manual: true },
   { job: 'recurring_bookings', path: '/recurring-bookings/run', secretEnv: 'RECURRING_BOOKINGS_INTERNAL_SECRET', manual: true },
   { job: 'billing_cleanup', path: '/billing/cleanup', secretEnv: 'BILLING_INTERNAL_SECRET', manual: true },
   { job: 'promotion_lifecycle', path: '/promotion-lifecycle/run', secretEnv: 'BILLING_INTERNAL_SECRET', manual: true },
@@ -38,6 +38,14 @@ export const SYSTEM_JOBS: readonly SystemJob[] = [
   { job: 'assignment_lifecycle', path: '/assignment-lifecycle/run', secretEnv: 'BILLING_INTERNAL_SECRET', manual: true },
   { job: 'billing_window_maintenance', path: '/billing/maintain-window', secretEnv: 'BILLING_INTERNAL_SECRET', manual: true },
 ];
+
+/**
+ * #3566: the header the in-process trigger (`callJobRoute()`) sets on a manual start.
+ * It only lifts the once-per-UTC-day rule of the billing run; the route still compares
+ * the secret, and the admin relay does not forward it, so the scheduler cannot send it.
+ */
+export const MANUAL_RUN_HEADER = 'x-job-trigger';
+export const MANUAL_RUN_HEADER_VALUE = 'manual';
 
 export function systemJobOf(job: string): SystemJob | null {
   return SYSTEM_JOBS.find((j) => j.job === job) ?? null;

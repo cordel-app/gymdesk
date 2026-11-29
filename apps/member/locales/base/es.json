@@ -741,7 +741,8 @@
       "scheduled": "Programado",
       "waived": "Condonado",
       "cancelled": "Cancelado",
-      "expired_24h": "Caducado (24 h)"
+      "expired_24h": "Caducado (24 h)",
+      "overdue": "Vencido"
     },
     "prepaid_payment_month": "Prepago de {count, plural, one {# mes} other {# meses}}",
     "prepaid_payment_week": "Prepago de {count, plural, one {# semana} other {# semanas}}",
@@ -784,6 +785,7 @@
       "waived": "Condonado",
       "cancelled": "Cancelado",
       "expired_24h": "Caducado (24 h)",
+      "overdue": "Vencido",
       "refunded": "Reembolsado",
       "partially_refunded": "Reembolsado parcialmente"
     },

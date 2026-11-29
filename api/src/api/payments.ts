@@ -420,7 +420,7 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
       membership_status: string | null;
       latest_tx_status: string | null;
       collected_amount: string | null;
-      event_billing_date: Date | string | null; is_scheduled: number | boolean;
+      event_billing_date: Date | string | null; is_scheduled: number | boolean; overdue: number | boolean;
       from_product_set: number | boolean;
       latest_provider_status: string | null;
       cancelled_at: Date | null;
@@ -447,7 +447,7 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
               COALESCE(mp.name, mpp.name) AS plan_name,
               be.name AS event_name, be.purchase_id,
               be.created_at, be.amount, be.event_type, NULL AS currency,
-              be.billing_date AS event_billing_date, be.is_scheduled,
+              be.billing_date AS event_billing_date, be.is_scheduled, (be.overdue_at IS NOT NULL) AS overdue,
               (be.product_set_id IS NOT NULL) AS from_product_set,
               be.cancelled_at, be.expired_at, be.attempt_count,
               (SELECT pr.payment_method_name FROM payment_requests pr
@@ -545,7 +545,7 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
     const past: BillingEventRow[] = realRows.map((r) => {
       const scheduledEvent = Number(r.is_scheduled) === 1;
       const cancelled = r.cancelled_at != null;
-      const status = ledgerEventStatus(r.event_type, r.latest_tx_status, cancelled, scheduledEvent);
+      const status = ledgerEventStatus(r.event_type, r.latest_tx_status, cancelled, scheduledEvent, Number(r.overdue) === 1);
       const refund = refundsByEvent.get(Number(r.id));
       return {
         id: r.id,
@@ -809,7 +809,8 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
               be.previous_status, be.new_status,
               be.receipt_number, be.receipt_issued_at,
               be.modified_at, be.modified_by,
-              be.cancelled_at, be.cancelled_by, be.expired_at, be.attempt_count, be.is_scheduled,
+              be.cancelled_at, be.cancelled_by, be.expired_at, be.attempt_count,
+              be.is_scheduled, (be.overdue_at IS NOT NULL) AS overdue,
               (SELECT pr.payment_method_name FROM payment_requests pr
                 WHERE pr.billing_event_id = be.id AND pr.payment_method_name IS NOT NULL
                 ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS payment_method_name,
@@ -893,7 +894,12 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
       purchase_id: ev.purchase_id != null ? Number(ev.purchase_id) : null,
       amount: ev.amount,
       currency: 'EUR',
-      status: displayBillingEventStatus(ledgerStatus, refund?.refund_state, ev.expired_at != null),
+      // #3566: an event the billing run marked Overdue reads so while it is unresolved.
+      status: displayBillingEventStatus(
+        Number(ev.overdue) === 1
+          ? ledgerEventStatus(ev.event_type, ev.latest_tx_status, ev.cancelled_at != null, Number(ev.is_scheduled) === 1, true)
+          : ledgerStatus,
+        refund?.refund_state, ev.expired_at != null),
       payment_status: ev.latest_provider_status ?? null,
       normalized_payment_status: normalizePaymentStatus(ev.latest_provider_status),
       payment_method_name: ev.payment_method_name ?? null,

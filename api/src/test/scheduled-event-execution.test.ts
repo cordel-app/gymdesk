@@ -113,6 +113,93 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
     expect(await attempts(eventId)).toEqual([expect.objectContaining({ method: 'provider', status: 'completed' })]);
   });
 
+  describe('#3566: a due event whose payer is not on Automated is marked Overdue', () => {
+    async function overdueRow(id: number) {
+      const { rows } = await db.query<any>(
+        `SELECT be.overdue_at, be.is_scheduled, be.event_type,
+                (SELECT pr.status FROM payment_requests pr WHERE pr.billing_event_id = be.id ORDER BY pr.id DESC LIMIT 1) AS tx_status,
+                (SELECT pr.provider_status FROM payment_requests pr WHERE pr.billing_event_id = be.id ORDER BY pr.id DESC LIMIT 1) AS provider_status
+           FROM billing_events be WHERE be.id = ?`, [id]);
+      return rows[0];
+    }
+
+    it.each(['cash', 'card', 'members_app'])('a scheduled event of a %s payer: Overdue, no transaction, payment status null', async (method) => {
+      const { eventId, memberId } = await setup({ date: YESTERDAY });
+      await db.query('UPDATE members SET default_payment_method = ? WHERE id = ?', [method, memberId]);
+      const s = await executeDueScheduledEvents({ today: TODAY });
+      expect(s.overdue).toBeGreaterThanOrEqual(1);
+      expect(provider.calls.length).toBe(0);
+      expect(await attempts(eventId)).toEqual([]);
+      const row = await overdueRow(eventId);
+      expect(row.overdue_at).not.toBeNull();
+      expect(Number(row.is_scheduled)).toBe(1);
+      expect(row.tx_status).toBeNull();
+      expect(row.provider_status).toBeNull();
+      // A second run keeps it Overdue and writes nothing either.
+      await executeDueScheduledEvents({ today: TODAY });
+      expect(await attempts(eventId)).toEqual([]);
+    });
+
+    it('a failed event of a non-Automated payer becomes Overdue with no new attempt', async () => {
+      provider.next = { success: false, providerRef: 'ref', providerStatus: 'FAILED', errorCode: 'E' };
+      const { eventId, memberId } = await setup({ date: YESTERDAY });
+      await executeDueScheduledEvents({ today: TODAY });
+      await db.query("UPDATE payment_requests SET created_at = DATE_SUB(created_at, INTERVAL 1 DAY) WHERE billing_event_id = ?", [eventId]);
+      expect((await event(eventId)).event_type).toBe('failed_billing');
+      await db.query("UPDATE members SET default_payment_method = 'cash' WHERE id = ?", [memberId]);
+      provider.calls = [];
+      await executeDueScheduledEvents({ today: TODAY });
+      expect(provider.calls.length).toBe(0);
+      expect((await attempts(eventId)).length).toBe(1);
+      expect((await overdueRow(eventId)).overdue_at).not.toBeNull();
+    });
+
+    it('an Overdue event whose payer moves back to Automated is charged and leaves Overdue', async () => {
+      const { eventId, memberId } = await setup({ date: YESTERDAY });
+      await db.query("UPDATE members SET default_payment_method = 'cash' WHERE id = ?", [memberId]);
+      await executeDueScheduledEvents({ today: TODAY });
+      expect((await overdueRow(eventId)).overdue_at).not.toBeNull();
+      await db.query('UPDATE members SET default_payment_method = NULL WHERE id = ?', [memberId]);
+      await executeDueScheduledEvents({ today: TODAY });
+      expect(await attempts(eventId)).toEqual([expect.objectContaining({ method: 'provider', status: 'completed' })]);
+      expect((await overdueRow(eventId)).overdue_at).toBeNull();
+    });
+
+    it('leaves a future event alone', async () => {
+      const tomorrow = (() => { const d = new Date(); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); })();
+      const { eventId, memberId } = await setup({ date: tomorrow });
+      await db.query("UPDATE members SET default_payment_method = 'cash' WHERE id = ?", [memberId]);
+      await executeDueScheduledEvents({ today: TODAY });
+      expect((await overdueRow(eventId)).overdue_at).toBeNull();
+    });
+
+    it('leaves an event with a pending attempt alone (not eligible, never marked or charged)', async () => {
+      const { eventId, memberId } = await setup({ date: YESTERDAY });
+      await db.query(
+        `INSERT INTO payment_requests (gym_id, member_id, amount, currency, billing_event_id, status, provider, provider_order, source, attempt, method, created_at)
+         VALUES (?, ?, 25, 'EUR', ?, 'pending', 'monei', UUID(), 'admin', 1, 'provider', DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 DAY))`,
+        [gymId, memberId, eventId]);
+      await db.query('UPDATE billing_events SET is_scheduled = 0 WHERE id = ?', [eventId]);
+      await db.query("UPDATE billing_events SET event_type = 'failed_billing' WHERE id = ?", [eventId]);
+      for (const method of ['cash', null]) {
+        await db.query('UPDATE members SET default_payment_method = ? WHERE id = ?', [method, memberId]);
+        await executeDueScheduledEvents({ today: TODAY });
+        expect(provider.calls.length).toBe(0);
+        expect((await attempts(eventId)).length).toBe(1);
+        expect((await overdueRow(eventId)).overdue_at).toBeNull();
+      }
+    });
+
+    it('leaves a cancelled event alone', async () => {
+      const { eventId, memberId } = await setup({ date: YESTERDAY });
+      await db.query("UPDATE members SET default_payment_method = 'cash' WHERE id = ?", [memberId]);
+      await db.query('UPDATE billing_events SET cancelled_at = UTC_TIMESTAMP() WHERE id = ?', [eventId]);
+      await executeDueScheduledEvents({ today: TODAY });
+      expect((await overdueRow(eventId)).overdue_at).toBeNull();
+      expect(await attempts(eventId)).toEqual([]);
+    });
+  });
+
   it('keeps a PENDING_PROCESSING outcome unresolved, never a failure, and refuses to charge it again', async () => {
     provider.next = { success: false, providerRef: 'ref', providerStatus: 'PENDING_PROCESSING' };
     const { eventId } = await setup();

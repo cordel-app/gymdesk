@@ -77,6 +77,8 @@ export function hasMorePurchases(shownCount: number, total: number): boolean {
 const PURCHASE_STATUSES = new Set(['in_cart', 'pending_payment', 'completed', 'cancelled']);
 const EVENT_STATUSES = new Set([
   'paid', 'failed', 'pending', 'scheduled', 'waived', 'cancelled', 'expired_24h', 'refunded', 'partially_refunded',
+  // #3566: a due obligation the billing run marked Overdue.
+  'overdue',
 ]);
 const PAYMENT_STATUSES = new Set([
   'completed', 'pending', 'failed', 'expired', 'canceled', 'refunded', 'partially_refunded',

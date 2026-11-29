@@ -50,6 +50,8 @@ interface PayNowContext {
   amount: string | null;
   charge_type_id: number | null;
   is_scheduled: number;
+  /** #3566: `billing_events.overdue_at` is set. */
+  overdue: number;
   cancelled: number;
   expired: number;
   latest_tx_status: string | null;
@@ -63,7 +65,7 @@ async function loadContext(exec: Pick<Tx, 'query'>, gymId: string, billingEventI
   const { rows } = await exec.query<PayNowContext>(
     `SELECT be.id, be.gym_id, be.member_id, ${eventAssignmentSql()} AS user_membership_id,
             be.product_set_id, ps.status AS set_status, be.event_type, be.amount, be.charge_type_id,
-            be.is_scheduled, (be.cancelled_at IS NOT NULL) AS cancelled, (be.expired_at IS NOT NULL) AS expired,
+            be.is_scheduled, (be.overdue_at IS NOT NULL) AS overdue, (be.cancelled_at IS NOT NULL) AS cancelled, (be.expired_at IS NOT NULL) AS expired,
             (SELECT pr.status FROM payment_requests pr WHERE pr.billing_event_id = be.id
               ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx_status,
             (SELECT COUNT(*) FROM payment_requests pr
@@ -83,7 +85,8 @@ async function loadContext(exec: Pick<Tx, 'query'>, gymId: string, billingEventI
 }
 
 function statusOf(ev: PayNowContext): BillingEventStatus | null {
-  return ledgerEventStatus(ev.event_type, ev.latest_tx_status, Number(ev.cancelled) === 1, Number(ev.is_scheduled) === 1);
+  return ledgerEventStatus(ev.event_type, ev.latest_tx_status, Number(ev.cancelled) === 1, Number(ev.is_scheduled) === 1,
+    Number(ev.overdue) === 1);
 }
 
 /** The eligibility a read reports, from a row the reader already holds. */

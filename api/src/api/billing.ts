@@ -14,6 +14,7 @@ import { expirePendingPayments } from './product-set-cancellation';
 import { reconcileAbandonedRequests } from './payment-settlement';
 import { reconcilePendingProviderRefunds } from './billing-event-refunds';
 import { maintainBillingWindow } from './billing-window-maintenance';
+import { MANUAL_RUN_HEADER, MANUAL_RUN_HEADER_VALUE } from '../domain/systemJobs';
 
 // The date arithmetic itself lives in `domain/billingDate.ts` since #635
 // stage 11 (see that module for why), and is re-exported here so every caller
@@ -86,7 +87,10 @@ billingRouter.post('/run', async (req: Request, res: Response) => {
   // run from locking the rest of the day.
   let claim: ClaimResult;
   try {
-    claim = await claimRun(BILLING_RUN_LOG);
+    // #3566: a run started from Cordel → Jobs is not refused because the
+    // scheduled run already completed today; overlap is still refused.
+    const manual = req.headers[MANUAL_RUN_HEADER] === MANUAL_RUN_HEADER_VALUE;
+    claim = await claimRun(BILLING_RUN_LOG, new Date(), { allowAfterCompleted: manual });
   } catch (err) {
     req.log.error({ err: (err as Error).message }, 'billing/run: could not claim the run log');
     return res.status(500).json({ error: 'Internal server error' });
@@ -177,6 +181,7 @@ billingRouter.post('/run', async (req: Request, res: Response) => {
     );
     res.json({
       processed, succeeded, failed, waived, paused,
+      overdue: s.overdue,
       receipts_issued: receiptsIssued,
       invoices_issued: invoices.issued,
       invoices_failed: invoices.failed,
