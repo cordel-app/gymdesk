@@ -519,6 +519,7 @@
     "add_product_error_purchase_pending": "Este producto ya tiene un pago en curso.",
     "add_product_error_duplicate_submission": "Este producto se acaba de añadir. Espera un momento antes de añadirlo de nuevo.",
     "add_product_error_in_flight": "El carrito de este miembro está pendiente de pago: no se pueden añadir ni quitar productos ni planes de membresía hasta que el pago se complete o se cancele.",
+    "add_product_error_one_per_member": "Este miembro ya tiene este producto, y solo se puede asignar una vez por miembro.",
     "purchase_col_assigned_to": "Asignado a",
     "add_product_assigned_to": "Asignado a",
     "add_product_assigned_to_help": "El miembro de la familia para quien es este producto.",

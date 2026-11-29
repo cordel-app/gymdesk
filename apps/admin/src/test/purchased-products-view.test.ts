@@ -81,6 +81,9 @@ describe('assigned family member (#2609)', () => {
     expect(purchaseErrorKey('assignee_not_in_family')).toBe('assignee_not_in_family');
     expect(purchaseErrorKey('assignee_not_allowed')).toBe('assignee_not_allowed');
     expect(purchaseErrorKey('assignee_invalid')).toBe('assignee_invalid');
+    // #3637: a One per Member Product the member already holds says so.
+    expect(purchaseErrorKey('one_per_member')).toBe('one_per_member');
+    expect(purchaseErrorKey('something_unknown')).toBeNull();
   });
 });
 
