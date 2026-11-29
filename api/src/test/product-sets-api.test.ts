@@ -190,7 +190,8 @@ describe('/product-sets — Save & Pay to Active (#1325 PR 2d)', () => {
        VALUES (?, ?, 'service', 'month', 'active', 'public', 0, 'EUR', '5.00', 'inclusive')`, [gymId, `PP-Towel-${uniq()}`]);
     const add = await auth(request.post(`/members/${memberId}/product-purchases`)).send({ product_id: productId });
     expect(add.status).toBe(409);
-    expect(add.body.error).toBe('in_flight');
+    // #3355's guard answers first on the staff Product add: the purchase awaiting payment.
+    expect(add.body.code).toBe('purchase_pending_payment');
 
     const otherPlan = await plan(10);
     const addPlan = await auth(request.post('/product-sets')).send({ member_id: memberId, membership_plan_id: otherPlan, starts_at: TODAY });
