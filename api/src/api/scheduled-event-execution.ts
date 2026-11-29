@@ -2,6 +2,7 @@ import { isRunningAssignmentStatus } from '../domain/assignmentStatus';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
 import { assignmentOfAnchorSql, productSetAssignmentSql } from '../domain/planAssignments';
 import { recordPaymentAttempt } from './payment-attempt';
+import { billingAuditState, recordPaymentOutcomeAudit } from './billing-event-audit';
 import crypto from 'crypto';
 import { db, Tx } from '../infra/db';
 import { getPaymentProvider } from '../payments';
@@ -226,7 +227,7 @@ export async function executeDueScheduledEvents(opts: {
           [event.gym_id, event.member_id, event.payer_member_id, feeTypeId, event.id, orderId, nextAttempt, SYSTEM_ACTOR],
         );
         attemptId = insertId;
-        await recordPaymentAttempt(tx, insertId);
+        await recordPaymentAttempt(tx, insertId, 'billing_run');
         await tx.query(
           `UPDATE billing_events SET is_scheduled = 0, event_type = 'waived_billing', payer_member_id = ?, overdue_at = NULL,
                 modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`, [event.payer_member_id, SYSTEM_ACTOR, event.id]);
@@ -245,7 +246,7 @@ export async function executeDueScheduledEvents(opts: {
         [event.gym_id, event.member_id, event.payer_member_id, amount, feeTypeId, event.id, event.provider ?? 'monei', orderId, nextAttempt, SYSTEM_ACTOR],
       );
       attemptId = insertId;
-      await recordPaymentAttempt(tx, insertId);
+      await recordPaymentAttempt(tx, insertId, 'billing_run');
       // The event leaves "scheduled" the moment an attempt exists; its status is
       // now its latest attempt's. The type is settled below.
       await tx.query(
@@ -277,6 +278,7 @@ export async function executeDueScheduledEvents(opts: {
       const internal = settled ? 'completed' : cls === 'in_flight' ? 'pending' : 'failed';
 
       await db.transaction(async (tx) => {
+        const before = await billingAuditState(tx, attemptId);
         await tx.query(
           `UPDATE payment_requests
               SET status = ?, provider_ref = ?, provider_status = ?, failure_code = ?, failure_message = ?,
@@ -294,6 +296,8 @@ export async function executeDueScheduledEvents(opts: {
               modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`, [SYSTEM_ACTOR, event.id]);
           if (await pauseAfterFailedDays(tx, event)) summary.paused += 1;
         }
+        // #3571: the provider's answer, audited with the write it caused.
+        await recordPaymentOutcomeAudit(tx, attemptId, before, 'billing_run');
       });
       outcome = internal === 'completed' ? 'succeeded' : internal === 'failed' ? 'failed' : 'unknown';
     } catch (err) {

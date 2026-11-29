@@ -26,7 +26,7 @@ function firstIp(req: Request): string | null {
   return fwd || req.ip || null;
 }
 
-function sourceForRole(role: string | undefined): string {
+export function sourceForRole(role: string | undefined): string {
   if (role === 'admin') return 'admin';
   if (role === 'member') return 'customer';
   return 'employee';
