@@ -39,6 +39,7 @@ import type { MealImageFields } from '@/lib/mealThumbnail';
 import { isCardNavigationClick } from '@/lib/homeNutritionSummary';
 import { mealsCompletionStatus, mealsStatusKey, mealsStatusTone, type MealLog } from '@/lib/homeMealsStatus';
 import { deviceToday } from '@/lib/trainingWeek';
+import { showsTodaysNutritionPlanHome } from '@/lib/membersAppFeatures';
 
 interface UpcomingBooking {
   id: number;
@@ -111,7 +112,7 @@ export default function HomePage() {
   const gymFormat = useGymFormatSettings();
   const hasProductsImage = useSectionImageUrl('membership') !== null;
   const { apiFetch } = useApiClient();
-  const { isLinked, loading: appLoading, member, isSuperadmin } = useApp();
+  const { isLinked, loading: appLoading, member, isSuperadmin, theme } = useApp();
   const { isImpersonating } = useImpersonation();
   const { flags: featureFlags } = useFeatureFlags();
   // Superadmins bypass member_web.* flags only in their native capacity — while
@@ -436,7 +437,8 @@ export default function HomePage() {
           " + " line and no food thumbnails; goals and restrictions follow with
           circular thumbnails. A thumbnail opens the item's existing image dialog,
           and anywhere else on the panel opens My Nutrition. */}
-      {!loading && todayMeals.length > 0 && (
+      {/* #3565 — shown only when the gym's theme turns it on (off by default). */}
+      {!loading && showsTodaysNutritionPlanHome(theme?.tokens) && todayMeals.length > 0 && (
         <section style={styles.section}>
           <h2 style={styles.h2}>{t('home.nutrition_today')}</h2>
           <div

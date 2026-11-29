@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import {
@@ -35,6 +35,7 @@ import { WorkoutTemplateTree, WtHierarchy, TemplateDropTarget } from './WorkoutT
 import { ImportWorkoutTemplatesModal, type ImportTemplatesResult } from './ImportWorkoutTemplatesModal';
 import { cascadeResultParts } from './cascadeImportPreview';
 import { WorkoutTemplateCard } from './WorkoutTemplateCard';
+import { useInlineNewTemplate } from './InlineNewTemplateRow';
 import { canResyncWithSystem, templateSource, toNumBlocks } from './workoutTemplateList';
 import {
   CELL_CLASS, LIST_COLUMNS, LIST_COLUMN_GAP, LIST_GRID_COLUMNS, LIST_MIN_WIDTH, ROW_PADDING_X,
@@ -78,13 +79,6 @@ interface ListResponse {
 interface CreatedByOption { name: string }
 
 const STATUSES = ['active', 'inactive'] as const;
-
-type InlineNew = {
-  name: string;
-  description: string;
-  saving: boolean;
-  error: string | null;
-};
 
 type EditForm = {
   name: string;
@@ -131,8 +125,6 @@ export default function WorkoutTemplatesPage() {
   const [editError, setEditError] = useState<string | null>(null);
 
   // Inline new row
-  const [inlineNew, setInlineNew] = useState<InlineNew | null>(null);
-  const newNameRef = useRef<HTMLInputElement>(null);
 
   // Details modal
   const [details, setDetails] = useState<WorkoutTemplate | null>(null);
@@ -174,6 +166,12 @@ export default function WorkoutTemplatesPage() {
   }, [activeGymId, statusFilter, nameQuery, createdByFilter]);
 
   useEffect(() => { if (!gymLoading) load(); }, [gymLoading, load]);
+
+  // #3567: the inline create row is shared with Cordel's Base list.
+  const inlineNew = useInlineNewTemplate({
+    create: (payload) => apiFetch<WorkoutTemplate>('/workout-templates', { method: 'POST', body: JSON.stringify(payload) }),
+    onCreated: load,
+  });
 
   useEffect(() => {
     if (!activeGymId || gymLoading) return;
@@ -221,29 +219,7 @@ export default function WorkoutTemplatesPage() {
   function openInlineNew() {
     // The inline form and the block tree live in the List view.
     if (viewMode !== 'list') setViewMode('list');
-    setInlineNew({ name: '', description: '', saving: false, error: null });
-    setTimeout(() => newNameRef.current?.focus(), 50);
-  }
-
-  function cancelInlineNew() { setInlineNew(null); }
-
-  async function saveInlineNew() {
-    if (!inlineNew) return;
-    if (!inlineNew.name.trim()) {
-      setInlineNew({ ...inlineNew, error: t('error_required') });
-      return;
-    }
-    setInlineNew({ ...inlineNew, saving: true, error: null });
-    try {
-      await apiFetch<WorkoutTemplate>('/workout-templates', {
-        method: 'POST',
-        body: JSON.stringify({ name: inlineNew.name.trim(), description: inlineNew.description.trim() || null }),
-      });
-      setInlineNew(null);
-      load();
-    } catch (err: any) {
-      setInlineNew({ ...inlineNew, saving: false, error: err.message ?? t('error_generic') });
-    }
+    inlineNew.openRow();
   }
 
   // ─── Edit (General section) ───────────────────────────────────────────────
@@ -493,44 +469,6 @@ export default function WorkoutTemplatesPage() {
     return formatGymDate(iso, gymFmt);
   }
 
-  function renderInlineNewRow() {
-    if (!inlineNew) return null;
-    return (
-      <div style={cardStyle}>
-        <div style={{ padding: '16px 20px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
-            <div>
-              <label style={formFieldLabelStyle}>{t('label_name')} *</label>
-              <input
-                ref={newNameRef}
-                value={inlineNew.name}
-                onChange={(e) => setInlineNew({ ...inlineNew, name: e.target.value })}
-                onKeyDown={(e) => { if (e.key === 'Enter') saveInlineNew(); if (e.key === 'Escape') cancelInlineNew(); }}
-                style={formControlStyle}
-              />
-            </div>
-            <div>
-              <label style={formFieldLabelStyle}>{t('label_description')}</label>
-              <input
-                value={inlineNew.description}
-                onChange={(e) => setInlineNew({ ...inlineNew, description: e.target.value })}
-                onKeyDown={(e) => { if (e.key === 'Enter') saveInlineNew(); if (e.key === 'Escape') cancelInlineNew(); }}
-                style={formControlStyle}
-              />
-            </div>
-          </div>
-          {inlineNew.error && <p style={formErrorStyle}>{inlineNew.error}</p>}
-          <div style={inlineActionsRowStyle}>
-            <button onClick={cancelInlineNew} style={secondaryBtnSmall}>{t('cancel')}</button>
-            <button onClick={saveInlineNew} disabled={inlineNew.saving} style={primaryBtnSmall()}>
-              {inlineNew.saving ? t('saving') : t('save_changes')}
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   function renderRow(wt: WorkoutTemplate) {
     const isExpanded = expanded.has(wt.id);
     const isEditing = editingId === wt.id;
@@ -666,7 +604,7 @@ export default function WorkoutTemplatesPage() {
           <button onClick={() => setImportOpen(true)} title={readOnlyTitle} style={readOnlyStyle(primaryBtnStyle(), !canWrite)} disabled={!canWrite}>
             {t('import_system_templates')}
           </button>
-          <button onClick={openInlineNew} title={readOnlyTitle} style={readOnlyStyle(primaryBtnStyle(), !canWrite)} disabled={!canWrite || inlineNew !== null}>{t('add')}</button>
+          <button onClick={openInlineNew} title={readOnlyTitle} style={readOnlyStyle(primaryBtnStyle(), !canWrite)} disabled={!canWrite || inlineNew.open}>{t('add')}</button>
         </div>
       </div>
 
@@ -704,9 +642,9 @@ export default function WorkoutTemplatesPage() {
 
       {loading ? (
         <p style={{ color: '#888' }}>{t('loading')}</p>
-      ) : rows.length === 0 && !inlineNew ? (
+      ) : rows.length === 0 && !inlineNew.open ? (
         <p style={{ color: '#888' }}>{t('empty')}</p>
-      ) : viewMode === 'cards' && inlineNew === null ? (
+      ) : viewMode === 'cards' && !inlineNew.open ? (
         <CardGrid>
           {rows.map((wt) => (
             <WorkoutTemplateCard key={wt.id} template={wt} menuItems={templateMenuItems(wt)} />
@@ -729,7 +667,7 @@ export default function WorkoutTemplatesPage() {
               </div>
 
               {/* Inline new row */}
-              {renderInlineNewRow()}
+              {inlineNew.row}
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {rows.map(renderRow)}

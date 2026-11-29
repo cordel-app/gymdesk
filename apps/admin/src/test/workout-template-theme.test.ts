@@ -61,6 +61,7 @@ const chromeSrc = read(WORKOUT_CHROME);
 const treeSrc = read(TEMPLATE_TREE);
 const builderSrc = read(BLOCK_BUILDER);
 const pageSrc = read(TEMPLATES_PAGE);
+const inlineRowSrc = read(join(APP, 'workout-templates', 'InlineNewTemplateRow.tsx'));
 const baseSrc = read(BASE_PAGE);
 
 /** The lilacs the editor used to spell, none of which any Theme setting reaches. */
@@ -215,8 +216,10 @@ describe('The Workout Templates page\'s own form is formChrome (#1031)', () => {
     // action, Cancel stays the neutral one. `btnStyle()` was neither — its
     // default is `--brand`, the *sidebar's* colour (#912/#954).
     expect(pageSrc).toContain('readOnlyStyle(primaryBtnStyle(), !canWrite)');
-    expect(pageSrc.match(/primaryBtnSmall\(\)/g) ?? []).toHaveLength(2);
-    expect(pageSrc.match(/style=\{secondaryBtnSmall\}/g) ?? []).toHaveLength(2);
+    // #3567: the create row's Save/Cancel pair lives in the shared inline row.
+    const formSrc = pageSrc + inlineRowSrc;
+    expect(formSrc.match(/primaryBtnSmall\(\)/g) ?? []).toHaveLength(2);
+    expect(formSrc.match(/style=\{secondaryBtnSmall\}/g) ?? []).toHaveLength(2);
     expect(pageSrc).not.toContain("btnSmall('#888')");
     expect(pageSrc).not.toContain('btnStyle()');
     expect(primaryBtnStyle().background).toBe(primaryBtnSmall().background);
@@ -242,7 +245,7 @@ describe('The Workout Templates page\'s own form is formChrome (#1031)', () => {
     // A styling ticket: the same endpoints, the same guards, the same tree.
     expect(pageSrc).toContain('/workout-templates');
     expect(pageSrc).toContain('disabled={editSaving}');
-    expect(pageSrc).toContain('disabled={!canWrite || inlineNew !== null}');
+    expect(pageSrc).toContain('disabled={!canWrite || inlineNew.open}');
     expect(pageSrc.match(/<WorkoutTemplateTree/g) ?? []).toHaveLength(2);
     for (const endpoint of [
       '/blocks', '/exercises?status=active',

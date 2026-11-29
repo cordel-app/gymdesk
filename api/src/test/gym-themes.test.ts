@@ -154,6 +154,53 @@ describe('Semantic color tokens (#489)', () => {
   });
 });
 
+// ─── Members App feature toggles (#3565) ─────────────────────────────────────
+
+describe('Members App feature toggles (#3565)', () => {
+  it('stores no toggle on a theme that never set one (off by default)', async () => {
+    const res = await request
+      .put(`/system/themes/${customThemeId}`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({ tokens: defaultTokensFixture() });
+    expect(res.status).toBe(200);
+    expect(res.body.tokens.membersAppFeatures).toBeUndefined();
+  });
+
+  it('persists Show Today\'s Nutrition Plan in home when saved on, and drops it when saved off', async () => {
+    const on = await request
+      .put(`/system/themes/${customThemeId}`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({ tokens: { ...defaultTokensFixture(), membersAppFeatures: { showTodaysNutritionPlanHome: true } } });
+    expect(on.status).toBe(200);
+    expect(on.body.tokens.membersAppFeatures).toEqual({ showTodaysNutritionPlanHome: true });
+    const { rows } = await db.query<{ tokens: any }>('SELECT tokens FROM themes WHERE id = ?', [customThemeId]);
+    const persisted = typeof rows[0].tokens === 'string' ? JSON.parse(rows[0].tokens) : rows[0].tokens;
+    expect(persisted.membersAppFeatures.showTodaysNutritionPlanHome).toBe(true);
+
+    // The editor removes the key when unchecked, so the saved tokens carry no map.
+    const off = await request
+      .put(`/system/themes/${customThemeId}`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({ tokens: defaultTokensFixture() });
+    expect(off.status).toBe(200);
+    expect(off.body.tokens.membersAppFeatures).toBeUndefined();
+  });
+
+  it('rejects an unknown toggle or a non-boolean value', async () => {
+    for (const membersAppFeatures of [{ showEverything: true }, { showTodaysNutritionPlanHome: 'yes' }, ['x']]) {
+      const res = await request
+        .put(`/system/themes/${customThemeId}`)
+        .set('Authorization', TEST_AUTH_HEADER)
+        .set('x-gym-id', gymId)
+        .send({ tokens: { ...defaultTokensFixture(), membersAppFeatures } });
+      expect(res.status).toBe(400);
+    }
+  });
+});
+
 // ─── Members App settings (#833) ─────────────────────────────────────────────
 
 describe('Members App settings (#833)', () => {
