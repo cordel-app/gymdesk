@@ -205,12 +205,16 @@ async function loadPendingPaymentMembers(gymId: string, outstanding: Outstanding
 
 /**
  * #3186: "Members without mandatory product" — a Member whose running Membership
- * Plan carries a Mandatory recurring Product (a `plan_periodical_snapshots` line
- * of the assignment's current plan snapshot with `mandatory = 1`, #1184) whose
- * required payment is not made. Read only from what billing already persisted:
- * a Billing Event of a Product Set that links the assignment, with a priced line
- * for that Product, judged by `unpaidMandatoryStatus()`. Nothing is inferred
- * from the Product definition, and nothing is written.
+ * Plan carries a recurring Product (a `plan_periodical_snapshots` line of the
+ * assignment's current plan snapshot) that is Mandatory **in the catalogue**
+ * (`products.mandatory`, #832) and whose required payment is not made. Since
+ * #3568 the Product's own flag is the only test: the plan line's Mandatory
+ * Yes/No (#1184) and anything a Promotion says about the Product play no part,
+ * so an optional Product (Locker Rental) is never listed because a plan or a
+ * Promotion requires it. The payment is read only from what billing already
+ * persisted: a Billing Event of a Product Set that links the assignment, with a
+ * priced line for that Product, judged by `unpaidMandatoryStatus()`. Nothing is
+ * written.
  *
  * Who is listed: the line's own member for an Individual line split per member
  * (#2609), else the plan's beneficiaries, else the owner. One row per Member,
@@ -229,7 +233,8 @@ async function loadUnpaidMandatoryProducts(gymId: string) {
               ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx_status
        FROM plan_snapshots pa
        JOIN membership_plans mp ON mp.id = pa.membership_plan_id
-       JOIN plan_periodical_snapshots pps ON pps.plan_snapshot_id = pa.id AND pps.mandatory = 1
+       JOIN plan_periodical_snapshots pps ON pps.plan_snapshot_id = pa.id
+       JOIN products prod ON prod.id = pps.product_id AND prod.gym_id = pa.gym_id AND prod.mandatory = 1
        JOIN billing_events be ON be.gym_id = pa.gym_id AND be.cancelled_at IS NULL
         AND (be.is_scheduled = 0 OR be.billing_date <= UTC_DATE())
         AND EXISTS (SELECT 1 FROM product_set_plan_snapshots bj

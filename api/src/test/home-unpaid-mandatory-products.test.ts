@@ -1,4 +1,5 @@
 // #3186: Home's "Members without mandatory product" section.
+// #3568: only the Product's own `products.mandatory` flag decides inclusion.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
 import {
@@ -15,15 +16,21 @@ let gymB: string;
 let planId: number;
 let lockerId: number;
 let towelId: number;
+let insuranceId: number;
 
-async function product(name: string): Promise<number> {
+async function product(name: string, mandatory: 0 | 1): Promise<number> {
   const r = await db.query(
-    `INSERT INTO products (gym_id, name, type, amount, currency, billing_frequency, status, is_system)
-     VALUES (?, ?, 'service', '10.00', 'EUR', 'month', 'active', 0)`, [gym, name]);
+    `INSERT INTO products (gym_id, name, type, amount, currency, billing_frequency, status, is_system, mandatory)
+     VALUES (?, ?, 'service', '10.00', 'EUR', 'month', 'active', 0, ?)`, [gym, name, mandatory]);
   return Number(r.insertId);
 }
 
-/** A member holding the plan, with Locker (mandatory) and Towel (optional) as recurring lines. */
+/**
+ * A member holding the plan, with three recurring lines:
+ * - Locker: Product NOT mandatory, but the plan line says Mandatory and a Promotion requires it.
+ * - Towel: Product NOT mandatory, plan line optional.
+ * - Insurance: Product mandatory, plan line optional.
+ */
 async function memberWithPlan(name: string, status = 'active') {
   const m = await db.query('INSERT INTO members (gym_id, name, email) VALUES (?, ?, ?)',
     [gym, name, `${name.replace(/\W/g, '')}-${Date.now()}@example.com`]);
@@ -36,7 +43,8 @@ async function memberWithPlan(name: string, status = 'active') {
   // The member's Active Product Set carries the plan, as it does once a plan is committed.
   await db.query('INSERT IGNORE INTO product_set_plan_snapshots (product_set_id, plan_snapshot_id) VALUES (?, ?)',
     [setId, snapshotId]);
-  for (const [productId, itemName, mandatory] of [[lockerId, 'Locker', 1], [towelId, 'Towel', 0]] as const) {
+  for (const [productId, itemName, mandatory] of
+    [[lockerId, 'Locker', 1], [towelId, 'Towel', 0], [insuranceId, 'Insurance', 0]] as const) {
     await db.query(
       `INSERT INTO plan_periodical_snapshots (gym_id, plan_snapshot_id, product_id, item_name, item_type, mandatory)
        VALUES (?, ?, ?, ?, 'service', ?)`, [gym, snapshotId, productId, itemName, mandatory]);
@@ -74,8 +82,17 @@ beforeAll(async () => {
     `INSERT INTO membership_plans (gym_id, name, lifecycle_status, enrollment_status)
      VALUES (?, 'Gold', 'active', 'public')`, [gym]);
   planId = Number(p.insertId);
-  lockerId = await product('Locker');
-  towelId = await product('Towel');
+  lockerId = await product('Locker', 0);
+  towelId = await product('Towel', 0);
+  insuranceId = await product('Insurance', 1);
+  // A live Promotion that grants Locker as a mandatory requirement: it must not make Locker mandatory.
+  const promo = await db.query(
+    `INSERT INTO promotions (gym_id, name, starts_at, ends_at, lifecycle_status)
+     VALUES (?, 'Locker deal', DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 DAY), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 30 DAY), 'active')`,
+    [gym]);
+  await db.query(
+    `INSERT INTO promotion_periodical (gym_id, promotion_id, product_id, quantity, requirement)
+     VALUES (?, ?, ?, 1, 'mandatory')`, [gym, Number(promo.insertId), lockerId]);
 });
 
 afterAll(async () => {
@@ -86,25 +103,31 @@ afterAll(async () => {
 describe('GET /dashboard/home — members without mandatory product (#3186)', () => {
   it('lists failed, pending and due-unpaid mandatory recurring Products and nothing else', async () => {
     const failed = await memberWithPlan('Failed Fiona');
-    await event(failed.setId, failed.memberId, lockerId, { dueInDays: -5, tx: 'failed' });
+    await event(failed.setId, failed.memberId, insuranceId, { dueInDays: -5, tx: 'failed' });
 
     const pending = await memberWithPlan('Pending Pablo');
-    await event(pending.setId, pending.memberId, lockerId, { dueInDays: -1, tx: 'pending' });
+    await event(pending.setId, pending.memberId, insuranceId, { dueInDays: -1, tx: 'pending' });
 
     const due = await memberWithPlan('Due Dora');
-    await event(due.setId, due.memberId, lockerId, { dueInDays: 0 });
+    await event(due.setId, due.memberId, insuranceId, { dueInDays: 0 });
 
     const paid = await memberWithPlan('Paid Paula');
-    await event(paid.setId, paid.memberId, lockerId, { dueInDays: -3, tx: 'completed' });
+    await event(paid.setId, paid.memberId, insuranceId, { dueInDays: -3, tx: 'completed' });
 
     const future = await memberWithPlan('Future Fred');
-    await event(future.setId, future.memberId, lockerId, { dueInDays: 10 });
+    await event(future.setId, future.memberId, insuranceId, { dueInDays: 10 });
 
     const optional = await memberWithPlan('Optional Olga');
     await event(optional.setId, optional.memberId, towelId, { dueInDays: -2, tx: 'failed' });
 
+    // Locker Rental: unpaid and due, the plan line says Mandatory and a Promotion requires it,
+    // but the Product itself is not Mandatory — never listed (#3568).
+    const locker = await memberWithPlan('Locker Lena');
+    await event(locker.setId, locker.memberId, lockerId, { dueInDays: -4, tx: 'failed' });
+    await event(locker.setId, locker.memberId, lockerId, { dueInDays: 0 });
+
     const waived = await memberWithPlan('Zero Zack');
-    await event(waived.setId, waived.memberId, lockerId, { dueInDays: -2, amount: '0.00' });
+    await event(waived.setId, waived.memberId, insuranceId, { dueInDays: -2, amount: '0.00' });
 
     const res = await get(gym);
     expect(res.status).toBe(200);
@@ -113,7 +136,7 @@ describe('GET /dashboard/home — members without mandatory product (#3186)', ()
     expect(Object.keys(byName).sort()).toEqual(['Due Dora', 'Failed Fiona', 'Pending Pablo']);
     expect(section.count).toBe(3);
     expect(byName['Failed Fiona']).toMatchObject({
-      member_id: failed.memberId, product_id: lockerId, product_name: 'Locker',
+      member_id: failed.memberId, product_id: insuranceId, product_name: 'Insurance',
       membership_plan_id: planId, plan_name: 'Gold', payment_status: 'failed',
     });
     expect(byName['Pending Pablo'].payment_status).toBe('pending');
