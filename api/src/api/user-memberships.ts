@@ -91,6 +91,7 @@ import { CommitOutcome, PENDING_PAYMENT_STATUS, SubmitOutcome, commitAssignment,
 import { ASSIGNMENT_BENEFICIARIES } from '../domain/assignmentBeneficiaries';
 import { loadPlanAccessEntries } from './plan-center-access';
 import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
+import { recordBillingEventCreatedAudit } from './billing-event-audit';
 
 // #1108 stage 1 — an assignment is created `draft` and becomes `active` through
 // one explicit commit. #511 stage 1 had added two pre-activation statuses,
@@ -1373,6 +1374,7 @@ userMembershipsRouter.post('/:id/record-payment', requireModuleWrite('PAYMENTS')
            typeof notes === 'string' && notes.trim() ? notes.trim().slice(0, 500) : null],
         );
         paidEventId = Number(cashEventId);
+        await recordBillingEventCreatedAudit(tx, gymId, paidEventId);
         // #3251 stage 2: the first payment is the checkout's (its set's cart, when it has one).
         await stampEventPurchase(tx, gymId, paidEventId, await purchaseOfSet(tx, gymId, setId));
         await linkInitialPaymentToSet(tx, gymId, Number(req.params.id));

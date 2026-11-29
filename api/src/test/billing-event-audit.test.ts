@@ -168,3 +168,111 @@ describe('staff action (#3571)', () => {
     expect(created.new_values).toMatchObject({ method: 'cash', amount: 40, system_source: null, billing_event_id: eventId });
   });
 });
+
+// ── #3571 stage 2: the Billing Event's own lifecycle ─────────────────────────
+
+async function eventRows(eventId: number) {
+  const { rows } = await db.query<any>(
+    `SELECT action, actor_name, source, previous_values, new_values FROM audit_logs
+      WHERE gym_id = ? AND entity_type = 'billing_event' AND entity_id = ?
+        AND action IN ('billing_event_created', 'billing_event_status_changed')
+      ORDER BY id`, [gymId, String(eventId)]);
+  return rows.map((r: any) => ({
+    ...r,
+    previous_values: typeof r.previous_values === 'string' ? JSON.parse(r.previous_values) : r.previous_values,
+    new_values: typeof r.new_values === 'string' ? JSON.parse(r.new_values) : r.new_values,
+  }));
+}
+
+describe('Billing Event lifecycle (#3571 stage 2)', () => {
+  it('a staff-appended Billing Event is audited as created by the staff member, in its transaction', async () => {
+    const { memberId, setId } = await scheduledEvent();
+    const res = await request.post('/billing-events')
+      .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId)
+      .send({ member_id: memberId, event_type: 'adjustment', amount: 5, notes: 'goodwill' });
+    expect(res.status).toBe(201);
+    const [created] = await eventRows(Number(res.body.id));
+    expect(created.action).toBe('billing_event_created');
+    expect(created.source).toBe('admin');
+    expect(created.actor_name).not.toBe('System');
+    expect(created.previous_values).toBeNull();
+    expect(created.new_values).toMatchObject({
+      billing_event_id: Number(res.body.id), product_set_id: setId, member_id: memberId,
+      event_type: 'adjustment', amount: 5, currency: 'EUR', system_source: null,
+    });
+  });
+
+  it('the nightly run records the event leaving Scheduled when it takes an attempt', async () => {
+    const { eventId } = await scheduledEvent(12);
+    await executeDueScheduledEvents({ today: TODAY });
+    const changes = await eventRows(eventId);
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({ action: 'billing_event_status_changed', actor_name: 'System', source: 'system' });
+    expect(changes[0].previous_values).toMatchObject({ billing_event_status: 'scheduled', is_scheduled: true });
+    expect(changes[0].new_values).toMatchObject({
+      billing_event_status: 'pending', is_scheduled: false, reason: 'attempt_started', system_source: 'billing_run',
+    });
+  });
+
+  it('an Overdue mark is audited once; the next run marks nothing new and writes nothing', async () => {
+    const { eventId, memberId } = await scheduledEvent(18);
+    await db.query("UPDATE members SET default_payment_method = 'cash' WHERE id = ?", [memberId]);
+    await executeDueScheduledEvents({ today: TODAY });
+    await executeDueScheduledEvents({ today: TODAY });
+    const changes = await eventRows(eventId);
+    expect(changes).toHaveLength(1);
+    expect(changes[0].previous_values).toMatchObject({ billing_event_status: 'scheduled', overdue: false });
+    expect(changes[0].new_values).toMatchObject({ billing_event_status: 'overdue', overdue: true, reason: 'overdue_marked' });
+    // Marking is not an attempt: no payment entry.
+    expect(await auditRows(eventId)).toHaveLength(0);
+  });
+
+  it('a staff cancellation records the status change and the attempt it expired, with the staff actor', async () => {
+    const { eventId, memberId } = await scheduledEvent(22);
+    await db.query('UPDATE billing_events SET is_scheduled = 0 WHERE id = ?', [eventId]);
+    const pr = await db.query(
+      `INSERT INTO payment_requests (gym_id, member_id, billing_event_id, amount, status, source, method, provider_order, page_token)
+       VALUES (?, ?, ?, 22, 'pending', 'admin', 'provider', ?, 'tok-page')`,
+      [gymId, memberId, eventId, `ord-c-${Date.now()}`]);
+    const res = await request.post(`/payments/billing-events/${eventId}/cancel`)
+      .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId).send({});
+    expect(res.status).toBe(200);
+    const [change] = await eventRows(eventId);
+    expect(change).toMatchObject({ action: 'billing_event_status_changed', source: 'admin' });
+    expect(change.previous_values).toMatchObject({ billing_event_status: 'pending' });
+    expect(change.new_values).toMatchObject({ billing_event_status: 'cancelled', reason: 'cancelled', system_source: null });
+    const [outcome] = (await auditRows(eventId)).filter((r) => r.action === 'payment_outcome_changed');
+    expect(outcome.new_values).toMatchObject({ payment_request_id: Number(pr.insertId), payment_status: 'expired' });
+    // Cancelling again is refused and records nothing more.
+    await request.post(`/payments/billing-events/${eventId}/cancel`)
+      .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId).send({});
+    expect(await eventRows(eventId)).toHaveLength(1);
+  });
+
+  it('the cleanup write-off of an unopened request is audited as the System cleanup, once', async () => {
+    const SECRET = 'test-bea-cleanup';
+    const prev = process.env.BILLING_INTERNAL_SECRET;
+    process.env.BILLING_INTERNAL_SECRET = SECRET;
+    try {
+      const { eventId, memberId } = await scheduledEvent(9);
+      await db.query('UPDATE billing_events SET is_scheduled = 0 WHERE id = ?', [eventId]);
+      const pr = await db.query(
+        `INSERT INTO payment_requests (gym_id, member_id, billing_event_id, amount, status, source, method,
+                                       provider_order, page_token, page_token_expires)
+         VALUES (?, ?, ?, 9, 'pending', 'admin', 'provider', ?, 'tok-old', DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 HOUR))`,
+        [gymId, memberId, eventId, `ord-w-${Date.now()}`]);
+      for (let i = 0; i < 2; i += 1) {
+        const res = await request.post('/billing/cleanup').set('x-internal-secret', SECRET);
+        expect(res.status).toBe(200);
+      }
+      const outcomes = (await auditRows(eventId)).filter((r) => r.action === 'payment_outcome_changed');
+      expect(outcomes).toHaveLength(1);
+      expect(outcomes[0]).toMatchObject({ actor_name: 'System', source: 'system' });
+      expect(outcomes[0].new_values).toMatchObject({
+        payment_request_id: Number(pr.insertId), payment_status: 'expired', system_source: 'cleanup',
+      });
+    } finally {
+      if (prev === undefined) delete process.env.BILLING_INTERNAL_SECRET; else process.env.BILLING_INTERNAL_SECRET = prev;
+    }
+  });
+});

@@ -14,6 +14,7 @@ import {
 } from '../domain/billingEventRefund';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
 import type { logger } from '../lib/logger';
+import { withBillingEventAudit } from './billing-event-audit';
 
 /**
  * #2480 — Cancel a pending Billing Event and Refund a collected one. The pure
@@ -221,17 +222,21 @@ export async function cancelBillingEvent(gymId: string, billingEventId: number, 
       return { failure: { status: 409, error: 'A payment of this billing event is being processed; it cannot be cancelled until its outcome is known.' } };
     }
 
-    const { rowCount: expiredCount } = await tx.query(
-      `UPDATE payment_requests SET status = 'expired', page_token = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ?
-        WHERE billing_event_id = ? AND transaction_type = 'payment' AND status = 'pending'`,
-      [actor, billingEventId],
-    );
-    await tx.query(
-      `UPDATE billing_events SET cancelled_at = UTC_TIMESTAMP(), cancelled_by = ?,
-              modified_at = UTC_TIMESTAMP(), modified_by = ?
-        WHERE id = ? AND gym_id = ?`,
-      [actor, actor, billingEventId, gymId],
-    );
+    // #3571: the cancellation and every attempt it expires are audited in this transaction.
+    const { rowCount: expiredCount } = await withBillingEventAudit(tx, gymId, [billingEventId], 'cancelled', async () => {
+      const expired = await tx.query(
+        `UPDATE payment_requests SET status = 'expired', page_token = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ?
+          WHERE billing_event_id = ? AND transaction_type = 'payment' AND status = 'pending'`,
+        [actor, billingEventId],
+      );
+      await tx.query(
+        `UPDATE billing_events SET cancelled_at = UTC_TIMESTAMP(), cancelled_by = ?,
+                modified_at = UTC_TIMESTAMP(), modified_by = ?
+          WHERE id = ? AND gym_id = ?`,
+        [actor, actor, billingEventId, gymId],
+      );
+      return expired;
+    });
     return { result: { billing_event_id: billingEventId, previous_status: status, new_status: 'cancelled' as const, expired_attempts: Number(expiredCount ?? 0) } };
   });
 }

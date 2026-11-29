@@ -11,6 +11,7 @@ import { touchPurchases } from './purchases';
 import { restorePendingCancellations } from './plan-pending-cancellation';
 import { restorePendingReactivations } from './plan-pending-reactivation';
 import { restorePendingImmediateCancellations } from './plan-pending-immediate-cancellation';
+import { withBillingEventAudit } from './billing-event-audit';
 
 /**
  * #3355 stage 3 — staff cancel a Purchase (#3251's cart, `purchases`) that awaits its payment,
@@ -146,14 +147,16 @@ export async function cancelPendingPurchase(
       `SELECT id FROM billing_events WHERE gym_id = ? AND cancelled_at IS NULL AND id IN (${marks(eventIds.length)})`,
       [gymId, ...eventIds])).rows.map((r) => Number(r.id)) : [];
     if (open.length > 0) {
-      await tx.query(
-        `UPDATE payment_requests SET status = 'expired', page_token = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ?
-          WHERE gym_id = ? AND transaction_type = 'payment' AND status = 'pending' AND billing_event_id IN (${marks(open.length)})`,
-        [who.actor, gymId, ...open]);
-      await tx.query(
-        `UPDATE billing_events SET cancelled_at = UTC_TIMESTAMP(), cancelled_by = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
-          WHERE gym_id = ? AND cancelled_at IS NULL AND id IN (${marks(open.length)})`,
-        [who.actor, who.actor, gymId, ...open]);
+      await withBillingEventAudit(tx, gymId, open, 'cancelled', async () => {
+        await tx.query(
+          `UPDATE payment_requests SET status = 'expired', page_token = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ?
+            WHERE gym_id = ? AND transaction_type = 'payment' AND status = 'pending' AND billing_event_id IN (${marks(open.length)})`,
+          [who.actor, gymId, ...open]);
+        await tx.query(
+          `UPDATE billing_events SET cancelled_at = UTC_TIMESTAMP(), cancelled_by = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
+            WHERE gym_id = ? AND cancelled_at IS NULL AND id IN (${marks(open.length)})`,
+          [who.actor, who.actor, gymId, ...open]);
+      });
     }
     // Its one-time Products still awaiting payment (a set's own moved with the set above).
     for (const l of lines) {

@@ -55,6 +55,7 @@ import { PURCHASE_EVENT_JUNCTIONS } from './snapshot-junction-sync';
 import { purchaseSnapshotParams, purchaseSnapshotsSql } from './purchase-snapshots';
 import { cartPurchaseEventNameFor } from './billing-event-name';
 import { writeLines } from './product-set-checkout';
+import { recordBillingEventCreatedAudit } from './billing-event-audit';
 
 type Conn = Pick<Tx, 'query'>;
 
@@ -283,6 +284,7 @@ export async function startCartCheckout(input: {
          VALUES (?, ?, ?, 'product_purchase', ?, ?, ?, 'provider', ?)`,
         [gymId, memberId, payer.payerMemberId, eventName, amount.toFixed(2), chargeTypeId, input.actorName],
       );
+      await recordBillingEventCreatedAudit(tx, gymId, Number(eventId));
       await tx.query('UPDATE payment_requests SET billing_event_id = ? WHERE id = ? AND gym_id = ?',
         [eventId, paymentRequestId, gymId]);
       await recordPaymentAttempt(tx, paymentRequestId);

@@ -31,6 +31,7 @@ import { loadInitialChargeTaxRates } from './initial-charge-taxes';
 import { initialLineTaxRate, withLineTax } from '../domain/initialChargeTaxes';
 import { applyInitialPaymentWaivers, initialPaymentLineKeys, lineWaivable, splitPrepaidMembershipFees } from '../domain/initialPaymentWaiver';
 import { loadInitialPaymentWaivers } from './initial-payment-waivers';
+import { recordBillingEventCreatedAudit } from './billing-event-audit';
 
 /**
  * #1325 PR 2d — the editing lock's SQL half, and the checkout of a ProductSet.
@@ -430,6 +431,7 @@ export async function ensureInitialEvent(tx: Tx, input: {
       input.charge.billingDate ?? input.startsAt, input.actor],
   );
   await writeLines(tx, input.gymId, insertId, await withLinePeriods(tx, input.productSetId, input.charge));
+  await recordBillingEventCreatedAudit(tx, input.gymId, Number(insertId));
   // #3251 stage 2: the checkout's initial event is its cart's.
   await stampEventPurchase(tx, input.gymId, Number(insertId), await purchaseOfSet(tx, input.gymId, input.productSetId));
   // #2746: each one-time Product of the cart reaches its payment through this event.

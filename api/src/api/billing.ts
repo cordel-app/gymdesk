@@ -1,6 +1,7 @@
 import { SYSTEM_ACTOR } from '../domain/auditActor';
 import { Router, Request, Response } from 'express';
 import { db } from '../infra/db';
+import { billingAuditState, recordPaymentOutcomeAudit } from './billing-event-audit';
 import { abandonedRequestHours } from '../domain/paymentRequestExpiry';
 import { cancelAbandonedPurchases } from './me-products';
 import { expireCarts } from './cart-expiry';
@@ -201,6 +202,32 @@ billingRouter.post('/run', async (req: Request, res: Response) => {
 });
 
 /**
+ * #3571: expires the pending payment requests a `WHERE` names and audits each
+ * one's outcome (`payment_outcome_changed`, system source `cleanup`) in the same
+ * transaction. The rows are locked and re-checked (`status = 'pending'`), so a
+ * webhook that settled one in between wins and the write-off records nothing
+ * for it. Returns how many were expired.
+ */
+async function expireRequestsAudited(where: string, params: unknown[]): Promise<number> {
+  return db.transaction(async (tx) => {
+    const { rows } = await tx.query<{ id: number }>(
+      `SELECT id FROM payment_requests WHERE ${where} FOR UPDATE`, params);
+    const ids = rows.map((r) => Number(r.id));
+    if (ids.length === 0) return 0;
+    const before = await Promise.all(ids.map((id) => billingAuditState(tx, id)));
+    const { rowCount } = await tx.query(
+      `UPDATE payment_requests
+          SET status = 'expired', page_token = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ?
+        WHERE status = 'pending' AND id IN (${ids.map(() => '?').join(',')})`,
+      [SYSTEM_ACTOR, ...ids]);
+    for (let k = 0; k < ids.length; k += 1) {
+      await recordPaymentOutcomeAudit(tx, ids[k], before[k], 'cleanup');
+    }
+    return Number(rowCount ?? 0);
+  });
+}
+
+/**
  * POST /billing/cleanup
  * Expires stale pending payment_requests.
  * Auth: X-Internal-Secret header (BILLING_INTERNAL_SECRET env var).
@@ -235,14 +262,11 @@ billingRouter.post('/cleanup', async (req: Request, res: Response) => {
 
   const jobRunId = await startJobRun('billing_cleanup');
   try {
-    const { rowCount: unopened } = await db.query(
-      `UPDATE payment_requests
-       SET status = 'expired', page_token = NULL,
-           modified_at = UTC_TIMESTAMP(), modified_by = ?
-       WHERE status = 'pending'
+    const unopened = await expireRequestsAudited(
+      `status = 'pending'
          AND page_token IS NOT NULL
          AND page_token_expires < UTC_TIMESTAMP()`,
-      [SYSTEM_ACTOR],
+      [],
     );
 
     // The grace period is added in SQL so the comparison stays in the database's
@@ -257,14 +281,12 @@ billingRouter.post('/cleanup', async (req: Request, res: Response) => {
     const writeOffClause = writeOff.length > 0
       ? `(provider_ref IS NULL OR id IN (${writeOff.map(() => '?').join(',')}))`
       : 'provider_ref IS NULL';
-    const { rowCount: abandoned } = await db.query(
-      `UPDATE payment_requests
-       SET status = 'expired', modified_at = UTC_TIMESTAMP(), modified_by = ?
-       WHERE status = 'pending'
+    const abandoned = await expireRequestsAudited(
+      `status = 'pending'
          AND page_token IS NULL
          AND page_token_expires < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? HOUR)
          AND ${writeOffClause}`,
-      [SYSTEM_ACTOR, hours, ...writeOff],
+      [hours, ...writeOff],
     );
 
     // #1121 stage 2: a product purchase whose payment is over has to stop being

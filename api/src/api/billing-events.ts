@@ -6,8 +6,8 @@ import { db, Tx } from '../infra/db';
 import { getTenantContext, requireModuleWrite, GymRole } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
-import { insertAndFetch } from '../infra/db-helpers';
 import { activeProductSetIdForMember, productSetIdForAssignment } from './product-set-bridge';
+import { recordBillingEventCreatedAudit } from './billing-event-audit';
 
 /**
  * P1.6 (#10): append-only billing ledger. GET + POST only — rows are never
@@ -171,18 +171,22 @@ billingEventsRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, res, n
     if (setId == null) {
       return res.status(400).json({ error: 'This member has no ProductSet to record the event against' });
     }
-    const row = await insertAndFetch(
-      `INSERT INTO billing_events
-       (gym_id, product_set_id, member_id, event_type, charge_type_id, source, created_by, amount, notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        gymId, setId, memberId, event_type, charge_type_id ?? null,
-        source ?? sourceForRole(role), resolveRequestActor(ctx), parsedAmount,
-        notes && String(notes).trim() ? String(notes).trim() : null,
-      ],
-      `${LIST_SELECT} WHERE be.id = ?`,
-      (id) => [id],
-    );
+    // #3571: the creation entry commits with the row.
+    const row = await db.transaction(async (tx) => {
+      const { insertId } = await tx.query(
+        `INSERT INTO billing_events
+         (gym_id, product_set_id, member_id, event_type, charge_type_id, source, created_by, amount, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          gymId, setId, memberId, event_type, charge_type_id ?? null,
+          source ?? sourceForRole(role), resolveRequestActor(ctx), parsedAmount,
+          notes && String(notes).trim() ? String(notes).trim() : null,
+        ],
+      );
+      await recordBillingEventCreatedAudit(tx, gymId, Number(insertId));
+      const { rows } = await tx.query<any>(`${LIST_SELECT} WHERE be.id = ?`, [insertId]);
+      return rows[0];
+    });
     recordAudit(req, { action: 'append', entityType: 'billing_event', entityId: row.id, next: row });
     res.status(201).json(row);
   } catch (err: any) {

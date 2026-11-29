@@ -2,7 +2,7 @@ import { isRunningAssignmentStatus } from '../domain/assignmentStatus';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
 import { assignmentOfAnchorSql, productSetAssignmentSql } from '../domain/planAssignments';
 import { recordPaymentAttempt } from './payment-attempt';
-import { billingAuditState, recordPaymentOutcomeAudit } from './billing-event-audit';
+import { billingAuditState, recordPaymentOutcomeAudit, withBillingEventAudit } from './billing-event-audit';
 import crypto from 'crypto';
 import { db, Tx } from '../infra/db';
 import { getPaymentProvider } from '../payments';
@@ -201,13 +201,13 @@ export async function executeDueScheduledEvents(opts: {
       // NULL. Decided after the guard, so an event with a pending or unknown attempt
       // is left alone, and before the per-day cadence, since marking is not an attempt.
       if (amount !== 0 && !chargesAutomatically(event.payer_default_payment_method)) {
-        await tx.query(
+        await withBillingEventAudit(tx, event.gym_id, [event.id], 'overdue_marked', () => tx.query(
           // MySQL assigns left to right, so the two IFs read `overdue_at` before it is set.
           `UPDATE billing_events SET modified_at = IF(overdue_at IS NULL, UTC_TIMESTAMP(), modified_at),
                   modified_by = IF(overdue_at IS NULL, ?, modified_by),
                   overdue_at = COALESCE(overdue_at, UTC_TIMESTAMP())
             WHERE id = ?`,
-          [SYSTEM_ACTOR, event.id]);
+          [SYSTEM_ACTOR, event.id]), 'billing_run');
         return 'overdue';
       }
       if (attempts.some((a: any) => Number(a.today) === 1)) return 'skip'; // one attempt per run day
@@ -228,9 +228,10 @@ export async function executeDueScheduledEvents(opts: {
         );
         attemptId = insertId;
         await recordPaymentAttempt(tx, insertId, 'billing_run');
-        await tx.query(
+        await withBillingEventAudit(tx, event.gym_id, [event.id], 'waived', () => tx.query(
           `UPDATE billing_events SET is_scheduled = 0, event_type = 'waived_billing', payer_member_id = ?, overdue_at = NULL,
-                modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`, [event.payer_member_id, SYSTEM_ACTOR, event.id]);
+                modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`, [event.payer_member_id, SYSTEM_ACTOR, event.id]),
+          'billing_run');
         return 'waived';
       }
 
@@ -249,9 +250,9 @@ export async function executeDueScheduledEvents(opts: {
       await recordPaymentAttempt(tx, insertId, 'billing_run');
       // The event leaves "scheduled" the moment an attempt exists; its status is
       // now its latest attempt's. The type is settled below.
-      await tx.query(
+      await withBillingEventAudit(tx, event.gym_id, [event.id], 'attempt_started', () => tx.query(
         'UPDATE billing_events SET is_scheduled = 0, payer_member_id = ?, overdue_at = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?',
-        [event.payer_member_id, SYSTEM_ACTOR, event.id]);
+        [event.payer_member_id, SYSTEM_ACTOR, event.id]), 'billing_run');
       return 'go';
     });
 
