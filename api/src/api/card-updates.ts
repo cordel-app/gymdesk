@@ -15,6 +15,7 @@ import {
   type StoredCard,
   type StoredCardRow,
 } from '../domain/storedCards';
+import { recordBillingEventCreatedAudit } from './billing-event-audit';
 
 /**
  * #788: creating a card replacement and reading back the card on file. Shared by
@@ -128,6 +129,7 @@ export async function createCardUpdateRequest(
         input.actor,
       ],
     );
+    await recordBillingEventCreatedAudit(tx, input.gymId, Number(billingEventId));
     const { insertId: requestId } = await tx.query(
       `INSERT INTO payment_requests
          (gym_id, anchor_plan_snapshot_id, member_id, amount, currency, charge_type_id,

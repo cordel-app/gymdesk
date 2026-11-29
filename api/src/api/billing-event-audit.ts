@@ -3,7 +3,12 @@ import { currentRequestActor } from '../infra/requestChannel';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
 import { deriveBillingEventStatus } from '../domain/billingEventStatus';
 import { normalizePaymentStatus } from '../domain/providerPaymentStatus';
-import { billingAuditEntry, type BillingAuditAction, type BillingAuditState, type BillingAuditSystemSource } from '../domain/billingEventAudit';
+import {
+  billingAuditEntry, billingEventAuditEntry, billingEventStateChanged,
+  type BillingAuditAction, type BillingAuditState, type BillingAuditSystemSource,
+  type BillingEventAuditAction, type BillingEventAuditState, type BillingEventChangeReason, type BillingEventFacts,
+} from '../domain/billingEventAudit';
+import { ledgerEventStatus } from '../domain/memberPaymentView';
 
 /**
  * #3571: the one writer of the Billing Event audit trail.
@@ -196,4 +201,134 @@ export async function recordPaymentOutcomeAudit(
     if (!now || (now.status === previous.payment_status && now.provider_status === previous.provider_status)) return;
   }
   await write(tx, paymentRequestId, 'payment_outcome_changed', previous, systemSource);
+}
+
+// ── Stage 2: the Billing Event's own lifecycle ──────────────────────────────
+
+interface EventRow {
+  id: number; gym_id: string; product_set_id: number | null; member_id: number | null;
+  payer_member_id: number | null; event_type: string; name: string | null; amount: string;
+  source: string | null; billing_date: Date | string | null; period_start: Date | string | null;
+  period_end: Date | string | null; schedule_id: number | null; purchase_id: number | null;
+  is_scheduled: number; cancelled: number; overdue: number; latest: string | null;
+}
+
+function day(v: Date | string | null): string | null {
+  if (v == null) return null;
+  return v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10);
+}
+
+async function loadEvents(tx: Exec, gymId: string, ids: number[]): Promise<Map<number, EventRow>> {
+  const out = new Map<number, EventRow>();
+  if (ids.length === 0) return out;
+  const { rows } = await tx.query<EventRow>(
+    `SELECT be.id, be.gym_id, be.product_set_id, be.member_id, be.payer_member_id, be.event_type, be.name,
+            be.amount, be.source, be.billing_date, be.period_start, be.period_end, be.schedule_id, be.purchase_id,
+            be.is_scheduled, (be.cancelled_at IS NOT NULL) AS cancelled, (be.overdue_at IS NOT NULL) AS overdue,
+            (SELECT pr.status FROM payment_requests pr
+              WHERE pr.billing_event_id = be.id AND pr.transaction_type = 'payment'
+              ORDER BY pr.id DESC LIMIT 1) AS latest
+       FROM billing_events be WHERE be.gym_id = ? AND be.id IN (${ids.map(() => '?').join(',')})`,
+    [gymId, ...ids]);
+  for (const r of rows) out.set(Number(r.id), r);
+  return out;
+}
+
+function stateOf(r: EventRow): BillingEventAuditState {
+  const cancelled = Number(r.cancelled) === 1;
+  const scheduled = Number(r.is_scheduled) === 1;
+  return {
+    billing_event_status: ledgerEventStatus(r.event_type, r.latest, cancelled, scheduled, Number(r.overdue) === 1),
+    overdue: Number(r.overdue) === 1,
+    event_type: r.event_type,
+    is_scheduled: scheduled,
+  };
+}
+
+function factsOf(r: EventRow): BillingEventFacts {
+  return {
+    id: Number(r.id),
+    productSetId: r.product_set_id != null ? Number(r.product_set_id) : null,
+    memberId: r.member_id != null ? Number(r.member_id) : null,
+    payerMemberId: r.payer_member_id != null ? Number(r.payer_member_id) : null,
+    eventType: r.event_type, name: r.name, amount: r.amount, source: r.source,
+    billingDate: day(r.billing_date), periodStart: day(r.period_start), periodEnd: day(r.period_end),
+    scheduleId: r.schedule_id != null ? Number(r.schedule_id) : null,
+    purchaseId: r.purchase_id != null ? Number(r.purchase_id) : null,
+  };
+}
+
+async function writeEventEntry(
+  tx: Exec, r: EventRow, action: BillingEventAuditAction, previous: BillingEventAuditState | null,
+  reason: BillingEventChangeReason | null, systemSource: BillingAuditSystemSource | null,
+): Promise<void> {
+  const actor = currentRequestActor();
+  const entry = billingEventAuditEntry({
+    action, event: factsOf(r), previous, next: stateOf(r), reason,
+    systemSource: actor ? null : (systemSource ?? 'system'),
+  });
+  const { rows: named } = await tx.query<{ member_name: string | null }>(
+    'SELECT name AS member_name FROM members WHERE id = ?', [r.member_id]);
+  const memberName = named[0]?.member_name ?? null;
+  const entityName = memberName ? `${memberName} — ${r.event_type}` : r.event_type;
+  await tx.query(
+    `INSERT INTO audit_logs
+       (gym_id, actor_user_id, actor_name, action, entity_type, entity_id, entity_name,
+        previous_values, new_values, source)
+     VALUES (?, ?, ?, ?, 'billing_event', ?, ?, ?, ?, ?)`,
+    [
+      r.gym_id, actor?.userId ?? null, actor ? actor.name : SYSTEM_ACTOR, entry.action, String(r.id), entityName,
+      entry.previous != null ? JSON.stringify(entry.previous) : null,
+      JSON.stringify(entry.next),
+      actor ? actor.source : 'system',
+    ]);
+}
+
+/**
+ * A Billing Event was just inserted: one `billing_event_created` entry, in the
+ * inserting transaction. Every `INSERT INTO billing_events` calls this right
+ * after it (`billing-event-creation-audit.unit.test.ts` is the gate).
+ */
+export async function recordBillingEventCreatedAudit(
+  tx: Exec, gymId: string, billingEventId: number, systemSource: BillingAuditSystemSource | null = null,
+): Promise<void> {
+  const r = (await loadEvents(tx, gymId, [Number(billingEventId)])).get(Number(billingEventId));
+  if (r) await writeEventEntry(tx, r, 'billing_event_created', null, null, systemSource);
+}
+
+/**
+ * Runs `fn` — a write that may change these Billing Events' status and expire,
+ * cancel or settle their attempts — and audits what it changed, in the same
+ * transaction: one `billing_event_status_changed` per event whose status,
+ * Overdue mark, type or scheduled flag moved, and one payment outcome entry per
+ * attempt whose status moved. Nothing that did not move is recorded, so a
+ * repeated call (a cancel that finds the event cancelled, an Overdue mark on an
+ * event already marked) writes no entry.
+ */
+export async function withBillingEventAudit<T>(
+  tx: Exec, gymId: string, billingEventIds: number[], reason: BillingEventChangeReason,
+  fn: () => Promise<T>, systemSource: BillingAuditSystemSource | null = null,
+): Promise<T> {
+  const ids = [...new Set(billingEventIds.map(Number))];
+  if (ids.length === 0) return fn();
+  const before = await loadEvents(tx, gymId, ids);
+  const { rows: reqs } = await tx.query<{ id: number }>(
+    `SELECT id FROM payment_requests WHERE gym_id = ? AND billing_event_id IN (${ids.map(() => '?').join(',')})`,
+    [gymId, ...ids]);
+  const reqIds = reqs.map((x) => Number(x.id));
+  const reqBefore = await Promise.all(reqIds.map((id) => billingAuditState(tx, id)));
+  const result = await fn();
+  for (let i = 0; i < reqIds.length; i += 1) {
+    if (reqBefore[i]) await recordPaymentOutcomeAudit(tx, reqIds[i], reqBefore[i], systemSource);
+  }
+  const after = await loadEvents(tx, gymId, ids);
+  for (const id of ids) {
+    const b = before.get(id); const a = after.get(id);
+    if (!b || !a) continue;
+    const prev = stateOf(b);
+    if (billingEventStateChanged(prev, stateOf(a))) {
+      await writeEventEntry(tx, a, 'billing_event_status_changed', prev, reason, systemSource);
+    }
+  }
+  return result;
 }

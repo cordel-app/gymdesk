@@ -41,6 +41,7 @@ import { membershipFeeUnitsSql, toMembershipFeeScope } from '../domain/membershi
 import { feeMemberDiscountsSql, parseFeeMemberDiscounts } from '../domain/feeMemberDiscounts';
 import { toPlanMemberLimit } from '../domain/planBeneficiaries';
 import { recurringEventNameFor } from './billing-event-name';
+import { recordBillingEventCreatedAudit } from './billing-event-audit';
 
 // #3306: a Session Product that decides its renewal Frequency decides the copy's too.
 const SESSION_FREQUENCY_COPY_SQL = effectiveSessionFrequencySql('gc.billing_frequency', 'b.frequency');
@@ -889,6 +890,7 @@ export async function materialiseScheduledEvents(tx: Tx, input: {
         date, periodEnd, date, actor],
     );
     await writeEventLines(tx, gymId, Number(insertId), lines);
+    await recordBillingEventCreatedAudit(tx, gymId, Number(insertId));
     result.created += 1;
   };
 
