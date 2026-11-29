@@ -149,11 +149,25 @@ export interface PushNotificationContent {
 }
 
 /**
+ * The body of a push, which exists for exactly one kind of alert: a staff
+ * communication (#1390/#1391), whose `message` is **the gym's own text** and not
+ * a sentence of ours, so there is no locale key to resolve and nothing to
+ * translate. Every other type stays title-only (see `buildPushMessage()`).
+ */
+export function pushBody(content: PushNotificationContent): string {
+  if (content.type !== 'staff_message') return '';
+  const message = content.payload?.message;
+  return typeof message === 'string' ? message.trim() : '';
+}
+
+/**
  * One FCM HTTP v1 message for one token.
  *
  * Two deliberate restraints.
  *
- * **The title is the payload's own, and there is no body.** `payload.title` is
+ * **The title is the payload's own, and there is no body** — except for a staff
+ * communication, whose body is the gym's own free text (`pushBody()`).
+ * `payload.title` is
  * already human text (the class or event name the alert is about), while the
  * *sentence* a member reads — "You are on the waiting list", "Your class was
  * cancelled" — is a locale key the Members App resolves per notification type
@@ -176,7 +190,8 @@ export function buildPushMessage(token: string, content: PushNotificationContent
     payload: JSON.stringify(content.payload ?? {}),
   };
   const message: Record<string, unknown> = { token, data };
-  if (title) message.notification = { title };
+  const body = pushBody(content);
+  if (title) message.notification = body ? { title, body } : { title };
   return { message };
 }
 
