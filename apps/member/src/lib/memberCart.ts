@@ -472,3 +472,40 @@ export function cartItemQuantityPath(item: CartItem): string | null {
 export function isValidCartQuantity(n: number): boolean {
   return Number.isInteger(n) && n >= 1 && n <= CART_PURCHASE_MAX_QUANTITY;
 }
+
+/**
+ * #3498 stage 2 — a Billing Event staff sent to the Members App with Pay now
+ * (`GET /me/event-payments`): an existing charge (a failed or due obligation,
+ * a purchase) the member is asked to pay. Every figure is the server's
+ * persisted one, never re-priced.
+ */
+export interface MemberEventPayment {
+  billing_event_id: number;
+  name: string | null;
+  amount: number | null;
+  currency: string;
+  lines: { id: number; kind: string | null; item_name: string | null; quantity: number; amount: number | null }[];
+}
+
+/**
+ * The cart card's items for an event payment: one per persisted line (the
+ * Membership Fee reads as a plan, everything else as a product); an event with
+ * no lines is one item named after the event.
+ */
+export function eventPaymentItems(ev: MemberEventPayment): { key: string; kind: 'plan' | 'product'; name: string; amount: number | null; currency: string }[] {
+  if (ev.lines.length === 0) {
+    return [{ key: `event-${ev.billing_event_id}`, kind: 'product', name: ev.name ?? '—', amount: ev.amount, currency: ev.currency }];
+  }
+  return ev.lines.map((l) => ({
+    key: `event-${ev.billing_event_id}-line-${l.id}`,
+    kind: l.kind === 'membership_fee' ? 'plan' as const : 'product' as const,
+    name: l.quantity > 1 ? `${l.item_name ?? ev.name ?? '—'} × ${l.quantity}` : (l.item_name ?? ev.name ?? '—'),
+    amount: l.amount,
+    currency: ev.currency,
+  }));
+}
+
+/** Path of the event payment's Pay / Cancel (`/me/event-payments/:id/...`). */
+export function eventPaymentPath(ev: Pick<MemberEventPayment, 'billing_event_id'>, action: 'pay' | 'cancel'): string {
+  return `/me/event-payments/${ev.billing_event_id}/${action}`;
+}

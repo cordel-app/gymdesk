@@ -74,7 +74,7 @@ interface Membership {
 }
 
 interface PendingMembership { membership_fee: number | null; product_set_id?: number | null }
-interface PendingRequest { status: string; source?: string | null; amount: string; currency?: string | null; product_set_id?: number | null }
+interface PendingRequest { status: string; source?: string | null; amount: string; currency?: string | null; product_set_id?: number | null; event_payment?: boolean | number | null }
 
 interface NotificationItem {
   id: number;

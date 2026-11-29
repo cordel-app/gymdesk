@@ -153,6 +153,17 @@ export function isMembershipFeeRequest(source: string | null | undefined): boole
 }
 
 /**
+ * #3498 stage 2 — whether a pending request is one the membership-fee prompt
+ * (the Home banner, My Products' consent) may offer to pay. A request on a
+ * Billing Event staff sent with Pay now (`event_payment`, the server's own
+ * predicate) is the cart card's, which pays that event; the prompt would pay
+ * the plan's fee instead.
+ */
+export function isFeePromptRequest(r: { source?: string | null; event_payment?: boolean | number | null }): boolean {
+  return isMembershipFeeRequest(r.source) && !r.event_payment;
+}
+
+/**
  * Which **status word** a purchase state reads as, for `statusTone()`.
  *
  * The tone map is `memberChrome.ts`' one answer for the whole app (#983), so
@@ -598,14 +609,14 @@ export function pendingPaymentPlanSnapshotId(view: MemberSetView | null, viewerM
  */
 export function homePendingPayment(
   pending: { membership_fee: number | null; product_set_id?: number | null } | null | undefined,
-  requests: { status: string; source?: string | null; amount: string | number; currency?: string | null; product_set_id?: number | null }[],
+  requests: { status: string; source?: string | null; amount: string | number; currency?: string | null; product_set_id?: number | null; event_payment?: boolean | number | null }[],
   cartPendingSetId: number | null = null,
 ): { amount: number; currency: string } | null {
   const shownByCart = (setId: number | null | undefined) => cartPendingSetId != null && setId != null && Number(setId) === cartPendingSetId;
   if (pending?.membership_fee != null && pending.membership_fee > 0 && !shownByCart(pending.product_set_id)) {
     return { amount: pending.membership_fee, currency: 'EUR' };
   }
-  const request = requests.find((r) => r.status === 'pending' && isMembershipFeeRequest(r.source) && !shownByCart(r.product_set_id));
+  const request = requests.find((r) => r.status === 'pending' && isFeePromptRequest(r) && !shownByCart(r.product_set_id));
   if (!request) return null;
   const amount = Number(request.amount);
   return Number.isFinite(amount) ? { amount, currency: request.currency ?? 'EUR' } : null;
