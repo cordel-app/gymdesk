@@ -362,3 +362,52 @@ describe('Initial Payment waived down to zero (#3284 stage 4)', () => {
     expect(dates.length).toBeGreaterThan(0);
   });
 });
+
+// #3606 — the Draft's Billing Event Simulation (the chart above the Summary, and the one the Save &
+// Pay review opens) shows the Initial Payment as waived, and a simulation read writes nothing.
+describe('Billing Event Simulation follows the Initial Payment waive (#3606)', () => {
+  const productName = `Sim-Kit-${uniq()}`;
+  let setId: number;
+
+  const simulation = async () => {
+    const r = await staff('get', `/product-sets/${setId}/billing-event-simulation`);
+    expect(r.status).toBe(200);
+    const group = r.body.dates.find((d: any) => d.kind === 'initial_payment');
+    expect(group).toBeDefined();
+    return group;
+  };
+  const moneyRows = async () => {
+    const { rows } = await db.query<any>(
+      `SELECT (SELECT COUNT(*) FROM billing_events WHERE product_set_id = ?) AS events,
+              (SELECT COUNT(*) FROM payment_requests pr JOIN billing_events be ON be.id = pr.billing_event_id
+                WHERE be.product_set_id = ?) AS requests`, [setId, setId]);
+    return { events: Number(rows[0].events), requests: Number(rows[0].requests) };
+  };
+
+  beforeAll(async () => { setId = await draftWithPlanAndProduct(productName); });
+
+  it('Waive and Revert move the simulated initial payment with the review, creating no money rows', async () => {
+    const before = await review(setId);
+    const kitKey = lineNamed(before, productName).line_key;
+    const kitAmount = lineNamed(before, productName).amount;
+    const simBefore = await simulation();
+    expect(simBefore.total).toBeCloseTo(before.amount_due, 2);
+    const rowsBefore = await moneyRows();
+
+    expect((await waive(setId, kitKey)).status).toBe(200);
+    const waived = await review(setId);
+    const simWaived = await simulation();
+    expect(simWaived.total).toBeCloseTo(waived.amount_due, 2);
+    expect(simWaived.total).toBeCloseTo(simBefore.total - kitAmount, 2);
+    const kitLine = simWaived.lines.find((l: any) => l.label === productName);
+    expect(kitLine.actual_charge).toBe(0);
+    expect(kitLine.benefits.at(-1)).toMatchObject({ action: 'waive', code: 'initial_payment_waive' });
+
+    expect((await revert(setId, kitKey)).status).toBe(200);
+    const simReverted = await simulation();
+    expect(simReverted.total).toBeCloseTo(simBefore.total, 2);
+    expect(simReverted.lines.find((l: any) => l.label === productName).actual_charge).toBeCloseTo(kitAmount, 2);
+
+    expect(await moneyRows()).toEqual(rowsBefore);
+  });
+});
