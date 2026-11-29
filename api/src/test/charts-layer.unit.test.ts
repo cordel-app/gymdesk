@@ -11,6 +11,7 @@ import {
 } from '../../../shared/charts/src/chartTheme';
 import { lineChartOption, tooltipHtml } from '../../../shared/charts/src/lineChartOption';
 import { segmentPoints } from '../../../shared/charts/src/series';
+import { barChartOption } from '../../../shared/charts/src/barChartOption';
 
 // #1037 stage 4 — `@gymdesk/charts`, the shared charting layer, and the rules
 // that keep it the *only* charting implementation in the repository.
@@ -409,5 +410,43 @@ describe('a point drawn with its own marker on one line (#3311 stage 4)', () => 
     expect(o.series[0].symbol).toBe('circle');
     expect(o.series[0].data.map((d: any) => d.symbol)).toEqual(['diamond', undefined, 'emptyCircle']);
     expect(o.legend).toBeUndefined();
+  });
+});
+
+describe('the bar chart option and fixed axis ranges (#3574)', () => {
+  const bars = barChartOption({
+    bars: [
+      { category: 'Breakfast', value: 87, valueLabel: '87 %' },
+      { category: 'Lunch', value: null },
+    ],
+    yRange: { min: 0, max: 100 },
+  }, THEME) as any;
+
+  it('prints the page\'s label above each bar and draws no bar for a null value', () => {
+    const series = bars.series[0];
+    expect(series.type).toBe('bar');
+    expect(series.label.position).toBe('top');
+    expect(series.label.formatter({ data: series.data[0] })).toBe('87 %');
+    expect(series.data[1].value).toBeNull();
+    expect(bars.xAxis.data).toEqual(['Breakfast', 'Lunch']);
+    expect(bars.yAxis).toMatchObject({ min: 0, max: 100 });
+  });
+
+  it('takes every colour from the theme', () => {
+    const hexes = JSON.stringify(bars, (_key, value) => (typeof value === 'function' ? undefined : value))
+      .match(/#[0-9a-fA-F]{3,8}/g) ?? [];
+    const allowed = new Set([...THEME.series, THEME.text, THEME.textMuted, THEME.axisLine, THEME.surface, THEME.surfaceBorder]);
+    expect(hexes.length).toBeGreaterThan(0);
+    for (const hex of hexes) expect(allowed).toContain(hex);
+  });
+
+  it('lets a line chart fix its value range and its x ticks, and leaves them free otherwise', () => {
+    const series = segmentPoints([{ x: 0, y: 90 }, { x: 1, y: 95 }]);
+    const fixed = lineChartOption({ series, xAxisType: 'value', yRange: { min: 80, max: 100 }, xRange: { min: 0, max: 11, interval: 1 } }, THEME) as any;
+    expect(fixed.yAxis).toMatchObject({ min: 80, max: 100, scale: true });
+    expect(fixed.xAxis).toMatchObject({ min: 0, max: 11, interval: 1 });
+    const free = lineChartOption({ series }, THEME) as any;
+    expect(free.yAxis.min).toBeUndefined();
+    expect(free.xAxis.interval).toBeUndefined();
   });
 });

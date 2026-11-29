@@ -33,6 +33,7 @@ import { createClerkClient } from '@clerk/backend';
 import { parseBlockLogResult } from '../domain/blockResultUnits';
 import { calendarMonthRange, gymToday, parseBlockLevelInput, type WorkoutDef, trainingProgress, ROLLING_WEEK_DAYS } from '../domain/workoutProgress';
 import { canCompleteOn, inWindow, isMealScheduledOn, nutritionProgress, type PlanRequirements } from '../domain/nutritionProgress';
+import { planMeals, planWindows } from './nutrition-plan-history';
 import { db } from '../infra/db';
 import type { Tx } from '../infra/db';
 import { getTenantContext, requireRole, TenantContext } from '../infra/tenantContext';
@@ -1708,38 +1709,6 @@ meRouter.get('/nutrition-plan', requireRole('member'), requireFeatureEnabled('nu
     res.json({ plan: { ...plan, days, restrictions: restrictionRows, goals: goalRows } });
   } catch (err) { next(err); }
 });
-
-/**
- * #1580/#1957: the meals of every assignment of the caller that has been in force (active, or completed
- * with an `end_date`), each with its assignment's inclusive date range. A date's meals are therefore
- * those of the assignment effective on it, never the current plan's for every date.
- */
-async function planMeals(gymId: string, memberId: number): Promise<{ id: number; weekday: number; from: string | null; to: string | null; plan: number }[]> {
-  const { rows } = await db.query(
-    `SELECT m.id, d.weekday, p.id AS plan_id, DATE_FORMAT(p.start_date, '%Y-%m-%d') AS from_date, DATE_FORMAT(p.end_date, '%Y-%m-%d') AS to_date
-     FROM member_nutrition_plans p
-     JOIN member_nutrition_plan_days d ON d.member_nutrition_plan_id = p.id AND d.gym_id = p.gym_id
-     JOIN member_nutrition_plan_meals m ON m.member_nutrition_plan_day_id = d.id AND m.gym_id = p.gym_id
-     WHERE p.gym_id = ? AND p.member_id = ? AND (p.status = 'active' OR (p.status = 'completed' AND p.end_date IS NOT NULL))`,
-    [gymId, memberId],
-  );
-  return (rows as any[]).map((r) => ({ id: r.id, weekday: Number(r.weekday), from: r.from_date, to: r.to_date, plan: r.plan_id }));
-}
-
-/**
- * #2338: the assignments in force, ranked as `GET /me/nutrition-plan` picks the one it shows
- * (newest `created_at` first, `LIMIT 1`): on a date with several, only the highest `order` counts.
- */
-async function planWindows(gymId: string, memberId: number): Promise<{ id: number; order: number; from: string | null; to: string | null }[]> {
-  const { rows } = await db.query(
-    `SELECT id, DATE_FORMAT(start_date, '%Y-%m-%d') AS from_date, DATE_FORMAT(end_date, '%Y-%m-%d') AS to_date
-     FROM member_nutrition_plans
-     WHERE gym_id = ? AND member_id = ? AND (status = 'active' OR (status = 'completed' AND end_date IS NOT NULL))
-     ORDER BY created_at ASC, id ASC`,
-    [gymId, memberId],
-  );
-  return (rows as any[]).map((r, i) => ({ id: r.id, order: i, from: r.from_date, to: r.to_date }));
-}
 
 /**
  * #1603/#1957: goals and dietary restrictions of every assignment that has been in force, each with
