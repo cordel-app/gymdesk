@@ -2989,6 +2989,10 @@
     "workout_template_delete": "\"{name}\" is currently used by {count, plural, one {# training plan template} other {# training plan templates}}. Deleting it will affect all of them."
   },
   "workout_templates": {
+    "translations_title": "Translations: {field}",
+    "translations_open": "Open translations for {field}",
+    "translations_close": "Close",
+    "translations_save": "Apply",
     "title": "Workout Templates",
     "add": "+ New Workout Template",
     "loading": "Loading…",

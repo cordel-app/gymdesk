@@ -18,6 +18,8 @@ import {
 } from '@/components/listChrome';
 import { WorkoutTemplateCard } from '../../workout-templates/WorkoutTemplateCard';
 import { useInlineNewTemplate } from '../../workout-templates/InlineNewTemplateRow';
+import { ReadOnlyTranslatedValue, WorkoutTemplateTextFields, useWorkoutTemplateLocales } from '../../workout-templates/WorkoutTemplateTextFields';
+import { EMPTY_TEXTS, textsFromRow, textsPayload, type WorkoutTemplateTexts } from '../../workout-templates/workoutTemplateTranslations';
 import { WorkoutBlockBuilder } from '../../workout-templates/WorkoutBlockBuilder';
 import { type WtHierarchy } from '../../workout-templates/WorkoutTemplateTree';
 import { CardSection } from '@/components/CardSection';
@@ -40,6 +42,11 @@ interface BaseTemplate {
   gym_id: null;
   name: string;
   description: string | null;
+  /** #3604: localized by the API, the base value as the fallback. */
+  display_name?: string;
+  display_description?: string | null;
+  translations?: Record<string, string>;
+  description_translations?: Record<string, { description?: string | null }>;
   status: BaseStatus | 'deleted';
   notes?: string | null;
   blocks_count: number;
@@ -53,9 +60,9 @@ interface PaginatedResponse {
   total: number;
 }
 
-interface BaseForm { name: string; description: string; status: BaseStatus; notes: string }
+type BaseForm = WorkoutTemplateTexts & { status: BaseStatus; notes: string };
 
-const EMPTY_FORM: BaseForm = { name: '', description: '', status: 'active', notes: '' };
+const EMPTY_FORM: BaseForm = { ...EMPTY_TEXTS, status: 'active', notes: '' };
 
 /**
  * #3335 stage 2: the Base list wears the Exercises listing — title + action, a
@@ -109,12 +116,14 @@ export default function CordelWorkoutTemplatesPage() {
   useEffect(() => { load(); }, [load]);
 
   function payload(f: BaseForm) {
-    return { name: f.name.trim(), description: f.description.trim() || null, status: f.status, notes: f.notes.trim() || null };
+    return { ...textsPayload(f), status: f.status, notes: f.notes.trim() || null };
   }
 
   // #3567: the gym list's inline create row (Name + Description). A Base
   // template is created Active with no notes; both are the Edit flow's after.
+  const textLocales = useWorkoutTemplateLocales(`${API_BASE}/locales`);
   const inlineNew = useInlineNewTemplate({
+    locales: textLocales,
     create: (p) => apiFetch(API_BASE, { method: 'POST', body: JSON.stringify({ ...p, status: 'active', notes: null }) }),
     onCreated: () => { toast(t('base_created'), 'success'); load(); },
   });
@@ -156,8 +165,7 @@ export default function CordelWorkoutTemplatesPage() {
     if (viewMode !== 'list') setViewMode('list');
     setEditingId(tpl.id);
     setEditForm({
-      name: tpl.name,
-      description: tpl.description ?? '',
+      ...textsFromRow(tpl),
       status: tpl.status === 'inactive' ? 'inactive' : 'active',
       notes: tpl.notes ?? '',
     });
@@ -255,10 +263,14 @@ export default function CordelWorkoutTemplatesPage() {
           <div style={expandedBodyStyle}>
             <CardSection label={t('section_general')} first>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <div>
-                  <label style={formFieldLabelStyle}>{t('label_name')} *</label>
-                  <input value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} autoFocus style={formControlStyle} />
-                </div>
+                <WorkoutTemplateTextFields
+                  texts={editForm}
+                  onChange={(next) => setEditForm({ ...editForm, ...next })}
+                  locales={textLocales}
+                  autoFocus
+                  multilineDescription
+                  wideDescription
+                />
                 <div>
                   <label style={formFieldLabelStyle}>{t('label_status')}</label>
                   <select value={editForm.status} onChange={(e) => setEditForm({ ...editForm, status: e.target.value as BaseStatus })} style={formControlStyle}>
@@ -269,10 +281,6 @@ export default function CordelWorkoutTemplatesPage() {
                 <div style={{ gridColumn: '1 / -1' }}>
                   <label style={formFieldLabelStyle}>{t('label_notes_for_member')}</label>
                   <textarea value={editForm.notes} onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })} rows={3} placeholder={t('notes_placeholder')} style={{ ...formControlStyle, resize: 'vertical' }} />
-                </div>
-                <div style={{ gridColumn: '1 / -1' }}>
-                  <label style={formFieldLabelStyle}>{t('label_description')}</label>
-                  <textarea value={editForm.description} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} rows={2} style={{ ...formControlStyle, resize: 'vertical' }} />
                 </div>
               </div>
             </CardSection>
@@ -290,7 +298,14 @@ export default function CordelWorkoutTemplatesPage() {
         {isExpanded && !isEditing && (
           <div style={expandedBodyStyle}>
             <CardSection label={t('section_general')} first>
-              <CardDetailRow label={t('label_description')} value={tpl.description ?? '—'} />
+              <CardDetailRow
+                label={t('label_name')}
+                value={<ReadOnlyTranslatedValue field="name" value={tpl.display_name || tpl.name} texts={textsFromRow(tpl)} locales={textLocales} />}
+              />
+              <CardDetailRow
+                label={t('label_description')}
+                value={<ReadOnlyTranslatedValue field="description" value={(tpl.display_description ?? tpl.description) || '—'} texts={textsFromRow(tpl)} locales={textLocales} />}
+              />
               <CardDetailRow label={t('label_status')} value={tStatus(tpl.status)} />
               <CardDetailRow label={t('label_notes_for_member')} value={<span style={{ whiteSpace: 'pre-wrap' }}>{tpl.notes || '—'}</span>} />
             </CardSection>

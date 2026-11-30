@@ -58,6 +58,9 @@ export const CELL_CLASS = listCellClasses(LIST_COLUMNS);
 export interface WorkoutTemplateRowCellsRow {
   name: string;
   description: string | null;
+  /** #3604: the API's localized name and description (base value as the fallback). */
+  display_name?: string;
+  display_description?: string | null;
   status: string;
   num_blocks?: unknown;
   blocks_count?: unknown;
@@ -85,13 +88,15 @@ export function WorkoutTemplateRowCells({
   const t = useTranslations('workout_templates');
   const tStatus = useTranslations('status');
   const system = templateSource(template) === 'system';
+  const name = template.display_name || template.name;
+  const description = template.display_description ?? template.description;
   return (
     <>
-      <span className={CELL_CLASS.name} title={template.name} style={{ fontWeight: 600, fontSize: 15, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-        {nameSlot ? nameSlot(template.name) : template.name}
+      <span className={CELL_CLASS.name} title={name} style={{ fontWeight: 600, fontSize: 15, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        {nameSlot ? nameSlot(name) : name}
       </span>
-      <span className={CELL_CLASS.description} title={template.description ?? undefined} style={{ fontSize: 13.5, color: '#888', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-        {template.description || '—'}
+      <span className={CELL_CLASS.description} title={description ?? undefined} style={{ fontSize: 13.5, color: '#888', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        {description || '—'}
       </span>
       <span className={CELL_CLASS.blocks} style={{ fontSize: 13, color: '#555' }}>
         {toNumBlocks(template)}

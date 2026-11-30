@@ -160,3 +160,29 @@ describe('Base Workout Templates (platform)', () => {
     await platform('post', '/platform/workout-templates').send({ name: `${PREFIX}Nope` }).expect(403);
   });
 });
+
+// #3604 stage 3 — the languages the Admin's globe editor offers.
+describe('GET /workout-templates/locales and /platform/workout-templates/locales', () => {
+  it('answers the configured languages on the gym router', async () => {
+    const res = await gym('get', '/workout-templates/locales');
+    expect(res.status).toBe(200);
+    expect(res.body.base_locale).toBe('en');
+    expect(res.body.locales).toEqual(expect.arrayContaining(['en', 'es', 'ca']));
+    expect(res.body.translatable).not.toContain('en');
+  });
+
+  it('answers the same on the platform router to a superadmin, and 403 to anyone else', async () => {
+    const denied = await platform('get', '/platform/workout-templates/locales');
+    expect(denied.status).toBe(403);
+    mockUser(superadminUser);
+    const res = await platform('get', '/platform/workout-templates/locales');
+    expect(res.status).toBe(200);
+    expect(res.body.base_locale).toBe('en');
+    expect(res.body.translatable).toEqual(expect.arrayContaining(['es', 'ca']));
+  });
+
+  it('401 without a token', async () => {
+    const res = await request.get('/workout-templates/locales').set('x-gym-id', gymId);
+    expect(res.status).toBe(401);
+  });
+});

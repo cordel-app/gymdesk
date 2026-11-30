@@ -2975,6 +2975,10 @@
     "workout_template_delete": "\"{name}\" se usa actualmente en {count, plural, one {# plantilla de plan de entrenamiento} other {# plantillas de plan de entrenamiento}}. Eliminarla les afectará a todas."
   },
   "workout_templates": {
+    "translations_title": "Traducciones: {field}",
+    "translations_open": "Abrir traducciones de {field}",
+    "translations_close": "Cerrar",
+    "translations_save": "Aplicar",
     "title": "Plantillas de rutina",
     "add": "+ Nueva plantilla de rutina",
     "loading": "Cargando…",

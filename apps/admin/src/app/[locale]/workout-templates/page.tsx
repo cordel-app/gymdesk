@@ -36,6 +36,8 @@ import { ImportWorkoutTemplatesModal, type ImportTemplatesResult } from './Impor
 import { cascadeResultParts } from './cascadeImportPreview';
 import { WorkoutTemplateCard } from './WorkoutTemplateCard';
 import { useInlineNewTemplate } from './InlineNewTemplateRow';
+import { ReadOnlyTranslatedValue, WorkoutTemplateTextFields, useWorkoutTemplateLocales } from './WorkoutTemplateTextFields';
+import { EMPTY_TEXTS, textsFromRow, textsPayload, type WorkoutTemplateTexts } from './workoutTemplateTranslations';
 import { canResyncWithSystem, templateSource, toNumBlocks } from './workoutTemplateList';
 import {
   CELL_CLASS, LIST_COLUMNS, LIST_COLUMN_GAP, LIST_GRID_COLUMNS, LIST_MIN_WIDTH, ROW_PADDING_X,
@@ -52,6 +54,11 @@ export interface WorkoutTemplate {
   id: number;
   name: string;
   description: string | null;
+  /** #3604: localized by the API for the request locale, falling back to the base value. */
+  display_name?: string;
+  display_description?: string | null;
+  translations?: Record<string, string>;
+  description_translations?: Record<string, { description?: string | null }>;
   notes: string | null;
   status: 'active' | 'inactive';
   blocks_count: number;
@@ -80,14 +87,12 @@ interface CreatedByOption { name: string }
 
 const STATUSES = ['active', 'inactive'] as const;
 
-type EditForm = {
-  name: string;
-  description: string;
+type EditForm = WorkoutTemplateTexts & {
   status: WorkoutTemplate['status'];
   notes: string;
 };
 
-const emptyEditForm: EditForm = { name: '', description: '', status: 'active', notes: '' };
+const emptyEditForm: EditForm = { ...EMPTY_TEXTS, status: 'active', notes: '' };
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
@@ -168,7 +173,9 @@ export default function WorkoutTemplatesPage() {
   useEffect(() => { if (!gymLoading) load(); }, [gymLoading, load]);
 
   // #3567: the inline create row is shared with Cordel's Base list.
+  const textLocales = useWorkoutTemplateLocales('/workout-templates/locales');
   const inlineNew = useInlineNewTemplate({
+    locales: textLocales,
     create: (payload) => apiFetch<WorkoutTemplate>('/workout-templates', { method: 'POST', body: JSON.stringify(payload) }),
     onCreated: load,
   });
@@ -242,8 +249,7 @@ export default function WorkoutTemplatesPage() {
     if (viewMode !== 'list') setViewMode('list');
     setEditingId(wt.id);
     setEditForm({
-      name: wt.name,
-      description: wt.description ?? '',
+      ...textsFromRow(wt),
       status: wt.status,
       notes: wt.notes ?? '',
     });
@@ -272,8 +278,7 @@ export default function WorkoutTemplatesPage() {
       await apiFetch(`/workout-templates/${wt.id}`, {
         method: 'PUT',
         body: JSON.stringify({
-          name: editForm.name.trim(),
-          description: editForm.description.trim() || null,
+          ...textsPayload(editForm),
           status: editForm.status,
           notes: editForm.notes.trim() || null,
         }),
@@ -499,15 +504,14 @@ export default function WorkoutTemplatesPage() {
           <div style={{ padding: '16px 20px 20px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
             <CardSection label={t('section_general')} first>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <div>
-                  <label style={formFieldLabelStyle}>{t('label_name')} *</label>
-                  <input
-                    value={editForm.name}
-                    onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
-                    autoFocus
-                    style={formControlStyle}
-                  />
-                </div>
+                <WorkoutTemplateTextFields
+                  texts={editForm}
+                  onChange={(next) => setEditForm({ ...editForm, ...next })}
+                  locales={textLocales}
+                  autoFocus
+                  multilineDescription
+                  wideDescription
+                />
                 <div>
                   <label style={formFieldLabelStyle}>{t('label_status')}</label>
                   <select
@@ -525,15 +529,6 @@ export default function WorkoutTemplatesPage() {
                     onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
                     rows={3}
                     placeholder={t('notes_placeholder')}
-                    style={{ ...formControlStyle, resize: 'vertical' }}
-                  />
-                </div>
-                <div style={{ gridColumn: '1 / -1' }}>
-                  <label style={formFieldLabelStyle}>{t('label_description')}</label>
-                  <textarea
-                    value={editForm.description}
-                    onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
-                    rows={2}
                     style={{ ...formControlStyle, resize: 'vertical' }}
                   />
                 </div>
@@ -567,7 +562,14 @@ export default function WorkoutTemplatesPage() {
         {isExpanded && !isEditing && (
           <div style={{ padding: '16px 20px 20px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
             <CardSection label={t('section_general')} first>
-              <CardDetailRow label={t('label_description')} value={wt.description ?? '—'} />
+              <CardDetailRow
+                label={t('label_name')}
+                value={<ReadOnlyTranslatedValue field="name" value={wt.display_name || wt.name} texts={textsFromRow(wt)} locales={textLocales} />}
+              />
+              <CardDetailRow
+                label={t('label_description')}
+                value={<ReadOnlyTranslatedValue field="description" value={(wt.display_description ?? wt.description) || '—'} texts={textsFromRow(wt)} locales={textLocales} />}
+              />
               <CardDetailRow label={t('label_status')} value={tStatus(wt.status)} />
               <CardDetailRow
                 label={t('label_notes_for_member')}

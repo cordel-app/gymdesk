@@ -12,7 +12,7 @@ import { resolvePlatformActor } from '../domain/auditActor';
 import { recordAudit } from '../infra/audit';
 import { insertAndFetch } from '../infra/db-helpers';
 import { localizedExerciseNameSql } from '../domain/exerciseTranslations';
-import { getRequestLocale, SupportedLocale } from '../infra/locale';
+import { BASE_LOCALE, getRequestLocale, SUPPORTED_LOCALES, SupportedLocale, TRANSLATABLE_LOCALES } from '../infra/locale';
 import {
   parseWorkoutTemplateTranslations,
   replaceWorkoutTemplateTranslations,
@@ -123,6 +123,11 @@ async function readTemplateRow(id: number | string, locale: SupportedLocale) {
 }
 
 /* ── WorkoutTemplate ─────────────────────────────────────────────────────── */
+
+/** #3604 stage 3: the languages the Base Workout Templates editor offers. Before `/:id`. */
+platformWorkoutTemplatesRouter.get('/locales', requireSuperadmin, (_req, res) => {
+  res.json({ locales: SUPPORTED_LOCALES, base_locale: BASE_LOCALE, translatable: TRANSLATABLE_LOCALES });
+});
 
 platformWorkoutTemplatesRouter.get('/', requireSuperadmin, async (req, res, next) => {
   const status = req.query.status as string | undefined;

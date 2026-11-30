@@ -10,11 +10,14 @@ const APP = join(__dirname, '..', 'app', '[locale]');
 const gymPage = readFileSync(join(APP, 'workout-templates', 'page.tsx'), 'utf-8');
 const basePage = readFileSync(join(APP, 'cordel', 'workout-templates', 'page.tsx'), 'utf-8');
 const row = readFileSync(join(APP, 'workout-templates', 'InlineNewTemplateRow.tsx'), 'utf-8');
+// #3604 stage 3: the Name and Description inputs are the shared translated fields.
+const textFields = readFileSync(join(APP, 'workout-templates', 'WorkoutTemplateTextFields.tsx'), 'utf-8');
 
 describe('inlineNewTemplatePayload', () => {
   it('trims the name and sends a blank description as null', () => {
-    expect(inlineNewTemplatePayload({ name: '  Full Body ', description: '   ' })).toEqual({ name: 'Full Body', description: null });
-    expect(inlineNewTemplatePayload({ name: 'A', description: ' Legs ' })).toEqual({ name: 'A', description: 'Legs' });
+    const none = { translations: {}, description_translations: {} };
+    expect(inlineNewTemplatePayload({ name: '  Full Body ', description: '   ', ...none })).toEqual({ name: 'Full Body', description: null, ...none });
+    expect(inlineNewTemplatePayload({ name: 'A', description: ' Legs ', ...none })).toEqual({ name: 'A', description: 'Legs', ...none });
   });
 });
 
@@ -37,8 +40,9 @@ describe('one inline creation row for both lists', () => {
   });
 
   it('the row holds Name and Description only, and names no endpoint', () => {
-    expect(row).toContain("t('label_name')");
-    expect(row).toContain("t('label_description')");
+    expect(row).toContain('<WorkoutTemplateTextFields');
+    expect(textFields).toContain("t('label_name')");
+    expect(textFields).toContain("t('label_description')");
     expect(row).not.toContain("label_status");
     expect(row).not.toContain("label_notes_for_member");
     expect(row).not.toContain('apiFetch');
