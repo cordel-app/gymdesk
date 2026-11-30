@@ -11,6 +11,7 @@ import type { Tx } from '../infra/db';
 import type { ProductBenefitCategory } from '../domain/productClassification';
 import { effectiveUnitAssignees } from '../domain/planUnitAssignees';
 import { groupUnitAssignees, reconcileMandatoryMembers, type MemberAllocation } from '../domain/planLineAllocation';
+import { isOneUnitPerMemberLine, unsplitLineQuantity } from '../domain/planBenefitOnePerMember';
 import { PLAN_LINE_CATEGORIES, PLAN_LINE_TABLE, planSnapshotSharedSql } from './plan-snapshot-lines';
 import { loadPlanAssigneeContext, type PlanAssigneeContext } from './plan-unit-assignees';
 
@@ -41,12 +42,13 @@ interface LineRow {
   assigned_member_id: number | null;
   sharing_type: string | null;
   catalogue_mandatory: number | null;
+  one_per_member: number | null;
 }
 
 async function loadLines(tx: Tx, gymId: string, snapshotId: number, category: ProductBenefitCategory): Promise<LineRow[]> {
   const { rows } = await tx.query<LineRow>(
     `SELECT b.id, b.product_id, b.quantity, b.unit_assignees, b.assigned_member_id,
-            gc.sharing_type, gc.mandatory AS catalogue_mandatory
+            gc.sharing_type, gc.mandatory AS catalogue_mandatory, gc.one_per_member
        FROM ${PLAN_LINE_TABLE[category]} b
        LEFT JOIN products gc ON gc.id = b.product_id AND gc.gym_id = b.gym_id
       WHERE b.plan_snapshot_id = ? AND b.gym_id = ?
@@ -111,7 +113,8 @@ export function memberGroupsOf(
 
 /**
  * Keeps a set's own plan snapshots in step: the catalogue-mandatory lines follow the beneficiaries
- * (#1187) — a Shared line and a line not split yet hold `max(1, beneficiaries)` units, an Individual
+ * (#1187), and so do the One per Member lines (#3629 stage 2, except a Shared one, which holds 1)
+ * — a Shared line and a line not split yet hold `max(1, beneficiaries)` units, an Individual
  * Product already held per member is one unit per beneficiary (the owner when nobody is covered) —
  * and, with `split`, every unsplit Individual line is first split per member.
  *
@@ -131,24 +134,27 @@ export async function syncPlanLineAllocations(
     [productSetId, gymId]);
   for (const snap of snaps) {
     const snapshotId = Number(snap.id);
-    const count = Math.max(1, Number(snap.n ?? 0));
-    const ctx = await loadPlanAssigneeContext(tx, gymId, snapshotId);
+        const ctx = await loadPlanAssigneeContext(tx, gymId, snapshotId);
     if (!ctx) continue;
     const target = ctx.beneficiaryIds.length > 0 ? ctx.beneficiaryIds : [ctx.ownerId];
     for (const category of PLAN_LINE_CATEGORIES) {
       const table = PLAN_LINE_TABLE[category];
-      // An unsplit catalogue-mandatory line holds one unit per beneficiary before it is split.
-      await tx.query(
-        `UPDATE ${table} b
-           JOIN products gc ON gc.id = b.product_id AND gc.gym_id = b.gym_id
-            SET b.quantity = ?
-          WHERE b.plan_snapshot_id = ? AND b.gym_id = ? AND gc.mandatory = 1 AND b.assigned_member_id IS NULL AND b.quantity <> ?`,
-        [count, snapshotId, gymId, count]);
+      // An unsplit catalogue-mandatory or Individual One per Member line holds one unit per
+      // beneficiary before it is split; a Shared One per Member line holds 1 (#3629 stage 2).
+      for (const line of await loadLines(tx, gymId, snapshotId, category)) {
+        if (line.assigned_member_id != null) continue;
+        const want = unsplitLineQuantity(line, Number(snap.n ?? 0));
+        if (want != null && want !== line.quantity) {
+          await tx.query(`UPDATE ${table} SET quantity = ? WHERE id = ?`, [want, line.id]);
+        }
+      }
       if (opts.split) await splitPlanLines(tx, gymId, snapshotId, category, ctx);
 
       const lines = await loadLines(tx, gymId, snapshotId, category);
+      // A catalogue-mandatory (#1187) or One per Member (#3629) Product held per member is one
+      // line of one unit per beneficiary.
       const mandatory = new Set(lines
-        .filter((l) => Number(l.catalogue_mandatory) === 1 && l.assigned_member_id != null)
+        .filter((l) => isOneUnitPerMemberLine(l) && l.assigned_member_id != null)
         .map((l) => l.product_id));
       for (const productId of mandatory) {
         const split = lines.filter((l) => l.product_id === productId && l.assigned_member_id != null);

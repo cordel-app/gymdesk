@@ -22,6 +22,7 @@ import { AssigneeRefused, resolveAssignedMember } from './product-assignee';
 import { insertSiblingLine, memberGroupsOf, splitPlanLines, syncPlanLineAllocations } from './plan-line-allocation';
 import { loadPlanAssigneeContext } from './plan-unit-assignees';
 import { parsePlanLineMemberInput, planLineKey } from '../domain/planLineAllocation';
+import { isOnePerMemberFlag } from '../domain/planBenefitOnePerMember';
 
 /**
  * #1325 PR 4 — editing a Draft ProductSet's configuration.
@@ -163,6 +164,26 @@ export function mandatoryLineRefusal(
   return null;
 }
 
+/**
+ * #3629 stage 2 — the refusal a section write gets when it keeps some but not all of the
+ * per-member lines of a One per Member Product, or `null`. Pure, like `mandatoryLineRefusal()`.
+ */
+export function onePerMemberPartialRemoval(
+  current: { product_id: number; assigned_member_id: number | null; one_per_member: unknown; item_name: string }[],
+  next: { product_id: number; assigned_member_id: number | null }[],
+): string | null {
+  const kept = new Set(next.map((n) => planLineKey(n.product_id, n.assigned_member_id)));
+  const keptProducts = new Set(next.map((n) => n.product_id));
+  for (const line of current) {
+    if (!isOnePerMemberFlag(line.one_per_member) || line.assigned_member_id == null) continue;
+    if (!keptProducts.has(line.product_id)) continue; // the whole Product leaves the plan
+    if (!kept.has(planLineKey(line.product_id, line.assigned_member_id))) {
+      return `'${line.item_name}' is One per Member: it is held by every covered member or removed from the plan`;
+    }
+  }
+  return null;
+}
+
 export async function loadBenefitSection(gymId: string, productSetId: number, category: ProductBenefitCategory,
   planSnapshotId?: number): Promise<any[] | null> {
   let snapshotId: number | null;
@@ -240,9 +261,10 @@ export async function writeBenefitSection(tx: Tx, draft: LockedDraft, category: 
   if (snapshotId == null) return { kind: 'invalid', message: 'This version has no Membership Plan to configure' };
   const { rows: currentRaw } = await tx.query<{
     id: number; product_id: number; assigned_member_id: number | null; mandatory: number; item_name: string;
-    sharing_type: string | null; quantity: number; unit_assignees: unknown;
+    sharing_type: string | null; quantity: number; unit_assignees: unknown; one_per_member: number | null;
   }>(
-    `SELECT b.id, b.product_id, b.assigned_member_id, b.mandatory, b.item_name, b.quantity, b.unit_assignees, gc.sharing_type
+    `SELECT b.id, b.product_id, b.assigned_member_id, b.mandatory, b.item_name, b.quantity, b.unit_assignees, gc.sharing_type,
+            gc.one_per_member
        FROM ${table} b LEFT JOIN products gc ON gc.id = b.product_id AND gc.gym_id = b.gym_id
       WHERE b.gym_id = ? AND b.plan_snapshot_id = ? ORDER BY b.id`,
     [draft.gym_id, snapshotId]);
@@ -296,6 +318,14 @@ export async function writeBenefitSection(tx: Tx, draft: LockedDraft, category: 
     resolved.map((r) => ({ product_id: r.product_id, assigned_member_id: r.memberId, mandatory: r.mandatory })),
   );
   if (locked) return { kind: 'conflict', error: 'mandatory_line_not_removable', message: locked };
+  // #3629 stage 2: a One per Member Product is one line per covered member, so an Optional one
+  // leaves the plan for every member at once; dropping one member's line while keeping another's
+  // would be undone by the allocation sync, so it is refused rather than silently reverted.
+  const partial = onePerMemberPartialRemoval(
+    current.map((r) => ({ product_id: r.product_id, assigned_member_id: r.assigned_member_id, one_per_member: r.one_per_member, item_name: r.item_name })),
+    resolved.map((r) => ({ product_id: r.product_id, assigned_member_id: r.memberId })),
+  );
+  if (partial) return { kind: 'conflict', error: 'one_per_member_line_per_member', message: partial };
 
   const attached = new Set(current.map((r) => r.product_id));
   const added = [...new Set(resolved.filter((p) => !attached.has(p.product_id)).map((p) => p.product_id))];
