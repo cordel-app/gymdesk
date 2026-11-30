@@ -38,3 +38,21 @@ describe('parseUnitAssigneesInput', () => {
     expect(parseUnitAssigneesInput({ ...base, raw: [1, 2], sharingType: 'shared' })).toEqual({ ok: false, error: 'assignee_not_allowed' });
   });
 });
+
+describe('#3682 — Individual units go only to the plan\'s members', () => {
+  it('offers the beneficiaries, and the owner only when the plan covers nobody', async () => {
+    const { planUnitRecipients } = await import('../domain/planUnitAssignees');
+    expect(planUnitRecipients([7, 8], 1)).toEqual([7, 8]);
+    expect(planUnitRecipients([], 1)).toEqual([1]);
+  });
+
+  it('moves a stray member line to a covered member with no line, else merges into the first', async () => {
+    const { reassignStrayLines } = await import('../domain/planLineAllocation');
+    expect(reassignStrayLines([{ lineId: 10, memberId: 1 }], [7])).toEqual([{ lineId: 10, memberId: 7, merge: false }]);
+    expect(reassignStrayLines([{ lineId: 10, memberId: 1 }, { lineId: 11, memberId: 7 }], [7, 8]))
+      .toEqual([{ lineId: 10, memberId: 8, merge: false }]);
+    expect(reassignStrayLines([{ lineId: 10, memberId: 1 }, { lineId: 11, memberId: 7 }], [7]))
+      .toEqual([{ lineId: 10, memberId: 7, merge: true }]);
+    expect(reassignStrayLines([{ lineId: 11, memberId: 7 }], [7])).toEqual([]);
+  });
+});
