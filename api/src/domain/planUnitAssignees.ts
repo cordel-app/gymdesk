@@ -5,7 +5,8 @@
 // A plan line of quantity N is N units. Each unit of an `individual` Product belongs to one
 // person: by default the plan's beneficiaries in order, one unit each, wrapping when there are
 // more units than beneficiaries (the owner when the plan has none). Staff may change any unit
-// to the owner or a member of the owner's family before the plan is confirmed; a `shared`
+// to another of the plan's beneficiaries before the plan is confirmed — never to the owner
+// merely for paying, nor to a family member the plan does not cover (#3682); a `shared`
 // Product has no per-unit assignee at all (#2393). What is stored (`unit_assignees`) is only
 // ever an override: a stored entry that is no longer eligible, or a position beyond what was
 // stored (the quantity grew), reads as the default for that position.
@@ -15,6 +16,15 @@ export function defaultUnitAssignees(quantity: number, recipientIds: readonly nu
   const n = Math.max(0, Math.trunc(quantity));
   const pool = recipientIds.length > 0 ? recipientIds : [ownerId];
   return Array.from({ length: n }, (_, i) => pool[i % pool.length]);
+}
+
+/**
+ * #3682 — who an Individual unit of a plan may go to: the plan's beneficiaries (the members its
+ * Sessions go to), or the owner alone when the plan covers nobody. Never the owner/payer for
+ * paying, never a family member the plan does not cover.
+ */
+export function planUnitRecipients<T>(beneficiaries: readonly T[], owner: T): T[] {
+  return beneficiaries.length > 0 ? [...beneficiaries] : [owner];
 }
 
 /** A stored `unit_assignees` value as a list of ids (a JSON string, an array, or nothing). */
@@ -41,7 +51,7 @@ export function effectiveUnitAssignees(input: {
   ownerId: number;
   /** The plan's beneficiaries, in their order. */
   beneficiaryIds: readonly number[];
-  /** Everyone a unit may be given to: the owner, their family and the beneficiaries. */
+  /** Everyone a unit may be given to: `planUnitRecipients()` (#3682). */
   eligibleIds: readonly number[];
   /**
    * #2657 stage 3 — the member the line is for once it is split per member: every unit is
@@ -68,7 +78,7 @@ export type UnitAssigneesRefusal =
 export const UNIT_ASSIGNEES_MESSAGES: Record<UnitAssigneesRefusal, string> = {
   assignees_invalid: 'assignees must be an array of member ids',
   assignees_wrong_length: 'assignees must name one member per unit of the line',
-  assignee_not_in_family: 'Each unit must be assigned to the plan owner or a member of their family',
+  assignee_not_in_family: 'Each unit must be assigned to a member this plan covers',
   assignee_not_allowed: 'A shared product is not assigned to one family member',
 };
 

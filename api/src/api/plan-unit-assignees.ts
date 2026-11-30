@@ -5,9 +5,8 @@
 import { db, type Tx } from '../infra/db';
 import type { ProductBenefitCategory } from '../domain/productClassification';
 import {
-  effectiveUnitAssignees, parseUnitAssigneesInput, UNIT_ASSIGNEES_MESSAGES,
+  effectiveUnitAssignees, parseUnitAssigneesInput, planUnitRecipients, UNIT_ASSIGNEES_MESSAGES,
 } from '../domain/planUnitAssignees';
-import { loadEligibleAssignees } from './product-assignee';
 import { PLAN_LINE_TABLE, planSnapshotOfAssignment } from './plan-snapshot-lines';
 import { ownPlanSnapshot } from './plan-snapshot-ownership';
 import { touchDraft } from './product-sets';
@@ -23,7 +22,7 @@ export interface PlanAssigneeContext {
   ownerId: number;
   /** The plan's beneficiaries, owner first, then in the order they were covered. */
   beneficiaryIds: number[];
-  /** Everyone a unit may go to: the owner, the owner's family and the beneficiaries. */
+  /** Everyone a unit may go to: the plan's beneficiaries (the owner when it covers nobody, #3682). */
   eligible: UnitAssigneeMember[];
 }
 
@@ -39,16 +38,16 @@ export async function loadPlanAssigneeContext(q: Queryable, gymId: string, planS
        JOIN members m ON m.id = b.member_id AND m.deleted_at IS NULL
       WHERE b.plan_snapshot_id = ? AND b.gym_id = ?
       ORDER BY b.is_owner DESC, b.id ASC`, [planSnapshotId, gymId]);
-  const family = await loadEligibleAssignees(q, gymId, ownerId);
-  const eligible = new Map<number, string>();
-  eligible.set(ownerId, snap[0].owner_name);
-  for (const f of family) eligible.set(f.member_id, f.name);
-  for (const b of bens) eligible.set(Number(b.member_id), b.name);
-  return {
-    ownerId,
-    beneficiaryIds: bens.map((b) => Number(b.member_id)),
-    eligible: [...eligible].map(([member_id, name]) => ({ member_id, name })),
-  };
+  // #3682: an Individual Product a plan includes is only ever for a member the plan covers — the
+  // same members its Sessions go to — never the owner/payer merely for paying (or a family member
+  // the plan does not cover). The owner is eligible only when they are a beneficiary, or when the
+  // plan covers nobody at all (the default distribution's own fallback).
+  const beneficiaryIds = bens.map((b) => Number(b.member_id));
+  const eligible = planUnitRecipients(
+    beneficiaryIds.map((id, i) => ({ member_id: id, name: bens[i].name })),
+    { member_id: ownerId, name: snap[0].owner_name },
+  );
+  return { ownerId, beneficiaryIds, eligible };
 }
 
 /**

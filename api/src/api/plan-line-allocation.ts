@@ -10,7 +10,7 @@
 import type { Tx } from '../infra/db';
 import type { ProductBenefitCategory } from '../domain/productClassification';
 import { effectiveUnitAssignees } from '../domain/planUnitAssignees';
-import { groupUnitAssignees, reconcileMandatoryMembers, type MemberAllocation } from '../domain/planLineAllocation';
+import { groupUnitAssignees, reassignStrayLines, reconcileMandatoryMembers, type MemberAllocation } from '../domain/planLineAllocation';
 import { isOnePerMemberFlag, isOneUnitPerMemberLine, unsplitLineQuantity } from '../domain/planBenefitOnePerMember';
 import { memberHoldsProduct } from './one-per-member';
 import { PLAN_LINE_CATEGORIES, PLAN_LINE_TABLE, planSnapshotSharedSql } from './plan-snapshot-lines';
@@ -136,7 +136,7 @@ export async function syncPlanLineAllocations(
     [productSetId, gymId]);
   for (const snap of snaps) {
     const snapshotId = Number(snap.id);
-        const ctx = await loadPlanAssigneeContext(tx, gymId, snapshotId);
+    const ctx = await loadPlanAssigneeContext(tx, gymId, snapshotId);
     if (!ctx) continue;
     const target = ctx.beneficiaryIds.length > 0 ? ctx.beneficiaryIds : [ctx.ownerId];
     for (const category of PLAN_LINE_CATEGORIES) {
@@ -179,6 +179,29 @@ export async function syncPlanLineAllocations(
           `UPDATE ${table} SET quantity = 1
             WHERE plan_snapshot_id = ? AND gym_id = ? AND product_id = ? AND assigned_member_id IS NOT NULL AND quantity <> 1`,
           [snapshotId, gymId, productId]);
+      }
+      // #3682: any other Individual Product held per member follows the plan's beneficiaries too,
+      // so a line split onto a member the plan no longer covers (the owner, before the Draft's
+      // beneficiaries were chosen) moves to a covered member rather than staying with them.
+      const afterMandatory = await loadLines(tx, gymId, snapshotId, category);
+      const perMember = new Set(afterMandatory
+        .filter((l) => l.assigned_member_id != null && l.sharing_type !== 'shared' && !isOneUnitPerMemberLine(l))
+        .map((l) => l.product_id));
+      for (const productId of perMember) {
+        const split = afterMandatory.filter((l) => l.product_id === productId && l.assigned_member_id != null);
+        const moves = reassignStrayLines(
+          split.map((l) => ({ lineId: l.id, memberId: l.assigned_member_id as number })), target);
+        for (const move of moves) {
+          const line = split.find((l) => l.id === move.lineId) as LineRow;
+          const into = move.merge ? split.find((l) => l.assigned_member_id === move.memberId) : undefined;
+          if (into) {
+            await tx.query(`UPDATE ${table} SET quantity = quantity + ? WHERE id = ?`, [line.quantity, into.id]);
+            await tx.query(`DELETE FROM ${table} WHERE id = ?`, [line.id]);
+          } else {
+            await tx.query(`UPDATE ${table} SET assigned_member_id = ?, unit_assignees = NULL WHERE id = ?`,
+              [move.memberId, line.id]);
+          }
+        }
       }
       await markAlreadyOwnedLines(tx, gymId, snapshotId, category);
     }
