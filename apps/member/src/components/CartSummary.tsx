@@ -16,6 +16,7 @@ import {
   reviewLineDiscount,
   reviewLineProration,
   reviewLineReasons,
+  reviewLineSessionAllowance,
   reviewSections,
   reviewContractedGroups,
   reviewPendingDeletions,
@@ -131,6 +132,7 @@ export function CartSummary({ review, defaultOpen = false }: { review: MemberSet
               const prepaidKey = prepaidPaymentKey(l.prepaid_periods, l.prepaid_cadence);
               const proration = reviewLineProration(l);
               const reasons = reviewLineReasons(l);
+              const allowance = reviewLineSessionAllowance(l);
               const facts = [
                 l.regular_unit_price != null ? t('membership.summary_line_regular', { amount: money(l.regular_unit_price) }) : null,
                 // #3165 stage 2 — the partial first period, by the Product's own billing calendar.
@@ -149,6 +151,15 @@ export function CartSummary({ review, defaultOpen = false }: { review: MemberSet
                     <span style={S.amount} data-summary-line-amount>{money(l.amount)}</span>
                   </div>
                   <div style={S.sub}>{t('membership.summary_line_quantity', { quantity: l.quantity })}</div>
+                  {allowance && (
+                    // #3645 — how a renewing Session Benefit's quantity was reached in this cycle.
+                    <div style={S.sub} data-summary-session-allowance>
+                      {t('membership.summary_line_allowance', {
+                        quantity: allowance.quantity, perRenewal: allowance.perRenewal,
+                        frequency: t(allowance.frequencyKey as any), period: t(allowance.periodKey as any),
+                      })}
+                    </div>
+                  )}
                   {facts.length > 0 && <div style={S.sub}>{facts.join(' · ')}</div>}
                   {reasons.map((r, m) => (
                     <div key={`l-${n}-r-${m}`} style={S.reason} data-summary-reason>

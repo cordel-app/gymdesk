@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  reviewFrequencyKey, reviewLineDiscount, reviewLineProration, reviewLineReasons, reviewSections,
+  reviewFrequencyKey, reviewLineDiscount, reviewLineProration, reviewLineReasons, reviewLineSessionAllowance, reviewSections,
   setCommitAction, setCommitErrorKey,
   type MemberSetReview, type MemberSetReviewItem, type MemberSetReviewLine,
 } from '../../../apps/member/src/lib/memberProducts';
@@ -139,6 +139,32 @@ describe('reviewLineReasons (#3434)', () => {
     for (const locale of ['en', 'es', 'ca']) {
       const messages = JSON.parse(readFileSync(join(__dirname, `../../../apps/member/locales/base/${locale}.json`), 'utf8'));
       for (const k of keys) expect(typeof messages.membership[k], `${locale}: membership.${k}`).toBe('string');
+    }
+  });
+});
+
+// #3645 — the Members App explains an aggregated Session Benefit quantity from the server's breakdown.
+describe('reviewLineSessionAllowance (#3645)', () => {
+  const session_allowance = { per_renewal: 1, renewals: 5, frequency: 'week', cadence: { interval: 1, unit: 'month' } };
+  it('names the Frequency and the billing period beside the actual quantity', () => {
+    expect(reviewLineSessionAllowance(line({ quantity: 5, session_allowance }))).toEqual({
+      frequencyKey: 'membership.summary_allowance_frequency_week',
+      periodKey: 'membership.summary_allowance_period_month',
+      quantity: 5, perRenewal: 1,
+    });
+  });
+  it('says nothing without a breakdown, when the quantity disagrees, or for a cadence it cannot word', () => {
+    expect(reviewLineSessionAllowance(line({ quantity: 5 }))).toBeNull();
+    expect(reviewLineSessionAllowance(line({ quantity: 4, session_allowance }))).toBeNull();
+    expect(reviewLineSessionAllowance(line({ quantity: 5, session_allowance: { ...session_allowance, cadence: { interval: 2, unit: 'month' } } }))).toBeNull();
+  });
+  it('has every key it can answer in the three Members App locales', () => {
+    for (const loc of ['en', 'es', 'ca']) {
+      const m = JSON.parse(readFileSync(join(__dirname, '../../../apps/member/locales/base', `${loc}.json`), 'utf8')).membership;
+      for (const k of ['summary_line_allowance',
+        ...['week', 'four_weeks', 'month', 'year'].flatMap((f) => [`summary_allowance_frequency_${f}`, `summary_allowance_period_${f}`])]) {
+        expect(typeof m[k], `${loc} ${k}`).toBe('string');
+      }
     }
   });
 });

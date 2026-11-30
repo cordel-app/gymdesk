@@ -245,3 +245,20 @@ describe('immediateCancellationItems (#3439)', () => {
     expect(immediateCancellationItems(plans)).toHaveLength(1);
   });
 });
+
+// #3645 — a renewing Session Benefit line keeps the engine's breakdown of its quantity.
+describe('initialPaymentBreakdown — a Session Benefit quantity summed over renewals', () => {
+  const allowance = { per_renewal: 1, renewals: 5, frequency: 'week' as const, cadence: { interval: 1, unit: 'month' } };
+  it('carries the breakdown while the quantity is exactly per_renewal × renewals', () => {
+    const out = initialPaymentBreakdown([line({ item_name: 'PT', quantity: 5, amount: 0, session_allowance: allowance })], 0);
+    expect(out.lines[0].session_allowance).toEqual(allowance);
+    expect(out.lines[0].quantity).toBe(5);
+  });
+  it('drops it where the quantity no longer matches, and reports none on an ordinary line', () => {
+    const out = initialPaymentBreakdown([
+      line({ quantity: 3, session_allowance: allowance }),
+      line({ quantity: 2 }),
+    ], 0);
+    expect(out.lines.map((l) => l.session_allowance)).toEqual([null, null]);
+  });
+});

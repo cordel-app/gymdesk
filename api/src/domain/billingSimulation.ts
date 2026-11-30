@@ -547,6 +547,22 @@ export interface SimulationLine {
    * Persisted as `billing_event_lines.source`; never inferred from a name or a price.
    */
   source?: LineSource;
+  /**
+   * #3645 — on a Session Benefit line whose quantity sums several renewals of a renewing
+   * Frequency (#918): the allowance one renewal grants, how many renewals fall in this billing
+   * cycle, the Frequency and the cycle's cadence, so a summary can say "5 sessions = 1 per week
+   * across this monthly billing period". `quantity` is already `per_renewal × renewals`; this
+   * explains it and changes nothing. Absent when the cycle holds a single renewal.
+   */
+  session_allowance?: SessionAllowanceBreakdown | null;
+}
+
+/** #3645 — how a renewing Session Benefit's quantity was reached for one billing cycle. */
+export interface SessionAllowanceBreakdown {
+  per_renewal: number;
+  renewals: number;
+  frequency: SessionBenefitFrequency;
+  cadence: { interval: number; unit: string };
 }
 
 export type LineSource = 'plan' | 'product';
@@ -1804,6 +1820,11 @@ function buildSessionAllowanceStream(a: SimulationAssignment, item: BillableItem
     },
     line: (date, resolved) => {
       const quantity = resolved.quantity ?? item.quantity;
+      // #3645: the renewals this cycle summed into `quantity`, stated only when there are several.
+      const renewals = renewalsInPeriod(a.startsAt, date, cadence.advance(date), frequency);
+      const sessionAllowance = renewals > 1 && quantity === item.quantity * renewals
+        ? { per_renewal: item.quantity, renewals, frequency, cadence: { interval: a.recurringInterval!, unit: a.recurringUnit! } }
+        : null;
       return {
         kind: 'product',
         source: 'plan',
@@ -1818,6 +1839,7 @@ function buildSessionAllowanceStream(a: SimulationAssignment, item: BillableItem
         actual_charge: resolved.amount,
         price_may_change: date >= advanceBillingDate(a.startsAt, 1, 'year'),
         prepaid_periods: null,
+        ...(sessionAllowance ? { session_allowance: sessionAllowance } : {}),
         ...memberOf(item),
       };
     },
