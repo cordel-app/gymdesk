@@ -109,6 +109,7 @@ import { meProgressRouter } from './api/me-progress';
 import { meStandaloneExercisesRouter } from './api/me-standalone-exercises';
 import { meMusclesRouter } from './api/me-muscles';
 import { memberProgressRouter } from './api/member-progress';
+import { memberMandatoryProductsRouter } from './api/member-mandatory-products';
 import { memberTrainingProgressRouter } from './api/member-training-progress';
 import { memberBookingsRouter } from './api/member-bookings';
 import { meProfileImageRouter } from './api/me-profile-image';
@@ -395,6 +396,8 @@ app.use('/members/:memberId/family', requireAuth(), tenantContext, requireModule
 // #647 stage 1: the Member side of the Professional Service link. Gated on the
 // MEMBERS module (it reads one Member's entitlements) but on the Professional
 // Services feature flag, since it has nothing to return when that is off.
+// #3681 — the family-wide Mandatory Products register (read-only).
+app.use('/members/:memberId/mandatory-products', requireAuth(), tenantContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('membership.members'), memberMandatoryProductsRouter);
 app.use('/members/:memberId/product-purchases', requireAuth(), tenantContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('membership.members'), memberProductPurchasesRouter);
 app.use('/members/:memberId/professional-services', requireAuth(), tenantContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('organization.professional_services'), memberProfessionalServicesRouter);
 // #647 stage 2: the weekly Personal Training availability projection. Same
