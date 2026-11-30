@@ -65,7 +65,6 @@
     "personal_goals": "Objectius Personals",
     "assigned_personal_goals": "Objectius Personals Assignats",
     "operating_hours": "Horari i Festius",
-    "failed_payments_badge": "{count, plural, one {# pagament fallit pendent d'acció} other {# pagaments fallits pendents d'acció}}",
     "collapse_sidebar": "Replegar menú lateral",
     "expand_sidebar": "Desplegar menú lateral",
     "localization": "Hora i localització",
@@ -2350,7 +2349,8 @@
     "assign_beneficiaries_label": "Beneficiaris ({limit})",
     "assign_beneficiaries_hint": "Tria a qui cobreix el pla entre la família del membre. El titular de la família paga i no cal que sigui beneficiari.",
     "assign_family_loading": "Carregant la família…",
-    "assign_not_enough_family": "La família no té prou membres per assignar aquest pla: en requereix {count}."
+    "assign_not_enough_family": "La família no té prou membres per assignar aquest pla: en requereix {count}.",
+    "one_per_member_quantity": "1 per membre"
   },
   "prices": {
     "title": "Preus",

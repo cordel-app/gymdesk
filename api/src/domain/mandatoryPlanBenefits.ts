@@ -65,6 +65,8 @@ export interface MandatoryProduct {
   billing_frequency: string | null;
   status: string;
   mandatory: boolean | number;
+  /** #3629: `products.one_per_member`, so an implicit row says it is one per member. */
+  one_per_member?: boolean | number;
   /**
    * #916 — the item's price columns, so an implicit row quotes its Original and
    * Final Price like a stored one. Optional because a caller that does not
@@ -141,6 +143,7 @@ export function mergeMandatoryBenefits<T extends PlanBenefitRow>(
       product_billing_frequency: item.billing_frequency,
       product_status: item.status,
       product_mandatory: 1,
+      product_one_per_member: item.one_per_member === true || Number(item.one_per_member) === 1,
       // #918: no row exists, so no renewal Frequency was configured — the
       // allowance is a one-time one until someone saves the section and sets one —
       // unless the Product decides it (#3306), which is what a save would write.

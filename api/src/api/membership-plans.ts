@@ -78,6 +78,7 @@ import {
 } from './product-benefit-pricing';
 import { GYM_ASSIGNMENT_ROWS_SQL, isCurrentAssignmentSnapshotSql } from '../domain/planAssignments';
 import { DEFAULT_MEMBERSHIP_FEE_SCOPE, parseMembershipFeeScopeInput, toMembershipFeeScope } from '../domain/membershipFeeScope';
+import { isOnePerMemberFlag, planBenefitQuantity, ONE_PER_MEMBER_PLAN_QUANTITY } from '../domain/planBenefitOnePerMember';
 
 interface PlanRow {
   id: number;
@@ -349,7 +350,7 @@ export async function enrichPlan(
     db.query<ProductRow>(
       `SELECT gc.id, gc.gym_id, gc.name, gc.type, gc.amount, gc.currency, gc.billing_frequency,
               gc.status, gc.availability, gc.enrollment_status, gc.is_system, gc.mandatory,
-              gc.tax_behavior, tr.rate_percent AS tax_rate_percent,
+              gc.one_per_member, gc.tax_behavior, tr.rate_percent AS tax_rate_percent,
               ct.code AS charge_type_code, ct.name AS charge_type_name
        FROM products gc
        LEFT JOIN charge_types ct ON ct.id = gc.charge_type_id
@@ -1113,9 +1114,12 @@ membershipPlansRouter.post('/:id/duplicate', requireRole('admin'), async (req, r
         // a Plan granting 2 sessions a week must not read as a one-time 2.
         const sessionFrequency = category === 'session';
         const { rows: benefits } = await tx.query(
-          `SELECT product_id, quantity, \`action\`, \`value\`, mandatory, direct_discount_percent${sessionFrequency ? ', frequency' : ''}
-             FROM ${table}
-            WHERE membership_plan_id = ? AND gym_id = ?`,
+          // #3629: a One per Member Product's line is copied as one per member.
+          `SELECT b.product_id, IF(p.one_per_member = 1, ${ONE_PER_MEMBER_PLAN_QUANTITY}, b.quantity) AS quantity,
+                  b.\`action\`, b.\`value\`, b.mandatory, b.direct_discount_percent${sessionFrequency ? ', b.frequency' : ''}
+             FROM ${table} b
+             JOIN products p ON p.id = b.product_id AND p.gym_id = b.gym_id
+            WHERE b.membership_plan_id = ? AND b.gym_id = ?`,
           [req.params.id, gymId],
         );
         for (const b of benefits) {
@@ -1690,6 +1694,7 @@ function selectPlanProductBenefits(table: string): string {
   return `SELECT b.*, gc.name AS product_name, gc.type AS product_type,
                  gc.billing_frequency AS product_billing_frequency, gc.status AS product_status,
                  gc.mandatory AS product_mandatory,
+                 gc.one_per_member AS product_one_per_member,
                  gc.image_url AS product_image_url, gc.image_thumbnail_url AS product_image_thumbnail_url,
                  gc.amount AS product_amount, gc.tax_behavior AS product_tax_behavior,
                  tr.rate_percent AS product_tax_rate_percent
@@ -1725,6 +1730,11 @@ async function loadPlanBenefits(
     }
     // #1184 stage 2: `b.*` carries mandatory as mysql2's 0/1; the wire is a boolean.
     shaped.mandatory = toPlanBenefitMandatory(row.mandatory);
+    // #3629: a One per Member Product is one unit per member — the Plan's quantity is 1,
+    // also for a row stored with another number before the rule existed.
+    const onePerMember = isOnePerMemberFlag((row as { product_one_per_member?: unknown }).product_one_per_member);
+    (shaped as { product_one_per_member?: boolean }).product_one_per_member = onePerMember;
+    shaped.quantity = planBenefitQuantity(onePerMember, Number(row.quantity));
     // #2490 stage 3: and the Direct Discount as a number or `null`, not a DECIMAL string.
     (shaped as { direct_discount_percent?: number | null }).direct_discount_percent =
       toLineDirectDiscount((row as { direct_discount_percent?: unknown }).direct_discount_percent);
@@ -1744,7 +1754,7 @@ async function loadMandatoryProducts(gymId: string): Promise<MandatoryProduct[]>
   const { rows } = await db.query<MandatoryProduct>(
     // #916: the price columns come along, so an implicit row quotes its
     // Original and Final Price like a stored one instead of reading "—".
-    `SELECT gc.id, gc.name, gc.type, gc.billing_frequency, gc.status, gc.mandatory,
+    `SELECT gc.id, gc.name, gc.type, gc.billing_frequency, gc.status, gc.mandatory, gc.one_per_member,
             gc.amount, gc.tax_behavior, tr.rate_percent AS tax_rate_percent
        FROM products gc
        LEFT JOIN tax_rates tr ON tr.id = gc.tax_rate_id
@@ -1882,7 +1892,7 @@ for (const { path, category } of PLAN_BENEFIT_ROUTES) {
 
       const placeholders = productIds.map(() => '?').join(',');
       const { rows: products } = await db.query(
-        `SELECT id, type, billing_frequency, status FROM products
+        `SELECT id, type, billing_frequency, status, one_per_member FROM products
          WHERE gym_id = ? AND deleted_at IS NULL AND id IN (${placeholders})`,
         [gymId, ...productIds],
       );
@@ -1897,6 +1907,13 @@ for (const { path, category } of PLAN_BENEFIT_ROUTES) {
       if (mismatched) {
         return res.status(400).json({ error: `Product ${mismatched.id} does not belong in the '${category}' category` });
       }
+      // #3629: the quantity of a One per Member Product is not configurable — it is
+      // normalised to 1 (one per member) rather than refused, so a client that predates
+      // the rule keeps saving the section.
+      const onePerMember = new Set<number>(
+        products.filter((si: any) => isOnePerMemberFlag(si.one_per_member)).map((si: any) => Number(si.id)),
+      );
+      for (const item of submitted) item.quantity = planBenefitQuantity(onePerMember.has(item.product_id), item.quantity);
     }
 
     // #893 §7: the client cannot drop a mandatory item, whatever it sends.
