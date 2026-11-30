@@ -5,6 +5,7 @@ import {
   PAST_BOOKING_SQL, PAST_BOOKING_STATUS_FILTERS, PAST_BOOKINGS_PAGE_SIZE, UPCOMING_BOOKING_SQL,
   parsePastBookingsQuery, pastBookingFilterSql, splitMemberBookings,
 } from '../domain/memberBookingHistory';
+import { bookingEntitlementStateSql } from '../domain/prebooking';
 
 /**
  * #2720 — the Admin Member card's **Bookings** tab, mounted at
@@ -20,6 +21,7 @@ import {
 export const memberBookingsRouter = Router({ mergeParams: true });
 
 const BOOKING_COLUMNS = `ceb.id, ceb.status, ceb.waitlist_position, ceb.attendance_status,
+              ${bookingEntitlementStateSql('ceb')} AS entitlement_state,
               ceb.booked_at AS booked_on, ceb.cancelled_at,
               ceb.calendar_event_id, ceb.professional_service_id,
               ce.starts_at, ce.ends_at, ce.status AS session_status,

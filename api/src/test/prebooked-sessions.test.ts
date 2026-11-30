@@ -174,3 +174,41 @@ describe('confirming Pre-booked sessions', () => {
     expect(Number((await wallet(m)).total_items)).toBe(2);
   });
 });
+
+describe('#3648 stage 3: the Admin reads Booked vs Pre-booked', () => {
+  it("the Member's Bookings tab and the recurring slots grid report the Pre-booked place", async () => {
+    const m = await member();
+    await withPlan(m, 1);
+    const pbEvent = async (daysAhead: number) => {
+      const { insertId } = await db.query(
+        `INSERT INTO calendar_events (gym_id, center_id, activity_type_id, professional_service_id, title, starts_at, ends_at, status, capacity)
+         VALUES (?, ?, ?, ?, 'PB', UTC_TIMESTAMP() + INTERVAL ? DAY, UTC_TIMESTAMP() + INTERVAL ? DAY + INTERVAL 1 HOUR, 'scheduled', 1)`,
+        [gymId, centerId, typeId, serviceId, daysAhead, daysAhead]);
+      return Number(insertId);
+    };
+    const bookedEvent = await pbEvent(14);
+    const prebookedEvent = await pbEvent(21);
+    const booked = await slotBook(m, bookedEvent);
+    const prebooked = await slotBook(m, prebookedEvent);
+    expect(booked.prebooked).toBe(false);
+    expect(prebooked.prebooked).toBe(true);
+
+    const tab = must(await auth(request.get(`/members/${m}/bookings?scope=upcoming`)), 'bookings tab').body;
+    const state = (id: number) => tab.upcoming.find((b: any) => b.id === id)?.entitlement_state;
+    expect(state(Number(booked.id))).toBe('booked');
+    expect(state(Number(prebooked.id))).toBe('pre_booked');
+
+    const grid = must(await auth(request.get(`/members/${m}/personal-training-slots`)), 'slots').body;
+    expect(grid.window.months).toBe(2);
+    const dates = grid.days.flatMap((d: any) => d.slots).flatMap((s: any) => s.dates);
+    const byEvent = (id: number) => dates.find((d: any) => d.calendar_event_id === id);
+    expect(byEvent(bookedEvent)).toMatchObject({ status: 'already_booked' });
+    expect(byEvent(bookedEvent).entitlement_state).toBeUndefined();
+    expect(byEvent(prebookedEvent)).toMatchObject({ status: 'already_booked', entitlement_state: 'pre_booked' });
+    const slots = grid.days.flatMap((d: any) => d.slots);
+    expect(slots.reduce((n: number, s: any) => n + s.prebooked_count, 0)).toBe(1);
+
+    // Another gym cannot read the member's bookings.
+    expect((await auth(request.get(`/members/${m}/bookings?scope=upcoming`), otherGymId)).status).toBe(404);
+  });
+});

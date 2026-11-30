@@ -22,6 +22,7 @@ import { MemberSearchInput, type MemberResult } from './MemberSearchInput';
 import { SERVICE_SELECTION_CODE, OVERRIDABLE_ACCESS_CODES, serviceOptionsFrom, type ServiceOption } from '@/lib/bookingAdd';
 import { EventImageControl } from './EventImageControl';
 import { listNameBadgeStyle } from '@/components/listChrome';
+import { isPreBooked, type BookingEntitlementState } from '@/lib/bookingEntitlement';
 import { eventPanelSurfaceStyle } from './EventPanelChrome';
 import { CalendarEventHeader, CalendarEventInfoCard, DetailRow } from './CalendarEventDetails';
 import { sessionEventView } from './calendarEventView';
@@ -97,6 +98,8 @@ interface Booking {
   /** #1382 — from the ledger (#1189): a session was spent for this booking and not yet given back / already given back. */
   service_consumed: number | boolean;
   service_returned: number | boolean;
+  /** #3648 stage 3 — Booked vs Pre-booked, the API's (`entitlement_state`). */
+  entitlement_state?: BookingEntitlementState | null;
 }
 
 interface Space { id: number; name: string; status?: string; center_id?: number | null }
@@ -1006,7 +1009,13 @@ export function ClassSessionDetailPanel({
             {enrolled.map((b) => (
               <div key={b.id} style={{ ...cardStyle, display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px' }}>
                 <div>
-                  <div style={{ fontSize: 13, fontWeight: 600 }}>{b.member_name}</div>
+                  <div style={{ fontSize: 13, fontWeight: 600 }}>
+                    {b.member_name}
+                    {/* #3648 stage 3: a place held before its credit arrived. */}
+                    {isPreBooked(b) && (
+                      <span data-testid={`prebooked-${b.id}`} style={{ ...listNameBadgeStyle, marginLeft: 6 }}>{t('booking_pre_booked')}</span>
+                    )}
+                  </div>
                   <div style={{ fontSize: 11, color: '#6b7280' }}>{b.member_email}</div>
                   {b.booked_on && (
                     <div style={{ fontSize: 11, color: '#6b7280' }}>Booked on: {fmtBookedOn(b.booked_on, gymFormat)}</div>

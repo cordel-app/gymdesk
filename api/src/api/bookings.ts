@@ -8,6 +8,7 @@ import { sendNotification } from '../infra/notifications';
 import { resolveRequestActor, SYSTEM_ACTOR } from '../domain/auditActor';
 import { isLateCancellation, reasonForAttendance } from '../domain/serviceConsumption';
 import { isServiceFull } from '../domain/serviceCapacity';
+import { bookingEntitlementStateSql } from '../domain/prebooking';
 import { loadServiceOccupancy } from './service-capacity';
 // Late-imported by callers to avoid a cycle (package-credits imports registerBookingAccessHook).
 let serviceConsumptionModule: typeof import('./service-consumption') | null = null;
@@ -37,8 +38,7 @@ const SELECT = `
          ceb.calendar_event_id AS class_session_id,
          ceb.booked_at AS booked_on,
          -- #3648 stage 1: Booked vs Pre-booked (\`domain/prebooking.ts\` states the rule).
-         CASE WHEN ceb.status <> 'booked' THEN NULL
-              WHEN ceb.prebooked_at IS NULL THEN 'booked' ELSE 'pre_booked' END AS entitlement_state,
+         ${bookingEntitlementStateSql('ceb')} AS entitlement_state,
          m.name AS member_name, m.email AS member_email,
          ce.starts_at AS session_starts_at, ce.ends_at AS session_ends_at,
          ce.status AS session_status,

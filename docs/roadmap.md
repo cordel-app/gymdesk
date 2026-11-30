@@ -6,7 +6,7 @@ The record of how each ticket landed is `docs/changelog.md` — one entry per sh
 
 ## Status (2026-10-09)
 
-Derived from the GitHub issue state on that date: **1,306 issues closed, 15 open** (4 of those 17 are work already merged whose issue stays open for a later stage or a deployment step — they are named under *Open work*).
+Derived from the GitHub issue state on that date: **1,307 issues closed, 14 open** (4 of those 17 are work already merged whose issue stays open for a later stage or a deployment step — they are named under *Open work*).
 
 | Area | State | Shipped | Open |
 |---|---|---|---|
@@ -38,7 +38,6 @@ Every open issue, with what has merged and what is left. An issue appears once, 
 **Calendar & Professional Services**
 - [#1227](https://github.com/cordel-app/gymdesk/issues/1227) Professional Services member wallets. Stage 1 (visible balance, transaction history, staff adjustment) has merged; stage 2 (nightly renewal of plan Session Benefit allowances, grant entries in the history) is in review. Nothing is left after it.
 
-- [#3648](https://github.com/cordel-app/gymdesk/issues/3648) Staff pre-book recurring Professional Service slots. Stages 1–2 (Pre-booked state: holds capacity, no debit, confirmed by the nightly runs; zero-balance members; release with a Home task when the credit is no longer due) merged; left: the Admin's Pre-booked label and a shared window constant (stage 3).
 
 **Members & Goals**
 - [#1229](https://github.com/cordel-app/gymdesk/issues/1229) Personal Goals: absolute vs relative targets. PR #1280 open (Maintenance relative, negative relative targets allowed, baseline fixed).

@@ -547,7 +547,7 @@
     "pt_slots_loading": "Loading slots…",
     "pt_slots_error": "Could not load Personal Training slots.",
     "pt_slots_no_services": "This member holds no Professional Service sessions, so no slots are eligible.",
-    "pt_slots_none": "No recurring slots available for this member in the next 2 months.",
+    "pt_slots_none": "No recurring slots available for this member in the next {months, plural, one {month} other {# months}}.",
     "pt_slots_window": "Recurring weekly availability, {from} → {to}",
     "pt_slots_available_count": "{available} of {total} dates free",
     "pt_slots_already_booked_count": "{count} already booked",
@@ -571,14 +571,14 @@
     "pt_slots_over_allowance": "{service}: {scheduled} weekly sessions are scheduled, but the member's plan includes {included} per week. The scheduled sessions exceed the member's weekly allowance.",
     "pt_entries_title": "Schedule entries",
     "pt_entries_none": "No schedule entries yet.",
-    "pt_entries_no_slots": "No slot can be added: no Activity offers this member's Professional Services in the next 2 months. Add a schedule rule to an Activity that offers the service (Calendar → Activities), then add the entry here.",
+    "pt_entries_no_slots": "No slot can be added: no Activity offers this member's Professional Services in the next {months, plural, one {month} other {# months}}. Add a schedule rule to an Activity that offers the service (Calendar → Activities), then add the entry here.",
     "pt_entries_add": "+ Add schedule entry",
     "pt_entries_edit": "Edit",
     "pt_entries_save": "Save entry",
     "pt_entries_slot": "Slot",
     "pt_entries_members": "Members",
     "pt_entries_this_member": "This member",
-    "pt_entries_bookings_kept": "Saving books the next two months for the selected members. Bookings already made for a slot you remove are kept; cancel them from the calendar if needed.",
+    "pt_entries_bookings_kept": "Saving books the next {months, plural, one {month} other {# months}} for the selected members. Bookings already made for a slot you remove are kept; cancel them from the calendar if needed.",
     "pt_entries_saved": "Schedule entry saved ({created} bookings created).",
     "pt_entries_deleted": "Schedule entry deleted. Bookings already made were kept.",
     "pt_entries_delete": "Delete",
@@ -1141,7 +1141,10 @@
     "training_progress_trend_legend": "Workouts shown",
     "training_progress_average": "Average",
     "training_progress_average_legend": "The dashed line is the average across all workouts.",
-    "training_progress_week_of": "Week of {date}"
+    "training_progress_week_of": "Week of {date}",
+    "booking_status_pre_booked": "Pre-booked",
+    "pt_slots_status_pre_booked": "Pre-booked",
+    "pt_slots_prebooked_count": "{count} pre-booked"
   },
   "member_payments": {
     "title": "Member Payments",
@@ -5250,7 +5253,8 @@
     "communication_error": "Could not send the communication.",
     "communication_required": "Title and message are required.",
     "cancel_reason_note": "The reason you enter is sent to the booked members in the cancellation alert.",
-    "edit_event": "Edit event"
+    "edit_event": "Edit event",
+    "booking_pre_booked": "Pre-booked"
   },
   "gym_charges": {
     "title": "Gym Charges",

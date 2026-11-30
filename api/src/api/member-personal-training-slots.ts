@@ -17,6 +17,7 @@ import {
   SlotRunReport,
   WeeklySlotDay,
   parseSlotIdentities,
+  RECURRING_SLOT_WINDOW_MONTHS,
   planSlotBookings,
   projectWeeklySlots,
   slotIdentityKey,
@@ -58,8 +59,6 @@ import {
  */
 export const memberPersonalTrainingSlotsRouter = Router({ mergeParams: true });
 
-/** The ticket's window: "the entire next 2 months", counted from now. */
-const WINDOW_MONTHS = 2;
 
 /** One stored row of `member_recurring_slots`, as the selection reads return it. */
 export interface StoredSelection extends SlotIdentity {
@@ -109,7 +108,10 @@ async function loadCandidateOccurrences(
               WHERE ceb.calendar_event_id = ce.id AND ceb.status = 'booked') AS booked_count,
             EXISTS (SELECT 1 FROM calendar_event_bookings ceb2
                      WHERE ceb2.calendar_event_id = ce.id AND ceb2.member_id = ?
-                       AND ceb2.status IN ('booked', 'waitlisted')) AS member_booked
+                       AND ceb2.status IN ('booked', 'waitlisted')) AS member_booked,
+            EXISTS (SELECT 1 FROM calendar_event_bookings ceb3
+                     WHERE ceb3.calendar_event_id = ce.id AND ceb3.member_id = ?
+                       AND ceb3.status = 'booked' AND ceb3.prebooked_at IS NOT NULL) AS member_prebooked
      FROM calendar_events ce
      JOIN activity_types at ON at.id = ce.activity_type_id
      JOIN professional_services ps ON ps.id = ce.professional_service_id
@@ -119,7 +121,7 @@ async function loadCandidateOccurrences(
        AND ce.professional_service_id IN (${marks})
        AND ce.starts_at >= ? AND ce.starts_at < ?
      ORDER BY ce.starts_at ASC`,
-    [memberId, gymId, ...serviceIds, fromUtc, toUtc],
+    [memberId, memberId, gymId, ...serviceIds, fromUtc, toUtc],
   );
   return rows;
 }
@@ -167,7 +169,7 @@ export async function loadProjection(gymId: string, memberId: number, selections
   const timezone = gymRows[0]?.timezone ?? 'Europe/Madrid';
 
   const from = DateTime.utc().setZone(timezone);
-  const to = from.plus({ months: WINDOW_MONTHS });
+  const to = from.plus({ months: RECURRING_SLOT_WINDOW_MONTHS });
 
   const balances = await resolveMemberProfessionalServices(gymId, memberId);
   // #3648 stage 2: a service the member holds a renewing source of (a plan Session
@@ -216,7 +218,7 @@ export async function loadProjection(gymId: string, memberId: number, selections
 
   return {
     timezone,
-    window: { from: from.toFormat('yyyy-MM-dd'), to: to.toFormat('yyyy-MM-dd'), months: WINDOW_MONTHS },
+    window: { from: from.toFormat('yyyy-MM-dd'), to: to.toFormat('yyyy-MM-dd'), months: RECURRING_SLOT_WINDOW_MONTHS },
     services,
     days,
   };

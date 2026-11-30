@@ -49,6 +49,7 @@ function slotOf(identity: SlotIdentity): WeeklySlot {
     occurrence_count: 0,
     available_count: 0,
     already_booked_count: 0,
+    prebooked_count: 0,
     fully_available: false,
     selected: true,
   };

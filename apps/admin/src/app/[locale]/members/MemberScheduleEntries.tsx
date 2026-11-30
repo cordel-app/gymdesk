@@ -43,9 +43,11 @@ interface Draft {
 }
 
 export function MemberScheduleEntries({
-  memberId, days, family, editing, canWrite, headerAction, onChanged,
+  memberId, days, windowMonths, family, editing, canWrite, headerAction, onChanged,
 }: {
   memberId: number;
+  /** #3648 stage 3: the rolling window, as the API reports it (`window.months`), for the copy. */
+  windowMonths: number;
   days: { slots: OfferedSlot[] }[];
   family: FamilyMember[];
   editing: boolean;
@@ -189,7 +191,7 @@ export function MemberScheduleEntries({
           </label>
         ))}
       </fieldset>
-      <p style={dim}>{t('pt_entries_bookings_kept')}</p>
+      <p style={dim}>{t('pt_entries_bookings_kept', { months: windowMonths })}</p>
       {error && <p style={formErrorStyle}>{error}</p>}
       <div style={inlineActionsRowStyle}>
         <button type="button" style={primaryBtnSmall()} onClick={save} disabled={saving}>
@@ -248,7 +250,7 @@ export function MemberScheduleEntries({
             {t('pt_entries_add')}
           </button>
           {/* #3090 stage 6: say why nothing can be added rather than hide the action. */}
-          {!canAdd && <p style={dim}>{t('pt_entries_no_slots')}</p>}
+          {!canAdd && <p style={dim}>{t('pt_entries_no_slots', { months: windowMonths })}</p>}
         </>
       )}
       <ConfirmDialog
