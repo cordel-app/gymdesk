@@ -23,6 +23,7 @@ import {
 import { inlineActionsRowStyle } from '@/components/formChrome';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDate, formatGymDateTime } from '@/lib/gymFormat';
+import { fromDateTimeLocalValue, maintenanceFormatSettings, toDateTimeLocalValue } from '@/lib/gymMaintenance';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -54,7 +55,9 @@ interface Gym {
   slug: string;
   plan: string;
   description: string | null;
-  status: 'active' | 'inactive' | 'deleted';
+  status: 'active' | 'inactive' | 'maintenance' | 'deleted';
+  /** #3614: UTC instant of the expected end of a Maintenance; null outside one. */
+  maintenance_until: string | null;
   theme: GymTheme | null;
   payment_provider_id: number;
   payment_provider: GymPaymentProvider | null;
@@ -69,12 +72,15 @@ interface Gym {
   storage_initialized_at: string | null;
 }
 
-const STATUSES = ['active', 'inactive'] as const;
+// #3614: `maintenance` blocks both apps until a superadmin changes it back by hand.
+const STATUSES = ['active', 'inactive', 'maintenance'] as const;
 
 type EditForm = {
   name: string;
   description: string;
-  status: 'active' | 'inactive';
+  status: (typeof STATUSES)[number];
+  /** #3614: `datetime-local` value (browser zone), only sent while `status` is maintenance. */
+  maintenance_until: string;
   /** #636: mandatory — the select has no empty option. */
   payment_provider_id: number | null;
 };
@@ -198,7 +204,7 @@ export default function SystemGymsPage() {
 
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editForm, setEditForm] = useState<EditForm>({ name: '', description: '', status: 'active', payment_provider_id: null });
+  const [editForm, setEditForm] = useState<EditForm>({ name: '', description: '', status: 'active', maintenance_until: '', payment_provider_id: null });
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
@@ -304,6 +310,7 @@ export default function SystemGymsPage() {
       name: gym.name,
       description: gym.description ?? '',
       status: gym.status === 'deleted' ? 'active' : gym.status,
+      maintenance_until: toDateTimeLocalValue(gym.maintenance_until),
       payment_provider_id: gym.payment_provider?.id ?? gym.payment_provider_id ?? defaultProviderId(),
     });
     setEditError(null);
@@ -315,6 +322,8 @@ export default function SystemGymsPage() {
   async function handleSave(gym: Gym) {
     if (!editForm.name.trim()) { setEditError(t('error_required')); return; }
     if (!editForm.payment_provider_id) { setEditError(t('error_payment_provider_required')); return; }
+    const maintenanceUntil = editForm.status === 'maintenance' ? fromDateTimeLocalValue(editForm.maintenance_until) : null;
+    if (editForm.status === 'maintenance' && !maintenanceUntil) { setEditError(t('error_maintenance_until_required')); return; }
     setEditSaving(true); setEditError(null);
     try {
       await apiFetch(`/platform/gyms/${gym.id}`, {
@@ -323,6 +332,7 @@ export default function SystemGymsPage() {
           name: editForm.name.trim(),
           description: editForm.description.trim() || null,
           status: editForm.status,
+          ...(editForm.status === 'maintenance' ? { maintenance_until: maintenanceUntil } : {}),
           payment_provider_id: editForm.payment_provider_id,
         }),
       });
@@ -544,6 +554,19 @@ export default function SystemGymsPage() {
                   {STATUSES.map((s) => <option key={s} value={s}>{tStatus(s)}</option>)}
                 </select>
               </div>
+              {editForm.status === 'maintenance' && (
+                <div>
+                  <label style={inlineLabelStyle} htmlFor={`maintenance-until-${gym.id}`}>{t('label_maintenance_until')} *</label>
+                  <input
+                    id={`maintenance-until-${gym.id}`}
+                    type="datetime-local"
+                    value={editForm.maintenance_until}
+                    onChange={(e) => setEditForm({ ...editForm, maintenance_until: e.target.value })}
+                    style={inlineInputStyle}
+                  />
+                  <p style={{ margin: '4px 0 0', fontSize: 12, color: '#888' }}>{t('maintenance_until_help')}</p>
+                </div>
+              )}
               <div>
                 <label style={inlineLabelStyle}>{t('label_payment_provider')} *</label>
                 <select
@@ -591,6 +614,9 @@ export default function SystemGymsPage() {
             <SectionHeader title={t('section_general')} />
             <DetailRow label={t('label_description')} value={gym.description ?? '—'} />
             <DetailRow label={t('label_status')} value={tStatus(gym.status)} />
+            {gym.status === 'maintenance' && (
+              <DetailRow label={t('label_maintenance_until')} value={gym.maintenance_until ? formatGymDateTime(gym.maintenance_until, maintenanceFormatSettings(fmt, gym as any)) : '—'} />
+            )}
 
             <SectionHeader title={t('section_configuration')} />
             <DetailRow label={t('label_plan')} value={gym.plan} />

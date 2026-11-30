@@ -124,6 +124,7 @@ gymdesk/
 - Attaches `req.tenantCtx = { userId, gymId, role, gymMembershipId, isSuperadmin, actorName }`. `actorName` is derived from the Clerk user object already fetched in this middleware and stored for use by `recordAudit` (no extra query).
 - Helper `getTenantContext(req)` retrieves it safely inside route handlers.
 - Superadmins (Clerk metadata) are granted a synthetic `admin` role for any gym without a membership row.
+- **Gym Maintenance (#3614)**: after the context is resolved, `enforceGymMaintenance()` reads the gym's `status` and answers `503 { code: 'gym_maintenance', gym_name, maintenance_until, time_zone, date_format, time_format }` for a gym in `maintenance`, except for a superadmin acting as themselves and `DELETE /me/devices/:token`; then the member access check (#2681) runs. Rules in `domain/gymMaintenance.ts`.
 
 ### Roles
 

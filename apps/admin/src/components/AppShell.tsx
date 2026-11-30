@@ -9,11 +9,19 @@ import { ImpersonationBanner } from './ImpersonationBanner';
 import { ListResponsiveStyles } from './ListResponsiveStyles';
 import { SIDEBAR_EXPANDED_WIDTH } from '@/lib/sidebarCollapse';
 import { InlineStyle } from './InlineStyle';
+import { GymMaintenanceScreen } from './GymMaintenanceScreen';
+import { useGym } from '@/context/GymContext';
+import { useImpersonation } from '@/context/ImpersonationContext';
+import { blockingMaintenance } from '@/lib/gymMaintenance';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { isSignedIn, isLoaded } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const { activeGym, isSuperadmin } = useGym();
+  const { isImpersonating } = useImpersonation();
+  // #3614: while the active gym is in Maintenance the interface is replaced whole.
+  const maintenance = blockingMaintenance(activeGym, { isSuperadmin, impersonating: isImpersonating });
   // Height of the fixed top bar (impersonation banner + header). The banner can
   // appear, disappear, or wrap onto several lines, so measure instead of assuming 52px.
   const topBarRef = useRef<HTMLDivElement>(null);
@@ -42,6 +50,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (isAuthPage || isPublicPage || (isHomePage && (!isLoaded || !isSignedIn))) {
     return <>{children}</>;
+  }
+
+  if (maintenance) {
+    return (
+      <>
+        <ImpersonationBanner />
+        <GymMaintenanceScreen info={maintenance} gym={activeGym} />
+      </>
+    );
   }
 
   return (

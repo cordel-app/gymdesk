@@ -1210,5 +1210,10 @@
     "body": "Per activar els pagaments automàtics, registra't a la passarel·la de pagament oficial. Fins aleshores, els pagaments automàtics no es podran processar.",
     "register_now": "Registra'm ara",
     "close": "Tanca"
+  },
+  "gym_maintenance": {
+    "title": "Sistema en manteniment",
+    "message": "El sistema està en manteniment. Torna-ho a provar després del {until}.",
+    "message_no_end": "El sistema està en manteniment. Torna-ho a provar més tard."
   }
 }

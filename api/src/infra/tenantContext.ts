@@ -11,6 +11,7 @@ import { Request, Response, NextFunction } from 'express';
 import { db } from './db';
 import { AppRole, AppModule, canAccess, canAccessFeature, canWrite, canWriteFeature } from './permissions';
 import { isAllowedWhileRevoked, isMemberAccessRevoked, memberAccessRevokedBody } from '../domain/memberAccessRevocation';
+import { gymMaintenanceBody, isAllowedDuringMaintenance, isGymInMaintenance, type GymMaintenanceRow } from '../domain/gymMaintenance';
 import { purchaseChannelForPath } from '../domain/purchaseChannel';
 import { runInRequestChannel } from './requestChannel';
 import { sourceForRole } from './audit';
@@ -127,7 +128,7 @@ async function resolveTenantContext(req: Request, res: Response, next: NextFunct
           effectiveUserId: String(memberRows[0].id),
           effectiveType: 'member',
         };
-        return enforceMemberAccess(req, res, next);
+        return enforceGymMaintenance(req, res, next);
       }
 
       // Staff impersonation: x-impersonate-as header is a Clerk user ID
@@ -168,7 +169,7 @@ async function resolveTenantContext(req: Request, res: Response, next: NextFunct
         effectiveUserId: impersonateAs,
         effectiveType: 'staff',
       };
-      return enforceMemberAccess(req, res, next);
+      return enforceGymMaintenance(req, res, next);
     }
 
     req.tenantCtx = { userId, gymId, role: 'admin', gymMembershipId: null, isSuperadmin: true, actorName, effectiveUserId: userId, effectiveType: null };
@@ -185,6 +186,38 @@ async function resolveTenantContext(req: Request, res: Response, next: NextFunct
   }
 
   req.tenantCtx = { userId, gymId, role: rows[0].role, gymMembershipId: rows[0].id, isSuperadmin: false, actorName, effectiveUserId: userId, effectiveType: null };
+  return enforceGymMaintenance(req, res, next);
+}
+
+/**
+ * #3614: every tenant-scoped request to a gym in Maintenance is refused with
+ * `503 gym_maintenance` (`domain/gymMaintenance.ts` decides who passes). Read on
+ * every request, never cached, so putting a gym in Maintenance takes effect on
+ * the next request of a session already open and a manual return to Active is
+ * just as fast. A superadmin acting as themselves never reaches this check.
+ */
+async function enforceGymMaintenance(req: Request, res: Response, next: NextFunction) {
+  const ctx = req.tenantCtx!;
+  try {
+    const { rows } = await db.query<GymMaintenanceRow & { status: string }>(
+      `SELECT name, status, maintenance_until, time_zone, date_format, time_format
+         FROM gyms WHERE id = ? LIMIT 1`,
+      [ctx.gymId],
+    );
+    const gym = rows[0];
+    if (
+      gym && isGymInMaintenance(gym.status)
+      && !isAllowedDuringMaintenance(
+        { isSuperadmin: ctx.isSuperadmin, impersonating: !!ctx.impersonatedUserId },
+        req.method,
+        req.originalUrl.split('?')[0],
+      )
+    ) {
+      return res.status(503).json(gymMaintenanceBody(gym));
+    }
+  } catch (err) {
+    return next(err);
+  }
   return enforceMemberAccess(req, res, next);
 }
 

@@ -1210,5 +1210,10 @@
     "body": "Para activar los pagos automáticos, regístrate en la pasarela de pago oficial. Hasta entonces, los pagos automáticos no se podrán procesar.",
     "register_now": "Registrarme ahora",
     "close": "Cerrar"
+  },
+  "gym_maintenance": {
+    "title": "Sistema en mantenimiento",
+    "message": "El sistema está en mantenimiento. Vuelve a intentarlo después del {until}.",
+    "message_no_end": "El sistema está en mantenimiento. Vuelve a intentarlo más tarde."
   }
 }
