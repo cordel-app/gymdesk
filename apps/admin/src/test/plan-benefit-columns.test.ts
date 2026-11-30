@@ -79,7 +79,7 @@ describe('#916: one shared column declaration', () => {
     const base = { showFrequency: true, showAction: true, showPrices: true };
     expect(keysOf(productBenefitColumns(base))).not.toContain('tax');
     expect(keysOf(productBenefitColumns({ ...base, showBreakdown: true })).slice(-4))
-      .toEqual(['promotion', 'promotion_benefit', 'final_price']);
+      .toEqual(['tax', 'promotion', 'promotion_benefit', 'final_price']);
   });
 
   it('puts the Plan benefit Mandatory flag last, beside Actions, and only when asked (#1184)', () => {
