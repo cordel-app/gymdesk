@@ -12,6 +12,11 @@ export interface MemberAllocation {
   /** `null` for a Shared Product (or a response written before #2609): one row, no member. */
   member_id: number | null;
   member_name: string | null;
+  /**
+   * #3642 — true for the one row of a Family (`sharing_type = 'shared'`) Product: the
+   * Member column reads *Family* rather than staying blank, as the fee's per-family row does.
+   */
+  family: boolean;
   /** How many of the line's units this member holds; the whole quantity for a Shared line. */
   quantity: number;
 }
@@ -22,15 +27,16 @@ export interface MemberAllocation {
  * its whole quantity with no member, so a Shared Product is never repeated per member.
  */
 export function memberAllocations(
-  line: { quantity: number; unit_assignees?: UnitAssigneeMember[] | null },
+  line: { quantity: number; unit_assignees?: UnitAssigneeMember[] | null; sharing_type?: string | null },
 ): MemberAllocation[] {
-  const units = line.unit_assignees ?? [];
-  if (units.length === 0) return [{ member_id: null, member_name: null, quantity: Number(line.quantity) }];
+  const family = line.sharing_type === 'shared';
+  const units = family ? [] : (line.unit_assignees ?? []);
+  if (units.length === 0) return [{ member_id: null, member_name: null, family, quantity: Number(line.quantity) }];
   const byMember = new Map<number, MemberAllocation>();
   for (const u of units) {
     const a = byMember.get(u.member_id);
     if (a) a.quantity += 1;
-    else byMember.set(u.member_id, { member_id: u.member_id, member_name: u.name || null, quantity: 1 });
+    else byMember.set(u.member_id, { member_id: u.member_id, member_name: u.name || null, family: false, quantity: 1 });
   }
   return [...byMember.values()];
 }

@@ -13,17 +13,28 @@ const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\
 
 describe('memberAllocations', () => {
   it('reads a Shared line (no per-unit assignee) as one row with no member and its whole quantity', () => {
-    expect(memberAllocations({ quantity: 3, unit_assignees: null })).toEqual([{ member_id: null, member_name: null, quantity: 3 }]);
-    expect(memberAllocations({ quantity: 2 })).toEqual([{ member_id: null, member_name: null, quantity: 2 }]);
+    expect(memberAllocations({ quantity: 3, unit_assignees: null })).toEqual([{ member_id: null, member_name: null, family: false, quantity: 3 }]);
+    expect(memberAllocations({ quantity: 2 })).toEqual([{ member_id: null, member_name: null, family: false, quantity: 2 }]);
   });
   it('reads an individual plan line as one row for its member', () => {
-    expect(memberAllocations({ quantity: 1, unit_assignees: [m(10, 'Ana')] })).toEqual([{ member_id: 10, member_name: 'Ana', quantity: 1 }]);
+    expect(memberAllocations({ quantity: 1, unit_assignees: [m(10, 'Ana')] })).toEqual([{ member_id: 10, member_name: 'Ana', family: false, quantity: 1 }]);
   });
   it('reads a Duo line as one row per member, in first-held order, counting each member’s units', () => {
     expect(memberAllocations({ quantity: 3, unit_assignees: [m(11, 'Bea'), m(10, 'Ana'), m(11, 'Bea')] })).toEqual([
-      { member_id: 11, member_name: 'Bea', quantity: 2 },
-      { member_id: 10, member_name: 'Ana', quantity: 1 },
+      { member_id: 11, member_name: 'Bea', family: false, quantity: 2 },
+      { member_id: 10, member_name: 'Ana', family: false, quantity: 1 },
     ]);
+  });
+  it('#3642: reads a Family (shared) Product line as one Family row of its whole quantity', () => {
+    expect(memberAllocations({ quantity: 4, unit_assignees: null, sharing_type: 'shared' }))
+      .toEqual([{ member_id: null, member_name: null, family: true, quantity: 4 }]);
+    // Even a response that carried assignees: a Family Product is never split per member.
+    expect(memberAllocations({ quantity: 2, unit_assignees: [m(10, 'Ana'), m(11, 'Bea')], sharing_type: 'shared' }))
+      .toEqual([{ member_id: null, member_name: null, family: true, quantity: 2 }]);
+  });
+  it('#3642: keeps an Individual line on its assigned member', () => {
+    expect(memberAllocations({ quantity: 1, unit_assignees: [m(10, 'Ana')], sharing_type: 'individual' }))
+      .toEqual([{ member_id: 10, member_name: 'Ana', family: false, quantity: 1 }]);
   });
 });
 
@@ -42,6 +53,11 @@ describe('splitLineAmount', () => {
 });
 
 describe('the card wiring', () => {
+  it('#3642: names a Family row with the per-family fee row’s own word', () => {
+    const src = strip(readFileSync(join(DIR, 'AssignedPlanConfiguration.tsx'), 'utf8'));
+    expect(src).toMatch(/a\.family \? familyLabel : a\.member_name/);
+    expect(src).toMatch(/toAllocationRows\([^)]*t\('fee_member_family'\)\)/);
+  });
   it('puts Member right after Product, only where a caller asks', () => {
     const keys = productBenefitColumns({ showFrequency: true, showAction: true, showPrices: true, showMember: true }).map((c) => c.key);
     expect(keys.slice(0, 3)).toEqual(['item', 'member', 'quantity']);

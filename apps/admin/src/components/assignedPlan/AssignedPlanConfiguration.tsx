@@ -254,19 +254,21 @@ function toViewRow(
 /**
  * #2657 stage 2 — a frozen line as the rows of the Member column: one row per family
  * member who holds units of an Individual Product, each with the units it holds, and one
- * row with an empty Member for a Shared Product (`memberAllocations()`). The per-unit
+ * row for a Shared Product (`memberAllocations()`), whose Member reads *Family* (#3642,
+ * `familyLabel`, the per-family fee row's own word). The per-unit
  * prices are the server's as they are; the line totals are the server's spread over the
  * rows' units so the rows add up to the line (`splitLineAmount()`). Each row keeps its
  * source line for the thumbnail.
  */
 function toAllocationRows(
   b: AssignedPlanSnapshotBenefit, promotionNames: Map<number, string[]>,
-  promotionBenefits: Map<number, string[]>,
+  promotionBenefits: Map<number, string[]>, familyLabel: string,
 ): { line: AssignedPlanSnapshotBenefit; row: ProductBenefitRow }[] {
   const base = toViewRow(b, promotionNames, promotionBenefits);
   const allocations = memberAllocations(b);
   if (allocations.length === 1) {
-    return [{ line: b, row: { ...base, member_name: allocations[0].member_name } }];
+    const a = allocations[0];
+    return [{ line: b, row: { ...base, member_name: a.family ? familyLabel : a.member_name } }];
   }
   const qty = allocations.map((a) => a.quantity);
   const original = splitLineAmount(b.original_line_price_incl_tax, qty);
@@ -458,7 +460,7 @@ export function AssignedPlanConfiguration({
     // member's line at a time — a line the server still holds unsplit opens as
     // its members' rows (the units each holds), exactly the rows the grid
     // already draws, and saving them is what stores one line per member.
-    const views = rows.flatMap((b) => toAllocationRows(b, promotionNamesByProduct, promotionBenefitsByProduct));
+    const views = rows.flatMap((b) => toAllocationRows(b, promotionNamesByProduct, promotionBenefitsByProduct, t('fee_member_family')));
     const drafts = rows.flatMap((b) => {
       const row = toDraftRow(b);
       if (b.assigned_member_id != null) return [row];
@@ -793,7 +795,7 @@ export function AssignedPlanConfiguration({
         // a typed discount on its cell); otherwise the snapshot's.
         const viewRows = sectionEditing
           ? lineEntries.map((e) => ({ line: e.line, row: e.view }))
-          : rows.flatMap((r) => toAllocationRows(r, promotionNamesByProduct, promotionBenefitsByProduct));
+          : rows.flatMap((r) => toAllocationRows(r, promotionNamesByProduct, promotionBenefitsByProduct, t('fee_member_family')));
         return (
           <CardSection
             key={section}
