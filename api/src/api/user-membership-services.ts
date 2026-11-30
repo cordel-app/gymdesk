@@ -73,6 +73,7 @@ const DISPLAY_SELECT = `
   SELECT ums.source_id AS id, ums.gym_id, pa.anchor_plan_snapshot_id AS user_membership_id, ums.product_id,
          ums.quantity, ums.starts_at, ums.ends_at, ums.created_at,
          ums.product_name AS snapshot_item_name,
+         ums.product_type AS snapshot_product_type,
          ums.billing_frequency AS snapshot_billing_frequency,
          ums.unit_price AS snapshot_unit_price,
          ums.list_price AS snapshot_list_price,
@@ -110,6 +111,8 @@ export interface AssignedPlanServiceRow {
   starts_at: string;
   ends_at: string | null;
   product_name: string;
+  /** #3634 — the line's frozen Product type (the live one only for a legacy line). */
+  product_type: string | null;
   billing_frequency: ProductFrequency | null;
   unit_price: number;
   currency: string | null;
@@ -125,9 +128,9 @@ export interface AssignedPlanServiceRow {
   /**
    * #635 — what the Product cost when the service was attached
    * (migration 174). `null` for an attachment made before that migration, which
-   * is the caller's signal to keep using the live values above. Since stage 3
-   * the Billing Simulation bills from this; the live values are served beside
-   * it so the UI can still show that the item has been repriced since.
+   * is why the fields above then fall back to the live catalogue. Since stage 3
+   * the Billing Simulation bills from this, and since #3634 the fields above
+   * display it too, so an edited Product moves nothing on an existing line.
    */
   snapshot: {
     item_name: string;
@@ -135,6 +138,27 @@ export interface AssignedPlanServiceRow {
     unit_price: number;
     currency: string | null;
   } | null;
+}
+
+/**
+ * #3634 — what a service line displays: its name, type, billing frequency, unit price and
+ * currency come from the line's snapshot (frozen when it was attached, #635 §17), so editing
+ * the Product afterwards moves nothing about an existing line. A legacy line whose snapshot
+ * captured no price keeps the pre-snapshot behaviour and reads the live catalogue, and a
+ * snapshot column left empty falls back to the live value for that column alone.
+ */
+function displayedFigures(row: any): Pick<AssignedPlanServiceRow,
+  'product_name' | 'product_type' | 'billing_frequency' | 'unit_price' | 'currency'> {
+  const frozen = row.snapshot_unit_price != null;
+  const pick = (snap: unknown, live: unknown) => (frozen && snap != null ? snap : live);
+  const unit = frozen ? row.snapshot_unit_price : row.unit_price;
+  return {
+    product_name: pick(row.snapshot_item_name, row.product_name) as string,
+    product_type: (pick(row.snapshot_product_type, row.product_type) ?? null) as string | null,
+    billing_frequency: (pick(row.snapshot_billing_frequency, row.billing_frequency) ?? null) as ProductFrequency | null,
+    unit_price: unit != null ? Number(unit) : 0,
+    currency: (pick(row.snapshot_currency, row.currency) ?? null) as string | null,
+  };
 }
 
 function shape(row: any): AssignedPlanServiceRow {
@@ -146,10 +170,9 @@ function shape(row: any): AssignedPlanServiceRow {
     quantity: Number(row.quantity),
     starts_at: toDateOnly(row.starts_at),
     ends_at: endsAt,
-    product_name: row.product_name,
-    billing_frequency: (row.billing_frequency ?? null) as ProductFrequency | null,
-    unit_price: row.unit_price != null ? Number(row.unit_price) : 0,
-    currency: row.currency ?? null,
+    // #3634 — the line's own frozen copy decides what it displays; the live catalogue is read
+    // only for a legacy line with no snapshot (no frozen price), which has nothing else to show.
+    ...displayedFigures(row),
     active: endsAt == null || endsAt >= todayISO(),
     product_retired: row.product_deleted_at != null || row.product_status !== 'active',
     snapshot: row.snapshot_unit_price != null ? {

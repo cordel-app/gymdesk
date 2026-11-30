@@ -528,8 +528,8 @@ describe('attaching an Additional Periodic Service snapshots its price', () => {
     expect(res.status).toBe(200);
     const row = res.body.find((s: any) => s.id === serviceId);
     expect(row.snapshot.unit_price).toBe(40);
-    // Stage 2 does not change what billing reads: the live price is still served.
-    expect(row.unit_price).toBe(90);
+    // #3634: the line displays its frozen price, never the repriced catalogue.
+    expect(row.unit_price).toBe(40);
   });
 
   it('reports no snapshot for an attachment made before migration 174', async () => {
