@@ -521,6 +521,7 @@
     "add_product_error_duplicate_submission": "Aquest producte s'acaba d'afegir. Espera un moment abans d'afegir-lo de nou.",
     "add_product_error_in_flight": "El carretó d'aquest membre està pendent de pagament: no es poden afegir ni treure productes ni plans de membresia fins que el pagament es completi o es cancel·li.",
     "add_product_error_one_per_member": "Aquest membre ja té aquest producte, i només es pot assignar una vegada per membre.",
+    "add_product_error_already_purchased": "Aquest membre ja ha comprat aquest producte, i només es pot comprar una vegada.",
     "purchase_col_assigned_to": "Assignat a",
     "add_product_assigned_to": "Assignat a",
     "add_product_assigned_to_help": "El membre de la família per a qui és aquest producte.",
@@ -5484,8 +5485,8 @@
     "sharing_shared": "Familiar",
     "sharing_family_required": "Un producte vinculat a un servei professional sempre és Familiar.",
     "help_mandatory": "Si està activat, aquest producte s'afegeix a tots els plans de membresia i no se'n pot treure. Els membres que no l'han pagat apareixen a Inici.",
-    "help_one_time_purchase": "Si està activat, el producte es marca com de compra única en lloc de repetida. És només informatiu: no impedeix que un membre el torni a comprar (per a això, fes servir Un per membre).",
-    "help_one_per_member": "Si està activat, un membre només pot tenir un d'aquest producte alhora, tant si l'ha comprat, afegit com a element recurrent o inclòs en el seu pla de membresia. Se'n rebutja un altre fins que el primer acabi."
+    "help_one_time_purchase": "Si està activat, un membre només pot comprar aquest producte una vegada. Fes-lo servir per a articles únics, com ara una quota d'inscripció o l'accés a una app de fitness prèmium.",
+    "help_one_per_member": "Si està activat, un membre només pot tenir una assignació activa d'aquest producte alhora, tant si l'ha comprat, afegit com a element recurrent o inclòs en el seu pla de membresia. El pot tornar a obtenir quan acabi, per exemple una assegurança anual."
   },
   "assigned_plans_page": {
     "item_action_value_percentage_discount": "Descompte (%)",

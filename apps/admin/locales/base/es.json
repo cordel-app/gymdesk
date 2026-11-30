@@ -520,6 +520,7 @@
     "add_product_error_duplicate_submission": "Este producto se acaba de añadir. Espera un momento antes de añadirlo de nuevo.",
     "add_product_error_in_flight": "El carrito de este miembro está pendiente de pago: no se pueden añadir ni quitar productos ni planes de membresía hasta que el pago se complete o se cancele.",
     "add_product_error_one_per_member": "Este miembro ya tiene este producto, y solo se puede asignar una vez por miembro.",
+    "add_product_error_already_purchased": "Este miembro ya ha comprado este producto, y solo se puede comprar una vez.",
     "purchase_col_assigned_to": "Asignado a",
     "add_product_assigned_to": "Asignado a",
     "add_product_assigned_to_help": "El miembro de la familia para quien es este producto.",
@@ -5457,8 +5458,8 @@
     "sharing_shared": "Familiar",
     "sharing_family_required": "Un producto vinculado a un servicio profesional siempre es Familiar.",
     "help_mandatory": "Si está activado, este producto se añade a todos los planes de membresía y no se puede quitar de ellos. Los miembros que no lo han pagado aparecen en Inicio.",
-    "help_one_time_purchase": "Si está activado, el producto se marca como de compra única en lugar de repetida. Es solo informativo: no impide que un miembro lo vuelva a comprar (para eso, usa Uno por miembro).",
-    "help_one_per_member": "Si está activado, un miembro solo puede tener uno de este producto a la vez, ya sea comprado, añadido como elemento recurrente o incluido en su plan de membresía. Se rechaza otro hasta que el primero termine."
+    "help_one_time_purchase": "Si está activado, un miembro solo puede comprar este producto una vez. Úsalo para artículos únicos, como una cuota de inscripción o el acceso a una app de fitness premium.",
+    "help_one_per_member": "Si está activado, un miembro solo puede tener una asignación activa de este producto a la vez, ya sea comprado, añadido como elemento recurrente o incluido en su plan de membresía. Puede volver a obtenerlo cuando termine, por ejemplo un seguro anual."
   },
   "assigned_plans_page": {
     "item_action_value_percentage_discount": "Descuento (%)",

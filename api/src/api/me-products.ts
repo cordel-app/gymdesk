@@ -116,6 +116,7 @@ export const PRODUCT_COLUMNS = `
   p.id, p.name, p.description, p.type, p.units,
   p.billing_frequency, p.amount, p.currency, p.charge_type_id,
   p.tax_behavior, p.validity_days, p.image_url, p.image_thumbnail_url, p.sharing_type,
+  p.one_time_purchase,
   tr.rate_percent AS tax_rate_percent`;
 
 /**
@@ -414,6 +415,11 @@ async function resolvePurchase(input: StartPurchaseInput, ignoreDraftId?: number
   // #1864: holding the Product already is no reason to refuse; each purchase is its own row.
   const block = productPurchaseBlock(item, pending);
   if (block) throw new PurchaseRefused(block);
+  // #3625: a One-time purchase Product is bought once in total — a paid purchase (whatever its
+  // validity or a later cancellation) refuses another; an unpaid or abandoned one does not.
+  if (Boolean(row.one_time_purchase) && (await hasCompletedPurchase(input.gymId, input.memberId, input.productId))) {
+    throw new PurchaseRefused('already_purchased');
+  }
   // #2609: who the Product is for — the purchaser, or a member of their family; nothing for a shared one.
   const assignedMemberId = await resolveAssignedMember(db, input.gymId, input.memberId, input.productId, input.assignedMemberInput);
 
@@ -813,6 +819,20 @@ async function hasPendingPurchase(
       WHERE mp.product_id = ? AND mp.status = ?
       LIMIT 1`,
     [...memberPurchaseSnapshotParams(gymId, memberId), productId, PENDING_PURCHASE_STATUS],
+  );
+  return rows.length > 0;
+}
+
+/**
+ * #3625 — whether this member has ever paid for this Product (`active`: completed, whether or not
+ * it has since expired or been cancelled). A `cancelled` row is a payment that never completed.
+ */
+async function hasCompletedPurchase(gymId: string, memberId: number, productId: number): Promise<boolean> {
+  const { rows } = await db.query<{ id: number }>(
+    `SELECT mp.id FROM ${MEMBER_PURCHASE_SNAPSHOTS_SQL} mp
+      WHERE mp.product_id = ? AND mp.status = 'active'
+      LIMIT 1`,
+    [...memberPurchaseSnapshotParams(gymId, memberId), productId],
   );
   return rows.length > 0;
 }
