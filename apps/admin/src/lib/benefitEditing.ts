@@ -48,6 +48,12 @@ export interface ProductBenefitRow {
    */
   product_mandatory?: boolean | number;
   /**
+   * #3629: `products.one_per_member`, joined server-side for a Membership Plan
+   * section. Such a line holds one unit per member: its quantity reads as
+   * "1 per member" and is not editable (the API normalises it to 1).
+   */
+  product_one_per_member?: boolean | number;
+  /**
    * #893: a mandatory item the Plan has no stored row for yet. The section
    * shows it and the next save of the section persists it — the server decides
    * this, never the editor.
@@ -136,6 +142,11 @@ export interface ProductBenefitRow {
   direct_discount_line_incl_tax?: number | null;
 }
 
+/** #3629: whether the line's Product is One per Member (`tinyint(1)` or a boolean). */
+export function isOnePerMemberBenefitRow(row: Pick<ProductBenefitRow, 'product_one_per_member'>): boolean {
+  return row.product_one_per_member === true || Number(row.product_one_per_member) === 1;
+}
+
 /** #893: `tinyint(1)` from MySQL, `boolean` from a literal. */
 export function isMandatoryBenefitRow(row: ProductBenefitRow): boolean {
   return row.product_mandatory === true || Number(row.product_mandatory) === 1;
@@ -152,6 +163,8 @@ export interface ProductOption {
   benefit_category: 'session' | 'oneoff' | 'periodical';
   /** #893: `products.mandatory` — served by `GET /products` since #832. */
   mandatory?: boolean | number;
+  /** #3629: `products.one_per_member` — served by `GET /products` since #2607. */
+  one_per_member?: boolean | number;
 }
 
 type SetDraft = (fn: (prev: ProductBenefitRow[]) => ProductBenefitRow[]) => void;
@@ -193,6 +206,7 @@ export function addBenefitRow(
       product_id: next.id, quantity: 1, product_name: next.name,
       product_type: next.type, product_billing_frequency: next.billing_frequency,
       product_status: next.status, product_mandatory: next.mandatory ?? 0,
+      product_one_per_member: next.one_per_member ?? 0,
       // #896 §13: a new line starts neutral — it is included at the Product
       // Item's own price, and only an explicit choice can make it cheaper.
       action: DEFAULT_BENEFIT_ACTION, value: null,
@@ -224,6 +238,9 @@ export function updateBenefitRow(
         next.product_billing_frequency = item.billing_frequency;
         next.product_status = item.status;
         next.product_mandatory = item.mandatory ?? 0;
+        // #3629: a One per Member Product carries one unit per member.
+        next.product_one_per_member = item.one_per_member ?? 0;
+        if (isOnePerMemberBenefitRow(next)) next.quantity = 1;
         // #3306: on a row that carries a Session Benefit Frequency, a Product
         // that decides one sets it, and leaving such a Product clears the value
         // it had set rather than keeping it as if the Plan had chosen it.
