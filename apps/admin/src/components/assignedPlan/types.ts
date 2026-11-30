@@ -214,6 +214,8 @@ export interface AssignedPlanService {
   starts_at: string;
   ends_at: string | null;
   product_name: string;
+  /** #3634 — the line's frozen Product type; every figure here is the line's snapshot, live only for a legacy line. */
+  product_type?: string | null;
   billing_frequency: string | null;
   unit_price: number;
   currency: string | null;

@@ -356,17 +356,47 @@ describe('POST/GET /user-memberships/:id/services — happy path', () => {
     });
   });
 
-  it('reads the name and price live from the Product after it is edited', async () => {
+  // #3634 — an existing line displays what it was attached with: editing the Product later
+  // (name, type, frequency, price) moves nothing on the line, on either read.
+  it('keeps displaying the line\'s frozen name, type, frequency, price and currency after the Product is edited (#3634)', async () => {
     const umId = await createAssignedPlan(gymId);
-    const itemId = await createProduct(gymId, { name: 'Towel Service', amount: 10 });
-    const created = await addService(gymId, umId, { product_id: itemId });
+    const itemId = await createProduct(gymId, { name: 'Towel Service', amount: 10, type: 'service', billingFrequency: 'month' });
+    const created = await addService(gymId, umId, { product_id: itemId, quantity: 3 });
     expect(created.status).toBe(201);
 
-    await db.query('UPDATE products SET name = ?, amount = ? WHERE id = ?', ['Towel Service Plus', 18, itemId]);
+    await db.query(
+      'UPDATE products SET name = ?, amount = ?, type = ?, billing_frequency = ? WHERE id = ?',
+      ['Towel Service Plus', 18, 'fee', 'year', itemId],
+    );
+
+    const frozen = { product_name: 'Towel Service', product_type: 'service', billing_frequency: 'month', currency: 'EUR', quantity: 3 };
+    const list = await listServices(gymId, umId);
+    expect(list.body[0]).toMatchObject(frozen);
+    expect(Number(list.body[0].unit_price)).toBe(10);
+
+    const { rows: owner } = await db.query<any>(`SELECT member_id FROM ${TEST_ASSIGNMENTS} um WHERE id = ?`, [umId]);
+    const config = await request
+      .get(`/user-memberships/member/${owner[0].member_id}/configuration`)
+      .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+    expect(config.status).toBe(200);
+    const line = config.body.services.find((r: any) => r.id === created.body.id);
+    expect(line).toMatchObject(frozen);
+    expect(Number(line.unit_price)).toBe(10);
+  });
+
+  it('reads a legacy line with no frozen price from the live Product (#3634)', async () => {
+    const umId = await createAssignedPlan(gymId);
+    const itemId = await createProduct(gymId, { name: 'Legacy Towel', amount: 10 });
+    const created = await addService(gymId, umId, { product_id: itemId });
+    expect(created.status).toBe(201);
+    // A line attached before its price was frozen (migration 174) has no snapshot to read.
+    await db.query('UPDATE product_periodical_snapshots SET unit_price = NULL WHERE source_id = ?', [created.body.id]);
+    await db.query('UPDATE products SET name = ?, amount = ? WHERE id = ?', ['Legacy Towel Plus', 18, itemId]);
 
     const list = await listServices(gymId, umId);
-    expect(list.body[0].product_name).toBe('Towel Service Plus');
+    expect(list.body[0].product_name).toBe('Legacy Towel Plus');
     expect(Number(list.body[0].unit_price)).toBe(18);
+    expect(list.body[0].snapshot).toBeNull();
   });
 
   it('defaults quantity to 1 and starts_at to today for a plan that already started', async () => {
