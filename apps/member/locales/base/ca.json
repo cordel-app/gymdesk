@@ -668,8 +668,6 @@
     "event_payment_hint": "El teu gimnàs t'ha demanat que paguis aquest càrrec. Paga per completar-lo o cancel·la la sol·licitud.",
     "event_payment_cancel_body": "Es cancel·larà la sol·licitud de pagament i no es cobrarà res ara. L'import continua pendent amb el teu gimnàs, que te'l pot tornar a demanar.",
     "cart_staff_heading": "El teu gimnàs està preparant un canvi",
-    "cart_staff_editing": "El teu gimnàs està editant aquest carret ara mateix.",
-    "cart_staff_hint": "El teu gimnàs encara ho està preparant. Podràs pagar-ho aquí quan el teu gimnàs ho posi a la teva disposició.",
     "cart_staff_purchasing_disabled": "La compra a l'app no està disponible temporalment mentre el teu gimnàs prepara aquest canvi.",
     "preparing_initial_payment": "Pagament inicial",
     "preparing_open_details": "Mostra els detalls de {name}",
