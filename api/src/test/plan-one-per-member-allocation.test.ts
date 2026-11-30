@@ -207,6 +207,44 @@ describe('One per Member allocation on an assignment (#3629 stage 2)', () => {
   });
 });
 
+describe('Plan-Mandatory Individual benefit allocation (#2805)', () => {
+  for (const section of SECTIONS) {
+    it(`${section.path}: assigns one line to every member and does not duplicate on repeat`, async () => {
+      const mandatory = await product(section, 'individual', false);
+      const shared = await product(section, 'shared', false);
+      const planId = await plan(section, [[mandatory, 1, 1], [shared, 1, 1]]);
+      const { umId, owner, partner } = await draft(planId);
+      const expected = sorted([{ member: owner, quantity: 1 }, { member: partner, quantity: 1 }]);
+      expect(shape(await sectionLines(section, umId), mandatory)).toEqual(expected);
+      // Repeating the member addition/sync must not create another copy.
+      await as(request.post(`/user-memberships/${umId}/members`)).send({ member_id: partner });
+      expect(shape(await sectionLines(section, umId), mandatory)).toEqual(expected);
+      // Shared benefit lines remain a single plan-level allocation, including when Mandatory.
+      expect(shape(await sectionLines(section, umId), shared)).toEqual([{ member: null, quantity: 1 }]);
+    });
+
+    it(`${section.path}: gives a one-member plan its owner's line`, async () => {
+      const mandatory = await product(section, 'individual', false);
+      const planId = await plan(section, [[mandatory, 1, 1]]);
+      const { umId, owner } = await draft(planId, { solo: true });
+      expect(shape(await sectionLines(section, umId), mandatory)).toEqual([{ member: owner, quantity: 1 }]);
+    });
+
+    it(`${section.path}: adds the missing line when a member joins an existing plan`, async () => {
+      const mandatory = await product(section, 'individual', false);
+      const planId = await plan(section, [[mandatory, 1, 1]]);
+      const { umId, owner, partner } = await draft(planId, { solo: true });
+      await activateAssignment(gymId, umId);
+      expect(await activeLines(section, owner, mandatory)).toEqual([{ member: owner, quantity: 1 }]);
+      expect((await as(request.post(`/user-memberships/${umId}/members`)).send({ member_id: partner })).status).toBe(201);
+      const expected = sorted([{ member: owner, quantity: 1 }, { member: partner, quantity: 1 }]);
+      expect(await activeLines(section, owner, mandatory)).toEqual(expected);
+      await as(request.post(`/user-memberships/${umId}/members`)).send({ member_id: partner });
+      expect(await activeLines(section, owner, mandatory)).toEqual(expected);
+    });
+  }
+});
+
 describe('Already-owned One per Member Products on an assignment (#3629 stage 3)', () => {
   for (const section of SECTIONS) {
     it(`${section.path}: the member who already holds it keeps a line at 0, the other is charged`, async () => {

@@ -1,8 +1,8 @@
 // #2657 stage 3 (option A) — the SQL half of `domain/planLineAllocation.ts`: an Individual
 // Product line of a Membership Plan is stored once per member.
 //
-// `splitPlanLines()` is the one writer that splits a line; `syncPlanLineAllocations()` keeps the
-// catalogue-mandatory lines in step with the plan's beneficiaries (#1187) on every Draft write
+// `splitPlanLines()` is the one writer that splits a line; `syncPlanLineAllocations()` keeps
+// mandatory Individual benefits in step with the plan's beneficiaries on every Draft write
 // (`touch()` in `product-set-draft.ts`) and when an assignment's Draft is created, and splits every
 // line when a Draft is committed. Both act on the plan snapshots the set owns: a snapshot another
 // Product Set links is immutable to this one (#2125 M4b-1), and a writer that edits it owns it first.
@@ -41,6 +41,7 @@ interface LineRow {
   quantity: number;
   unit_assignees: unknown;
   assigned_member_id: number | null;
+  mandatory: number | null;
   sharing_type: string | null;
   catalogue_mandatory: number | null;
   one_per_member: number | null;
@@ -49,7 +50,7 @@ interface LineRow {
 
 async function loadLines(tx: Tx, gymId: string, snapshotId: number, category: ProductBenefitCategory): Promise<LineRow[]> {
   const { rows } = await tx.query<LineRow>(
-    `SELECT b.id, b.product_id, b.quantity, b.unit_assignees, b.assigned_member_id, b.already_owned,
+    `SELECT b.id, b.product_id, b.quantity, b.unit_assignees, b.assigned_member_id, b.mandatory, b.already_owned,
             gc.sharing_type, gc.mandatory AS catalogue_mandatory, gc.one_per_member
        FROM ${PLAN_LINE_TABLE[category]} b
        LEFT JOIN products gc ON gc.id = b.product_id AND gc.gym_id = b.gym_id
@@ -114,9 +115,10 @@ export function memberGroupsOf(
 }
 
 /**
- * Keeps a set's own plan snapshots in step: the catalogue-mandatory lines follow the beneficiaries
- * (#1187), and so do the One per Member lines (#3629 stage 2, except a Shared one, which holds 1)
- * — a Shared line and a line not split yet hold `max(1, beneficiaries)` units, an Individual
+ * Keeps a set's own plan snapshots in step: catalogue-Mandatory lines follow the beneficiaries
+ * (#1187), as do plan-Mandatory Individual benefits and One per Member lines (#3629 stage 2,
+ * except a Shared one, which holds 1) — a Shared line and a line not split yet hold
+ * `max(1, beneficiaries)` units, an Individual
  * Product already held per member is one unit per beneficiary (the owner when nobody is covered) —
  * and, with `split`, every unsplit Individual line is first split per member.
  *
@@ -155,15 +157,18 @@ export async function syncPlanLineAllocations(
       } else {
         // #3629 stage 3: an Individual One per Member line is held per member from the start, so
         // each member's unit can be priced on its own (already owned → 0) before the commit.
-        const onePerMember = new Set((await loadLines(tx, gymId, snapshotId, category))
-          .filter((l) => l.assigned_member_id == null && l.sharing_type !== 'shared' && isOnePerMemberFlag(l.one_per_member))
+        const individualPerMember = new Set((await loadLines(tx, gymId, snapshotId, category))
+          .filter((l) => l.assigned_member_id == null && l.sharing_type !== 'shared'
+            && (isOnePerMemberFlag(l.one_per_member) || Number(l.mandatory) === 1))
           .map((l) => l.product_id));
-        if (onePerMember.size > 0) await splitPlanLines(tx, gymId, snapshotId, category, ctx, onePerMember);
+        if (individualPerMember.size > 0) await splitPlanLines(tx, gymId, snapshotId, category, ctx, individualPerMember);
       }
 
       const lines = await loadLines(tx, gymId, snapshotId, category);
-      // A catalogue-mandatory (#1187) or One per Member (#3629) Product held per member is one
-      // line of one unit per beneficiary.
+      // Catalogue-mandatory (#1187) and One per Member (#3629) Products hold exactly one unit
+      // per beneficiary. A plan-Mandatory Individual benefit also needs a line for every
+      // beneficiary, while retaining the Plan line's allocated quantity. Shared benefits keep
+      // their single plan-level line.
       const mandatory = new Set(lines
         .filter((l) => isOneUnitPerMemberLine(l) && l.assigned_member_id != null)
         .map((l) => l.product_id));
@@ -179,6 +184,15 @@ export async function syncPlanLineAllocations(
           `UPDATE ${table} SET quantity = 1
             WHERE plan_snapshot_id = ? AND gym_id = ? AND product_id = ? AND assigned_member_id IS NOT NULL AND quantity <> 1`,
           [snapshotId, gymId, productId]);
+      }
+      const planMandatory = new Set(lines
+        .filter((l) => Number(l.mandatory) === 1 && l.sharing_type !== 'shared' && l.assigned_member_id != null
+          && !isOneUnitPerMemberLine(l))
+        .map((l) => l.product_id));
+      for (const productId of planMandatory) {
+        const split = lines.filter((l) => l.product_id === productId && l.assigned_member_id != null);
+        const { add } = reconcileMandatoryMembers(split.map((l) => l.assigned_member_id as number), target);
+        for (const memberId of add) await insertSiblingLine(tx, category, split[0].id, memberId, 1);
       }
       // #3682: any other Individual Product held per member follows the plan's beneficiaries too,
       // so a line split onto a member the plan no longer covers (the owner, before the Draft's
