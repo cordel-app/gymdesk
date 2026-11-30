@@ -41,6 +41,7 @@
     "centers": "Centers",
     "transactions": "Transactions",
     "billing_events": "Billing Events",
+    "purchases": "Purchases",
     "payment_providers": "Payment Providers",
     "gym_charges": "Gym Charges",
     "spaces": "Spaces",
@@ -1448,6 +1449,12 @@
     "col_actor": "Actor",
     "col_tx_actor": "Actor",
     "actor_job": "Job"
+  },
+  "purchases_page": {
+    "title": "Purchases",
+    "filter_id": "Purchase ID",
+    "filter_id_placeholder": "e.g. 123",
+    "empty": "No purchases match these filters."
   },
   "payment_providers": {
     "title": "Payment Providers",

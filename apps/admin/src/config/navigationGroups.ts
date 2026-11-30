@@ -272,6 +272,12 @@ export const navigationGroups: NavGroup[] = [
         labelKey: 'nav.billing_events',
         featureKey: 'payments.billing_events',
       },
+      {
+        // #3613: every purchase of the gym. Gated on the key `GET /payments/purchases` is mounted behind.
+        href: '/{{locale}}/payments/purchases',
+        labelKey: 'nav.purchases',
+        featureKey: 'payments.transactions',
+      },
     ],
   },
   {

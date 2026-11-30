@@ -270,9 +270,10 @@ describe('GET /payments/purchases (#3273)', () => {
     expect((await list(other, gymB)).items).toEqual([]);
   });
 
-  it('requires authentication, a member_id, and PAYMENTS read access', async () => {
+  it('requires authentication, a valid member_id when given, and PAYMENTS read access', async () => {
     expect((await request.get(`/payments/purchases?member_id=${owner}`).set('x-gym-id', gymA)).status).toBe(401);
-    expect((await get(gymA, '/payments/purchases')).status).toBe(400);
+    // #3613: without member_id the list is the gym's (below); a malformed one is still a 400.
+    expect((await get(gymA, '/payments/purchases?member_id=x')).status).toBe(400);
 
     const trainer = `trainer-${uniq()}`;
     await createTestMembership(gymA, 'trainer_performance', trainer);
@@ -283,5 +284,62 @@ describe('GET /payments/purchases (#3273)', () => {
     await createTestMembership(gymA, 'member', asMember);
     vi.mocked(verifyToken).mockResolvedValueOnce({ sub: asMember } as any);
     expect((await get(gymA, `/payments/purchases?member_id=${owner}`)).status).toBe(403);
+  });
+});
+
+// #3613 — Payments & Billing → Purchases: the same read with no member_id, every purchase of the
+// gym, narrowed by the Billing Events list's filters read for a purchase.
+describe('GET /payments/purchases without member_id (#3613)', () => {
+  const gymList = async (query = '', gymId = gymA) => {
+    const res = await get(gymId, `/payments/purchases?limit=200${query}`);
+    expect(res.status).toBe(200);
+    return res.body as { items: any[]; total: number };
+  };
+  const ids = (body: { items: any[] }) => body.items.map((p) => p.id);
+
+  it('lists every purchase of the gym across members, newest first, and none of another gym', async () => {
+    const body = await gymList();
+    for (const id of [pCart, pRefund, pChildOnly, pRetry, pPlan, pOutsider]) expect(ids(body)).toContain(id);
+    expect(body.total).toBe(body.items.length);
+    const created = body.items.map((p) => p.created_at);
+    expect([...created].sort().reverse()).toEqual(created);
+    expect(body.items.find((p) => p.id === pOutsider).owner).toEqual({ id: outsider, name: 'Somebody Else' });
+
+    const otherGym = await member(gymB, 'Gym B buyer');
+    const foreign = await purchase(gymB, otherGym, 'completed', '2026-11-25 08:00:00');
+    expect(ids(await gymList())).not.toContain(foreign);
+    expect(ids(await gymList('', gymB))).toEqual([foreign]);
+    // The ID filter cannot reach another gym's purchase either.
+    expect(ids(await gymList(`&purchase_id=${foreign}`))).toEqual([]);
+  });
+
+  it('filters by ID and by member (owner or beneficiary)', async () => {
+    expect(ids(await gymList(`&purchase_id=${pRetry}`))).toEqual([pRetry]);
+    expect(ids(await gymList(`&member_id=${child}`))).toEqual([pChildOnly, pPlan]);
+  });
+
+  it('filters by product: a standalone Product, a plan line or the plan\'s name', async () => {
+    expect(ids(await gymList('&product=gloves'))).toEqual([pOutsider]);
+    expect(ids(await gymList('&product=shirt'))).toEqual([pRetry]);
+    expect(ids(await gymList('&product=Duo'))).toEqual([pPlan]);
+  });
+
+  it('filters by payment method, processed by, status, dates and total amount, together', async () => {
+    // The method is the latest attempt that carries one (the Billing Events rule): Amex, not Mastercard.
+    expect(ids(await gymList('&payment_method=amex'))).toEqual([pRetry]);
+    expect(ids(await gymList('&payment_method=mastercard'))).toEqual([]);
+    expect(ids(await gymList('&payment_method=cash'))).toEqual([pPlan]);
+    expect(ids(await gymList('&processed_by=Nobody'))).toEqual([]);
+    expect(ids(await gymList('&processed_by=Tester&status=in_cart,cancelled'))).toEqual([pCart, pChildOnly]);
+    expect(ids(await gymList('&from=2026-11-05&to=2026-11-12&status=completed'))).toEqual([pRefund, pRetry]);
+    // Total Amount: pPlan's event is 50, pRetry's and pRefund's are 20; no event = no total.
+    expect(ids(await gymList('&amount_min=46'))).toEqual([pPlan]);
+    expect(ids(await gymList('&amount_max=20&member_id=' + owner))).toEqual([pRefund, pRetry]);
+    expect(ids(await gymList('&amount_min=20&amount_max=20&from=2026-11-06'))).toEqual([pRefund]);
+  });
+
+  it('refuses an unknown status or a malformed date', async () => {
+    expect((await get(gymA, '/payments/purchases?status=paid')).status).toBe(400);
+    expect((await get(gymA, '/payments/purchases?from=yesterday')).status).toBe(400);
   });
 });
