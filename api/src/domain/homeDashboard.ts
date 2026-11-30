@@ -93,6 +93,7 @@ export type HomeTaskKey =
   | 'welcome_new_members'
   | 'access_to_review'
   | 'services_not_scheduled'
+  | 'prebookings_released'
   | 'events_with_waitlist'
   | 'payments_with_issues';
 

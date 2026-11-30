@@ -33,6 +33,41 @@ export function expectsRenewedCredit(
   );
 }
 
+/**
+ * #3648 stage 2: the renewing services the wallet holds, with their names — what
+ * lets a member whose balance on a service is zero still be offered and pre-booked
+ * on its recurring slots (the gate otherwise needs a balance above zero).
+ */
+export function renewingServices(
+  grants: Pick<ProfessionalServiceGrantRow, 'kind' | 'professional_service_id' | 'professional_service_name'>[],
+): { professional_service_id: number; name: string }[] {
+  const out = new Map<number, string>();
+  for (const g of grants) {
+    if (RENEWING_GRANT_KINDS.includes(g.kind)) out.set(Number(g.professional_service_id), g.professional_service_name);
+  }
+  return [...out.entries()].map(([professional_service_id, name]) => ({ professional_service_id, name }));
+}
+
+/**
+ * #3648 stage 2: is a Pre-booked session still owed its credit? Exactly while the
+ * wallet holds a renewing source of the booking's service (or, when the booking
+ * names none, of one the occurrence requires) — the same question that allowed the
+ * pre-booking. A plan that ended, was cancelled past its paid-through date or was
+ * paused after its billing failed terminally (#785) entitles nothing any more, so
+ * its grant is gone; a plan whose charge is pending or still being retried is
+ * still entitled, so the pre-booking keeps its place.
+ */
+export function prebookingStillDue(
+  grants: Pick<ProfessionalServiceGrantRow, 'kind' | 'professional_service_id'>[],
+  requiredServiceIds: number[],
+  bookingServiceId: number | null,
+): boolean {
+  // An occurrence that requires no service any more needs no credit: the confirmation
+  // pass books it, so it is never released here.
+  if (requiredServiceIds.length === 0) return true;
+  return expectsRenewedCredit(grants, requiredServiceIds, bookingServiceId);
+}
+
 export type BookingEntitlementState = 'booked' | 'pre_booked';
 
 /** A booked row's entitlement state, as every reader reports it (`null` for any other status). */

@@ -456,6 +456,35 @@ async function loadServicesNotScheduled(gymId: string): Promise<HomeTask> {
   return task;
 }
 
+/**
+ * #3648 stage 2: how staff are told a Pre-booked session was released because its
+ * credit is no longer due (`releaseUnduePrebookings()`): the released sessions that
+ * have not started yet, so staff can book them again. One per booking; a session
+ * that has started leaves the task by itself, so there is nothing to acknowledge.
+ */
+async function loadReleasedPrebookings(gymId: string): Promise<HomeTask> {
+  const { rows } = await db.query<{ member_id: number; member_name: string; activity_name: string; image_url: string | null; image_thumbnail_url: string | null }>(
+    `SELECT m.id AS member_id, m.name AS member_name, at.name AS activity_name,
+            m.image_url, m.image_thumbnail_url
+       FROM calendar_event_bookings ceb
+       JOIN calendar_events ce ON ce.id = ceb.calendar_event_id AND ce.gym_id = ceb.gym_id
+       JOIN activity_types at ON at.id = ce.activity_type_id
+       JOIN members m ON m.id = ceb.member_id AND m.gym_id = ceb.gym_id AND m.deleted_at IS NULL
+      WHERE ceb.gym_id = ? AND ceb.status = 'cancelled' AND ceb.prebooking_released_at IS NOT NULL
+        AND ce.deleted_at IS NULL AND ce.starts_at > UTC_TIMESTAMP()
+      ORDER BY ce.starts_at ASC, ceb.id ASC`,
+    [gymId],
+  );
+  const samples = new Map<number, { id: number; name: string; detail: string; image_url: string | null; image_thumbnail_url: string | null }>();
+  for (const r of rows) {
+    const id = Number(r.member_id);
+    if (!samples.has(id)) {
+      samples.set(id, { id, name: r.member_name, detail: r.activity_name, image_url: r.image_url ?? null, image_thumbnail_url: r.image_thumbnail_url ?? null });
+    }
+  }
+  return { key: 'prebookings_released', count: rows.length, samples: [...samples.values()].slice(0, SAMPLE_LIMIT) };
+}
+
 /** Upcoming events inspected for incomplete services; bounds the per-service reads. */
 const INCOMPLETE_EVENT_SCAN_LIMIT = 200;
 const INCOMPLETE_LIST_LIMIT = 20;
@@ -587,6 +616,7 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
         })),
       });
       tasks.push(await loadServicesNotScheduled(gymId));
+      tasks.push(await loadReleasedPrebookings(gymId));
 
       const { rows: latest } = await db.query<any>(
         `SELECT m.id, m.name, m.image_url, m.created_at,

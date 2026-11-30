@@ -7,6 +7,7 @@ export type HomeTaskKey =
   | 'welcome_new_members'
   | 'access_to_review'
   | 'services_not_scheduled'
+  | 'prebookings_released'
   | 'events_with_waitlist'
   | 'payments_with_issues';
 
@@ -72,6 +73,7 @@ export function taskHref(key: HomeTaskKey, locale: string): string {
     case 'access_to_review':
       return `/${locale}/members?access_rights=to_be_reviewed`;
     case 'services_not_scheduled':
+    case 'prebookings_released':
       return `/${locale}/members`;
     case 'payments_with_issues':
       return `/${locale}/payments/billing-events?status=failed`;
@@ -98,6 +100,7 @@ export const TASK_ACTION_KEY: Record<HomeTaskKey, 'action_review' | 'action_welc
   welcome_new_members: 'action_welcome',
   access_to_review: 'action_review',
   services_not_scheduled: 'action_view',
+  prebookings_released: 'action_view',
   payments_with_issues: 'action_review',
 };
 
@@ -108,6 +111,7 @@ export const TASK_ORDER: readonly HomeTaskKey[] = [
   'welcome_new_members',
   'access_to_review',
   'services_not_scheduled',
+  'prebookings_released',
   'events_with_waitlist',
   'payments_with_issues',
 ];

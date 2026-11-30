@@ -1,6 +1,7 @@
 import { Tx } from '../infra/db';
 import { registerBookingAccessHook } from './bookings';
-import { MemberProfessionalService, resolveMemberProfessionalServices } from '../domain/memberProfessionalServices';
+import { MemberProfessionalService, loadMemberProfessionalServiceGrants, resolveMemberProfessionalServices } from '../domain/memberProfessionalServices';
+import { expectsRenewedCredit } from '../domain/prebooking';
 import {
   PROFESSIONAL_SERVICE_REQUIRED_CODE,
   RequiredProfessionalService,
@@ -165,6 +166,10 @@ registerBookingAccessHook(async (tx, gymId, memberId, activityTypeId, _centerId,
     return;
   }
 
+  // #3648 stage 2: a staff recurring-slot booking for a member whose balance is zero
+  // but who holds a renewing source of a required service passes, to be Pre-booked.
+  if (opts?.prebook && await holdsRenewingSource(gymId, memberId, decision.required.map((s) => s.id))) return;
+
   throw Object.assign(
     new Error('This member has no sessions available for the Professional Services this activity requires.'),
     {
@@ -176,6 +181,16 @@ registerBookingAccessHook(async (tx, gymId, memberId, activityTypeId, _centerId,
     },
   );
 });
+
+/**
+ * #3648 stage 2: whether the member's wallet holds a renewing source (a plan Session
+ * Benefit or a recurring Product line) of one of these services — the condition a
+ * Pre-booked session is allowed on and kept by (`domain/prebooking.ts`).
+ */
+export async function holdsRenewingSource(gymId: string, memberId: number, serviceIds: number[]): Promise<boolean> {
+  if (serviceIds.length === 0) return false;
+  return expectsRenewedCredit(await loadMemberProfessionalServiceGrants(gymId, memberId), serviceIds);
+}
 
 /**
  * #1986: the Professional Service a staff override books against.

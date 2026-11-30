@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bookingEntitlementState, expectsRenewedCredit } from '../domain/prebooking';
+import { bookingEntitlementState, expectsRenewedCredit, prebookingStillDue, renewingServices } from '../domain/prebooking';
 
 describe('expectsRenewedCredit (#3648)', () => {
   const g = (kind: any, professional_service_id: number) => ({ kind, professional_service_id });
@@ -22,5 +22,32 @@ describe('bookingEntitlementState', () => {
     expect(bookingEntitlementState({ status: 'booked', prebooked_at: null })).toBe('booked');
     expect(bookingEntitlementState({ status: 'booked', prebooked_at: '2026-11-30' })).toBe('pre_booked');
     expect(bookingEntitlementState({ status: 'waitlisted', prebooked_at: null })).toBeNull();
+  });
+});
+
+describe('#3648 stage 2: renewing services and whether a pre-booking is still due', () => {
+  const plan = { kind: 'plan_session' as const, professional_service_id: 1, professional_service_name: 'PT' };
+  const line = { kind: 'membership_service' as const, professional_service_id: 2, professional_service_name: 'Duo' };
+  const pkg = { kind: 'class_package' as const, professional_service_id: 3, professional_service_name: 'Yoga' };
+
+  it('lists each renewing service once, never a one-off source', () => {
+    expect(renewingServices([plan, plan, line, pkg])).toEqual([
+      { professional_service_id: 1, name: 'PT' }, { professional_service_id: 2, name: 'Duo' },
+    ]);
+  });
+
+  it('is still due while a renewing source of the booking service is held', () => {
+    expect(prebookingStillDue([plan], [1, 2], 1)).toBe(true);
+    expect(prebookingStillDue([plan], [1, 2], null)).toBe(true);
+  });
+
+  it('is no longer due once only one-off sources (or nothing) remain', () => {
+    expect(prebookingStillDue([pkg], [3], 3)).toBe(false);
+    expect(prebookingStillDue([], [1], 1)).toBe(false);
+    expect(prebookingStillDue([line], [1, 2], 1)).toBe(false);
+  });
+
+  it('never releases a booking whose occurrence requires no service any more', () => {
+    expect(prebookingStillDue([], [], null)).toBe(true);
   });
 });
