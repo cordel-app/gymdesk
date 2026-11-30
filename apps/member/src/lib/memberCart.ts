@@ -425,6 +425,7 @@ export function cartErrorKey(message: string | null | undefined): string {
     case 'already_in_cart':
     case 'draft_exists': return 'membership.cart_error_already_in_cart';
     case 'one_per_member': return 'membership.cart_error_one_per_member';
+    case 'already_purchased': return 'membership.cart_error_already_purchased';
     case 'family_owner_only': return 'membership.family_owner_only';
     case 'awaiting_staff_setup': return 'membership.cart_error_awaiting_staff';
     // #2949 stage 6: the standalone cart's checkout refusals (`POST /me/cart/checkout`).

@@ -92,7 +92,9 @@ export type PurchaseBlock =
   // #1657: staff already hold an unsaved-for-payment draft of this Product.
   | 'draft_exists'
   // #2607: the Product is One per Member and the member already holds it.
-  | 'one_per_member';
+  | 'one_per_member'
+  // #3625: the Product is a One-time purchase and the member has already bought it.
+  | 'already_purchased';
 
 /** The columns a purchase decision needs from a catalogue row. */
 export interface PurchasableProduct {
@@ -278,6 +280,12 @@ export function purchaseBlockResponse(block: PurchaseBlock): { status: number; e
         status: 409,
         error: block,
         message: 'A member can only have one assignment of this product',
+      };
+    case 'already_purchased':
+      return {
+        status: 409,
+        error: block,
+        message: 'This product can only be purchased once per member',
       };
     case 'recurring_not_supported':
       return {
