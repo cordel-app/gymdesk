@@ -589,3 +589,74 @@ describe('platform workout template edit session', () => {
     expect(res.status).toBe(404);
   });
 });
+
+// ─── #3622: adding an exercise to a Base Workout Template ────────────────────
+
+describe('POST /platform/workout-templates/:id/blocks/:blockId/exercises (#3622)', () => {
+  const auth = { Authorization: TEST_AUTH_HEADER };
+  const suffix = `${Date.now()}-3622`;
+  let tplId: number;
+  let blockId: number;
+  let baseExerciseId: number;
+  let resultTypeId: number;
+
+  beforeAll(async () => {
+    const ex = await request.post('/platform/exercises').set(auth).send({ name: `Base Ex ${suffix}`, category: 'strength' });
+    expect(ex.status).toBe(201);
+    baseExerciseId = ex.body.id;
+    createdExerciseIds.push(baseExerciseId);
+    const tpl = await request.post('/platform/workout-templates').set(auth).send({ name: `Base WT ${suffix}` });
+    expect(tpl.status).toBe(201);
+    tplId = tpl.body.id;
+    createdWorkoutTemplateIds.push(tplId);
+    await request.post(`/platform/workout-templates/${tplId}/edit-session`).set(auth);
+    const block = await request.post(`/platform/workout-templates/${tplId}/blocks`).set(auth).send({ type: 'Standard' });
+    expect(block.status).toBe(201);
+    blockId = block.body.id;
+    const { rows } = await db.query<{ id: number }>('SELECT id FROM result_types ORDER BY id LIMIT 1');
+    resultTypeId = rows[0].id;
+  });
+
+  afterAll(async () => {
+    await db.query('DELETE FROM base_exercises WHERE id = ?', [baseExerciseId]).catch(() => undefined);
+  });
+
+  it('adds a base exercise with its configuration and keeps it after reload', async () => {
+    const res = await request
+      .post(`/platform/workout-templates/${tplId}/blocks/${blockId}/exercises`)
+      .set(auth)
+      .send({ exercise_id: baseExerciseId, sets: 3, min_reps: 8, max_reps: 12, rest_seconds: 60, result_type_id: resultTypeId });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ exercise_id: baseExerciseId, sets: 3, min_reps: 8, max_reps: 12, rest_seconds: 60, result_type_id: resultTypeId });
+
+    const reload = await request.get(`/platform/workout-templates/${tplId}/blocks/${blockId}/exercises`).set(auth);
+    expect(reload.status).toBe(200);
+    expect(reload.body.map((r: any) => r.id)).toContain(res.body.id);
+  });
+
+  it('answers 400, writing nothing, for an unknown result type or a non-numeric field', async () => {
+    const block = await request.post(`/platform/workout-templates/${tplId}/blocks`).set(auth).send({ type: 'Standard' });
+    const blockId = block.body.id;
+    const before = await db.query<{ n: number }>(
+      'SELECT COUNT(*) AS n FROM workout_template_exercises WHERE workout_template_block_id = ?', [blockId],
+    );
+    const unknownRt = await request
+      .post(`/platform/workout-templates/${tplId}/blocks/${blockId}/exercises`)
+      .set(auth)
+      .send({ exercise_id: baseExerciseId, result_type_id: 999999 });
+    expect(unknownRt.status).toBe(400);
+    expect(unknownRt.body.error).toMatch(/result_type_id/);
+
+    const badSets = await request
+      .post(`/platform/workout-templates/${tplId}/blocks/${blockId}/exercises`)
+      .set(auth)
+      .send({ exercise_id: baseExerciseId, sets: 'three' });
+    expect(badSets.status).toBe(400);
+    expect(badSets.body.error).toMatch(/sets/);
+
+    const after = await db.query<{ n: number }>(
+      'SELECT COUNT(*) AS n FROM workout_template_exercises WHERE workout_template_block_id = ?', [blockId],
+    );
+    expect(Number(after.rows[0].n)).toBe(Number(before.rows[0].n));
+  });
+});

@@ -91,6 +91,16 @@ function parseExerciseItemBody(body: Record<string, unknown>):
   const toFloatOrNull = (v: unknown) => (v == null || v === '' ? null : parseFloat(String(v)));
   const tempo = body.tempo as string | null | undefined;
   const unit = body.unit as string | null | undefined;
+  // #3622: a value that is not a number is a 400 naming the field, never a NaN
+  // handed to MySQL (which the global handler can only answer as a bare 500).
+  for (const field of ['min_reps', 'max_reps', 'sets', 'rest_seconds', 'result_type_id'] as const) {
+    const n = toIntOrNull(body[field]);
+    if (n !== null && (!Number.isInteger(n) || n < 0)) return `${field} must be a non-negative integer`;
+  }
+  for (const field of ['target_value', 'min_value', 'max_value'] as const) {
+    const n = toFloatOrNull(body[field]);
+    if (n !== null && !Number.isFinite(n)) return `${field} must be a number`;
+  }
   return {
     exercise_id: exerciseId,
     min_reps: toIntOrNull(body.min_reps),
@@ -104,6 +114,13 @@ function parseExerciseItemBody(body: Record<string, unknown>):
     max_value: toFloatOrNull(body.max_value),
     unit: unit?.trim() || null,
   };
+}
+
+/** #3622: an unknown result type is a 400, not the FK failure's 500. */
+async function resultTypeError(resultTypeId: number | null): Promise<string | null> {
+  if (resultTypeId === null) return null;
+  const { rows } = await db.query('SELECT 1 FROM result_types WHERE id = ?', [resultTypeId]);
+  return rows.length === 0 ? 'result_type_id is not a known result type' : null;
 }
 
 async function reorder(tx: Tx, table: string, parentColumn: string, parentId: string, orderedIds: number[]) {
@@ -432,6 +449,8 @@ platformWorkoutTemplatesRouter.post('/:id/blocks/:blockId/exercises', requireSup
       [parsed.exercise_id],
     );
     if (exRows.length === 0) return res.status(400).json({ error: 'exercise_id is not a base exercise' });
+    const rtErr = await resultTypeError(parsed.result_type_id);
+    if (rtErr) return res.status(400).json({ error: rtErr });
     const { rows: posRows } = await db.query(
       'SELECT COALESCE(MAX(position), 0) + 1 AS next_position FROM workout_template_exercises WHERE workout_template_block_id = ?',
       [blockId],
@@ -440,7 +459,7 @@ platformWorkoutTemplatesRouter.post('/:id/blocks/:blockId/exercises', requireSup
       `INSERT INTO workout_template_exercises
         (gym_id, workout_template_block_id, exercise_id, base_exercise_id, position, min_reps, max_reps, sets, rest_seconds, tempo,
          result_type_id, target_value, min_value, max_value, unit)
-       VALUES (NULL, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (NULL, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [blockId, parsed.exercise_id, posRows[0].next_position, parsed.min_reps, parsed.max_reps,
        parsed.sets, parsed.rest_seconds, parsed.tempo,
        parsed.result_type_id, parsed.target_value, parsed.min_value, parsed.max_value, parsed.unit],
@@ -480,6 +499,8 @@ platformWorkoutTemplatesRouter.put('/:id/blocks/:blockId/exercises/:exId', requi
       [parsed.exercise_id],
     );
     if (exRows.length === 0) return res.status(400).json({ error: 'exercise_id is not a base exercise' });
+    const rtErr = await resultTypeError(parsed.result_type_id);
+    if (rtErr) return res.status(400).json({ error: rtErr });
     const { rowCount } = await db.query(
       `UPDATE workout_template_exercises SET
         exercise_id = NULL, base_exercise_id = ?, min_reps = ?, max_reps = ?, sets = ?, rest_seconds = ?, tempo = ?,
