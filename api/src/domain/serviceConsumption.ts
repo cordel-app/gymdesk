@@ -32,6 +32,7 @@ export const SPEND_ORDER: readonly ProfessionalServiceGrantKind[] = [
   'plan_session',
   'promotion_session',
   'membership_service',
+  'product_purchase',
   'class_package',
   'manual_adjustment',
 ];

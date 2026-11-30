@@ -75,6 +75,7 @@ export type ProfessionalServiceGrantKind =
   | 'promotion_session'
   | 'membership_service'
   | 'plan_session'
+  | 'product_purchase'
   | 'manual_adjustment';
 
 /** One row as the three loader queries return it, before aggregation. */
@@ -82,7 +83,7 @@ export interface ProfessionalServiceGrantRow {
   professional_service_id: number;
   professional_service_name: string;
   kind: ProfessionalServiceGrantKind;
-  /** Row id of the granting record — `user_class_packages.id`, `user_membership_promotions.id`, `member_products_recurrent_snapshot.id` (read as `product_periodical_snapshots.source_id`). */
+  /** Row id of the granting record — `user_class_packages.id`, `user_membership_promotions.id`, `member_products_recurrent_snapshot.id` (read as `product_periodical_snapshots.source_id`), the one-time purchase id (`product_session_snapshots.source_id`, #3646). */
   reference_id: number;
   product_id: number;
   product_name: string;
@@ -339,6 +340,36 @@ export async function loadMemberProfessionalServiceGrants(
     [gymId, ...ids],
   );
 
+  // #3646: a paid one-time Sessions Product (`product_session_snapshots`, the purchase's frozen
+  // copy) grants its units × quantity to the member it is for (`assigned_member_id`, the
+  // purchaser by default, #2609) while it is valid. Only `active` counts — a purchase in the
+  // cart, awaiting payment or whose payment failed or was cancelled grants nothing — and the
+  // grant is derived on read, so a repeated payment completion cannot credit it twice. A
+  // cancellation keeps it until its `valid_until` (#1693). The reference is the purchase id
+  // (`source_id`), which the consumption ledger then holds.
+  const { rows: purchaseRows } = await db.query<ProfessionalServiceGrantRow>(
+    `SELECT ps.id               AS professional_service_id,
+            ps.name             AS professional_service_name,
+            'product_purchase'  AS kind,
+            pss.source_id       AS reference_id,
+            gc.id               AS product_id,
+            pss.product_name    AS product_name,
+            COALESCE(pss.units, 1) * pss.quantity AS sessions,
+            COALESCE(pss.assigned_member_id, pss.member_id) AS holder_member_id
+     FROM product_session_snapshots pss
+     JOIN products gc ON gc.id = pss.product_id
+     JOIN product_professional_services sips
+       ON sips.product_id = gc.id AND sips.gym_id = pss.gym_id
+     JOIN professional_services ps
+       ON ps.id = sips.professional_service_id AND ps.deleted_at IS NULL
+     JOIN gym_professional_services gps
+       ON gps.professional_service_id = ps.id AND gps.gym_id = pss.gym_id AND gps.status = 'active'
+     WHERE pss.gym_id = ? AND pss.source_id IS NOT NULL AND pss.status = 'active'
+       AND COALESCE(pss.assigned_member_id, pss.member_id) IN ${IN}
+       AND (pss.valid_until IS NULL OR pss.valid_until >= UTC_DATE())`,
+    [gymId, ...ids],
+  );
+
   const { rows: planRows } = await db.query<ProfessionalServiceGrantRow>(
     `SELECT ps.id             AS professional_service_id,
             ps.name           AS professional_service_name,
@@ -384,7 +415,7 @@ export async function loadMemberProfessionalServiceGrants(
     [gymId, ...walletAdjustmentParams(wallet.familyId, ids)],
   );
   const derived = applyConsumption(
-    [...packageRows, ...promotionRows, ...serviceRows, ...planRows],
+    [...packageRows, ...promotionRows, ...serviceRows, ...purchaseRows, ...planRows],
     consumed.filter((c) => c.source_kind !== MANUAL_ADJUSTMENT_KIND),
   );
   const manualConsumed = consumed.filter((c) => c.source_kind === MANUAL_ADJUSTMENT_KIND);
