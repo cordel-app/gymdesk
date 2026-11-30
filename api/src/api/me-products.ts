@@ -318,6 +318,12 @@ export interface StartPurchaseInput {
   /** #3020 stage 5 — how many (a Sessions Product: packages); absent = 1. The charge is the unit price times it. */
   quantity?: number;
   /**
+   * #3636 — Promotions that may be recorded on this purchase even where their grant is
+   * *No promotion* (price unchanged): a mandatory Product the Promotion adds, or a draft that
+   * already holds such an association. Staff paths only.
+   */
+  associatePromotionIds?: readonly number[];
+  /**
    * #1521 — the purchase is being made by staff for this member: the Product is
    * read through the staff catalogue and `actorName` is the creator recorded.
    */
@@ -435,7 +441,7 @@ async function resolvePurchase(input: StartPurchaseInput, ignoreDraftId?: number
       type: item.type,
       billing_frequency: item.billing_frequency,
       price_incl_tax: item.price_incl_tax,
-    }])).get(item.id) ?? []
+    }], { associate: new Set(input.associatePromotionIds ?? []) })).get(item.id) ?? []
     : [];
   const chosen: MemberProductPromotionOffer[] = [];
   for (const id of promotionIds) {

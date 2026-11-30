@@ -120,7 +120,11 @@ export function priceProductPurchase(input: {
     const next = promotionalPrice(running, benefit);
     // An offer is only ever one that prices the Product lower and above
     // nothing (the loader's rule); applied in sequence it must still hold.
-    if (next == null || !(next >= 0) || !(next < running)) {
+    // #3636: the one exception is a `no_benefit` grant, which the loader hands
+    // over only as an *association* (a mandatory Product the Promotion adds):
+    // it is recorded with the price unchanged.
+    const association = benefit.action === 'no_benefit' && next === running;
+    if (!association && (next == null || !(next >= 0) || !(next < running))) {
       return { ok: false, refusal: 'promotion_not_lowering_price' };
     }
     steps.push({
@@ -130,9 +134,9 @@ export function priceProductPurchase(input: {
       value: benefit.value,
       duration_cycles: promo.duration_cycles,
       regular_amount: running,
-      final_amount: next,
+      final_amount: next!,
     });
-    running = next;
+    running = next!;
   }
 
   const pct = input.directDiscountPercent ?? null;

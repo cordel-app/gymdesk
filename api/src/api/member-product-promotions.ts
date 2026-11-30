@@ -74,8 +74,21 @@ export async function loadPromotionOffers(
   gymId: string,
   memberId: number,
   products: readonly OfferableProduct[],
+  opts: PromotionOfferOptions = {},
 ): Promise<Map<number, MemberProductPromotionOffer[]>> {
-  return (await loadPromotionOffersDetailed(gymId, memberId, products)).offers;
+  return (await loadPromotionOffersDetailed(gymId, memberId, products, opts)).offers;
+}
+
+/**
+ * #3636 — `associate` names Promotions whose `no_benefit` grant is still
+ * returned, as an *association* priced at the Product's own price: a mandatory
+ * Product a Promotion adds keeps that Promotion recorded on it even when its
+ * grant says *No promotion*. It never widens what is offered on its own — every
+ * other rule (window, target, new members, a price to keep) still applies, and
+ * a grant that would raise the price is still excluded.
+ */
+export interface PromotionOfferOptions {
+  associate?: ReadonlySet<number>;
 }
 
 /** A Promotion that would be offered but for the new-members-only rule (#1655). */
@@ -95,6 +108,7 @@ export async function loadPromotionOffersDetailed(
   gymId: string,
   memberId: number,
   products: readonly OfferableProduct[],
+  opts: PromotionOfferOptions = {},
 ): Promise<{ offers: Map<number, MemberProductPromotionOffer[]>; skipped: Map<number, SkippedPromotion[]> }> {
   const offers = new Map<number, MemberProductPromotionOffer[]>();
   const skipped = new Map<number, SkippedPromotion[]>();
@@ -137,7 +151,8 @@ export async function loadPromotionOffersDetailed(
 
   const priceById = new Map(products.map((p) => [Number(p.id), p.price_incl_tax]));
   for (const row of rows as any[]) {
-    if (!isOfferableBenefit(row.action, row.value)) continue;
+    const association = !isOfferableBenefit(row.action, row.value);
+    if (association && !opts.associate?.has(Number(row.promotion_id))) continue;
     const productId = Number(row.product_id);
     const hiddenForNotNew = !!row.only_applicable_for_new_members && !isNew;
     const offer = shapePromotionOffer(row, row.category as ProductBenefitCategory, priceById.get(productId) ?? null);
@@ -170,7 +185,9 @@ export async function loadPromotionOffersDetailed(
     const regular = offer.regular_price_incl_tax;
     const final = offer.final_price_incl_tax;
     if (regular == null || final == null) continue;
-    if (!(final >= 0) || !(final < regular)) continue;
+    if (association) {
+      if (final !== regular) continue;
+    } else if (!(final >= 0) || !(final < regular)) continue;
     if (hiddenForNotNew) {
       skipped.set(productId, [...(skipped.get(productId) ?? []), {
         promotion_id: offer.promotion_id, promotion_name: offer.promotion_name, reason: 'new_members_only',
