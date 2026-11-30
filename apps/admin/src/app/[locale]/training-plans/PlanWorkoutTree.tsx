@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import type { useApiClient } from '@/lib/apiClient';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ContextMenu } from '@/components/ContextMenu';
@@ -10,6 +10,14 @@ import { formControlStyle, formFieldLabelStyle, formValueStyle, secondaryBtnStyl
 import { weekdayChipStyle, weekdaySelectStyle } from '@/components/workoutChrome';
 import { WorkoutBlockBuilder } from '../workout-templates/WorkoutBlockBuilder';
 import type { HierBlock } from '../workout-templates/summaries';
+import { GlobeButton } from '@/components/exercises/FieldTranslationsModal';
+import {
+  ReadOnlyTranslatedValue, WorkoutTemplateTranslationsModal, useWorkoutTemplateLocales,
+} from '../workout-templates/WorkoutTemplateTextFields';
+import {
+  descriptionInLocale, setDescriptionInLocale, textsFromRow, textsPayload,
+  type WorkoutTemplateLocales, type WorkoutTemplateTextField, type WorkoutTemplateTexts,
+} from '../workout-templates/workoutTemplateTranslations';
 import {
   DndContext, closestCenter, KeyboardSensor, PointerSensor,
   useSensor, useSensors, DragEndEvent,
@@ -23,6 +31,11 @@ import { CSS } from '@dnd-kit/utilities';
 export interface Workout {
   id: number; position: number; name: string; description: string | null;
   scheduled_weekday: number | null; blocks: HierBlock[] | null;
+  /** #3604 stage 4/5: the name and description in the request locale, and every stored language. */
+  display_name?: string | null;
+  display_description?: string | null;
+  translations?: Record<string, string> | null;
+  description_translations?: Record<string, { description?: string | null }> | null;
 }
 
 const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
@@ -40,6 +53,8 @@ export function PlanWorkoutTree({
 }) {
   const t = useTranslations();
   const base = `/members/${plan.member_id}/training-plans/${plan.id}/workouts`;
+  // #3604 stage 5: the languages the globe editor offers, from this plan's own router.
+  const textLocales = useWorkoutTemplateLocales(`/members/${plan.member_id}/training-plans/locales`);
 
   const [workouts, setWorkouts] = useState<Workout[]>(plan.workouts ?? []);
   useEffect(() => { setWorkouts(plan.workouts ?? []); }, [plan]);
@@ -147,6 +162,7 @@ export function PlanWorkoutTree({
                 memberId={plan.member_id}
                 planId={plan.id}
                 canWrite={canWrite}
+                locales={textLocales}
                 apiFetch={apiFetch}
                 toast={toast}
                 onChangeWeekday={(v) => changeWeekday(w, v)}
@@ -169,13 +185,14 @@ export function PlanWorkoutTree({
 /* ---- WorkoutCard ---- */
 
 function WorkoutCard({
-  workout: w, memberId, planId, canWrite, apiFetch, toast,
+  workout: w, memberId, planId, canWrite, locales, apiFetch, toast,
   onChangeWeekday, onDuplicate, onRemove, onChanged,
 }: {
   workout: Workout;
   memberId: number;
   planId: number;
   canWrite: boolean;
+  locales: WorkoutTemplateLocales | null;
   apiFetch: ReturnType<typeof useApiClient>['apiFetch'];
   toast: (msg: string) => void;
   onChangeWeekday: (v: string) => void;
@@ -185,11 +202,15 @@ function WorkoutCard({
 }) {
   const t = useTranslations();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: w.id });
+  const viewLocale = useLocale();
+  const stored = textsFromRow(w);
+  const storedNotes = descriptionInLocale(stored, viewLocale, locales);
   const [name, setName] = useState(w.name);
-  const [notes, setNotes] = useState(w.description ?? '');
+  const [notes, setNotes] = useState(storedNotes);
+  const [openField, setOpenField] = useState<WorkoutTemplateTextField | null>(null);
 
   useEffect(() => { setName(w.name); }, [w.name]);
-  useEffect(() => { setNotes(w.description ?? ''); }, [w.description]);
+  useEffect(() => { setNotes(storedNotes); }, [storedNotes]);
 
   const blocksUrl = `/members/${memberId}/training-plans/${planId}/workouts/${w.id}/blocks`;
 
@@ -209,21 +230,47 @@ function WorkoutCard({
   }
 
   // #3466: the workout's own notes are `workouts.description`, saved on blur
-  // like the name; a blank field clears them.
+  // like the name; a blank field clears them. #3604 stage 5: typed in a
+  // translated language they are that language's row, as on Workout Templates.
   async function saveNotes() {
-    const next = notes.trim() === '' ? null : notes;
-    if ((next ?? '') === (w.description ?? '')) return;
+    if (notes === storedNotes) return;
+    const next = setDescriptionInLocale(stored, viewLocale, locales, notes);
+    const payload = textsPayload(next);
     try {
       await apiFetch(`/members/${memberId}/training-plans/${planId}/workouts/${w.id}`, {
         method: 'PUT',
-        body: JSON.stringify({ description: next }),
+        body: JSON.stringify({ description: payload.description, description_translations: payload.description_translations }),
       });
       onChanged();
     } catch (err: any) {
       toast(err.message ?? t('training_plans.error_generic'));
-      setNotes(w.description ?? '');
+      setNotes(storedNotes);
     }
   }
+
+  // #3604 stage 5: the globe's Save writes the field in every language at once.
+  async function saveTranslations(next: WorkoutTemplateTexts) {
+    const payload = textsPayload(next);
+    if (!payload.name) { toast(t('training_plans.error_generic')); return; }
+    try {
+      await apiFetch(`/members/${memberId}/training-plans/${planId}/workouts/${w.id}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+      onChanged();
+    } catch (err: any) {
+      toast(err.message ?? t('training_plans.error_generic'));
+    }
+  }
+
+  const globe = (field: WorkoutTemplateTextField) => locales && (
+    <GlobeButton
+      label={t('workout_templates.translations_open', {
+        field: t(field === 'name' ? 'workout_templates.label_name' : 'workout_templates.label_description'),
+      })}
+      onClick={() => setOpenField(field)}
+    />
+  );
 
   const notesId = `workout-notes-${w.id}`;
 
@@ -272,8 +319,11 @@ function WorkoutCard({
             style={workoutNameInput}
           />
         ) : (
-          <span style={{ fontWeight: 600, fontSize: 15 }}>{w.name}</span>
+          <span style={{ fontWeight: 600, fontSize: 15 }}>
+            <ReadOnlyTranslatedValue field="name" value={w.display_name || w.name} texts={stored} locales={locales} />
+          </span>
         )}
+        {canWrite && globe('name')}
         <span style={{ flex: 1 }} />
         {canWrite && (
           <ContextMenu ariaLabel={t('training_plans.col_actions')} items={[
@@ -286,21 +336,36 @@ function WorkoutCard({
       {canWrite ? (
         <div style={{ marginTop: 8, paddingLeft: 26 }}>
           <label htmlFor={notesId} style={formFieldLabelStyle}>{t('training_plans.workout_notes')}</label>
-          <textarea
-            id={notesId}
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            onBlur={saveNotes}
-            rows={2}
-            style={{ ...formControlStyle, resize: 'vertical' }}
-          />
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+            <textarea
+              id={notesId}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              onBlur={saveNotes}
+              rows={2}
+              style={{ ...formControlStyle, resize: 'vertical', flex: 1 }}
+            />
+            {globe('description')}
+          </div>
         </div>
-      ) : w.description ? (
+      ) : (w.display_description ?? w.description) ? (
         <div style={{ marginTop: 8 }}>
           <span style={formFieldLabelStyle}>{t('training_plans.workout_notes')}</span>
-          <p style={formValueStyle}>{w.description}</p>
+          <div style={formValueStyle}>
+            <ReadOnlyTranslatedValue field="description" value={w.display_description ?? w.description} texts={stored} locales={locales} />
+          </div>
         </div>
       ) : null}
+
+      {canWrite && (
+        <WorkoutTemplateTranslationsModal
+          field={openField}
+          texts={stored}
+          locales={locales}
+          onSave={saveTranslations}
+          onClose={() => setOpenField(null)}
+        />
+      )}
 
       <div style={{ marginTop: 12, paddingLeft: canWrite ? 26 : 0 }}>
         <WorkoutBlockBuilder
