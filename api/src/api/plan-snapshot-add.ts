@@ -163,14 +163,15 @@ export async function copyPlanSnapshotToVersion(
     `INSERT INTO plan_snapshot_beneficiaries (gym_id, plan_snapshot_id, member_id, is_owner, fee_direct_discount_percent)
      SELECT gym_id, ?, member_id, is_owner, fee_direct_discount_percent FROM plan_snapshot_beneficiaries WHERE plan_snapshot_id = ?`,
     [insertId, fromSnapshotId]);
+  // #3629 stage 3: a member's already-owned (zero-cost) line is part of the agreement and travels with it.
   for (const t of PLAN_TABLES) {
     const extra = t.extra ? `, ${t.extra}` : '';
     await tx.query(
       `INSERT INTO ${t.snapshot}
          (gym_id, plan_snapshot_id, product_id, quantity, item_name, item_type, unit_price, item_billing_frequency,
-          currency, \`action\`, \`value\`, mandatory, unit_assignees, assigned_member_id, direct_discount_percent${extra})
+          currency, \`action\`, \`value\`, mandatory, unit_assignees, assigned_member_id, direct_discount_percent, already_owned${extra})
        SELECT gym_id, ?, product_id, quantity, item_name, item_type, unit_price, item_billing_frequency,
-              currency, \`action\`, \`value\`, mandatory, unit_assignees, assigned_member_id, direct_discount_percent${extra}
+              currency, \`action\`, \`value\`, mandatory, unit_assignees, assigned_member_id, direct_discount_percent, already_owned${extra}
          FROM ${t.snapshot} WHERE plan_snapshot_id = ?`, [insertId, fromSnapshotId]);
   }
   // A lifecycle copy reuses its source's Promotion snapshots (the pointer above). Any other copy takes
