@@ -15,7 +15,8 @@ import { buildJobMetrics } from '../domain/jobRuns';
  *
  * System-wide and authenticated by `X-Internal-Secret`, like
  * `promotion-lifecycle.ts`, and for the same reasons it shares
- * `BILLING_INTERNAL_SECRET` (it is a step of `billing-run.yml`) and claims **no
+ * `BILLING_INTERNAL_SECRET` (called by `session-balance-renewals.yml`, its own
+ * workflow since #3647, no longer a step of `billing-run.yml`) and claims **no
  * run-log slot**: every insert is `INSERT IGNORE` under
  * `UNIQUE (plan_session_snapshot_id, renewal_date)`, so a second run the same
  * day, the 10:00 UTC safety net or an overlapping pair writes nothing twice.
