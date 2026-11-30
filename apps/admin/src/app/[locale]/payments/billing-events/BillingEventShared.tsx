@@ -26,6 +26,8 @@ import { notifyBillingEventDocumentsChanged } from './documentsChanged';
 import { BillingEventDetailsModal } from './BillingEventDetailsModal';
 import { billingEventStatusLabelKey } from './billingEventStatusLabel';
 import { paymentActorLabel } from './paymentActorLabel';
+import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
+import { linkedCartOf, type LinkedCart } from './linkedCartCancel';
 
 type T = ReturnType<typeof useTranslations>;
 
@@ -352,6 +354,9 @@ export function useBillingEventActions<R extends BillingEventHeaderRow>(opts: {
   /** #2480: the event a Cancel confirmation or the Refund modal is open for. */
   const [cancelling, setCancelling] = useState<R | null>(null);
   const [cancelBusy, setCancelBusy] = useState(false);
+  /** #3612: the pending cart the event belongs to, once the API asked to confirm cancelling both. */
+  const [linkedCart, setLinkedCart] = useState<LinkedCart | null>(null);
+  const gymFmt = useGymFormatSettings();
   const [refunding, setRefunding] = useState<R | null>(null);
   /** #3442: the event the Pay now modal is open for. */
   const [payingNow, setPayingNow] = useState<R | null>(null);
@@ -360,23 +365,35 @@ export function useBillingEventActions<R extends BillingEventHeaderRow>(opts: {
 
   const closePending = useCallback(() => setPending(null), []);
 
-  /** #2480: Cancel is a backend operation; the dialog's own Cancel changes nothing. */
-  async function confirmCancel() {
+  /**
+   * #2480: Cancel is a backend operation; the dialog's own Cancel changes nothing.
+   * #3612: an event that belongs to a cart awaiting payment is refused with the cart named
+   * (`linkedCartOf()`); a second confirmation then cancels both (`cancel_cart: true`), and its own
+   * Cancel returns to the first dialog with nothing changed.
+   */
+  async function confirmCancel(cancelCart = false) {
     if (!cancelling || cancelBusy) return;
     const id = cancelling.id!;
     setCancelBusy(true);
     try {
-      await apiFetch(`/payments/billing-events/${id}/cancel`, { method: 'POST' });
-      toast(t('billing_events_page.cancel_success'), 'success');
+      await apiFetch(`/payments/billing-events/${id}/cancel`, {
+        method: 'POST',
+        body: JSON.stringify(cancelCart ? { cancel_cart: true } : {}),
+      });
+      toast(t(cancelCart ? 'billing_events_page.cancel_cart_success' : 'billing_events_page.cancel_success'), 'success');
+      setLinkedCart(null);
       setCancelling(null);
       openDetails(id);
       onChanged();
     } catch (err: any) {
-      toast(err.message ?? t('billing_events_page.action_error'));
+      const cart = cancelCart ? null : linkedCartOf(err);
+      if (cart) setLinkedCart(cart);
+      else toast(err?.body?.message ?? err.message ?? t('billing_events_page.action_error'));
     } finally {
       setCancelBusy(false);
     }
   }
+
 
   function openAction(kind: PaymentActionKind, row: R) {
     setActionError(null);
@@ -545,7 +562,7 @@ export function useBillingEventActions<R extends BillingEventHeaderRow>(opts: {
         />
       )}
       <ConfirmDialog
-        open={cancelling != null}
+        open={cancelling != null && linkedCart == null}
         title={t('billing_events_page.cancel_modal_title')}
         message={t('billing_events_page.cancel_modal_body', {
           member: cancelling?.member_name ?? '—',
@@ -553,8 +570,31 @@ export function useBillingEventActions<R extends BillingEventHeaderRow>(opts: {
         })}
         confirmLabel={cancelBusy ? t('billing_events_page.modal_working') : t('billing_events_page.cancel_modal_confirm')}
         cancelLabel={t('billing_events_page.modal_close')}
-        onConfirm={confirmCancel}
-        onCancel={() => { if (!cancelBusy) setCancelling(null); }}
+        onConfirm={() => confirmCancel()}
+        onCancel={() => { if (!cancelBusy) { setCancelling(null); setLinkedCart(null); } }}
+        busy={cancelBusy}
+      />
+      <ConfirmDialog
+        open={cancelling != null && linkedCart != null}
+        title={t('billing_events_page.cancel_cart_modal_title')}
+        message={t('billing_events_page.cancel_cart_modal_body', {
+          member: cancelling?.member_name ?? '—',
+          amount: cancelling ? `${fmtAmount(cancelling.amount)} ${cancelling.currency ?? 'EUR'}` : '',
+        })}
+        details={linkedCart ? (
+          <ul style={{ margin: 0, paddingLeft: 20, fontSize: 14, lineHeight: 1.5 }}>
+            <li>
+              {t('billing_events_page.cancel_cart_modal_item', {
+                name: linkedCart.name ?? t('billing_events_page.cancel_cart_unnamed'),
+                date: fmtDateTime(linkedCart.created_at, gymFmt),
+              })}
+            </li>
+          </ul>
+        ) : null}
+        confirmLabel={cancelBusy ? t('billing_events_page.modal_working') : t('billing_events_page.cancel_cart_modal_confirm')}
+        cancelLabel={t('billing_events_page.cancel_cart_modal_back')}
+        onConfirm={() => confirmCancel(true)}
+        onCancel={() => { if (!cancelBusy) setLinkedCart(null); }}
         busy={cancelBusy}
       />
       {refunding && (
