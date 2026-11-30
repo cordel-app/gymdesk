@@ -3,14 +3,16 @@
 // A Product flagged `one_per_member` may be held once by a member. "Held" is
 // read from the assignment's own state rather than from payments: a one-time
 // purchase that is pending payment or active (and neither cancelled nor past
-// its validity), or a recurring line still running on one of the member's
-// Product Sets. `draftSetId` narrows the recurring half to that Draft's own
+// its validity), a recurring line still running on one of the member's Product
+// Sets, or an included line of another live plan. Every source follows its
+// assigned member when present, otherwise the buyer, set owner or plan
+// beneficiaries. `draftSetId` narrows the recurring half to that Draft's own
 // lines, because a line the Draft already removed must not block adding it back.
 
 import type { Tx } from '../infra/db';
 import { isCurrentAssignmentSnapshotSql } from '../domain/planAssignments';
 import { PLAN_LINE_TABLE } from './plan-snapshot-lines';
-import { MEMBER_PURCHASE_SNAPSHOTS_SQL, memberPurchaseSnapshotParams } from './purchase-snapshots';
+import { purchaseSnapshotsSql, purchaseSnapshotParams } from './purchase-snapshots';
 
 type Queryable = Pick<Tx, 'query'>;
 
@@ -25,9 +27,9 @@ export async function productIsOnePerMember(q: Queryable, gymId: string, product
 /** Assignment statuses under which a Membership Plan's Products are the member's (stage 2). */
 const PLAN_HOLDING_STATUSES = ['active', 'to_be_canceled', 'paused', 'pending_payment'] as const;
 
-/** The included-Product lines of every plan snapshot, as one derived table (`plan_snapshot_id`, `product_id`). */
+/** Included-Product lines of every plan snapshot, with the line's assignee. */
 const PLAN_LINES_SQL = Object.values(PLAN_LINE_TABLE)
-  .map((t) => `SELECT plan_snapshot_id, product_id FROM ${t}`).join(' UNION ALL ');
+  .map((t) => `SELECT plan_snapshot_id, product_id, assigned_member_id FROM ${t}`).join(' UNION ALL ');
 
 /**
  * #2607 stage 2 — the member holds the Product through a Membership Plan: a live assignment
@@ -35,7 +37,8 @@ const PLAN_LINES_SQL = Object.values(PLAN_LINE_TABLE)
  * the Product as an included line and names the member among its beneficiaries. A payer who is not
  * a beneficiary (#2125 stage 22) does not hold it. `excludeUserMembershipIds` leaves out the
  * assignments named — the one being committed, so a plan never conflicts with itself, and the
- * plans a Replace is about to supersede.
+ * plans a Replace is about to supersede. An assigned line is held only by its assignee; an
+ * unassigned line follows the plan's beneficiaries.
  */
 export async function memberHoldsProductThroughPlan(
   q: Queryable, gymId: string, memberId: number, productId: number, excludeUserMembershipIds: readonly number[] = [],
@@ -51,6 +54,7 @@ export async function memberHoldsProductThroughPlan(
        JOIN plan_snapshot_beneficiaries b ON b.plan_snapshot_id = pa.id AND b.member_id = ?
        JOIN (${PLAN_LINES_SQL}) l ON l.plan_snapshot_id = pa.id AND l.product_id = ?
       WHERE pa.gym_id = ? AND pa.status IN (${marks})
+        AND (l.assigned_member_id IS NULL OR l.assigned_member_id = b.member_id)
         AND COALESCE(pa.anchor_plan_snapshot_id, 0) NOT IN (${excludedMarks})
         AND (pa.ends_at IS NULL OR pa.ends_at >= UTC_DATE())
         AND ${isCurrentAssignmentSnapshotSql('pa')}
@@ -64,14 +68,15 @@ export async function memberHoldsProduct(
   q: Queryable, gymId: string, memberId: number, productId: number,
   opts: { draftSetId?: number; excludeUserMembershipIds?: readonly number[] } = {},
 ): Promise<boolean> {
+  // Match the holder rule used by Mandatory Products: a family owner may buy a standalone item
+  // for another member, in which case the assignee holds it rather than the buyer.
+  const purchasePredicate = `gym_id = ? AND product_id = ?
+    AND COALESCE(assigned_member_id, member_id) = ?
+    AND status IN ('pending_payment', 'active') AND cancelled_on IS NULL
+    AND (valid_until IS NULL OR valid_until >= UTC_DATE())`;
   const { rows: purchases } = await q.query<any>(
-    // #2126 stage 3d: the purchases are read from the Product snapshot tables.
-    `SELECT id FROM ${MEMBER_PURCHASE_SNAPSHOTS_SQL} mp
-      WHERE product_id = ?
-        AND status IN ('pending_payment', 'active') AND cancelled_on IS NULL
-        AND (valid_until IS NULL OR valid_until >= UTC_DATE())
-      LIMIT 1`,
-    [...memberPurchaseSnapshotParams(gymId, memberId), productId],
+    `SELECT id FROM ${purchaseSnapshotsSql(purchasePredicate)} mp LIMIT 1`,
+    purchaseSnapshotParams([gymId, productId, memberId]),
   );
   if (purchases.length > 0) return true;
   // #2126 stage 3h: the recurring lines are read from `product_periodical_snapshots`,
@@ -82,16 +87,19 @@ export async function memberHoldsProduct(
     ? await q.query<any>(
       `SELECT s.source_id AS id FROM product_set_periodical_snapshots lnk
          JOIN product_periodical_snapshots s ON s.id = lnk.product_periodical_snapshot_id
+        JOIN product_sets ps ON ps.id = lnk.product_set_id AND ps.gym_id = s.gym_id
         WHERE s.gym_id = ? AND lnk.product_set_id = ? AND s.product_id = ? AND s.source_id IS NOT NULL
+          AND COALESCE(s.assigned_member_id, ps.owner_member_id) = ?
           AND (s.ends_at IS NULL OR s.ends_at >= UTC_DATE())
         LIMIT 1`,
-      [gymId, opts.draftSetId, productId],
+      [gymId, opts.draftSetId, productId, memberId],
     )
     : await q.query<any>(
       `SELECT r.source_id AS id FROM product_periodical_snapshots r
          JOIN product_set_periodical_snapshots lnk ON lnk.product_periodical_snapshot_id = r.id
          JOIN product_sets ps ON ps.id = lnk.product_set_id AND ps.gym_id = r.gym_id
-        WHERE r.gym_id = ? AND ps.owner_member_id = ? AND r.product_id = ? AND r.source_id IS NOT NULL
+        WHERE r.gym_id = ? AND COALESCE(r.assigned_member_id, ps.owner_member_id) = ?
+          AND r.product_id = ? AND r.source_id IS NOT NULL
           AND ps.status IN ('in_cart', 'pending_payment', 'active')
           AND (r.ends_at IS NULL OR r.ends_at >= UTC_DATE())
         LIMIT 1`,
