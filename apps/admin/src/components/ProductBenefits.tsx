@@ -63,6 +63,7 @@ import {
   benefitRowOptions,
   clampBenefitValue,
   isMandatoryBenefitRow,
+  isOnePerMemberBenefitRow,
   updateBenefitRow,
   benefitRowKey,
 } from '@/lib/benefitEditing';
@@ -73,6 +74,7 @@ export {
   clampBenefitValue,
   invalidBenefitValueRow,
   isMandatoryBenefitRow,
+  isOnePerMemberBenefitRow,
   saveBenefitSection,
   toBenefitItems,
   updateBenefitRow,
@@ -459,7 +461,7 @@ export function ProductBenefitEditor({
   t, addKey, draft, setDraft, categoryItems, showFrequency, enforceMandatory = false,
   benefitContext, frequencyColumn = 'item', quantityColumn = 'quantity',
   showRequirement = false, showPlanMandatory = false, showDirectDiscount = false,
-  lockedProductIds,
+  lockedProductIds, showOnePerMember = false,
 }: {
   t: Translate;
   addKey: string;
@@ -529,6 +531,12 @@ export function ProductBenefitEditor({
    * keeps the ordinary controls. Omitted means no row is locked.
    */
   lockedProductIds?: ReadonlySet<number>;
+  /**
+   * #3629: Membership Plan sections only. A line whose Product is One per Member
+   * shows its quantity as the read-only "1 per member" (`one_per_member_quantity`
+   * in the caller's namespace) instead of an input; the API normalises it to 1.
+   */
+  showOnePerMember?: boolean;
 }) {
   // #1128: a billing frequency reads the same on every page, so its label is
   // the one shared namespace's and not the caller's `t`.
@@ -617,11 +625,15 @@ export function ProductBenefitEditor({
                   </select>
                 )}
                 <span>
-                  <input
-                    type="number" min="1" step="1" value={row.quantity}
-                    onChange={(e) => updateBenefitRow(setDraft, categoryItems, idx, { quantity: parseInt(e.target.value, 10) || 1 })}
-                    style={{ ...inlineSelectSt, width: '100%' }}
-                  />
+                  {showOnePerMember && isOnePerMemberBenefitRow(row) ? (
+                    <span style={{ fontSize: 13 }} data-one-per-member>{t('one_per_member_quantity')}</span>
+                  ) : (
+                    <input
+                      type="number" min="1" step="1" value={row.quantity}
+                      onChange={(e) => updateBenefitRow(setDraft, categoryItems, idx, { quantity: parseInt(e.target.value, 10) || 1 })}
+                      style={{ ...inlineSelectSt, width: '100%' }}
+                    />
+                  )}
                   {/* #1135: `3` is what is stored and typed; `3 months` is what
                       it means, derived from the item's own frequency and never
                       asked for. An item whose frequency names no period (`Once`,
@@ -865,10 +877,12 @@ export function ProductBenefitView({
   showPrices = false, showBreakdown = false, frequencyColumn = 'item', quantityColumn = 'quantity',
   showRequirement = false, showPlanMandatory = false, showDirectDiscount = false,
   showMember = false, showLineMandatory = false, renderItemPrefix, renderNestedRow,
-  renderDirectDiscountPercent, renderRowAction,
+  renderDirectDiscountPercent, renderRowAction, showOnePerMember = false,
 }: {
   t: Translate;
   emptyKey: string;
+  /** #3629: the read-only half of the editor's own `showOnePerMember`. */
+  showOnePerMember?: boolean;
   rows: ProductBenefitRow[];
   /**
    * #2835 — the Direct Discount (%) cell's content in place of the stored
@@ -982,6 +996,8 @@ export function ProductBenefitView({
         // #2657 stage 2: a Shared Product belongs to the whole plan, so its cell is empty.
         return row.member_name ?? '';
       case 'quantity':
+        // #3629: a One per Member Product's Plan line is one unit per member.
+        if (showOnePerMember && isOnePerMemberBenefitRow(row)) return t('one_per_member_quantity');
         // #1135: a Duration reads as what it means — `3 months` rather than `3`,
         // from the item's own frequency. The stored number is the fallback, for
         // an item whose frequency names no period at all.
