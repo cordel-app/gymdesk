@@ -217,6 +217,8 @@ function toDraftRow(b: AssignedPlanSnapshotBenefit): ProductBenefitRow {
       assigned_member_id: b.assigned_member_id,
       member_name: b.unit_assignees?.[0]?.name ?? null,
     }),
+    // #3629 stage 3: that member already held this One per Member Product (the line is 0).
+    ...(b.already_owned && { already_owned: true }),
   };
 }
 

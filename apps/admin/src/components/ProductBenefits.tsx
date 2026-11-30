@@ -994,6 +994,16 @@ export function ProductBenefitView({
       }
       case 'member':
         // #2657 stage 2: a Shared Product belongs to the whole plan, so its cell is empty.
+        // #3629 stage 3: a member who already held this One per Member Product reads
+        // *Already owned* directly below their name (their line is kept, at 0).
+        if (row.already_owned && row.member_name) {
+          return (
+            <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+              <span style={truncatedLineSt}>{row.member_name}</span>
+              <span style={mandatoryTagStyle} data-already-owned>{t('already_owned_tag')}</span>
+            </span>
+          );
+        }
         return row.member_name ?? '';
       case 'quantity':
         // #3629: a One per Member Product's Plan line is one unit per member.
