@@ -9,6 +9,7 @@ import { primaryPlanSnapshotId, setOwnerIsBeneficiary } from './plan-snapshot-li
 import { beneficiarySelectionError, parseBeneficiaryIds, requiredBeneficiaryCount } from '../domain/planBeneficiaries';
 import { refreshPlanPriceReference, repriceOnVersion } from './assignment-reprice';
 import { createDraftSetForAssignment } from './assignment-draft-set';
+import { syncMandatoryQuantities } from './product-set-draft';
 import { ensurePlanPromotionRequiredLines } from './plan-promotion-required-lines';
 import { syncDraftAssignment } from './product-set-projection';
 import { Router, Request } from 'express';
@@ -999,6 +1000,10 @@ membershipPlansRouter.post('/:id/assign', requireRole('admin'), async (req, res,
           confirmed: req.body?.confirm_required_products === true,
         });
       }
+      // #3682: the Draft's lines were allocated when it was created, while its only beneficiary was
+      // the owner; re-allocate them now the plan's members are the selected ones, so an Individual
+      // Product the plan includes is never left on the owner merely for paying.
+      await syncMandatoryQuantities(tx, gymId, setId);
       await syncDraftAssignment(tx, gymId, setId);
       return { kind: 'created' as const, insertId };
     });

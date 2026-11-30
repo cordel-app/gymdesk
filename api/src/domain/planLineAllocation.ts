@@ -50,6 +50,34 @@ export function reconcileMandatoryMembers(
   };
 }
 
+/**
+ * #3682 — a Draft's split Individual lines of one Product whose member the plan no longer covers
+ * (the owner a line was split onto before the beneficiaries were chosen, a member taken off the
+ * plan). Each such line moves to a covered member who holds no line of the Product yet, in the
+ * plan's order; once every covered member holds one, its units are added to the first covered
+ * member's line. Answers, per stray line, the member it moves to and whether it merges into that
+ * member's existing line. Pure; `existing` is in line order, `target` never empty.
+ */
+export function reassignStrayLines(
+  existing: readonly { lineId: number; memberId: number }[], target: readonly number[],
+): { lineId: number; memberId: number; merge: boolean }[] {
+  const want = new Set(target);
+  const holders = new Set(existing.filter((l) => want.has(l.memberId)).map((l) => l.memberId));
+  const free = target.filter((id) => !holders.has(id));
+  const out: { lineId: number; memberId: number; merge: boolean }[] = [];
+  for (const line of existing) {
+    if (want.has(line.memberId)) continue;
+    const next = free.shift();
+    if (next != null) {
+      holders.add(next);
+      out.push({ lineId: line.lineId, memberId: next, merge: false });
+    } else {
+      out.push({ lineId: line.lineId, memberId: target[0], merge: true });
+    }
+  }
+  return out;
+}
+
 /** A line's identity inside one plan snapshot: its Product and the member it is for. */
 export const planLineKey = (productId: number, memberId: number | null | undefined): string =>
   `${productId}:${memberId ?? ''}`;
