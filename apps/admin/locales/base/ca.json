@@ -40,6 +40,7 @@
     "centers": "Centres",
     "transactions": "Transaccions",
     "billing_events": "Esdeveniments de Facturació",
+    "purchases": "Compres",
     "payment_providers": "Proveïdors de Pagament",
     "gym_charges": "Càrrecs del Gimnàs",
     "activity_types": "Activitats",
@@ -1449,6 +1450,12 @@
     "col_actor": "Actor",
     "col_tx_actor": "Actor",
     "actor_job": "Procés"
+  },
+  "purchases_page": {
+    "title": "Compres",
+    "filter_id": "ID de compra",
+    "filter_id_placeholder": "p. ex. 123",
+    "empty": "Cap compra coincideix amb aquests filtres."
   },
   "payment_providers": {
     "title": "Proveïdors de pagament",
