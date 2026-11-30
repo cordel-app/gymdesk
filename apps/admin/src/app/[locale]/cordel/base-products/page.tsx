@@ -27,7 +27,7 @@ import {
 } from '../../financials/products/ProductLayout';
 import { ProductFlagRow } from '../../financials/products/ProductFlagRow';
 import {
-  EMPTY_VALUE, visibleProductSections, type VisibleProductField,
+  EMPTY_VALUE, visibleProductSections, onePerMemberChange, sharingTypeLockedToIndividual, type VisibleProductField,
 } from '../../financials/products/productProfile';
 import {
   formControlStyle, formErrorStyle, formFieldLabelStyle, formHelpTextStyle, inlineActionsRowStyle, inlineEditorStyle,
@@ -141,7 +141,7 @@ function payloadFor(f: Form) {
     validity_days: f.validity_days.trim() ? Number(f.validity_days) : null,
     one_time_purchase: f.one_time_purchase,
     one_per_member: f.one_per_member,
-    sharing_type: f.sharing_type,
+    sharing_type: sharingTypeLockedToIndividual(f) ? 'individual' : f.sharing_type,
     description: f.description.trim() || null,
     notes: f.notes.trim() || null,
     package_information: f.package_information.trim() || null,
@@ -404,7 +404,7 @@ export default function BaseProductsPage() {
           {f ? (
             <YesNoToggle
               checked={f.one_per_member}
-              onChange={(v) => set('one_per_member', v)}
+              onChange={(v) => setForm((cur) => cur && ({ ...cur, ...onePerMemberChange(v) }))}
               yesLabel={tp('yes')}
               noLabel={tp('no')}
               ariaLabel={t('one_per_member')}
@@ -416,10 +416,20 @@ export default function BaseProductsPage() {
         <div>
           <label style={formFieldLabelStyle}>{t('sharing_type')}</label>
           {f ? (
-            <select style={formControlStyle} value={f.sharing_type} onChange={(e) => set('sharing_type', e.target.value as 'individual' | 'shared')}>
-              <option value="individual">{t('sharing_individual')}</option>
-              <option value="shared">{t('sharing_shared')}</option>
-            </select>
+            <>
+              <select
+                style={formControlStyle}
+                value={sharingTypeLockedToIndividual(f) ? 'individual' : f.sharing_type}
+                disabled={sharingTypeLockedToIndividual(f)}
+                onChange={(e) => set('sharing_type', e.target.value as 'individual' | 'shared')}
+              >
+                <option value="individual">{t('sharing_individual')}</option>
+                <option value="shared">{t('sharing_shared')}</option>
+              </select>
+              {sharingTypeLockedToIndividual(f) && (
+                <div style={formHelpTextStyle}>{tp('sharing_individual_required')}</div>
+              )}
+            </>
           ) : (
             <div style={productValueStyle}>{p?.sharing_type === 'shared' ? t('sharing_shared') : t('sharing_individual')}</div>
           )}
