@@ -5815,7 +5815,13 @@
     "error_generic": "Something went wrong.",
     "system_delete_blocked": "System tax rates cannot be deleted.",
     "default_badge": "Default",
-    "set_default": "Set as default"
+    "set_default": "Set as default",
+    "label_default": "Default tax rate",
+    "default_toggle_help": "Turn on to make this the gym's default tax rate. It replaces the current default when you save.",
+    "default_locked_help": "This is the gym's default tax rate. To change it, turn on Default tax rate on another rate.",
+    "error_default_inactive": "The default tax rate must be active.",
+    "yes": "Yes",
+    "no": "No"
   },
   "payments_dashboard": {
     "title": "Payments Dashboard",

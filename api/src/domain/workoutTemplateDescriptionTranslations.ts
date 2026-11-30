@@ -1,40 +1,45 @@
-import { SupportedLocale, TRANSLATABLE_LOCALES, isSupportedLocale, BASE_LOCALE } from '../infra/locale';
-import { localeLiteral, TranslationQueryRunner } from './nameTranslations';
-import { DESCRIPTION_MAX } from './exerciseDescriptionTranslations';
+import { SupportedLocale } from '../infra/locale';
+import { TranslationQueryRunner } from './nameTranslations';
+import {
+  DESCRIPTION_TRANSLATION_MAX,
+  DescriptionTranslation,
+  DescriptionTranslationConfig,
+  copyDescriptionTranslationsBetween,
+  descriptionTranslationsAggregateSql,
+  normalizeDescriptionTranslationsField,
+  parseDescriptionTranslationsField,
+  replaceDescriptionTranslationsFor,
+  translatedDescriptionSql,
+  validateDescriptionTranslationsPayload,
+} from './descriptionTranslations';
 
 /**
  * Workout Template descriptions in every supported language (#3604 stage 2).
  *
  * `workout_templates.description` is the base-locale value and the fallback;
  * every other locale is a row of `workout_template_description_translations`
- * (migration 504). The rules are #1419's for exercise descriptions, the
- * ticket's reference: a locale with no (or a blank) value falls back to the
- * base one, a write that omits `description_translations` leaves the stored
- * rows alone and an explicit `{}` clears them, and the wire shape is the same
- * `{ locale: { description } }` map, so stage 3's editor is the Base Exercises
- * one. It is a sibling of the name junction (`workoutTemplateTranslations.ts`)
- * because that table's `name` is NOT NULL.
+ * (migration 504). The rules are #1419's for exercise descriptions and live in
+ * `descriptionTranslations.ts` (stage 4 moved them there so assigned Workouts
+ * share them); this module is the Workout Template configuration of it.
  */
-export const WORKOUT_TEMPLATE_DESCRIPTION_MAX = DESCRIPTION_MAX;
+export const WORKOUT_TEMPLATE_DESCRIPTION_MAX = DESCRIPTION_TRANSLATION_MAX;
 
-const TABLE = 'workout_template_description_translations';
+export const WORKOUT_TEMPLATE_DESCRIPTIONS: DescriptionTranslationConfig = {
+  table: 'workout_template_description_translations',
+  entityColumn: 'workout_template_id',
+  subqueryAlias: 'wtdt',
+};
 
-export interface WorkoutTemplateDescriptionTranslation {
-  description: string;
-}
+export type WorkoutTemplateDescriptionTranslation = DescriptionTranslation;
 
 /** `display_description`: the description in `locale`, falling back to the base one. */
 export function workoutTemplateDisplayDescriptionExpr(alias: string, locale: SupportedLocale, as = 'display_description'): string {
-  const literal = localeLiteral(locale);
-  if (!literal) return `${alias}.description AS ${as}`;
-  return `COALESCE((SELECT NULLIF(wtdt.description, '') FROM ${TABLE} wtdt
-            WHERE wtdt.workout_template_id = ${alias}.id AND wtdt.locale = ${literal}), ${alias}.description) AS ${as}`;
+  return `${translatedDescriptionSql(WORKOUT_TEMPLATE_DESCRIPTIONS, alias, locale)} AS ${as}`;
 }
 
 /** `{ locale: { description } }`, `NULL` when there are none. */
 export function workoutTemplateDescriptionTranslationsExpr(alias: string, as = 'description_translations'): string {
-  return `(SELECT JSON_OBJECTAGG(wtdta.locale, JSON_OBJECT('description', wtdta.description))
-            FROM ${TABLE} wtdta WHERE wtdta.workout_template_id = ${alias}.id) AS ${as}`;
+  return `${descriptionTranslationsAggregateSql(WORKOUT_TEMPLATE_DESCRIPTIONS, alias)} AS ${as}`;
 }
 
 /** Both projections, for a SELECT list. */
@@ -44,96 +49,37 @@ export function workoutTemplateDescriptionColumns(alias: string, locale: Support
 
 /** The aggregate's `NULL`-for-none as the `{}` the API contract promises. */
 export function withWorkoutTemplateDescriptionTranslations<T extends { description_translations?: unknown }>(row: T): T {
-  if (row === null || row === undefined) return row;
-  if (!('description_translations' in (row as object))) return row;
-  let value: unknown = row.description_translations;
-  if (typeof value === 'string') {
-    try { value = JSON.parse(value); } catch { value = null; }
-  }
-  if (value && typeof value === 'object' && !Array.isArray(value)) {
-    return { ...row, description_translations: value };
-  }
-  return { ...row, description_translations: {} };
+  return normalizeDescriptionTranslationsField(row);
 }
 
 /** An object keyed by a supported, non-base locale whose values are `{ description? }`. */
 export function validateWorkoutTemplateDescriptionTranslations(value: unknown): { error: string } | null {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    return { error: 'description_translations must be an object keyed by locale' };
-  }
-  for (const [locale, entry] of Object.entries(value as Record<string, unknown>)) {
-    if (!isSupportedLocale(locale)) {
-      return { error: `description_translations contains an unsupported locale: ${locale}` };
-    }
-    if (locale === BASE_LOCALE) {
-      return { error: `description_translations must not contain the base locale '${BASE_LOCALE}' — use description` };
-    }
-    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
-      return { error: `description_translations.${locale} must be an object` };
-    }
-    const { description } = entry as Record<string, unknown>;
-    if (description !== undefined && description !== null && typeof description !== 'string') {
-      return { error: `description_translations.${locale}.description must be a string` };
-    }
-    if (typeof description === 'string' && description.trim().length > WORKOUT_TEMPLATE_DESCRIPTION_MAX) {
-      return { error: `description_translations.${locale}.description must be ${WORKOUT_TEMPLATE_DESCRIPTION_MAX} characters or fewer` };
-    }
-  }
-  return null;
+  return validateDescriptionTranslationsPayload(value);
 }
 
 /** The accepted map, or `undefined` when the request does not mention the field (rows left alone). */
 export function parseWorkoutTemplateDescriptionTranslations(
   body: Record<string, unknown>,
 ): { descriptionTranslations?: Record<string, Partial<WorkoutTemplateDescriptionTranslation>>; error?: string } {
-  if (!body || !('description_translations' in body)) return {};
-  const value = body.description_translations;
-  const invalid = validateWorkoutTemplateDescriptionTranslations(value);
-  if (invalid) return { error: invalid.error };
-  return { descriptionTranslations: (value ?? {}) as Record<string, Partial<WorkoutTemplateDescriptionTranslation>> };
+  return parseDescriptionTranslationsField(body);
 }
 
 /** Replace all description translations of one template; a blank locale loses its row. */
-export async function replaceWorkoutTemplateDescriptionTranslations(
+export function replaceWorkoutTemplateDescriptionTranslations(
   runner: TranslationQueryRunner,
   templateId: number | string,
   translations: Record<string, Partial<WorkoutTemplateDescriptionTranslation>>,
 ): Promise<void> {
-  const byLocale = new Map<string, string>();
-  for (const [locale, entry] of Object.entries(translations ?? {})) {
-    const text = typeof entry?.description === 'string' ? entry.description.trim() : '';
-    if (text) byLocale.set(locale.trim().toLowerCase(), text);
-  }
-  const kept = TRANSLATABLE_LOCALES.filter((l) => byLocale.has(l));
-  if (kept.length === 0) {
-    await runner.query(`DELETE FROM ${TABLE} WHERE workout_template_id = ?`, [templateId]);
-    return;
-  }
-  await runner.query(
-    `DELETE FROM ${TABLE} WHERE workout_template_id = ? AND locale NOT IN (${kept.map(() => '?').join(',')})`,
-    [templateId, ...kept],
-  );
-  for (const locale of kept) {
-    await runner.query(
-      `INSERT INTO ${TABLE} (workout_template_id, locale, description) VALUES (?, ?, ?)
-       ON DUPLICATE KEY UPDATE description = VALUES(description), modified_at = UTC_TIMESTAMP()`,
-      [templateId, locale, byLocale.get(locale)!],
-    );
-  }
+  return replaceDescriptionTranslationsFor(WORKOUT_TEMPLATE_DESCRIPTIONS, runner, templateId, translations);
 }
 
 /** Duplicate / Clone / System import: the descriptions travel with the copy. */
-export async function copyWorkoutTemplateDescriptionTranslations(
+export function copyWorkoutTemplateDescriptionTranslations(
   runner: TranslationQueryRunner,
   sourceId: number | string,
   targetId: number | string,
 ): Promise<void> {
-  await runner.query(
-    `INSERT INTO ${TABLE} (workout_template_id, locale, description)
-      SELECT ?, locale, description FROM ${TABLE} WHERE workout_template_id = ?
-      ON DUPLICATE KEY UPDATE description = VALUES(description), modified_at = UTC_TIMESTAMP()`,
-    [targetId, sourceId],
-  );
+  return copyDescriptionTranslationsBetween(WORKOUT_TEMPLATE_DESCRIPTIONS, WORKOUT_TEMPLATE_DESCRIPTIONS, runner, sourceId, targetId);
 }
 
 /** Resync: the System description moved onto the copy, so its translations replace the copy's. */
@@ -142,6 +88,6 @@ export async function syncWorkoutTemplateDescriptionTranslationsFromBase(
   baseId: number | string,
   copyId: number | string,
 ): Promise<void> {
-  await runner.query(`DELETE FROM ${TABLE} WHERE workout_template_id = ?`, [copyId]);
+  await runner.query(`DELETE FROM ${WORKOUT_TEMPLATE_DESCRIPTIONS.table} WHERE workout_template_id = ?`, [copyId]);
   await copyWorkoutTemplateDescriptionTranslations(runner, baseId, copyId);
 }

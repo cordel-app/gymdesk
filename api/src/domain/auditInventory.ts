@@ -145,5 +145,7 @@ export const AUDIT_INVENTORY: Readonly<Record<string, readonly [AuditClass, stri
   "workout_template_exercises": ["parent", "workout_templates"],
   "workout_template_translations": ["parent", "workout_templates"],
   "workout_template_description_translations": ["parent", "workout_templates"],
+  "workout_translations": ["parent", "workouts"],
+  "workout_description_translations": ["parent", "workouts"],
   "workouts": ["parent", "training_plans"],
 };

@@ -13,6 +13,17 @@ import { insertAndFetch } from '../infra/db-helpers';
 import { activateDraftTrainingPlanTx, gymLocalToday, loadActivationPreview } from './training-plan-activation';
 import { localizedExerciseNameSql } from '../domain/exerciseTranslations';
 import { SupportedLocale, getRequestLocale } from '../infra/locale';
+import {
+  copyWorkoutTranslations,
+  parseWorkoutTranslations,
+  withWorkoutTranslations,
+  workoutDescriptionTranslationsSql,
+  workoutDisplayDescriptionSql,
+  workoutDisplayNameSql,
+  workoutNameTranslationsSql,
+  workoutTranslationColumns,
+  writeWorkoutTranslations,
+} from '../domain/workoutTranslations';
 
 /**
  * #55: the clone/assigned-plan hierarchy — TrainingPlan -> Workout ->
@@ -142,6 +153,9 @@ export const planTreeSelect = (locale: SupportedLocale, sex: ImageSex = 'male') 
     (SELECT JSON_ARRAYAGG(item) FROM (
       SELECT JSON_OBJECT(
           'id', w.id, 'position', w.position, 'name', w.name, 'description', w.description,
+          'display_name', ${workoutDisplayNameSql('w', locale)}, 'translations', ${workoutNameTranslationsSql('w')},
+          'display_description', ${workoutDisplayDescriptionSql('w', locale)},
+          'description_translations', ${workoutDescriptionTranslationsSql('w')},
           'scheduled_weekday', w.scheduled_weekday,
           'blocks', (SELECT JSON_ARRAYAGG(item) FROM (
             SELECT JSON_OBJECT(
@@ -180,6 +194,15 @@ export const planTreeSelect = (locale: SupportedLocale, sex: ImageSex = 'male') 
   FROM training_plans tp
 `;
 
+/** One Workout as the write routes answer it: the row plus its translations (#3604 stage 4). */
+async function loadWorkoutRow(workoutId: number | string, locale: SupportedLocale): Promise<any> {
+  const { rows } = await db.query(
+    `SELECT w.*, ${workoutTranslationColumns('w', locale)} FROM workouts w WHERE w.id = ?`,
+    [workoutId],
+  );
+  return withWorkoutTranslations(rows[0]);
+}
+
 /** Copies a plan tree's workouts, blocks and exercises into `newPlanId`: fully independent rows. */
 async function copyPlanContentsTx(tx: Tx, gymId: string, gymMembershipId: number | null, newId: number, src: any): Promise<void> {
   for (const w of src.workouts ?? []) {
@@ -187,6 +210,8 @@ async function copyPlanContentsTx(tx: Tx, gymId: string, gymMembershipId: number
       'INSERT INTO workouts (gym_id, training_plan_id, name, description, position, scheduled_weekday) VALUES (?, ?, ?, ?, ?, ?)',
       [gymId, newId, w.name, w.description, w.position, w.scheduled_weekday],
     );
+    // #3604 stage 4: the copy carries the Workout's translations.
+    if (w.id != null) await copyWorkoutTranslations(tx, w.id, wId);
     for (const b of w.blocks ?? []) {
       const { insertId: bId } = await tx.query(
         `INSERT INTO workout_blocks
@@ -300,17 +325,22 @@ trainingPlansRouter.post('/:planId/workouts', requireModuleWrite('TRAINING'), as
   if (!name?.trim()) return res.status(400).json({ error: 'name is required' });
   const weekday = scheduled_weekday == null || scheduled_weekday === '' ? null : Number(scheduled_weekday);
   if (weekday !== null && (weekday < 0 || weekday > 6)) return res.status(400).json({ error: 'scheduled_weekday must be between 0 and 6' });
+  const parsedTranslations = parseWorkoutTranslations(req.body);
+  if (parsedTranslations.error) return res.status(400).json({ error: parsedTranslations.error });
   try {
-    const { rows: posRows } = await db.query(
-      'SELECT COALESCE(MAX(position), 0) + 1 AS next_position FROM workouts WHERE training_plan_id = ?',
-      [planId],
-    );
-    const row = await insertAndFetch(
-      'INSERT INTO workouts (gym_id, training_plan_id, name, description, position, scheduled_weekday) VALUES (?, ?, ?, ?, ?, ?)',
-      [gymId, planId, name.trim(), description ?? null, posRows[0].next_position, weekday],
-      'SELECT * FROM workouts WHERE id = ?',
-      (id) => [id],
-    );
+    const workoutId = await db.transaction(async (tx) => {
+      const { rows: posRows } = await tx.query(
+        'SELECT COALESCE(MAX(position), 0) + 1 AS next_position FROM workouts WHERE training_plan_id = ?',
+        [planId],
+      );
+      const { insertId } = await tx.query(
+        'INSERT INTO workouts (gym_id, training_plan_id, name, description, position, scheduled_weekday) VALUES (?, ?, ?, ?, ?, ?)',
+        [gymId, planId, name.trim(), description ?? null, posRows[0].next_position, weekday],
+      );
+      await writeWorkoutTranslations(tx, insertId, parsedTranslations);
+      return insertId;
+    });
+    const row = await loadWorkoutRow(workoutId, getRequestLocale(req));
     recordAudit(req, { action: 'create', entityType: 'workout', entityId: row.id, next: row });
     res.status(201).json(row);
   } catch (err) {
@@ -346,8 +376,11 @@ trainingPlansRouter.put('/:planId/workouts/:workoutId', requireModuleWrite('TRAI
   if (description != null && typeof description !== 'string') return res.status(400).json({ error: 'description must be a string' });
   // A blank note is a cleared note.
   const normalizedDescription = typeof description === 'string' && description.trim() !== '' ? description : null;
+  const parsedTranslations = parseWorkoutTranslations(req.body);
+  if (parsedTranslations.error) return res.status(400).json({ error: parsedTranslations.error });
   try {
-    const { rowCount } = await db.query(
+    const rowCount = await db.transaction(async (tx) => {
+      const { rowCount: updated } = await tx.query(
       // #3466: every field is partial — a rename or a notes edit must not clear
       // the weekday, so `scheduled_weekday` is written only when the body names it.
       `UPDATE workouts SET name = COALESCE(?, name), description = IF(?, ?, description),
@@ -355,11 +388,14 @@ trainingPlansRouter.put('/:planId/workouts/:workoutId', requireModuleWrite('TRAI
        WHERE id = ? AND training_plan_id = ? AND gym_id = ? AND deleted_at IS NULL`,
       [name?.trim() ?? null, 'description' in req.body ? 1 : 0, normalizedDescription,
        'scheduled_weekday' in req.body ? 1 : 0, weekday, workoutId, planId, gymId],
-    );
+      );
+      if (updated > 0) await writeWorkoutTranslations(tx, workoutId, parsedTranslations);
+      return updated;
+    });
     if (rowCount === 0) return res.status(404).json({ error: 'Workout not found' });
-    const { rows } = await db.query('SELECT * FROM workouts WHERE id = ?', [workoutId]);
-    recordAudit(req, { action: 'update', entityType: 'workout', entityId: workoutId, next: rows[0] });
-    res.json(rows[0]);
+    const row = await loadWorkoutRow(workoutId, getRequestLocale(req));
+    recordAudit(req, { action: 'update', entityType: 'workout', entityId: workoutId, next: row });
+    res.json(row);
   } catch (err) {
     next(err);
   }
@@ -728,6 +764,7 @@ trainingPlansRouter.post('/:planId/workouts/:workoutId/duplicate', requireModule
         'INSERT INTO workouts (gym_id, training_plan_id, name, description, position, scheduled_weekday) VALUES (?, ?, ?, ?, ?, ?)',
         [gymId, planId, copyName(source.name), source.description, posRows[0].next_position, source.scheduled_weekday],
       );
+      await copyWorkoutTranslations(tx, workoutId, copyId);
       const { rows: blockRows } = await tx.query(
         'SELECT * FROM workout_blocks WHERE workout_id = ? AND deleted_at IS NULL ORDER BY position ASC',
         [workoutId],
@@ -755,9 +792,9 @@ trainingPlansRouter.post('/:planId/workouts/:workoutId/duplicate', requireModule
       return copyId;
     });
 
-    const { rows } = await db.query('SELECT * FROM workouts WHERE id = ?', [newWorkoutId]);
-    recordAudit(req, { action: 'create', entityType: 'workout', entityId: newWorkoutId, next: rows[0] });
-    res.status(201).json(rows[0]);
+    const row = await loadWorkoutRow(newWorkoutId, getRequestLocale(req));
+    recordAudit(req, { action: 'create', entityType: 'workout', entityId: newWorkoutId, next: row });
+    res.status(201).json(row);
   } catch (err) {
     next(err);
   }
