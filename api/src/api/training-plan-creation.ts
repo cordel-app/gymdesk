@@ -1,4 +1,5 @@
 import { Tx } from '../infra/db';
+import { copyWorkoutTranslationsFromTemplate } from '../domain/workoutTranslations';
 
 /**
  * #67: the create-personalized-plan transaction, extracted from
@@ -104,6 +105,8 @@ export async function createTrainingPlanTx(tx: Tx, args: CreateTrainingPlanArgs)
         'INSERT INTO workouts (gym_id, training_plan_id, name, description, position, scheduled_weekday) VALUES (?, ?, ?, ?, ?, ?)',
         [gymId, planId, junction.workout_template_name, junction.workout_template_description, junction.position, junction.scheduled_weekday],
       );
+      // #3604 stage 4: the Workout takes the template's name and description translations.
+      await copyWorkoutTranslationsFromTemplate(tx, junction.workout_template_id, workoutId);
       const { rows: blockRows } = await tx.query(
         'SELECT * FROM workout_template_blocks WHERE workout_template_id = ? AND deleted_at IS NULL ORDER BY position ASC',
         [junction.workout_template_id],
