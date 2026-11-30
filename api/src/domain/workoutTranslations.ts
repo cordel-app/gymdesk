@@ -144,3 +144,27 @@ export async function copyWorkoutTranslations(
   await copyNames(WORKOUT_NAMES, runner, sourceWorkoutId, targetWorkoutId);
   await copyDescriptionTranslationsBetween(WORKOUT_DESCRIPTIONS, WORKOUT_DESCRIPTIONS, runner, sourceWorkoutId, targetWorkoutId);
 }
+
+/**
+ * #3604 stage 5: a plan tree as the Members App reads it. A read-only consumer
+ * takes the localized value under the field's own name (#967), so each
+ * Workout's `name` / `description` become `display_name` / `display_description`
+ * and the stored maps are dropped. A tree with no translations reads unchanged.
+ */
+export function localizeWorkoutsForMember<T extends { workouts?: unknown }>(plan: T): T {
+  if (!plan) return plan;
+  const raw = plan.workouts;
+  const workouts = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  if (!Array.isArray(workouts)) return plan;
+  return {
+    ...plan,
+    workouts: workouts.map((w: any) => {
+      const { display_name, display_description, translations, description_translations, ...rest } = w ?? {};
+      return {
+        ...rest,
+        name: display_name || rest.name,
+        description: display_description ?? rest.description ?? null,
+      };
+    }),
+  };
+}
