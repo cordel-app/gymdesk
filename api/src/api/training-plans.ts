@@ -12,7 +12,7 @@ import { resolveRequestActor } from '../domain/auditActor';
 import { insertAndFetch } from '../infra/db-helpers';
 import { activateDraftTrainingPlanTx, gymLocalToday, loadActivationPreview } from './training-plan-activation';
 import { localizedExerciseNameSql } from '../domain/exerciseTranslations';
-import { SupportedLocale, getRequestLocale } from '../infra/locale';
+import { BASE_LOCALE, SUPPORTED_LOCALES, SupportedLocale, TRANSLATABLE_LOCALES, getRequestLocale } from '../infra/locale';
 import {
   copyWorkoutTranslations,
   parseWorkoutTranslations,
@@ -238,6 +238,16 @@ async function copyPlanContentsTx(tx: Tx, gymId: string, gymMembershipId: number
 }
 
 /* ---- TrainingPlan ---- */
+
+/**
+ * #3604 stage 5: the languages an assigned Workout's name and description are
+ * entered in, for the Admin's globe editor. `GET /workout-templates/locales`'
+ * contract, on this router so it needs no Workout Templates flag; registered
+ * before `/:planId`.
+ */
+trainingPlansRouter.get('/locales', (_req, res) => {
+  res.json({ locales: SUPPORTED_LOCALES, base_locale: BASE_LOCALE, translatable: TRANSLATABLE_LOCALES });
+});
 
 trainingPlansRouter.get('/:planId', async (req, res, next) => {
   const { gymId } = getTenantContext(req);
