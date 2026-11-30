@@ -74,6 +74,9 @@ describe('Cordel Jobs overview (#3471)', () => {
     expect(promo.manual).toBe(true);
     // #3566: the billing run may be started from Cordel → Jobs too.
     expect(res.body.items.find((i: any) => i.job === 'billing_run').manual).toBe(true);
+    // #3652: each job carries the UTC crons its workflow fires on.
+    expect(res.body.items.find((i: any) => i.job === 'billing_run').schedule).toEqual(['0 6 * * *', '0 10 * * *']);
+    expect(res.body.items.find((i: any) => i.job === 'booking_reminders').schedule).toEqual(['*/15 * * * *']);
   });
 
   it('starts a job through its own route and answers the run it recorded', async () => {

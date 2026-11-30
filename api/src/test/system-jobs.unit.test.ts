@@ -18,3 +18,28 @@ describe('system job registry (#3471)', () => {
     expect(manualRunRefusal('drop_tables', true)).toBe('unknown_job');
   });
 });
+
+// #3652 — the schedule the Jobs tab shows is the one the workflows actually fire on.
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const WORKFLOWS = join(__dirname, '../../../.github/workflows');
+
+function workflowsCalling(path: string): { file: string; crons: string[] }[] {
+  return readdirSync(WORKFLOWS)
+    .filter((f) => f.endsWith('.yml'))
+    .map((f) => ({ file: f, text: readFileSync(join(WORKFLOWS, f), 'utf8') }))
+    .filter((w) => w.text.includes(`"$API_BASE_URL${path}"`))
+    .map((w) => ({
+      file: w.file,
+      crons: [...w.text.matchAll(/^\s*-\s*cron:\s*'([^']+)'/gm)].map((m) => m[1]),
+    }));
+}
+
+describe('system job schedules (#3652)', () => {
+  it.each(SYSTEM_JOBS.map((j) => [j.job, j] as const))('%s declares its workflow\'s crons', (_job, j) => {
+    const calling = workflowsCalling(j.path);
+    const crons = [...new Set(calling.flatMap((w) => w.crons))].sort();
+    expect([...j.schedule].sort()).toEqual(crons);
+  });
+});

@@ -6655,7 +6655,13 @@
     "run_error_not_supported": "This job cannot be started from the application.",
     "run_error_not_configured": "This job is not configured on the server.",
     "run_error_job_failed": "The job failed. Its latest log shows the error.",
-    "run_error_generic": "The job could not be started."
+    "run_error_generic": "The job could not be started.",
+    "col_schedule": "Schedule",
+    "schedule_manual_only": "Manual only",
+    "schedule_daily_at": "Daily at {times} UTC",
+    "schedule_every_minutes": "Every {minutes} minutes",
+    "schedule_cron": "Cron {expression} (UTC)",
+    "schedule_and": "and"
   },
   "training_dashboard": {
     "title": "Training Dashboard",

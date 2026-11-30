@@ -6,7 +6,7 @@ import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime } from '@/lib/gymFormat';
 import { primaryBtnSmall } from '@/components/ui';
 import {
-  type JobRun, type SystemJobOverview, jobDescriptionKey, jobLabelKey, manualRunErrorKey,
+  type JobRun, type SystemJobOverview, jobDescriptionKey, jobLabelKey, manualRunErrorKey, scheduleLabel,
 } from '@/lib/jobRuns';
 import { JobRunLog } from './JobRunLog';
 
@@ -16,7 +16,7 @@ import { JobRunLog } from './JobRunLog';
  * it through the API (`POST …/jobs/:job/run`). Whether a job may be started is the API's
  * answer; the client holds no secret and decides nothing.
  */
-const GRID = 'minmax(180px, 1.2fr) minmax(220px, 2fr) minmax(150px, 1fr) 72px';
+const GRID = 'minmax(180px, 1.2fr) minmax(220px, 2fr) minmax(170px, 1.1fr) minmax(150px, 1fr) 72px';
 
 type Feedback = { tone: 'ok' | 'bad'; key: string };
 
@@ -75,13 +75,14 @@ export function JobsOverview({ t }: { t: (k: string, v?: any) => string }) {
 
   return (
     <div style={{ overflowX: 'auto' }}>
-      <div style={{ minWidth: 680 }}>
+      <div style={{ minWidth: 860 }}>
         <div role="row" style={{
           display: 'grid', gridTemplateColumns: GRID, gap: 10, padding: '8px 14px',
           fontSize: 12, fontWeight: 600, color: '#666', borderBottom: '1px solid #ddd',
         }}>
           <span>{t('col_name')}</span>
           <span>{t('col_description')}</span>
+          <span>{t('col_schedule')}</span>
           <span>{t('col_last_run')}</span>
           <span style={{ textAlign: 'right' }}>{t('col_play')}</span>
         </div>
@@ -105,6 +106,7 @@ export function JobsOverview({ t }: { t: (k: string, v?: any) => string }) {
                   <span aria-hidden="true">{expanded ? '▾' : '▸'} </span>{label}
                 </button>
                 <span style={{ color: '#888', fontSize: 12.5 }}>{descKey ? t(descKey) : ''}</span>
+                <span style={{ color: '#666', fontSize: 13 }}>{scheduleLabel(item.schedule, t)}</span>
                 <span style={{ color: '#666', fontSize: 13 }}>{run ? started : t('never_run')}</span>
                 <span style={{ textAlign: 'right' }}>
                   <button

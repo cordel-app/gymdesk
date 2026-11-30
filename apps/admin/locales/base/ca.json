@@ -6668,7 +6668,13 @@
     "run_error_not_supported": "Aquesta tasca no es pot iniciar des de l’aplicació.",
     "run_error_not_configured": "Aquesta tasca no està configurada al servidor.",
     "run_error_job_failed": "La tasca ha fallat. El seu darrer registre mostra l’error.",
-    "run_error_generic": "No s’ha pogut iniciar la tasca."
+    "run_error_generic": "No s’ha pogut iniciar la tasca.",
+    "col_schedule": "Programació",
+    "schedule_manual_only": "Només manual",
+    "schedule_daily_at": "Diàriament a les {times} UTC",
+    "schedule_every_minutes": "Cada {minutes} minuts",
+    "schedule_cron": "Cron {expression} (UTC)",
+    "schedule_and": "i"
   },
   "training_dashboard": {
     "title": "Tauler d'entrenament",
