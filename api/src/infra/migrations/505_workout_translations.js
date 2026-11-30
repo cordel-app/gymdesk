@@ -5,10 +5,12 @@
  * A Workout is the member's own copy of a Workout Template's content (#39's
  * clone-on-assignment), so it gets the same two junctions migrations 502 and
  * 504 gave `workout_templates`: one row per `(workout_id, locale)`, FK
- * `ON DELETE CASCADE`. `workouts.name` / `workouts.description` stay the base
- * value and the fallback. Assignment copies the template's rows onto the new
- * Workout; nothing existing is backfilled, so a Workout assigned before this
- * keeps its one name and renders it in every locale.
+ * `ON DELETE CASCADE`, and 502's `KEY (locale, name)` on the name table.
+ * `workouts.name` / `workouts.description` stay the base value and the
+ * fallback. The application (`domain/workoutTranslations.ts`) copies a
+ * template's rows onto the Workout assigned from it; nothing existing is
+ * backfilled, so a Workout assigned before this keeps its one name and renders
+ * it in every locale.
  */
 const NAMES = 'workout_translations';
 const DESCRIPTIONS = 'workout_description_translations';
@@ -43,7 +45,8 @@ exports.up = async (knex) => {
         created_at  DATETIME     NOT NULL DEFAULT (UTC_TIMESTAMP()),
         modified_at DATETIME     NULL,
         PRIMARY KEY (workout_id, locale),
-        CONSTRAINT wt_tr_workout_fk FOREIGN KEY (workout_id)
+        KEY wkt_locale_name (locale, name),
+        CONSTRAINT wkt_workout_fk FOREIGN KEY (workout_id)
           REFERENCES workouts(id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=${charset} COLLATE=${collation}
     `);
@@ -58,7 +61,7 @@ exports.up = async (knex) => {
         created_at  DATETIME    NOT NULL DEFAULT (UTC_TIMESTAMP()),
         modified_at DATETIME    NULL,
         PRIMARY KEY (workout_id, locale),
-        CONSTRAINT wdt_tr_workout_fk FOREIGN KEY (workout_id)
+        CONSTRAINT wkdt_workout_fk FOREIGN KEY (workout_id)
           REFERENCES workouts(id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=${charset} COLLATE=${collation}
     `);
