@@ -211,6 +211,33 @@ export function formatPlanCurrentPrice(
 }
 
 /**
+ * #3641 — what the Pricing editor submits as the plan's VAT-inclusive price.
+ *
+ * Zero is a price (a free plan), so `0` / `0.00` are accepted; a negative or
+ * malformed value is refused, and an empty field is refused with its own key,
+ * because an unpriced plan used to open the editor on a grey `0.00`
+ * *placeholder* that read as a value and was submitted as nothing. The Save
+ * then answered "must be a non-negative number" for what looked like zero.
+ * A decimal comma (`0,00`) is read as a point. The API judges the number again.
+ */
+export type PlanPriceInput = { ok: true; price: number } | { ok: false; errorKey: 'error_price' | 'error_price_required' };
+
+export function parsePlanPriceInput(raw: string): PlanPriceInput {
+  const text = raw.trim().replace(',', '.');
+  if (text === '') return { ok: false, errorKey: 'error_price_required' };
+  if (!/^\d+(\.\d+)?$/.test(text)) return { ok: false, errorKey: 'error_price' };
+  const price = Number(text);
+  return Number.isFinite(price) && price >= 0 ? { ok: true, price } : { ok: false, errorKey: 'error_price' };
+}
+
+/** The value the Pricing editor opens on: the current price, else an explicit `0.00` — never a placeholder. */
+export function initialPlanPriceInput(currentPrice: string | null): string {
+  if (currentPrice == null) return '0.00';
+  const n = parseFloat(currentPrice);
+  return Number.isFinite(n) ? n.toFixed(2) : '0.00';
+}
+
+/**
  * The read-only rendering of one GENERAL field. `translateStatus` is the page's
  * `status.*` lookup and `translateMemberLimit` its `plans.member_limit_*` one,
  * so the read-only values read as the labels the form's own selects show.

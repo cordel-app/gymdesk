@@ -66,9 +66,11 @@ import {
   formatPlanDurationPeriods,
   formatPlanGeneralField,
   formatPlanTimelineBilling,
+  initialPlanPriceInput,
   isPlanGeneralFormValid,
   legacyBillingFrequencyText,
   memberLimitChipStyle,
+  parsePlanPriceInput,
   planBillingFrequencyOf,
   planBillingPolicyBody,
   planTimelineCycleNoteKey,
@@ -77,7 +79,7 @@ import {
   toPlanGeneralFormValues,
   toPlanGeneralUpdatePayload,
 } from './planProfile';
-import { formActionsRowStyle, inlineActionsRowStyle } from '@/components/formChrome';
+import { formActionsRowStyle, formErrorStyle, inlineActionsRowStyle } from '@/components/formChrome';
 import {
   MEMBERSHIP_FEE_SCOPES, membershipFeeScopeLabelKey, toMembershipFeeScope,
 } from '@/lib/membershipFeeScope';
@@ -388,6 +390,8 @@ export default function PlansPage() {
 
   // Pricing sub-form (inline, per plan) — price is always VAT-inclusive (#547)
   const [pricingForm, setPricingForm] = useState({ price: '', tax_rate_id: '', membership_fee_scope: 'per_family' });
+  // #3641 — one error line under the Pricing fields, replaced on every Save, never a stack of toasts.
+  const [pricingError, setPricingError] = useState<string | null>(null);
   const [pricingForPlanId, setPricingForPlanId] = useState<number | null>(null);
   const [pricingSaving, setPricingSaving] = useState(false);
   const [applyPricingFor, setApplyPricingFor] = useState<Plan | null>(null);
@@ -532,6 +536,7 @@ export default function PlansPage() {
   function closeSectionForms() {
     setPricingForPlanId(null);
     setPricingForm({ price: '', tax_rate_id: '', membership_fee_scope: 'per_family' });
+    setPricingError(null);
     setCentersForPlanId(null);
     setDurationEditForPlanId(null);
     setBenefitEditFor(null);
@@ -635,23 +640,27 @@ export default function PlansPage() {
   function openPricing(plan: Plan) {
     setPricingForPlanId(plan.id);
     setPricingForm({
-      price: plan.current_price != null ? parseFloat(plan.current_price).toFixed(2) : '',
+      price: initialPlanPriceInput(plan.current_price),
       tax_rate_id: plan.tax_rate_id != null ? String(plan.tax_rate_id) : '',
       membership_fee_scope: toMembershipFeeScope(plan.membership_fee_scope),
     });
+    setPricingError(null);
   }
 
   function closePricingForm() {
     setPricingForPlanId(null);
     setPricingForm({ price: '', tax_rate_id: '', membership_fee_scope: 'per_family' });
+    setPricingError(null);
   }
 
   async function handleSavePricing(planId: number) {
-    const price = parseFloat(pricingForm.price);
-    if (isNaN(price) || price < 0) {
-      toast(t('plans.error_price'));
+    const parsed = parsePlanPriceInput(pricingForm.price);
+    if (!parsed.ok) {
+      setPricingError(t(`plans.${parsed.errorKey}`));
       return;
     }
+    const price = parsed.price;
+    setPricingError(null);
     setPricingSaving(true);
     try {
       await apiFetch(`/membership-plans/${planId}/pricing`, {
@@ -666,7 +675,7 @@ export default function PlansPage() {
       toast(t('plans.pricing_saved'), 'success');
       load();
     } catch (err: any) {
-      toast(err.message ?? t('plans.error_generic'));
+      setPricingError(err.message ?? t('plans.error_generic'));
     } finally {
       setPricingSaving(false);
     }
@@ -1260,10 +1269,9 @@ export default function PlansPage() {
                             <label htmlFor={`plan-${plan.id}-price`} style={inlineLabelStyle}>{t('plans.label_price_incl_tax')}</label>
                             <input
                               id={`plan-${plan.id}-price`}
-                              type="number" min="0" step="0.01"
+                              type="number" min="0" step="0.01" inputMode="decimal"
                               value={pricingForm.price}
                               onChange={(e) => setPricingForm({ ...pricingForm, price: e.target.value })}
-                              placeholder="0.00"
                               style={inlineInputStyle}
                             />
                           </div>
@@ -1321,6 +1329,7 @@ export default function PlansPage() {
                           );
                         })()}
                         <p style={{ ...fieldDescStyle, margin: '0 0 8px' }}>{t('plans.pricing_save_hint')}</p>
+                        {pricingError && <p role="alert" style={{ ...formErrorStyle, margin: '0 0 8px' }}>{pricingError}</p>}
                         {/* #1131: the actions close the editor, after all its content. */}
                         {sectionSaveActions({
                           onCancel: closePricingForm,

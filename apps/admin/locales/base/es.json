@@ -2129,6 +2129,7 @@
     "confirm_delete": "¿Eliminar esta cuota?",
     "error_required": "El nombre y el precio base son obligatorios.",
     "error_price": "El precio base debe ser un número no negativo.",
+    "error_price_required": "Introduce un precio. Un plan gratuito es 0.00.",
     "error_generic": "Algo ha ido mal.",
     "cancel": "Cancelar",
     "saving": "Guardando…",

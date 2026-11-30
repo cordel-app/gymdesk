@@ -2129,6 +2129,7 @@
     "confirm_delete": "Vols eliminar aquesta quota?",
     "error_required": "El nom i el preu base són obligatoris.",
     "error_price": "El preu base ha de ser un número no negatiu.",
+    "error_price_required": "Introdueix un preu. Un pla gratuït és 0.00.",
     "error_generic": "Alguna cosa ha anat malament.",
     "cancel": "Cancel·lar",
     "saving": "Desant…",

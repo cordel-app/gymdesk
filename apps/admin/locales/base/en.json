@@ -2156,6 +2156,7 @@
     "confirm_delete": "Remove this plan?",
     "error_required": "Name is required.",
     "error_price": "Base price must be a non-negative number.",
+    "error_price_required": "Enter a price. A free plan is 0.00.",
     "error_generic": "Something went wrong.",
     "cancel": "Cancel",
     "saving": "Saving…",
