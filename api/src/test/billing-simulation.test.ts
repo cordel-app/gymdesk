@@ -1007,6 +1007,32 @@ describe('computeBillingSimulation — a renewing session allowance (#918)', () 
     expect(events[0].lines[0]).toMatchObject({ regular_price: 500, actual_charge: 500 });
   });
 
+  // #3645 — the line says how its quantity was reached, so the Initial Payment can explain it.
+  it('states the per-renewal allowance, the renewals and the cadence behind an aggregated quantity', () => {
+    const result = computeBillingSimulation({
+      assignments: [assignment({ planBenefits: [sessions({ quantity: 1, sessionFrequency: 'week' })] })],
+      minimumCycles: 2,
+    });
+    const events = section(result, 'session')!.events;
+    expect(events[0].lines[0].quantity).toBe(5);
+    expect(events[0].lines[0].session_allowance).toEqual({
+      per_renewal: 1, renewals: 5, frequency: 'week', cadence: { interval: 1, unit: 'month' },
+    });
+    expect(events[1].lines[0].session_allowance).toMatchObject({ per_renewal: 1, renewals: 4 });
+  });
+
+  it('carries no breakdown where the quantity is not aggregated', () => {
+    const monthly = computeBillingSimulation({
+      assignments: [assignment({ planBenefits: [sessions({ sessionFrequency: 'month' })] })],
+      minimumCycles: 2,
+    });
+    expect(section(monthly, 'session')!.events.every((e) => e.lines[0].session_allowance == null)).toBe(true);
+    const once = computeBillingSimulation({
+      assignments: [assignment({ planBenefits: [sessions({ sessionFrequency: 'once' })] })],
+    });
+    expect(section(once, 'session')!.events[0].lines[0].session_allowance).toBeUndefined();
+  });
+
   it('keeps `once` and no frequency as the single charge they have always been', () => {
     for (const sessionFrequency of ['once', null] as const) {
       const result = computeBillingSimulation({

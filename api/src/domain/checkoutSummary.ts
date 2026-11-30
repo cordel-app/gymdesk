@@ -10,7 +10,7 @@
 // purpose — the issue forbids prices, discounts and taxes there, and a shape
 // with no money field cannot leak one.
 
-import type { FeeChargeSplit, LineSource } from './billingSimulation';
+import type { FeeChargeSplit, LineSource, SessionAllowanceBreakdown } from './billingSimulation';
 import { benefitDuration, type BenefitDuration } from './billingSimulation';
 import { LINE_REASON_SOURCES, LINE_REASON_TYPES, type LineReason } from './billingEventLines';
 
@@ -39,6 +39,8 @@ export interface ChargeLineLike {
   /** #3165 stage 2 — the engine's proration of a partial first period (days charged of the period's days). */
   prorated_days?: number | null;
   period_days?: number | null;
+  /** #3645 — a renewing Session Benefit's quantity summed over its renewals in the cycle. */
+  session_allowance?: SessionAllowanceBreakdown | null;
   /** #3270 — the line's `source` (#3254: `plan` | `product`), `null` where none applies. */
   source?: LineSource | null;
   /** #3284 — every treatment that explains the amount, classified (`lineReasons()`); `[]` for none. */
@@ -85,6 +87,17 @@ function durationOfReason(r: any): { duration?: BenefitDuration } {
   return d ? { duration: d } : {};
 }
 
+/** #3645 — a Session Benefit line's renewal breakdown as a reader received it, validated. */
+function sessionAllowanceOf(v: any): SessionAllowanceBreakdown | null {
+  if (!v || typeof v !== 'object') return null;
+  const perRenewal = Number(v.per_renewal);
+  const renewals = Number(v.renewals);
+  const interval = Number(v.cadence?.interval);
+  if (!(perRenewal > 0) || !(renewals > 1) || !(interval > 0) || typeof v.frequency !== 'string'
+    || typeof v.cadence?.unit !== 'string') return null;
+  return { per_renewal: perRenewal, renewals, frequency: v.frequency, cadence: { interval, unit: v.cadence.unit } };
+}
+
 /**
  * #2965 — a stored or simulated charge line (`BillingEventLineRow`) as the Summary reads it. The
  * Product Set review and the standalone cart's summary both go through it, so one line cannot be
@@ -104,6 +117,7 @@ export function chargeLineView(l: any): ChargeLineLike {
     fee_split: l.fee_split ?? null,
     prorated_days: l.prorated_days != null ? Number(l.prorated_days) : null,
     period_days: l.period_days != null ? Number(l.period_days) : null,
+    session_allowance: sessionAllowanceOf(l.session_allowance),
     source: l.source === 'plan' || l.source === 'product' ? l.source : null,
     reasons: lineReasonsView(l.reasons),
     line_key: l.line_key ?? null,
@@ -212,6 +226,12 @@ export interface InitialPaymentLine {
   fee_split: FeeChargeSplit | null;
   /** #3165 stage 2 — the partial first period this line's charge was prorated to (`lineProration()`). */
   proration: { days: number; period_days: number } | null;
+  /**
+   * #3645 — on a Session Benefit line whose quantity sums several renewals in the cycle: the
+   * allowance per renewal, the renewals, the Frequency and the billing cadence, so the summary can
+   * explain the quantity. Only while the line's quantity is still exactly that product; else `null`.
+   */
+  session_allowance: SessionAllowanceBreakdown | null;
   /**
    * #3270 — the line's `source` as the Billing Event Line carries it (#3254): `plan`, `product`, or
    * `null` for a line no source applies to. Read from the line, never inferred from its name or price.
@@ -350,6 +370,8 @@ export function initialPaymentBreakdown(lines: ChargeLineLike[], amountDue: numb
       prepaid_cadence: l.prepaid_periods != null && l.prepaid_periods > 0 ? l.prepaid_cadence ?? null : null,
       fee_split: l.fee_split ?? null,
       proration,
+      session_allowance: l.session_allowance
+        && l.session_allowance.per_renewal * l.session_allowance.renewals === quantity ? l.session_allowance : null,
       source: l.source ?? null,
       reasons: l.reasons ?? [],
       line_key: l.line_key ?? null,

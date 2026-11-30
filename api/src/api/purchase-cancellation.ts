@@ -212,3 +212,41 @@ export function cancelPurchaseResponse(out: CancelPurchaseOutcome): { status: nu
       return { status: 409, body: { error: 'payment_unresolved', message: 'A payment for this purchase is still being processed.' } };
   }
 }
+
+// ── #3612: a Billing Event's linked cart ─────────────────────────────────────
+
+/** The `pending_payment` Purchase a Billing Event belongs to, as the cancel confirmation names it. */
+export interface LinkedPendingCart {
+  id: number;
+  name: string | null;
+  created_at: string;
+}
+
+/**
+ * The cart (`purchases`) awaiting payment that Billing Event `billingEventId` belongs to, or `null`.
+ * An event belongs to a cart exactly as `purchaseEventIds()` reads it: the event's own
+ * `purchase_id`, its Product Set's, or a one-time line's linked to it through its Billing Event
+ * junction. Only a `pending_payment` cart is returned, since that is the one state
+ * `cancelPendingPurchase()` cancels; any other cart leaves the event-only cancel unchanged.
+ */
+export async function linkedPendingCartOf(
+  exec: Pick<Tx, 'query'>, gymId: string, billingEventId: number,
+): Promise<LinkedPendingCart | null> {
+  const { rows } = await exec.query<{ id: number; name: string | null; created_at: string }>(
+    `SELECT p.id, p.name, DATE_FORMAT(p.created_at, '%Y-%m-%dT%H:%i:%sZ') AS created_at
+       FROM purchases p
+      WHERE p.gym_id = ? AND p.status = 'pending_payment' AND p.id IN (
+        SELECT be.purchase_id FROM billing_events be WHERE be.id = ? AND be.gym_id = ? AND be.purchase_id IS NOT NULL
+        UNION SELECT ps.purchase_id FROM billing_events be JOIN product_sets ps ON ps.id = be.product_set_id
+               WHERE be.id = ? AND be.gym_id = ? AND ps.purchase_id IS NOT NULL
+        UNION SELECT s.purchase_id FROM billing_event_session_snapshots j
+                JOIN product_session_snapshots s ON s.id = j.product_session_snapshot_id
+               WHERE j.billing_event_id = ? AND s.gym_id = ? AND s.purchase_id IS NOT NULL
+        UNION SELECT s.purchase_id FROM billing_event_oneoff_snapshots j
+                JOIN product_oneoff_snapshots s ON s.id = j.product_oneoff_snapshot_id
+               WHERE j.billing_event_id = ? AND s.gym_id = ? AND s.purchase_id IS NOT NULL)
+      ORDER BY p.id LIMIT 1`,
+    [gymId, billingEventId, gymId, billingEventId, gymId, billingEventId, gymId, billingEventId, gymId]);
+  const r = rows[0];
+  return r ? { id: Number(r.id), name: r.name ?? null, created_at: r.created_at } : null;
+}

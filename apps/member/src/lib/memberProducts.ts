@@ -739,6 +739,10 @@ export interface MemberSetReviewLine {
   prorated_days?: number | null;
   period_days?: number | null;
   fee_split?: unknown;
+  /** #3645 — a renewing Session Benefit's quantity summed over its renewals in the billing cycle. */
+  session_allowance?: {
+    per_renewal: number; renewals: number; frequency: string; cadence: { interval: number; unit: string };
+  } | null;
   /** #3284 — every treatment of the line as the server classified it, in the order applied. */
   reasons?: MemberLineReason[];
 }
@@ -992,6 +996,29 @@ export function reviewLineProration(line: MemberSetReviewLine): { days: number; 
   const period = line.period_days != null ? Number(line.period_days) : null;
   if (days == null || period == null || !(days > 0) || !(period > 0) || days >= period) return null;
   return { days, period };
+}
+
+const ALLOWANCE_FREQUENCIES = ['week', 'four_weeks', 'month', 'year'];
+const ALLOWANCE_PERIODS: Record<string, string> = { '1_month': 'month', '4_week': 'four_weeks', '1_week': 'week', '1_year': 'year' };
+
+/**
+ * #3645 — the note under a Session Benefit line whose quantity sums several renewals ("5 sessions =
+ * 1 per week across this monthly billing period"), from the server's own breakdown: the keys and
+ * values, resolving no `t()`. `null` when there is no breakdown, the quantity no longer matches it,
+ * or the Frequency or the billing cadence has no wording — the Admin's `sessionAllowanceNote()` rule.
+ */
+export function reviewLineSessionAllowance(line: MemberSetReviewLine):
+  { frequencyKey: string; periodKey: string; quantity: number; perRenewal: number } | null {
+  const a = line.session_allowance;
+  if (!a || !(a.renewals > 1) || a.per_renewal * a.renewals !== Number(line.quantity)) return null;
+  const period = ALLOWANCE_PERIODS[`${a.cadence.interval}_${a.cadence.unit}`];
+  if (!ALLOWANCE_FREQUENCIES.includes(a.frequency) || !period) return null;
+  return {
+    frequencyKey: `membership.summary_allowance_frequency_${a.frequency}`,
+    periodKey: `membership.summary_allowance_period_${period}`,
+    quantity: Number(line.quantity),
+    perRenewal: a.per_renewal,
+  };
 }
 
 /**

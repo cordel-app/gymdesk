@@ -25,7 +25,7 @@ import { receiptPdf } from './receipt-documents';
 import {
   MEMBER_PURCHASES_DEFAULT_LIMIT, MEMBER_PURCHASES_MAX_LIMIT, loadMemberPurchases, memberExistsInGym,
 } from './member-purchases';
-import { cancelPendingPurchase, cancelPurchaseResponse, reconcilePurchasePayments } from './purchase-cancellation';
+import { cancelPendingPurchase, cancelPurchaseResponse, linkedPendingCartOf, reconcilePurchasePayments } from './purchase-cancellation';
 import {
   BILLING_EVENT_STATUSES,
   deriveBillingEventStatus,
@@ -1176,13 +1176,79 @@ paymentsRouter.post('/billing-events/:id/waive', requireModuleWrite('PAYMENTS'),
  * POST /payments/billing-events/:id/cancel — #2480. Cancels a `pending` Billing
  * Event (stamps `cancelled_at`, expires its open attempts; nothing is deleted).
  * Any other status, or a payment still being processed, is a 409.
+ *
+ * #3612: an event that belongs to a cart awaiting payment (`linkedPendingCartOf()`) is cancelled
+ * together with that cart, and only on confirmation: without `cancel_cart: true` the route answers
+ * `409 cart_cancellation_confirmation_required` carrying the cart's name and date and changes
+ * nothing; with it the provider is asked first (`reconcilePurchasePayments()`) and the cart is
+ * cancelled by `cancelPendingPurchase()` (#3355 stage 3) in one transaction, which is rolled back
+ * unless this event ends up cancelled with it. An event with no such cart keeps #2480's cancel.
  */
+class EventNotCancelledWithCart extends Error {}
+
 paymentsRouter.post('/billing-events/:id/cancel', requireModuleWrite('PAYMENTS'), async (req, res, next) => {
-  const { gymId } = getTenantContext(req);
+  const ctx = getTenantContext(req);
+  const { gymId } = ctx;
   const billingEventId = parseInt(String(req.params.id), 10);
   if (!billingEventId) return res.status(400).json({ error: 'Invalid id' });
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  if (body.cancel_cart !== undefined && typeof body.cancel_cart !== 'boolean') {
+    return res.status(400).json({ error: 'cancel_cart must be a boolean' });
+  }
   try {
-    const outcome = await cancelBillingEvent(gymId, billingEventId, resolveRequestActor(getTenantContext(req)));
+    const cart = await linkedPendingCartOf(db, gymId, billingEventId);
+    if (cart) {
+      const { rows } = await db.query<{ cancelled_at: string | null }>(
+        'SELECT cancelled_at FROM billing_events WHERE id = ? AND gym_id = ?', [billingEventId, gymId]);
+      if (!rows[0]) return res.status(404).json({ error: 'Billing event not found' });
+      if (rows[0].cancelled_at != null) return res.status(409).json({ error: 'This billing event is already cancelled.' });
+      if (body.cancel_cart !== true) {
+        return res.status(409).json({
+          error: 'cart_cancellation_confirmation_required',
+          message: 'This billing event belongs to a cart awaiting payment; cancelling it also cancels the cart.',
+          cart,
+        });
+      }
+      const { logger } = await import('../lib/logger');
+      await reconcilePurchasePayments(gymId, cart.id, logger);
+      let out;
+      try {
+        out = await db.transaction(async (tx) => {
+          const result = await cancelPendingPurchase(tx, gymId, cart.id, {
+            actor: resolveRequestActor(ctx), actorUserId: ctx.userId ?? null, source: sourceForRole(ctx.role),
+          });
+          if (result.kind !== 'cancelled') return result;
+          const { rows: after } = await tx.query<{ cancelled_at: string | null }>(
+            'SELECT cancelled_at FROM billing_events WHERE id = ? AND gym_id = ?', [billingEventId, gymId]);
+          // Both or neither: a cart cancel that left this event open is undone.
+          if (after[0]?.cancelled_at == null) throw new EventNotCancelledWithCart();
+          return result;
+        });
+      } catch (err) {
+        if (err instanceof EventNotCancelledWithCart) {
+          return res.status(409).json({ error: 'cart_cancellation_failed', message: 'The billing event could not be cancelled with its cart; nothing was changed.' });
+        }
+        throw err;
+      }
+      const failure = cancelPurchaseResponse(out);
+      if (failure) return res.status(failure.status).json(failure.body);
+      if (out.kind === 'already_cancelled') {
+        return res.status(409).json({ error: 'This billing event is already cancelled.' });
+      }
+      recordAudit(req, {
+        action: 'cancel_billing_event',
+        entityType: 'billing_event',
+        entityId: billingEventId,
+        previous: { status: 'pending' },
+        next: { status: 'cancelled', cancelled_cart_id: cart.id, cancelled_cart_name: cart.name },
+      });
+      return res.json({
+        billing_event_id: billingEventId, previous_status: 'pending', new_status: 'cancelled',
+        cart: { ...cart, mode: out.kind === 'cancelled' ? out.mode : null },
+      });
+    }
+
+    const outcome = await cancelBillingEvent(gymId, billingEventId, resolveRequestActor(ctx));
     if ('failure' in outcome) return res.status(outcome.failure.status).json({ error: outcome.failure.error });
     const { result } = outcome;
     recordAudit(req, {
