@@ -394,6 +394,8 @@ export interface BookingResult {
   /** Why it was skipped (a projection status) or why it failed (an error code). */
   reason?: string;
   booking_id?: number;
+  /** #3648 stage 1: a booked date that holds the place awaiting its renewed unit (Pre-booked). */
+  prebooked?: boolean;
 }
 
 /** A date of a selected slot that will not be booked, and why not. */

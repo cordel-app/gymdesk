@@ -376,6 +376,8 @@ export async function replaceSelections(
 /** What one pass over a Member's selections did. */
 export interface SlotBookingRun {
   created: number;
+  /** #3648 stage 1: of `created`, the dates kept as Pre-booked (no unit available yet). */
+  prebooked: number;
   skipped: number;
   failed: number;
   slots: SlotRunReport[];
@@ -405,6 +407,7 @@ export async function bookSelectedSlots(
   const plans = planSlotBookings(days, selections);
   const slots: SlotRunReport[] = [];
   let created = 0;
+  let prebooked = 0;
   let skipped = 0;
   let failed = 0;
 
@@ -419,7 +422,7 @@ export async function bookSelectedSlots(
 
     for (const occurrence of plan.book) {
       const result = await bookOccurrence(gymId, memberId, occurrence, actor);
-      if (result.outcome === 'booked') created += 1;
+      if (result.outcome === 'booked') { created += 1; if (result.prebooked) prebooked += 1; }
       else if (result.outcome === 'skipped') skipped += 1;
       else failed += 1;
       results.push(result);
@@ -429,7 +432,7 @@ export async function bookSelectedSlots(
     slots.push({ selection: plan.selection, slot: plan.slot, results });
   }
 
-  return { created, skipped, failed, slots };
+  return { created, prebooked, skipped, failed, slots };
 }
 
 /** A run's per-slot report, flattened the way both endpoints return it. */
@@ -497,19 +500,20 @@ memberPersonalTrainingSlotsRouter.post('/book', requireModuleWrite('MEMBERS'), a
       projection = await loadProjection(gymId, memberId, selections);
     }
 
-    const { created, skipped, failed, slots: slotReports } =
+    const { created, prebooked, skipped, failed, slots: slotReports } =
       await bookSelectedSlots(gymId, memberId, selections, projection.days, resolveRequestActor(getTenantContext(req)));
 
     recordAudit(req, {
       action: 'book_recurring_slots',
       entityType: 'member',
       entityId: String(memberId),
-      next: { created, skipped, failed, window: projection.window },
+      next: { created, prebooked, skipped, failed, window: projection.window },
     });
 
     res.json({
       window: projection.window,
       created,
+      prebooked,
       skipped,
       failed,
       selections: describeSelections(selections, projection.days),
@@ -620,6 +624,7 @@ async function bookOccurrence(
     const booking = await db.transaction(async (tx) => {
       const result = await bookMemberOnSession(
         gymId, memberId, occurrence.calendar_event_id, false, false, tx, false, actor,
+        undefined, true, true,
       );
       if (result.status !== 'booked') {
         // Rolls the waitlist row back — see the route comment above.
@@ -634,6 +639,7 @@ async function bookOccurrence(
       calendar_event_id: occurrence.calendar_event_id,
       outcome: 'booked',
       booking_id: booking.id,
+      ...(booking.prebooked ? { prebooked: true } : {}),
     };
   } catch (err) {
     const e = err as { code?: string; errno?: number; message?: string; status?: number };
