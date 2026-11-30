@@ -1,0 +1,98 @@
+name: Session Balance Renewals
+
+# #3647: renews the Session Benefit allowances of active Membership Plans into
+# the members' Professional Services balances (POST /plan-allowance-renewals/run,
+# #1227 stage 2). It was a step of billing-run.yml until #3647 split it out: the
+# renewal does not depend on any charge outcome, so it runs on its own schedule
+# and a failure here never reads as a failed billing night (and the other way
+# round). The billing workflow no longer calls this endpoint.
+#
+# Safe to retry and repeat: every renewal is an `INSERT IGNORE` under
+# `UNIQUE (plan_session_snapshot_id, renewal_date)` and the route claims no
+# run-log slot, so a second run the same day, the safety net below, a manual
+# re-run or an overlapping pair writes nothing twice. The concurrency group
+# below also keeps two runs of one environment from overlapping.
+#
+# Manual run or retry: Actions -> Session Balance Renewals -> Run workflow, and
+# pick the environment (it defaults to `dev`, like every scheduled workflow, so a
+# dispatch nobody thought about never touches `pro`). The same run can also be
+# started from Cordel -> Jobs (`plan_allowance_renewals`, #3471).
+on:
+  schedule:
+    # 04:37 UTC, before the gyms open and clear of the 03:00 recurring booking
+    # run and the 06:00 billing run.
+    - cron: '37 4 * * *'
+    # A second attempt as a safety net for a run GitHub delayed or dropped
+    # (scheduled workflows are best-effort). On a normal day it renews nothing.
+    - cron: '37 10 * * *'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub environment to run against
+        type: choice
+        options: [dev, pro]
+        default: dev
+
+concurrency:
+  group: session-balance-renewals-${{ inputs.environment || 'dev' }}
+  cancel-in-progress: false
+
+jobs:
+  renew-allowances:
+    name: Session allowance renewals
+    runs-on: ubuntu-latest
+    # #784: a manual run uses the environment it was dispatched with; a
+    # scheduled run has no inputs and falls back to the literal below.
+    environment: ${{ inputs.environment || 'dev' }}
+    env:
+      # #1086: the admin app's relay prefix (https://admin.<host>/api/internal).
+      API_BASE_URL: ${{ vars.API_BASE_URL }}
+
+    steps:
+      - name: Check environment configuration
+        run: |
+          set -euo pipefail
+          if [ -z "${API_BASE_URL:-}" ]; then
+            echo "::error title=API_BASE_URL is not set::The GitHub environment this job runs in has no API_BASE_URL variable, so the session balance renewal cannot know which host to call — no allowance was renewed. It is the admin app's relay prefix (https://admin.<host>/api/internal). Add it under Settings -> Environments -> <this job's environment> -> Environment variables."
+            exit 1
+          fi
+          echo "Calling $API_BASE_URL"
+
+      - name: POST /plan-allowance-renewals/run
+        env:
+          # The route shares the billing runs' secret (#1227 stage 2); a
+          # workflow of its own does not need a credential of its own.
+          BILLING_INTERNAL_SECRET: ${{ secrets.BILLING_INTERNAL_SECRET }}
+        run: |
+          set -euo pipefail
+
+          rc=0
+          body="$(curl -sS --fail-with-body -X POST "$API_BASE_URL/plan-allowance-renewals/run" \
+            -H "X-Internal-Secret: $BILLING_INTERNAL_SECRET" \
+            -H "Content-Type: application/json" \
+            --max-time 120)" || rc=$?
+
+          printf 'POST /plan-allowance-renewals/run -> %s\n' "$body"
+
+          if [ "$rc" -ne 0 ]; then
+            echo "::error title=Session balance renewal did not execute::POST /plan-allowance-renewals/run failed (curl exit $rc). Members on a plan with a renewing Session Benefit did not receive today's sessions; the next run catches them up from the last renewal written. Check the admin relay (#1086: a 502/504 is the relay failing to reach the API, a 404 a path outside its allowlist), the API and the X-Internal-Secret pair, then re-run this workflow."
+            exit 1
+          fi
+
+          if ! counters="$(printf '%s' "$body" \
+            | jq -er '[.lines, .renewed, .lines_renewed] | map(numbers) | select(length == 3) | @tsv')"; then
+            echo "::error title=Session balance renewal answered an unreadable body::POST /plan-allowance-renewals/run returned 2xx but carried no lines/renewed/lines_renewed counters. The body is in the step log."
+            exit 1
+          fi
+
+          IFS=$'\t' read -r lines renewed lines_renewed <<<"$counters"
+          echo "lines=$lines renewed=$renewed lines_renewed=$lines_renewed"
+          {
+            echo "### Session balance renewals"
+            echo ""
+            echo "| Renewing lines examined | Renewals written | Lines renewed |"
+            echo "|---|---|---|"
+            echo "| $lines | $renewed | $lines_renewed |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "Session balance renewal completed: $renewed renewal(s) written."

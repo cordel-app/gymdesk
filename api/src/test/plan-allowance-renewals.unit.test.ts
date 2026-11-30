@@ -63,8 +63,14 @@ describe('wiring', () => {
   it('the plan_session grant adds the renewal rows to the line quantity', () => {
     expect(read('api/src/domain/memberProfessionalServices.ts')).toContain('FROM plan_allowance_renewals par');
   });
-  it('the run is a step of the billing workflow and relayed', () => {
-    expect(read('.github/workflows/billing-run.yml')).toContain('$API_BASE_URL/plan-allowance-renewals/run"');
+  // #3647: the renewal runs in a workflow of its own, never as a billing step.
+  it('the run has its own scheduled workflow, is not a billing step, and is relayed', () => {
+    const own = read('.github/workflows/session-balance-renewals.yml');
+    expect(own).toContain('$API_BASE_URL/plan-allowance-renewals/run"');
+    expect(own).toMatch(/^\s*-\s*cron:/m);
+    expect(own).toContain('workflow_dispatch:');
+    expect(own).toMatch(/^concurrency:/m);
+    expect(read('.github/workflows/billing-run.yml')).not.toContain('$API_BASE_URL/plan-allowance-renewals/run"');
     expect(read('apps/admin/src/lib/internalRunRelay.ts')).toContain("'/plan-allowance-renewals/run'");
   });
   it('inserts are idempotent and claim no run-log slot', () => {
