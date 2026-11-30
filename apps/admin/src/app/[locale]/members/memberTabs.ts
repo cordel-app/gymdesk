@@ -62,7 +62,8 @@ export type MemberSectionKey =
   | 'section_training_plans'
   | 'section_progress'
   | 'section_payments'
-  | 'section_purchases';
+  | 'section_purchases'
+  | 'section_mandatory_products';
 
 export interface MemberTab {
   id: MemberTabId;
@@ -95,6 +96,8 @@ export const MEMBER_TABS: readonly MemberTab[] = [
       // #3241 — the Actual Billing Events ledger (#1867) is no longer shown
       // here; the Payments tab (#2099) is where a Member's events are read.
       'section_billing_event_simulation',
+      // #3681 — the family-wide Mandatory Products register, at the very bottom of the tab.
+      'section_mandatory_products',
     ],
   },
   // #2720 — the Member's bookings, between Products and Professional Services.

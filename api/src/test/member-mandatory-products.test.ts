@@ -1,0 +1,178 @@
+// #3681 stage 1 — the family-wide Mandatory Products register on the Member card.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { db } from '../infra/db';
+import {
+  TEST_AUTH_HEADER, cleanupTestGyms, createTestFamily, createTestGym, createTestMembership,
+  ensureTestProductSet, request, snapshotTestAssignment,
+} from './helpers';
+import { testAssignmentWrite } from './assignmentFixture';
+import { legacyProductInsert } from './legacyProductFixture';
+
+const get = (gym: string, memberId: number) =>
+  request.get(`/members/${memberId}/mandatory-products`).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gym);
+
+let gym: string;
+let gymB: string;
+let planId: number;
+let insuranceId: number;
+let licenceId: number;
+let towelId: number;
+let seq = 0;
+
+async function product(name: string, mandatory: 0 | 1, frequency = 'month'): Promise<number> {
+  const r = await db.query(
+    `INSERT INTO products (gym_id, name, type, amount, currency, billing_frequency, status, is_system, mandatory)
+     VALUES (?, ?, 'service', '10.00', 'EUR', ?, 'active', 0, ?)`, [gym, name, frequency, mandatory]);
+  return Number(r.insertId);
+}
+
+async function member(name: string): Promise<number> {
+  seq += 1;
+  const m = await db.query('INSERT INTO members (gym_id, name, email) VALUES (?, ?, ?)',
+    [gym, name, `mpr-${seq}-${Date.now()}@example.com`]);
+  return Number(m.insertId);
+}
+
+/** The member holds the plan, which includes Insurance (mandatory) and Towel (not). */
+async function holdPlan(memberId: number, status = 'active') {
+  const um = await testAssignmentWrite(
+    `INSERT INTO user_memberships (gym_id, member_id, membership_plan_id, status, starts_at)
+     VALUES (?, ?, ?, ?, '2026-01-01')`, [gym, memberId, planId, status]);
+  const setId = Number(await ensureTestProductSet(gym, memberId, Number(um.insertId)));
+  const snapshotId = await snapshotTestAssignment(Number(um.insertId));
+  await db.query('INSERT IGNORE INTO product_set_plan_snapshots (product_set_id, plan_snapshot_id) VALUES (?, ?)',
+    [setId, snapshotId]);
+  for (const [productId, itemName] of [[insuranceId, 'Insurance'], [towelId, 'Towel']] as const) {
+    await db.query(
+      `INSERT INTO plan_periodical_snapshots (gym_id, plan_snapshot_id, product_id, item_name, item_type, mandatory)
+       VALUES (?, ?, ?, ?, 'service', 1)`, [gym, snapshotId, productId, itemName]);
+  }
+  return { setId };
+}
+
+async function event(setId: number, memberId: number, productId: number,
+  opts: { dueInDays: number; tx?: string | null; periodEnd?: string }) {
+  const e = await db.query(
+    `INSERT INTO billing_events (gym_id, product_set_id, member_id, event_type, amount, source, billing_date, is_scheduled)
+     VALUES (?, ?, ?, 'charge_created', '10.00', 'system', DATE_ADD(UTC_DATE(), INTERVAL ? DAY), 1)`,
+    [gym, setId, memberId, opts.dueInDays]);
+  const eventId = Number(e.insertId);
+  await db.query(
+    `INSERT INTO billing_event_lines (gym_id, billing_event_id, kind, product_id, item_name, quantity, amount,
+       period_start, period_end)
+     VALUES (?, ?, 'product', ?, 'line', 1, '10.00', DATE_ADD(UTC_DATE(), INTERVAL ? DAY), ?)`,
+    [gym, eventId, productId, opts.dueInDays, opts.periodEnd ?? null]);
+  if (opts.tx) {
+    await db.query(
+      `INSERT INTO payment_requests (gym_id, member_id, billing_event_id, amount, status, source, provider_order)
+       VALUES (?, ?, ?, '10.00', ?, 'admin', ?)`,
+      [gym, memberId, eventId, opts.tx, `mpr-${Math.random().toString(36).slice(2)}`]);
+  }
+  return eventId;
+}
+
+beforeAll(async () => {
+  gym = await createTestGym('Mandatory Register');
+  gymB = await createTestGym('Mandatory Register B');
+  await createTestMembership(gym, 'admin');
+  await createTestMembership(gymB, 'admin');
+  const p = await db.query(
+    `INSERT INTO membership_plans (gym_id, name, lifecycle_status, enrollment_status)
+     VALUES (?, 'Gold', 'active', 'public')`, [gym]);
+  planId = Number(p.insertId);
+  insuranceId = await product('Insurance', 1);
+  licenceId = await product('Licence', 1, 'year');
+  towelId = await product('Towel', 0);
+});
+
+afterAll(async () => {
+  await cleanupTestGyms();
+  await db.end();
+});
+
+const cell = (items: any[], productId: number, memberId: number) =>
+  items.find((r) => r.product.id === productId && r.member.id === memberId);
+
+describe('GET /members/:id/mandatory-products (#3681)', () => {
+  it('a new family is every Mandatory Product × member as Missing, the same from each member', async () => {
+    const owner = await member('Anna New');
+    const child = await member('Bruno New');
+    await createTestFamily(gym, owner, [child]);
+
+    const a = await get(gym, owner);
+    const b = await get(gym, child);
+    expect(a.status).toBe(200);
+    expect(b.body).toEqual(a.body);
+    // Only the catalogue's own Mandatory Products, sorted by product then member.
+    expect(a.body.items.map((r: any) => [r.product.name, r.member.name])).toEqual([
+      ['Insurance', 'Anna New'], ['Insurance', 'Bruno New'],
+      ['Licence', 'Anna New'], ['Licence', 'Bruno New'],
+    ]);
+    expect(a.body.items.every((r: any) => r.status === 'missing' && r.last_renewal === null
+      && r.purchase_id === null && r.billing_event_id === null)).toBe(true);
+  });
+
+  it('a plan-included Mandatory Product is Active when paid, Expired when its renewal failed', async () => {
+    const paid = await member('Carla Paid');
+    const other = await member('Dani Other');
+    await createTestFamily(gym, paid, [other]);
+    const { setId } = await holdPlan(paid);
+    const eventId = await event(setId, paid, insuranceId, { dueInDays: -3, tx: 'completed', periodEnd: '2099-01-31' });
+
+    const res = await get(gym, other);
+    expect(res.status).toBe(200);
+    const row = cell(res.body.items, insuranceId, paid);
+    expect(row.status).toBe('active');
+    expect(row.expiry).toBe('2099-01-31');
+    expect(row.last_renewal).not.toBeNull();
+    expect(row.billing_event_id).toBe(eventId);
+    expect(row.sources).toEqual(['plan_line']);
+    // Another member is not covered because a family member holds the Product.
+    expect(cell(res.body.items, insuranceId, other).status).toBe('missing');
+    // A non-mandatory plan line never appears.
+    expect(res.body.items.some((r: any) => r.product.id === towelId)).toBe(false);
+
+    const failed = await member('Eva Failed');
+    const { setId: failedSet } = await holdPlan(failed);
+    await event(failedSet, failed, insuranceId, { dueInDays: -40, tx: 'completed' });
+    const failedEvent = await event(failedSet, failed, insuranceId, { dueInDays: -5, tx: 'failed' });
+    const f = await get(gym, failed);
+    const fr = cell(f.body.items, insuranceId, failed);
+    expect(fr.status).toBe('expired');
+    // The last renewal is the successful payment, never the failed one.
+    const { rows: [okDate] } = await db.query<any>(
+      'SELECT DATE_FORMAT(DATE_ADD(UTC_DATE(), INTERVAL -40 DAY), \'%Y-%m-%d\') AS d');
+    expect(fr.last_renewal).toBe(okDate.d);
+    expect(fr.billing_event_id).toBe(failedEvent);
+  });
+
+  it('a paid one-time purchase covers its member until its validity ends', async () => {
+    const buyer = await member('Fran Buyer');
+    await legacyProductInsert(`INSERT INTO member_products_oneoff_snapshot
+       (gym_id, member_id, product_id, status, product_name, product_type, billing_frequency,
+        units, amount, currency, purchased_at, valid_until, created_by)
+     VALUES (?, ?, ?, 'active', 'Licence', 'other', 'year', NULL, '20.00', 'EUR',
+             DATE_SUB(UTC_TIMESTAMP(), INTERVAL 10 DAY), DATE_ADD(UTC_DATE(), INTERVAL 355 DAY), 'Test')`,
+    [gym, buyer, licenceId]);
+    const lapsed = await member('Gil Lapsed');
+    await legacyProductInsert(`INSERT INTO member_products_oneoff_snapshot
+       (gym_id, member_id, product_id, status, product_name, product_type, billing_frequency,
+        units, amount, currency, purchased_at, valid_until, created_by)
+     VALUES (?, ?, ?, 'active', 'Licence', 'other', 'year', NULL, '20.00', 'EUR',
+             DATE_SUB(UTC_TIMESTAMP(), INTERVAL 400 DAY), DATE_SUB(UTC_DATE(), INTERVAL 35 DAY), 'Test')`,
+    [gym, lapsed, licenceId]);
+
+    const a = cell((await get(gym, buyer)).body.items, licenceId, buyer);
+    expect(a.status).toBe('active');
+    expect(a.sources).toEqual(['purchase']);
+    expect(a.expiry).not.toBeNull();
+    const b = cell((await get(gym, lapsed)).body.items, licenceId, lapsed);
+    expect(b.status).toBe('expired');
+  });
+
+  it('is tenant-scoped and authenticated', async () => {
+    const m = await member('Hugo Tenant');
+    expect((await get(gymB, m)).status).toBe(404);
+    expect((await request.get(`/members/${m}/mandatory-products`).set('x-gym-id', gym)).status).toBe(401);
+  });
+});
