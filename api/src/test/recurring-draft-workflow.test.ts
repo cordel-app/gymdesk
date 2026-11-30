@@ -251,16 +251,16 @@ describe('Review your changes (#1537)', () => {
       expect(r2(l.line_total - l.discount)).toBe(l.amount);
     }
     expect(r2(ip.total_before_discounts - ip.discount_total)).toBe(review.body.amount_due);
-    // Contracted Products & Plans: the plan and the new recurring line, for the
-    // member, with no amount anywhere in it.
+    // Contracted Products & Plans: only what the cart changes — the new recurring
+    // line, for the member, with no amount anywhere in it. The active plan the Draft
+    // carries over unchanged is not part of it (#3632).
     const contracted = review.body.contracted_items;
-    expect(contracted).toEqual(expect.arrayContaining([
-      expect.objectContaining({ kind: 'plan', period: 'recurring' }),
+    expect(contracted).toEqual([
       expect.objectContaining({
         kind: 'product', name: 'Towel R', period: 'recurring', billing_frequency: 'month', quantity: 2,
         members: [expect.objectContaining({ member_id: m })],
       }),
-    ]));
+    ]);
     expect(JSON.stringify(contracted)).not.toMatch(/price|amount|discount|tax/);
 
     const eventsBefore = await db.query<any>('SELECT COUNT(*) AS n FROM billing_events WHERE gym_id = ? AND product_set_id = ?', [gymId, draftId]);

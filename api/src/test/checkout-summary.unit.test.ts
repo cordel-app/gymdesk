@@ -218,6 +218,33 @@ describe('contractedItems — pending deletion (#3007 stage 4)', () => {
   });
 });
 
+describe('contractedItems — only what the cart changes (#3632)', () => {
+  const plan = (over: Record<string, unknown>) => ({
+    plan_name: 'Gold', billing_interval: 1, billing_unit: 'month', entitlement_only: false,
+    beneficiaries: [], benefits: [{ name: 'Locker', quantity: 1, billing_frequency: 'month', assigned_member_id: null, member_name: null }],
+    ...over,
+  });
+  const line = (over: Record<string, unknown>) => ({ product_name: 'Towel', quantity: 1, billing_frequency: 'month', assigned_member_id: null, ...over });
+
+  it('leaves out a plan and a line the running version holds unchanged, with the plan\'s included Products', () => {
+    const items = contractedItems({
+      plans: [plan({ unchanged: true }), plan({ plan_name: 'Silver' })],
+      lines: [line({ unchanged: true }), line({ product_name: 'Sauna' })],
+      purchases: [],
+    }, new Map());
+    expect(items.map((i) => i.name)).toEqual(['Silver', 'Sauna']);
+  });
+
+  it('keeps an unchanged plan or line the cart marks for cancellation or reactivation', () => {
+    const items = contractedItems({
+      plans: [plan({ unchanged: true, pending_deletion: true, ends_at: '2026-12-31' }), plan({ plan_name: 'Back', unchanged: true, pending_reactivation: true })],
+      lines: [line({ unchanged: true, pending_deletion: true, ends_at: '2026-12-31' })],
+      purchases: [],
+    }, new Map());
+    expect(items.map((i) => i.name)).toEqual(['Gold', 'Back', 'Towel']);
+  });
+});
+
 describe('immediateCancellationItems (#3439)', () => {
   const planLike = (over: Record<string, unknown>) => ({
     plan_name: 'Standard (Duo)', billing_interval: 1, billing_unit: 'month', entitlement_only: true,
