@@ -58,6 +58,8 @@ export interface ProductBenefitRow {
    * "1 per member" and is not editable (the API normalises it to 1).
    */
   product_one_per_member?: boolean | number;
+  /** #3693: the Product's own Sharing Type (`individual` | `shared`), read-only. */
+  product_sharing_type?: string | null;
   /**
    * #893: a mandatory item the Plan has no stored row for yet. The section
    * shows it and the next save of the section persists it — the server decides

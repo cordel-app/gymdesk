@@ -2425,7 +2425,11 @@
     "assign_required_products_message": "The selected promotion requires products this plan does not include:",
     "assign_required_products_question": "These products will be added to the assigned plan and the promotion will be applied to them. If you decline, the promotion is removed from the selection and nothing is saved.",
     "assign_required_products_confirm": "Add products and apply",
-    "assign_required_products_decline": "Don't apply the promotion"
+    "assign_required_products_decline": "Don't apply the promotion",
+    "col_sharing_type": "Sharing type",
+    "sharing_individual": "Individual",
+    "sharing_shared": "Family",
+    "sharing_none": "—"
   },
   "prices": {
     "title": "Prices",

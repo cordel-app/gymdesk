@@ -2411,7 +2411,11 @@
     "assign_required_products_message": "La promoción seleccionada requiere productos que este plan no incluye:",
     "assign_required_products_question": "Estos productos se añadirán al plan asignado y se les aplicará la promoción. Si lo rechazas, la promoción se quita de la selección y no se guarda nada.",
     "assign_required_products_confirm": "Añadir productos y aplicar",
-    "assign_required_products_decline": "No aplicar la promoción"
+    "assign_required_products_decline": "No aplicar la promoción",
+    "col_sharing_type": "Tipo de uso compartido",
+    "sharing_individual": "Individual",
+    "sharing_shared": "Familiar",
+    "sharing_none": "—"
   },
   "prices": {
     "title": "Precios",
