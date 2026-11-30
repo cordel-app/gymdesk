@@ -38,7 +38,9 @@ const BOOKING_WORKFLOW = readFileSync(join(WORKFLOWS, 'recurring-booking-run.yml
 const REMINDER_WORKFLOW = readFileSync(join(WORKFLOWS, 'booking-reminder-run.yml'), 'utf8');
 // #3444: the daily rolling-window maintenance has a workflow of its own.
 const WINDOW_WORKFLOW = readFileSync(join(WORKFLOWS, 'billing-window-maintenance.yml'), 'utf8');
-const ALL_WORKFLOWS = `${BILLING_WORKFLOW}${BOOKING_WORKFLOW}${REMINDER_WORKFLOW}${WINDOW_WORKFLOW}`;
+// #3647: the Session Benefit allowance renewal moved out of billing-run.yml.
+const SESSION_BALANCE_WORKFLOW = readFileSync(join(WORKFLOWS, 'session-balance-renewals.yml'), 'utf8');
+const ALL_WORKFLOWS = `${BILLING_WORKFLOW}${BOOKING_WORKFLOW}${REMINDER_WORKFLOW}${WINDOW_WORKFLOW}${SESSION_BALANCE_WORKFLOW}`;
 
 /** A source file's lines with its (long) comments dropped: a rule about what
  *  the code does must not be satisfied or broken by prose about it. */

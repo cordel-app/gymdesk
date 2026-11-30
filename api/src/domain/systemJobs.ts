@@ -40,7 +40,7 @@ export const SYSTEM_JOBS: readonly SystemJob[] = [
   { job: 'recurring_bookings', path: '/recurring-bookings/run', secretEnv: 'RECURRING_BOOKINGS_INTERNAL_SECRET', manual: true, schedule: ['0 3 * * *'] },
   { job: 'billing_cleanup', path: '/billing/cleanup', secretEnv: 'BILLING_INTERNAL_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'] },
   { job: 'promotion_lifecycle', path: '/promotion-lifecycle/run', secretEnv: 'BILLING_INTERNAL_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'] },
-  { job: 'plan_allowance_renewals', path: '/plan-allowance-renewals/run', secretEnv: 'BILLING_INTERNAL_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'] },
+  { job: 'plan_allowance_renewals', path: '/plan-allowance-renewals/run', secretEnv: 'BILLING_INTERNAL_SECRET', manual: true, schedule: ['37 4 * * *', '37 10 * * *'] },
   { job: 'booking_reminders', path: '/booking-reminders/run', secretEnv: 'BOOKING_REMINDERS_INTERNAL_SECRET', manual: true, schedule: ['*/15 * * * *'] },
   { job: 'assignment_lifecycle', path: '/assignment-lifecycle/run', secretEnv: 'BILLING_INTERNAL_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'] },
   { job: 'billing_window_maintenance', path: '/billing/maintain-window', secretEnv: 'BILLING_INTERNAL_SECRET', manual: true, schedule: ['23 5 * * *'] },

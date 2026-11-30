@@ -362,7 +362,8 @@ The API runs no scheduler of its own: every recurring job is a scheduled GitHub 
 
 | Workflow | Schedule (UTC) | POST, in order |
 |---|---|---|
-| `billing-run.yml` | Daily at 06:00, second attempt at 10:00 | 1. `/billing/run` — charges the due Billing Events<br>2. `/billing/cleanup` — expires stale, abandoned payment requests<br>3. `/promotion-lifecycle/run` — moves Promotions past their End Date to `expired`<br>4. `/assignment-lifecycle/run` — moves plans past their cancellation End Date to `cancelled`<br>5. `/plan-allowance-renewals/run` — renews plan-included sessions |
+| `billing-run.yml` | Daily at 06:00, second attempt at 10:00 | 1. `/billing/run` — charges the due Billing Events<br>2. `/billing/cleanup` — expires stale, abandoned payment requests<br>3. `/promotion-lifecycle/run` — moves Promotions past their End Date to `expired`<br>4. `/assignment-lifecycle/run` — moves plans past their cancellation End Date to `cancelled` |
+| `session-balance-renewals.yml` | Daily at 04:37, second attempt at 10:37 | `/plan-allowance-renewals/run` — renews plan-included Session Benefit allowances into members' Professional Services balances. Its own workflow since #3647 (was step 5 of `billing-run.yml`), so a billing failure never holds it back and its failure never reads as a billing one; idempotent, so the second attempt or a manual *Run workflow* (pick `dev`/`pro`) writes nothing twice |
 | `recurring-booking-run.yml` | Daily at 03:00 | `/recurring-bookings/run` — advances the rolling 2-month recurring-booking window |
 | `booking-reminder-run.yml` | Every 15 minutes | `/booking-reminders/run` — sends the 2-hour training reminder; the same pass converts started reservations (#2604) and discards ProductSet Drafts idle past two hours (`expireDrafts()`, #2477 stage 2, reported as `drafts_expired`) |
 | `codeql.yml` | Mondays at 08:00 | None — CodeQL security analysis of the code |
