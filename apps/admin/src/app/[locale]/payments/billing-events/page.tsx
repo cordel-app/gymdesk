@@ -13,6 +13,7 @@ import {
   EMPTY_BILLING_EVENT_FILTERS, appendApiFilters, billingEventIdFilter, filtersFromUrl, filtersToUrl, hasActiveFilter,
   type BillingEventFilters,
 } from './billingEventFilters';
+import { appendSort, nextSort, sortFromUrl, type BillingEventSort, type BillingEventSortKey } from './billingEventSort';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDate, formatGymDateTime, formatGymDateOnly, type GymFormatSettings } from '@/lib/gymFormat';
 import { readOnlyStyle } from '@/components/ui';
@@ -94,8 +95,11 @@ export default function BillingEventsPage() {
   const [draft, setDraft] = useState({ id: filters.id, product: filters.product, amountMin: filters.amountMin, amountMax: filters.amountMax });
   const [options, setOptions] = useState<FilterOptions>({ processed_by: [], payment_methods: [] });
   // #779: `order=asc` is how the sidebar badge opens the failed list as a work
-  // queue, oldest first. Carried through the URL like the filters, no control.
-  const order = searchParams.get('order') === 'asc' ? 'asc' : 'desc';
+  // queue, oldest first. #3638: `sort` + `order` are the clicked header's, both
+  // carried through the URL like the filters; the API does the sorting.
+  const sort: BillingEventSort = sortFromUrl(searchParams);
+  const sortKey = sort.key;
+  const order = sort.direction;
   // #1521 / #3510: `?id=` is the ID filter. A link (the Member card's *View
   // billing event*) opens that event expanded; the field edits or clears it.
   const idFilter = billingEventIdFilter(filters.id);
@@ -107,12 +111,19 @@ export default function BillingEventsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
-  // Sync filter state to URL
+  // Sync filter and sort state to URL
+  function replaceUrl(nextFilters: BillingEventFilters, nextSortState: BillingEventSort) {
+    const p = filtersToUrl(nextFilters);
+    appendSort(p, nextSortState);
+    router.replace(`/${locale}/payments/billing-events${p.toString() ? '?' + p.toString() : ''}`, { scroll: false });
+  }
   function applyFilters(next: BillingEventFilters) {
     setFilters(next);
-    const p = filtersToUrl(next);
-    if (order === 'asc') p.set('order', 'asc');
-    router.replace(`/${locale}/payments/billing-events${p.toString() ? '?' + p.toString() : ''}`, { scroll: false });
+    replaceUrl(next, sort);
+  }
+  /** #3638: a header click re-sorts from the first page; the filters stay as they are. */
+  function applySort(key: BillingEventSortKey) {
+    replaceUrl(filters, nextSort(sort, key));
   }
   function patchFilters(patch: Partial<BillingEventFilters>) {
     applyFilters({ ...filters, ...patch });
@@ -145,7 +156,7 @@ export default function BillingEventsPage() {
     try {
       const p = new URLSearchParams({ limit: String(DEFAULT_LIMIT), offset: String(off) });
       appendApiFilters(p, filters);
-      if (order === 'asc') p.set('order', 'asc');
+      appendSort(p, { key: sortKey, direction: order });
       const data = await apiFetch<PageResult>(`/payments/billing-events?${p}`);
       setItems(data.items);
       setTotal(data.total);
@@ -159,7 +170,7 @@ export default function BillingEventsPage() {
       setLoading(false);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeGymId, filters, order]);
+  }, [activeGymId, filters, sortKey, order]);
 
   useEffect(() => { if (!gymLoading) load(0); }, [gymLoading, load]);
 
@@ -353,6 +364,8 @@ export default function BillingEventsPage() {
             canWrite={canWrite}
             readOnlyTitle={readOnlyTitle}
             emptyLabel={t('billing_events_page.empty')}
+            sort={sort}
+            onSort={applySort}
           />
 
           {/* Pagination */}
