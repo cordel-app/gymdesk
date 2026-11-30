@@ -64,6 +64,12 @@ describe('priceProductPurchase', () => {
       .toEqual({ ok: false, refusal: 'final_price_not_positive' });
   });
 
+  it('#3636: records a No promotion association at the running price, never as a refusal', () => {
+    const r = priceProductPurchase({ listPrice: 40, promotions: [promo(1, 'no_benefit', null)] });
+    expect(r.ok && r.price.final_price).toBe(40);
+    expect(r.ok && r.price.promotions).toEqual([expect.objectContaining({ promotion_id: 1, regular_amount: 40, final_amount: 40 })]);
+  });
+
   it('refuses a promotion that would not lower the running price', () => {
     expect(priceProductPurchase({ listPrice: 100, promotions: [promo(1, 'fixed_price', 150)] }))
       .toEqual({ ok: false, refusal: 'promotion_not_lowering_price' });
