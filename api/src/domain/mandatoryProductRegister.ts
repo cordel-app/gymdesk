@@ -64,6 +64,11 @@ export interface RegisterCell {
   billing_event_id: number | null;
   /** The kinds of source the member holds the Product through (for Details). */
   sources: CoverageKind[];
+  /**
+   * #3681 stage 2: why an Expired cell is not covered when a current source of it is unpaid
+   * (`unpaidMandatoryStatus()`'s status of that source); null otherwise. Home shows it.
+   */
+  payment_status: UnpaidMandatoryStatus | null;
 }
 
 const maxDate = (a: string | null, b: string | null): string | null =>
@@ -77,7 +82,10 @@ export function sourceCovers(s: CoverageSource): boolean {
 /** One register cell from every coverage source of one Product for one member. Pure. */
 export function registerCell(sources: readonly CoverageSource[]): RegisterCell {
   if (sources.length === 0) {
-    return { status: 'missing', last_renewal: null, expiry: null, purchase_id: null, billing_event_id: null, sources: [] };
+    return {
+      status: 'missing', last_renewal: null, expiry: null, purchase_id: null, billing_event_id: null,
+      sources: [], payment_status: null,
+    };
   }
   const covering = sources.filter(sourceCovers);
   const status: MandatoryRegisterStatus = covering.length > 0 ? 'active' : 'expired';
@@ -105,6 +113,7 @@ export function registerCell(sources: readonly CoverageSource[]): RegisterCell {
   }
 
   const kinds = [...new Set(sources.map((s) => s.kind))];
+  const unpaidSource = status === 'expired' ? sources.find((s) => s.current && s.unpaid != null) : undefined;
   return {
     status,
     last_renewal: lastRenewal,
@@ -112,6 +121,7 @@ export function registerCell(sources: readonly CoverageSource[]): RegisterCell {
     purchase_id: purchaseSource?.purchase_id ?? null,
     billing_event_id: latest?.id ?? null,
     sources: kinds,
+    payment_status: unpaidSource?.unpaid ?? null,
   };
 }
 
@@ -145,4 +155,36 @@ export function buildRegister<P extends RegisterProduct, M extends RegisterMembe
 /** Whether a member is up to date: every Mandatory Product of theirs is Active. Pure. */
 export function memberUpToDate(rows: readonly Pick<RegisterRow, 'status' | 'member'>[], memberId: number): boolean {
   return rows.filter((r) => r.member.id === memberId).every((r) => r.status === 'active');
+}
+
+export interface OutOfDateProduct {
+  product_id: number;
+  product_name: string;
+  status: Exclude<MandatoryRegisterStatus, 'active'>;
+  payment_status: UnpaidMandatoryStatus | null;
+}
+
+export interface OutOfDateMember {
+  member_id: number;
+  name: string;
+  products: OutOfDateProduct[];
+}
+
+/**
+ * #3681 stage 2: the members a register reports as not up to date (any Mandatory Product
+ * Missing or Expired), each with those Products in the register's own order. A member with an
+ * Expired Product leads one with only Missing ones (a lapse is news, a never-held Product is a
+ * standing state), then by name and id. Decides nothing the register did not. Pure.
+ */
+export function outOfDateMembers(rows: readonly RegisterRow[]): OutOfDateMember[] {
+  const byMember = new Map<number, OutOfDateMember>();
+  for (const r of rows) {
+    if (r.status === 'active') continue;
+    const m = byMember.get(r.member.id) ?? { member_id: r.member.id, name: r.member.name, products: [] };
+    m.products.push({ product_id: r.product.id, product_name: r.product.name, status: r.status, payment_status: r.payment_status });
+    byMember.set(r.member.id, m);
+  }
+  const hasExpired = (m: OutOfDateMember) => m.products.some((p) => p.status === 'expired');
+  return [...byMember.values()].sort((a, b) =>
+    Number(hasExpired(b)) - Number(hasExpired(a)) || a.name.localeCompare(b.name) || a.member_id - b.member_id);
 }
