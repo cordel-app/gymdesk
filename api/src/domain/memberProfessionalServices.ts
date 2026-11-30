@@ -5,6 +5,7 @@ import { familyWalletOf, inList } from '../api/family-wallet';
 import { applyAdjustmentsToGrants, netAdjustments, MANUAL_ADJUSTMENT_KIND, MANUAL_ADJUSTMENT_REFERENCE_ID } from './professionalServiceAdjustments';
 import { entitlingAssignmentSql, isCurrentAssignmentSnapshotSql } from './planAssignments';
 import { promotionHolderSql } from '../api/plan-snapshot-lines';
+import { initialSessionAllowanceSql } from './sessionBenefitFrequency';
 
 /**
  * #647 stage 1: "which Professional Services does this Member have sessions
@@ -377,7 +378,8 @@ export async function loadMemberProfessionalServiceGrants(
             umss.id           AS reference_id,
             gc.id             AS product_id,
             gc.name           AS product_name,
-            umss.quantity + COALESCE((SELECT SUM(par.quantity) FROM plan_allowance_renewals par
+            ${initialSessionAllowanceSql('pa.starts_at', 'umss.frequency', 'umss.quantity')}
+              + COALESCE((SELECT SUM(par.quantity) FROM plan_allowance_renewals par
                                       WHERE par.plan_session_snapshot_id = umss.id), 0) AS sessions,
             umm.member_id     AS holder_member_id
      ${planSessionLinesFromSql(IN)}`,

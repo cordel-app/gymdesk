@@ -31,6 +31,7 @@
 // browser's mirror is `apps/admin/src/lib/sessionBenefitFrequency.ts`.
 
 import { advanceBillingDate, BillingDateUnit } from './billingDate';
+import { calendarAnchorOnOrBefore, FOUR_WEEK_GRID_EPOCH } from './calendarSchedule';
 
 /** What a Session Benefit's Frequency may be configured with, in dropdown order. */
 export const SESSION_BENEFIT_FREQUENCIES = ['once', 'week', 'four_weeks', 'month', 'year'] as const;
@@ -215,4 +216,75 @@ export function effectiveSessionFrequency(
 export function effectiveSessionFrequencySql(productFrequencyCol: string, lineFrequencyCol: string): string {
   const decided = Object.keys(PRODUCT_DECIDED_SESSION_FREQUENCY).map((f) => `'${f}'`).join(', ');
   return `CASE WHEN ${productFrequencyCol} IN (${decided}) THEN ${productFrequencyCol} ELSE ${lineFrequencyCol} END`;
+}
+
+// #3687 — a Session Benefit renewing **every 4 weeks** follows the gym's 4-week
+// billing grid (`FOUR_WEEK_GRID_EPOCH`, #2125 M5c), never the Membership Plan's
+// own cadence nor the member's start date: its renewals fall on the grid dates
+// after the start, and a start between two grid dates is granted a prorated
+// first allowance — the share of the 28 days it covers, rounded **up** to a
+// whole session. Every other Frequency keeps the start-date schedule #918 and
+// #1227 gave it.
+//
+// The rule applies to assignments starting on or after
+// `SESSION_GRID_ALIGNMENT_FROM`: an existing contract keeps the schedule it was
+// billed and granted on, so no balance or paid allowance moves retroactively.
+// This is the one place it is decided — the billing engine, the renewal run and
+// the wallet's SQL (`initialSessionAllowanceSql()`) all ask it.
+
+/** The first assignment start date the 4-week grid alignment applies to. */
+export const SESSION_GRID_ALIGNMENT_FROM = '2026-12-01';
+
+const FOUR_WEEK_DAYS = 28;
+
+/** Whether a Session Benefit of `frequency` on an assignment starting `startsAt` follows the 4-week grid. */
+export function alignsToFourWeekGrid(startsAt: string, frequency: SessionBenefitFrequency | null): boolean {
+  return frequency === 'four_weeks' && startsAt.slice(0, 10) >= SESSION_GRID_ALIGNMENT_FROM;
+}
+
+/**
+ * The anchor its renewal schedule is counted from: the grid date on or before
+ * the start for an aligned line (so the first renewal is the next grid date),
+ * else the start date itself.
+ */
+export function sessionRenewalAnchor(startsAt: string, frequency: SessionBenefitFrequency | null): string {
+  const day = startsAt.slice(0, 10);
+  return alignsToFourWeekGrid(day, frequency) ? calendarAnchorOnOrBefore({ interval: 4, unit: 'week' }, day) : day;
+}
+
+/**
+ * The partial first period of an aligned line: the days from the start to the
+ * next grid date out of 28, or `null` when the line is not aligned or starts on
+ * a grid date (a whole period).
+ */
+export function initialSessionStretch(
+  startsAt: string, frequency: SessionBenefitFrequency | null,
+): { days: number; periodDays: number; nextGridDate: string } | null {
+  const day = startsAt.slice(0, 10);
+  const anchor = sessionRenewalAnchor(day, frequency);
+  if (anchor === day) return null;
+  const nextGridDate = advanceBillingDate(anchor, FOUR_WEEK_DAYS, 'day');
+  const days = Math.round((Date.parse(`${nextGridDate}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000);
+  return { days, periodDays: FOUR_WEEK_DAYS, nextGridDate };
+}
+
+/** Sessions granted on the start date: the line's quantity, prorated and rounded up for a partial grid period. */
+export function initialSessionAllowance(
+  quantity: number, startsAt: string, frequency: SessionBenefitFrequency | null,
+): number {
+  const stretch = initialSessionStretch(startsAt, frequency);
+  if (!stretch || !(quantity > 0)) return quantity;
+  return Math.ceil((quantity * stretch.days) / stretch.periodDays);
+}
+
+/**
+ * `initialSessionAllowance()` in SQL, for the wallet's `plan_session` grant.
+ * `startsCol` is a DATE/DATETIME, `frequencyCol` the line's stored Frequency,
+ * `quantityCol` its quantity.
+ */
+export function initialSessionAllowanceSql(startsCol: string, frequencyCol: string, quantityCol: string): string {
+  const offset = `MOD(MOD(DATEDIFF(${startsCol}, '${FOUR_WEEK_GRID_EPOCH}'), ${FOUR_WEEK_DAYS}) + ${FOUR_WEEK_DAYS}, ${FOUR_WEEK_DAYS})`;
+  return `(CASE WHEN ${frequencyCol} = 'four_weeks' AND DATE(${startsCol}) >= '${SESSION_GRID_ALIGNMENT_FROM}' AND ${offset} > 0
+    THEN CEIL(${quantityCol} * (${FOUR_WEEK_DAYS} - ${offset}) / ${FOUR_WEEK_DAYS})
+    ELSE ${quantityCol} END)`;
 }
