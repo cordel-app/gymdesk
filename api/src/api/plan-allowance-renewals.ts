@@ -7,7 +7,7 @@ import { dueRenewals, type RenewalLine } from '../domain/planAllowanceRenewals';
 import { toSessionBenefitFrequency } from '../domain/sessionBenefitFrequency';
 import { finishJobRun, startJobRun } from '../infra/job-run-log';
 import { buildJobMetrics } from '../domain/jobRuns';
-import { confirmPrebookings } from './prebookings';
+import { settlePrebookings } from './prebookings';
 
 /**
  * #1227 stage 2: the nightly renewal of Membership Plan Session Benefit
@@ -94,8 +94,9 @@ planAllowanceRenewalsRouter.post('/run', async (req: Request, res: Response) => 
   try {
     const { rows } = await db.query<{ today: string }>("SELECT DATE_FORMAT(UTC_DATE(), '%Y-%m-%d') AS today");
     const renewals = await runPlanAllowanceRenewals(rows[0].today);
-    // #3648 stage 1: a renewed unit confirms the Pre-booked sessions waiting for it.
-    const result = { ...renewals, prebookings: await confirmPrebookings() };
+    // #3648: a renewed unit confirms the Pre-booked sessions waiting for it; one whose
+    // credit is no longer due is released (stage 2).
+    const result = { ...renewals, prebookings: await settlePrebookings() };
     req.log.info(result, 'plan allowance renewals');
     // #3009: a line is a record; one renewed (at least one new renewal row) is updated, the rest skipped.
     const metrics = buildJobMetrics(result.lines_renewed, result.lines - result.lines_renewed);

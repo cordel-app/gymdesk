@@ -1,7 +1,8 @@
 import { Tx, db } from '../infra/db';
 import { loadRequiredServices } from './activity-eligibility';
 import { loadMemberProfessionalServiceGrants } from '../domain/memberProfessionalServices';
-import { expectsRenewedCredit } from '../domain/prebooking';
+import { expectsRenewedCredit, prebookingStillDue } from '../domain/prebooking';
+import { sendNotification } from '../infra/notifications';
 import { reserveForBooking } from './service-reservation';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
 
@@ -95,4 +96,87 @@ export async function confirmPrebookings(
     if (done) confirmed += 1;
   }
   return { checked: rows.length, confirmed, still_prebooked: rows.length - confirmed };
+}
+
+export interface PrebookingRelease {
+  checked: number;
+  released: number;
+}
+
+/**
+ * #3648 stage 2: release the Pre-booked sessions whose credit is no longer due
+ * (`prebookingStillDue()`: the member no longer holds a renewing source of the
+ * service — the plan ended, was paused after its billing failed terminally, or the
+ * recurring Product line ended). Each is cancelled through `cancelBooking()` with
+ * `releasePrebooking` (re-checked under the row lock, stamps
+ * `prebooking_released_at`, promotes the waiting list), so its place is freed and
+ * nothing is spent — a Pre-booked row holds no reservation. Staff are told through
+ * Home's *Pre-bookings released* task. A plan whose charge is pending or still being
+ * retried keeps its grant, so its pre-bookings are kept.
+ */
+export async function releaseUnduePrebookings(
+  scope: { gymId?: string; memberId?: number } = {},
+): Promise<PrebookingRelease> {
+  const where: string[] = [
+    "ceb.status = 'booked'", 'ceb.prebooked_at IS NOT NULL',
+    "ce.status = 'scheduled'", 'ce.deleted_at IS NULL', 'ce.starts_at > UTC_TIMESTAMP()',
+  ];
+  const params: unknown[] = [];
+  if (scope.gymId) { where.push('ceb.gym_id = ?'); params.push(scope.gymId); }
+  if (scope.memberId != null) { where.push('ceb.member_id = ?'); params.push(scope.memberId); }
+  const { rows } = await db.query(
+    `SELECT ceb.id, ceb.gym_id, ceb.member_id, ceb.calendar_event_id, ceb.professional_service_id,
+            ce.activity_type_id, at.name AS title, ce.starts_at
+       FROM calendar_event_bookings ceb
+       JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
+       JOIN activity_types at ON at.id = ce.activity_type_id
+      WHERE ${where.join(' AND ')}
+      ORDER BY ceb.gym_id, ceb.member_id, ce.starts_at, ceb.id
+      LIMIT ${PREBOOKING_CONFIRMATION_MAX_PER_RUN}`,
+    params,
+  );
+
+  // One wallet read per member.
+  const grantsByMember = new Map<string, Awaited<ReturnType<typeof loadMemberProfessionalServiceGrants>>>();
+  let released = 0;
+  for (const r of rows as any[]) {
+    const key = `${r.gym_id}:${r.member_id}`;
+    if (!grantsByMember.has(key)) {
+      grantsByMember.set(key, await loadMemberProfessionalServiceGrants(r.gym_id, Number(r.member_id)));
+    }
+    const required = await loadRequiredServices(db, r.gym_id, Number(r.activity_type_id), Number(r.calendar_event_id));
+    const serviceId = r.professional_service_id == null ? null : Number(r.professional_service_id);
+    if (prebookingStillDue(grantsByMember.get(key)!, required.map((s) => s.id), serviceId)) continue;
+
+    try {
+      const { cancelBooking } = await import('./bookings');
+      const result = await cancelBooking(r.gym_id, Number(r.id), null, {
+        actor: SYSTEM_ACTOR, spendLateCancel: false, releasePrebooking: true,
+      });
+      released += 1;
+      // The freed place promoted someone off the waiting list: tell them, as the staff removal does.
+      if (result.promotedMemberId) {
+        sendNotification(r.gym_id, Number(result.promotedMemberId), 'promoted_from_waitlist', 'session',
+          Number(r.calendar_event_id), { title: r.title, starts_at: r.starts_at });
+      }
+    } catch (err: any) {
+      // Confirmed or cancelled by someone else in between: nothing to release.
+      if (err?.code === 'not_prebooked' || err?.status === 400 || err?.status === 404) continue;
+      throw err;
+    }
+  }
+  return { checked: rows.length, released };
+}
+
+/**
+ * #3648 stage 2: the one pass both nightly runs make over Pre-booked sessions —
+ * confirm those whose unit is now available first (a one-off unit still books
+ * them), then release those whose credit is no longer due.
+ */
+export async function settlePrebookings(
+  scope: { gymId?: string; memberId?: number } = {},
+): Promise<PrebookingConfirmation & { released: number }> {
+  const confirmation = await confirmPrebookings(scope);
+  const release = await releaseUnduePrebookings(scope);
+  return { ...confirmation, released: release.released, still_prebooked: confirmation.still_prebooked - release.released };
 }

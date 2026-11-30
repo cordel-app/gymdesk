@@ -70,6 +70,13 @@ export interface AccessHook {
       calendarEventId?: number;
       /** #1985: the service the member picked (in) and the one the gate settled on (out). */
       serviceChoice?: { requested?: number | null; resolved?: number | null };
+      /**
+       * #3648 stage 2: a staff recurring-slot booking that may be Pre-booked. The
+       * service gate lets a member with no balance through when they hold a
+       * renewing source of a required service; the booking then finds no unit and
+       * is kept as Pre-booked.
+       */
+      prebook?: boolean;
     },
   ): Promise<void>;
 }
@@ -150,7 +157,7 @@ export async function bookMemberOnSession(
     const serviceChoice: { requested?: number | null; resolved?: number | null } | undefined =
       professionalServiceId === undefined ? undefined : { requested: professionalServiceId };
     for (const hook of accessHooks) {
-      await hook(tx, gymId, memberId, session[0].activity_type_id, session[0].center_id, { overrideAccess, calendarEventId: Number(session[0].id), serviceChoice });
+      await hook(tx, gymId, memberId, session[0].activity_type_id, session[0].center_id, { overrideAccess, calendarEventId: Number(session[0].id), serviceChoice, prebook: prebookWhenNoBalance });
     }
     let chosenServiceId = serviceChoice?.resolved ?? null;
     // #1986: a staff override skips the gate, so settle the service here; the
@@ -256,11 +263,19 @@ export async function cancelBooking(
   gymId: string,
   bookingId: number,
   _actorMembershipId?: number | null,
-  opts: { actor?: string | null; spendLateCancel?: boolean; returnService?: boolean } = {},
+  opts: {
+    actor?: string | null; spendLateCancel?: boolean; returnService?: boolean;
+    /**
+     * #3648 stage 2: the system releasing a Pre-booked session whose credit is no
+     * longer due. Refused (`409 not_prebooked`) unless the row is still a
+     * Pre-booked one under the lock, and stamps `prebooking_released_at`.
+     */
+    releasePrebooking?: boolean;
+  } = {},
 ) {
   return db.transaction(async (tx) => {
     const { rows: bookingRows } = await tx.query(
-      `SELECT ceb.id, ceb.member_id, ceb.calendar_event_id, ceb.status, ceb.user_class_package_id, ceb.professional_service_id,
+      `SELECT ceb.id, ceb.member_id, ceb.calendar_event_id, ceb.status, ceb.user_class_package_id, ceb.professional_service_id, ceb.prebooked_at,
               ce.starts_at AS session_starts_at,
               TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), ce.starts_at) AS seconds_until_start
        FROM calendar_event_bookings ceb
@@ -271,9 +286,13 @@ export async function cancelBooking(
     if (bookingRows.length === 0) throw Object.assign(new Error('Booking not found'), { status: 404 });
     const b = bookingRows[0];
     if (b.status === 'cancelled') throw Object.assign(new Error('Already cancelled'), { status: 400 });
+    if (opts.releasePrebooking && (b.status !== 'booked' || b.prebooked_at == null)) {
+      throw Object.assign(new Error('The booking is not Pre-booked any more'), { status: 409, code: 'not_prebooked' });
+    }
 
     await tx.query(
-      "UPDATE calendar_event_bookings SET status='cancelled', cancelled_at=UTC_TIMESTAMP(), modified_at=UTC_TIMESTAMP(), modified_by=? WHERE id = ?",
+      `UPDATE calendar_event_bookings SET status='cancelled', cancelled_at=UTC_TIMESTAMP(), modified_at=UTC_TIMESTAMP(), modified_by=?${
+        opts.releasePrebooking ? ', prebooking_released_at=UTC_TIMESTAMP()' : ''} WHERE id = ?`,
       [opts.actor ?? null, bookingId],
     );
 

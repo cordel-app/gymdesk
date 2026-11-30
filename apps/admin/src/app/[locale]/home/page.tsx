@@ -41,6 +41,7 @@ const TASK_ICON: Record<HomeTaskKey, ReactNode> = {
   welcome_new_members: <UserPlusIcon size={16} />,
   access_to_review: <UsersIcon size={16} />,
   services_not_scheduled: <CalendarClockIcon size={16} />,
+  prebookings_released: <CalendarClockIcon size={16} />,
   events_with_waitlist: <CalendarClockIcon size={16} />,
   payments_with_issues: <CreditCardIcon size={16} />,
 };
@@ -58,6 +59,7 @@ const TASK_TONE: Record<HomeTaskKey, HomeTone> = {
   welcome_new_members: 'growth',
   access_to_review: 'members',
   services_not_scheduled: 'members',
+  prebookings_released: 'members',
   events_with_waitlist: 'classes',
   payments_with_issues: 'payments',
 };

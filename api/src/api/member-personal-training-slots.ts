@@ -4,9 +4,10 @@ import { db, Tx } from '../infra/db';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
-import { loadPlanSessionAllowanceLines, resolveMemberProfessionalServices } from '../domain/memberProfessionalServices';
+import { type MemberProfessionalService, loadMemberProfessionalServiceGrants, loadPlanSessionAllowanceLines, resolveMemberProfessionalServices } from '../domain/memberProfessionalServices';
+import { expectsRenewedCredit, renewingServices } from '../domain/prebooking';
 import { weeklyAllowanceByService } from '../domain/weeklySlotAllowance';
-import { isActivityTypeEligibleForMember } from './activity-eligibility';
+import { resolveActivityTypeEligibility } from './activity-eligibility';
 import { bookMemberOnSession } from './bookings';
 import { ownerFamilyMemberIds } from './owner-family';
 import {
@@ -168,7 +169,18 @@ export async function loadProjection(gymId: string, memberId: number, selections
   const from = DateTime.utc().setZone(timezone);
   const to = from.plus({ months: WINDOW_MONTHS });
 
-  const services = await resolveMemberProfessionalServices(gymId, memberId);
+  const balances = await resolveMemberProfessionalServices(gymId, memberId);
+  // #3648 stage 2: a service the member holds a renewing source of (a plan Session
+  // Benefit, a recurring Product line) is offered even at a zero balance, because a
+  // slot booked on it is Pre-booked until the renewed unit arrives. It is listed
+  // with the balance it really has (0).
+  const grants = await loadMemberProfessionalServiceGrants(gymId, memberId);
+  const services = [
+    ...balances,
+    ...renewingServices(grants)
+      .filter((r) => !balances.some((b) => b.professional_service_id === r.professional_service_id))
+      .map((r) => ({ professional_service_id: r.professional_service_id, name: r.name, sessions: 0, sources: [] as MemberProfessionalService['sources'] })),
+  ];
   const occurrences = await loadCandidateOccurrences(
     gymId,
     memberId,
@@ -182,10 +194,14 @@ export async function loadProjection(gymId: string, memberId: number, selections
   // loaded once above — the same rule `bookMemberOnSession` applies, asked
   // through the same function rather than re-implemented.
   const eligibility = await Promise.all(
-    occurrences.map((o) => isActivityTypeEligibleForMember(db, gymId, memberId, o.activity_type_id, {
-      calendarEventId: o.calendar_event_id,
-      memberServices: services,
-    })),
+    occurrences.map(async (o) => {
+      const decision = await resolveActivityTypeEligibility(db, gymId, memberId, o.activity_type_id, {
+        calendarEventId: o.calendar_event_id,
+        memberServices: balances,
+      });
+      // #3648 stage 2: the gate's own Pre-booked exception, asked of the same grants.
+      return decision.eligible || expectsRenewedCredit(grants, decision.required.map((r) => r.id));
+    }),
   );
   const eligibleEventIds = new Set(occurrences.filter((_, i) => eligibility[i]).map((o) => o.calendar_event_id));
 
