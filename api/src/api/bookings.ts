@@ -36,6 +36,9 @@ const SELECT = `
   SELECT ceb.*,
          ceb.calendar_event_id AS class_session_id,
          ceb.booked_at AS booked_on,
+         -- #3648 stage 1: Booked vs Pre-booked (\`domain/prebooking.ts\` states the rule).
+         CASE WHEN ceb.status <> 'booked' THEN NULL
+              WHEN ceb.prebooked_at IS NULL THEN 'booked' ELSE 'pre_booked' END AS entitlement_state,
          m.name AS member_name, m.email AS member_email,
          ce.starts_at AS session_starts_at, ce.ends_at AS session_ends_at,
          ce.status AS session_status,
@@ -123,6 +126,12 @@ export async function bookMemberOnSession(
   professionalServiceId?: number | null,
   /** #2605: a Duo partner's row holds no reservation of its own (one unit per group, the booker's). */
   reserveService = true,
+  /**
+   * #3648 stage 1: a staff recurring-slot booking. When no unit is available but the
+   * member holds a renewing source of the service, the row is kept as Pre-booked
+   * (`prebooked_at`, no reservation) instead of being refused.
+   */
+  prebookWhenNoBalance = false,
 ) {
   const run = async (tx: Tx) => {
     const { rows: session } = await tx.query(
@@ -211,11 +220,17 @@ export async function bookMemberOnSession(
           chosenServiceId, actor,
         );
         if (outcome === 'no_available' && !overrideAccess && !force) {
+          if (prebookWhenNoBalance) {
+            const { markPrebookedIfExpected } = await import('./prebookings');
+            if (await markPrebookedIfExpected(tx, gymId, memberId, insertId, Number(session[0].id), Number(session[0].activity_type_id), chosenServiceId)) {
+              return { id: insertId, status: 'booked', waitlist_position: null, over_capacity: false, prebooked: true };
+            }
+          }
           throw Object.assign(new Error('No Professional Service sessions are available: all of them are already booked'),
             { status: 409, code: 'no_available_balance' });
         }
       }
-      return { id: insertId, status: 'booked', waitlist_position: null, over_capacity: force && overCapacity };
+      return { id: insertId, status: 'booked', waitlist_position: null, over_capacity: force && overCapacity, prebooked: false };
     }
 
     if (!waitlistOpen) {
