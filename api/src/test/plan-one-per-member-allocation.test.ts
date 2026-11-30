@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
 import {
-  TEST_AUTH_HEADER, activateAssignment, cleanupTestGyms, createTestGym, createTestMembership, request,
+  TEST_AUTH_HEADER, activateAssignment, cleanupTestGyms, createTestGym, createTestMembership, insertTestPurchase, request,
 } from './helpers';
 
 let gymId: string;
@@ -93,6 +93,14 @@ async function activeLines(section: Section, owner: number, productId: number) {
   return shape(rows.map((r: any) => ({ ...r, product_id: productId })), productId);
 }
 
+/** A one-time purchase of `productId` the member already holds (#2607's ownership rule). */
+async function bought(memberId: number, productId: number): Promise<void> {
+  await insertTestPurchase(
+    `INSERT INTO member_products_oneoff_snapshot
+       (gym_id, member_id, product_id, status, product_name, product_type, billing_frequency, amount, currency, created_by)
+     VALUES (?, ?, ?, 'active', 'Owned OPM', 'merchandise', 'once', 20, 'EUR', 'test')`, [gymId, memberId, productId]);
+}
+
 const sorted = (xs: { member: number | null; quantity: number }[]) => [...xs].sort((a, b) => (a.member ?? 0) - (b.member ?? 0));
 
 beforeAll(async () => {
@@ -115,7 +123,8 @@ describe('One per Member allocation on an assignment (#3629 stage 2)', () => {
       // A quantity stored before the rule (3) is not what the assignment holds.
       const planId = await plan(section, [[opm, 3, 0], [ordinary, 3, 0]]);
       const { umId, owner, partner } = await draft(planId);
-      expect(shape(await sectionLines(section, umId), opm)).toEqual([{ member: null, quantity: 2 }]);
+      // #3629 stage 3: held per member from the Draft on, so each unit can be priced on its own.
+      expect(shape(await sectionLines(section, umId), opm)).toEqual(sorted([{ member: owner, quantity: 1 }, { member: partner, quantity: 1 }]));
       expect(shape(await sectionLines(section, umId), ordinary)).toEqual([{ member: null, quantity: 3 }]);
       await activateAssignment(gymId, umId);
       expect(await activeLines(section, owner, opm)).toEqual(sorted([{ member: owner, quantity: 1 }, { member: partner, quantity: 1 }]));
@@ -127,7 +136,7 @@ describe('One per Member allocation on an assignment (#3629 stage 2)', () => {
     const opm = await product(section, 'individual', true);
     const planId = await plan(section, [[opm, 2, 0]]);
     const { umId, owner } = await draft(planId, { solo: true });
-    expect(shape(await sectionLines(section, umId), opm)).toEqual([{ member: null, quantity: 1 }]);
+    expect(shape(await sectionLines(section, umId), opm)).toEqual([{ member: owner, quantity: 1 }]);
     await activateAssignment(gymId, umId);
     expect(await activeLines(section, owner, opm)).toEqual([{ member: owner, quantity: 1 }]);
   });
@@ -195,5 +204,67 @@ describe('One per Member allocation on an assignment (#3629 stage 2)', () => {
     const planId = await plan(section, [[opm, 1, 0]]);
     const { umId } = await draft(planId);
     expect((await as(request.get(`/user-memberships/${umId}/${section.path}`), otherGymId)).status).toBe(404);
+  });
+});
+
+describe('Already-owned One per Member Products on an assignment (#3629 stage 3)', () => {
+  for (const section of SECTIONS) {
+    it(`${section.path}: the member who already holds it keeps a line at 0, the other is charged`, async () => {
+      const opm = await product(section, 'individual', true);
+      const planId = await plan(section, [[opm, 1, 0]]);
+      const owner = await member(`Owner ${uniq()}`);
+      const partner = await member(`Partner ${uniq()}`);
+      await as(request.post(`/members/${owner}/family`)).send({});
+      expect((await as(request.post(`/members/${owner}/family/members`)).send({ member_id: partner })).status).toBeLessThan(300);
+      // The partner already bought it; the owner did not.
+      await bought(partner, opm);
+      const res = await as(request.post('/user-memberships')).send({ member_id: owner, membership_plan_id: planId, starts_at: today() });
+      expect(res.status).toBe(201);
+      const umId = Number(res.body.id);
+      expect((await as(request.post(`/user-memberships/${umId}/members`)).send({ member_id: partner })).status).toBe(201);
+
+      const ls = (await sectionLines(section, umId)).filter((l) => Number(l.product_id) === opm);
+      const byMember = new Map(ls.map((l) => [Number(l.assigned_member_id), l]));
+      expect(ls).toHaveLength(2);
+      expect(byMember.get(partner).already_owned).toBe(true);
+      expect(Number(byMember.get(partner).quantity)).toBe(1);
+      expect(Number(byMember.get(partner).final_line_price_incl_tax)).toBe(0);
+      expect(byMember.get(owner).already_owned).toBe(false);
+      expect(Number(byMember.get(owner).final_line_price_incl_tax)).toBeGreaterThan(0);
+
+      // The forecast bills the owner's unit and the partner's at 0, each one line of 1.
+      const sim = await as(request.get(`/user-memberships/${umId}/billing-event-simulation`));
+      expect(sim.status).toBe(200);
+      const first = (sim.body.dates ?? []).find((g: any) => g.lines.some((l: any) => Number(l.product_id) === opm));
+      expect(first).toBeTruthy();
+      const lines = first.lines.filter((l: any) => Number(l.product_id) === opm);
+      expect(lines.map((l: any) => Number(l.quantity))).toEqual([1, 1]);
+      const charges = lines.map((l: any) => Number(l.actual_charge)).sort((a: number, b: number) => a - b);
+      expect(charges[0]).toBe(0);
+      expect(charges[1]).toBeGreaterThan(0);
+      const owned = lines.find((l: any) => Number(l.actual_charge) === 0);
+      expect(owned.benefits.some((b: any) => b.code === 'already_owned')).toBe(true);
+
+      // Committed, the flag stays on the snapshot.
+      await activateAssignment(gymId, umId);
+      const { rows } = await db.query<any>(
+        `SELECT l.assigned_member_id, l.already_owned FROM ${section.snap} l
+           JOIN product_set_plan_snapshots psj ON psj.plan_snapshot_id = l.plan_snapshot_id AND psj.entitlement_only = 0
+           JOIN product_sets ps ON ps.id = psj.product_set_id
+          WHERE ps.owner_member_id = ? AND ps.status = 'active' AND l.product_id = ? ORDER BY l.assigned_member_id`,
+        [owner, opm]);
+      expect(rows.map((r: any) => [Number(r.assigned_member_id), Number(r.already_owned)]))
+        .toEqual([[owner, 0], [partner, 1]].sort((a, b) => a[0] - b[0]));
+    });
+  }
+
+  it('a Shared One per Member Product is never marked owned', async () => {
+    const section = SECTIONS[1];
+    const shared = await product(section, 'shared', true);
+    const planId = await plan(section, [[shared, 1, 0]]);
+    const { umId } = await draft(planId);
+    const ls = (await sectionLines(section, umId)).filter((l) => Number(l.product_id) === shared);
+    expect(ls).toHaveLength(1);
+    expect(ls[0].already_owned).toBe(false);
   });
 });

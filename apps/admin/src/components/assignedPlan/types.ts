@@ -34,6 +34,8 @@ export interface AssignedPlanSnapshotBenefit {
   unit_assignees?: { member_id: number; name: string }[] | null;
   /** #2657 stage 3 — the member this line is for when the Product is held per member. */
   assigned_member_id?: number | null;
+  /** #3629 stage 3 — that member already held this One per Member Product: the line is 0. */
+  already_owned?: boolean;
   product_id: number;
   quantity: number;
   item_name: string;
