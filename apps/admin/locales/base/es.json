@@ -2349,7 +2349,8 @@
     "assign_beneficiaries_label": "Beneficiarios ({limit})",
     "assign_beneficiaries_hint": "Elige a quién cubre el plan entre la familia del miembro. El titular de la familia paga y no tiene por qué ser beneficiario.",
     "assign_family_loading": "Cargando familia…",
-    "assign_not_enough_family": "La familia no tiene suficientes miembros para asignar este plan: requiere {count}."
+    "assign_not_enough_family": "La familia no tiene suficientes miembros para asignar este plan: requiere {count}.",
+    "one_per_member_quantity": "1 por miembro"
   },
   "prices": {
     "title": "Precios",

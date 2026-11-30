@@ -2363,7 +2363,8 @@
     "assign_beneficiaries_label": "Beneficiaries ({limit})",
     "assign_beneficiaries_hint": "Choose who the plan covers from the member's family. The family owner pays and does not have to be a beneficiary.",
     "assign_family_loading": "Loading family…",
-    "assign_not_enough_family": "The family does not have enough members to assign this plan: it requires {count}."
+    "assign_not_enough_family": "The family does not have enough members to assign this plan: it requires {count}.",
+    "one_per_member_quantity": "1 per member"
   },
   "prices": {
     "title": "Prices",
