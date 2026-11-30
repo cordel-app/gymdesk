@@ -1,0 +1,199 @@
+// #3629 stage 2 — on an assignment, a Plan line whose Product is One per Member holds one
+// unit per covered member: an Individual Product is one line of quantity 1 per beneficiary
+// (the owner when nobody else is covered), kept in step when beneficiaries are added or
+// removed, a Shared one stays a single line of 1, and the line's other agreed facts are
+// untouched. Integration: the real routers against MySQL.
+
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { db } from '../infra/db';
+import {
+  TEST_AUTH_HEADER, activateAssignment, cleanupTestGyms, createTestGym, createTestMembership, request,
+} from './helpers';
+
+let gymId: string;
+let otherGymId: string;
+let seq = 0;
+const uniq = () => `${Date.now()}-${(seq += 1)}-${Math.random().toString(36).slice(2, 6)}`;
+const today = () => new Date().toISOString().slice(0, 10);
+const as = (r: any, gym = gymId) => r.set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gym);
+
+const SECTIONS = [
+  { path: 'session-benefits', plan: 'membership_plan_session', snap: 'plan_session_snapshots', type: 'sessions', frequency: 'once' },
+  { path: 'oneoff-benefits', plan: 'membership_plan_oneoff', snap: 'plan_oneoff_snapshots', type: 'merchandise', frequency: 'once' },
+  { path: 'periodical-benefits', plan: 'membership_plan_periodical', snap: 'plan_periodical_snapshots', type: 'service', frequency: 'month' },
+] as const;
+type Section = (typeof SECTIONS)[number];
+
+async function member(name: string): Promise<number> {
+  const { insertId } = await db.query('INSERT INTO members (gym_id, name, email) VALUES (?, ?, ?)',
+    [gymId, name, `opma-${uniq()}@test.com`]);
+  return Number(insertId);
+}
+
+async function product(section: Section, sharing: 'individual' | 'shared', onePerMember: boolean): Promise<number> {
+  const { insertId } = await db.query(
+    `INSERT INTO products (gym_id, name, type, amount, currency, billing_frequency, status, enrollment_status,
+                           is_system, sharing_type, one_per_member, created_by)
+     VALUES (?, ?, ?, 20, 'EUR', ?, 'active', 'public', 0, ?, ?, 'test')`,
+    [gymId, `OPM ${section.type} ${uniq()}`, section.type, section.frequency, sharing, onePerMember ? 1 : 0]);
+  return Number(insertId);
+}
+
+/** A family plan carrying `lines` (product id, stored quantity, Plan-level Mandatory flag). */
+async function plan(section: Section, lines: [number, number, number][]): Promise<number> {
+  const { insertId } = await db.query(
+    `INSERT INTO membership_plans (gym_id, name, lifecycle_status, enrollment_status, member_limit)
+     VALUES (?, ?, 'active', 'public', 'family')`, [gymId, `OPM plan ${uniq()}`]);
+  const planId = Number(insertId);
+  await db.query(
+    `INSERT INTO membership_plan_prices (gym_id, membership_plan_id, price, valid_from, status)
+     VALUES (?, ?, 50, '2020-01-01', 'active')`, [gymId, planId]);
+  await db.query(
+    `INSERT INTO billing_policies (gym_id, membership_plan_id, recurring_billing_interval, recurring_billing_unit)
+     VALUES (?, ?, 1, 'month')`, [gymId, planId]);
+  for (const [productId, quantity, mandatory] of lines) {
+    await db.query(
+      `INSERT INTO ${section.plan} (gym_id, membership_plan_id, product_id, quantity, mandatory) VALUES (?, ?, ?, ?, ?)`,
+      [gymId, planId, productId, quantity, mandatory]);
+  }
+  return planId;
+}
+
+/** An owner with a family partner and a Draft of `planId`, the partner covered unless `solo`. */
+async function draft(planId: number, opts: { solo?: boolean } = {}): Promise<{ umId: number; owner: number; partner: number }> {
+  const owner = await member(`Owner ${uniq()}`);
+  const partner = await member(`Partner ${uniq()}`);
+  await as(request.post(`/members/${owner}/family`)).send({});
+  expect((await as(request.post(`/members/${owner}/family/members`)).send({ member_id: partner })).status).toBeLessThan(300);
+  const res = await as(request.post('/user-memberships')).send({ member_id: owner, membership_plan_id: planId, starts_at: today() });
+  expect(res.status).toBe(201);
+  const umId = Number(res.body.id);
+  if (!opts.solo) expect((await as(request.post(`/user-memberships/${umId}/members`)).send({ member_id: partner })).status).toBe(201);
+  return { umId, owner, partner };
+}
+
+async function sectionLines(section: Section, umId: number): Promise<any[]> {
+  const res = await as(request.get(`/user-memberships/${umId}/${section.path}`));
+  expect(res.status).toBe(200);
+  return res.body;
+}
+
+const shape = (ls: any[], productId: number) => ls
+  .filter((l) => Number(l.product_id) === productId)
+  .map((l) => ({ member: l.assigned_member_id == null ? null : Number(l.assigned_member_id), quantity: Number(l.quantity) }))
+  .sort((a, b) => (a.member ?? 0) - (b.member ?? 0));
+
+/** The lines of `productId` on the owner's Active Product Set. */
+async function activeLines(section: Section, owner: number, productId: number) {
+  const { rows } = await db.query<any>(
+    `SELECT l.assigned_member_id, l.quantity FROM ${section.snap} l
+       JOIN product_set_plan_snapshots psj ON psj.plan_snapshot_id = l.plan_snapshot_id AND psj.entitlement_only = 0
+       JOIN product_sets ps ON ps.id = psj.product_set_id
+      WHERE ps.owner_member_id = ? AND ps.status = 'active' AND l.product_id = ?`, [owner, productId]);
+  return shape(rows.map((r: any) => ({ ...r, product_id: productId })), productId);
+}
+
+const sorted = (xs: { member: number | null; quantity: number }[]) => [...xs].sort((a, b) => (a.member ?? 0) - (b.member ?? 0));
+
+beforeAll(async () => {
+  gymId = await createTestGym('One per Member allocation gym');
+  otherGymId = await createTestGym('One per Member allocation other gym');
+  await createTestMembership(gymId, 'admin');
+  await createTestMembership(otherGymId, 'admin');
+});
+
+afterAll(async () => {
+  await cleanupTestGyms();
+  await db.end();
+});
+
+describe('One per Member allocation on an assignment (#3629 stage 2)', () => {
+  for (const section of SECTIONS) {
+    it(`${section.path}: one unit per covered member, one line each once committed`, async () => {
+      const opm = await product(section, 'individual', true);
+      const ordinary = await product(section, 'individual', false);
+      // A quantity stored before the rule (3) is not what the assignment holds.
+      const planId = await plan(section, [[opm, 3, 0], [ordinary, 3, 0]]);
+      const { umId, owner, partner } = await draft(planId);
+      expect(shape(await sectionLines(section, umId), opm)).toEqual([{ member: null, quantity: 2 }]);
+      expect(shape(await sectionLines(section, umId), ordinary)).toEqual([{ member: null, quantity: 3 }]);
+      await activateAssignment(gymId, umId);
+      expect(await activeLines(section, owner, opm)).toEqual(sorted([{ member: owner, quantity: 1 }, { member: partner, quantity: 1 }]));
+    });
+  }
+
+  it('gives an owner-only plan one unit', async () => {
+    const section = SECTIONS[2];
+    const opm = await product(section, 'individual', true);
+    const planId = await plan(section, [[opm, 2, 0]]);
+    const { umId, owner } = await draft(planId, { solo: true });
+    expect(shape(await sectionLines(section, umId), opm)).toEqual([{ member: null, quantity: 1 }]);
+    await activateAssignment(gymId, umId);
+    expect(await activeLines(section, owner, opm)).toEqual([{ member: owner, quantity: 1 }]);
+  });
+
+  it('adds and removes member lines as beneficiaries change, without duplicates', async () => {
+    const section = SECTIONS[2];
+    const opm = await product(section, 'individual', true);
+    const planId = await plan(section, [[opm, 1, 0]]);
+    const { umId, owner, partner } = await draft(planId, { solo: true });
+    await activateAssignment(gymId, umId);
+    expect(await activeLines(section, owner, opm)).toEqual([{ member: owner, quantity: 1 }]);
+
+    expect((await as(request.post(`/user-memberships/${umId}/members`)).send({ member_id: partner })).status).toBe(201);
+    expect(await activeLines(section, owner, opm)).toEqual(sorted([{ member: owner, quantity: 1 }, { member: partner, quantity: 1 }]));
+    // Adding the same member again changes nothing.
+    await as(request.post(`/user-memberships/${umId}/members`)).send({ member_id: partner });
+    expect(await activeLines(section, owner, opm)).toEqual(sorted([{ member: owner, quantity: 1 }, { member: partner, quantity: 1 }]));
+
+    expect((await as(request.delete(`/user-memberships/${umId}/members/${partner}`))).status).toBeLessThan(300);
+    expect(await activeLines(section, owner, opm)).toEqual([{ member: owner, quantity: 1 }]);
+  });
+
+  it('keeps a Shared One per Member Product one line of 1, whatever the members covered', async () => {
+    const section = SECTIONS[2];
+    const shared = await product(section, 'shared', true);
+    const planId = await plan(section, [[shared, 2, 0]]);
+    const { umId, owner } = await draft(planId);
+    expect(shape(await sectionLines(section, umId), shared)).toEqual([{ member: null, quantity: 1 }]);
+    await activateAssignment(gymId, umId);
+    expect(await activeLines(section, owner, shared)).toEqual([{ member: null, quantity: 1 }]);
+  });
+
+  it('normalises a staff quantity to one per member and keeps the line\'s other facts', async () => {
+    const section = SECTIONS[2];
+    const opm = await product(section, 'individual', true);
+    const planId = await plan(section, [[opm, 1, 0]]);
+    const { umId, owner, partner } = await draft(planId);
+    const res = await as(request.put(`/user-memberships/${umId}/${section.path}`)).send({ items: [
+      { product_id: opm, assigned_member_id: owner, quantity: 5, action: 'waive' },
+      { product_id: opm, assigned_member_id: partner, quantity: 4 },
+    ] });
+    expect(res.status).toBeLessThan(300);
+    const ls = (await sectionLines(section, umId)).filter((l) => Number(l.product_id) === opm);
+    expect(shape(ls, opm)).toEqual(sorted([{ member: owner, quantity: 1 }, { member: partner, quantity: 1 }]));
+    expect(ls.find((l) => Number(l.assigned_member_id) === owner).action).toBe('waive');
+  });
+
+  it('refuses dropping one member\'s line but lets an Optional Product leave the plan', async () => {
+    const section = SECTIONS[2];
+    const opm = await product(section, 'individual', true);
+    const planId = await plan(section, [[opm, 1, 0]]);
+    const { umId, owner } = await draft(planId);
+    const partial = await as(request.put(`/user-memberships/${umId}/${section.path}`)).send({ items: [
+      { product_id: opm, assigned_member_id: owner, quantity: 1 },
+    ] });
+    expect(partial.status).toBe(409);
+    const whole = await as(request.put(`/user-memberships/${umId}/${section.path}`)).send({ items: [] });
+    expect(whole.status).toBeLessThan(300);
+    expect(shape(await sectionLines(section, umId), opm)).toEqual([]);
+  });
+
+  it('is invisible to another gym', async () => {
+    const section = SECTIONS[2];
+    const opm = await product(section, 'individual', true);
+    const planId = await plan(section, [[opm, 1, 0]]);
+    const { umId } = await draft(planId);
+    expect((await as(request.get(`/user-memberships/${umId}/${section.path}`), otherGymId)).status).toBe(404);
+  });
+});
