@@ -993,7 +993,8 @@ export function ProductBenefitView({
           : <span title={nameTitle} style={truncatedLineSt}>{name}</span>;
       }
       case 'member':
-        // #2657 stage 2: a Shared Product belongs to the whole plan, so its cell is empty.
+        // #2657 stage 2: a Shared Product belongs to the whole plan; since #3642 its row
+        // arrives reading *Family* (`toAllocationRows()`), the per-family fee row's word.
         // #3629 stage 3: a member who already held this One per Member Product reads
         // *Already owned* directly below their name (their line is kept, at 0).
         if (row.already_owned && row.member_name) {

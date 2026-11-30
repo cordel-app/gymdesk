@@ -32,6 +32,8 @@ export interface AssignedPlanSnapshotBenefit {
    * server resolved it; `null` for a shared Product. Absent from an older response.
    */
   unit_assignees?: { member_id: number; name: string }[] | null;
+  /** #3642 — the Product's sharing type (`shared` reads *Family*); absent from an older response. */
+  sharing_type?: string | null;
   /** #2657 stage 3 — the member this line is for when the Product is held per member. */
   assigned_member_id?: number | null;
   /** #3629 stage 3 — that member already held this One per Member Product: the line is 0. */
