@@ -145,14 +145,13 @@ describe('Membership Plans: every subsection action is beside its title (#963)',
     expect(plansSrc).not.toMatch(/justifyContent: 'flex-end', margin: '6px 0 10px'/);
   });
 
-  it('keeps the card\'s own main form pair at the end of the form', () => {
+  it('keeps the card\'s own main form pair at the end of the editor', () => {
     // GENERAL is the card's form, not a subsection with a contextual action, so
-    // its Save/Cancel stays under the fields it commits — the app's form
-    // convention, and the one pair per card. #1028: that row is the shared
-    // left-aligned `inlineActionsRowStyle` rather than a `flex-end` of the
-    // page's own, but it is still the last thing in the form.
+    // it has the one card-level Save/Cancel pair. #3649: that pair closes the
+    // whole editor, after every section, on the left-aligned
+    // `formActionsRowStyle` (#1028), rather than sitting under GENERAL.
     expect(plansSrc).toMatch(
-      /\.\.\.inlineActionsRowStyle, marginTop: 12 \}\}>\s*<button onClick=\{cancelEdit\}[\s\S]*?handleInlineSave\(plan\)/,
+      /<div style=\{formActionsRowStyle\}>\s*<button onClick=\{cancelEdit\}[\s\S]*?handleInlineSave\(plan\)/,
     );
   });
 
