@@ -116,7 +116,7 @@ describe('Billing Events payment actions (#640)', () => {
   it('shows Member, Payment method and Attempts in the header from the API fields', () => {
     expect(pageSrc).toContain('row.payment_method_name');
     expect(pageSrc).toContain('row.attempt_count');
-    expect(pageSrc).toContain("t('billing_events_page.header_attempts')");
+    expect(pageSrc).toContain("header('attempts', 'billing_events_page.header_attempts'");
   });
 
   it('records a refund only from the modal\'s Accept', () => {

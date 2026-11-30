@@ -17,6 +17,7 @@ import { parseQuery, z } from '../infra/validate';
 import { recordAudit } from '../infra/audit';
 import { insertAndFetch } from '../infra/db-helpers';
 import { sourceForRole } from './billing-events';
+import { BILLING_EVENT_SORT_KEYS, DEFAULT_BILLING_EVENT_SORT, billingEventComparator } from '../domain/billingEventListSort';
 import { auditActorField, resolveRequestActor } from '../domain/auditActor';
 import { applyPromotionToMembership } from './membership-promotions';
 import { billingInvoicesRouter } from './billing-invoices';
@@ -410,6 +411,8 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
     amount_max: z.coerce.number().finite().optional(),
     // #779: `asc` turns the failed filter into a work queue, oldest first.
     order: z.enum(['asc', 'desc']).default('desc'),
+    // #3638: the column the list is sorted by (`order` is its direction).
+    sort: z.enum(BILLING_EVENT_SORT_KEYS).default(DEFAULT_BILLING_EVENT_SORT),
     limit: z.coerce.number().int().min(1).max(MAX_LIMIT).default(DEFAULT_LIMIT),
     offset: z.coerce.number().int().min(0).default(0),
   }));
@@ -662,12 +665,9 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
     // obligations are persisted (`is_scheduled = 1`) and listed above.
     const future: BillingEventRow[] = [];
 
-    // Sort by billing_date (DESC unless `order=asc`)
-    const dir = q.order === 'asc' ? -1 : 1;
-    const merged = [...past, ...future].sort((a, b) => {
-      if (b.billing_date !== a.billing_date) return (b.billing_date < a.billing_date ? -1 : 1) * dir;
-      return ((b.id ?? 0) - (a.id ?? 0)) * dir;
-    });
+    // #3638: sorted by the requested column (billing date unless one was
+    // clicked), DESC unless `order=asc`, before the status filter and the page.
+    const merged = [...past, ...future].sort(billingEventComparator(q.sort, q.order));
     const all = q.status?.length ? merged.filter((r) => q.status!.includes(r.status as any)) : merged;
 
     const total = all.length;
