@@ -157,6 +157,8 @@ export interface InitialPaymentLike {
     } | null;
     /** #3165 stage 2 — the partial first period the line was prorated to, by its own billing calendar. */
     proration?: { days: number; period_days: number } | null;
+    /** #3645 — a renewing Session Benefit's quantity summed over its renewals in the billing cycle. */
+    session_allowance?: SessionAllowanceLike | null;
     /** #3270 — the line's persisted source (#3254): `plan`, `product`, or `null` where none applies. */
     source?: 'plan' | 'product' | null;
     /** #3284 — every treatment that explains the amount, classified by the server, in order applied. */
@@ -377,6 +379,38 @@ export function basePriceFormula(
 ): string {
   const head = `${b.quantity} × ${money(b.unit_price)}`;
   return b.days != null && b.period_days != null ? `${head} × ${b.days}/${b.period_days}` : head;
+}
+
+/** #3645 — the server's breakdown of a Session Benefit quantity summed over its renewals. */
+export interface SessionAllowanceLike {
+  per_renewal: number;
+  renewals: number;
+  frequency: string;
+  cadence: { interval: number; unit: string };
+}
+
+const ALLOWANCE_FREQUENCIES = ['week', 'four_weeks', 'month', 'year'];
+const ALLOWANCE_PERIODS: Record<string, string> = { '1_month': 'month', '4_week': 'four_weeks', '1_week': 'week', '1_year': 'year' };
+
+/**
+ * #3645 — the note under a Session Benefit line whose quantity sums several renewals ("5 sessions =
+ * 1 per week across this monthly billing period"): the locale keys and values, read from the
+ * server's own breakdown and the line's quantity. `null` when there is no breakdown, the quantity
+ * no longer matches it, or the Frequency or the billing cadence has no wording.
+ */
+export function sessionAllowanceNote(
+  l: Pick<InitialPaymentLike['lines'][number], 'quantity' | 'session_allowance'>,
+): { frequencyKey: string; periodKey: string; quantity: number; perRenewal: number } | null {
+  const a = l.session_allowance;
+  if (!a || !(a.renewals > 1) || a.per_renewal * a.renewals !== l.quantity) return null;
+  const period = ALLOWANCE_PERIODS[`${a.cadence.interval}_${a.cadence.unit}`];
+  if (!ALLOWANCE_FREQUENCIES.includes(a.frequency) || !period) return null;
+  return {
+    frequencyKey: `checkout_allowance_frequency_${a.frequency}`,
+    periodKey: `checkout_allowance_period_${period}`,
+    quantity: l.quantity,
+    perRenewal: a.per_renewal,
+  };
 }
 
 export function compactInitialPaymentLabel(l: Pick<InitialPaymentLike['lines'][number], 'name' | 'quantity'>): string {

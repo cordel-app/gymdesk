@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  billingMode, cancelRequestFor, inFlightSetTitle, pendingPlanChangeCount, cartCancelContents, cartCancelIntroKey, contractedMembersText, discountText, lineReducedToZero, splitContracted, pendingCancelErrorKey, pendingOneOffCount, saveAndPayEnabled, saveAndPayTarget, withoutZeroRows, psStatusKey, standaloneCartCount, cartExpirySeconds, hasCartInCart, summaryCancelRequest, summaryCancelContents, standaloneCartNames,
+  billingMode, cancelRequestFor, inFlightSetTitle, pendingPlanChangeCount, cartCancelContents, cartCancelIntroKey, contractedMembersText, discountText, lineReducedToZero, splitContracted, pendingCancelErrorKey, pendingOneOffCount, saveAndPayEnabled, saveAndPayTarget, sessionAllowanceNote, withoutZeroRows, psStatusKey, standaloneCartCount, cartExpirySeconds, hasCartInCart, summaryCancelRequest, summaryCancelContents, standaloneCartNames,
 } from '@/app/[locale]/members/productsWorkflowView';
 import { displayedEndsAt } from '@/components/assignedPlan/assignedPlanProfile';
 
@@ -242,5 +242,23 @@ describe('#3554 — the Summary Cancel of a cart of standalone one-time Products
     expect(summaryCancelRequest(input({ id: 4, status: 'pending_payment' }, 1), 7)?.kind).toBe('cancel_pending');
     expect(summaryCancelRequest(input(null, 0), 7)).toBeNull();
     expect(summaryCancelRequest(input({ id: 2, status: 'active' }, 0), 7)).toBeNull();
+  });
+});
+
+// #3645 — the note under a Session Benefit line whose quantity sums its renewals.
+describe('#3645 sessionAllowanceNote', () => {
+  const session_allowance = { per_renewal: 1, renewals: 5, frequency: 'week', cadence: { interval: 1, unit: 'month' } };
+  it('words the server breakdown: 5 sessions = 1 per week across this monthly billing period', () => {
+    expect(sessionAllowanceNote({ quantity: 5, session_allowance })).toEqual({
+      frequencyKey: 'checkout_allowance_frequency_week', periodKey: 'checkout_allowance_period_month',
+      quantity: 5, perRenewal: 1,
+    });
+    expect(sessionAllowanceNote({ quantity: 8, session_allowance: { per_renewal: 2, renewals: 4, frequency: 'week', cadence: { interval: 4, unit: 'week' } } }))
+      .toMatchObject({ periodKey: 'checkout_allowance_period_four_weeks', perRenewal: 2 });
+  });
+  it('shows no note where the quantity is not aggregated', () => {
+    expect(sessionAllowanceNote({ quantity: 2 })).toBeNull();
+    expect(sessionAllowanceNote({ quantity: 3, session_allowance })).toBeNull();
+    expect(sessionAllowanceNote({ quantity: 5, session_allowance: { ...session_allowance, frequency: 'once' } })).toBeNull();
   });
 });

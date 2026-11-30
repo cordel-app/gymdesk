@@ -191,6 +191,8 @@ export async function initialCharge(
           return [{
             ...l,
             quantity: quantity - had,
+            // #3645: the added units are no longer the cycle's renewals, so no breakdown applies.
+            session_allowance: null,
             actual_charge: Math.round(Number(l.actual_charge) * ratio * 100) / 100,
             // #3360: the regular price is the added units' too, so "before discounts" and the
             // discount describe the units charged, not the whole line.

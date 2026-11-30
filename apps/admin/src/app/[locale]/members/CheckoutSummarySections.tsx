@@ -25,7 +25,7 @@ import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { billingFrequencyLabel, cadenceFrequencyLabel, prepaidPaymentLabel } from '@/lib/billingFrequency';
 import type { ContractedItemLike, ImmediateCancellationLike, InitialPaymentLike } from './productsWorkflowView';
 import { LineReasonText } from './LineReasonText';
-import { basePriceFormula, compactInitialPaymentLabel, contractedMembersText, discountEntries, initialPaymentLineAction, lineReducedToZero, splitContracted, waiveNeedsConfirmation } from './productsWorkflowView';
+import { basePriceFormula, compactInitialPaymentLabel, contractedMembersText, discountEntries, initialPaymentLineAction, lineReducedToZero, sessionAllowanceNote, splitContracted, waiveNeedsConfirmation } from './productsWorkflowView';
 import { secondaryBtnSmall } from '@/components/formChrome';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 
@@ -114,6 +114,7 @@ export function InitialPaymentSection({ payment, compact = false, waive = null }
             // #2883 — a Membership Fee charge that collects a Pre-paid Duration says how many billing
             // periods its amount covers, in the plan's cadence; the quantity stays the number of fees.
             const prepaid = prepaidPaymentLabel(l.prepaid_periods, l.prepaid_cadence, tFreq as any);
+            const allowance = sessionAllowanceNote(l);
             return (
               <tr key={i} data-initial-payment-line>
                 <td style={td}>
@@ -143,6 +144,15 @@ export function InitialPaymentSection({ payment, compact = false, waive = null }
                     </span>
                   )}
                   {prepaid && <span data-prepaid-periods style={{ ...cardHintStyle, margin: 0, display: 'block' }}>{prepaid}</span>}
+                  {allowance && (
+                    // #3645 — how a renewing Session Benefit's quantity was reached in this cycle.
+                    <span data-session-allowance style={{ ...cardHintStyle, margin: 0, display: 'block' }}>
+                      {t('checkout_line_allowance', {
+                        quantity: allowance.quantity, perRenewal: allowance.perRenewal,
+                        frequency: t(allowance.frequencyKey as any), period: t(allowance.periodKey as any),
+                      })}
+                    </span>
+                  )}
                 </td>
                 <td style={tdNum}>{l.quantity}</td>
                 <td style={tdNum} data-line-base-price>
