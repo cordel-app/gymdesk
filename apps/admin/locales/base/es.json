@@ -64,7 +64,6 @@
     "personal_goals": "Objetivos Personales",
     "assigned_personal_goals": "Objetivos Personales Asignados",
     "operating_hours": "Horario y Festivos",
-    "failed_payments_badge": "{count, plural, one {# pago fallido pendiente de acción} other {# pagos fallidos pendientes de acción}}",
     "collapse_sidebar": "Contraer menú lateral",
     "expand_sidebar": "Expandir menú lateral",
     "localization": "Hora y localización",
@@ -5801,7 +5800,13 @@
     "error_generic": "Algo salió mal.",
     "system_delete_blocked": "Los tipos impositivos del sistema no se pueden eliminar.",
     "default_badge": "Predeterminado",
-    "set_default": "Establecer como predeterminado"
+    "set_default": "Establecer como predeterminado",
+    "label_default": "Tipo impositivo predeterminado",
+    "default_toggle_help": "Actívalo para que sea el tipo impositivo predeterminado del gimnasio. Sustituye al actual al guardar.",
+    "default_locked_help": "Es el tipo impositivo predeterminado del gimnasio. Para cambiarlo, activa Tipo impositivo predeterminado en otro tipo.",
+    "error_default_inactive": "El tipo impositivo predeterminado debe estar activo.",
+    "yes": "Sí",
+    "no": "No"
   },
   "payments_dashboard": {
     "title": "Panel de pagos",

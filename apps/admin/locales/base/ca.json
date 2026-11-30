@@ -65,7 +65,6 @@
     "personal_goals": "Objectius Personals",
     "assigned_personal_goals": "Objectius Personals Assignats",
     "operating_hours": "Horari i Festius",
-    "failed_payments_badge": "{count, plural, one {# pagament fallit pendent d'acció} other {# pagaments fallits pendents d'acció}}",
     "collapse_sidebar": "Replegar menú lateral",
     "expand_sidebar": "Desplegar menú lateral",
     "localization": "Hora i localització",
@@ -5828,7 +5827,13 @@
     "error_generic": "Alguna cosa ha anat malament.",
     "system_delete_blocked": "Els tipus impositius del sistema no es poden eliminar.",
     "default_badge": "Predeterminat",
-    "set_default": "Estableix com a predeterminat"
+    "set_default": "Estableix com a predeterminat",
+    "label_default": "Tipus impositiu predeterminat",
+    "default_toggle_help": "Activa-ho perquè sigui el tipus impositiu predeterminat del gimnàs. Substitueix l'actual en desar.",
+    "default_locked_help": "És el tipus impositiu predeterminat del gimnàs. Per canviar-lo, activa Tipus impositiu predeterminat en un altre tipus.",
+    "error_default_inactive": "El tipus impositiu predeterminat ha d'estar actiu.",
+    "yes": "Sí",
+    "no": "No"
   },
   "payments_dashboard": {
     "title": "Tauler de pagaments",

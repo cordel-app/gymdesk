@@ -9,39 +9,6 @@ import { NavIcon } from './icons/NavIcons';
 import { navGroupSeparatorStyle, navItemSeparatorStyle } from './navChrome';
 
 /**
- * #779: a count shown beside the group header and beside one of its items,
- * linking to the page where the counted rows are worked through.
- */
-export interface NavBadge {
-  count: number;
-  /** Where clicking the badge goes (a filtered list, not the item's own page). */
-  href: string;
-  /** The item (already locale-resolved href) the badge sits beside. */
-  itemHref: string;
-  /** Accessible name, e.g. "3 failed payments awaiting action". */
-  label: string;
-}
-
-function Badge({ badge, onNavigate }: { badge: NavBadge; onNavigate?: () => void }) {
-  return (
-    <Link
-      href={badge.href}
-      onClick={onNavigate}
-      aria-label={badge.label}
-      title={badge.label}
-      style={{
-        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-        minWidth: 20, height: 20, padding: '0 6px', borderRadius: 10,
-        background: '#dc2626', color: '#fff', fontSize: 12, fontWeight: 700,
-        lineHeight: 1, textDecoration: 'none', flexShrink: 0,
-      }}
-    >
-      {badge.count > 99 ? '99+' : badge.count}
-    </Link>
-  );
-}
-
-/**
  * #1819: the header look every first-level entry shares — a section header and
  * the Organization entry that holds sections draw the same button, so the
  * chevron, spacing, typography and active treatment cannot drift apart.
@@ -112,8 +79,6 @@ interface NavGroupProps {
   onToggle: () => void;
   onNavigate?: () => void;
   isAnyChildActive: boolean;
-  /** Hidden when absent or zero. */
-  badge?: NavBadge | null;
   /**
    * #1003: the desktop sidebar is collapsed to icons only. The header button
    * then renders its icon alone — no chevron, no label, no items underneath —
@@ -146,7 +111,6 @@ export function NavGroup({
   onToggle,
   onNavigate,
   isAnyChildActive,
-  badge,
   collapsed = false,
   separatorAbove = false,
   nested = false,
@@ -154,7 +118,6 @@ export function NavGroup({
 }: NavGroupProps) {
   // A group flagged `directLink` is one page: its header navigates there.
   const direct = !!group.directLink && group.items.length > 0;
-  const showBadge = !!badge && badge.count > 0;
   const pathname = usePathname();
   const t = useTranslations();
   const [hoveredHref, setHoveredHref] = useState<string | null>(null);
@@ -195,9 +158,6 @@ export function NavGroup({
         >
           {t(item.labelKey as any)}
         </Link>
-        {showBadge && badge!.itemHref === item.href && (
-          <span style={{ paddingRight: 16 }}><Badge badge={badge!} onNavigate={onNavigate} /></span>
-        )}
         </div>
 
         {item.children && isParentOfActive && (
@@ -363,17 +323,6 @@ export function NavGroup({
         <NavIcon name={group.icon} />
         {!collapsed && <span style={navGroupLabelStyle}>{label}</span>}
       </button>
-      )}
-      {showBadge && (
-        collapsed
-          // #779's attention count survives the collapse: there is no label to
-          // sit beside, so it rides the icon's corner rather than disappearing.
-          ? (
-            <span style={{ position: 'absolute', top: 2, right: 4, lineHeight: 0 }}>
-              <Badge badge={badge!} onNavigate={onNavigate} />
-            </span>
-          )
-          : <span style={{ paddingRight: 16 }}><Badge badge={badge!} onNavigate={onNavigate} /></span>
       )}
       </div>
 
