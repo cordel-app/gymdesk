@@ -90,6 +90,8 @@ describe('Member card tabs: the declaration (#961)', () => {
       'section_membership_plan',
       'section_additional_services',
       'section_billing_event_simulation',
+      // #3681: the family-wide Mandatory Products register, last.
+      'section_mandatory_products',
     ]);
     // #2123: the Family tab, between Profile and Products.
     expect(sectionsForTab('family')).toEqual(['section_family']);

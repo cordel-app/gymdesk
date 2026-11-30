@@ -29,6 +29,7 @@ import {
   MemberPurchasedProducts,
   type PurchasedProduct,
 } from './MemberPurchasedProducts';
+import { MemberMandatoryProducts } from './MemberMandatoryProducts';
 import { MemberPersonalTrainingSlots } from './MemberPersonalTrainingSlots';
 import { MemberMembershipPlans } from './MemberMembershipPlans';
 import { useProductSetDetail } from './MemberProductSet';
@@ -709,6 +710,10 @@ export function MemberExpandedRow({
             </Section>
           )}
 
+          {/* #3681 — the family-wide Mandatory Products register, last on the tab. */}
+          <Section label={t('members.section_mandatory_products')}>
+            <MemberMandatoryProducts memberId={memberId} reloadKey={purchasedProducts} />
+          </Section>
         </>
       )}
 
