@@ -77,7 +77,7 @@ import {
   toPlanGeneralFormValues,
   toPlanGeneralUpdatePayload,
 } from './planProfile';
-import { inlineActionsRowStyle } from '@/components/formChrome';
+import { formActionsRowStyle, inlineActionsRowStyle } from '@/components/formChrome';
 import {
   MEMBERSHIP_FEE_SCOPES, membershipFeeScopeLabelKey, toMembershipFeeScope,
 } from '@/lib/membershipFeeScope';
@@ -1206,13 +1206,6 @@ export default function PlansPage() {
                             changing them there is what opens a new price and files the old
                             one in the history, so they are deliberately not repeated here. */}
                         <p style={{ ...fieldDescStyle, margin: '8px 0' }}>{t('plans.tax_rate_moved_hint')}</p>
-                        {editError && <p style={{ color: '#c0392b', fontSize: 13, margin: '8px 0 0' }}>{editError}</p>}
-                        <div style={{ ...inlineActionsRowStyle, marginTop: 12 }}>
-                          <button onClick={cancelEdit} style={btnSmall('#888')}>{t('plans.cancel')}</button>
-                          <button onClick={() => handleInlineSave(plan)} disabled={editSaving} style={btnSmall()}>
-                            {editSaving ? t('plans.saving') : t('plans.save_changes')}
-                          </button>
-                        </div>
                       </div>
                     ) : (
                       PLAN_GENERAL_FIELDS.map((field) => (
@@ -1828,6 +1821,23 @@ export default function PlansPage() {
                         </>
                       );
                     })()}
+
+                    {/* #3649 — the plan editor's one Save/Cancel pair closes the
+                        whole editor: it sits after every section rather than
+                        under GENERAL, so staff need not scroll back up to commit.
+                        It saves exactly what it always did (the GENERAL fields),
+                        and its error line sits with it. */}
+                    {isEditing && (
+                      <div style={{ marginTop: 16 }}>
+                        {editError && <p style={{ color: '#c0392b', fontSize: 13, margin: '0 0 8px' }}>{editError}</p>}
+                        <div style={formActionsRowStyle}>
+                          <button onClick={cancelEdit} style={btnSmall('#888')}>{t('plans.cancel')}</button>
+                          <button onClick={() => handleInlineSave(plan)} disabled={editSaving} style={btnSmall()}>
+                            {editSaving ? t('plans.saving') : t('plans.save_changes')}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
