@@ -431,7 +431,7 @@ A staff-facing to-do, not a statistic: a Billing Event is **awaiting action** wh
 
 - `GET /payments/billing-events/attention` → `{ count, oldest_created_at }`, gated by PAYMENTS read access like the rest of `paymentsRouter`. `loadFailedPaymentsAttention()` groups by `(event_type, latest transaction status)` and maps the groups through the shared predicate; its WHERE only narrows candidates to rows that *can* derive to `failed` (a `failed_billing` row, or one with a failed/expired transaction), so settled history is never scanned.
 - The Payments Dashboard summary carries the same pair as `awaiting_action_count` / `awaiting_action_oldest_at` — all-time, not bounded by the month windows.
-- `GET /payments/billing-events` takes `order=asc|desc` (default `desc`); `?status=failed&order=asc` is the work queue both the sidebar badge (`NavGroup`'s `badge`, polled every 60 s by `useFailedPaymentsAttention()` only while Payments → Billing Events is visible) and the dashboard card link to.
+- `GET /payments/billing-events` takes `order=asc|desc` (default `desc`); `?status=failed&order=asc` is the work queue the dashboard card links to (the sidebar badge was removed by #3639).
 - It counts **events, not memberships**, so the badge matches the row count of the list it opens; since #785 one assignment contributes at most two before the run pauses it. A rejected *first* payment writes no Billing Event (the webhook inserts `payment_recorded` only on `completed`) and is not counted. The member is not notified.
 
 ### Receipts (#114, widened by #787)
