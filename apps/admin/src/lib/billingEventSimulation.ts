@@ -45,6 +45,17 @@ export interface BillingEventSimulationLine {
   prepaid_cadence?: { interval: number; unit: string } | null;
   /** #1867 stage 4 — the partial first period of a Product that joined an existing schedule. */
   proration?: { prorated_days: number; period_days: number } | null;
+  /**
+   * #3684 — the engine's breakdown of a renewing Session Benefit's quantity
+   * (#3645): `quantity` is already `per_renewal × renewals`; absent or `null`
+   * when the cycle holds a single renewal.
+   */
+  session_allowance?: {
+    per_renewal: number;
+    renewals: number;
+    frequency: string;
+    cadence: { interval: number; unit: string };
+  } | null;
   benefits: BillingEventSimulationBenefit[];
 }
 
@@ -285,6 +296,28 @@ export function simulationLineName(
   return line.label && line.label !== 'Membership Fee' ? `${fee} · ${line.label}` : fee;
 }
 
+/**
+ * #3684 — the quantity a chart tooltip states for one line, the same `×N` the
+ * event detail shows (only above 1), plus — for a weekly Session Benefit whose
+ * quantity sums several renewals (the engine's own `session_allowance`) — the
+ * month those weekly renewals refer to: the billing date's month, `1`–`12`.
+ * `null` when the detail shows no quantity. Reads the server's figures only.
+ */
+export function chartLineQuantity(
+  line: Pick<BillingEventSimulationLine, 'quantity' | 'session_allowance'>,
+  date: string,
+): { count: number; weeksMonth: number | null } | null {
+  if (!(line.quantity > 1)) return null;
+  const a = line.session_allowance;
+  const weekly = a != null && a.frequency === 'week' && a.renewals > 1
+    && a.per_renewal * a.renewals === line.quantity;
+  const month = /^\d{4}-(\d{2})-\d{2}/.exec(date);
+  return {
+    count: line.quantity,
+    weeksMonth: weekly && month ? Number(month[1]) : null,
+  };
+}
+
 /** Chronological chart points over the dates being listed; the formatters are the page's. */
 export function billingEventChartPoints(
   dates: readonly BillingEventSimulationDate[],
@@ -294,6 +327,8 @@ export function billingEventChartPoints(
   totalLabel: (formattedTotal: string) => string = (formattedTotal) => formattedTotal,
   /** #1867 stage 4 — an explanation appended to a line's tooltip entry (its proration); `null` for none. */
   lineNote: (line: BillingEventSimulationLine) => string | null = () => null,
+  /** #3684 — the quantity appended to a line's name (`×4`, `×5 (weeks November)`); `null` for none. */
+  lineQuantity: (line: BillingEventSimulationLine, date: string) => string | null = () => null,
 ): BillingEventChartPoint[] {
   const points: BillingEventChartPoint[] = [];
   for (const group of dates) {
@@ -304,7 +339,8 @@ export function billingEventChartPoints(
       label: formatDate(group.date), valueLabel: totalLabel(formatAmount(group.total)),
       detailLines: group.lines.map((line) => {
         const note = lineNote(line);
-        return `${lineName(line)} — ${formatAmount(line.actual_charge)}${note ? ` (${note})` : ''}`;
+        const quantity = lineQuantity(line, group.date);
+        return `${lineName(line)}${quantity ? ` ${quantity}` : ''} — ${formatAmount(line.actual_charge)}${note ? ` (${note})` : ''}`;
       }),
     });
   }
