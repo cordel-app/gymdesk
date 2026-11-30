@@ -7,10 +7,9 @@ import { useGym } from '@/context/GymContext';
 import { useImpersonation } from '@/context/ImpersonationContext';
 import { useFeatureFlags } from '@/context/FeatureFlagsContext';
 import { navigationGroups, navigationParents, filterNavGroups, NavItem as NavItemType } from '@/config/navigationGroups';
-import { NavGroup, NavBadge } from './NavGroup';
+import { NavGroup } from './NavGroup';
 import { NavParentGroup } from './NavParentGroup';
 import { buildNavEntries, expandedKeysForPath, parentContainsActivePath, parentExpandedKey } from '@/lib/navTree';
-import { failedPaymentsQueueHref, useFailedPaymentsAttention } from '@/lib/failedPaymentsAttention';
 import {
   SIDEBAR_DESKTOP_MEDIA_QUERY,
   navGroupContainsActivePath,
@@ -123,20 +122,6 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
     items: group.items.map(translateItem),
   }));
 
-  // #779: failed payments awaiting action, beside Payments → Billing Events.
-  // Polled only when that entry is visible — the same module + flag gates that
-  // decide whether the list itself can be opened.
-  const billingEventsHref = `/${locale}/payments/billing-events`;
-  const canSeeBillingEvents = translatedGroups.some((g) =>
-    g.id === 'payments' && g.items.some((i) => i.href === billingEventsHref));
-  const attention = useFailedPaymentsAttention(canSeeBillingEvents);
-  const paymentsBadge: NavBadge | null = attention && attention.count > 0 ? {
-    count: attention.count,
-    href: failedPaymentsQueueHref(locale),
-    itemHref: billingEventsHref,
-    label: t('nav.failed_payments_badge', { count: attention.count }),
-  } : null;
-
   // #1003: clicking a section's icon while the sidebar is collapsed cannot
   // reveal that section's items — there is nowhere to show them. So it brings
   // the sidebar back and opens the group it names, which is what keeps every
@@ -171,7 +156,6 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         onToggle={() => (collapsed ? expandIntoGroup(group.id) : toggleGroup(group.id))}
         onNavigate={onNavigate}
         isAnyChildActive={isAnyChildActive}
-        badge={group.id === 'payments' ? paymentsBadge : null}
         collapsed={collapsed}
         // #1020: the group declares the divider; the sidebar is the only
         // thing that knows this group is the first one on screen for this
