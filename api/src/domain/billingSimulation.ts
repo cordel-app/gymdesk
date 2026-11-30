@@ -266,6 +266,11 @@ export interface SimulationPlanBenefit {
    * replace (`collectBillableItems()`), each with its own Direct Discount.
    */
   assignedMemberId?: number | null;
+  /**
+   * #3629 stage 3 — the member's line of a One per Member Product that member already held when
+   * the plan was configured (`plan_*_snapshots.already_owned`): kept, at its quantity, and charged 0.
+   */
+  alreadyOwned?: boolean;
 }
 
 export interface SimulationAssignment {
@@ -444,7 +449,7 @@ export interface SimulationBenefit {
    * guesses a manual adjustment from a `percentage_discount` action. #3606: `initial_payment_waive`
    * on a Draft simulation's Initial Payment line staff waived (`applyWaiversToSimulationLines()`).
    */
-  code?: 'direct_discount' | 'personal_fee_benefit' | 'initial_payment_waive' | null;
+  code?: 'direct_discount' | 'personal_fee_benefit' | 'initial_payment_waive' | 'already_owned' | null;
   /**
    * Which period the charge fell in — only set for Membership Fee lines. A
    * Promotion's own timeline (`free_promotion`, …) for a promotion-sourced
@@ -540,6 +545,8 @@ export interface SimulationLine {
   fee_split?: FeeChargeSplit | null;
   /** #2657 stage 3 — the member a Plan line held per member is for; absent otherwise. */
   assigned_member_id?: number;
+  /** #3629 stage 3 — that member already holds this One per Member Product, so the line charges 0. */
+  already_owned?: true;
   /**
    * #3254 — where the line comes from, decided by the builder that made it: `plan` for the
    * Membership Fee and a Product the Plan includes (its benefit items and its Promotion grants),
@@ -1253,6 +1260,8 @@ interface BillableItem {
   assignedMemberId: number | null;
   unitOffset: number;
   productQuantity: number;
+  /** #3629 stage 3 — the member already holds this One per Member Product: the line costs 0. */
+  alreadyOwned: boolean;
 }
 
 /**
@@ -1294,6 +1303,7 @@ function collectBillableItems(a: SimulationAssignment): BillableItem[] {
       assignedMemberId: memberId,
       unitOffset: siblings.reduce((sum, i) => sum + i.quantity, 0),
       productQuantity: quantity,
+      alreadyOwned: memberId != null && benefit.alreadyOwned === true,
     };
     const key = benefit.productId > 0 ? `item:${benefit.productId}${memberId != null ? `:m${memberId}` : ''}` : keyOf(0);
     byCharge.set(key, item);
@@ -1345,6 +1355,7 @@ function collectBillableItems(a: SimulationAssignment): BillableItem[] {
         assignedMemberId: null,
         unitOffset: 0,
         productQuantity: quantity,
+        alreadyOwned: false,
       };
       byCharge.set(keyOf(grant.productId), item);
       if (grant.productId > 0) lineItems.set(grant.productId, [item]);
@@ -1411,8 +1422,27 @@ function resolveCoveredCharge(
  * price to the cent.
  */
 /** #2657 stage 3 — the member a line held per member is for, as the line reports it. */
-const memberOf = (item: BillableItem): { assigned_member_id?: number } =>
-  (item.assignedMemberId != null ? { assigned_member_id: item.assignedMemberId } : {});
+const memberOf = (item: BillableItem): { assigned_member_id?: number; already_owned?: true } => ({
+  ...(item.assignedMemberId != null ? { assigned_member_id: item.assignedMemberId } : {}),
+  ...(item.alreadyOwned ? { already_owned: true as const } : {}),
+});
+
+/**
+ * #3629 stage 3 — a member's line of a One per Member Product that member already holds: whatever
+ * its treatment, grants and Direct Discount came to, the line charges 0, explained as the Plan's
+ * own waive (the line keeps its quantity, so the units stay visible). Never promotional: it is
+ * this contract's regular charge for that member.
+ */
+function withAlreadyOwned<T extends { amount: number; benefits: SimulationBenefit[] }>(resolved: T, item: BillableItem): T {
+  if (!item.alreadyOwned) return resolved;
+  return {
+    ...resolved,
+    amount: 0,
+    benefits: [...resolved.benefits, {
+      source: 'membership_plan', name: null, action: 'waive', value: null, period_status: null, code: 'already_owned',
+    }],
+  };
+}
 
 function isYearlyCadence(c: { interval: number | string; unit: string } | null): boolean {
   return c != null && Number(c.interval) === 1 && c.unit === 'year';
@@ -1469,9 +1499,9 @@ function buildItemStream(a: SimulationAssignment, item: BillableItem): Stream | 
     start: a.startsAt,
     end: a.endsAt,
     resolve: (date, occurrence) => {
-      const resolved = withLineDirectDiscount(
+      const resolved = withAlreadyOwned(withLineDirectDiscount(
         resolveCoveredCharge(coverage, lineBase, planBenefitLines, date, occurrence > 0 ? occurrence - cycleShift : occurrence),
-        item.directDiscountPercent);
+        item.directDiscountPercent), item);
       if (!proration || occurrence !== 0) return resolved;
       return { ...resolved, amount: round2(resolved.amount * proration.proratedDays / proration.periodDays) };
     },
@@ -1692,7 +1722,8 @@ function allocateSessionUnits(
       });
     }
   }
-  return withLineDirectDiscount({ amount: round2(amount), benefits, promotional }, item.directDiscountPercent);
+  return withAlreadyOwned(
+    withLineDirectDiscount({ amount: round2(amount), benefits, promotional }, item.directDiscountPercent), item);
 }
 
 /**

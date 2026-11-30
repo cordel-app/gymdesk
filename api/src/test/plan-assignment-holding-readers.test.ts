@@ -70,6 +70,14 @@ const choose = (userId: string, planId: number) => {
   vi.mocked(verifyToken).mockResolvedValueOnce({ sub: userId } as any);
   return request.post(`/me/membership-plans/${planId}/assign`).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId).send({});
 };
+/** `already_owned` of the assignment's Locker lines on its latest plan snapshot. */
+const lockerOwned = async (um: number): Promise<number[]> => {
+  const { rows } = await db.query<any>(
+    `SELECT already_owned FROM plan_oneoff_snapshots
+      WHERE product_id = ? AND plan_snapshot_id = (SELECT MAX(id) FROM plan_snapshots WHERE anchor_plan_snapshot_id = ?)
+      ORDER BY id`, [lockerId, um]);
+  return rows.map((r: any) => Number(r.already_owned));
+};
 const holdsLocker = (memberId: number, gym = gymId) => violatesOnePerMember(db, gym, memberId, lockerId);
 
 beforeAll(async () => {
@@ -114,17 +122,16 @@ describe('One per Member reads the plans a Member holds from plan_snapshots', ()
     expect(await holdsLocker(owner.id, otherGymId)).toBe(false);
   });
 
-  it('a second plan carrying the Product is refused as an add, and a replacement does not count the plan it supersedes', async () => {
+  it('a second plan carrying the Product is added with the line owned (#3629 stage 3); a replacement does not count the plan it supersedes', async () => {
     const m = await member();
     const p = await plan({ withLocker: true });
     const first = await run(m.id, p);
     const second = await createTestDraftAssignment(gymId, m.id, p);
-    const add = await activate(second);
-    expect(add.status).toBe(409);
-    expect(add.body.error).toMatch(/one assignment of this product: Locker PAH/);
+    expect(await lockerOwned(second)).toEqual([1]);
     // A replacement does not count the plan it supersedes.
     expect((await activate(second, { on_conflict: 'replace' })).status).toBeLessThan(300);
     expect(await holdsLocker(m.id)).toBe(true);
+    expect(await lockerOwned(second)).toEqual([0]);
     const { rows } = await db.query<any>(`SELECT status FROM ${TEST_ASSIGNMENTS} um WHERE id = ?`, [first]);
     expect(rows[0].status).toBe('superseded');
   });

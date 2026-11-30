@@ -30,6 +30,11 @@ export interface ProductBenefitRow {
    */
   member_name?: string | null;
   /**
+   * #3629 stage 3 — that member already held this One per Member Product when the plan was
+   * configured: the line is kept at 0 and the Member cell reads *Already owned*. Display only.
+   */
+  already_owned?: boolean;
+  /**
    * #2657 stage 3 — the member the line is for when an Individual Product is held as
    * one line per member: part of the line's identity, sent back with the line so the
    * server edits that member's line and no other. Absent where nothing is split.

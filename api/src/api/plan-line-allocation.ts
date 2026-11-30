@@ -11,7 +11,8 @@ import type { Tx } from '../infra/db';
 import type { ProductBenefitCategory } from '../domain/productClassification';
 import { effectiveUnitAssignees } from '../domain/planUnitAssignees';
 import { groupUnitAssignees, reconcileMandatoryMembers, type MemberAllocation } from '../domain/planLineAllocation';
-import { isOneUnitPerMemberLine, unsplitLineQuantity } from '../domain/planBenefitOnePerMember';
+import { isOnePerMemberFlag, isOneUnitPerMemberLine, unsplitLineQuantity } from '../domain/planBenefitOnePerMember';
+import { memberHoldsProduct } from './one-per-member';
 import { PLAN_LINE_CATEGORIES, PLAN_LINE_TABLE, planSnapshotSharedSql } from './plan-snapshot-lines';
 import { loadPlanAssigneeContext, type PlanAssigneeContext } from './plan-unit-assignees';
 
@@ -43,11 +44,12 @@ interface LineRow {
   sharing_type: string | null;
   catalogue_mandatory: number | null;
   one_per_member: number | null;
+  already_owned: number | null;
 }
 
 async function loadLines(tx: Tx, gymId: string, snapshotId: number, category: ProductBenefitCategory): Promise<LineRow[]> {
   const { rows } = await tx.query<LineRow>(
-    `SELECT b.id, b.product_id, b.quantity, b.unit_assignees, b.assigned_member_id,
+    `SELECT b.id, b.product_id, b.quantity, b.unit_assignees, b.assigned_member_id, b.already_owned,
             gc.sharing_type, gc.mandatory AS catalogue_mandatory, gc.one_per_member
        FROM ${PLAN_LINE_TABLE[category]} b
        LEFT JOIN products gc ON gc.id = b.product_id AND gc.gym_id = b.gym_id
@@ -148,7 +150,16 @@ export async function syncPlanLineAllocations(
           await tx.query(`UPDATE ${table} SET quantity = ? WHERE id = ?`, [want, line.id]);
         }
       }
-      if (opts.split) await splitPlanLines(tx, gymId, snapshotId, category, ctx);
+      if (opts.split) {
+        await splitPlanLines(tx, gymId, snapshotId, category, ctx);
+      } else {
+        // #3629 stage 3: an Individual One per Member line is held per member from the start, so
+        // each member's unit can be priced on its own (already owned → 0) before the commit.
+        const onePerMember = new Set((await loadLines(tx, gymId, snapshotId, category))
+          .filter((l) => l.assigned_member_id == null && l.sharing_type !== 'shared' && isOnePerMemberFlag(l.one_per_member))
+          .map((l) => l.product_id));
+        if (onePerMember.size > 0) await splitPlanLines(tx, gymId, snapshotId, category, ctx, onePerMember);
+      }
 
       const lines = await loadLines(tx, gymId, snapshotId, category);
       // A catalogue-mandatory (#1187) or One per Member (#3629) Product held per member is one
@@ -169,6 +180,53 @@ export async function syncPlanLineAllocations(
             WHERE plan_snapshot_id = ? AND gym_id = ? AND product_id = ? AND assigned_member_id IS NOT NULL AND quantity <> 1`,
           [snapshotId, gymId, productId]);
       }
+      await markAlreadyOwnedLines(tx, gymId, snapshotId, category);
     }
   }
 }
+
+/**
+ * #3629 stage 3 — the one writer of `already_owned`: a member's line of a One per Member Product
+ * is free when that member already holds the Product under #2607's ownership rules
+ * (`memberHoldsProduct()`: a live purchase, a running recurring line, another live plan). Asked
+ * per member, so a family member's ownership never frees another's unit, and leaving out the
+ * assignment itself and the one it replaces, so a plan never owns its own Products. Runs only on a
+ * Draft's own plan snapshots (`syncPlanLineAllocations()`), so the flag is frozen once committed.
+ */
+export async function markAlreadyOwnedLines(
+  tx: Tx, gymId: string, snapshotId: number, category: ProductBenefitCategory,
+): Promise<void> {
+  const table = PLAN_LINE_TABLE[category];
+  // The plan an edit Draft was copied from (⋮ → Edit opens a new assignment beside it) is the same
+  // plan too, so its anchor is left out with the Draft's own.
+  const { rows: snap } = await tx.query<{
+    anchor: number | null; replaces: number | null; source: number | null; replace_all: number; owner: number;
+  }>(
+    `SELECT s.anchor_plan_snapshot_id AS anchor, s.replaces_assignment_id AS replaces,
+            src.anchor_plan_snapshot_id AS source, s.member_id AS owner,
+            (s.replace_on_activation = 1 AND s.replaces_assignment_id IS NULL) AS replace_all
+       FROM plan_snapshots s LEFT JOIN plan_snapshots src ON src.id = s.copied_from_plan_snapshot_id
+      WHERE s.id = ? AND s.gym_id = ?`, [snapshotId, gymId]);
+  const excluded = [snap[0]?.anchor, snap[0]?.replaces, snap[0]?.source, snapshotId]
+    .filter((v): v is number => v != null).map(Number);
+  // A Replace recorded at Save & Pay with no one plan named supersedes every live plan the owner
+  // holds at activation, so none of them counts as already holding the Product.
+  if (snap[0] && Number(snap[0].replace_all) === 1) {
+    const { rows: live } = await tx.query<{ anchor: number }>(
+      `SELECT DISTINCT anchor_plan_snapshot_id AS anchor FROM plan_snapshots
+        WHERE gym_id = ? AND member_id = ? AND anchor_plan_snapshot_id IS NOT NULL
+          AND status IN ('active', 'to_be_canceled', 'paused', 'pending_payment')`, [gymId, Number(snap[0].owner)]);
+    for (const r of live) excluded.push(Number(r.anchor));
+  }
+  const lines = await loadLines(tx, gymId, snapshotId, category);
+  for (const line of lines) {
+    const memberId = line.assigned_member_id;
+    const want = memberId != null && line.sharing_type !== 'shared' && isOnePerMemberFlag(line.one_per_member)
+      && await memberHoldsProduct(tx, gymId, memberId, line.product_id, { excludeUserMembershipIds: excluded });
+    const owned = want ? 1 : 0;
+    if (owned !== Number(line.already_owned ?? 0)) {
+      await tx.query(`UPDATE ${table} SET already_owned = ? WHERE id = ?`, [owned, line.id]);
+    }
+  }
+}
+

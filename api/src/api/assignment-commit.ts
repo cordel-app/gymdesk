@@ -215,6 +215,9 @@ export async function commitAssignment(tx: Tx, input: CommitInput): Promise<Comm
       gymId: input.gymId, conflicts, newStartsAt: row.starts_at,
       source: input.source, actorUserId: input.actorUserId, actor: input.actor,
     });
+    // #3629 stage 3: the commit records that it replaced, so the activation's line sync does not
+    // count the plans it supersedes as already holding its One per Member Products.
+    await writeAssignmentReplacement(tx, input.gymId, Number(row.id), { replaceOnActivation: true });
   }
 
   const rowCount = await writeAssignmentLifecycle(tx, input.gymId, Number(row.id), {

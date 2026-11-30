@@ -118,6 +118,11 @@ export interface PlanOnePerMemberConflict { member_id: number; product_id: numbe
  * #2607 stage 2 — the One per Member Products the assignment's own plan would give a beneficiary
  * who already holds them (a purchase, a recurring line or another live plan). Asked before a Draft
  * plan becomes the member's (Save & Pay, or a direct activation), never after a payment.
+ *
+ * #3629 stage 3: an Individual Product is no longer refused — the member's own line is kept and
+ * priced at 0 (`already_owned`, `markAlreadyOwnedLines()` in `plan-line-allocation.ts`). Only a
+ * Shared (Family) Product, one allocation for the whole plan, still refuses a beneficiary who
+ * already holds it, because no one member's line could be made free.
  */
 export async function planOnePerMemberConflicts(
   q: Queryable, gymId: string, userMembershipId: number, replacedUserMembershipIds: readonly number[] = [],
@@ -129,7 +134,7 @@ export async function planOnePerMemberConflicts(
        JOIN plan_snapshot_beneficiaries b ON b.plan_snapshot_id = pa.id
        JOIN (${PLAN_LINES_SQL}) l ON l.plan_snapshot_id = pa.id
        JOIN products p ON p.id = l.product_id AND p.gym_id = pa.gym_id
-      WHERE pa.anchor_plan_snapshot_id = ? AND pa.gym_id = ? AND p.one_per_member = 1
+      WHERE pa.anchor_plan_snapshot_id = ? AND pa.gym_id = ? AND p.one_per_member = 1 AND p.sharing_type = 'shared'
         AND ${isCurrentAssignmentSnapshotSql('pa')}
       ORDER BY b.member_id, p.id`,
     [userMembershipId, gymId],
