@@ -431,6 +431,11 @@ export interface ContractPlanLike {
   ends_at?: string | null;
   /** #3439 — the plan's lifecycle as the Product Set view reads it (`to_be_canceled_immediately`, …). */
   status?: string | null;
+  /**
+   * #3632 — the running version links this very plan snapshot: the cart carries the plan over
+   * unchanged (to preserve its configuration), so it is not something the cart contracts.
+   */
+  unchanged?: boolean;
 }
 
 export interface ContractLineLike {
@@ -440,6 +445,8 @@ export interface ContractLineLike {
   assigned_member_id: number | null;
   pending_deletion?: boolean;
   ends_at?: string | null;
+  /** #3632 — the running version links this very line: carried over unchanged, not contracted. */
+  unchanged?: boolean;
 }
 
 export interface ContractPurchaseLike {
@@ -450,6 +457,11 @@ export interface ContractPurchaseLike {
   member_id: number;
 }
 
+/** #3632 — an item the cart merely carries over: unchanged and not marked for cancellation or reactivation. */
+function isCarriedOverUnchanged(i: { unchanged?: boolean; pending_deletion?: boolean; pending_reactivation?: boolean }): boolean {
+  return i.unchanged === true && !i.pending_deletion && !i.pending_reactivation;
+}
+
 /** A recurring frequency; `once`, `per_session` and none are a one-time Product (#945). */
 const isRecurring = (f: string | null) => f != null && f !== 'once' && f !== 'per_session';
 
@@ -457,6 +469,10 @@ const isRecurring = (f: string | null) => f != null && f !== 'once' && f !== 'pe
  * What the Draft contracts: its plans (an entitlement-only link is a plan
  * running to its end, not contracted), its recurring lines and its one-time
  * Products, in that order. `names` resolves a member id to their name.
+ *
+ * #3632 — only what the cart changes: a plan or line the running version already
+ * holds unchanged (`unchanged`) is left out, unless the cart marks it for
+ * cancellation or reactivation, which is a change of its own.
  */
 export function contractedItems(
   input: { plans: ContractPlanLike[]; lines: ContractLineLike[]; purchases: ContractPurchaseLike[] },
@@ -467,6 +483,7 @@ export function contractedItems(
   const out: ContractedItem[] = [];
   for (const p of input.plans) {
     if (p.entitlement_only && !p.pending_reactivation) continue;
+    if (isCarriedOverUnchanged(p)) continue;
     out.push({
       kind: 'plan', name: p.plan_name ?? '', period: 'recurring',
       billing_frequency: null,
@@ -482,6 +499,7 @@ export function contractedItems(
     });
   }
   for (const l of input.lines) {
+    if (isCarriedOverUnchanged(l)) continue;
     out.push({
       kind: 'product', name: l.product_name,
       period: isRecurring(l.billing_frequency) ? 'recurring' : 'one_off',

@@ -668,6 +668,34 @@ productSetsRouter.post('/draft', requireModuleWrite('PAYMENTS'), async (req, res
 });
 
 /**
+ * #3632 — the plan snapshots and recurring lines (by line id, `source_id`) that the running
+ * version links: the set this one was cloned from and the owner's Active set, never the set
+ * itself. A cart linking one of them holds it unchanged.
+ */
+async function carriedOverSnapshots(gymId: string, set: any): Promise<{ plans: Set<number>; lines: Set<number> }> {
+  const { rows: running } = await db.query<any>(
+    `SELECT id FROM product_sets
+      WHERE gym_id = ? AND id <> ? AND (id = ? OR (owner_member_id = ? AND status = 'active'))`,
+    [gymId, Number(set.id), set.previous_product_set_id ?? 0, Number(set.owner_member_id)]);
+  const ids = running.map((r: any) => Number(r.id));
+  const plans = new Set<number>();
+  const lines = new Set<number>();
+  if (ids.length === 0) return { plans, lines };
+  const marks = ids.map(() => '?').join(',');
+  const { rows: pRows } = await db.query<any>(
+    `SELECT j.plan_snapshot_id FROM product_set_plan_snapshots j
+       JOIN product_sets ps ON ps.id = j.product_set_id
+      WHERE ps.gym_id = ? AND j.product_set_id IN (${marks})`, [gymId, ...ids]);
+  for (const r of pRows) plans.add(Number(r.plan_snapshot_id));
+  const { rows: lRows } = await db.query<any>(
+    `SELECT s.source_id FROM product_set_periodical_snapshots lnk
+       JOIN product_periodical_snapshots s ON s.id = lnk.product_periodical_snapshot_id
+      WHERE s.gym_id = ? AND lnk.product_set_id IN (${marks}) AND s.source_id IS NOT NULL`, [gymId, ...ids]);
+  for (const r of lRows) lines.add(Number(r.source_id));
+  return { plans, lines };
+}
+
+/**
  * #1537 — "Review your changes": the differences between the Active version and
  * this Draft, and what committing it asks for today. Read-only — it writes no
  * Billing Event, request or version, and it takes its amount from the very
@@ -810,6 +838,10 @@ async function reviewHandler(req: any, res: any, next: any) {
     // End Date: the Draft's own copy of a line whose end date it brought forward (its source's is
     // later). A plain removal is already a `removed` change of the diff.
     const linesCancellingNow = await loadLinesCancellingNow(gymId, Number(set.id));
+    // #3632 — what the running version already holds: the plan snapshots and recurring lines it
+    // links are the very ones this cart links when it carries them over unchanged (an edit owns a
+    // copy, `ownPlanSnapshot()` / `ownRecurringLine()`), so the Summary leaves them out.
+    const carried = await carriedOverSnapshots(gymId, set);
     // #3358 stage 3 — the centers a member loses once the whole Draft commits (warning only).
     const centerWarnings = cancellingNow.length > 0
       ? await centerAccessWarnings(gymId, Number(set.owner_member_id), Number(set.id)) : [];
@@ -820,7 +852,11 @@ async function reviewHandler(req: any, res: any, next: any) {
       plans_to_reactivate: reactivating.map((r: any) => ({ user_membership_id: Number(r.user_membership_id), plan_name: r.plan_name ?? null })),
       plans_to_cancel: cancelling.map((r: any) => ({ user_membership_id: Number(r.user_membership_id), plan_name: r.plan_name ?? null })),
       initial_payment: initialPaymentBreakdown(lines, amountDue),
-      contracted_items: contractedItems({ plans: contractView.plans, lines: contractView.lines, purchases: contractPurchases }, memberNames),
+      contracted_items: contractedItems({
+        plans: contractView.plans.map((p) => ({ ...p, unchanged: carried.plans.has(p.plan_snapshot_id) })),
+        lines: contractView.lines.map((l) => ({ ...l, unchanged: carried.lines.has(l.id) })),
+        purchases: contractPurchases,
+      }, memberNames),
       // #3439 — the plans this commit cancels today, each with its included Products nested under it.
       immediate_cancellations: immediateCancellationItems(contractView.plans),
       payment_methods: paymentMethods,
