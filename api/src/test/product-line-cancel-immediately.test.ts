@@ -44,11 +44,15 @@ async function member(): Promise<number> {
   return insertId;
 }
 
+// Billed yearly on purpose: a monthly line bought today joins the monthly calendar (#3279) and,
+// on the last day of a month, its prorated first stretch is paid only through today, so its
+// End Date is today and there is nothing to bring forward. A yearly line bills on its own
+// anniversary, so its paid period always ends after today, whatever day the suite runs.
 async function product(name: string, amount = '20.00'): Promise<number> {
   const { insertId } = await db.query(
     `INSERT INTO products (gym_id, name, type, billing_frequency, status, enrollment_status, is_system,
         currency, amount, tax_behavior)
-     VALUES (?, ?, 'service', 'month', 'active', 'public', 0, 'EUR', ?, 'inclusive')`,
+     VALUES (?, ?, 'service', 'year', 'active', 'public', 0, 'EUR', ?, 'inclusive')`,
     [gymId, name, amount]);
   return insertId;
 }
