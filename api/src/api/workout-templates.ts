@@ -14,7 +14,7 @@ import { recordAudit } from '../infra/audit';
 import { getReferences } from '../domain/references';
 import { insertAndFetch } from '../infra/db-helpers';
 import { localizedExerciseNameSql } from '../domain/exerciseTranslations';
-import { getRequestLocale, SupportedLocale } from '../infra/locale';
+import { BASE_LOCALE, getRequestLocale, SUPPORTED_LOCALES, SupportedLocale, TRANSLATABLE_LOCALES } from '../infra/locale';
 import {
   copyWorkoutTemplateTranslations,
   parseWorkoutTemplateTranslations,
@@ -273,6 +273,15 @@ workoutTemplatesRouter.get('/', async (req, res, next) => {
   } catch (err) {
     next(err);
   }
+});
+
+/**
+ * #3604 stage 3: the languages a Workout Template's name and description are
+ * entered in, for the Admin's globe editor. `GET /exercises/locales`' contract;
+ * registered before `/:id`.
+ */
+workoutTemplatesRouter.get('/locales', (_req, res) => {
+  res.json({ locales: SUPPORTED_LOCALES, base_locale: BASE_LOCALE, translatable: TRANSLATABLE_LOCALES });
 });
 
 // Distinct authors of this gym's non-deleted templates — populates the Created By filter.

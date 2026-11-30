@@ -3,10 +3,9 @@
 import React, { useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { cardSurfaceStyle, primaryBtnSmall } from '@/components/ui';
-import {
-  formControlStyle, formErrorStyle, formFieldLabelStyle,
-  inlineActionsRowStyle, secondaryBtnSmall,
-} from '@/components/formChrome';
+import { formErrorStyle, inlineActionsRowStyle, secondaryBtnSmall } from '@/components/formChrome';
+import { WorkoutTemplateTextFields } from './WorkoutTemplateTextFields';
+import { EMPTY_TEXTS, textsPayload, type WorkoutTemplateLocales, type WorkoutTemplateTexts } from './workoutTemplateTranslations';
 
 /**
  * #3567: the one inline creation row both Workout Template lists render — a
@@ -17,19 +16,21 @@ import {
  * `create`, which is what keeps the two routers and their permissions apart.
  */
 
-export interface InlineNewTemplateFields {
-  name: string;
-  description: string;
-}
+export type InlineNewTemplateFields = WorkoutTemplateTexts;
 
 interface InlineNewState extends InlineNewTemplateFields {
   saving: boolean;
   error: string | null;
 }
 
-/** What a create submits: a trimmed name and a description, `null` when blank. */
-export function inlineNewTemplatePayload(f: InlineNewTemplateFields): { name: string; description: string | null } {
-  return { name: f.name.trim(), description: f.description.trim() || null };
+export type InlineNewTemplatePayload = ReturnType<typeof textsPayload>;
+
+/**
+ * What a create submits: a trimmed name, a description (`null` when blank) and,
+ * since #3604 stage 3, the translations typed through the globe.
+ */
+export function inlineNewTemplatePayload(f: InlineNewTemplateFields): InlineNewTemplatePayload {
+  return textsPayload(f);
 }
 
 export interface UseInlineNewTemplate {
@@ -46,15 +47,17 @@ export interface UseInlineNewTemplate {
  * `onCreated` runs (the page reloads its list).
  */
 export function useInlineNewTemplate(opts: {
-  create: (payload: { name: string; description: string | null }) => Promise<unknown>;
+  create: (payload: InlineNewTemplatePayload) => Promise<unknown>;
   onCreated: () => void;
+  /** #3604 stage 3: the languages the globe offers (`null` hides it). */
+  locales: WorkoutTemplateLocales | null;
 }): UseInlineNewTemplate {
   const t = useTranslations('workout_templates');
   const [state, setState] = useState<InlineNewState | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
 
   function openRow() {
-    setState({ name: '', description: '', saving: false, error: null });
+    setState({ ...EMPTY_TEXTS, saving: false, error: null });
     setTimeout(() => nameRef.current?.focus(), 50);
   }
 
@@ -85,25 +88,13 @@ export function useInlineNewTemplate(opts: {
     <div style={rowCardStyle}>
       <div style={{ padding: '16px 20px' }}>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
-          <div>
-            <label style={formFieldLabelStyle}>{t('label_name')} *</label>
-            <input
-              ref={nameRef}
-              value={state.name}
-              onChange={(e) => setState({ ...state, name: e.target.value })}
-              onKeyDown={onKeyDown}
-              style={formControlStyle}
-            />
-          </div>
-          <div>
-            <label style={formFieldLabelStyle}>{t('label_description')}</label>
-            <input
-              value={state.description}
-              onChange={(e) => setState({ ...state, description: e.target.value })}
-              onKeyDown={onKeyDown}
-              style={formControlStyle}
-            />
-          </div>
+          <WorkoutTemplateTextFields
+            texts={state}
+            onChange={(next) => setState({ ...state, ...next })}
+            locales={opts.locales}
+            nameRef={nameRef}
+            onKeyDown={onKeyDown}
+          />
         </div>
         {state.error && <p style={formErrorStyle}>{state.error}</p>}
         <div style={inlineActionsRowStyle}>
