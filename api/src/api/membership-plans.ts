@@ -9,6 +9,7 @@ import { primaryPlanSnapshotId, setOwnerIsBeneficiary } from './plan-snapshot-li
 import { beneficiarySelectionError, parseBeneficiaryIds, requiredBeneficiaryCount } from '../domain/planBeneficiaries';
 import { refreshPlanPriceReference, repriceOnVersion } from './assignment-reprice';
 import { createDraftSetForAssignment } from './assignment-draft-set';
+import { ensurePlanPromotionRequiredLines } from './plan-promotion-required-lines';
 import { syncDraftAssignment } from './product-set-projection';
 import { Router, Request } from 'express';
 import { db, Tx } from '../infra/db';
@@ -989,6 +990,15 @@ membershipPlansRouter.post('/:id/assign', requireRole('admin'), async (req, res,
         if (memberId === ownerId) continue;
         await addCoverage(tx, { gymId, productSetId: setId, memberId, isOwner: false });
       }
+      // #3651: a chosen Plan Promotion's mandatory Products the plan does not include are added to
+      // the snapshot once staff confirmed them; unconfirmed, the 409 rolls this whole Draft back.
+      const requiredSnapshotId = await primaryPlanSnapshotId(tx, gymId, setId);
+      if (requiredSnapshotId != null) {
+        await ensurePlanPromotionRequiredLines(tx, {
+          gymId, planSnapshotId: requiredSnapshotId, promotionIds: [...new Set(promotionIds)],
+          confirmed: req.body?.confirm_required_products === true,
+        });
+      }
       await syncDraftAssignment(tx, gymId, setId);
       return { kind: 'created' as const, insertId };
     });
@@ -1011,6 +1021,7 @@ membershipPlansRouter.post('/:id/assign', requireRole('admin'), async (req, res,
     res.status(201).json({ ...rows[0], members: coveredMembers, applied_promotion_ids: [...new Set(promotionIds)] });
   } catch (err: any) {
     // #2966 stage 3: `in_flight` names the version, so the Admin can add the plan to it as a snapshot.
+    if (err?.status && err.body) return res.status(err.status).json(err.body);
     if (err?.status) return res.status(err.status).json({ error: err.message, ...(err.code === 'in_flight' ? { code: 'in_flight', product_set_id: err.productSetId } : {}) });
     // #956 (migration 213): a Member holds at most one live Membership Plan.
     // Since #1108 stage 1 this route inserts a Draft, whose `active_member_key`

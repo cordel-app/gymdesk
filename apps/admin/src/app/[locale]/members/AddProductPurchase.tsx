@@ -591,7 +591,7 @@ export function EditDraftLineForm(props: Omit<Parameters<typeof useAddProductFor
  * then each required Product, each a circular thumbnail that opens its detail modal (the image,
  * name and description, as on the Products page) — the frequency prompt's own layout.
  */
-function RequiredProductsItems({ products }: { products: readonly RequiredProduct[] }) {
+export function RequiredProductsItems({ products }: { products: readonly RequiredProduct[] }) {
   const t = useTranslations('members');
   const [shown, setShown] = useState<{ name: string; image_url: string | null; description: string | null } | null>(null);
   const row = (key: string, kind: 'promotion' | 'product', it: {

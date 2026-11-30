@@ -1,4 +1,5 @@
 import { deleteProductApplication } from './product-promotion-writer';
+import { ensurePlanPromotionRequiredLines } from './plan-promotion-required-lines';
 import { refreshSetCart } from './purchases';
 import { Router, Response } from 'express';
 import { nameSimulatedEvents } from './billing-event-name';
@@ -92,6 +93,7 @@ export async function edit(req: any, res: Response, action: string,
     recordAudit(req, { action, entityType: 'product_set', entityId: id, next: detail ?? out });
     return res.json({ product_set_id: id, ...out });
   } catch (err: any) {
+    if (err?.status && err.body) return res.status(err.status).json(err.body);
     if (err?.status) return res.status(err.status).json({ error: err.message });
     return next(err);
   }
@@ -204,6 +206,12 @@ productSetDraftRouter.post('/plans', requireModuleWrite('PAYMENTS'), async (req,
         beneficiaryIds: judged.ids,
       });
       if (!('ok' in added)) return added;
+      // #3651: the chosen Promotions' mandatory Products the added plan does not include are added
+      // to its snapshot once staff confirmed them; unconfirmed, the 409 rolls the whole add back.
+      await ensurePlanPromotionRequiredLines(tx, {
+        gymId, planSnapshotId: added.plan_snapshot_id, promotionIds: [...new Set(promotionIds.map(Number))] as number[],
+        confirmed: req.body?.confirm_required_products === true,
+      });
       // A refusal throws with its own status and rolls the whole add back: the plan is never added
       // without what staff picked.
       for (const promotionId of promotionIds.map(Number)) {
