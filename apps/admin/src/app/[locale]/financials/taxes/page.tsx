@@ -53,12 +53,15 @@ type EditForm = {
   description: string;
   rate_percent: string;
   status: TaxStatus;
+  /** #3615 follow-up — the Default toggle; saved through POST /:id/default. */
+  is_default: boolean;
 };
 
 type InlineNew = {
   name: string;
   description: string;
   rate_percent: string;
+  is_default: boolean;
   saving: boolean;
   error: string | null;
 };
@@ -69,6 +72,7 @@ function emptyEditForm(item: TaxRate): EditForm {
     description: item.description ?? '',
     rate_percent: parseFloat(item.rate_percent).toString(),
     status: item.status,
+    is_default: Number(item.is_default) === 1,
   };
 }
 
@@ -192,7 +196,7 @@ export default function TaxesPage() {
   // ─── Inline new ─────────────────────────────────────────────────────────────
 
   function openInlineNew() {
-    setInlineNew({ name: '', description: '', rate_percent: '', saving: false, error: null });
+    setInlineNew({ name: '', description: '', rate_percent: '', is_default: false, saving: false, error: null });
     setTimeout(() => newNameRef.current?.focus(), 50);
   }
 
@@ -205,7 +209,7 @@ export default function TaxesPage() {
     if (isNaN(rate) || rate < 0 || rate > 100) { setInlineNew({ ...inlineNew, error: t('error_rate_invalid') }); return; }
     setInlineNew({ ...inlineNew, saving: true, error: null });
     try {
-      await apiFetch('/taxes', {
+      const created = await apiFetch<TaxRate>('/taxes', {
         method: 'POST',
         body: JSON.stringify({
           name: inlineNew.name.trim(),
@@ -213,6 +217,9 @@ export default function TaxesPage() {
           rate_percent: rate,
         }),
       });
+      // The default is replaced through its own transactional route, never by
+      // writing the flag on the rate (#3615).
+      if (inlineNew.is_default) await apiFetch(`/taxes/${created.id}/default`, { method: 'POST' });
       setInlineNew(null);
       load();
     } catch (err: any) {
@@ -249,6 +256,9 @@ export default function TaxesPage() {
           confirmImpact,
         }),
       });
+      if (editForm.is_default && Number(item.is_default) !== 1) {
+        await apiFetch(`/taxes/${item.id}/default`, { method: 'POST' });
+      }
       setPendingImpact(null);
       cancelEdit();
       load();
@@ -268,6 +278,7 @@ export default function TaxesPage() {
     if (!editForm.name.trim()) { setEditError(t('error_name_required')); return; }
     const rate = parseFloat(editForm.rate_percent);
     if (isNaN(rate) || rate < 0 || rate > 100) { setEditError(t('error_rate_invalid')); return; }
+    if (editForm.is_default && editForm.status !== 'active') { setEditError(t('error_default_inactive')); return; }
     await submitSave(item, false);
   }
 
@@ -317,6 +328,26 @@ export default function TaxesPage() {
 
   // ─── Render helpers ──────────────────────────────────────────────────────────
 
+  function renderDefaultToggle(checked: boolean, locked: boolean, onChange: (checked: boolean) => void) {
+    return (
+      <div style={{ marginBottom: 12 }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 14, cursor: locked ? 'default' : 'pointer' }}>
+          <input
+            type="checkbox"
+            role="switch"
+            checked={checked}
+            disabled={locked}
+            onChange={(e) => onChange(e.target.checked)}
+          />
+          {t('label_default')}
+        </label>
+        <p style={{ margin: '4px 0 0', fontSize: 12.5, color: '#888' }}>
+          {t(locked ? 'default_locked_help' : 'default_toggle_help')}
+        </p>
+      </div>
+    );
+  }
+
   function renderInlineNewRow() {
     if (!inlineNew) return null;
     return (
@@ -353,6 +384,11 @@ export default function TaxesPage() {
               />
             </div>
           </div>
+          {renderDefaultToggle(
+            inlineNew.is_default,
+            false,
+            (checked) => setInlineNew({ ...inlineNew, is_default: checked }),
+          )}
           {inlineNew.error && <p style={errorStyle}>{inlineNew.error}</p>}
           <div style={inlineActionsRowStyle}>
             <button onClick={cancelInlineNew} style={btnSmall('#888')}>{t('cancel')}</button>
@@ -463,6 +499,13 @@ export default function TaxesPage() {
                 style={inlineInputStyle}
               />
             </div>
+            {renderDefaultToggle(
+              editForm.is_default,
+              // The current default can only be replaced by making another rate
+              // the default, so its toggle stays on (#3615).
+              isDefault,
+              (checked) => setEditForm({ ...editForm, is_default: checked }),
+            )}
             {editError && <p style={errorStyle}>{editError}</p>}
             <div style={inlineActionsRowStyle}>
               <button onClick={cancelEdit} style={btnSmall('#888')}>{t('cancel')}</button>
@@ -477,6 +520,7 @@ export default function TaxesPage() {
         {isExpanded && !isEditing && (
           <div style={{ padding: '0 20px 16px', borderTop: '1px solid var(--gd-border, #eee)' }}>
             <DetailRow label={t('label_description')} value={item.description ?? t('no_description')} />
+            <DetailRow label={t('label_default')} value={isDefault ? t('yes') : t('no')} />
           </div>
         )}
       </div>
@@ -545,6 +589,7 @@ export default function TaxesPage() {
             <ModalField label={t('label_description')} value={details.description ?? t('no_description')} />
             <ModalField label={t('label_rate')} value={`${parseFloat(details.rate_percent)}%`} />
             <ModalField label={t('label_status')} value={tStatus(details.status)} />
+            <ModalField label={t('label_default')} value={Number(details.is_default) === 1 ? t('yes') : t('no')} />
             <hr style={{ margin: '4px 0', borderColor: '#eee' }} />
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <ModalField label={t('audit_created_at')} value={fmtDate(details.created_at, gymFmt)} />
