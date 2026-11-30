@@ -38,6 +38,8 @@ Every open issue, with what has merged and what is left. An issue appears once, 
 **Calendar & Professional Services**
 - [#1227](https://github.com/cordel-app/gymdesk/issues/1227) Professional Services member wallets. Stage 1 (visible balance, transaction history, staff adjustment) has merged; stage 2 (nightly renewal of plan Session Benefit allowances, grant entries in the history) is in review. Nothing is left after it.
 
+- [#3648](https://github.com/cordel-app/gymdesk/issues/3648) Staff pre-book recurring Professional Service slots. Stage 1 (Pre-booked state: holds capacity, no debit, confirmed by the nightly runs) in progress; left: zero-balance members and cancelling an expected credit no longer due with a staff alert (stage 2), the Admin's Pre-booked label and a shared window constant (stage 3).
+
 **Members & Goals**
 - [#1229](https://github.com/cordel-app/gymdesk/issues/1229) Personal Goals: absolute vs relative targets. PR #1280 open (Maintenance relative, negative relative targets allowed, baseline fixed).
 

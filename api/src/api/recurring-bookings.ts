@@ -15,6 +15,7 @@ import {
   loadProjection,
   loadSelections,
 } from './member-personal-training-slots';
+import { confirmPrebookings } from './prebookings';
 
 /**
  * #647 stage 4: the rolling 2-month Personal Training booking window.
@@ -354,6 +355,10 @@ recurringBookingsRouter.post('/run', async (req: Request, res: Response) => {
     const targets = await loadRunTargets(gymId, memberId, limit);
     req.log.info({ count: targets.length, scoped }, 'recurring-bookings/run: members with recurring slots');
 
+    // #3648 stage 1: confirm Pre-booked sessions whose unit is now available before
+    // booking new dates, so an earlier session takes a renewed unit first.
+    const prebookings = await confirmPrebookings();
+
     const members: MemberRunReport[] = [];
     let created = 0;
     let skipped = 0;
@@ -390,6 +395,7 @@ recurringBookingsRouter.post('/run', async (req: Request, res: Response) => {
       skipped,
       failed,
       notified,
+      prebookings,
       members,
     });
   } catch (err) {
