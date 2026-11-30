@@ -5,6 +5,7 @@ import { useAuth, useUser } from '@clerk/nextjs';
 import { useImpersonation } from '@/context/ImpersonationContext';
 import type { MembersImages } from '@/lib/membersBackground';
 import { MEMBER_ACCESS_REVOKED_EVENT, readAccessRevocation, type MemberAccessRevocation } from '@/lib/memberAccessRevoked';
+import { GYM_MAINTENANCE_EVENT, readGymMaintenance, type GymMaintenance } from '@/lib/gymMaintenance';
 
 const ACTIVE_GYM_KEY = 'activeGymId';
 
@@ -101,6 +102,12 @@ interface AppContextValue {
    * how a grant restores the app. `MemberAccessGate` is the one consumer.
    */
   accessRevoked: MemberAccessRevocation | null;
+  /**
+   * #3614: the gym is in Maintenance. Set from the context load and from any
+   * later `apiFetch` refusal; cleared by a successful load, which is how a manual
+   * return to Active restores the app. `MemberAccessGate` is the one consumer.
+   */
+  gymMaintenance: GymMaintenance | null;
   centers: MemberCenter[];
   activeCenterId: number | null;
   setActiveCenterId: (id: number) => void;
@@ -123,6 +130,7 @@ const AppContext = createContext<AppContextValue>({
   rateLimited: false,
   reload: () => {},
   accessRevoked: null,
+  gymMaintenance: null,
   centers: [],
   activeCenterId: null,
   setActiveCenterId: () => {},
@@ -149,6 +157,7 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
   const [loadError, setLoadError] = useState(false);
   const [rateLimited, setRateLimited] = useState(false);
   const [accessRevoked, setAccessRevoked] = useState<MemberAccessRevocation | null>(null);
+  const [gymMaintenance, setGymMaintenance] = useState<GymMaintenance | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [centers, setCenters] = useState<MemberCenter[]>([]);
   const [activeCenterId, setActiveCenterIdState] = useState<number | null>(null);
@@ -187,8 +196,13 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
       const revocation = readAccessRevocation(res.status, await res.json().catch(() => null));
       if (revocation) setAccessRevoked(revocation);
     }
+    if (res.status === 503 && !isCancelled?.()) {
+      const maintenance = readGymMaintenance(res.status, await res.json().catch(() => null));
+      if (maintenance) setGymMaintenance(maintenance);
+    }
     if (isCancelled?.() || !res.ok) return false;
     setAccessRevoked(null);
+    setGymMaintenance(null);
     setMember(await res.json());
     setIsLinked(true);
 
@@ -313,6 +327,16 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
     return () => window.removeEventListener(MEMBER_ACCESS_REVOKED_EVENT, onRevoked);
   }, []);
 
+  // #3614: the gym was put in Maintenance while the app is open.
+  useEffect(() => {
+    function onMaintenance(event: Event) {
+      const detail = (event as CustomEvent<GymMaintenance>).detail;
+      if (detail) setGymMaintenance(detail);
+    }
+    window.addEventListener(GYM_MAINTENANCE_EVENT, onMaintenance);
+    return () => window.removeEventListener(GYM_MAINTENANCE_EVENT, onMaintenance);
+  }, []);
+
   /** #1073: retry the load itself rather than reloading the WebView, so the
    * member keeps their session and the app does not pay the slow first load
    * again. */
@@ -361,7 +385,7 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
   }
 
   return (
-    <AppContext.Provider value={{ gymId, gymName, gyms, switchGym, member, updateMember: setMember, isLinked, loading, loadError, rateLimited, reload, accessRevoked, centers, activeCenterId, setActiveCenterId, theme, isSuperadmin, unreadNotifications, refreshUnreadCount: fetchUnreadCount }}>
+    <AppContext.Provider value={{ gymId, gymName, gyms, switchGym, member, updateMember: setMember, isLinked, loading, loadError, rateLimited, reload, accessRevoked, gymMaintenance, centers, activeCenterId, setActiveCenterId, theme, isSuperadmin, unreadNotifications, refreshUnreadCount: fetchUnreadCount }}>
       {children}
     </AppContext.Provider>
   );

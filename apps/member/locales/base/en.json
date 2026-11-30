@@ -1210,5 +1210,10 @@
     "body": "To enable automated payments, register with the official payment gateway. Until then, automated payments cannot be processed.",
     "register_now": "Register now",
     "close": "Close"
+  },
+  "gym_maintenance": {
+    "title": "System under maintenance",
+    "message": "The system is under maintenance. Please try again after {until}.",
+    "message_no_end": "The system is under maintenance. Please try again later."
   }
 }

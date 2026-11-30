@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { useToast } from '@/components/Toast';
 import { AppRole } from '@/config/permissions';
 import { useImpersonation, readStoredImpersonationSession } from '@/context/ImpersonationContext';
+import { GYM_MAINTENANCE_EVENT } from '@/lib/gymMaintenance';
 
 export interface GymTheme {
   id: string;
@@ -30,6 +31,13 @@ export interface GymOption {
   // #417: platform-wide R2 config + per-gym init state, used to gate image uploads.
   storage_configured: boolean;
   storage_folder_prefix: string | null;
+  // #3614: `maintenance` blocks the app; the end is a UTC instant shown on the screen.
+  status?: string;
+  maintenance_until?: string | null;
+  // #1246: the gym's own date and time settings, read by the maintenance screen.
+  time_zone?: string;
+  date_format?: string;
+  time_format?: string;
 }
 
 interface GymContextValue {
@@ -128,6 +136,14 @@ export function GymProvider({ children }: { children: ReactNode }) {
   }, [isSignedIn, user?.id, isSuperadmin]);
 
   useEffect(() => { loadGyms(); }, [loadGyms]);
+
+  // #3614: a request refused for maintenance re-reads the gyms, so the row's
+  // status (which the shell draws the maintenance screen from) catches up.
+  useEffect(() => {
+    const onMaintenance = () => { loadGyms(); };
+    window.addEventListener(GYM_MAINTENANCE_EVENT, onMaintenance);
+    return () => window.removeEventListener(GYM_MAINTENANCE_EVENT, onMaintenance);
+  }, [loadGyms]);
 
   function setActiveGymId(id: string) {
     setActiveGymIdState(id);

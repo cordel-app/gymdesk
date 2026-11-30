@@ -1630,7 +1630,10 @@
     "storage_failure_missing_none": "Cap",
     "storage_failure_endpoint_path_hint": "L'endpoint inclou una ruta. CLOUDFLARE_R2_ENDPOINT ha de ser només l'endpoint del compte, sense el nom del bucket.",
     "btn_copy_storage_report": "Copia el diagnòstic",
-    "btn_dismiss": "Descarta"
+    "btn_dismiss": "Descarta",
+    "label_maintenance_until": "Final previst del manteniment",
+    "maintenance_until_help": "Es mostra al personal i als membres. Arribar-hi no acaba el manteniment: torna a posar l’estat en Actiu quan la feina estigui feta.",
+    "error_maintenance_until_required": "Indica el final previst del manteniment."
   },
   "themes": {
     "title": "Temes base",
@@ -2074,7 +2077,8 @@
     "open": "Obert",
     "closed": "Tancat",
     "public": "Públic",
-    "staff_only": "Només Personal"
+    "staff_only": "Només Personal",
+    "maintenance": "Manteniment"
   },
   "plans": {
     "title": "Plans",
@@ -6964,5 +6968,11 @@
     "boxing_glove": "Guant de boxa",
     "bicycle": "Bicicleta",
     "yoga": "Ioga"
+  },
+  "gym_maintenance": {
+    "title": "Sistema en manteniment",
+    "message": "El sistema està en manteniment. Torna-ho a provar després del {until}.",
+    "message_no_end": "El sistema està en manteniment. Torna-ho a provar més tard.",
+    "sign_out": "Tanca la sessió"
   }
 }
