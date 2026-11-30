@@ -5,6 +5,10 @@ import { useTranslations } from 'next-intl';
 import { apiErrorMessage, useApiClient } from '@/lib/apiClient';
 import { activePlanConflict, conflictChoiceBody, type ActivePlanConflict, type ConflictChoice } from '@/lib/activePlanConflict';
 import { ReplacePlanDialog } from '@/components/ReplacePlanDialog';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { RequiredProductsItems } from '../members/AddProductPurchase';
+import type { RequiredProduct } from '../members/purchasedProductsView';
+import { planRequiredProductsOf, withoutRequiringPromotions } from '@/lib/planRequiredProducts';
 import {
   cardHintStyle,
   formControlStyle,
@@ -103,6 +107,10 @@ export function AssignPlanToMembersEditor({ plan: fixedPlan, planOptions, initia
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<ActivePlanConflict | null>(null);
+  // #3651: a chosen Plan Promotion requires Products the plan does not include. The server names
+  // them (409) and nothing is saved until staff confirm; `replacement` is the Add-or-Replace answer
+  // the confirmed resend carries again.
+  const [required, setRequired] = useState<{ products: RequiredProduct[]; replacement: ConflictChoice } | null>(null);
   // #2809: the Promotions offered for this assignment, and the ones staff chose.
   // Nothing is applied unless it is selected.
   const [promotions, setPromotions] = useState<AssignablePromotion[]>([]);
@@ -175,7 +183,7 @@ export function AssignPlanToMembersEditor({ plan: fixedPlan, planOptions, initia
     return t('plans.assign_error_exact_count', { count: selectionIssue.count });
   }
 
-  async function handleSubmit(confirmReplacement: ConflictChoice = false) {
+  async function handleSubmit(confirmReplacement: ConflictChoice = false, confirmRequired = false) {
     setError(null);
     if (!plan) { setError(t('members.assign_new_plan_error_no_plan')); return; }
     if (!subject || ownerId === null) { setError(t('plans.assign_error_no_members')); return; }
@@ -192,9 +200,11 @@ export function AssignPlanToMembersEditor({ plan: fixedPlan, planOptions, initia
           starts_at: startsAt,
           promotion_ids: selectedPromotionIds,
           ...conflictChoiceBody(confirmReplacement),
+          ...(confirmRequired ? { confirm_required_products: true } : {}),
         }),
       });
       setConflict(null);
+      setRequired(null);
       onAssigned(typeof created?.id === 'number' ? { id: created.id } : undefined);
     } catch (err: any) {
       // #2966 stage 3: the owner already has a cart (Draft) — the plan joins it as a snapshot.
@@ -211,18 +221,30 @@ export function AssignPlanToMembersEditor({ plan: fixedPlan, planOptions, initia
               // selected Promotions are applied to the added plan (stage 7).
               beneficiary_member_ids: selectedIds,
               promotion_ids: selectedPromotionIds,
+              ...(confirmRequired ? { confirm_required_products: true } : {}),
             }),
           });
           setConflict(null);
+          setRequired(null);
           onAssigned(undefined);
         } catch (addErr: any) {
           setConflict(null);
+          const products = confirmRequired ? null : planRequiredProductsOf(addErr);
+          if (products) { setRequired({ products, replacement: confirmReplacement }); return; }
+          setRequired(null);
           setError(apiErrorMessage(addErr) ?? t('plans.error_generic'));
         } finally {
           setSaving(false);
         }
         return;
       }
+      const products = confirmRequired ? null : planRequiredProductsOf(err);
+      if (products) {
+        setConflict(null);
+        setRequired({ products, replacement: confirmReplacement });
+        return;
+      }
+      setRequired(null);
       const replacement = confirmReplacement ? null : activePlanConflict(err);
       if (replacement) {
         setConflict(replacement);
@@ -372,6 +394,24 @@ export function AssignPlanToMembersEditor({ plan: fixedPlan, planOptions, initia
         onConfirm={() => handleSubmit(true)}
         onAdd={() => handleSubmit('add')}
         onCancel={() => setConflict(null)}
+      />
+
+      <ConfirmDialog
+        open={required != null}
+        title={t('plans.assign_required_products_title')}
+        message={t('plans.assign_required_products_message')}
+        details={required ? <RequiredProductsItems products={required.products} /> : null}
+        question={t('plans.assign_required_products_question')}
+        busy={saving}
+        tone="primary"
+        confirmLabel={t('plans.assign_required_products_confirm')}
+        cancelLabel={t('plans.assign_required_products_decline')}
+        onConfirm={() => { if (required) void handleSubmit(required.replacement, true); }}
+        onCancel={() => {
+          // Declining: nothing was saved, and the requiring Promotions leave the selection.
+          if (required) setSelectedPromotionIds((prev) => withoutRequiringPromotions(prev, required.products));
+          setRequired(null);
+        }}
       />
     </div>
   );
