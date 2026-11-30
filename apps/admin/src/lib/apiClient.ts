@@ -5,6 +5,7 @@ import { useGym } from '@/context/GymContext';
 import { useCenter } from '@/context/CenterContext';
 import { useImpersonation } from '@/context/ImpersonationContext';
 import { notifyApiMutation } from './apiMutations';
+import { GYM_MAINTENANCE_EVENT, isGymMaintenanceResponse } from './gymMaintenance';
 
 /**
  * The sentence to show for a failed `apiFetch`.
@@ -78,6 +79,10 @@ export function useApiClient() {
 
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
+        // #3614: the gym was put in Maintenance while the app is open.
+        if (isGymMaintenanceResponse(res.status, body) && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent(GYM_MAINTENANCE_EVENT));
+        }
         // status + body let callers branch on specific responses (e.g. 409 conflicts)
         throw Object.assign(new Error(body.error ?? `Request failed: ${res.status}`), { status: res.status, body });
       }
@@ -119,6 +124,10 @@ export function useApiClient() {
       const res = await fetch(`/api/proxy${path}`, { method: 'POST', headers, body: file });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
+        // #3614: the gym was put in Maintenance while the app is open.
+        if (isGymMaintenanceResponse(res.status, body) && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent(GYM_MAINTENANCE_EVENT));
+        }
         throw Object.assign(new Error(body.error ?? `Request failed: ${res.status}`), { status: res.status, body });
       }
       if (res.status === 204) return undefined;

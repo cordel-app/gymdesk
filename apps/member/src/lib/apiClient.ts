@@ -3,6 +3,7 @@ import { useAuth } from '@clerk/nextjs';
 import { useLocale } from 'next-intl';
 import { useApp } from '@/context/AppContext';
 import { MEMBER_ACCESS_REVOKED_EVENT, readAccessRevocation } from '@/lib/memberAccessRevoked';
+import { GYM_MAINTENANCE_EVENT, readGymMaintenance } from '@/lib/gymMaintenance';
 import { trackRequest } from '@/lib/requestActivity';
 
 const IMPERSONATION_KEY = 'impersonation_session';
@@ -57,6 +58,11 @@ export function useApiClient() {
       const revocation = readAccessRevocation(res.status, body);
       if (revocation && typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent(MEMBER_ACCESS_REVOKED_EVENT, { detail: revocation }));
+      }
+      // #3614: the gym was put in Maintenance while the app is open.
+      const maintenance = readGymMaintenance(res.status, body);
+      if (maintenance && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(GYM_MAINTENANCE_EVENT, { detail: maintenance }));
       }
       // `code` and the rest of the body travel with the message (#1189 stage 4):
       // a refusal such as `professional_service_required` names what would

@@ -22,6 +22,7 @@ import { themeLogoSymbolUrl } from '../domain/themeLogoSymbol';
 import { seedDefaultGymProducts } from './gym-default-products';
 import { seedDefaultGymPersonalGoals } from './gym-default-personal-goals';
 import { logger } from '../lib/logger';
+import { isGymWritableStatus, parseGymStatusChange } from '../domain/gymMaintenance';
 
 export const gymsRouter = Router();
 export const platformRouter = Router();
@@ -202,7 +203,7 @@ platformRouter.get('/gyms', requireSuperadmin, async (req, res) => {
   const { status } = req.query as { status?: string };
   const conditions: string[] = ['g.deleted_at IS NULL'];
   const params: unknown[] = [];
-  if (status && ['active', 'inactive'].includes(status)) {
+  if (status && isGymWritableStatus(status)) {
     conditions.push('g.status = ?');
     params.push(status);
   }
@@ -352,10 +353,10 @@ export async function updateGym(
   input: Record<string, any>,
 ): Promise<GymWriteResult> {
   const body = input ?? {};
-  const { name, theme_id, description, status, payment_provider_id } = body;
+  const { name, theme_id, description, status, payment_provider_id, maintenance_until } = body;
   if (
     name === undefined && theme_id === undefined && description === undefined
-    && status === undefined && payment_provider_id === undefined
+    && status === undefined && payment_provider_id === undefined && maintenance_until === undefined
   ) {
     return refuseGym(400, { error: 'At least one field must be provided' });
   }
@@ -365,9 +366,6 @@ export async function updateGym(
     const resolved = payment_provider_id === null ? null : await assertAssignablePaymentProvider(payment_provider_id);
     if (resolved === null) return refuseGym(400, { error: PAYMENT_PROVIDER_REQUIRED_ERROR });
     providerId = resolved;
-  }
-  if (status !== undefined && !['active', 'inactive'].includes(status)) {
-    return refuseGym(400, { error: "status must be 'active' or 'inactive'" });
   }
   if (theme_id !== undefined && theme_id !== null) {
     const { rows: themeRows } = await db.query(
@@ -383,6 +381,10 @@ export async function updateGym(
   );
   if (existing.length === 0) return refuseGym(404, { error: 'Gym not found' });
 
+  // #3614: the status and the expected end of a Maintenance are judged together.
+  const statusChange = parseGymStatusChange({ status, maintenance_until }, existing[0]);
+  if (!statusChange.ok) return refuseGym(400, { error: statusChange.error });
+
   const themeIdValue = 'theme_id' in body ? (theme_id ?? null) : undefined;
   const actorName = resolvePlatformActor(req.superadminName ?? null);
 
@@ -393,6 +395,7 @@ export async function updateGym(
        status              = COALESCE(?, status),
        theme_id            = IF(?, ?, theme_id),
        payment_provider_id = COALESCE(?, payment_provider_id),
+       maintenance_until   = IF(?, ?, maintenance_until),
        modified_at         = UTC_TIMESTAMP(),
        modified_by         = ?
      WHERE id = ? AND deleted_at IS NULL`,
@@ -400,10 +403,12 @@ export async function updateGym(
       name ?? null,
       description !== undefined ? (description?.trim() || null) : null,
       description !== undefined ? (description?.trim() || null) : null,
-      status ?? null,
+      statusChange.status ?? null,
       themeIdValue !== undefined ? 1 : 0,
       themeIdValue ?? null,
       providerId ?? null,
+      statusChange.maintenanceUntil !== undefined ? 1 : 0,
+      statusChange.maintenanceUntil ?? null,
       actorName,
       gymId,
     ],
