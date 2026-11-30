@@ -5,7 +5,7 @@
 // `domain/mandatoryProductRegister.ts`, which decides every status. Nothing is
 // written. One query per source kind for the whole family, never one per row.
 
-import { db } from '../infra/db';
+import { db, type Tx } from '../infra/db';
 import { familyWalletOf, inList } from './family-wallet';
 import { purchaseSnapshotsSql, purchaseSnapshotParams } from './purchase-snapshots';
 import { PLAN_LINE_TABLE } from './plan-snapshot-lines';
@@ -24,6 +24,7 @@ export interface RegisterProductInfo {
 }
 export interface RegisterMemberInfo { id: number; name: string; image_thumbnail_url: string | null }
 export type MandatoryRegisterRow = RegisterRow<RegisterProductInfo, RegisterMemberInfo>;
+type Queryable = Pick<Tx, 'query'>;
 
 const dateOnly = (v: unknown): string | null => {
   if (v == null) return null;
@@ -92,12 +93,14 @@ function foldEvents(lines: readonly EventLineRow[], today: string) {
  * The register of the family `memberId` belongs to (its live members). The same rows whichever
  * member of the family is asked about. Answers `null` for a member that is not the gym's.
  */
-export async function loadMandatoryProductRegister(gymId: string, memberId: number): Promise<MandatoryRegisterRow[] | null> {
-  const { rows: self } = await db.query<{ id: number }>(
+export async function loadMandatoryProductRegister(
+  gymId: string, memberId: number, q: Queryable = db, excludedPlanAnchors: readonly number[] = [],
+): Promise<MandatoryRegisterRow[] | null> {
+  const { rows: self } = await q.query<{ id: number }>(
     'SELECT id FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL', [memberId, gymId]);
   if (self.length === 0) return null;
 
-  const { rows: productRows } = await db.query<any>(
+  const { rows: productRows } = await q.query<any>(
     `SELECT id, name, billing_frequency, image_url, image_thumbnail_url
        FROM products
       WHERE gym_id = ? AND mandatory = 1 AND status = 'active' AND deleted_at IS NULL`,
@@ -107,8 +110,8 @@ export async function loadMandatoryProductRegister(gymId: string, memberId: numb
     id: Number(r.id), name: r.name, billing_frequency: r.billing_frequency ?? null,
     image_url: r.image_url ?? null, image_thumbnail_url: r.image_thumbnail_url ?? null,
   }));
-  const wallet = await familyWalletOf(db, gymId, memberId);
-  const { rows: memberRows } = await db.query<any>(
+  const wallet = await familyWalletOf(q, gymId, memberId);
+  const { rows: memberRows } = await q.query<any>(
     `SELECT id, name, image_thumbnail_url FROM members
       WHERE gym_id = ? AND deleted_at IS NULL AND id IN ${inList(wallet.memberIds)}`,
     [gymId, ...wallet.memberIds],
@@ -131,9 +134,9 @@ export async function loadMandatoryProductRegister(gymId: string, memberId: numb
     sources.set(key, list);
   };
 
-  await loadPurchaseSources(gymId, productIds, memberIds, today, add);
-  await loadRecurringLineSources(gymId, productIds, memberIds, today, add);
-  await loadPlanLineSources(gymId, productIds, memberIds, today, add);
+  await loadPurchaseSources(q, gymId, productIds, memberIds, today, add);
+  await loadRecurringLineSources(q, gymId, productIds, memberIds, today, add);
+  await loadPlanLineSources(q, gymId, productIds, memberIds, today, add, excludedPlanAnchors);
 
   return buildRegister(products, members, (p, m) => sources.get(`${p}:${m}`) ?? []);
 }
@@ -146,11 +149,11 @@ type Add = (productId: number, holderId: number, s: CoverageSource) => void;
  * contracted nothing, so it is no source. Current while `purchaseValidityState()` says so; its
  * renewal is the purchase date and its expiry the purchase's own `valid_until` (#1693).
  */
-async function loadPurchaseSources(gymId: string, productIds: number[], memberIds: number[], today: string, add: Add) {
+async function loadPurchaseSources(q: Queryable, gymId: string, productIds: number[], memberIds: number[], today: string, add: Add) {
   const predicate = `gym_id = ? AND status = 'active' AND product_id IN ${inList(productIds)}
     AND COALESCE(assigned_member_id, member_id) IN ${inList(memberIds)}`;
   const params = [gymId, ...productIds, ...memberIds];
-  const { rows } = await db.query<any>(
+  const { rows } = await q.query<any>(
     `SELECT mp.id, mp.product_id, COALESCE(mp.assigned_member_id, mp.member_id) AS holder_id,
             mp.status, mp.purchased_at, mp.created_at, mp.valid_until, mp.cancelled_on, mp.purchase_id,
             pr.billing_event_id
@@ -161,7 +164,7 @@ async function loadPurchaseSources(gymId: string, productIds: number[], memberId
   const eventIds = [...new Set(rows.map((r) => r.billing_event_id).filter((v) => v != null).map(Number))];
   const eventDates = new Map<number, string>();
   if (eventIds.length > 0) {
-    const { rows: evs } = await db.query<any>(
+    const { rows: evs } = await q.query<any>(
       `SELECT id, billing_date, created_at FROM billing_events WHERE gym_id = ? AND id IN ${inList(eventIds)}`,
       [gymId, ...eventIds],
     );
@@ -192,8 +195,8 @@ async function loadPurchaseSources(gymId: string, productIds: number[], memberId
  * owner's Active set, has started and has not ended; its events are those of every set linking a
  * version of the line, with a line for the Product.
  */
-async function loadRecurringLineSources(gymId: string, productIds: number[], memberIds: number[], today: string, add: Add) {
-  const { rows: lines } = await db.query<any>(
+async function loadRecurringLineSources(q: Queryable, gymId: string, productIds: number[], memberIds: number[], today: string, add: Add) {
+  const { rows: lines } = await q.query<any>(
     `SELECT COALESCE(s.line_ref, s.id) AS line_key, s.product_id,
             COALESCE(s.assigned_member_id, ps.owner_member_id) AS holder_id,
             MIN(s.starts_at) AS started_on, MIN(s.purchase_id) AS purchase_id,
@@ -210,7 +213,7 @@ async function loadRecurringLineSources(gymId: string, productIds: number[], mem
   );
   if (lines.length === 0) return;
   const lineKeys = [...new Set(lines.map((l) => Number(l.line_key)))];
-  const { rows: events } = await db.query<any>(
+  const { rows: events } = await q.query<any>(
     `SELECT DISTINCT COALESCE(s.line_ref, s.id) AS line_key, s.product_id, ${EVENT_COLUMNS}
        FROM product_periodical_snapshots s
        JOIN product_set_periodical_snapshots lnk ON lnk.product_periodical_snapshot_id = s.id
@@ -252,8 +255,12 @@ const PLAN_LINES_SQL = Object.values(PLAN_LINE_TABLE)
  * while the assignment entitles (`entitledAssignmentSql()`) and has started; its events are those
  * of every Product Set linking a snapshot of the assignment, with a line for the Product.
  */
-async function loadPlanLineSources(gymId: string, productIds: number[], memberIds: number[], today: string, add: Add) {
-  const { rows: lines } = await db.query<any>(
+async function loadPlanLineSources(
+  q: Queryable, gymId: string, productIds: number[], memberIds: number[], today: string, add: Add,
+  excludedPlanAnchors: readonly number[],
+) {
+  const excluded = excludedPlanAnchors.length > 0 ? [...excludedPlanAnchors] : [0];
+  const { rows: lines } = await q.query<any>(
     `SELECT DISTINCT pa.id AS snapshot_id, pa.anchor_plan_snapshot_id AS anchor_id, pa.member_id AS owner_id,
             pa.starts_at, pa.purchase_id, l.product_id, l.assigned_member_id,
             (${entitledAssignmentSql('pa')} AND pa.starts_at <= ?) AS current_flag
@@ -265,13 +272,14 @@ async function loadPlanLineSources(gymId: string, productIds: number[], memberId
         AND l.product_id IN ${inList(productIds)}
         AND (pa.member_id IN ${inList(memberIds)} OR l.assigned_member_id IN ${inList(memberIds)}
              OR EXISTS (SELECT 1 FROM plan_snapshot_beneficiaries b
-                         WHERE b.plan_snapshot_id = pa.id AND b.member_id IN ${inList(memberIds)}))`,
-    [today, gymId, ...productIds, ...memberIds, ...memberIds, ...memberIds],
+                         WHERE b.plan_snapshot_id = pa.id AND b.member_id IN ${inList(memberIds)}))
+        AND COALESCE(pa.anchor_plan_snapshot_id, 0) NOT IN ${inList(excluded)}`,
+    [today, gymId, ...productIds, ...memberIds, ...memberIds, ...memberIds, ...excluded],
   );
   if (lines.length === 0) return;
   const snapshotIds = [...new Set(lines.map((l) => Number(l.snapshot_id)))];
   const anchorIds = [...new Set(lines.map((l) => Number(l.anchor_id)))];
-  const { rows: bens } = await db.query<any>(
+  const { rows: bens } = await q.query<any>(
     `SELECT plan_snapshot_id, member_id FROM plan_snapshot_beneficiaries
       WHERE gym_id = ? AND plan_snapshot_id IN ${inList(snapshotIds)} ORDER BY member_id`,
     [gymId, ...snapshotIds],
@@ -282,7 +290,7 @@ async function loadPlanLineSources(gymId: string, productIds: number[], memberId
     list.push(Number(b.member_id));
     bensBySnapshot.set(Number(b.plan_snapshot_id), list);
   }
-  const { rows: events } = await db.query<any>(
+  const { rows: events } = await q.query<any>(
     `SELECT DISTINCT bs.anchor_plan_snapshot_id AS anchor_id, bel.product_id, ${EVENT_COLUMNS}
        FROM plan_snapshots bs
        JOIN product_set_plan_snapshots bj ON bj.plan_snapshot_id = bs.id

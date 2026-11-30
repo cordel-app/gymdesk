@@ -13,6 +13,7 @@ import { effectiveUnitAssignees } from '../domain/planUnitAssignees';
 import { groupUnitAssignees, reassignStrayLines, reconcileMandatoryMembers, type MemberAllocation } from '../domain/planLineAllocation';
 import { isOnePerMemberFlag, isOneUnitPerMemberLine, unsplitLineQuantity } from '../domain/planBenefitOnePerMember';
 import { memberHoldsProduct } from './one-per-member';
+import { loadMandatoryProductRegister } from './mandatory-product-register';
 import { PLAN_LINE_CATEGORIES, PLAN_LINE_TABLE, planSnapshotSharedSql } from './plan-snapshot-lines';
 import { loadPlanAssigneeContext, type PlanAssigneeContext } from './plan-unit-assignees';
 
@@ -223,12 +224,10 @@ export async function syncPlanLineAllocations(
 }
 
 /**
- * #3629 stage 3 — the one writer of `already_owned`: a member's line of a One per Member Product
- * is free when that member already holds the Product under #2607's ownership rules
- * (`memberHoldsProduct()`: a live purchase, a running recurring line, another live plan). Asked
- * per member, so a family member's ownership never frees another's unit, and leaving out the
- * assignment itself and the one it replaces, so a plan never owns its own Products. Runs only on a
- * Draft's own plan snapshots (`syncPlanLineAllocations()`), so the flag is frozen once committed.
+ * #3629 stage 3 — the one writer of `already_owned`. Catalogue-Mandatory Products use the same
+ * family register evaluation as the Mandatory Products table; other One per Member Products keep
+ * their existing holding check. Asked per member, leaving out the assignment itself and the one it
+ * replaces, so a plan never owns its own Products. Runs only on a Draft's own plan snapshots.
  */
 export async function markAlreadyOwnedLines(
   tx: Tx, gymId: string, snapshotId: number, category: ProductBenefitCategory,
@@ -256,10 +255,19 @@ export async function markAlreadyOwnedLines(
     for (const r of live) excluded.push(Number(r.anchor));
   }
   const lines = await loadLines(tx, gymId, snapshotId, category);
+  const mandatoryRows = lines.some((line) => Number(line.catalogue_mandatory) === 1)
+    ? await loadMandatoryProductRegister(gymId, Number(snap[0]?.owner), tx, excluded) ?? []
+    : [];
+  const mandatoryStatus = new Map(mandatoryRows.map((row) => [`${row.product.id}:${row.member.id}`, row.status]));
   for (const line of lines) {
     const memberId = line.assigned_member_id;
-    const want = memberId != null && line.sharing_type !== 'shared' && isOnePerMemberFlag(line.one_per_member)
-      && await memberHoldsProduct(tx, gymId, memberId, line.product_id, { excludeUserMembershipIds: excluded });
+    const individual = memberId != null && line.sharing_type !== 'shared';
+    const catalogueMandatory = Number(line.catalogue_mandatory) === 1;
+    const want = individual && catalogueMandatory
+      ? mandatoryStatus.get(`${line.product_id}:${memberId}`) === 'active'
+      : individual && isOnePerMemberFlag(line.one_per_member)
+        ? await memberHoldsProduct(tx, gymId, memberId, line.product_id, { excludeUserMembershipIds: excluded })
+        : false;
     const owned = want ? 1 : 0;
     if (owned !== Number(line.already_owned ?? 0)) {
       await tx.query(`UPDATE ${table} SET already_owned = ? WHERE id = ?`, [owned, line.id]);

@@ -30,12 +30,15 @@ async function member(name: string): Promise<number> {
   return Number(insertId);
 }
 
-async function product(section: Section, sharing: 'individual' | 'shared', onePerMember: boolean): Promise<number> {
+async function product(
+  section: Section, sharing: 'individual' | 'shared', onePerMember: boolean, catalogueMandatory = false,
+): Promise<number> {
   const { insertId } = await db.query(
     `INSERT INTO products (gym_id, name, type, amount, currency, billing_frequency, status, enrollment_status,
-                           is_system, sharing_type, one_per_member, created_by)
-     VALUES (?, ?, ?, 20, 'EUR', ?, 'active', 'public', 0, ?, ?, 'test')`,
-    [gymId, `OPM ${section.type} ${uniq()}`, section.type, section.frequency, sharing, onePerMember ? 1 : 0]);
+                           is_system, sharing_type, one_per_member, mandatory, created_by)
+     VALUES (?, ?, ?, 20, 'EUR', ?, 'active', 'public', 0, ?, ?, ?, 'test')`,
+    [gymId, `OPM ${section.type} ${uniq()}`, section.type, section.frequency, sharing, onePerMember ? 1 : 0,
+      catalogueMandatory ? 1 : 0]);
   return Number(insertId);
 }
 
@@ -246,6 +249,49 @@ describe('Plan-Mandatory Individual benefit allocation (#2805)', () => {
 });
 
 describe('Already-owned One per Member Products on an assignment (#3629 stage 3)', () => {
+  it('uses the Mandatory Products register for a catalogue-Mandatory item already bought standalone', async () => {
+    const section = SECTIONS[1];
+    const mandatory = await product(section, 'individual', false, true);
+    const planId = await plan(section, [[mandatory, 1, 0]]);
+    const { umId, owner, partner } = await draft(planId, { solo: true });
+    await bought(owner, mandatory);
+    expect((await as(request.post(`/user-memberships/${umId}/members`)).send({ member_id: partner })).status).toBe(201);
+
+    // The benefit itself is not One per Member. Its Already owned state still follows the
+    // active cell in Mandatory Products; coverage is per member, not the family as a whole.
+    const lines = (await sectionLines(section, umId)).filter((l) => Number(l.product_id) === mandatory);
+    expect(lines).toHaveLength(2);
+    const byMember = new Map(lines.map((line) => [Number(line.assigned_member_id), line]));
+    expect(byMember.get(owner).already_owned).toBe(true);
+    expect(byMember.get(partner).already_owned).toBe(false);
+  });
+
+  it('keeps coverage from a plan that Cancels at End Date until its end date', async () => {
+    const section = SECTIONS[2];
+    const mandatory = await product(section, 'individual', false, true);
+    const sourcePlan = await plan(section, [[mandatory, 1, 0]]);
+    const { owner, partner, umId: sourceAssignment } = await draft(sourcePlan, { solo: true });
+    await activateAssignment(gymId, sourceAssignment);
+    await db.query(
+      `UPDATE plan_snapshots SET status = 'active_cancel_at_period_end',
+              ends_at = DATE_ADD(UTC_DATE(), INTERVAL 30 DAY),
+              assignment_status = IF(anchor_plan_snapshot_id = id, 'active_cancel_at_period_end', assignment_status)
+        WHERE gym_id = ? AND anchor_plan_snapshot_id = ?`, [gymId, sourceAssignment]);
+
+    const targetPlan = await plan(section, [[mandatory, 1, 0]]);
+    const res = await as(request.post('/user-memberships')).send({
+      member_id: owner, membership_plan_id: targetPlan, starts_at: today(),
+    });
+    expect(res.status).toBe(201);
+    const targetAssignment = Number(res.body.id);
+    expect((await as(request.post(`/user-memberships/${targetAssignment}/members`)).send({ member_id: partner })).status).toBe(201);
+
+    const lines = (await sectionLines(section, targetAssignment)).filter((l) => Number(l.product_id) === mandatory);
+    const byMember = new Map(lines.map((line) => [Number(line.assigned_member_id), line]));
+    expect(byMember.get(owner).already_owned).toBe(true);
+    expect(byMember.get(partner).already_owned).toBe(false);
+  });
+
   for (const section of SECTIONS) {
     it(`${section.path}: the member who already holds it keeps a line at 0, the other is charged`, async () => {
       const opm = await product(section, 'individual', true);
