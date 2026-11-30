@@ -38,6 +38,7 @@ import {
 } from './me-products';
 import { loadAppliedPromotionLists, loadPromotionOffersDetailed } from './member-product-promotions';
 import { loadMissingMandatoryProducts } from './promotion-required-products';
+import { lineApplications } from './product-promotion-writer';
 import { shapeMemberProduct, staffProductCatalogueSql } from '../domain/memberProductCatalogue';
 import { isRecurringFrequency } from '../domain/productClassification';
 import {
@@ -105,7 +106,7 @@ function promotionIdsFrom(req: any, res: any): number[] | null {
 }
 
 /** One Product the staff selector may offer, with what is on offer for it. */
-async function staffCatalogue(gymId: string, memberId: number) {
+async function staffCatalogue(gymId: string, memberId: number, associate?: ReadonlySet<number>) {
   const { rows } = await db.query<any>(
     `SELECT ${PRODUCT_COLUMNS}
        FROM products p
@@ -125,7 +126,7 @@ async function staffCatalogue(gymId: string, memberId: number) {
     .filter((item) => item.price_incl_tax != null && item.price_incl_tax > 0);
   const { offers, skipped } = await loadPromotionOffersDetailed(gymId, memberId, items.map((item) => ({
     id: item.id, type: item.type, billing_frequency: item.billing_frequency, price_incl_tax: item.price_incl_tax,
-  })));
+  })), { associate });
   return items.map((item) => ({
     ...item,
     recurring: isRecurringFrequency(item.billing_frequency),
@@ -220,11 +221,22 @@ type RequiredProductPlan = { productId: number; promotionIds: number[] };
  */
 async function planRequiredProducts(
   gymId: string, memberId: number, productId: number, promotionIds: readonly number[], confirmed: boolean,
+  heldOnSelected: ReadonlySet<number> = new Set(),
 ): Promise<{ kind: 'add'; plans: RequiredProductPlan[] } | { kind: 'refuse'; status: number; body: any }> {
   const missing = await loadMissingMandatoryProducts(gymId, memberId, productId, promotionIds);
   if (missing.length === 0) return { kind: 'add', plans: [] };
   if (!confirmed) return { kind: 'refuse', status: 409, body: { error: 'promotion_requires_products', products: missing } };
-  const catalogue = await staffCatalogue(gymId, memberId);
+  // #3636: a required Product whose grant is *No promotion* still takes the Promotion, as an
+  // association with its price unchanged.
+  const catalogue = await staffCatalogue(gymId, memberId, new Set(promotionIds));
+  // #3636: the selected Product's own Promotions are judged first, so a refusal there adds no
+  // required Product. On it an association is acceptable only where the line already holds it.
+  const selected = catalogue.find((i) => i.id === productId);
+  const selectedOk = promotionIds.every((id) => selected?.promotions.some(
+    (o) => o.promotion_id === id && (o.action !== 'no_benefit' || heldOnSelected.has(id))));
+  if (!selectedOk) {
+    return { kind: 'refuse', status: 409, body: { error: 'promotion_not_applicable', message: 'This promotion is not available for this product' } };
+  }
   const plans: RequiredProductPlan[] = [];
   for (const m of missing) {
     const item = catalogue.find((i) => i.id === m.id);
@@ -242,6 +254,7 @@ async function addRequiredProducts(req: any, plans: RequiredProductPlan[]): Prom
   for (const plan of plans) {
     const sub = Object.create(req);
     sub.body = { product_id: plan.productId, promotion_ids: plan.promotionIds, draft: true };
+    // #3636: the add path records these Promotions even where the grant is *No promotion*.
     const cap = captureRes();
     await createPurchase(sub, cap.res, (e: unknown) => { throw e; }, true);
     if (cap.out.status >= 400) return { status: cap.out.status, body: cap.out.body };
@@ -316,6 +329,7 @@ async function createPurchase(req: any, res: any, next: any, isRequiredExtra: bo
           staff: { actorName },
           assignedMemberInput,
           quantity: oneTimeQuantity,
+          associatePromotionIds: isRequiredExtra ? promotionIds : undefined,
         });
         recordAudit(req, {
           action: 'create', entityType: 'member', entityId: memberId,
@@ -343,7 +357,7 @@ async function createPurchase(req: any, res: any, next: any, isRequiredExtra: bo
     }
 
     // Recurring: a Draft ProductSet through the existing workflow.
-    const catalogue = await staffCatalogue(gymId, memberId);
+    const catalogue = await staffCatalogue(gymId, memberId, isRequiredExtra ? new Set(promotionIds) : undefined);
     const item = catalogue.find((i) => i.id === productId);
     if (!item) return res.status(404).json({ error: 'Product not found' });
     const chosen = promotionIds.map((id) => item.promotions.find((o) => o.promotion_id === id) ?? null);
@@ -465,7 +479,7 @@ memberProductPurchasesRouter.put('/recurring/:lineId', requireModuleWrite('MEMBE
     const quantity = body.quantity == null || body.quantity === '' ? undefined : Number(body.quantity);
 
     const { rows: lineRows } = await db.query<any>(
-      `SELECT s.product_id FROM product_sets ps
+      `SELECT s.product_id, ps.id AS product_set_id FROM product_sets ps
          JOIN product_set_periodical_snapshots lnk ON lnk.product_set_id = ps.id
          JOIN product_periodical_snapshots s ON s.id = lnk.product_periodical_snapshot_id
         WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ps.status = 'in_cart' AND s.source_id = ?`,
@@ -478,11 +492,14 @@ memberProductPurchasesRouter.put('/recurring/:lineId', requireModuleWrite('MEMBE
       if (new Set(promotionIds).size !== promotionIds.length) {
         return res.status(400).json({ error: 'duplicate_promotion', message: 'This promotion is already applied to this product.' });
       }
+      // #3636: a Promotion the line already holds stays acceptable as an association.
+      const held = new Set((await lineApplications(db, gymId, Number(lineRows[0].product_set_id), lineId))
+        .filter((a) => a.status === 'applied').map((a) => a.promotion_id));
       // #3168 — confirmed, the required Products are added with the edit (after its checks below).
-      const required = await planRequiredProducts(gymId, memberId, productId, promotionIds, body.confirm_required_products === true);
+      const required = await planRequiredProducts(gymId, memberId, productId, promotionIds, body.confirm_required_products === true, held);
       if (required.kind === 'refuse') return res.status(required.status).json(required.body);
       requiredPlans = required.plans;
-      const catalogue = await staffCatalogue(gymId, memberId);
+      const catalogue = await staffCatalogue(gymId, memberId, held);
       const item = catalogue.find((i) => i.id === productId);
       const chosen = promotionIds.map((id) => item?.promotions.find((o) => o.promotion_id === id) ?? null);
       if (!item || chosen.some((o) => o === null)) {
@@ -805,6 +822,8 @@ memberProductPurchasesRouter.post('/:purchaseId/pay', requireModuleWrite('MEMBER
       quantity: Number(draft.quantity ?? 1),
       // #2609: the draft's assignee carries over to the paid purchase.
       assignedMemberInput: draft.assigned_member_id ?? null,
+      // #3636: an association the draft holds (a *No promotion* grant) carries over too.
+      associatePromotionIds: applied.map((p) => p.promotion_id),
     });
     recordAudit(req, {
       action: 'update', entityType: 'member', entityId: memberId,
@@ -885,6 +904,8 @@ memberProductPurchasesRouter.put('/:purchaseId', requireModuleWrite('MEMBERS'), 
       staff: { actorName: resolveRequestActor(tenantCtx) ?? member.name },
       assignedMemberInput: body.assigned_member_id !== undefined ? body.assigned_member_id : (draft.assigned_member_id ?? null),
       quantity,
+      // #3636: a Promotion the draft already holds (an association included) stays acceptable.
+      associatePromotionIds: [...held],
     }, purchaseId);
     if (!saved) return res.status(404).json({ error: 'Draft not found' });
     recordAudit(req, {
