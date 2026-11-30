@@ -155,18 +155,19 @@ export interface HomeData {
     }[];
   };
   /**
-   * #3186: members whose running plan's Mandatory recurring Product is unpaid, then (stage 2)
-   * members with Granted access who hold no Product at all.
+   * #3186 / #3681 stage 2: the members the Mandatory Products register reports as not up to date
+   * (a Mandatory Product Missing or Expired), with those Products. `count` is the members.
    */
   unpaid_mandatory_products?: {
     count: number;
-    items: (
-      | {
-        reason: 'unpaid_mandatory'; member_id: number; name: string; product_id: number; product_name: string;
-        membership_plan_id: number; plan_name: string; payment_status: 'failed' | 'pending' | 'overdue';
-      }
-      | { reason: 'no_products'; member_id: number; name: string }
-    )[];
+    items: {
+      member_id: number; name: string;
+      products: {
+        product_id: number; product_name: string; status: 'missing' | 'expired';
+        /** Why an Expired Product is not covered when a current source of it is unpaid. */
+        payment_status: 'failed' | 'pending' | 'overdue' | null;
+      }[];
+    }[];
   };
   tasks: HomeTask[];
   classes?: { id: number; name: string; starts_at: string; ends_at: string; status: string; trainer_name: string | null; space_name: string | null; service_name: string | null; center_name: string | null; has_service: boolean; attendees: { member_id: number; name: string; image_url: string | null; last_attended: string | null }[]; capacity: number | null; booked_count: number; waitlist_count: number }[];

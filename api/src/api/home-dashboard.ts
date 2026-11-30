@@ -14,8 +14,7 @@
 import { RUNNING_ASSIGNMENT_STATUSES_SQL } from '../domain/assignmentStatus';
 import { themeHomeImageUrl } from '../domain/themeHomeImage';
 import { effectiveImageUrlSql } from '../domain/effectiveExerciseImage';
-import { assignmentCoversMemberSql, isCurrentAssignmentSnapshotSql } from '../domain/planAssignments';
-import { BADGE_PLAN_STATUSES } from './member-tab-counts';
+import { isCurrentAssignmentSnapshotSql } from '../domain/planAssignments';
 import { Router } from 'express';
 import { db } from '../infra/db';
 import { getTenantContext } from '../infra/tenantContext';
@@ -25,14 +24,15 @@ import { resolveMemberProfessionalServices } from '../domain/memberProfessionalS
 import {
   dayWindow, weekWindow, nowSql, todayInZone, resolveTimeZone, completedWeekWindows,
   attendanceKpis, FOUR_WEEKS, homeAccess, visibleTasks, groupPendingPaymentEvents, PENDING_PAYMENT_MEMBER_LIMIT,
-  unpaidMandatoryStatus, UNPAID_MANDATORY_PRODUCT_LIMIT, type UnpaidMandatoryStatus,
+  UNPAID_MANDATORY_PRODUCT_LIMIT,
   type HomeTask, type PendingPaymentEventRow, type UtcWindow,
 } from '../domain/homeDashboard';
 import { memberPaymentStatusSql } from '../domain/memberPaymentStatus';
 import { PAYMENT_PROBLEM_STATUSES } from '../domain/memberAccessRights';
 import { DEFAULT_GYM_LOCALIZATION } from '../domain/gymLocalization';
 import { loadServiceCapacityViews } from './service-capacity';
-import { purchaseSnapshotParams, purchaseSnapshotsSql } from './purchase-snapshots';
+import { loadGymMandatoryProductRegister } from './mandatory-product-register';
+import { outOfDateMembers } from '../domain/mandatoryProductRegister';
 import { incompleteServiceRows, type IncompleteServiceRow } from '../domain/incompleteClasses';
 
 export const homeDashboardRouter = Router();
@@ -229,178 +229,16 @@ async function loadPendingPaymentMembers(gymId: string) {
 }
 
 /**
- * #3186: "Members without mandatory product" — a Member whose running Membership
- * Plan carries a recurring Product (a `plan_periodical_snapshots` line of the
- * assignment's current plan snapshot) that is Mandatory **in the catalogue**
- * (`products.mandatory`, #832) and whose required payment is not made. Since
- * #3568 the Product's own flag is the only test: the plan line's Mandatory
- * Yes/No (#1184) and anything a Promotion says about the Product play no part,
- * so an optional Product (Locker Rental) is never listed because a plan or a
- * Promotion requires it. The payment is read only from what billing already
- * persisted: a Billing Event of a Product Set that links the assignment, with a
- * priced line for that Product, judged by `unpaidMandatoryStatus()`. Nothing is
- * written.
- *
- * Who is listed: the line's own member for an Individual line split per member
- * (#2609), else the plan's beneficiaries, else the owner. One row per Member,
- * Product and Membership Plan, carrying the status of the most recent unpaid
- * event; ordered by the oldest unpaid due date (most overdue first).
- */
-async function loadUnpaidMandatoryProducts(gymId: string) {
-  const { rows } = await db.query<any>(
-    `SELECT pa.id AS snapshot_id, pa.anchor_plan_snapshot_id, pa.member_id AS owner_id,
-            pa.membership_plan_id, mp.name AS plan_name,
-            pps.product_id, pps.item_name AS product_name, pps.assigned_member_id,
-            be.id AS event_id, be.event_type, be.is_scheduled, be.billing_date, be.created_at,
-            (be.cancelled_at IS NOT NULL) AS cancelled,
-            (SELECT pr.status FROM payment_requests pr
-              WHERE pr.billing_event_id = be.id
-              ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx_status
-       FROM plan_snapshots pa
-       JOIN membership_plans mp ON mp.id = pa.membership_plan_id
-       JOIN plan_periodical_snapshots pps ON pps.plan_snapshot_id = pa.id
-       JOIN products prod ON prod.id = pps.product_id AND prod.gym_id = pa.gym_id AND prod.mandatory = 1
-       JOIN billing_events be ON be.gym_id = pa.gym_id AND be.cancelled_at IS NULL
-        AND (be.is_scheduled = 0 OR be.billing_date <= UTC_DATE())
-        AND EXISTS (SELECT 1 FROM product_set_plan_snapshots bj
-                      JOIN plan_snapshots bs ON bs.id = bj.plan_snapshot_id
-                     WHERE bj.product_set_id = be.product_set_id AND bs.anchor_plan_snapshot_id = pa.anchor_plan_snapshot_id)
-       JOIN billing_event_lines bel ON bel.billing_event_id = be.id
-        AND bel.product_id = pps.product_id AND bel.amount > 0
-      WHERE pa.gym_id = ?
-        AND pa.status IN (${RUNNING_ASSIGNMENT_STATUSES_SQL}, 'paused')
-        AND ${isCurrentAssignmentSnapshotSql('pa')}
-      GROUP BY pa.id, pps.id, be.id`,
-    [gymId],
-  );
-  const today = new Date().toISOString().slice(0, 10);
-  type Item = {
-    snapshot_id: number; owner_id: number; assigned_member_id: number | null;
-    membership_plan_id: number; plan_name: string; product_id: number; product_name: string;
-    status: UnpaidMandatoryStatus; latest_key: string; oldest_due: string;
-  };
-  const items = new Map<string, Item>();
-  for (const r of rows) {
-    const status = unpaidMandatoryStatus({
-      event_type: r.event_type, latest_tx_status: r.latest_tx_status ?? null,
-      is_scheduled: r.is_scheduled, billing_date: r.billing_date, cancelled: Number(r.cancelled) === 1,
-    }, today);
-    if (!status) continue;
-    const due = (r.billing_date ?? r.created_at) as Date | string;
-    const dueKey = (due instanceof Date ? due.toISOString() : String(due)).slice(0, 10);
-    const latestKey = `${dueKey}:${String(r.event_id).padStart(12, '0')}`;
-    const key = `${r.snapshot_id}:${r.product_id}:${r.assigned_member_id ?? ''}`;
-    const cur = items.get(key);
-    if (!cur) {
-      items.set(key, {
-        snapshot_id: Number(r.snapshot_id), owner_id: Number(r.owner_id),
-        assigned_member_id: r.assigned_member_id == null ? null : Number(r.assigned_member_id),
-        membership_plan_id: Number(r.membership_plan_id), plan_name: r.plan_name,
-        product_id: Number(r.product_id), product_name: r.product_name,
-        status, latest_key: latestKey, oldest_due: dueKey,
-      });
-    } else {
-      if (latestKey > cur.latest_key) { cur.latest_key = latestKey; cur.status = status; }
-      if (dueKey < cur.oldest_due) cur.oldest_due = dueKey;
-    }
-  }
-  if (items.size === 0) return [];
-
-  const snapshotIds = [...new Set([...items.values()].map((i) => i.snapshot_id))];
-  const { rows: bens } = await db.query<{ plan_snapshot_id: number; member_id: number }>(
-    `SELECT plan_snapshot_id, member_id FROM plan_snapshot_beneficiaries
-      WHERE gym_id = ? AND plan_snapshot_id IN (${snapshotIds.map(() => '?').join(',')})
-      ORDER BY member_id`,
-    [gymId, ...snapshotIds],
-  );
-  const bensBySnapshot = new Map<number, number[]>();
-  for (const b of bens) {
-    const arr = bensBySnapshot.get(Number(b.plan_snapshot_id)) ?? [];
-    arr.push(Number(b.member_id));
-    bensBySnapshot.set(Number(b.plan_snapshot_id), arr);
-  }
-  const expanded: Array<Item & { member_id: number }> = [];
-  const seen = new Set<string>();
-  for (const i of items.values()) {
-    const members = i.assigned_member_id != null ? [i.assigned_member_id]
-      : (bensBySnapshot.get(i.snapshot_id) ?? [i.owner_id]);
-    for (const memberId of members) {
-      const k = `${memberId}:${i.product_id}:${i.membership_plan_id}:${i.snapshot_id}`;
-      if (seen.has(k)) continue;
-      seen.add(k);
-      expanded.push({ ...i, member_id: memberId });
-    }
-  }
-  const memberIds = [...new Set(expanded.map((e) => e.member_id))];
-  // A soft-deleted member is gone from every screen, so is not listed either.
-  const { rows: live } = await db.query<{ id: number; name: string }>(
-    `SELECT id, name FROM members
-      WHERE gym_id = ? AND deleted_at IS NULL AND id IN (${memberIds.map(() => '?').join(',')})`,
-    [gymId, ...memberIds],
-  );
-  const names = new Map(live.map((m) => [Number(m.id), m.name]));
-  const listed = expanded
-    .filter((e) => names.has(e.member_id))
-    .sort((a, b) => a.oldest_due.localeCompare(b.oldest_due)
-      || String(names.get(a.member_id)).localeCompare(String(names.get(b.member_id)))
-      || a.product_id - b.product_id);
-  return listed.map((e) => ({
-    reason: 'unpaid_mandatory' as const,
-    member_id: e.member_id, name: names.get(e.member_id) as string,
-    product_id: e.product_id, product_name: e.product_name,
-    membership_plan_id: e.membership_plan_id, plan_name: e.plan_name,
-    payment_status: e.status,
-  }));
-}
-
-/** The plan statuses a Member holds a plan's Products in: the Products badge's (#3243) plus paused. */
-const HELD_PLAN_STATUSES_SQL = [...BADGE_PLAN_STATUSES, 'paused'].map((s) => `'${s}'`).join(', ');
-
-/**
- * #3186 stage 2: the Members with Granted access who hold no current Product at all — no
- * Membership Plan (owner or beneficiary of a running, paused or cancelling plan's current
- * snapshot, the Products badge's rule), no recurring Product line of an Active Product Set
- * that has not ended (owned, or assigned to them), and no active one-time purchase still
- * valid (bought by them or for them). "Granted" is the stored decision (`access_rights`),
- * so a member To be reviewed (#1238, a derived state of a stored grant) is included and a
- * revoked one is not. Nothing is written. Ordered by name.
- */
-async function loadMembersWithoutProducts(gymId: string) {
-  const { rows } = await db.query<{ id: number; name: string }>(
-    `SELECT m.id, m.name FROM members m
-      WHERE m.gym_id = ? AND m.deleted_at IS NULL AND m.access_rights = 'granted'
-        AND NOT EXISTS (
-          SELECT 1 FROM plan_snapshots pa
-           WHERE pa.gym_id = m.gym_id AND pa.status IN (${HELD_PLAN_STATUSES_SQL})
-             AND ${isCurrentAssignmentSnapshotSql('pa')}
-             AND (pa.member_id = m.id OR ${assignmentCoversMemberSql('pa', 'm.id')}))
-        AND NOT EXISTS (
-          SELECT 1 FROM product_sets ps
-            JOIN product_set_periodical_snapshots lnk ON lnk.product_set_id = ps.id
-            JOIN product_periodical_snapshots s
-              ON s.id = lnk.product_periodical_snapshot_id AND s.gym_id = ps.gym_id AND s.source_id IS NOT NULL
-           WHERE ps.gym_id = m.gym_id AND ps.status = 'active'
-             AND (s.assigned_member_id = m.id OR (s.assigned_member_id IS NULL AND ps.owner_member_id = m.id))
-             AND (s.ends_at IS NULL OR s.ends_at >= UTC_DATE()))
-        AND NOT EXISTS (
-          SELECT 1 FROM ${purchaseSnapshotsSql('gym_id = ?')} mp
-           WHERE (mp.member_id = m.id OR mp.assigned_member_id = m.id)
-             AND mp.status = 'active' AND mp.cancelled_on IS NULL
-             AND (mp.valid_until IS NULL OR mp.valid_until >= UTC_DATE()))
-      ORDER BY m.name, m.id`,
-    [gymId, ...purchaseSnapshotParams([gymId])],
-  );
-  return rows.map((r) => ({ reason: 'no_products' as const, member_id: Number(r.id), name: r.name }));
-}
-
-/**
- * #3186: the "Members without mandatory product" card — the unpaid Mandatory recurring
- * Products (most overdue first), then the Members with no Product at all (by name). One
- * count over both, capped at `UNPAID_MANDATORY_PRODUCT_LIMIT` rows.
+ * #3186 / #3681 stage 2: the "Members without mandatory product" card. Since #3681 it is the
+ * Mandatory Products register (`loadGymMandatoryProductRegister()`, the one the Member's
+ * Products tab shows) read for the whole gym: a member is listed when any Product the gym
+ * marked Mandatory (`products.mandatory`, #832) is Missing or Expired for them, with those
+ * Products, and a member whose every Mandatory Product is Active is never listed. There is no
+ * second calculation here. The count is the members not up to date; at most
+ * `UNPAID_MANDATORY_PRODUCT_LIMIT` are listed (`outOfDateMembers()`' order).
  */
 async function loadMandatoryProductCard(gymId: string) {
-  const [unpaid, none] = await Promise.all([loadUnpaidMandatoryProducts(gymId), loadMembersWithoutProducts(gymId)]);
-  const all = [...unpaid, ...none];
+  const all = outOfDateMembers(await loadGymMandatoryProductRegister(gymId));
   return { count: all.length, items: all.slice(0, UNPAID_MANDATORY_PRODUCT_LIMIT) };
 }
 

@@ -20,6 +20,7 @@ import {
   Avatar, CountBadge, HomeHeader, HomeTone, METRIC_ICONS, Panel, SummaryCard, ToneIcon, cardsGrid, homeFocusCss, linkStyle, panelsGrid, rowStyle as row,
 } from '@/components/home/HomeParts';
 import { StatusBadge } from '@/components/StatusBadge';
+import { mandatoryStatusKey, mandatoryStatusTone } from '../members/mandatoryProductsView';
 import { InlineStyle } from '@/components/InlineStyle';
 import { secondaryBtnSmall, cardMutedTextStyle as mutedTextStyle } from '@/components/formChrome';
 import { HomeClassAttendees, HomeClassCancel, type AttendeesMode } from '@/components/home/HomeClassAttendees';
@@ -297,22 +298,22 @@ export default function HomePage() {
                 <p style={{ ...mutedTextStyle, margin: '0 0 8px' }}>{t('mandatory_sub', { count: data.unpaid_mandatory_products.count })}</p>
                 {data.unpaid_mandatory_products.items.length === 0 ? (
                   <p style={{ ...mutedTextStyle, margin: '12px 0 0' }}>{t('mandatory_empty')}</p>
-                ) : data.unpaid_mandatory_products.items.map((i) => i.reason === 'no_products' ? (
-                  <div key={`none-${i.member_id}`} className="gd-home-row" style={row}
-                    data-testid={`home-no-products-${i.member_id}`}>
+                ) : data.unpaid_mandatory_products.items.map((i) => (
+                  <div key={i.member_id} className="gd-home-row" style={row}
+                    data-testid={`home-unpaid-mandatory-${i.member_id}`}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <Link href={memberHref(i.member_id, locale)} style={{ color: 'inherit', fontWeight: 600 }}>{i.name}</Link>
-                      <div style={{ fontSize: 12, color: 'var(--gd-text-muted, #6b7280)' }}>{t('mandatory_reason_no_products')}</div>
+                      {i.products.map((p) => (
+                        <div key={p.product_id} style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, flexWrap: 'wrap' }}
+                          data-testid={`home-unpaid-mandatory-${i.member_id}-${p.product_id}`}>
+                          <span style={{ fontSize: 12, color: 'var(--gd-text-muted, #6b7280)' }}>{p.product_name}</span>
+                          <StatusBadge status={mandatoryStatusTone(p.status)} label={tm(mandatoryStatusKey(p.status) as any)} />
+                          {p.payment_status && (
+                            <StatusBadge status={p.payment_status} label={t(`mandatory_status_${p.payment_status}`)} />
+                          )}
+                        </div>
+                      ))}
                     </div>
-                  </div>
-                ) : (
-                  <div key={`${i.member_id}-${i.membership_plan_id}-${i.product_id}`} className="gd-home-row" style={row}
-                    data-testid={`home-unpaid-mandatory-${i.member_id}-${i.product_id}`}>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <Link href={memberHref(i.member_id, locale)} style={{ color: 'inherit', fontWeight: 600 }}>{i.name}</Link>
-                      <div style={{ fontSize: 12, color: 'var(--gd-text-muted, #6b7280)' }}>{i.product_name} · {i.plan_name}</div>
-                    </div>
-                    <StatusBadge status={i.payment_status} label={t(`mandatory_status_${i.payment_status}`)} />
                   </div>
                 ))}
               </Panel>
