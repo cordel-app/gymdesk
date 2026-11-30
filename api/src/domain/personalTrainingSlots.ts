@@ -1,4 +1,5 @@
 import { DateTime } from 'luxon';
+import type { BookingEntitlementState } from './prebooking';
 
 /**
  * #647 stage 2: the weekly availability projection behind
@@ -48,6 +49,15 @@ import { DateTime } from 'luxon';
  * booking path's business, and stage 3 goes through it rather than around it.
  */
 
+/**
+ * The rolling window a Member's recurring slots are projected and booked over
+ * (#647: "the entire next 2 months", counted from now; #3648 keeps it). The one
+ * place the number lives: the slot routes and the nightly run project through
+ * `loadProjection()`, which reports it as `window.months`, and the Admin words
+ * its copy from that field rather than spelling the number.
+ */
+export const RECURRING_SLOT_WINDOW_MONTHS = 2;
+
 /** Why a given date of a recurring slot cannot be booked right now. */
 export type SlotDateStatus =
   /** Bookable: a scheduled occurrence with a free seat that the Member does not hold yet. */
@@ -79,6 +89,8 @@ export interface SlotOccurrenceRow {
   booked_count: number | string;
   /** 1 when this Member already has a 'booked' or 'waitlisted' row on the occurrence. */
   member_booked: number | boolean;
+  /** #3648 stage 3: 1 when that row is a Pre-booked one (`booked`, `prebooked_at` set). */
+  member_prebooked?: number | boolean;
 }
 
 export interface SlotDate {
@@ -86,6 +98,12 @@ export interface SlotDate {
   date: string;
   calendar_event_id: number | null;
   status: SlotDateStatus;
+  /**
+   * #3648 stage 3: `pre_booked` on an `already_booked` date the Member holds as a
+   * Pre-booked place (`domain/prebooking.ts`); absent on every other date (a
+   * Booked place, a waiting-list place, a date the Member does not hold).
+   */
+  entitlement_state?: Extract<BookingEntitlementState, 'pre_booked'>;
 }
 
 /**
@@ -115,6 +133,8 @@ export interface WeeklySlot extends SlotIdentity {
   available_count: number;
   /** Dates the Member already holds. */
   already_booked_count: number;
+  /** #3648 stage 3: of those, the ones held as Pre-booked. */
+  prebooked_count: number;
   /** §1's stricter reading: every expected date is bookable. */
   fully_available: boolean;
   /** Stage 3: the Member has this weekly pattern stored in `member_recurring_slots`. */
@@ -229,7 +249,7 @@ export function projectWeeklySlots(input: WeeklySlotProjectionInput): WeeklySlot
   // identical events, the first wins and the duplicate is ignored rather than
   // counted twice.
   const groups = new Map<string, {
-    slot: Omit<WeeklySlot, 'dates' | 'occurrence_count' | 'available_count' | 'already_booked_count' | 'fully_available' | 'selected'>;
+    slot: Omit<WeeklySlot, 'dates' | 'occurrence_count' | 'available_count' | 'already_booked_count' | 'prebooked_count' | 'fully_available' | 'selected'>;
     byDate: Map<string, SlotOccurrenceRow>;
   }>();
 
@@ -272,13 +292,18 @@ export function projectWeeklySlots(input: WeeklySlotProjectionInput): WeeklySlot
   for (const { slot, byDate } of groups.values()) {
     const dates: SlotDate[] = expectedSlotDates(slot.weekday, slot.start_time, from, to).map((date) => {
       const row = byDate.get(date);
-      return row
-        ? { date, calendar_event_id: row.calendar_event_id, status: dateStatus(row) }
-        : { date, calendar_event_id: null, status: 'no_occurrence' as const };
+      if (!row) return { date, calendar_event_id: null, status: 'no_occurrence' as const };
+      const status = dateStatus(row);
+      const prebooked = status === 'already_booked' && row.member_prebooked != null
+        && (Number(row.member_prebooked) === 1 || row.member_prebooked === true);
+      return prebooked
+        ? { date, calendar_event_id: row.calendar_event_id, status, entitlement_state: 'pre_booked' as const }
+        : { date, calendar_event_id: row.calendar_event_id, status };
     });
 
     const availableCount = dates.filter((d) => d.status === 'available').length;
     const alreadyBookedCount = dates.filter((d) => d.status === 'already_booked').length;
+    const prebookedCount = dates.filter((d) => d.entitlement_state === 'pre_booked').length;
 
     byWeekday.get(slot.weekday)!.push({
       ...slot,
@@ -286,6 +311,7 @@ export function projectWeeklySlots(input: WeeklySlotProjectionInput): WeeklySlot
       occurrence_count: dates.length,
       available_count: availableCount,
       already_booked_count: alreadyBookedCount,
+      prebooked_count: prebookedCount,
       fully_available: dates.length > 0 && availableCount === dates.length,
       selected: selectedKeys?.has(slotIdentityKey(slot)) ?? false,
     });

@@ -45,6 +45,7 @@ import {
 } from './slotFamilyBooking';
 import { overWeeklyAllowance } from './slotWeeklyAllowance';
 import { MemberScheduleEntries } from './MemberScheduleEntries';
+import { isPreBooked } from '@/lib/bookingEntitlement';
 
 type SlotDateStatus = 'available' | 'no_occurrence' | 'not_scheduled' | 'full' | 'already_booked';
 
@@ -52,6 +53,8 @@ interface SlotDate {
   date: string;
   calendar_event_id: number | null;
   status: SlotDateStatus;
+  /** #3648 stage 3: `pre_booked` on a date the Member holds before its credit arrived. */
+  entitlement_state?: 'pre_booked';
 }
 
 interface SlotIdentity {
@@ -71,6 +74,8 @@ interface WeeklySlot extends SlotIdentity {
   occurrence_count: number;
   available_count: number;
   already_booked_count: number;
+  /** #3648 stage 3: of the dates held, the Pre-booked ones. */
+  prebooked_count: number;
   fully_available: boolean;
   selected: boolean;
 }
@@ -299,6 +304,7 @@ export function MemberPersonalTrainingSlots({ memberId }: { memberId: number }) 
       <MemberScheduleEntries
         memberId={memberId}
         days={data.days}
+        windowMonths={data.window.months}
         family={family}
         editing={editing}
         canWrite={canWrite}
@@ -321,7 +327,7 @@ export function MemberPersonalTrainingSlots({ memberId }: { memberId: number }) 
 
       {!hasAnySlot ? (
         <>
-          <p style={dim}>{t('pt_slots_none')}</p>
+          <p style={dim}>{t('pt_slots_none', { months: data.window.months })}</p>
           {/* #3090 stage 6: with no slot to pick there is nothing to save, but
               Edit mode must still be leavable. */}
           {editing && (
@@ -381,6 +387,9 @@ export function MemberPersonalTrainingSlots({ memberId }: { memberId: number }) 
                             {slot.already_booked_count > 0 && (
                               <span> · {t('pt_slots_already_booked_count', { count: slot.already_booked_count })}</span>
                             )}
+                            {(slot.prebooked_count ?? 0) > 0 && (
+                              <span> · {t('pt_slots_prebooked_count', { count: slot.prebooked_count })}</span>
+                            )}
                           </div>
                         </button>
                         {isOpen && (
@@ -389,7 +398,7 @@ export function MemberPersonalTrainingSlots({ memberId }: { memberId: number }) 
                               <li key={d.date} style={dateRow}>
                                 <span>{fmtShortDay(d.date)}</span>
                                 <span style={d.status === 'available' ? dateOk : dateBlocked}>
-                                  {t(`pt_slots_status_${d.status}`)}
+                                  {isPreBooked(d) ? t('pt_slots_status_pre_booked') : t(`pt_slots_status_${d.status}`)}
                                 </span>
                               </li>
                             ))}

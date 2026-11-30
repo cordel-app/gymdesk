@@ -75,3 +75,13 @@ export function bookingEntitlementState(row: { status: string; prebooked_at: unk
   if (row.status !== 'booked') return null;
   return row.prebooked_at == null ? 'booked' : 'pre_booked';
 }
+
+/**
+ * #3648 stage 3: `bookingEntitlementState()` spelled in SQL over a
+ * `calendar_event_bookings` alias, so every read that reports `entitlement_state`
+ * (the staff bookings list, a Member's Bookings tab) asks the one rule.
+ */
+export function bookingEntitlementStateSql(alias: string): string {
+  return `CASE WHEN ${alias}.status <> 'booked' THEN NULL
+              WHEN ${alias}.prebooked_at IS NULL THEN 'booked' ELSE 'pre_booked' END`;
+}

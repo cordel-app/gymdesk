@@ -547,7 +547,7 @@
     "pt_slots_loading": "Cargando franjas…",
     "pt_slots_error": "No se han podido cargar las franjas de Entrenamiento Personal.",
     "pt_slots_no_services": "Este miembro no dispone de sesiones de ningún Servicio Profesional, por lo que no hay franjas elegibles.",
-    "pt_slots_none": "No hay franjas recurrentes disponibles para este miembro en los próximos 2 meses.",
+    "pt_slots_none": "No hay franjas recurrentes disponibles para este miembro en {months, plural, one {el próximo mes} other {los próximos # meses}}.",
     "pt_slots_window": "Disponibilidad semanal recurrente, {from} → {to}",
     "pt_slots_available_count": "{available} de {total} fechas libres",
     "pt_slots_already_booked_count": "{count} ya reservadas",
@@ -571,14 +571,14 @@
     "pt_slots_over_allowance": "{service}: hay {scheduled} sesiones semanales programadas, pero el plan del miembro incluye {included} por semana. Las sesiones programadas superan la asignación semanal del miembro.",
     "pt_entries_title": "Entradas del horario",
     "pt_entries_none": "Aún no hay entradas en el horario.",
-    "pt_entries_no_slots": "No se puede añadir ninguna franja: ninguna Actividad ofrece los Servicios Profesionales de este miembro en los próximos 2 meses. Añade una regla de horario a una Actividad que ofrezca el servicio (Calendario → Actividades) y luego añade aquí la entrada.",
+    "pt_entries_no_slots": "No se puede añadir ninguna franja: ninguna Actividad ofrece los Servicios Profesionales de este miembro en {months, plural, one {el próximo mes} other {los próximos # meses}}. Añade una regla de horario a una Actividad que ofrezca el servicio (Calendario → Actividades) y luego añade aquí la entrada.",
     "pt_entries_add": "+ Añadir entrada al horario",
     "pt_entries_edit": "Editar",
     "pt_entries_save": "Guardar entrada",
     "pt_entries_slot": "Franja",
     "pt_entries_members": "Miembros",
     "pt_entries_this_member": "Este miembro",
-    "pt_entries_bookings_kept": "Al guardar se reservan los próximos dos meses para los miembros seleccionados. Las reservas ya hechas de una franja que quites se mantienen; cancélalas desde el calendario si hace falta.",
+    "pt_entries_bookings_kept": "Al guardar se reserva {months, plural, one {el próximo mes} other {los próximos # meses}} para los miembros seleccionados. Las reservas ya hechas de una franja que quites se mantienen; cancélalas desde el calendario si hace falta.",
     "pt_entries_saved": "Entrada del horario guardada ({created} reservas creadas).",
     "pt_entries_deleted": "Entrada del horario eliminada. Las reservas ya hechas se mantienen.",
     "pt_entries_delete": "Eliminar",
@@ -1141,7 +1141,10 @@
     "training_progress_trend_legend": "Entrenamientos mostrados",
     "training_progress_average": "Media",
     "training_progress_average_legend": "La línea discontinua es la media de todos los entrenamientos.",
-    "training_progress_week_of": "Semana del {date}"
+    "training_progress_week_of": "Semana del {date}",
+    "booking_status_pre_booked": "Prerreservado",
+    "pt_slots_status_pre_booked": "Prerreservada",
+    "pt_slots_prebooked_count": "{count} prerreservadas"
   },
   "member_payments": {
     "title": "Pagos del miembro",
@@ -5236,7 +5239,8 @@
     "communication_error": "No se pudo enviar la comunicación.",
     "communication_required": "El título y el mensaje son obligatorios.",
     "cancel_reason_note": "El motivo que escribas se envía a los miembros con reserva en la alerta de cancelación.",
-    "edit_event": "Editar evento"
+    "edit_event": "Editar evento",
+    "booking_pre_booked": "Prerreservado"
   },
   "gym_charges": {
     "title": "Cargos del Gimnasio",

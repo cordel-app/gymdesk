@@ -158,6 +158,17 @@ describe('projectWeeklySlots', () => {
     expect(slot.fully_available).toBe(false);
   });
 
+  it('#3648 stage 3: marks a date the Member holds as Pre-booked and counts it apart', () => {
+    const slot = onlySlot(project(mondaySeries(9, (i) => (
+      i === 0 ? { member_booked: 1 } : i === 1 ? { member_booked: 1, member_prebooked: 1 } : {}
+    ))));
+    expect(slot.dates[0]).not.toHaveProperty('entitlement_state');
+    expect(slot.dates[1]).toMatchObject({ status: 'already_booked', entitlement_state: 'pre_booked' });
+    expect(slot.already_booked_count).toBe(2);
+    expect(slot.prebooked_count).toBe(1);
+    expect(slot.dates.slice(2).every((d) => !('entitlement_state' in d))).toBe(true);
+  });
+
   it('treats a full occurrence the Member already holds as already_booked', () => {
     // Their own booking is why it is full — reporting 'full' would read as
     // "someone else took it".

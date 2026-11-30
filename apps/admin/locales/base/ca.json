@@ -548,7 +548,7 @@
     "pt_slots_loading": "Carregant franges…",
     "pt_slots_error": "No s’han pogut carregar les franges d’Entrenament Personal.",
     "pt_slots_no_services": "Aquest membre no disposa de sessions de cap Servei Professional, per tant no hi ha franges elegibles.",
-    "pt_slots_none": "No hi ha franges recurrents disponibles per a aquest membre en els pròxims 2 mesos.",
+    "pt_slots_none": "No hi ha franges recurrents disponibles per a aquest membre en {months, plural, one {el pròxim mes} other {els pròxims # mesos}}.",
     "pt_slots_window": "Disponibilitat setmanal recurrent, {from} → {to}",
     "pt_slots_available_count": "{available} de {total} dates lliures",
     "pt_slots_already_booked_count": "{count} ja reservades",
@@ -572,14 +572,14 @@
     "pt_slots_over_allowance": "{service}: hi ha {scheduled} sessions setmanals programades, però el pla del membre n'inclou {included} per setmana. Les sessions programades superen l'assignació setmanal del membre.",
     "pt_entries_title": "Entrades de l'horari",
     "pt_entries_none": "Encara no hi ha entrades a l'horari.",
-    "pt_entries_no_slots": "No es pot afegir cap franja: cap Activitat ofereix els Serveis Professionals d'aquest membre en els propers 2 mesos. Afegeix una regla d'horari a una Activitat que ofereixi el servei (Calendari → Activitats) i després afegeix aquí l'entrada.",
+    "pt_entries_no_slots": "No es pot afegir cap franja: cap Activitat ofereix els Serveis Professionals d'aquest membre en {months, plural, one {el proper mes} other {els propers # mesos}}. Afegeix una regla d'horari a una Activitat que ofereixi el servei (Calendari → Activitats) i després afegeix aquí l'entrada.",
     "pt_entries_add": "+ Afegeix una entrada a l'horari",
     "pt_entries_edit": "Edita",
     "pt_entries_save": "Desa l'entrada",
     "pt_entries_slot": "Franja",
     "pt_entries_members": "Membres",
     "pt_entries_this_member": "Aquest membre",
-    "pt_entries_bookings_kept": "En desar es reserven els propers dos mesos per als membres seleccionats. Les reserves ja fetes d'una franja que treguis es mantenen; cancel·la-les des del calendari si cal.",
+    "pt_entries_bookings_kept": "En desar es reserva {months, plural, one {el proper mes} other {els propers # mesos}} per als membres seleccionats. Les reserves ja fetes d'una franja que treguis es mantenen; cancel·la-les des del calendari si cal.",
     "pt_entries_saved": "Entrada de l'horari desada ({created} reserves creades).",
     "pt_entries_deleted": "Entrada de l'horari eliminada. Les reserves ja fetes es mantenen.",
     "pt_entries_delete": "Elimina",
@@ -1142,7 +1142,10 @@
     "training_progress_trend_legend": "Entrenaments mostrats",
     "training_progress_average": "Mitjana",
     "training_progress_average_legend": "La línia discontínua és la mitjana de tots els entrenaments.",
-    "training_progress_week_of": "Setmana del {date}"
+    "training_progress_week_of": "Setmana del {date}",
+    "booking_status_pre_booked": "Prereservat",
+    "pt_slots_status_pre_booked": "Prereservada",
+    "pt_slots_prebooked_count": "{count} prereservades"
   },
   "member_payments": {
     "title": "Pagaments del membre",
@@ -5263,7 +5266,8 @@
     "communication_error": "No s'ha pogut enviar la comunicació.",
     "communication_required": "El títol i el missatge són obligatoris.",
     "cancel_reason_note": "El motiu que escriguis s'envia als membres amb reserva a l'alerta de cancel·lació.",
-    "edit_event": "Editar esdeveniment"
+    "edit_event": "Editar esdeveniment",
+    "booking_pre_booked": "Prereservat"
   },
   "gym_charges": {
     "title": "Càrrecs del Gimnàs",
