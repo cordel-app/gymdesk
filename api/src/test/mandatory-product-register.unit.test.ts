@@ -1,6 +1,6 @@
 // #3681 — the pure status rule of the Mandatory Products register.
 import { describe, expect, it } from 'vitest';
-import { buildRegister, memberUpToDate, registerCell, type CoverageSource } from '../domain/mandatoryProductRegister';
+import { buildRegister, memberUpToDate, outOfDateMembers, registerCell, type CoverageSource } from '../domain/mandatoryProductRegister';
 
 const src = (over: Partial<CoverageSource> = {}): CoverageSource => ({
   kind: 'plan_line', current: true, unpaid: null, started_on: '2026-01-01', purchase_id: null,
@@ -57,5 +57,30 @@ describe('buildRegister', () => {
     ]);
     expect(memberUpToDate(rows, 10)).toBe(false);
     expect(memberUpToDate(rows.filter((r) => r.product.id === 1), 10)).toBe(true);
+  });
+});
+
+describe('#3681 stage 2 — payment_status and outOfDateMembers()', () => {
+  it('an Expired cell names the unpaid status of its current source; others carry none', () => {
+    expect(registerCell([src({ unpaid: 'failed' })]).payment_status).toBe('failed');
+    expect(registerCell([src({ current: false })]).payment_status).toBeNull();
+    expect(registerCell([src()]).payment_status).toBeNull();
+    expect(registerCell([]).payment_status).toBeNull();
+  });
+
+  it('lists only members with a Missing or Expired Product, a lapse first, then by name', () => {
+    const rows = buildRegister(
+      [{ id: 1, name: 'Insurance' }, { id: 2, name: 'Licence' }],
+      [{ id: 10, name: 'Ana' }, { id: 11, name: 'Bea' }, { id: 12, name: 'Carl' }],
+      (p, m) => {
+        if (m === 10) return [src()]; // Ana: both Active
+        if (m === 11) return p === 1 ? [] : [src()]; // Bea: Insurance Missing
+        return p === 2 ? [src({ unpaid: 'overdue' })] : [src()]; // Carl: Licence Expired
+      },
+    );
+    expect(outOfDateMembers(rows)).toEqual([
+      { member_id: 12, name: 'Carl', products: [{ product_id: 2, product_name: 'Licence', status: 'expired', payment_status: 'overdue' }] },
+      { member_id: 11, name: 'Bea', products: [{ product_id: 1, product_name: 'Insurance', status: 'missing', payment_status: null }] },
+    ]);
   });
 });

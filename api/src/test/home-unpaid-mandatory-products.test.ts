@@ -100,8 +100,11 @@ afterAll(async () => {
   await db.end();
 });
 
-describe('GET /dashboard/home — members without mandatory product (#3186)', () => {
-  it('lists failed, pending and due-unpaid mandatory recurring Products and nothing else', async () => {
+const registerOf = (g: string, memberId: number) =>
+  request.get(`/members/${memberId}/mandatory-products`).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', g);
+
+describe('GET /dashboard/home — members without mandatory product (#3186, #3681 stage 2)', () => {
+  it('lists exactly the members the Mandatory Products register reports Missing or Expired', async () => {
     const failed = await memberWithPlan('Failed Fiona');
     await event(failed.setId, failed.memberId, insuranceId, { dueInDays: -5, tx: 'failed' });
 
@@ -117,6 +120,7 @@ describe('GET /dashboard/home — members without mandatory product (#3186)', ()
     const future = await memberWithPlan('Future Fred');
     await event(future.setId, future.memberId, insuranceId, { dueInDays: 10 });
 
+    // Towel is not Mandatory: its failed payment does not make the member out of date.
     const optional = await memberWithPlan('Optional Olga');
     await event(optional.setId, optional.memberId, towelId, { dueInDays: -2, tx: 'failed' });
 
@@ -129,25 +133,39 @@ describe('GET /dashboard/home — members without mandatory product (#3186)', ()
     const waived = await memberWithPlan('Zero Zack');
     await event(waived.setId, waived.memberId, insuranceId, { dueInDays: -2, amount: '0.00' });
 
+    // A member holding nothing is Missing on the Mandatory Product.
+    const nobody = Number((await db.query('INSERT INTO members (gym_id, name, email) VALUES (?, ?, ?)',
+      [gym, 'Nobody Nora', `nora-${Date.now()}@example.com`])).insertId);
+
     const res = await get(gym);
     expect(res.status).toBe(200);
     const section = res.body.unpaid_mandatory_products;
-    const unpaid = section.items.filter((i: any) => i.reason === 'unpaid_mandatory');
-    const byName = Object.fromEntries(unpaid.map((i: any) => [i.name, i]));
-    expect(Object.keys(byName).sort()).toEqual(['Due Dora', 'Failed Fiona', 'Pending Pablo']);
-    // Every member here holds a plan, so none is listed as having no products.
-    expect(section.items.filter((i: any) => i.reason === 'no_products')).toEqual([]);
-    expect(section.count).toBe(3);
-    expect(byName['Failed Fiona']).toMatchObject({
-      member_id: failed.memberId, product_id: insuranceId, product_name: 'Insurance',
-      membership_plan_id: planId, plan_name: 'Gold', payment_status: 'failed',
+    const byName = Object.fromEntries(section.items.map((i: any) => [i.name, i]));
+    expect(Object.keys(byName).sort()).toEqual(['Due Dora', 'Failed Fiona', 'Nobody Nora', 'Pending Pablo']);
+    expect(section.count).toBe(4);
+    expect(byName['Failed Fiona']).toEqual({
+      member_id: failed.memberId, name: 'Failed Fiona',
+      products: [{ product_id: insuranceId, product_name: 'Insurance', status: 'expired', payment_status: 'failed' }],
     });
-    expect(byName['Pending Pablo'].payment_status).toBe('pending');
-    expect(byName['Due Dora'].payment_status).toBe('overdue');
-    // Most overdue first.
-    expect(section.items[0].name).toBe('Failed Fiona');
+    expect(byName['Pending Pablo'].products[0]).toMatchObject({ status: 'expired', payment_status: 'pending' });
+    expect(byName['Due Dora'].products[0]).toMatchObject({ status: 'expired', payment_status: 'overdue' });
+    expect(byName['Nobody Nora'].products).toEqual([
+      { product_id: insuranceId, product_name: 'Insurance', status: 'missing', payment_status: null },
+    ]);
+    // A lapse leads a never-held Product; then by name.
+    expect(section.items.map((i: any) => i.name)).toEqual(['Due Dora', 'Failed Fiona', 'Pending Pablo', 'Nobody Nora']);
 
-    // A successful payment removes it on the next read.
+    // The card and the Products tab's register agree for every member.
+    for (const id of [failed.memberId, paid.memberId, future.memberId, optional.memberId, nobody]) {
+      const reg = await registerOf(gym, id);
+      expect(reg.status).toBe(200);
+      const outOfDate = reg.body.items.filter((r: any) => r.member.id === id && r.status !== 'active');
+      const listed = section.items.find((i: any) => i.member_id === id);
+      expect(listed?.products.map((p: any) => [p.product_id, p.status]) ?? [])
+        .toEqual(outOfDate.map((r: any) => [r.product.id, r.status]));
+    }
+
+    // A successful payment makes the member up to date on the next read.
     const { rows } = await db.query<{ id: number }>(
       'SELECT id FROM billing_events WHERE member_id = ? LIMIT 1', [failed.memberId]);
     await db.query(
@@ -155,42 +173,21 @@ describe('GET /dashboard/home — members without mandatory product (#3186)', ()
        VALUES (?, ?, ?, '10.00', 'completed', 'admin', ?)`,
       [gym, failed.memberId, rows[0].id, `h3186-paid-${Date.now()}`]);
     const after = await get(gym);
-    expect(after.body.unpaid_mandatory_products.items.map((i: any) => i.name)).not.toContain('Failed Fiona');
     expect(after.body.unpaid_mandatory_products.items.find((i: any) => i.member_id === failed.memberId)).toBeUndefined();
+    expect(after.body.unpaid_mandatory_products.count).toBe(3);
 
     // Another gym never sees them.
     const other = await get(gymB);
     expect(other.body.unpaid_mandatory_products).toEqual({ count: 0, items: [] });
   });
 
-  it('lists a Granted member with no plan and no products as "no products assigned" (stage 2)', async () => {
-    const g = await createTestGym('Home No Products');
+  it('lists nobody when the gym has no Mandatory Product, even a member holding nothing', async () => {
+    const g = await createTestGym('Home No Mandatory');
     await createTestMembership(g, 'admin');
-    const member = async (name: string, access = 'granted') => Number((await db.query(
-      'INSERT INTO members (gym_id, name, email, access_rights) VALUES (?, ?, ?, ?)',
-      [g, name, `${name.replace(/\W/g, '')}-${Date.now()}@example.com`, access])).insertId);
-    const test2 = await member('Test2');
-    await member('Revoked Rita', 'revoked');
-    const deleted = await member('Deleted Dan');
-    await db.query('UPDATE members SET deleted_at = UTC_TIMESTAMP() WHERE id = ?', [deleted]);
-
-    // A member holding a valid, paid one-time purchase has a product.
-    const buyer = await member('Buyer Bea');
-    const prod = Number((await db.query(
-      `INSERT INTO products (gym_id, name, type, amount, currency, billing_frequency, status, is_system)
-       VALUES (?, 'Towel pack', 'service', '5.00', 'EUR', 'once', 'active', 0)`, [g])).insertId);
-    const lineId = Number((await db.query('INSERT INTO product_line_ids (gym_id) VALUES (?)', [g])).insertId);
-    await db.query(
-      `INSERT INTO product_oneoff_snapshots
-         (id, source_id, gym_id, member_id, product_id, product_name, product_type, billing_frequency, status)
-       VALUES (?, ?, ?, ?, ?, 'Towel pack', 'service', 'once', 'active')`,
-      [lineId, lineId, g, buyer, prod]);
-
+    await db.query('INSERT INTO members (gym_id, name, email) VALUES (?, ?, ?)', [g, 'Test2', `t2-${Date.now()}@example.com`]);
     const res = await get(g);
     expect(res.status).toBe(200);
-    const section = res.body.unpaid_mandatory_products;
-    expect(section.items).toEqual([{ reason: 'no_products', member_id: test2, name: 'Test2' }]);
-    expect(section.count).toBe(1);
+    expect(res.body.unpaid_mandatory_products).toEqual({ count: 0, items: [] });
   });
 
   it('is absent for a role that cannot read payments', async () => {
