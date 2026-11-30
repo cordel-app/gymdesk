@@ -93,13 +93,33 @@ function foldEvents(lines: readonly EventLineRow[], today: string) {
  * The register of the family `memberId` belongs to (its live members). The same rows whichever
  * member of the family is asked about. Answers `null` for a member that is not the gym's.
  */
-export async function loadMandatoryProductRegister(
-  gymId: string, memberId: number, q: Queryable = db, excludedPlanAnchors: readonly number[] = [],
-): Promise<MandatoryRegisterRow[] | null> {
+export async function loadMandatoryProductRegister(gymId: string, memberId: number, q: Queryable = db, excludedPlanAnchors: readonly number[] = []): Promise<MandatoryRegisterRow[] | null> {
   const { rows: self } = await q.query<{ id: number }>(
     'SELECT id FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL', [memberId, gymId]);
   if (self.length === 0) return null;
+  const wallet = await familyWalletOf(q, gymId, memberId);
+  const { rows: memberRows } = await q.query<any>(
+    `SELECT id, name, image_thumbnail_url FROM members
+      WHERE gym_id = ? AND deleted_at IS NULL AND id IN ${inList(wallet.memberIds)}`,
+    [gymId, ...wallet.memberIds],
+  );
+  return loadRegisterFor(gymId, memberRows, true, q, excludedPlanAnchors);
+}
 
+/**
+ * #3681 stage 2: the register of every live member of the gym at once — the union of every
+ * family's register, since each member's cells depend only on that member's own sources. Home's
+ * "Members without mandatory product" card reads it, so the card and the Products tab cannot
+ * disagree. One query per source kind for the whole gym; the sources are not narrowed by member.
+ */
+export async function loadGymMandatoryProductRegister(gymId: string, q: Queryable = db): Promise<MandatoryRegisterRow[]> {
+  const { rows: memberRows } = await q.query<any>(
+    'SELECT id, name, image_thumbnail_url FROM members WHERE gym_id = ? AND deleted_at IS NULL', [gymId]);
+  return loadRegisterFor(gymId, memberRows, false, q);
+}
+
+/** The register for `memberRows`; `narrow` filters the source queries to those members. */
+async function loadRegisterFor(gymId: string, memberRows: any[], narrow: boolean, q: Queryable = db, excludedPlanAnchors: readonly number[] = []): Promise<MandatoryRegisterRow[]> {
   const { rows: productRows } = await q.query<any>(
     `SELECT id, name, billing_frequency, image_url, image_thumbnail_url
        FROM products
@@ -110,20 +130,14 @@ export async function loadMandatoryProductRegister(
     id: Number(r.id), name: r.name, billing_frequency: r.billing_frequency ?? null,
     image_url: r.image_url ?? null, image_thumbnail_url: r.image_thumbnail_url ?? null,
   }));
-  const wallet = await familyWalletOf(q, gymId, memberId);
-  const { rows: memberRows } = await q.query<any>(
-    `SELECT id, name, image_thumbnail_url FROM members
-      WHERE gym_id = ? AND deleted_at IS NULL AND id IN ${inList(wallet.memberIds)}`,
-    [gymId, ...wallet.memberIds],
-  );
   const members: RegisterMemberInfo[] = memberRows.map((r) => ({
     id: Number(r.id), name: r.name, image_thumbnail_url: r.image_thumbnail_url ?? null,
   }));
   if (products.length === 0 || members.length === 0) return [];
 
   const productIds = products.map((p) => p.id);
-  const memberIds = members.map((m) => m.id);
-  const family = new Set(memberIds);
+  const memberIds = narrow ? members.map((m) => m.id) : null;
+  const family = new Set(members.map((m) => m.id));
   const today = new Date().toISOString().slice(0, 10);
   const sources = new Map<string, CoverageSource[]>();
   const add = (productId: number, holderId: number, s: CoverageSource) => {
@@ -141,6 +155,14 @@ export async function loadMandatoryProductRegister(
   return buildRegister(products, members, (p, m) => sources.get(`${p}:${m}`) ?? []);
 }
 
+/**
+ * `expr IN (…members)` with its params, or no condition at all when `memberIds` is null (the whole
+ * gym). Never an empty IN list: a family always holds its member.
+ */
+function memberIn(expr: string, memberIds: number[] | null): { sql: string; params: number[] } {
+  return memberIds == null ? { sql: 'TRUE', params: [] } : { sql: `${expr} IN ${inList(memberIds)}`, params: memberIds };
+}
+
 type Add = (productId: number, holderId: number, s: CoverageSource) => void;
 
 /**
@@ -149,10 +171,11 @@ type Add = (productId: number, holderId: number, s: CoverageSource) => void;
  * contracted nothing, so it is no source. Current while `purchaseValidityState()` says so; its
  * renewal is the purchase date and its expiry the purchase's own `valid_until` (#1693).
  */
-async function loadPurchaseSources(q: Queryable, gymId: string, productIds: number[], memberIds: number[], today: string, add: Add) {
+async function loadPurchaseSources(q: Queryable, gymId: string, productIds: number[], memberIds: number[] | null, today: string, add: Add) {
+  const holder = memberIn('COALESCE(assigned_member_id, member_id)', memberIds);
   const predicate = `gym_id = ? AND status = 'active' AND product_id IN ${inList(productIds)}
-    AND COALESCE(assigned_member_id, member_id) IN ${inList(memberIds)}`;
-  const params = [gymId, ...productIds, ...memberIds];
+    AND ${holder.sql}`;
+  const params = [gymId, ...productIds, ...holder.params];
   const { rows } = await q.query<any>(
     `SELECT mp.id, mp.product_id, COALESCE(mp.assigned_member_id, mp.member_id) AS holder_id,
             mp.status, mp.purchased_at, mp.created_at, mp.valid_until, mp.cancelled_on, mp.purchase_id,
@@ -195,7 +218,8 @@ async function loadPurchaseSources(q: Queryable, gymId: string, productIds: numb
  * owner's Active set, has started and has not ended; its events are those of every set linking a
  * version of the line, with a line for the Product.
  */
-async function loadRecurringLineSources(q: Queryable, gymId: string, productIds: number[], memberIds: number[], today: string, add: Add) {
+async function loadRecurringLineSources(q: Queryable, gymId: string, productIds: number[], memberIds: number[] | null, today: string, add: Add) {
+  const holder = memberIn('COALESCE(s.assigned_member_id, ps.owner_member_id)', memberIds);
   const { rows: lines } = await q.query<any>(
     `SELECT COALESCE(s.line_ref, s.id) AS line_key, s.product_id,
             COALESCE(s.assigned_member_id, ps.owner_member_id) AS holder_id,
@@ -207,9 +231,9 @@ async function loadRecurringLineSources(q: Queryable, gymId: string, productIds:
        JOIN product_sets ps ON ps.id = lnk.product_set_id AND ps.gym_id = s.gym_id
       WHERE s.gym_id = ? AND s.source_id IS NOT NULL AND ps.status IN ('active', 'superseded')
         AND s.product_id IN ${inList(productIds)}
-        AND COALESCE(s.assigned_member_id, ps.owner_member_id) IN ${inList(memberIds)}
+        AND ${holder.sql}
       GROUP BY COALESCE(s.line_ref, s.id), s.product_id, COALESCE(s.assigned_member_id, ps.owner_member_id)`,
-    [today, today, gymId, ...productIds, ...memberIds],
+    [today, today, gymId, ...productIds, ...holder.params],
   );
   if (lines.length === 0) return;
   const lineKeys = [...new Set(lines.map((l) => Number(l.line_key)))];
@@ -255,11 +279,14 @@ const PLAN_LINES_SQL = Object.values(PLAN_LINE_TABLE)
  * while the assignment entitles (`entitledAssignmentSql()`) and has started; its events are those
  * of every Product Set linking a snapshot of the assignment, with a line for the Product.
  */
-async function loadPlanLineSources(
-  q: Queryable, gymId: string, productIds: number[], memberIds: number[], today: string, add: Add,
-  excludedPlanAnchors: readonly number[],
-) {
-  const excluded = excludedPlanAnchors.length > 0 ? [...excludedPlanAnchors] : [0];
+async function loadPlanLineSources(q: Queryable, gymId: string, productIds: number[], memberIds: number[] | null, today: string, add: Add, excludedPlanAnchors: readonly number[]) {
+  const excluded = excludedPlanAnchors.length ? [...excludedPlanAnchors] : [0];
+  const owner = memberIn('pa.member_id', memberIds);
+  const assigned = memberIn('l.assigned_member_id', memberIds);
+  const ben = memberIn('b.member_id', memberIds);
+  const holders = memberIds == null ? 'TRUE' : `(${owner.sql} OR ${assigned.sql}
+             OR EXISTS (SELECT 1 FROM plan_snapshot_beneficiaries b
+                         WHERE b.plan_snapshot_id = pa.id AND ${ben.sql}))`;
   const { rows: lines } = await q.query<any>(
     `SELECT DISTINCT pa.id AS snapshot_id, pa.anchor_plan_snapshot_id AS anchor_id, pa.member_id AS owner_id,
             pa.starts_at, pa.purchase_id, l.product_id, l.assigned_member_id,
@@ -270,11 +297,9 @@ async function loadPlanLineSources(
         AND pa.status NOT IN ('in_cart', 'pending_payment')
         AND ${isCurrentAssignmentSnapshotSql('pa')}
         AND l.product_id IN ${inList(productIds)}
-        AND (pa.member_id IN ${inList(memberIds)} OR l.assigned_member_id IN ${inList(memberIds)}
-             OR EXISTS (SELECT 1 FROM plan_snapshot_beneficiaries b
-                         WHERE b.plan_snapshot_id = pa.id AND b.member_id IN ${inList(memberIds)}))
+        AND ${holders}
         AND COALESCE(pa.anchor_plan_snapshot_id, 0) NOT IN ${inList(excluded)}`,
-    [today, gymId, ...productIds, ...memberIds, ...memberIds, ...memberIds, ...excluded],
+    [today, gymId, ...productIds, ...owner.params, ...assigned.params, ...ben.params, ...excluded],
   );
   if (lines.length === 0) return;
   const snapshotIds = [...new Set(lines.map((l) => Number(l.snapshot_id)))];
