@@ -116,6 +116,7 @@ platformJobRunsRouter.get(
         items: SYSTEM_JOBS.map((j) => ({
           job: j.job,
           manual: j.manual && !!process.env[j.secretEnv],
+          schedule: j.schedule,
           running: isManualRunInFlight(j.job),
           latest_run: latest.get(j.job) ?? null,
         })),

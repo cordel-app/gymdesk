@@ -359,8 +359,73 @@ export interface SystemJobOverview {
   job: JobRunJob;
   /** Whether the application may start it (the API's answer, never decided here). */
   manual: boolean;
+  /** #3652: the UTC cron expressions the scheduler fires it on (empty = manual only). */
+  schedule?: readonly string[];
   running: boolean;
   latest_run: JobRun | null;
+}
+
+/**
+ * #3652: one phrase of a job's Schedule cell — a locale key and its values. Read from
+ * the API's cron expressions (UTC), never from a run's time:
+ *   - no cron                 → `schedule_manual_only`
+ *   - every `M H * * *`       → one `schedule_daily_at` with all its times, sorted
+ *   - `*\/N * * * *`           → `schedule_every_minutes`
+ *   - anything else           → `schedule_cron` with the expression itself
+ */
+export type SchedulePhrase =
+  | { key: 'schedule_manual_only' }
+  | { key: 'schedule_daily_at'; times: string[] }
+  | { key: 'schedule_every_minutes'; minutes: number }
+  | { key: 'schedule_cron'; expression: string };
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+export function schedulePhrases(crons: readonly string[] | undefined): SchedulePhrase[] {
+  const list = (crons ?? []).map((c) => c.trim()).filter(Boolean);
+  if (list.length === 0) return [{ key: 'schedule_manual_only' }];
+  const daily: { at: number; time: string }[] = [];
+  const rest: SchedulePhrase[] = [];
+  for (const cron of list) {
+    const f = cron.split(/\s+/);
+    if (f.length === 5 && f.slice(2).every((x) => x === '*')) {
+      const [m, h] = f;
+      if (/^\d+$/.test(m) && /^\d+$/.test(h) && +m < 60 && +h < 24) {
+        daily.push({ at: +h * 60 + +m, time: `${pad2(+h)}:${pad2(+m)}` });
+        continue;
+      }
+      const every = /^\*\/(\d+)$/.exec(m);
+      if (every && h === '*' && +every[1] > 0) {
+        rest.push({ key: 'schedule_every_minutes', minutes: +every[1] });
+        continue;
+      }
+    }
+    rest.push({ key: 'schedule_cron', expression: cron });
+  }
+  const phrases: SchedulePhrase[] = [];
+  if (daily.length) {
+    const times = [...new Map(daily.sort((a, b) => a.at - b.at).map((d) => [d.time, d.time])).values()];
+    phrases.push({ key: 'schedule_daily_at', times });
+  }
+  return [...phrases, ...rest];
+}
+
+/** `06:00`, `06:00 and 10:00`, `03:00, 06:00 and 10:00` — `and` is the locale's word. */
+export function joinScheduleTimes(times: readonly string[], and: string): string {
+  if (times.length <= 1) return times.join('');
+  return `${times.slice(0, -1).join(', ')} ${and} ${times[times.length - 1]}`;
+}
+
+/** The whole Schedule cell, resolved through the page's `t`. */
+export function scheduleLabel(crons: readonly string[] | undefined, t: (k: string, v?: any) => string): string {
+  return schedulePhrases(crons).map((p) => {
+    switch (p.key) {
+      case 'schedule_manual_only': return t(p.key);
+      case 'schedule_daily_at': return t(p.key, { times: joinScheduleTimes(p.times, t('schedule_and')) });
+      case 'schedule_every_minutes': return t(p.key, { minutes: p.minutes });
+      case 'schedule_cron': return t(p.key, { expression: p.expression });
+    }
+  }).join('; ');
 }
 
 /** The locale key of a failed manual start, from the API's error code. */

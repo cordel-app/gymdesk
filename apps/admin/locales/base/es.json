@@ -6649,7 +6649,13 @@
     "run_error_not_supported": "Esta tarea no se puede iniciar desde la aplicación.",
     "run_error_not_configured": "Esta tarea no está configurada en el servidor.",
     "run_error_job_failed": "La tarea ha fallado. Su último registro muestra el error.",
-    "run_error_generic": "No se ha podido iniciar la tarea."
+    "run_error_generic": "No se ha podido iniciar la tarea.",
+    "col_schedule": "Programación",
+    "schedule_manual_only": "Solo manual",
+    "schedule_daily_at": "Diario a las {times} UTC",
+    "schedule_every_minutes": "Cada {minutes} minutos",
+    "schedule_cron": "Cron {expression} (UTC)",
+    "schedule_and": "y"
   },
   "training_dashboard": {
     "title": "Panel de entrenamiento",
