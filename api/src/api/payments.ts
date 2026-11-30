@@ -23,8 +23,9 @@ import { billingInvoicesRouter } from './billing-invoices';
 import { ensurePaidEventDocumentsLater } from './paid-event-documents';
 import { receiptPdf } from './receipt-documents';
 import {
-  MEMBER_PURCHASES_DEFAULT_LIMIT, MEMBER_PURCHASES_MAX_LIMIT, loadMemberPurchases, memberExistsInGym,
+  MEMBER_PURCHASES_DEFAULT_LIMIT, MEMBER_PURCHASES_MAX_LIMIT, loadPurchases, memberExistsInGym,
 } from './member-purchases';
+import { PURCHASE_LIST_STATUSES, type PurchaseListFilter } from '../domain/purchaseListFilters';
 import { cancelPendingPurchase, cancelPurchaseResponse, linkedPendingCartOf, reconcilePurchasePayments } from './purchase-cancellation';
 import {
   BILLING_EVENT_STATUSES,
@@ -278,24 +279,48 @@ paymentsRouter.get('/member/:memberId', async (req, res) => {
   res.json({ items: rows, total: Number(countRows[0].total), limit, offset });
 });
 
-// ── Purchases of a Member (#3273) ─────────────────────────────────────────────
-// The Member card's Purchases tab: one row per `purchases.id` the Member owns or benefits from,
-// read-only, behind the same PAYMENTS read access and flag as the Payments tab.
+// ── Purchases (#3273, gym-wide since #3613) ───────────────────────────────────
+// With `member_id`: the Member card's Purchases tab, one row per `purchases.id` the Member owns or
+// benefits from. Without it (#3613): Payments & Billing → Purchases, every purchase of the gym,
+// narrowed by the Billing Events list's filters read for a purchase (`domain/purchaseListFilters.ts`).
+// Read-only, behind the same PAYMENTS read access and flag as the Payments tab.
+const purchaseStatusParam = z.preprocess((v) => {
+  if (v === undefined) return undefined;
+  const arr = Array.isArray(v) ? v : [v];
+  return arr.flatMap((s) => String(s).split(',').map((x) => x.trim())).filter(Boolean);
+}, z.array(z.enum(PURCHASE_LIST_STATUSES)).optional());
+
 paymentsRouter.get('/purchases', async (req, res, next) => {
   const { gymId, role } = getTenantContext(req);
   // A staff view: PAYMENTS is `R_OWN` for a member, and this route names any member of the gym.
   if (role === 'member') return res.status(403).json({ error: 'Forbidden' });
   const q = parseQuery(req, res, z.object({
-    member_id: z.coerce.number().int().positive(),
-    // #3307 stage 4 — one purchase of that Member (the Products Summary's detail).
+    member_id: z.coerce.number().int().positive().optional(),
+    // #3307 stage 4 — one purchase of that Member (the Products Summary's detail); #3613 the ID filter.
     purchase_id: z.coerce.number().int().positive().optional(),
+    product: z.string().trim().max(255).optional(),
+    processed_by: z.string().trim().max(255).optional(),
+    payment_method: z.string().trim().max(50).optional(),
+    from: isoDateParam,
+    to: isoDateParam,
+    amount_min: z.coerce.number().finite().optional(),
+    amount_max: z.coerce.number().finite().optional(),
+    status: purchaseStatusParam,
     limit: z.coerce.number().int().min(1).max(MEMBER_PURCHASES_MAX_LIMIT).default(MEMBER_PURCHASES_DEFAULT_LIMIT),
     offset: z.coerce.number().int().min(0).default(0),
   }));
   if (!q) return;
   try {
-    if (!(await memberExistsInGym(gymId, q.member_id))) return res.status(404).json({ error: 'Member not found' });
-    const { items, total } = await loadMemberPurchases(gymId, q.member_id, q.limit, q.offset, q.purchase_id);
+    if (q.member_id !== undefined && !(await memberExistsInGym(gymId, q.member_id))) {
+      return res.status(404).json({ error: 'Member not found' });
+    }
+    const filter: PurchaseListFilter = {
+      product: q.product, processed_by: q.processed_by, payment_method: q.payment_method,
+      date_from: q.from, date_to: q.to, amount_min: q.amount_min, amount_max: q.amount_max, status: q.status,
+    };
+    const { items, total } = await loadPurchases(gymId, {
+      memberId: q.member_id, purchaseId: q.purchase_id, filter, limit: q.limit, offset: q.offset,
+    });
     res.json({ items, total, limit: q.limit, offset: q.offset });
   } catch (err) {
     next(err);

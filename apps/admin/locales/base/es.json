@@ -39,6 +39,7 @@
     "centers": "Centros",
     "transactions": "Transacciones",
     "billing_events": "Eventos de Facturación",
+    "purchases": "Compras",
     "payment_providers": "Proveedores de Pago",
     "gym_charges": "Cargos del Gimnasio",
     "activity_types": "Actividades",
@@ -1448,6 +1449,12 @@
     "col_actor": "Actor",
     "col_tx_actor": "Actor",
     "actor_job": "Proceso"
+  },
+  "purchases_page": {
+    "title": "Compras",
+    "filter_id": "ID de compra",
+    "filter_id_placeholder": "p. ej. 123",
+    "empty": "Ninguna compra coincide con estos filtros."
   },
   "payment_providers": {
     "title": "Proveedores de pago",

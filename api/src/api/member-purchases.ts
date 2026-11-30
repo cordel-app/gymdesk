@@ -16,6 +16,7 @@
  */
 import { toPurchaseChannel, type PurchaseChannel } from '../domain/purchaseChannel';
 import { purchaseTotalAmount } from '../domain/purchaseTotal';
+import { purchaseListFilterSql, type PurchaseListFilter } from '../domain/purchaseListFilters';
 import { db } from '../infra/db';
 import { loadRefundSummaries } from './billing-event-refunds';
 import { deriveBillingEventStatus, displayBillingEventStatus } from '../domain/billingEventStatus';
@@ -132,23 +133,48 @@ export async function loadMemberPurchases(
   /** #3307 stage 4 — narrow to one purchase (the Products Summary's detail), still the Member's. */
   purchaseId?: number,
 ): Promise<{ items: MemberPurchase[]; total: number }> {
+  return loadPurchases(gymId, { memberId, purchaseId, limit, offset });
+}
+
+/**
+ * #3613 — the purchases of the gym, optionally only one Member's (the Member card's tab,
+ * `MEMBER_PURCHASE_PREDICATE`) and narrowed by the list's filters (`purchaseListFilterSql()`).
+ * Without `memberId` every purchase of the gym is a candidate: the first level is still
+ * `FROM purchases p WHERE p.gym_id = ?`, so no other gym's purchase is ever read.
+ */
+export async function loadPurchases(gymId: string, opts: {
+  memberId?: number; purchaseId?: number; filter?: PurchaseListFilter; limit: number; offset: number;
+}): Promise<{ items: MemberPurchase[]; total: number }> {
   // `limit` / `offset` are validated integers, written into the statement (no bound LIMIT).
-  const lim = Math.max(1, Math.min(MEMBER_PURCHASES_MAX_LIMIT, Math.trunc(limit)));
-  const off = Math.max(0, Math.trunc(offset));
-  const params: Array<string | number> = memberPurchaseParams(gymId, memberId);
-  const onePurchase = purchaseId != null ? ' AND p.id = ?' : '';
-  if (purchaseId != null) params.push(purchaseId);
+  const lim = Math.max(1, Math.min(MEMBER_PURCHASES_MAX_LIMIT, Math.trunc(opts.limit)));
+  const off = Math.max(0, Math.trunc(opts.offset));
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (opts.memberId != null) {
+    where.push(MEMBER_PURCHASE_PREDICATE);
+    params.push(...memberPurchaseParams(gymId, opts.memberId));
+  } else {
+    where.push('p.gym_id = ?');
+    params.push(gymId);
+  }
+  if (opts.purchaseId != null) { where.push('p.id = ?'); params.push(opts.purchaseId); }
+  if (opts.filter) {
+    const f = purchaseListFilterSql(opts.filter);
+    where.push(...f.clauses);
+    params.push(...f.params);
+  }
+  const whereSql = where.join(' AND ');
 
   const { rows: countRows } = await db.query<{ total: number }>(
-    `SELECT COUNT(*) AS total FROM purchases p WHERE ${MEMBER_PURCHASE_PREDICATE}${onePurchase}`, params);
+    `SELECT COUNT(*) AS total FROM purchases p WHERE ${whereSql}`, params as any[]);
   const { rows: purchaseRows } = await db.query<any>(
     `SELECT p.id, p.name, p.status, p.created_at, p.created_by, p.modified_at, p.modified_by, p.channel, p.owner_member_id, o.name AS owner_name
        FROM purchases p
        LEFT JOIN members o ON o.id = p.owner_member_id AND o.gym_id = p.gym_id
-      WHERE ${MEMBER_PURCHASE_PREDICATE}${onePurchase}
+      WHERE ${whereSql}
       ORDER BY p.created_at DESC, p.id DESC
       LIMIT ${lim} OFFSET ${off}`,
-    params,
+    params as any[],
   );
   const total = Number(countRows[0]?.total ?? 0);
   if (purchaseRows.length === 0) return { items: [], total };

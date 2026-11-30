@@ -35,16 +35,8 @@ import {
 export function MemberPurchases({ memberId }: { memberId: number | string }) {
   const t = useTranslations();
   const { apiFetch } = useApiClient();
-  const gym = useGymFormatSettings();
   const [items, setItems] = useState<MemberPurchase[] | null>(null);
   const [failed, setFailed] = useState(false);
-  const [open, setOpen] = useState<Set<React.Key>>(new Set());
-  const [detail, setDetail] = useState<MemberPurchase | null>(null);
-  // #3355 stage 3: `⋮ → Cancel` of a purchase awaiting payment, confirmed first.
-  const { canWrite, readOnlyTitle } = useModuleAccess('PAYMENTS');
-  const [cancelling, setCancelling] = useState<MemberPurchase | null>(null);
-  const [cancelBusy, setCancelBusy] = useState(false);
-  const [cancelError, setCancelError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     apiFetch<{ items: MemberPurchase[] }>(`/payments/purchases?member_id=${memberId}&limit=200`)
@@ -54,6 +46,35 @@ export function MemberPurchases({ memberId }: { memberId: number | string }) {
   }, [memberId]);
   useEffect(() => { load(); }, [load]);
 
+  if (failed) return <p style={formErrorStyle}>{t('members.purchases_error')}</p>;
+  return <PurchasesTable items={items} onChanged={load} emptyText={t('members.purchases_empty')} />;
+}
+
+/**
+ * #3613 — the purchase list itself (columns, the expanded body, `⋮ → Cancel` and `⋮ → Details`),
+ * rendered by the Member card's Purchases tab and by Payments & Billing → Purchases. The gym-wide
+ * page adds the Purchase ID and Member columns (`showPurchaseId`, `showMember`); nothing else
+ * differs, so a purchase reads the same on both screens. It fetches nothing: `onChanged` is the
+ * caller's reload after a cancel.
+ */
+export function PurchasesTable({ items, onChanged, emptyText, showPurchaseId = false, showMember = false }: {
+  items: MemberPurchase[] | null;
+  onChanged: () => void;
+  emptyText: string;
+  showPurchaseId?: boolean;
+  showMember?: boolean;
+}) {
+  const t = useTranslations();
+  const { apiFetch } = useApiClient();
+  const gym = useGymFormatSettings();
+  const [open, setOpen] = useState<Set<React.Key>>(new Set());
+  const [detail, setDetail] = useState<MemberPurchase | null>(null);
+  // #3355 stage 3: `⋮ → Cancel` of a purchase awaiting payment, confirmed first.
+  const { canWrite, readOnlyTitle } = useModuleAccess('PAYMENTS');
+  const [cancelling, setCancelling] = useState<MemberPurchase | null>(null);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+
   const confirmCancel = async () => {
     if (!cancelling) return;
     setCancelBusy(true);
@@ -61,17 +82,15 @@ export function MemberPurchases({ memberId }: { memberId: number | string }) {
     try {
       await apiFetch(`/payments/purchases/${cancelling.id}/cancel`, { method: 'POST' });
       setCancelling(null);
-      load();
+      onChanged();
     } catch (err: any) {
       setCancelError(t(purchaseCancelErrorKey(err?.body?.error ?? err?.code) as any));
       setCancelling(null);
-      load();
+      onChanged();
     } finally {
       setCancelBusy(false);
     }
   };
-
-  if (failed) return <p style={formErrorStyle}>{t('members.purchases_error')}</p>;
 
   const toggle = (p: MemberPurchase) => setOpen((prev) => {
     const n = new Set(prev); if (n.has(p.id)) n.delete(p.id); else n.add(p.id); return n;
@@ -85,11 +104,19 @@ export function MemberPurchases({ memberId }: { memberId: number | string }) {
   };
 
   const columns: Column<MemberPurchase>[] = [
+    ...(showPurchaseId ? [{
+      key: 'id', header: t('members.purchases_details_id'), mobile: 'secondary', width: 100,
+      render: (p: MemberPurchase) => <span data-purchase-id>{`#${p.id}`}</span>,
+    } as Column<MemberPurchase>] : []),
     {
       key: 'purchase', header: t('members.purchases_col_purchase'), mobile: 'name',
       title: (p) => purchaseDisplayName(p),
       render: (p) => <strong data-purchase-name>{purchaseDisplayName(p)}</strong>,
     },
+    ...(showMember ? [{
+      key: 'member', header: t('members.purchases_details_owner'), mobile: 'secondary',
+      render: (p: MemberPurchase) => p.owner.name ?? `#${p.owner.id}`,
+    } as Column<MemberPurchase>] : []),
     { key: 'created_by', mobile: 'secondary', header: t('members.purchases_col_created_by'), render: (p) => p.created_by ?? dash },
     { key: 'created_at', mobile: 'secondary', header: t('members.purchases_col_created_at'), render: (p) => when(p.created_at) },
     { key: 'modified_at', mobile: 'secondary', header: t('members.purchases_col_modified_at'), render: (p) => when(p.modified_at) },
@@ -121,7 +148,7 @@ export function MemberPurchases({ memberId }: { memberId: number | string }) {
         rowKey={(p) => p.id}
         loading={items === null}
         loadingText={t('members.purchases_loading')}
-        emptyText={t('members.purchases_empty')}
+        emptyText={emptyText}
         expandedRowKeys={open}
         onToggleExpand={toggle}
         clickRowToExpand
