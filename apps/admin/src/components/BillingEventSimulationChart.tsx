@@ -17,6 +17,7 @@ import {
   type BillingEventSimulationData,
   billingDateAtX,
   billingEventChartPoints,
+  chartLineQuantity,
   fillMissingMonths,
   billingDateToX,
   selectedBillingGroup,
@@ -52,6 +53,13 @@ export function BillingEventSimulationChart({
       (line) => (line.proration
         ? t('simulation_prorated', { days: line.proration.prorated_days, period: line.proration.period_days })
         : null),
+      (line, date) => {
+        const q = chartLineQuantity(line, date);
+        if (!q) return null;
+        return q.weeksMonth != null
+          ? t('chart_quantity_weeks', { count: q.count, month: String(q.weeksMonth) })
+          : `×${q.count}`;
+      },
       );
       return continuousMonths ? fillMissingMonths(base, formatDate, fmtMoney, total) : base;
     },
