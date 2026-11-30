@@ -28,6 +28,14 @@ import { billingEventStatusLabelKey } from './billingEventStatusLabel';
 import { paymentActorLabel } from './paymentActorLabel';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { linkedCartOf, type LinkedCart } from './linkedCartCancel';
+import { ariaSort, sortIndicator, type BillingEventSort, type BillingEventSortKey } from './billingEventSort';
+
+/** #3638: a sortable header is the header's own text, clickable — no colour, border or fill of its own. */
+const sortHeaderButtonStyle: React.CSSProperties = {
+  background: 'none', border: 'none', padding: 0, margin: 0,
+  font: 'inherit', color: 'inherit', textAlign: 'inherit', cursor: 'pointer',
+  display: 'inline-flex', alignItems: 'center', whiteSpace: 'nowrap',
+};
 
 type T = ReturnType<typeof useTranslations>;
 
@@ -106,7 +114,7 @@ export const BILLING_EVENTS_TABLE_COLUMNS = 14;
  * reload are the host's.
  */
 export function BillingEventsTable<R extends BillingEventsTableRow>({
-  rows, gym, t, expanded, onToggle, menuItems, onChanged, canWrite, readOnlyTitle, emptyLabel, highlightedId,
+  rows, gym, t, expanded, onToggle, menuItems, onChanged, canWrite, readOnlyTitle, emptyLabel, highlightedId, sort, onSort,
 }: {
   rows: R[];
   gym: GymFormatSettings;
@@ -120,26 +128,46 @@ export function BillingEventsTable<R extends BillingEventsTableRow>({
   emptyLabel: string;
   /** #3569: the event a link opened the table at, outlined and addressable as `billing-event-<id>`. */
   highlightedId?: number | null;
+  /**
+   * #3638: the list's current sort. With `onSort` the headers are buttons that
+   * ask the host to re-sort; without them (the Member card) they are plain text.
+   */
+  sort?: BillingEventSort;
+  onSort?: (key: BillingEventSortKey) => void;
 }) {
   const th: React.CSSProperties = { padding: '8px 12px' };
+  // #3638: a header keeps its look; only the triangle says which column sorts and how.
+  function header(key: BillingEventSortKey, labelKey: string, style?: React.CSSProperties) {
+    const label = t(labelKey as any);
+    if (!sort || !onSort) return <th style={{ ...th, ...style }}>{label}</th>;
+    const indicator = sortIndicator(sort, key);
+    return (
+      <th style={{ ...th, ...style }} aria-sort={ariaSort(sort, key)}>
+        <button type="button" onClick={() => onSort(key)} style={sortHeaderButtonStyle}>
+          {label}
+          {indicator && <span aria-hidden="true" style={{ fontSize: 10, marginLeft: 4 }}>{indicator}</span>}
+        </button>
+      </th>
+    );
+  }
   return (
     <div style={{ overflowX: 'auto' }}>
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
         <thead>
           <tr style={{ borderBottom: '1px solid #e5e7eb', textAlign: 'left' }}>
             <th style={{ ...th, width: 32 }} />
-            <th style={{ ...th, textAlign: 'right' }}>{t('billing_events_page.col_id')}</th>
-            <th style={th}>{t('billing_events_page.col_member')}</th>
-            <th style={th}>{t('billing_events_page.col_event_name')}</th>
-            <th style={th}>{t('billing_events_page.header_method')}</th>
-            <th style={{ ...th, textAlign: 'right' }}>{t('billing_events_page.header_attempts')}</th>
-            <th style={th}>{t('billing_events_page.col_date')}</th>
-            <th style={th}>{t('billing_events_page.col_last_transaction')}</th>
-            <th style={th}>{t('billing_events_page.col_created')}</th>
-            <th style={{ ...th, textAlign: 'right' }}>{t('billing_events_page.col_amount')}</th>
-            <th style={th}>{t('billing_events_page.col_status')}</th>
-            <th style={th}>{t('billing_events_page.col_normalized_payment_status')}</th>
-            <th style={th}>{t('billing_events_page.col_actor')}</th>
+            {header('id', 'billing_events_page.col_id', { textAlign: 'right' })}
+            {header('member', 'billing_events_page.col_member')}
+            {header('event_name', 'billing_events_page.col_event_name')}
+            {header('payment_method', 'billing_events_page.header_method')}
+            {header('attempts', 'billing_events_page.header_attempts', { textAlign: 'right' })}
+            {header('billing_date', 'billing_events_page.col_date')}
+            {header('last_transaction', 'billing_events_page.col_last_transaction')}
+            {header('created_at', 'billing_events_page.col_created')}
+            {header('amount', 'billing_events_page.col_amount', { textAlign: 'right' })}
+            {header('status', 'billing_events_page.col_status')}
+            {header('normalized_payment_status', 'billing_events_page.col_normalized_payment_status')}
+            {header('actor', 'billing_events_page.col_actor')}
             <th style={{ ...th, width: 48 }}>{t('billing_events_page.col_actions')}</th>
           </tr>
         </thead>
