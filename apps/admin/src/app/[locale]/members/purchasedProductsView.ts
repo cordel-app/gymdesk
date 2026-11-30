@@ -265,7 +265,7 @@ const PURCHASE_ERROR_CODES = [
   'duplicate_submission', 'in_flight', 'direct_discount_not_allowed', 'duplicate_promotion',
   'nothing_to_pay', 'draft_expired',
   'assignee_not_in_family', 'assignee_not_allowed', 'assignee_invalid',
-  'promotion_requires_products', 'one_per_member',
+  'promotion_requires_products', 'one_per_member', 'already_purchased',
 ] as const;
 
 /** The locale-key suffix for an answered error code; `null` falls back to the generic message. */

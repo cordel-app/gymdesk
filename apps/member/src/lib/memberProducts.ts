@@ -210,6 +210,8 @@ export function showsBuyAction(product: MemberProduct): boolean {
 export function purchaseErrorKey(message: string | null | undefined): string {
   switch (message) {
     case 'purchase_pending': return 'membership.product_purchase_pending_error';
+    // #3625 — a One-time purchase Product the member has already bought.
+    case 'already_purchased': return 'membership.product_already_purchased_error';
     case 'recurring_not_supported': return 'membership.product_purchase_recurring_error';
     case 'no_price': return 'membership.product_purchase_unpriced_error';
     // #1118 §5 — the Promotion lapsed between the quote and the Buy. The member
