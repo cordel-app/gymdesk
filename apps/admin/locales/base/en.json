@@ -2293,7 +2293,7 @@
     "tax_behavior_inclusive": "Tax included in price",
     "tax_behavior_exclusive": "Tax added to price",
     "price_hint_inclusive": "Price includes VAT ({rate}%)",
-    "price_preview": "net €{excl} + tax = €{incl}",
+    "price_preview": "net €{excl} + tax €{tax} = €{incl}",
     "tax_behavior_hint_inclusive": "Prices you add for this plan will be treated as VAT-inclusive.",
     "details_unknown": "—",
     "details_summary_promotions": "Promotions",

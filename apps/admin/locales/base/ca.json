@@ -2279,7 +2279,7 @@
     "tax_behavior_inclusive": "Impost inclòs en el preu",
     "tax_behavior_exclusive": "Impost afegit al preu",
     "price_hint_inclusive": "El preu inclou l'IVA ({rate}%)",
-    "price_preview": "net €{excl} + impost = €{incl}",
+    "price_preview": "net €{excl} + impost €{tax} = €{incl}",
     "tax_behavior_hint_inclusive": "Els preus que afegeixis per a aquest pla es tractaran com a IVA inclòs.",
     "details_unknown": "—",
     "details_summary_promotions": "Promocions",

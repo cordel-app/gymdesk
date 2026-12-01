@@ -182,13 +182,15 @@ export interface PlanCurrentPriceRow {
 /**
  * #817 §2 — the Current price reads as the customer price *and* its net, e.g.
  *
- *     €60.00 VAT included (net €49.59 + tax = €60.00)
+ *     €60.00 VAT included (net €49.59 + tax €10.41 = €60.00)
  *
  * Both numbers come from the server (`amount_incl_tax` / `amount_excl_tax`,
  * `computePriceFields()` over the rate the Plan actually bills at — its own, or
  * the gym's system rate when it is on "Default"), so the split shown here cannot
  * drift from the one the Pricing editor previews or the one Products
- * report. Nothing is recomputed in the frontend.
+ * report. Nothing is recomputed in the frontend: the tax amount (#3745) is the
+ * difference of those two server figures, taken in cents by `planTaxAmount()`,
+ * so net + tax = total holds exactly, with no rate applied here.
  *
  * A Plan whose gym has no tax rate at all has no split to show: it falls back to
  * the gross alone rather than to `—`, because the price *is* configured. No
@@ -198,8 +200,8 @@ export function formatPlanCurrentPrice(
   row: PlanCurrentPriceRow,
   /** `plans.tax_included_suffix` — "VAT included". */
   taxIncludedSuffix: string,
-  /** `plans.price_preview` — "net €{excl} + tax = €{incl}", already interpolated. */
-  formatSplit: (excl: string, incl: string) => string,
+  /** `plans.price_preview` — "net €{excl} + tax €{tax} = €{incl}", already interpolated. */
+  formatSplit: (excl: string, tax: string, incl: string) => string,
 ): string {
   if (row.current_price == null) return EMPTY_VALUE;
   if (row.amount_incl_tax == null || row.amount_excl_tax == null) {
@@ -207,7 +209,17 @@ export function formatPlanCurrentPrice(
     return Number.isFinite(gross) ? `€${gross.toFixed(2)}` : EMPTY_VALUE;
   }
   const incl = row.amount_incl_tax.toFixed(2);
-  return `€${incl} ${taxIncludedSuffix} (${formatSplit(row.amount_excl_tax.toFixed(2), incl)})`;
+  const tax = planTaxAmount(row.amount_excl_tax, row.amount_incl_tax).toFixed(2);
+  return `€${incl} ${taxIncludedSuffix} (${formatSplit(row.amount_excl_tax.toFixed(2), tax, incl)})`;
+}
+
+/**
+ * #3745 — the tax shown between the net and the VAT-inclusive total: the total
+ * minus the net, in whole cents, so the three displayed figures always add up
+ * (net + tax = total) whatever rounding produced the net.
+ */
+export function planTaxAmount(amountExclTax: number, amountInclTax: number): number {
+  return (Math.round(amountInclTax * 100) - Math.round(amountExclTax * 100)) / 100;
 }
 
 /**
