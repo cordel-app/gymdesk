@@ -69,3 +69,24 @@ export function templatePayload(form: TemplateForm):
   if (!isValidNumDays(form.num_days)) return { ok: false, errorKey: 'error_num_days' };
   return { ok: true, body: { name, description: form.description.trim() || null, status: form.status, num_days: form.num_days } };
 }
+
+/**
+ * #3697: the columns the two lists sort by, mirroring the API's
+ * `domain/trainingPlanTemplateSort.ts`. `source` sorts on the gym list only —
+ * every Base row is a System template.
+ */
+export type TrainingPlanTemplateSortKey =
+  | 'name' | 'description' | 'days' | 'created_at' | 'created_by' | 'source' | 'status';
+
+export const DEFAULT_TEMPLATE_SORT = { key: 'name', direction: 'asc' } as const;
+
+/** Which sort key a list column offers in a given list, or null. */
+export function templateColumnSortKey(
+  columnKey: string,
+  list: 'gym' | 'base',
+): TrainingPlanTemplateSortKey | null {
+  const keys: readonly string[] = list === 'gym'
+    ? ['name', 'description', 'days', 'created_at', 'created_by', 'source', 'status']
+    : ['name', 'description', 'days', 'created_at', 'created_by', 'status'];
+  return keys.includes(columnKey) ? columnKey as TrainingPlanTemplateSortKey : null;
+}

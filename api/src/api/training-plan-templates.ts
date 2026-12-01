@@ -10,6 +10,8 @@ import { getRequestLocale } from '../infra/locale';
 import { resolveRequestActor } from '../domain/auditActor';
 import { parseNumDaysInput, templateResyncChanges, templateSource } from '../domain/trainingPlanTemplateDays';
 import { CascadeImportError, cascadeImportTrainingPlanTemplates, copyTemplateWorkoutsTx, planCascadingImport } from './training-plan-template-cascade';
+import { parseListSort } from '../domain/listSort';
+import { TRAINING_PLAN_TEMPLATE_SORT } from '../domain/trainingPlanTemplateSort';
 
 /**
  * #55: TrainingPlanTemplate (reusable multi-day program) + the ordered
@@ -21,12 +23,6 @@ export const trainingPlanTemplatesRouter = Router();
 
 const STATUSES = ['active', 'inactive', 'draft', 'deleted'];
 
-// GET / list sorting: map the public sort key to a safe column (never interpolate raw input).
-const SORT_COLUMNS: Record<string, string> = {
-  name: 'tpt.name',
-  created_at: 'tpt.created_at',
-  status: 'tpt.status',
-};
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 
@@ -65,8 +61,8 @@ trainingPlanTemplatesRouter.get('/', async (req, res, next) => {
   // #1182: created_by is the plain-text actor snapshot, so the filter is its exact text.
   const createdBy = typeof req.query.created_by === 'string' && req.query.created_by !== ''
     ? req.query.created_by : null;
-  const sortKey = typeof req.query.sort === 'string' && req.query.sort in SORT_COLUMNS ? req.query.sort : 'name';
-  const dir = req.query.dir === 'desc' ? 'DESC' : 'ASC';
+  // #3697: the clicked header's column, through the one list-sort parser.
+  const sort = parseListSort(req.query, TRAINING_PLAN_TEMPLATE_SORT);
   // limit/offset are validated integers — interpolated because mysql2 prepared
   // statements don't accept placeholders in LIMIT reliably.
   const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? DEFAULT_LIMIT), 10) || DEFAULT_LIMIT, 1), MAX_LIMIT);
@@ -90,7 +86,7 @@ trainingPlanTemplatesRouter.get('/', async (req, res, next) => {
               (SELECT COUNT(*) FROM training_plan_template_workouts WHERE training_plan_template_id = tpt.id) AS workout_count
        FROM training_plan_templates tpt
        WHERE ${whereSql}
-       ORDER BY ${SORT_COLUMNS[sortKey]} ${dir} LIMIT ${limit} OFFSET ${offset}`,
+       ORDER BY ${sort.orderBy} LIMIT ${limit} OFFSET ${offset}`,
       params,
     );
     res.json({ items: rows.map(withSource), total: Number(countRows[0].total), limit, offset });
