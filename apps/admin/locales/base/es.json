@@ -5663,6 +5663,8 @@
     "access_online": "Acceso On-line",
     "col_final_price": "Precio final",
     "benefit_total_price": "Total {amount}",
+    "benefit_unit_breakdown": "{quantity} × {amount}",
+    "benefit_unit_price": "Precio unitario {amount}",
     "item_action_no_benefit": "Sin beneficio",
     "item_action_waive": "Gratuito",
     "item_action_percentage_discount": "% Descuento",
