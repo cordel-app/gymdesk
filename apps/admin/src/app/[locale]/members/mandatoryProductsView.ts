@@ -5,7 +5,7 @@
  * where its two links go. It computes no status and no date.
  */
 
-export type MandatoryRegisterStatus = 'active' | 'expired' | 'missing';
+export type MandatoryRegisterStatus = 'active' | 'cancels_on_end_date' | 'expired' | 'missing';
 export type CoverageKind = 'purchase' | 'recurring_line' | 'plan_line';
 
 export interface MandatoryRegisterRow {
@@ -22,6 +22,14 @@ export interface MandatoryRegisterRow {
 /** The `StatusBadge` tone of a status: Missing reads in the failed tone, the rest as themselves. */
 export function mandatoryStatusTone(status: MandatoryRegisterStatus): string {
   return status === 'missing' ? 'failed' : status;
+}
+
+/**
+ * #3695: the Expiry date cell's reading when the row carries no date: open-ended only while the
+ * Product is Active (a Cancels at End Date row always carries its end), else nothing.
+ */
+export function mandatoryExpiryIsOpenEnded(row: Pick<MandatoryRegisterRow, 'status' | 'expiry'>): boolean {
+  return row.expiry == null && row.status === 'active';
 }
 
 /** The `members.*` locale key of a status. */

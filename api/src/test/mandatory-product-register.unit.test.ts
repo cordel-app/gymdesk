@@ -4,7 +4,7 @@ import { buildRegister, memberUpToDate, outOfDateMembers, registerCell, type Cov
 
 const src = (over: Partial<CoverageSource> = {}): CoverageSource => ({
   kind: 'plan_line', current: true, unpaid: null, started_on: '2026-01-01', purchase_id: null,
-  last_renewal: null, expiry: null, latest_event: null, ...over,
+  last_renewal: null, expiry: null, latest_event: null, ends_on: null, ...over,
 });
 
 describe('registerCell', () => {
@@ -41,6 +41,38 @@ describe('registerCell', () => {
     expect(c.billing_event_id).toBe(9);
     expect(registerCell([src({ purchase_id: 2, current: false, started_on: '2025-01-01' }),
       src({ purchase_id: 4, current: false, started_on: '2025-06-01' })]).purchase_id).toBe(4);
+  });
+});
+
+describe('registerCell lifecycle (#3695)', () => {
+  it('every covering source ending reads Cancels at End Date, expiring at the latest end', () => {
+    const c = registerCell([src({ ends_on: '2026-12-06' })]);
+    expect(c).toMatchObject({ status: 'cancels_on_end_date', expiry: '2026-12-06' });
+    expect(registerCell([src({ ends_on: '2026-12-06' }), src({ kind: 'purchase', ends_on: '2027-01-10' })]))
+      .toMatchObject({ status: 'cancels_on_end_date', expiry: '2027-01-10' });
+  });
+
+  it('a covering source that runs on keeps it Active and does not take the earlier end', () => {
+    expect(registerCell([src({ ends_on: '2026-12-06' }), src({ kind: 'purchase' })]))
+      .toMatchObject({ status: 'active', expiry: null });
+    expect(registerCell([src({ ends_on: '2026-12-06' }), src({ kind: 'purchase', expiry: '2027-04-30' })]))
+      .toMatchObject({ status: 'active', expiry: '2027-04-30' });
+    // An ended, no-longer-current source does not shorten a running one.
+    expect(registerCell([src({ current: false, ends_on: '2026-01-31' }), src()]))
+      .toMatchObject({ status: 'active', expiry: null });
+  });
+
+  it('once the end has passed the cell is Expired at that end; an unpaid ending source is Expired too', () => {
+    expect(registerCell([src({ current: false, ends_on: '2026-11-30', expiry: '2026-12-31' })]))
+      .toMatchObject({ status: 'expired', expiry: '2026-11-30' });
+    expect(registerCell([src({ ends_on: '2026-12-06', unpaid: 'failed' })]).status).toBe('expired');
+  });
+
+  it('a Cancels at End Date product is covered: the member is up to date and not listed', () => {
+    const rows = buildRegister([{ id: 1, name: 'Insurance' }], [{ id: 10, name: 'Ana' }],
+      () => [src({ ends_on: '2026-12-06' })]);
+    expect(memberUpToDate(rows, 10)).toBe(true);
+    expect(outOfDateMembers(rows)).toEqual([]);
   });
 });
 

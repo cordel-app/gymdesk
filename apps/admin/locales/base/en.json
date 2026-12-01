@@ -1153,6 +1153,7 @@
     "mandatory_col_expiry": "Expiry date",
     "mandatory_col_status": "Status",
     "mandatory_status_active": "Active",
+    "mandatory_status_cancels_on_end_date": "Cancels at End Date",
     "mandatory_status_expired": "Expired",
     "mandatory_status_missing": "Missing",
     "mandatory_view_purchase": "View purchase",
