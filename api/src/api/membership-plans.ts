@@ -191,6 +191,8 @@ interface ProductRow {
   is_system: boolean | number;
   // #893: whether every Membership Plan must carry this item.
   mandatory: boolean | number;
+  // #3693: Individual or Family, reported on an implicit mandatory row.
+  sharing_type?: string | null;
   // #915 — what the item's gross price is computed from (`computePriceFields`).
   tax_behavior?: string | null;
   tax_rate_percent?: string | null;
@@ -352,7 +354,7 @@ export async function enrichPlan(
     db.query<ProductRow>(
       `SELECT gc.id, gc.gym_id, gc.name, gc.type, gc.amount, gc.currency, gc.billing_frequency,
               gc.status, gc.availability, gc.enrollment_status, gc.is_system, gc.mandatory,
-              gc.one_per_member, gc.tax_behavior, tr.rate_percent AS tax_rate_percent,
+              gc.one_per_member, gc.sharing_type, gc.tax_behavior, tr.rate_percent AS tax_rate_percent,
               ct.code AS charge_type_code, ct.name AS charge_type_name
        FROM products gc
        LEFT JOIN charge_types ct ON ct.id = gc.charge_type_id
@@ -1711,6 +1713,7 @@ function selectPlanProductBenefits(table: string): string {
                  gc.billing_frequency AS product_billing_frequency, gc.status AS product_status,
                  gc.mandatory AS product_mandatory,
                  gc.one_per_member AS product_one_per_member,
+                 gc.sharing_type AS product_sharing_type,
                  gc.image_url AS product_image_url, gc.image_thumbnail_url AS product_image_thumbnail_url,
                  gc.amount AS product_amount, gc.tax_behavior AS product_tax_behavior,
                  tr.rate_percent AS product_tax_rate_percent
@@ -1771,7 +1774,7 @@ async function loadMandatoryProducts(gymId: string): Promise<MandatoryProduct[]>
     // #916: the price columns come along, so an implicit row quotes its
     // Original and Final Price like a stored one instead of reading "—".
     `SELECT gc.id, gc.name, gc.type, gc.billing_frequency, gc.status, gc.mandatory, gc.one_per_member,
-            gc.amount, gc.tax_behavior, tr.rate_percent AS tax_rate_percent
+            gc.sharing_type, gc.amount, gc.tax_behavior, tr.rate_percent AS tax_rate_percent
        FROM products gc
        LEFT JOIN tax_rates tr ON tr.id = gc.tax_rate_id
       WHERE gc.gym_id = ? AND gc.deleted_at IS NULL AND gc.status = 'active' AND gc.mandatory = 1

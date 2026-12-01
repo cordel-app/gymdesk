@@ -66,6 +66,8 @@ import {
   toProductPayload,
   effectiveSharingType,
   sharingTypeLockedToFamily,
+  sharingTypeLockedToIndividual,
+  onePerMemberChange,
 } from './productProfile';
 import { BILLING_FREQUENCY_NAMESPACE, billingFrequencyLabel } from '@/lib/billingFrequency';
 import {
@@ -680,7 +682,7 @@ export default function ProductsPage() {
             <ProductFlagRow label={t('one_per_member')} help={t('help_one_per_member')}>
               <YesNoToggle
                 checked={form.one_per_member}
-                onChange={(v) => setForm({ one_per_member: v })}
+                onChange={(v) => setForm(onePerMemberChange(v))}
                 yesLabel={t('yes')}
                 noLabel={t('no')}
                 ariaLabel={t('one_per_member')}
@@ -691,7 +693,7 @@ export default function ProductsPage() {
               <select
                 style={formControlStyle}
                 value={effectiveSharingType(form)}
-                disabled={sharingTypeLockedToFamily(form)}
+                disabled={sharingTypeLockedToFamily(form) || sharingTypeLockedToIndividual(form)}
                 onChange={(e) => setForm({ sharing_type: e.target.value as 'individual' | 'shared' })}
               >
                 <option value="individual">{t('sharing_individual')}</option>
@@ -699,6 +701,9 @@ export default function ProductsPage() {
               </select>
               {sharingTypeLockedToFamily(form) && (
                 <div style={formHelpTextStyle}>{t('sharing_family_required')}</div>
+              )}
+              {!sharingTypeLockedToFamily(form) && sharingTypeLockedToIndividual(form) && (
+                <div style={formHelpTextStyle}>{t('sharing_individual_required')}</div>
               )}
             </div>
           </div>

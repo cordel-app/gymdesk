@@ -80,7 +80,8 @@ function configurationValues(product: DefaultGymProduct) {
  */
 function templateExtras(template: BaseProductRow) {
   return [
-    template.sharing_type === 'shared' ? 'shared' : 'individual',
+    // #3689: a One per Member Product is always Individual.
+    template.sharing_type === 'shared' && !template.one_per_member ? 'shared' : 'individual',
     template.one_per_member ? 1 : 0,
     template.description ?? null,
     template.notes ?? null,
