@@ -1171,7 +1171,10 @@
     "mandatory_source_recurring_line": "Producto recurrente",
     "mandatory_source_plan_line": "Plan de membresía",
     "mandatory_open_ended": "Sin fecha de fin",
-    "mandatory_empty": "El gimnasio no tiene productos obligatorios."
+    "mandatory_empty": "El gimnasio no tiene productos obligatorios.",
+    "image_open": "Abrir la foto a tamaño completo",
+    "payment_method_image_open": "Abrir la imagen del método de pago",
+    "payment_method_no_description": "Sin descripción"
   },
   "member_payments": {
     "title": "Pagos del miembro",

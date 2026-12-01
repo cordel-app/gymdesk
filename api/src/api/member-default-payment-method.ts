@@ -57,6 +57,7 @@ function view(stored: string | null, catalogue: Map<string, CatalogueEntry>) {
         code,
         name: code === 'automated' ? null : (entry?.name ?? code),
         catalogue_code: catalogueCodeForOption(code),
+        description: code === 'automated' ? null : (entry?.description ?? null),
         image_url: entry?.image_url ?? null,
         image_thumbnail_url: entry?.image_thumbnail_url ?? null,
       };

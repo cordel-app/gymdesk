@@ -24,7 +24,12 @@ export function ProfessionalServiceImageModal({ target, onClose, closeLabel, noI
   onClose: () => void;
   closeLabel: string;
   noImageLabel: string;
-  noDescriptionLabel: string;
+  /**
+   * Shown when the target has no description. #3705: omitted by a caller
+   * whose image has no description at all (a Member's photo), in which case
+   * no description line is drawn.
+   */
+  noDescriptionLabel?: string;
   /** #2408: extra detail under the description (a plan's pricing, billing, products). */
   children?: React.ReactNode;
 }) {
@@ -53,9 +58,11 @@ export function ProfessionalServiceImageModal({ target, onClose, closeLabel, noI
         ) : (
           <p style={{ color: '#666', fontSize: 14 }}>{noImageLabel}</p>
         )}
-        <p style={{ margin: '16px 0 0', fontSize: 14, whiteSpace: 'pre-wrap' }}>
-          {target.description?.trim() ? target.description : noDescriptionLabel}
-        </p>
+        {(target.description?.trim() || noDescriptionLabel != null) && (
+          <p style={{ margin: '16px 0 0', fontSize: 14, whiteSpace: 'pre-wrap' }}>
+            {target.description?.trim() ? target.description : noDescriptionLabel}
+          </p>
+        )}
         {children}
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 20 }}>
           <button type="button" onClick={onClose} style={btnStyle('#444')}>{closeLabel}</button>

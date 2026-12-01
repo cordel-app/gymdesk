@@ -9,13 +9,25 @@ import { type DefaultPaymentMethodOption } from './defaultPaymentMethod';
  * thumbnail (the image the payment-method UI already uses) beside its label.
  * Presentational: the label arrives resolved and nothing is fetched here.
  */
-export function PaymentMethodValue({ option, label }: { option: DefaultPaymentMethodOption | null; label: string }) {
+export function PaymentMethodValue({ option, label, onOpenImage, openImageLabel }: {
+  option: DefaultPaymentMethodOption | null;
+  label: string;
+  /** #3705: when given, the thumbnail opens the method's full-size image (the caller owns the modal). */
+  onOpenImage?: () => void;
+  openImageLabel?: string;
+}) {
   const src = option?.image_thumbnail_url ?? option?.image_url ?? null;
+  const thumb = src && (
+    <img src={src} alt="" width={24} height={24} style={{ width: 24, height: 24, objectFit: 'contain', borderRadius: 4, display: 'block' }} />
+  );
   return (
     <p style={{ ...profileValueStyle, display: 'flex', alignItems: 'center', gap: 8 }}>
-      {src && (
-        <img src={src} alt="" width={24} height={24} style={{ width: 24, height: 24, objectFit: 'contain', borderRadius: 4 }} />
-      )}
+      {thumb && (onOpenImage && option?.image_url ? (
+        <button type="button" onClick={onOpenImage} aria-label={openImageLabel} title={openImageLabel}
+          style={{ padding: 0, margin: 0, border: 'none', background: 'none', cursor: 'zoom-in', display: 'inline-flex' }}>
+          {thumb}
+        </button>
+      ) : thumb)}
       <span>{label}</span>
     </p>
   );

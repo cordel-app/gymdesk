@@ -67,6 +67,7 @@ import { MemberNutritionTabs } from './MemberNutritionTabs';
 import { MemberTrainingTabs } from './MemberTrainingTabs';
 import { MemberProfessionalServices } from './MemberProfessionalServices';
 import { NewTrainingPlanDialog } from '../training-plans/NewTrainingPlanDialog';
+import { ProfessionalServiceImageModal, type ProfessionalServiceImageTarget } from '@/components/professionalServices/ProfessionalServiceImageModal';
 import { PlanWorkoutTree, type Workout } from '../training-plans/PlanWorkoutTree';
 
 interface Plan {
@@ -192,6 +193,9 @@ export function MemberExpandedRow({
 
   const [centers, setCenters] = useState<MemberCenter[]>([]);
   const [paymentMethod, setPaymentMethod] = useState<DefaultPaymentMethodView | null>(null);
+  // #3705: the Profile's photo or payment-method thumbnail opened at full size,
+  // in the one image modal the Payment Methods list already uses.
+  const [profileImage, setProfileImage] = useState<(ProfessionalServiceImageTarget & { described: boolean }) | null>(null);
   const [clerkStatus, setClerkStatus] = useState<({ status: string } & ClerkAccountFields) | null>(null);
   const [trainingPlans, setTrainingPlans] = useState<TrainingPlanAssignment[]>([]);
   const [nutritionPlans, setNutritionPlans] = useState<NutritionPlan[]>([]);
@@ -447,6 +451,11 @@ export function MemberExpandedRow({
                       <MemberImagePreview
                         src={memberImagePreviewSrc(member.image_url, member.modified_at)}
                         emptyLabel={t('members.image_none')}
+                        openLabel={t('members.image_open')}
+                        onOpen={() => setProfileImage({
+                          name: member.name, imageUrl: member.image_url, description: null,
+                          version: member.modified_at, described: false,
+                        })}
                       />
                     ),
                   }}
@@ -489,6 +498,15 @@ export function MemberExpandedRow({
                       <PaymentMethodValue
                         option={optionFor(paymentMethod.default_payment_method, paymentMethod.options)}
                         label={defaultPaymentMethodLabel(paymentMethod.default_payment_method, paymentMethod.options, t('members.default_payment_method_automated'))}
+                        openImageLabel={t('members.payment_method_image_open')}
+                        onOpenImage={() => {
+                          const option = optionFor(paymentMethod.default_payment_method, paymentMethod.options);
+                          if (!option) return;
+                          setProfileImage({
+                            name: defaultPaymentMethodLabel(option.code, paymentMethod.options, t('members.default_payment_method_automated')),
+                            imageUrl: option.image_url, description: option.description ?? null, described: true,
+                          });
+                        }}
                       />
                     ),
                   } : null}
@@ -496,6 +514,13 @@ export function MemberExpandedRow({
               </div>
             </Section>
           )}
+          <ProfessionalServiceImageModal
+            target={profileImage}
+            onClose={() => setProfileImage(null)}
+            closeLabel={t('members.close')}
+            noImageLabel={t('members.image_none')}
+            noDescriptionLabel={profileImage?.described ? t('members.payment_method_no_description') : undefined}
+          />
 
           {/* #2422: effective center access, resolved by the server from the live plans. */}
           <Section label={t('members.section_center_access')} divider={!editing}>

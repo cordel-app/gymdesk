@@ -12,6 +12,8 @@ export interface DefaultPaymentMethodOption {
   /** The catalogue name in the request's locale; `null` for Automated, whose label is a locale key. */
   name: string | null;
   catalogue_code: string;
+  /** The catalogue description in the request's locale (#3705: shown with the full-size image). */
+  description?: string | null;
   image_url: string | null;
   image_thumbnail_url: string | null;
 }
