@@ -14,7 +14,10 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { ContextMenu } from '@/components/ContextMenu';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
-import { overlayStyle, modalStyle, btnStyle } from '@/components/ui';
+import { CrudModal } from '@/components/CrudModal';
+import {
+  DetailsModalField as ModalField, DetailsModalSection as ModalSection, detailsModalDividerStyle, detailsModalGridStyle,
+} from '@/components/DetailsModalFields';
 import { formErrorStyle } from '@/components/formChrome';
 import { useApiClient } from '@/lib/apiClient';
 import { billingFrequencyLabel } from '@/lib/billingFrequency';
@@ -137,38 +140,63 @@ export function MemberMandatoryProducts({ memberId, reloadKey }: { memberId: num
         loadingText={t('loading')}
         emptyText={t('mandatory_empty')}
       />
-      {detail && (
-        <div style={overlayStyle} onClick={() => setDetail(null)}>
-          <div role="dialog" aria-label={t('mandatory_details_title')} style={{ ...modalStyle, width: 520, maxHeight: '90vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
-            <h2 style={{ margin: '0 0 20px' }}>{t('mandatory_details_title')}</h2>
-            <DetailField label={t('mandatory_col_product')} value={detail.product.name} />
-            <DetailField label={t('mandatory_col_frequency')} value={billingFrequencyLabel(detail.product.billing_frequency, tFreq) ?? dash} />
-            <DetailField label={t('mandatory_col_member')} value={detail.member.name} />
-            <DetailField label={t('mandatory_col_status')} value={t(mandatoryStatusKey(detail.status) as any)} />
-            <DetailField label={t('mandatory_col_last_renewal')} value={date(detail.last_renewal)} />
-            <DetailField label={t('mandatory_col_expiry')} value={expiry(detail)} />
-            <DetailField
-              label={t('mandatory_label_sources')}
-              value={detail.sources.length > 0 ? detail.sources.map((s) => t(mandatorySourceKey(s) as any)).join(', ') : dash}
-            />
-            <DetailField label={t('mandatory_label_purchase')} value={detail.purchase_id != null ? `#${detail.purchase_id}` : dash} />
-            <DetailField label={t('mandatory_label_payment')} value={detail.billing_event_id != null ? `#${detail.billing_event_id}` : dash} />
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 20 }}>
-              <button type="button" onClick={() => setDetail(null)} style={btnStyle('#444')}>{t('close')}</button>
-            </div>
-          </div>
-        </div>
-      )}
+      <CrudModal
+        open={detail !== null}
+        title={t('mandatory_details_title')}
+        error={null}
+        saving={false}
+        hideSave
+        cancelLabel={t('close')}
+        saveLabel=""
+        onCancel={() => setDetail(null)}
+        onSave={() => setDetail(null)}
+      >
+        {detail && <MandatoryProductFacts row={detail} />}
+      </CrudModal>
     </div>
   );
 }
 
-/** One `Label  Value` line of the Details modal, the Nutrition Goals Details modal's own field. */
-function DetailField({ label, value }: { label: string; value: string }) {
+/**
+ * #3696 — the Details modal's body, in the Product Details modal's structure
+ * (`DetailsModalFields`, #3300): uppercase section titles, label-above-value fields in its
+ * two-column grid, a hairline between sections. The values are the register row's own,
+ * formatted exactly as the table beside it formats them.
+ */
+function MandatoryProductFacts({ row }: { row: MandatoryRegisterRow }) {
+  const t = useTranslations('members');
+  const tFreq = useTranslations('billing_frequency');
+  const gymFmt = useGymFormatSettings();
+  const dash = '—';
+  const date = (v: string | null) => (v ? formatGymDateOnly(v, gymFmt) : dash);
+  const expiry = row.expiry ? date(row.expiry) : (row.status === 'active' ? t('mandatory_open_ended') : dash);
   return (
-    <div style={{ display: 'flex', gap: 12, padding: '10px 0', borderBottom: '1px solid var(--card-border, #f5f5f5)' }}>
-      <span style={{ width: 150, flexShrink: 0, fontSize: 13, color: 'var(--text-muted, #888)', fontWeight: 500 }}>{label}</span>
-      <span style={{ fontSize: 13, color: 'var(--gd-text, #333)' }}>{value}</span>
+    <div data-mandatory-details style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <ModalSection title={t('mandatory_details_section_general')} />
+      <ModalField label={t('mandatory_col_product')} value={row.product.name} />
+      <div style={detailsModalGridStyle}>
+        <ModalField label={t('mandatory_col_frequency')} value={billingFrequencyLabel(row.product.billing_frequency, tFreq) ?? dash} />
+        <ModalField label={t('mandatory_col_member')} value={row.member.name} />
+        <ModalField label={t('mandatory_col_status')} value={t(mandatoryStatusKey(row.status) as any)} />
+      </div>
+
+      <hr style={detailsModalDividerStyle} />
+      <ModalSection title={t('mandatory_details_section_coverage')} />
+      <div style={detailsModalGridStyle}>
+        <ModalField label={t('mandatory_col_last_renewal')} value={date(row.last_renewal)} />
+        <ModalField label={t('mandatory_col_expiry')} value={expiry} />
+      </div>
+      <ModalField
+        label={t('mandatory_label_sources')}
+        value={row.sources.length > 0 ? row.sources.map((s) => t(mandatorySourceKey(s) as any)).join(', ') : dash}
+      />
+
+      <hr style={detailsModalDividerStyle} />
+      <ModalSection title={t('mandatory_details_section_references')} />
+      <div style={detailsModalGridStyle}>
+        <ModalField label={t('mandatory_label_purchase')} value={row.purchase_id != null ? `#${row.purchase_id}` : dash} />
+        <ModalField label={t('mandatory_label_payment')} value={row.billing_event_id != null ? `#${row.billing_event_id}` : dash} />
+      </div>
     </div>
   );
 }
