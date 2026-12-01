@@ -5683,6 +5683,8 @@
     "access_online": "On-line access",
     "col_final_price": "Final Price",
     "benefit_total_price": "Total {amount}",
+    "benefit_unit_breakdown": "{quantity} × {amount}",
+    "benefit_unit_price": "Unit price {amount}",
     "item_action_no_benefit": "No benefit",
     "item_action_waive": "Waive",
     "item_action_percentage_discount": "% Discount",

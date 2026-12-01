@@ -55,6 +55,7 @@ import {
   sessionFrequencyLabelKey,
   toSessionBenefitFrequency,
 } from '@/lib/sessionBenefitFrequency';
+import { assignedBenefitPriceDisplay } from '@/lib/benefitPriceDisplay';
 
 import {
   ProductBenefitRow,
@@ -138,6 +139,8 @@ const moneySt: React.CSSProperties = { fontVariantNumeric: 'tabular-nums' };
 const lineTotalSt: React.CSSProperties = {
   display: 'block', fontSize: 11, color: '#888', fontVariantNumeric: 'tabular-nums',
 };
+/** #3694: the line total when it is the cell's primary value — the figure that is charged. */
+const emphasizedMoneySt: React.CSSProperties = { ...moneySt, fontWeight: 600 };
 const mutedValueSt: React.CSSProperties = { color: '#888' };
 /**
  * #1135: the derived meaning under a Duration input — `3 months` under `3`. Same
@@ -862,15 +865,43 @@ export function ProductBenefitEditor({
  * the figure above it.
  */
 function BenefitPriceCell({
-  t, unit, line, note,
+  t, unit, line, note, quantity, emphasizeLineTotal = false,
 }: {
   t: Translate;
   unit: number | null | undefined;
   line: number | null | undefined;
   note?: string | null;
+  quantity?: number | string | null;
+  /**
+   * #3694 — the Assigned Plan grid (`showBreakdown`): the line total first and
+   * `quantity × unit` under it. Every other grid keeps the unit price first.
+   */
+  emphasizeLineTotal?: boolean;
 }) {
   // An item with no price at all reads "—". €0.00 would claim it is free.
   if (unit == null) return <span style={mutedValueSt}>—</span>;
+  if (emphasizeLineTotal) {
+    const display = assignedBenefitPriceDisplay(unit, line, quantity);
+    const primary = display.primary ?? unit;
+    const secondary = display.secondary;
+    return (
+      <>
+        <span style={secondary ? emphasizedMoneySt : moneySt} data-price-primary>
+          {formatBenefitPrice(primary)}
+        </span>
+        {note && <span style={lineTotalSt}>{note}</span>}
+        {secondary && (
+          <span style={lineTotalSt} data-price-breakdown>
+            {secondary.kind === 'breakdown'
+              ? t('benefit_unit_breakdown', {
+                quantity: secondary.quantity, amount: formatBenefitPrice(secondary.unit),
+              })
+              : t('benefit_unit_price', { amount: formatBenefitPrice(secondary.unit) })}
+          </span>
+        )}
+      </>
+    );
+  }
   return (
     <>
       <span style={moneySt}>{formatBenefitPrice(unit)}</span>
@@ -1069,6 +1100,7 @@ export function ProductBenefitView({
           <BenefitPriceCell
             t={t} unit={row.original_price_incl_tax}
             line={row.original_line_price_incl_tax}
+            quantity={row.quantity} emphasizeLineTotal={showBreakdown}
             note={row.original_price_note}
           />
         );
@@ -1083,6 +1115,7 @@ export function ProductBenefitView({
           <BenefitPriceCell
             t={t} unit={row.final_price_incl_tax}
             line={row.final_line_price_incl_tax}
+            quantity={row.quantity} emphasizeLineTotal={showBreakdown}
           />
         );
     }

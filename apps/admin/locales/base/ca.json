@@ -5696,6 +5696,8 @@
     "access_online": "Accés On-line",
     "col_final_price": "Preu final",
     "benefit_total_price": "Total {amount}",
+    "benefit_unit_breakdown": "{quantity} × {amount}",
+    "benefit_unit_price": "Preu unitari {amount}",
     "item_action_no_benefit": "Sense benefici",
     "item_action_waive": "Gratuït",
     "item_action_percentage_discount": "% Descompte",
