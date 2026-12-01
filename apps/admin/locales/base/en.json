@@ -2421,12 +2421,16 @@
     "assign_beneficiaries_hint": "Choose who the plan covers from the member's family. The family owner pays and does not have to be a beneficiary.",
     "assign_family_loading": "Loading family…",
     "assign_not_enough_family": "The family does not have enough members to assign this plan: it requires {count}.",
-    "one_per_member_quantity": "1 per member",
+    "one_per_member_quantity": "1x Member",
     "assign_required_products_title": "Additional Products Required",
     "assign_required_products_message": "The selected promotion requires products this plan does not include:",
     "assign_required_products_question": "These products will be added to the assigned plan and the promotion will be applied to them. If you decline, the promotion is removed from the selection and nothing is saved.",
     "assign_required_products_confirm": "Add products and apply",
-    "assign_required_products_decline": "Don't apply the promotion"
+    "assign_required_products_decline": "Don't apply the promotion",
+    "col_sharing_type": "Sharing type",
+    "sharing_individual": "Individual",
+    "sharing_shared": "Family",
+    "sharing_none": "—"
   },
   "prices": {
     "title": "Prices",
@@ -2682,7 +2686,8 @@
     "tax_included_suffix": "VAT included",
     "item_duration_hint": "Duration is the number of the promoted Product's own billing periods the promotion applies to. When it ends the Product continues at its regular price.",
     "simulation_initial_payment": "Initial payment",
-    "image_open": "View image of {name}"
+    "image_open": "View image of {name}",
+    "label_enrollment_status": "Enrollment Status"
   },
   "audit": {
     "title": "Audit log",
@@ -5533,6 +5538,7 @@
     "sharing_individual": "Individual",
     "sharing_shared": "Family",
     "sharing_family_required": "A product linked to a professional service is always Family.",
+    "sharing_individual_required": "A One per Member product is always Individual.",
     "help_mandatory": "When on, this Product is added to every Membership Plan and cannot be removed from one. Members who have not paid for it are listed on Home.",
     "help_one_time_purchase": "When on, a member can purchase this Product only once. Use it for one-off items such as a Registration Fee or Premium Fitness App Access.",
     "help_one_per_member": "When on, a member can have only one active assignment of this Product at a time, whether bought, added as a recurring item or included in their Membership Plan. They can get it again after it ends, for example an annual Insurance Fee."
@@ -5678,6 +5684,8 @@
     "access_online": "On-line access",
     "col_final_price": "Final Price",
     "benefit_total_price": "Total {amount}",
+    "benefit_unit_breakdown": "{quantity} × {amount}",
+    "benefit_unit_price": "Unit price {amount}",
     "item_action_no_benefit": "No benefit",
     "item_action_waive": "Waive",
     "item_action_percentage_discount": "% Discount",
@@ -6998,5 +7006,11 @@
     "message": "The system is under maintenance. Please try again after {until}.",
     "message_no_end": "The system is under maintenance. Please try again later.",
     "sign_out": "Sign out"
+  },
+  "promotion_enrollment": {
+    "conflict_title": "Change not allowed",
+    "conflict_message": "A Mandatory Staff Only Product cannot be included in a Public Promotion, because members cannot enroll in that Product. Nothing was saved: make the Product Public, mark it Optional in the Promotion, or make the Promotion Staff Only.",
+    "conflict_item": "{product} — {promotion}",
+    "back": "Back"
   }
 }

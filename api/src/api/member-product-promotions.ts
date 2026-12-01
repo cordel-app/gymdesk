@@ -89,6 +89,8 @@ export async function loadPromotionOffers(
  */
 export interface PromotionOfferOptions {
   associate?: ReadonlySet<number>;
+  /** #3620 — a Members App read: only Public Promotions are offered. Staff paths leave it unset. */
+  memberFacing?: boolean;
 }
 
 /** A Promotion that would be offered but for the new-members-only rule (#1655). */
@@ -136,7 +138,7 @@ export async function loadPromotionOffersDetailed(
          AND p.lifecycle_status = 'active'
          AND p.applies_to = ?
          AND p.starts_at <= UTC_TIMESTAMP()
-         AND p.ends_at >= UTC_TIMESTAMP()`);
+         AND p.ends_at >= UTC_TIMESTAMP()${opts.memberFacing ? " AND p.enrollment_status = 'public'" : ''}`);
     params.push(gymId, ...items.map((i) => i.id), PRODUCT_PROMOTION_TARGET);
   }
 
