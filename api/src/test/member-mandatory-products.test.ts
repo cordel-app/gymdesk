@@ -184,9 +184,10 @@ describe('GET /members/:id/mandatory-products (#3681)', () => {
       const sibling = await member('Joan Sibling');
       await createTestFamily(gym, holder, [sibling]);
       const { setId } = await holdPlan(holder);
-      await event(setId, holder, insuranceId, { dueInDays: -3, tx: 'completed' });
+      // Last paid long enough ago that the monthly term it bought is over: the plan's end governs.
+      await event(setId, holder, insuranceId, { dueInDays: -40, tx: 'completed' });
       const { setId: siblingSet } = await holdPlan(sibling);
-      await event(siblingSet, sibling, insuranceId, { dueInDays: -3, tx: 'completed' });
+      await event(siblingSet, sibling, insuranceId, { dueInDays: -40, tx: 'completed' });
       expect(cell((await get(gym, holder)).body.items, insuranceId, holder).status).toBe('active');
 
       await setPlanLifecycle(setId, 'active_cancel_at_period_end', 10);
@@ -197,7 +198,6 @@ describe('GET /members/:id/mandatory-products (#3681)', () => {
       // The sibling's own plan is untouched.
       const sib = cell(items, insuranceId, sibling);
       expect(sib.status).toBe('active');
-      expect(sib.expiry).toBeNull();
 
       // Once the end date has passed the row is Expired at that date.
       await setPlanLifecycle(setId, 'cancelled', -2);
@@ -254,6 +254,66 @@ describe('GET /members/:id/mandatory-products (#3681)', () => {
       const again = cell((await get(gym, owner)).body.items, licenceId, owner);
       expect(again.status).toBe('active');
       expect(again.expiry).toBeNull();
+    });
+
+    describe('a paid Product follows its own term, not the plan (#3695 stage 2)', () => {
+      const ownTermEnd = async (paidDaysAgo: number, unit: 'YEAR' | 'MONTH') => (await db.query<any>(
+        `SELECT DATE_FORMAT(DATE_SUB(DATE_ADD(DATE_SUB(UTC_DATE(), INTERVAL ? DAY), INTERVAL 1 ${unit}), INTERVAL 1 DAY), '%Y-%m-%d') AS d`,
+        [paidDaysAgo])).rows[0].d as string;
+      const linePlan = async (memberId: number, productId: number) => {
+        const { setId } = await holdPlan(memberId);
+        await db.query(
+          `INSERT INTO plan_periodical_snapshots (gym_id, plan_snapshot_id, product_id, item_name, item_type, mandatory)
+           SELECT ?, plan_snapshot_id, ?, 'Line', 'service', 1 FROM product_set_plan_snapshots WHERE product_set_id = ?`,
+          [gym, productId, setId]);
+        return setId;
+      };
+
+      it('a plan cancelled before a paid Yearly Product ends keeps it covered for its own year', async () => {
+        const holder = await member('Olga Yearly');
+        const setId = await linePlan(holder, licenceId);
+        await event(setId, holder, licenceId, { dueInDays: -4, tx: 'completed' });
+        await setPlanLifecycle(setId, 'active_cancel_at_period_end', 26);
+        const row = cell((await get(gym, holder)).body.items, licenceId, holder);
+        expect(row.status).toBe('cancels_on_end_date');
+        expect(row.expiry).toBe(await ownTermEnd(4, 'YEAR'));
+
+        // The plan's End Date passed: still covered by the Product's own paid year.
+        await setPlanLifecycle(setId, 'cancelled', -1);
+        const after = cell((await get(gym, holder)).body.items, licenceId, holder);
+        expect(after.status).toBe('cancels_on_end_date');
+        expect(after.expiry).toBe(await ownTermEnd(4, 'YEAR'));
+      });
+
+      it('once the Product\'s own term has passed the row is Expired at that date', async () => {
+        const holder = await member('Pau Lapsed');
+        const setId = await linePlan(holder, licenceId);
+        await event(setId, holder, licenceId, { dueInDays: -400, tx: 'completed' });
+        await setPlanLifecycle(setId, 'cancelled', -300);
+        const row = cell((await get(gym, holder)).body.items, licenceId, holder);
+        expect(row.status).toBe('expired');
+        expect(row.expiry).toBe(await ownTermEnd(400, 'YEAR'));
+      });
+
+      it('a paid Once Product does not expire because its plan is cancelled', async () => {
+        const holder = await member('Quim Once');
+        const registrationId = await product('Registration', 1, 'once');
+        const setId = await linePlan(holder, registrationId);
+        await event(setId, holder, registrationId, { dueInDays: -60, tx: 'completed', periodEnd: '2020-01-31' });
+        await setPlanLifecycle(setId, 'cancelled', -5);
+        const row = cell((await get(gym, holder)).body.items, registrationId, holder);
+        expect(row.status).toBe('active');
+        expect(row.expiry).toBeNull();
+      });
+
+      it('an unpaid plan line still ends with its plan', async () => {
+        const holder = await member('Rita Unpaid');
+        const setId = await linePlan(holder, licenceId);
+        await setPlanLifecycle(setId, 'active_cancel_at_period_end', 6);
+        const row = cell((await get(gym, holder)).body.items, licenceId, holder);
+        expect(row.status).toBe('cancels_on_end_date');
+        expect(row.expiry).toBe(await dayOffset(6));
+      });
     });
 
     it('creates no purchase, renewal, billing event or payment', async () => {

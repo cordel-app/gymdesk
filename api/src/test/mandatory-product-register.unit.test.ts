@@ -1,6 +1,6 @@
 // #3681 — the pure status rule of the Mandatory Products register.
 import { describe, expect, it } from 'vitest';
-import { buildRegister, memberUpToDate, outOfDateMembers, registerCell, type CoverageSource } from '../domain/mandatoryProductRegister';
+import { buildRegister, memberUpToDate, outOfDateMembers, planLineCoverage, registerCell, type CoverageSource } from '../domain/mandatoryProductRegister';
 
 const src = (over: Partial<CoverageSource> = {}): CoverageSource => ({
   kind: 'plan_line', current: true, unpaid: null, started_on: '2026-01-01', purchase_id: null,
@@ -114,5 +114,50 @@ describe('#3681 stage 2 — payment_status and outOfDateMembers()', () => {
       { member_id: 12, name: 'Carl', image_thumbnail_url: null, products: [{ product_id: 2, product_name: 'Licence', status: 'expired', payment_status: 'overdue' }] },
       { member_id: 11, name: 'Bea', image_thumbnail_url: 'https://cdn/bea-thumbnail.webp', products: [{ product_id: 1, product_name: 'Insurance', status: 'missing', payment_status: null }] },
     ]);
+  });
+});
+
+describe('planLineCoverage (#3695 stage 2)', () => {
+  const base = {
+    plan_current: true, plan_started: true, plan_ends_on: null as string | null,
+    billing_frequency: 'year' as string | null, validity_days: null as number | null,
+    last_renewal: null as string | null, paid_period_end: null as string | null,
+  };
+
+  it('unpaid: the plan alone decides', () => {
+    expect(planLineCoverage({ ...base, plan_ends_on: '2026-12-31' }, '2026-12-05'))
+      .toEqual({ current: true, expiry: null, ends_on: '2026-12-31' });
+    expect(planLineCoverage({ ...base, plan_current: false, plan_ends_on: '2026-12-31' }, '2027-01-02').current).toBe(false);
+  });
+
+  it('a paid Yearly Product outlives an earlier plan end: covered one year from its payment', () => {
+    const paid = { ...base, last_renewal: '2026-12-01', plan_ends_on: '2026-12-31' };
+    expect(planLineCoverage(paid, '2026-12-05')).toEqual({ current: true, expiry: '2027-11-30', ends_on: '2027-11-30' });
+    // After the plan ended, still covered by its own term…
+    expect(planLineCoverage({ ...paid, plan_current: false }, '2027-03-01').current).toBe(true);
+    // …and no longer once that term has passed.
+    expect(planLineCoverage({ ...paid, plan_current: false }, '2027-12-01'))
+      .toEqual({ current: false, expiry: '2027-11-30', ends_on: '2027-11-30' });
+  });
+
+  it('a plan ending after the paid term keeps the plan end', () => {
+    expect(planLineCoverage({ ...base, billing_frequency: 'month', last_renewal: '2026-12-01', plan_ends_on: '2027-03-31' }, '2026-12-05'))
+      .toEqual({ current: true, expiry: '2026-12-31', ends_on: '2027-03-31' });
+  });
+
+  it('a plan running on: the expiry is the own paid term, nothing ends', () => {
+    expect(planLineCoverage({ ...base, last_renewal: '2026-12-01' }, '2026-12-05'))
+      .toEqual({ current: true, expiry: '2027-11-30', ends_on: null });
+  });
+
+  it('a paid Once Product does not end with its plan', () => {
+    const once = { ...base, billing_frequency: 'once', last_renewal: '2026-12-01', paid_period_end: '2026-12-31' };
+    expect(planLineCoverage({ ...once, plan_current: false, plan_ends_on: '2026-12-31' }, '2027-06-01'))
+      .toEqual({ current: true, expiry: null, ends_on: null });
+  });
+
+  it('an explicit validity wins over the frequency (#1693)', () => {
+    expect(planLineCoverage({ ...base, validity_days: 90, last_renewal: '2026-12-01', plan_ends_on: '2026-12-31' }, '2026-12-05').ends_on)
+      .toBe('2027-02-28');
   });
 });

@@ -38,8 +38,15 @@
 // source that runs on keeps it Active, so a second coverage source is never cut short. Once the
 // end passes the source is no longer current and the cell is Expired at that date. Nothing is
 // stored: the status follows the lifecycle on every read.
+//
+// #3695 stage 2: a **paid** Product a plan includes follows its own entitlement term, never an
+// earlier plan end (`planLineCoverage()`). A recurring one is covered through the end of the
+// term its latest successful payment bought (`computeValidUntil()`, #1693's inclusive rule, or
+// the paid period's own end when later); a Once one, once paid, has no term and does not end
+// because its plan does.
 
 import type { UnpaidMandatoryStatus } from './homeDashboard';
+import { computeValidUntil } from './productValidity';
 
 export type MandatoryRegisterStatus = 'active' | 'cancels_on_end_date' | 'expired' | 'missing';
 
@@ -99,6 +106,45 @@ const maxDate = (a: string | null, b: string | null): string | null =>
 /** A source covers the member today: it is current and nothing of it is due unpaid. */
 export function sourceCovers(s: CoverageSource): boolean {
   return s.current && s.unpaid == null;
+}
+
+/** What a plan line's coverage source needs to decide how long it gives the Product. */
+export interface PlanLineCoverageInput {
+  /** The assignment entitles today and has started. */
+  plan_current: boolean;
+  /** The assignment has started (`starts_at <= today`). */
+  plan_started: boolean;
+  /** The plan's scheduled end (cancelling, cancelled or expired), `YYYY-MM-DD`; null while it runs on. */
+  plan_ends_on: string | null;
+  /** The Product's own Billing Frequency and validity (`products`). */
+  billing_frequency: string | null;
+  validity_days: number | null;
+  /** The latest successful payment of the Product on this plan (the start of the period it paid). */
+  last_renewal: string | null;
+  /** The latest paid period's own end, when the Billing Event line recorded one. */
+  paid_period_end: string | null;
+}
+
+/**
+ * #3695 stage 2: whether a plan-included Product covers its member today and through when.
+ * Unpaid: the plan alone decides (its entitlement and its end). Paid and Once (no term, by
+ * frequency or validity): covered for good, whatever the plan does. Paid and recurring: covered
+ * through the later of the plan's end and the end of the Product's own paid term. Pure.
+ */
+export function planLineCoverage(input: PlanLineCoverageInput, today: string): {
+  current: boolean; expiry: string | null; ends_on: string | null;
+} {
+  if (input.last_renewal == null) {
+    return { current: input.plan_current, expiry: input.paid_period_end, ends_on: input.plan_ends_on };
+  }
+  const ownTerm = computeValidUntil({
+    purchasedOn: input.last_renewal, validityDays: input.validity_days, billingFrequency: input.billing_frequency,
+  });
+  if (ownTerm == null) return { current: input.plan_started, expiry: null, ends_on: null };
+  const termEnd = maxDate(ownTerm, input.paid_period_end);
+  if (input.plan_ends_on == null) return { current: input.plan_current, expiry: termEnd, ends_on: null };
+  const end = maxDate(input.plan_ends_on, termEnd) as string;
+  return { current: input.plan_started && today <= end, expiry: termEnd, ends_on: end };
 }
 
 /** One register cell from every coverage source of one Product for one member. Pure. */
