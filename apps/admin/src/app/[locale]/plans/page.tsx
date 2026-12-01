@@ -1603,6 +1603,7 @@ export default function PlansPage() {
                             showPrices
                             showPlanMandatory
                             showOnePerMember
+                            showSharingType
                           />
                         )}
                       </div>

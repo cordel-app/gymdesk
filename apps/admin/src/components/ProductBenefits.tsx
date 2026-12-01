@@ -207,7 +207,7 @@ export const mandatoryTagStyle: React.CSSProperties = {
  * shifting everything after it.
  */
 export type ProductBenefitColumnKey =
-  'item' | 'member' | 'quantity' | 'frequency' | 'action' | 'requirement' | 'original_price'
+  'item' | 'member' | 'quantity' | 'sharing_type' | 'frequency' | 'action' | 'requirement' | 'original_price'
   | 'tax' | 'promotion' | 'promotion_benefit' | 'final_price'
   | 'mandatory' | 'direct_discount_percent' | 'row_action';
 
@@ -230,6 +230,9 @@ export const PRODUCT_BENEFIT_COLUMNS: readonly ProductBenefitColumn[] = [
   // Product. Empty for a Shared Product. The Assigned Plan card only (`showMember`).
   { key: 'member', labelKey: 'col_benefit_member', width: 160, align: 'left' },
   { key: 'quantity', labelKey: 'col_quantity', width: 90, align: 'right' },
+  // #3693: the Product's own Sharing Type (Individual / Family), between
+  // Quantity and Frequency. The Plans catalogue only (`showSharingType`).
+  { key: 'sharing_type', labelKey: 'col_sharing_type', width: 110, align: 'left' },
   { key: 'frequency', labelKey: 'col_frequency', width: 120, align: 'left' },
   { key: 'action', labelKey: 'col_item_action', width: 170, align: 'left' },
   // #2490 stage 3: a Membership Plan line's own Direct Discount (%), right after
@@ -327,9 +330,12 @@ export function productBenefitColumns(opts: {
   quantityColumn?: BenefitQuantityColumn;
   /** #2657 stage 2 — the Assigned Plan card's Member column. Absent means not rendered at all. */
   showMember?: boolean;
+  /** #3693 — the Product's Sharing Type column. Absent means not rendered at all. */
+  showSharingType?: boolean;
 }): ProductBenefitColumn[] {
   return PRODUCT_BENEFIT_COLUMNS.filter((col) => {
     if (col.key === 'member') return opts.showMember === true;
+    if (col.key === 'sharing_type') return opts.showSharingType === true;
     if (col.key === 'frequency') return opts.showFrequency;
     if (col.key === 'action') return opts.showAction;
     if (col.key === 'requirement') return opts.showRequirement === true;
@@ -379,6 +385,17 @@ export function benefitTableMinWidth(columns: ProductBenefitColumn[]): number {
   return columns.reduce(
     (total, col) => total + (col.width ?? BENEFIT_ITEM_COLUMN_MIN_WIDTH), 0,
   );
+}
+
+/**
+ * #3693 — which of the caller's keys names a Product's Sharing Type: `shared`
+ * reads *Family* (#2662), `individual` *Individual*, and anything else
+ * (absent, unknown) the empty-value placeholder rather than an invented value.
+ */
+export function productSharingTypeLabelKey(sharingType: string | null | undefined): string {
+  if (sharingType === 'shared') return 'sharing_shared';
+  if (sharingType === 'individual') return 'sharing_individual';
+  return 'sharing_none';
 }
 
 /** The page-wide `€100.00` form the Billing Event Simulation beside this table uses. */
@@ -533,7 +550,7 @@ export function ProductBenefitEditor({
   lockedProductIds?: ReadonlySet<number>;
   /**
    * #3629: Membership Plan sections only. A line whose Product is One per Member
-   * shows its quantity as the read-only "1 per member" (`one_per_member_quantity`
+   * shows its quantity as the read-only "1x Member" (`one_per_member_quantity`
    * in the caller's namespace) instead of an input; the API normalises it to 1.
    */
   showOnePerMember?: boolean;
@@ -877,10 +894,12 @@ export function ProductBenefitView({
   showPrices = false, showBreakdown = false, frequencyColumn = 'item', quantityColumn = 'quantity',
   showRequirement = false, showPlanMandatory = false, showDirectDiscount = false,
   showMember = false, showLineMandatory = false, renderItemPrefix, renderNestedRow,
-  renderDirectDiscountPercent, renderRowAction, showOnePerMember = false,
+  renderDirectDiscountPercent, renderRowAction, showOnePerMember = false, showSharingType = false,
 }: {
   t: Translate;
   emptyKey: string;
+  /** #3693: the Product's Sharing Type column, between Quantity and Frequency. */
+  showSharingType?: boolean;
   /** #3629: the read-only half of the editor's own `showOnePerMember`. */
   showOnePerMember?: boolean;
   rows: ProductBenefitRow[];
@@ -962,7 +981,7 @@ export function ProductBenefitView({
   // vanishing and shifting the columns after it out of line (#916).
   const columns = productBenefitColumns({
     showFrequency, showAction: benefitContext != null, showPrices, showBreakdown, showRequirement,
-    showPlanMandatory, showDirectDiscount, quantityColumn, showMember,
+    showPlanMandatory, showDirectDiscount, quantityColumn, showMember, showSharingType,
   });
   if (renderRowAction) columns.push(ROW_ACTION_COLUMN);
 
@@ -1018,6 +1037,8 @@ export function ProductBenefitView({
           ) ?? row.quantity;
         }
         return row.quantity;
+      case 'sharing_type':
+        return t(productSharingTypeLabelKey(row.product_sharing_type));
       case 'frequency':
         // #918: a Session Benefit section shows the renewal Frequency the Plan
         // configured; every other section shows the item's own. Either way the

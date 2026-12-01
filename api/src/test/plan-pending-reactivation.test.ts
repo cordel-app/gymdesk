@@ -53,6 +53,10 @@ const statusAudits = async (umId: number) => Number((await db.query<any>(
 const futureScheduled = async (memberId: number) => (await db.query<any>(
   `SELECT COUNT(*) AS n FROM billing_events WHERE gym_id = ? AND member_id = ? AND is_scheduled = 1 AND billing_date > UTC_DATE()`,
   [gymId, memberId])).rows[0].n as number;
+// The rolling window is the next two positive billing dates from today (`materialiseScheduledEvents()`).
+// The fixture plans bill monthly on the 1st, so on the 1st the period paid today holds one of the two
+// slots and a single date is still to come.
+const windowFutureDates = () => (new Date().toISOString().slice(8, 10) === '01' ? 1 : 2);
 const allEvents = async (memberId: number) => Number((await db.query<any>(
   'SELECT COUNT(*) AS n FROM billing_events WHERE gym_id = ? AND member_id = ?', [gymId, memberId])).rows[0].n);
 
@@ -137,7 +141,7 @@ describe('commit (#3114)', () => {
     expect(Number(ums[0].n)).toBe(1);
     expect(await statusAudits(umId)).toBe(auditsBefore + 1);
     // Its scheduled obligations are back: the two cycles the engine keeps scheduled.
-    expect(await futureScheduled(memberId)).toBe(2);
+    expect(await futureScheduled(memberId)).toBe(windowFutureDates());
     // No extra initial charge for the period already paid.
     const { rows: initial } = await db.query<any>(
       `SELECT COUNT(*) AS n FROM billing_events WHERE gym_id = ? AND member_id = ? AND is_scheduled = 0`, [gymId, memberId]);
@@ -213,7 +217,7 @@ describe('the pending In Cart view of a reactivation (#3114 stage 3)', () => {
     const commit = await authed(request.post(`/product-sets/${setId}/activate`));
     expect(commit.status).toBeLessThan(300);
     expect(await legacy(umId)).toEqual(expect.objectContaining({ status: 'active', ends_at: null }));
-    expect(await futureScheduled(memberId)).toBe(2);
+    expect(await futureScheduled(memberId)).toBe(windowFutureDates());
   });
 
   // #3507 — the forecast lists exactly the periods the commit generates, never fewer.

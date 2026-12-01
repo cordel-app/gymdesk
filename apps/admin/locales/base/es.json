@@ -2406,12 +2406,16 @@
     "assign_beneficiaries_hint": "Elige a quién cubre el plan entre la familia del miembro. El titular de la familia paga y no tiene por qué ser beneficiario.",
     "assign_family_loading": "Cargando familia…",
     "assign_not_enough_family": "La familia no tiene suficientes miembros para asignar este plan: requiere {count}.",
-    "one_per_member_quantity": "1 por miembro",
+    "one_per_member_quantity": "1x Miembro",
     "assign_required_products_title": "Productos adicionales requeridos",
     "assign_required_products_message": "La promoción seleccionada requiere productos que este plan no incluye:",
     "assign_required_products_question": "Estos productos se añadirán al plan asignado y se les aplicará la promoción. Si lo rechazas, la promoción se quita de la selección y no se guarda nada.",
     "assign_required_products_confirm": "Añadir productos y aplicar",
-    "assign_required_products_decline": "No aplicar la promoción"
+    "assign_required_products_decline": "No aplicar la promoción",
+    "col_sharing_type": "Tipo de uso compartido",
+    "sharing_individual": "Individual",
+    "sharing_shared": "Familiar",
+    "sharing_none": "—"
   },
   "prices": {
     "title": "Precios",
@@ -5519,6 +5523,7 @@
     "sharing_individual": "Individual",
     "sharing_shared": "Familiar",
     "sharing_family_required": "Un producto vinculado a un servicio profesional siempre es Familiar.",
+    "sharing_individual_required": "Un producto Uno por miembro siempre es Individual.",
     "help_mandatory": "Si está activado, este producto se añade a todos los planes de membresía y no se puede quitar de ellos. Los miembros que no lo han pagado aparecen en Inicio.",
     "help_one_time_purchase": "Si está activado, un miembro solo puede comprar este producto una vez. Úsalo para artículos únicos, como una cuota de inscripción o el acceso a una app de fitness premium.",
     "help_one_per_member": "Si está activado, un miembro solo puede tener una asignación activa de este producto a la vez, ya sea comprado, añadido como elemento recurrente o incluido en su plan de membresía. Puede volver a obtenerlo cuando termine, por ejemplo un seguro anual."

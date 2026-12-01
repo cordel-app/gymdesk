@@ -312,9 +312,34 @@ export function sharingTypeLockedToFamily(form: Pick<ProductFormValues, 'type' |
   return form.type === 'sessions' && form.professionalServiceIds.length > 0;
 }
 
-/** The sharing type the form shows and submits: Family while it is locked. */
-export function effectiveSharingType(form: Pick<ProductFormValues, 'type' | 'professionalServiceIds' | 'sharing_type'>): ProductSharingType {
-  return sharingTypeLockedToFamily(form) ? 'shared' : form.sharing_type;
+/**
+ * #3689: a One per Member Product is always Individual. The API normalizes it
+ * (`decideProductSharingType()`); the form mirrors it so Family is never
+ * offered while the flag is on. Shared by the gym and Base Product forms.
+ */
+export function sharingTypeLockedToIndividual(form: { one_per_member: boolean }): boolean {
+  return form.one_per_member;
+}
+
+/**
+ * #3689: the form change that toggling One per Member makes — enabling it sets
+ * Sharing Type to Individual; disabling it leaves Sharing Type as it is,
+ * editable again.
+ */
+export function onePerMemberChange(enabled: boolean): { one_per_member: boolean; sharing_type?: ProductSharingType } {
+  return enabled ? { one_per_member: true, sharing_type: 'individual' } : { one_per_member: false };
+}
+
+/**
+ * The sharing type the form shows and submits: Family while a Professional
+ * Service link locks it, Individual while One per Member does (#3689).
+ */
+export function effectiveSharingType(
+  form: Pick<ProductFormValues, 'type' | 'professionalServiceIds' | 'sharing_type' | 'one_per_member'>,
+): ProductSharingType {
+  if (sharingTypeLockedToFamily(form)) return 'shared';
+  if (sharingTypeLockedToIndividual(form)) return 'individual';
+  return form.sharing_type;
 }
 
 /** #2334: the languages a Product's name and description exist in; English is the base text. */
