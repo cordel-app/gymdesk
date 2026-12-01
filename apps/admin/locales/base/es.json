@@ -2271,7 +2271,7 @@
     "tax_behavior_inclusive": "Impuesto incluido en el precio",
     "tax_behavior_exclusive": "Impuesto añadido al precio",
     "price_hint_inclusive": "El precio incluye IVA ({rate}%)",
-    "price_preview": "neto €{excl} + impuesto = €{incl}",
+    "price_preview": "neto €{excl} + impuesto €{tax} = €{incl}",
     "tax_behavior_hint_inclusive": "Los precios que añadas para este plan se tratarán como IVA incluido.",
     "details_unknown": "—",
     "details_summary_promotions": "Promociones",
