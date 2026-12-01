@@ -180,7 +180,7 @@ describe('splitting committed Individual plan lines (#2657 stage 4)', () => {
       .toEqual([expect.objectContaining({ member: null, quantity: 2 })]);
   });
 
-  it('shares a Session line\'s renewals and keeps each holder's spends on their own line', async () => {
+  it('shares a Session line\'s renewals and keeps each holder\'s spends on their own line', async () => {
     const { umId, owner, partner } = await duoDraft();
     await activateAssignment(gymId, umId);
     const snap = await activeSnapshot(owner);
