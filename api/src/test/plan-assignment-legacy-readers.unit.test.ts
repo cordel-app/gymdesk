@@ -81,11 +81,12 @@ describe('user_memberships is being retired (#2125 M6b-3)', () => {
   });
 
   it('M6b-4: the wallet\'s plan and Promotion sessions and the allowance renewals read plan_snapshots', () => {
+    // #3734: the renewal history moved from the router into api/professional-service-grant-history.ts.
     // The one statement left in the wallet is the Additional Services leg (the set's recurring lines).
     const wallet = readFileSync(join(API_SRC, 'domain/memberProfessionalServices.ts'), 'utf8');
     expect(wallet).toContain("entitlingAssignmentSql('pa')");
     expect(wallet).not.toContain('assignmentPlanSnapshotId(');
-    for (const file of ['api/plan-allowance-renewals.ts', 'api/member-professional-services.ts']) {
+    for (const file of ['api/plan-allowance-renewals.ts', 'api/professional-service-grant-history.ts']) {
       expect(LEGACY_STATEMENTS[file]).toBeUndefined();
       expect(readFileSync(join(API_SRC, file), 'utf8')).toContain('isCurrentAssignmentSnapshotSql(');
     }

@@ -105,16 +105,33 @@ export function applyAdjustmentsToGrants(
 
 export type BalanceHistoryKind = 'adjustment' | 'consumption' | 'grant';
 
+/**
+ * #3734: what a `grant` entry records — the source the wallet counted it from. A new grant source
+ * of the wallet goes here and in `api/professional-service-grant-history.ts`, and its label in the
+ * Admin's `prof_services_history_<reason>` keys.
+ */
+export const GRANT_HISTORY_REASONS = [
+  'class_package',
+  'product_purchase',
+  'recurring_product',
+  'plan_allowance',
+  'promotion',
+  'plan_renewal',
+] as const;
+export type GrantHistoryReason = (typeof GRANT_HISTORY_REASONS)[number];
+
 export interface BalanceHistoryEntry {
   kind: BalanceHistoryKind;
   at: string;
   /** Signed: an adjustment's delta, `-1` for a consumed session, `+1` for a returned one. */
   quantity: number;
-  /** `attendance` | `late_cancel` | `no_show` | `returned` for a consumption; `plan_renewal` for a grant; the staff reason for an adjustment. */
+  /** `attendance` | `late_cancel` | `no_show` | `returned` for a consumption; a `GrantHistoryReason` for a grant; the staff reason for an adjustment. */
   reason: string | null;
   balance_before: number | null;
   balance_after: number | null;
   actor: string | null;
+  /** #3734: a grant's source — the Product, Membership Plan or Promotion that granted the units. */
+  source_name?: string | null;
   /** #2670 stage 2: the family member the entry is about (who booked, or whose card a correction was entered from). */
   member_id?: number | null;
   member_name?: string | null;

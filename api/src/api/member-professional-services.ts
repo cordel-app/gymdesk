@@ -1,5 +1,3 @@
-import { RUNNING_ASSIGNMENT_STATUSES_SQL } from '../domain/assignmentStatus';
-import { isCurrentAssignmentSnapshotSql } from '../domain/planAssignments';
 import { Router } from 'express';
 import { db } from '../infra/db';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
@@ -9,6 +7,7 @@ import { resolveMemberProfessionalServices } from '../domain/memberProfessionalS
 import { resolveRequestActor } from '../domain/auditActor';
 import { reservationBalance } from '../domain/serviceReservation';
 import { loadBookedByService, loadServiceBalanceViews } from './service-reservation';
+import { loadGrantHistory } from './professional-service-grant-history';
 import { familyWalletOf, inList, lockWallet, MEMBER_FAMILY_SQL } from './family-wallet';
 import { walletAdjustmentParams, walletAdjustmentScope, walletLedgerParams, walletLedgerScope } from '../domain/memberProfessionalServices';
 import {
@@ -112,7 +111,7 @@ memberProfessionalServicesRouter.get('/wallet', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-/** The balance's history for one service: staff adjustments and spent / returned sessions, newest first. */
+/** The balance's history for one service: grants, staff adjustments and spent / returned sessions, newest first. */
 memberProfessionalServicesRouter.get('/:serviceId/history', async (req, res, next) => {
   const { gymId } = getTenantContext(req);
   const memberId = parseInt((req.params as unknown as { memberId: string }).memberId, 10);
@@ -153,22 +152,6 @@ memberProfessionalServicesRouter.get('/:serviceId/history', async (req, res, nex
         ORDER BY psc.id ASC`,
       [gymId, serviceId, ...walletLedgerParams(wallet.familyId, ids)],
     );
-    // #1227 stage 2: each renewal of a plan Session Benefit allowance is a grant.
-    const { rows: renewals } = await db.query(
-      `SELECT par.quantity, par.renewal_date
-         FROM plan_allowance_renewals par
-         JOIN plan_session_snapshots umss ON umss.id = par.plan_session_snapshot_id
-         JOIN plan_snapshots pa ON pa.id = umss.plan_snapshot_id AND pa.gym_id = par.gym_id
-        WHERE par.gym_id = ? AND pa.status IN (${RUNNING_ASSIGNMENT_STATUSES_SQL}) AND ${isCurrentAssignmentSnapshotSql('pa')}
-          AND (pa.member_id IN ${inList(ids)}
-               OR EXISTS (SELECT 1 FROM plan_snapshot_beneficiaries umm
-                          WHERE umm.plan_snapshot_id = pa.id AND umm.gym_id = pa.gym_id AND umm.member_id IN ${inList(ids)}))
-          AND EXISTS (SELECT 1 FROM product_professional_services sips
-                       WHERE sips.product_id = umss.product_id AND sips.gym_id = par.gym_id
-                         AND sips.professional_service_id = ?)
-        ORDER BY par.renewal_date ASC, par.id ASC`,
-      [gymId, ...ids, ...ids, serviceId],
-    );
     const iso = (v: Date | string) => (v instanceof Date ? v.toISOString() : new Date(v).toISOString());
     const entries: BalanceHistoryEntry[] = [
       ...adjustments.map((a: any) => ({
@@ -176,10 +159,8 @@ memberProfessionalServicesRouter.get('/:serviceId/history', async (req, res, nex
         balance_before: Number(a.balance_before), balance_after: Number(a.balance_after), actor: a.created_by,
         member_id: a.member_id == null ? null : Number(a.member_id), member_name: a.member_name ?? null,
       })),
-      ...renewals.map((r: any) => ({
-        kind: 'grant' as const, at: iso(r.renewal_date), quantity: Number(r.quantity), reason: 'plan_renewal',
-        balance_before: null, balance_after: null, actor: null,
-      })),
+      // #3734: every grant the wallet counts — purchases, plan allowances, Promotions, renewals.
+      ...(await loadGrantHistory(gymId, wallet, serviceId)),
       ...consumptions.flatMap((c: any) => {
         const spent: BalanceHistoryEntry = {
           kind: 'consumption', at: iso(c.created_at), quantity: -1, reason: c.reason,
