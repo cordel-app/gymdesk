@@ -2,7 +2,7 @@ import { assignmentOfLegacyIdSql, productSetLegacyAssignmentIdSql } from '../dom
 import { loadPendingInitialPayment } from './pending-initial-payment';
 import { centerAccessWarnings } from './plan-center-access';
 import { cartExpiresAtIso, setCartExpiredSql, setCartExpiresAtSql } from '../domain/cartExpiry';
-import { refreshSetCart } from './purchases';
+import { paymentDescriptionForEvent, refreshSetCart } from './purchases';
 import { amountChangedBody, isStaleAmount, parseExpectedAmountInput, sameAmount } from '../domain/expectedCheckoutAmount';
 import { commitWaivedInitialPayment, isWaivedToZero } from './waived-initial-payment';
 import { initialPaymentWaiveHandler } from './initial-payment-waive';
@@ -500,6 +500,8 @@ productSetsRouter.post('/:id/pay', requireModuleWrite('PAYMENTS'), async (req, r
       const result = await getPaymentProvider().executeRecurring({
         orderId, amount: toMinorUnits(charge.amount), currency: 'EUR',
         paymentToken: token!.payment_token, sequenceId: token!.sequence_id,
+        // #3727: the initial event's name (its purchase's, #3287) is MONEI's description.
+        description: await paymentDescriptionForEvent(db, gymId, eventId, 'Membership'),
       });
       // #3289: only the provider's own status is stored; an answer with none is
       // still decided by its success flag.

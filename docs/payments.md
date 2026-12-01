@@ -1503,8 +1503,12 @@ event type (`deriveBillingEventStatus()`, `api/src/domain/billingEventStatus.ts`
 
 - `name VARCHAR(255) NULL` (migration 428, #2940) — the event's generated name, written once by
   its writer through `api/src/api/billing-event-name.ts` over `domain/billingEventName.ts`
-  (`Initial Engagement`, `<Gym> - <Month>`, `<Gym> - <Month> (dd/mm/yyyy)`, `<Gym> - <Item>`,
-  `<Gym> - Compra dd/mm/yyyy`). Display only: nothing prices, settles or invoices from it, and
+  (`Initial Engagement`, `<Gym> - <Item>`, `<Gym> - Compra dd/mm/yyyy`, and since #3727 a scheduled
+  obligation's `<Gym> · <Month> · <Product or Plan>` for one charging line or
+  `<Gym> · <Month> · N Services` for several, N counting the lines that charge something, each
+  once; the month in the request's locale, English outside one). A purchase-linked event takes
+  its purchase's name (#3287). Nothing prices, settles or invoices from it — it is also the
+  provider's payment description (#3727, below) — and
   an event written before it (or by a writer that names nothing: adjustments, manual appends,
   card verifications) holds NULL and is shown as before.
 - `event_type` ∈ `charge_created | payment_recorded | status_changed | adjustment |
@@ -1759,7 +1763,7 @@ is refused while any assignment is `active`/`paused` with a `next_billing_date`,
 run skips a card-less assignment *silently*); the provider call, insert and reads live in
 `api/src/api/card-updates.ts`.
 
-**The payment's description is the purchase's name** (#3288). A checkout that charges a Purchase (a Product Set's Save & Pay, a standalone cart checkout, a direct one-time purchase, and any retry raised on such a checkout's Billing Event) sends the purchase's canonical name (`purchases.name`, e.g. `Gym Name - Compra - 23/11/2026 11:56`) as the provider's `description`, the very string its Billing Event carries (#3287). Where the purchase is created inside the checkout's transaction (a split-off cart, a direct purchase), the name is planned before the provider call (`planCheckoutPurchase()`) and the transaction refuses with `409 cart_changed` if the purchase it ends up charging is named otherwise. A payment no purchase owns keeps its generic description (`Membership fee`). The card-statement `descriptor` (25 characters at most, MONEI) is a different field and is not sent.
+**The payment's description is the purchase's name** (#3288). A checkout that charges a Purchase (a Product Set's Save & Pay, a standalone cart checkout, a direct one-time purchase, and any retry raised on such a checkout's Billing Event) sends the purchase's canonical name (`purchases.name`, e.g. `Gym Name - Compra - 23/11/2026 11:56`) as the provider's `description`, the very string its Billing Event carries (#3287). Where the purchase is created inside the checkout's transaction (a split-off cart, a direct purchase), the name is planned before the provider call (`planCheckoutPurchase()`) and the transaction refuses with `409 cart_changed` if the purchase it ends up charging is named otherwise. **Since #3727 every attempt on a Billing Event sends that event's name** (`paymentDescriptionForEvent()` in `api/src/api/purchases.ts`, which is the purchase's name for a purchase-linked event): the nightly run's recurring charge and staff Retry (`ExecuteRecurringParams.description`, MONEI's `description` on `POST /payments`), the Admin's stored-card Save & Pay, Pay now, a staff- or member-raised payment request and a Pending Payment set's checkout (the open initial event's name). Only an event with no name (written before #2940) falls back to the generic description (`Membership fee`). The card-statement `descriptor` (25 characters at most, MONEI) is a different field and is not sent.
 
 ### Money rules
 

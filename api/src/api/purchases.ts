@@ -480,15 +480,16 @@ export async function stampEventPurchase(
 }
 
 /**
- * #3288 — the provider description of a new attempt on the Billing Event `billingEventId`: the
- * purchase name the event carries (#3287) when a purchase owns it, so a retry of a checkout sends
- * the same string as its first attempt; else `fallback`.
+ * #3288 / #3727 — the provider description of a new attempt on the Billing Event `billingEventId`:
+ * the event's own name (`billing_events.name`), which is the purchase's name when a purchase owns
+ * it (#3287), so every attempt on one event — first payment, Pay now, retry, recurring charge —
+ * sends the same string; `fallback` only for an event with no name (written before #2940).
  */
 export async function paymentDescriptionForEvent(
   exec: Conn, gymId: string, billingEventId: number | null | undefined, fallback: string,
 ): Promise<string> {
   if (billingEventId == null) return fallback;
   const { rows } = await exec.query<{ name: string | null }>(
-    'SELECT name FROM billing_events WHERE id = ? AND gym_id = ? AND purchase_id IS NOT NULL', [billingEventId, gymId]);
+    'SELECT name FROM billing_events WHERE id = ? AND gym_id = ?', [billingEventId, gymId]);
   return rows[0]?.name || fallback;
 }

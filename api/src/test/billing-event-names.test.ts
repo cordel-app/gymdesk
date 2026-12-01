@@ -25,7 +25,7 @@ vi.mock('../payments', async (importOriginal) => {
 import { verifyToken } from '@clerk/backend';
 import { db } from '../infra/db';
 import { activateWithEvents } from '../api/product-set-configuration';
-import { recurringEventName } from '../domain/billingEventName';
+import { scheduledEventName } from '../domain/billingEventName';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
 
 let gymId: string;
@@ -114,11 +114,13 @@ describe('Billing Event names (#2940)', () => {
       `SELECT name, DATE_FORMAT(billing_date, '%Y-%m-%d') AS d FROM billing_events
         WHERE product_set_id = ? AND is_scheduled = 1`, [first]);
     expect(scheduled.length).toBeGreaterThan(0);
+    // #3727: a plan-only obligation is named `Gym · Month · Plan` (the month in English
+    // outside a request: these were written by a direct activation).
+    const planName = (await db.query<any>('SELECT name FROM membership_plans WHERE id = ?', [planId])).rows[0].name;
     for (const e of scheduled) {
-      expect(e.name).toBe(recurringEventName({ gymName, billingDate: e.d, cadence: { interval: 1, unit: 'month' } }));
+      expect(e.name).toBe(scheduledEventName({ gymName, billingDate: e.d, lines: [{ name: planName, amount: 40 }] }));
+      expect(e.name).toContain(` · ${planName}`);
     }
-    // A monthly plan bills on the 1st, so its obligations read `Gym - <Month>` with no date.
-    expect(scheduled.some((e: any) => e.d.endsWith('-01') && !e.name.includes('('))).toBe(true);
 
     // A recurring Product added later is a purchase of that one Product.
     const locker = `Locker ${uniq()}`;
