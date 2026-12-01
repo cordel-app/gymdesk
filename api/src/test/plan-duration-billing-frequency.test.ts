@@ -165,7 +165,8 @@ describe('GET /membership-plans/:id — the Example timeline counts the same per
     const body = await timelineFor(planId);
     expect(body.available).toBe(true);
     expect(body.periods.map((p: any) => p.status)).toEqual([
-      'free_plan', 'free_plan', 'pay_plan', 'pay_regular', 'pay_regular',
+      // #3726 — Auto Renew = No: one complete cycle, then nothing.
+      'free_plan', 'free_plan', 'pay_plan',
     ]);
     const starts = body.periods.map((p: any) => p.startsOn);
     expect(starts[0]).toBe(body.anchorDate);
@@ -177,7 +178,8 @@ describe('GET /membership-plans/:id — the Example timeline counts the same per
     const planId = await createPlan({ interval: 1, unit: 'month' }, { free: 2, paid: 1 });
     const body = await timelineFor(planId);
     expect(body.periods.map((p: any) => p.status)).toEqual([
-      'free_plan', 'free_plan', 'pay_plan', 'pay_regular', 'pay_regular',
+      // #3726 — Auto Renew = No: one complete cycle, then nothing.
+      'free_plan', 'free_plan', 'pay_plan',
     ]);
     // A calendar month, not 28 days — the same four numbers, a different unit.
     expect(daysBetween(body.periods[0].startsOn, body.periods[1].startsOn)).toBeGreaterThanOrEqual(28);

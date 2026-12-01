@@ -106,6 +106,10 @@ const assign = (gymId: string, planId: number, memberId: number, startsAt = TODA
 async function assignPlan(gymId: string, planId: number, opts: { activate?: boolean } = {}): Promise<number> {
   const res = await assign(gymId, planId, await createMember(gymId));
   expect(res.status).toBe(201);
+  // #3726 — this file is about each period of the Billing & Duration beside the
+  // regular-fee periods after it, so its assignments are the pre-#3726 shape
+  // (`ends_after_cycle = 0`), which every existing assignment still has.
+  await db.query('UPDATE plan_snapshots SET ends_after_cycle = 0 WHERE gym_id = ?', [gymId]);
   // #1108 stage 1: assignment creates a Draft; this file is about an active
   // assignment's Membership Fee Simulation. A caller applying a Promotion
   // activates afterwards (#1863: a Plan Promotion goes on a plan added in the
