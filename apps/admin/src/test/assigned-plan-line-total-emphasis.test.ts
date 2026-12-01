@@ -86,7 +86,7 @@ describe('#3694: wiring', () => {
   );
 
   it('both price columns ask the rule, only on the breakdown grid', () => {
-    const matches = componentSrc.match(/quantity=\{row\.quantity\} emphasizeLineTotal=\{showBreakdown\}/g) ?? [];
+    const matches = componentSrc.match(/quantity=\{row\.quantity\} emphasizeLineTotal=\{emphasizeLineTotal \?\? showBreakdown\}/g) ?? [];
     expect(matches).toHaveLength(2);
   });
 

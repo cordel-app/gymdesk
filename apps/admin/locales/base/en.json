@@ -2400,6 +2400,8 @@
     "plan_mandatory_no": "No",
     "plan_mandatory_hint": "Mandatory benefits are always included when this Plan is assigned. Optional ones can be declined by the member or staff at assignment.",
     "benefit_total_price": "Total {amount}",
+    "benefit_unit_breakdown": "{quantity} × {amount}",
+    "benefit_unit_price": "Unit price {amount}",
     "view_toggle_label": "View",
     "view_list": "List",
     "view_cards": "Cards",

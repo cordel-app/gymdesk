@@ -2386,6 +2386,8 @@
     "plan_mandatory_no": "No",
     "plan_mandatory_hint": "Els beneficis obligatoris s'inclouen sempre quan s'assigna aquest pla. Els opcionals els pot rebutjar el membre o el personal en assignar-lo.",
     "benefit_total_price": "Total {amount}",
+    "benefit_unit_breakdown": "{quantity} × {amount}",
+    "benefit_unit_price": "Preu unitari {amount}",
     "view_toggle_label": "Vista",
     "view_list": "Llista",
     "view_cards": "Targetes",

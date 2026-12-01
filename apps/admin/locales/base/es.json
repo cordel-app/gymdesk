@@ -2386,6 +2386,8 @@
     "plan_mandatory_no": "No",
     "plan_mandatory_hint": "Los beneficios obligatorios se incluyen siempre al asignar este plan. Los opcionales los puede rechazar el miembro o el personal al asignarlo.",
     "benefit_total_price": "Total {amount}",
+    "benefit_unit_breakdown": "{quantity} × {amount}",
+    "benefit_unit_price": "Precio unitario {amount}",
     "view_toggle_label": "Vista",
     "view_list": "Lista",
     "view_cards": "Tarjetas",
