@@ -34,7 +34,7 @@
  * cart): a cart is paid at the price it shows, exactly as a cart Product Set's linked purchases are.
  */
 import { amountChangedBody, isStaleAmount } from '../domain/expectedCheckoutAmount';
-import { checkoutNameStillHolds, nameCheckoutFromContents, planCheckoutPurchase, splitOffCheckout, stampEventPurchase } from './purchases';
+import { checkoutNameStillHolds, nameCheckoutFromContents, paymentDescriptionForEvent, planCheckoutPurchase, splitOffCheckout, stampEventPurchase } from './purchases';
 import crypto from 'crypto';
 import { db, type Tx } from '../infra/db';
 import { getPaymentProvider } from '../payments';
@@ -392,6 +392,8 @@ async function chargeStoredToken(
     const result = await getPaymentProvider().executeRecurring({
       orderId, amount: toMinorUnits(amount), currency,
       paymentToken: token.payment_token, sequenceId: token.sequence_id,
+      // #3727: the event's name (its purchase's, #3287) is MONEI's description.
+      description: await paymentDescriptionForEvent(db, gymId, billingEventId, 'Product purchase'),
     });
     // #3289: only the provider's own status is stored; an answer with none is decided by its flag.
     const raw = normaliseProviderStatus(result.providerStatus ?? null);

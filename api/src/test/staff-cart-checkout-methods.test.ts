@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 let recurring: 'succeed' | 'fail' = 'succeed';
 let checkoutCalls = 0;
-const recurringCalls: Array<{ paymentToken: string; amount: number }> = [];
+const recurringCalls: Array<{ paymentToken: string; amount: number; description?: string }> = [];
 vi.mock('../payments', async (importOriginal) => {
   const mod = await importOriginal<typeof import('../payments')>();
   return {
@@ -18,7 +18,7 @@ vi.mock('../payments', async (importOriginal) => {
           checkoutCalls += 1;
           return { providerOrderId: `monei-${p.orderId}`, checkoutUrl: 'https://pay.test/x' };
         },
-        executeRecurring: async (p: { paymentToken: string; amount: number }) => {
+        executeRecurring: async (p: { paymentToken: string; amount: number; description?: string }) => {
           recurringCalls.push(p);
           return recurring === 'succeed'
             ? { success: true, providerRef: 'ref-3733', providerStatus: 'SUCCEEDED' }
@@ -188,6 +188,9 @@ describe('POST /members/:id/product-purchases/checkout with a method (#3733)', (
     expect(res.body.outcome).toBe('paid');
     expect(recurringCalls.length).toBe(n + 1);
     expect(recurringCalls[n]).toMatchObject({ paymentToken: `tok-${m}`, amount: 2500 });
+    // #3727: the description is the checkout's Billing Event name.
+    const { rows: ev } = await db.query<any>('SELECT name FROM billing_events WHERE gym_id = ? AND member_id = ?', [gymId, m]);
+    expect(recurringCalls[n].description).toBe(ev[0].name);
     expect(await purchaseStatus(id)).toBe('active');
     expect((await requestsOf(m))[0]).toMatchObject({ status: 'completed', method: 'provider', payment_method_code: 'monei' });
   });
