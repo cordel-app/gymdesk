@@ -17,6 +17,7 @@ import {
   type BillingEventSimulationData,
   billingDateAtX,
   billingEventChartPoints,
+  contractCycleBand,
   chartLineQuantity,
   fillMissingMonths,
   billingDateToX,
@@ -68,6 +69,8 @@ export function BillingEventSimulationChart({
     [dates, continuousMonths],
   );
   const group = selectedBillingGroup(dates, selected);
+  // #3726 — a non-renewing contract's one complete cycle, as a band along the x-axis.
+  const band = contractCycleBand(simulation);
 
   if (!simulation?.available || points.length === 0) {
     return <p style={hint}>{t('chart_empty')}</p>;
@@ -85,6 +88,7 @@ export function BillingEventSimulationChart({
         xMinInterval={MONTH_TICK_MS}
         axisLabelFormatter={(x) => monthTickLabel(x, gym)}
         selectedX={group ? billingDateToX(group.date) : null}
+        xBand={band ? { ...band, label: t('chart_contract_cycle') } : null}
         onPointClick={(x) => setSelected(billingDateAtX(points, x))}
       />
       {group ? (

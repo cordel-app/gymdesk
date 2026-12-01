@@ -48,7 +48,7 @@
 //
 // Nothing is persisted and nothing is charged.
 
-import { SimulationAssignment, computeBillingSimulation } from './billingSimulation';
+import { SimulationAssignment, assignmentContractEnd, computeBillingSimulation } from './billingSimulation';
 import {
   periodContaining,
   timelineCycleFor,
@@ -179,6 +179,7 @@ export function computeAssignmentBillingEventSimulation(
     tax_included: true,
     truncated: simulation.truncated,
     cycle,
+    contract_end: assignmentContractEnd(input.assignment),
     ...grouped,
   };
 }

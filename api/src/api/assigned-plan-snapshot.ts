@@ -452,6 +452,14 @@ export const ASSIGNMENT_CADENCE = {
  */
 export const ASSIGNMENT_AUTO_RENEW = (um = 'um') => assignmentConfig('auto_renew', um);
 
+/**
+ * #3726 — whether the assignment ends after one complete cycle, in SQL: its plan
+ * snapshot's own `ends_after_cycle` (migration 513), with no fallback onto the
+ * Plan for the reason `ASSIGNMENT_AUTO_RENEW` has none — every snapshot frozen
+ * before #3726 holds 0 and must keep billing as it did.
+ */
+export const ASSIGNMENT_ENDS_AFTER_CYCLE = (um = 'um') => assignmentConfig('ends_after_cycle', um);
+
 function toFrequency(v: unknown): ProductFrequency | null {
   return (v ?? null) as ProductFrequency | null;
 }

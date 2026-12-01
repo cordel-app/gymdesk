@@ -75,6 +75,12 @@ export interface ExampleTimelineResult {
    * how a table comes to group rows the run bills differently.
    */
   cycle: ExampleTimelineCycle | null;
+  /**
+   * #3726 — the last day of a contract that ends after one complete cycle
+   * (`planDurationContractEnd()`), reported so the card can draw the cycle; the
+   * rows stop on it. `null` for a contract that does not end.
+   */
+  contractEnd: string | null;
 }
 
 /** What an adapter answers for one period, given the date it starts on. */
@@ -281,6 +287,13 @@ export interface ExampleTimelineWalkInput {
    * has no regular period to trail.
    */
   cycle?: ExampleTimelineCycle | null;
+  /**
+   * #3726 — the last day of a contract that ends after one complete cycle
+   * (`planDurationContractEnd()`). When set it replaces both stopping rules: no
+   * period starting after it is shown, so there is no trailing regular row and
+   * the last row is closed.
+   */
+  contractEnd?: string | null;
   /** Rendered verbatim by the caller when `cadence` is null. */
   reasonWhenNoCadence: string;
   priceOn: (startsOn: string, index: number) => ExampleTimelinePricedPeriod;
@@ -312,6 +325,7 @@ export function walkExampleTimeline(input: ExampleTimelineWalkInput): ExampleTim
       anchorDate: null,
       periods: [],
       cycle: null,
+      contractEnd: null,
     };
   }
 
@@ -333,9 +347,13 @@ export function walkExampleTimeline(input: ExampleTimelineWalkInput): ExampleTim
   // The same count `timelineCycleHorizon()` turns into the Billing Event
   // Simulation's last date, so the two sections of one card span the same dates.
   const rowsWanted = timelineCyclePeriods(cycle);
+  // #3726 — a contract that ends after its cycle stops on that end instead.
+  const contractEnd = input.contractEnd ? input.contractEnd.slice(0, 10) : null;
 
   while (
-    (rowsWanted != null ? periods.length < rowsWanted : regularShown < TRAILING_REGULAR_PERIODS)
+    (contractEnd != null
+      ? cursor <= contractEnd
+      : rowsWanted != null ? periods.length < rowsWanted : regularShown < TRAILING_REGULAR_PERIODS)
     && periods.length < MAX_TIMELINE_PERIODS
   ) {
     const startsOn = cursor;
@@ -356,9 +374,10 @@ export function walkExampleTimeline(input: ExampleTimelineWalkInput): ExampleTim
   }
 
   const last = periods[periods.length - 1];
-  if (last && rowsWanted == null && regularShown === TRAILING_REGULAR_PERIODS) last.endsOn = null;
+  if (last && contractEnd == null && rowsWanted == null && regularShown === TRAILING_REGULAR_PERIODS) last.endsOn = null;
 
   return {
     available: true, reason: null, currency: 'EUR', anchorDate: anchor, periods, cycle: cycleLength > 0 ? cycle : null,
+    contractEnd,
   };
 }

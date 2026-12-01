@@ -39,7 +39,7 @@ import {
 } from '../domain/planBillingEventSimulation';
 import { ProductFrequency } from '../domain/billingSimulation';
 import { BillingDateUnit } from '../domain/billingDate';
-import { DEFAULT_PLAN_DURATION_CADENCE, toPlanDuration } from '../domain/planDuration';
+import { DEFAULT_PLAN_DURATION_CADENCE, toPlanDuration, toPlanDurationRepeats } from '../domain/planDuration';
 import {
   describeAcceptedPlanCadences,
   isAcceptedPlanCadence,
@@ -450,6 +450,9 @@ export async function enrichPlan(
     // A Plan with no billing policy has no cadence to step a cycle by, so it
     // renews nothing — `billingPolicy` being null answers false.
     billingPolicy ? billingPolicy.auto_renew : false,
+    // #3726 — in the catalogue, Auto Renew = No is one complete cycle and
+    // nothing after it (the owner's decision: the catalogue is a simulation).
+    billingPolicy ? !toPlanDurationRepeats(billingPolicy.auto_renew) : false,
   );
   // #818: the Example timeline replaces #485's Billing Events Forecast. One row
   // per billing period of the Plan's own cadence, each classified by the Plan's

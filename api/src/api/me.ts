@@ -81,7 +81,7 @@ import { themeLogoUrl } from '../domain/themeLogo';
 import { themeLogoSymbolUrl } from '../domain/themeLogoSymbol';
 import { memberImageUrls, type MemberImageRow } from '../domain/themeMemberImages';
 import { loadMemberImagesByTheme } from './theme-member-images';
-import { ASSIGNMENT_AUTO_RENEW, ASSIGNMENT_CADENCE, loadPlanBenefitsForSimulation } from './assigned-plan-snapshot';
+import { ASSIGNMENT_AUTO_RENEW, ASSIGNMENT_ENDS_AFTER_CYCLE, ASSIGNMENT_CADENCE, loadPlanBenefitsForSimulation } from './assigned-plan-snapshot';
 import { ASSIGNMENT_CONFIG_JOIN, assignmentConfig, assignmentVersionId } from './assignment-config';
 import { LIFECYCLE_STATUS_SQL, loadPromotionApplications, regularMembershipFee } from './user-memberships';
 import { currentCycleDate, currentMembershipFee } from './membership-fee-pricing';
@@ -2359,6 +2359,7 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
               ${ASSIGNMENT_CADENCE.interval()} AS billing_interval,
               ${ASSIGNMENT_CADENCE.unit()} AS billing_unit,
               ${ASSIGNMENT_AUTO_RENEW()} AS duration_repeats,
+  ${ASSIGNMENT_ENDS_AFTER_CYCLE()} AS duration_ends_after_cycle,
               um.closed_at,
               (${assignmentConfig('free_periods')} IS NOT NULL OR ${assignmentConfig('paid_periods')} IS NOT NULL OR ${assignmentConfig('pay_beforehand_periods')} IS NOT NULL
                OR ${assignmentConfig('bonus_periods')} IS NOT NULL OR cfg.recurring_billing_interval IS NOT NULL
@@ -2534,10 +2535,11 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
         return Number(um.has_billing_snapshot) === 1
           ? toPlanDuration(
               um.free_periods, um.paid_periods, um.bonus_periods, um.pay_beforehand_periods, cadence, repeats,
+              um.duration_ends_after_cycle,
             )
           : toPlanDuration(
               um.plan_free_periods, um.plan_paid_periods, um.plan_bonus_periods, um.plan_pay_beforehand_periods,
-              cadence, repeats,
+              cadence, repeats, um.duration_ends_after_cycle,
             );
       })(),
       // #772 — the Personal Membership Fee Benefit discounts every cycle this

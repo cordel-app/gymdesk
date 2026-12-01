@@ -1247,7 +1247,8 @@ describe('GET /membership-plans/:id/example-timeline', () => {
   it('expands the plan durations into billing periods without creating any billing events', async () => {
     await setPlanPrice(gymId, planId, 60);
     await setBillingPolicy(gymId, planId, 1, 'month');
-    // Free 1 / Paid 2 (1 of them pre-paid) / Bonus 1 → 4 configured periods + 2.
+    // Free 1 / Paid 2 (1 of them pre-paid) / Bonus 1 → 4 configured periods, and
+    // nothing after them: Auto Renew = No is one complete cycle (#3726).
     await request
       .put(`/membership-plans/${planId}`)
       .set('Authorization', TEST_AUTH_HEADER)
@@ -1264,14 +1265,14 @@ describe('GET /membership-plans/:id/example-timeline', () => {
     expect(res.body.available).toBe(true);
     expect(res.body.currency).toBe('EUR');
     expect(res.body.periods.map((p: any) => p.status)).toEqual([
-      'free_plan', 'prepaid_plan', 'pay_plan', 'bonus_plan', 'pay_regular', 'pay_regular',
+      'free_plan', 'prepaid_plan', 'pay_plan', 'bonus_plan',
     ]);
     // Only a charged period quotes a price; a waived one says so. #946 — the
     // single Pre-paid period charges: it is where the Pre-paid Duration is
     // collected, one period's worth of it here.
-    expect(res.body.periods.map((p: any) => p.amount)).toEqual([null, 60, 60, null, 60, 60]);
-    expect(res.body.periods.map((p: any) => p.waived)).toEqual([true, false, false, true, false, false]);
-    expect(res.body.periods.map((p: any) => p.prepaidPeriods)).toEqual([null, 1, null, null, null, null]);
+    expect(res.body.periods.map((p: any) => p.amount)).toEqual([null, 60, 60, null]);
+    expect(res.body.periods.map((p: any) => p.waived)).toEqual([true, false, false, true]);
+    expect(res.body.periods.map((p: any) => p.prepaidPeriods)).toEqual([null, 1, null, null]);
     // The rows tile the calendar: each one ends the day before the next begins,
     // starting from the hypothetical enrollment date the response names.
     expect(res.body.periods[0].startsOn).toBe(res.body.anchorDate);
@@ -1280,9 +1281,9 @@ describe('GET /membership-plans/:id/example-timeline', () => {
       dayAfter.setUTCDate(dayAfter.getUTCDate() + 1);
       expect(dayAfter.toISOString().slice(0, 10)).toBe(res.body.periods[i + 1].startsOn);
     }
-    // Only the trailing regular period is open-ended.
-    expect(res.body.periods.filter((p: any) => p.endsOn === null)).toHaveLength(1);
-    expect(res.body.periods[res.body.periods.length - 1].endsOn).toBeNull();
+    // #3726 — the cycle ends, so no period is open-ended and the last one closes it.
+    expect(res.body.periods.filter((p: any) => p.endsOn === null)).toHaveLength(0);
+    expect(res.body.periods[res.body.periods.length - 1].endsOn).toBe(res.body.contractEnd);
 
     const { rows: afterRows } = await db.query('SELECT COUNT(*) AS n FROM billing_events');
     expect(Number(afterRows[0].n)).toBe(Number(beforeRows[0].n));
@@ -1324,7 +1325,7 @@ describe('GET /membership-plans/:id/example-timeline', () => {
       .set('x-gym-id', gymId);
     expect(res.status).toBe(200);
     expect(res.body.example_timeline.available).toBe(true);
-    expect(res.body.example_timeline.periods).toHaveLength(6);
+    expect(res.body.example_timeline.periods).toHaveLength(4);
     expect(res.body.billing_forecast).toBeUndefined();
   });
 });
@@ -2206,7 +2207,9 @@ describe('GET /membership-plans/:id/billing-event-simulation', () => {
 
   it('groups the fee and every configured Product by billing date, and charges nobody', async () => {
     await setPlanPrice(gymId, planId, 70);
-    await setBillingPolicy(gymId, planId, 4, 'week');
+    // Renewing, so the open-ended contract shows several billing dates to group
+    // (#3726: a non-renewing one with nothing configured is one period long).
+    await setBillingPolicy(gymId, planId, 4, 'week', true);
 
     const registration = await createProduct(gymId, `Registration ${Date.now()}`, 'fee', 'once', 100);
     const locker = await createProduct(gymId, `Locker ${Date.now()}`, 'service', 'month', 15);
