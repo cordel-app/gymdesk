@@ -2041,7 +2041,13 @@
     "members_align_center": "Centre",
     "members_align_bottom": "A baix",
     "members_align_left": "Esquerra",
-    "members_align_right": "Dreta"
+    "members_align_right": "Dreta",
+    "members_feature_show_purchases": "Mostrar compres",
+    "members_feature_show_payments": "Mostrar pagaments",
+    "members_feature_show_professional_services": "Mostrar serveis professionals",
+    "members_feature_yes": "Sí",
+    "members_feature_no": "No",
+    "members_feature_disabled_by_system": "Desactivat per l'administrador del sistema"
   },
   "orphaned_accounts": {
     "title": "Comptes orfes",
@@ -4235,7 +4241,13 @@
     "members_align_center": "Centre",
     "members_align_bottom": "A baix",
     "members_align_left": "Esquerra",
-    "members_align_right": "Dreta"
+    "members_align_right": "Dreta",
+    "members_feature_show_purchases": "Mostrar compres",
+    "members_feature_show_payments": "Mostrar pagaments",
+    "members_feature_show_professional_services": "Mostrar serveis professionals",
+    "members_feature_yes": "Sí",
+    "members_feature_no": "No",
+    "members_feature_disabled_by_system": "Desactivat per l'administrador del sistema"
   },
   "weekday": {
     "0": "Diumenge",
@@ -6092,7 +6104,10 @@
     "enabled_ok": "'{key}' activat.",
     "disabled_ok": "'{key}' desactivat.",
     "override_hint": "{role} té {level} en aquesta funció com a excepció explícita al permís heretat de la seva secció.",
-    "override_legend": "Un valor en vermell és una excepció explícita al permís heretat."
+    "override_legend": "Un valor en vermell és una excepció explícita al permís heretat.",
+    "flag_member_web_my_membership_professional_services": "Serveis professionals",
+    "flag_member_web_my_membership_payments": "Pagaments",
+    "flag_member_web_my_membership_purchases": "Compres"
   },
   "nutrition_plans": {
     "col_name": "Nom",

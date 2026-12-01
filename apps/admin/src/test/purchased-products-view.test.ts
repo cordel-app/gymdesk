@@ -63,15 +63,17 @@ describe('filterPurchasesByStatus (#1654)', () => {
   });
 });
 
-// #2609 stage 1 — the *Assigned to* selector exists only where there is a choice.
+// #2609 stage 1 / #3732 — the *Assigned to* selector is offered for every individual Product,
+// a member with no family seeing themself as its only option.
 describe('assigned family member (#2609)', () => {
   const family = [{ member_id: 1, name: 'Owner', is_owner: true }, { member_id: 2, name: 'Kid', is_owner: false }];
 
-  it('is offered for an individual Product of a member with a family, and nowhere else', () => {
+  it('is offered for an individual Product whenever the eligible members are known', () => {
     expect(showsAssigneeSelector(family, { sharing_type: 'individual' })).toBe(true);
     expect(showsAssigneeSelector(family, { sharing_type: null })).toBe(true);
     expect(showsAssigneeSelector(family, { sharing_type: 'shared' })).toBe(false);
-    expect(showsAssigneeSelector([family[0]], { sharing_type: 'individual' })).toBe(false);
+    // #3732 — a member with no family: the same selector, themself the sole option.
+    expect(showsAssigneeSelector([family[0]], { sharing_type: 'individual' })).toBe(true);
     expect(showsAssigneeSelector([], { sharing_type: 'individual' })).toBe(false);
     expect(showsAssigneeSelector(null, { sharing_type: 'individual' })).toBe(false);
     expect(showsAssigneeSelector(family, null)).toBe(false);

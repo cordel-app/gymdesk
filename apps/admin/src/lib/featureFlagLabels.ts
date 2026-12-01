@@ -39,10 +39,18 @@ const LABEL_KEYS: Map<string, string> = (() => {
   return map;
 })();
 
+const MY_PRODUCTS_SECTION_FLAGS = new Set([
+  'member_web.my_membership.professional_services',
+  'member_web.my_membership.payments',
+  'member_web.my_membership.purchases',
+]);
+
 /** The locale key a feature flag's display name resolves through, or `null`. */
 export function featureFlagLabelKey(featureKey: string): string | null {
   // #2227: a Members App flag named after the section it gates.
   if (featureKey === 'member_web.my_products') return 'feature_flags.flag_member_web_my_products';
+  // #3728: the three My Products page sections, nested under the flag that gates the page.
+  if (MY_PRODUCTS_SECTION_FLAGS.has(featureKey)) return `feature_flags.flag_${featureKey.replace(/\./g, '_')}`;
   return LABEL_KEYS.get(featureKey) ?? null;
 }
 

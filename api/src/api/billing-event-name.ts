@@ -7,7 +7,8 @@ import { Tx } from '../infra/db';
 import { planSnapshotInheritedSql } from './plan-snapshot-lines';
 import { recurringLineInheritedSql } from './recurring-line-sharing';
 import { chargeableSetPurchases } from './set-purchases';
-import { initialEventName, purchaseEventName, recurringEventName, simulatedEventNames } from '../domain/billingEventName';
+import { initialEventName, purchaseEventName, scheduledEventName, simulatedEventNames } from '../domain/billingEventName';
+import { currentRequestLocale } from '../infra/requestChannel';
 
 type Exec = { query: Tx['query'] };
 
@@ -84,17 +85,20 @@ export async function initialEventNameFor(
   });
 }
 
-/** A recurring obligation's name, from its schedule's cadence and its billing date. */
-export async function recurringEventNameFor(
-  exec: Exec, gymId: string, scheduleId: number | null, billingDate: string,
+/**
+ * #3727 — a scheduled obligation's name, from the lines it bills: `Gym · Month · Item` or
+ * `Gym · Month · N Services`, the month in the request's locale (English outside a request,
+ * e.g. the nightly window maintenance).
+ */
+export async function scheduledEventNameFor(
+  exec: Exec, gymId: string, billingDate: string, lines: { item_name: string; amount: number }[],
 ): Promise<string> {
-  let cadence: { interval: number; unit: string } | null = null;
-  if (scheduleId != null) {
-    const { rows } = await exec.query<any>(
-      'SELECT cadence_interval, cadence_unit FROM product_set_schedules WHERE id = ?', [scheduleId]);
-    if (rows[0]) cadence = { interval: Number(rows[0].cadence_interval), unit: String(rows[0].cadence_unit) };
-  }
-  return recurringEventName({ gymName: await loadGymName(exec, gymId), billingDate, cadence });
+  return scheduledEventName({
+    gymName: await loadGymName(exec, gymId),
+    billingDate,
+    lines: lines.map((l) => ({ name: l.item_name, amount: l.amount })),
+    locale: currentRequestLocale(),
+  });
 }
 
 /** A one-time purchase outside a ProductSet (§4.1): `Gym - Product Name`. */
@@ -123,11 +127,13 @@ export async function cartPurchaseEventNameFor(
  * rules the real events are named with (`simulatedEventNames()`). Presentation
  * only: it reads the gym's name and changes no amount, date or line.
  */
-export async function nameSimulatedEvents<T extends { dates: { date: string; kind?: string | null; name?: string | null }[] }>(
+export async function nameSimulatedEvents<T extends {
+  dates: { date: string; kind?: string | null; name?: string | null; lines?: { label: string; actual_charge: number }[] }[];
+}>(
   exec: Exec, gymId: string, simulation: T,
 ): Promise<T> {
   if (!simulation || simulation.dates.length === 0) return simulation;
-  const names = simulatedEventNames(simulation.dates, await loadGymName(exec, gymId));
+  const names = simulatedEventNames(simulation.dates, await loadGymName(exec, gymId), currentRequestLocale());
   simulation.dates.forEach((d, i) => { d.name = names[i]; });
   return simulation;
 }

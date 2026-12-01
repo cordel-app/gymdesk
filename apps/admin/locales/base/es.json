@@ -2040,7 +2040,13 @@
     "members_align_center": "Centro",
     "members_align_bottom": "Abajo",
     "members_align_left": "Izquierda",
-    "members_align_right": "Derecha"
+    "members_align_right": "Derecha",
+    "members_feature_show_purchases": "Mostrar compras",
+    "members_feature_show_payments": "Mostrar pagos",
+    "members_feature_show_professional_services": "Mostrar servicios profesionales",
+    "members_feature_yes": "Sí",
+    "members_feature_no": "No",
+    "members_feature_disabled_by_system": "Desactivado por el administrador del sistema"
   },
   "orphaned_accounts": {
     "title": "Cuentas huérfanas",
@@ -4208,7 +4214,13 @@
     "members_align_center": "Centro",
     "members_align_bottom": "Abajo",
     "members_align_left": "Izquierda",
-    "members_align_right": "Derecha"
+    "members_align_right": "Derecha",
+    "members_feature_show_purchases": "Mostrar compras",
+    "members_feature_show_payments": "Mostrar pagos",
+    "members_feature_show_professional_services": "Mostrar servicios profesionales",
+    "members_feature_yes": "Sí",
+    "members_feature_no": "No",
+    "members_feature_disabled_by_system": "Desactivado por el administrador del sistema"
   },
   "weekday": {
     "0": "Domingo",
@@ -6065,7 +6077,10 @@
     "enabled_ok": "'{key}' activado.",
     "disabled_ok": "'{key}' desactivado.",
     "override_hint": "{role} tiene {level} en esta función como excepción explícita al permiso heredado de su sección.",
-    "override_legend": "Un valor en rojo es una excepción explícita al permiso heredado."
+    "override_legend": "Un valor en rojo es una excepción explícita al permiso heredado.",
+    "flag_member_web_my_membership_professional_services": "Servicios profesionales",
+    "flag_member_web_my_membership_payments": "Pagos",
+    "flag_member_web_my_membership_purchases": "Compras"
   },
   "nutrition_plans": {
     "col_name": "Nombre",

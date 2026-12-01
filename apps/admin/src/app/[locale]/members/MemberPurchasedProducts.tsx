@@ -188,6 +188,7 @@ export function MemberPurchasedProducts({
         quantity: item.quantity ?? 1,
         promotionIds: (item.promotions ?? []).map((p) => p.promotion_id),
         directDiscountPercent: item.direct_discount_percent ?? null,
+        assignedMemberId: item.assigned_member_id ?? null,
       },
     });
   }
@@ -477,6 +478,8 @@ export function MemberPurchasedProducts({
       frequency: c.frequency,
       quantity: <span data-edit-product-quantity><EditQuantityField form={editForm} label={t('draft_line_quantity')} /></span>,
       price: c.price, tax: c.tax, promotion: c.promotion, promotion_benefit: benefit, discount: c.discount, final: c.final,
+      // #3732 — the Assigned to member is editable on the line, with the add path's selector.
+      ...(editForm.showAssignee ? { assigned_to: c.assigned_to } : {}),
     };
   })() : null;
   // #3020 — the Promotions area below the row: checkbox, image and name, in read-only and in edit mode.

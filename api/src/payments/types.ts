@@ -61,6 +61,11 @@ export interface ExecuteRecurringParams {
   currency: string;
   paymentToken: string;
   sequenceId: string;
+  /**
+   * #3727 — the payment's description at the provider: the name of the Billing Event the charge
+   * settles (`billing_events.name`). Not the card-statement descriptor.
+   */
+  description?: string;
 }
 
 export interface ExecuteRecurringResult {

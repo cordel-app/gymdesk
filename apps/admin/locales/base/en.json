@@ -2064,7 +2064,13 @@
     "members_align_center": "Center",
     "members_align_bottom": "Bottom",
     "members_align_left": "Left",
-    "members_align_right": "Right"
+    "members_align_right": "Right",
+    "members_feature_show_purchases": "Show purchases",
+    "members_feature_show_payments": "Show payments",
+    "members_feature_show_professional_services": "Show professional services",
+    "members_feature_yes": "Yes",
+    "members_feature_no": "No",
+    "members_feature_disabled_by_system": "Disabled by system administrator"
   },
   "orphaned_accounts": {
     "title": "Orphaned accounts",
@@ -4222,7 +4228,13 @@
     "members_align_center": "Center",
     "members_align_bottom": "Bottom",
     "members_align_left": "Left",
-    "members_align_right": "Right"
+    "members_align_right": "Right",
+    "members_feature_show_purchases": "Show purchases",
+    "members_feature_show_payments": "Show payments",
+    "members_feature_show_professional_services": "Show professional services",
+    "members_feature_yes": "Yes",
+    "members_feature_no": "No",
+    "members_feature_disabled_by_system": "Disabled by system administrator"
   },
   "activity_types": {
     "title": "Activities",
@@ -6079,7 +6091,10 @@
     "enabled_ok": "'{key}' enabled.",
     "disabled_ok": "'{key}' disabled.",
     "override_hint": "{role} has {level} on this feature as an explicit override of the permission inherited from its section.",
-    "override_legend": "A value in red is an explicit override of the inherited permission."
+    "override_legend": "A value in red is an explicit override of the inherited permission.",
+    "flag_member_web_my_membership_professional_services": "Professional Services",
+    "flag_member_web_my_membership_payments": "Payments",
+    "flag_member_web_my_membership_purchases": "Purchases"
   },
   "nutrition_plans": {
     "col_name": "Name",
