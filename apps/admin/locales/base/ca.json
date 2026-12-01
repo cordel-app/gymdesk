@@ -331,7 +331,7 @@
     "billing_simulation_price_note": "* Cau un any o més després de l'inici del pla: el preu pot canviar amb la revisió anual.",
     "billing_simulation_truncated": "La simulació s'atura al seu límit de seguretat: un benefici sense data de fi mai arriba a un càrrec regular.",
     "tab_professional_services": "Serveis professionals",
-    "section_professional_services": "Serveis professionals",
+    "section_professional_services": "Saldo de Serveis Professionals",
     "prof_services_loading": "Carregant…",
     "prof_services_empty": "No hi ha serveis professionals actius en aquest gimnàs.",
     "prof_services_balance_line": "{total, plural, one {# sessió} other {# sessions}} ({available} disponibles + {booked} reservades)",
@@ -1183,7 +1183,13 @@
     "mandatory_empty": "El gimnàs no té productes obligatoris.",
     "image_open": "Obrir la foto a mida completa",
     "payment_method_image_open": "Obrir la imatge del mètode de pagament",
-    "payment_method_no_description": "Sense descripció"
+    "payment_method_no_description": "Sense descripció",
+    "pt_schedule_status_active": "Actiu",
+    "pt_schedule_status_none": "Cap",
+    "pt_schedule_summary_none": "Sense horari actiu",
+    "pt_schedule_summary_more": "+{count} més",
+    "pt_schedule_service_none": "No hi ha entrades a l'horari d'aquest servei.",
+    "pt_schedule_toggle": "{service} – horari"
   },
   "member_payments": {
     "title": "Pagaments del membre",
