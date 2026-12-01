@@ -191,7 +191,7 @@
     "billing_simulation_price_note": "* Falls a year or more after the plan started — the price may change with an annual revision.",
     "billing_simulation_truncated": "The simulation stops at its safety limit: a benefit with no end date never reaches a regular charge.",
     "tab_professional_services": "Professional Services",
-    "section_professional_services": "Professional Services",
+    "section_professional_services": "Professional Services Balance",
     "prof_services_loading": "Loading…",
     "prof_services_empty": "No Professional Services are enabled for this gym.",
     "prof_services_balance_line": "{total, plural, one {# item} other {# items}} ({available} available + {booked} booked)",
@@ -1182,7 +1182,13 @@
     "mandatory_empty": "The gym has no Mandatory Products.",
     "image_open": "Open photo at full size",
     "payment_method_image_open": "Open payment method image",
-    "payment_method_no_description": "No description"
+    "payment_method_no_description": "No description",
+    "pt_schedule_status_active": "Active",
+    "pt_schedule_status_none": "None",
+    "pt_schedule_summary_none": "No active schedule",
+    "pt_schedule_summary_more": "+{count} more",
+    "pt_schedule_service_none": "No schedule entries for this service.",
+    "pt_schedule_toggle": "{service} – schedule"
   },
   "member_payments": {
     "title": "Member Payments",

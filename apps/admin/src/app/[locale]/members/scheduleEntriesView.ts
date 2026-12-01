@@ -165,3 +165,75 @@ export function entryErrorKey(code: string | undefined): string | null {
     default: return null;
   }
 }
+
+/** A Professional Service as the wallet reports it (`/professional-services/wallet`). */
+export interface ScheduleServiceSource {
+  professional_service_id: number;
+  name: string;
+  image_thumbnail_url?: string | null;
+  image_url?: string | null;
+  display_description?: string | null;
+}
+
+export type ScheduleServiceStatus = 'active' | 'none';
+
+export interface ScheduleServiceRow {
+  professional_service_id: number;
+  name: string;
+  image_thumbnail_url: string | null;
+  image_url: string | null;
+  entries: ScheduleEntry[];
+  /** `active` while the service has at least one schedule entry, else `none`. */
+  status: ScheduleServiceStatus;
+}
+
+/**
+ * #3090 stage 8: the Professional Services Schedule section's rows — one per
+ * Professional Service, in the order the Balance section lists them (the
+ * wallet's), then any service only a schedule entry names (by name). Each row
+ * carries its entries and is `active` when it has one, `none` otherwise.
+ */
+export function scheduleServiceRows(
+  services: ScheduleServiceSource[],
+  entries: ScheduleEntry[],
+): ScheduleServiceRow[] {
+  const groups = new Map(groupEntriesByService(entries).map((g) => [g.professional_service_id, g]));
+  const rows: ScheduleServiceRow[] = [];
+  const seen = new Set<number>();
+  const push = (id: number, name: string, thumb: string | null, image: string | null, list: ScheduleEntry[]) => {
+    seen.add(id);
+    rows.push({
+      professional_service_id: id, name, image_thumbnail_url: thumb, image_url: image,
+      entries: list, status: list.length > 0 ? 'active' : 'none',
+    });
+  };
+  for (const s of services) {
+    if (seen.has(s.professional_service_id)) continue;
+    push(s.professional_service_id, s.name, s.image_thumbnail_url ?? null, s.image_url ?? null,
+      groups.get(s.professional_service_id)?.entries ?? []);
+  }
+  for (const g of groups.values()) {
+    if (!seen.has(g.professional_service_id)) push(g.professional_service_id, g.name, null, null, g.entries);
+  }
+  return rows;
+}
+
+/** How many weekly slots a row's summary names before it says `+N`. */
+export const SCHEDULE_SUMMARY_LIMIT = 3;
+
+/**
+ * #3090 stage 8: the slots a row's one-line summary names — the entries' weekly
+ * slots, Monday first then by time, each once (several entries never share a
+ * slot), at most `SCHEDULE_SUMMARY_LIMIT`, with how many more there are.
+ */
+export function scheduleSummarySlots(entries: ScheduleEntry[]): {
+  slots: { weekday: number; start_time: string; end_time: string }[];
+  more: number;
+} {
+  const sorted = [...entries].sort((a, b) => a.weekday - b.weekday || a.start_time.localeCompare(b.start_time));
+  return {
+    slots: sorted.slice(0, SCHEDULE_SUMMARY_LIMIT)
+      .map((e) => ({ weekday: e.weekday, start_time: e.start_time, end_time: e.end_time })),
+    more: Math.max(0, sorted.length - SCHEDULE_SUMMARY_LIMIT),
+  };
+}
