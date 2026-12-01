@@ -330,7 +330,7 @@
     "billing_simulation_price_note": "* Cae un año o más después del inicio del plan: el precio puede cambiar con la revisión anual.",
     "billing_simulation_truncated": "La simulación se detiene en su límite de seguridad: un beneficio sin fecha de fin nunca llega a un cargo regular.",
     "tab_professional_services": "Servicios profesionales",
-    "section_professional_services": "Servicios profesionales",
+    "section_professional_services": "Saldo de Servicios Profesionales",
     "prof_services_loading": "Cargando…",
     "prof_services_empty": "No hay servicios profesionales activos en este gimnasio.",
     "prof_services_balance_line": "{total, plural, one {# sesión} other {# sesiones}} ({available} disponibles + {booked} reservadas)",
@@ -1182,7 +1182,13 @@
     "mandatory_empty": "El gimnasio no tiene productos obligatorios.",
     "image_open": "Abrir la foto a tamaño completo",
     "payment_method_image_open": "Abrir la imagen del método de pago",
-    "payment_method_no_description": "Sin descripción"
+    "payment_method_no_description": "Sin descripción",
+    "pt_schedule_status_active": "Activo",
+    "pt_schedule_status_none": "Ninguno",
+    "pt_schedule_summary_none": "Sin horario activo",
+    "pt_schedule_summary_more": "+{count} más",
+    "pt_schedule_service_none": "No hay entradas en el horario de este servicio.",
+    "pt_schedule_toggle": "{service} – horario"
   },
   "member_payments": {
     "title": "Pagos del miembro",
