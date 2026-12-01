@@ -34,16 +34,20 @@ describe('purchase name (#3270)', () => {
     }
   });
 
-  // #3381 stage 2 — the owner's column order replaced the Source column (#3270) and the Price column
-  // (#3282 stage 3): Product, Qty, Base Price, Benefit / Discount / Proration, VAT, VAT Amount, Amount.
-  it("the Initial Payment's columns are the owner's seven, in order, and the proration is a treatment line", () => {
+  // #3381 stage 2 — the owner's column order replaced the Price column (#3282 stage 3), and #3270's
+  // reopening put the Source column back beside the Product: Product, Source, Qty, Base Price,
+  // Benefit / Discount / Proration, VAT, VAT Amount, Amount.
+  it("the Initial Payment's columns are in order, Source included, and the proration is a treatment line", () => {
     const src = read('CheckoutSummarySections.tsx');
     const full = src.slice(src.indexOf("<div data-initial-payment style"));
-    const order = ['checkout_col_product', 'checkout_col_quantity', 'checkout_col_base_price', 'checkout_col_discount',
-      'checkout_col_tax_rate', 'checkout_col_tax', 'checkout_col_amount'].map((k) => full.indexOf(`t('${k}')`));
+    const order = ["t('checkout_col_product')", "tLine('col_line_source')", "t('checkout_col_quantity')",
+      "t('checkout_col_base_price')", "t('checkout_col_discount')", "t('checkout_col_tax_rate')",
+      "t('checkout_col_tax')", "t('checkout_col_amount')"].map((k) => full.indexOf(k));
     for (const i of order) expect(i).toBeGreaterThan(-1);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    expect(src).not.toContain("tLine('col_line_source')");
+    // The cell reads the line's own `source` through the one label rule (#3254), never a name or price.
+    expect(full).toContain('lineSourceLabelKey(l.source)');
+    expect(full).toContain('data-line-source={l.source');
     expect(src).not.toContain("t('checkout_col_price')");
     const treatments = src.slice(src.indexOf('data-line-treatments'));
     expect(treatments.indexOf("t('checkout_line_proration_label')")).toBeGreaterThan(-1);

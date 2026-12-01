@@ -3,7 +3,7 @@
 // #2860 — the Product Set Summary shown before Save & Pay, as two sections:
 //
 //   - Initial Payment: the commit charge line by line (#3381 stage 2: Product,
-//     quantity, the base price before discounts with its formula, the benefits,
+//     its Source — Plan / Product / `—`, the line's own, #3270 —, quantity, the base price before discounts with its formula, the benefits,
 //     discounts and proration, VAT rate, VAT amount and the amount — the last two
 //     0 when waived) with the subtotal, the discounts, the tax
 //     breakdown by rate and the total. Every figure is the server's
@@ -23,6 +23,7 @@ import { listHeaderCellStyle, listCellStyle, LIST_DIVIDER_COLOR } from '@/compon
 import { formatGymDateOnly } from '@/lib/gymFormat';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { billingFrequencyLabel, cadenceFrequencyLabel, prepaidPaymentLabel } from '@/lib/billingFrequency';
+import { lineSourceLabelKey } from '@/lib/billingEventLineSource';
 import type { ContractedItemLike, ImmediateCancellationLike, InitialPaymentLike } from './productsWorkflowView';
 import { LineReasonText } from './LineReasonText';
 import { basePriceFormula, compactInitialPaymentLabel, contractedMembersText, discountEntries, initialPaymentLineAction, lineReducedToZero, sessionAllowanceNote, splitContracted, waiveNeedsConfirmation } from './productsWorkflowView';
@@ -53,6 +54,8 @@ export function InitialPaymentSection({ payment, compact = false, waive = null }
 }) {
   const t = useTranslations('members');
   const tFreq = useTranslations('billing_frequency');
+  // #3270 (reopened) — the Source column reads the Billing Event lines' own labels, one wording.
+  const tLine = useTranslations('billing_events_page');
   const fmt = useGymFormatSettings();
   const [confirming, setConfirming] = React.useState<{ lineKey: string; name: string; amount: number } | null>(null);
   if (!payment) return null;
@@ -98,6 +101,7 @@ export function InitialPaymentSection({ payment, compact = false, waive = null }
         <thead>
           <tr>
             <th style={th}>{t('checkout_col_product')}</th>
+            <th style={th}>{tLine('col_line_source')}</th>
             <th style={thNum}>{t('checkout_col_quantity')}</th>
             <th style={thNum}>{t('checkout_col_base_price')}</th>
             <th style={th}>{t('checkout_col_discount')}</th>
@@ -153,6 +157,10 @@ export function InitialPaymentSection({ payment, compact = false, waive = null }
                       })}
                     </span>
                   )}
+                </td>
+                <td style={td} data-line-source={l.source ?? ''}>
+                  {/* #3270 (reopened) — the line's own persisted source (#3254), never inferred; `—` where none applies. */}
+                  {(() => { const key = lineSourceLabelKey(l.source); return key ? tLine(key) : '—'; })()}
                 </td>
                 <td style={tdNum}>{l.quantity}</td>
                 <td style={tdNum} data-line-base-price>
