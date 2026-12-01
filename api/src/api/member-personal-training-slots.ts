@@ -19,6 +19,7 @@ import {
   parseSlotIdentities,
   RECURRING_SLOT_WINDOW_MONTHS,
   planSlotBookings,
+  chronologicalOccurrences,
   projectWeeklySlots,
   slotIdentityKey,
 } from '../domain/personalTrainingSlots';
@@ -429,26 +430,28 @@ export async function bookSelectedSlots(
   let skipped = 0;
   let failed = 0;
 
-  for (const plan of plans) {
-    const results: BookingResult[] = plan.skip.map((s) => ({
-      date: s.date,
-      calendar_event_id: s.calendar_event_id,
-      outcome: 'skipped' as const,
-      reason: s.reason,
-    }));
-    skipped += plan.skip.length;
+  // #3090 stage 9: every occurrence of the run in date order, so the balance
+  // is spent on the earliest classes whichever slot they belong to.
+  const results: BookingResult[][] = plans.map((plan) => plan.skip.map((s) => ({
+    date: s.date,
+    calendar_event_id: s.calendar_event_id,
+    outcome: 'skipped' as const,
+    reason: s.reason,
+  })));
+  for (const plan of plans) skipped += plan.skip.length;
 
-    for (const occurrence of plan.book) {
-      const result = await bookOccurrence(gymId, memberId, occurrence, actor);
-      if (result.outcome === 'booked') { created += 1; if (result.prebooked) prebooked += 1; }
-      else if (result.outcome === 'skipped') skipped += 1;
-      else failed += 1;
-      results.push(result);
-    }
-
-    results.sort((a, b) => a.date.localeCompare(b.date));
-    slots.push({ selection: plan.selection, slot: plan.slot, results });
+  for (const { plan, occurrence } of chronologicalOccurrences(plans)) {
+    const result = await bookOccurrence(gymId, memberId, occurrence, actor);
+    if (result.outcome === 'booked') { created += 1; if (result.prebooked) prebooked += 1; }
+    else if (result.outcome === 'skipped') skipped += 1;
+    else failed += 1;
+    results[plan].push(result);
   }
+
+  plans.forEach((plan, i) => {
+    results[i].sort((a, b) => a.date.localeCompare(b.date));
+    slots.push({ selection: plan.selection, slot: plan.slot, results: results[i] });
+  });
 
   return { created, prebooked, skipped, failed, slots };
 }

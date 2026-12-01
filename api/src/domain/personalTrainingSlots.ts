@@ -137,6 +137,12 @@ export interface WeeklySlot extends SlotIdentity {
   prebooked_count: number;
   /** §1's stricter reading: every expected date is bookable. */
   fully_available: boolean;
+  /**
+   * #3090 stage 9: `available_count` over `occurrence_count` as a whole
+   * percentage, rounded down so 100 means every expected date is free (a
+   * holiday, a full or already-held date lowers it). 0 with no expected date.
+   */
+  availability_percent: number;
   /** Stage 3: the Member has this weekly pattern stored in `member_recurring_slots`. */
   selected: boolean;
 }
@@ -249,7 +255,7 @@ export function projectWeeklySlots(input: WeeklySlotProjectionInput): WeeklySlot
   // identical events, the first wins and the duplicate is ignored rather than
   // counted twice.
   const groups = new Map<string, {
-    slot: Omit<WeeklySlot, 'dates' | 'occurrence_count' | 'available_count' | 'already_booked_count' | 'prebooked_count' | 'fully_available' | 'selected'>;
+    slot: Omit<WeeklySlot, 'dates' | 'occurrence_count' | 'available_count' | 'already_booked_count' | 'prebooked_count' | 'fully_available' | 'availability_percent' | 'selected'>;
     byDate: Map<string, SlotOccurrenceRow>;
   }>();
 
@@ -313,6 +319,7 @@ export function projectWeeklySlots(input: WeeklySlotProjectionInput): WeeklySlot
       already_booked_count: alreadyBookedCount,
       prebooked_count: prebookedCount,
       fully_available: dates.length > 0 && availableCount === dates.length,
+      availability_percent: slotAvailabilityPercent(availableCount, dates.length),
       selected: selectedKeys?.has(slotIdentityKey(slot)) ?? false,
     });
   }
@@ -492,6 +499,33 @@ export function planSlotBookings(
     }
     return { selection, slot, book, skip };
   });
+}
+
+/**
+ * #3090 stage 9: a slot's availability over the window, as a whole percentage
+ * rounded down — 100 only when every expected date is free.
+ */
+export function slotAvailabilityPercent(available: number, expected: number): number {
+  if (expected <= 0) return 0;
+  return Math.floor((Math.max(0, Math.min(available, expected)) * 100) / expected);
+}
+
+/**
+ * #3090 stage 9: the order the booking path takes a run's occurrences in —
+ * across every selection, earliest date first, then start time — so the
+ * Member's balance is spent on the first classes and the later ones are the
+ * ones left Pre-booked (or refused). Each item names the plan it belongs to.
+ */
+export function chronologicalOccurrences(
+  plans: SlotBookingPlan[],
+): { plan: number; occurrence: { date: string; calendar_event_id: number } }[] {
+  const out: { plan: number; occurrence: { date: string; calendar_event_id: number }; start: string }[] = [];
+  plans.forEach((p, i) => {
+    for (const o of p.book) out.push({ plan: i, occurrence: o, start: p.selection.start_time });
+  });
+  out.sort((a, b) => a.occurrence.date.localeCompare(b.occurrence.date)
+    || a.start.localeCompare(b.start) || a.plan - b.plan);
+  return out.map(({ plan, occurrence }) => ({ plan, occurrence }));
 }
 
 /* ── Stage 4: telling the Member what the nightly job could not book ───────── */
