@@ -11,6 +11,10 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { StatusBadge } from '@/components/StatusBadge';
 import { MultiSelectFilter } from '@/components/MultiSelectFilter';
 import { DataTable, Column } from '@/components/DataTable';
+import { appendListSortParams, nextSort, type ListSort } from '@/lib/listSort';
+import {
+  DEFAULT_NUTRITION_LIBRARY_SORT, type NutritionLibrarySortKey,
+} from '@/components/nutritionLibrary/nutritionLibrarySort';
 import { listNameBadgeStyle } from '@/components/listChrome';
 import { ImageUploadField } from '@/components/ImageUploadField';
 import { NutritionItemReadOnlyView } from '@/components/nutritionLibrary/NutritionItemReadOnlyView';
@@ -85,6 +89,9 @@ export default function NutritionLibraryPage() {
   const [translatableLocales, setTranslatableLocales] = useState<string[]>([]);
   const localeLabel = (loc: string) => localeLabelFor(loc, (key) => t(key as any));
   const [loading, setLoading] = useState(true);
+  // #3697: the clicked header's column, sorted by the API.
+  const [sort, setSort] = useState<ListSort<NutritionLibrarySortKey>>(DEFAULT_NUTRITION_LIBRARY_SORT);
+  const toggleSort = (key: string) => setSort((current) => nextSort(current, key as NutritionLibrarySortKey));
 
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
@@ -145,6 +152,7 @@ export default function NutritionLibraryPage() {
       for (const q of qualityFilter) params.append('quality_id', q);
       if (showDeleted) params.set('status', 'deleted');
       params.set('limit', 'all');
+      appendListSortParams(params, sort);
       const [data, categoriesData, qualitiesData, localesData] = await Promise.all([
         apiFetch<ListResponse>(`/nutrition-library?${params.toString()}`),
         allCategories.length ? Promise.resolve(allCategories) : apiFetch<Category[]>('/nutrition-library/categories'),
@@ -161,7 +169,7 @@ export default function NutritionLibraryPage() {
     } catch (err: any) {
       toast(err.message ?? t('nutrition_library.error_generic'));
     } finally { setLoading(false); }
-  }, [apiFetch, activeGymId, search, categoryFilter, qualityFilter, showDeleted]);
+  }, [apiFetch, activeGymId, search, categoryFilter, qualityFilter, showDeleted, sort]);
 
   useEffect(() => { if (!gymLoading) load(); }, [gymLoading, load]);
 
@@ -393,7 +401,7 @@ export default function NutritionLibraryPage() {
   }
 
   const columns: Column<LibraryItem>[] = [
-    { header: t('nutrition_library.label_name'), mobile: 'name', title: (item) => item.display_name ?? item.name, render: (item) => (
+    { header: t('nutrition_library.label_name'), sortKey: 'name', mobile: 'name', title: (item) => item.display_name ?? item.name, render: (item) => (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
           <FoodThumbnail imageUrl={item.image_url} version={item.modified_at ?? item.created_at}
             label={item.display_name ?? item.name}
@@ -512,6 +520,8 @@ export default function NutritionLibraryPage() {
 
       <DataTable
         columns={columns}
+        sort={sort}
+        onSort={toggleSort}
         rows={items}
         rowKey={(item) => item.id}
         loading={loading}

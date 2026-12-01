@@ -17,6 +17,11 @@ import {
 import {
   ASSIGNED_NUTRITION_PLAN_SORT, BASE_NUTRITION_PLAN_TEMPLATE_SORT, NUTRITION_PLAN_TEMPLATE_SORT,
 } from '../../../../api/src/domain/nutritionPlanSort';
+import {
+  DEFAULT_NUTRITION_LIBRARY_SORT, NUTRITION_LIBRARY_SORT_KEYS,
+} from '../components/nutritionLibrary/nutritionLibrarySort';
+import { DEFAULT_BASE_MEAL_SORT, baseMealColumnSortKey } from '../app/[locale]/cordel/base-meals/baseMealList';
+import { BASE_MEAL_SORT, NUTRITION_LIBRARY_SORT } from '../../../../api/src/domain/nutritionLibrarySort';
 
 // #3697: the Billing Events header pattern (#3638), shared by every list whose
 // headers sort. The API orders the rows; the page only decides what it asks for.
@@ -110,5 +115,22 @@ describe('Nutrition Plan headers (#3697 stage 3)', () => {
     });
     expect(assignedNutritionPlanColumnSortKey('expand')).toBeNull();
     expect(assignedNutritionPlanColumnSortKey('actions')).toBeNull();
+  });
+});
+
+describe('Nutrition Library and Base Meal headers (#3697 stage 4)', () => {
+  it('sorts the Nutrition Library by the keys the API sorts by', () => {
+    expect([...NUTRITION_LIBRARY_SORT_KEYS].sort()).toEqual(Object.keys(NUTRITION_LIBRARY_SORT.columns).sort());
+    expect(DEFAULT_NUTRITION_LIBRARY_SORT.key).toBe(NUTRITION_LIBRARY_SORT.defaultKey);
+  });
+
+  it('sorts every titled Base Meal column and opens in the meal order', () => {
+    const titled = ['name', 'description', 'created_at', 'created_by', 'status'];
+    const keys = titled.map((k) => baseMealColumnSortKey(k));
+    expect(keys.every((k) => k !== null)).toBe(true);
+    // `position` is the API's default and no header's.
+    expect([...keys, 'position'].sort()).toEqual(Object.keys(BASE_MEAL_SORT.columns).sort());
+    expect(DEFAULT_BASE_MEAL_SORT.key).toBe(BASE_MEAL_SORT.defaultKey);
+    expect(baseMealColumnSortKey('actions')).toBeNull();
   });
 });

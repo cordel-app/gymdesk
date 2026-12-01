@@ -21,6 +21,9 @@ import { MemberAvatar } from '@/components/MemberAvatar';
 import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, type ListGridColumn, listCellClasses, listScrollerClass,
 } from '@/components/listChrome';
+import { appendListSortParams, nextSort, type ListSort } from '@/lib/listSort';
+import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
+import { DEFAULT_BASE_MEAL_SORT, baseMealColumnSortKey, type BaseMealSortKey } from './baseMealList';
 import { FieldTranslationsModal, GlobeButton } from '@/components/exercises/FieldTranslationsModal';
 import { ExerciseViewToggle, useExerciseViewMode } from '@/components/exercises/ExerciseViewToggle';
 import { CardGrid, CardSquareImage } from '@/components/CardGrid';
@@ -138,6 +141,9 @@ export default function BaseMealsPage() {
   const [error, setError] = useState<string | null>(null);
   const [details, setDetails] = useState<Meal | null>(null);
   const [deleting, setDeleting] = useState<Meal | null>(null);
+  // #3697: the clicked header's column, sorted by the API (the meal order by default).
+  const [sort, setSort] = useState<ListSort<BaseMealSortKey>>(DEFAULT_BASE_MEAL_SORT);
+  const toggleSort = (key: BaseMealSortKey) => setSort((current) => nextSort(current, key));
   const [imageOf, setImageOf] = useState<Meal | null>(null);
   const [openField, setOpenField] = useState<'name' | 'description' | null>(null);
   const [viewTranslations, setViewTranslations] = useState<{ meal: Meal; field: 'name' | 'description' } | null>(null);
@@ -148,7 +154,7 @@ export default function BaseMealsPage() {
 
   useEffect(() => {
     if (!gymLoading && isSuperadmin) load();
-  }, [gymLoading, isSuperadmin, q, statusFilter]);
+  }, [gymLoading, isSuperadmin, q, statusFilter, sort]);
 
   async function load() {
     setLoading(true);
@@ -156,6 +162,7 @@ export default function BaseMealsPage() {
       const params = new URLSearchParams();
       if (q.trim()) params.set('search', q.trim());
       if (statusFilter) params.set('status', statusFilter);
+      appendListSortParams(params, sort);
       setRows(await apiFetch<Meal[]>(`/platform/base-meals?${params}`));
     } catch (err: any) {
       toast(err.message ?? t('error_load'));
@@ -418,9 +425,14 @@ export default function BaseMealsPage() {
     <div className={listScrollerClass('collapse')} style={{ overflowX: 'auto' }}>
       <div className={LIST_MIN_WIDTH_CLASS} style={{ minWidth: LIST_MIN_WIDTH }}>
         <div className={LIST_GRID_ROW_CLASS} style={colHeaderStyle}>
-          {LIST_COLUMNS.map((col) => (
-            <div key={col.key} className={CELL_CLASS[col.key]} style={cellStyle}>{t(col.labelKey)}</div>
-          ))}
+          {LIST_COLUMNS.map((col) => {
+            const sortKey = baseMealColumnSortKey(col.key);
+            return (
+              <div key={col.key} className={CELL_CLASS[col.key]} style={cellStyle} role="columnheader" aria-sort={headerAriaSort(sort, sortKey)}>
+                <SortableHeaderLabel label={t(col.labelKey)} sortKey={sortKey} sort={sort} onSort={toggleSort} />
+              </div>
+            );
+          })}
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>{rows.map(renderRow)}</div>
       </div>
@@ -446,6 +458,19 @@ export default function BaseMealsPage() {
       </div>
 
       {form?.id === null && <div style={{ marginBottom: 12 }}>{editor}</div>}
+
+      {/* #3697: the card view has no header row, so it keeps the list's sort as a
+          row of the same labels. */}
+      {view === 'cards' && rows.length > 0 && (
+        <div style={{ display: 'flex', gap: 16, alignItems: 'center', marginBottom: 12, fontSize: 13, color: '#666' }}>
+          {LIST_COLUMNS.map((col) => {
+            const sortKey = baseMealColumnSortKey(col.key);
+            return sortKey
+              ? <SortableHeaderLabel key={col.key} label={t(col.labelKey)} sortKey={sortKey} sort={sort} onSort={toggleSort} />
+              : null;
+          })}
+        </div>
+      )}
 
       {loading ? <p style={{ padding: 16 }}>…</p> : rows.length === 0 ? <p style={{ padding: 16 }}>{t('empty')}</p>
         : view === 'cards' ? <CardGrid>{rows.map(renderCard)}</CardGrid>
@@ -545,10 +570,11 @@ const rowStyle: React.CSSProperties = {
   ...listGridStyle, padding: `12px ${LIST_ROW_PADDING_X}px`, cursor: 'pointer', userSelect: 'none',
 };
 
-// The Products list's header band (ProductListChrome): same type, same transparent border.
+// The header band on this list's own grid, inset like a row so each title sits
+// over its column; #3697: the Billing Events header's type and hairline.
 const colHeaderStyle: React.CSSProperties = {
-  ...listGridStyle, padding: `6px ${LIST_ROW_PADDING_X}px`, border: '1px solid transparent',
-  fontSize: 12, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 4,
+  ...listGridStyle, padding: `8px ${LIST_ROW_PADDING_X}px`, borderLeft: '1px solid transparent', borderRight: '1px solid transparent',
+  ...sortableHeaderBandStyle,
 };
 
 const cellStyle: React.CSSProperties = {

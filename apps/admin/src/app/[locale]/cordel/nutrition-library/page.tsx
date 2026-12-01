@@ -13,6 +13,10 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { StatusBadge } from '@/components/StatusBadge';
 import { MultiSelectFilter } from '@/components/MultiSelectFilter';
 import { DataTable, Column } from '@/components/DataTable';
+import { appendListSortParams, nextSort, type ListSort } from '@/lib/listSort';
+import {
+  DEFAULT_NUTRITION_LIBRARY_SORT, type NutritionLibrarySortKey,
+} from '@/components/nutritionLibrary/nutritionLibrarySort';
 import { GlobeButton } from '@/components/exercises/FieldTranslationsModal';
 import { NutritionFieldTranslations, type NutritionTextField } from '@/components/nutritionLibrary/NutritionFieldTranslations';
 import { NutritionItemReadOnlyView } from '@/components/nutritionLibrary/NutritionItemReadOnlyView';
@@ -104,6 +108,9 @@ export default function CordelNutritionLibraryPage() {
   // Served by the API so the locale list isn't hardcoded a second time here.
   const [translatableLocales, setTranslatableLocales] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  // #3697: the clicked header's column, sorted by the API.
+  const [sort, setSort] = useState<ListSort<NutritionLibrarySortKey>>(DEFAULT_NUTRITION_LIBRARY_SORT);
+  const toggleSort = (key: string) => setSort((current) => nextSort(current, key as NutritionLibrarySortKey));
   const [showDeleted, setShowDeleted] = useState(false);
 
   const [searchInput, setSearchInput] = useState('');
@@ -160,6 +167,7 @@ export default function CordelNutritionLibraryPage() {
       for (const q of qualityFilter) params.append('quality_id', q);
       params.set('status', showDeleted ? 'deleted' : 'active');
       params.set('limit', 'all');
+      appendListSortParams(params, sort);
       const [data, categoriesData, qualitiesData, localesData] = await Promise.all([
         apiFetch<ListResponse>(`/platform/nutrition-library?${params.toString()}`),
         allCategories.length ? Promise.resolve(allCategories) : apiFetch<Category[]>('/platform/nutrition-library/categories'),
@@ -174,7 +182,7 @@ export default function CordelNutritionLibraryPage() {
       setAllQualities(qualitiesData);
       setTranslatableLocales(localesData.translatable);
     } catch { /* ignore */ } finally { setLoading(false); }
-  }, [apiFetch, search, categoryFilter, qualityFilter, showDeleted]);
+  }, [apiFetch, search, categoryFilter, qualityFilter, showDeleted, sort]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -470,7 +478,7 @@ export default function CordelNutritionLibraryPage() {
   }
 
   const columns: Column<LibraryItem>[] = [
-    { header: t('label_name'), mobile: 'name', title: (item) => item.display_name ?? item.name, render: (item) => (
+    { header: t('label_name'), sortKey: 'name', mobile: 'name', title: (item) => item.display_name ?? item.name, render: (item) => (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
           <FoodThumbnail imageUrl={item.image_url} version={item.modified_at ?? item.created_at}
             label={item.display_name ?? item.name}
@@ -583,6 +591,8 @@ export default function CordelNutritionLibraryPage() {
 
       <DataTable
         columns={columns}
+        sort={sort}
+        onSort={toggleSort}
         rows={items}
         rowKey={(item) => item.id}
         loading={loading}
