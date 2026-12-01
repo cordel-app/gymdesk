@@ -1271,10 +1271,10 @@ interface BillableItem {
   coverage: GrantCoverage[];
   /**
    * #2657 stage 3 — an Individual Product held as one line per member: the member,
-   * the units of the Product's earlier lines (`unitOffset`) and of all its lines
-   * (`productQuantity`). A one-off or session grant is a pool of units for the
-   * Product, so each line takes its slice of it exactly where the merged line
-   * would have; a single line has offset 0 and its own quantity.
+   * the offset of the line's slice in the grant pool (`unitOffset`) and the pool's
+   * size (`productQuantity`). Since #3752 a member's line is a pool of its own (a
+   * Promotion applied to the Plan grants its units to every covered member): offset 0
+   * and its own quantity. Only unsplit lines of one Product still share one pool.
    */
   assignedMemberId: number | null;
   unitOffset: number;
@@ -1320,7 +1320,10 @@ function collectBillableItems(a: SimulationAssignment): BillableItem[] {
       directDiscountPercent: benefit.directDiscountPercent ?? null,
       coverage: [],
       assignedMemberId: memberId,
-      unitOffset: siblings.reduce((sum, i) => sum + i.quantity, 0),
+      // #3752: a member's line is an Individual Product's (#3750 splits nothing else), and a
+      // Promotion applied to the Plan grants its units to every covered member: the line draws
+      // on a pool of its own from offset 0. Unsplit lines of one Product still share one pool.
+      unitOffset: memberId != null ? 0 : siblings.reduce((sum, i) => sum + i.quantity, 0),
       productQuantity: quantity,
       alreadyOwned: memberId != null && benefit.alreadyOwned === true,
     };
@@ -1332,8 +1335,10 @@ function collectBillableItems(a: SimulationAssignment): BillableItem[] {
     }
   }
   for (const items of lineItems.values()) {
-    const total = items.reduce((sum, i) => sum + i.quantity, 0);
-    for (const i of items) i.productQuantity = total;
+    // #3752: a member's line keeps its own quantity as its pool's size (above).
+    const pooled = items.filter((i) => i.assignedMemberId == null);
+    const total = pooled.reduce((sum, i) => sum + i.quantity, 0);
+    for (const i of pooled) i.productQuantity = total;
   }
 
   // #1923 — a periodical grant for a Product the member already holds as an
@@ -1349,7 +1354,8 @@ function collectBillableItems(a: SimulationAssignment): BillableItem[] {
       if (promo.productTarget && grant.category === 'periodical' && grant.productId > 0 && !existing) continue;
       if (existing) {
         // Every line of the Product is covered: a periodical grant covers periods of each,
-        // and a one-off/session grant's units are sliced across them by `unitOffset`.
+        // and a one-off/session grant's units are sliced across unsplit lines by `unitOffset`
+        // while each member line of an Individual Product takes the grant whole (#3752).
         for (const item of existing) item.coverage.push({ promo, grant });
         continue;
       }
