@@ -1499,7 +1499,7 @@ Config is split by scope. **Environment-dependent** values live in GitHub *Envir
 
 | Name | Kind | Used by |
 |------|------|---------|
-| `CORDEL_FITNESS_DB_HOST/_USER/_PASSWORD/_NAME` | secrets | (reserved — runtime DB config lives in Oscar's unit; kept in sync here) |
+| `CORDEL_FITNESS_DB_HOST/_USER/_PASSWORD/_NAME` | secrets | `deploy.yml` — API runtime DB config, written into the `fitness-api` unit (read by `api/src/infra/db.ts`); replaced the old single `DATABASE_URL` / `DATABASE_URL_MYSQL` secrets, which were deleted from `dev` and `pro` |
 | `DATABASE_URL_MIGRATIONS` | secret | `deploy.yml` — Knex migrations on the VPS (DDL user `fitness_deploy`) |
 | `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY` | secrets | CI + deploys (Clerk test instance in dev) |
 | `CLERK_WEBHOOK_SIGNING_SECRET` | secret | `deploy.yml` → API `/webhooks/clerk`. **Must equal the Signing Secret of the Clerk webhook endpoint** — since #1085 that endpoint is the admin app's relay (`https://admin.vdicube.com/api/webhooks/clerk` on dev, `https://admin.cordel.tech/api/webhooks/clerk` on pro), not the API's own URL; the secret itself is unchanged by that move and stays in the API, which is still the only thing that verifies a signature. The endpoint must be **enabled** and subscribed to `user.created` and `user.deleted` (#709). A mismatch makes every event fail with `400 Invalid signature` — the dev endpoint sat disabled that way from 2026-09-08 to 2026-09-23. Changing the secret needs a redeploy (`gh workflow run deploy.yml --ref main`); missed events can be resent from the endpoint's *Replay → Replay missing messages*. |
