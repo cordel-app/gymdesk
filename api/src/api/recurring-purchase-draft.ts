@@ -31,6 +31,7 @@ import { allocateItemSchedules } from './product-set-configuration';
 import { applyPromotionToProductSet } from './membership-promotions';
 import { discountedUnitPrice } from '../domain/productPurchasePricing';
 import { staffProductDraftSql } from './editable-draft';
+import { resolveAssignedMember } from './product-assignee';
 
 const dateOnly = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10);
 
@@ -244,6 +245,11 @@ export async function editRecurringPurchaseLine(tx: Tx, input: {
   promotionIds?: readonly number[];
   /** `undefined` keeps the stored discount; `null` clears it. */
   directDiscountPercent?: number | null;
+  /**
+   * #3732 — the member the line is for, judged by the add path's own resolver
+   * (`resolveAssignedMember()`, which throws `AssigneeRefused`); `undefined` keeps it.
+   */
+  assignedMemberInput?: unknown;
   actor: Actor;
 }): Promise<{ kind: 'ok'; productSetId: number; lineId: number; productId: number } | { kind: 'no_draft' } | DraftRefusal> {
   const { rows: drafts } = await tx.query<any>(
@@ -267,11 +273,16 @@ export async function editRecurringPurchaseLine(tx: Tx, input: {
     return { kind: 'invalid', message: 'quantity must be a positive integer' };
   }
 
+  const assignedMemberId = input.assignedMemberInput === undefined
+    ? undefined
+    : await resolveAssignedMember(tx, input.gymId, input.memberId, productId, input.assignedMemberInput);
+
   // A line another Product Set links is copied for the Draft before it is written.
   const lineId = (await ownRecurringLine(tx, input.gymId, draftId, input.lineId)) ?? input.lineId;
 
   const patch: RecurringLinePatch = {};
   if (input.quantity !== undefined) patch.quantity = input.quantity;
+  if (assignedMemberId !== undefined) patch.assigned_member_id = assignedMemberId;
   if (input.directDiscountPercent !== undefined) {
     const list = lines[0].list_price != null ? Number(lines[0].list_price) : Number(lines[0].unit_price);
     if (input.directDiscountPercent == null) {

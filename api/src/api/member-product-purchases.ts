@@ -145,8 +145,11 @@ memberProductPurchasesRouter.get('/assignees', async (req, res, next) => {
   const { gymId } = getTenantContext(req);
   const memberId = memberIdOf(req);
   try {
-    if (!(await loadMember(gymId, memberId))) return res.status(404).json({ error: 'Member not found' });
-    res.json({ members: await loadEligibleAssignees(db, gymId, memberId) });
+    const member = await loadMember(gymId, memberId);
+    if (!member) return res.status(404).json({ error: 'Member not found' });
+    // #3732 — a member with no family row is a family of one: the selector still names them.
+    const family = await loadEligibleAssignees(db, gymId, memberId);
+    res.json({ members: family.length > 0 ? family : [{ member_id: memberId, name: member.name, is_owner: true }] });
   } catch (err) { next(err); }
 });
 
@@ -529,6 +532,8 @@ memberProductPurchasesRouter.put('/recurring/:lineId', requireModuleWrite('MEMBE
       out = await db.transaction(async (tx) => {
         const r = await editRecurringPurchaseLine(tx, {
           gymId, memberId, lineId, quantity, promotionIds, directDiscountPercent: discount.percent,
+          // #3732 — the Assigned to member, judged as the add path judges it; absent keeps it.
+          assignedMemberInput: Object.prototype.hasOwnProperty.call(body, 'assigned_member_id') ? body.assigned_member_id : undefined,
           actor: { name: actorName },
         });
         if (r.kind !== 'ok') throw new Refused(r);
@@ -536,11 +541,15 @@ memberProductPurchasesRouter.put('/recurring/:lineId', requireModuleWrite('MEMBE
       });
     } catch (e: any) {
       if (e instanceof Refused) return draftEditRefusal(res, e.out);
+      if (e instanceof AssigneeRefused) return res.status(400).json({ error: e.code, message: e.message });
       throw e;
     }
     recordAudit(req, {
       action: 'update', entityType: 'product_set', entityId: out.productSetId,
-      next: { edit_recurring_line: out.lineId, quantity, promotion_ids: promotionIds, direct_discount_percent: discount.percent },
+      next: {
+        edit_recurring_line: out.lineId, quantity, promotion_ids: promotionIds, direct_discount_percent: discount.percent,
+        ...(Object.prototype.hasOwnProperty.call(body, 'assigned_member_id') ? { assigned_member_id: body.assigned_member_id } : {}),
+      },
     });
     res.json({ product_set_id: out.productSetId, line_id: out.lineId });
   } catch (err) { next(err); }
