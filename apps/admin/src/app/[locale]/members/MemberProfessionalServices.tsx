@@ -61,12 +61,16 @@ interface HistoryEntry {
   balance_before: number | null;
   balance_after: number | null;
   actor: string | null;
+  // #3734: a grant's source (the Product, Membership Plan or Promotion).
+  source_name?: string | null;
   // #2670 stage 3: the family member the entry was recorded for (who booked).
   member_id?: number | null;
   member_name?: string | null;
 }
 
 const CONSUMPTION_REASONS = ['attendance', 'late_cancel', 'no_show', 'event_start', 'returned'];
+// #3734: the API's `GRANT_HISTORY_REASONS` (domain/professionalServiceAdjustments.ts).
+const GRANT_REASONS = ['class_package', 'product_purchase', 'recurring_product', 'plan_allowance', 'promotion', 'plan_renewal'];
 
 export function MemberProfessionalServices({ memberId }: { memberId: number }) {
   const t = useTranslations('members');
@@ -140,7 +144,11 @@ export function MemberProfessionalServices({ memberId }: { memberId: number }) {
 
   function historyLabel(h: HistoryEntry): string {
     if (h.kind === 'adjustment') return t('prof_services_history_adjustment');
-    if (h.kind === 'grant') return t('prof_services_history_plan_renewal');
+    if (h.kind === 'grant') {
+      return GRANT_REASONS.includes(h.reason ?? '')
+        ? t(`prof_services_history_${h.reason}`)
+        : t('prof_services_history_grant');
+    }
     return CONSUMPTION_REASONS.includes(h.reason ?? '')
       ? t(`prof_services_history_${h.reason}`)
       : t('prof_services_history_consumption');
@@ -289,6 +297,7 @@ export function MemberProfessionalServices({ memberId }: { memberId: number }) {
                         <span style={cardMutedTextStyle}>{h.balance_before} → {h.balance_after}</span>
                       )}
                       {h.kind === 'adjustment' && h.reason && <span style={cardMutedTextStyle}>{h.reason}</span>}
+                      {h.kind === 'grant' && h.source_name && <span style={cardMutedTextStyle}>{h.source_name}</span>}
                       {familyMember && (
                         <span style={cardMutedTextStyle}>{t('prof_services_history_member', { name: familyMember })}</span>
                       )}
