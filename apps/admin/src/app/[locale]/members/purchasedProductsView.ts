@@ -197,13 +197,13 @@ export interface EligibleAssignee {
 }
 
 /**
- * #2609 — whether the Add Product form offers an *Assigned to* selector: only when
- * the member belongs to a family (two or more eligible members) and the chosen
- * Product is not shared. With no family the purchase is the member's own and the
- * selector would ask a question with one answer.
+ * #2609 / #3732 — whether the Add Product form (and a cart line's `⋮ → Edit`) offers
+ * an *Assigned to* selector: whenever the eligible members are known and the chosen
+ * Product is not shared. A member with no family gets the same selector with
+ * themself as its only, selected option, so the two cases render alike.
  */
 export function showsAssigneeSelector(assignees: readonly EligibleAssignee[] | null, product: { sharing_type?: string | null } | null): boolean {
-  return !!product && (assignees?.length ?? 0) > 1 && product.sharing_type !== 'shared';
+  return !!product && (assignees?.length ?? 0) > 0 && product.sharing_type !== 'shared';
 }
 
 export interface PurchasableProductPromotion {
