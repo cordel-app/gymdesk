@@ -25,7 +25,10 @@ export async function productIsOnePerMember(q: Queryable, gymId: string, product
 }
 
 /** Assignment statuses under which a Membership Plan's Products are the member's (stage 2). */
-const PLAN_HOLDING_STATUSES = ['active', 'to_be_canceled', 'paused', 'pending_payment'] as const;
+const PLAN_HOLDING_STATUSES = [
+  'active', 'to_be_canceled', 'paused', 'pending_payment',
+  'active_cancel_at_period_end', 'to_be_reactivated', 'to_be_canceled_immediately',
+] as const;
 
 /** Included-Product lines of every plan snapshot, with the line's assignee. */
 const PLAN_LINES_SQL = Object.values(PLAN_LINE_TABLE)

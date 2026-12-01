@@ -2,29 +2,23 @@
 // Membership Plan includes, decided in one place. Pure: the SQL half is
 // `api/src/api/plan-unit-assignees.ts`.
 //
-// A plan line of quantity N is N units. Each unit of an `individual` Product belongs to one
-// person: by default the plan's beneficiaries in order, one unit each, wrapping when there are
-// more units than beneficiaries (the owner when the plan has none). Staff may change any unit
-// to another of the plan's beneficiaries before the plan is confirmed — never to the owner
-// merely for paying, nor to a family member the plan does not cover (#3682); a `shared`
-// Product has no per-unit assignee at all (#2393). What is stored (`unit_assignees`) is only
-// ever an override: a stored entry that is no longer eligible, or a position beyond what was
-// stored (the quantity grew), reads as the default for that position.
+// Every covered member receives the configured quantity of an `individual` Product; a `shared`
+// Product has no per-member assignee (#2393). The owner/payer receives no Individual benefit
+// unless the plan covers them. Stored unit assignees are a legacy representation of these lines.
 
-/** The default distribution: unit i goes to `recipients[i % n]`; with no recipient, to the owner. */
-export function defaultUnitAssignees(quantity: number, recipientIds: readonly number[], ownerId: number): number[] {
+/** Legacy per-unit distribution, retained for the historical committed-line conversion only. */
+export function defaultUnitAssignees(quantity: number, recipientIds: readonly number[], _ownerId: number): number[] {
   const n = Math.max(0, Math.trunc(quantity));
-  const pool = recipientIds.length > 0 ? recipientIds : [ownerId];
+  if (recipientIds.length === 0) return [];
+  const pool = recipientIds;
   return Array.from({ length: n }, (_, i) => pool[i % pool.length]);
 }
 
 /**
- * #3682 — who an Individual unit of a plan may go to: the plan's beneficiaries (the members its
- * Sessions go to), or the owner alone when the plan covers nobody. Never the owner/payer for
- * paying, never a family member the plan does not cover.
+ * #3682 — who an Individual unit of a plan may go to: only the plan's beneficiaries.
  */
-export function planUnitRecipients<T>(beneficiaries: readonly T[], owner: T): T[] {
-  return beneficiaries.length > 0 ? [...beneficiaries] : [owner];
+export function planUnitRecipients<T>(beneficiaries: readonly T[], _owner: T): T[] {
+  return [...beneficiaries];
 }
 
 /** A stored `unit_assignees` value as a list of ids (a JSON string, an array, or nothing). */
@@ -73,13 +67,15 @@ export function effectiveUnitAssignees(input: {
 }
 
 export type UnitAssigneesRefusal =
-  | 'assignees_invalid' | 'assignees_wrong_length' | 'assignee_not_in_family' | 'assignee_not_allowed';
+  | 'assignees_invalid' | 'assignees_wrong_length' | 'assignee_not_in_family' | 'assignee_not_allowed'
+  | 'assignees_must_cover_each_member';
 
 export const UNIT_ASSIGNEES_MESSAGES: Record<UnitAssigneesRefusal, string> = {
   assignees_invalid: 'assignees must be an array of member ids',
   assignees_wrong_length: 'assignees must name one member per unit of the line',
   assignee_not_in_family: 'Each unit must be assigned to a member this plan covers',
   assignee_not_allowed: 'A shared product is not assigned to one family member',
+  assignees_must_cover_each_member: 'An Individual Product must keep its configured quantity for every covered member',
 };
 
 /**

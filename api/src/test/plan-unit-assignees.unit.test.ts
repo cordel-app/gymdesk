@@ -4,11 +4,11 @@ import { describe, expect, it } from 'vitest';
 import { defaultUnitAssignees, effectiveUnitAssignees, parseUnitAssigneesInput } from '../domain/planUnitAssignees';
 
 describe('defaultUnitAssignees', () => {
-  it('gives one unit per beneficiary, wraps when there are more units, falls back to the owner', () => {
+  it('distributes legacy units among beneficiaries and leaves them unassigned when nobody is covered', () => {
     expect(defaultUnitAssignees(3, [1, 2, 3], 1)).toEqual([1, 2, 3]);
     expect(defaultUnitAssignees(2, [1, 2, 3], 1)).toEqual([1, 2]);
     expect(defaultUnitAssignees(5, [1, 2], 1)).toEqual([1, 2, 1, 2, 1]);
-    expect(defaultUnitAssignees(2, [], 9)).toEqual([9, 9]);
+    expect(defaultUnitAssignees(2, [], 9)).toEqual([]);
   });
 });
 
@@ -22,6 +22,7 @@ describe('effectiveUnitAssignees', () => {
     expect(effectiveUnitAssignees({ ...base, stored: [99, 2, 2], quantity: 3 })).toEqual([1, 2, 2]);
     expect(effectiveUnitAssignees({ ...base, stored: [2, 2, 2, 2], quantity: 2 })).toEqual([2, 2]);
     expect(effectiveUnitAssignees({ ...base, stored: null, quantity: 3 })).toEqual([1, 2, 3]);
+    expect(effectiveUnitAssignees({ ...base, beneficiaryIds: [], eligibleIds: [], stored: null, quantity: 3 })).toEqual([]);
   });
 });
 
@@ -40,10 +41,10 @@ describe('parseUnitAssigneesInput', () => {
 });
 
 describe('#3682 — Individual units go only to the plan\'s members', () => {
-  it('offers the beneficiaries, and the owner only when the plan covers nobody', async () => {
+  it('offers only plan beneficiaries', async () => {
     const { planUnitRecipients } = await import('../domain/planUnitAssignees');
     expect(planUnitRecipients([7, 8], 1)).toEqual([7, 8]);
-    expect(planUnitRecipients([], 1)).toEqual([1]);
+    expect(planUnitRecipients([], 1)).toEqual([]);
   });
 
   it('moves a stray member line to a covered member with no line, else merges into the first', async () => {

@@ -83,11 +83,11 @@ describe('domain/planLineAllocation', () => {
   });
 });
 
-describe('billing split lines like the merged line', () => {
-  it('bills two members\' periodical lines as the one line of two units', () => {
-    const merged = run(assignment({ planBenefits: [line({ quantity: 2 })] }));
+describe('billing per-member split lines', () => {
+  it('bills each member\'s configured periodical quantity', () => {
+    const merged = run(assignment({ planBenefits: [line({ quantity: 4 })] }));
     const split = run(assignment({
-      planBenefits: [line({ assignedMemberId: 10 }), line({ assignedMemberId: 11 })],
+      planBenefits: [line({ quantity: 2, assignedMemberId: 10 }), line({ quantity: 2, assignedMemberId: 11 })],
     }));
     expect(totalOf(split)).toBe(totalOf(merged));
     const first = productLines(split).filter((l) => l.date === START);
@@ -103,12 +103,12 @@ describe('billing split lines like the merged line', () => {
     expect(first.find((l) => l.assigned_member_id === 11)?.actual_charge).toBe(20);
   });
 
-  it('covers every member\'s line with a periodical grant, as it covered the merged line', () => {
+  it('keeps the same shared periodical grant pool across member lines', () => {
     const grant = { productId: 7, name: 'Locker', category: 'periodical' as const, billingFrequency: 'month' as const,
       unitPrice: 20, quantity: 1, benefit: { action: 'waive' as const, value: null } };
-    const merged = run(assignment({ planBenefits: [line({ quantity: 2 })], promotions: [promo([grant])] }));
+    const merged = run(assignment({ planBenefits: [line({ quantity: 4 })], promotions: [promo([grant])] }));
     const split = run(assignment({
-      planBenefits: [line({ assignedMemberId: 10 }), line({ assignedMemberId: 11 })], promotions: [promo([grant])],
+      planBenefits: [line({ quantity: 2, assignedMemberId: 10 }), line({ quantity: 2, assignedMemberId: 11 })], promotions: [promo([grant])],
     }));
     expect(totalOf(split)).toBe(totalOf(merged));
   });
@@ -130,14 +130,14 @@ describe('billing split lines like the merged line', () => {
     expect(lines.find((l) => l.assigned_member_id === 11)?.actual_charge).toBe(30);
   });
 
-  it('slices a session grant across the members\' renewing allowances cycle by cycle', () => {
+  it('slices a shared session grant pool across per-member allowances cycle by cycle', () => {
     const session = (over: Partial<SimulationPlanBenefit>) =>
       line({ category: 'session', billingFrequency: 'per_session', unitPrice: 10, sessionFrequency: 'week', ...over });
     const grant = { productId: 7, name: 'PT', category: 'session' as const, billingFrequency: 'per_session' as const,
       unitPrice: 10, quantity: 7, benefit: { action: 'waive' as const, value: null } };
-    const merged = run(assignment({ planBenefits: [session({ quantity: 2 })], promotions: [promo([grant])] }));
+    const merged = run(assignment({ planBenefits: [session({ quantity: 4 })], promotions: [promo([grant])] }));
     const split = run(assignment({
-      planBenefits: [session({ quantity: 1, assignedMemberId: 10 }), session({ quantity: 1, assignedMemberId: 11 })],
+      planBenefits: [session({ quantity: 2, assignedMemberId: 10 }), session({ quantity: 2, assignedMemberId: 11 })],
       promotions: [promo([grant])],
     }));
     expect(totalOf(split)).toBe(totalOf(merged));

@@ -1,6 +1,6 @@
 // #3629 stage 2 — on an assignment, a Plan line whose Product is One per Member holds one
 // unit per covered member: an Individual Product is one line of quantity 1 per beneficiary
-// (the owner when nobody else is covered), kept in step when beneficiaries are added or
+// (no recipient until a member is covered), kept in step when beneficiaries are added or
 // removed, a Shared one stays a single line of 1, and the line's other agreed facts are
 // untouched. Integration: the real routers against MySQL.
 
@@ -215,32 +215,41 @@ describe('Plan-Mandatory Individual benefit allocation (#2805)', () => {
     it(`${section.path}: assigns one line to every member and does not duplicate on repeat`, async () => {
       const mandatory = await product(section, 'individual', false);
       const shared = await product(section, 'shared', false);
-      const planId = await plan(section, [[mandatory, 1, 1], [shared, 1, 1]]);
+      const planId = await plan(section, [[mandatory, 3, 1], [shared, 3, 1]]);
       const { umId, owner, partner } = await draft(planId);
-      const expected = sorted([{ member: owner, quantity: 1 }, { member: partner, quantity: 1 }]);
+      const expected = sorted([{ member: owner, quantity: 3 }, { member: partner, quantity: 3 }]);
       expect(shape(await sectionLines(section, umId), mandatory)).toEqual(expected);
       // Repeating the member addition/sync must not create another copy.
       await as(request.post(`/user-memberships/${umId}/members`)).send({ member_id: partner });
       expect(shape(await sectionLines(section, umId), mandatory)).toEqual(expected);
       // Shared benefit lines remain a single plan-level allocation, including when Mandatory.
-      expect(shape(await sectionLines(section, umId), shared)).toEqual([{ member: null, quantity: 1 }]);
+      expect(shape(await sectionLines(section, umId), shared)).toEqual([{ member: null, quantity: 3 }]);
+    });
+
+    it(`${section.path}: allocates Optional Individual quantities per covered member too`, async () => {
+      const optional = await product(section, 'individual', false);
+      const planId = await plan(section, [[optional, 3, 0]]);
+      const { umId, owner, partner } = await draft(planId);
+      expect(shape(await sectionLines(section, umId), optional)).toEqual(
+        sorted([{ member: owner, quantity: 3 }, { member: partner, quantity: 3 }]),
+      );
     });
 
     it(`${section.path}: gives a one-member plan its owner's line`, async () => {
       const mandatory = await product(section, 'individual', false);
-      const planId = await plan(section, [[mandatory, 1, 1]]);
+      const planId = await plan(section, [[mandatory, 3, 1]]);
       const { umId, owner } = await draft(planId, { solo: true });
-      expect(shape(await sectionLines(section, umId), mandatory)).toEqual([{ member: owner, quantity: 1 }]);
+      expect(shape(await sectionLines(section, umId), mandatory)).toEqual([{ member: owner, quantity: 3 }]);
     });
 
     it(`${section.path}: adds the missing line when a member joins an existing plan`, async () => {
       const mandatory = await product(section, 'individual', false);
-      const planId = await plan(section, [[mandatory, 1, 1]]);
+      const planId = await plan(section, [[mandatory, 3, 1]]);
       const { umId, owner, partner } = await draft(planId, { solo: true });
       await activateAssignment(gymId, umId);
-      expect(await activeLines(section, owner, mandatory)).toEqual([{ member: owner, quantity: 1 }]);
+      expect(await activeLines(section, owner, mandatory)).toEqual([{ member: owner, quantity: 3 }]);
       expect((await as(request.post(`/user-memberships/${umId}/members`)).send({ member_id: partner })).status).toBe(201);
-      const expected = sorted([{ member: owner, quantity: 1 }, { member: partner, quantity: 1 }]);
+      const expected = sorted([{ member: owner, quantity: 3 }, { member: partner, quantity: 3 }]);
       expect(await activeLines(section, owner, mandatory)).toEqual(expected);
       await as(request.post(`/user-memberships/${umId}/members`)).send({ member_id: partner });
       expect(await activeLines(section, owner, mandatory)).toEqual(expected);

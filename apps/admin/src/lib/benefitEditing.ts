@@ -45,6 +45,8 @@ export interface ProductBenefitRow {
   product_type: string;
   product_billing_frequency: string | null;
   product_status: string;
+  /** #2805 — Individual Plan benefit quantities apply to each covered member. */
+  product_sharing_type?: string | null;
   /**
    * #893: `products.mandatory`, joined server-side. Present only where the
    * caller enforces the rule (the Membership Plan sections) — a Promotion's

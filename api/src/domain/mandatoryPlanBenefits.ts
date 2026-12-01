@@ -63,6 +63,7 @@ export interface MandatoryProduct {
   name: string;
   type: string;
   billing_frequency: string | null;
+  sharing_type?: string | null;
   status: string;
   mandatory: boolean | number;
   /** #3629: `products.one_per_member`, so an implicit row says it is one per member. */
@@ -142,6 +143,7 @@ export function mergeMandatoryBenefits<T extends PlanBenefitRow>(
       product_type: item.type,
       product_billing_frequency: item.billing_frequency,
       product_status: item.status,
+      product_sharing_type: item.sharing_type ?? null,
       product_mandatory: 1,
       product_one_per_member: item.one_per_member === true || Number(item.one_per_member) === 1,
       // #918: no row exists, so no renewal Frequency was configured — the

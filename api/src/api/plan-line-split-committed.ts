@@ -107,13 +107,14 @@ async function splitSnapshot(tx: Tx, gymId: string, snapshotId: number, out: Com
   for (const category of PLAN_LINE_CATEGORIES) {
     const table = PLAN_LINE_TABLE[category];
     for (const line of await candidateLines(tx, gymId, snapshotId, category)) {
-      const groups = memberGroupsOf(line, ctx);
+      // This operator handles historical contracts under the allocation rule they were sold with.
+      const groups = memberGroupsOf(line, ctx, 'legacy');
       if (groups.length === 0) {
         out.skipped++;
         log(`skip ${category} line #${line.id} (snapshot ${snapshotId}): no member for its units`);
         continue;
       }
-      await splitPlanLines(tx, gymId, snapshotId, category, ctx, new Set([line.product_id]));
+      await splitPlanLines(tx, gymId, snapshotId, category, ctx, new Set([line.product_id]), 'legacy');
       const { rows: after } = await tx.query<{ id: number; assigned_member_id: number; quantity: number }>(
         `SELECT id, assigned_member_id, quantity FROM ${table}
           WHERE plan_snapshot_id = ? AND gym_id = ? AND product_id = ? AND assigned_member_id IS NOT NULL`,

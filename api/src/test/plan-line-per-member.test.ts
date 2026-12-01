@@ -96,9 +96,13 @@ describe('Individual plan lines per member (#2657 stage 3)', () => {
   it('stores each member\'s line with its own Direct Discount, and one member\'s edit leaves the other alone', async () => {
     const { umId, owner, partner } = await duoDraft();
     const before = await lines(umId);
-    // Not split yet: one line per Product, its units spread over the two members.
-    expect(shape(before, lockerId)).toEqual([{ member: null, quantity: 2, discount: null }]);
-    expect(before.find((l) => l.product_id === lockerId).unit_assignees.map((m: any) => m.member_id)).toEqual([owner, partner]);
+    // The configured quantity is held by each covered member before confirmation.
+    expect(shape(before, lockerId)).toEqual([
+      { member: owner, quantity: 2, discount: null }, { member: partner, quantity: 2, discount: null },
+    ].sort((a, b) => a.member - b.member));
+    expect(before.filter((l) => l.product_id === lockerId)
+      .map((l) => l.unit_assignees.map((m: any) => m.member_id)))
+      .toEqual([[owner, owner], [partner, partner]]);
 
     const res = await put(umId, [
       { product_id: lockerId, assigned_member_id: owner, quantity: 1, direct_discount_percent: 50 },
@@ -165,7 +169,8 @@ describe('Individual plan lines per member (#2657 stage 3)', () => {
     const base = [
       { product_id: lockerId, assigned_member_id: owner, quantity: 1 },
       { product_id: lockerId, assigned_member_id: partner, quantity: 1 },
-      { product_id: towelId, quantity: 2 },
+      { product_id: towelId, assigned_member_id: owner, quantity: 2 },
+      { product_id: towelId, assigned_member_id: partner, quantity: 2 },
     ];
     expect((await put(umId, [...base, { product_id: boxId, assigned_member_id: owner, quantity: 1 }])).status).toBe(400);
     expect((await put(umId, [...base, base[0], { product_id: boxId, quantity: 1 }])).status).toBe(400);
@@ -175,13 +180,13 @@ describe('Individual plan lines per member (#2657 stage 3)', () => {
     expect((await put(umId, [{ product_id: lockerId, quantity: 2 }, { product_id: towelId, quantity: 2 }])).status).toBe(400);
   });
 
-  it('splits every Individual line when the plan is committed, keeping the units and the Shared line', async () => {
+  it('keeps the configured quantity per member when the plan is committed, and the Shared line once', async () => {
     const { umId, owner, partner } = await duoDraft();
     await activateAssignment(gymId, umId);
     const after = await lines(umId);
     const both = [owner, partner].sort((a, b) => a - b);
-    expect(shape(after, lockerId).map((l) => [l.member, l.quantity])).toEqual(both.map((m) => [m, 1]));
-    expect(shape(after, towelId).map((l) => [l.member, l.quantity])).toEqual(both.map((m) => [m, 1]));
+    expect(shape(after, lockerId).map((l) => [l.member, l.quantity])).toEqual(both.map((m) => [m, 2]));
+    expect(shape(after, towelId).map((l) => [l.member, l.quantity])).toEqual(both.map((m) => [m, 2]));
     expect(shape(after, boxId)).toEqual([{ member: null, quantity: 1, discount: null }]);
   });
 

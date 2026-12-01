@@ -22,7 +22,7 @@ export interface PlanAssigneeContext {
   ownerId: number;
   /** The plan's beneficiaries, owner first, then in the order they were covered. */
   beneficiaryIds: number[];
-  /** Everyone a unit may go to: the plan's beneficiaries (the owner when it covers nobody, #3682). */
+  /** Everyone a unit may go to: only the plan's covered members. */
   eligible: UnitAssigneeMember[];
 }
 
@@ -40,8 +40,8 @@ export async function loadPlanAssigneeContext(q: Queryable, gymId: string, planS
       ORDER BY b.is_owner DESC, b.id ASC`, [planSnapshotId, gymId]);
   // #3682: an Individual Product a plan includes is only ever for a member the plan covers — the
   // same members its Sessions go to — never the owner/payer merely for paying (or a family member
-  // the plan does not cover). The owner is eligible only when they are a beneficiary, or when the
-  // plan covers nobody at all (the default distribution's own fallback).
+  // the plan does not cover). The owner is eligible only when they are a beneficiary; a plan
+  // with no beneficiaries has no eligible recipient.
   const beneficiaryIds = bens.map((b) => Number(b.member_id));
   const eligible = planUnitRecipients(
     beneficiaryIds.map((id, i) => ({ member_id: id, name: bens[i].name })),
@@ -127,6 +127,13 @@ export async function writeUnitAssignees(
     eligibleIds: ctx.eligible.map((e) => e.member_id),
   });
   if (!parsed.ok) return { kind: 'invalid', message: UNIT_ASSIGNEES_MESSAGES[parsed.error] };
+  const expectedMembers = ctx.beneficiaryIds;
+  const expectedQuantity = Number(rows[0].quantity);
+  const requestedGroups = groupUnitAssignees(parsed.assignees);
+  if (requestedGroups.length !== expectedMembers.length
+    || expectedMembers.some((id) => !requestedGroups.some((g) => g.memberId === id && g.quantity === expectedQuantity))) {
+    return { kind: 'invalid', message: UNIT_ASSIGNEES_MESSAGES.assignees_must_cover_each_member };
+  }
   const target = await ownPlanSnapshot(tx, draft.gym_id, draft.id, snapshotId);
   const { rows: lines } = await tx.query<{ id: number; assigned_member_id: number | null }>(
     `SELECT id, assigned_member_id FROM ${table} WHERE plan_snapshot_id = ? AND gym_id = ? AND product_id = ? ORDER BY id`,
