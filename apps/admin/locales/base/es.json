@@ -1153,6 +1153,7 @@
     "mandatory_col_expiry": "Fecha de caducidad",
     "mandatory_col_status": "Estado",
     "mandatory_status_active": "Activo",
+    "mandatory_status_cancels_on_end_date": "Se cancela en la fecha de fin",
     "mandatory_status_expired": "Caducado",
     "mandatory_status_missing": "Pendiente",
     "mandatory_view_purchase": "Ver compra",

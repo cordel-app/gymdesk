@@ -1154,6 +1154,7 @@
     "mandatory_col_expiry": "Data de caducitat",
     "mandatory_col_status": "Estat",
     "mandatory_status_active": "Actiu",
+    "mandatory_status_cancels_on_end_date": "Es cancel·la a la data de fi",
     "mandatory_status_expired": "Caducat",
     "mandatory_status_missing": "Pendent",
     "mandatory_view_purchase": "Veure compra",

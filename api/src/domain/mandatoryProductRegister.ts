@@ -30,10 +30,23 @@
 //    paid or waived event of the Product for the source; a failed or pending
 //    attempt never is one. The expiry is the latest paid period end (a
 //    purchase's own `valid_until`); a current source with no end is open-ended.
+//
+// #3695 adds the source's own **scheduled end** (`ends_on`): a plan cancelling at its End
+// Date, a recurring line ended at its paid-through day, a cancelled one-time purchase. A cell
+// whose every covering source has one reads **Cancels at End Date** (`cancels_on_end_date`,
+// the plan lifecycle's own word) with the latest of those ends as its expiry; one covering
+// source that runs on keeps it Active, so a second coverage source is never cut short. Once the
+// end passes the source is no longer current and the cell is Expired at that date. Nothing is
+// stored: the status follows the lifecycle on every read.
 
 import type { UnpaidMandatoryStatus } from './homeDashboard';
 
-export type MandatoryRegisterStatus = 'active' | 'expired' | 'missing';
+export type MandatoryRegisterStatus = 'active' | 'cancels_on_end_date' | 'expired' | 'missing';
+
+/** A status under which the member holds the Product today (Active, or Active until its end). */
+export function isCoveredRegisterStatus(status: MandatoryRegisterStatus): boolean {
+  return status === 'active' || status === 'cancels_on_end_date';
+}
 export type CoverageKind = 'purchase' | 'recurring_line' | 'plan_line';
 
 export interface CoverageSource {
@@ -52,7 +65,16 @@ export interface CoverageSource {
   expiry: string | null;
   /** The latest Billing Event of the Product for this source (any outcome), and its date. */
   latest_event: { id: number; date: string } | null;
+  /**
+   * #3695: the source's scheduled end, the last day it gives the Product (a plan cancelling or
+   * cancelled at its End Date, a recurring line with an end date, a cancelled purchase's
+   * validity); null while the source runs on.
+   */
+  ends_on: string | null;
 }
+
+/** Through when a source gives the Product: its scheduled end, else its paid expiry (null = open). */
+const sourceEnd = (s: CoverageSource): string | null => s.ends_on ?? s.expiry;
 
 export interface RegisterCell {
   status: MandatoryRegisterStatus;
@@ -88,20 +110,21 @@ export function registerCell(sources: readonly CoverageSource[]): RegisterCell {
     };
   }
   const covering = sources.filter(sourceCovers);
-  const status: MandatoryRegisterStatus = covering.length > 0 ? 'active' : 'expired';
+  const status: MandatoryRegisterStatus = covering.length === 0 ? 'expired'
+    : covering.every((c) => c.ends_on != null) ? 'cancels_on_end_date' : 'active';
 
   const lastRenewal = sources.reduce<string | null>((acc, s) => maxDate(acc, s.last_renewal), null);
-  // Active: the coverage lasts as long as its longest covering source, and a covering source
-  // with no end makes it open-ended. Expired: the last date the paid coverage reached.
-  const expiry = status === 'active'
-    ? (covering.some((s) => s.expiry == null) ? null : covering.reduce<string | null>((acc, s) => maxDate(acc, s.expiry), null))
-    : sources.reduce<string | null>((acc, s) => maxDate(acc, s.expiry), null);
+  // Covered: the coverage lasts as long as its longest covering source, and a covering source
+  // with no end makes it open-ended. Expired: the last date any source reached.
+  const expiry = covering.length > 0
+    ? (covering.some((c) => sourceEnd(c) == null) ? null : covering.reduce<string | null>((acc, c) => maxDate(acc, sourceEnd(c)), null))
+    : sources.reduce<string | null>((acc, s) => maxDate(acc, sourceEnd(s)), null);
 
   // The purchase of the coverage shown: the earliest covering source that recorded one,
   // else (Expired) the most recent source that did.
   const withPurchase = (list: readonly CoverageSource[]) => list.filter((s) => s.purchase_id != null);
   const byStart = (a: CoverageSource, b: CoverageSource) => String(a.started_on ?? '').localeCompare(String(b.started_on ?? ''));
-  const purchaseSource = status === 'active'
+  const purchaseSource = covering.length > 0
     ? [...withPurchase(covering)].sort(byStart)[0]
     : [...withPurchase(sources)].sort(byStart).reverse()[0];
 
@@ -152,15 +175,15 @@ export function buildRegister<P extends RegisterProduct, M extends RegisterMembe
   return rows;
 }
 
-/** Whether a member is up to date: every Mandatory Product of theirs is Active. Pure. */
+/** Whether a member is up to date: every Mandatory Product of theirs is covered today. Pure. */
 export function memberUpToDate(rows: readonly Pick<RegisterRow, 'status' | 'member'>[], memberId: number): boolean {
-  return rows.filter((r) => r.member.id === memberId).every((r) => r.status === 'active');
+  return rows.filter((r) => r.member.id === memberId).every((r) => isCoveredRegisterStatus(r.status));
 }
 
 export interface OutOfDateProduct {
   product_id: number;
   product_name: string;
-  status: Exclude<MandatoryRegisterStatus, 'active'>;
+  status: 'expired' | 'missing';
   payment_status: UnpaidMandatoryStatus | null;
 }
 
@@ -179,7 +202,7 @@ export interface OutOfDateMember {
 export function outOfDateMembers(rows: readonly RegisterRow[]): OutOfDateMember[] {
   const byMember = new Map<number, OutOfDateMember>();
   for (const r of rows) {
-    if (r.status === 'active') continue;
+    if (r.status !== 'expired' && r.status !== 'missing') continue;
     const m = byMember.get(r.member.id) ?? { member_id: r.member.id, name: r.member.name, products: [] };
     m.products.push({ product_id: r.product.id, product_name: r.product.name, status: r.status, payment_status: r.payment_status });
     byMember.set(r.member.id, m);
