@@ -12,6 +12,8 @@ import {
 import {
   BASE_PRODUCT_IMAGE_COLUMNS, clearBaseProductImage, migrateBaseProductImageOnRename, storeBaseProductImage,
 } from './base-product-image-storage';
+import { parseListSort } from '../domain/listSort';
+import { BASE_PRODUCT_SORT } from '../domain/productSort';
 
 /**
  * #1822 — Cordel → Base Products. The only writer of `base_products`, the
@@ -84,8 +86,10 @@ platformBaseProductsRouter.get('/', requireSuperadmin, async (req, res, next) =>
       const v = req.query[key];
       if (typeof v === 'string' && v) { where += ` AND bp.${key} = ?`; params.push(v); }
     }
+    // #3697: the clicked header's column, through the one list-sort parser.
+    const sort = parseListSort(req.query as Record<string, unknown>, BASE_PRODUCT_SORT);
     const { rows } = await db.query<any>(
-      `SELECT ${COLUMNS} FROM base_products bp WHERE ${where} ORDER BY bp.name ASC`, params,
+      `SELECT ${COLUMNS} FROM base_products bp WHERE ${where} ORDER BY ${sort.orderBy}`, params,
     );
     res.json(await withTranslations(req, rows.map(shape)));
   } catch (err) { next(err); }

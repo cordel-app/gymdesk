@@ -27,6 +27,8 @@ import {
 } from '../components/exercises/exerciseListSort';
 import { EMPTY_EXERCISE_FILTER } from '../lib/exerciseFilters';
 import { BASE_EXERCISE_SORT, EXERCISE_SORT } from '../../../../api/src/domain/exerciseSort';
+import { DEFAULT_PRODUCT_SORT, productColumnSortKey, productListQuery } from '../components/products/productListSort';
+import { BASE_PRODUCT_SORT, PRODUCT_SORT } from '../../../../api/src/domain/productSort';
 
 // #3697: the Billing Events header pattern (#3638), shared by every list whose
 // headers sort. The API orders the rows; the page only decides what it asks for.
@@ -163,6 +165,36 @@ describe('Exercise headers (#3697 stage 5)', () => {
     expect(params.get('q')).toBe('press');
     expect(params.get('status')).toBe('active');
     expect(params.get('sort')).toBe('created_at');
+    expect(params.get('order')).toBe('desc');
+  });
+});
+
+describe('Product headers (#3697 stage 6)', () => {
+  const titled = ['name', 'type', 'units', 'price', 'tax_rate', 'frequency', 'created_by', 'created_at', 'status', 'enrollment_status'];
+
+  it('sorts every titled gym Products column by a key the API sorts by', () => {
+    const keys = titled.map((k) => productColumnSortKey(k, 'gym'));
+    expect(keys.every((k) => k !== null)).toBe(true);
+    // The API's `default` key (System first, then by name) is the opening order, offered by no header.
+    expect([...keys, 'default'].sort()).toEqual(Object.keys(PRODUCT_SORT.columns).sort());
+    expect(productColumnSortKey('actions', 'gym')).toBeNull();
+    expect(DEFAULT_PRODUCT_SORT.gym.key).toBe(PRODUCT_SORT.defaultKey);
+    expect(sortIndicator(DEFAULT_PRODUCT_SORT.gym, 'name')).toBeNull();
+  });
+
+  it('offers no Tax Rate sort on Base Products and matches the API spec', () => {
+    expect(productColumnSortKey('tax_rate', 'base')).toBeNull();
+    const keys = titled.map((k) => productColumnSortKey(k, 'base')).filter((k) => k !== null);
+    expect([...keys].sort()).toEqual(Object.keys(BASE_PRODUCT_SORT.columns).sort());
+    expect(DEFAULT_PRODUCT_SORT.base.key).toBe(BASE_PRODUCT_SORT.defaultKey);
+  });
+
+  it('sends the toolbar filters together with the clicked header, skipping blank ones', () => {
+    const params = new URLSearchParams(productListQuery({ type: '', status: 'active', q: ' locker ' }, { key: 'price', direction: 'desc' }).slice(1));
+    expect(params.get('type')).toBeNull();
+    expect(params.get('status')).toBe('active');
+    expect(params.get('q')).toBe('locker');
+    expect(params.get('sort')).toBe('price');
     expect(params.get('order')).toBe('desc');
   });
 });

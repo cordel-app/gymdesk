@@ -19,7 +19,7 @@ import { MemberImageField, MemberImagePreview, memberImagePreviewSrc } from '@/c
 import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
 import { primaryBtnStyle, primaryBtnSmall } from '@/components/ui';
 import {
-  ProductCardHeader, ProductListFrame, ProductListRow, productCardStyle, productExpandedBodyStyle, type ProductListText, type ProductRowData,
+  ProductCardHeader, ProductListFrame, ProductListRow, ProductSortLabels, productCardStyle, productExpandedBodyStyle, type ProductListText, type ProductRowData,
 } from '@/components/products/ProductListChrome';
 import {
   ProductLayout, productValueStyle, productTextareaStyle, productCheckboxCellStyle,
@@ -35,6 +35,8 @@ import {
 } from '@/components/formChrome';
 import { BILLING_FREQUENCY_NAMESPACE, billingFrequencyLabel } from '@/lib/billingFrequency';
 import { formatGymDateTime } from '@/lib/gymFormat';
+import { DEFAULT_PRODUCT_SORT, productListQuery, type ProductSortKey } from '@/components/products/productListSort';
+import { nextSort, type ListSort } from '@/lib/listSort';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 
 /**
@@ -172,6 +174,9 @@ export default function BaseProductsPage() {
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState('');
   const [q, setQ] = useState('');
+  // #3697 stage 6: the clicked header's column, sorted by the API.
+  const [sort, setSort] = useState<ListSort<ProductSortKey>>(DEFAULT_PRODUCT_SORT.base);
+  const toggleSort = (key: ProductSortKey) => setSort((current) => nextSort(current, key));
   const [form, setForm] = useState<Form | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -194,15 +199,12 @@ export default function BaseProductsPage() {
 
   useEffect(() => {
     if (!gymLoading && isSuperadmin) load();
-  }, [gymLoading, isSuperadmin, status, q]);
+  }, [gymLoading, isSuperadmin, status, q, sort]);
 
   async function load() {
     setLoading(true);
     try {
-      const params = new URLSearchParams();
-      if (status) params.set('status', status);
-      if (q.trim()) params.set('q', q.trim());
-      setRows(await apiFetch<BaseProduct[]>(`/platform/base-products?${params}`));
+      setRows(await apiFetch<BaseProduct[]>(`/platform/base-products${productListQuery({ status, q }, sort)}`));
     } catch (err: any) {
       toast(err.message ?? t('error_load'));
     } finally {
@@ -515,6 +517,8 @@ export default function BaseProductsPage() {
       {newEditor}
 
       {loading ? <p style={{ padding: 16 }}>…</p> : rows.length === 0 ? <p style={{ padding: 16 }}>{t('empty')}</p> : view === 'cards' ? (
+        <>
+        <ProductSortLabels t={tp as any} list="base" sort={sort} onSort={toggleSort} />
         <CardGrid>
           {rows.map((p) => (
             <div key={p.id} style={productCardStyle}>
@@ -538,8 +542,9 @@ export default function BaseProductsPage() {
             </div>
           ))}
         </CardGrid>
+        </>
       ) : (
-      <ProductListFrame showHeader t={tp as any}>
+      <ProductListFrame showHeader t={tp as any} list="base" sort={sort} onSort={toggleSort}>
         {(
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: form?.id === null ? 12 : 0 }}>
             {rows.map((p) => (
