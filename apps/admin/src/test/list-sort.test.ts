@@ -5,6 +5,11 @@ import { LIST_COLUMNS } from '../app/[locale]/training-plan-templates/TemplateRo
 import {
   BASE_TRAINING_PLAN_TEMPLATE_SORT, TRAINING_PLAN_TEMPLATE_SORT,
 } from '../../../../api/src/domain/trainingPlanTemplateSort';
+import { workoutTemplateColumnSortKey } from '../app/[locale]/workout-templates/workoutTemplateList';
+import { LIST_COLUMNS as WT_LIST_COLUMNS } from '../app/[locale]/workout-templates/WorkoutTemplateRowCells';
+import {
+  BASE_WORKOUT_TEMPLATE_SORT, WORKOUT_TEMPLATE_SORT,
+} from '../../../../api/src/domain/workoutTemplateSort';
 
 // #3697: the Billing Events header pattern (#3638), shared by every list whose
 // headers sort. The API orders the rows; the page only decides what it asks for.
@@ -49,5 +54,26 @@ describe('Training Plan Template headers (#3697)', () => {
   it('leaves the chevron and actions columns as plain headers', () => {
     expect(templateColumnSortKey('expand', 'gym')).toBeNull();
     expect(templateColumnSortKey('actions', 'gym')).toBeNull();
+  });
+});
+
+describe('Workout Template headers (#3697 stage 2)', () => {
+  const titled = WT_LIST_COLUMNS.filter((c) => c.labelKey).map((c) => c.key);
+
+  it('makes every titled column sortable on the gym list, with the keys the API sorts by', () => {
+    const keys = titled.map((k) => workoutTemplateColumnSortKey(k, 'gym'));
+    expect(keys.every((k) => k !== null)).toBe(true);
+    expect([...keys].sort()).toEqual(Object.keys(WORKOUT_TEMPLATE_SORT.columns).sort());
+  });
+
+  it('does not offer Source on the Base list, where every row is a System template', () => {
+    expect(workoutTemplateColumnSortKey('source', 'base')).toBeNull();
+    const keys = titled.map((k) => workoutTemplateColumnSortKey(k, 'base')).filter((k) => k !== null);
+    expect([...keys].sort()).toEqual(Object.keys(BASE_WORKOUT_TEMPLATE_SORT.columns).sort());
+  });
+
+  it('leaves the chevron and actions columns as plain headers', () => {
+    expect(workoutTemplateColumnSortKey('expand', 'gym')).toBeNull();
+    expect(workoutTemplateColumnSortKey('actions', 'base')).toBeNull();
   });
 });

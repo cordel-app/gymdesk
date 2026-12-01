@@ -27,6 +27,8 @@ import { resolveRequestActor } from '../domain/auditActor';
 import { templateSource, workoutTemplateResyncChanges } from '../domain/workoutTemplateSync';
 import { CascadeImportError, importWorkoutTemplatesCascade, planWorkoutTemplateImport } from './workout-template-cascade';
 import { workoutTemplateEditSessionRouter } from './workout-template-edit-session';
+import { parseListSort } from '../domain/listSort';
+import { WORKOUT_TEMPLATE_SORT } from '../domain/workoutTemplateSort';
 
 /**
  * #55: WorkoutTemplate -> WorkoutTemplateBlock -> WorkoutTemplateExercise.
@@ -54,12 +56,6 @@ const BLOCK_TYPE_MAX_EXERCISES: Record<string, number | null> = {
 };
 const SETTABLE_STATUSES = ['active', 'inactive'];
 
-// GET / list sorting: map the public sort key to a safe column (never interpolate raw input).
-const SORT_COLUMNS: Record<string, string> = {
-  name: 'wt.name',
-  created_at: 'wt.created_at',
-  status: 'wt.status',
-};
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 
@@ -229,8 +225,8 @@ workoutTemplatesRouter.get('/', async (req, res, next) => {
   const createdBy = typeof req.query.created_by === 'string' && req.query.created_by !== ''
     ? req.query.created_by : null;
   const paginated = req.query.limit !== undefined || req.query.offset !== undefined;
-  const sortKey = typeof req.query.sort === 'string' && req.query.sort in SORT_COLUMNS ? req.query.sort : 'name';
-  const dir = req.query.dir === 'desc' ? 'DESC' : 'ASC';
+  // #3697: the clicked header's column, through the one list-sort parser.
+  const sort = parseListSort(req.query, WORKOUT_TEMPLATE_SORT);
   // limit/offset are validated integers — interpolated because mysql2 prepared
   // statements don't accept placeholders in LIMIT reliably.
   const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? DEFAULT_LIMIT), 10) || DEFAULT_LIMIT, 1), MAX_LIMIT);
@@ -266,7 +262,7 @@ workoutTemplatesRouter.get('/', async (req, res, next) => {
       `SELECT ${listColumns(locale)}
        FROM workout_templates wt
        WHERE ${listWhere}
-       ORDER BY ${SORT_COLUMNS[sortKey]} ${dir} LIMIT ${limit} OFFSET ${offset}`,
+       ORDER BY ${sort.orderBy} LIMIT ${limit} OFFSET ${offset}`,
       params,
     );
     res.json({ items: rows.map(withSource), total: Number(countRows[0].total), limit, offset });

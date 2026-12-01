@@ -17,6 +17,11 @@ import {
   listScrollerClass,
 } from '@/components/listChrome';
 import { WorkoutTemplateCard } from '../../workout-templates/WorkoutTemplateCard';
+import {
+  DEFAULT_WORKOUT_TEMPLATE_SORT, workoutTemplateColumnSortKey, type WorkoutTemplateSortKey,
+} from '../../workout-templates/workoutTemplateList';
+import { appendListSortParams, nextSort, type ListSort } from '@/lib/listSort';
+import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
 import { useInlineNewTemplate } from '../../workout-templates/InlineNewTemplateRow';
 import { ReadOnlyTranslatedValue, WorkoutTemplateTextFields, useWorkoutTemplateLocales } from '../../workout-templates/WorkoutTemplateTextFields';
 import { EMPTY_TEXTS, textsFromRow, textsPayload, type WorkoutTemplateTexts } from '../../workout-templates/workoutTemplateTranslations';
@@ -88,6 +93,9 @@ export default function CordelWorkoutTemplatesPage() {
   const [nameInput, setNameInput] = useState('');
   const [nameQuery, setNameQuery] = useState('');
   const [viewMode, setViewMode] = useExerciseViewMode();
+  // #3697: the clicked header's column, sorted by the API.
+  const [sort, setSort] = useState<ListSort<WorkoutTemplateSortKey>>(DEFAULT_WORKOUT_TEMPLATE_SORT);
+  const toggleSort = (key: WorkoutTemplateSortKey) => setSort((current) => nextSort(current, key));
 
   const [saving, setSaving] = useState(false);
 
@@ -108,10 +116,12 @@ export default function CordelWorkoutTemplatesPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const qs = nameQuery ? `?name=${encodeURIComponent(nameQuery)}` : '';
-      setData(await apiFetch<PaginatedResponse>(`${API_BASE}${qs}`));
+      const params = new URLSearchParams();
+      if (nameQuery) params.set('name', nameQuery);
+      appendListSortParams(params, sort);
+      setData(await apiFetch<PaginatedResponse>(`${API_BASE}?${params.toString()}`));
     } catch { /* ignore */ } finally { setLoading(false); }
-  }, [apiFetch, nameQuery]);
+  }, [apiFetch, nameQuery, sort]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -353,9 +363,16 @@ export default function CordelWorkoutTemplatesPage() {
         <div className={listScrollerClass('collapse')} style={{ overflowX: 'auto' }}>
           <div className={LIST_MIN_WIDTH_CLASS} style={{ minWidth: LIST_MIN_WIDTH }}>
             <div className={LIST_GRID_ROW_CLASS} style={headerBandStyle}>
-              {LIST_COLUMNS.map((col) => (
-                <span key={col.key} className={CELL_CLASS[col.key]}>{col.labelKey ? t(col.labelKey) : null}</span>
-              ))}
+              {LIST_COLUMNS.map((col) => {
+                const sortKey = workoutTemplateColumnSortKey(col.key, 'base');
+                return (
+                  <span key={col.key} className={CELL_CLASS[col.key]} role="columnheader" aria-sort={headerAriaSort(sort, sortKey)}>
+                    {col.labelKey
+                      ? <SortableHeaderLabel label={t(col.labelKey)} sortKey={sortKey} sort={sort} onSort={toggleSort} />
+                      : null}
+                  </span>
+                );
+              })}
             </div>
             {inlineNew.row}
             {data.items.map(renderRow)}
@@ -383,6 +400,7 @@ const rowStyle: React.CSSProperties = {
 };
 const headerBandStyle: React.CSSProperties = {
   display: 'grid', gridTemplateColumns: LIST_GRID_COLUMNS, alignItems: 'center',
-  padding: `6px ${ROW_PADDING_X}px`, gap: LIST_COLUMN_GAP, marginBottom: 4,
-  color: '#999', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em',
+  padding: `8px ${ROW_PADDING_X}px`, gap: LIST_COLUMN_GAP,
+  // #3697: the Billing Events header's type and hairline.
+  ...sortableHeaderBandStyle,
 };

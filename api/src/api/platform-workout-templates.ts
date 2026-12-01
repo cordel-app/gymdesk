@@ -21,6 +21,8 @@ import {
   workoutTemplateNameSearchSql,
 } from '../domain/workoutTemplateTranslations';
 import { workoutTemplateEditSessionRouter } from './workout-template-edit-session';
+import { parseListSort } from '../domain/listSort';
+import { BASE_WORKOUT_TEMPLATE_SORT } from '../domain/workoutTemplateSort';
 
 export const platformWorkoutTemplatesRouter = Router();
 
@@ -156,6 +158,8 @@ platformWorkoutTemplatesRouter.get('/', requireSuperadmin, async (req, res, next
   const MAX_LIMIT = 100;
   const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? DEFAULT_LIMIT), 10) || DEFAULT_LIMIT, 1), MAX_LIMIT);
   const offset = Math.max(parseInt(String(req.query.offset ?? 0), 10) || 0, 0);
+  // #3697: the clicked header's column, through the one list-sort parser.
+  const sort = parseListSort(req.query, BASE_WORKOUT_TEMPLATE_SORT);
   try {
     const where: string[] = ['wt.gym_id IS NULL', 'wt.deleted_at IS NULL'];
     const params: any[] = [];
@@ -169,7 +173,7 @@ platformWorkoutTemplatesRouter.get('/', requireSuperadmin, async (req, res, next
                WHERE wtb.workout_template_id = wt.id AND wtb.deleted_at IS NULL) AS blocks_count
        FROM workout_templates wt
        WHERE ${whereSql}
-       ORDER BY wt.name ASC LIMIT ${limit} OFFSET ${offset}`,
+       ORDER BY ${sort.orderBy} LIMIT ${limit} OFFSET ${offset}`,
       params,
     );
     // #3335: `num_blocks` is the live block count, derived on read (never stored).
