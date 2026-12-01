@@ -11,7 +11,6 @@ import {
   exerciseNameSearchSql,
   exerciseTranslationsExpr,
   localizedExerciseNameExpr,
-  localizedExerciseNameSql,
   parseExerciseTranslations,
   replaceExerciseTranslations,
   withExerciseTranslations,
@@ -44,6 +43,8 @@ import { resolvePlatformActor } from '../domain/auditActor';
 import { BASE_EXERCISE_TABLES as B } from '../domain/exerciseTables';
 import { reserveBaseExerciseId } from './base-exercise-ids';
 import { allocateBaseExerciseSlug } from './entity-slugs';
+import { parseListSort } from '../domain/listSort';
+import { BASE_EXERCISE_SORT } from '../domain/exerciseSort';
 
 export const platformExercisesRouter = Router();
 
@@ -135,8 +136,10 @@ platformExercisesRouter.get('/', requireSuperadmin, async (req, res, next) => {
   if ('error' in parsed) return res.status(400).json({ error: parsed.error });
   const locale = getRequestLocale(req);
   const where = exerciseListFilterSql('e', parsed.filter, B);
+  // #3697: the clicked header's column, through the one list-sort parser.
+  const sort = parseListSort(req.query as Record<string, unknown>, BASE_EXERCISE_SORT);
   const sql = `${selectFor(locale)} WHERE ${BASE_SCOPE_SQL}${where.sql}`
-    + ` ORDER BY ${localizedExerciseNameSql('e', locale, B)} ASC`;
+    + ` ORDER BY ${sort.orderBy}`;
   try {
     const { rows } = await db.query(sql, where.params);
     res.json(rows.map(shapeExercise));
