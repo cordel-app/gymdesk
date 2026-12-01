@@ -950,10 +950,10 @@ runbook is how.
       and `fitness-pay` are written by CI from now on.
 - [ ] **#1083 — the webhook relay's own two settings, on each environment.** Neither is a
       repo change; both are wrong by default on pro.
-  - [ ] Set the GitHub **variables** `CORDEL_FITNESS_API_PUBLIC_URL` and
-        `CORDEL_FITNESS_API_INTERNAL_URL` in each environment to the API's address as corfront
-        reaches it (**no trailing slash**), then run `deploy-payment.yml`: it writes them into
-        the `fitness-pay` unit and refuses to deploy while either is empty. Never edit the
+  - [ ] Set the GitHub **variable** `CORDEL_FITNESS_API_URL` (the one the admin and member
+        deploys read too) in each environment to the API's address as corfront
+        reaches it (**no trailing slash**), then run `deploy-payment.yml`: it writes it into
+        the `fitness-pay` unit and refuses to deploy while it is empty. Never edit the
         unit by hand — the next deploy rewrites its `Environment=` lines. The deploy probes the
         relay afterwards (the same `GET` Monei's dashboard preflights with), so a wrong address
         fails it rather than losing confirmations quietly.
