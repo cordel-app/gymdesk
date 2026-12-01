@@ -46,12 +46,15 @@ async function quantities(gymId: string, umId: number) {
       `SELECT product_id, quantity FROM ${table} WHERE user_membership_id = ? AND gym_id = ?`,
       [umId, gymId],
     );
-    for (const r of rows) out[`${key}:${r.product_id}`] = Number(r.quantity);
+    // #3750: an Individual Product is one line per member; the units are summed over them.
+    for (const r of rows) out[`${key}:${r.product_id}`] = (out[`${key}:${r.product_id}`] ?? 0) + Number(r.quantity);
   }
   return out;
 }
 
-describe('mandatory Product quantity follows the covered Members', () => {
+// #3750 supersedes #1187's quantity rule: an Individual Product (catalogue-Mandatory or not) is its
+// configured quantity for every covered Member, never replaced by the number of Members.
+describe('Individual Product quantity follows the covered Members (#3750)', () => {
   let gymId: string;
   let planId: number;
   let regFee: number;     // mandatory, one-off
@@ -90,29 +93,29 @@ describe('mandatory Product quantity follows the covered Members', () => {
     umId = res.body.id;
   });
 
-  it('a one-member assignment takes quantity 1 on mandatory lines only', async () => {
+  it('a one-member assignment holds each configured quantity once, mandatory or not', async () => {
     const q = await quantities(gymId, umId);
     expect(q[`oneoff:${regFee}`]).toBe(1);
-    expect(q[`periodical:${insurance}`]).toBe(1); // replaced, not kept at 2
-    expect(q[`session:${sessions}`]).toBe(1);
-    expect(q[`periodical:${locker}`]).toBe(2);    // untouched
+    expect(q[`periodical:${insurance}`]).toBe(2); // kept, not replaced by the member count
+    expect(q[`session:${sessions}`]).toBe(5);
+    expect(q[`periodical:${locker}`]).toBe(2);
   });
 
-  it('adding a Member raises them, removing lowers them, a plain line never moves', async () => {
+  it('adding a Member adds their configured quantity, removing takes it away, mandatory or not', async () => {
     const b = await member(gymId);
     const c = await member(gymId);
     expect((await http('post', gymId, `/user-memberships/${umId}/members`, { member_id: b })).status).toBe(201);
     expect((await http('post', gymId, `/user-memberships/${umId}/members`, { member_id: c })).status).toBe(201);
     let q = await quantities(gymId, umId);
     expect(q[`oneoff:${regFee}`]).toBe(3);
-    expect(q[`periodical:${insurance}`]).toBe(3);
-    expect(q[`session:${sessions}`]).toBe(3);
-    expect(q[`periodical:${locker}`]).toBe(2);
+    expect(q[`periodical:${insurance}`]).toBe(6);
+    expect(q[`session:${sessions}`]).toBe(15);
+    expect(q[`periodical:${locker}`]).toBe(6);
 
     expect((await http('delete', gymId, `/user-memberships/${umId}/members/${c}`)).status).toBe(204);
     q = await quantities(gymId, umId);
     expect(q[`oneoff:${regFee}`]).toBe(2);
-    expect(q[`periodical:${locker}`]).toBe(2);
+    expect(q[`periodical:${locker}`]).toBe(4);
   });
 
   it('never rewrites the Plan configuration', async () => {

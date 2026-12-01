@@ -60,7 +60,9 @@ async function activeSnapshot(owner: number): Promise<number> {
 async function unsplit(table: string, snapshotId: number, productId: number): Promise<number> {
   const { rows } = await db.query<{ id: number; quantity: number }>(
     `SELECT id, quantity FROM ${table} WHERE plan_snapshot_id = ? AND product_id = ? ORDER BY id`, [snapshotId, productId]);
-  const total = rows.reduce((s, r) => s + Number(r.quantity), 0);
+  // #3750: a commit now holds the Plan's quantity per member; a line committed before #2657 held the
+  // Plan's quantity once, unsplit, which is the legacy shape this operator script exists for.
+  const total = Number(rows[0].quantity);
   const keep = Number(rows[0].id);
   await db.query(`DELETE FROM ${table} WHERE plan_snapshot_id = ? AND product_id = ? AND id <> ?`, [snapshotId, productId, keep]);
   await db.query(`UPDATE ${table} SET assigned_member_id = NULL, quantity = ? WHERE id = ?`, [total, keep]);
@@ -171,12 +173,14 @@ describe('splitting committed Individual plan lines (#2657 stage 4)', () => {
     const { rows: [d] } = await db.query<{ plan_snapshot_id: number }>(
       `SELECT psj.plan_snapshot_id FROM product_sets ps JOIN product_set_plan_snapshots psj ON psj.product_set_id = ps.id
         WHERE ${productSetOfLegacyAssignmentSql('?', 'ps')} AND ps.status = 'in_cart'`, [umId]);
+    // #3750 splits a Draft's lines itself; a legacy unsplit one is still left for the Draft's own commit.
+    await unsplit('plan_periodical_snapshots', Number(d.plan_snapshot_id), lockerId);
     await splitCommittedPlanLines({ execute: true, gymId });
     expect(await linesOf('plan_periodical_snapshots', Number(d.plan_snapshot_id), lockerId))
       .toEqual([expect.objectContaining({ member: null, quantity: 2 })]);
   });
 
-  it('shares a Session line\'s renewals and moves spends so the wallet does not change', async () => {
+  it('shares a Session line\'s renewals and keeps each holder\'s spends on their own line', async () => {
     const { umId, owner, partner } = await duoDraft();
     await activateAssignment(gymId, umId);
     const snap = await activeSnapshot(owner);
@@ -199,7 +203,12 @@ describe('splitting committed Individual plan lines (#2657 stage 4)', () => {
       `SELECT source_reference_id, COUNT(*) AS n FROM professional_service_consumptions
         WHERE gym_id = ? AND member_id = ? AND source_kind = 'plan_session' GROUP BY source_reference_id ORDER BY source_reference_id`,
       [gymId, owner]);
-    expect(spends.map((r) => [Number(r.source_reference_id), Number(r.n)])).toEqual([[pts[0].id, 2], [pts[1].id, 1]]);
-    expect(await walletTotal(owner)).toBe(before);
+    // #3750: the owner's spends stay on the owner's own line (the wallet credits each member only theirs).
+    expect(spends.map((r) => [Number(r.source_reference_id), Number(r.n)])).toEqual([[pts[0].id, 3]]);
+    // #3750: once split, each member holds only their own line's sessions (1 + 1 renewal each, the
+    // owner's 3 spends against his own); an unsplit Individual line still reads as every beneficiary's,
+    // so before the split the family's balance counted it once per beneficiary (2 × 4 − 3).
+    expect(before).toBe(5);
+    expect(await walletTotal(owner)).toBe(1);
   });
 });

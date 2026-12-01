@@ -5,13 +5,9 @@
 import { db, type Tx } from '../infra/db';
 import type { ProductBenefitCategory } from '../domain/productClassification';
 import {
-  effectiveUnitAssignees, parseUnitAssigneesInput, planUnitRecipients, UNIT_ASSIGNEES_MESSAGES,
+  effectiveUnitAssignees, planUnitRecipients, UNIT_ASSIGNEES_MESSAGES,
 } from '../domain/planUnitAssignees';
 import { PLAN_LINE_TABLE, planSnapshotOfAssignment } from './plan-snapshot-lines';
-import { ownPlanSnapshot } from './plan-snapshot-ownership';
-import { touchDraft } from './product-sets';
-import { groupUnitAssignees } from '../domain/planLineAllocation';
-import { insertSiblingLine } from './plan-line-allocation';
 import type { DraftRefusal, LockedDraft } from './product-set-draft';
 
 type Queryable = Pick<Tx, 'query'>;
@@ -101,10 +97,9 @@ export function parseSection(raw: unknown): ProductBenefitCategory | null {
  * plan snapshot that is `userMembershipId`'s contract in this Draft. Owns the snapshot first
  * (#2125 M4b-1), so a snapshot another Product Set links is never written.
  *
- * #2657 stage 3: an Individual Product is held as one line per member, so the distribution is
- * written as those lines: the units are counted over every line of the Product, each member
- * named keeps (or gets) one line with their units — the agreed facts of a new member's line
- * copied from a line of the same Product — and a member no longer named loses theirs.
+ * #3750: an Individual Product is granted at the plan's quantity to every member the plan covers,
+ * so its units are no longer distributed one by one; this writer now only refuses — `400` for a
+ * Shared Product or a line the plan does not hold, `409 units_follow_beneficiaries` otherwise.
  */
 export async function writeUnitAssignees(
   tx: Tx, draft: LockedDraft, userMembershipId: number,
@@ -119,38 +114,12 @@ export async function writeUnitAssignees(
       WHERE b.plan_snapshot_id = ? AND b.gym_id = ? AND b.product_id = ?`,
     [snapshotId, draft.gym_id, input.productId]);
   if (!rows[0]) return { kind: 'invalid', message: 'The plan does not include this Product in that section' };
-  const ctx = await loadPlanAssigneeContext(tx, draft.gym_id, snapshotId);
-  if (!ctx) return { kind: 'invalid', message: 'This version has no Membership Plan to configure' };
-  const total = rows.reduce((sum, r) => sum + Number(r.quantity), 0);
-  const parsed = parseUnitAssigneesInput({
-    raw: input.assignees, quantity: total, sharingType: rows[0].sharing_type,
-    eligibleIds: ctx.eligible.map((e) => e.member_id),
-  });
-  if (!parsed.ok) return { kind: 'invalid', message: UNIT_ASSIGNEES_MESSAGES[parsed.error] };
-  const target = await ownPlanSnapshot(tx, draft.gym_id, draft.id, snapshotId);
-  const { rows: lines } = await tx.query<{ id: number; assigned_member_id: number | null }>(
-    `SELECT id, assigned_member_id FROM ${table} WHERE plan_snapshot_id = ? AND gym_id = ? AND product_id = ? ORDER BY id`,
-    [target, draft.gym_id, input.productId]);
-  const byMember = new Map(lines.filter((l) => l.assigned_member_id != null).map((l) => [Number(l.assigned_member_id), Number(l.id)]));
-  const unsplit = lines.filter((l) => l.assigned_member_id == null).map((l) => Number(l.id));
-  const kept = new Set<number>();
-  for (const group of groupUnitAssignees(parsed.assignees)) {
-    let lineId = byMember.get(group.memberId);
-    if (lineId == null && unsplit.length > 0) {
-      lineId = unsplit.shift() as number;
-      await tx.query(`UPDATE ${table} SET assigned_member_id = ? WHERE id = ?`, [group.memberId, lineId]);
-    }
-    if (lineId == null) {
-      lineId = await insertSiblingLine(tx, input.section, Number(lines[0].id), group.memberId, group.quantity);
-    } else {
-      await tx.query(`UPDATE ${table} SET quantity = ?, unit_assignees = NULL WHERE id = ?`, [group.quantity, lineId]);
-    }
-    kept.add(lineId);
-  }
-  const dropped = lines.map((l) => Number(l.id)).filter((id) => !kept.has(id));
-  if (dropped.length > 0) {
-    await tx.query(`DELETE FROM ${table} WHERE id IN (${dropped.map(() => '?').join(',')})`, dropped);
-  }
-  await touchDraft(tx, draft.gym_id, draft.id);
-  return { ok: true };
+  // #3750: an Individual Product is the plan's quantity for every covered member, so its units are
+  // no longer handed out one by one: who holds it is the plan's beneficiaries (`PUT …/beneficiaries`).
+  if (rows[0].sharing_type === 'shared') return { kind: 'invalid', message: UNIT_ASSIGNEES_MESSAGES.assignee_not_allowed };
+  return {
+    kind: 'conflict', error: 'units_follow_beneficiaries',
+    message: 'An Individual product is held by every member the plan covers; change the plan\'s members instead',
+  };
 }
+

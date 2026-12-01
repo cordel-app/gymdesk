@@ -1790,6 +1790,13 @@ Stated in full in `CLAUDE.md`; linked here so one page can point at all of them.
   own, a cart purchase its frozen one, anything else the gym's system rate (the rate
   `invoiceLineTaxes()` falls back to). The net is split from the line's final, VAT-inclusive amount;
   the amount itself is the engine's and is never changed.
+- **A plan's Individual benefit is charged per covered member** (#3750). On a Draft's plan snapshot
+  an Individual Product is one line per covered member at the Plan's configured quantity, so a
+  *Locker × 1, €10/month* on a plan covering two members bills two lockers (€20); a Family/Shared
+  Product is one line at its configured quantity whatever the members covered (a catalogue-Mandatory
+  Shared one included, no longer multiplied as under #1187). The engine is unchanged: it bills the
+  lines it reads. A plan committed before the change keeps the lines it was agreed with; the
+  Membership Fee's own scope (#2834) is untouched.
 
 ### Observability today
 

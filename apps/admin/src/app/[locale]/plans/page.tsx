@@ -1579,6 +1579,7 @@ export default function PlansPage() {
                               benefitContext="plan"
                               showPlanMandatory
                               showOnePerMember
+                              showPerMemberQuantity
                               /* #2808: no Direct Discount (%) here. It is
                                  configured per assignment, on the Assigned
                                  Plan card; a stored value is kept by the PUT. */
@@ -1608,6 +1609,7 @@ export default function PlansPage() {
                             emphasizeLineTotal
                             showPlanMandatory
                             showOnePerMember
+                            showPerMemberQuantity
                             showSharingType
                           />
                         )}

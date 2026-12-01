@@ -128,7 +128,7 @@ async function splitSnapshot(tx: Tx, gymId: string, snapshotId: number, out: Com
       log(`split ${category} line #${line.id} (snapshot ${snapshotId}, product ${line.product_id}, quantity ${line.quantity}) into ` +
         groups.map((g) => `member ${g.memberId} × ${g.quantity}`).join(', '));
       if (category === 'session' && memberLines.length > 1) {
-        await followAllowance(tx, gymId, line.id, memberLines, out);
+        await followAllowance(tx, gymId, line.id, memberLines, groups.map((g) => g.memberId), out);
       }
     }
   }
@@ -137,7 +137,8 @@ async function splitSnapshot(tx: Tx, gymId: string, snapshotId: number, out: Com
 
 /** Shares a split Session line's renewals and moves each holder's spends across its member lines. */
 async function followAllowance(
-  tx: Tx, gymId: string, originalId: number, memberLines: Array<{ id: number; quantity: number }>, out: CommittedLineSplit,
+  tx: Tx, gymId: string, originalId: number, memberLines: Array<{ id: number; quantity: number }>,
+  memberIds: number[], out: CommittedLineSplit,
 ): Promise<void> {
   const weights = memberLines.map((l) => l.quantity);
   const renewed = memberLines.map(() => 0);
@@ -173,7 +174,19 @@ async function followAllowance(
     const holder = Number(s.member_id);
     byHolder.set(holder, [...(byHolder.get(holder) ?? []), Number(s.id)]);
   }
-  for (const ids of byHolder.values()) {
+  for (const [holder, ids] of byHolder) {
+    // #3750: a member line is that member's sessions alone (the wallet reads it so), so a holder who
+    // gets a line of their own keeps every one of their spends on it.
+    const own = memberIds.indexOf(holder);
+    if (own >= 0) {
+      if (own > 0) {
+        await tx.query(
+          `UPDATE professional_service_consumptions SET source_reference_id = ?
+            WHERE id IN (${ids.map(() => '?').join(', ')})`, [memberLines[own].id, ...ids]);
+        out.spends_moved += ids.length;
+      }
+      continue;
+    }
     const counts = distributeSpends(ids.length, capacities);
     // The oldest spends stay on the original line, the newer ones fill the other lines in order.
     let at = counts[0];

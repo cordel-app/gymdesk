@@ -184,6 +184,9 @@ export function planSessionLinesFromSql(memberIn: string): string {
        ON umm.plan_snapshot_id = pa.id AND umm.gym_id = pa.gym_id AND umm.member_id IN ${memberIn}
      JOIN plan_session_snapshots umss
        ON umss.plan_snapshot_id = pa.id AND umss.gym_id = pa.gym_id
+      -- #3750: a line held per member (#2657) is that member's sessions alone; an unsplit line
+      -- (a Shared Product, or one committed before the split) is every beneficiary's.
+      AND (umss.assigned_member_id IS NULL OR umss.assigned_member_id = umm.member_id)
      JOIN products gc ON gc.id = umss.product_id
      JOIN product_professional_services sips
        ON sips.product_id = gc.id AND sips.gym_id = pa.gym_id

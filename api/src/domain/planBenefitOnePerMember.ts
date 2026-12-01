@@ -27,27 +27,26 @@ export function planBenefitQuantity(onePerMember: unknown, quantity: number): nu
 }
 
 /**
- * #3629 stage 2 — on an assignment's plan snapshot, a line whose Product is catalogue-Mandatory
- * (#1187) or One per Member is one unit per covered member: an Individual Product is held as one
- * line of quantity 1 per beneficiary (the owner when nobody is covered), kept in step with the
- * beneficiaries on every Draft write.
- */
-export function isOneUnitPerMemberLine(line: { catalogue_mandatory: unknown; one_per_member: unknown }): boolean {
-  return Number(line.catalogue_mandatory) === 1 || isOnePerMemberFlag(line.one_per_member);
-}
-
-/**
- * The quantity a line not split per member holds: a catalogue-Mandatory line (any sharing,
- * #1187's rule unchanged) and an Individual One per Member line hold one unit per beneficiary;
- * a Shared One per Member line is the one allocation the whole plan shares, so it holds 1 and is
- * never multiplied by the members it covers; anything else keeps its configured quantity (`null`).
+ * #3750 — the quantity a line not split per member holds. A line's allocation is decided by its
+ * Product's Sharing Type alone, never by a Mandatory flag (catalogue or plan): a Shared (Family)
+ * line is the one allocation the whole plan shares, so it keeps its configured quantity — a Shared
+ * One per Member line holds 1 — and is never multiplied by the members it covers. An Individual
+ * line is split per member (`syncPlanLineAllocations()`), so it is not this function's question
+ * (`null`, as for any line whose configured quantity stands).
  */
 export function unsplitLineQuantity(
   line: { catalogue_mandatory: unknown; one_per_member: unknown; sharing_type: string | null },
-  beneficiaries: number,
+  _beneficiaries?: number,
 ): number | null {
-  const count = Math.max(1, beneficiaries);
-  if (Number(line.catalogue_mandatory) === 1) return count;
-  if (!isOnePerMemberFlag(line.one_per_member)) return null;
-  return line.sharing_type === 'shared' ? ONE_PER_MEMBER_PLAN_QUANTITY : count;
+  if (line.sharing_type === 'shared' && isOnePerMemberFlag(line.one_per_member)) return ONE_PER_MEMBER_PLAN_QUANTITY;
+  return null;
+}
+
+/**
+ * #3750 — the units each covered member holds of an Individual plan line: the configured quantity
+ * (`quantity` 3 is 3 units per member), and 1 for a One per Member Product. Catalogue-Mandatory
+ * changes nothing here: Mandatory decides whether a benefit may be removed, not how it is allocated.
+ */
+export function perMemberLineQuantity(line: { one_per_member: unknown }, quantity: number): number {
+  return isOnePerMemberFlag(line.one_per_member) ? ONE_PER_MEMBER_PLAN_QUANTITY : Math.max(1, Math.trunc(quantity));
 }

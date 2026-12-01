@@ -81,13 +81,10 @@ export async function lockDraft(tx: Tx, gymId: string, id: number): Promise<Lock
 export const isRefusal = (v: LockedDraft | DraftRefusal): v is DraftRefusal => 'kind' in v;
 
 /**
- * #1187, on a version's own rows: a catalogue-mandatory line's quantity is the
- * number of Members the version covers — owner included, never below one —
- * and it *replaces* the configured quantity. Re-derived on every Draft write
- * (a section save, a coverage change), so no writer can leave it stale. Since
- * #2657 stage 3 an Individual Product is one line per member, so the same pass
- * splits a line still carrying no member and gives a catalogue-mandatory
- * Individual Product one unit per beneficiary (`syncPlanLineAllocations()`).
+ * #3750, on a version's own rows: an Individual Product is one line per covered member at the
+ * configured quantity each, a Shared one a single line at its configured quantity, whatever its
+ * Mandatory flags say. Re-derived on every Draft write (a section save, a coverage change), so no
+ * writer can leave it stale (`syncPlanLineAllocations()`).
  */
 export async function syncMandatoryQuantities(
   tx: Tx, gymId: string, productSetId: number,
@@ -172,14 +169,34 @@ export function onePerMemberPartialRemoval(
   current: { product_id: number; assigned_member_id: number | null; one_per_member: unknown; item_name: string }[],
   next: { product_id: number; assigned_member_id: number | null }[],
 ): string | null {
+  return partialMemberLineRemoval(current.filter((l) => isOnePerMemberFlag(l.one_per_member)), next,
+    (name) => `'${name}' is One per Member: it is held by every covered member or removed from the plan`);
+}
+
+/**
+ * #3750 — an Individual Product is granted to every member the plan covers, so a section write that
+ * keeps some but not all of its per-member lines is refused (the allocation sync would give the
+ * dropped member their line back). Pure; a Shared line has no member and is never this question.
+ */
+export function individualPartialRemoval(
+  current: { product_id: number; assigned_member_id: number | null; sharing_type: string | null; item_name: string }[],
+  next: { product_id: number; assigned_member_id: number | null }[],
+): string | null {
+  return partialMemberLineRemoval(current.filter((l) => l.sharing_type !== 'shared'), next,
+    (name) => `'${name}' is an Individual product: it is held by every covered member or removed from the plan`);
+}
+
+function partialMemberLineRemoval(
+  current: { product_id: number; assigned_member_id: number | null; item_name: string }[],
+  next: { product_id: number; assigned_member_id: number | null }[],
+  message: (name: string) => string,
+): string | null {
   const kept = new Set(next.map((n) => planLineKey(n.product_id, n.assigned_member_id)));
   const keptProducts = new Set(next.map((n) => n.product_id));
   for (const line of current) {
-    if (!isOnePerMemberFlag(line.one_per_member) || line.assigned_member_id == null) continue;
+    if (line.assigned_member_id == null) continue;
     if (!keptProducts.has(line.product_id)) continue; // the whole Product leaves the plan
-    if (!kept.has(planLineKey(line.product_id, line.assigned_member_id))) {
-      return `'${line.item_name}' is One per Member: it is held by every covered member or removed from the plan`;
-    }
+    if (!kept.has(planLineKey(line.product_id, line.assigned_member_id))) return message(line.item_name);
   }
   return null;
 }
@@ -326,6 +343,11 @@ export async function writeBenefitSection(tx: Tx, draft: LockedDraft, category: 
     resolved.map((r) => ({ product_id: r.product_id, assigned_member_id: r.memberId })),
   );
   if (partial) return { kind: 'conflict', error: 'one_per_member_line_per_member', message: partial };
+  const individual = individualPartialRemoval(
+    current.map((r) => ({ product_id: r.product_id, assigned_member_id: r.assigned_member_id, sharing_type: r.sharing_type, item_name: r.item_name })),
+    resolved.map((r) => ({ product_id: r.product_id, assigned_member_id: r.memberId })),
+  );
+  if (individual) return { kind: 'conflict', error: 'individual_line_per_member', message: individual };
 
   const attached = new Set(current.map((r) => r.product_id));
   const added = [...new Set(resolved.filter((p) => !attached.has(p.product_id)).map((p) => p.product_id))];

@@ -125,7 +125,8 @@ describe('One per Member allocation on an assignment (#3629 stage 2)', () => {
       const { umId, owner, partner } = await draft(planId);
       // #3629 stage 3: held per member from the Draft on, so each unit can be priced on its own.
       expect(shape(await sectionLines(section, umId), opm)).toEqual(sorted([{ member: owner, quantity: 1 }, { member: partner, quantity: 1 }]));
-      expect(shape(await sectionLines(section, umId), ordinary)).toEqual([{ member: null, quantity: 3 }]);
+      // #3750: an ordinary Individual Product is its configured quantity for every covered member.
+      expect(shape(await sectionLines(section, umId), ordinary)).toEqual(sorted([{ member: owner, quantity: 3 }, { member: partner, quantity: 3 }]));
       await activateAssignment(gymId, umId);
       expect(await activeLines(section, owner, opm)).toEqual(sorted([{ member: owner, quantity: 1 }, { member: partner, quantity: 1 }]));
     });
