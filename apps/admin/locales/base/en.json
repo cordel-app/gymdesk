@@ -2685,7 +2685,8 @@
     "tax_included_suffix": "VAT included",
     "item_duration_hint": "Duration is the number of the promoted Product's own billing periods the promotion applies to. When it ends the Product continues at its regular price.",
     "simulation_initial_payment": "Initial payment",
-    "image_open": "View image of {name}"
+    "image_open": "View image of {name}",
+    "label_enrollment_status": "Enrollment Status"
   },
   "audit": {
     "title": "Audit log",
@@ -7002,5 +7003,11 @@
     "message": "The system is under maintenance. Please try again after {until}.",
     "message_no_end": "The system is under maintenance. Please try again later.",
     "sign_out": "Sign out"
+  },
+  "promotion_enrollment": {
+    "conflict_title": "Change not allowed",
+    "conflict_message": "A Mandatory Staff Only Product cannot be included in a Public Promotion, because members cannot enroll in that Product. Nothing was saved: make the Product Public, mark it Optional in the Promotion, or make the Promotion Staff Only.",
+    "conflict_item": "{product} — {promotion}",
+    "back": "Back"
   }
 }

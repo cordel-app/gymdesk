@@ -2671,7 +2671,8 @@
     "tax_included_suffix": "IVA incluido",
     "item_duration_hint": "La duración es el número de periodos de facturación del propio Producto a los que se aplica la promoción. Cuando termina, el Producto continúa a su precio habitual.",
     "simulation_initial_payment": "Pago inicial",
-    "image_open": "Ver la imagen de {name}"
+    "image_open": "Ver la imagen de {name}",
+    "label_enrollment_status": "Estado de inscripción"
   },
   "audit": {
     "title": "Registro de auditoría",
@@ -6988,5 +6989,11 @@
     "message": "El sistema está en mantenimiento. Vuelve a intentarlo después del {until}.",
     "message_no_end": "El sistema está en mantenimiento. Vuelve a intentarlo más tarde.",
     "sign_out": "Cerrar sesión"
+  },
+  "promotion_enrollment": {
+    "conflict_title": "Cambio no permitido",
+    "conflict_message": "Un Producto Obligatorio de Solo Personal no puede incluirse en una Promoción Pública, porque los miembros no pueden inscribirse en ese Producto. No se ha guardado nada: haz el Producto Público, márcalo como Opcional en la Promoción o haz la Promoción Solo Personal.",
+    "conflict_item": "{product} — {promotion}",
+    "back": "Volver"
   }
 }
