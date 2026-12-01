@@ -6,6 +6,7 @@ import {
   PLAN_PRICING_SUBSECTIONS,
   PLAN_SECTION_ORDER,
   formatPlanCurrentPrice,
+  planTaxAmount,
 } from '@/app/[locale]/plans/planProfile';
 
 // #817 — two presentation changes in the Membership Plan's expanded card:
@@ -151,7 +152,7 @@ describe('Plans: Price History lives inside PRICING (#881)', () => {
 });
 
 describe('Plans: Current price shows gross and net (#817 §2)', () => {
-  const t = (excl: string, incl: string) => `net €${excl} + tax = €${incl}`;
+  const t = (excl: string, tax: string, incl: string) => `net €${excl} + tax €${tax} = €${incl}`;
 
   it('renders the tax-inclusive total first, then the net → total calculation', () => {
     expect(
@@ -160,7 +161,20 @@ describe('Plans: Current price shows gross and net (#817 §2)', () => {
         'VAT included',
         t,
       ),
-    ).toBe('€60.00 VAT included (net €49.59 + tax = €60.00)');
+    ).toBe('€60.00 VAT included (net €49.59 + tax €10.41 = €60.00)');
+  });
+
+  it('shows the tax explicitly and the three figures reconcile (#3745)', () => {
+    expect(
+      formatPlanCurrentPrice(
+        { current_price: '400.00', amount_excl_tax: 330.58, amount_incl_tax: 400 },
+        'VAT included',
+        t,
+      ),
+    ).toBe('€400.00 VAT included (net €330.58 + tax €69.42 = €400.00)');
+    // Floating-point subtraction would give 69.41999…; the tax is taken in cents.
+    expect(planTaxAmount(330.58, 400)).toBe(69.42);
+    expect(planTaxAmount(0, 0)).toBe(0);
   });
 
   it('formats both numbers to two decimals', () => {
@@ -170,7 +184,7 @@ describe('Plans: Current price shows gross and net (#817 §2)', () => {
         'VAT included',
         t,
       ),
-    ).toBe('€10.00 VAT included (net €8.26 + tax = €10.00)');
+    ).toBe('€10.00 VAT included (net €8.26 + tax €1.74 = €10.00)');
   });
 
   it('never recomputes the split — it prints exactly what the server sent', () => {
@@ -182,7 +196,7 @@ describe('Plans: Current price shows gross and net (#817 §2)', () => {
         'VAT included',
         t,
       ),
-    ).toBe('€2.00 VAT included (net €1.00 + tax = €2.00)');
+    ).toBe('€2.00 VAT included (net €1.00 + tax €1.00 = €2.00)');
   });
 
   it('is the em dash only when no price is configured', () => {
@@ -211,6 +225,7 @@ describe('Plans: Current price shows gross and net (#817 §2)', () => {
       expect(ns.label_current_price, `plans.label_current_price missing in ${code}`).toBeTruthy();
       expect(ns.tax_included_suffix, `plans.tax_included_suffix missing in ${code}`).toBeTruthy();
       expect(ns.price_preview, `plans.price_preview missing in ${code}`).toContain('{excl}');
+      expect(ns.price_preview).toContain('{tax}');
       expect(ns.price_preview).toContain('{incl}');
       expect(ns.section_prices, `plans.section_prices missing in ${code}`).toBeTruthy();
     }
