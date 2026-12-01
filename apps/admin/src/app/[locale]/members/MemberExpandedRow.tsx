@@ -40,7 +40,6 @@ import { billingMode, cartExpirySeconds, hasCartInCart, pendingOneOffCount, save
 import { SubmittedCartSummary } from './SubmittedCartSummary';
 import { StandaloneCartSummary } from './StandaloneCartSummary';
 import { ReviewChangesModal } from './ReviewChangesModal';
-import { StandaloneCartPayModal } from './StandaloneCartPayModal';
 import { MemberProgress } from './MemberProgress';
 import { MemberPayments } from './MemberPayments';
 import { MemberPurchases } from './MemberPurchases';
@@ -240,12 +239,17 @@ export function MemberExpandedRow({
     : null;
   const [cartPaymentLink, setCartPaymentLink] = useState<string | null>(null);
   // #3313 — the standalone cart's Save & Pay opens the payment step; only its Pay creates the
-  // Billing Event and the Members App checkout (`StandaloneCartPayModal`).
+  // Billing Event and the payment. #3733: that step is the shared `ReviewChangesModal`, with the
+  // same methods as a Draft's checkout.
   const [cartPayOpen, setCartPayOpen] = useState(false);
-  async function cartPaid(checkoutUrl: string) {
+  const [cartOutcomeKey, setCartOutcomeKey] = useState<string | null>(null);
+  async function cartPaid(result: { checkoutUrl: string | null; outcome: SubmittedCart['outcome'] }) {
     setCartPayOpen(false);
-    setCartPaymentLink(checkoutUrl);
-    try { await navigator.clipboard?.writeText(checkoutUrl); } catch { /* shown on screen */ }
+    setCartOutcomeKey(submittedCartNoteKey(result.outcome));
+    if (result.checkoutUrl) {
+      setCartPaymentLink(result.checkoutUrl);
+      try { await navigator.clipboard?.writeText(result.checkoutUrl); } catch { /* shown on screen */ }
+    }
     await reloadProducts();
   }
   const billingSectionMode = billingMode(workflow);
@@ -634,11 +638,11 @@ export function MemberExpandedRow({
           {/* 2. The Recurring Products card is gone from this tab (#1613
               follow-up). The global Save & Pay still reviews a Draft through
               the Review modal; the recurring routes are untouched. */}
-          <StandaloneCartPayModal
-            memberId={memberId}
+          <ReviewChangesModal
+            standaloneCartMemberId={memberId}
             open={cartPayOpen}
             onClose={() => setCartPayOpen(false)}
-            onPaid={(url) => { void cartPaid(url); }}
+            onCommitted={(result) => { void cartPaid(result); }}
           />
           {inFlightSetId != null && (
             <ReviewChangesModal
@@ -686,12 +690,15 @@ export function MemberExpandedRow({
 
           {/* #1660 — Summary: the pending draft's additions and removals, last on
               the tab, with Save & Pay / Cancel directly beneath. */}
-          {(inFlightSetsShown || saveAndPayTarget(workflow) === 'cart' || cartPaymentLink != null || submittedView === 'committed') && (
+          {(inFlightSetsShown || saveAndPayTarget(workflow) === 'cart' || cartPaymentLink != null || cartOutcomeKey != null || submittedView === 'committed') && (
             <Section label={t('members.section_summary')}>
               {/* #3378 — the cart's In Cart status and its one countdown are the Purchase header's
                   (no separate Cart row above it). */}
               {!inFlightSetsShown && (
                 <StandaloneCartSummary memberId={memberId} reloadKey={purchasedProducts} paymentLink={cartPaymentLink} cartExpiry={cartExpiry} />
+              )}
+              {cartOutcomeKey && (
+                <div style={{ ...cardHintStyle, marginBottom: 12 }} data-cart-checkout-note>{t(`members.${cartOutcomeKey}` as any)}</div>
               )}
               <ProductSetsInFlight
                 memberId={memberId}
