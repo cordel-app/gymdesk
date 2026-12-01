@@ -1,9 +1,9 @@
-// #2657 stage 3 (option A) — an Individual Product of a Membership Plan is stored as one
-// line per member, with its own quantity and Direct Discount. Editing one member's line
-// never touches another member's, removing an Optional Individual line removes only that
-// member's allocation, a Mandatory one stays, a Shared Product stays one line, a committed
-// plan holds its lines per member, and an Active plan's edit leaves the previous version's
-// lines as they were. Integration: the real routers against MySQL.
+// #2657 stage 3 (option A), #3750 — an Individual Product of a Membership Plan is stored as one
+// line per covered member, each at the Plan's configured quantity, with its own Direct Discount.
+// Editing one member's line never touches another member's, an Individual Product is held by
+// every covered member or removed from the plan as a whole, a Mandatory one stays, a Shared
+// Product stays one line at its configured quantity, and an Active plan's edit leaves the previous
+// version's lines as they were. Integration: the real routers against MySQL.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
@@ -96,9 +96,12 @@ describe('Individual plan lines per member (#2657 stage 3)', () => {
   it('stores each member\'s line with its own Direct Discount, and one member\'s edit leaves the other alone', async () => {
     const { umId, owner, partner } = await duoDraft();
     const before = await lines(umId);
-    // Not split yet: one line per Product, its units spread over the two members.
-    expect(shape(before, lockerId)).toEqual([{ member: null, quantity: 2, discount: null }]);
-    expect(before.find((l) => l.product_id === lockerId).unit_assignees.map((m: any) => m.member_id)).toEqual([owner, partner]);
+    // #3750: held per member from the Draft on, each covered member at the Plan's quantity (2).
+    expect(shape(before, lockerId)).toEqual([
+      { member: owner, quantity: 2, discount: null }, { member: partner, quantity: 2, discount: null },
+    ].sort((a, b) => a.member - b.member));
+    expect(shape(before, towelId).map((l) => l.quantity)).toEqual([2, 2]);
+    expect(shape(before, boxId)).toEqual([{ member: null, quantity: 1, discount: null }]);
 
     const res = await put(umId, [
       { product_id: lockerId, assigned_member_id: owner, quantity: 1, direct_discount_percent: 50 },
@@ -130,20 +133,29 @@ describe('Individual plan lines per member (#2657 stage 3)', () => {
       .toEqual(owner < partner ? [50, 10] : [10, 50]);
   });
 
-  it('removes one member\'s Optional line only, and refuses removing a member\'s Mandatory line', async () => {
+  it('removes an Optional Individual line for every member only, and refuses removing a member\'s Mandatory line', async () => {
     const { umId, owner, partner } = await duoDraft();
-    const res = await put(umId, [
+    // #3750: an Individual Product is granted to every covered member, so one member's line alone
+    // cannot leave the plan.
+    const partial = await put(umId, [
       { product_id: lockerId, assigned_member_id: owner, quantity: 1 },
       { product_id: lockerId, assigned_member_id: partner, quantity: 1 },
       { product_id: towelId, assigned_member_id: owner, quantity: 1 },
       { product_id: boxId, quantity: 1 },
     ]);
+    expect(partial.status).toBe(409);
+    expect(partial.body.error).toBe('individual_line_per_member');
+    expect(shape(await lines(umId), towelId)).toHaveLength(2);
+    const res = await put(umId, [
+      { product_id: lockerId, assigned_member_id: owner, quantity: 1 },
+      { product_id: lockerId, assigned_member_id: partner, quantity: 1 },
+      { product_id: boxId, quantity: 1 },
+    ]);
     expect(res.status).toBe(200);
-    expect(shape(await lines(umId), towelId)).toEqual([{ member: owner, quantity: 1, discount: null }]);
+    expect(shape(await lines(umId), towelId)).toEqual([]);
 
     const refused = await put(umId, [
       { product_id: lockerId, assigned_member_id: owner, quantity: 1 },
-      { product_id: towelId, assigned_member_id: owner, quantity: 1 },
       { product_id: boxId, quantity: 1 },
     ]);
     expect(refused.status).toBe(409);
@@ -154,7 +166,6 @@ describe('Individual plan lines per member (#2657 stage 3)', () => {
     expect((await put(umId, [
       { product_id: lockerId, assigned_member_id: owner, quantity: 1 },
       { product_id: lockerId, assigned_member_id: partner, quantity: 1 },
-      { product_id: towelId, assigned_member_id: owner, quantity: 1 },
     ])).status).toBe(200);
     expect(shape(await lines(umId), boxId)).toEqual([]);
   });
@@ -165,27 +176,28 @@ describe('Individual plan lines per member (#2657 stage 3)', () => {
     const base = [
       { product_id: lockerId, assigned_member_id: owner, quantity: 1 },
       { product_id: lockerId, assigned_member_id: partner, quantity: 1 },
-      { product_id: towelId, quantity: 2 },
+      { product_id: towelId, assigned_member_id: owner, quantity: 2 },
+      { product_id: towelId, assigned_member_id: partner, quantity: 2 },
     ];
     expect((await put(umId, [...base, { product_id: boxId, assigned_member_id: owner, quantity: 1 }])).status).toBe(400);
     expect((await put(umId, [...base, base[0], { product_id: boxId, quantity: 1 }])).status).toBe(400);
     expect((await put(umId, [...base, { product_id: towelId, assigned_member_id: stranger, quantity: 1 }, { product_id: boxId, quantity: 1 }])).status).toBe(400);
     expect((await put(umId, [...base, { product_id: boxId, quantity: 1 }])).status).toBe(200);
     // The locker is now held per member, so an item naming no member is ambiguous.
-    expect((await put(umId, [{ product_id: lockerId, quantity: 2 }, { product_id: towelId, quantity: 2 }])).status).toBe(400);
+    expect((await put(umId, [{ product_id: lockerId, quantity: 2 }, ...base.slice(2)])).status).toBe(400);
   });
 
-  it('splits every Individual line when the plan is committed, keeping the units and the Shared line', async () => {
+  it('commits the configured quantity for every covered member, Mandatory or Optional, and the Shared line once', async () => {
     const { umId, owner, partner } = await duoDraft();
     await activateAssignment(gymId, umId);
     const after = await lines(umId);
     const both = [owner, partner].sort((a, b) => a - b);
-    expect(shape(after, lockerId).map((l) => [l.member, l.quantity])).toEqual(both.map((m) => [m, 1]));
-    expect(shape(after, towelId).map((l) => [l.member, l.quantity])).toEqual(both.map((m) => [m, 1]));
+    expect(shape(after, lockerId).map((l) => [l.member, l.quantity])).toEqual(both.map((m) => [m, 2]));
+    expect(shape(after, towelId).map((l) => [l.member, l.quantity])).toEqual(both.map((m) => [m, 2]));
     expect(shape(after, boxId)).toEqual([{ member: null, quantity: 1, discount: null }]);
   });
 
-  it('removes one member\'s Optional line of an Active plan through a new version, leaving the previous one as it was', async () => {
+  it('removes an Optional Individual line of an Active plan through a new version, leaving the previous one as it was', async () => {
     const { umId, owner, partner } = await duoDraft();
     await activateAssignment(gymId, umId);
     const { rows: [prev] } = await db.query<{ plan_snapshot_id: number }>(
@@ -194,7 +206,6 @@ describe('Individual plan lines per member (#2657 stage 3)', () => {
     const res = await put(umId, [
       { product_id: lockerId, assigned_member_id: owner, quantity: 1 },
       { product_id: lockerId, assigned_member_id: partner, quantity: 1 },
-      { product_id: towelId, assigned_member_id: partner, quantity: 1 },
       { product_id: boxId, quantity: 1 },
     ]);
     expect(res.status).toBe(200);
@@ -209,7 +220,7 @@ describe('Individual plan lines per member (#2657 stage 3)', () => {
     const { rows: newTowels } = await db.query<{ assigned_member_id: number }>(
       'SELECT assigned_member_id FROM plan_periodical_snapshots WHERE plan_snapshot_id = ? AND product_id = ?',
       [cur.plan_snapshot_id, towelId]);
-    expect(newTowels.map((r) => Number(r.assigned_member_id))).toEqual([partner]);
+    expect(newTowels).toEqual([]);
   });
 
   it('gives a catalogue-mandatory Individual Product one line per covered member (#1187)', async () => {

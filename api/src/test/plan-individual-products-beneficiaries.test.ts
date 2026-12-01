@@ -124,11 +124,10 @@ describe('Individual included Products follow the plan\'s members (#3682)', () =
     expect(options.status).toBe(200);
     expect(options.body.eligible.map((m: any) => m.member_id).sort()).toEqual([test1, test2].sort());
 
-    const put = (assignees: number[]) => as(request.put(`/user-memberships/${umId}/benefit-assignees`))
-      .send({ section: 'oneoff', product_id: towelId, assignees });
-    expect((await put([owner])).status).toBe(400);
-    expect((await put([test2])).status).toBe(200);
-    expect(await unitsOf(umId, 'oneoff', towelId)).toEqual([test2]);
+    // #3750: an ordinary Individual Product is its quantity (1) for every covered member, never the owner.
+    expect(await unitsOf(umId, 'oneoff', towelId)).toEqual([test1, test2].sort((a, b) => a - b));
+    expect(await unitsOf(umId, 'session', ptId)).toEqual([test1, test2].sort((a, b) => a - b));
+    expect(await unitsOf(umId, 'oneoff', boxId)).toBeNull();
   });
 
   it('moves the Draft\'s Individual lines when the selected member changes', async () => {

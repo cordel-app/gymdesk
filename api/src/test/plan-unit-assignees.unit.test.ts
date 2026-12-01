@@ -46,13 +46,11 @@ describe('#3682 — Individual units go only to the plan\'s members', () => {
     expect(planUnitRecipients([], 1)).toEqual([1]);
   });
 
-  it('moves a stray member line to a covered member with no line, else merges into the first', async () => {
-    const { reassignStrayLines } = await import('../domain/planLineAllocation');
-    expect(reassignStrayLines([{ lineId: 10, memberId: 1 }], [7])).toEqual([{ lineId: 10, memberId: 7, merge: false }]);
-    expect(reassignStrayLines([{ lineId: 10, memberId: 1 }, { lineId: 11, memberId: 7 }], [7, 8]))
-      .toEqual([{ lineId: 10, memberId: 8, merge: false }]);
-    expect(reassignStrayLines([{ lineId: 10, memberId: 1 }, { lineId: 11, memberId: 7 }], [7]))
-      .toEqual([{ lineId: 10, memberId: 7, merge: true }]);
-    expect(reassignStrayLines([{ lineId: 11, memberId: 7 }], [7])).toEqual([]);
+  it('#3750: a Shared line keeps its quantity (1 for One per Member), an Individual one holds it per member', async () => {
+    const { unsplitLineQuantity, perMemberLineQuantity } = await import('../domain/planBenefitOnePerMember');
+    expect(unsplitLineQuantity({ catalogue_mandatory: 1, one_per_member: 0, sharing_type: 'shared' })).toBeNull();
+    expect(unsplitLineQuantity({ catalogue_mandatory: 0, one_per_member: 1, sharing_type: 'shared' })).toBe(1);
+    expect(perMemberLineQuantity({ one_per_member: 0 }, 3)).toBe(3);
+    expect(perMemberLineQuantity({ one_per_member: 1 }, 3)).toBe(1);
   });
 });

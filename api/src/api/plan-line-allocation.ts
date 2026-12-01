@@ -1,17 +1,18 @@
 // #2657 stage 3 (option A) — the SQL half of `domain/planLineAllocation.ts`: an Individual
 // Product line of a Membership Plan is stored once per member.
 //
-// `splitPlanLines()` is the one writer that splits a line; `syncPlanLineAllocations()` keeps the
-// catalogue-mandatory lines in step with the plan's beneficiaries (#1187) on every Draft write
-// (`touch()` in `product-set-draft.ts`) and when an assignment's Draft is created, and splits every
-// line when a Draft is committed. Both act on the plan snapshots the set owns: a snapshot another
+// `syncPlanLineAllocations()` holds a Draft's Individual lines one per covered member at the
+// configured quantity each, and its Shared lines once (#3750), on every Draft write (`touch()` in
+// `product-set-draft.ts`), when an assignment's Draft is created and when it is committed;
+// `splitPlanLines()` is the legacy split of a line under the per-unit distribution (#2657), kept for
+// a line committed before stage 3 (`plan-line-split-committed.ts`). Both act on the plan snapshots the set owns: a snapshot another
 // Product Set links is immutable to this one (#2125 M4b-1), and a writer that edits it owns it first.
 
 import type { Tx } from '../infra/db';
 import type { ProductBenefitCategory } from '../domain/productClassification';
 import { effectiveUnitAssignees } from '../domain/planUnitAssignees';
-import { groupUnitAssignees, reassignStrayLines, reconcileMandatoryMembers, type MemberAllocation } from '../domain/planLineAllocation';
-import { isOnePerMemberFlag, isOneUnitPerMemberLine, unsplitLineQuantity } from '../domain/planBenefitOnePerMember';
+import { groupUnitAssignees, reconcileMandatoryMembers, type MemberAllocation } from '../domain/planLineAllocation';
+import { isOnePerMemberFlag, perMemberLineQuantity, unsplitLineQuantity } from '../domain/planBenefitOnePerMember';
 import { memberHoldsProduct } from './one-per-member';
 import { PLAN_LINE_CATEGORIES, PLAN_LINE_TABLE, planSnapshotSharedSql } from './plan-snapshot-lines';
 import { loadPlanAssigneeContext, type PlanAssigneeContext } from './plan-unit-assignees';
@@ -114,22 +115,27 @@ export function memberGroupsOf(
 }
 
 /**
- * Keeps a set's own plan snapshots in step: the catalogue-mandatory lines follow the beneficiaries
- * (#1187), and so do the One per Member lines (#3629 stage 2, except a Shared one, which holds 1)
- * — a Shared line and a line not split yet hold `max(1, beneficiaries)` units, an Individual
- * Product already held per member is one unit per beneficiary (the owner when nobody is covered) —
- * and, with `split`, every unsplit Individual line is first split per member.
+ * Keeps a set's own plan snapshots in step with #3750's allocation rule, decided by the Product's
+ * Sharing Type alone (never by a Mandatory flag, catalogue or plan):
  *
- * A Draft's lines are split when they are committed (`split: true`, at Save & Pay and at activation)
- * or when a write addresses one member's line (`writeBenefitSection()`): until then an unsplit line
- * keeps following the default distribution, so covering a member after the plan was assigned still
- * gives them their unit.
+ * - a **Shared** (Family) line is one line for the whole plan at its configured quantity (a Shared
+ *   One per Member line holds 1) and is never multiplied by the members it covers;
+ * - an **Individual** line is one line per covered member (the owner when nobody is covered), each
+ *   holding the configured quantity — 3 is 3 units per member — and 1 for a One per Member Product.
+ *   A line still carrying no member is split at once (`splitPerMember()`), a covered member with no
+ *   line of the Product gets one (agreed on the first line's frozen facts and quantity), and a line
+ *   of a member the plan no longer covers is removed.
+ *
+ * Runs on every Draft write (`touch()` in `product-set-draft.ts`), when an assignment's Draft is
+ * created and when a Draft is committed, on the plan snapshots the set owns only: a snapshot
+ * another Product Set links is immutable to this one (#2125 M4b-1), so a committed plan is frozen.
+ * `split` is kept for its callers; every sync splits now.
  */
 export async function syncPlanLineAllocations(
-  tx: Tx, gymId: string, productSetId: number, opts: { split?: boolean } = {},
+  tx: Tx, gymId: string, productSetId: number, _opts: { split?: boolean } = {},
 ): Promise<void> {
-  const { rows: snaps } = await tx.query<{ id: number; n: number }>(
-    `SELECT s.id, (SELECT COUNT(*) FROM plan_snapshot_beneficiaries b WHERE b.plan_snapshot_id = s.id AND b.gym_id = s.gym_id) AS n
+  const { rows: snaps } = await tx.query<{ id: number }>(
+    `SELECT s.id
        FROM product_set_plan_snapshots psj JOIN plan_snapshots s ON s.id = psj.plan_snapshot_id
       WHERE psj.product_set_id = ? AND s.gym_id = ? AND psj.entitlement_only = 0
         AND NOT ${planSnapshotSharedSql('s.id', 'psj.product_set_id')}`,
@@ -141,70 +147,74 @@ export async function syncPlanLineAllocations(
     const target = ctx.beneficiaryIds.length > 0 ? ctx.beneficiaryIds : [ctx.ownerId];
     for (const category of PLAN_LINE_CATEGORIES) {
       const table = PLAN_LINE_TABLE[category];
-      // An unsplit catalogue-mandatory or Individual One per Member line holds one unit per
-      // beneficiary before it is split; a Shared One per Member line holds 1 (#3629 stage 2).
       for (const line of await loadLines(tx, gymId, snapshotId, category)) {
         if (line.assigned_member_id != null) continue;
-        const want = unsplitLineQuantity(line, Number(snap.n ?? 0));
-        if (want != null && want !== line.quantity) {
-          await tx.query(`UPDATE ${table} SET quantity = ? WHERE id = ?`, [want, line.id]);
+        if (line.sharing_type === 'shared') {
+          const want = unsplitLineQuantity(line);
+          if (want != null && want !== line.quantity) {
+            await tx.query(`UPDATE ${table} SET quantity = ? WHERE id = ?`, [want, line.id]);
+          }
         }
       }
-      if (opts.split) {
-        await splitPlanLines(tx, gymId, snapshotId, category, ctx);
-      } else {
-        // #3629 stage 3: an Individual One per Member line is held per member from the start, so
-        // each member's unit can be priced on its own (already owned → 0) before the commit.
-        const onePerMember = new Set((await loadLines(tx, gymId, snapshotId, category))
-          .filter((l) => l.assigned_member_id == null && l.sharing_type !== 'shared' && isOnePerMemberFlag(l.one_per_member))
-          .map((l) => l.product_id));
-        if (onePerMember.size > 0) await splitPlanLines(tx, gymId, snapshotId, category, ctx, onePerMember);
-      }
+      await splitPerMember(tx, gymId, snapshotId, category, target);
 
       const lines = await loadLines(tx, gymId, snapshotId, category);
-      // A catalogue-mandatory (#1187) or One per Member (#3629) Product held per member is one
-      // line of one unit per beneficiary.
-      const mandatory = new Set(lines
-        .filter((l) => isOneUnitPerMemberLine(l) && l.assigned_member_id != null)
+      const individual = new Set(lines
+        .filter((l) => l.assigned_member_id != null && l.sharing_type !== 'shared')
         .map((l) => l.product_id));
-      for (const productId of mandatory) {
+      for (const productId of individual) {
         const split = lines.filter((l) => l.product_id === productId && l.assigned_member_id != null);
         const { remove, add } = reconcileMandatoryMembers(split.map((l) => l.assigned_member_id as number), target);
-        for (const memberId of add) await insertSiblingLine(tx, category, split[0].id, memberId, 1);
+        const kept = split.find((l) => !remove.includes(l.assigned_member_id as number)) ?? split[0];
+        const quantity = perMemberLineQuantity(kept, kept.quantity);
+        for (const memberId of add) await insertSiblingLine(tx, category, kept.id, memberId, quantity);
         for (const memberId of remove) {
           const line = split.find((l) => l.assigned_member_id === memberId);
           if (line) await tx.query(`DELETE FROM ${table} WHERE id = ?`, [line.id]);
         }
-        await tx.query(
-          `UPDATE ${table} SET quantity = 1
-            WHERE plan_snapshot_id = ? AND gym_id = ? AND product_id = ? AND assigned_member_id IS NOT NULL AND quantity <> 1`,
-          [snapshotId, gymId, productId]);
-      }
-      // #3682: any other Individual Product held per member follows the plan's beneficiaries too,
-      // so a line split onto a member the plan no longer covers (the owner, before the Draft's
-      // beneficiaries were chosen) moves to a covered member rather than staying with them.
-      const afterMandatory = await loadLines(tx, gymId, snapshotId, category);
-      const perMember = new Set(afterMandatory
-        .filter((l) => l.assigned_member_id != null && l.sharing_type !== 'shared' && !isOneUnitPerMemberLine(l))
-        .map((l) => l.product_id));
-      for (const productId of perMember) {
-        const split = afterMandatory.filter((l) => l.product_id === productId && l.assigned_member_id != null);
-        const moves = reassignStrayLines(
-          split.map((l) => ({ lineId: l.id, memberId: l.assigned_member_id as number })), target);
-        for (const move of moves) {
-          const line = split.find((l) => l.id === move.lineId) as LineRow;
-          const into = move.merge ? split.find((l) => l.assigned_member_id === move.memberId) : undefined;
-          if (into) {
-            await tx.query(`UPDATE ${table} SET quantity = quantity + ? WHERE id = ?`, [line.quantity, into.id]);
-            await tx.query(`DELETE FROM ${table} WHERE id = ?`, [line.id]);
-          } else {
-            await tx.query(`UPDATE ${table} SET assigned_member_id = ?, unit_assignees = NULL WHERE id = ?`,
-              [move.memberId, line.id]);
-          }
+        if (isOnePerMemberFlag(kept.one_per_member)) {
+          await tx.query(
+            `UPDATE ${table} SET quantity = 1
+              WHERE plan_snapshot_id = ? AND gym_id = ? AND product_id = ? AND assigned_member_id IS NOT NULL AND quantity <> 1`,
+            [snapshotId, gymId, productId]);
         }
       }
       await markAlreadyOwnedLines(tx, gymId, snapshotId, category);
     }
+  }
+}
+
+/**
+ * #3750 — splits every Individual line of one plan snapshot that carries no member into one line per
+ * covered member (`target`), each at the line's per-member quantity (`perMemberLineQuantity()`). The
+ * first member without a line of the Product keeps the original line's id; a member who already holds
+ * a line of the Product keeps theirs as it is.
+ */
+async function splitPerMember(
+  tx: Tx, gymId: string, snapshotId: number, category: ProductBenefitCategory, target: readonly number[],
+): Promise<void> {
+  const table = PLAN_LINE_TABLE[category];
+  const lines = await loadLines(tx, gymId, snapshotId, category);
+  for (const line of lines) {
+    if (line.assigned_member_id != null || line.sharing_type === 'shared') continue;
+    const holders = new Set(lines
+      .filter((l) => l.product_id === line.product_id && l.assigned_member_id != null)
+      .map((l) => l.assigned_member_id as number));
+    const quantity = perMemberLineQuantity(line, line.quantity);
+    let reused = false;
+    for (const memberId of target) {
+      if (holders.has(memberId)) continue;
+      if (!reused) {
+        await tx.query(
+          `UPDATE ${table} SET assigned_member_id = ?, quantity = ?, unit_assignees = NULL WHERE id = ?`,
+          [memberId, quantity, line.id]);
+        reused = true;
+      } else {
+        await insertSiblingLine(tx, category, line.id, memberId, quantity);
+      }
+      holders.add(memberId);
+    }
+    if (!reused) await tx.query(`DELETE FROM ${table} WHERE id = ?`, [line.id]);
   }
 }
 
