@@ -13,6 +13,13 @@
 // Payment amount large at the top right (`0 €` when nothing is due), the
 // Initial Payment's lines listed first, then the method, the contracted /
 // cancelled products and the forecast, which never feeds the amount.
+//
+// #3733 — the one payment-confirmation modal of every Admin checkout. A Draft Product Set is read
+// from `GET /product-sets/:id/review` and paid through `POST /product-sets/:id/pay`; a standalone
+// cart of one-time Products (no Draft carries it) is read from `GET /members/:id/product-purchases/
+// cart-summary` — the same Initial Payment, methods and reasons — and paid through `POST …/checkout`
+// with the method chosen. The only difference is the recurring forecast, drawn only while there is
+// a recurring charge to show (`recurringForecastShown()`).
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -23,13 +30,15 @@ import type { BillingEventSimulationData } from '@/components/BillingEventSimula
 import { ProductSetForecast } from './MemberProductSet';
 import { InitialPaymentSection } from './CheckoutSummarySections';
 import type { InitialPaymentLike, SubmittedCart } from './productsWorkflowView';
-import { chosenPaymentMethod, paymentActions } from '@/lib/paymentConfirmation';
+import { cartCheckoutCommitted, chosenPaymentMethod, paymentActions, recurringForecastShown } from '@/lib/paymentConfirmation';
 import { changeMessage, confirmAction, splitChanges, type ChangeLike, type ReviewLike } from './recurringProductsView';
 
 interface Review extends ReviewLike {
-  product_set_id: number;
-  status: string;
-  has_previous: boolean;
+  product_set_id?: number;
+  status?: string;
+  has_previous?: boolean;
+  /** #3733: a standalone cart's Summary names the purchases its checkout pays. */
+  purchase_ids?: number[];
   changes: ChangeLike[];
   /** #3007 — plans marked to be cancelled in this Draft; they end at Save & Pay and cost nothing. */
   plans_to_cancel?: Array<{ user_membership_id: number; plan_name: string | null }>;
@@ -41,7 +50,7 @@ interface Review extends ReviewLike {
   lines_to_cancel_immediately?: Array<{ line_id: number; product_name: string | null }>;
   /** #3358 stage 3 — Centers a member loses once the whole Draft commits (another plan's are excluded). */
   center_access_warnings?: Array<{ member_id: number; member_name: string | null; centers: Array<{ id: number; name: string }> }>;
-  immediate_lines: Array<{
+  immediate_lines?: Array<{
     item_name: string | null; quantity: number; amount: number;
     regular_unit_price?: number | null; promotion_name?: string | null;
     tax_rate_percent?: number | null; amount_excl_tax?: number | null;
@@ -59,9 +68,12 @@ interface Review extends ReviewLike {
 const money = (n: number, currency = 'EUR') => (currency === 'EUR' ? `${n.toFixed(2)}€` : `${n.toFixed(2)} ${currency}`);
 
 export function ReviewChangesModal({
-  productSetId, open, onClose, onCommitted,
+  productSetId, standaloneCartMemberId, open, onClose, onCommitted,
 }: {
-  productSetId: number;
+  /** The Draft (or Pending Payment) Product Set being paid… */
+  productSetId?: number;
+  /** …or, #3733, the member whose standalone cart of one-time Products is paid. */
+  standaloneCartMemberId?: number;
   open: boolean;
   onClose: () => void;
   /** The version was activated or saved for payment: re-read the section. `checkoutUrl` is set while a payment is awaited. */
@@ -76,6 +88,10 @@ export function ReviewChangesModal({
   const [error, setError] = useState<string | null>(null);
   const [method, setMethod] = useState<string>('');
   const [notice, setNotice] = useState<string | null>(null);
+  const standalone = productSetId == null && standaloneCartMemberId != null;
+  const reviewPath = standalone
+    ? `/members/${standaloneCartMemberId}/product-purchases/cart-summary`
+    : `/product-sets/${productSetId}/review`;
   // A second click while the first is in flight must not reach the server.
   const inFlight = useRef(false);
 
@@ -84,6 +100,7 @@ export function ReviewChangesModal({
     if (code === 'draft_expired') return t('review_error_expired');
     if (code === 'monei_token_missing') return t('pay_monei_no_token');
     if (code === 'edit_locked') return t('review_error_locked');
+    if (code === 'cart_changed') return t('review_error_changed');
     return apiErrorMessage(err) ?? t('review_error_generic');
   }
 
@@ -92,15 +109,18 @@ export function ReviewChangesModal({
     let cancelled = false;
     setReview(null); setForecast(null); setError(null); setNotice(null); setMethod(''); setLoading(true);
     Promise.all([
-      apiFetch<Review>(`/product-sets/${productSetId}/review`),
-      apiFetch<BillingEventSimulationData>(`/product-sets/${productSetId}/billing-event-simulation`).catch(() => null),
+      apiFetch<Review>(reviewPath),
+      // A standalone cart has no recurring charge, so no forecast to read.
+      standalone
+        ? Promise.resolve(null)
+        : apiFetch<BillingEventSimulationData>(`/product-sets/${productSetId}/billing-event-simulation`).catch(() => null),
     ])
       .then(([r, f]) => { if (!cancelled) { setReview(r); setForecast(f); } })
       .catch((err) => { if (!cancelled) setError(describe(err)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, productSetId]);
+  }, [open, productSetId, standaloneCartMemberId]);
 
   const action = confirmAction(review);
   const owes = action?.key === 'review_confirm_pay';
@@ -121,13 +141,27 @@ export function ReviewChangesModal({
     setError(null);
     try {
       // Revalidate and recalculate at the moment of confirmation.
-      const fresh = await apiFetch<Review>(`/product-sets/${productSetId}/review`);
+      const fresh = await apiFetch<Review>(reviewPath);
       setReview(fresh);
       const next = confirmAction(fresh);
       if (!next) { setError(t('review_error_amount')); return; }
       if (next.amount !== (confirmAction(review)?.amount ?? null)) {
         // The amount moved since it was shown: the user confirms the new one.
         setError(t('review_error_changed'));
+        return;
+      }
+      if (standalone) {
+        // #3733 — the standalone cart: the purchases the Summary lists, paid with the method chosen.
+        if (next.key !== 'review_confirm_pay') { setError(t('review_error_amount')); return; }
+        if (!chosen) { setError(t('pay_error_method_required')); return; }
+        const res = await apiFetch<{ checkoutUrl?: string | null; outcome?: string }>(
+          `/members/${standaloneCartMemberId}/product-purchases/checkout`,
+          { method: 'POST', body: JSON.stringify({ purchase_ids: fresh.purchase_ids ?? [], method: chosen.code }) },
+        );
+        const done = cartCheckoutCommitted(res);
+        if (done.outcome === 'failed') setError(t('pay_outcome_failed'));
+        else if (done.outcome === 'pending' || done.outcome === 'unknown') setNotice(t(done.outcome === 'pending' ? 'pay_outcome_pending' : 'pay_outcome_unknown'));
+        onCommitted(done);
         return;
       }
       try {
@@ -274,9 +308,13 @@ export function ReviewChangesModal({
             );
           })()}
 
-          <div style={cardSectionLabelStyle}>{t('review_future')}</div>
-          <p style={cardHintStyle}>{t('review_future_hint')}</p>
-          <ProductSetForecast forecast={forecast} loading={false} error={forecast == null} hideDetails />
+          {recurringForecastShown({ standaloneCart: standalone, forecast }) && (
+            <div data-review-forecast>
+              <div style={cardSectionLabelStyle}>{t('review_future')}</div>
+              <p style={cardHintStyle}>{t('review_future_hint')}</p>
+              <ProductSetForecast forecast={forecast} loading={false} error={forecast == null} hideDetails />
+            </div>
+          )}
         </div>
       )}
     </PaymentModal>

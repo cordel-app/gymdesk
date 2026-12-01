@@ -34,7 +34,7 @@
  * cart): a cart is paid at the price it shows, exactly as a cart Product Set's linked purchases are.
  */
 import { amountChangedBody, isStaleAmount } from '../domain/expectedCheckoutAmount';
-import { checkoutNameStillHolds, nameCheckoutFromContents, planCheckoutPurchase, splitOffCheckout, stampEventPurchase } from './purchases';
+import { checkoutNameStillHolds, nameCheckoutFromContents, paymentDescriptionForEvent, planCheckoutPurchase, splitOffCheckout, stampEventPurchase } from './purchases';
 import crypto from 'crypto';
 import { db, type Tx } from '../infra/db';
 import { getPaymentProvider } from '../payments';
@@ -56,6 +56,11 @@ import { purchaseSnapshotParams, purchaseSnapshotsSql } from './purchase-snapsho
 import { cartPurchaseEventNameFor } from './billing-event-name';
 import { writeLines } from './product-set-checkout';
 import { recordBillingEventCreatedAudit } from './billing-event-audit';
+import { payFlowFor, type PayFlow } from '../domain/productSetPayment';
+import type { ManualPaymentMethod } from '../domain/paymentAttemptMethod';
+import { classifyProviderStatus, normaliseProviderStatus } from '../domain/providerPaymentStatus';
+import { completeProductPurchase, cancelProductPurchase } from './me-products';
+import { ensurePaidEventDocumentsLater } from './paid-event-documents';
 
 type Conn = Pick<Tx, 'query'>;
 
@@ -189,9 +194,16 @@ export function selectCartPurchases(
 export interface CartCheckoutResult {
   purchaseIds: number[];
   billingEventId: number;
-  checkoutUrl: string;
+  /** The hosted page's link, for the Members App flow; `null` for a method staff settled here. */
+  checkoutUrl: string | null;
   amount: number;
   currency: string;
+  /**
+   * #3733 — what the payment came to: `awaiting` (a Members App checkout to complete), `paid`
+   * (cash / card terminal, or a stored Monei token the provider settled), `failed`, or `pending` /
+   * `unknown` (a token charge whose outcome the provider has not given yet).
+   */
+  outcome: 'awaiting' | 'paid' | 'failed' | 'pending' | 'unknown';
 }
 
 /**
@@ -209,8 +221,23 @@ export async function startCartCheckout(input: {
   requestLocale?: string;
   /** #3312 stage 2: the total the member was shown; compared, never charged. */
   expectedAmount?: number | null;
+  /**
+   * #3733 — the payment method staff chose in the shared payment modal (a `base_payment_methods`
+   * code, `payFlowFor()` decides what it does). Absent is the Members App hosted checkout, the only
+   * flow this route had before (and still the Members App's own `POST /me/cart/checkout`).
+   */
+  method?: string | null;
 }): Promise<CartCheckoutResult> {
   const { gymId, memberId } = input;
+  const chosen: { flow: PayFlow; attemptMethod?: ManualPaymentMethod } | null =
+    input.method == null ? { flow: 'members_app' } : payFlowFor(input.method);
+  if (!chosen) throw new CartCheckoutRefused(400, 'unsupported_payment_method', 'This payment method cannot be processed');
+  if (input.method != null) {
+    const { rows: cat } = await db.query<{ id: number }>(
+      "SELECT id FROM base_payment_methods WHERE code = ? AND status = 'active' AND deleted_at IS NULL", [input.method]);
+    if (!cat[0]) throw new CartCheckoutRefused(409, 'payment_method_inactive', 'This payment method is not active');
+  }
+  const flow = chosen.flow;
   const selected = selectCartPurchases(await loadCartPurchases(db, gymId, memberId), input.purchaseIds ?? null);
   if (!selected.ok) throw new CartCheckoutRefused(selected.status, selected.code, selected.message);
   const purchases = selected.purchases;
@@ -232,25 +259,38 @@ export async function startCartCheckout(input: {
   }
 
   const orderId = crypto.randomUUID();
-  const pageToken = crypto.randomUUID();
-  const pageTokenExpires = new Date(Date.now() + 10 * 60 * 1000);
+  const pageToken = flow === 'members_app' ? crypto.randomUUID() : null;
+  const pageTokenExpires = flow === 'members_app' ? new Date(Date.now() + 10 * 60 * 1000) : null;
   // #3288: the payment's description is the canonical name of the purchase it charges.
   const checkoutPlan = await planCheckoutPurchase(db, gymId, purchases.map((p) => p.id));
-  const result = await getPaymentProvider().createPaymentRequest({
-    orderId,
-    amount: toMinorUnits(amount),
-    currency,
-    description: checkoutPlan.name,
-    memberEmail: input.memberEmail,
-    okUrl: withPurposeParam(process.env.PAYMENT_OK_URL ?? '', 'product_purchase'),
-    koUrl: withPurposeParam(process.env.PAYMENT_KO_URL ?? '', 'product_purchase'),
-    notificationUrl: process.env.PAYMENT_NOTIFICATION_URL ?? '',
-  });
   // #2123: the Family Owner pays (no card is stored from a one-time purchase).
   const payer = await resolvePayerFor(db, gymId, memberId);
+  // #3733 — a stored Monei token is the payer's (#2123: never looked up by the beneficiary).
+  let token: { payment_token: string; sequence_id: string; provider: string | null } | null = null;
+  if (flow === 'monei') {
+    const { rows: pm } = await db.query<any>(
+      `SELECT payment_token, sequence_id, provider FROM payment_methods
+        WHERE gym_id = ? AND member_id = ? AND payment_token IS NOT NULL AND sequence_id IS NOT NULL
+        ORDER BY COALESCE(updated_at, created_at) DESC, id DESC LIMIT 1`, [gymId, payer.payerMemberId ?? memberId]);
+    if (!pm[0]) throw new CartCheckoutRefused(409, 'monei_token_missing', 'This member does not have a Monei payment token.');
+    token = pm[0];
+  }
+  // Only the Members App flow opens a hosted page; the others call no provider before the rows exist.
+  const result = flow === 'members_app'
+    ? await getPaymentProvider().createPaymentRequest({
+      orderId,
+      amount: toMinorUnits(amount),
+      currency,
+      description: checkoutPlan.name,
+      memberEmail: input.memberEmail,
+      okUrl: withPurposeParam(process.env.PAYMENT_OK_URL ?? '', 'product_purchase'),
+      koUrl: withPurposeParam(process.env.PAYMENT_KO_URL ?? '', 'product_purchase'),
+      notificationUrl: process.env.PAYMENT_NOTIFICATION_URL ?? '',
+    })
+    : null;
 
   try {
-    const billingEventId = await db.transaction(async (tx) => {
+    const written = await db.transaction(async (tx) => {
       for (const p of purchases) {
         if (!(await lockPurchase(tx, gymId, memberId, p.id))) {
           throw new CartCheckoutRefused(409, 'cart_changed', 'The cart changed; read it again');
@@ -268,14 +308,20 @@ export async function startCartCheckout(input: {
       if (!(await checkoutNameStillHolds(tx, gymId, checkoutId, checkoutPlan.name))) {
         throw new CartCheckoutRefused(409, 'cart_changed', 'The cart changed; read it again');
       }
+      // #3733 — the attempt's method: the hosted page and a token charge are the provider's, cash and
+      // a card terminal are staff-confirmed money (completed in this transaction, no provider call).
+      const manual = flow === 'manual';
       const { insertId: paymentRequestId } = await tx.query(
         `INSERT INTO payment_requests
            (gym_id, anchor_plan_snapshot_id, member_id, payer_member_id, amount, currency, charge_type_id,
             status, provider, provider_order, provider_ref, page_token, page_token_expires,
-            consent_given_at, source, created_by)
-         VALUES (?, NULL, ?, ?, ?, ?, ?, 'pending', 'monei', ?, ?, ?, ?, UTC_TIMESTAMP(), ?, ?)`,
+            consent_given_at, source, method, created_by, completed_at)
+         VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${flow === 'members_app' ? 'UTC_TIMESTAMP()' : 'NULL'}, ?, ?, ?,
+                 ${manual ? 'UTC_TIMESTAMP()' : 'NULL'})`,
         [gymId, memberId, payer.payerMemberId, amount.toFixed(2), currency, chargeTypeId,
-          orderId, result.providerOrderId, pageToken, pageTokenExpires, PRODUCT_PURCHASE_SOURCE, input.actorName],
+          manual ? 'completed' : 'pending', token?.provider ?? 'monei',
+          orderId, result?.providerOrderId ?? null, pageToken, pageTokenExpires, PRODUCT_PURCHASE_SOURCE,
+          manual ? chosen.attemptMethod : 'provider', input.actorName],
       );
       const eventName = await cartPurchaseEventNameFor(tx, gymId, names, new Date().toISOString().slice(0, 10));
       const { insertId: eventId } = await tx.query(
@@ -287,7 +333,8 @@ export async function startCartCheckout(input: {
       await recordBillingEventCreatedAudit(tx, gymId, Number(eventId));
       await tx.query('UPDATE payment_requests SET billing_event_id = ? WHERE id = ? AND gym_id = ?',
         [eventId, paymentRequestId, gymId]);
-      await recordPaymentAttempt(tx, paymentRequestId);
+      // A staff token charge is the provider's but not the member's Members App checkout (#2451).
+      await recordPaymentAttempt(tx, paymentRequestId, null, flow === 'monei' ? { methodCode: 'monei' } : undefined);
       await writeLines(tx as Tx, gymId, Number(eventId), purchases.map(purchaseLine));
       // #3251 stage 2: the checkout's Billing Event is its purchase's.
       await stampEventPurchase(tx, gymId, Number(eventId), checkoutId);
@@ -303,20 +350,70 @@ export async function startCartCheckout(input: {
            SELECT ?, s.id FROM ${table} s WHERE s.gym_id = ? AND s.source_id = ?`,
           [eventId, gymId, p.id]);
       }
-      return Number(eventId);
+      // Cash / card terminal: the money is in hand, so the purchases are the member's now (the
+      // webhook's own completion, constrained on `pending_payment`).
+      if (manual) await completeProductPurchase(tx as Tx, gymId, Number(paymentRequestId));
+      return { eventId: Number(eventId), paymentRequestId: Number(paymentRequestId) };
     });
+    const { eventId: billingEventId, paymentRequestId } = written;
+    const base = { purchaseIds: purchases.map((p) => p.id), billingEventId, amount, currency };
 
-    return {
-      purchaseIds: purchases.map((p) => p.id),
-      billingEventId,
-      checkoutUrl: await payerCheckoutUrl({ gymId, memberId, pageToken, requestLocale: input.requestLocale }),
-      amount,
-      currency,
-    };
+    if (flow === 'members_app') {
+      return {
+        ...base,
+        checkoutUrl: await payerCheckoutUrl({ gymId, memberId, pageToken: pageToken!, requestLocale: input.requestLocale }),
+        outcome: 'awaiting',
+      };
+    }
+    if (flow === 'manual') {
+      // #3511: a payment taken at the desk gets its receipt and simplified invoice.
+      ensurePaidEventDocumentsLater(gymId, billingEventId);
+      return { ...base, checkoutUrl: null, outcome: 'paid' };
+    }
+    return { ...base, checkoutUrl: null, outcome: await chargeStoredToken(gymId, paymentRequestId, billingEventId, orderId, amount, currency, token!, input.actorName) };
   } catch (err: any) {
     // The pending key: the member already has one of these Products awaiting payment.
     if (err?.errno === ER_DUP_ENTRY) throw new CartCheckoutRefused(409, 'purchase_pending', 'A Product in the cart is already awaiting payment');
     throw err;
+  }
+}
+
+/**
+ * #3733 — the stored-token charge of a staff cart checkout, after its attempt row exists (#1325
+ * stage 2c: the provider is never called before it). Called outside any transaction. A settled
+ * charge completes the purchases, a rejected one cancels them (the webhook's own two branches); an
+ * in-flight answer or no answer leaves both pending for the webhook, never reported as paid.
+ */
+async function chargeStoredToken(
+  gymId: string, paymentRequestId: number, billingEventId: number, orderId: string, amount: number, currency: string,
+  token: { payment_token: string; sequence_id: string }, actor: string | null,
+): Promise<'paid' | 'failed' | 'pending' | 'unknown'> {
+  try {
+    const result = await getPaymentProvider().executeRecurring({
+      orderId, amount: toMinorUnits(amount), currency,
+      paymentToken: token.payment_token, sequenceId: token.sequence_id,
+      // #3727: the event's name (its purchase's, #3287) is MONEI's description.
+      description: await paymentDescriptionForEvent(db, gymId, billingEventId, 'Product purchase'),
+    });
+    // #3289: only the provider's own status is stored; an answer with none is decided by its flag.
+    const raw = normaliseProviderStatus(result.providerStatus ?? null);
+    const cls = classifyProviderStatus(raw ?? (result.success ? 'SUCCEEDED' : 'FAILED'));
+    const internal = result.success === true && cls === 'settled' ? 'completed' : cls === 'in_flight' ? 'pending' : 'failed';
+    await db.transaction(async (tx) => {
+      await tx.query(
+        `UPDATE payment_requests SET status = ?, provider_ref = ?, provider_status = ?, failure_code = ?, failure_message = ?,
+                completed_at = ${internal === 'completed' ? 'UTC_TIMESTAMP()' : 'NULL'}, modified_at = UTC_TIMESTAMP(), modified_by = ?
+          WHERE id = ? AND gym_id = ? AND status = 'pending'`,
+        [internal, result.providerRef ?? null, raw, result.errorCode ?? null, result.errorMessage?.slice(0, 500) ?? null,
+          actor, paymentRequestId, gymId]);
+      if (internal === 'completed') await completeProductPurchase(tx as Tx, gymId, paymentRequestId);
+      if (internal === 'failed') await cancelProductPurchase(tx, gymId, paymentRequestId);
+    });
+    if (internal === 'completed') ensurePaidEventDocumentsLater(gymId, billingEventId);
+    return internal === 'completed' ? 'paid' : internal === 'pending' ? 'pending' : 'failed';
+  } catch {
+    // Threw or never answered: the attempt keeps no provider status — an unknown outcome.
+    return 'unknown';
   }
 }
 

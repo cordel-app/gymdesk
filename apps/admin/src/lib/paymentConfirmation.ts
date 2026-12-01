@@ -1,6 +1,6 @@
 /**
- * #3313 — the payment-method step of an Admin checkout, decided once for both confirmation modals
- * (a Draft's Review modal and the standalone cart's payment modal).
+ * #3313 — the payment-method step of an Admin checkout, decided once. Since #3733 every Admin
+ * checkout (a Draft's Save & Pay and a standalone cart's alike) is the one `ReviewChangesModal`.
  *
  * Choosing a method is page state and nothing else: it starts no payment and writes no Billing
  * Event. It only decides whether **Pay** may be clicked. The Billing Event and its payment request
@@ -35,9 +35,30 @@ export function paymentActions(input: { chosen: PaymentMethodOption | null; load
 }
 
 /**
- * The standalone cart is paid only through the Members App hosted checkout
- * (`POST /members/:id/product-purchases/checkout`), so that is the one method it offers.
+ * #3733 — whether the shared payment modal draws the recurring forecast. Every Admin checkout uses
+ * one modal; the chart is the one part that is left out, and only when there is no recurring charge
+ * to show: a standalone cart of one-time Products has none, and a Draft whose forecast lists no
+ * future billing date has none either. A Draft whose forecast could not be read (`null`) keeps the
+ * section, which says so, rather than hiding a failure as "nothing recurs".
  */
-export const STANDALONE_CART_PAYMENT_METHODS: readonly PaymentMethodOption[] = [
-  { code: MEMBERS_APP_PAYMENT_METHOD, available: true },
-];
+export function recurringForecastShown(input: {
+  standaloneCart: boolean;
+  forecast: { dates: readonly unknown[] } | null;
+}): boolean {
+  if (input.standaloneCart) return false;
+  if (input.forecast == null) return true;
+  return input.forecast.dates.length > 0;
+}
+
+/**
+ * #3733 — what a standalone cart checkout's answer means for the page, in the shape a Draft's
+ * Save & Pay reports (`onCommitted`): a Members App checkout awaits the member, cash / card are
+ * paid, a stored-token charge may also be failed, pending or unknown.
+ */
+export function cartCheckoutCommitted(res: { checkoutUrl?: string | null; outcome?: string | null }): {
+  activated: boolean; checkoutUrl: string | null; outcome: 'awaiting' | 'paid' | 'failed' | 'pending' | 'unknown';
+} {
+  const outcome = res.outcome === 'paid' || res.outcome === 'failed' || res.outcome === 'pending' || res.outcome === 'unknown'
+    ? res.outcome : 'awaiting';
+  return { activated: outcome === 'paid', checkoutUrl: outcome === 'awaiting' ? res.checkoutUrl ?? null : null, outcome };
+}
