@@ -21,6 +21,7 @@ import { judgeMemberBeneficiaries } from './member-plan-beneficiaries';
 import { resolveDeclinedBenefits } from './declined-plan-benefits';
 import { applyPromotionToProductSet, validatePromotionSelection } from './membership-promotions';
 import { loadPendingReactivationAssignments, loadProductSetSimulationAssignments } from './plan-snapshot-assignments';
+import { pendingCancellationEndDates } from './plan-pending-cancellation';
 import { loadPlanSnapshotConfiguration } from './assigned-plan-snapshot';
 import { mergeBillingEventForecasts } from './me-billing-forecast';
 import { loadSetPurchases } from './set-purchases';
@@ -380,8 +381,16 @@ export async function productSetForecast(gymId: string, id: number) {
   // #2899: every Membership Plan of the version, each through the engine on its own and merged
   // by date — the loader `planScheduledEvents()` persists from, so a Draft that adds a plan beside
   // a running one forecasts both rather than whichever plan the one-plan loader happened to read.
-  const assignments = await loadProductSetSimulationAssignments(gymId, id);
-  if (assignments.length === 0) return null;
+  const loaded = await loadProductSetSimulationAssignments(gymId, id);
+  if (loaded.length === 0) return null;
+  // #3725: a plan the owner marked `to_be_canceled` in this uncommitted cart bills only through the
+  // end date the commit will give it (`pendingCancellationEndDates()`, the one cancellation rule the
+  // commit and the #3302 preview use); the committed version keeps billing it open-ended.
+  const cancelEnds = await pendingCancellationEndsForForecast(gymId, id);
+  const assignments = loaded.map((a) => {
+    const endsOn = a.planInstanceKey != null ? cancelEnds.get(Number(a.planInstanceKey)) : undefined;
+    return endsOn == null ? a : { ...a, endsAt: a.endsAt != null && a.endsAt < endsOn ? a.endsAt : endsOn };
+  });
   // #3030: one shared horizon — two complete cycles of the plan with the longest cycle.
   // #3114 stage 3: a plan the owner marked `to_be_reactivated` bills again once the cart is
   // committed — open-ended, on its own schedule — on every period the commit will generate: the
@@ -394,6 +403,14 @@ export async function productSetForecast(gymId: string, id: number) {
     ...reactivating.map(({ assignment, coveredDates }) => withoutCoveredDates(
       computeAssignmentBillingEventSimulation({ assignment, dynamicHorizon: true, sharedHorizonUntil }), coveredDates)),
   ]);
+}
+
+/** #3725 — the end dates of this uncommitted cart's pending cancellations, keyed by assignment (anchor) id. */
+async function pendingCancellationEndsForForecast(gymId: string, id: number): Promise<Map<number, string>> {
+  const { rows } = await db.query<any>('SELECT status FROM product_sets WHERE id = ? AND gym_id = ?', [id, gymId]);
+  const status = rows[0]?.status;
+  if (status !== 'in_cart' && status !== 'pending_payment') return new Map();
+  return pendingCancellationEndDates(db as any, { gymId, productSetId: id, today: new Date().toISOString().slice(0, 10) });
 }
 
 export async function simulationHandler(req: any, res: any, next: any) {
