@@ -101,6 +101,9 @@ import { ProductBenefitCategory } from './productClassification';
 import {
   SessionBenefitFrequency,
   isRenewingSessionFrequency,
+  alignsToFourWeekGrid,
+  initialSessionAllowance,
+  initialSessionStretch,
   renewalsInPeriod,
 } from './sessionBenefitFrequency';
 
@@ -1824,6 +1827,7 @@ function buildItemSingleCharge(a: SimulationAssignment, item: BillableItem): Sin
 function buildSessionAllowanceStream(a: SimulationAssignment, item: BillableItem): Stream | null {
   const frequency = item.sessionFrequency;
   if (item.category !== 'session' || !isRenewingSessionFrequency(frequency)) return null;
+  if (alignsToFourWeekGrid(a.startsAt, frequency)) return buildGridSessionAllowanceStream(a, item);
   if (a.recurringInterval == null || a.recurringUnit == null) return null;
   const cadence = cadenceForBillingPolicy(a.recurringInterval, a.recurringUnit);
   const unit = round2(item.unitPrice);
@@ -1871,6 +1875,67 @@ function buildSessionAllowanceStream(a: SimulationAssignment, item: BillableItem
         price_may_change: date >= advanceBillingDate(a.startsAt, 1, 'year'),
         prepaid_periods: null,
         ...(sessionAllowance ? { session_allowance: sessionAllowance } : {}),
+        ...memberOf(item),
+      };
+    },
+  };
+}
+
+/**
+ * #3687 — a Session Benefit renewing every 4 weeks follows the gym's 4-week grid
+ * rather than the plan's cadence: a 4-weekly allowance summarised onto monthly
+ * billing dates reported one renewal in most months and two in some, so the
+ * Billing Event Simulation showed irregular amounts. The stream bills on the
+ * grid's own dates (the cadence `buildItemStream()` gives a 4-weekly Product of
+ * a monthly plan, #3075): the start date carries the prorated first allowance
+ * (`initialSessionAllowance()`, rounded up to a whole session), each grid date
+ * after it the line's quantity. A line's charge is its units priced as every
+ * session line is (`allocateSessionUnits()`), so the quantity shown and the
+ * amount charged always agree.
+ */
+function buildGridSessionAllowanceStream(a: SimulationAssignment, item: BillableItem): Stream {
+  const frequency = item.sessionFrequency;
+  const stretch = initialSessionStretch(a.startsAt, frequency);
+  const base = cadenceForBillingPolicy(4, 'week');
+  const cadence: Cadence = stretch
+    ? { ...base, advance: (d) => (d === a.startsAt ? stretch.nextGridDate : base.advance(d)) }
+    : base;
+  const unit = round2(item.unitPrice);
+  const initial = (q: number) => initialSessionAllowance(q, a.startsAt, frequency);
+  const unitsAt = (occurrence: number) => (occurrence === 0 ? initial(item.quantity) : item.quantity);
+  // #2657 stage 3: the units every line of the Product granted before this occurrence, then the
+  // earlier lines' units in it — where the merged line's slice for this line begins.
+  const offsetAt = (occurrence: number) => (occurrence === 0
+    ? initial(item.unitOffset)
+    : initial(item.productQuantity) + (occurrence - 1) * item.productQuantity + item.unitOffset);
+  return {
+    cadence,
+    section: 'session',
+    start: a.startsAt,
+    end: a.endsAt,
+    resolve: (_date, occurrence) => {
+      const quantity = unitsAt(occurrence);
+      if (quantity <= 0) return { amount: 0, benefits: [], promotional: false, pending: false, quantity };
+      return { ...allocateSessionUnits(item, unit, offsetAt(occurrence), quantity), pending: false, quantity };
+    },
+    line: (date, resolved) => {
+      const quantity = resolved.quantity ?? item.quantity;
+      return {
+        kind: 'product',
+        source: 'plan',
+        label: item.name,
+        user_membership_id: a.userMembershipId,
+        plan_name: a.planName,
+        product_id: item.productId > 0 ? item.productId : null,
+        quantity,
+        unit_price: unit,
+        regular_price: round2(unit * quantity),
+        benefits: resolved.benefits,
+        actual_charge: resolved.amount,
+        price_may_change: date >= advanceBillingDate(a.startsAt, 1, 'year'),
+        prepaid_periods: null,
+        ...(stretch && date === a.startsAt
+          ? { proration: { prorated_days: stretch.days, period_days: stretch.periodDays } } : {}),
         ...memberOf(item),
       };
     },

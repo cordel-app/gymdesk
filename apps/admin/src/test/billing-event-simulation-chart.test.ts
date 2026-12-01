@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  billingDateAtX, billingDateToX, billingEventChartPoints, fillMissingMonths, selectedBillingGroup, visibleBillingDates,
+  billingDateAtX, billingDateToX, billingEventChartPoints, chartLineQuantity, fillMissingMonths, selectedBillingGroup, visibleBillingDates,
 } from '@/lib/billingEventSimulation';
 
 const group = (date: string, total: number) => ({ date, total, lines: [] });
@@ -110,5 +110,41 @@ describe('simulationLineName (#2486)', () => {
     expect(simulationLineName({ ...base, kind: 'membership_fee', label: 'Gold' } as never, t)).toBe('Membership Fee · Gold');
     expect(simulationLineName({ ...base, kind: 'membership_fee', label: 'Membership Fee' } as never, t)).toBe('Membership Fee');
     expect(simulationLineName({ ...base, kind: 'product', label: 'Locker' } as never, t)).toBe('Locker');
+  });
+});
+
+describe('chart tooltip quantity (#3684)', () => {
+  const line = (quantity: number, session_allowance: any = null, actual_charge = 0) => ({
+    kind: 'product' as const, label: 'Clase individual', product_id: 1, mandatory: false,
+    quantity, unit_price: 0, regular_price: 0, actual_charge, prepaid_periods: null,
+    session_allowance, benefits: [],
+  });
+  const weekly = { per_renewal: 1, renewals: 5, frequency: 'week', cadence: { interval: 1, unit: 'month' } };
+
+  it('states the detail quantity above 1, and nothing at 1', () => {
+    expect(chartLineQuantity(line(4), '2026-11-01')).toEqual({ count: 4, weeksMonth: null });
+    expect(chartLineQuantity(line(1), '2026-11-01')).toBeNull();
+  });
+
+  it('names the billing month for a weekly allowance summing several renewals', () => {
+    expect(chartLineQuantity(line(5, weekly), '2026-11-01')).toEqual({ count: 5, weeksMonth: 11 });
+  });
+
+  it('gives no weekly month to another frequency or a breakdown that no longer matches', () => {
+    expect(chartLineQuantity(line(5, { ...weekly, frequency: 'month' }), '2026-11-01')?.weeksMonth).toBeNull();
+    expect(chartLineQuantity(line(6, weekly), '2026-11-01')?.weeksMonth).toBeNull();
+  });
+
+  it('appends the quantity to the tooltip line and leaves amounts and totals as they were', () => {
+    const points = billingEventChartPoints(
+      [{ date: '2026-11-01', total: 12, lines: [line(5, weekly, 12)] }], fmtD, fmtA,
+      undefined, undefined, undefined,
+      (l, date) => {
+        const q = chartLineQuantity(l, date);
+        return q ? `×${q.count}${q.weeksMonth != null ? ` (weeks M${q.weeksMonth})` : ''}` : null;
+      },
+    );
+    expect(points[0].detailLines).toEqual(['Clase individual ×5 (weeks M11) — €12.00']);
+    expect(points[0].valueLabel).toBe('€12.00');
   });
 });

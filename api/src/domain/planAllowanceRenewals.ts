@@ -1,4 +1,4 @@
-import { renewalDatesThrough, type SessionBenefitFrequency } from './sessionBenefitFrequency';
+import { renewalDatesThrough, sessionRenewalAnchor, type SessionBenefitFrequency } from './sessionBenefitFrequency';
 
 /**
  * #1227 stage 2: the renewal of a Membership Plan's Session Benefit allowance.
@@ -56,7 +56,8 @@ export function dueRenewals(line: RenewalLine, today: string): DueRenewal[] {
   if (!Number.isInteger(quantity) || quantity <= 0) return [];
   const through = line.ends_at && line.ends_at < today ? line.ends_at : today;
   const after = line.last_renewal_date ?? minusDays(today, FIRST_RUN_CATCH_UP_DAYS);
-  return renewalDatesThrough(line.starts_at, after, through, line.frequency).map((renewal_date) => ({
+  // #3687: a 4-weekly line renews on the gym's 4-week grid, not on its start date's anniversary.
+  return renewalDatesThrough(sessionRenewalAnchor(line.starts_at, line.frequency), after, through, line.frequency).map((renewal_date) => ({
     line_id: line.line_id,
     renewal_date,
     quantity,

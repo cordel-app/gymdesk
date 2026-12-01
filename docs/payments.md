@@ -2123,3 +2123,11 @@ differently.
 
 Production-readiness items (live credentials, Monei AoC, SRI for `monei.js`, the dedicated
 `fitness-pay` VPS) are tracked in `docs/go-to-production.md` §5, not here.
+
+## A 4-weekly Session Benefit on the gym's grid (#3687)
+
+A Session Benefit renewing every 4 weeks is billed and renewed on the gym's 28-day grid (`FOUR_WEEK_GRID_EPOCH`), not on the Membership Plan's cadence. Decisions taken with the ticket:
+
+- **The first allowance is prorated in sessions, and the charge follows the sessions.** The start date grants `ceil(quantity × days to the next grid date / 28)` sessions, and the line charges those sessions at the line's unit price and treatment (`allocateSessionUnits()`), so the quantity shown and the amount charged always agree. A member starting 18 days before a grid date with `1 | Every 4 weeks` at €45 −50% pays €22.50 for 1 session.
+- **Only new contracts.** The rule applies to assignments starting on or after `SESSION_GRID_ALIGNMENT_FROM` (2026-12-01): an earlier contract was billed and granted on its start-date schedule, so its balance and paid allowance never move retroactively.
+- **Only `four_weeks`.** Weekly, monthly and yearly allowances keep #918's summary onto the plan's billing dates.

@@ -25,7 +25,7 @@
 // `advanceBillingDate()`, `classifyPlanDurationPeriod()`). Nothing is persisted
 // and nothing is charged.
 
-import { BillingSimulationResult, FeeChargeSplit, LineSource, SimulationBenefit } from './billingSimulation';
+import { BillingSimulationResult, FeeChargeSplit, LineSource, SessionAllowanceBreakdown, SimulationBenefit } from './billingSimulation';
 import { ExampleTimelineCycle } from './exampleTimeline';
 
 /**
@@ -66,6 +66,12 @@ export interface BillingEventLine {
   proration?: { prorated_days: number; period_days: number } | null;
   /** #2970 — a Membership Fee's first charge as a prorated stretch plus full prepaid periods; `null` otherwise. */
   fee_split?: FeeChargeSplit | null;
+  /**
+   * #3684 — the engine's own breakdown of a renewing Session Benefit's quantity
+   * (#3645), passed through so the chart's tooltip can say which month a weekly
+   * allowance's renewals fall in; `null` where the engine reported none.
+   */
+  session_allowance?: SessionAllowanceBreakdown | null;
   /** Why `actual_charge` differs from `regular_price`; empty at the regular price. */
   benefits: SimulationBenefit[];
   /** #3235 — the assignment whose forecast the line came from; set only by the member's forecast. */
@@ -211,6 +217,7 @@ export function groupBillingEventsByDate(
           prepaid_cadence: line.prepaid_cadence ?? null,
           proration: line.proration ?? null,
           fee_split: line.fee_split ?? null,
+          session_allowance: line.session_allowance ?? null,
           benefits: line.benefits,
           ...(line.source ? { source: line.source } : {}),
         });
