@@ -728,6 +728,7 @@
     "checkout_initial_payment": "Initial Payment",
     "checkout_contracted": "Contracted Products & Plans",
     "purchase_status_completed": "Completed",
+    "checkout_membership_fee_line": "Membership Fee · {plan}",
     "checkout_col_item": "Item",
     "checkout_col_product": "Product",
     "checkout_col_quantity": "Qty",
