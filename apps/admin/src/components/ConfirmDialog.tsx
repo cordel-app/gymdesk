@@ -21,9 +21,13 @@ interface ConfirmDialogProps {
   details?: React.ReactNode;
   /** #3059: a closing question under the details. */
   question?: string;
-  confirmLabel: string;
+  /**
+   * #3620: both omitted makes the dialog an explanation of a refused change —
+   * Cancel is the only answer, and it returns to the form unchanged.
+   */
+  confirmLabel?: string;
   cancelLabel: string;
-  onConfirm: () => void;
+  onConfirm?: () => void;
   onCancel: () => void;
   /** #2125: an optional third answer, drawn between Cancel and the confirm button. */
   secondaryLabel?: string;
@@ -59,7 +63,9 @@ export function ConfirmDialog({ open, title, message, details, question, confirm
           {secondaryLabel && onSecondary && (
             <button onClick={onSecondary} style={secondaryStyle} disabled={busy}>{secondaryLabel}</button>
           )}
-          <button onClick={onConfirm} style={confirmStyle} disabled={busy}>{confirmLabel}</button>
+          {onConfirm && confirmLabel && (
+            <button onClick={onConfirm} style={confirmStyle} disabled={busy}>{confirmLabel}</button>
+          )}
         </div>
       </div>
     </div>

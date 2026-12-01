@@ -12,6 +12,8 @@ import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDate, type GymFormatSettings } from '@/lib/gymFormat';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { StaffOnlyMandatoryConflictDialog } from '@/components/StaffOnlyMandatoryConflictDialog';
+import { staffOnlyMandatoryConflictsOf, type StaffOnlyMandatoryConflict } from '@/lib/promotionEnrollment';
 import { ContextMenu, ContextMenuItem } from '@/components/ContextMenu';
 import { CrudModal } from '@/components/CrudModal';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
@@ -239,6 +241,8 @@ export default function ProductsPage() {
   const globeRowStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 4 };
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  // #3620: a refused enrollment change (the Product is a Mandatory line of a Public Promotion).
+  const [enrollmentConflicts, setEnrollmentConflicts] = useState<StaffOnlyMandatoryConflict[] | null>(null);
 
   const [inlineNew, setInlineNew] = useState<InlineNew | null>(null);
 
@@ -461,7 +465,9 @@ export default function ProductsPage() {
       setEditForm(null);
       load();
     } catch (err: any) {
-      setEditError(err.message ?? t('error_generic'));
+      const conflicts = staffOnlyMandatoryConflictsOf(err);
+      if (conflicts) setEnrollmentConflicts(conflicts);
+      else setEditError(err.message ?? t('error_generic'));
     } finally {
       setEditSaving(false);
     }
@@ -1226,6 +1232,8 @@ export default function ProductsPage() {
         noImageLabel={t('image_none')}
         noDescriptionLabel={t('no_description')}
       />
+
+      <StaffOnlyMandatoryConflictDialog conflicts={enrollmentConflicts} onClose={() => setEnrollmentConflicts(null)} />
 
       <ConfirmDialog
         open={deleting !== null}

@@ -1,4 +1,6 @@
 import { Request, Response, Router } from 'express';
+import { staffOnlyMandatoryConflictBody } from '../domain/promotionEnrollment';
+import { conflictsFromProductChange } from './promotion-enrollment-guard';
 import { resolveRequestActor } from '../domain/auditActor';
 import { decideProductSharingType } from '../domain/productSharingType';
 import { db } from '../infra/db';
@@ -691,6 +693,13 @@ productsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
     }
     const sharingDecision = decideProductSharingType({ requested: sharing_type, linkedServiceCount: linkedAfterWrite });
     if (!sharingDecision.ok) return res.status(400).json({ error: sharingDecision.error, code: sharingDecision.code });
+
+    // #3620: a Product that is a Mandatory line of a Public Product Promotion
+    // cannot become Staff Only; the change is refused and both statuses kept.
+    const enrollmentConflicts = await conflictsFromProductChange(gymId, Number(req.params.id), enrollment_status ?? null);
+    if (enrollmentConflicts.length > 0) {
+      return res.status(409).json(staffOnlyMandatoryConflictBody(enrollmentConflicts));
+    }
 
     const { rowCount } = await db.transaction(async (tx) => {
       const { rowCount } = await tx.query(

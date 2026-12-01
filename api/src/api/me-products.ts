@@ -161,7 +161,7 @@ export async function memberProductCatalogue(
       type: item.type,
       billing_frequency: item.billing_frequency,
       price_incl_tax: item.price_incl_tax,
-    }))),
+    })), { memberFacing: true }),
     loadAppliedPromotions(
       gymId,
       [...purchases.values()].map((rowsForProduct) => rowsForProduct.map((r) => r.id)).flat(),
@@ -441,7 +441,11 @@ async function resolvePurchase(input: StartPurchaseInput, ignoreDraftId?: number
       type: item.type,
       billing_frequency: item.billing_frequency,
       price_incl_tax: item.price_incl_tax,
-    }], { associate: new Set(input.associatePromotionIds ?? []) })).get(item.id) ?? []
+    }], {
+      associate: new Set(input.associatePromotionIds ?? []),
+      // #3620: a member's own purchase may apply only a Public Promotion.
+      memberFacing: !input.staff,
+    })).get(item.id) ?? []
     : [];
   const chosen: MemberProductPromotionOffer[] = [];
   for (const id of promotionIds) {

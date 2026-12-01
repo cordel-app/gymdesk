@@ -2667,7 +2667,8 @@
     "tax_included_suffix": "IVA inclòs",
     "item_duration_hint": "La durada és el nombre de períodes de facturació del propi Producte als quals s'aplica la promoció. Quan acaba, el Producte continua al seu preu habitual.",
     "simulation_initial_payment": "Pagament inicial",
-    "image_open": "Veure la imatge de {name}"
+    "image_open": "Veure la imatge de {name}",
+    "label_enrollment_status": "Estat d'inscripció"
   },
   "audit": {
     "title": "Registre d'auditoria",
@@ -7010,5 +7011,11 @@
     "message": "El sistema està en manteniment. Torna-ho a provar després del {until}.",
     "message_no_end": "El sistema està en manteniment. Torna-ho a provar més tard.",
     "sign_out": "Tanca la sessió"
+  },
+  "promotion_enrollment": {
+    "conflict_title": "Canvi no permès",
+    "conflict_message": "Un Producte Obligatori de Només Personal no es pot incloure en una Promoció Pública, perquè els membres no s’hi poden inscriure. No s’ha desat res: fes el Producte Públic, marca’l com a Opcional a la Promoció o fes la Promoció Només Personal.",
+    "conflict_item": "{product} — {promotion}",
+    "back": "Tornar"
   }
 }

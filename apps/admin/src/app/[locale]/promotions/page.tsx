@@ -10,6 +10,14 @@ import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateOnly } from '@/lib/gymFormat';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { StaffOnlyMandatoryConflictDialog } from '@/components/StaffOnlyMandatoryConflictDialog';
+import {
+  PROMOTION_ENROLLMENT_STATUSES,
+  promotionEnrollmentOrDefault,
+  staffOnlyMandatoryConflictsOf,
+  type PromotionEnrollmentStatus,
+  type StaffOnlyMandatoryConflict,
+} from '@/lib/promotionEnrollment';
 import { ContextMenu, ContextMenuItem } from '@/components/ContextMenu';
 import { StatusBadge } from '@/components/StatusBadge';
 import { MemberImageField, MemberImagePreview, memberImagePreviewSrc } from '@/components/MemberImageField';
@@ -117,6 +125,8 @@ interface Promo {
   // every Promotion that predates the column (migration 204's default).
   applies_to: PromotionTarget;
   lifecycle_status: PromotionLifecycleStatus;
+  // #3620: whether the Members App may offer it, independent of the lifecycle.
+  enrollment_status?: PromotionEnrollmentStatus;
   created_at: string;
   created_by: string | null;
   free_months: number | null;
@@ -305,6 +315,7 @@ function emptyEditForm(promo?: Promo) {
     // every Promotion had before the target existed.
     applies_to: promo ? promotionTargetOrDefault(promo.applies_to) : DEFAULT_PROMOTION_TARGET,
     lifecycle_status: (promo?.lifecycle_status ?? 'active') as PromotionLifecycleStatus,
+    enrollment_status: promotionEnrollmentOrDefault(promo?.enrollment_status),
     free_months: promo?.free_months != null ? String(promo.free_months) : '',
     paid_months: promo?.paid_months != null ? String(promo.paid_months) : '',
     pay_beforehand_months: promo?.pay_beforehand_months != null ? String(promo.pay_beforehand_months) : '',
@@ -390,6 +401,8 @@ export default function PromotionsPage() {
 
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  // #3620: the conflicts a refused save reported, shown in the explanation dialog; nothing was saved.
+  const [enrollmentConflicts, setEnrollmentConflicts] = useState<StaffOnlyMandatoryConflict[] | null>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
 
   const [detailFor, setDetailFor] = useState<Promo | null>(null);
@@ -769,6 +782,7 @@ export default function PromotionsPage() {
       only_applicable_for_new_members: editForm.only_applicable_for_new_members,
       applies_to: editForm.applies_to,
       lifecycle_status: editForm.lifecycle_status,
+      enrollment_status: editForm.enrollment_status,
       free_months: editForm.free_months !== '' ? parseInt(editForm.free_months, 10) : null,
       paid_months: editForm.paid_months !== '' ? parseInt(editForm.paid_months, 10) : null,
       pay_beforehand_months: editForm.pay_beforehand_months !== '' ? parseInt(editForm.pay_beforehand_months, 10) : 0,
@@ -844,7 +858,9 @@ export default function PromotionsPage() {
       }
       setStagedImage(null);
     } catch (err: any) {
-      setEditError(err.message ?? t('error_generic'));
+      const conflicts = staffOnlyMandatoryConflictsOf(err);
+      if (conflicts) setEnrollmentConflicts(conflicts);
+      else setEditError(err.message ?? t('error_generic'));
     } finally {
       setEditSaving(false);
     }
@@ -879,7 +895,9 @@ export default function PromotionsPage() {
       finishEdit();
       load();
     } catch (err: any) {
-      setEditError(err.message ?? t('error_generic'));
+      const conflicts = staffOnlyMandatoryConflictsOf(err);
+      if (conflicts) setEnrollmentConflicts(conflicts);
+      else setEditError(err.message ?? t('error_generic'));
     } finally {
       setEditSaving(false);
     }
@@ -937,7 +955,9 @@ export default function PromotionsPage() {
       // other sections' Edit buttons are still there to be used.
       cancelSectionEdit();
     } catch (err: any) {
-      setSectionError(err.message ?? t('error_generic'));
+      const conflicts = staffOnlyMandatoryConflictsOf(err);
+      if (conflicts) setEnrollmentConflicts(conflicts);
+      else setSectionError(err.message ?? t('error_generic'));
     } finally {
       setEditSaving(false);
     }
@@ -1310,6 +1330,12 @@ export default function PromotionsPage() {
               {!LIFECYCLE_EDIT_STATUSES.includes(editForm.lifecycle_status) && (
                 <option value={editForm.lifecycle_status} disabled>{tStatus(editForm.lifecycle_status)}</option>
               )}
+            </select>
+          </div>
+          <div>
+            <label style={inlineLabelSt}>{t('label_enrollment_status')}</label>
+            <select value={editForm.enrollment_status} onChange={(e) => setEditForm({ ...editForm, enrollment_status: e.target.value as PromotionEnrollmentStatus })} style={inlineSelectSt}>
+              {PROMOTION_ENROLLMENT_STATUSES.map((s) => <option key={s} value={s}>{tStatus(s)}</option>)}
             </select>
           </div>
           {/* #633: the two Promotion booleans are grouped in one cell, the new
@@ -1909,6 +1935,10 @@ export default function PromotionsPage() {
             <StatusBadge status={promo.lifecycle_status} label={tStatus(promo.lifecycle_status)} />
           </div>
           <div style={{ marginBottom: 12 }}>
+            <label style={inlineLabelSt}>{t('label_enrollment_status')}</label>
+            <p style={{ margin: 0, fontSize: 14 }}>{tStatus(promotionEnrollmentOrDefault(promo.enrollment_status))}</p>
+          </div>
+          <div style={{ marginBottom: 12 }}>
             <label style={inlineLabelSt}>{t('label_stackable')}</label>
             <p style={{ margin: 0, fontSize: 14 }}>{promo.stackable ? t('yes') : t('no')}</p>
             <label style={{ ...inlineLabelSt, marginTop: 8 }}>{t('label_only_applicable_for_new_members')}</label>
@@ -2107,6 +2137,8 @@ export default function PromotionsPage() {
           )}
         </>
       )}
+
+      <StaffOnlyMandatoryConflictDialog conflicts={enrollmentConflicts} onClose={() => setEnrollmentConflicts(null)} />
 
       <ConfirmDialog
         open={deleting !== null}

@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { staffOnlyMandatoryConflictBody } from '../domain/promotionEnrollment';
+import { conflictsFromPromotionLines } from './promotion-enrollment-guard';
 import { nameSimulatedEvents } from './billing-event-name';
 import { db } from '../infra/db';
 import { getTenantContext, requireRole } from '../infra/tenantContext';
@@ -416,6 +418,24 @@ for (const { path, category } of CATEGORY_BENEFIT_ROUTES) {
       if (mismatched) {
         return res.status(400).json({ error: `Product ${mismatched.id} does not belong in the '${category}' category` });
       }
+    }
+
+    // #3620: the lines this save stores must not bring a Mandatory Staff Only
+    // Product into a Public Product Promotion. A line named without a
+    // Requirement keeps the stored one (#959), so that is what is checked.
+    if (submitted.length > 0) {
+      const { rows: storedRequirements } = await db.query(
+        `SELECT product_id, requirement FROM ${table} WHERE promotion_id = ? AND gym_id = ?`,
+        [promotionId, gymId],
+      );
+      const storedRequirement = new Map<number, PromotionItemRequirement>(
+        storedRequirements.map((r: any) => [Number(r.product_id), toPromotionItemRequirement(r.requirement)]),
+      );
+      const conflicts = await conflictsFromPromotionLines(gymId, promotionId, table, submitted.map((item) => ({
+        product_id: item.product_id,
+        requirement: item.requirement ?? storedRequirement.get(item.product_id) ?? DEFAULT_PROMOTION_ITEM_REQUIREMENT,
+      })));
+      if (conflicts.length > 0) return res.status(409).json(staffOnlyMandatoryConflictBody(conflicts));
     }
 
     try {
