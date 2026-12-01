@@ -9,6 +9,8 @@ import { resolvePlatformActor } from '../domain/auditActor';
 import { recordAudit } from '../infra/audit';
 import { localizedNameExpr } from '../domain/nutritionLibrary';
 import { getRequestLocale, SupportedLocale } from '../infra/locale';
+import { parseListSort } from '../domain/listSort';
+import { BASE_NUTRITION_PLAN_TEMPLATE_SORT } from '../domain/nutritionPlanSort';
 import { TEMPLATE_COMPONENT_TYPES, isComponentType } from '../domain/nutritionComponentTypes';
 
 export const platformNutritionPlanTemplatesRouter = Router();
@@ -104,6 +106,8 @@ platformNutritionPlanTemplatesRouter.get('/component-types', requireSuperadmin, 
 });
 
 platformNutritionPlanTemplatesRouter.get('/', requireSuperadmin, async (req, res, next) => {
+  // #3697: the clicked header's column, through the one list-sort parser.
+  const sort = parseListSort(req.query, BASE_NUTRITION_PLAN_TEMPLATE_SORT);
   const status = req.query.status as string | undefined;
   if (status && !STATUSES.includes(status)) {
     return res.status(400).json({ error: `status must be one of: ${STATUSES.join(', ')}` });
@@ -122,7 +126,7 @@ platformNutritionPlanTemplatesRouter.get('/', requireSuperadmin, async (req, res
               (SELECT COUNT(*) FROM nutrition_plan_template_days WHERE nutrition_plan_template_id = npt.id) AS day_count
        FROM nutrition_plan_templates npt
        WHERE ${where.join(' AND ')}
-       ORDER BY npt.name ASC`,
+       ORDER BY ${sort.orderBy}`,
       params,
     );
     res.json(rows);

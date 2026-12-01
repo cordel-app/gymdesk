@@ -14,6 +14,8 @@ import { baseNutritionPlanName, nutritionPlanEditMode } from '../domain/nutritio
 import { MEMBER_PLAN_COMPONENT_TYPES, isComponentType } from '../domain/nutritionComponentTypes';
 import { memberNotesSetParams, parseMemberNotesInput } from '../domain/nutritionPlanMemberNotes';
 import { memberNutritionPlanConversionRouter } from './nutrition-plan-template-conversion';
+import { parseListSort } from '../domain/listSort';
+import { ASSIGNED_NUTRITION_PLAN_SORT } from '../domain/nutritionPlanSort';
 import { activateDraftNutritionPlanTx, activePlansReplacedBy } from './nutrition-plan-activation';
 
 export const memberNutritionPlansRouter = Router();
@@ -219,6 +221,8 @@ memberNutritionPlansRouter.get('/', async (req, res, next) => {
     return res.status(400).json({ error: `status must be one of: ${LISTABLE_PLAN_STATUSES.join(', ')}` });
   }
   const memberName = typeof req.query.member === 'string' ? req.query.member.trim() : '';
+  // #3697: the clicked header's column (newest first by default), through the one list-sort parser.
+  const sort = parseListSort(req.query, ASSIGNED_NUTRITION_PLAN_SORT);
   try {
     const where: string[] = ["mnp.gym_id = ?", "mnp.status != 'deleted'"];
     const params: any[] = [gymId];
@@ -230,7 +234,7 @@ memberNutritionPlansRouter.get('/', async (req, res, next) => {
     }
 
     const { rows } = await db.query(
-      `${PLAN_SELECT} WHERE ${where.join(' AND ')} ORDER BY mnp.created_at DESC`,
+      `${PLAN_SELECT} WHERE ${where.join(' AND ')} ORDER BY ${sort.orderBy}`,
       params,
     );
     res.json(withEditMode(rows, await gymTodayFor(gymId)));

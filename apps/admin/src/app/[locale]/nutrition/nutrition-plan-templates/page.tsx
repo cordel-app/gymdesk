@@ -32,7 +32,10 @@ import { NutritionPlanTemplateCard } from './NutritionPlanTemplateCard';
 import {
   EMPTY_TEMPLATE_FORM, NUM_DAYS_OPTIONS, canResyncWithSystem, templateFormFromRow,
   templatePayload, templateSource, toNumDays, type TemplateForm,
+  DEFAULT_NUTRITION_PLAN_TEMPLATE_SORT, nutritionPlanTemplateColumnSortKey, type NutritionPlanTemplateSortKey,
 } from './nutritionPlanTemplateList';
+import { appendListSortParams, nextSort, type ListSort } from '@/lib/listSort';
+import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
 
 export interface NutritionPlanTemplate {
   id: number;
@@ -65,8 +68,6 @@ interface ListResponse {
 }
 
 interface CreatedByOption { name: string }
-
-type SortKey = 'name' | 'created_at' | 'status';
 
 const STATUSES = ['active', 'inactive', 'draft'] as const;
 const LIMIT = 20;
@@ -148,8 +149,8 @@ export default function NutritionPlanTemplatesPage() {
   const [nameQuery, setNameQuery] = useState('');
   const [createdByFilter, setCreatedByFilter] = useState('');
   const [createdByOptions, setCreatedByOptions] = useState<CreatedByOption[]>([]);
-  const [sortKey, setSortKey] = useState<SortKey>('name');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  // #3697: the clicked header's column, sorted by the API.
+  const [sort, setSort] = useState<ListSort<NutritionPlanTemplateSortKey>>(DEFAULT_NUTRITION_PLAN_TEMPLATE_SORT);
 
   // Pending new (inline temp row)
   const [pendingNew, setPendingNew] = useState(false);
@@ -208,8 +209,7 @@ export default function NutritionPlanTemplatesPage() {
       if (statusFilter) params.set('status', statusFilter);
       if (nameQuery) params.set('name', nameQuery);
       if (createdByFilter) params.set('created_by', createdByFilter);
-      params.set('sort', sortKey);
-      params.set('dir', sortDir);
+      appendListSortParams(params, sort);
       params.set('limit', String(LIMIT));
       params.set('offset', String(offset));
       const res = await apiFetch<ListResponse>(`/nutrition-plan-templates?${params.toString()}`);
@@ -220,10 +220,10 @@ export default function NutritionPlanTemplatesPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeGymId, statusFilter, nameQuery, createdByFilter, sortKey, sortDir, offset]);
+  }, [activeGymId, statusFilter, nameQuery, createdByFilter, sort, offset]);
 
   useEffect(() => { if (!gymLoading) load(); }, [gymLoading, load]);
-  useEffect(() => { setOffset(0); }, [statusFilter, nameQuery, createdByFilter, sortKey, sortDir]);
+  useEffect(() => { setOffset(0); }, [statusFilter, nameQuery, createdByFilter, sort]);
 
   useEffect(() => {
     if (!activeGymId || gymLoading) return;
@@ -464,9 +464,8 @@ export default function NutritionPlanTemplatesPage() {
     if (!isExpanded) loadHierarchy(row.id);
   }
 
-  function toggleSort(key: SortKey) {
-    if (sortKey === key) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
-    else { setSortKey(key); setSortDir('asc'); }
+  function toggleSort(key: NutritionPlanTemplateSortKey) {
+    setSort((current) => nextSort(current, key));
   }
 
   if (gymLoading || !canRead) return null;
@@ -534,15 +533,15 @@ export default function NutritionPlanTemplatesPage() {
         </div>
       </FilterBar>
 
-      {/* Sort controls */}
-      <div style={{ display: 'flex', gap: 4, alignItems: 'center', marginBottom: 12, fontSize: 13, color: '#666' }}>
-        {(['name', 'status', 'created_at'] as SortKey[]).map((key) => (
-          <button key={key} onClick={() => toggleSort(key)} style={sortBtnStyle(sortKey === key)}>
-            {t(`nutrition_plan_templates.col_${key}`)}
-            {sortKey === key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ''}
-          </button>
-        ))}
-      </div>
+      {/* #3697: the list view sorts from its headers; the card view has no
+          header row, so it keeps the same choice as a row of the same labels. */}
+      {viewMode === 'cards' && (
+        <div style={{ display: 'flex', gap: 16, alignItems: 'center', marginBottom: 12, fontSize: 13, color: '#666' }}>
+          {(['name', 'status', 'created_at'] as const).map((key) => (
+            <SortableHeaderLabel key={key} label={t(`nutrition_plan_templates.col_${key}`)} sortKey={key} sort={sort} onSort={toggleSort} />
+          ))}
+        </div>
+      )}
 
       {/* Template list */}
       {loading ? (
@@ -561,11 +560,16 @@ export default function NutritionPlanTemplatesPage() {
         <div className={listScrollerClass('collapse')} style={{ overflowX: 'auto' }}>
         <div className={LIST_MIN_WIDTH_CLASS} style={{ minWidth: LIST_MIN_WIDTH }}>
         <div className={LIST_GRID_ROW_CLASS} style={headerBandStyle}>
-          {LIST_COLUMNS.map((col) => (
-            <span key={col.key} className={CELL_CLASS[col.key]}>
-              {col.labelKey ? t(`nutrition_plan_templates.${col.labelKey}`) : null}
-            </span>
-          ))}
+          {LIST_COLUMNS.map((col) => {
+            const sortKey = nutritionPlanTemplateColumnSortKey(col.key, 'gym');
+            return (
+              <span key={col.key} className={CELL_CLASS[col.key]} role="columnheader" aria-sort={headerAriaSort(sort, sortKey)}>
+                {col.labelKey
+                  ? <SortableHeaderLabel label={t(`nutrition_plan_templates.${col.labelKey}`)} sortKey={sortKey} sort={sort} onSort={toggleSort} />
+                  : null}
+              </span>
+            );
+          })}
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {pendingNew && (
@@ -951,16 +955,13 @@ function formatDate(value: string, settings: GymFormatSettings): string {
 
 const headerBandStyle: React.CSSProperties = {
   display: 'grid', gridTemplateColumns: LIST_GRID_COLUMNS,
-  alignItems: 'center', padding: `6px ${ROW_PADDING_X}px`, gap: LIST_COLUMN_GAP, marginBottom: 4,
-  color: '#999', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em',
+  alignItems: 'center', padding: `8px ${ROW_PADDING_X}px`, gap: LIST_COLUMN_GAP,
+  // #3697: the Billing Events header's type and hairline.
+  ...sortableHeaderBandStyle,
 };
 const pagerStyle = (disabled: boolean): React.CSSProperties => ({
   background: '#fff', border: '1px solid #ccc', borderRadius: 6, padding: '4px 12px',
   cursor: disabled ? 'default' : 'pointer', color: disabled ? '#bbb' : '#333', fontSize: 16,
-});
-const sortBtnStyle = (active: boolean): React.CSSProperties => ({
-  background: 'none', border: 'none', padding: '2px 8px', cursor: 'pointer',
-  fontSize: 13, color: active ? '#4b45c6' : '#666', fontWeight: active ? 600 : 400, borderRadius: 4,
 });
 const cardStyle = (editing: boolean): React.CSSProperties => ({
   ...cardSurfaceStyle,
