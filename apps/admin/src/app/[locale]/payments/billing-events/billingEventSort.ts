@@ -6,6 +6,8 @@
  * parameters it sends, `sort` and `order` — the same `order` #779's failed
  * queue link already carries. It compares no rows.
  */
+import { ariaSort, nextSort, sortIndicator, type ListSort } from '@/lib/listSort';
+
 export const BILLING_EVENT_SORT_KEYS = [
   'id',
   'member',
@@ -22,12 +24,7 @@ export const BILLING_EVENT_SORT_KEYS = [
 ] as const;
 
 export type BillingEventSortKey = (typeof BILLING_EVENT_SORT_KEYS)[number];
-export type SortDirection = 'asc' | 'desc';
-
-export interface BillingEventSort {
-  key: BillingEventSortKey;
-  direction: SortDirection;
-}
+export type BillingEventSort = ListSort<BillingEventSortKey>;
 
 /** The list's order before a header is clicked (the API's default too). */
 export const DEFAULT_BILLING_EVENT_SORT: BillingEventSort = { key: 'billing_date', direction: 'desc' };
@@ -51,20 +48,5 @@ export function appendSort(p: URLSearchParams, sort: BillingEventSort): void {
   if (sort.direction === 'asc') p.set('order', 'asc');
 }
 
-/** A header click: the same column reverses, another column starts ascending. */
-export function nextSort(current: BillingEventSort, key: BillingEventSortKey): BillingEventSort {
-  if (current.key === key) return { key, direction: current.direction === 'asc' ? 'desc' : 'asc' };
-  return { key, direction: 'asc' };
-}
-
-/** The triangle beside the active header; nothing beside the others. */
-export function sortIndicator(current: BillingEventSort, key: BillingEventSortKey): '▲' | '▼' | null {
-  if (current.key !== key) return null;
-  return current.direction === 'asc' ? '▲' : '▼';
-}
-
-/** `aria-sort` for a header cell. */
-export function ariaSort(current: BillingEventSort, key: BillingEventSortKey): 'ascending' | 'descending' | undefined {
-  if (current.key !== key) return undefined;
-  return current.direction === 'asc' ? 'ascending' : 'descending';
-}
+// #3697: the click, the triangle and `aria-sort` are every sortable list's.
+export { nextSort, sortIndicator, ariaSort };

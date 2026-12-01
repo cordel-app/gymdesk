@@ -5,6 +5,8 @@ import { resolvePlatformActor } from '../domain/auditActor';
 import { recordAudit } from '../infra/audit';
 import { insertAndFetch } from '../infra/db-helpers';
 import { parseNumDaysInput } from '../domain/trainingPlanTemplateDays';
+import { parseListSort } from '../domain/listSort';
+import { BASE_TRAINING_PLAN_TEMPLATE_SORT } from '../domain/trainingPlanTemplateSort';
 
 export const platformTrainingPlanTemplatesRouter = Router();
 
@@ -35,6 +37,8 @@ platformTrainingPlanTemplatesRouter.get('/', requireSuperadmin, async (req, res,
     return res.status(400).json({ error: `status must be one of: ${STATUSES.join(', ')}` });
   }
   const name = typeof req.query.name === 'string' ? req.query.name.trim() : '';
+  // #3697: the clicked header's column, through the one list-sort parser.
+  const sort = parseListSort(req.query, BASE_TRAINING_PLAN_TEMPLATE_SORT);
   const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? DEFAULT_LIMIT), 10) || DEFAULT_LIMIT, 1), MAX_LIMIT);
   const offset = Math.max(parseInt(String(req.query.offset ?? 0), 10) || 0, 0);
   try {
@@ -52,7 +56,7 @@ platformTrainingPlanTemplatesRouter.get('/', requireSuperadmin, async (req, res,
               (SELECT COUNT(*) FROM training_plan_template_workouts WHERE training_plan_template_id = tpt.id) AS workout_count
        FROM training_plan_templates tpt
        WHERE ${whereSql}
-       ORDER BY tpt.name ASC LIMIT ${limit} OFFSET ${offset}`,
+       ORDER BY ${sort.orderBy} LIMIT ${limit} OFFSET ${offset}`,
       params,
     );
     res.json({ items: rows, total: Number(countRows[0].total), limit, offset });

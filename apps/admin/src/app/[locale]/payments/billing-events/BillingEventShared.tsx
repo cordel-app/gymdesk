@@ -28,14 +28,8 @@ import { billingEventStatusLabelKey } from './billingEventStatusLabel';
 import { paymentActorLabel } from './paymentActorLabel';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { linkedCartOf, type LinkedCart } from './linkedCartCancel';
-import { ariaSort, sortIndicator, type BillingEventSort, type BillingEventSortKey } from './billingEventSort';
-
-/** #3638: a sortable header is the header's own text, clickable — no colour, border or fill of its own. */
-const sortHeaderButtonStyle: React.CSSProperties = {
-  background: 'none', border: 'none', padding: 0, margin: 0,
-  font: 'inherit', color: 'inherit', textAlign: 'inherit', cursor: 'pointer',
-  display: 'inline-flex', alignItems: 'center', whiteSpace: 'nowrap',
-};
+import { type BillingEventSort, type BillingEventSortKey } from './billingEventSort';
+import { SortableHeaderLabel, headerAriaSort } from '@/components/SortableHeader';
 
 type T = ReturnType<typeof useTranslations>;
 
@@ -139,14 +133,10 @@ export function BillingEventsTable<R extends BillingEventsTableRow>({
   // #3638: a header keeps its look; only the triangle says which column sorts and how.
   function header(key: BillingEventSortKey, labelKey: string, style?: React.CSSProperties) {
     const label = t(labelKey as any);
-    if (!sort || !onSort) return <th style={{ ...th, ...style }}>{label}</th>;
-    const indicator = sortIndicator(sort, key);
+    // #3697: the one sortable header, shared with every list that sorts.
     return (
-      <th style={{ ...th, ...style }} aria-sort={ariaSort(sort, key)}>
-        <button type="button" onClick={() => onSort(key)} style={sortHeaderButtonStyle}>
-          {label}
-          {indicator && <span aria-hidden="true" style={{ fontSize: 10, marginLeft: 4 }}>{indicator}</span>}
-        </button>
+      <th style={{ ...th, ...style }} aria-sort={onSort ? headerAriaSort(sort, key) : undefined}>
+        <SortableHeaderLabel label={label} sortKey={key} sort={sort} onSort={onSort} />
       </th>
     );
   }

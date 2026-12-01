@@ -34,6 +34,11 @@ import {
   templateSource, toNumDays, type TemplateForm,
 } from './trainingPlanTemplateList';
 import {
+  DEFAULT_TEMPLATE_SORT, templateColumnSortKey, type TrainingPlanTemplateSortKey,
+} from './trainingPlanTemplateList';
+import { appendListSortParams, nextSort, type ListSort } from '@/lib/listSort';
+import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
+import {
   CELL_CLASS, LIST_COLUMNS, LIST_COLUMN_GAP, LIST_GRID_COLUMNS, LIST_MIN_WIDTH, ROW_PADDING_X, TemplateRowCells,
 } from './TemplateRowCells';
 
@@ -66,7 +71,6 @@ interface ListResponse {
 
 interface CreatedByOption { name: string }
 
-type SortKey = 'name' | 'created_at' | 'status';
 
 const STATUSES = ['active', 'inactive', 'draft'] as const;
 const LIMIT = 20;
@@ -95,8 +99,8 @@ export default function TrainingPlanTemplatesPage() {
   const [nameQuery, setNameQuery] = useState('');
   const [createdByFilter, setCreatedByFilter] = useState('');
   const [createdByOptions, setCreatedByOptions] = useState<CreatedByOption[]>([]);
-  const [sortKey, setSortKey] = useState<SortKey>('name');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  // #3697: the clicked header's column, sorted by the API.
+  const [sort, setSort] = useState<ListSort<TrainingPlanTemplateSortKey>>(DEFAULT_TEMPLATE_SORT);
 
   // Inline new row
   const [inlineNew, setInlineNew] = useState<InlineNew | null>(null);
@@ -147,8 +151,7 @@ export default function TrainingPlanTemplatesPage() {
       if (statusFilter) params.set('status', statusFilter);
       if (nameQuery) params.set('name', nameQuery);
       if (createdByFilter) params.set('created_by', createdByFilter);
-      params.set('sort', sortKey);
-      params.set('dir', sortDir);
+      appendListSortParams(params, sort);
       params.set('limit', String(LIMIT));
       params.set('offset', String(offset));
       const res = await apiFetch<ListResponse>(`/training-plan-templates?${params.toString()}`);
@@ -159,10 +162,10 @@ export default function TrainingPlanTemplatesPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeGymId, statusFilter, nameQuery, createdByFilter, sortKey, sortDir, offset]);
+  }, [activeGymId, statusFilter, nameQuery, createdByFilter, sort, offset]);
 
   useEffect(() => { if (!gymLoading) load(); }, [gymLoading, load]);
-  useEffect(() => { setOffset(0); }, [statusFilter, nameQuery, createdByFilter, sortKey, sortDir]);
+  useEffect(() => { setOffset(0); }, [statusFilter, nameQuery, createdByFilter, sort]);
 
   useEffect(() => {
     if (!activeGymId || gymLoading) return;
@@ -352,9 +355,8 @@ export default function TrainingPlanTemplatesPage() {
     if (!expanded.has(row.id)) loadHierarchy(row.id);
   }
 
-  function toggleSort(key: SortKey) {
-    if (sortKey === key) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
-    else { setSortKey(key); setSortDir('asc'); }
+  function toggleSort(key: TrainingPlanTemplateSortKey) {
+    setSort((current) => nextSort(current, key));
   }
 
   function fmtDate(iso: string) {
@@ -413,15 +415,15 @@ export default function TrainingPlanTemplatesPage() {
         </div>
       </FilterBar>
 
-      {/* Sort controls */}
-      <div style={{ display: 'flex', gap: 4, alignItems: 'center', marginBottom: 12, fontSize: 13, color: '#666' }}>
-        {(['name', 'status', 'created_at'] as SortKey[]).map((key) => (
-          <button key={key} onClick={() => toggleSort(key)} style={sortBtnStyle(sortKey === key)}>
-            {t(`col_${key}`)}
-            {sortKey === key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ''}
-          </button>
-        ))}
-      </div>
+      {/* #3697: the list view sorts from its headers; the card view has no
+          header row, so it keeps the same choice as a row of the same labels. */}
+      {viewMode === 'cards' && (
+        <div style={{ display: 'flex', gap: 16, alignItems: 'center', marginBottom: 12, fontSize: 13, color: '#666' }}>
+          {(['name', 'status', 'created_at'] as const).map((key) => (
+            <SortableHeaderLabel key={key} label={t(`col_${key}`)} sortKey={key} sort={sort} onSort={toggleSort} />
+          ))}
+        </div>
+      )}
 
       {loading && <p style={{ color: '#888' }}>{t('loading')}</p>}
       {!loading && rows.length === 0 && inlineNew === null && (
@@ -447,11 +449,16 @@ export default function TrainingPlanTemplatesPage() {
 
       {/* Column headers */}
       <div className={LIST_GRID_ROW_CLASS} style={colHeaderStyle}>
-        {LIST_COLUMNS.map((col) => (
-          <div key={col.key} className={CELL_CLASS[col.key]}>
-            {col.labelKey ? t(col.labelKey) : null}
-          </div>
-        ))}
+        {LIST_COLUMNS.map((col) => {
+          const sortKey = templateColumnSortKey(col.key, 'gym');
+          return (
+            <div key={col.key} className={CELL_CLASS[col.key]} role="columnheader" aria-sort={headerAriaSort(sort, sortKey)}>
+              {col.labelKey
+                ? <SortableHeaderLabel label={t(col.labelKey)} sortKey={sortKey} sort={sort} onSort={toggleSort} />
+                : null}
+            </div>
+          );
+        })}
       </div>
 
       {/* Inline new row */}
@@ -785,15 +792,11 @@ const pagerStyle = (disabled: boolean): React.CSSProperties => ({
   background: '#fff', border: '1px solid #ccc', borderRadius: 6, padding: '4px 12px',
   cursor: disabled ? 'default' : 'pointer', color: disabled ? '#bbb' : '#333', fontSize: 16,
 });
-const sortBtnStyle = (active: boolean): React.CSSProperties => ({
-  background: 'none', border: 'none', padding: '2px 8px', cursor: 'pointer',
-  fontSize: 13, color: active ? '#4b45c6' : '#666', fontWeight: active ? 600 : 400,
-  borderRadius: 4,
-});
 const colHeaderStyle: React.CSSProperties = {
   display: 'grid', gridTemplateColumns: LIST_GRID_COLUMNS,
-  alignItems: 'center', gap: LIST_COLUMN_GAP, padding: `4px ${ROW_PADDING_X}px 6px`,
-  fontSize: 11, fontWeight: 700, color: '#aaa', letterSpacing: '0.05em', textTransform: 'uppercase',
+  alignItems: 'center', gap: LIST_COLUMN_GAP, padding: `8px ${ROW_PADDING_X}px`,
+  // #3697: the Billing Events header's type and hairline.
+  ...sortableHeaderBandStyle,
 };
 const cardStyle = (editing: boolean): React.CSSProperties => ({
   ...cardSurfaceStyle,
