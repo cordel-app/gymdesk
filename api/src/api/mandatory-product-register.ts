@@ -15,11 +15,11 @@ import { unpaidMandatoryStatus } from '../domain/homeDashboard';
 import { deriveBillingEventStatus } from '../domain/billingEventStatus';
 import { purchaseValidityState } from '../domain/productValidity';
 import {
-  buildRegister, type CoverageKind, type CoverageSource, type RegisterRow,
+  buildRegister, planLineCoverage, type CoverageKind, type CoverageSource, type RegisterRow,
 } from '../domain/mandatoryProductRegister';
 
 export interface RegisterProductInfo {
-  id: number; name: string; billing_frequency: string | null;
+  id: number; name: string; billing_frequency: string | null; validity_days: number | null;
   image_url: string | null; image_thumbnail_url: string | null;
 }
 export interface RegisterMemberInfo { id: number; name: string; image_thumbnail_url: string | null }
@@ -120,13 +120,14 @@ export async function loadGymMandatoryProductRegister(gymId: string): Promise<Ma
 /** The register for `memberRows`; `narrow` filters the source queries to those members. */
 async function loadRegisterFor(gymId: string, memberRows: any[], narrow: boolean): Promise<MandatoryRegisterRow[]> {
   const { rows: productRows } = await db.query<any>(
-    `SELECT id, name, billing_frequency, image_url, image_thumbnail_url
+    `SELECT id, name, billing_frequency, validity_days, image_url, image_thumbnail_url
        FROM products
       WHERE gym_id = ? AND mandatory = 1 AND status = 'active' AND deleted_at IS NULL`,
     [gymId],
   );
   const products: RegisterProductInfo[] = productRows.map((r) => ({
     id: Number(r.id), name: r.name, billing_frequency: r.billing_frequency ?? null,
+    validity_days: r.validity_days == null ? null : Number(r.validity_days),
     image_url: r.image_url ?? null, image_thumbnail_url: r.image_thumbnail_url ?? null,
   }));
   const members: RegisterMemberInfo[] = memberRows.map((r) => ({
@@ -149,7 +150,7 @@ async function loadRegisterFor(gymId: string, memberRows: any[], narrow: boolean
 
   await loadPurchaseSources(gymId, productIds, memberIds, today, add);
   await loadRecurringLineSources(gymId, productIds, memberIds, today, add);
-  await loadPlanLineSources(gymId, productIds, memberIds, today, add);
+  await loadPlanLineSources(gymId, new Map(products.map((p) => [p.id, p])), memberIds, today, add);
 
   return buildRegister(products, members, (p, m) => sources.get(`${p}:${m}`) ?? []);
 }
@@ -286,7 +287,10 @@ const PLAN_LINES_SQL = Object.values(PLAN_LINE_TABLE)
  * while the assignment entitles (`entitledAssignmentSql()`) and has started; its events are those
  * of every Product Set linking a snapshot of the assignment, with a line for the Product.
  */
-async function loadPlanLineSources(gymId: string, productIds: number[], memberIds: number[] | null, today: string, add: Add) {
+async function loadPlanLineSources(
+  gymId: string, productInfo: Map<number, RegisterProductInfo>, memberIds: number[] | null, today: string, add: Add,
+) {
+  const productIds = [...productInfo.keys()];
   const owner = memberIn('pa.member_id', memberIds);
   const assigned = memberIn('l.assigned_member_id', memberIds);
   const ben = memberIn('b.member_id', memberIds);
@@ -296,7 +300,8 @@ async function loadPlanLineSources(gymId: string, productIds: number[], memberId
   const { rows: lines } = await db.query<any>(
     `SELECT DISTINCT pa.id AS snapshot_id, pa.anchor_plan_snapshot_id AS anchor_id, pa.member_id AS owner_id,
             pa.starts_at, pa.ends_at, pa.status, pa.purchase_id, l.product_id, l.assigned_member_id,
-            (${entitledAssignmentSql('pa')} AND pa.starts_at <= ?) AS current_flag
+            (${entitledAssignmentSql('pa')} AND pa.starts_at <= ?) AS current_flag,
+            (pa.starts_at <= ?) AS started_flag
        FROM plan_snapshots pa
        JOIN (${PLAN_LINES_SQL}) l ON l.plan_snapshot_id = pa.id
       WHERE pa.gym_id = ? AND pa.anchor_plan_snapshot_id IS NOT NULL
@@ -304,7 +309,7 @@ async function loadPlanLineSources(gymId: string, productIds: number[], memberId
         AND ${isCurrentAssignmentSnapshotSql('pa')}
         AND l.product_id IN ${inList(productIds)}
         AND ${holders}`,
-    [today, gymId, ...productIds, ...owner.params, ...assigned.params, ...ben.params],
+    [today, today, gymId, ...productIds, ...owner.params, ...assigned.params, ...ben.params],
   );
   if (lines.length === 0) return;
   const snapshotIds = [...new Set(lines.map((l) => Number(l.snapshot_id)))];
@@ -341,21 +346,32 @@ async function loadPlanLineSources(gymId: string, productIds: number[], memberId
     const holders = l.assigned_member_id != null ? [Number(l.assigned_member_id)]
       : (bensBySnapshot.get(Number(l.snapshot_id)) ?? [Number(l.owner_id)]);
     const folded = foldEvents(byAnchor.get(`${l.anchor_id}:${l.product_id}`) ?? [], today);
+    const info = productInfo.get(Number(l.product_id));
+    // #3695: a plan cancelling (or cancelled) at its End Date ends the plan's own entitlement
+    // that day; a paid Product it includes follows its own term (`planLineCoverage()`).
+    const coverage = planLineCoverage({
+      plan_current: Number(l.current_flag) === 1,
+      plan_started: Number(l.started_flag) === 1,
+      plan_ends_on: isCancelledAssignmentStatus(l.status) || l.status === 'expired' ? dateOnly(l.ends_at) : null,
+      billing_frequency: info?.billing_frequency ?? null,
+      validity_days: info?.validity_days ?? null,
+      last_renewal: folded.lastRenewal,
+      paid_period_end: folded.expiry,
+    }, today);
     for (const holder of holders) {
       const k = `${l.anchor_id}:${l.product_id}:${holder}`;
       if (seen.has(k)) continue;
       seen.add(k);
       add(Number(l.product_id), holder, {
         kind: 'plan_line',
-        current: Number(l.current_flag) === 1,
+        current: coverage.current,
         unpaid: folded.unpaid,
         started_on: dateOnly(l.starts_at),
         purchase_id: l.purchase_id != null ? Number(l.purchase_id) : folded.firstPurchaseId,
         last_renewal: folded.lastRenewal,
-        expiry: folded.expiry,
+        expiry: coverage.expiry,
         latest_event: folded.latest,
-        // #3695: a plan cancelling (or cancelled) at its End Date gives the Product to that day.
-        ends_on: isCancelledAssignmentStatus(l.status) || l.status === 'expired' ? dateOnly(l.ends_at) : null,
+        ends_on: coverage.ends_on,
       });
     }
   }
