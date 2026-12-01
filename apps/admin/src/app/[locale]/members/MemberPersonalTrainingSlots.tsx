@@ -304,6 +304,7 @@ export function MemberPersonalTrainingSlots({ memberId }: { memberId: number }) 
       <MemberScheduleEntries
         memberId={memberId}
         days={data.days}
+        services={data.professional_services}
         windowMonths={data.window.months}
         family={family}
         editing={editing}

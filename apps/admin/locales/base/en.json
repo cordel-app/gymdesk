@@ -571,7 +571,11 @@
     "pt_slots_over_allowance": "{service}: {scheduled} weekly sessions are scheduled, but the member's plan includes {included} per week. The scheduled sessions exceed the member's weekly allowance.",
     "pt_entries_title": "Schedule entries",
     "pt_entries_none": "No schedule entries yet.",
-    "pt_entries_no_slots": "No slot can be added: no Activity offers this member's Professional Services in the next {months, plural, one {month} other {# months}}. Add a schedule rule to an Activity that offers the service (Calendar → Activities), then add the entry here.",
+    "pt_entries_no_slots": "No slot can be added for {service}: no Activity offers it to this member in the next {months, plural, one {month} other {# months}}. Add a schedule rule to an Activity that offers the service (Calendar → Activities), then add the entry here, or choose another Professional Service.",
+    "pt_entries_service": "Professional Service",
+    "pt_entries_service_placeholder": "— Choose a Professional Service —",
+    "pt_entries_no_services": "This member holds no Professional Service yet.",
+    "pt_entries_error_pick_service": "Choose a Professional Service.",
     "pt_entries_add": "+ Add schedule entry",
     "pt_entries_edit": "Edit",
     "pt_entries_save": "Save entry",
@@ -938,8 +942,6 @@
     "progress_delete_confirm": "Permanently delete this reading? This cannot be undone.",
     "pay_method": "Payment method",
     "pay_method_choose": "Select a payment method",
-    "cart_pay_title": "Pay the cart",
-    "cart_pay_method_members_app": "Members App",
     "pay_method_unavailable": "not available",
     "pay_monei_no_token": "This member does not have a Monei payment token.",
     "pay_error_method_required": "Select a payment method before continuing.",
@@ -2060,7 +2062,13 @@
     "members_align_center": "Center",
     "members_align_bottom": "Bottom",
     "members_align_left": "Left",
-    "members_align_right": "Right"
+    "members_align_right": "Right",
+    "members_feature_show_purchases": "Show purchases",
+    "members_feature_show_payments": "Show payments",
+    "members_feature_show_professional_services": "Show professional services",
+    "members_feature_yes": "Yes",
+    "members_feature_no": "No",
+    "members_feature_disabled_by_system": "Disabled by system administrator"
   },
   "orphaned_accounts": {
     "title": "Orphaned accounts",
@@ -4218,7 +4226,13 @@
     "members_align_center": "Center",
     "members_align_bottom": "Bottom",
     "members_align_left": "Left",
-    "members_align_right": "Right"
+    "members_align_right": "Right",
+    "members_feature_show_purchases": "Show purchases",
+    "members_feature_show_payments": "Show payments",
+    "members_feature_show_professional_services": "Show professional services",
+    "members_feature_yes": "Yes",
+    "members_feature_no": "No",
+    "members_feature_disabled_by_system": "Disabled by system administrator"
   },
   "activity_types": {
     "title": "Activities",
@@ -6075,7 +6089,10 @@
     "enabled_ok": "'{key}' enabled.",
     "disabled_ok": "'{key}' disabled.",
     "override_hint": "{role} has {level} on this feature as an explicit override of the permission inherited from its section.",
-    "override_legend": "A value in red is an explicit override of the inherited permission."
+    "override_legend": "A value in red is an explicit override of the inherited permission.",
+    "flag_member_web_my_membership_professional_services": "Professional Services",
+    "flag_member_web_my_membership_payments": "Payments",
+    "flag_member_web_my_membership_purchases": "Purchases"
   },
   "nutrition_plans": {
     "col_name": "Name",

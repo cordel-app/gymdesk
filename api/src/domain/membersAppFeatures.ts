@@ -6,19 +6,39 @@
 // map and an explicit `false` all mean off, so every theme written before a
 // toggle existed keeps today's behaviour without a backfill.
 //
+// #3728 — each toggle has its own default, and the default is what an absent
+// key means. The three My Products tabs (`showPurchases`, `showPayments`,
+// `showProfessionalServices`) default **on**, because the tabs exist today and a
+// theme saved before the toggle must keep them; Today's Nutrition Plan stays off
+// by default (#3565). The editor stores only the non-default value (`false` for
+// a tab, `true` for the nutrition plan) and removes the key otherwise.
+//
 // Mirrored in apps/admin/src/lib/membersAppFeatures.ts (the editor) and
 // apps/member/src/lib/membersAppFeatures.ts (the reader); a test asserts the
 // three key lists agree.
 
 /** The toggles a theme may carry, in the order the editor lists them. */
-export const MEMBERS_APP_FEATURE_KEYS = ['showTodaysNutritionPlanHome'] as const;
+export const MEMBERS_APP_FEATURE_KEYS = [
+  'showTodaysNutritionPlanHome',
+  'showPurchases',
+  'showPayments',
+  'showProfessionalServices',
+] as const;
 export type MembersAppFeatureKey = (typeof MEMBERS_APP_FEATURE_KEYS)[number];
 
-/** Whether a theme's tokens turn a toggle on. Anything but a stored `true` is off. */
+/** #3728 — what an absent key (or an unusable stored value) means, per toggle. */
+export const MEMBERS_APP_FEATURE_DEFAULTS: Record<MembersAppFeatureKey, boolean> = {
+  showTodaysNutritionPlanHome: false,
+  showPurchases: true,
+  showPayments: true,
+  showProfessionalServices: true,
+};
+
+/** Whether a theme's tokens turn a toggle on: the stored boolean, else the toggle's default. */
 export function isMembersAppFeatureEnabled(tokens: unknown, key: MembersAppFeatureKey): boolean {
   const features = (tokens as { membersAppFeatures?: unknown } | null | undefined)?.membersAppFeatures;
-  if (!features || typeof features !== 'object') return false;
-  return (features as Record<string, unknown>)[key] === true;
+  const stored = features && typeof features === 'object' ? (features as Record<string, unknown>)[key] : undefined;
+  return typeof stored === 'boolean' ? stored : MEMBERS_APP_FEATURE_DEFAULTS[key];
 }
 
 /** `null` when the map is absent or well-formed; otherwise the 400 message. */

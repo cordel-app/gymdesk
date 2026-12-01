@@ -1,12 +1,20 @@
 import { db, type Tx } from '../infra/db';
-import { paymentMethodCodeFor } from '../domain/paymentAttemptSnapshot';
+import { paymentMethodCodeFor, type PaymentMethodCode } from '../domain/paymentAttemptSnapshot';
 import type { BillingAuditSystemSource } from '../domain/billingEventAudit';
 import { recordPaymentAttemptAudit } from './billing-event-audit';
 
 type Exec = Pick<Tx, 'query'> | typeof db;
 
+/**
+ * #3733 — `methodCode` names the catalogue method when the row's `(method, source)` pair cannot:
+ * a staff charge of a member's stored Monei token for a cart keeps the `product_purchase` source
+ * (the webhook completes the purchases by it), which on its own reads as the Members App.
+ */
+export interface PaymentAttemptOptions { methodCode?: PaymentMethodCode }
+
 async function stamp(
   tx: Pick<Tx, 'query'>, paymentRequestId: number, systemSource: BillingAuditSystemSource | null,
+  opts: PaymentAttemptOptions = {},
 ): Promise<number | null> {
   const { rows } = await tx.query<any>(
     'SELECT gym_id, billing_event_id, method, source FROM payment_requests WHERE id = ? FOR UPDATE', [paymentRequestId]);
@@ -22,7 +30,7 @@ async function stamp(
   }
 
   // Immutable snapshot of the method's name as the catalogue has it right now.
-  const code = paymentMethodCodeFor(pr.method, pr.source);
+  const code = opts.methodCode ?? paymentMethodCodeFor(pr.method, pr.source);
   let snap: any = null;
   if (code) {
     const { rows: m } = await tx.query<any>(
@@ -51,7 +59,8 @@ async function stamp(
  */
 export async function recordPaymentAttempt(
   exec: Exec, paymentRequestId: number, systemSource: BillingAuditSystemSource | null = null,
+  opts: PaymentAttemptOptions = {},
 ): Promise<number | null> {
-  if ('transaction' in exec) return exec.transaction((tx) => stamp(tx, paymentRequestId, systemSource));
-  return stamp(exec, paymentRequestId, systemSource);
+  if ('transaction' in exec) return exec.transaction((tx) => stamp(tx, paymentRequestId, systemSource, opts));
+  return stamp(exec, paymentRequestId, systemSource, opts);
 }

@@ -1403,6 +1403,23 @@ created). `startCartCheckout()` (`api/src/api/cart-checkout.ts`) pays all of the
 A purchase a cart Product Set carries is never selected: it is paid by that set's Save & Pay
 (#2746).
 
+**The staff checkout takes a method (#3733).** `POST /members/:id/product-purchases/checkout`
+accepts `method`, a `base_payment_methods` code judged by `payFlowFor()` exactly as a Draft's
+`POST /product-sets/:id/pay` does (`400 unsupported_payment_method`, `409 payment_method_inactive`);
+absent is the Members App checkout above, which is also all the member's own `POST /me/cart/checkout`
+does. The cart Summary (`GET …/cart-summary`) reports the same `payment_methods` with the same
+availability and reasons as the Draft's review (`loadPaymentMethodOptions()`,
+`api/src/api/payment-method-options.ts`), so the Admin's one payment modal offers both the same.
+
+| Method | What Pay writes | Purchases |
+|---|---|---|
+| `members_app` (or none) | steps 1–4 above: a hosted checkout, a `pending` attempt | `pending_payment` until the webhook |
+| `cash` / `card` | the same event and lines, one `completed` attempt of method `cash` / `card_terminal`, no provider call, in one transaction; receipt and simplified invoice through `ensurePaidEventDocumentsLater()` (#3511) | `active` in that transaction (`completeProductPurchase()`) |
+| `monei` | the attempt (`method = 'provider'`, snapshotted as `monei` through `recordPaymentAttempt()`'s `methodCode`) is written first, then the **payer's** stored token is charged outside any transaction (`409 monei_token_missing` before anything is written when there is none) | settled → `active`; declined → `cancelled`; in flight or no answer → left `pending_payment` for the webhook |
+
+The source stays `product_purchase` for every method, so a webhook delivered later for a token
+charge still takes the purchase branch.
+
 ### D3. A Product Set's Save & Pay pays the whole cart (#2949 stage 5)
 
 A Product Set's initial charge (`initialCharge()`, so the *Review your changes* amount, Save & Pay

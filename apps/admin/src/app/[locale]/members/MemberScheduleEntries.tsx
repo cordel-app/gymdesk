@@ -7,7 +7,11 @@
 // builds requests (`scheduleEntriesView.ts`). Like the grid below it, the list
 // reads until the section's Edit is pressed (#957): the `+ Add`, `Edit` and `✕`
 // controls exist only in Edit mode. Since stage 6 that Edit button sits beside
-// this list's title and is offered whether or not any slot exists.
+// this list's title and is offered whether or not any slot exists. Since stage 7
+// `+ Add schedule entry` always opens the flow: staff choose the Professional
+// Service first, the slots are narrowed to that service afterwards, and when none
+// is offered the flow says which Activity schedule is missing and stays open.
+// Entries are listed under their parent Professional Service.
 
 import React, { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -30,22 +34,27 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { cardSectionHeaderStyle } from '@/components/CardSectionHeader';
 import type { FamilyMember } from './slotFamilyBooking';
 import {
-  canAddScheduleEntry, createEntryBody, deleteEntryBody, entryErrorKey, entrySlotKey, entrySlotOptions,
-  initialEntryMembers, toggleEntryMember, updateEntryBody,
+  createEntryBody, deleteEntryBody, entryErrorKey, entryServiceOptions, entrySlotKey,
+  entrySlotOptionsForService, firstSlotKeyFor, groupEntriesByService, initialEntryMembers,
+  initialEntryService, toggleEntryMember, updateEntryBody,
   type OfferedSlot, type ScheduleEntry,
 } from './scheduleEntriesView';
 
 interface Draft {
   /** null: a new entry; otherwise the entry being edited. */
   entry: ScheduleEntry | null;
+  /** #3090 stage 7: chosen before any slot is offered; null until staff pick one. */
+  serviceId: number | null;
   slotKey: string;
   memberIds: number[];
 }
 
 export function MemberScheduleEntries({
-  memberId, days, windowMonths, family, editing, canWrite, headerAction, onChanged,
+  memberId, days, services, windowMonths, family, editing, canWrite, headerAction, onChanged,
 }: {
   memberId: number;
+  /** #3090 stage 7: the Professional Services the member holds, as the API reports them. */
+  services: { professional_service_id: number; name: string }[];
   /** #3648 stage 3: the rolling window, as the API reports it (`window.months`), for the copy. */
   windowMonths: number;
   days: { slots: OfferedSlot[] }[];
@@ -96,14 +105,27 @@ export function MemberScheduleEntries({
   }
 
   function startAdd() {
-    const first = entrySlotOptions(days)[0];
+    const serviceId = initialEntryService(entryServiceOptions(services, days));
     setError(null);
-    setDraft({ entry: null, slotKey: first ? entrySlotKey(first) : '', memberIds: initialEntryMembers(memberId) });
+    setDraft({
+      entry: null, serviceId, slotKey: firstSlotKeyFor(days, serviceId), memberIds: initialEntryMembers(memberId),
+    });
   }
 
   function startEdit(entry: ScheduleEntry) {
     setError(null);
-    setDraft({ entry, slotKey: entrySlotKey(entry), memberIds: entry.members.map((m) => m.member_id) });
+    setDraft({
+      entry, serviceId: entry.professional_service_id, slotKey: entrySlotKey(entry),
+      memberIds: entry.members.map((m) => m.member_id),
+    });
+  }
+
+  function chooseService(value: string) {
+    if (!draft) return;
+    const serviceId = value === '' ? null : Number(value);
+    const own = draft.entry && draft.entry.professional_service_id === serviceId ? entrySlotKey(draft.entry) : null;
+    setError(null);
+    setDraft({ ...draft, serviceId, slotKey: own ?? firstSlotKeyFor(days, serviceId) });
   }
 
   function refusal(err: unknown): string {
@@ -114,7 +136,8 @@ export function MemberScheduleEntries({
 
   async function save() {
     if (!draft || saving) return;
-    const options = entrySlotOptions(days, draft.entry);
+    if (draft.serviceId === null) { setError(t('pt_entries_error_pick_service')); return; }
+    const options = entrySlotOptionsForService(days, draft.serviceId, draft.entry);
     const slot = options.find((o) => entrySlotKey(o) === draft.slotKey);
     if (!slot) { setError(t('pt_entries_error_pick_slot')); return; }
     if (draft.memberIds.length === 0) { setError(t('pt_entries_error_pick_member')); return; }
@@ -159,24 +182,48 @@ export function MemberScheduleEntries({
 
   if (entries === null) return null;
 
-  // An entry is one of the slots the grid offers; with none there is nothing to add.
-  const canAdd = canAddScheduleEntry(days);
-
-  const form = (current: ScheduleEntry | null) => draft && (
+  const form = (current: ScheduleEntry | null) => {
+    if (!draft) return null;
+    const serviceOptions = entryServiceOptions(services, days, current);
+    const slotOptions = entrySlotOptionsForService(days, draft.serviceId, current);
+    const serviceName = serviceOptions.find((o) => o.professional_service_id === draft.serviceId)?.name ?? '';
+    return (
     <div style={formBox}>
       <label style={formFieldLabelStyle}>
-        {t('pt_entries_slot')}
+        {t('pt_entries_service')}
         <select
           style={formControlStyle}
-          value={draft.slotKey}
+          value={draft.serviceId ?? ''}
           disabled={saving}
-          onChange={(e) => setDraft({ ...draft, slotKey: e.target.value })}
+          onChange={(e) => chooseService(e.target.value)}
         >
-          {entrySlotOptions(days, current).map((o) => (
-            <option key={entrySlotKey(o)} value={entrySlotKey(o)}>{label(o)}</option>
+          <option value="">{t('pt_entries_service_placeholder')}</option>
+          {serviceOptions.map((o) => (
+            <option key={o.professional_service_id} value={o.professional_service_id}>{o.name}</option>
           ))}
         </select>
       </label>
+      {serviceOptions.length === 0 && <p style={dim}>{t('pt_entries_no_services')}</p>}
+      {draft.serviceId !== null && slotOptions.length === 0 && (
+        <p style={dim} role="status">
+          {t('pt_entries_no_slots', { service: serviceName, months: windowMonths })}
+        </p>
+      )}
+      {slotOptions.length > 0 && (
+        <label style={formFieldLabelStyle}>
+          {t('pt_entries_slot')}
+          <select
+            style={formControlStyle}
+            value={draft.slotKey}
+            disabled={saving}
+            onChange={(e) => setDraft({ ...draft, slotKey: e.target.value })}
+          >
+            {slotOptions.map((o) => (
+              <option key={entrySlotKey(o)} value={entrySlotKey(o)}>{label(o)}</option>
+            ))}
+          </select>
+        </label>
+      )}
       <fieldset style={fieldset}>
         <legend style={formFieldLabelStyle}>{t('pt_entries_members')}</legend>
         {people.map((m) => (
@@ -194,7 +241,7 @@ export function MemberScheduleEntries({
       <p style={dim}>{t('pt_entries_bookings_kept', { months: windowMonths })}</p>
       {error && <p style={formErrorStyle}>{error}</p>}
       <div style={inlineActionsRowStyle}>
-        <button type="button" style={primaryBtnSmall()} onClick={save} disabled={saving}>
+        <button type="button" style={primaryBtnSmall()} onClick={save} disabled={saving || slotOptions.length === 0}>
           {saving ? t('pt_slots_booking') : t('pt_entries_save')}
         </button>
         <button type="button" style={secondaryBtnSmall} onClick={() => setDraft(null)} disabled={saving}>
@@ -202,7 +249,8 @@ export function MemberScheduleEntries({
         </button>
       </div>
     </div>
-  );
+    );
+  };
 
   return (
     <div style={section}>
@@ -211,47 +259,52 @@ export function MemberScheduleEntries({
         {headerAction}
       </div>
       {entries.length === 0 && !draft && <p style={dim}>{t('pt_entries_none')}</p>}
-      {entries.map((entry) => {
-        const key = entrySlotKey(entry);
-        const isEditing = draft?.entry && entrySlotKey(draft.entry) === key;
-        return (
-          <div key={key} style={row}>
-            {isEditing ? form(entry) : (
-              <div style={rowLine}>
-                <div>
-                  <div style={rowTitle}>{label(entry)}</div>
-                  <div style={dim}>{entry.members.map((m) => m.name).join(', ')}</div>
+      {/* #3090 stage 7: each entry beneath its parent Professional Service. */}
+      {groupEntriesByService(entries).map((group) => (
+        <div key={group.professional_service_id} style={serviceGroup}>
+          <div style={serviceTitle}>{group.name}</div>
+          <div style={serviceEntries}>
+            {group.entries.map((entry) => {
+              const key = entrySlotKey(entry);
+              const isEditing = draft?.entry && entrySlotKey(draft.entry) === key;
+              return (
+                <div key={key} style={row}>
+                  {isEditing ? form(entry) : (
+                    <div style={rowLine}>
+                      <div>
+                        <div style={rowTitle}>{label(entry)}</div>
+                        <div style={dim}>{entry.members.map((m) => m.name).join(', ')}</div>
+                      </div>
+                      {editing && canWrite && (
+                        <div style={rowActions}>
+                          <button type="button" style={secondaryBtnSmall} disabled={saving || !!draft} onClick={() => startEdit(entry)}>
+                            {t('pt_entries_edit')}
+                          </button>
+                          <button
+                            type="button"
+                            style={rowRemoveBtnStyle}
+                            disabled={saving}
+                            aria-label={t('pt_entries_delete_aria', { slot: label(entry) })}
+                            onClick={() => setDeleting(entry)}
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
-                {editing && canWrite && (
-                  <div style={rowActions}>
-                    <button type="button" style={secondaryBtnSmall} disabled={saving || !!draft} onClick={() => startEdit(entry)}>
-                      {t('pt_entries_edit')}
-                    </button>
-                    <button
-                      type="button"
-                      style={rowRemoveBtnStyle}
-                      disabled={saving}
-                      aria-label={t('pt_entries_delete_aria', { slot: label(entry) })}
-                      onClick={() => setDeleting(entry)}
-                    >
-                      ✕
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
+              );
+            })}
           </div>
-        );
-      })}
+        </div>
+      ))}
       {draft && draft.entry === null && <div style={row}>{form(null)}</div>}
       {editing && canWrite && !draft && (
-        <>
-          <button type="button" style={dashedAddBtnStyle} onClick={startAdd} disabled={saving || !canAdd}>
-            {t('pt_entries_add')}
-          </button>
-          {/* #3090 stage 6: say why nothing can be added rather than hide the action. */}
-          {!canAdd && <p style={dim}>{t('pt_entries_no_slots', { months: windowMonths })}</p>}
-        </>
+        // #3090 stage 7: always opens the flow; slots are judged once a service is chosen.
+        <button type="button" style={dashedAddBtnStyle} onClick={startAdd} disabled={saving}>
+          {t('pt_entries_add')}
+        </button>
       )}
       <ConfirmDialog
         open={deleting !== null}
@@ -274,6 +327,9 @@ const row: React.CSSProperties = { ...innerCardStyle, padding: '8px 10px', margi
 const rowLine: React.CSSProperties = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 };
 const rowTitle: React.CSSProperties = { fontSize: 13, fontWeight: 600 };
 const rowActions: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 10 };
+const serviceGroup: React.CSSProperties = { margin: '8px 0' };
+const serviceTitle: React.CSSProperties = { fontSize: 13, fontWeight: 700 };
+const serviceEntries: React.CSSProperties = { paddingLeft: 16 };
 const formBox: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 8 };
 const fieldset: React.CSSProperties = { border: 'none', padding: 0, margin: 0 };
 const memberRow: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, padding: '2px 0' };
