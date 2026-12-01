@@ -26,15 +26,10 @@ import {
  * (see `recurring-bookings.ts`), so the trigger is a GitHub Actions workflow —
  * `.github/workflows/booking-reminder-run.yml`.
  *
- * **It gets its own secret.** `promotion-lifecycle.ts` shares
- * `BILLING_INTERNAL_SECRET` precisely because it is a *step of the billing
- * workflow*, and says in as many words that a job with a workflow of its own
- * gets a secret of its own with it — the way
- * `RECURRING_BOOKINGS_INTERNAL_SECRET` belongs to its own workflow. This one
- * runs on its own schedule, several times an hour, so it carries
- * `BOOKING_REMINDERS_INTERNAL_SECRET`. Unset, the route answers `401` and no
- * reminder is ever raised, which is why it is a `docs/go-to-production.md` item
- * rather than an optional extra.
+ * **It shares `INTERNAL_JOBS_SECRET`** with every other internal job route (one
+ * secret for the whole scheduler, they are all the same API). Unset, the route
+ * answers `401` and no reminder is ever raised, which is why it is a
+ * `docs/go-to-production.md` item rather than an optional extra.
  *
  * **Execution history (#1996)** is `job_run_log`, one row per invocation, written
  * by `startJobRun()`/`finishJobRun()`; it guards nothing.
@@ -66,7 +61,7 @@ export const bookingRemindersRouter = Router();
 
 function checkInternalSecret(req: Request, res: Response): boolean {
   const secret = req.headers['x-internal-secret'];
-  const expected = process.env.BOOKING_REMINDERS_INTERNAL_SECRET;
+  const expected = process.env.INTERNAL_JOBS_SECRET;
   if (!expected || secret !== expected) {
     res.status(401).json({ error: 'Unauthorized' });
     return false;
@@ -78,7 +73,7 @@ function checkInternalSecret(req: Request, res: Response): boolean {
  * POST /booking-reminders/run
  * Raises one `booking_reminder_2h` alert per active booking whose occurrence
  * starts within the next two hours and that has none yet.
- * Auth: X-Internal-Secret header (BOOKING_REMINDERS_INTERNAL_SECRET env var).
+ * Auth: X-Internal-Secret header (INTERNAL_JOBS_SECRET env var).
  *
  * Answers `{ candidates, created, gyms, lead_minutes, capped }` — the counters
  * the workflow reads (#778's rule: a run that could not do its job has to be

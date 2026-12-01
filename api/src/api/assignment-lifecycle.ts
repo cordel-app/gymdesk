@@ -14,7 +14,7 @@ import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
  * paid day, #1196) has passed becomes `cancelled`.
  *
  * The promotion-lifecycle sweep's shape (#900) and its reasons: system-wide,
- * mounted outside `tenantContext`, authenticated by `BILLING_INTERNAL_SECRET`
+ * mounted outside `tenantContext`, authenticated by `INTERNAL_JOBS_SECRET`
  * because it is a step of `.github/workflows/billing-run.yml`, no run-log claim
  * (a moved row no longer matches, so a second run is a no-op), history in
  * `job_run_log`. Unlike that sweep it writes one `status_change` audit row per
@@ -30,7 +30,7 @@ export const assignmentLifecycleRouter = Router();
 
 function checkInternalSecret(req: Request, res: Response): boolean {
   const secret = req.headers['x-internal-secret'];
-  const expected = process.env.BILLING_INTERNAL_SECRET;
+  const expected = process.env.INTERNAL_JOBS_SECRET;
   if (!expected || secret !== expected) {
     res.status(401).json({ error: 'Unauthorized' });
     return false;
@@ -77,7 +77,7 @@ export async function sweepCancelledAtPeriodEnd(): Promise<{ moved: number; cons
 
 /**
  * POST /assignment-lifecycle/run
- * Auth: X-Internal-Secret header (BILLING_INTERNAL_SECRET env var).
+ * Auth: X-Internal-Secret header (INTERNAL_JOBS_SECRET env var).
  * Answers `{ cancelled }`, the counter the workflow reads.
  */
 assignmentLifecycleRouter.post('/run', async (req: Request, res: Response) => {

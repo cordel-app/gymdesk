@@ -270,12 +270,12 @@ describe('the notification row (#1113 §2)', () => {
 // ─── The runner ───────────────────────────────────────────────────────────────
 
 describe('the run is scheduled from outside and guards nothing it should not', () => {
-  it('is authenticated by its own internal secret', () => {
-    // promotion-lifecycle.ts' rule: a job with its own workflow gets a secret
-    // with it. This one runs several times an hour on a schedule of its own.
-    expect(code(ROUTER)).toContain('process.env.BOOKING_REMINDERS_INTERNAL_SECRET');
+  it('is authenticated by the one internal-jobs secret', () => {
+    // One secret for every internal job route (they are all the same API); the
+    // retired per-job names must not come back.
+    expect(code(ROUTER)).toContain('process.env.INTERNAL_JOBS_SECRET');
+    expect(code(ROUTER)).not.toContain('BOOKING_REMINDERS_INTERNAL_SECRET');
     expect(code(ROUTER)).not.toContain('BILLING_INTERNAL_SECRET');
-    expect(code(ROUTER)).not.toContain('RECURRING_BOOKINGS_INTERNAL_SECRET');
     expect(code(ROUTER)).toContain("res.status(401).json({ error: 'Unauthorized' })");
   });
 
@@ -321,7 +321,7 @@ describe('the workflow that fires it', () => {
 
   it('calls the path the relay allows, through API_BASE_URL', () => {
     expect(WORKFLOW).toContain('"$API_BASE_URL/booking-reminders/run"');
-    expect(WORKFLOW).toContain('X-Internal-Secret: $BOOKING_REMINDERS_INTERNAL_SECRET');
+    expect(WORKFLOW).toContain('X-Internal-Secret: $INTERNAL_JOBS_SECRET');
     // No hardcoded host: one workflow serves dev and pro (#784).
     for (const host of ['api.vdicube.com', 'api.cordel.tech', 'admin.vdicube.com', 'admin.cordel.tech']) {
       expect(WORKFLOW).not.toContain(host);

@@ -25,7 +25,7 @@ vi.mock('../payments', async (importOriginal) => ({
 }));
 
 beforeAll(() => {
-  process.env.BILLING_INTERNAL_SECRET = SECRET;
+  process.env.INTERNAL_JOBS_SECRET = SECRET;
 });
 
 afterEach(async () => {

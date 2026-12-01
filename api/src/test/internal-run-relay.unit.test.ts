@@ -220,9 +220,9 @@ describe('the relay authenticates nothing', () => {
     // They stay in the API, which is the whole point of relaying rather than
     // re-implementing: the relay is a transport, not a second trust boundary.
     for (const source of [ROUTE_CODE, MODULE_CODE, UPSTREAM_CODE]) {
-      expect(source).not.toContain('BILLING_INTERNAL_SECRET');
-      expect(source).not.toContain('RECURRING_BOOKINGS_INTERNAL_SECRET');
-      expect(source).not.toContain('BOOKING_REMINDERS_INTERNAL_SECRET');
+      expect(source).not.toContain('INTERNAL_JOBS_SECRET');
+      expect(source).not.toContain('INTERNAL_JOBS_SECRET');
+      expect(source).not.toContain('INTERNAL_JOBS_SECRET');
     }
   });
 

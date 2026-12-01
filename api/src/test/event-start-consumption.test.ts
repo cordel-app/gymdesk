@@ -13,7 +13,7 @@ let activityTypeId: number;
 let serviceId: number;
 
 beforeAll(async () => {
-  process.env.BOOKING_REMINDERS_INTERNAL_SECRET = SECRET;
+  process.env.INTERNAL_JOBS_SECRET = SECRET;
   gymId = await createTestGym();
   ({ insertId: centerId } = await db.query('INSERT INTO centers (gym_id, name) VALUES (?, ?)', [gymId, `C-${Date.now()}`]));
   ({ insertId: activityTypeId } = await db.query(

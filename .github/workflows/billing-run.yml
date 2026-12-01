@@ -76,7 +76,7 @@ jobs:
 
       - name: POST /billing/run
         env:
-          BILLING_INTERNAL_SECRET: ${{ secrets.BILLING_INTERNAL_SECRET }}
+          INTERNAL_JOBS_SECRET: ${{ secrets.INTERNAL_JOBS_SECRET }}
         run: |
           set -euo pipefail
 
@@ -88,7 +88,7 @@ jobs:
           # longer a 429: it answers 200 with `skipped_reason`, handled below.
           rc=0
           body="$(curl -sS --fail-with-body -X POST "$API_BASE_URL/billing/run" \
-            -H "X-Internal-Secret: $BILLING_INTERNAL_SECRET" \
+            -H "X-Internal-Secret: $INTERNAL_JOBS_SECRET" \
             -H "Content-Type: application/json" \
             --max-time 120)" || rc=$?
 
@@ -150,13 +150,13 @@ jobs:
         # when there is no API to call (#784: the configuration check failed).
         if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         env:
-          BILLING_INTERNAL_SECRET: ${{ secrets.BILLING_INTERNAL_SECRET }}
+          INTERNAL_JOBS_SECRET: ${{ secrets.INTERNAL_JOBS_SECRET }}
         run: |
           set -euo pipefail
 
           rc=0
           body="$(curl -sS --fail-with-body -X POST "$API_BASE_URL/billing/cleanup" \
-            -H "X-Internal-Secret: $BILLING_INTERNAL_SECRET" \
+            -H "X-Internal-Secret: $INTERNAL_JOBS_SECRET" \
             -H "Content-Type: application/json" \
             --max-time 30)" || rc=$?
 
@@ -182,13 +182,13 @@ jobs:
         # UTC safety net (#781) simply finds nothing left to expire.
         if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         env:
-          BILLING_INTERNAL_SECRET: ${{ secrets.BILLING_INTERNAL_SECRET }}
+          INTERNAL_JOBS_SECRET: ${{ secrets.INTERNAL_JOBS_SECRET }}
         run: |
           set -euo pipefail
 
           rc=0
           body="$(curl -sS --fail-with-body -X POST "$API_BASE_URL/promotion-lifecycle/run" \
-            -H "X-Internal-Secret: $BILLING_INTERNAL_SECRET" \
+            -H "X-Internal-Secret: $INTERNAL_JOBS_SECRET" \
             -H "Content-Type: application/json" \
             --max-time 30)" || rc=$?
 
@@ -214,13 +214,13 @@ jobs:
         # nothing left to move.
         if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         env:
-          BILLING_INTERNAL_SECRET: ${{ secrets.BILLING_INTERNAL_SECRET }}
+          INTERNAL_JOBS_SECRET: ${{ secrets.INTERNAL_JOBS_SECRET }}
         run: |
           set -euo pipefail
 
           rc=0
           body="$(curl -sS --fail-with-body -X POST "$API_BASE_URL/assignment-lifecycle/run" \
-            -H "X-Internal-Secret: $BILLING_INTERNAL_SECRET" \
+            -H "X-Internal-Secret: $INTERNAL_JOBS_SECRET" \
             -H "Content-Type: application/json" \
             --max-time 30)" || rc=$?
 

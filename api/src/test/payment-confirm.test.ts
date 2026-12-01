@@ -50,7 +50,7 @@ const auth = (r: any) => r.set('Authorization', TEST_AUTH_HEADER).set('x-gym-id'
 beforeAll(async () => {
   process.env.MONEI_API_KEY = 'test-api-key';
   process.env.MONEI_WEBHOOK_SECRET = WEBHOOK_SECRET;
-  process.env.BILLING_INTERNAL_SECRET = BILLING_SECRET;
+  process.env.INTERNAL_JOBS_SECRET = BILLING_SECRET;
   gymId = await createTestGym('Payment Confirm Gym');
   await createTestMembership(gymId, 'admin');
 });
@@ -64,7 +64,7 @@ afterEach(() => {
 afterAll(async () => {
   delete process.env.MONEI_API_KEY;
   delete process.env.MONEI_WEBHOOK_SECRET;
-  delete process.env.BILLING_INTERNAL_SECRET;
+  delete process.env.INTERNAL_JOBS_SECRET;
   await db.query('DELETE FROM payment_requests WHERE gym_id = ?', [gymId]);
   await db.query('DELETE FROM billing_events WHERE gym_id = ?', [gymId]);
   await cleanupTestGyms();

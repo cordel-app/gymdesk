@@ -29,7 +29,7 @@ const BILLING_RUN_LOG: RunLogTable = 'billing_run_log';
 
 function checkInternalSecret(req: Request, res: Response): boolean {
   const secret = req.headers['x-internal-secret'];
-  const expected = process.env.BILLING_INTERNAL_SECRET;
+  const expected = process.env.INTERNAL_JOBS_SECRET;
   if (!expected || secret !== expected) {
     res.status(401).json({ error: 'Unauthorized' });
     return false;
@@ -46,7 +46,7 @@ function checkInternalSecret(req: Request, res: Response): boolean {
  * engine when the version was committed, and an edit replaces the event before
  * it is due.
  *
- * Auth: X-Internal-Secret header (BILLING_INTERNAL_SECRET env var).
+ * Auth: X-Internal-Secret header (INTERNAL_JOBS_SECRET env var).
  *
  * #785 — a rejected charge escalates, it does not repeat: one attempt per UTC
  * day on the same event, and the second failed day pauses the assignment the
@@ -233,7 +233,7 @@ async function expireRequestsAudited(where: string, params: unknown[]): Promise<
 /**
  * POST /billing/cleanup
  * Expires stale pending payment_requests.
- * Auth: X-Internal-Secret header (BILLING_INTERNAL_SECRET env var).
+ * Auth: X-Internal-Secret header (INTERNAL_JOBS_SECRET env var).
  *
  * #789: this used to expire every `pending` row past its ten-minute
  * `page_token_expires`, which is the deadline for *opening* the checkout link,
@@ -355,7 +355,7 @@ billingRouter.post('/cleanup', async (req: Request, res: Response) => {
  * (stage 2: one event per date, consolidating every schedule that owes on it)
  * (`maintainBillingWindow()` over `materialiseScheduledEvents()`). Executes no charge and creates
  * no payment attempt.
- * Auth: X-Internal-Secret header (BILLING_INTERNAL_SECRET env var).
+ * Auth: X-Internal-Secret header (INTERNAL_JOBS_SECRET env var).
  *
  * No run-log slot: every set is idempotent (an obligation already persisted for its
  * `(schedule, period)` is left alone), so a repeated or overlapping call creates nothing twice.

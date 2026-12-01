@@ -596,7 +596,7 @@ workflow, and therefore this workflow's secret, rather than adding a third inter
 to provision and rotate.
 
 - Auth is `checkInternalSecret()`: the `X-Internal-Secret` header against
-  `BILLING_INTERNAL_SECRET`. Both halves come from the same GitHub environment: the
+  `INTERNAL_JOBS_SECRET`. Both halves come from the same GitHub environment: the
   workflow sends its secret, and `deploy.yml` writes the same secret into the API's
   quadlet (it refuses to deploy while it is empty). Until 2026-09-27 neither side had it,
   so every scheduled run answered `401` and no recurring charge ran on `dev`.
@@ -610,7 +610,7 @@ to provision and rotate.
   the relay's own rather than the API's: `404` (a path outside its allowlist of these four),
   `502`/`504` (it could not reach the API, or the API outlived
   `INTERNAL_RUN_RELAY_TIMEOUT_MS`, default 660 000 ms) and `500` (no API URL configured).
-  It authenticates nothing — `BILLING_INTERNAL_SECRET` never leaves the API and
+  It authenticates nothing — `INTERNAL_JOBS_SECRET` never leaves the API and
   `checkInternalSecret()` still answers the `401`. The one thing that changes on this side
   is the limiter's **key**, below. Full rules and the gate:
   `docs/architecture.md` → *Internal run auth*.
@@ -638,8 +638,8 @@ to provision and rotate.
   GitHub environment exists, then `production`. That line, marked
   `# #784: switch to 'production' once the environment exists`, is the only thing that
   changes, in `billing-run.yml` and `recurring-booking-run.yml` alike. The environment
-  supplies both halves of the call: the secret (`BILLING_INTERNAL_SECRET`,
-  `RECURRING_BOOKINGS_INTERNAL_SECRET`) and the host, the environment **variable**
+  supplies both halves of the call: the secret (`INTERNAL_JOBS_SECRET`,
+  `INTERNAL_JOBS_SECRET`) and the host, the environment **variable**
   `vars.API_BASE_URL`. A first step checks the host is set and goes red with an explicit
   error if not; there is no hardcoded fallback. The deploy workflows take the same input
   (a push to `main` deploys to `dev`); the owner's steps are in
@@ -669,7 +669,7 @@ to provision and rotate.
 > - It is replaced by a per-route limiter so the secret cannot be ground at the global
 >   500/15 min budget. Only failed-secret (401) responses count, so the legitimate
 >   workflow can never lock itself out.
-> - `BILLING_INTERNAL_SECRET` and `RECURRING_BOOKINGS_INTERNAL_SECRET` are rotated at
+> - `INTERNAL_JOBS_SECRET` are rotated at
 >   launch (`docs/go-to-production.md` §1), since the old value was only ever reachable from
 >   GitHub's ranges and is now reachable from anywhere.
 > - A PCI/QSA argument for restricting these routes at the network layer, if one ever
@@ -1293,7 +1293,7 @@ new on a date that already holds an event of the set (one written before stage 2
 each) is persisted as an event of its own rather than appended.
 
 The window is filled on activation (`activateWithEvents()`, i.e. on payment confirmation or a free
-commit) and replenished by `POST /billing/maintain-window` (`BILLING_INTERNAL_SECRET`,
+commit) and replenished by `POST /billing/maintain-window` (`INTERNAL_JOBS_SECRET`,
 `maintainBillingWindow()` in `api/src/api/billing-window-maintenance.ts`): every `active` set, one
 transaction each under its row lock, the same writer, so an obligation already persisted for its
 `(schedule, period)` — attempted, paid or not — is never touched, and `UNIQUE (schedule_id,
@@ -1720,10 +1720,9 @@ assignment was paused is not collected in a catch-up.
 | `PAYMENT_NOTIFICATION_URL` | the `callbackUrl` Monei posts the webhook to — the **payment app's** relay since #1083 (`https://pay.…/webhooks/payment`), not the API |
 | `TRUST_PROXY_HOPS` | optional (default 1) — proxies in front of every route, `trustProxyHops()` |
 | `PAYMENT_WEBHOOK_RELAY_HOPS` | optional (default 0) — the *further* hop `/webhooks/payment` sits behind once the payment app relays it; `paymentWebhookClientKey()`, §A5 (#1083) |
-| `BILLING_INTERNAL_SECRET` | `/billing/run`, `/billing/cleanup`, `/billing/maintain-window` |
+| `INTERNAL_JOBS_SECRET` | every internal job route (`/billing/run`, `/billing/cleanup`, `/billing/maintain-window`, `/recurring-bookings/run`, `/booking-reminders/run`, …; one secret since the old per-group trio was merged) |
 | `PAYMENT_REQUEST_ABANDONED_HOURS` | optional (default 24, floored at 1) — `abandonedRequestHours()`, §B8 |
 | `RUN_FRESHNESS_THRESHOLD_HOURS` | optional (default 26, floored at 1) — `runFreshnessThresholdHours()`, `GET /health/runs` (#782) |
-| `RECURRING_BOOKINGS_INTERNAL_SECRET` | `/recurring-bookings/run` |
 | `INTERNAL_RUN_RATE_LIMIT_MAX`, `INTERNAL_RUN_RATE_LIMIT_WINDOW_MINUTES` | optional (default 10 per 15 min, values below 1 ignored) — failed-secret budget per IP on the three internal run routes, §B1 (#783) |
 | `INTERNAL_RUN_RELAY_HOPS` | optional (default 0) — the *further* hops the four internal run routes sit behind once the workflows post to the admin app's `/api/internal` relay; `internalRunClientKey()`, §B1 (#1086) |
 
@@ -1887,7 +1886,7 @@ cp api/.env.example api/.env     # then fill in the values below
 
 In `api/.env`: `MONEI_API_KEY` and `MONEI_WEBHOOK_SECRET` from the Monei **test** account,
 `MONEI_ACCOUNT_ID` if the key is a Connect partner key, and any
-`BILLING_INTERNAL_SECRET` you like. `PAYMENT_NOTIFICATION_URL` must be a URL Monei can
+`INTERNAL_JOBS_SECRET` you like. `PAYMENT_NOTIFICATION_URL` must be a URL Monei can
 reach — use a tunnel (`cloudflared tunnel --url http://localhost:3000`) and point it at
 `/webhooks/payment`, or skip the hosted page entirely and drive the webhook by hand
 (step 7b). Nothing relays locally: #1083's relay is a block of the payment *container's*
@@ -1976,7 +1975,7 @@ UPDATE user_memberships SET next_billing_date = UTC_DATE() WHERE id = <um>;
 
 ```bash
 curl -sS -X POST http://localhost:3000/billing/run \
-  -H "X-Internal-Secret: $BILLING_INTERNAL_SECRET"
+  -H "X-Internal-Secret: $INTERNAL_JOBS_SECRET"
 ```
 
 Expect `{ processed: 1, succeeded: 1, failed: 0, waived: 0, paused: 0, receipts_issued: 1 }`,
@@ -2079,7 +2078,7 @@ the second one only (`GET /payment-page/token/:token`, which clears its `page_to
 pay either, back-date both past the ten-minute TTL, then:
 
 ```bash
-curl -sS -X POST http://localhost:3000/billing/cleanup -H "X-Internal-Secret: $BILLING_INTERNAL_SECRET"
+curl -sS -X POST http://localhost:3000/billing/cleanup -H "X-Internal-Secret: $INTERNAL_JOBS_SECRET"
 ```
 
 Expect `{ expired: 1, expired_unopened: 1, expired_abandoned: 0 }`: the untouched request is

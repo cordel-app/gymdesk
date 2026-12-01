@@ -86,7 +86,7 @@ async function scheduledEvents(setId: number, opts: { regular?: boolean } = {}) 
 const maintain = () => request.post('/billing/maintain-window').set('x-internal-secret', SECRET);
 
 beforeAll(async () => {
-  process.env.BILLING_INTERNAL_SECRET = SECRET;
+  process.env.INTERNAL_JOBS_SECRET = SECRET;
   gymId = await createTestGym('Billing window gym');
 });
 afterAll(async () => {

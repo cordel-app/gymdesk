@@ -71,7 +71,7 @@ async function activeSetOf(memberId: number): Promise<number> {
 }
 
 beforeAll(async () => {
-  process.env.BILLING_INTERNAL_SECRET = SECRET;
+  process.env.INTERNAL_JOBS_SECRET = SECRET;
   gymId = await createTestGym('Draft Carries Cancelling Plans Gym');
   await createTestMembership(gymId, 'admin');
 });
