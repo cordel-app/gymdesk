@@ -18,6 +18,8 @@
 // #2605 stage 3: the balance reads `5 items (0 available + 5 booked)` — the
 // wallet's `total_items`, `available_items` and `booked_items`, never a figure
 // summed here; Edit sets the total.
+// #3090 stage 8: the section is Professional Services Balance, and each row is
+// the `ProfessionalServiceRow` the Professional Services Schedule section draws too.
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -31,7 +33,6 @@ import {
   formErrorStyle,
   formFieldLabelStyle,
   inlineActionsRowStyle,
-  innerCardStyle,
   secondaryBtnSmall,
 } from '@/components/formChrome';
 import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
@@ -41,6 +42,7 @@ import { CardDetailRow } from '@/components/CardDetailRow';
 import { formatGymDateTime } from '@/lib/gymFormat';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { historyEntryMemberName } from './professionalServiceHistoryView';
+import { ProfessionalServiceRow } from './ProfessionalServiceRow';
 
 interface WalletRow {
   professional_service_id: number;
@@ -191,45 +193,18 @@ export function MemberProfessionalServices({ memberId }: { memberId: number }) {
       {rows.map((row) => {
         const id = row.professional_service_id;
         return (
-          <div key={id} style={innerCardStyle}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              {/* #1780: the header is the expand/collapse control; the history
-                  is read from the card itself, no menu item needed. */}
-              <button
-                type="button"
-                aria-expanded={historyId === id}
-                aria-label={`${row.name} – ${t('prof_services_history')}`}
-                onClick={() => void openHistory(id)}
-                style={{
-                  display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1,
-                  background: 'none', border: 'none', padding: 0, cursor: 'pointer',
-                  textAlign: 'left', color: 'inherit', font: 'inherit',
-                }}
-              >
-                <span aria-hidden="true" style={{ width: 12 }}>{historyId === id ? '▾' : '▸'}</span>
-                {row.image_thumbnail_url && (
-                  <span
-                    role="button" tabIndex={0} aria-label={row.name} style={{ cursor: 'zoom-in', display: 'inline-flex' }}
-                    onClick={(e) => { e.stopPropagation(); e.preventDefault(); setImageRow(row); }}
-                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setImageRow(row); } }}
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={row.image_thumbnail_url}
-                      alt=""
-                      style={{ width: 36, height: 36, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }}
-                    />
-                  </span>
-                )}
-                <span style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 500, fontSize: 14 }}>{row.name}</div>
-                  <div style={cardMutedTextStyle}>
-                    {t('prof_services_balance_line', { total: row.total_items, available: row.available_items, booked: row.booked_items })}
-                  </div>
-                </span>
-              </button>
-              {/* #2666: Details and Edit live in the card's ⋮ menu; Edit is
-                  disabled and explained for a read-only role (#613). */}
+          <ProfessionalServiceRow
+            key={id}
+            name={row.name}
+            imageThumbnailUrl={row.image_thumbnail_url}
+            onImageClick={() => setImageRow(row)}
+            summary={t('prof_services_balance_line', { total: row.total_items, available: row.available_items, booked: row.booked_items })}
+            expanded={historyId === id || editingId === id}
+            onToggle={() => void openHistory(id)}
+            toggleLabel={`${row.name} – ${t('prof_services_history')}`}
+            actions={(
+              /* #2666: Details and Edit live in the card's ⋮ menu; Edit is
+                 disabled and explained for a read-only role (#613). */
               <ContextMenu
                 ariaLabel={t('prof_services_actions_for', { service: row.name })}
                 items={[
@@ -242,10 +217,10 @@ export function MemberProfessionalServices({ memberId }: { memberId: number }) {
                   },
                 ]}
               />
-            </div>
-
+            )}
+          >
             {editingId === id && (
-              <div style={{ marginTop: 10 }}>
+              <div>
                 <label style={formFieldLabelStyle}>
                   {t('prof_services_new_balance')}
                   <input
@@ -282,7 +257,7 @@ export function MemberProfessionalServices({ memberId }: { memberId: number }) {
             )}
 
             {historyId === id && (
-              <div style={{ marginTop: 10 }}>
+              <div style={{ marginTop: editingId === id ? 10 : 0 }}>
                 {history.length === 0 ? (
                   <p style={cardMutedTextStyle}>{t('prof_services_history_empty')}</p>
                 ) : (
@@ -308,7 +283,7 @@ export function MemberProfessionalServices({ memberId }: { memberId: number }) {
                 )}
               </div>
             )}
-          </div>
+          </ProfessionalServiceRow>
         );
       })}
     </div>

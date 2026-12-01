@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   entrySlotOptions, entrySlotKey, toggleEntryMember, updateEntryBody, entryErrorKey,
   entryServiceOptions, entrySlotOptionsForService, initialEntryService, firstSlotKeyFor,
-  groupEntriesByService,
+  groupEntriesByService, scheduleServiceRows, scheduleSummarySlots,
 } from '../app/[locale]/members/scheduleEntriesView';
 
 const slot = (weekday: number, start: string, extra: Record<string, unknown> = {}) => ({
@@ -73,5 +73,32 @@ describe('schedule entries view', () => {
     expect(groups.map((g) => [g.name, g.entries.map((e) => e.start_time)])).toEqual([
       ['PT', ['10:00']], ['Yoga', ['09:00', '11:00']],
     ]);
+  });
+
+  // #3090 stage 8: the Schedule section's one row per Professional Service.
+  it('lists every service the Balance lists, Active with entries and None without', () => {
+    const e = (weekday: number, start: string, ps: number, name: string) => ({
+      ...slot(weekday, start, { professional_service_id: ps, professional_service_name: name }), members: [],
+    });
+    const rows = scheduleServiceRows(
+      [
+        { professional_service_id: 7, name: 'Zumba', image_thumbnail_url: 'z.webp' },
+        { professional_service_id: 2, name: 'PT' },
+      ],
+      [e(1, '10:00', 2, 'PT'), e(3, '09:00', 9, 'Massage')],
+    );
+    expect(rows.map((r) => [r.professional_service_id, r.status, r.entries.length])).toEqual([
+      [7, 'none', 0], [2, 'active', 1], [9, 'active', 1],
+    ]);
+    expect(rows[0].image_thumbnail_url).toBe('z.webp');
+    expect(rows[2].image_thumbnail_url).toBeNull();
+  });
+
+  it('summarises a schedule Monday first by time, naming at most three slots', () => {
+    const e = (weekday: number, start: string) => ({ ...slot(weekday, start), members: [] });
+    const { slots, more } = scheduleSummarySlots([e(5, '08:00'), e(1, '18:00'), e(1, '09:00'), e(3, '07:00'), e(7, '10:00')]);
+    expect(slots.map((s) => `${s.weekday} ${s.start_time}`)).toEqual(['1 09:00', '1 18:00', '3 07:00']);
+    expect(more).toBe(2);
+    expect(scheduleSummarySlots([])).toEqual({ slots: [], more: 0 });
   });
 });
