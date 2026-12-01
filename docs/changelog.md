@@ -4,6 +4,10 @@ One entry per ticket, written by the ticket's own PR at merge time and never edi
 
 What the product does today and what is still open is `docs/roadmap.md`; this file is the record of how it got there. A ticket's entry goes under the month its issue was closed in, as a `- **Done**: #N (…)` bullet; a ticket shipped in stages keeps one bullet per stage.
 
+## December 2026
+
+- **Done**: #3690 (**a Membership Plan's One per Member quantity reads *1x Member***: the read-only quantity the Plans editor and the Plan card show for a One per Member Product in the Session, One-off and Period Benefit sections (`one_per_member_quantity`, `ProductBenefits.tsx`) reads *1x Member* / *1x Miembro* / *1x Membre* instead of *1 per member*. Copy only: no quantity, allocation, billing or snapshot behaviour moves.)
+
 ## November 2026
 
 - **Done**: #3693 (**a Membership Plan's benefit tables show each Product's Sharing Type**: the Plans card's Session, One-off and Period Benefit sections carry a *Sharing type* column between Quantity and Frequency, reading *Individual* or *Family* from the Product's own `products.sharing_type` (`product_sharing_type` on every plan benefit read, an implicit mandatory row included) and `—` for none; never derived from the plan's beneficiaries. `PRODUCT_BENEFIT_COLUMNS` gains the `sharing_type` column behind a `showSharingType` opt-in only the Plans page passes, labelled through `productSharingTypeLabelKey()`. Display only: no quantity, frequency, price or assignment moves; no migration. Gates: `api/src/test/plan-benefit-sharing-type.test.ts`, `apps/admin/src/test/plan-benefit-columns.test.ts`.)
