@@ -10,6 +10,8 @@ import { DateTime } from 'luxon';
 import {
   expectedSlotDates,
   projectWeeklySlots,
+  slotAvailabilityPercent,
+  chronologicalOccurrences,
   type SlotOccurrenceRow,
   type WeeklySlot,
 } from '../domain/personalTrainingSlots';
@@ -124,6 +126,16 @@ describe('projectWeeklySlots', () => {
       fully_available: true,
     });
     expect(slot.occurrence_count).toBe(slot.available_count);
+  });
+
+  it('#3090 stage 9: reports 100% only when every expected date is free', () => {
+    expect(onlySlot(project(mondaySeries(9))).availability_percent).toBe(100);
+    // One Monday missing (a holiday) out of nine: 8/9 = 88.8…, rounded down.
+    const holiday = onlySlot(project(mondaySeries(9).filter((_, i) => i !== 4)));
+    expect(holiday.availability_percent).toBe(88);
+    // A date the Member already holds is not available either.
+    const held = onlySlot(project(mondaySeries(9, (i) => (i === 0 ? { member_booked: 1 } : {}))));
+    expect(held.availability_percent).toBeLessThan(100);
   });
 
   it('keeps the slot when a single date is full, and says how many are free', () => {
@@ -258,5 +270,33 @@ describe('projectWeeklySlots', () => {
     expect(slot.available_count).toBe(1);
     expect(slot.dates[0].calendar_event_id).toBe(first.calendar_event_id);
     expect(slot.dates.slice(1).every((d) => d.status === 'no_occurrence')).toBe(true);
+  });
+});
+
+describe('#3090 stage 9: slotAvailabilityPercent', () => {
+  it('rounds down, so 100 means every date and 0 with nothing expected', () => {
+    expect(slotAvailabilityPercent(9, 9)).toBe(100);
+    expect(slotAvailabilityPercent(8, 9)).toBe(88);
+    expect(slotAvailabilityPercent(17, 18)).toBe(94);
+    expect(slotAvailabilityPercent(0, 9)).toBe(0);
+    expect(slotAvailabilityPercent(0, 0)).toBe(0);
+  });
+});
+
+describe('#3090 stage 9: chronologicalOccurrences', () => {
+  it('orders every selection\'s dates earliest first, then by start time', () => {
+    const sel = (weekday: number, start_time: string) => ({
+      weekday, start_time, end_time: '23:00', activity_type_id: 1, professional_service_id: 1, center_id: null,
+    });
+    const plans = [
+      { selection: sel(4, '10:00'), slot: null, skip: [], book: [
+        { date: '2026-12-03', calendar_event_id: 3 }, { date: '2026-12-10', calendar_event_id: 4 },
+      ] },
+      { selection: sel(1, '09:00'), slot: null, skip: [], book: [
+        { date: '2026-12-07', calendar_event_id: 1 }, { date: '2026-12-14', calendar_event_id: 2 },
+      ] },
+    ];
+    expect(chronologicalOccurrences(plans).map((o) => [o.plan, o.occurrence.calendar_event_id]))
+      .toEqual([[0, 3], [1, 1], [0, 4], [1, 2]]);
   });
 });

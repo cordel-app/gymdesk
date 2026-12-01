@@ -76,6 +76,7 @@ import {
   classifyPlanDurationPeriod,
   planDurationWaivesFee,
   prepaidPeriodsDueOn,
+  planDurationContractEnd,
 } from './planDuration';
 import {
   PersonalFeeBenefit,
@@ -1092,6 +1093,41 @@ function feeUnits(a: SimulationAssignment): number {
   return Number.isFinite(n) && n > 1 ? n : 1;
 }
 
+/**
+ * #3726 — the last day of one complete cycle for an assignment that ends after
+ * it, counted from where its fee stream counts the Billing & Duration (the
+ * first schedule date of a plan joining a running schedule, else `startsAt`);
+ * `null` for a contract that does not end. Exported so a simulation can report
+ * the very end the engine stopped on.
+ */
+export function assignmentContractEnd(
+  a: Pick<SimulationAssignment, 'startsAt' | 'alignTo' | 'recurringInterval' | 'recurringUnit' | 'planDuration'>,
+): string | null {
+  let anchor = a.startsAt;
+  if (a.alignTo && a.recurringInterval != null && a.recurringUnit != null) {
+    const base = cadenceForBillingPolicy(a.recurringInterval, a.recurringUnit);
+    anchor = nextAlignedDate(a.alignTo, a.startsAt, base.advance) ?? a.startsAt;
+  }
+  return planDurationContractEnd(a.planDuration, anchor);
+}
+
+/**
+ * #3726 — the last day the plan's own streams (its Membership Fee, its included
+ * Products and its Session Benefits) bill on: the assignment's own `endsAt`, or
+ * — for a contract that ends after one complete cycle — that cycle's last day
+ * (`planDurationContractEnd()`), whichever comes first. The cycle is counted
+ * from where the fee stream counts the Billing & Duration: the first schedule
+ * date for a plan joining a running schedule, else `startsAt`.
+ *
+ * Additional Periodic Services (ad-hoc recurring Product lines) are their own
+ * contracts and keep `endsAt` alone.
+ */
+function planStreamEnd(a: SimulationAssignment): string | null {
+  const contractEnd = assignmentContractEnd(a);
+  if (contractEnd == null) return a.endsAt;
+  return a.endsAt != null ? minDate(a.endsAt, contractEnd) : contractEnd;
+}
+
 function buildMembershipFeeStream(a: SimulationAssignment): Stream | null {
   if (a.membershipFeePrice == null || a.recurringInterval == null || a.recurringUnit == null) return null;
   const regular = round2(a.membershipFeePrice);
@@ -1146,7 +1182,7 @@ function buildMembershipFeeStream(a: SimulationAssignment): Stream | null {
     cadence,
     section: cadence.section,
     start: a.startsAt,
-    end: a.endsAt,
+    end: planStreamEnd(a),
     resolve: (date, occurrence) => {
       if (!resolveUnits) return resolveOne(date, occurrence);
       // #2945 — every unit priced with its own benefit; the line charges their sum. The first
@@ -1522,7 +1558,7 @@ function buildItemStream(a: SimulationAssignment, item: BillableItem): Stream | 
     cadence,
     section: cadence.section,
     start: a.startsAt,
-    end: a.endsAt,
+    end: planStreamEnd(a),
     resolve: (date, occurrence) => {
       const resolved = withAlreadyOwned(withLineDirectDiscount(
         resolveCoveredCharge(coverage, lineBase, planBenefitLines, date, occurrence > 0 ? occurrence - cycleShift : occurrence),
@@ -1849,7 +1885,7 @@ function buildSessionAllowanceStream(a: SimulationAssignment, item: BillableItem
     cadence,
     section: 'session',
     start: a.startsAt,
-    end: a.endsAt,
+    end: planStreamEnd(a),
     resolve: (date) => {
       const quantity = unitsIn(date, cadence.advance(date));
       if (quantity <= 0) return { amount: 0, benefits: [], promotional: false, pending: false, quantity };
@@ -1918,7 +1954,7 @@ function buildGridSessionAllowanceStream(a: SimulationAssignment, item: Billable
     cadence,
     section: 'session',
     start: a.startsAt,
-    end: a.endsAt,
+    end: planStreamEnd(a),
     resolve: (_date, occurrence) => {
       const quantity = unitsAt(occurrence);
       if (quantity <= 0) return { amount: 0, benefits: [], promotional: false, pending: false, quantity };

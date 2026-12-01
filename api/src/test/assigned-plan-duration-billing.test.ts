@@ -77,10 +77,20 @@ async function createPlan(gymId: string, durations: {
 // #1108 stage 1: every assignment path creates a **Draft**, and what this file
 // is about is what a committed assignment prices and bills — so the helper
 // commits it. The Draft state itself is `draft-membership-assignment.test.ts`'s.
+// #3726 — a snapshot frozen from a non-renewing Plan now ends after its cycle.
+// This file is about what each period of the Billing & Duration bills, beside
+// the contract's regular-fee periods after it, so its assignments are the
+// pre-#3726 shape (`ends_after_cycle = 0`) — still how every existing one bills.
+const keepBillingAfterCycle = (gymId: string) =>
+  db.query('UPDATE plan_snapshots SET ends_after_cycle = 0 WHERE gym_id = ?', [gymId]);
+
 const assign = async (gymId: string, body: Record<string, unknown>) => {
   const res = await request.post('/user-memberships')
     .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId).send(body);
-  if (res.status === 201) await activateAssignment(gymId, res.body.id);
+  if (res.status === 201) {
+    await keepBillingAfterCycle(gymId);
+    await activateAssignment(gymId, res.body.id);
+  }
   return res;
 };
 
@@ -277,6 +287,7 @@ describe('Billing Simulation — a Promotion outranks the Plan\'s own Billing & 
       .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId)
       .send({ promotion_id: promotionId });
     expect(applied.status).toBe(201);
+    await keepBillingAfterCycle(gymId);
     await activateAssignment(gymId, umId);
     // The Promotion's own timeline is anchored on the date it was applied, so
     // the application is backdated to the assignment's start date — otherwise

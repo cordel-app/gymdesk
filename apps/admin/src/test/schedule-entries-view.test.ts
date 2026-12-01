@@ -3,6 +3,8 @@ import {
   entrySlotOptions, entrySlotKey, toggleEntryMember, updateEntryBody, entryErrorKey,
   entryServiceOptions, entrySlotOptionsForService, initialEntryService, firstSlotKeyFor,
   groupEntriesByService, scheduleServiceRows, scheduleSummarySlots,
+  weeklyAvailabilityColumns, slotAvailabilityPercent, availabilityTone, availabilityBadgeStatus,
+  scheduleRuleConfirmation, toggleRuleSlot, createEntriesBody,
 } from '../app/[locale]/members/scheduleEntriesView';
 
 const slot = (weekday: number, start: string, extra: Record<string, unknown> = {}) => ({
@@ -100,5 +102,57 @@ describe('schedule entries view', () => {
     expect(slots.map((s) => `${s.weekday} ${s.start_time}`)).toEqual(['1 09:00', '1 18:00', '3 07:00']);
     expect(more).toBe(2);
     expect(scheduleSummarySlots([])).toEqual({ slots: [], more: 0 });
+  });
+});
+
+describe('#3090 stage 9: + Add Schedule Rule weekly table', () => {
+  const s = (weekday: number, start: string, sid: number, percent: number) => ({
+    weekday, start_time: start, end_time: `${String(Number(start.slice(0, 2)) + 1).padStart(2, '0')}:00`,
+    activity_type_id: 1, professional_service_id: sid, center_id: null,
+    professional_service_name: `S${sid}`, activity_type_name: 'PT', center_name: null,
+    availability_percent: percent,
+  });
+
+  it('lays one service out Monday to Sunday, by time, every weekday a column', () => {
+    const days = [
+      { weekday: 1, slots: [s(1, '12:00', 7, 100), s(1, '09:00', 7, 88), s(1, '10:00', 8, 100)] },
+      { weekday: 4, slots: [s(4, '18:00', 7, 55)] },
+    ];
+    const cols = weeklyAvailabilityColumns(days, 7);
+    expect(cols.map((c) => c.weekday)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(cols[0].slots.map((x) => x.start_time)).toEqual(['09:00', '12:00']);
+    expect(cols[3].slots).toHaveLength(1);
+    expect(cols[1].slots).toEqual([]);
+  });
+
+  it('shows the API percentage and colours it 80+ green, 60–79 yellow, below 60 gray', () => {
+    expect(slotAvailabilityPercent(s(1, '09:00', 7, 88))).toBe(88);
+    expect(availabilityTone(100)).toBe('high');
+    expect(availabilityTone(80)).toBe('high');
+    expect(availabilityTone(79)).toBe('medium');
+    expect(availabilityTone(60)).toBe('medium');
+    expect(availabilityTone(59)).toBe('low');
+    expect(availabilityBadgeStatus('high')).toBe('active');
+    expect(availabilityBadgeStatus('medium')).toBe('pending');
+    expect(availabilityBadgeStatus('low')).toBe('inactive');
+  });
+
+  it('confirms the selection by weekday and counts the classes per week', () => {
+    const picked = [s(4, '18:00', 7, 55), s(1, '12:00', 7, 100), s(1, '09:00', 7, 88)];
+    expect(scheduleRuleConfirmation(picked)).toEqual({
+      days: [{ weekday: 1, times: ['09:00–10:00', '12:00–13:00'] }, { weekday: 4, times: ['18:00–19:00'] }],
+      perWeek: 3,
+    });
+  });
+
+  it('toggles a slot by identity and posts every ticked slot in one body', () => {
+    const a = s(1, '09:00', 7, 88);
+    const keys = toggleRuleSlot([], a);
+    expect(keys).toEqual([entrySlotKey(a)]);
+    expect(toggleRuleSlot(keys, a)).toEqual([]);
+    expect(createEntriesBody([a], [5])).toEqual({
+      slots: [{ weekday: 1, start_time: '09:00', end_time: '10:00', activity_type_id: 1, professional_service_id: 7, center_id: null }],
+      member_ids: [5],
+    });
   });
 });
