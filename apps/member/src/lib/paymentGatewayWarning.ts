@@ -15,6 +15,19 @@
 
 export const PAYMENT_GATEWAY_STATUS_PATH = '/me/payment-gateway-status';
 
+/**
+ * Register now: the existing card-verification flow (#788) — a zero-amount
+ * verification on the hosted payment page, never a charge. It answers the
+ * hosted page's `checkoutUrl`; MONEI's token is stored when it confirms.
+ */
+export const PAYMENT_GATEWAY_REGISTER_PATH = '/me/payment-method/replace-requests';
+
+/** The hosted page to send the member to, or `null` when the answer names none. */
+export function registrationCheckoutUrl(answer: { checkoutUrl?: unknown } | null | undefined): string | null {
+  const url = answer?.checkoutUrl;
+  return typeof url === 'string' && url.length > 0 ? url : null;
+}
+
 export interface PaymentGatewayStatus {
   default_payment_method: string;
   has_monei_token: boolean;

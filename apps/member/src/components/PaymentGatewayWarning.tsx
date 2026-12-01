@@ -8,7 +8,9 @@ import { useApiClient } from '@/lib/apiClient';
 import { MemberDialog } from '@/components/MemberDialog';
 import { memberTheme, noticeStyle, primaryButtonStyle, secondaryButtonStyle } from '@/lib/memberChrome';
 import {
+  PAYMENT_GATEWAY_REGISTER_PATH,
   PAYMENT_GATEWAY_STATUS_PATH,
+  registrationCheckoutUrl,
   shouldShowGatewayWarning,
   warningSeenKey,
   type PaymentGatewayStatus,
@@ -20,9 +22,10 @@ import {
  * layout; it blocks nothing (closing it, or tapping outside, dismisses it) and
  * decides nothing (the API's `registration_required` does).
  *
- * **Register now does nothing in this ticket**: the gateway's registration
- * destination is a later ticket's, so the button is rendered and has no
- * handler — no navigation, no URL, no request.
+ * **Register now** starts the existing card-verification flow (#788): it asks
+ * the API for a zero-amount verification and sends the member to the hosted
+ * payment page it answers. Nothing is charged, no gateway URL is spelled here,
+ * and a member with no plan can register too.
  */
 export function PaymentGatewayWarning() {
   const t = useTranslations('payment_gateway');
@@ -30,6 +33,8 @@ export function PaymentGatewayWarning() {
   const { gymId, member, isLinked, loading, accessRevoked } = useApp();
   const { apiFetch } = useApiClient();
   const [open, setOpen] = useState(false);
+  const [registering, setRegistering] = useState(false);
+  const [registerError, setRegisterError] = useState(false);
 
   const memberId = member?.id ?? null;
 
@@ -51,6 +56,21 @@ export function PaymentGatewayWarning() {
     return () => { cancelled = true; };
   }, [loading, isLinked, accessRevoked, sessionId, gymId, memberId, apiFetch]);
 
+  async function register() {
+    if (registering) return;
+    setRegistering(true);
+    setRegisterError(false);
+    try {
+      const answer = await apiFetch<{ checkoutUrl: string }>(PAYMENT_GATEWAY_REGISTER_PATH, { method: 'POST' });
+      const url = registrationCheckoutUrl(answer);
+      if (!url) throw new Error('no checkout url');
+      window.location.href = url;
+    } catch {
+      setRegisterError(true);
+      setRegistering(false);
+    }
+  }
+
   if (!open) return null;
 
   return (
@@ -63,15 +83,20 @@ export function PaymentGatewayWarning() {
           <button type="button" style={{ ...styles.button, ...secondaryButtonStyle }} onClick={() => setOpen(false)}>
             {t('close')}
           </button>
-          {/* #3512: intentionally no action — the registration flow is a later ticket's. */}
-          <button type="button" style={{ ...styles.button, ...primaryButtonStyle }}>
-            {t('register_now')}
+          <button
+            type="button"
+            style={{ ...styles.button, ...primaryButtonStyle, opacity: registering ? 0.6 : 1 }}
+            disabled={registering}
+            onClick={register}
+          >
+            {registering ? t('registering') : t('register_now')}
           </button>
         </>
       )}
     >
       <div role="alert" style={noticeStyle('error')}>{t('notice')}</div>
       <p style={styles.text}>{t('body')}</p>
+      {registerError && <div role="alert" style={noticeStyle('error')}>{t('register_error')}</div>}
     </MemberDialog>
   );
 }

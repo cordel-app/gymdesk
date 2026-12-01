@@ -313,10 +313,10 @@ describe('POST /me/payment-method/replace-requests', () => {
     expect(res.status).toBe(429);
   });
 
-  it('returns 400 for a member with no membership to store a card for', async () => {
-    // A second gym, a second login: this member exists but has no assignment, so
-    // there is no `payment_requests` row to write — and no recurring charge to
-    // protect either.
+  it('lets a member with no plan start the registration (Register now)', async () => {
+    // A second gym, a second login: this member exists but holds no plan. They
+    // still have to be able to register with the gateway (Oscar, 2026-12-01),
+    // so the verification is raised with no assignment to anchor it on.
     const bareGymId = await createTestGym('Me Payment Method Bare Gym');
     await createTestMembership(bareGymId, 'member', 'bare-card-user');
     await insertMember(bareGymId, 'Bare Member', 'bare-card-user');
@@ -326,8 +326,16 @@ describe('POST /me/payment-method/replace-requests', () => {
       .post('/me/payment-method/replace-requests')
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', bareGymId);
-    expect(res.status).toBe(400);
-    expect(createCardVerificationRequest).not.toHaveBeenCalled();
+    expect(res.status).toBe(201);
+    expect(typeof res.body.checkoutUrl).toBe('string');
+    expect(createCardVerificationRequest).toHaveBeenCalledTimes(1);
+
+    const { rows } = await db.query<{ anchor_plan_snapshot_id: number | null; source: string; amount: string }>(
+      'SELECT anchor_plan_snapshot_id, source, amount FROM payment_requests WHERE id = ? AND gym_id = ?',
+      [res.body.id, bareGymId],
+    );
+    expect(rows[0]).toMatchObject({ anchor_plan_snapshot_id: null, source: 'card_update' });
+    expect(Number(rows[0].amount)).toBe(0);
   });
 });
 

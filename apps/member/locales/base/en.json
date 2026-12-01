@@ -1207,6 +1207,8 @@
     "notice": "Your default payment method is Automated, but you are not registered with our payment gateway yet.",
     "body": "To enable automated payments, register with the official payment gateway. Until then, automated payments cannot be processed.",
     "register_now": "Register now",
+    "register_error": "Could not start the registration. Please try again.",
+    "registering": "Opening…",
     "close": "Close"
   },
   "gym_maintenance": {
