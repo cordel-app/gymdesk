@@ -2424,6 +2424,8 @@
     "assign_family_loading": "Carregant la família…",
     "assign_not_enough_family": "La família no té prou membres per assignar aquest pla: en requereix {count}.",
     "one_per_member_quantity": "1x Membre",
+    "per_member_quantity": "{quantity} × Membre",
+    "per_member_quantity_suffix": "× Membre",
     "assign_required_products_title": "Productes addicionals requerits",
     "assign_required_products_message": "La promoció seleccionada requereix productes que aquest pla no inclou:",
     "assign_required_products_question": "Aquests productes s'afegiran al pla assignat i se'ls aplicarà la promoció. Si ho rebutges, la promoció es treu de la selecció i no es desa res.",

@@ -2424,6 +2424,8 @@
     "assign_family_loading": "Cargando familia…",
     "assign_not_enough_family": "La familia no tiene suficientes miembros para asignar este plan: requiere {count}.",
     "one_per_member_quantity": "1x Miembro",
+    "per_member_quantity": "{quantity} × Miembro",
+    "per_member_quantity_suffix": "× Miembro",
     "assign_required_products_title": "Productos adicionales requeridos",
     "assign_required_products_message": "La promoción seleccionada requiere productos que este plan no incluye:",
     "assign_required_products_question": "Estos productos se añadirán al plan asignado y se les aplicará la promoción. Si lo rechazas, la promoción se quita de la selección y no se guarda nada.",

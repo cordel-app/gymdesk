@@ -65,6 +65,7 @@ import {
   clampBenefitValue,
   isMandatoryBenefitRow,
   isOnePerMemberBenefitRow,
+  isPerMemberBenefitRow,
   updateBenefitRow,
   benefitRowKey,
 } from '@/lib/benefitEditing';
@@ -232,7 +233,7 @@ export const PRODUCT_BENEFIT_COLUMNS: readonly ProductBenefitColumn[] = [
   // #2657 stage 2: who an Individual Product's units are for, right after the
   // Product. Empty for a Shared Product. The Assigned Plan card only (`showMember`).
   { key: 'member', labelKey: 'col_benefit_member', width: 160, align: 'left' },
-  { key: 'quantity', labelKey: 'col_quantity', width: 90, align: 'right' },
+  { key: 'quantity', labelKey: 'col_quantity', width: 120, align: 'right' },
   // #3693: the Product's own Sharing Type (Individual / Family), between
   // Quantity and Frequency. The Plans catalogue only (`showSharingType`).
   { key: 'sharing_type', labelKey: 'col_sharing_type', width: 110, align: 'left' },
@@ -481,7 +482,7 @@ export function ProductBenefitEditor({
   t, addKey, draft, setDraft, categoryItems, showFrequency, enforceMandatory = false,
   benefitContext, frequencyColumn = 'item', quantityColumn = 'quantity',
   showRequirement = false, showPlanMandatory = false, showDirectDiscount = false,
-  lockedProductIds, showOnePerMember = false,
+  lockedProductIds, showOnePerMember = false, showPerMemberQuantity = false,
 }: {
   t: Translate;
   addKey: string;
@@ -557,6 +558,12 @@ export function ProductBenefitEditor({
    * in the caller's namespace) instead of an input; the API normalises it to 1.
    */
   showOnePerMember?: boolean;
+  /**
+   * #3750: Membership Plan sections only. An Individual Product's quantity is per covered member,
+   * so it carries the literal `× Member` beside it (`per_member_quantity_suffix` in the caller's
+   * namespace); a Family/Shared Product's does not.
+   */
+  showPerMemberQuantity?: boolean;
 }) {
   // #1128: a billing frequency reads the same on every page, so its label is
   // the one shared namespace's and not the caller's `t`.
@@ -648,11 +655,22 @@ export function ProductBenefitEditor({
                   {showOnePerMember && isOnePerMemberBenefitRow(row) ? (
                     <span style={{ fontSize: 13 }} data-one-per-member>{t('one_per_member_quantity')}</span>
                   ) : (
-                    <input
-                      type="number" min="1" step="1" value={row.quantity}
-                      onChange={(e) => updateBenefitRow(setDraft, categoryItems, idx, { quantity: parseInt(e.target.value, 10) || 1 })}
-                      style={{ ...inlineSelectSt, width: '100%' }}
-                    />
+                    showPerMemberQuantity && isPerMemberBenefitRow(row) ? (
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
+                        <input
+                          type="number" min="1" step="1" value={row.quantity}
+                          onChange={(e) => updateBenefitRow(setDraft, categoryItems, idx, { quantity: parseInt(e.target.value, 10) || 1 })}
+                          style={{ ...inlineSelectSt, width: '100%', minWidth: 0 }}
+                        />
+                        <span style={{ fontSize: 13 }} data-per-member>{t('per_member_quantity_suffix')}</span>
+                      </span>
+                    ) : (
+                      <input
+                        type="number" min="1" step="1" value={row.quantity}
+                        onChange={(e) => updateBenefitRow(setDraft, categoryItems, idx, { quantity: parseInt(e.target.value, 10) || 1 })}
+                        style={{ ...inlineSelectSt, width: '100%' }}
+                      />
+                    )
                   )}
                   {/* #1135: `3` is what is stored and typed; `3 months` is what
                       it means, derived from the item's own frequency and never
@@ -926,9 +944,12 @@ export function ProductBenefitView({
   showRequirement = false, showPlanMandatory = false, showDirectDiscount = false,
   showMember = false, showLineMandatory = false, renderItemPrefix, renderNestedRow,
   renderDirectDiscountPercent, renderRowAction, showOnePerMember = false, showSharingType = false,
+  showPerMemberQuantity = false,
 }: {
   t: Translate;
   emptyKey: string;
+  /** #3750: the read-only half of the editor's own `showPerMemberQuantity` (`2 × Member`). */
+  showPerMemberQuantity?: boolean;
   /** #3693: the Product's Sharing Type column, between Quantity and Frequency. */
   showSharingType?: boolean;
   /** #3629: the read-only half of the editor's own `showOnePerMember`. */
@@ -1073,6 +1094,10 @@ export function ProductBenefitView({
           return billingFrequencyDurationLabel(
             row.product_billing_frequency, Number(row.quantity), tFreq,
           ) ?? row.quantity;
+        }
+        // #3750: an Individual Product's quantity is per covered member.
+        if (showPerMemberQuantity && isPerMemberBenefitRow(row)) {
+          return <span data-per-member>{t('per_member_quantity', { quantity: row.quantity })}</span>;
         }
         return row.quantity;
       case 'sharing_type':

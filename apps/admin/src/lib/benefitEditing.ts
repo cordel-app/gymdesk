@@ -154,6 +154,15 @@ export function isOnePerMemberBenefitRow(row: Pick<ProductBenefitRow, 'product_o
   return row.product_one_per_member === true || Number(row.product_one_per_member) === 1;
 }
 
+/**
+ * #3750: a Membership Plan line whose Product is Individual grants its quantity to every member the
+ * plan covers, so it reads `2 × Member`; a Family/Shared one is granted once and reads `2`. A row
+ * whose Sharing Type is unknown says nothing it cannot back.
+ */
+export function isPerMemberBenefitRow(row: Pick<ProductBenefitRow, 'product_sharing_type'>): boolean {
+  return row.product_sharing_type === 'individual';
+}
+
 /** #893: `tinyint(1)` from MySQL, `boolean` from a literal. */
 export function isMandatoryBenefitRow(row: ProductBenefitRow): boolean {
   return row.product_mandatory === true || Number(row.product_mandatory) === 1;
@@ -172,6 +181,8 @@ export interface ProductOption {
   mandatory?: boolean | number;
   /** #3629: `products.one_per_member` — served by `GET /products` since #2607. */
   one_per_member?: boolean | number;
+  /** #3750: `products.sharing_type` (`individual` | `shared`). */
+  sharing_type?: string | null;
 }
 
 type SetDraft = (fn: (prev: ProductBenefitRow[]) => ProductBenefitRow[]) => void;
@@ -247,6 +258,8 @@ export function updateBenefitRow(
         next.product_mandatory = item.mandatory ?? 0;
         // #3629: a One per Member Product carries one unit per member.
         next.product_one_per_member = item.one_per_member ?? 0;
+        // #3750: the Sharing Type decides whether the quantity is per member.
+        if (item.sharing_type !== undefined) next.product_sharing_type = item.sharing_type;
         if (isOnePerMemberBenefitRow(next)) next.quantity = 1;
         // #3306: on a row that carries a Session Benefit Frequency, a Product
         // that decides one sets it, and leaving such a Product clears the value
