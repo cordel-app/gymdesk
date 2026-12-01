@@ -24,8 +24,7 @@ Tick items off in the PR that completes them.
          environment's *variables* (not secrets). It must exist before the #784 PR merges,
          or the next nightly billing and recurring booking runs fail at their first step.
   2. [ ] Create the **`pro`** environment (Settings → Environments) — created 2026-10-04 with
-         `BILLING_INTERNAL_SECRET` and `RECURRING_BOOKINGS_INTERNAL_SECRET`, and since
-         2026-10-06 `BOOKING_REMINDERS_INTERNAL_SECRET`; still to confirm: every secret
+         the internal-job secrets (now the single `INTERNAL_JOBS_SECRET`); still to confirm: every secret
          the four deploy workflows read, the variable `API_BASE_URL` (the production API's
          origin) plus the other variables the deploy workflows read, **required reviewers**
          for deployments, and a deployment branch rule allowing **`main` only**. That
@@ -100,23 +99,21 @@ Tick items off in the PR that completes them.
       ALGORITHM=COPY and blocks concurrent DML for the duration. Harmless on the
       dev/CI datasets it has been run against; on a large production
       `calendar_events` it is the one statement in the file worth timing first.
-- [x] **Set `RECURRING_BOOKINGS_INTERNAL_SECRET`** in the API's environment and as the
-      GitHub secret of the same name (#647 stage 4). Done for `dev` on 2026-09-27 (with
-      `BILLING_INTERNAL_SECRET`, both freshly generated; `deploy.yml` forwards them); the
+- [x] **Set `INTERNAL_JOBS_SECRET`** in the API's environment and as the
+      GitHub secret of the same name (#647 stage 4; since the unification it is the one
+      secret every internal job route takes, replacing `BILLING_`, `RECURRING_BOOKINGS_`
+      and `BOOKING_REMINDERS_INTERNAL_SECRET`). `deploy.yml` forwards it; the
       `production` environment gets its own values when it is created (§1, #784). `POST /recurring-bookings/run`
       returns 401 to everyone while it is unset — including the nightly
       `.github/workflows/recurring-booking-run.yml` — so the rolling 2-month booking
-      window silently stops advancing rather than failing loudly. Deliberately a
-      separate secret from `BILLING_INTERNAL_SECRET`: the two jobs have different
-      blast radii, and rotating one should not disarm the other.
-- [ ] **Rotate `BILLING_INTERNAL_SECRET` and `RECURRING_BOOKINGS_INTERNAL_SECRET`** (#783).
+      window silently stops advancing rather than failing loudly.
+- [ ] **Rotate `INTERNAL_JOBS_SECRET`** (#783).
       Until #783 the billing secret was only reachable from GitHub Actions' IP ranges; with
       the allowlist gone both endpoints answer the whole internet, so launch on values
       nobody has seen. Per secret: generate a fresh value (`openssl rand -hex 32`), set it
       **in both places in one sitting** — the GitHub environment secret the workflow sends
-      (Settings → Environments → `dev`/`production` → `BILLING_INTERNAL_SECRET`, read by
-      `billing-run.yml`; `RECURRING_BOOKINGS_INTERNAL_SECRET`, read by
-      `recurring-booking-run.yml`) and the API's runtime env — then redeploy the API
+      (Settings → Environments → `dev`/`production` → `INTERNAL_JOBS_SECRET`, read by
+      every scheduled job workflow) and the API's runtime env — then redeploy the API
       (`deploy.yml`, which regenerates the quadlet's `Environment=` lines from GitHub and
       restarts `fitness-api`) and trigger each run workflow by hand (`workflow_dispatch`)
       to confirm a green run, not a 401. Rotate outside the 03:00/06:00/10:00 UTC run
@@ -841,7 +838,7 @@ hardening:
       already outside its own window is touched. Two things to check on that first run:
       the counter is plausible for the gym's history, and any Promotion a gym still wants
       is given a new End Date and set back to Active (the sweep expires it again
-      otherwise). No new secret is owed — the step reuses `BILLING_INTERNAL_SECRET`.
+      otherwise). No new secret is owed — the step reuses `INTERNAL_JOBS_SECRET`.
 - [ ] **Bounded automatic retry, then pause** on a rejected recurring charge (#785). See
       the `#640` follow-up item in §5.
 - [ ] **The runs go through the admin app now, so three things are owed on each
@@ -884,14 +881,10 @@ hardening:
       order, and until the first one is done **no member is ever reminded** and nothing else
       notices (the route answers `401`, the workflow goes red, and the alert is simply
       absent from the Members App):
-      1. Generate `BOOKING_REMINDERS_INTERNAL_SECRET` (`openssl rand -hex 32`) and set it
-         as a GitHub **secret** in each environment and redeploy the API: since #1177
-         `deploy.yml` forwards it into the unit (before that it did not, so no value could
-         reach the API and every pass was a 401; a deploy without it logs a WARNING) — the
-         same pair `BILLING_INTERNAL_SECRET`
-         and `RECURRING_BOOKINGS_INTERNAL_SECRET` already have. Its own secret rather than
-         a reuse, per the rule `api/src/api/promotion-lifecycle.ts` states: a job with a
-         workflow of its own gets a secret with it.
+      1. Make sure `INTERNAL_JOBS_SECRET` (`openssl rand -hex 32`) is set as a GitHub
+         **secret** in each environment and redeploy the API: `deploy.yml` forwards it into
+         the unit and refuses to deploy while it is empty. It is the same secret every other
+         internal job takes.
       2. Nothing else to configure — the workflow reads the same `API_BASE_URL` variable the
          other two do, and `/booking-reminders/run` is already on the relay's allowlist
          (#1086). It follows that this run is red on both environments until the admin app
@@ -950,10 +943,10 @@ runbook is how.
       and `fitness-pay` are written by CI from now on.
 - [ ] **#1083 — the webhook relay's own two settings, on each environment.** Neither is a
       repo change; both are wrong by default on pro.
-  - [ ] Set the GitHub **variables** `CORDEL_FITNESS_API_PUBLIC_URL` and
-        `CORDEL_FITNESS_API_INTERNAL_URL` in each environment to the API's address as corfront
-        reaches it (**no trailing slash**), then run `deploy-payment.yml`: it writes them into
-        the `fitness-pay` unit and refuses to deploy while either is empty. Never edit the
+  - [ ] Set the GitHub **variable** `CORDEL_FITNESS_API_URL` (the one the admin and member
+        deploys read too) in each environment to the API's address as corfront
+        reaches it (**no trailing slash**), then run `deploy-payment.yml`: it writes it into
+        the `fitness-pay` unit and refuses to deploy while it is empty. Never edit the
         unit by hand — the next deploy rewrites its `Environment=` lines. The deploy probes the
         relay afterwards (the same `GET` Monei's dashboard preflights with), so a wrong address
         fails it rather than losing confirmations quietly.

@@ -251,8 +251,8 @@ describe('Billing Event lifecycle (#3571 stage 2)', () => {
 
   it('the cleanup write-off of an unopened request is audited as the System cleanup, once', async () => {
     const SECRET = 'test-bea-cleanup';
-    const prev = process.env.BILLING_INTERNAL_SECRET;
-    process.env.BILLING_INTERNAL_SECRET = SECRET;
+    const prev = process.env.INTERNAL_JOBS_SECRET;
+    process.env.INTERNAL_JOBS_SECRET = SECRET;
     try {
       const { eventId, memberId } = await scheduledEvent(9);
       await db.query('UPDATE billing_events SET is_scheduled = 0 WHERE id = ?', [eventId]);
@@ -272,7 +272,7 @@ describe('Billing Event lifecycle (#3571 stage 2)', () => {
         payment_request_id: Number(pr.insertId), payment_status: 'expired', system_source: 'cleanup',
       });
     } finally {
-      if (prev === undefined) delete process.env.BILLING_INTERNAL_SECRET; else process.env.BILLING_INTERNAL_SECRET = prev;
+      if (prev === undefined) delete process.env.INTERNAL_JOBS_SECRET; else process.env.INTERNAL_JOBS_SECRET = prev;
     }
   });
 });

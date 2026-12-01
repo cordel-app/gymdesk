@@ -57,7 +57,7 @@ async function stored(umId: number) {
 const sweep = (secret = SECRET) => request.post('/assignment-lifecycle/run').set('X-Internal-Secret', secret);
 
 beforeAll(async () => {
-  process.env.BILLING_INTERNAL_SECRET = SECRET;
+  process.env.INTERNAL_JOBS_SECRET = SECRET;
   gymId = await createTestGym('Cancel At Period End Gym');
   await createTestMembership(gymId, 'admin');
   const { insertId } = await db.query('INSERT INTO centers (gym_id, name, status) VALUES (?, ?, ?)', [gymId, 'PE Center', 'active']);

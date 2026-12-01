@@ -44,7 +44,7 @@ vi.mock('../payments', async (importOriginal) => ({
 let gymId: string;
 
 beforeAll(async () => {
-  process.env.BILLING_INTERNAL_SECRET = SECRET;
+  process.env.INTERNAL_JOBS_SECRET = SECRET;
   gymId = await createTestGym('Billing Frequency Duration Gym');
   await createTestMembership(gymId);
 });

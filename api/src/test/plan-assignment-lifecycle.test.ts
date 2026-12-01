@@ -16,7 +16,7 @@ import { CANCELS_AT_PERIOD_END_STATUS } from '../domain/assignmentStatus';
 import { testAssignmentWrite } from './assignmentFixture';
 
 const SECRET = 'plan-assignment-lifecycle-secret';
-process.env.BILLING_INTERNAL_SECRET = SECRET;
+process.env.INTERNAL_JOBS_SECRET = SECRET;
 
 let gymId: string;
 let seq = 0;

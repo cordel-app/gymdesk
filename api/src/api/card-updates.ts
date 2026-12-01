@@ -40,9 +40,12 @@ export interface CreateCardUpdateInput {
    * The assignment the row hangs off (`payment_requests.anchor_plan_snapshot_id`,
    * #2125 N3a): the hosted page joins it for the gym and plan it renders, so a
    * card update names one even though the card belongs to the member rather than
-   * to any one assignment — `resolveCardUpdateMembership()` picks it.
+   * to any one assignment — `resolveCardUpdateMembership()` picks it. `null` for
+   * a member who holds no plan: the request is then written with no anchor (the
+   * column is nullable and the hosted page LEFT JOINs it), so a member can
+   * register with the payment gateway before choosing a plan.
    */
-  userMembershipId: number;
+  userMembershipId: number | null;
   /** #1182: plain-text actor snapshot (`resolveRequestActor()`) of whoever raised it — staff or the member. */
   actor: string | null;
   /**
@@ -58,9 +61,9 @@ export interface CreateCardUpdateInput {
  * The assignment a card update is recorded against: an `active` one first (the
  * card exists to pay for it), else the most recent of any status, because a
  * member whose membership lapsed may still be tidying up their card. `null`
- * when the member has no assignment at all, which the callers answer as a 400 —
- * there is no `payment_requests` row to write without one, and a member with no
- * assignment has no recurring charge to protect.
+ * when the member has no assignment at all. The Members App's route then writes
+ * the request with no anchor (Register now, a member registers before holding a
+ * plan); staff's route still answers a 400 for it.
  */
 export async function resolveCardUpdateMembership(
   gymId: string,

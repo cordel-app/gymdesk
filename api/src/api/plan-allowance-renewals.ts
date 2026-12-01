@@ -16,7 +16,7 @@ import { settlePrebookings } from './prebookings';
  *
  * System-wide and authenticated by `X-Internal-Secret`, like
  * `promotion-lifecycle.ts`, and for the same reasons it shares
- * `BILLING_INTERNAL_SECRET` (called by `session-balance-renewals.yml`, its own
+ * `INTERNAL_JOBS_SECRET` (called by `session-balance-renewals.yml`, its own
  * workflow since #3647, no longer a step of `billing-run.yml`) and claims **no
  * run-log slot**: every insert is `INSERT IGNORE` under
  * `UNIQUE (plan_session_snapshot_id, renewal_date)`, so a second run the same
@@ -27,7 +27,7 @@ export const planAllowanceRenewalsRouter = Router();
 
 function checkInternalSecret(req: Request, res: Response): boolean {
   const secret = req.headers['x-internal-secret'];
-  const expected = process.env.BILLING_INTERNAL_SECRET;
+  const expected = process.env.INTERNAL_JOBS_SECRET;
   if (!expected || secret !== expected) {
     res.status(401).json({ error: 'Unauthorized' });
     return false;
@@ -86,7 +86,7 @@ export async function runPlanAllowanceRenewals(today: string): Promise<{ lines: 
 
 /**
  * POST /plan-allowance-renewals/run
- * Auth: X-Internal-Secret header (BILLING_INTERNAL_SECRET env var).
+ * Auth: X-Internal-Secret header (INTERNAL_JOBS_SECRET env var).
  */
 planAllowanceRenewalsRouter.post('/run', async (req: Request, res: Response) => {
   if (!checkInternalSecret(req, res)) return;

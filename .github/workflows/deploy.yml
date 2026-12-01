@@ -128,14 +128,11 @@ jobs:
           MONEI_API_KEY: ${{ secrets.MONEI_API_KEY }}
           MONEI_WEBHOOK_SECRET: ${{ secrets.MONEI_WEBHOOK_SECRET }}
           MONEI_ACCOUNT_ID: ${{ vars.MONEI_ACCOUNT_ID }}
-          # The API side of the internal-run shared secrets (billing-run.yml and
-          # recurring-booking-run.yml send the same environment's copies). Without
-          # them every POST /billing/run and /recurring-bookings/run answers 401.
-          BILLING_INTERNAL_SECRET: ${{ secrets.BILLING_INTERNAL_SECRET }}
-          RECURRING_BOOKINGS_INTERNAL_SECRET: ${{ secrets.RECURRING_BOOKINGS_INTERNAL_SECRET }}
-          # #1113's own secret for booking-reminder-run.yml. Until #1177 it was
-          # never forwarded, so the API had none and every 15-minute run was a 401.
-          BOOKING_REMINDERS_INTERNAL_SECRET: ${{ secrets.BOOKING_REMINDERS_INTERNAL_SECRET }}
+          # The API side of the one internal-jobs shared secret: every scheduled
+          # job workflow sends the same environment's copy. Without it every POST
+          # to an internal job route (billing, bookings, reminders, lifecycle…)
+          # answers 401.
+          INTERNAL_JOBS_SECRET: ${{ secrets.INTERNAL_JOBS_SECRET }}
           # #1072 (mobile app WP1) — push. Optional: unset means the API sends no
           # push at all and every member still gets their alerts in the app.
           # Set it **base64-encoded** (`base64 -w0 service-accounts.json`): the
@@ -206,15 +203,9 @@ jobs:
                      CORDEL_FITNESS_DB_PASSWORD CORDEL_FITNESS_DB_NAME \
                      CORDEL_FITNESS_ADMIN_URL CORDEL_FITNESS_MEMBERS_URL \
                      MONEI_API_KEY MONEI_WEBHOOK_SECRET MONEI_ACCOUNT_ID \
-                     BILLING_INTERNAL_SECRET RECURRING_BOOKINGS_INTERNAL_SECRET; do
+                     INTERNAL_JOBS_SECRET; do
               if [ -z "${!v:-}" ]; then echo "ERROR: $v is empty in GitHub env 'dev'"; exit 1; fi
             done
-            # #1177: optional rather than required so this deploy does not fail
-            # before the secret exists — but loud, because without it every
-            # booking-reminder-run.yml pass is a 401 and no member is reminded.
-            if [ -z "${BOOKING_REMINDERS_INTERNAL_SECRET:-}" ]; then
-              echo "WARNING: BOOKING_REMINDERS_INTERNAL_SECRET is empty — POST /booking-reminders/run will answer 401 (#1113)"
-            fi
 
             # Each variable is one `Environment=KEY=value` line in the unit, one
             # under the other, exactly as corfront's units are written. GitHub
@@ -276,9 +267,7 @@ jobs:
             MONEI_API_KEY=${MONEI_API_KEY}
             MONEI_WEBHOOK_SECRET=${MONEI_WEBHOOK_SECRET}
             MONEI_ACCOUNT_ID=${MONEI_ACCOUNT_ID}
-            BILLING_INTERNAL_SECRET=${BILLING_INTERNAL_SECRET}
-            RECURRING_BOOKINGS_INTERNAL_SECRET=${RECURRING_BOOKINGS_INTERNAL_SECRET}
-            BOOKING_REMINDERS_INTERNAL_SECRET=${BOOKING_REMINDERS_INTERNAL_SECRET:-}
+            INTERNAL_JOBS_SECRET=${INTERNAL_JOBS_SECRET}
             FCM_SERVICE_ACCOUNTS=${FCM_SERVICE_ACCOUNTS:-}
             MOBILE_DEFAULT_APP_ID=${MOBILE_DEFAULT_APP_ID:-}
             TRUST_PROXY_HOPS=${TRUST_PROXY_HOPS:-}

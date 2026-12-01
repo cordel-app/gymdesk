@@ -92,7 +92,7 @@ async function remindersFor(memberId: number) {
 }
 
 beforeAll(async () => {
-  process.env.BOOKING_REMINDERS_INTERNAL_SECRET = SECRET;
+  process.env.INTERNAL_JOBS_SECRET = SECRET;
   gymId = await createTestGym('Booking Reminder Gym');
   otherGymId = await createTestGym('Booking Reminder Gym B');
   await createTestMembership(gymId, 'admin');
@@ -122,7 +122,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  delete process.env.BOOKING_REMINDERS_INTERNAL_SECRET;
+  delete process.env.INTERNAL_JOBS_SECRET;
   await cleanupTestGyms();
   await db.end();
 });
@@ -141,20 +141,10 @@ describe('POST /booking-reminders/run auth', () => {
   });
 
   it('401 when the deployment has no secret configured at all', async () => {
-    delete process.env.BOOKING_REMINDERS_INTERNAL_SECRET;
+    delete process.env.INTERNAL_JOBS_SECRET;
     const res = await run();
     expect(res.status).toBe(401);
-    process.env.BOOKING_REMINDERS_INTERNAL_SECRET = SECRET;
-  });
-
-  it('does not accept the billing secret', async () => {
-    // Its own workflow, so its own secret (api/src/api/promotion-lifecycle.ts's
-    // own rule). A shared one would mean the quarter-hourly schedule and the
-    // nightly charge share a credential.
-    process.env.BILLING_INTERNAL_SECRET = 'billing-secret';
-    const res = await request.post('/booking-reminders/run').set('X-Internal-Secret', 'billing-secret');
-    expect(res.status).toBe(401);
-    delete process.env.BILLING_INTERNAL_SECRET;
+    process.env.INTERNAL_JOBS_SECRET = SECRET;
   });
 });
 

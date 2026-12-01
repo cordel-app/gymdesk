@@ -9,9 +9,7 @@ name: Booking Reminder Run
 # This is the one scheduled run that is NOT nightly, and that is the whole point:
 # a reminder two hours before a 07:00 class has to be raised at 05:00, and one
 # before a 21:00 class at 19:00. So it has a schedule of its own, several times
-# an hour, and — per `api/src/api/promotion-lifecycle.ts`' own rule, that a job
-# with its own workflow gets a secret with it — its own
-# BOOKING_REMINDERS_INTERNAL_SECRET.
+# an hour, and it sends the same INTERNAL_JOBS_SECRET as every other job.
 #
 # #780's run log deliberately does not apply here: that guard is "one completed
 # run per UTC date" and would silence every pass but the first of the day. What
@@ -91,18 +89,18 @@ jobs:
 
       - name: POST /booking-reminders/run
         env:
-          BOOKING_REMINDERS_INTERNAL_SECRET: ${{ secrets.BOOKING_REMINDERS_INTERNAL_SECRET }}
+          INTERNAL_JOBS_SECRET: ${{ secrets.INTERNAL_JOBS_SECRET }}
         run: |
           set -euo pipefail
 
           # `--fail-with-body` keeps `curl -f`'s non-2xx failure while still
           # printing what the API said — including the 401 the run answers when
           # the secret pair is wrong (which is also what a missing
-          # BOOKING_REMINDERS_INTERNAL_SECRET looks like) and the 429 the
+          # INTERNAL_JOBS_SECRET looks like) and the 429 the
           # internal-run limiter answers (#783).
           rc=0
           body="$(curl -sS --fail-with-body -X POST "$API_BASE_URL/booking-reminders/run" \
-            -H "X-Internal-Secret: $BOOKING_REMINDERS_INTERNAL_SECRET" \
+            -H "X-Internal-Secret: $INTERNAL_JOBS_SECRET" \
             -H "Content-Type: application/json" \
             --max-time 120)" || rc=$?
 

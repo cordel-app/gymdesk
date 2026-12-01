@@ -1207,6 +1207,8 @@
     "notice": "Tu método de pago predeterminado es Automático, pero todavía no estás registrado en nuestra pasarela de pago.",
     "body": "Para activar los pagos automáticos, regístrate en la pasarela de pago oficial. Hasta entonces, los pagos automáticos no se podrán procesar.",
     "register_now": "Registrarme ahora",
+    "register_error": "No se ha podido iniciar el registro. Inténtalo de nuevo.",
+    "registering": "Abriendo…",
     "close": "Cerrar"
   },
   "gym_maintenance": {

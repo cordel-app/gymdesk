@@ -17,7 +17,7 @@ async function latest(job: string) {
 
 describe('job_run_log (#1996)', () => {
   beforeAll(() => {
-    process.env.BILLING_INTERNAL_SECRET = SECRET;
+    process.env.INTERNAL_JOBS_SECRET = SECRET;
   });
   afterAll(async () => {
     await db.query('DELETE FROM job_run_log');
