@@ -299,8 +299,9 @@ export default function HomePage() {
                 {data.unpaid_mandatory_products.items.length === 0 ? (
                   <p style={{ ...mutedTextStyle, margin: '12px 0 0' }}>{t('mandatory_empty')}</p>
                 ) : data.unpaid_mandatory_products.items.map((i) => (
-                  <div key={i.member_id} className="gd-home-row" style={row}
+                  <div key={i.member_id} className="gd-home-row" style={{ ...row, justifyContent: 'flex-start', alignItems: 'flex-start' }}
                     data-testid={`home-unpaid-mandatory-${i.member_id}`}>
+                    <Avatar name={i.name} src={i.image_thumbnail_url} />
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <Link href={memberHref(i.member_id, locale)} style={{ color: 'inherit', fontWeight: 600 }}>{i.name}</Link>
                       {i.products.map((p) => (

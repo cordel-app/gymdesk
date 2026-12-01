@@ -149,7 +149,12 @@ export function registerCell(sources: readonly CoverageSource[]): RegisterCell {
 }
 
 export interface RegisterProduct { id: number; name: string }
-export interface RegisterMember { id: number; name: string }
+export interface RegisterMember {
+  id: number;
+  name: string;
+  /** #3699: the member's 256 × 256 photo, when the loader read it (Home's card shows it). */
+  image_thumbnail_url?: string | null;
+}
 
 export interface RegisterRow<P extends RegisterProduct = RegisterProduct, M extends RegisterMember = RegisterMember>
   extends RegisterCell {
@@ -190,6 +195,8 @@ export interface OutOfDateProduct {
 export interface OutOfDateMember {
   member_id: number;
   name: string;
+  /** #3699: the member's thumbnail, carried from the register's member; null when none. */
+  image_thumbnail_url: string | null;
   products: OutOfDateProduct[];
 }
 
@@ -203,7 +210,9 @@ export function outOfDateMembers(rows: readonly RegisterRow[]): OutOfDateMember[
   const byMember = new Map<number, OutOfDateMember>();
   for (const r of rows) {
     if (r.status !== 'expired' && r.status !== 'missing') continue;
-    const m = byMember.get(r.member.id) ?? { member_id: r.member.id, name: r.member.name, products: [] };
+    const m = byMember.get(r.member.id) ?? {
+      member_id: r.member.id, name: r.member.name, image_thumbnail_url: r.member.image_thumbnail_url ?? null, products: [],
+    };
     m.products.push({ product_id: r.product.id, product_name: r.product.name, status: r.status, payment_status: r.payment_status });
     byMember.set(r.member.id, m);
   }
