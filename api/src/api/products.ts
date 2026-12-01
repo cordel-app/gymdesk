@@ -1,6 +1,6 @@
 import { Request, Response, Router } from 'express';
 import { resolveRequestActor } from '../domain/auditActor';
-import { decideProductSharingType } from '../domain/productSharingType';
+import { decideProductSharingType, normalizeSharingTypeForOnePerMember } from '../domain/productSharingType';
 import { db } from '../infra/db';
 import { getTenantContext, requireRole } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
@@ -297,9 +297,12 @@ productsRouter.post('/:id/resync', requireRole('admin'), async (req, res, next) 
       sets.push('one_per_member = ?'); params.push(base.one_per_member ? 1 : 0);
       changed.one_per_member = { previous: Boolean(prod.one_per_member), next: Boolean(base.one_per_member) };
     }
-    if (base.sharing_type && base.sharing_type !== prod.sharing_type) {
-      sets.push('sharing_type = ?'); params.push(base.sharing_type);
-      changed.sharing_type = { previous: prod.sharing_type, next: base.sharing_type };
+    // #3689: a One per Member Product is Individual, whatever a legacy template holds.
+    const nextOnePerMember = base.one_per_member !== undefined ? base.one_per_member : prod.one_per_member;
+    const nextSharing = normalizeSharingTypeForOnePerMember(base.sharing_type, nextOnePerMember);
+    if (nextSharing && nextSharing !== prod.sharing_type) {
+      sets.push('sharing_type = ?'); params.push(nextSharing);
+      changed.sharing_type = { previous: prod.sharing_type, next: nextSharing };
     }
     // Image: copied by reference (as Import and Duplicate do) and only when the
     // gym's Product has none — a gym-customised image is never overwritten.
@@ -427,7 +430,9 @@ productsRouter.post('/', requireRole('admin'), async (req, res, next) => {
     // #2662: a Product linked to a Professional Service is always Family.
     const linkedOnCreate = type === SESSION_TYPE && Array.isArray(professional_service_ids)
       ? new Set(professional_service_ids).size : 0;
-    const sharingDecision = decideProductSharingType({ requested: sharing_type, linkedServiceCount: linkedOnCreate });
+    const sharingDecision = decideProductSharingType({
+      requested: sharing_type, linkedServiceCount: linkedOnCreate, onePerMember: Boolean(one_per_member),
+    });
     if (!sharingDecision.ok) return res.status(400).json({ error: sharingDecision.error, code: sharingDecision.code });
 
     const { insertId } = await db.transaction(async (tx) => {
@@ -538,7 +543,9 @@ productsRouter.post('/:id/duplicate', requireRole('admin'), async (req, res, nex
           orig.mandatory,
           // #1349: copied as it stands, like the flag above.
           orig.one_time_purchase,
-          orig.sharing_type,
+          // #3689: a One per Member copy is Individual, unless the copy keeps a
+          // Professional Service link (Family) — then it is copied as it stands.
+          linkedServiceIds.length > 0 ? orig.sharing_type : normalizeSharingTypeForOnePerMember(orig.sharing_type, orig.one_per_member),
           orig.one_per_member,
           orig.notes,
           orig.package_information,
@@ -635,7 +642,8 @@ productsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
 
     const { rows: existing } = await db.query(
       `SELECT id, is_system, name AS current_name, type AS current_type,
-              billing_frequency AS current_billing_frequency
+              billing_frequency AS current_billing_frequency,
+              one_per_member AS current_one_per_member
          FROM products WHERE id = ? AND gym_id = ? AND deleted_at IS NULL`,
       [req.params.id, gymId],
     );
@@ -689,7 +697,11 @@ productsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
       );
       linkedAfterWrite = Number(kept[0]?.n ?? 0);
     }
-    const sharingDecision = decideProductSharingType({ requested: sharing_type, linkedServiceCount: linkedAfterWrite });
+    // #3689: One per Member after this write (absent keeps the stored flag) forces Individual.
+    const onePerMemberAfterWrite = onePerMemberProvided ? Boolean(one_per_member) : Boolean(existing[0].current_one_per_member);
+    const sharingDecision = decideProductSharingType({
+      requested: sharing_type, linkedServiceCount: linkedAfterWrite, onePerMember: onePerMemberAfterWrite,
+    });
     if (!sharingDecision.ok) return res.status(400).json({ error: sharingDecision.error, code: sharingDecision.code });
 
     const { rowCount } = await db.transaction(async (tx) => {
