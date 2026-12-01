@@ -24,3 +24,24 @@ export function toNumBlocks(row: { num_blocks?: unknown; blocks_count?: unknown 
   }
   return 0;
 }
+
+/**
+ * #3697 stage 2: the columns the two lists sort by, mirroring the API's
+ * `domain/workoutTemplateSort.ts`. `source` sorts on the gym list only —
+ * every Base row is a System template.
+ */
+export type WorkoutTemplateSortKey =
+  | 'name' | 'description' | 'blocks' | 'created_at' | 'created_by' | 'source' | 'status';
+
+export const DEFAULT_WORKOUT_TEMPLATE_SORT = { key: 'name', direction: 'asc' } as const;
+
+/** Which sort key a list column offers in a given list, or null. */
+export function workoutTemplateColumnSortKey(
+  columnKey: string,
+  list: 'gym' | 'base',
+): WorkoutTemplateSortKey | null {
+  const keys: readonly string[] = list === 'gym'
+    ? ['name', 'description', 'blocks', 'created_at', 'created_by', 'source', 'status']
+    : ['name', 'description', 'blocks', 'created_at', 'created_by', 'status'];
+  return keys.includes(columnKey) ? columnKey as WorkoutTemplateSortKey : null;
+}

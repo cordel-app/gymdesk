@@ -38,7 +38,12 @@ import { WorkoutTemplateCard } from './WorkoutTemplateCard';
 import { useInlineNewTemplate } from './InlineNewTemplateRow';
 import { ReadOnlyTranslatedValue, WorkoutTemplateTextFields, useWorkoutTemplateLocales } from './WorkoutTemplateTextFields';
 import { EMPTY_TEXTS, textsFromRow, textsPayload, type WorkoutTemplateTexts } from './workoutTemplateTranslations';
-import { canResyncWithSystem, templateSource, toNumBlocks } from './workoutTemplateList';
+import {
+  canResyncWithSystem, templateSource, toNumBlocks,
+  DEFAULT_WORKOUT_TEMPLATE_SORT, workoutTemplateColumnSortKey, type WorkoutTemplateSortKey,
+} from './workoutTemplateList';
+import { appendListSortParams, nextSort, type ListSort } from '@/lib/listSort';
+import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
 import {
   CELL_CLASS, LIST_COLUMNS, LIST_COLUMN_GAP, LIST_GRID_COLUMNS, LIST_MIN_WIDTH, ROW_PADDING_X,
   WorkoutTemplateRowCells,
@@ -117,6 +122,9 @@ export default function WorkoutTemplatesPage() {
   const [nameQuery, setNameQuery] = useState('');
   const [createdByFilter, setCreatedByFilter] = useState('');
   const [createdByOptions, setCreatedByOptions] = useState<CreatedByOption[]>([]);
+  // #3697: the clicked header's column, sorted by the API.
+  const [sort, setSort] = useState<ListSort<WorkoutTemplateSortKey>>(DEFAULT_WORKOUT_TEMPLATE_SORT);
+  const toggleSort = (key: WorkoutTemplateSortKey) => setSort((current) => nextSort(current, key));
 
   // Expandable rows + lazy-loaded hierarchy cache
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
@@ -157,8 +165,7 @@ export default function WorkoutTemplatesPage() {
       if (statusFilter) params.set('status', statusFilter);
       if (nameQuery) params.set('name', nameQuery);
       if (createdByFilter) params.set('created_by', createdByFilter);
-      params.set('sort', 'name');
-      params.set('dir', 'asc');
+      appendListSortParams(params, sort);
       params.set('limit', '200');
       params.set('offset', '0');
       const res = await apiFetch<ListResponse>(`/workout-templates?${params.toString()}`);
@@ -168,7 +175,7 @@ export default function WorkoutTemplatesPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeGymId, statusFilter, nameQuery, createdByFilter]);
+  }, [activeGymId, statusFilter, nameQuery, createdByFilter, sort]);
 
   useEffect(() => { if (!gymLoading) load(); }, [gymLoading, load]);
 
@@ -642,6 +649,16 @@ export default function WorkoutTemplatesPage() {
         </div>
       </FilterBar>
 
+      {/* #3697: the list view sorts from its headers; the card view has no
+          header row, so it keeps the same choice as a row of the same labels. */}
+      {viewMode === 'cards' && !inlineNew.open && (
+        <div style={{ display: 'flex', gap: 16, alignItems: 'center', marginBottom: 12, fontSize: 13, color: '#666' }}>
+          {(['name', 'status', 'created_at'] as const).map((key) => (
+            <SortableHeaderLabel key={key} label={t(`col_${key}`)} sortKey={key} sort={sort} onSort={toggleSort} />
+          ))}
+        </div>
+      )}
+
       {loading ? (
         <p style={{ color: '#888' }}>{t('loading')}</p>
       ) : rows.length === 0 && !inlineNew.open ? (
@@ -661,11 +678,16 @@ export default function WorkoutTemplatesPage() {
             <div className={LIST_MIN_WIDTH_CLASS} style={{ minWidth: LIST_MIN_WIDTH }}>
               {/* Column headers */}
               <div className={LIST_GRID_ROW_CLASS} style={colHeaderStyle}>
-                {LIST_COLUMNS.map((col) => (
-                  <div key={col.key} className={CELL_CLASS[col.key]}>
-                    {col.labelKey ? t(col.labelKey) : null}
-                  </div>
-                ))}
+                {LIST_COLUMNS.map((col) => {
+                  const sortKey = workoutTemplateColumnSortKey(col.key, 'gym');
+                  return (
+                    <div key={col.key} className={CELL_CLASS[col.key]} role="columnheader" aria-sort={headerAriaSort(sort, sortKey)}>
+                      {col.labelKey
+                        ? <SortableHeaderLabel label={t(col.labelKey)} sortKey={sortKey} sort={sort} onSort={toggleSort} />
+                        : null}
+                    </div>
+                  );
+                })}
               </div>
 
               {/* Inline new row */}
@@ -793,9 +815,9 @@ const rowStyle: React.CSSProperties = {
 
 const colHeaderStyle: React.CSSProperties = {
   display: 'grid', gridTemplateColumns: LIST_GRID_COLUMNS,
-  alignItems: 'center', padding: `6px ${ROW_PADDING_X}px`, gap: LIST_COLUMN_GAP,
-  fontSize: 12, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.04em',
-  marginBottom: 4,
+  alignItems: 'center', padding: `8px ${ROW_PADDING_X}px`, gap: LIST_COLUMN_GAP,
+  // #3697: the Billing Events header's type and hairline.
+  ...sortableHeaderBandStyle,
 };
 
 const detailLabelStyle: React.CSSProperties = {
