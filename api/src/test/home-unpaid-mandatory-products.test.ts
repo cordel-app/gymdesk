@@ -134,8 +134,11 @@ describe('GET /dashboard/home — members without mandatory product (#3186, #368
     await event(waived.setId, waived.memberId, insuranceId, { dueInDays: -2, amount: '0.00' });
 
     // A member holding nothing is Missing on the Mandatory Product.
-    const nobody = Number((await db.query('INSERT INTO members (gym_id, name, email) VALUES (?, ?, ?)',
-      [gym, 'Nobody Nora', `nora-${Date.now()}@example.com`])).insertId);
+    // #3699: her photo's thumbnail travels with her entry.
+    const noraThumb = 'https://cdn.example.com/members/nora-thumbnail.webp';
+    const nobody = Number((await db.query(
+      'INSERT INTO members (gym_id, name, email, image_thumbnail_url) VALUES (?, ?, ?, ?)',
+      [gym, 'Nobody Nora', `nora-${Date.now()}@example.com`, noraThumb])).insertId);
 
     const res = await get(gym);
     expect(res.status).toBe(200);
@@ -144,11 +147,12 @@ describe('GET /dashboard/home — members without mandatory product (#3186, #368
     expect(Object.keys(byName).sort()).toEqual(['Due Dora', 'Failed Fiona', 'Nobody Nora', 'Pending Pablo']);
     expect(section.count).toBe(4);
     expect(byName['Failed Fiona']).toEqual({
-      member_id: failed.memberId, name: 'Failed Fiona',
+      member_id: failed.memberId, name: 'Failed Fiona', image_thumbnail_url: null,
       products: [{ product_id: insuranceId, product_name: 'Insurance', status: 'expired', payment_status: 'failed' }],
     });
     expect(byName['Pending Pablo'].products[0]).toMatchObject({ status: 'expired', payment_status: 'pending' });
     expect(byName['Due Dora'].products[0]).toMatchObject({ status: 'expired', payment_status: 'overdue' });
+    expect(byName['Nobody Nora'].image_thumbnail_url).toBe(noraThumb);
     expect(byName['Nobody Nora'].products).toEqual([
       { product_id: insuranceId, product_name: 'Insurance', status: 'missing', payment_status: null },
     ]);
