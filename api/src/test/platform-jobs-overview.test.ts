@@ -32,13 +32,10 @@ const auth = (r: any) => r.set('Authorization', TEST_AUTH_HEADER);
 const FUTURE = '2199-01-01 05:00:00';
 
 describe('Cordel Jobs overview (#3471)', () => {
-  const savedSecrets = {
-    billing: process.env.BILLING_INTERNAL_SECRET,
-    reminders: process.env.BOOKING_REMINDERS_INTERNAL_SECRET,
-  };
+  const savedSecret = process.env.INTERNAL_JOBS_SECRET;
 
   beforeAll(async () => {
-    process.env.BILLING_INTERNAL_SECRET = savedSecrets.billing || 'test-billing-secret';
+    process.env.INTERNAL_JOBS_SECRET = savedSecret || 'test-internal-jobs-secret';
     await db.query(
       `INSERT INTO job_run_log (job, status, started_at, finished_at, http_status, details)
        VALUES ('promotion_lifecycle', 'completed', ?, ?, 200, JSON_OBJECT('expired', 2))`,
@@ -47,8 +44,8 @@ describe('Cordel Jobs overview (#3471)', () => {
   });
   beforeEach(() => { role.value = 'superadmin'; });
   afterAll(async () => {
-    process.env.BILLING_INTERNAL_SECRET = savedSecrets.billing;
-    process.env.BOOKING_REMINDERS_INTERNAL_SECRET = savedSecrets.reminders;
+    if (savedSecret === undefined) delete process.env.INTERNAL_JOBS_SECRET;
+    else process.env.INTERNAL_JOBS_SECRET = savedSecret;
     await db.query(`DELETE FROM job_run_log WHERE started_at >= '2199-01-01'`);
     await cleanupTestGyms();
     await db.end();
@@ -88,7 +85,7 @@ describe('Cordel Jobs overview (#3471)', () => {
     expect(res.body.latest_run.started_at >= before).toBe(true);
     expect(res.body.latest_run.status).toBe('completed');
     // The secret never reaches the client.
-    expect(JSON.stringify(res.body)).not.toContain(process.env.BILLING_INTERNAL_SECRET!);
+    expect(JSON.stringify(res.body)).not.toContain(process.env.INTERNAL_JOBS_SECRET!);
   });
 
   it('#3566: starts the billing run even after today\u2019s scheduled run completed', async () => {
@@ -108,7 +105,7 @@ describe('Cordel Jobs overview (#3471)', () => {
   it('refuses an unknown job and a job whose secret is not configured', async () => {
     expect((await auth(request.post('/platform/job-runs/jobs/nope/run'))).status).toBe(404);
 
-    delete process.env.BOOKING_REMINDERS_INTERNAL_SECRET;
+    delete process.env.INTERNAL_JOBS_SECRET;
     const reminders = await auth(request.post('/platform/job-runs/jobs/booking_reminders/run'));
     expect(reminders.status).toBe(503);
     expect(reminders.body.error).toBe('not_configured');

@@ -47,7 +47,7 @@ import {
 const SECRET = 'test-recurring-bookings-secret';
 
 beforeAll(() => {
-  process.env.RECURRING_BOOKINGS_INTERNAL_SECRET = SECRET;
+  process.env.INTERNAL_JOBS_SECRET = SECRET;
 });
 
 afterEach(async () => {

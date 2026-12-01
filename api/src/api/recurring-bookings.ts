@@ -87,7 +87,7 @@ const NOTIFICATION_LOOKBACK_DAYS = 120;
 
 function checkInternalSecret(req: Request, res: Response): boolean {
   const secret = req.headers['x-internal-secret'];
-  const expected = process.env.RECURRING_BOOKINGS_INTERNAL_SECRET;
+  const expected = process.env.INTERNAL_JOBS_SECRET;
   if (!expected || secret !== expected) {
     res.status(401).json({ error: 'Unauthorized' });
     return false;
@@ -263,7 +263,7 @@ export async function runMemberRecurringBookings(
 /**
  * POST /recurring-bookings/run
  *
- * Auth: X-Internal-Secret header (RECURRING_BOOKINGS_INTERNAL_SECRET env var).
+ * Auth: X-Internal-Secret header (INTERNAL_JOBS_SECRET env var).
  *
  * #780 — a **full** run is guarded by the calendar, exactly as `POST
  * /billing/run` is: a run that already completed today (UTC) answers

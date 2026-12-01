@@ -18,14 +18,10 @@ import { buildJobMetrics } from '../domain/jobRuns';
  * `recurring-bookings.ts`), so the trigger is the same GitHub Actions workflow
  * that already calls `POST /billing/run` and `POST /billing/cleanup`.
  *
- * **It shares `BILLING_INTERNAL_SECRET` deliberately.** The secret identifies
- * *the scheduler*, and this sweep is a step of the workflow that already sends
- * that one (`.github/workflows/billing-run.yml`). A third secret would be a
- * third thing to provision and rotate (#783 documents the rotation of the two
- * that exist) for an endpoint that returns no data and whose worst case is a
- * status sweep somebody else's clock already asked for. If this job ever gets a
- * workflow of its own it gets a secret of its own with it, the way
- * `RECURRING_BOOKINGS_INTERNAL_SECRET` belongs to its own workflow.
+ * **It shares `INTERNAL_JOBS_SECRET`.** The secret identifies *the scheduler*,
+ * and every internal job route (billing, bookings, reminders, lifecycle…) takes
+ * that one: they are the same API, so a secret per job would be more to
+ * provision and rotate (#783) for no separation of blast radius.
  *
  * **Execution history (#1996)** is `job_run_log`, one row per invocation, written
  * by `startJobRun()`/`finishJobRun()`; it guards nothing.
@@ -48,7 +44,7 @@ export const promotionLifecycleRouter = Router();
 
 function checkInternalSecret(req: Request, res: Response): boolean {
   const secret = req.headers['x-internal-secret'];
-  const expected = process.env.BILLING_INTERNAL_SECRET;
+  const expected = process.env.INTERNAL_JOBS_SECRET;
   if (!expected || secret !== expected) {
     res.status(401).json({ error: 'Unauthorized' });
     return false;
@@ -59,7 +55,7 @@ function checkInternalSecret(req: Request, res: Response): boolean {
 /**
  * POST /promotion-lifecycle/run
  * Expires every `active` Promotion whose End Date has passed.
- * Auth: X-Internal-Secret header (BILLING_INTERNAL_SECRET env var).
+ * Auth: X-Internal-Secret header (INTERNAL_JOBS_SECRET env var).
  *
  * Only `lifecycle_status` is written (§8): the dates, the Billing & Duration
  * months, the benefit sections, the targeted Membership Plans and every

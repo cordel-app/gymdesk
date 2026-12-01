@@ -23,7 +23,7 @@ let gymId: string;
 let otherGymId: string;
 
 beforeAll(async () => {
-  process.env.BILLING_INTERNAL_SECRET = SECRET;
+  process.env.INTERNAL_JOBS_SECRET = SECRET;
   gymId = await createTestGym('Promotion Expiry Gym');
   await createTestMembership(gymId, 'admin');
   otherGymId = await createTestGym('Promotion Expiry Gym B');
@@ -31,7 +31,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  delete process.env.BILLING_INTERNAL_SECRET;
+  delete process.env.INTERNAL_JOBS_SECRET;
   await cleanupTestGyms();
   await db.end();
 });

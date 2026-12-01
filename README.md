@@ -170,8 +170,7 @@ Copy each `.env.example` to `.env` and fill in values. Do not commit `.env` file
 | `PAYMENT_PAGE_URL` / `PAYMENT_OK_URL` / `PAYMENT_KO_URL` / `PAYMENT_NOTIFICATION_URL` | Hosted payment page, success/failure redirects and provider webhook URL |
 | `MONEI_API_KEY` / `MONEI_WEBHOOK_SECRET` | MONEI credentials (required to create payment requests) |
 | `MONEI_ACCOUNT_ID` | Optional — MONEI Connect sub-account |
-| `BILLING_INTERNAL_SECRET` | Secret for `POST /billing/run`, `/billing/cleanup` and `/promotion-lifecycle/run` (nightly `billing-run.yml`) |
-| `RECURRING_BOOKINGS_INTERNAL_SECRET` | Secret for `POST /recurring-bookings/run` (nightly `recurring-booking-run.yml`) |
+| `INTERNAL_JOBS_SECRET` | The one shared secret for every internal job route (`/billing/run`, `/billing/cleanup`, `/promotion-lifecycle/run`, `/plan-allowance-renewals/run`, `/assignment-lifecycle/run`, `/billing/maintain-window`, `/recurring-bookings/run`, `/booking-reminders/run`), sent by the scheduled workflows |
 | `CLOUDFLARE_R2_ENDPOINT` / `_ACCESS_KEY_ID` / `_SECRET_ACCESS_KEY` / `_BUCKET` | Optional — object storage for uploads and gym folders; unset disables storage features |
 | `CLOUDFLARE_R2_PUBLIC_URL` | Optional: the bucket's public origin (r2.dev URL or custom domain) that stored image URLs are built on. Unset falls back to endpoint + bucket, which browsers cannot read |
 | `SUPPORTED_LOCALES` / `DEFAULT_LOCALE` | Optional — locales for translated DB content (defaults: `en,es,ca` / `en`) |

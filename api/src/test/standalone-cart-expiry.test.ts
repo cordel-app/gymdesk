@@ -88,7 +88,7 @@ async function exists(purchaseId: number): Promise<boolean> {
 beforeAll(async () => {
   process.env.MONEI_API_KEY = 'test-api-key';
   process.env.MONEI_WEBHOOK_SECRET = 'test-webhook-secret';
-  process.env.BILLING_INTERNAL_SECRET = SECRET;
+  process.env.INTERNAL_JOBS_SECRET = SECRET;
   gymId = await createTestGym('Cart Expiry Gym');
   await createTestMembership(gymId, 'admin');
 });

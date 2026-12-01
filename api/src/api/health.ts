@@ -13,7 +13,7 @@ import { evaluateRunFreshness, runFreshnessThresholdHours } from '../domain/runF
  * **Unauthenticated on purpose** (issue thread, Q2): it tells a caller one
  * timestamp per internal job and nothing tenant-scoped — no counters, no gym,
  * no member — and an authenticated probe would mean handing
- * `BILLING_INTERNAL_SECRET` to a Grafana synthetic check.
+ * `INTERNAL_JOBS_SECRET` to a Grafana synthetic check.
  *
  * **Outside `/billing/` on purpose**: that prefix is the internal-run surface
  * (shared-secret authenticated, with its own rate limiter), and a prober must

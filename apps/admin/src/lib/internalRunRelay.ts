@@ -11,9 +11,9 @@
  * `lib/internalRunUpstream.ts` the transport; neither decides anything, the
  * same split #1073, #1074 and #1085 used for the same reason.
  *
- * The relay **authenticates nothing**. `BILLING_INTERNAL_SECRET`,
- * `RECURRING_BOOKINGS_INTERNAL_SECRET` and (#1113)
- * `BOOKING_REMINDERS_INTERNAL_SECRET` stay in the API, whose routers compare
+ * The relay **authenticates nothing**. `INTERNAL_JOBS_SECRET`,
+ * `INTERNAL_JOBS_SECRET` and (#1113)
+ * `INTERNAL_JOBS_SECRET` stay in the API, whose routers compare
  * the `X-Internal-Secret` header themselves (`checkInternalSecret()`), so a
  * wrong secret is still a `401` **from the API**, relayed as such — and it still
  * spends the internal-run budget #783 put in front of those routes. The relay is

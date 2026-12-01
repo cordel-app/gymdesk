@@ -40,7 +40,7 @@ const HOP_SETTINGS = [...new Set([...FORWARDED_CLIENT.matchAll(/\benv\.([A-Z_]+_
 const INTERNAL_SECRETS = [
   ...new Set(
     productionSources(SRC).flatMap((file) =>
-      [...readFileSync(file, 'utf8').matchAll(/process\.env\.([A-Z_]+_INTERNAL_SECRET)\b/g)].map((m) => m[1]),
+      [...readFileSync(file, 'utf8').matchAll(/process\.env\.(INTERNAL_[A-Z_]*SECRET|[A-Z_]+_INTERNAL_SECRET)\b/g)].map((m) => m[1]),
     ),
   ),
 ].sort();
@@ -66,9 +66,7 @@ describe('the settings the API reads are the settings deploy.yml writes', () => 
       'INTERNAL_RUN_RELAY_HOPS',
     ]));
     expect(INTERNAL_SECRETS).toEqual(expect.arrayContaining([
-      'BILLING_INTERNAL_SECRET',
-      'RECURRING_BOOKINGS_INTERNAL_SECRET',
-      'BOOKING_REMINDERS_INTERNAL_SECRET',
+      'INTERNAL_JOBS_SECRET',
     ]));
   });
 

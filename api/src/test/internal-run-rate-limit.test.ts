@@ -19,8 +19,8 @@ const RECURRING_SECRET = 'test-recurring-secret';
 const LIMIT = INTERNAL_RUN_RATE_LIMIT_DEFAULT_MAX;
 
 beforeAll(() => {
-  process.env.BILLING_INTERNAL_SECRET = BILLING_SECRET;
-  process.env.RECURRING_BOOKINGS_INTERNAL_SECRET = RECURRING_SECRET;
+  process.env.INTERNAL_JOBS_SECRET = BILLING_SECRET;
+  process.env.INTERNAL_JOBS_SECRET = RECURRING_SECRET;
 });
 
 afterAll(async () => {

@@ -15,13 +15,13 @@ beforeAll(() => {
   process.env.MONEI_WEBHOOK_SECRET = MONEI_WEBHOOK_SECRET;
   // #789's race test drives the real `POST /billing/cleanup` between the page
   // load and the webhook, rather than asserting against a hand-written status.
-  process.env.BILLING_INTERNAL_SECRET = BILLING_SECRET;
+  process.env.INTERNAL_JOBS_SECRET = BILLING_SECRET;
 });
 
 afterAll(async () => {
   delete process.env.MONEI_API_KEY;
   delete process.env.MONEI_WEBHOOK_SECRET;
-  delete process.env.BILLING_INTERNAL_SECRET;
+  delete process.env.INTERNAL_JOBS_SECRET;
   await cleanupTestGyms();
   await db.end();
 });
