@@ -22,11 +22,16 @@ import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterB
 import { StatusFilter } from '@/components/StatusFilter';
 import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, type ListGridColumn,
-  listCellClasses, listHeaderCellStyle, listHeaderRowStyle, listScrollerClass,
+  listCellClasses, listScrollerClass,
 } from '@/components/listChrome';
 import { NutritionPlanTree, Hierarchy } from '../nutrition-plan-templates/NutritionPlanTree';
 import { NewNutritionPlanDialog } from '../NewNutritionPlanDialog';
 import { displayNutritionPlanName } from '@/lib/nutritionPlanName';
+import { appendListSortParams, nextSort, type ListSort } from '@/lib/listSort';
+import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
+import {
+  DEFAULT_ASSIGNED_NUTRITION_PLAN_SORT, assignedNutritionPlanColumnSortKey, type AssignedNutritionPlanSortKey,
+} from './nutritionPlanList';
 
 interface MemberNutritionPlan {
   id: number;
@@ -140,6 +145,9 @@ export default function NutritionPlansPage() {
   const [memberInput, setMemberInput] = useState('');
   const [memberQuery, setMemberQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  // #3697: the clicked header's column, sorted by the API (newest first by default).
+  const [sort, setSort] = useState<ListSort<AssignedNutritionPlanSortKey>>(DEFAULT_ASSIGNED_NUTRITION_PLAN_SORT);
+  const toggleSort = (key: AssignedNutritionPlanSortKey) => setSort((current) => nextSort(current, key));
   const [deleting, setDeleting] = useState<MemberNutritionPlan | null>(null);
   const [newOpen, setNewOpen] = useState(false);
 
@@ -178,6 +186,7 @@ export default function NutritionPlansPage() {
       if (memberIdScope) params.set('member_id', memberIdScope);
       if (memberQuery) params.set('member', memberQuery);
       if (statusFilter) params.set('status', statusFilter);
+      appendListSortParams(params, sort);
       const data = await apiFetch<MemberNutritionPlan[]>(`/member-nutrition-plans?${params.toString()}`);
       setRows(data);
     } catch (err: any) {
@@ -185,7 +194,7 @@ export default function NutritionPlansPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeGymId, memberIdScope, memberQuery, statusFilter]);
+  }, [activeGymId, memberIdScope, memberQuery, statusFilter, sort]);
 
   useEffect(() => { if (!gymLoading) load(); }, [gymLoading, load]);
 
@@ -435,11 +444,16 @@ export default function NutritionPlansPage() {
         <div className={LIST_MIN_WIDTH_CLASS} style={{ minWidth: LIST_MIN_WIDTH }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div className={LIST_GRID_ROW_CLASS} style={colHeaderStyle}>
-            {LIST_COLUMNS.map((col) => (
-              <div key={col.key} className={CELL_CLASS[col.key]} style={colHeaderCellStyle}>
-                {col.labelKey ? t(`nutrition_plans.${col.labelKey}`) : null}
-              </div>
-            ))}
+            {LIST_COLUMNS.map((col) => {
+              const sortKey = assignedNutritionPlanColumnSortKey(col.key);
+              return (
+                <div key={col.key} className={CELL_CLASS[col.key]} style={colHeaderCellStyle} role="columnheader" aria-sort={headerAriaSort(sort, sortKey)}>
+                  {col.labelKey
+                    ? <SortableHeaderLabel label={t(`nutrition_plans.${col.labelKey}`)} sortKey={sortKey} sort={sort} onSort={toggleSort} />
+                    : null}
+                </div>
+              );
+            })}
           </div>
           {rows.map((row) => (
             <PlanCard
@@ -780,13 +794,13 @@ const memberCellStyle: React.CSSProperties = {
   minWidth: 0,
   overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
 };
-// The header band: the shared list header type on this list's own grid, inset
-// like a row so each title sits over its column.
+// The header band on this list's own grid, inset like a row so each title sits
+// over its column; #3697: the Billing Events header's type and hairline.
 const colHeaderStyle: React.CSSProperties = {
   display: 'grid', gridTemplateColumns: LIST_GRID_COLUMNS, alignItems: 'center',
   gap: LIST_COLUMN_GAP,
-  ...listHeaderRowStyle, ...listHeaderCellStyle,
-  padding: `12px ${ROW_PADDING_X}px`,
+  padding: `8px ${ROW_PADDING_X}px`,
+  ...sortableHeaderBandStyle,
 };
 const colHeaderCellStyle: React.CSSProperties = {
   minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',

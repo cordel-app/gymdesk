@@ -14,6 +14,8 @@ import { memberNotesSetParams, parseMemberNotesInput } from '../domain/nutrition
 import { localizedNameExpr } from '../domain/nutritionLibrary';
 import { getRequestLocale, SupportedLocale } from '../infra/locale';
 import { resolveRequestActor } from '../domain/auditActor';
+import { parseListSort } from '../domain/listSort';
+import { NUTRITION_PLAN_TEMPLATE_SORT } from '../domain/nutritionPlanSort';
 import { TEMPLATE_COMPONENT_TYPES, isComponentType } from '../domain/nutritionComponentTypes';
 
 export const nutritionPlanTemplatesRouter = Router();
@@ -24,11 +26,6 @@ nutritionPlanTemplatesRouter.use(nutritionPlanTemplateEditSessionRouter);
 nutritionPlanTemplatesRouter.use(nutritionPlanTemplateConversionRouter);
 
 const STATUSES = ['active', 'inactive', 'draft', 'deleted'];
-const SORT_COLUMNS: Record<string, string> = {
-  name: 'npt.name',
-  created_at: 'npt.created_at',
-  status: 'npt.status',
-};
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 // weekday 0-6 = Mon-Sun, 7 = All Days
@@ -152,8 +149,8 @@ nutritionPlanTemplatesRouter.get('/', async (req, res, next) => {
   // #1182: created_by is the plain-text actor snapshot, so the filter is its exact text.
   const createdBy = typeof req.query.created_by === 'string' && req.query.created_by !== ''
     ? req.query.created_by : null;
-  const sortKey = typeof req.query.sort === 'string' && req.query.sort in SORT_COLUMNS ? req.query.sort : 'name';
-  const dir = req.query.dir === 'desc' ? 'DESC' : 'ASC';
+  // #3697: the clicked header's column, through the one list-sort parser.
+  const sort = parseListSort(req.query, NUTRITION_PLAN_TEMPLATE_SORT);
   const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? DEFAULT_LIMIT), 10) || DEFAULT_LIMIT, 1), MAX_LIMIT);
   const offset = Math.max(parseInt(String(req.query.offset ?? 0), 10) || 0, 0);
   try {
@@ -182,7 +179,7 @@ nutritionPlanTemplatesRouter.get('/', async (req, res, next) => {
               ${SOURCE_COLUMNS_SQL}
        FROM nutrition_plan_templates npt
        WHERE ${whereSql}
-       ORDER BY ${SORT_COLUMNS[sortKey]} ${dir} LIMIT ${limit} OFFSET ${offset}`,
+       ORDER BY ${sort.orderBy} LIMIT ${limit} OFFSET ${offset}`,
       params,
     );
     res.json({ items: rows, total: Number(countRows[0].total), limit, offset });

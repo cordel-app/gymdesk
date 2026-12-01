@@ -10,6 +10,13 @@ import { LIST_COLUMNS as WT_LIST_COLUMNS } from '../app/[locale]/workout-templat
 import {
   BASE_WORKOUT_TEMPLATE_SORT, WORKOUT_TEMPLATE_SORT,
 } from '../../../../api/src/domain/workoutTemplateSort';
+import { nutritionPlanTemplateColumnSortKey } from '../app/[locale]/nutrition/nutrition-plan-templates/nutritionPlanTemplateList';
+import {
+  DEFAULT_ASSIGNED_NUTRITION_PLAN_SORT, assignedNutritionPlanColumnSortKey,
+} from '../app/[locale]/nutrition/nutrition-plans/nutritionPlanList';
+import {
+  ASSIGNED_NUTRITION_PLAN_SORT, BASE_NUTRITION_PLAN_TEMPLATE_SORT, NUTRITION_PLAN_TEMPLATE_SORT,
+} from '../../../../api/src/domain/nutritionPlanSort';
 
 // #3697: the Billing Events header pattern (#3638), shared by every list whose
 // headers sort. The API orders the rows; the page only decides what it asks for.
@@ -75,5 +82,33 @@ describe('Workout Template headers (#3697 stage 2)', () => {
   it('leaves the chevron and actions columns as plain headers', () => {
     expect(workoutTemplateColumnSortKey('expand', 'gym')).toBeNull();
     expect(workoutTemplateColumnSortKey('actions', 'base')).toBeNull();
+  });
+});
+
+describe('Nutrition Plan headers (#3697 stage 3)', () => {
+  // The titled columns of the three lists, in their pages' order.
+  const templateColumns = ['name', 'description', 'days', 'created_at', 'created_by', 'source', 'status'];
+  const planColumns = ['name', 'member', 'days', 'start_date', 'end_date', 'created_at', 'created_by', 'status'];
+
+  it('sorts every titled template column on the gym list, with the keys the API sorts by', () => {
+    const keys = templateColumns.map((k) => nutritionPlanTemplateColumnSortKey(k, 'gym'));
+    expect(keys.every((k) => k !== null)).toBe(true);
+    expect([...keys].sort()).toEqual(Object.keys(NUTRITION_PLAN_TEMPLATE_SORT.columns).sort());
+  });
+
+  it('does not offer Source on the Base list', () => {
+    expect(nutritionPlanTemplateColumnSortKey('source', 'base')).toBeNull();
+    const keys = templateColumns.map((k) => nutritionPlanTemplateColumnSortKey(k, 'base')).filter((k) => k !== null);
+    expect([...keys].sort()).toEqual(Object.keys(BASE_NUTRITION_PLAN_TEMPLATE_SORT.columns).sort());
+  });
+
+  it('sorts every titled Assigned Nutrition Plan column, newest first by default', () => {
+    const keys = planColumns.map((k) => assignedNutritionPlanColumnSortKey(k));
+    expect([...keys].sort()).toEqual(Object.keys(ASSIGNED_NUTRITION_PLAN_SORT.columns).sort());
+    expect(DEFAULT_ASSIGNED_NUTRITION_PLAN_SORT).toEqual({
+      key: ASSIGNED_NUTRITION_PLAN_SORT.defaultKey, direction: ASSIGNED_NUTRITION_PLAN_SORT.defaultDirection,
+    });
+    expect(assignedNutritionPlanColumnSortKey('expand')).toBeNull();
+    expect(assignedNutritionPlanColumnSortKey('actions')).toBeNull();
   });
 });

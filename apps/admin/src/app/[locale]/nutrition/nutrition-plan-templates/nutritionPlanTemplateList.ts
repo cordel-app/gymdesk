@@ -74,3 +74,24 @@ export function templatePayload(form: TemplateForm):
     num_days: form.num_days,
   } };
 }
+
+/**
+ * #3697 stage 3: the columns the two template lists sort by, mirroring the
+ * API's `domain/nutritionPlanSort.ts`. `source` sorts on the gym list only —
+ * every Base row is a System template.
+ */
+export type NutritionPlanTemplateSortKey =
+  | 'name' | 'description' | 'days' | 'created_at' | 'created_by' | 'source' | 'status';
+
+export const DEFAULT_NUTRITION_PLAN_TEMPLATE_SORT = { key: 'name', direction: 'asc' } as const;
+
+/** Which sort key a list column offers in a given list, or null. */
+export function nutritionPlanTemplateColumnSortKey(
+  columnKey: string,
+  list: 'gym' | 'base',
+): NutritionPlanTemplateSortKey | null {
+  const keys: readonly string[] = list === 'gym'
+    ? ['name', 'description', 'days', 'created_at', 'created_by', 'source', 'status']
+    : ['name', 'description', 'days', 'created_at', 'created_by', 'status'];
+  return keys.includes(columnKey) ? columnKey as NutritionPlanTemplateSortKey : null;
+}

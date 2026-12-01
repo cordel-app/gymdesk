@@ -25,7 +25,10 @@ import { NutritionPlanTemplateCard } from '../../nutrition/nutrition-plan-templa
 import {
   EMPTY_TEMPLATE_FORM, NUM_DAYS_OPTIONS, templateFormFromRow, templatePayload, toNumDays,
   type TemplateForm,
+  DEFAULT_NUTRITION_PLAN_TEMPLATE_SORT, nutritionPlanTemplateColumnSortKey, type NutritionPlanTemplateSortKey,
 } from '../../nutrition/nutrition-plan-templates/nutritionPlanTemplateList';
+import { appendListSortParams, nextSort, type ListSort } from '@/lib/listSort';
+import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
 
 const API_BASE = '/platform/nutrition-plan-templates';
 
@@ -90,6 +93,9 @@ export default function CordelNutritionPlanTemplatesPage() {
   const [loading, setLoading] = useState(true);
   const [nameInput, setNameInput] = useState('');
   const [nameQuery, setNameQuery] = useState('');
+  // #3697: the clicked header's column, sorted by the API.
+  const [sort, setSort] = useState<ListSort<NutritionPlanTemplateSortKey>>(DEFAULT_NUTRITION_PLAN_TEMPLATE_SORT);
+  const toggleSort = (key: NutritionPlanTemplateSortKey) => setSort((current) => nextSort(current, key));
   const [viewMode, setViewMode] = useExerciseViewMode();
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [hierarchy, setHierarchy] = useState<Hierarchy | null>(null);
@@ -113,10 +119,12 @@ export default function CordelNutritionPlanTemplatesPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const qs = nameQuery ? `?name=${encodeURIComponent(nameQuery)}` : '';
-      setTemplates(await apiFetch<BaseTemplate[]>(`${API_BASE}${qs}`));
+      const params = new URLSearchParams();
+      if (nameQuery) params.set('name', nameQuery);
+      appendListSortParams(params, sort);
+      setTemplates(await apiFetch<BaseTemplate[]>(`${API_BASE}?${params.toString()}`));
     } catch { /* ignore */ } finally { setLoading(false); }
-  }, [apiFetch, nameQuery]);
+  }, [apiFetch, nameQuery, sort]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -288,9 +296,16 @@ export default function CordelNutritionPlanTemplatesPage() {
         <div className={listScrollerClass('collapse')} style={{ overflowX: 'auto' }}>
           <div className={LIST_MIN_WIDTH_CLASS} style={{ minWidth: LIST_MIN_WIDTH }}>
             <div className={LIST_GRID_ROW_CLASS} style={headerBandStyle}>
-              {LIST_COLUMNS.map((col) => (
-                <span key={col.key} className={CELL_CLASS[col.key]}>{col.labelKey ? t(col.labelKey) : null}</span>
-              ))}
+              {LIST_COLUMNS.map((col) => {
+                const sortKey = nutritionPlanTemplateColumnSortKey(col.key, 'base');
+                return (
+                  <span key={col.key} className={CELL_CLASS[col.key]} role="columnheader" aria-sort={headerAriaSort(sort, sortKey)}>
+                    {col.labelKey
+                      ? <SortableHeaderLabel label={t(col.labelKey)} sortKey={sortKey} sort={sort} onSort={toggleSort} />
+                      : null}
+                  </span>
+                );
+              })}
             </div>
             {templates.map(renderRow)}
           </div>
@@ -342,6 +357,7 @@ const rowStyle: React.CSSProperties = {
 };
 const headerBandStyle: React.CSSProperties = {
   display: 'grid', gridTemplateColumns: LIST_GRID_COLUMNS, alignItems: 'center',
-  padding: `6px ${ROW_PADDING_X}px`, gap: LIST_COLUMN_GAP, marginBottom: 4,
-  color: '#999', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em',
+  padding: `8px ${ROW_PADDING_X}px`, gap: LIST_COLUMN_GAP,
+  // #3697: the Billing Events header's type and hairline.
+  ...sortableHeaderBandStyle,
 };
