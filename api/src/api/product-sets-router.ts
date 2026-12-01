@@ -41,9 +41,10 @@ import {
 import {
   createProductSetCheckout, ensureInitialEvent, writeAwaitingMemberInitialEvent, commitCharge, loadEditLock,
 } from './product-set-checkout';
-import { methodAvailability, payFlowFor } from '../domain/productSetPayment';
+import { payFlowFor } from '../domain/productSetPayment';
 import { chargeGuard, EarlierAttempt } from '../domain/chargeGuard';
 import { classifyProviderStatus, normaliseProviderStatus } from '../domain/providerPaymentStatus';
+import { loadPaymentMethodOptions } from './payment-method-options';
 import { getPaymentProvider } from '../payments';
 import { toMinorUnits } from '../payments/money';
 import { getRequestLocale } from '../infra/locale';
@@ -748,19 +749,7 @@ async function reviewHandler(req: any, res: any, next: any) {
       error = 'amount_unavailable';
     }
 
-    const { rows: tok } = await db.query<{ n: number }>(
-      'SELECT COUNT(*) AS n FROM payment_methods WHERE gym_id = ? AND member_id = ? AND payment_token IS NOT NULL AND sequence_id IS NOT NULL',
-      [gymId, Number(set.owner_member_id)]);
-    const hasMoneiToken = Number(tok[0]?.n ?? 0) > 0;
-    const locale = getRequestLocale(req);
-    const { rows: methods } = await db.query<any>(
-      `SELECT m.code,
-              COALESCE((SELECT t.name FROM base_payment_method_translations t WHERE t.base_payment_method_id = m.id AND t.locale = ?),
-                       (SELECT t.name FROM base_payment_method_translations t WHERE t.base_payment_method_id = m.id AND t.locale = 'en'),
-                       m.code) AS name
-         FROM base_payment_methods m
-        WHERE m.status = 'active' AND m.deleted_at IS NULL ORDER BY m.id`, [locale]);
-    const paymentMethods = methods.map((m: any) => ({ code: String(m.code), name: String(m.name), ...methodAvailability(String(m.code), { hasMoneiToken }) }));
+    const paymentMethods = await loadPaymentMethodOptions(gymId, Number(set.owner_member_id), getRequestLocale(req));
     const netTotal = lines.reduce((n, l) => n + (l.amount_excl_tax ?? l.amount), 0);
 
     const forecastPrices = (a: SimulationAssignment | null): RecurringFinalPrices | null => {

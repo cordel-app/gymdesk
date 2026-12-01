@@ -59,6 +59,8 @@ import { CartCheckoutRefused, cartChargeLine, cartTotal, deleteStandaloneCartPur
 import { chargeLineView, contractedItems, initialPaymentBreakdown } from '../domain/checkoutSummary';
 import { purchaseView } from '../domain/purchaseView';
 import { getRequestLocale } from '../infra/locale';
+import { resolvePayerFor } from './payer-resolution';
+import { loadPaymentMethodOptions } from './payment-method-options';
 
 export const memberProductPurchasesRouter = Router({ mergeParams: true });
 
@@ -689,9 +691,18 @@ memberProductPurchasesRouter.get('/cart-summary', async (req, res, next) => {
         [purchaseId, gymId]);
       purchase = rows[0] ? purchaseView(rows[0]) : null;
     }
+    // #3733 — the shared payment modal reads this Summary as it reads a Draft's review: the same
+    // methods and reasons (the payer's stored token is the one a Monei charge would use, #2123),
+    // each purchase as a contracted change, and whether a payment is owed.
+    const payer = await resolvePayerFor(db, gymId, memberId);
+    const paymentMethods = await loadPaymentMethodOptions(gymId, payer.payerMemberId ?? memberId, getRequestLocale(req));
     res.json({
       purchase,
       purchase_ids: cart.map((p) => p.id),
+      payment_methods: paymentMethods,
+      changes: cart.map((p) => ({ kind: 'added', line: { name: p.product_name, quantity: p.quantity } })),
+      payment_required: amountDue > 0,
+      error: null,
       initial_payment: initialPaymentBreakdown(cart.map((p) => chargeLineView(cartChargeLine(p).line)), amountDue),
       contracted_items: contractedItems({
         plans: [], lines: [],
@@ -715,6 +726,9 @@ memberProductPurchasesRouter.post('/checkout', requireModuleWrite('MEMBERS'), as
   const tenantCtx = getTenantContext(req);
   const { gymId } = tenantCtx;
   const memberId = memberIdOf(req);
+  // #3733 — the method staff chose in the shared payment modal; absent is the Members App checkout.
+  const methodRaw = (req.body ?? {}).method;
+  if (methodRaw != null && typeof methodRaw !== 'string') return res.status(400).json({ error: 'unsupported_payment_method' });
   const raw = (req.body ?? {}).purchase_ids;
   let purchaseIds: number[] | null = null;
   if (raw != null) {
@@ -731,13 +745,16 @@ memberProductPurchasesRouter.post('/checkout', requireModuleWrite('MEMBERS'), as
     const result = await startCartCheckout({
       gymId, memberId, memberEmail: member.email ?? '',
       actorName: resolveRequestActor(tenantCtx) ?? member.name,
-      purchaseIds, requestLocale: getRequestLocale(req),
+      purchaseIds, requestLocale: getRequestLocale(req), method: methodRaw ?? null,
     });
     recordAudit(req, {
       action: 'update', entityType: 'member', entityId: memberId,
-      next: { cart_checkout: result.billingEventId, product_purchases: result.purchaseIds },
+      next: {
+        cart_checkout: result.billingEventId, product_purchases: result.purchaseIds,
+        method: methodRaw ?? 'members_app', outcome: result.outcome,
+      },
     });
-    res.status(201).json(result);
+    res.status(result.outcome === 'pending' || result.outcome === 'unknown' ? 202 : 201).json(result);
   } catch (err: any) {
     if (err instanceof CartCheckoutRefused) return res.status(err.status).json({ error: err.code, message: err.message });
     next(err);
