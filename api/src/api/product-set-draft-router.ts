@@ -1,3 +1,4 @@
+import { MAX_COVERED_CYCLES } from './product-set-configuration';
 import { deleteProductApplication } from './product-promotion-writer';
 import { ensurePlanPromotionRequiredLines } from './plan-promotion-required-lines';
 import { refreshSetCart } from './purchases';
@@ -350,13 +351,22 @@ productSetDraftRouter.delete('/promotions/:applicationId', requireModuleWrite('P
 /**
  * A forecast without the dates whose period already holds an obligation (#3114 stage 3, #3507);
  * nothing is re-priced.
+ *
+ * The commit persists the rolling window (`materialiseScheduledEvents()`): the next
+ * `MAX_COVERED_CYCLES` positive billing dates from today, a date whose period already holds an
+ * obligation using up its slot. So on a billing date (a monthly plan on the 1st) the period paid
+ * today is one of the two, and the forecast lists only the dates of that window it generates.
  */
 export function withoutCoveredDates<T extends { dates: Array<{ date: string; total: number }>; total: number }>(
-  sim: T, coveredDates: string[],
+  sim: T, coveredDates: string[], cycles: number = MAX_COVERED_CYCLES,
 ): T {
   if (coveredDates.length === 0) return sim;
   const covered = new Set(coveredDates);
-  const dates = sim.dates.filter((d) => !covered.has(d.date));
+  const windowDates = sim.dates.filter((d) => d.total > 0).map((d) => d.date).sort().slice(0, cycles);
+  const window = new Set(windowDates);
+  const last = windowDates[windowDates.length - 1];
+  const dates = sim.dates.filter((d) => !covered.has(d.date)
+    && (d.total > 0 ? window.has(d.date) : last != null && d.date <= last));
   return { ...sim, dates, total: Math.round(dates.reduce((n, d) => n + d.total, 0) * 100) / 100 };
 }
 
