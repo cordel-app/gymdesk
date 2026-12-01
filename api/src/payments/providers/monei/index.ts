@@ -143,6 +143,8 @@ export class MoneiProvider implements PaymentProvider {
       amount: params.amount,
       currency: params.currency,
       paymentToken: params.paymentToken,
+      // #3727: MONEI's payment description (never the statement descriptor).
+      ...(params.description ? { description: params.description } : {}),
       sequence: {
         type: 'RECURRING',
         id: params.sequenceId,

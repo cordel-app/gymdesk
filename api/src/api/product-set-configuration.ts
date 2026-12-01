@@ -41,7 +41,7 @@ import { linkCancellingPlans } from './entitlement-plan-links';
 import { membershipFeeUnitsSql, toMembershipFeeScope } from '../domain/membershipFeeScope';
 import { feeMemberDiscountsSql, parseFeeMemberDiscounts } from '../domain/feeMemberDiscounts';
 import { toPlanMemberLimit } from '../domain/planBeneficiaries';
-import { recurringEventNameFor } from './billing-event-name';
+import { scheduledEventNameFor } from './billing-event-name';
 import { recordBillingEventCreatedAudit } from './billing-event-audit';
 
 // #3306: a Session Product that decides its renewal Frequency decides the copy's too.
@@ -883,8 +883,8 @@ export async function materialiseScheduledEvents(tx: Tx, input: {
   ) => {
     const amount = linesTotal(lines);
     if (!linesMatchTotal(lines, amount)) throw new Error('Billing event lines do not sum to the event amount');
-    // #2940: a recurring obligation is named for its billing period.
-    const name = await recurringEventNameFor(tx, gymId, scheduleId, date);
+    // #3727: a scheduled obligation is named for its month and what it bills.
+    const name = await scheduledEventNameFor(tx, gymId, date, lines);
     const { insertId } = await tx.query(
       `INSERT INTO billing_events
          (gym_id, member_id, event_type, name, source, amount, product_set_id, schedule_id,

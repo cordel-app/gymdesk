@@ -6,12 +6,12 @@ import { cleanupTestGyms, createTestGym, legacyAssignmentQuery, linkTestSetToAss
 const provider = vi.hoisted(() => ({
   next: { success: true, providerRef: 'ref', providerStatus: 'SUCCEEDED' } as any,
   throws: false,
-  calls: [] as Array<{ orderId: string; amount: number }>,
+  calls: [] as Array<{ orderId: string; amount: number; description?: string }>,
 }));
 vi.mock('../payments', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../payments')>()),
   getPaymentProvider: () => ({
-    executeRecurring: async (p: { orderId: string; amount: number }) => {
+    executeRecurring: async (p: { orderId: string; amount: number; description?: string }) => {
       provider.calls.push(p);
       if (provider.throws) throw new Error('timeout');
       return provider.next;
@@ -73,6 +73,14 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
     expect(await event(eventId)).toMatchObject({ event_type: 'recurring_payment' });
     expect(Number((await event(eventId)).is_scheduled)).toBe(0);
     expect(await attempts(eventId)).toEqual([expect.objectContaining({ attempt: 1, status: 'completed', provider_status: 'SUCCEEDED', method: 'provider' })]);
+  });
+
+  it('#3727: sends the Billing Event name as the provider description, whatever its line count', async () => {
+    const { eventId } = await setup({ amount: 31 });
+    const name = `Scheduled exec gym · January · 5 Services ${eventId}`;
+    await db.query('UPDATE billing_events SET name = ? WHERE id = ?', [name, eventId]);
+    await executeDueScheduledEvents({ today: TODAY });
+    expect(provider.calls).toContainEqual(expect.objectContaining({ amount: 3100, description: name }));
   });
 
   it('is idempotent: a second pass the same day charges nothing', async () => {

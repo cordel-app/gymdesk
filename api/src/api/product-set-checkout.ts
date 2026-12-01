@@ -21,7 +21,7 @@ import { advanceBillingDate } from '../domain/billingDate';
 import { scheduleOwnerOfSetSql } from '../domain/scheduleOwner';
 import { chargeableSetPurchases, linkSetPurchasesToEvent, purchaseChargeLine } from './set-purchases';
 import { cartChargeLine, cartPurchasesForCharge, joinCartPurchasesToEvent } from './cart-checkout';
-import { nameSetCheckoutFromContents, purchaseName, purchaseOfSet, stampEventPurchase } from './purchases';
+import { nameSetCheckoutFromContents, paymentDescriptionForEvent, purchaseName, purchaseOfSet, stampEventPurchase } from './purchases';
 import { writeEventLines } from './billing-event-lines-writer';
 import { initialEventNameFor } from './billing-event-name';
 import { loadInitialChargeTaxRates } from './initial-charge-taxes';
@@ -430,15 +430,15 @@ export async function ensureInitialEvent(tx: Tx, input: {
  * activated until the trusted webhook confirms the money.
  */
 /** The amount of the version's open (uncancelled, unpaid) initial event, or `null` when it has none. */
-async function openInitialEventAmount(gymId: string, productSetId: number): Promise<number | null> {
-  const { rows } = await db.query<{ amount: string | number }>(
-    `SELECT be.amount FROM billing_events be
+async function openInitialEvent(gymId: string, productSetId: number): Promise<{ id: number; amount: number } | null> {
+  const { rows } = await db.query<{ id: number; amount: string | number }>(
+    `SELECT be.id, be.amount FROM billing_events be
       WHERE be.gym_id = ? AND be.product_set_id = ? AND be.event_type = 'payment_recorded'
         AND be.cancelled_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM payment_requests pr WHERE pr.billing_event_id = be.id AND pr.status = 'completed')
       ORDER BY be.id DESC LIMIT 1`,
     [gymId, productSetId]);
-  return rows[0] ? Number(rows[0].amount) : null;
+  return rows[0] ? { id: Number(rows[0].id), amount: Number(rows[0].amount) } : null;
 }
 
 /**
@@ -466,17 +466,21 @@ export async function createProductSetCheckout(input: {
   // #3609: Save & Pay to the Members App writes the version's initial event and no attempt; the
   // member's Pay is the first attempt on it and charges that event's amount — the figure the cart
   // showed (`pending_amount`), never one re-priced for the click.
-  const openAmount = await openInitialEventAmount(input.gymId, input.productSetId);
-  const charge: InitialCharge = openAmount != null ? { ...input.charge, amount: openAmount } : input.charge;
+  const open = await openInitialEvent(input.gymId, input.productSetId);
+  const charge: InitialCharge = open != null ? { ...input.charge, amount: open.amount } : input.charge;
 
   const orderId = crypto.randomUUID();
   const pageToken = crypto.randomUUID();
   const pageTokenExpires = new Date(Date.now() + 10 * 60 * 1000);
-  // #3288: the payment's description is the canonical name of the purchase (the set's cart) it
-  // charges, the very string its initial Billing Event carries (`stampEventPurchase()`); a version
-  // no checkout made keeps the generic one.
-  const description = (await purchaseName(db, input.gymId, await purchaseOfSet(db, input.gymId, input.productSetId)))
+  // #3288 / #3727: the payment's description is the name of the Billing Event it settles — the
+  // open initial event's when it exists, else the canonical name of the purchase (the set's cart)
+  // the event is about to be stamped with (`stampEventPurchase()`); a version no checkout made
+  // keeps the generic one.
+  const purchaseDescription = (await purchaseName(db, input.gymId, await purchaseOfSet(db, input.gymId, input.productSetId)))
     ?? 'Membership';
+  const description = open != null
+    ? await paymentDescriptionForEvent(db, input.gymId, open.id, purchaseDescription)
+    : purchaseDescription;
   const result = await getPaymentProvider().createPaymentRequest({
     orderId,
     amount: toMinorUnits(charge.amount),
