@@ -56,12 +56,13 @@ afterAll(async () => {
 });
 
 describe('eligible assignees', () => {
-  it('lists the family, owner first, and nobody for a member with no family', async () => {
+  it('lists the family, owner first, and only the member themself with no family', async () => {
     const fam = await auth(request.get(`${base(owner)}/assignees`));
     expect(fam.status).toBe(200);
     expect(fam.body.members.map((m: any) => [m.member_id, m.is_owner])).toEqual([[owner, true], [kid, false]]);
+    // #3732 — a member with no family row is a family of one: themself, the selector's sole option.
     const none = await auth(request.get(`${base(loner)}/assignees`));
-    expect(none.body.members).toEqual([]);
+    expect(none.body.members).toEqual([{ member_id: loner, name: 'Assignee Loner', is_owner: true }]);
     expect((await auth(request.get(`${base(999999)}/assignees`))).status).toBe(404);
   });
 });
@@ -156,5 +157,80 @@ describe('recurring line', () => {
     const outside = await auth(request.post(base(owner))).send({ product_id: monthly, assigned_member_id: stranger });
     expect(outside.status).toBe(400);
     expect(outside.body.error).toBe('assignee_not_in_family');
+  });
+});
+
+// #3732 — `⋮ → Edit` of a cart line changes who it is for, in the same cart line.
+describe('editing the assigned member of an In Cart Product', () => {
+  async function lineSnapshots(productSetId: number, productId: number) {
+    const { rows } = await db.query<any>(
+      `SELECT s.source_id, s.assigned_member_id FROM product_periodical_snapshots s
+         JOIN product_set_periodical_snapshots lnk ON lnk.product_periodical_snapshot_id = s.id
+        WHERE s.gym_id = ? AND lnk.product_set_id = ? AND s.product_id = ?`,
+      [gymId, productSetId, productId]);
+    return rows;
+  }
+
+  it('reassigns a recurring Draft line, keeps it the one line of the same cart and shows it in the Summary', async () => {
+    const yearly = await product(`Storage ${uniq()}`, { frequency: 'month' });
+    const added = await auth(request.post(base(owner))).send({ product_id: yearly, assigned_member_id: owner });
+    expect(added.status).toBe(201);
+    const setId = Number(added.body.product_set_id);
+    const before = await lineSnapshots(setId, yearly);
+    expect(before.length).toBe(1);
+    const lineId = Number(before[0].source_id);
+
+    const edited = await auth(request.put(`${base(owner)}/recurring/${lineId}`)).send({ quantity: 1, assigned_member_id: kid });
+    expect(edited.status).toBe(200);
+    expect(edited.body.product_set_id).toBe(setId);
+    const after = await lineSnapshots(setId, yearly);
+    expect(after.length).toBe(1);
+    expect(after[0].assigned_member_id).toBe(kid);
+
+    const list = await auth(request.get(`/members/${owner}/products`));
+    const rows = list.body.items.filter((i: any) => i.source === 'recurring' && i.product_id === yearly);
+    expect(rows.length).toBe(1);
+    expect(rows[0].assigned_member_name).toBe('Assignee Kid');
+
+    const review = await auth(request.get(`/product-sets/${setId}/review`));
+    expect(review.status).toBe(200);
+    const item = JSON.stringify(review.body.contracted_items);
+    expect(item).toContain('Assignee Kid');
+  });
+
+  it('keeps the assignee when the edit does not name one, and refuses an outsider without writing', async () => {
+    const weekly = await product(`Locker plus ${uniq()}`, { frequency: 'month' });
+    const added = await auth(request.post(base(owner))).send({ product_id: weekly, assigned_member_id: kid });
+    const setId = Number(added.body.product_set_id);
+    const lineId = Number((await lineSnapshots(setId, weekly))[0].source_id);
+
+    const kept = await auth(request.put(`${base(owner)}/recurring/${lineId}`)).send({ quantity: 2 });
+    expect(kept.status).toBe(200);
+    expect((await lineSnapshots(setId, weekly))[0].assigned_member_id).toBe(kid);
+
+    const outside = await auth(request.put(`${base(owner)}/recurring/${lineId}`)).send({ quantity: 3, assigned_member_id: stranger });
+    expect(outside.status).toBe(400);
+    expect(outside.body.error).toBe('assignee_not_in_family');
+    const { rows } = await db.query<any>(
+      `SELECT s.assigned_member_id, s.quantity FROM product_periodical_snapshots s
+         JOIN product_set_periodical_snapshots lnk ON lnk.product_periodical_snapshot_id = s.id
+        WHERE s.gym_id = ? AND lnk.product_set_id = ? AND s.product_id = ?`,
+      [gymId, setId, weekly]);
+    expect(rows[0].assigned_member_id).toBe(kid);
+    expect(Number(rows[0].quantity)).toBe(2); // the refused edit wrote nothing
+  });
+
+  it('reassigns a one-time cart purchase without duplicating it', async () => {
+    const towel = await product(`Bath towel ${uniq()}`);
+    const added = await auth(request.post(base(owner))).send({ product_id: towel, draft: true, assigned_member_id: owner });
+    expect(added.status).toBe(201);
+    const edited = await auth(request.put(`${base(owner)}/${added.body.purchaseId}`))
+      .send({ promotion_ids: [], direct_discount_percent: null, assigned_member_id: kid });
+    expect(edited.status).toBe(200);
+    const { rows } = await db.query<any>(
+      `SELECT assigned_member_id FROM ${TEST_PURCHASES} AS legacy
+        WHERE gym_id = ? AND member_id = ? AND product_id = ? AND status = 'in_cart'`, [gymId, owner, towel]);
+    expect(rows.length).toBe(1);
+    expect(rows[0].assigned_member_id).toBe(kid);
   });
 });

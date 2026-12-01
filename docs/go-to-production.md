@@ -524,7 +524,8 @@ Tick items off in the PR that completes them.
       1. [ ] **Rotate** every dev value the API container received: the database password(s),
              `CLOUDFLARE_R2_SECRET_ACCESS_KEY`, `CLERK_SECRET_KEY`, `CLERK_WEBHOOK_SIGNING_SECRET`,
              `MONEI_API_KEY`, `MONEI_WEBHOOK_SECRET`, the three `*_INTERNAL_SECRET`s and
-             `DATABASE_URL_MIGRATIONS` — after #1192 is deployed, so the new values do not leak
+             `DATABASE_URL_MIGRATIONS` (retired by #3723: rotate `CORDEL_FITNESS_DB_DEPLOY_PASSWORD`
+             instead) — after #1192 is deployed, so the new values do not leak
              the same way.
       2. [ ] **Stop shipping `_CMDLINE`** in the Fleet pipeline, so a future process that does take
              a secret on its command line cannot leak it either (e.g. a `stage.template`/`stage.output`

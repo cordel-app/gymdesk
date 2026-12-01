@@ -66,6 +66,8 @@ export interface DraftLineEdit {
   quantity: number;
   promotionIds: number[];
   directDiscountPercent: number | null;
+  /** #3732 — who the line is for now; preselected in the *Assigned to* selector. */
+  assignedMemberId?: number | null;
 }
 
 export function useAddProductForm({
@@ -133,6 +135,7 @@ export function useAddProductForm({
       setPromotionIds(edit.promotionIds);
       setDiscount(edit.directDiscountPercent != null ? String(edit.directDiscountPercent) : '');
       setQuantity(String(edit.quantity));
+      setAssignedMemberId(edit.assignedMemberId ?? memberId);
       // The selection the line already holds needs no fresh confirmation of its required Products.
       setConfirmedKey(edit.promotionIds.slice().sort((a, b) => a - b).join(','));
     }
@@ -214,6 +217,8 @@ export function useAddProductForm({
         body: JSON.stringify({
           quantity: quantityValue,
           promotion_ids: promotionIds,
+          // #3732 — the Assigned to member, as the add path sends it.
+          ...(showAssignee ? { assigned_member_id: assignedMemberId } : {}),
           // #3168: confirmed in the dialog, the Promotion's required Products are added with the edit.
           ...(requiredProducts.length > 0 && (requiredConfirmed || dialogConfirmedKey === selectionKey) ? { confirm_required_products: true } : {}),
           // The direct discount is the Admin's alone; anyone else leaves it as stored.
@@ -380,9 +385,9 @@ export function addProductDraftCells(
     // #3088 — the Products table's own Frequency column (its `frequencyInCell: false` keeps it out of the product cell).
     frequency: product ? (billingFrequencyLabel(product.billing_frequency, f.tFreq) ?? '—') : null,
     // #2786 — the Assigned to column's own cell; absent when the selector does not apply.
-    assigned_to: f.showAssignee && !f.outcome && !f.edit ? (
+    assigned_to: f.showAssignee && !f.outcome ? (
       <select
-        id="add-product-assignee"
+        id={f.edit ? 'edit-product-assignee' : 'add-product-assignee'}
         aria-label={t('add_product_assigned_to')}
         title={t('add_product_assigned_to_help')}
         style={{ ...formControlStyle, maxWidth: '100%' }}
@@ -547,9 +552,9 @@ export function AddProductPurchase(props: Parameters<typeof useAddProductForm>[0
             />
           </div>
         )}
-        {form.showAssignee && !form.outcome && !form.edit && (
+        {form.showAssignee && !form.outcome && (
           <div style={{ flex: '1 1 180px', minWidth: 0 }}>
-            <label style={formFieldLabelStyle} htmlFor="add-product-assignee">{t('add_product_assigned_to')}</label>
+            <label style={formFieldLabelStyle} htmlFor={form.edit ? 'edit-product-assignee' : 'add-product-assignee'}>{t('add_product_assigned_to')}</label>
             {cells.assigned_to}
           </div>
         )}

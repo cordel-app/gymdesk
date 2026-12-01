@@ -211,6 +211,8 @@ export interface RecurringLinePatch {
   unit_price?: string;
   list_unit_price?: string | null;
   direct_discount_percent?: string | null;
+  /** #3732 — who the line is for (`null`: a shared Product). */
+  assigned_member_id?: number | null;
 }
 
 const SNAPSHOT_COLUMN: Record<keyof RecurringLinePatch, string> = {
@@ -220,6 +222,7 @@ const SNAPSHOT_COLUMN: Record<keyof RecurringLinePatch, string> = {
   unit_price: 'unit_price',
   list_unit_price: 'list_price',
   direct_discount_percent: 'direct_discount_percent',
+  assigned_member_id: 'assigned_member_id',
 };
 
 /** Changes one line's snapshot. Refuses a line another Product Set links. */

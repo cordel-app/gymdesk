@@ -87,6 +87,8 @@ interface DueEvent {
   /** #2123: whose card is charged — the beneficiary's Family Owner, else the beneficiary. */
   payer_member_id: number | null;
   amount: string | number;
+  /** #3727: the event's name, sent as the provider's payment description. */
+  name: string | null;
   payment_token: string | null;
   sequence_id: string | null;
   provider: string | null;
@@ -165,7 +167,7 @@ export async function executeDueScheduledEvents(opts: {
   // and retries (failed, set still Active). #3566: a cancelled event is resolved and
   // never selected; a pending attempt is refused by the charge guard below.
   const { rows: due } = await db.query<DueEvent>(
-    `SELECT be.id, be.gym_id, be.product_set_id, be.member_id, ${payerMemberSql('be.member_id', 'be.gym_id')} AS payer_member_id, be.amount, pm.payment_token, pm.sequence_id, pm.provider,
+    `SELECT be.id, be.gym_id, be.product_set_id, be.member_id, ${payerMemberSql('be.member_id', 'be.gym_id')} AS payer_member_id, be.amount, be.name, pm.payment_token, pm.sequence_id, pm.provider,
             (SELECT pay.default_payment_method FROM members pay
               WHERE pay.id = ${payerMemberSql('be.member_id', 'be.gym_id')} AND pay.gym_id = be.gym_id) AS payer_default_payment_method
        FROM billing_events be
@@ -289,6 +291,8 @@ export async function executeDueScheduledEvents(opts: {
         currency: 'EUR',
         paymentToken: event.payment_token as string,
         sequenceId: event.sequence_id as string,
+        // #3727: the charge carries its Billing Event's name as MONEI's description.
+        ...(event.name ? { description: event.name } : {}),
       });
       // #3289: only the provider's own status is stored; the outcome of an answer
       // that carries none is still decided by its success flag, as before.

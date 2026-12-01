@@ -5,7 +5,7 @@
 // `billing_events.name`, once, when the event is created. Nothing here prices,
 // schedules or reads the database.
 
-/** Month names as the ticket spells them (`Gym-Name - January`). */
+/** English month names, the fallback of `localizedMonthName()`. */
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -30,27 +30,66 @@ export function ddmmyyyy(date: string): string {
   return `${d}/${String(m).padStart(2, '0')}/${y}`;
 }
 
-export function monthName(date: string): string {
-  return MONTHS[dateParts(date).m - 1] ?? '';
-}
-
 const prefixed = (gymName: string, rest: string) => clip(gymName.trim() ? `${gymName.trim()} - ${rest}` : rest);
 
+/** #3727 — the separator between the parts of a scheduled event's name. */
+export const SCHEDULED_NAME_SEPARATOR = ' · ';
+
+/** #3727 — month names per language; a locale outside the list takes English's. */
+const LOCALIZED_MONTHS: Record<string, readonly string[]> = {
+  en: MONTHS,
+  es: ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+    'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'],
+  ca: ['Gener', 'Febrer', 'Març', 'Abril', 'Maig', 'Juny',
+    'Juliol', 'Agost', 'Setembre', 'Octubre', 'Novembre', 'Desembre'],
+};
+
+/** The billing date's month, in `locale` (`es-ES` reads as `es`); English when unknown. */
+export function localizedMonthName(date: string, locale?: string | null): string {
+  const primary = String(locale ?? '').toLowerCase().split('-')[0];
+  const months = LOCALIZED_MONTHS[primary] ?? MONTHS;
+  return months[dateParts(date).m - 1] ?? '';
+}
+
+/** #3727 — the word after the count of a multi-line event (`5 Services`). */
+const SERVICES_WORD: Record<string, string> = { en: 'Services', es: 'Servicios', ca: 'Serveis' };
+
+/** One line of a Billing Event, as far as its name is concerned: what it is and what it charges. */
+export interface NamedEventLine {
+  /** The Product's name, or the Plan's for a Membership Fee line. */
+  name: string;
+  /** What the line charges (VAT-inclusive); a line charging nothing is not counted. */
+  amount: number;
+}
+
+/** A line charges something when its amount is at least a cent either way. */
+const charges = (l: NamedEventLine) => Math.abs(Number(l.amount) || 0) >= 0.005;
+
 /**
- * A recurring obligation (§2, §3). A monthly cadence billed on the 1st reads
- * `Gym - Month`; every other recurring charge (4 weeks, or a monthly schedule
- * anchored on another day) carries its billing date: `Gym - Month (dd/mm/yyyy)`.
- * The month is the billing date's.
+ * #3727 — a scheduled (or simulated) obligation, named for what it bills:
+ * `Gym · Month · Item` when exactly one line charges something (a Membership Fee
+ * line names its Plan, a Product line its Product whatever its quantity), else
+ * `Gym · Month · N Services` with N the lines that charge something, each once.
+ * When no line charges anything (a fully waived or free date, which a simulation
+ * still shows), the lines present are counted instead, so the name still says
+ * what the date carries. The month is the billing date's, in `locale`.
  */
-export function recurringEventName(input: {
+export function scheduledEventName(input: {
   gymName: string;
   billingDate: string;
-  cadence: { interval: number; unit: string } | null;
+  lines: NamedEventLine[];
+  locale?: string | null;
 }): string {
-  const { gymName, billingDate, cadence } = input;
-  const month = monthName(billingDate);
-  const monthlyOnFirst = cadence?.unit === 'month' && cadence.interval === 1 && dateParts(billingDate).d === '01';
-  return prefixed(gymName, monthlyOnFirst ? month : `${month} (${ddmmyyyy(billingDate)})`);
+  const { gymName, billingDate, locale } = input;
+  const charging = input.lines.filter(charges);
+  const counted = charging.length > 0 ? charging : input.lines;
+  const parts = [gymName.trim(), localizedMonthName(billingDate, locale)];
+  if (counted.length === 1) parts.push(String(counted[0].name ?? '').trim());
+  else if (counted.length > 1) {
+    const primary = String(locale ?? '').toLowerCase().split('-')[0];
+    parts.push(`${counted.length} ${SERVICES_WORD[primary] ?? SERVICES_WORD.en}`);
+  }
+  return clip(parts.filter((p) => p !== '').join(SCHEDULED_NAME_SEPARATOR));
 }
 
 /** What one purchase newly adds (§4, §5: never what the member already holds). */
@@ -94,25 +133,22 @@ export function initialEventName(input: {
 /**
  * #3045 — the name a *simulated* Billing Event carries: the existing naming
  * rules, not a second convention. A date the projection marks as the initial
- * payment is `Initial Engagement`; every other date is a recurring obligation,
- * named by `recurringEventName()`. A simulation date does not carry its
- * schedule's cadence, so it is read off the dates themselves: a date exactly 28
- * days from a neighbouring one belongs to a 4-weekly schedule, anything else to
- * a monthly one (the plan's two offered cadences, #820).
+ * payment is `Initial Engagement`; every other date is a scheduled obligation,
+ * named by `scheduledEventName()` from its own lines (#3727), exactly as the
+ * persisted event of that date is.
  */
 export function simulatedEventNames(
-  dates: { date: string; kind?: string | null }[],
+  dates: { date: string; kind?: string | null; lines?: { label: string; actual_charge: number }[] }[],
   gymName: string,
+  locale?: string | null,
 ): (string | null)[] {
-  const day = (d: string) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 86_400_000;
-  return dates.map((group, i) => {
+  return dates.map((group) => {
     if (group.kind === 'initial_payment') return INITIAL_ENGAGEMENT_NAME;
-    const near = [dates[i - 1], dates[i + 1]].filter((n) => n && n.kind !== 'initial_payment') as { date: string }[];
-    const fourWeekly = near.some((n) => Math.abs(day(n.date) - day(group.date)) === 28);
-    return recurringEventName({
+    return scheduledEventName({
       gymName,
       billingDate: group.date,
-      cadence: { interval: fourWeekly ? 4 : 1, unit: fourWeekly ? 'week' : 'month' },
+      lines: (group.lines ?? []).map((l) => ({ name: l.label, amount: l.actual_charge })),
+      locale,
     });
   });
 }

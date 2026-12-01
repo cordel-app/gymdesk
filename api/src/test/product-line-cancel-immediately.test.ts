@@ -239,3 +239,45 @@ describe('#3358 stage 2 — a recurring Product line uses the Membership Plan ca
     expect(out.status).toBe(404);
   });
 });
+
+// #3725 — the cart's Billing Event Simulation follows a recurring line's pending change through the
+// Draft's own copy of the line: removed (To Be Canceled) or ended today (Cancel Immediately), it
+// bills nothing after its end; discarding the cart restores the forecast. Nothing is written.
+describe('#3725 — the In Cart forecast of a recurring Product line', () => {
+  const productDates = async (setId: number, productId: number): Promise<string[]> => {
+    const sim = await auth(request.get(`/product-sets/${setId}/billing-event-simulation`));
+    expect(sim.status, JSON.stringify(sim.body)).toBe(200);
+    return (sim.body.dates as Array<{ date: string; lines: Array<{ product_id: number | null; actual_charge: number }> }>)
+      .filter((d) => d.lines.some((l) => l.product_id === productId && l.actual_charge > 0)).map((d) => d.date);
+  };
+  const events = async (memberId: number) => Number((await db.query<any>(
+    'SELECT COUNT(*) AS n FROM billing_events WHERE gym_id = ? AND member_id = ?', [gymId, memberId])).rows[0].n);
+
+  it('To Be Canceled: no charge after the line ends; discarding restores the renewal', async () => {
+    const { memberId, productId } = await memberWithLine(`Locker 3725-a-${uniq()}`);
+    const d = await auth(request.post('/product-sets/draft')).send({ member_id: memberId });
+    const setId = Number(d.body.id);
+    const before = await productDates(setId, productId);
+    expect(before.some((x) => x > TODAY)).toBe(true);
+
+    const carried = await line(memberId, productId);
+    expect((await auth(request.delete(`${base(memberId)}/recurring/${carried.draft_line_id}`))).status).toBe(200);
+    const n = await events(memberId);
+    expect((await productDates(setId, productId)).filter((x) => x > TODAY)).toEqual([]);
+    expect(await events(memberId)).toBe(n);
+
+    expect((await auth(request.delete(`/product-sets/${setId}`))).status).toBe(204);
+    const again = await auth(request.post('/product-sets/draft')).send({ member_id: memberId });
+    expect(await productDates(Number(again.body.id), productId)).toEqual(before);
+  });
+
+  it('To Be Canceled Immediately: no charge after today', async () => {
+    const { memberId, productId } = await memberWithLine(`Locker 3725-b-${uniq()}`);
+    await removeInCart(memberId, productId);
+    await commitDraft(memberId);
+    const cancelling = await line(memberId, productId);
+    const now = await auth(request.post(`${base(memberId)}/recurring/${Math.abs(cancelling.id)}/cancel-immediately`)).send({});
+    expect(now.status, JSON.stringify(now.body)).toBe(200);
+    expect((await productDates(now.body.product_set_id, productId)).filter((x) => x > TODAY)).toEqual([]);
+  });
+});

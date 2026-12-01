@@ -24,7 +24,7 @@ RUN npm ci --workspace=api --omit=dev
 COPY --from=builder /app/api/dist ./api/dist
 
 # Migrations run from this image on the VPS (DB is VCN-private; CI can't reach it)
-COPY api/knexfile.cjs ./api/
+COPY api/knexfile.cjs api/migrationDatabaseUrl.cjs api/migrationDdlSmoke.cjs ./api/
 COPY api/src/infra/migrations ./api/src/infra/migrations
 
 WORKDIR /app/api

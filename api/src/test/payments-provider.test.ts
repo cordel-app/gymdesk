@@ -252,3 +252,23 @@ describe('MoneiProvider.getPaymentStatus() (#2087)', () => {
     await expect(new MoneiProvider('k', 's').getPaymentStatus('pay_x')).rejects.toThrow(/404/);
   });
 });
+
+describe('MoneiProvider.executeRecurring() (#3727)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("sends the Billing Event name as MONEI's payment description", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: 'pay_r', status: 'SUCCEEDED' }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { MoneiProvider } = await import('../payments/providers/monei');
+    await new MoneiProvider('k', 's').executeRecurring({
+      orderId: 'o-1', amount: 3000, currency: 'EUR', paymentToken: 'tok', sequenceId: 'seq',
+      description: 'Q Sport · January · 5 Services',
+    });
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.description).toBe('Q Sport · January · 5 Services');
+    expect(body).not.toHaveProperty('descriptor');
+  });
+});
