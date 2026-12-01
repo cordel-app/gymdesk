@@ -61,8 +61,19 @@ export function canViewPayments(flag: boolean | null | undefined): boolean {
  * refuses a family member who is not the owner on its own).
  */
 export type MembershipTab = 'products' | 'services' | 'payments' | 'purchases';
-export function membershipTabs(paymentsVisible: boolean): MembershipTab[] {
-  return paymentsVisible ? ['products', 'services', 'payments', 'purchases'] : ['products', 'services'];
+/**
+ * #3728: a section the gym's theme or Cordel switched off (`myProductsSections()`
+ * in `lib/membersAppFeatures.ts`) is no tab at all; Products is always one.
+ */
+export function membershipTabs(
+  paymentsVisible: boolean,
+  sections: { services: boolean; payments: boolean; purchases: boolean } = { services: true, payments: true, purchases: true },
+): MembershipTab[] {
+  const tabs: MembershipTab[] = ['products'];
+  if (sections.services) tabs.push('services');
+  if (paymentsVisible && sections.payments) tabs.push('payments');
+  if (paymentsVisible && sections.purchases) tabs.push('purchases');
+  return tabs;
 }
 
 /** The refusal code every add route answers a family member who is not the owner. */

@@ -53,12 +53,85 @@ export function entrySlotOptions(days: { slots: OfferedSlot[] }[], current?: Off
     || a.professional_service_name.localeCompare(b.professional_service_name));
 }
 
+/** A Professional Service an entry may be for. */
+export interface EntryServiceOption {
+  professional_service_id: number;
+  name: string;
+}
+
 /**
- * #3090 stage 6: whether `+ Add schedule entry` can do anything — an entry is one
- * of the slots the grid offers, so with none it is disabled and explained.
+ * #3090 stage 7: the Professional Services the entry flow offers before any slot
+ * is looked at — the ones the API reports the member holds, plus any a slot of
+ * the grid offers (and the edited entry's own), each once, by name. Choosing one
+ * is what narrows the slots; `+ Add schedule entry` never waits on it.
  */
-export function canAddScheduleEntry(days: { slots: OfferedSlot[] }[]): boolean {
-  return entrySlotOptions(days).length > 0;
+export function entryServiceOptions(
+  services: { professional_service_id: number; name: string }[],
+  days: { slots: OfferedSlot[] }[],
+  current?: OfferedSlot | null,
+): EntryServiceOption[] {
+  const byId = new Map<number, string>();
+  for (const s of services) if (!byId.has(s.professional_service_id)) byId.set(s.professional_service_id, s.name);
+  for (const d of days) for (const s of d.slots) {
+    if (!byId.has(s.professional_service_id)) byId.set(s.professional_service_id, s.professional_service_name);
+  }
+  if (current && !byId.has(current.professional_service_id)) {
+    byId.set(current.professional_service_id, current.professional_service_name);
+  }
+  return [...byId].map(([professional_service_id, name]) => ({ professional_service_id, name }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.professional_service_id - b.professional_service_id);
+}
+
+/**
+ * #3090 stage 7: the slots an entry for one Professional Service may take — the
+ * grid's eligible slots offering that service (the edited entry's own kept when
+ * it is that service). No service chosen yet: none, since eligibility is only
+ * judged once the service is known. An empty answer is the flow's cue to say
+ * which Activity schedule is missing.
+ */
+export function entrySlotOptionsForService(
+  days: { slots: OfferedSlot[] }[],
+  serviceId: number | null,
+  current?: OfferedSlot | null,
+): OfferedSlot[] {
+  if (serviceId === null) return [];
+  const own = current && current.professional_service_id === serviceId ? current : null;
+  return entrySlotOptions(days, own).filter((s) => s.professional_service_id === serviceId);
+}
+
+/** The service a new entry starts with: the only one offered, else none (staff choose). */
+export function initialEntryService(options: EntryServiceOption[]): number | null {
+  return options.length === 1 ? options[0].professional_service_id : null;
+}
+
+/** The slot a draft points at after its service changes: the service's first slot, else none. */
+export function firstSlotKeyFor(days: { slots: OfferedSlot[] }[], serviceId: number | null): string {
+  const first = entrySlotOptionsForService(days, serviceId)[0];
+  return first ? entrySlotKey(first) : '';
+}
+
+export interface EntryServiceGroup {
+  professional_service_id: number;
+  name: string;
+  entries: ScheduleEntry[];
+}
+
+/**
+ * #3090 stage 7: the entries under their parent Professional Service, services by
+ * name, each service's entries in the API's order.
+ */
+export function groupEntriesByService(entries: ScheduleEntry[]): EntryServiceGroup[] {
+  const groups = new Map<number, EntryServiceGroup>();
+  for (const e of entries) {
+    let g = groups.get(e.professional_service_id);
+    if (!g) {
+      g = { professional_service_id: e.professional_service_id, name: e.professional_service_name, entries: [] };
+      groups.set(e.professional_service_id, g);
+    }
+    g.entries.push(e);
+  }
+  return [...groups.values()]
+    .sort((a, b) => a.name.localeCompare(b.name) || a.professional_service_id - b.professional_service_id);
 }
 
 /** The members a new entry starts with: the card's member. */

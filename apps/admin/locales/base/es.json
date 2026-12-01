@@ -571,7 +571,11 @@
     "pt_slots_over_allowance": "{service}: hay {scheduled} sesiones semanales programadas, pero el plan del miembro incluye {included} por semana. Las sesiones programadas superan la asignación semanal del miembro.",
     "pt_entries_title": "Entradas del horario",
     "pt_entries_none": "Aún no hay entradas en el horario.",
-    "pt_entries_no_slots": "No se puede añadir ninguna franja: ninguna Actividad ofrece los Servicios Profesionales de este miembro en {months, plural, one {el próximo mes} other {los próximos # meses}}. Añade una regla de horario a una Actividad que ofrezca el servicio (Calendario → Actividades) y luego añade aquí la entrada.",
+    "pt_entries_no_slots": "No se puede añadir ninguna franja de {service}: ninguna Actividad lo ofrece a este miembro en {months, plural, one {el próximo mes} other {los próximos # meses}}. Añade una regla de horario a una Actividad que ofrezca el servicio (Calendario → Actividades) y luego añade aquí la entrada, o elige otro Servicio Profesional.",
+    "pt_entries_service": "Servicio Profesional",
+    "pt_entries_service_placeholder": "— Elige un Servicio Profesional —",
+    "pt_entries_no_services": "Este miembro aún no tiene ningún Servicio Profesional.",
+    "pt_entries_error_pick_service": "Elige un Servicio Profesional.",
     "pt_entries_add": "+ Añadir entrada al horario",
     "pt_entries_edit": "Editar",
     "pt_entries_save": "Guardar entrada",
@@ -2034,7 +2038,13 @@
     "members_align_center": "Centro",
     "members_align_bottom": "Abajo",
     "members_align_left": "Izquierda",
-    "members_align_right": "Derecha"
+    "members_align_right": "Derecha",
+    "members_feature_show_purchases": "Mostrar compras",
+    "members_feature_show_payments": "Mostrar pagos",
+    "members_feature_show_professional_services": "Mostrar servicios profesionales",
+    "members_feature_yes": "Sí",
+    "members_feature_no": "No",
+    "members_feature_disabled_by_system": "Desactivado por el administrador del sistema"
   },
   "orphaned_accounts": {
     "title": "Cuentas huérfanas",
@@ -4202,7 +4212,13 @@
     "members_align_center": "Centro",
     "members_align_bottom": "Abajo",
     "members_align_left": "Izquierda",
-    "members_align_right": "Derecha"
+    "members_align_right": "Derecha",
+    "members_feature_show_purchases": "Mostrar compras",
+    "members_feature_show_payments": "Mostrar pagos",
+    "members_feature_show_professional_services": "Mostrar servicios profesionales",
+    "members_feature_yes": "Sí",
+    "members_feature_no": "No",
+    "members_feature_disabled_by_system": "Desactivado por el administrador del sistema"
   },
   "weekday": {
     "0": "Domingo",
@@ -6059,7 +6075,10 @@
     "enabled_ok": "'{key}' activado.",
     "disabled_ok": "'{key}' desactivado.",
     "override_hint": "{role} tiene {level} en esta función como excepción explícita al permiso heredado de su sección.",
-    "override_legend": "Un valor en rojo es una excepción explícita al permiso heredado."
+    "override_legend": "Un valor en rojo es una excepción explícita al permiso heredado.",
+    "flag_member_web_my_membership_professional_services": "Servicios profesionales",
+    "flag_member_web_my_membership_payments": "Pagos",
+    "flag_member_web_my_membership_purchases": "Compras"
   },
   "nutrition_plans": {
     "col_name": "Nombre",
