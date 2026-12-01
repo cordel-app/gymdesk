@@ -178,7 +178,7 @@ export function aggregateProfessionalServiceGrants(
  * (#3090 stage 4), so the two cannot disagree about which lines a member holds.
  * Params: the member ids, then the gym id.
  */
-function planSessionLinesFromSql(memberIn: string): string {
+export function planSessionLinesFromSql(memberIn: string): string {
   return `FROM plan_snapshots pa
      JOIN plan_snapshot_beneficiaries umm
        ON umm.plan_snapshot_id = pa.id AND umm.gym_id = pa.gym_id AND umm.member_id IN ${memberIn}

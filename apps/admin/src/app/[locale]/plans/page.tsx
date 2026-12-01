@@ -63,6 +63,7 @@ import {
   PlanGeneralFormValues,
   PlanGeneralRow,
   formatPlanCurrentPrice,
+  planTaxAmount,
   formatPlanDurationPeriods,
   formatPlanGeneralField,
   formatPlanTimelineBilling,
@@ -1322,6 +1323,7 @@ export default function PlansPage() {
                               {preview && (
                                 <> — {t('plans.price_preview', {
                                   excl: preview.amount_excl_tax.toFixed(2),
+                                  tax: planTaxAmount(preview.amount_excl_tax, preview.amount_incl_tax).toFixed(2),
                                   incl: preview.amount_incl_tax.toFixed(2),
                                 })}</>
                               )}
@@ -1349,7 +1351,7 @@ export default function PlansPage() {
                           value={formatPlanCurrentPrice(
                             plan,
                             t('plans.tax_included_suffix'),
-                            (excl, incl) => t('plans.price_preview', { excl, incl }),
+                            (excl, tax, incl) => t('plans.price_preview', { excl, tax, incl }),
                           )}
                         />
                         <DetailRow
