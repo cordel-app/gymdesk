@@ -308,9 +308,24 @@ describe('#3693: the Product Sharing Type column', () => {
     expect(productSharingTypeLabelKey('other')).toBe('sharing_none');
   });
 
-  it('is shown on every Plans benefit section and nowhere else', () => {
+  it('is shown on every Plans benefit section and, since #3752, on the Promotion sections', () => {
     expect(plansSrc).toMatch(/showSharingType/);
-    expect(promotionsSrc).not.toMatch(/showSharingType/);
+    expect(promotionsSrc).toMatch(/showSharingType/);
+  });
+
+  it('#3752: puts `× Member` beside a Promotion quantity, never beside a Periodical Duration', () => {
+    expect(promotionsSrc).toMatch(/showPerMemberQuantity=\{opts\.quantityColumn !== 'duration'\}/);
+    expect(promotionsSrc).toMatch(/showPerMemberQuantity=\{quantityColumn !== 'duration'\}/);
+  });
+
+  it('#3752: has the Sharing Type and `× Member` labels in the promotions namespace in every locale', () => {
+    for (const code of LOCALE_CODES) {
+      const promotions = JSON.parse(readFileSync(join(LOCALES_DIR, `${code}.json`), 'utf-8')).promotions;
+      for (const key of ['col_sharing_type', 'sharing_individual', 'sharing_shared', 'sharing_none',
+        'per_member_quantity', 'per_member_quantity_suffix']) {
+        expect(promotions[key], `${code}: promotions.${key}`).toBeTruthy();
+      }
+    }
   });
 
   it('has its labels in the plans namespace in every locale', () => {

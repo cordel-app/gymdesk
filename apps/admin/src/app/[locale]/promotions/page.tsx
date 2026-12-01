@@ -168,6 +168,8 @@ interface Product {
   // #550: server-computed via classifyProduct() — the single source of
   // truth for which Promotion benefit section a Product belongs to.
   benefit_category: 'session' | 'oneoff' | 'periodical';
+  /** #3752: `products.sharing_type` — whether a picked item's quantity reads `× Member`. */
+  sharing_type?: string | null;
 }
 interface ChargeType { id: number; code: string; name: string; is_product: number }
 // The Membership Fee Benefit singleton (#551). #635 stage 5 gave it a table
@@ -1156,6 +1158,10 @@ export default function PromotionsPage() {
         // thread excludes Membership Plans), and this one wrapper is where the
         // Promotion's context is named, so all three sections get it at once.
         showRequirement
+        // #3752: an Individual Product's units are granted to every member a
+        // Plan covers, so its quantity reads `2 × Member`. Not beside a
+        // Periodical Duration, which counts periods rather than units.
+        showPerMemberQuantity={opts.quantityColumn !== 'duration'}
       />
     );
   }
@@ -1179,6 +1185,10 @@ export default function PromotionsPage() {
         // #959: the read-only half of the same column — the card says what the
         // editor holds.
         showRequirement
+        // #3752: the Product's Sharing Type, and `2 × Member` beside an
+        // Individual Product's quantity (never beside a Periodical Duration).
+        showSharingType
+        showPerMemberQuantity={quantityColumn !== 'duration'}
         // #920: Regular Price and Final Price, both VAT-inclusive and both the
         // server's (`withProductBenefitPrices`) — the page does no
         // arithmetic of its own (#817). The two columns are labelled from the

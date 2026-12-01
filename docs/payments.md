@@ -1797,6 +1797,14 @@ Stated in full in `CLAUDE.md`; linked here so one page can point at all of them.
   Shared one included, no longer multiplied as under #1187). The engine is unchanged: it bills the
   lines it reads. A plan committed before the change keeps the lines it was agreed with; the
   Membership Fee's own scope (#2834) is untouched.
+- **A Promotion's grant on a plan follows the Product's Sharing Type** (#3752). On an Individual
+  Product held as one line per covered member, each member's line takes a Promotion's one-off or
+  session grant whole: a grant waiving 1 of a *Locker × 2* on a Duo waives one locker for each member
+  (€20 + €20), where #2657 stage 3 had pooled the grant across the lines (€0 + €40). A periodical
+  grant already covered each member line; a Family/Shared line still takes the grant once. An item
+  only a Promotion grants is unchanged. Nothing is stored: the engine prices the persisted lines it
+  reads, so already persisted Billing Events are untouched and a committed plan's later obligations
+  follow the rule when they are generated.
 
 ### Observability today
 
