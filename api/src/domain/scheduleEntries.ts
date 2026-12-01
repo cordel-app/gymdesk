@@ -82,6 +82,34 @@ export function parseOneSlot(raw: unknown, field: string): { slot: SlotIdentity 
   return { slot: parsed.slots[0] };
 }
 
+/** #3090 stage 9: the most weekly slots one request may add. */
+export const MAX_ENTRY_SLOTS = 50;
+
+/**
+ * #3090 stage 9: the slots a new entry request carries — `slots` (a non-empty
+ * list, each identity once) or the single `slot` of stages 5–8. Naming both, or
+ * neither, is a 400.
+ */
+export function parseEntrySlots(slot: unknown, slots: unknown): { slots: SlotIdentity[] } | { error: string } {
+  if (slots === undefined) {
+    const one = parseOneSlot(slot, 'slot');
+    return 'error' in one ? one : { slots: [one.slot] };
+  }
+  if (slot !== undefined) return { error: 'Send either slot or slots, not both' };
+  if (!Array.isArray(slots) || slots.length === 0 || slots.length > MAX_ENTRY_SLOTS) {
+    return { error: `slots must be a non-empty list of at most ${MAX_ENTRY_SLOTS} slots` };
+  }
+  const parsed = parseSlotIdentities(slots);
+  if ('error' in parsed) return { error: parsed.error };
+  const seen = new Set<string>();
+  const unique: SlotIdentity[] = [];
+  for (const s of parsed.slots) {
+    const key = slotIdentityKey(s);
+    if (!seen.has(key)) { seen.add(key); unique.push(s); }
+  }
+  return { slots: unique };
+}
+
 /**
  * The members an entry is for. Absent means the card's own member; otherwise a
  * non-empty list of positive integers (at most 20, the book-family limit), each
