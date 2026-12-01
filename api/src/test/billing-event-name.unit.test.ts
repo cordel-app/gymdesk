@@ -1,26 +1,45 @@
 // #2940 — the Billing Event naming rule (`domain/billingEventName.ts`), every branch.
 import { describe, expect, it } from 'vitest';
 import {
-  INITIAL_ENGAGEMENT_NAME, initialEventName, purchaseEventName, recurringEventName,
+  INITIAL_ENGAGEMENT_NAME, initialEventName, localizedMonthName, purchaseEventName, scheduledEventName,
 } from '../domain/billingEventName';
 
-const month = { interval: 1, unit: 'month' };
-const fourWeeks = { interval: 4, unit: 'week' };
+// #3727 — a scheduled obligation is named for its month and what it bills.
+describe('scheduledEventName', () => {
+  const name = (lines: { name: string; amount: number }[], locale?: string | null) =>
+    scheduledEventName({ gymName: 'Q Sport', billingDate: '2027-01-01', lines, locale });
 
-describe('recurringEventName', () => {
-  it('names a monthly charge on the 1st by its month alone', () => {
-    expect(recurringEventName({ gymName: 'Gym', billingDate: '2027-01-01', cadence: month })).toBe('Gym - January');
-    expect(recurringEventName({ gymName: 'Gym', billingDate: '2027-03-01', cadence: month })).toBe('Gym - March');
+  it('names a single Product line by the Product, whatever its quantity', () => {
+    expect(name([{ name: 'Locker Rental', amount: 30 }])).toBe('Q Sport · January · Locker Rental');
   });
 
-  it('names a 4-week charge by the month and the billing date', () => {
-    expect(recurringEventName({ gymName: 'Gym', billingDate: '2027-01-01', cadence: fourWeeks })).toBe('Gym - January (01/01/2027)');
-    expect(recurringEventName({ gymName: 'Gym', billingDate: '2027-01-29', cadence: fourWeeks })).toBe('Gym - January (29/01/2027)');
+  it('names a single Membership Fee line by its Plan', () => {
+    expect(name([{ name: 'Group Class Plan', amount: 40 }])).toBe('Q Sport · January · Group Class Plan');
   });
 
-  it('carries the date for a monthly charge on another day and for a charge with no schedule', () => {
-    expect(recurringEventName({ gymName: 'Gym', billingDate: '2027-02-15', cadence: month })).toBe('Gym - February (15/02/2027)');
-    expect(recurringEventName({ gymName: 'Gym', billingDate: '2027-12-01', cadence: null })).toBe('Gym - December (01/12/2027)');
+  it('counts the lines that charge something, each once', () => {
+    const lines = ['A', 'B', 'C', 'D', 'E'].map((n) => ({ name: n, amount: 10 }));
+    expect(name(lines)).toBe('Q Sport · January · 5 Services');
+  });
+
+  it('leaves zero-charge lines out of the count and out of the single-item rule', () => {
+    expect(name([{ name: 'Plan', amount: 40 }, { name: 'Towel', amount: 0 }, { name: 'Locker', amount: 5 }]))
+      .toBe('Q Sport · January · 2 Services');
+    expect(name([{ name: 'Plan', amount: 40 }, { name: 'Towel', amount: 0 }])).toBe('Q Sport · January · Plan');
+  });
+
+  it('names a date that charges nothing by the lines it carries', () => {
+    expect(name([{ name: 'Plan', amount: 0 }])).toBe('Q Sport · January · Plan');
+    expect(name([{ name: 'Plan', amount: 0 }, { name: 'Towel', amount: 0 }])).toBe('Q Sport · January · 2 Services');
+    expect(name([])).toBe('Q Sport · January');
+  });
+
+  it('writes the month and the count word in the locale, English otherwise', () => {
+    const two = [{ name: 'A', amount: 1 }, { name: 'B', amount: 1 }];
+    expect(name(two, 'es')).toBe('Q Sport · Enero · 2 Servicios');
+    expect(name(two, 'ca-ES')).toBe('Q Sport · Gener · 2 Serveis');
+    expect(name(two, 'fr')).toBe('Q Sport · January · 2 Services');
+    expect(localizedMonthName('2027-03-15', 'ca')).toBe('Març');
   });
 });
 

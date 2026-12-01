@@ -236,6 +236,14 @@ describe('Members App', () => {
     expect(await eventCount(f.memberId)).toBe(1);
   });
 
+  it('#3727: the checkout sends the Billing Event name as the provider description', async () => {
+    const f = await createEvent('failed');
+    const name = `Gym · April · Locker Rental ${f.billingEventId}`;
+    await db.query('UPDATE billing_events SET name = ? WHERE id = ?', [name, f.billingEventId]);
+    expect((await post(f.billingEventId, { method: 'members_app' })).status).toBe(201);
+    expect(createPaymentRequest).toHaveBeenCalledWith(expect.objectContaining({ description: name }));
+  });
+
   it('concurrent submissions leave one live link', async () => {
     const f = await createEvent('scheduled', { billingDate: isoDay(5) });
     await Promise.all([1, 2, 3].map(() => post(f.billingEventId, { method: 'members_app' })));
