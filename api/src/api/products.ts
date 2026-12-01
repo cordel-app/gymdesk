@@ -25,6 +25,8 @@ import {
 import {
   clearProductImage, migrateProductImageOnRename, PRODUCT_IMAGE_COLUMNS, storeProductImage,
 } from './product-image-storage';
+import { parseListSort } from '../domain/listSort';
+import { PRODUCT_SORT } from '../domain/productSort';
 
 export const productsRouter = Router();
 
@@ -190,7 +192,9 @@ productsRouter.get('/', async (req, res, next) => {
         SELECT 1 FROM product_translations pts WHERE pts.product_id = gc.id AND (pts.name LIKE ? OR pts.description LIKE ?)))`;
       params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
     }
-    sql += ' ORDER BY gc.is_system DESC, gc.name ASC';
+    // #3697: the clicked header's column, through the one list-sort parser; with
+    // none, the list's own order (System Products first, then by name).
+    sql += ` ORDER BY ${parseListSort(req.query as Record<string, unknown>, PRODUCT_SORT).orderBy}`;
     const { rows } = await db.query(sql, params);
     const psMap = await loadProfessionalServicesMap(rows.map((r: any) => r.id));
     res.json(await shapeRows(req, rows, psMap));

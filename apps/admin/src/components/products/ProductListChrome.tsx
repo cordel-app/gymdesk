@@ -13,6 +13,9 @@ import {
 } from '@/components/listChrome';
 import { formHelpTextStyle } from '@/components/formChrome';
 import { billingFrequencyLabel } from '@/lib/billingFrequency';
+import type { ListSort } from '@/lib/listSort';
+import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
+import { productColumnSortKey, type ProductList, type ProductSortKey } from './productListSort';
 
 /**
  * #2105 stage 1 — the Products list renderer, extracted from the Gym Products
@@ -125,22 +128,57 @@ function priceText(item: ProductRowData, t: ProductListText['t']): string {
  * and rows share one grid and scroll together (#637).
  */
 export function ProductListFrame({
-  showHeader, t, children,
-}: { showHeader: boolean; t: ProductListText['t']; children: ReactNode }) {
+  showHeader, t, list, sort, onSort, children,
+}: {
+  showHeader: boolean;
+  t: ProductListText['t'];
+  /** #3697 stage 6: which list the headers sort (Tax Rate sorts on the gym list only). */
+  list: ProductList;
+  sort: ListSort<ProductSortKey>;
+  onSort: (key: ProductSortKey) => void;
+  children: ReactNode;
+}) {
   return (
     <div className={listScrollerClass('collapse')} style={{ overflowX: 'auto' }}>
       <div className={LIST_MIN_WIDTH_CLASS} style={{ minWidth: LIST_MIN_WIDTH }}>
         {showHeader && (
           <div className={LIST_GRID_ROW_CLASS} style={colHeaderStyle}>
-            {LIST_COLUMNS.map((col) => (
-              <div key={col.key} className={CELL_CLASS[col.key]} style={{ ...cellStyle, textAlign: col.align }}>
-                {t(col.labelKey)}
-              </div>
-            ))}
+            {LIST_COLUMNS.map((col) => {
+              const sortKey = productColumnSortKey(col.key, list);
+              return (
+                <div
+                  key={col.key}
+                  className={CELL_CLASS[col.key]}
+                  style={{ ...cellStyle, textAlign: col.align }}
+                  aria-sort={headerAriaSort(sort, sortKey)}
+                >
+                  <SortableHeaderLabel label={t(col.labelKey)} sortKey={sortKey} sort={sort} onSort={onSort} />
+                </div>
+              );
+            })}
           </div>
         )}
         {children}
       </div>
+    </div>
+  );
+}
+
+/**
+ * #3697 stage 6: the card view has no header row, so it keeps the list's sort
+ * choice as a row of the same labels.
+ */
+export function ProductSortLabels({
+  t, list, sort, onSort,
+}: { t: ProductListText['t']; list: ProductList; sort: ListSort<ProductSortKey>; onSort: (key: ProductSortKey) => void }) {
+  return (
+    <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12, fontSize: 13, color: '#666' }}>
+      {LIST_COLUMNS.map((col) => {
+        const sortKey = productColumnSortKey(col.key, list);
+        return sortKey
+          ? <SortableHeaderLabel key={col.key} label={t(col.labelKey)} sortKey={sortKey} sort={sort} onSort={onSort} />
+          : null;
+      })}
     </div>
   );
 }
@@ -319,10 +357,12 @@ const rowStyle: React.CSSProperties = {
 const colHeaderStyle: React.CSSProperties = {
   ...listGridStyle, padding: `6px ${LIST_ROW_PADDING_X}px`,
   // Rows sit inside a bordered card, so the header carries a matching
-  // transparent border — without it every column would be off by 1px.
-  border: '1px solid transparent',
-  fontSize: 12, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.04em',
-  marginBottom: 4,
+  // transparent border on its sides — without it every column would be off by
+  // 1px. #3697: the Billing Events header's type and hairline below it.
+  borderTop: '1px solid transparent',
+  borderLeft: '1px solid transparent',
+  borderRight: '1px solid transparent',
+  ...sortableHeaderBandStyle,
 };
 
 /** Keeps an over-long value inside its track instead of widening the row. */

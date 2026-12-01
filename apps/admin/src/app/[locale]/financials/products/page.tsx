@@ -76,6 +76,7 @@ import {
   ProductCardHeader,
   ProductListFrame,
   ProductListRow,
+  ProductSortLabels,
   type ProductListText,
   fmtAmount,
   productCardStyle as cardStyle,
@@ -83,6 +84,8 @@ import {
   productValueHintStyle as valueHintStyle,
 } from '@/components/products/ProductListChrome';
 import { ImportSystemProductsModal } from './ImportSystemProductsModal';
+import { DEFAULT_PRODUCT_SORT, productListQuery, type ProductSortKey } from '@/components/products/productListSort';
+import { nextSort, type ListSort } from '@/lib/listSort';
 import { Frequency, frequencyOptions, legacyFrequencyLabelKey } from './productFrequency';
 import {
   SESSION_ITEM_TYPE,
@@ -229,6 +232,9 @@ export default function ProductsPage() {
   const [typeFilter, setTypeFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [searchQ, setSearchQ] = useState('');
+  // #3697 stage 6: the clicked header's column, sorted by the API.
+  const [sort, setSort] = useState<ListSort<ProductSortKey>>(DEFAULT_PRODUCT_SORT.gym);
+  const toggleSort = (key: ProductSortKey) => setSort((current) => nextSort(current, key));
 
   // #1832: Cards / List, the same saved choice Exercises, Activities and Promotions use.
   const [view, setView] = useExerciseViewMode();
@@ -259,7 +265,7 @@ export default function ProductsPage() {
 
   useEffect(() => {
     if (!gymLoading && canRead) load();
-  }, [activeGymId, gymLoading, typeFilter, statusFilter]);
+  }, [activeGymId, gymLoading, typeFilter, statusFilter, sort]);
 
   useEffect(() => {
     if (gymLoading || !canRead || !activeGymId) return;
@@ -347,12 +353,9 @@ export default function ProductsPage() {
     if (!activeGymId) { setLoading(false); return; }
     setLoading(true);
     try {
-      const params = new URLSearchParams();
-      if (typeFilter) params.set('type', typeFilter);
-      if (statusFilter) params.set('status', statusFilter);
-      if (searchQ.trim()) params.set('q', searchQ.trim());
-      const qs = params.toString();
-      setItems(await apiFetch<Product[]>(`/products${qs ? `?${qs}` : ''}`));
+      setItems(await apiFetch<Product[]>(
+        `/products${productListQuery({ type: typeFilter, status: statusFilter, q: searchQ }, sort)}`,
+      ));
     } catch (err: any) {
       toast(err.message ?? t('error_generic'));
     } finally {
@@ -1100,11 +1103,14 @@ export default function ProductsPage() {
           ) : items.length === 0 && !inlineNew ? (
             <p style={{ color: '#888' }}>{t('empty')}</p>
           ) : (
-            <CardGrid>{items.map(renderRow)}</CardGrid>
+            <>
+              <ProductSortLabels t={t as any} list="gym" sort={sort} onSort={toggleSort} />
+              <CardGrid>{items.map(renderRow)}</CardGrid>
+            </>
           )}
         </>
       ) : (
-      <ProductListFrame showHeader={items.length > 0 || inlineNew !== null} t={t as any}>
+      <ProductListFrame showHeader={items.length > 0 || inlineNew !== null} t={t as any} list="gym" sort={sort} onSort={toggleSort}>
         {/* Inline new */}
         {renderInlineNewRow()}
 
