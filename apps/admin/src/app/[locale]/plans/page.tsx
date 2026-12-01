@@ -1601,6 +1601,9 @@ export default function PlansPage() {
                                computed for each row — the page formats, it
                                never prices (#817). */
                             showPrices
+                            /* #3694: the line total leads, `10 × €50.00`
+                               under it, as on the Assigned Plan card. */
+                            emphasizeLineTotal
                             showPlanMandatory
                             showOnePerMember
                             showSharingType

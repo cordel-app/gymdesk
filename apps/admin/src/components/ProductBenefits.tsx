@@ -922,7 +922,7 @@ const ROW_ACTION_COLUMN: ProductBenefitColumn = { key: 'row_action', labelKey: '
 /** Read-only counterpart — what a section shows until its own Edit button is pressed. */
 export function ProductBenefitView({
   t, emptyKey, rows, showFrequency, enforceMandatory = false, benefitContext,
-  showPrices = false, showBreakdown = false, frequencyColumn = 'item', quantityColumn = 'quantity',
+  showPrices = false, showBreakdown = false, emphasizeLineTotal, frequencyColumn = 'item', quantityColumn = 'quantity',
   showRequirement = false, showPlanMandatory = false, showDirectDiscount = false,
   showMember = false, showLineMandatory = false, renderItemPrefix, renderNestedRow,
   renderDirectDiscountPercent, renderRowAction, showOnePerMember = false, showSharingType = false,
@@ -984,6 +984,13 @@ export function ProductBenefitView({
   showPrices?: boolean;
   /** #2483 — tax / promotion / direct-discount columns. */
   showBreakdown?: boolean;
+  /**
+   * #3694 — lead each price cell with the line total and put `quantity × unit`
+   * under it. Defaults to `showBreakdown` (the Assigned Plan card, #3707); the
+   * Membership Plans catalogue opts in on its own, without the breakdown
+   * column `showBreakdown` also adds.
+   */
+  emphasizeLineTotal?: boolean;
   /**
    * #959: the read-only half of the Requirement column, so the card says exactly
    * what the editor behind `⋮ → Edit` holds (#797 — the two halves are one field
@@ -1100,7 +1107,7 @@ export function ProductBenefitView({
           <BenefitPriceCell
             t={t} unit={row.original_price_incl_tax}
             line={row.original_line_price_incl_tax}
-            quantity={row.quantity} emphasizeLineTotal={showBreakdown}
+            quantity={row.quantity} emphasizeLineTotal={emphasizeLineTotal ?? showBreakdown}
             note={row.original_price_note}
           />
         );
@@ -1115,7 +1122,7 @@ export function ProductBenefitView({
           <BenefitPriceCell
             t={t} unit={row.final_price_incl_tax}
             line={row.final_line_price_incl_tax}
-            quantity={row.quantity} emphasizeLineTotal={showBreakdown}
+            quantity={row.quantity} emphasizeLineTotal={emphasizeLineTotal ?? showBreakdown}
           />
         );
     }
