@@ -91,8 +91,8 @@ export interface ThemeTokens {
    */
   membersApp?: Record<string, string | number | null>;
   /**
-   * #3565 — the Members App's feature toggles. A toggle is off unless stored
-   * `true`; see lib/membersAppFeatures.ts.
+   * #3565 — the Members App's feature toggles. An absent key means the
+   * toggle's own default (#3728); see lib/membersAppFeatures.ts.
    */
   membersAppFeatures?: Record<string, boolean>;
   /**
