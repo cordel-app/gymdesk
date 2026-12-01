@@ -54,3 +54,6 @@ export function YesNoToggle({
         />
       </span>
       {checked ? yesLabel : noLabel}
+    </label>
+  );
+}

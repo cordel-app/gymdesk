@@ -443,8 +443,8 @@ export default function MembershipPage() {
   // allow (both must). A superadmin acting as themselves bypasses the flags, as
   // the API and this page's own guard do, but still sees the theme's choice.
   const flagBypass = isSuperadmin && !isImpersonating;
-  const sections = myProductsSections(theme?.tokens, (key) => flagBypass || isFeatureEnabled(featureFlags, key));
-  const tabs = membershipTabs(paymentsVisible, sections);
+  const myProducts = myProductsSections(theme?.tokens, (key) => flagBypass || isFeatureEnabled(featureFlags, key));
+  const tabs = membershipTabs(paymentsVisible, myProducts);
   const paymentsTab = tabs.includes('payments');
   // A tab that stops being available (a theme or flag change, or the API's
   // family-owner answer) is never left on screen: fall back to Products.

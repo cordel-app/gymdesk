@@ -134,9 +134,6 @@ export const productCheckboxCellStyle: React.CSSProperties = {
 
 /** #2606 — the Yes/No switch, shared since #3728 (Theme → Members App → Features). */
 export { YesNoToggle } from '@/components/YesNoToggle';
-    </label>
-  );
-}
 
 /**
  * #2606/#2623: the product settings group — Mandatory, One-time Purchase and

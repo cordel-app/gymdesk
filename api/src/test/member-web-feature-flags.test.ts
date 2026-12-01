@@ -185,6 +185,53 @@ describe('member_web.* flags gate /me/* routes for regular members', () => {
   });
 });
 
+describe('#3728 — My Products section flags gate their own reads', () => {
+  async function getAsMember(path: string) {
+    asRegularMember();
+    return request.get(path).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+  }
+
+  it('refuses the Payments reads while member_web.my_membership.payments is off, and only those', async () => {
+    await setFlag('member_web.my_membership.payments', false);
+    try {
+      for (const path of ['/me/billing-events', '/me/billing-event-forecast', '/me/billing-events/past']) {
+        const res = await getAsMember(path);
+        expect(res.status, path).toBe(403);
+        expect(res.body.error, path).toBe('Feature not available.');
+      }
+      // The page itself and the other sections stay available.
+      expect((await getAsMember('/me/membership')).status).toBe(200);
+      expect((await getAsMember('/me/purchase-history')).status).toBe(200);
+    } finally {
+      await setFlag('member_web.my_membership.payments', true);
+    }
+    expect((await getAsMember('/me/billing-events')).status).toBe(200);
+  });
+
+  it('refuses the Purchases read while member_web.my_membership.purchases is off', async () => {
+    await setFlag('member_web.my_membership.purchases', false);
+    try {
+      const res = await getAsMember('/me/purchase-history');
+      expect(res.status).toBe(403);
+      expect(res.body.error).toBe('Feature not available.');
+      expect((await getAsMember('/me/billing-events')).status).toBe(200);
+    } finally {
+      await setFlag('member_web.my_membership.purchases', true);
+    }
+    expect((await getAsMember('/me/purchase-history')).status).toBe(200);
+  });
+
+  it('refuses both when the parent member_web.my_membership is off', async () => {
+    await setFlag('member_web.my_membership', false);
+    try {
+      expect((await getAsMember('/me/billing-events')).status).toBe(403);
+      expect((await getAsMember('/me/purchase-history')).status).toBe(403);
+    } finally {
+      await setFlag('member_web.my_membership', true);
+    }
+  });
+});
+
 describe('#439 — superadmin feature-flag bypass respects impersonation precedence', () => {
   it('returns 200 for a superadmin acting natively (not impersonating) even when the flag is disabled', async () => {
     // Native superadmins get tenantCtx.role = 'admin', so /me/* (requireRole('member'))
