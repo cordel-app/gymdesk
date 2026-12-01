@@ -117,7 +117,10 @@ describe('the payer is not a beneficiary by default (#2125 stage 22)', () => {
     // Making the payer a beneficiary, and taking them out again, only moves their own place.
     expect((await call('post', `/user-memberships/${um}/members`, { member_id: peter })).status).toBe(201);
     expect(await coveredOn(um)).toEqual([peter, mary].sort((a, b) => a - b));
-    expect(await planSessions(peter)).toHaveLength(1);
+    // #3750: each covered member holds the plan's 4 sessions on a line of their own, never another's.
+    const peters = await planSessions(peter);
+    expect(peters).toHaveLength(1);
+    expect(Number(peters[0].sessions)).toBe(4);
     expect((await call('delete', `/user-memberships/${um}/members/${peter}`)).status).toBe(204);
     expect(await coveredOn(um)).toEqual([mary]);
     expect(await planSessions(peter)).toHaveLength(0);
