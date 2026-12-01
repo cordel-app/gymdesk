@@ -161,11 +161,18 @@ describe('consolidating schedules of one cadence (#2125 M5c-2)', () => {
     const { rows: planRows } = await db.query<any>(
       `SELECT id FROM product_set_schedules WHERE opened_by_product_set_id = ? AND schedule_key = 'plan'`, [setId]);
     const plan = Number(planRows[0].id);
+    // The window holds the next two billing dates from today; on the 1st today is one of them, so
+    // only one is still to come and the second is the month after it.
     const planFuture = (await events(setId)).filter((e) => e.schedule_id === plan && e.billing_date > TODAY);
-    expect(planFuture.length).toBeGreaterThanOrEqual(2);
-    const [d1, d2] = [planFuture[0].billing_date, planFuture[1].billing_date];
+    expect(planFuture.length).toBeGreaterThanOrEqual(TODAY.endsWith('-01') ? 1 : 2);
+    const d1 = planFuture[0].billing_date;
+    const d2 = planFuture[1]?.billing_date ?? (() => {
+      const d = new Date(`${d1}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1); return d.toISOString().slice(0, 10);
+    })();
     const past = day(-30);
     const planPast = await insertEvent(setId, memberId, plan, past, 31);
+    // The plan schedule holds d2 too, so the attempted obligation below collides with it.
+    if (planFuture.length < 2) await insertEvent(setId, memberId, plan, d2);
 
     // A second monthly schedule on the same grid, with one event of each kind.
     const { insertId: s1 } = await db.query(
