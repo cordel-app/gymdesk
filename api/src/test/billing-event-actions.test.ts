@@ -239,6 +239,18 @@ describe('POST /payments/billing-events/:id/retry', () => {
     expect(res.status).toBe(404);
   });
 
+  it('#3727: a retry sends the Billing Event name as the provider description', async () => {
+    const f = await createFailedEvent(gymId);
+    const name = `BE Actions · March · 3 Services ${f.billingEventId}`;
+    await db.query('UPDATE billing_events SET name = ? WHERE id = ?', [name, f.billingEventId]);
+    const res = await request
+      .post(`/payments/billing-events/${f.billingEventId}/retry`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId);
+    expect(res.status).toBe(200);
+    expect(executeRecurring).toHaveBeenCalledWith(expect.objectContaining({ description: name }));
+  });
+
   it('records a provider transport error as a failed attempt rather than a 500', async () => {
     executeRecurring = vi.fn().mockRejectedValue(new Error('connection reset'));
     const f = await createFailedEvent(gymId);

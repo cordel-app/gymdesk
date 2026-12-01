@@ -83,6 +83,8 @@ interface EventContext {
   billing_date: Date | string | null;
   event_type: string;
   amount: string | null;
+  /** #3727: the event's name, sent as the provider's payment description. */
+  name: string | null;
   charge_type_id: number | null;
   latest_tx_status: string | null;
   has_completed_tx: number;
@@ -105,7 +107,7 @@ async function loadEventContext(
   const { rows } = await exec.query<EventContext>(
     `SELECT be.id, be.gym_id, be.member_id, ${eventAssignmentSql()} AS user_membership_id, be.event_type,
             be.product_set_id, be.is_scheduled, be.billing_date,
-            be.amount, be.charge_type_id, (be.cancelled_at IS NOT NULL) AS cancelled,
+            be.amount, be.name, be.charge_type_id, (be.cancelled_at IS NOT NULL) AS cancelled,
             (SELECT pr.status FROM payment_requests pr
               WHERE pr.billing_event_id = be.id
               ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx_status,
@@ -325,6 +327,8 @@ export async function retryBillingEventPayment(
         currency: 'EUR',
         paymentToken: pm.payment_token,
         sequenceId: pm.sequence_id,
+        // #3727: a retry carries its Billing Event's name as MONEI's description.
+        ...(event.name ? { description: event.name } : {}),
       });
       providerRef = result.providerRef ?? null;
       rawProviderStatus = result.providerStatus ?? null;

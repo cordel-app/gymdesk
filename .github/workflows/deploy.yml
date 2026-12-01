@@ -141,9 +141,12 @@ jobs:
           # `parseServiceAccounts()` accepts either form.
           FCM_SERVICE_ACCOUNTS: ${{ secrets.FCM_SERVICE_ACCOUNTS }}
           MOBILE_DEFAULT_APP_ID: ${{ vars.MOBILE_DEFAULT_APP_ID }}
-          # The migrations user's DDL credentials, handed to the migration
-          # container through the environment rather than its command line.
-          DATABASE_URL_MIGRATIONS: ${{ secrets.DATABASE_URL_MIGRATIONS }}
+          # The migrations user's DDL credentials (#3723). The container builds
+          # the URL itself (api/migrationDatabaseUrl.cjs) from these two plus
+          # CORDEL_FITNESS_DB_HOST / _NAME above; all four reach it through the
+          # environment rather than its command line.
+          CORDEL_FITNESS_DB_DEPLOY_USER: ${{ secrets.CORDEL_FITNESS_DB_DEPLOY_USER }}
+          CORDEL_FITNESS_DB_DEPLOY_PASSWORD: ${{ secrets.CORDEL_FITNESS_DB_DEPLOY_PASSWORD }}
           # #1177 — proxy hops (`api/src/domain/forwardedClient.ts`). This job is the
           # only writer of the API's environment: the script below deletes every
           # `Environment=` line of the unit before writing this block, so a value
@@ -187,11 +190,19 @@ jobs:
             podman pull ghcr.io/${{ env.IMAGE_NAME }}:latest
 
             # Run DB migrations from the VPS (HeatWave is VCN-private; the CI
-            # runner cannot reach it). Uses the DDL-privileged migrations user.
-            # `-e NAME` with no value copies it from this shell's environment, so
-            # the credentials never appear on podman's command line (#1192).
-            DATABASE_URL="$DATABASE_URL_MIGRATIONS" podman run --rm \
-              -e DATABASE_URL \
+            # runner cannot reach it). Uses the DDL-privileged deploy user; the
+            # image builds the connection URL from the four variables
+            # (api/migrationDatabaseUrl.cjs, #3723), URL-encoding the user and
+            # password and printing none of them. `-e NAME` with no value copies
+            # it from this shell's environment, so the credentials never appear
+            # on podman's command line (#1192).
+            for v in CORDEL_FITNESS_DB_HOST CORDEL_FITNESS_DB_NAME \
+                     CORDEL_FITNESS_DB_DEPLOY_USER CORDEL_FITNESS_DB_DEPLOY_PASSWORD; do
+              if [ -z "${!v:-}" ]; then echo "ERROR: $v is empty in GitHub env '${{ inputs.environment || 'dev' }}'"; exit 1; fi
+            done
+            podman run --rm \
+              -e CORDEL_FITNESS_DB_HOST -e CORDEL_FITNESS_DB_NAME \
+              -e CORDEL_FITNESS_DB_DEPLOY_USER -e CORDEL_FITNESS_DB_DEPLOY_PASSWORD \
               ghcr.io/${{ env.IMAGE_NAME }}:latest \
               npx knex migrate:latest --knexfile knexfile.cjs
 

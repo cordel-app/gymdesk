@@ -261,7 +261,7 @@ Three separate deploy workflows in `.github/workflows/` — all follow the same 
 ### API deploy order
 
 1. Build and push Docker image
-2. **Run `knex migrate:latest` on the VPS from the image** (the DB is VCN-private; CI runners cannot reach it — uses `DATABASE_URL_MIGRATIONS`, DDL user `fitness_deploy`)
+2. **Run `knex migrate:latest` on the VPS from the image** (the DB is VCN-private; CI runners cannot reach it — the URL is built in the image from `CORDEL_FITNESS_DB_HOST`/`_NAME`/`_DEPLOY_USER`/`_DEPLOY_PASSWORD`, DDL user `fitness_deploy`, #3723)
 3. `systemctl --user restart fitness-api.service` and health check
 
 **Never deploy API code that depends on a new table without a migration file.** The migration must be committed in the same push as the code that uses it.
