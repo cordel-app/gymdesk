@@ -1171,7 +1171,10 @@
     "mandatory_source_recurring_line": "Recurring Product",
     "mandatory_source_plan_line": "Membership Plan",
     "mandatory_open_ended": "Open-ended",
-    "mandatory_empty": "The gym has no Mandatory Products."
+    "mandatory_empty": "The gym has no Mandatory Products.",
+    "image_open": "Open photo at full size",
+    "payment_method_image_open": "Open payment method image",
+    "payment_method_no_description": "No description"
   },
   "member_payments": {
     "title": "Member Payments",

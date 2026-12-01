@@ -1172,7 +1172,10 @@
     "mandatory_source_recurring_line": "Producte recurrent",
     "mandatory_source_plan_line": "Pla de membresia",
     "mandatory_open_ended": "Sense data de fi",
-    "mandatory_empty": "El gimnàs no té productes obligatoris."
+    "mandatory_empty": "El gimnàs no té productes obligatoris.",
+    "image_open": "Obrir la foto a mida completa",
+    "payment_method_image_open": "Obrir la imatge del mètode de pagament",
+    "payment_method_no_description": "Sense descripció"
   },
   "member_payments": {
     "title": "Pagaments del membre",

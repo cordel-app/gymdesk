@@ -43,6 +43,15 @@ describe('/members/:id/default-payment-method (#3497)', () => {
     expect(res.body.options.map((o: any) => o.code)).toContain('automated');
   });
 
+  it('#3705: each option carries the catalogue description shown with its full-size image', async () => {
+    const res = await get();
+    expect(res.status).toBe(200);
+    for (const o of res.body.options) expect(o).toHaveProperty('description');
+    expect(res.body.options.find((o: any) => o.code === 'automated').description).toBeNull();
+    const cash = res.body.options.find((o: any) => o.code === 'cash');
+    if (cash) expect(cash.description === null || typeof cash.description === 'string').toBe(true);
+  });
+
   it('saves Automated with no MONEI token', async () => {
     const res = await put({ default_payment_method: 'automated' });
     expect(res.status).toBe(200);

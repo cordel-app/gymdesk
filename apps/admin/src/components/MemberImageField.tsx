@@ -264,21 +264,40 @@ export function memberImagePreviewSrc(
  * placeholder sentence when there is none (never a broken-image icon, #830).
  */
 export function MemberImagePreview({
-  src, emptyLabel, size = IMAGE_PREVIEW_FRAME_SIZE,
-}: { src: string | null; emptyLabel: string; size?: number }) {
+  src, emptyLabel, size = IMAGE_PREVIEW_FRAME_SIZE, onOpen, openLabel,
+}: {
+  src: string | null;
+  emptyLabel: string;
+  size?: number;
+  /**
+   * #3705: when given, a drawn image becomes a button that opens it at full
+   * size (the caller owns the modal). An empty frame stays inert.
+   */
+  onOpen?: () => void;
+  /** The button's accessible name; required with `onOpen`. */
+  openLabel?: string;
+}) {
   // Only a reference with a drawable scheme is handed to the DOM. Tested inline
   // rather than through a helper call so the guard sits at the sink (#767).
   const drawable = src != null && SAFE_IMAGE_SRC.test(src);
   const [failed, setFailed] = useState(false);
   useEffect(() => { setFailed(false); }, [src]);
-  return (
+  const shown = drawable && !failed;
+  const frame = (
     <div style={imagePreviewFrameStyle(size)}>
-      {drawable && !failed ? (
+      {shown ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={src!} alt="" loading="lazy" style={imagePreviewImageStyle} onError={() => setFailed(true)} />
       ) : (
         <span style={{ ...formHelpTextStyle, margin: 0, textAlign: 'center', padding: 8 }}>{emptyLabel}</span>
       )}
     </div>
+  );
+  if (!onOpen || !shown) return frame;
+  return (
+    <button type="button" onClick={onOpen} aria-label={openLabel} title={openLabel}
+      style={{ padding: 0, margin: 0, border: 'none', background: 'none', cursor: 'zoom-in', display: 'inline-block' }}>
+      {frame}
+    </button>
   );
 }
