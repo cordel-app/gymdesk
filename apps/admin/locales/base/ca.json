@@ -2406,12 +2406,16 @@
     "assign_beneficiaries_hint": "Tria a qui cobreix el pla entre la família del membre. El titular de la família paga i no cal que sigui beneficiari.",
     "assign_family_loading": "Carregant la família…",
     "assign_not_enough_family": "La família no té prou membres per assignar aquest pla: en requereix {count}.",
-    "one_per_member_quantity": "1 per membre",
+    "one_per_member_quantity": "1x Membre",
     "assign_required_products_title": "Productes addicionals requerits",
     "assign_required_products_message": "La promoció seleccionada requereix productes que aquest pla no inclou:",
     "assign_required_products_question": "Aquests productes s'afegiran al pla assignat i se'ls aplicarà la promoció. Si ho rebutges, la promoció es treu de la selecció i no es desa res.",
     "assign_required_products_confirm": "Afegir productes i aplicar",
-    "assign_required_products_decline": "No aplicar la promoció"
+    "assign_required_products_decline": "No aplicar la promoció",
+    "col_sharing_type": "Tipus d'ús compartit",
+    "sharing_individual": "Individual",
+    "sharing_shared": "Familiar",
+    "sharing_none": "—"
   },
   "prices": {
     "title": "Preus",
@@ -2667,7 +2671,8 @@
     "tax_included_suffix": "IVA inclòs",
     "item_duration_hint": "La durada és el nombre de períodes de facturació del propi Producte als quals s'aplica la promoció. Quan acaba, el Producte continua al seu preu habitual.",
     "simulation_initial_payment": "Pagament inicial",
-    "image_open": "Veure la imatge de {name}"
+    "image_open": "Veure la imatge de {name}",
+    "label_enrollment_status": "Estat d'inscripció"
   },
   "audit": {
     "title": "Registre d'auditoria",
@@ -5545,6 +5550,7 @@
     "sharing_individual": "Individual",
     "sharing_shared": "Familiar",
     "sharing_family_required": "Un producte vinculat a un servei professional sempre és Familiar.",
+    "sharing_individual_required": "Un producte Un per membre sempre és Individual.",
     "help_mandatory": "Si està activat, aquest producte s'afegeix a tots els plans de membresia i no se'n pot treure. Els membres que no l'han pagat apareixen a Inici.",
     "help_one_time_purchase": "Si està activat, un membre només pot comprar aquest producte una vegada. Fes-lo servir per a articles únics, com ara una quota d'inscripció o l'accés a una app de fitness prèmium.",
     "help_one_per_member": "Si està activat, un membre només pot tenir una assignació activa d'aquest producte alhora, tant si l'ha comprat, afegit com a element recurrent o inclòs en el seu pla de membresia. El pot tornar a obtenir quan acabi, per exemple una assegurança anual."
@@ -7012,5 +7018,11 @@
     "message": "El sistema està en manteniment. Torna-ho a provar després del {until}.",
     "message_no_end": "El sistema està en manteniment. Torna-ho a provar més tard.",
     "sign_out": "Tanca la sessió"
+  },
+  "promotion_enrollment": {
+    "conflict_title": "Canvi no permès",
+    "conflict_message": "Un Producte Obligatori de Només Personal no es pot incloure en una Promoció Pública, perquè els membres no s’hi poden inscriure. No s’ha desat res: fes el Producte Públic, marca’l com a Opcional a la Promoció o fes la Promoció Només Personal.",
+    "conflict_item": "{product} — {promotion}",
+    "back": "Tornar"
   }
 }

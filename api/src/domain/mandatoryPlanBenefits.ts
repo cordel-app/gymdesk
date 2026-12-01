@@ -67,6 +67,8 @@ export interface MandatoryProduct {
   mandatory: boolean | number;
   /** #3629: `products.one_per_member`, so an implicit row says it is one per member. */
   one_per_member?: boolean | number;
+  /** #3693: `products.sharing_type`, so an implicit row says Individual or Family like a stored one. */
+  sharing_type?: string | null;
   /**
    * #916 — the item's price columns, so an implicit row quotes its Original and
    * Final Price like a stored one. Optional because a caller that does not
@@ -144,6 +146,8 @@ export function mergeMandatoryBenefits<T extends PlanBenefitRow>(
       product_status: item.status,
       product_mandatory: 1,
       product_one_per_member: item.one_per_member === true || Number(item.one_per_member) === 1,
+      // #3693: the Product's own Sharing Type, under the name a stored row's join reports it.
+      product_sharing_type: item.sharing_type ?? null,
       // #918: no row exists, so no renewal Frequency was configured — the
       // allowance is a one-time one until someone saves the section and sets one —
       // unless the Product decides it (#3306), which is what a save would write.

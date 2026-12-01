@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { staffOnlyPromotionIds } from './promotion-enrollment-guard';
 import { setCartExpiredSql } from '../domain/cartExpiry';
 import { AWAITING_STAFF_SETUP, awaitsStaffSetup } from '../domain/shoppingCart';
 import { refuseIfStaffPreparesCart } from './staff-cart';
@@ -93,6 +94,7 @@ async function loadCompatiblePromotions(gymId: string, planIds: number[], isNewM
        JOIN promotion_membership_plans pmp ON pmp.promotion_id = p.id AND pmp.gym_id = p.gym_id
        LEFT JOIN promotion_membership_fee_benefits b ON b.promotion_id = p.id
       WHERE p.gym_id = ? AND p.applies_to = ? AND p.lifecycle_status = 'active'
+        AND p.enrollment_status = 'public'
         AND p.starts_at <= UTC_TIMESTAMP() AND p.ends_at >= UTC_TIMESTAMP()
         AND pmp.membership_plan_id IN (${marks})
       ORDER BY p.name ASC`,
@@ -246,6 +248,10 @@ export async function judgeMemberPlanChoice(
     );
     if (targets.length !== promotionIds.length) {
       return fail(400, { error: 'One or more promotions are not about a Membership Plan' });
+    }
+    // #3620: a Staff Only Promotion is applied by staff only, never by the member.
+    if ((await staffOnlyPromotionIds(gymId, promotionIds)).length > 0) {
+      return fail(400, { error: 'One or more promotions are not available in the Members App' });
     }
   }
 

@@ -8,6 +8,7 @@ import {
   benefitTableMinWidth,
   formatBenefitPrice,
   productBenefitColumns,
+  productSharingTypeLabelKey,
 } from '@/components/ProductBenefits';
 
 // #916 — the Membership Plan card's three Product sections must read as
@@ -52,7 +53,7 @@ describe('#916: one shared column declaration', () => {
     // what the declaration pins is the order, not the length.
     // #2657 stage 2: Member sits right after Product, off unless a caller asks (`showMember`).
     expect(keysOf([...PRODUCT_BENEFIT_COLUMNS])).toEqual([
-      'item', 'member', 'quantity', 'frequency', 'action', 'direct_discount_percent', 'requirement',
+      'item', 'member', 'quantity', 'sharing_type', 'frequency', 'action', 'direct_discount_percent', 'requirement',
       'original_price', 'tax', 'promotion', 'promotion_benefit', 'final_price', 'mandatory',
     ]);
   });
@@ -78,7 +79,7 @@ describe('#916: one shared column declaration', () => {
     const base = { showFrequency: true, showAction: true, showPrices: true };
     expect(keysOf(productBenefitColumns(base))).not.toContain('tax');
     expect(keysOf(productBenefitColumns({ ...base, showBreakdown: true })).slice(-4))
-      .toEqual(['promotion', 'promotion_benefit', 'final_price']);
+      .toEqual(['tax', 'promotion', 'promotion_benefit', 'final_price']);
   });
 
   it('puts the Plan benefit Mandatory flag last, beside Actions, and only when asked (#1184)', () => {
@@ -289,4 +290,35 @@ describe('#916: locale coverage', () => {
       expect(plans.benefit_total_price).toContain('{amount}');
     });
   }
+});
+
+describe('#3693: the Product Sharing Type column', () => {
+  it('sits between Quantity and Frequency, only when asked', () => {
+    const base = { showFrequency: true, showAction: true, showPrices: true };
+    expect(keysOf(productBenefitColumns(base))).not.toContain('sharing_type');
+    const keys = keysOf(productBenefitColumns({ ...base, showSharingType: true }));
+    expect(keys.indexOf('sharing_type')).toBe(keys.indexOf('quantity') + 1);
+    expect(keys.indexOf('frequency')).toBe(keys.indexOf('sharing_type') + 1);
+  });
+
+  it('labels Individual and Family, and an unknown value as the empty placeholder', () => {
+    expect(productSharingTypeLabelKey('individual')).toBe('sharing_individual');
+    expect(productSharingTypeLabelKey('shared')).toBe('sharing_shared');
+    expect(productSharingTypeLabelKey(null)).toBe('sharing_none');
+    expect(productSharingTypeLabelKey('other')).toBe('sharing_none');
+  });
+
+  it('is shown on every Plans benefit section and nowhere else', () => {
+    expect(plansSrc).toMatch(/showSharingType/);
+    expect(promotionsSrc).not.toMatch(/showSharingType/);
+  });
+
+  it('has its labels in the plans namespace in every locale', () => {
+    for (const code of LOCALE_CODES) {
+      const plans = JSON.parse(readFileSync(join(LOCALES_DIR, `${code}.json`), 'utf-8')).plans;
+      for (const key of ['col_sharing_type', 'sharing_individual', 'sharing_shared', 'sharing_none']) {
+        expect(plans[key], `${code}: plans.${key}`).toBeTruthy();
+      }
+    }
+  });
 });
