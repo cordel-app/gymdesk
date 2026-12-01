@@ -61,6 +61,13 @@ export interface LineChartInput {
    * from what is scheduled or forecast. Its label is the page's, already translated.
    */
   xMarker?: { value: number; label?: string } | null;
+  /**
+   * #3726 — a subtle shaded band over a span of x, standing on the x-axis: a
+   * non-renewing contract's one complete cycle, from its start to its end, so the
+   * span reads even when few or no points fall in it. Drawn in the theme's first
+   * series colour at a low opacity; its label is the page's, already translated.
+   */
+  xBand?: { from: number; to: number; label?: string } | null;
   /** The smallest gap between two x-axis ticks — a month-labelled time axis passes ~a month. */
   xMinInterval?: number;
   /**
@@ -241,6 +248,22 @@ export function lineChartOption(input: LineChartInput, theme: ChartTheme): Chart
           ? alertLabel(color, theme)
           : undefined,
       })),
+      markArea: index === 0 && input.xBand
+        ? {
+            silent: true,
+            itemStyle: { color, opacity: 0.1 },
+            label: {
+              show: !!input.xBand.label,
+              position: 'insideBottom',
+              color: theme.textMuted,
+              fontSize: 11,
+            },
+            data: [[
+              { name: input.xBand.label ?? '', xAxis: input.xBand.from },
+              { xAxis: input.xBand.to },
+            ]],
+          }
+        : undefined,
       markLine: index === 0 && input.xMarker
         ? {
             silent: true,

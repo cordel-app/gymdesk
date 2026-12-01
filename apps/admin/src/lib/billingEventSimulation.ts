@@ -94,6 +94,29 @@ export interface BillingEventSimulationData {
    * beside it carries, so `exampleTimelineCycleNote()` words both markers.
    */
   cycle?: ExampleTimelineCycleInfo | null;
+  /**
+   * #3726 — the last day of a contract that ends after one complete cycle: the
+   * projection bills nothing after it. `null`/absent for a contract that does not end.
+   */
+  contract_end?: string | null;
+}
+
+/**
+ * #3726 — the x span of a non-renewing contract's one complete cycle on the
+ * chart: from the contract's anchor to the day after its last day (where the
+ * next cycle would have started), or `null` when the contract does not end.
+ * The dates are the server's; nothing here decides where a cycle ends.
+ */
+export function contractCycleBand(
+  simulation: Pick<BillingEventSimulationData, 'anchor_date' | 'contract_end' | 'dates'> | null | undefined,
+): { from: number; to: number } | null {
+  const end = simulation?.contract_end ? billingDateToX(simulation.contract_end) : null;
+  if (end == null) return null;
+  const startDate = simulation?.anchor_date ?? simulation?.dates?.[0]?.date ?? null;
+  const from = startDate ? billingDateToX(startDate) : null;
+  if (from == null) return null;
+  const to = end + 24 * 60 * 60 * 1000;
+  return to > from ? { from, to } : null;
 }
 
 /**

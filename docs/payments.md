@@ -738,6 +738,19 @@ Duration charged on the first of its periods (#946), an applied Promotion's Memb
 Benefit, the Personal Membership Fee Benefit — is therefore in the persisted amount, and a
 zero amount is a cycle the contract waives.
 
+**A non-renewing contract ends after one cycle (#3726, migration 513).** An assignment frozen from
+a Plan with Auto Renew = No after #3726 carries `plan_snapshots.ends_after_cycle = 1`; its contract
+ends on `planDurationContractEnd()`'s day (Free + Paid + Bonus periods of its own cadence, counted
+from the fee's own anchor — the first schedule date of a plan joining a running schedule — or one
+period when nothing is configured; the Pre-paid Duration is part of Paid, never added). The engine
+stops the plan's own streams (Membership Fee, included Products, Session Benefits) on it, so
+`materialiseScheduledEvents()` persists no obligation after it and the nightly run charges none; an
+ad-hoc recurring Product line keeps its own end. Nothing is stored beyond the flag: the date is
+derived, so a Draft whose start moves keeps an end that moves with it. A snapshot frozen before
+#3726 holds 0 and keeps billing its regular fee after the cycle (#1130 answer C). The assignment's
+stored status is not moved on the end date (no sweep); its billing simply has no further
+obligation.
+
 **Membership Fee scope (#2834).** A plan snapshot's `membership_fee_scope` decides how many
 fees a cycle owes: `per_family` (the default) one per assignment, `per_member` one per
 beneficiary of that snapshot (`plan_snapshot_beneficiaries`, never fewer than one). The engine
