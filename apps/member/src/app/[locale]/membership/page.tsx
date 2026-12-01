@@ -12,6 +12,7 @@ import { useApp } from '@/context/AppContext';
 import { useImpersonation } from '@/context/ImpersonationContext';
 import { useApiClient } from '@/lib/apiClient';
 import { useFeatureFlags, isFeatureEnabled } from '@/context/FeatureFlagsContext';
+import { myProductsSections } from '@/lib/membersAppFeatures';
 import {
   cartDividerStyle,
   cartHeadingStyle,
@@ -307,7 +308,7 @@ export default function MembershipPage() {
   // #2737 — My Products, Add Plan or Add Product: one component, three routes.
   const mode = membershipPageMode(usePathname());
   const { apiFetch, downloadFetch } = useApiClient();
-  const { isLinked, loading: appLoading, gymName, isSuperadmin, member: appMember } = useApp();
+  const { isLinked, loading: appLoading, gymName, isSuperadmin, member: appMember, theme } = useApp();
   const { isImpersonating } = useImpersonation();
   const { flags: featureFlags } = useFeatureFlags();
 
@@ -438,6 +439,18 @@ export default function MembershipPage() {
   // #1779 — the Professional Services tab. `null` = the read failed.
   const [serviceBalances, setServiceBalances] = useState<MemberServiceBalanceItem[] | null>([]);
   const [tab, setTab] = useState<MembershipTab>('products');
+  // #3728 — the optional sections the gym's theme and Cordel's Member Web flags
+  // allow (both must). A superadmin acting as themselves bypasses the flags, as
+  // the API and this page's own guard do, but still sees the theme's choice.
+  const flagBypass = isSuperadmin && !isImpersonating;
+  const sections = myProductsSections(theme?.tokens, (key) => flagBypass || isFeatureEnabled(featureFlags, key));
+  const tabs = membershipTabs(paymentsVisible, sections);
+  const paymentsTab = tabs.includes('payments');
+  // A tab that stops being available (a theme or flag change, or the API's
+  // family-owner answer) is never left on screen: fall back to Products.
+  useEffect(() => {
+    if (!tabs.includes(tab)) setTab('products');
+  }, [tabs.join(','), tab]);
   // #3235 — the forecast payment *View payment* opened on the Payments tab (its date).
   const [focusedPayment, setFocusedPayment] = useState<string | null>(null);
   useEffect(() => {
@@ -488,7 +501,6 @@ export default function MembershipPage() {
         setCanAdd(canAddPlansAndProducts(mship.can_add_plans_and_products));
         const showPayments = canViewPayments(mship.can_view_payments);
         setPaymentsVisible(showPayments);
-        if (!showPayments) setTab((current) => (current === 'payments' || current === 'purchases' ? 'products' : current));
         setEvents(ledger.items);
         setPackages(pkgs);
         setPromotions(promos);
@@ -927,7 +939,7 @@ export default function MembershipPage() {
     // #3235 — the collapsed card names who the plan covers (*Beneficiaries*), not what it includes.
     const beneficiaryNames = (plan.beneficiaries ?? []).map((b) => b.name ?? '—');
     // #3235 — the amount is the next scheduled payment the plan is part of, never a line's price.
-    const next = paymentsVisible ? planNextPayment(forecast, plan.user_membership_id) : null;
+    const next = paymentsTab ? planNextPayment(forecast, plan.user_membership_id) : null;
     const pendingAmount = payable && pendingMembership?.membership_fee != null
       ? formatPaymentAmount(pendingMembership.membership_fee, 'EUR', gymFmt) : null;
     return {
@@ -1061,7 +1073,7 @@ export default function MembershipPage() {
       // #2781 — each Product carries its own status chip; the Product Set's is never shown.
       const lineStatusKey = setLineStatusKey(line);
       // #3235 — the next scheduled payment the line is part of, its amount on the card.
-      const next = paymentsVisible ? productNextPayment(forecast, line.product_id) : null;
+      const next = paymentsTab ? productNextPayment(forecast, line.product_id) : null;
       return {
         key: `set-line-${line.id}`,
         name: line.product_name ?? '—',
@@ -1301,15 +1313,17 @@ export default function MembershipPage() {
         <button type="button" role="tab" aria-selected={tab === 'products'} style={tabStyle(tab === 'products')} onClick={() => setTab('products')}>
           {t('membership.tab_products')}
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'services'} style={tabStyle(tab === 'services')} onClick={() => setTab('services')}>
-          {t('membership.tab_services')}
-        </button>
-        {membershipTabs(paymentsVisible).includes('payments') && (
+        {tabs.includes('services') && (
+          <button type="button" role="tab" aria-selected={tab === 'services'} style={tabStyle(tab === 'services')} onClick={() => setTab('services')}>
+            {t('membership.tab_services')}
+          </button>
+        )}
+        {tabs.includes('payments') && (
           <button type="button" role="tab" aria-selected={tab === 'payments'} style={tabStyle(tab === 'payments')} onClick={() => setTab('payments')}>
             {t('membership.tab_payments')}
           </button>
         )}
-        {membershipTabs(paymentsVisible).includes('purchases') && (
+        {tabs.includes('purchases') && (
           <button type="button" role="tab" aria-selected={tab === 'purchases'} style={tabStyle(tab === 'purchases')} onClick={() => setTab('purchases')}>
             {t('membership.tab_purchases')}
           </button>
@@ -1328,7 +1342,7 @@ export default function MembershipPage() {
         text={(key, values) => t(key as any, values as any)}
         formatDate={(iso) => formatPaymentDate(iso, gymFmt)}
         formatMoney={(amount) => formatPaymentAmount(amount, forecast.currency, gymFmt)}
-        onOpenPayments={paymentsVisible ? () => setTab('payments') : undefined}
+        onOpenPayments={paymentsTab ? () => setTab('payments') : undefined}
         onPay={payHistoryPurchase}
         onCancel={(p) => { setCancelPurchaseError(null); setCancellingPurchase({ id: p.id, name: p.name ?? formatPaymentDate(p.created_at, gymFmt) }); }}
         busyId={historyBusyId ?? (cancelPurchaseBusy ? cancellingPurchase?.id ?? null : null)}
@@ -2531,7 +2545,7 @@ export default function MembershipPage() {
     return (
       <main style={styles.container}>
         {renderTabs()}
-        {tab === 'services' ? renderServicesTab() : tab === 'payments' && paymentsVisible ? renderPaymentsTab() : tab === 'purchases' && paymentsVisible ? renderPurchasesTab() : (<>
+        {tab === 'services' && tabs.includes('services') ? renderServicesTab() : tab === 'payments' && tabs.includes('payments') ? renderPaymentsTab() : tab === 'purchases' && tabs.includes('purchases') ? renderPurchasesTab() : (<>
         {renderCart()}
         {renderSetSummary()}
         {renderPlansHeader()}
@@ -2548,7 +2562,7 @@ export default function MembershipPage() {
   return (
     <main style={styles.container}>
       {renderTabs()}
-      {tab === 'services' ? renderServicesTab() : tab === 'payments' && paymentsVisible ? renderPaymentsTab() : tab === 'purchases' && paymentsVisible ? renderPurchasesTab() : (<>
+      {tab === 'services' && tabs.includes('services') ? renderServicesTab() : tab === 'payments' && tabs.includes('payments') ? renderPaymentsTab() : tab === 'purchases' && tabs.includes('purchases') ? renderPurchasesTab() : (<>
       {/* #2746 stage 2 — the cart, at the top of My Products. */}
       {renderCart()}
       {/* #2894 — the Summary, collapsible, before My Plans and My Products. */}

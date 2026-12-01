@@ -165,9 +165,13 @@ export function parsePurchaseHistoryQuery(q: Record<string, unknown>):
   return { ok: true, limit, offset };
 }
 
+// #3728 — the My Products Purchases section's own global flag (a child of
+// `member_web.my_membership`, so the page flag still applies through it).
+const MY_PRODUCTS_PURCHASES_FLAG = 'member_web.my_membership.purchases';
+
 export const mePurchaseHistoryRouter = Router();
 
-mePurchaseHistoryRouter.get('/', requireRole('member'), requireFeatureEnabled('member_web.my_membership'),
+mePurchaseHistoryRouter.get('/', requireRole('member'), requireFeatureEnabled(MY_PRODUCTS_PURCHASES_FLAG),
   async (req: Request, res: Response, next: NextFunction) => {
     const ctx = getTenantContext(req);
     const { gymId } = ctx;
@@ -230,7 +234,7 @@ function parseId(raw: unknown): number | null {
  * on its existing request, through `reissuePurchaseCheckout()` — the very Pay My Products offers
  * (#1862), never a second provider payment.
  */
-mePurchaseHistoryRouter.post('/:id/pay', requireRole('member'), requireFeatureEnabled('member_web.my_membership'),
+mePurchaseHistoryRouter.post('/:id/pay', requireRole('member'), requireFeatureEnabled(MY_PRODUCTS_PURCHASES_FLAG),
   async (req: Request, res: Response, next: NextFunction) => {
     const ctx = getTenantContext(req);
     const { gymId } = ctx;
@@ -269,7 +273,7 @@ mePurchaseHistoryRouter.post('/:id/pay', requireRole('member'), requireFeatureEn
  * unresolved payment is refused, and the purchase, its Billing Event and its one-time Products are
  * kept as `cancelled` — no attempt, charge or refund is written. A repeat answers 200.
  */
-mePurchaseHistoryRouter.post('/:id/cancel', requireRole('member'), requireFeatureEnabled('member_web.my_membership'),
+mePurchaseHistoryRouter.post('/:id/cancel', requireRole('member'), requireFeatureEnabled(MY_PRODUCTS_PURCHASES_FLAG),
   async (req: Request, res: Response, next: NextFunction) => {
     const ctx = getTenantContext(req);
     const { gymId } = ctx;

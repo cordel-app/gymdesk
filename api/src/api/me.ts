@@ -241,6 +241,10 @@ export function computeOccupancyStatus(
   return 'available';
 }
 
+// #3728 — the My Products Payments section's own global flag (a child of
+// `member_web.my_membership`, so the page flag still applies through it).
+const MY_PRODUCTS_PAYMENTS_FLAG = 'member_web.my_membership.payments';
+
 export const meRouter = Router();
 
 // Called once on first sign-in: links Clerk user to members row and creates gym_memberships entry.
@@ -3255,7 +3259,7 @@ async function loadMemberLedgerItems(
 // then the next ones from `cursor`, narrowed by execution date and Product
 // before the page is cut (`domain/pastPaymentsQuery.ts` decides all of it).
 // The Family Owner's, as the rest of the Payments tab (#2776).
-meRouter.get('/billing-events/past', requireRole('member'), requireFeatureEnabled('member_web.my_membership'), async (req: Request, res: Response, next: NextFunction) => {
+meRouter.get('/billing-events/past', requireRole('member'), requireFeatureEnabled(MY_PRODUCTS_PAYMENTS_FLAG), async (req: Request, res: Response, next: NextFunction) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   const parsed = parsePastPaymentsQuery(req.query as Record<string, unknown>);
@@ -3284,7 +3288,7 @@ meRouter.get('/billing-events/past', requireRole('member'), requireFeatureEnable
 // #3437 — the Products the Past Payments filter offers: the ones a line of one
 // of the member's past payments names, by the line's own stored name (the
 // latest one, should the Product have been renamed between payments).
-meRouter.get('/billing-events/past/products', requireRole('member'), requireFeatureEnabled('member_web.my_membership'), async (req: Request, res: Response, next: NextFunction) => {
+meRouter.get('/billing-events/past/products', requireRole('member'), requireFeatureEnabled(MY_PRODUCTS_PAYMENTS_FLAG), async (req: Request, res: Response, next: NextFunction) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   try {
@@ -3308,7 +3312,7 @@ meRouter.get('/billing-events/past/products', requireRole('member'), requireFeat
 });
 
 // P1.8: read-only paginated ledger for the caller's own member row.
-meRouter.get('/billing-events', requireRole('member'), requireFeatureEnabled('member_web.my_membership'), async (req: Request, res: Response, next: NextFunction) => {
+meRouter.get('/billing-events', requireRole('member'), requireFeatureEnabled(MY_PRODUCTS_PAYMENTS_FLAG), async (req: Request, res: Response, next: NextFunction) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? 50), 10) || 50, 1), 200);
@@ -3342,7 +3346,7 @@ meRouter.get('/billing-events', requireRole('member'), requireFeatureEnabled('me
 // first group, per the thread's "the next billing event in time" — is the same
 // number the nightly run will charge. The route adds nothing of its own: no
 // horizon, no pricing and no second read of the configuration.
-meRouter.get('/billing-event-forecast', requireRole('member'), requireFeatureEnabled('member_web.my_membership'), async (req: Request, res: Response, next: NextFunction) => {
+meRouter.get('/billing-event-forecast', requireRole('member'), requireFeatureEnabled(MY_PRODUCTS_PAYMENTS_FLAG), async (req: Request, res: Response, next: NextFunction) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   try {
