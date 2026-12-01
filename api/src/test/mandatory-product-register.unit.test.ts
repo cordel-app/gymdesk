@@ -103,7 +103,7 @@ describe('#3681 stage 2 — payment_status and outOfDateMembers()', () => {
   it('lists only members with a Missing or Expired Product, a lapse first, then by name', () => {
     const rows = buildRegister(
       [{ id: 1, name: 'Insurance' }, { id: 2, name: 'Licence' }],
-      [{ id: 10, name: 'Ana' }, { id: 11, name: 'Bea' }, { id: 12, name: 'Carl' }],
+      [{ id: 10, name: 'Ana' }, { id: 11, name: 'Bea', image_thumbnail_url: 'https://cdn/bea-thumbnail.webp' }, { id: 12, name: 'Carl' }],
       (p, m) => {
         if (m === 10) return [src()]; // Ana: both Active
         if (m === 11) return p === 1 ? [] : [src()]; // Bea: Insurance Missing
@@ -111,8 +111,8 @@ describe('#3681 stage 2 — payment_status and outOfDateMembers()', () => {
       },
     );
     expect(outOfDateMembers(rows)).toEqual([
-      { member_id: 12, name: 'Carl', products: [{ product_id: 2, product_name: 'Licence', status: 'expired', payment_status: 'overdue' }] },
-      { member_id: 11, name: 'Bea', products: [{ product_id: 1, product_name: 'Insurance', status: 'missing', payment_status: null }] },
+      { member_id: 12, name: 'Carl', image_thumbnail_url: null, products: [{ product_id: 2, product_name: 'Licence', status: 'expired', payment_status: 'overdue' }] },
+      { member_id: 11, name: 'Bea', image_thumbnail_url: 'https://cdn/bea-thumbnail.webp', products: [{ product_id: 1, product_name: 'Insurance', status: 'missing', payment_status: null }] },
     ]);
   });
 });

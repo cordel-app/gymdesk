@@ -162,6 +162,8 @@ export interface HomeData {
     count: number;
     items: {
       member_id: number; name: string;
+      /** #3699: the member's 256 × 256 photo; null when none (the Avatar draws initials). */
+      image_thumbnail_url: string | null;
       products: {
         product_id: number; product_name: string; status: 'missing' | 'expired';
         /** Why an Expired Product is not covered when a current source of it is unpaid. */
