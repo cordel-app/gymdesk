@@ -5,15 +5,14 @@
 # the result to /etc/nginx/conf.d/. Only ${NAMES} that exist in the container's
 # environment are substituted, so nginx's own $variables below are untouched.
 #
-# Two origins are configuration rather than literals, because dev and pro differ
-# (#1083) and the image is one tag for both:
+# The API origin is configuration rather than a literal, because dev and pro
+# differ (#1083) and the image is one tag for both:
 #
-#   ${CORDEL_FITNESS_API_PUBLIC_URL}  the API as the browser-facing proxies reach it
-#   ${CORDEL_FITNESS_API_INTERNAL_URL} the API as *this container* reaches it, for the
-#                                      webhook relay (it may be the same hostname:
-#                                      #1087 restricts who may call it, not its name)
+#   ${CORDEL_FITNESS_API_URL}  the API as *this container* reaches it, for the
+#                              browser-facing proxies and for the webhook relay
+#                              alike (#1087 restricts who may call it, not its name)
 #
-# The Dockerfile gives both the dev value as an image default, so a container
+# The Dockerfile gives it the dev value as an image default, so a container
 # started with no environment behaves exactly as this app did before #1083.
 
 # PCI (docs/architecture.md): never log a query string on this host — the
@@ -37,7 +36,7 @@ server {
 
     # Token lookups — Traefik terminates TLS; this proxies to the Gymdesk API.
     location /payment-page/ {
-        proxy_pass ${CORDEL_FITNESS_API_PUBLIC_URL};
+        proxy_pass ${CORDEL_FITNESS_API_URL};
         proxy_ssl_server_name on;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -46,7 +45,7 @@ server {
 
     # Gym theme logo (public, unauthenticated) — proxied so it stays same-origin for CSP img-src.
     location /themes/ {
-        proxy_pass ${CORDEL_FITNESS_API_PUBLIC_URL};
+        proxy_pass ${CORDEL_FITNESS_API_URL};
         proxy_ssl_server_name on;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -55,7 +54,7 @@ server {
 
     # #1083 — Monei's webhook relay. Monei posts to this host
     # (PAYMENT_NOTIFICATION_URL) and nginx hands the request to the API's own
-    # /webhooks/payment at CORDEL_FITNESS_API_INTERNAL_URL, so the provider never
+    # /webhooks/payment at CORDEL_FITNESS_API_URL, so the provider never
     # posts to the API's host itself.
     #
     # Everything here is deliberate:
@@ -84,7 +83,7 @@ server {
     #    api/src/domain/forwardedClient.ts) — without that, every webhook would
     #    count as one client and the budget would be shared by the whole book.
     location = /webhooks/payment {
-        proxy_pass ${CORDEL_FITNESS_API_INTERNAL_URL}/webhooks/payment;
+        proxy_pass ${CORDEL_FITNESS_API_URL}/webhooks/payment;
         proxy_ssl_server_name on;
         proxy_http_version 1.1;
         proxy_set_header Connection "";

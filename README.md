@@ -187,8 +187,7 @@ Copy each `.env.example` to `.env` and fill in values. Do not commit `.env` file
 
 | Variable | Description |
 |----------|-------------|
-| `CORDEL_FITNESS_API_PUBLIC_URL` | API origin the browser-facing proxies (`/payment-page/`, `/themes/`) call |
-| `CORDEL_FITNESS_API_INTERNAL_URL` | API origin the `/webhooks/payment` relay calls — the internal address, no trailing slash (#1083) |
+| `CORDEL_FITNESS_API_URL` | API origin the browser-facing proxies (`/payment-page/`, `/themes/`) and the `/webhooks/payment` relay call — the address as this container reaches it, no trailing slash (#1083) |
 
 **Admin** (`apps/admin/.env`) / **Member** (`apps/member/.env`)
 

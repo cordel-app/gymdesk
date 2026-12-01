@@ -57,24 +57,24 @@ describe('the relay is nginx, configured rather than hardcoded', () => {
     // dev and pro differ and the image is one tag for both.
     expect(CONFIG).not.toContain('api.vdicube.com');
     expect(CONFIG).not.toContain('api.cordel.tech');
-    expect(CONFIG).toContain('${CORDEL_FITNESS_API_PUBLIC_URL}');
-    expect(CONFIG).toContain('${CORDEL_FITNESS_API_INTERNAL_URL}');
+    expect(CONFIG).toContain('${CORDEL_FITNESS_API_URL}');
+    // One variable for both uses: the retired pair must not come back.
+    expect(CONFIG).not.toContain('CORDEL_FITNESS_API_PUBLIC_URL');
+    expect(CONFIG).not.toContain('CORDEL_FITNESS_API_INTERNAL_URL');
   });
 
-  it('gives both origins an image default, so a bare container still starts', () => {
+  it('gives the origin an image default, so a bare container still starts', () => {
     // envsubst leaves an undefined ${VAR} in place, which nginx refuses as a
     // proxy_pass — the container would crash-loop instead of serving.
-    for (const name of ['CORDEL_FITNESS_API_PUBLIC_URL', 'CORDEL_FITNESS_API_INTERNAL_URL']) {
+    for (const name of ['CORDEL_FITNESS_API_URL']) {
       expect(DOCKERFILE).toMatch(new RegExp(`${name}=\\S+`));
       expect(QUADLET).toContain(`Environment=${name}=`);
     }
   });
 
-  it('relays the webhook to the API by its internal address', () => {
-    expect(RELAY_BLOCK).toContain('proxy_pass ${CORDEL_FITNESS_API_INTERNAL_URL}/webhooks/payment;');
-    // The browser-facing proxies keep the public one: they are reached by the
-    // member's own browser, not from inside the container.
-    expect(CONFIG).toContain('proxy_pass ${CORDEL_FITNESS_API_PUBLIC_URL};');
+  it('relays the webhook, and the browser-facing proxies, to the same API origin', () => {
+    expect(RELAY_BLOCK).toContain('proxy_pass ${CORDEL_FITNESS_API_URL}/webhooks/payment;');
+    expect(CONFIG).toContain('proxy_pass ${CORDEL_FITNESS_API_URL};');
   });
 
   it('is an exact-match location, so nothing else on the host answers it', () => {

@@ -67,8 +67,7 @@ jobs:
         env:
           GHCR_PAT: ${{ secrets.GHCR_PAT }}
           GHCR_USER: ${{ github.repository_owner }}
-          CORDEL_FITNESS_API_PUBLIC_URL: ${{ vars.CORDEL_FITNESS_API_PUBLIC_URL }}
-          CORDEL_FITNESS_API_INTERNAL_URL: ${{ vars.CORDEL_FITNESS_API_INTERNAL_URL }}
+          CORDEL_FITNESS_API_URL: ${{ vars.CORDEL_FITNESS_API_URL }}
         run: |
             set -euo pipefail
 
@@ -109,22 +108,23 @@ jobs:
             fi
             # The API address the unit carries now, printed so a change is visible in
             # the run log. Addresses only; a secret's value is never printed.
-            for k in CORDEL_FITNESS_API_PUBLIC_URL CORDEL_FITNESS_API_INTERNAL_URL; do
+            for k in CORDEL_FITNESS_API_URL; do
               cur=$(sed -n "s/^Environment=\"\{0,1\}$k=//p" "$UNIT" | sed 's/^"//; s/"$//')
               echo "Unit $k (before): ${cur:-<unset>} -> GitHub: ${!k:-<unset>}"
             done
             # Required values must be present: fail before the unit is touched, so a
             # missing GitHub variable leaves the running app exactly as it was.
-            for v in CORDEL_FITNESS_API_PUBLIC_URL CORDEL_FITNESS_API_INTERNAL_URL; do
+            for v in CORDEL_FITNESS_API_URL; do
               if [ -z "${!v:-}" ]; then echo "ERROR: $v is empty in GitHub env '${{ inputs.environment || 'dev' }}'"; exit 1; fi
             done
             # A key the unit carries that this job does not write would be lost on
             # the first deploy. Refuse instead, naming the keys (never the values),
             # so it is added to GitHub and to this list rather than dropped silently.
-            # CORDEL_FITNESS_API_URL is retired: the unit carried it, but the payment
-            # app reads only the two addresses above (its nginx template), so it is
-            # dropped on purpose rather than refused.
-            KNOWN=" CORDEL_FITNESS_API_PUBLIC_URL CORDEL_FITNESS_API_INTERNAL_URL CORDEL_FITNESS_API_URL "
+            # CORDEL_FITNESS_API_PUBLIC_URL and CORDEL_FITNESS_API_INTERNAL_URL are
+            # retired: the payment app now reads the one CORDEL_FITNESS_API_URL the
+            # admin and member apps read, so a unit that still carries the old two is
+            # rewritten on purpose rather than refused.
+            KNOWN=" CORDEL_FITNESS_API_URL CORDEL_FITNESS_API_PUBLIC_URL CORDEL_FITNESS_API_INTERNAL_URL "
             UNKNOWN=""
             for k in $(sed -n 's/^Environment=//p' "$UNIT" | sed 's/^"//; s/=.*//'); do
               case "$KNOWN" in *" $k "*) ;; *) UNKNOWN="$UNKNOWN $k" ;; esac
@@ -141,8 +141,7 @@ jobs:
             # One KEY=value per line; `%` is a systemd specifier, so it is doubled.
             ENV_TMP="$(mktemp)"
             cat > "$ENV_TMP" <<ENVEOF
-            CORDEL_FITNESS_API_PUBLIC_URL=${CORDEL_FITNESS_API_PUBLIC_URL}
-            CORDEL_FITNESS_API_INTERNAL_URL=${CORDEL_FITNESS_API_INTERNAL_URL}
+            CORDEL_FITNESS_API_URL=${CORDEL_FITNESS_API_URL}
             ENVEOF
             # An optional variable left unset is not written at all, so the app
             # reads its own default rather than an empty string.
@@ -200,5 +199,5 @@ jobs:
             # address this container is configured with. A failure means
             # payments would not be confirmed, so it fails the deploy.
             curl -sf --max-time 10 -o /dev/null http://127.0.0.1:8083/webhooks/payment || \
-              { echo "ERROR: webhook relay not reaching the API (CORDEL_FITNESS_API_INTERNAL_URL)"; podman logs fitness-pay 2>/dev/null | tail -40 || true; exit 1; }
+              { echo "ERROR: webhook relay not reaching the API (CORDEL_FITNESS_API_URL)"; podman logs fitness-pay 2>/dev/null | tail -40 || true; exit 1; }
             echo "Health check OK"
