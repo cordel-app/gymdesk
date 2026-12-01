@@ -1,8 +1,8 @@
 // #2657 stage 3 (option A) — an Individual Product of a Membership Plan is one line per
-// member. The engine must bill those lines exactly as it billed the one merged line they
-// replace (a Promotion grant's units are a pool for the Product, sliced across its lines),
-// and each line keeps its own Direct Discount. The flow against MySQL is
-// `plan-line-per-member.test.ts`.
+// member, and each line keeps its own Direct Discount. Since #3752 a Promotion applied to
+// the Plan grants an Individual Product's units to every covered member: each member line
+// takes a one-off/session grant whole, as a member holding the Product alone would. The
+// flow against MySQL is `plan-line-per-member.test.ts`.
 
 import { describe, expect, it } from 'vitest';
 import {
@@ -113,39 +113,47 @@ describe('billing split lines like the merged line', () => {
     expect(totalOf(split)).toBe(totalOf(merged));
   });
 
-  it('slices a one-off grant\'s units across the members\' lines without granting them twice', () => {
+  it('grants a one-off grant\'s units to each member\'s line (#3752)', () => {
     const oneoff = (over: Partial<SimulationPlanBenefit>) =>
       line({ category: 'oneoff', billingFrequency: 'once', unitPrice: 30, ...over });
     const grant = { productId: 7, name: 'Locker', category: 'oneoff' as const, billingFrequency: 'once' as const,
-      unitPrice: 30, quantity: 3, benefit: { action: 'waive' as const, value: null } };
-    const merged = run(assignment({ planBenefits: [oneoff({ quantity: 4 })], promotions: [promo([grant])] }));
+      unitPrice: 30, quantity: 1, benefit: { action: 'waive' as const, value: null } };
+    // An unsplit line (a Family/Shared Product) takes the grant once for the family.
+    const shared = run(assignment({ planBenefits: [oneoff({ quantity: 4 })], promotions: [promo([grant])] }));
+    expect(totalOf(shared)).toBe(90);
     const split = run(assignment({
       planBenefits: [oneoff({ quantity: 2, assignedMemberId: 10 }), oneoff({ quantity: 2, assignedMemberId: 11 })],
       promotions: [promo([grant])],
     }));
-    expect(totalOf(merged)).toBe(30);
-    expect(totalOf(split)).toBe(30);
+    expect(totalOf(split)).toBe(60);
     const lines = productLines(split);
-    expect(lines.find((l) => l.assigned_member_id === 10)?.actual_charge).toBe(0);
+    expect(lines.find((l) => l.assigned_member_id === 10)?.actual_charge).toBe(30);
     expect(lines.find((l) => l.assigned_member_id === 11)?.actual_charge).toBe(30);
   });
 
-  it('slices a session grant across the members\' renewing allowances cycle by cycle', () => {
+  it('grants a session grant to each member\'s renewing allowance, as if each held it alone (#3752)', () => {
     const session = (over: Partial<SimulationPlanBenefit>) =>
       line({ category: 'session', billingFrequency: 'per_session', unitPrice: 10, sessionFrequency: 'week', ...over });
     const grant = { productId: 7, name: 'PT', category: 'session' as const, billingFrequency: 'per_session' as const,
       unitPrice: 10, quantity: 7, benefit: { action: 'waive' as const, value: null } };
-    const merged = run(assignment({ planBenefits: [session({ quantity: 2 })], promotions: [promo([grant])] }));
+    const alone = run(assignment({
+      planBenefits: [session({ quantity: 1, assignedMemberId: 10 })], promotions: [promo([grant])],
+    }));
     const split = run(assignment({
       planBenefits: [session({ quantity: 1, assignedMemberId: 10 }), session({ quantity: 1, assignedMemberId: 11 })],
       promotions: [promo([grant])],
     }));
-    expect(totalOf(split)).toBe(totalOf(merged));
-    const byDate = (r: BillingSimulationResult) => {
+    const byDate = (r: BillingSimulationResult, member?: number) => {
       const m = new Map<string, number>();
-      for (const l of productLines(r)) m.set(l.date, Math.round(((m.get(l.date) ?? 0) + l.actual_charge) * 100) / 100);
+      for (const l of productLines(r)) {
+        if (member != null && l.assigned_member_id !== member) continue;
+        m.set(l.date, Math.round(((m.get(l.date) ?? 0) + l.actual_charge) * 100) / 100);
+      }
       return m;
     };
-    expect(byDate(split)).toEqual(byDate(merged));
+    expect(byDate(split, 10)).toEqual(byDate(alone));
+    expect(byDate(split, 11)).toEqual(byDate(alone));
+    // The grant is spent: a later cycle still charges each member.
+    expect(totalOf(alone)).toBeGreaterThan(0);
   });
 });

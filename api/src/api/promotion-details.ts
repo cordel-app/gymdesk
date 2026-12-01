@@ -259,6 +259,7 @@ function selectProductBenefits(table: string): string {
   // the Plan side.
   return `SELECT b.*, gc.name AS product_name, gc.type AS product_type,
                  gc.billing_frequency AS product_billing_frequency, gc.status AS product_status,
+                 gc.sharing_type AS product_sharing_type,
                  gc.amount AS product_amount, gc.tax_behavior AS product_tax_behavior,
                  tr.rate_percent AS product_tax_rate_percent
           FROM ${table} b
@@ -284,6 +285,8 @@ interface PromotionBenefitRow {
   product_type: string;
   product_billing_frequency: string | null;
   product_status: string;
+  /** #3752 — the Product's Sharing Type (`individual` | `shared`), shown beside the grant. */
+  product_sharing_type: string | null;
   product_amount: string | null;
   product_tax_behavior: string | null;
   product_tax_rate_percent: string | null;
