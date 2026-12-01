@@ -130,6 +130,12 @@ export interface BillingEventSimulationResult {
    * sections of one card are told the same story by one answer.
    */
   cycle: ExampleTimelineCycle | null;
+  /**
+   * #3726 — the last day of a contract that ends after one complete cycle (the
+   * engine's `assignmentContractEnd()`): nothing is billed after it, and the
+   * chart draws the cycle up to it. `null` for a contract that does not end.
+   */
+  contract_end: string | null;
 }
 
 /** What a caller may bound the grouping by. */
@@ -162,7 +168,7 @@ export const emptyBillingEventSimulation = (
   reason: string | null,
 ): BillingEventSimulationResult => ({
   available: false, reason, currency: 'EUR', anchor_date: null, horizon_date: null,
-  tax_included: true, truncated: false, dates: [], total: 0, cycle: null,
+  tax_included: true, truncated: false, dates: [], total: 0, cycle: null, contract_end: null,
 });
 
 /**

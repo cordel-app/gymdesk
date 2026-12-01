@@ -28,7 +28,7 @@ import { ProductBenefitCategory } from '../domain/productClassification';
 import { PlanBenefitPrices } from '../domain/planBenefitPrices';
 import { toProductBenefit } from '../domain/productBenefitActions';
 import { productBenefitPrices } from './product-benefit-pricing';
-import { ASSIGNMENT_AUTO_RENEW, ASSIGNMENT_CADENCE, loadPlanPromotionGrantSnapshots } from './assigned-plan-snapshot';
+import { ASSIGNMENT_AUTO_RENEW, ASSIGNMENT_ENDS_AFTER_CYCLE, ASSIGNMENT_CADENCE, loadPlanPromotionGrantSnapshots } from './assigned-plan-snapshot';
 import { ASSIGNMENT_CONFIG_JOIN, assignmentConfig, assignmentVersionId } from './assignment-config';
 import { assignmentOfLegacyIdSql, GYM_ASSIGNMENT_ROWS_SQL, productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
 import {
@@ -390,6 +390,7 @@ async function currentMembershipFeeInTx(tx: Tx, gymId: string, userMembershipId:
             ${ASSIGNMENT_CADENCE.interval()} AS duration_cadence_interval,
             ${ASSIGNMENT_CADENCE.unit()} AS duration_cadence_unit,
             ${ASSIGNMENT_AUTO_RENEW()} AS duration_repeats,
+  ${ASSIGNMENT_ENDS_AFTER_CYCLE()} AS duration_ends_after_cycle,
             (${assignmentConfig('free_periods')} IS NOT NULL OR ${assignmentConfig('paid_periods')} IS NOT NULL OR ${assignmentConfig('pay_beforehand_periods')} IS NOT NULL
              OR ${assignmentConfig('bonus_periods')} IS NOT NULL OR cfg.recurring_billing_interval IS NOT NULL
              OR cfg.recurring_billing_unit IS NOT NULL OR ${assignmentConfig('membership_fee_price')} IS NOT NULL
@@ -414,11 +415,11 @@ async function currentMembershipFeeInTx(tx: Tx, gymId: string, userMembershipId:
     planDuration: Number(um.has_billing_snapshot) === 1
       ? toPlanDuration(
           um.free_periods, um.paid_periods, um.bonus_periods, um.pay_beforehand_periods, durationCadence,
-          um.duration_repeats,
+          um.duration_repeats, um.duration_ends_after_cycle,
         )
       : toPlanDuration(
           um.plan_free_periods, um.plan_paid_periods, um.plan_bonus_periods, um.plan_pay_beforehand_periods,
-          durationCadence, um.duration_repeats,
+          durationCadence, um.duration_repeats, um.duration_ends_after_cycle,
         ),
     // #772 — an adjustment event must be the difference between two prices the
     // member would actually be charged, so the personal benefit is on both.

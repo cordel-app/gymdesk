@@ -35,7 +35,7 @@
 // Nothing is persisted and nothing is charged.
 
 import { MembershipFeeContext, resolveMembershipFee } from './billingSimulation';
-import { PlanDurationCadence, withDurationCadence } from './planDuration';
+import { PlanDurationCadence, planDurationContractEnd, withDurationCadence } from './planDuration';
 import {
   ExampleTimelineResult,
   periodContaining,
@@ -107,6 +107,8 @@ export function computeAssignmentExampleTimeline(
     // off this assignment's **own** frozen `auto_renew`: a renewing contract
     // has no regular period for the trailing rule to find.
     cycle: timelineCycleFor(context.planDuration),
+    // #3726 — an assignment frozen as ending after its cycle stops on that end.
+    contractEnd: planDurationContractEnd(context.planDuration, startsAt),
     reasonWhenNoCadence: NO_CADENCE_REASON,
     priceOn: (periodStartsOn) => {
       const regular = input.regularFeeOn(periodStartsOn);

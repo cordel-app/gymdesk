@@ -177,7 +177,7 @@ export async function loadProductSetSimulationAssignments(
 }
 
 const PLAN_ROW_SELECT = `SELECT s.id, s.schedule_id, COALESCE(cf.anchor_plan_snapshot_id, cf.id, s.anchor_plan_snapshot_id, s.id) AS plan_instance_key, s.membership_plan_id, s.starts_at, s.ends_at, s.previous_end_date, s.membership_fee_price,
-            s.free_periods, s.paid_periods, s.bonus_periods, s.pay_beforehand_periods, s.auto_renew,
+            s.free_periods, s.paid_periods, s.bonus_periods, s.pay_beforehand_periods, s.auto_renew, s.ends_after_cycle,
             s.personal_fee_benefit_action, s.personal_fee_benefit_value,
             mp.name AS plan_name, sch.cadence_interval, sch.cadence_unit, sch.anchor_date,
             ${membershipFeeUnitsSql('s')} AS membership_fee_units,
@@ -213,7 +213,7 @@ async function planRowAssignment(
     planBenefits: await loadPlanBenefits(exec, gymId, Number(row.id)),
     planDuration: toPlanDuration(
       row.free_periods, row.paid_periods, row.bonus_periods, row.pay_beforehand_periods,
-      cadence, row.auto_renew,
+      cadence, row.auto_renew, row.ends_after_cycle,
     ),
     personalFeeBenefit: toPersonalFeeBenefit(row.personal_fee_benefit_action, row.personal_fee_benefit_value),
     // #2834 — the snapshot's own scope over its own beneficiaries.

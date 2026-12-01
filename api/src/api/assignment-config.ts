@@ -25,7 +25,9 @@ export type AssignmentConfigColumn =
   | 'auto_renew' | 'personal_fee_benefit_action' | 'personal_fee_benefit_value'
   | 'recurring_billing_interval' | 'recurring_billing_unit' | 'origin'
   /** #2834 — the Membership Fee scope frozen onto the assignment's plan snapshot. */
-  | 'membership_fee_scope';
+  | 'membership_fee_scope'
+  /** #3726 — whether the assignment ends after one complete cycle (migration 513). */
+  | 'ends_after_cycle';
 
 /**
  * #1325 PR 3e-4a — SQL for the id of the latest version linked to the assignment
