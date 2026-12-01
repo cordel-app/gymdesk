@@ -32,6 +32,9 @@ import {
 } from './nutrition-image-storage';
 import { logger } from '../lib/logger';
 
+import { parseListSort } from '../domain/listSort';
+import { NUTRITION_LIBRARY_SORT } from '../domain/nutritionLibrarySort';
+
 export const nutritionLibraryRouter = Router();
 
 /**
@@ -91,6 +94,8 @@ nutritionLibraryRouter.get('/', async (req, res, next) => {
   const { where, params } = built;
 
   const { clause: pagingSql, limit, offset } = pagingClause(req.query.limit, req.query.offset);
+  // #3697: the clicked header's column, through the one list-sort parser.
+  const sort = parseListSort(req.query, NUTRITION_LIBRARY_SORT);
 
   try {
     const { rows: countRows } = await db.query<{ total: number }>(
@@ -109,7 +114,7 @@ nutritionLibraryRouter.get('/', async (req, res, next) => {
       `SELECT ${ITEM_COLUMNS}, ${localizedNameSql('nli', locale)} AS display_name, ${localizedDescriptionSql('nli', locale)} AS display_description
        FROM nutrition_library_item_catalogue nli
        WHERE ${where}
-       ORDER BY display_name ASC
+       ORDER BY ${sort.orderBy}
        ${pagingSql}`,
       params,
     );

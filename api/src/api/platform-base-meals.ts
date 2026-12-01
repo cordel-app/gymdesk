@@ -24,6 +24,8 @@ import {
 import { normalizeDescription } from '../domain/nutritionLibrary';
 import { resolvePlatformActor } from '../domain/auditActor';
 import { BASE_MEAL_STATUSES, parseBaseMealStatusInput } from '../domain/baseMeals';
+import { parseListSort } from '../domain/listSort';
+import { BASE_MEAL_SORT } from '../domain/nutritionLibrarySort';
 
 /**
  * #3328 stage 1 — Cordel → Base Meals, the only writer of `base_meals` (a
@@ -83,7 +85,7 @@ platformBaseMealsRouter.get('/', requireSuperadmin, async (req, res, next) => {
   try {
     const { rows } = await db.query(
       `SELECT ${columnsFor(getRequestLocale(req))} FROM ${TABLE} m WHERE ${where.join(' AND ')}
-        ORDER BY m.position ASC, m.name ASC, m.id ASC`,
+        ORDER BY ${parseListSort(req.query, BASE_MEAL_SORT).orderBy}`,
       params,
     );
     res.json(rows.map(shape));

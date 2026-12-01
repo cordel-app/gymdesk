@@ -4,9 +4,11 @@ import React from 'react';
 import {
   LIST_NAME_VALUE_CLASS, type ListColumnMobile, listCellClass, listCellStyle,
   listExpandedStyle, listHeaderCellStyle, listNestedBlockStyle, listNestedCellStyle, listHeaderRowStyle, listRowDividerStyle,
-  listScrollerClass, listSurfaceStyle,
+  listScrollerClass, listSurfaceStyle, LIST_DIVIDER_COLOR,
 } from './listChrome';
 import { draftRowCells } from './draftRowCells';
+import { SortableHeaderLabel, headerAriaSort, sortableHeaderTextStyle } from './SortableHeader';
+import type { ListSort } from '@/lib/listSort';
 
 export interface Column<T> {
   /** #2786 — names the column, so a draft row's cells are matched to it by key. */
@@ -27,6 +29,11 @@ export interface Column<T> {
    * name clipped on a phone is still readable. Ignored for every other column.
    */
   title?: (row: T) => string | undefined;
+  /**
+   * #3697: the key the API sorts this column by. Only read when the table is
+   * handed `sort` + `onSort`; a column without one keeps a plain title.
+   */
+  sortKey?: string;
 }
 
 interface DataTableProps<T> {
@@ -62,16 +69,26 @@ interface DataTableProps<T> {
   // a row whose first cell is tall (a name with its Promotions under it) keeps
   // the other values level with the name instead of centred on the whole row.
   alignTop?: number;
+  /**
+   * #3697: the list's current sort. With `onSort` the header row takes the
+   * Billing Events header's type and hairline and every column naming a
+   * `sortKey` is a sort button (the API orders the rows; the table compares none).
+   */
+  sort?: ListSort<string>;
+  onSort?: (key: string) => void;
 }
 
 export function DataTable<T>({
   columns, rows, rowKey, loading, loadingText, emptyText,
   renderExpanded, expandedRowKeys, onToggleExpand, clickRowToExpand, draftRow, draftRowPosition = 'top', renderNested, alignTop,
+  sort, onSort,
 }: DataTableProps<T>) {
   if (loading) return <p style={{ color: 'var(--gd-text-muted, #6b7280)' }}>{loadingText}</p>;
   if (rows.length === 0 && !draftRow) return <p style={{ color: 'var(--gd-text-muted, #6b7280)' }}>{emptyText}</p>;
 
   const expandable = !!renderExpanded;
+  const sortable = !!sort && !!onSort;
+  const headTh = sortable ? { ...th, ...sortableHeaderTextStyle } : th;
   const totalCols = columns.length + (expandable ? 1 : 0);
   // #1011: a row that expands reads its hidden columns one tap below itself, so
   // they are hidden on a phone; a flat row has nowhere to read them, so they
@@ -103,15 +120,18 @@ export function DataTable<T>({
     <div className={scroller}>
       <table style={tableStyle}>
         <thead>
-          <tr style={listHeaderRowStyle}>
-            {expandable && <th style={{ ...th, width: 44 }} aria-hidden />}
+          <tr style={sortable ? sortableHeaderRowStyle : listHeaderRowStyle}>
+            {expandable && <th style={{ ...headTh, width: 44 }} aria-hidden />}
             {columns.map((col, i) => (
               <th
                 key={i}
                 className={listCellClass(col.mobile)}
-                style={col.width !== undefined ? { ...th, width: col.width } : th}
+                style={col.width !== undefined ? { ...headTh, width: col.width } : headTh}
+                aria-sort={sortable ? headerAriaSort(sort, col.sortKey) : undefined}
               >
-                {col.header}
+                {sortable && col.sortKey
+                  ? <SortableHeaderLabel label={col.header} sortKey={col.sortKey} sort={sort} onSort={onSort} />
+                  : col.header}
               </th>
             ))}
           </tr>
@@ -188,6 +208,8 @@ export function DataTable<T>({
 // listChrome (#724), so a card list can wear the same chrome without copying it.
 const tableStyle: React.CSSProperties = { width: '100%', borderCollapse: 'collapse', ...listSurfaceStyle };
 const th: React.CSSProperties = listHeaderCellStyle;
+/** #3697: a sortable table's header row, as Billing Events draws it — no band, a hairline under it. */
+const sortableHeaderRowStyle: React.CSSProperties = { textAlign: 'left', borderBottom: `1px solid ${LIST_DIVIDER_COLOR}` };
 const td: React.CSSProperties = listCellStyle;
 
 /**
