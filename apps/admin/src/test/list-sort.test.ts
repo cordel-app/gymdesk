@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+import { appendListSortParams, ariaSort, nextSort, sortIndicator } from '../lib/listSort';
+import { templateColumnSortKey } from '../app/[locale]/training-plan-templates/trainingPlanTemplateList';
+import { LIST_COLUMNS } from '../app/[locale]/training-plan-templates/TemplateRowCells';
+import {
+  BASE_TRAINING_PLAN_TEMPLATE_SORT, TRAINING_PLAN_TEMPLATE_SORT,
+} from '../../../../api/src/domain/trainingPlanTemplateSort';
+
+// #3697: the Billing Events header pattern (#3638), shared by every list whose
+// headers sort. The API orders the rows; the page only decides what it asks for.
+
+describe('shared list sort (#3697)', () => {
+  it('reverses the active column and starts another one ascending', () => {
+    const byName = { key: 'name', direction: 'asc' } as const;
+    expect(nextSort(byName, 'name')).toEqual({ key: 'name', direction: 'desc' });
+    expect(nextSort({ key: 'name', direction: 'desc' }, 'days')).toEqual({ key: 'days', direction: 'asc' });
+  });
+
+  it('shows the direction on the active header only', () => {
+    const sort = { key: 'days', direction: 'desc' } as const;
+    expect(sortIndicator(sort, 'days')).toBe('▼');
+    expect(sortIndicator(sort, 'name')).toBeNull();
+    expect(ariaSort(sort, 'days')).toBe('descending');
+    expect(ariaSort(sort, 'name')).toBeUndefined();
+  });
+
+  it('asks the API with sort and order', () => {
+    const p = new URLSearchParams('name=leg');
+    appendListSortParams(p, { key: 'created_at', direction: 'desc' });
+    expect(p.toString()).toBe('name=leg&sort=created_at&order=desc');
+  });
+});
+
+describe('Training Plan Template headers (#3697)', () => {
+  const titled = LIST_COLUMNS.filter((c) => c.labelKey).map((c) => c.key);
+
+  it('makes every titled column sortable on the gym list, with the keys the API sorts by', () => {
+    const keys = titled.map((k) => templateColumnSortKey(k, 'gym'));
+    expect(keys.every((k) => k !== null)).toBe(true);
+    expect([...keys].sort()).toEqual(Object.keys(TRAINING_PLAN_TEMPLATE_SORT.columns).sort());
+  });
+
+  it('does not offer Source on the Base list, where every row is a System template', () => {
+    expect(templateColumnSortKey('source', 'base')).toBeNull();
+    const keys = titled.map((k) => templateColumnSortKey(k, 'base')).filter((k) => k !== null);
+    expect([...keys].sort()).toEqual(Object.keys(BASE_TRAINING_PLAN_TEMPLATE_SORT.columns).sort());
+  });
+
+  it('leaves the chevron and actions columns as plain headers', () => {
+    expect(templateColumnSortKey('expand', 'gym')).toBeNull();
+    expect(templateColumnSortKey('actions', 'gym')).toBeNull();
+  });
+});
