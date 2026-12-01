@@ -36,7 +36,12 @@ import { ExerciseDetailModal } from '@/components/exercises/ExerciseDetailModal'
 import { ExerciseCard, ExerciseCardGrid } from '@/components/exercises/ExerciseCard';
 import { ExerciseViewToggle, useExerciseViewMode } from '@/components/exercises/ExerciseViewToggle';
 import { ExerciseFilterBar, type ExerciseFacetOptions } from '@/components/exercises/ExerciseFilterBar';
-import { EMPTY_EXERCISE_FILTER, exerciseFilterQuery, type ExerciseFilterState } from '@/lib/exerciseFilters';
+import { EMPTY_EXERCISE_FILTER, type ExerciseFilterState } from '@/lib/exerciseFilters';
+import {
+  DEFAULT_EXERCISE_SORT, exerciseColumnSortKey, exerciseListQuery, exerciseSortKeys, type ExerciseSortKey,
+} from '@/components/exercises/exerciseListSort';
+import { nextSort, type ListSort } from '@/lib/listSort';
+import { SortableHeaderLabel } from '@/components/SortableHeader';
 import {
   formatExerciseDate,
   exerciseDisplayValue,
@@ -158,12 +163,16 @@ export default function CordelExercisesPage() {
   // (§9) — and only one plays at a time.
   const [playingId, setPlayingId] = useState<number | null>(null);
 
+  // #3697: the clicked header's column, sorted by the API.
+  const [sort, setSort] = useState<ListSort<ExerciseSortKey>>(DEFAULT_EXERCISE_SORT);
+  const toggleSort = (key: string) => setSort((current) => nextSort(current, key as ExerciseSortKey));
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setRows(await apiFetch<Exercise[]>(`${API_BASE}${exerciseFilterQuery(filter)}`));
+      setRows(await apiFetch<Exercise[]>(`${API_BASE}${exerciseListQuery(filter, sort)}`));
     } catch { /* ignore */ } finally { setLoading(false); }
-  }, [apiFetch, filter]);
+  }, [apiFetch, filter, sort]);
 
   // A short debounce, because the toolbar's text fields change on every
   // keystroke and this catalogue is ~900 rows (§17). The mutation paths call
@@ -380,7 +389,7 @@ export default function CordelExercisesPage() {
   // the same entity reads the same way on both screens.
   const columns: Column<Exercise>[] = [
     // #967 §6: the list shows the name in the application's language.
-    { header: t('col_name'), mobile: 'name', title: (row) => row.display_name ?? row.name, render: (row) => (
+    { header: t('col_name'), sortKey: exerciseColumnSortKey('name', 'base') ?? undefined, mobile: 'name', title: (row) => row.display_name ?? row.name, render: (row) => (
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
         <ExerciseListThumbnails exercise={row} />
         <strong>{row.display_name ?? row.name}</strong>
@@ -388,6 +397,7 @@ export default function CordelExercisesPage() {
     ) },
     {
       header: t('col_description'),
+      sortKey: exerciseColumnSortKey('description', 'base') ?? undefined,
       mobile: 'secondary',
       // #1747: the collapsed row shows the Short Description in the application's
       // language, falling back to the long one; the whole text stays in the
@@ -405,12 +415,12 @@ export default function CordelExercisesPage() {
       mobile: 'secondary',
       render: (row) => <ExercisePrimaryMuscles muscles={row.muscles} muscleLabel={muscleLabel} />,
     },
-    { header: t('col_created_at'), width: 120, mobile: 'secondary', render: (row) => <span style={{ color: '#888' }}>{formatExerciseDate(row.created_at)}</span> },
+    { header: t('col_created_at'), sortKey: exerciseColumnSortKey('created_at', 'base') ?? undefined, width: 120, mobile: 'secondary', render: (row) => <span style={{ color: '#888' }}>{formatExerciseDate(row.created_at)}</span> },
     {
-      header: t('col_created_by'), width: 150, mobile: 'secondary',
+      header: t('col_created_by'), sortKey: exerciseColumnSortKey('created_by', 'base') ?? undefined, width: 150, mobile: 'secondary',
       render: (row) => <span style={{ color: '#555' }}>{exerciseDisplayValue(row.created_by)}</span>,
     },
-    { header: t('col_status'), width: 100, mobile: 'keep', render: (row) => <StatusBadge status={row.status} label={tStatus(row.status)} /> },
+    { header: t('col_status'), sortKey: exerciseColumnSortKey('status', 'base') ?? undefined, width: 100, mobile: 'keep', render: (row) => <StatusBadge status={row.status} label={tStatus(row.status)} /> },
     {
       header: '', width: 40, mobile: 'actions',
       render: (row) => (
@@ -479,6 +489,14 @@ export default function CordelExercisesPage() {
         loading ? <p style={{ color: '#888' }}>{t('loading')}</p>
         : rows.length === 0 ? <p style={{ color: '#888' }}>No base exercises yet.</p>
         : (
+          <>
+          {/* #3697: the card view has no header row, so it keeps the list's
+              sort choice as a row of the same labels. */}
+          <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12, fontSize: 13, color: '#666' }}>
+            {exerciseSortKeys('base').map((key) => (
+              <SortableHeaderLabel key={key} label={t(`col_${key}`)} sortKey={key} sort={sort} onSort={toggleSort} />
+            ))}
+          </div>
           <ExerciseCardGrid>
             {rows.map((row) => editingId === row.id ? (
               <div key={row.id} style={{ ...cardSurfaceStyle, gridColumn: '1 / -1' }}>
@@ -513,11 +531,14 @@ export default function CordelExercisesPage() {
               />
             ))}
           </ExerciseCardGrid>
+          </>
         )
       )}
 
       {viewMode === 'list' && <DataTable
         columns={columns}
+        sort={sort}
+        onSort={toggleSort}
         rows={rows}
         rowKey={(row) => row.id}
         loading={loading}

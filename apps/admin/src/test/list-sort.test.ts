@@ -22,6 +22,11 @@ import {
 } from '../components/nutritionLibrary/nutritionLibrarySort';
 import { DEFAULT_BASE_MEAL_SORT, baseMealColumnSortKey } from '../app/[locale]/cordel/base-meals/baseMealList';
 import { BASE_MEAL_SORT, NUTRITION_LIBRARY_SORT } from '../../../../api/src/domain/nutritionLibrarySort';
+import {
+  DEFAULT_EXERCISE_SORT, exerciseColumnSortKey, exerciseListQuery, exerciseSortKeys,
+} from '../components/exercises/exerciseListSort';
+import { EMPTY_EXERCISE_FILTER } from '../lib/exerciseFilters';
+import { BASE_EXERCISE_SORT, EXERCISE_SORT } from '../../../../api/src/domain/exerciseSort';
 
 // #3697: the Billing Events header pattern (#3638), shared by every list whose
 // headers sort. The API orders the rows; the page only decides what it asks for.
@@ -132,5 +137,32 @@ describe('Nutrition Library and Base Meal headers (#3697 stage 4)', () => {
     expect([...keys, 'position'].sort()).toEqual(Object.keys(BASE_MEAL_SORT.columns).sort());
     expect(DEFAULT_BASE_MEAL_SORT.key).toBe(BASE_MEAL_SORT.defaultKey);
     expect(baseMealColumnSortKey('actions')).toBeNull();
+  });
+});
+
+describe('Exercise headers (#3697 stage 5)', () => {
+  it('sorts every single-valued gym Exercises column by a key the API sorts by', () => {
+    const titled = ['name', 'description', 'created_at', 'created_by', 'type', 'status'];
+    const keys = titled.map((k) => exerciseColumnSortKey(k, 'gym'));
+    expect(keys.every((k) => k !== null)).toBe(true);
+    expect([...keys].sort()).toEqual(Object.keys(EXERCISE_SORT.columns).sort());
+    // A list of muscle labels has no single value to order by.
+    expect(exerciseColumnSortKey('primary_muscles', 'gym')).toBeNull();
+    expect(exerciseColumnSortKey('actions', 'gym')).toBeNull();
+    expect(DEFAULT_EXERCISE_SORT.key).toBe(EXERCISE_SORT.defaultKey);
+  });
+
+  it('offers no Source sort on Base Exercises and matches the API spec', () => {
+    expect(exerciseColumnSortKey('type', 'base')).toBeNull();
+    expect([...exerciseSortKeys('base')].sort()).toEqual(Object.keys(BASE_EXERCISE_SORT.columns).sort());
+  });
+
+  it('sends the toolbar filters together with the clicked header', () => {
+    const query = exerciseListQuery({ ...EMPTY_EXERCISE_FILTER, q: 'press', status: 'active' }, { key: 'created_at', direction: 'desc' });
+    const params = new URLSearchParams(query.slice(1));
+    expect(params.get('q')).toBe('press');
+    expect(params.get('status')).toBe('active');
+    expect(params.get('sort')).toBe('created_at');
+    expect(params.get('order')).toBe('desc');
   });
 });

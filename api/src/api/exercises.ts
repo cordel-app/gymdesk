@@ -57,6 +57,9 @@ import { BASE_LOCALE, SUPPORTED_LOCALES, TRANSLATABLE_LOCALES, getRequestLocale 
 import { logger } from '../lib/logger';
 import { BASE_EXERCISE_TABLES, CATALOGUE_EXERCISE_TABLES, LEGACY_EXERCISE_TABLES } from '../domain/exerciseTables';
 
+import { parseListSort } from '../domain/listSort';
+import { EXERCISE_SORT } from '../domain/exerciseSort';
+
 /** #1849 E2: gym-facing reads go through the catalogue views (Base rows + the gym's own). */
 const C = CATALOGUE_EXERCISE_TABLES;
 
@@ -228,9 +231,11 @@ exercisesRouter.get('/', async (req, res, next) => {
   if ('error' in parsed) return res.status(400).json({ error: parsed.error });
   const locale = getRequestLocale(req);
   const where = exerciseListFilterSql('e', parsed.filter);
-  // Ordering follows the *displayed* name, because that is what the page shows (#643).
+  // #3697: the clicked header's column, through the one list-sort parser. The
+  // default is still the *displayed* name, because that is what the page shows (#643).
+  const sort = parseListSort(req.query as Record<string, unknown>, EXERCISE_SORT);
   const sql = `${selectFor(locale)} WHERE ${GYM_SCOPE_SQL}${where.sql}`
-    + ` ORDER BY ${localizedExerciseNameSql('e', locale)} ASC`;
+    + ` ORDER BY ${sort.orderBy}`;
   try {
     const { rows } = await db.query(sql, [gymId, ...where.params]);
     res.json(rows.map(shapeExercise));

@@ -47,7 +47,12 @@ import { ExerciseDetailModal } from '@/components/exercises/ExerciseDetailModal'
 // of its own.
 import { EXERCISE_CATEGORIES } from '@/lib/exerciseCategories';
 import { ExerciseFilterBar, type ExerciseFacetOptions } from '@/components/exercises/ExerciseFilterBar';
-import { EMPTY_EXERCISE_FILTER, exerciseFilterQuery, type ExerciseFilterState } from '@/lib/exerciseFilters';
+import { EMPTY_EXERCISE_FILTER, type ExerciseFilterState } from '@/lib/exerciseFilters';
+import {
+  DEFAULT_EXERCISE_SORT, exerciseColumnSortKey, exerciseListQuery, exerciseSortKeys, type ExerciseSortKey,
+} from '@/components/exercises/exerciseListSort';
+import { nextSort, type ListSort } from '@/lib/listSort';
+import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
 import { ExercisePrimaryMuscles } from '@/components/exercises/ExercisePrimaryMuscles';
 import { ExerciseListThumbnails } from '@/components/exercises/ExerciseListThumbnails';
 import { ExerciseCard, ExerciseCardGrid } from '@/components/exercises/ExerciseCard';
@@ -124,6 +129,12 @@ const LIST_COLUMNS: ListColumn[] = [
   { key: 'actions', width: 32, mobile: 'actions' },
 ];
 
+/** The card view's sort labels: each sort key's column title (#3697). */
+const GYM_SORT_LABEL: Record<ExerciseSortKey, string> = {
+  name: 'col_name', description: 'col_description', created_at: 'col_created_at',
+  created_by: 'col_created_by', source: 'col_type', status: 'col_status',
+};
+
 /** The mobile class a column's header cell and its row cells share (#1011). */
 const CELL_CLASS = listCellClasses(LIST_COLUMNS);
 
@@ -163,6 +174,9 @@ export default function ExercisesPage() {
   // #969: every filter the toolbar offers, applied server-side (§16/§17) — the
   // list is never narrowed in the browser.
   const [filter, setFilter] = useState<ExerciseFilterState>(EMPTY_EXERCISE_FILTER);
+  // #3697: the clicked header's column, sorted by the API.
+  const [sort, setSort] = useState<ListSort<ExerciseSortKey>>(DEFAULT_EXERCISE_SORT);
+  const toggleSort = (key: ExerciseSortKey) => setSort((current) => nextSort(current, key));
   // What the metadata dropdowns offer, and the unfiltered total `Showing 42 of
   // 612` counts against (§8, §9, §14). A gym's own exercises carry none of
   // #964's source columns, so these come back empty and the two controls are
@@ -221,7 +235,7 @@ export default function ExercisesPage() {
     if (gymLoading || !canRead) return;
     const handle = setTimeout(load, 250);
     return () => clearTimeout(handle);
-  }, [activeGymId, gymLoading, canRead, filter]);
+  }, [activeGymId, gymLoading, canRead, filter, sort]);
 
   // The facets and the total describe the whole catalogue rather than the
   // current filter, so they are re-read when the catalogue itself may have
@@ -248,7 +262,7 @@ export default function ExercisesPage() {
     if (!activeGymId) { setLoading(false); return; }
     setLoading(true);
     try {
-      setRows(await apiFetch<Exercise[]>(`/exercises${exerciseFilterQuery(filter)}`));
+      setRows(await apiFetch<Exercise[]>(`/exercises${exerciseListQuery(filter, sort)}`));
     } catch (err: any) {
       setRows([]);
       toast(err.message ?? t('error_generic'));
@@ -701,11 +715,16 @@ export default function ExercisesPage() {
   function renderHeader() {
     return (
       <div className={LIST_GRID_ROW_CLASS} style={headerBandSt}>
-        {LIST_COLUMNS.map((col) => (
-          <span key={col.key} className={CELL_CLASS[col.key]}>
-            {col.labelKey ? t(col.labelKey) : null}
-          </span>
-        ))}
+        {LIST_COLUMNS.map((col) => {
+          const sortKey = exerciseColumnSortKey(col.key, 'gym');
+          return (
+            <span key={col.key} className={CELL_CLASS[col.key]} role="columnheader" aria-sort={headerAriaSort(sort, sortKey)}>
+              {col.labelKey
+                ? <SortableHeaderLabel label={t(col.labelKey)} sortKey={sortKey} sort={sort} onSort={toggleSort} />
+                : null}
+            </span>
+          );
+        })}
       </div>
     );
   }
@@ -749,6 +768,15 @@ export default function ExercisesPage() {
       ) : (
         <>
           {rows.length === 0 && !addOpen && <p style={{ color: '#888' }}>{t('empty')}</p>}
+          {/* #3697: the card view has no header row, so it keeps the list's
+              sort choice as a row of the same labels. */}
+          {rows.length > 0 && viewMode === 'cards' && (
+            <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12, fontSize: 13, color: '#666' }}>
+              {exerciseSortKeys('gym').map((key) => (
+                <SortableHeaderLabel key={key} label={t(GYM_SORT_LABEL[key])} sortKey={key} sort={sort} onSort={toggleSort} />
+              ))}
+            </div>
+          )}
           {rows.length > 0 && viewMode === 'cards' && (
             <ExerciseCardGrid>{rows.map(renderCard)}</ExerciseCardGrid>
           )}
@@ -822,12 +850,8 @@ const headerBandSt: React.CSSProperties = {
   display: 'grid',
   gridTemplateColumns: LIST_GRID_COLUMNS,
   alignItems: 'center',
-  padding: `6px ${ROW_PADDING_X}px`,
+  padding: `8px ${ROW_PADDING_X}px`,
   gap: LIST_COLUMN_GAP,
-  marginBottom: 4,
-  color: '#999',
-  fontSize: 11,
-  fontWeight: 600,
-  textTransform: 'uppercase',
-  letterSpacing: '0.04em',
+  // #3697: the Billing Events header's type and hairline.
+  ...sortableHeaderBandStyle,
 };
