@@ -26,7 +26,7 @@ import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { PRODUCT_SELECT_THUMBNAIL_SIZE } from './AddProductPurchase';
 import {
   mandatoryPaymentPath, mandatoryPurchasePath, mandatoryRowKey, mandatorySourceKey, mandatoryStatusKey,
-  mandatoryStatusTone, type MandatoryRegisterRow,
+  mandatoryStatusTone, mandatoryExpiryIsOpenEnded, type MandatoryRegisterRow,
 } from './mandatoryProductsView';
 
 export function MemberMandatoryProducts({ memberId, reloadKey }: { memberId: number; reloadKey?: unknown }) {
@@ -53,7 +53,7 @@ export function MemberMandatoryProducts({ memberId, reloadKey }: { memberId: num
   const dash = '—';
   const date = (v: string | null) => (v ? formatGymDateOnly(v, gymFmt) : dash);
   const expiry = (r: MandatoryRegisterRow) =>
-    r.expiry ? date(r.expiry) : (r.status === 'active' ? t('mandatory_open_ended') : dash);
+    r.expiry ? date(r.expiry) : (mandatoryExpiryIsOpenEnded(r) ? t('mandatory_open_ended') : dash);
 
   const columns: Column<MandatoryRegisterRow>[] = [
     {

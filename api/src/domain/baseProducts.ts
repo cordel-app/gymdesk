@@ -166,6 +166,9 @@ export function parseBaseProductInput(
     }
     out.sharing_type = src.sharing_type;
   }
+  // #3689: One per Member is always Individual — normalized, not refused, so
+  // an existing template holding both is put right on its next save.
+  if (out.one_per_member) out.sharing_type = 'individual';
   if (has('validity_days')) {
     const days = positiveInt(src.validity_days);
     if (days === undefined) return { error: 'validity_days must be a positive integer' };

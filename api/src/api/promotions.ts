@@ -20,6 +20,12 @@ import {
   describePromotionTargets,
   isPromotionTarget,
 } from '../domain/promotionTarget';
+import {
+  DEFAULT_PROMOTION_ENROLLMENT_STATUS,
+  parsePromotionEnrollmentStatusInput,
+  staffOnlyMandatoryConflictBody,
+} from '../domain/promotionEnrollment';
+import { conflictsFromPromotionChange } from './promotion-enrollment-guard';
 
 const MEMBERSHIP_FEE_ACTIONS: PromotionBenefitAction[] = ['no_benefit', 'waive', 'percentage_discount', 'fixed_discount', 'fixed_price'];
 
@@ -121,7 +127,7 @@ promotionsRouter.get('/', async (req, res, next) => {
       `SELECT p.id, p.gym_id, p.name, p.description, p.starts_at, p.ends_at,
               p.stackable, p.only_applicable_for_new_members,
               p.applies_to,
-              p.lifecycle_status, p.created_at, p.deleted_at,
+              p.lifecycle_status, p.enrollment_status, p.created_at, p.deleted_at,
               p.free_months, p.paid_months, p.bonus_months, p.pay_beforehand_months,
               p.created_by, p.modified_at, p.modified_by,
               p.image_url, p.image_thumbnail_url,
@@ -255,6 +261,9 @@ function validateBody(body: any) {
   if (body.applies_to != null && !isPromotionTarget(body.applies_to)) {
     return `applies_to must be one of: ${describePromotionTargets()}`;
   }
+  // #3620: absent keeps (or, on create, takes the default); anything else must be known.
+  const enrollment = parsePromotionEnrollmentStatusInput(body);
+  if (enrollment.error) return enrollment.error;
   return null;
 }
 
@@ -263,7 +272,8 @@ promotionsRouter.post('/', requireRole('admin'), async (req, res, next) => {
   const { gymId } = ctx;
   const actor = resolveRequestActor(ctx);
   const { name, description, starts_at, ends_at, stackable, only_applicable_for_new_members,
-          applies_to, lifecycle_status, free_months, paid_months, bonus_months, pay_beforehand_months } = req.body;
+          applies_to, lifecycle_status, enrollment_status, free_months, paid_months, bonus_months,
+          pay_beforehand_months } = req.body;
   if (!name?.trim() || !starts_at || !ends_at) {
     return res.status(400).json({ error: 'name, starts_at and ends_at are required' });
   }
@@ -274,9 +284,9 @@ promotionsRouter.post('/', requireRole('admin'), async (req, res, next) => {
     const row = await insertAndFetch(
       `INSERT INTO promotions
          (gym_id, name, description, starts_at, ends_at, stackable, only_applicable_for_new_members,
-          applies_to, lifecycle_status, created_by, free_months, paid_months, bonus_months,
+          applies_to, lifecycle_status, enrollment_status, created_by, free_months, paid_months, bonus_months,
           pay_beforehand_months)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         gymId, name.trim(), description ?? null,
         new Date(starts_at), new Date(ends_at),
@@ -289,6 +299,8 @@ promotionsRouter.post('/', requireRole('admin'), async (req, res, next) => {
         // Promotion was before the column existed, and the column's own DEFAULT.
         applies_to ?? DEFAULT_PROMOTION_TARGET,
         lifecycle_status ?? 'active',
+        // #3620: omitted means Public — what every Promotion was before the column existed.
+        enrollment_status ?? DEFAULT_PROMOTION_ENROLLMENT_STATUS,
         actor,
         free_months ?? null,
         paid_months ?? null,
@@ -309,7 +321,8 @@ promotionsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
   const actor = resolveRequestActor(ctx);
   const err = validateBody(req.body); if (err) return res.status(400).json({ error: err });
   const { name, description, starts_at, ends_at, stackable, only_applicable_for_new_members,
-          applies_to, lifecycle_status, free_months, paid_months, bonus_months, pay_beforehand_months } = req.body;
+          applies_to, lifecycle_status, enrollment_status, free_months, paid_months, bonus_months,
+          pay_beforehand_months } = req.body;
   try {
     const { rows: existingRows } = await db.query(
       "SELECT paid_months, pay_beforehand_months FROM promotions WHERE id = ? AND gym_id = ? AND lifecycle_status != 'deleted'",
@@ -321,6 +334,14 @@ promotionsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
       ? (pay_beforehand_months ?? 0) : (existingRows[0].pay_beforehand_months ?? 0);
     const pbErr = validatePayBeforehandMonths(effectivePaidMonths, effectivePayBeforehandMonths);
     if (pbErr) return res.status(400).json({ error: pbErr });
+
+    // #3620: switching to Public (or re-targeting to Products) must not bring a
+    // Mandatory Staff Only Product into a Public Product Promotion. Refused, never
+    // resolved by changing either status.
+    const conflicts = await conflictsFromPromotionChange(gymId, Number(req.params.id), {
+      applies_to: applies_to ?? null, enrollment_status: enrollment_status ?? null,
+    });
+    if (conflicts.length > 0) return res.status(409).json(staffOnlyMandatoryConflictBody(conflicts));
 
     const { rowCount } = await db.query(
       `UPDATE promotions SET
@@ -337,6 +358,7 @@ promotionsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
         -- stored (§4), so switching back shows what was there before.
         applies_to            = IF(?, ?, applies_to),
         lifecycle_status      = COALESCE(?, lifecycle_status),
+        enrollment_status     = COALESCE(?, enrollment_status),
         free_months           = IF(?, ?, free_months),
         paid_months           = IF(?, ?, paid_months),
         bonus_months          = IF(?, ?, bonus_months),
@@ -358,6 +380,7 @@ promotionsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
         // Item Promotion as a Membership Plan one.
         applies_to != null ? 1 : 0, applies_to ?? DEFAULT_PROMOTION_TARGET,
         lifecycle_status ?? null,
+        enrollment_status ?? null,
         'free_months' in req.body ? 1 : 0, free_months ?? null,
         'paid_months' in req.body ? 1 : 0, paid_months ?? null,
         'bonus_months' in req.body ? 1 : 0, bonus_months ?? null,
@@ -491,9 +514,9 @@ promotionsRouter.post('/:id/duplicate', requireRole('admin'), async (req, res, n
       const { insertId } = await tx.query(
         `INSERT INTO promotions
            (gym_id, name, description, starts_at, ends_at, stackable, only_applicable_for_new_members,
-            applies_to, lifecycle_status, created_by, free_months, paid_months, bonus_months,
-            pay_beforehand_months)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            applies_to, lifecycle_status, enrollment_status, created_by, free_months, paid_months,
+            bonus_months, pay_beforehand_months)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           gymId, copyName, src.description, src.starts_at, src.ends_at,
           src.stackable, src.only_applicable_for_new_members,
@@ -501,7 +524,7 @@ promotionsRouter.post('/:id/duplicate', requireRole('admin'), async (req, res, n
           // comes along with the Membership Fee Benefit and the Suitable
           // Membership Plans rows below it.
           src.applies_to,
-          src.lifecycle_status, actor,
+          src.lifecycle_status, src.enrollment_status, actor,
           src.free_months, src.paid_months, src.bonus_months, src.pay_beforehand_months,
         ],
       );

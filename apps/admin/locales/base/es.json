@@ -1153,6 +1153,7 @@
     "mandatory_col_expiry": "Fecha de caducidad",
     "mandatory_col_status": "Estado",
     "mandatory_status_active": "Activo",
+    "mandatory_status_cancels_on_end_date": "Se cancela en la fecha de fin",
     "mandatory_status_expired": "Caducado",
     "mandatory_status_missing": "Pendiente",
     "mandatory_view_purchase": "Ver compra",
@@ -2409,12 +2410,16 @@
     "assign_beneficiaries_hint": "Elige a quién cubre el plan entre la familia del miembro. El titular de la familia paga y no tiene por qué ser beneficiario.",
     "assign_family_loading": "Cargando familia…",
     "assign_not_enough_family": "La familia no tiene suficientes miembros para asignar este plan: requiere {count}.",
-    "one_per_member_quantity": "1 por miembro",
+    "one_per_member_quantity": "1x Miembro",
     "assign_required_products_title": "Productos adicionales requeridos",
     "assign_required_products_message": "La promoción seleccionada requiere productos que este plan no incluye:",
     "assign_required_products_question": "Estos productos se añadirán al plan asignado y se les aplicará la promoción. Si lo rechazas, la promoción se quita de la selección y no se guarda nada.",
     "assign_required_products_confirm": "Añadir productos y aplicar",
-    "assign_required_products_decline": "No aplicar la promoción"
+    "assign_required_products_decline": "No aplicar la promoción",
+    "col_sharing_type": "Tipo de uso compartido",
+    "sharing_individual": "Individual",
+    "sharing_shared": "Familiar",
+    "sharing_none": "—"
   },
   "prices": {
     "title": "Precios",
@@ -2670,7 +2675,8 @@
     "tax_included_suffix": "IVA incluido",
     "item_duration_hint": "La duración es el número de periodos de facturación del propio Producto a los que se aplica la promoción. Cuando termina, el Producto continúa a su precio habitual.",
     "simulation_initial_payment": "Pago inicial",
-    "image_open": "Ver la imagen de {name}"
+    "image_open": "Ver la imagen de {name}",
+    "label_enrollment_status": "Estado de inscripción"
   },
   "audit": {
     "title": "Registro de auditoría",
@@ -5521,6 +5527,7 @@
     "sharing_individual": "Individual",
     "sharing_shared": "Familiar",
     "sharing_family_required": "Un producto vinculado a un servicio profesional siempre es Familiar.",
+    "sharing_individual_required": "Un producto Uno por miembro siempre es Individual.",
     "help_mandatory": "Si está activado, este producto se añade a todos los planes de membresía y no se puede quitar de ellos. Los miembros que no lo han pagado aparecen en Inicio.",
     "help_one_time_purchase": "Si está activado, un miembro solo puede comprar este producto una vez. Úsalo para artículos únicos, como una cuota de inscripción o el acceso a una app de fitness premium.",
     "help_one_per_member": "Si está activado, un miembro solo puede tener una asignación activa de este producto a la vez, ya sea comprado, añadido como elemento recurrente o incluido en su plan de membresía. Puede volver a obtenerlo cuando termine, por ejemplo un seguro anual."
@@ -5666,6 +5673,8 @@
     "access_online": "Acceso On-line",
     "col_final_price": "Precio final",
     "benefit_total_price": "Total {amount}",
+    "benefit_unit_breakdown": "{quantity} × {amount}",
+    "benefit_unit_price": "Precio unitario {amount}",
     "item_action_no_benefit": "Sin beneficio",
     "item_action_waive": "Gratuito",
     "item_action_percentage_discount": "% Descuento",
@@ -6986,5 +6995,11 @@
     "message": "El sistema está en mantenimiento. Vuelve a intentarlo después del {until}.",
     "message_no_end": "El sistema está en mantenimiento. Vuelve a intentarlo más tarde.",
     "sign_out": "Cerrar sesión"
+  },
+  "promotion_enrollment": {
+    "conflict_title": "Cambio no permitido",
+    "conflict_message": "Un Producto Obligatorio de Solo Personal no puede incluirse en una Promoción Pública, porque los miembros no pueden inscribirse en ese Producto. No se ha guardado nada: haz el Producto Público, márcalo como Opcional en la Promoción o haz la Promoción Solo Personal.",
+    "conflict_item": "{product} — {promotion}",
+    "back": "Volver"
   }
 }

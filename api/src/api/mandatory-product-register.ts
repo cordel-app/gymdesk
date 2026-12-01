@@ -9,7 +9,7 @@ import { db } from '../infra/db';
 import { familyWalletOf, inList } from './family-wallet';
 import { purchaseSnapshotsSql, purchaseSnapshotParams } from './purchase-snapshots';
 import { PLAN_LINE_TABLE } from './plan-snapshot-lines';
-import { entitledAssignmentSql } from '../domain/assignmentStatus';
+import { entitledAssignmentSql, isCancelledAssignmentStatus } from '../domain/assignmentStatus';
 import { isCurrentAssignmentSnapshotSql } from '../domain/planAssignments';
 import { unpaidMandatoryStatus } from '../domain/homeDashboard';
 import { deriveBillingEventStatus } from '../domain/billingEventStatus';
@@ -206,6 +206,9 @@ async function loadPurchaseSources(gymId: string, productIds: number[], memberId
       last_renewal: purchased,
       expiry: validUntil,
       latest_event: eventId == null ? null : { id: eventId, date: eventDates.get(eventId) ?? purchased ?? '' },
+      // #3695: a cancelled purchase gives the Product through its paid validity, else to the
+      // day it was cancelled (#1693); an uncancelled one's validity is its ordinary expiry.
+      ends_on: r.cancelled_on == null ? null : (validUntil ?? dateOnly(r.cancelled_on)),
     });
   }
 }
@@ -224,7 +227,9 @@ async function loadRecurringLineSources(gymId: string, productIds: number[], mem
             COALESCE(s.assigned_member_id, ps.owner_member_id) AS holder_id,
             MIN(s.starts_at) AS started_on, MIN(s.purchase_id) AS purchase_id,
             MAX(ps.status = 'active' AND (s.starts_at IS NULL OR s.starts_at <= ?)
-                AND (s.ends_at IS NULL OR s.ends_at >= ?)) AS current_flag
+                AND (s.ends_at IS NULL OR s.ends_at >= ?)) AS current_flag,
+            SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(DATE_FORMAT(s.ends_at, '%Y-%m-%d'), '')
+              ORDER BY ps.id DESC SEPARATOR ','), ',', 1) AS latest_ends_on
        FROM product_periodical_snapshots s
        JOIN product_set_periodical_snapshots lnk ON lnk.product_periodical_snapshot_id = s.id
        JOIN product_sets ps ON ps.id = lnk.product_set_id AND ps.gym_id = s.gym_id
@@ -263,6 +268,9 @@ async function loadRecurringLineSources(gymId: string, productIds: number[], mem
       last_renewal: folded.lastRenewal,
       expiry: folded.expiry,
       latest_event: folded.latest,
+      // #3695: the end date of the line's latest committed version (a line ended at its
+      // paid-through day reads Cancels at End Date, #3358's `active_cancel_at_period_end`).
+      ends_on: l.latest_ends_on ? String(l.latest_ends_on) : null,
     });
   }
 }
@@ -287,7 +295,7 @@ async function loadPlanLineSources(gymId: string, productIds: number[], memberId
                          WHERE b.plan_snapshot_id = pa.id AND ${ben.sql}))`;
   const { rows: lines } = await db.query<any>(
     `SELECT DISTINCT pa.id AS snapshot_id, pa.anchor_plan_snapshot_id AS anchor_id, pa.member_id AS owner_id,
-            pa.starts_at, pa.purchase_id, l.product_id, l.assigned_member_id,
+            pa.starts_at, pa.ends_at, pa.status, pa.purchase_id, l.product_id, l.assigned_member_id,
             (${entitledAssignmentSql('pa')} AND pa.starts_at <= ?) AS current_flag
        FROM plan_snapshots pa
        JOIN (${PLAN_LINES_SQL}) l ON l.plan_snapshot_id = pa.id
@@ -346,6 +354,8 @@ async function loadPlanLineSources(gymId: string, productIds: number[], memberId
         last_renewal: folded.lastRenewal,
         expiry: folded.expiry,
         latest_event: folded.latest,
+        // #3695: a plan cancelling (or cancelled) at its End Date gives the Product to that day.
+        ends_on: isCancelledAssignmentStatus(l.status) || l.status === 'expired' ? dateOnly(l.ends_at) : null,
       });
     }
   }

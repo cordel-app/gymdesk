@@ -12,6 +12,8 @@ import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDate, type GymFormatSettings } from '@/lib/gymFormat';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { StaffOnlyMandatoryConflictDialog } from '@/components/StaffOnlyMandatoryConflictDialog';
+import { staffOnlyMandatoryConflictsOf, type StaffOnlyMandatoryConflict } from '@/lib/promotionEnrollment';
 import { ContextMenu, ContextMenuItem } from '@/components/ContextMenu';
 import { CrudModal } from '@/components/CrudModal';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
@@ -66,6 +68,8 @@ import {
   toProductPayload,
   effectiveSharingType,
   sharingTypeLockedToFamily,
+  sharingTypeLockedToIndividual,
+  onePerMemberChange,
 } from './productProfile';
 import { BILLING_FREQUENCY_NAMESPACE, billingFrequencyLabel } from '@/lib/billingFrequency';
 import {
@@ -239,6 +243,8 @@ export default function ProductsPage() {
   const globeRowStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 4 };
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  // #3620: a refused enrollment change (the Product is a Mandatory line of a Public Promotion).
+  const [enrollmentConflicts, setEnrollmentConflicts] = useState<StaffOnlyMandatoryConflict[] | null>(null);
 
   const [inlineNew, setInlineNew] = useState<InlineNew | null>(null);
 
@@ -461,7 +467,9 @@ export default function ProductsPage() {
       setEditForm(null);
       load();
     } catch (err: any) {
-      setEditError(err.message ?? t('error_generic'));
+      const conflicts = staffOnlyMandatoryConflictsOf(err);
+      if (conflicts) setEnrollmentConflicts(conflicts);
+      else setEditError(err.message ?? t('error_generic'));
     } finally {
       setEditSaving(false);
     }
@@ -680,7 +688,7 @@ export default function ProductsPage() {
             <ProductFlagRow label={t('one_per_member')} help={t('help_one_per_member')}>
               <YesNoToggle
                 checked={form.one_per_member}
-                onChange={(v) => setForm({ one_per_member: v })}
+                onChange={(v) => setForm(onePerMemberChange(v))}
                 yesLabel={t('yes')}
                 noLabel={t('no')}
                 ariaLabel={t('one_per_member')}
@@ -691,7 +699,7 @@ export default function ProductsPage() {
               <select
                 style={formControlStyle}
                 value={effectiveSharingType(form)}
-                disabled={sharingTypeLockedToFamily(form)}
+                disabled={sharingTypeLockedToFamily(form) || sharingTypeLockedToIndividual(form)}
                 onChange={(e) => setForm({ sharing_type: e.target.value as 'individual' | 'shared' })}
               >
                 <option value="individual">{t('sharing_individual')}</option>
@@ -699,6 +707,9 @@ export default function ProductsPage() {
               </select>
               {sharingTypeLockedToFamily(form) && (
                 <div style={formHelpTextStyle}>{t('sharing_family_required')}</div>
+              )}
+              {!sharingTypeLockedToFamily(form) && sharingTypeLockedToIndividual(form) && (
+                <div style={formHelpTextStyle}>{t('sharing_individual_required')}</div>
               )}
             </div>
           </div>
@@ -1226,6 +1237,8 @@ export default function ProductsPage() {
         noImageLabel={t('image_none')}
         noDescriptionLabel={t('no_description')}
       />
+
+      <StaffOnlyMandatoryConflictDialog conflicts={enrollmentConflicts} onClose={() => setEnrollmentConflicts(null)} />
 
       <ConfirmDialog
         open={deleting !== null}

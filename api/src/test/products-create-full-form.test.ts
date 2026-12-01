@@ -87,7 +87,8 @@ describe('POST /products with the full product form (#2948)', () => {
       mandatory: 1,
       one_time_purchase: 1,
       one_per_member: 1,
-      sharing_type: 'shared',
+      // #3689: One per Member forces Individual, whatever was sent.
+      sharing_type: 'individual',
       is_system: 0,
     });
     expect(Number(rows[0].amount)).toBe(12.5);
