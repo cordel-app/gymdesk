@@ -148,8 +148,9 @@ describe('POST /me/product-sets/:id/plans', () => {
     const after = await benefitsOf();
     expect(after.find((b) => b.product_id === insurance))
       .toMatchObject({ mandatory: true, assigned_member_id: m.id, member_name: 'M' });
+    // #3750: an Individual Product is held per covered member from the Draft on.
     expect(after.find((b) => b.product_id === towel))
-      .toMatchObject({ assigned_member_id: null, member_name: null });
+      .toMatchObject({ assigned_member_id: m.id, member_name: 'M' });
   });
 
   it("reports each plan line's final price: frozen unit price x quantity after its treatment and Direct Discount (#2892)", async () => {
