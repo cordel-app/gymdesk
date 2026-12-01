@@ -170,6 +170,104 @@ describe('GET /members/:id/mandatory-products (#3681)', () => {
     expect(b.status).toBe('expired');
   });
 
+  // #3695 — the register follows the lifecycle of the coverage behind each row.
+  describe('lifecycle sync (#3695)', () => {
+    const dayOffset = async (days: number) => (await db.query<any>(
+      "SELECT DATE_FORMAT(DATE_ADD(UTC_DATE(), INTERVAL ? DAY), '%Y-%m-%d') AS d", [days])).rows[0].d as string;
+    const setPlanLifecycle = (setId: number, status: string, endsInDays: number) => db.query(
+      `UPDATE plan_snapshots SET status = ?, ends_at = DATE_ADD(UTC_DATE(), INTERVAL ? DAY)
+        WHERE id IN (SELECT plan_snapshot_id FROM product_set_plan_snapshots WHERE product_set_id = ?)`,
+      [status, endsInDays, setId]);
+
+    it('a plan cancelling at its End Date reads Cancels at End Date with that end as the expiry', async () => {
+      const holder = await member('Ines Cancelling');
+      const sibling = await member('Joan Sibling');
+      await createTestFamily(gym, holder, [sibling]);
+      const { setId } = await holdPlan(holder);
+      await event(setId, holder, insuranceId, { dueInDays: -3, tx: 'completed' });
+      const { setId: siblingSet } = await holdPlan(sibling);
+      await event(siblingSet, sibling, insuranceId, { dueInDays: -3, tx: 'completed' });
+      expect(cell((await get(gym, holder)).body.items, insuranceId, holder).status).toBe('active');
+
+      await setPlanLifecycle(setId, 'active_cancel_at_period_end', 10);
+      const items = (await get(gym, holder)).body.items;
+      const row = cell(items, insuranceId, holder);
+      expect(row.status).toBe('cancels_on_end_date');
+      expect(row.expiry).toBe(await dayOffset(10));
+      // The sibling's own plan is untouched.
+      const sib = cell(items, insuranceId, sibling);
+      expect(sib.status).toBe('active');
+      expect(sib.expiry).toBeNull();
+
+      // Once the end date has passed the row is Expired at that date.
+      await setPlanLifecycle(setId, 'cancelled', -2);
+      const ended = cell((await get(gym, holder)).body.items, insuranceId, holder);
+      expect(ended.status).toBe('expired');
+      expect(ended.expiry).toBe(await dayOffset(-2));
+    });
+
+    it('another coverage source keeps the Product Active when one plan cancels', async () => {
+      const holder = await member('Kai Two Sources');
+      const { setId } = await holdPlan(holder);
+      await setPlanLifecycle(setId, 'active_cancel_at_period_end', 5);
+      await legacyProductInsert(`INSERT INTO member_products_oneoff_snapshot
+         (gym_id, member_id, product_id, status, product_name, product_type, billing_frequency,
+          units, amount, currency, purchased_at, valid_until, created_by)
+       VALUES (?, ?, ?, 'active', 'Insurance', 'other', 'once', NULL, '10.00', 'EUR',
+               DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 DAY), NULL, 'Test')`, [gym, holder, insuranceId]);
+      const row = cell((await get(gym, holder)).body.items, insuranceId, holder);
+      expect(row.status).toBe('active');
+      expect(row.expiry).toBeNull();
+      expect(row.sources.sort()).toEqual(['plan_line', 'purchase']);
+    });
+
+    it('a cancelled one-time purchase reads Cancels at End Date until its validity ends', async () => {
+      const buyer = await member('Lia Cancelled');
+      await legacyProductInsert(`INSERT INTO member_products_oneoff_snapshot
+         (gym_id, member_id, product_id, status, product_name, product_type, billing_frequency,
+          units, amount, currency, purchased_at, valid_until, cancelled_on, created_by)
+       VALUES (?, ?, ?, 'active', 'Licence', 'other', 'year', NULL, '20.00', 'EUR',
+               DATE_SUB(UTC_TIMESTAMP(), INTERVAL 10 DAY), DATE_ADD(UTC_DATE(), INTERVAL 30 DAY), UTC_DATE(), 'Test')`,
+      [gym, buyer, licenceId]);
+      const row = cell((await get(gym, buyer)).body.items, licenceId, buyer);
+      expect(row.status).toBe('cancels_on_end_date');
+      expect(row.expiry).toBe(await dayOffset(30));
+    });
+
+    it('a recurring Product line with an end date reads Cancels at End Date; a new line restores Active', async () => {
+      const owner = await member('Mia Recurring');
+      const { setId } = await holdPlan(owner);
+      await legacyProductInsert(`INSERT INTO member_products_recurrent_snapshot
+         (gym_id, product_set_id, product_id, quantity, starts_at, ends_at, item_name, item_type, item_billing_frequency, unit_price, currency)
+       VALUES (?, ?, ?, 1, DATE_SUB(UTC_DATE(), INTERVAL 20 DAY), DATE_ADD(UTC_DATE(), INTERVAL 8 DAY),
+               'Licence', 'service', 'year', 20.00, 'EUR')`, [gym, setId, licenceId]);
+      const row = cell((await get(gym, owner)).body.items, licenceId, owner);
+      expect(row.status).toBe('cancels_on_end_date');
+      expect(row.expiry).toBe(await dayOffset(8));
+      expect(row.sources).toEqual(['recurring_line']);
+
+      // New coverage added: an open-ended line of the same Product.
+      await legacyProductInsert(`INSERT INTO member_products_recurrent_snapshot
+         (gym_id, product_set_id, product_id, quantity, starts_at, item_name, item_type, item_billing_frequency, unit_price, currency)
+       VALUES (?, ?, ?, 1, DATE_SUB(UTC_DATE(), INTERVAL 1 DAY), 'Licence', 'service', 'year', 20.00, 'EUR')`,
+      [gym, setId, licenceId]);
+      const again = cell((await get(gym, owner)).body.items, licenceId, owner);
+      expect(again.status).toBe('active');
+      expect(again.expiry).toBeNull();
+    });
+
+    it('creates no purchase, renewal, billing event or payment', async () => {
+      const count = async () => (await db.query<any>(
+        `SELECT (SELECT COUNT(*) FROM billing_events WHERE gym_id = ?) AS e,
+                (SELECT COUNT(*) FROM payment_requests WHERE gym_id = ?) AS p,
+                (SELECT COUNT(*) FROM product_oneoff_snapshots WHERE gym_id = ?) AS o`, [gym, gym, gym])).rows[0];
+      const before = await count();
+      const m = await member('Nil Reader');
+      await get(gym, m);
+      expect(await count()).toEqual(before);
+    });
+  });
+
   it('is tenant-scoped and authenticated', async () => {
     const m = await member('Hugo Tenant');
     expect((await get(gymB, m)).status).toBe(404);
