@@ -55,7 +55,7 @@ export interface ProductBenefitRow {
   /**
    * #3629: `products.one_per_member`, joined server-side for a Membership Plan
    * section. Such a line holds one unit per member: its quantity reads as
-   * "1 per member" and is not editable (the API normalises it to 1).
+   * "1x Member" and is not editable (the API normalises it to 1).
    */
   product_one_per_member?: boolean | number;
   /**

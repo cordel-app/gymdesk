@@ -533,7 +533,7 @@ export function ProductBenefitEditor({
   lockedProductIds?: ReadonlySet<number>;
   /**
    * #3629: Membership Plan sections only. A line whose Product is One per Member
-   * shows its quantity as the read-only "1 per member" (`one_per_member_quantity`
+   * shows its quantity as the read-only "1x Member" (`one_per_member_quantity`
    * in the caller's namespace) instead of an input; the API normalises it to 1.
    */
   showOnePerMember?: boolean;

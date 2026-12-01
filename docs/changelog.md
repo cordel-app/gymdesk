@@ -4,6 +4,10 @@ One entry per ticket, written by the ticket's own PR at merge time and never edi
 
 What the product does today and what is still open is `docs/roadmap.md`; this file is the record of how it got there. A ticket's entry goes under the month its issue was closed in, as a `- **Done**: #N (…)` bullet; a ticket shipped in stages keeps one bullet per stage.
 
+## December 2026
+
+- **Done**: #3690 (**a Membership Plan's One per Member quantity reads *1x Member***: the read-only quantity the Plans editor and the Plan card show for a One per Member Product in the Session, One-off and Period Benefit sections (`one_per_member_quantity`, `ProductBenefits.tsx`) reads *1x Member* / *1x Miembro* / *1x Membre* instead of *1 per member*. Copy only: no quantity, allocation, billing or snapshot behaviour moves.)
+
 ## November 2026
 
 - **Done**: #3687 (**a Session Benefit renewing every 4 weeks follows the gym's 4-week grid**: in a monthly plan a 4-weekly allowance was summarised onto the monthly billing dates, one renewal in most months and two in some, so the simulation and the persisted events showed irregular amounts. `buildGridSessionAllowanceStream()` (`domain/billingSimulation.ts`) now bills such a line on the 28-day grid (`FOUR_WEEK_GRID_EPOCH`) whatever the plan's cadence: the start date carries a prorated first allowance — the share of the 28 days to the next grid date, rounded **up** to a whole session (`initialSessionAllowance()`, `domain/sessionBenefitFrequency.ts`) — priced at the line's price and treatment, then the line's quantity on every grid date. The renewal run renews on the grid dates after the start (`sessionRenewalAnchor()` in `dueRenewals()`) and the wallet's `plan_session` grant takes the same prorated first allowance (`initialSessionAllowanceSql()`), so billed, renewed and held sessions agree. Applies to assignments starting on or after `SESSION_GRID_ALIGNMENT_FROM` (2026-12-01); every other Frequency and every earlier contract is unchanged. No migration. Gates: `api/src/test/session-four-week-grid.unit.test.ts`, `session-four-week-grid.test.ts`.)
