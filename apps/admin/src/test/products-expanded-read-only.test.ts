@@ -384,7 +384,7 @@ describe('nothing about the item itself changed (#974 §6)', () => {
     expect(pageSrc).toContain('body: JSON.stringify(toProductPayload(editForm, SESSION_TYPE))');
     for (const line of [
       "name: form.name.trim() || undefined,",
-      "mandatory: form.mandatory,",
+      "mandatory: form.mandatory && !form.online_product,",
       "professional_service_ids:",
     ]) {
       expect(profileSrc, line).toContain(line);
