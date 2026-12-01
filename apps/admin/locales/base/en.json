@@ -1592,7 +1592,8 @@
     "replace_plan_add": "Add alongside",
     "replace_plan_replace": "Replace",
     "replace_plan_confirm": "Continue",
-    "replace_plan_cancel": "Cancel"
+    "replace_plan_cancel": "Cancel",
+    "feature_disabled": "This section is not available."
   },
   "system_gyms": {
     "title": "Gyms",

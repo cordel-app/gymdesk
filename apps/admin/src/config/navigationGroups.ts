@@ -15,6 +15,24 @@ export interface NavItem {
    * item and its group read as active there without a second sidebar entry.
    */
   alsoActiveFor?: string[];
+  /**
+   * #3731: the tabs this item's page shows, in strip order. Each tab carries
+   * its own child feature flag (a key under the item's section), so the Feature
+   * Flags page lists it, the strip hides it and its route refuses to render it
+   * when the flag (or an ancestor) is off. Declared here, beside the item, so a
+   * tab cannot exist without a flag (`nav-tab-flags.test.ts`).
+   */
+  tabs?: NavTab[];
+}
+
+/** #3731: one tab of a navigation item's page — its own route and its own flag. */
+export interface NavTab {
+  id: string;
+  href: string;
+  labelKey: string;
+  featureKey: string;
+  /** A tab whose page needs another module than its section's (Activities: ORGANIZATION). */
+  module?: AppModule;
 }
 
 export interface NavGroup {
@@ -128,6 +146,12 @@ export const navigationGroups: NavGroup[] = [
         featureKey: 'calendar.calendar',
         // #1749: Activities is a tab of the Calendar page, not a sidebar entry.
         alsoActiveFor: ['/{{locale}}/activity-types', '/{{locale}}/calendar/operating-hours'],
+        // #3731: each tab is a child flag of the Calendar section.
+        tabs: [
+          { id: 'calendar', href: '/{{locale}}/calendar', labelKey: 'nav.calendar', featureKey: 'calendar.calendar' },
+          { id: 'activities', href: '/{{locale}}/activity-types', labelKey: 'nav.activity_types', featureKey: 'calendar.activities', module: 'ORGANIZATION' },
+          { id: 'operating_hours', href: '/{{locale}}/calendar/operating-hours', labelKey: 'nav.operating_hours', featureKey: 'calendar.operating_hours' },
+        ],
       },
     ],
   },
@@ -492,11 +516,43 @@ export function filterNavGroups(
     })
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) => {
-        if (item.requiredRole === 'superadmin') return isSuperadmin;
-        if (!isSuperadmin && item.featureKey && flags[item.featureKey] === false) return false;
-        return true;
-      }),
+      items: group.items
+        .filter((item) => {
+          if (item.requiredRole === 'superadmin') return isSuperadmin;
+          // #3731: an item with tabs is decided by its tabs, so turning the
+          // first tab off keeps the others reachable.
+          if (item.tabs) return visibleNavTabs(item.tabs, userRole, flags).length > 0;
+          if (!isSuperadmin && item.featureKey && flags[item.featureKey] === false) return false;
+          return true;
+        })
+        .map((item) => {
+          if (!item.tabs) return item;
+          const first = visibleNavTabs(item.tabs, userRole, flags)[0];
+          return first.href === item.href ? item : { ...item, href: first.href };
+        }),
     }))
     .filter((group) => group.items.length > 0);
+}
+
+/**
+ * #3731 — the tabs of an item's page this user may see, in strip order: a
+ * tab is hidden when its flag is off (`=== false`, the sidebar's own reading,
+ * a key with no row being enabled) or its module is not readable. A
+ * superadmin sees every tab, as they see every sidebar entry.
+ */
+export function visibleNavTabs(
+  tabs: NavTab[],
+  userRole: AppRole | 'superadmin',
+  flags: Record<string, boolean> = {},
+): NavTab[] {
+  if (userRole === 'superadmin') return tabs;
+  return tabs.filter((tab) => {
+    if (tab.module && !canAccessModule(userRole as AppRole, tab.module)) return false;
+    return flags[tab.featureKey] !== false;
+  });
+}
+
+/** #3731 — every tab declared by the navigation, each with the item it belongs to. */
+export function allNavTabs(groups: NavGroup[] = navigationGroups): NavTab[] {
+  return groups.flatMap((group) => group.items.flatMap((item) => item.tabs ?? []));
 }
