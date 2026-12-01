@@ -198,6 +198,7 @@ export function computePromotionBillingEventSimulation(
     // no `↻ Repeats indefinitely` to claim. The section renders exactly as it
     // did before that ticket, which is why no `iterationOf` is passed either.
     cycle: null,
+    contract_end: null,
     // Mandatory is a Membership Plan's question (#893): a Promotion grants what
     // it grants, so no line here is flagged.
     ...groupBillingEventsByDate(simulation, new Map()),

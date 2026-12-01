@@ -19,6 +19,7 @@ import { loadServicesForSimulation } from './user-membership-services';
 import { GYM_ASSIGNMENT_ROWS_SQL } from '../domain/planAssignments';
 import {
   ASSIGNMENT_AUTO_RENEW,
+  ASSIGNMENT_ENDS_AFTER_CYCLE,
   ASSIGNMENT_CADENCE,
   loadPlanBenefitsForSimulation,
   loadLivePromotionGrants,
@@ -118,6 +119,8 @@ interface AssignmentRow {
    * all-or-nothing snapshot rule below.
    */
   duration_repeats: number | boolean | null;
+  /** #3726 — the snapshot's own `ends_after_cycle` (`ASSIGNMENT_ENDS_AFTER_CYCLE`). */
+  duration_ends_after_cycle?: number | boolean | null;
   /** #772 — the assignment's own Personal Membership Fee Benefit. */
   personal_fee_benefit_action: string | null;
   personal_fee_benefit_value: string | number | null;
@@ -147,10 +150,11 @@ function assignmentPlanDuration(row: AssignmentRow): PlanDuration {
   return Number(row.has_billing_snapshot) === 1
     ? toPlanDuration(
         row.free_periods, row.paid_periods, row.bonus_periods, row.pay_beforehand_periods, cadence, repeats,
+        row.duration_ends_after_cycle,
       )
     : toPlanDuration(
         row.plan_free_periods, row.plan_paid_periods, row.plan_bonus_periods, row.plan_pay_beforehand_periods,
-        cadence, repeats,
+        cadence, repeats, row.duration_ends_after_cycle,
       );
 }
 
@@ -195,6 +199,7 @@ export async function loadSimulationAssignments(
             ${ASSIGNMENT_CADENCE.interval()} AS recurring_billing_interval,
             ${ASSIGNMENT_CADENCE.unit()} AS recurring_billing_unit,
             ${ASSIGNMENT_AUTO_RENEW()} AS duration_repeats,
+  ${ASSIGNMENT_ENDS_AFTER_CYCLE()} AS duration_ends_after_cycle,
             ${membershipFeeUnitsSql('cfg')} AS membership_fee_units,
             ${feeMemberDiscountsSql('cfg')} AS fee_member_discounts,
             (${assignmentConfig('free_periods')} IS NOT NULL OR ${assignmentConfig('paid_periods')} IS NOT NULL OR ${assignmentConfig('pay_beforehand_periods')} IS NOT NULL

@@ -7,7 +7,7 @@ import {
 } from '../domain/billingSimulation';
 import { toPersonalFeeBenefit } from '../domain/personalFeeBenefit';
 import { PlanDurationStatus, toPlanDuration, toPlanDurationCadence } from '../domain/planDuration';
-import { ASSIGNMENT_AUTO_RENEW, ASSIGNMENT_CADENCE } from './assigned-plan-snapshot';
+import { ASSIGNMENT_AUTO_RENEW, ASSIGNMENT_ENDS_AFTER_CYCLE, ASSIGNMENT_CADENCE } from './assigned-plan-snapshot';
 import { ASSIGNMENT_CONFIG_JOIN, assignmentConfig } from './assignment-config';
 import { GYM_ASSIGNMENT_ROWS_SQL } from '../domain/planAssignments';
 import { PromotionTimelineStatus } from '../domain/promotionTimeline';
@@ -69,6 +69,7 @@ export const FEE_ASSIGNMENT_COLUMNS = `
   ${ASSIGNMENT_CADENCE.interval()} AS duration_cadence_interval,
   ${ASSIGNMENT_CADENCE.unit()} AS duration_cadence_unit,
   ${ASSIGNMENT_AUTO_RENEW()} AS duration_repeats,
+  ${ASSIGNMENT_ENDS_AFTER_CYCLE()} AS duration_ends_after_cycle,
   (${assignmentConfig('free_periods')} IS NOT NULL OR ${assignmentConfig('paid_periods')} IS NOT NULL OR ${assignmentConfig('pay_beforehand_periods')} IS NOT NULL
    OR ${assignmentConfig('bonus_periods')} IS NOT NULL OR cfg.recurring_billing_interval IS NOT NULL
    OR cfg.recurring_billing_unit IS NOT NULL OR ${assignmentConfig('membership_fee_price')} IS NOT NULL
@@ -142,6 +143,8 @@ export interface FeeAssignmentRow {
    * of `has_billing_snapshot` below — see `ASSIGNMENT_AUTO_RENEW`.
    */
   duration_repeats: number | boolean | null;
+  /** #3726 — the snapshot's own `ends_after_cycle` (`ASSIGNMENT_ENDS_AFTER_CYCLE`). */
+  duration_ends_after_cycle?: number | boolean | null;
   /** 1 when any of the seven snapshot columns is set; decides that fallback. */
   has_billing_snapshot: number;
 }
@@ -189,10 +192,11 @@ function durationForRow(row: FeeAssignmentRow) {
   return Number(row.has_billing_snapshot) === 1
     ? toPlanDuration(
         row.free_periods, row.paid_periods, row.bonus_periods, row.pay_beforehand_periods, cadence, repeats,
+        row.duration_ends_after_cycle,
       )
     : toPlanDuration(
         row.plan_free_periods, row.plan_paid_periods, row.plan_bonus_periods, row.plan_pay_beforehand_periods,
-        cadence, repeats,
+        cadence, repeats, row.duration_ends_after_cycle,
       );
 }
 

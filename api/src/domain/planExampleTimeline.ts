@@ -58,6 +58,7 @@ import {
   PlanDurationCadence,
   PlanDurationStatus,
   classifyPlanDurationPeriod,
+  planDurationContractEnd,
   planDurationWaivesFee,
   prepaidPeriodsDueOn,
   withDurationCadence,
@@ -161,6 +162,8 @@ export function computePlanExampleTimeline(input: PlanExampleTimelineInput): Pla
     // regular periods, because such a contract never reaches one. The decision
     // is the duration's (`repeats`), never re-derived here.
     cycle: timelineCycleFor(duration),
+    // #3726 — Auto Renew = No: one complete cycle, then nothing.
+    contractEnd: planDurationContractEnd(duration, anchor),
     reasonWhenNoCadence: NO_CADENCE_REASON,
     priceOn: (startsOn) => {
       const status = classifyPlanDurationPeriod(duration, anchor, startsOn);
