@@ -1207,6 +1207,8 @@
     "notice": "El teu mètode de pagament predeterminat és Automàtic, però encara no estàs registrat a la nostra passarel·la de pagament.",
     "body": "Per activar els pagaments automàtics, registra't a la passarel·la de pagament oficial. Fins aleshores, els pagaments automàtics no es podran processar.",
     "register_now": "Registra'm ara",
+    "register_error": "No s'ha pogut iniciar el registre. Torna-ho a provar.",
+    "registering": "Obrint…",
     "close": "Tanca"
   },
   "gym_maintenance": {

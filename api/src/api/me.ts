@@ -2987,10 +2987,9 @@ meRouter.post('/payment-method/replace-requests', requireRole('member'), memberC
       'SELECT email FROM members WHERE id = ? AND gym_id = ?',
       [memberId, gymId],
     );
+    // Register now (Oscar, 2026-12-01): a member registers with the gateway
+    // whether or not they hold a plan — the request then names no assignment.
     const userMembershipId = await resolveCardUpdateMembership(gymId, memberId);
-    if (userMembershipId == null) {
-      return res.status(400).json({ error: 'No membership to store a card for' });
-    }
 
     const created = await createCardUpdateRequest({
       gymId,
