@@ -158,6 +158,7 @@ Copy each `.env.example` to `.env` and fill in values. Do not commit `.env` file
 | Variable | Description |
 |----------|-------------|
 | `CORDEL_FITNESS_DB_HOST` / `_USER` / `_PASSWORD` / `_NAME` | Runtime DB connection (local: `localhost:3306` / `root` / — / `fitness`) |
+| `CORDEL_FITNESS_DB_DEPLOY_USER` / `_DEPLOY_PASSWORD` | Migrations only (deploy): the DDL user; with `_HOST` and `_NAME` the image builds the migrations URL (`api/migrationDatabaseUrl.cjs`). Locally `DATABASE_URL` is used instead |
 | `DATABASE_URL` | MySQL connection string used by migrations (knex) |
 | `PORT` | API port (default: `3000`) |
 | `CORDEL_FITNESS_ADMIN_URL` / `CORDEL_FITNESS_MEMBERS_URL` | Public URLs of the admin and member apps |
