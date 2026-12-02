@@ -7,21 +7,30 @@ const decide = (o: Partial<Parameters<typeof decideEventLocation>[0]>) =>
 
 describe('decideEventLocation', () => {
   it('keeps what is stored when nothing is sent, and defaults to physical', () => {
-    expect(decide({})).toEqual({ locationType: 'physical', clearSpace: false });
-    expect(decide({ current: 'online' })).toEqual({ locationType: 'online', clearSpace: true });
+    expect(decide({})).toEqual({ locationType: 'physical', clearSpace: false, clearCenter: false });
+    expect(decide({ current: 'online' })).toEqual({ locationType: 'online', clearSpace: true, clearCenter: true });
   });
 
   it('takes the fallback (the Activity) on create when nothing is sent', () => {
-    expect(decide({ fallback: 'online' })).toEqual({ locationType: 'online', clearSpace: true });
-    expect(decide({ submitted: 'physical', fallback: 'online' })).toEqual({ locationType: 'physical', clearSpace: false });
+    expect(decide({ fallback: 'online' })).toEqual({ locationType: 'online', clearSpace: true, clearCenter: true });
+    expect(decide({ submitted: 'physical', fallback: 'online' })).toEqual({ locationType: 'physical', clearSpace: false, clearCenter: false });
   });
 
   it('refuses a Space beside Online and an unknown value', () => {
     expect(decide({ submitted: 'online', spaceSubmitted: true, spaceValue: 4 })).toHaveProperty('error');
     expect(decide({ current: 'online', spaceSubmitted: true, spaceValue: '4' })).toHaveProperty('error');
-    expect(decide({ submitted: 'online', spaceSubmitted: true, spaceValue: null })).toEqual({ locationType: 'online', clearSpace: true });
+    expect(decide({ submitted: 'online', spaceSubmitted: true, spaceValue: null })).toEqual({ locationType: 'online', clearSpace: true, clearCenter: true });
     expect(decide({ submitted: 'hybrid' })).toHaveProperty('error');
     expect(parseEventLocationTypeInput(null)).toHaveProperty('error');
+  });
+
+  it('stage 2: refuses a Center beside Online and clears it otherwise', () => {
+    expect(decide({ submitted: 'online', centerSubmitted: true, centerValue: 3 })).toHaveProperty('error');
+    expect(decide({ current: 'online', centerSubmitted: true, centerValue: '3' })).toHaveProperty('error');
+    expect(decide({ submitted: 'online', centerSubmitted: true, centerValue: '' }))
+      .toEqual({ locationType: 'online', clearSpace: true, clearCenter: true });
+    expect(decide({ submitted: 'physical', centerSubmitted: true, centerValue: 3 }))
+      .toEqual({ locationType: 'physical', clearSpace: false, clearCenter: false });
   });
 
   it('reads an unknown stored value as physical', () => {

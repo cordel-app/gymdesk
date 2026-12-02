@@ -12,7 +12,8 @@ import { EventPanelHeader, eventPanelSurfaceStyle } from './EventPanelChrome';
 import { CalendarEventHeader, CalendarEventInfoCard } from './CalendarEventDetails';
 import { customEventView } from './calendarEventView';
 import { EventLocationRadios } from '../../../components/EventLocationRadios';
-import { spaceForLocation, toEventLocationType } from '../../../lib/eventLocation';
+import { centerForLocation, spaceForLocation, toEventLocationType } from '../../../lib/eventLocation';
+import { useApiClient } from '@/lib/apiClient';
 
 interface ActivityType {
   id: number; name: string; color: string | null;
@@ -128,6 +129,30 @@ export function EventDetailsPanel({
     });
   }
 
+  // #3742 stage 2: the Trainers offered are those linked to the chosen Center
+  // (`GET /trainers?center_id=`, #3738's one fragment); with no Center (none
+  // chosen, or Online) every assignable trainer. A trainer already selected
+  // stays listed, so the select never reads as empty for a stored value.
+  const { apiFetch } = useApiClient();
+  const [centerTrainers, setCenterTrainers] = useState<typeof trainers | null>(null);
+  useEffect(() => {
+    const centerId = form.center_id;
+    setCenterTrainers(null);
+    if (!open || !centerId) return;
+    let live = true;
+    apiFetch<typeof trainers>(`/trainers?center_id=${encodeURIComponent(centerId)}`)
+      .then((list) => { if (live) setCenterTrainers(list); })
+      .catch(() => { if (live) setCenterTrainers(null); });
+    return () => { live = false; };
+  }, [open, form.center_id]);
+  const offeredTrainers = form.center_id && centerTrainers
+    ? [
+        ...centerTrainers,
+        ...trainers.filter((tr) => String(tr.gym_membership_id) === form.trainer_membership_id
+          && !centerTrainers.some((c) => c.gym_membership_id === tr.gym_membership_id)),
+      ]
+    : trainers;
+
   const selectedActivityType = form.activity_type_id
     ? activityTypes.find((at) => String(at.id) === form.activity_type_id) ?? null
     : null;
@@ -142,7 +167,7 @@ export function EventDetailsPanel({
     // #3742: the event is held where its Activity is, by default.
     const location = toEventLocationType(at.location_type);
     field('location_type', location);
-    if (location === 'online') field('space_id', '');
+    if (location === 'online') { field('space_id', ''); field('center_id', ''); }
     else if (at.default_space_id) field('space_id', String(at.default_space_id));
     if (at.default_trainer_membership_id) field('trainer_membership_id', String(at.default_trainer_membership_id));
     if (form.starts_at && at.duration_minutes) {
@@ -306,19 +331,25 @@ export function EventDetailsPanel({
           {t('event_all_day')}
         </label>
 
-        <FormLabel>{t('event_center')}</FormLabel>
-        <select value={form.center_id} onChange={(e) => onCenterChange(e.target.value)} style={selectStyle} disabled={!canWrite || busy}>
-          <option value="">—</option>
-          {centers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-
-        <div style={{ marginTop: 12 }}><FormLabel>{t('event_location')}</FormLabel></div>
+        {/* #3742 stage 2: Location, then the Center and Space it governs; an
+            Online event holds neither. */}
+        <FormLabel>{t('event_location')}</FormLabel>
         <EventLocationRadios
           name="custom-event-location"
           value={form.location_type}
           disabled={!canWrite || busy}
-          onChange={(loc) => setForm((f) => ({ ...f, location_type: loc, space_id: spaceForLocation(loc, f.space_id) }))}
+          onChange={(loc) => setForm((f) => ({
+            ...f, location_type: loc,
+            center_id: centerForLocation(loc, f.center_id),
+            space_id: spaceForLocation(loc, f.space_id),
+          }))}
         />
+
+        <div style={{ marginTop: 12 }}><FormLabel>{t('event_center')}</FormLabel></div>
+        <select value={form.center_id} onChange={(e) => onCenterChange(e.target.value)} style={selectStyle} disabled={!canWrite || busy || form.location_type === 'online'}>
+          <option value="">—</option>
+          {centers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
 
         <div style={{ marginTop: 12 }}><FormLabel>{t('event_space')}</FormLabel></div>
         <select value={form.space_id} onChange={(e) => field('space_id', e.target.value)} style={selectStyle} disabled={!canWrite || busy || form.location_type === 'online'}>
@@ -329,7 +360,7 @@ export function EventDetailsPanel({
         <div style={{ marginTop: 12 }}><FormLabel>{t('event_trainer')}</FormLabel></div>
         <select value={form.trainer_membership_id} onChange={(e) => field('trainer_membership_id', e.target.value)} style={selectStyle} disabled={!canWrite || busy}>
           <option value="">—</option>
-          {trainers.map((tr) => <option key={tr.gym_membership_id} value={tr.gym_membership_id}>{tr.name}</option>)}
+          {offeredTrainers.map((tr) => <option key={tr.gym_membership_id} value={tr.gym_membership_id}>{tr.name}</option>)}
         </select>
 
         {/* #2559: the event type replaces the standalone Professional service field. */}

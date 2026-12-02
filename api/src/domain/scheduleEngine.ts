@@ -474,7 +474,8 @@ export async function materializeScheduleRule(
 
     return segments.map((seg) => ({
       gym_id: rule.gym_id,
-      center_id: rule.default_center_id ?? null,
+      // #3742 stage 2: an Online occurrence belongs to no Center.
+      center_id: toEventLocationType(rule.location_type) === 'online' ? null : (rule.default_center_id ?? null),
       title: rule.activity_type_name,
       activity_type_id: rule.activity_type_id,
       // #3742: an occurrence is held where its Activity is, and an Online
