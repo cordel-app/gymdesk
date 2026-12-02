@@ -27,7 +27,7 @@ import { eventPanelSurfaceStyle } from './EventPanelChrome';
 import { CalendarEventHeader, CalendarEventInfoCard, DetailRow } from './CalendarEventDetails';
 import { sessionEventView } from './calendarEventView';
 import { EventLocationRadios } from '../../../components/EventLocationRadios';
-import { spaceForLocation, toEventLocationType, type EventLocationType } from '../../../lib/eventLocation';
+import { centerForLocation, spaceForLocation, toEventLocationType, type EventLocationType } from '../../../lib/eventLocation';
 
 interface ClassSession {
   id: number;
@@ -44,6 +44,7 @@ interface ClassSession {
   /** #3742: physical (default) or online. */
   location_type?: string | null;
   center_id: number | null;
+  center_name?: string | null;
   /**
    * #647: the occurrence's single Professional Service, inherited from the
    * Activity Type. Read-only here — #980's `Q1 multi` makes it a multi-valued
@@ -108,6 +109,7 @@ interface Booking {
 
 interface Space { id: number; name: string; status?: string; center_id?: number | null }
 interface Trainer { gym_membership_id: number; name: string }
+interface CenterOption { id: number; name: string }
 interface ProfessionalServiceOption { id: number; name: string; status: 'active' | 'inactive'; max_capacity?: number | null; min_participants?: number | null; display_name?: string | null }
 
 interface Props {
@@ -125,6 +127,8 @@ interface Props {
    */
   spaces: Space[];
   trainers: Trainer[];
+  /** #3742 stage 2: the gym's Centers (the page's own `/centers` read), for the occurrence's Center. */
+  centers?: CenterOption[];
   /** #980 stage 3: the gym's Professional Services, the page's own `/professional-services` read. */
   professionalServices: ProfessionalServiceOption[];
 }
@@ -208,7 +212,7 @@ function fmtBookedOn(iso: string, s: GymFormatSettings) {
 }
 
 export function ClassSessionDetailPanel({
-  sessionId, onClose, onMutated, canWrite, spaces, trainers, professionalServices, startInEdit,
+  sessionId, onClose, onMutated, canWrite, spaces, trainers, professionalServices, startInEdit, centers = [],
 }: Props) {
   const t = useTranslations('calendar');
   const tAt = useTranslations('activity_types');
@@ -283,6 +287,19 @@ export function ClassSessionDetailPanel({
   const [draftTrainerId, setDraftTrainerId] = useState('');
   const [draftSpaceId, setDraftSpaceId] = useState('');
   const [draftLocation, setDraftLocation] = useState<EventLocationType>('physical');
+  const [draftCenterId, setDraftCenterId] = useState('');
+  // #3742 stage 2: the Trainers linked to the draft's Center (#3738's
+  // `GET /trainers?center_id=`); null = no Center chosen, or not loaded.
+  const [centerTrainers, setCenterTrainers] = useState<Trainer[] | null>(null);
+  useEffect(() => {
+    setCenterTrainers(null);
+    if (!editingDetails || !draftCenterId) return;
+    let live = true;
+    apiFetch<Trainer[]>(`/trainers?center_id=${encodeURIComponent(draftCenterId)}`)
+      .then((list) => { if (live) setCenterTrainers(list); })
+      .catch(() => { if (live) setCenterTrainers(null); });
+    return () => { live = false; };
+  }, [editingDetails, draftCenterId]);
   const [draftWaitlistMode, setDraftWaitlistMode] = useState<WaitlistMode>('disabled');
   const [draftEligibleIds, setDraftEligibleIds] = useState<Set<number>>(new Set());
   const [savingDetails, setSavingDetails] = useState(false);
@@ -514,6 +531,7 @@ export function ClassSessionDetailPanel({
     setDraftTrainerId(session.trainer_membership_id ? String(session.trainer_membership_id) : '');
     setDraftSpaceId(session.space_id ? String(session.space_id) : '');
     setDraftLocation(toEventLocationType(session.location_type));
+    setDraftCenterId(session.center_id ? String(session.center_id) : '');
     // Seeded from the *effective* mode, which is what the read-only card above
     // showed: an occurrence with no setting of its own is subject to its
     // Activity Type's, so that is the value staff are editing away from.
@@ -557,8 +575,13 @@ export function ClassSessionDetailPanel({
     const body: Record<string, unknown> = {};
     const nextTrainer = draftTrainerId ? Number(draftTrainerId) : null;
     const nextSpace   = spaceForLocation(draftLocation, draftSpaceId) ? Number(draftSpaceId) : null;
-    // #3742: Online clears the Space; the API refuses one beside it.
+    // #3742: Online clears the Space and (stage 2) the Center; the API refuses
+    // either beside it. A physical occurrence sends a changed Center.
     if (draftLocation !== toEventLocationType(current.location_type)) body.location_type = draftLocation;
+    const nextCenter = centerForLocation(draftLocation, draftCenterId) ? Number(draftCenterId) : null;
+    if (draftLocation !== 'online' && nextCenter !== null && nextCenter !== (current.center_id ?? null)) {
+      body.center_id = nextCenter;
+    }
     if (nextTrainer !== (current.trainer_membership_id ?? null)) body.trainer_membership_id = nextTrainer;
     if (nextSpace   !== (current.space_id ?? null))              body.space_id              = nextSpace;
     if (draftWaitlistMode !== current.effective_waitlist_mode)   body.waitlist_mode         = draftWaitlistMode;
@@ -799,19 +822,21 @@ export function ClassSessionDetailPanel({
   // offered too, as a *disabled* option, so an occurrence sitting on a space
   // the gym has since deactivated still reads correctly instead of appearing
   // to have none. The same for a trainer whose role has changed since.
+  const draftCenter = editingDetails ? (draftCenterId ? Number(draftCenterId) : null) : session.center_id;
   const selectableSpaces = spaces.filter((sp) =>
     (sp.status === undefined || sp.status === 'active')
-    && (sp.center_id == null || session.center_id == null || sp.center_id === session.center_id));
+    && (sp.center_id == null || draftCenter == null || sp.center_id === draftCenter));
   const spaceOptions = [
     ...selectableSpaces.map((sp) => ({ id: sp.id, name: sp.name, unavailable: false })),
     ...(session.space_id && !selectableSpaces.some((sp) => sp.id === session.space_id)
       ? [{ id: session.space_id, name: session.space_name ?? String(session.space_id), unavailable: true }]
       : []),
   ];
+  const offeredTrainers = draftCenter != null && centerTrainers ? centerTrainers : trainers;
   const trainerOptions = [
-    ...trainers.map((tr) => ({ gym_membership_id: tr.gym_membership_id, name: tr.name, unavailable: false })),
+    ...offeredTrainers.map((tr) => ({ gym_membership_id: tr.gym_membership_id, name: tr.name, unavailable: false })),
     ...(session.trainer_membership_id
-      && !trainers.some((tr) => tr.gym_membership_id === session.trainer_membership_id)
+      && !offeredTrainers.some((tr) => tr.gym_membership_id === session.trainer_membership_id)
       ? [{
           gym_membership_id: session.trainer_membership_id,
           name: session.trainer_name ?? String(session.trainer_membership_id),
@@ -921,30 +946,39 @@ export function ClassSessionDetailPanel({
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 12 }}>
             <DetailRow label={t('event_professional_service')} value={session.professional_service_name} />
             <div>
-              <label style={formFieldLabelStyle} htmlFor="session-trainer">{t('event_trainer')}</label>
-              <select
-                id="session-trainer"
-                value={draftTrainerId}
-                onChange={(e) => setDraftTrainerId(e.target.value)}
-                disabled={savingDetails}
-                style={formControlStyle}
-              >
-                <option value="">—</option>
-                {trainerOptions.map((tr) => (
-                  <option key={tr.gym_membership_id} value={tr.gym_membership_id} disabled={tr.unavailable}>
-                    {tr.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
               <span style={formFieldLabelStyle}>{t('event_location')}</span>
               <EventLocationRadios
                 name="session-location"
                 value={draftLocation}
                 disabled={savingDetails}
-                onChange={(loc) => { setDraftLocation(loc); setDraftSpaceId(spaceForLocation(loc, draftSpaceId)); }}
+                onChange={(loc) => {
+                  setDraftLocation(loc);
+                  setDraftCenterId(centerForLocation(loc, draftCenterId));
+                  setDraftSpaceId(spaceForLocation(loc, draftSpaceId));
+                }}
               />
+            </div>
+            <div>
+              <label style={formFieldLabelStyle} htmlFor="session-center">{t('event_center')}</label>
+              <select
+                id="session-center"
+                value={draftCenterId}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setDraftCenterId(next);
+                  // A Space of another Center is no longer one of the options.
+                  const sp = spaces.find((x) => String(x.id) === draftSpaceId);
+                  if (sp && sp.center_id != null && String(sp.center_id) !== next) setDraftSpaceId('');
+                }}
+                disabled={savingDetails || draftLocation === 'online'}
+                style={formControlStyle}
+              >
+                <option value="">—</option>
+                {centers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                {session.center_id && !centers.some((c) => c.id === session.center_id)
+                  ? <option value={session.center_id} disabled>{session.center_name ?? String(session.center_id)}</option>
+                  : null}
+              </select>
             </div>
             <div>
               <label style={formFieldLabelStyle} htmlFor="session-space">{t('event_space')}</label>
@@ -958,6 +992,23 @@ export function ClassSessionDetailPanel({
                 <option value="">—</option>
                 {spaceOptions.map((sp) => (
                   <option key={sp.id} value={sp.id} disabled={sp.unavailable}>{sp.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label style={formFieldLabelStyle} htmlFor="session-trainer">{t('event_trainer')}</label>
+              <select
+                id="session-trainer"
+                value={draftTrainerId}
+                onChange={(e) => setDraftTrainerId(e.target.value)}
+                disabled={savingDetails}
+                style={formControlStyle}
+              >
+                <option value="">—</option>
+                {trainerOptions.map((tr) => (
+                  <option key={tr.gym_membership_id} value={tr.gym_membership_id} disabled={tr.unavailable}>
+                    {tr.name}
+                  </option>
                 ))}
               </select>
             </div>

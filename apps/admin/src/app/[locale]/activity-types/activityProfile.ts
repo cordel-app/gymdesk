@@ -40,9 +40,10 @@ export const ACTIVITY_GENERAL_FIELDS: readonly ActivityGeneralFieldSpec[] = [
   { key: 'duration_minutes', labelKey: 'label_duration', required: true },
   { key: 'intensity_level', labelKey: 'label_intensity' },
   { key: 'color', labelKey: 'label_color' },
-  { key: 'default_center', labelKey: 'label_default_center' },
-  // #3742: Physical center or Online; an Online activity holds no Space.
+  // #3742: Physical center or Online, above the Center and the Space it
+  // governs — an Online activity holds neither (stage 2).
   { key: 'location', labelKey: 'label_location' },
+  { key: 'default_center', labelKey: 'label_default_center' },
   { key: 'default_space', labelKey: 'label_default_space' },
   { key: 'default_trainer', labelKey: 'label_default_trainer' },
 ];

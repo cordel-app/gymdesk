@@ -82,6 +82,8 @@ describe('diffAuditedFields (#980 §11)', () => {
       'trainer_membership_id',
       'space_id',
       'location_type',
+      // #3742 stage 2 — the occurrence's Center (cleared when Online).
+      'center_id',
       'starts_at',
       'ends_at',
       'capacity',

@@ -439,21 +439,24 @@ async function readSessionAndAudit(
 
 /**
  * #3742: decide a write's location (physical or Online) through the one rule,
- * and when the event ends up Online, write `space_id = NULL` by putting it in
- * the body — every write here already treats `'space_id' in req.body` as "set
- * this column". `current` is the stored row's value (`null` on create),
- * `fallback` the Activity's for an occurrence being created.
+ * and when the event ends up Online, write `space_id = NULL` and (stage 2)
+ * `center_id = NULL` by putting them in the body — every write here treats
+ * `'space_id' in req.body` / `'center_id' in req.body` as "set this column".
+ * `current` is the stored row's value (`null` on create), `fallback` the
+ * Activity's for an occurrence being created.
  */
 function applyEventLocation(
-  body: any, current: unknown, fallback: unknown, currentSpaceId: unknown,
-): { error: string } | { locationType: EventLocationType; changed: boolean } {
+  body: any, current: unknown, fallback: unknown, currentSpaceId: unknown, currentCenterId: unknown = null,
+): { error: string } | { locationType: EventLocationType; changed: boolean; online: boolean } {
   const decision = decideEventLocation({
     submitted: body.location_type, current, fallback,
     spaceSubmitted: 'space_id' in body, spaceValue: body.space_id,
+    centerSubmitted: 'center_id' in body, centerValue: body.center_id,
   });
   if ('error' in decision) return decision;
   if (decision.clearSpace && ('space_id' in body || currentSpaceId != null)) body.space_id = null;
-  return { locationType: decision.locationType, changed: 'location_type' in body };
+  if (decision.clearCenter && ('center_id' in body || currentCenterId != null)) body.center_id = null;
+  return { locationType: decision.locationType, changed: 'location_type' in body, online: decision.clearCenter };
 }
 
 export const classSessionsRouter = Router();
@@ -466,7 +469,9 @@ classSessionsRouter.get('/', async (req, res) => {
   if (from)                 { where.push('ce.starts_at >= ?');              params.push(from); }
   if (to)                   { where.push('ce.starts_at <= ?');              params.push(to); }
   if (status && SESSION_STATUSES.includes(status as any)) { where.push('ce.status = ?'); params.push(status); }
-  if (center_id)            { where.push('ce.center_id = ?');              params.push(center_id); }
+  // #3742 stage 2: an Online occurrence belongs to no Center, so it is listed
+  // under every Center filter (as a gym-wide manual event is, #478).
+  if (center_id)            { where.push("(ce.center_id = ? OR (ce.center_id IS NULL AND ce.location_type = 'online'))"); params.push(center_id); }
   if (activity_type_id)     { where.push('ce.activity_type_id = ?');       params.push(activity_type_id); }
   if (space_id)             { where.push('ce.space_id = ?');               params.push(space_id); }
   if (trainer_membership_id){ where.push('ce.trainer_membership_id = ?'); params.push(trainer_membership_id); }
@@ -494,7 +499,7 @@ classSessionsRouter.get('/:id', async (req, res) => {
  * `PUT /activity-types/:id` applies to the Default Trainer.
  */
 async function validateSessionRefs(
-  gymId: string, body: any, centerId: number, currentTrainerId: number | null = null,
+  gymId: string, body: any, centerId: number | null, currentTrainerId: number | null = null,
 ) {
   if (body.activity_type_id) {
     const { rows } = await db.query(
@@ -552,7 +557,7 @@ classSessionsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, n
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   const actor = resolveRequestActor(ctx);
-  const { activity_type_id, trainer_membership_id, space_id, starts_at, ends_at, max_capacity_override, center_id,
+  const { activity_type_id, trainer_membership_id, space_id, starts_at, ends_at, max_capacity_override,
           professional_service_id } = req.body;
   if (!activity_type_id || !starts_at || !ends_at) {
     return res.status(400).json({ error: 'activity_type_id, starts_at and ends_at are required' });
@@ -578,7 +583,8 @@ classSessionsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, n
   if ('error' in location) return res.status(400).json({ error: location.error });
 
   try {
-    const resolvedCenterId = await resolveCenterId(gymId, req, center_id);
+    // #3742 stage 2: an Online occurrence belongs to no Center.
+    const resolvedCenterId = location.online ? null : await resolveCenterId(gymId, req, req.body.center_id);
     const err = await validateSessionRefs(gymId, req.body, resolvedCenterId);
     if (err) return res.status(err.includes('inactive') || err.includes('center') ? 400 : 404).json({ error: err });
 
@@ -758,12 +764,29 @@ classSessionsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res,
       }
     }
 
-    // #3742: moving an occurrence Online clears its Space in the same write.
-    const location = applyEventLocation(req.body, cur.location_type, null, cur.cur_space);
+    // #3742: moving an occurrence Online clears its Space and (stage 2) its
+    // Center in the same write.
+    const location = applyEventLocation(req.body, cur.location_type, null, cur.cur_space, cur.center_id);
     if ('error' in location) return res.status(400).json({ error: location.error });
     const locationValue = location.changed ? location.locationType : null;
 
-    const err = await validateSessionRefs(gymId, req.body, cur.center_id, cur.cur_trainer ?? null);
+    // #3742 stage 2: a physical occurrence is held at a Center. One named in
+    // the body moves it there; one coming back from Online with none takes the
+    // write default (`x-center-id`, else the gym's sole active center).
+    let centerId: number | null = cur.center_id ?? null;
+    if (location.online) {
+      centerId = null;
+    } else if (('center_id' in req.body && req.body.center_id != null && req.body.center_id !== '') || cur.center_id == null) {
+      try {
+        centerId = await resolveCenterId(gymId, req, req.body.center_id);
+      } catch (e: any) {
+        return res.status(e.status ?? 400).json({ error: e.message });
+      }
+    }
+    if (!location.online) req.body.center_id = centerId;
+    const centerChanged = centerId !== (cur.center_id ?? null);
+
+    const err = await validateSessionRefs(gymId, req.body, centerId, cur.cur_trainer ?? null);
     if (err) return res.status(err.includes('inactive') || err.includes('center') ? 400 : 404).json({ error: err });
 
     const effTrainer  = 'trainer_membership_id' in req.body ? (trainer_membership_id ?? null) : cur.cur_trainer;
@@ -795,6 +818,7 @@ classSessionsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res,
             trainer_membership_id = IF(?, ?, trainer_membership_id),
             space_id              = IF(?, ?, space_id),
             location_type         = COALESCE(?, location_type),
+            center_id             = IF(?, ?, center_id),
             starts_at             = COALESCE(?, starts_at),
             ends_at               = COALESCE(?, ends_at),
             capacity              = IF(?, ?, capacity),
@@ -809,6 +833,7 @@ classSessionsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res,
             'trainer_membership_id' in req.body ? 1 : 0, trainer_membership_id ?? null,
             'space_id'              in req.body ? 1 : 0, req.body.space_id ?? null,
             locationValue,
+            centerChanged ? 1 : 0, centerId,
             starts_at ? new Date(starts_at) : null,
             ends_at   ? new Date(ends_at)   : null,
             'max_capacity_override' in req.body ? 1 : 0,
@@ -841,6 +866,7 @@ classSessionsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res,
           trainer_membership_id  = IF(?, ?, trainer_membership_id),
           space_id               = IF(?, ?, space_id),
           location_type          = COALESCE(?, location_type),
+          center_id              = IF(?, ?, center_id),
           starts_at              = COALESCE(?, starts_at),
           ends_at                = COALESCE(?, ends_at),
           capacity               = IF(?, ?, capacity),
@@ -856,6 +882,7 @@ classSessionsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res,
           'trainer_membership_id' in req.body ? 1 : 0, trainer_membership_id ?? null,
           'space_id'              in req.body ? 1 : 0, req.body.space_id ?? null,
           locationValue,
+          centerChanged ? 1 : 0, centerId,
           starts_at ? new Date(starts_at) : null,
           ends_at   ? new Date(ends_at)   : null,
           'max_capacity_override' in req.body ? 1 : 0,
@@ -1584,7 +1611,7 @@ calendarEventsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, 
   }
 
   // #3742: a calendar entry is physical unless the request says Online, and an
-  // Online one holds no Space.
+  // Online one holds no Space and (stage 2) no Center.
   const location = applyEventLocation(req.body, null, null, null);
   if ('error' in location) return res.status(400).json({ error: location.error });
   const spaceId = req.body.space_id ?? null;
@@ -1617,7 +1644,7 @@ calendarEventsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, 
           starts_at, ends_at, all_day, description, status, professional_service_id,
           event_type, capacity, eligible_services_override, created_by)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [gymId, title.trim(), activity_type_id ?? null, spaceId, location.locationType, center_id ?? null,
+        [gymId, title.trim(), activity_type_id ?? null, spaceId, location.locationType, req.body.center_id ?? null,
          trainer_membership_id ?? null, color ?? null,
          starts_at, ends_at, all_day ? 1 : 0,
          description ?? null, status ?? 'scheduled', tf ? tf.primaryServiceId : parsedService.id,
@@ -1661,7 +1688,9 @@ calendarEventsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res
   if ('center_id' in req.body && center_id && !(await isValidCenterId(gymId, center_id))) {
     return res.status(400).json({ error: 'center_id not found for this gym' });
   }
-  const location = applyEventLocation(req.body, existing[0].location_type, null, existing[0].space_id);
+  const location = applyEventLocation(
+    req.body, existing[0].location_type, null, existing[0].space_id, existing[0].center_id,
+  );
   if ('error' in location) return res.status(400).json({ error: location.error });
 
   let serviceId: number | null | undefined;
@@ -1718,7 +1747,7 @@ calendarEventsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res
         'activity_type_id'      in req.body ? 1 : 0, activity_type_id ?? null,
         'space_id'              in req.body ? 1 : 0, req.body.space_id ?? null,
         location.changed ? location.locationType : null,
-        'center_id'             in req.body ? 1 : 0, center_id ?? null,
+        'center_id'             in req.body ? 1 : 0, req.body.center_id ?? null,
         'trainer_membership_id' in req.body ? 1 : 0, trainer_membership_id ?? null,
         'color'                 in req.body ? 1 : 0, color ?? null,
         starts_at ?? null,
