@@ -75,7 +75,8 @@
     "jobs": "Tareas",
     "tax_compliance": "Fiscalidad y cumplimiento",
     "transfer": "Exportar / Importar",
-    "base_meals": "Comidas base"
+    "base_meals": "Comidas base",
+    "gym_settings": "Ajustes del gimnasio"
   },
   "dashboard": {
     "title": "Panel",
@@ -7092,5 +7093,22 @@
     "conflict_message": "Un Producto Obligatorio de Solo Personal no puede incluirse en una Promoción Pública, porque los miembros no pueden inscribirse en ese Producto. No se ha guardado nada: haz el Producto Público, márcalo como Opcional en la Promoción o haz la Promoción Solo Personal.",
     "conflict_item": "{product} — {promotion}",
     "back": "Volver"
+  },
+  "gym_settings": {
+    "title": "Ajustes del gimnasio",
+    "welcome_section": "Mensaje de bienvenida predeterminado",
+    "welcome_hint": "Inicio → Dar la bienvenida se abre con este icono, título y cuerpo; el personal puede editar el mensaje antes de enviarlo.",
+    "welcome_title": "Título",
+    "welcome_body": "Cuerpo",
+    "no_icon": "Sin icono",
+    "not_configured": "Sin configurar",
+    "edit": "Editar",
+    "save": "Guardar",
+    "saving": "Guardando…",
+    "cancel": "Cancelar",
+    "translations_open": "Traducciones de {field}",
+    "translations_title": "{field} — traducciones",
+    "translations_save": "Aplicar",
+    "translations_close": "Cerrar"
   }
 }
