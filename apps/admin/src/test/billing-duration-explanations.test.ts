@@ -66,12 +66,14 @@ describe('shared simulation layout', () => {
     expect(p.indexOf('<BillingEventSimulationChart')).toBeLessThan(p.indexOf('<BillingEventSimulation\n'));
     expect(p).toContain('useState(false)');
   });
-  it('#2627 — the panel draws the only details accordion, never a nested one', () => {
-    const p = src('components/BillingEventSimulationPanel.tsx');
-    const inner = p.slice(p.indexOf('<BillingEventSimulation\n'));
-    expect(inner.slice(0, inner.indexOf('/>'))).toContain('collapsible={false}');
+  it('#2627/#3776 — the details component draws no accordion of its own, so no host nests one', () => {
     const c = src('components/BillingEventSimulation.tsx');
-    expect(c).toContain('{collapsible && (');
-    expect(c).toContain('(!collapsible || detailsOpen)');
+    expect(c).not.toContain('collapsible?:');
+    expect(c).not.toContain('collapsible =');
+    expect(c).not.toContain('detailsOpen');
+    expect(c).not.toContain("t('simulation_details')");
+    // The Promotion card renders the details straight under its section header.
+    const promo = src('app/[locale]/promotions/page.tsx');
+    expect(promo).toContain('<BillingEventSimulation\n');
   });
 });

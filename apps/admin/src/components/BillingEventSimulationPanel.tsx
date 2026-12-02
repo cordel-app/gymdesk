@@ -7,8 +7,8 @@
 // #3769 — the "Show €0 billing events" choice filters the details list only:
 // the chart always plots every period, €0.00 ones included (#1951's rule), so
 // toggling it never changes the chart. The panel's accordion is the
-// only one: the details render with `collapsible={false}` (#2627), so they do
-// not draw a second, nested "Billing Simulation Details" accordion.
+// only one: the shared details component draws no accordion of its own
+// (#2627, #3776), so there is never a second, nested one.
 
 import React, { ReactNode, useState } from 'react';
 
@@ -62,7 +62,6 @@ export function BillingEventSimulationPanel({
       {!hideDetails && open && (
         <BillingEventSimulation
           simulation={simulation}
-          collapsible={false}
           zeroToggle={zeroToggle}
           showZero={showZero}
           onShowZeroChange={setShowZero}
