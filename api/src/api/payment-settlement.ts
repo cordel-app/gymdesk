@@ -1,7 +1,7 @@
 import { ensurePaidEventDocuments } from './paid-event-documents';
 import type { logger } from '../lib/logger';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
-import { CARD_UPDATE_SOURCE } from '../domain/storedCards';
+import { CARD_UPDATE_SOURCE, isApprovedCardVerification } from '../domain/storedCards';
 import { classifyProviderStatus, normaliseProviderStatus } from '../domain/providerPaymentStatus';
 import { PRODUCT_PURCHASE_SOURCE } from '../domain/memberProductPurchase';
 import { recordedPayer } from '../domain/payerResolution';
@@ -165,6 +165,15 @@ async function settleInTransaction(
     }
 
     const pr = rows[0];
+
+    // A card verification MONEI approved reads `AUTHORIZED` (nothing is
+    // captured), which every other path treats as in flight: here it is the
+    // verification's final answer, so it completes the request and stores the
+    // token. A payment with an amount is untouched.
+    if (pr.source === CARD_UPDATE_SOURCE && payload.status === 'pending'
+        && isApprovedCardVerification(payload.providerStatus)) {
+      payload = { ...payload, status: 'completed' };
+    }
 
     // #789 — the provider is the source of truth about money. A `pending` row
     // is the normal case, but an `expired` one still accepts a `completed`
@@ -413,6 +422,12 @@ export async function settleFromProviderLookup(
 ): Promise<SettleOutcome> {
   const cls = classifyProviderStatus(payload.providerStatus ?? null);
   if (cls === 'settled') return settlePaymentRequest({ ...payload, status: 'completed' }, opts);
+  // An `AUTHORIZED` read-back may be a card verification's final answer: the
+  // settling transaction decides it from the request's own source, and writes
+  // nothing for a payment with an amount (it stays intermediate).
+  if (normaliseProviderStatus(payload.providerStatus) === 'AUTHORIZED') {
+    return settlePaymentRequest({ ...payload, status: 'pending' }, opts);
+  }
   if (cls === 'unsuccessful') {
     const status = normaliseProviderStatus(payload.providerStatus) === 'EXPIRED' ? 'expired' : 'failed';
     return settlePaymentRequest({ ...payload, status }, opts);

@@ -8,7 +8,7 @@ import { db } from '../infra/db';
 // keyed by the MONEI payment id (our `provider_ref`); `monei.down` makes every
 // lookup throw. The webhook's signature check stays real.
 const monei = vi.hoisted(() => ({
-  payments: new Map<string, { orderId: string; status: string }>(),
+  payments: new Map<string, { orderId: string; status: string; paymentToken?: string; sequenceId?: string }>(),
   lookups: [] as string[],
   down: false,
 }));
@@ -29,7 +29,7 @@ vi.mock('../payments', async (importOriginal) => {
           if (monei.down) throw new Error('Monei API error 503');
           const p = monei.payments.get(id);
           if (!p) throw new Error('Monei API error 404');
-          return chargePayload({ id, orderId: p.orderId, status: p.status });
+          return chargePayload({ id, ...p } as any);
         },
       });
     },
@@ -135,8 +135,8 @@ function confirm(paymentId: string, body: unknown = {}) {
   return request.post(`/payment-page/payments/${paymentId}/confirm`).send(body as object);
 }
 
-function webhook(c: { paymentId: string; orderId: string }, status: string) {
-  const raw = JSON.stringify({ id: c.paymentId, orderId: c.orderId, status });
+function webhook(c: { paymentId: string; orderId: string }, status: string, extra: Record<string, unknown> = {}) {
+  const raw = JSON.stringify({ id: c.paymentId, orderId: c.orderId, status, ...extra });
   const t = String(Math.floor(Date.now() / 1000));
   const v1 = crypto.createHmac('sha256', WEBHOOK_SECRET).update(`${t}.${raw}`).digest('hex');
   return request.post('/webhooks/payment').set({ 'monei-signature': `t=${t},v1=${v1}` })
@@ -361,5 +361,62 @@ describe('provider status comes only from the provider (#3289)', () => {
     await db.query("UPDATE payment_requests SET provider_status = 'PENDING' WHERE id = ?", [c.requestId]);
     await settlePaymentRequest(payload(c, 'completed', null) as any, { via: 'webhook', log });
     expect(await requestRow(c.requestId)).toMatchObject({ status: 'completed', provider_status: 'PENDING' });
+  });
+});
+
+// A zero-amount card verification (`VERIF`, #788 / Register now) captures nothing,
+// so MONEI leaves an approved one `AUTHORIZED` ("Transaction approved"), as a real
+// test-mode registration on dev did (2026-12-02). Read as in flight, the request
+// stayed pending and no token was ever stored.
+describe('a card verification MONEI approves as AUTHORIZED', () => {
+  async function verification(): Promise<{ requestId: number; memberId: number; paymentId: string; orderId: string }> {
+    const memberId = await member();
+    const orderId = crypto.randomUUID();
+    const paymentId = `verif_${uniq().replace(/[^A-Za-z0-9]/g, '')}`;
+    const { insertId: eventId } = await db.query(
+      `INSERT INTO billing_events (gym_id, product_set_id, member_id, event_type, amount, charge_type_id, source, created_by)
+       VALUES (?, NULL, ?, 'card_verification', 0, NULL, 'provider', 'test')`, [gymId, memberId]);
+    const { insertId: requestId } = await db.query(
+      `INSERT INTO payment_requests (gym_id, member_id, amount, currency, charge_type_id, status, provider,
+          provider_order, provider_ref, created_by, source, billing_event_id)
+       VALUES (?, ?, '0.00', 'EUR', NULL, 'pending', 'monei', ?, ?, 'test', 'card_update', ?)`,
+      [gymId, memberId, orderId, paymentId, eventId]);
+    return { requestId, memberId, paymentId, orderId };
+  }
+
+  async function storedToken(memberId: number): Promise<string | null> {
+    const { rows } = await db.query<{ payment_token: string }>(
+      'SELECT payment_token FROM payment_methods WHERE gym_id = ? AND member_id = ?', [gymId, memberId]);
+    return rows[0]?.payment_token ?? null;
+  }
+
+  it('completes the request and stores the token from the return page\'s confirmation', async () => {
+    const v = await verification();
+    monei.payments.set(v.paymentId, { orderId: v.orderId, status: 'AUTHORIZED', paymentToken: 'tok_verif', sequenceId: 'seq_verif' });
+
+    expect((await confirm(v.paymentId)).status).toBe(200);
+    expect(await requestRow(v.requestId)).toMatchObject({ status: 'completed' });
+    expect(await storedToken(v.memberId)).toBe('tok_verif');
+  });
+
+  it('completes the request and stores the token from the webhook', async () => {
+    const v = await verification();
+    const res = await webhook(v, 'AUTHORIZED', { paymentToken: 'tok_hook', sequenceId: 'seq_hook' });
+
+    expect(res.status).toBe(200);
+    expect(await requestRow(v.requestId)).toMatchObject({ status: 'completed' });
+    expect(await storedToken(v.memberId)).toBe('tok_hook');
+  });
+
+  it('leaves a payment with an amount pending on AUTHORIZED: nothing was captured yet', async () => {
+    const c = await checkout();
+    monei.payments.set(c.paymentId, { orderId: c.orderId, status: 'AUTHORIZED' });
+
+    expect((await confirm(c.paymentId)).body).toEqual({ status: 'pending' });
+    expect(await requestRow(c.requestId)).toMatchObject({ status: 'pending' });
+    expect(await setStatus(c.setId)).toBe('pending_payment');
+
+    await webhook(c, 'AUTHORIZED');
+    expect(await requestRow(c.requestId)).toMatchObject({ status: 'pending' });
   });
 });
