@@ -29,6 +29,8 @@ export const SESSION_AUDITED_FIELDS = [
   'space_id',
   // #3742 — physical or Online; a move Online clears the Space beside it.
   'location_type',
+  // #3742 stage 2 — the session route now writes the Center (cleared Online).
+  'center_id',
   'starts_at',
   'ends_at',
   'capacity',

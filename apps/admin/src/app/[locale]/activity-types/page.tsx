@@ -39,7 +39,7 @@ import { bookingAccessLabelKey } from './bookingAccess';
 import { ActivityGeneralLayout } from './ActivityGeneralLayout';
 import { IntensitySlider } from './IntensitySlider';
 import { EventLocationRadios } from '../../../components/EventLocationRadios';
-import { eventLocationLabelKey, spaceForLocation, toEventLocationType, type EventLocationType } from '../../../lib/eventLocation';
+import { centerForLocation, eventLocationLabelKey, spaceForLocation, toEventLocationType, type EventLocationType } from '../../../lib/eventLocation';
 import { intensityText, selectionsForCenter, type ActivityGeneralField, type ActivityGeneralFieldSpec } from './activityProfile';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -554,7 +554,7 @@ export default function ActivityTypesPage() {
           max_capacity: parseInt(editForm.max_capacity, 10),
           intensity_level: editForm.intensity_level ? parseInt(editForm.intensity_level, 10) : null,
           status: editForm.status,
-          default_center_id: editForm.default_center_id ? parseInt(editForm.default_center_id, 10) : null,
+          default_center_id: centerForLocation(editForm.location_type, editForm.default_center_id) ? parseInt(editForm.default_center_id, 10) : null,
           location_type: editForm.location_type,
           default_space_id: spaceForLocation(editForm.location_type, editForm.default_space_id)
             ? parseInt(editForm.default_space_id, 10) : null,
@@ -1206,7 +1206,7 @@ export default function ActivityTypesPage() {
           {editForm.color && <button onClick={() => setEditForm({ ...editForm, color: '' })} style={{ fontSize: 12, color: '#888', background: 'none', border: 'none', cursor: 'pointer' }}>Clear</button>}
         </div></>;
       case 'default_center':
-        return <>{label}<select id={id} value={editForm.default_center_id} onChange={(e) => changeCenter(e.target.value)} style={inlineSelectStyle}>
+        return <>{label}<select id={id} value={editForm.default_center_id} disabled={editForm.location_type === 'online'} onChange={(e) => changeCenter(e.target.value)} style={inlineSelectStyle}>
           <option value="">—</option>
           {centers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select></>;
@@ -1214,7 +1214,11 @@ export default function ActivityTypesPage() {
         return <>{label}<EventLocationRadios
           name={id}
           value={editForm.location_type}
-          onChange={(loc) => setEditForm({ ...editForm, location_type: loc, default_space_id: spaceForLocation(loc, editForm.default_space_id) })}
+          onChange={(loc) => setEditForm({
+            ...editForm, location_type: loc,
+            default_center_id: centerForLocation(loc, editForm.default_center_id),
+            default_space_id: spaceForLocation(loc, editForm.default_space_id),
+          })}
         /></>;
       case 'default_space':
         return <>{label}<select id={id} value={editForm.default_space_id} disabled={editForm.location_type === 'online'} onChange={(e) => setEditForm({ ...editForm, default_space_id: e.target.value })} style={inlineSelectStyle}>

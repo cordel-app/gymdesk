@@ -1,8 +1,8 @@
 /**
  * #3742 — mirror of `api/src/domain/eventLocation.ts` for the Admin forms:
  * an Activity or Calendar Event is held at a physical Center or Online, and an
- * Online one holds no Space. The API decides; this only keeps a form from
- * sending a Space it would refuse.
+ * Online one holds no Space and (stage 2) no Center. The API decides; this
+ * only keeps a form from sending a Space or Center it would refuse.
  */
 export const EVENT_LOCATION_TYPES = ['physical', 'online'] as const;
 export type EventLocationType = (typeof EVENT_LOCATION_TYPES)[number];
@@ -20,4 +20,9 @@ export function eventLocationLabelKey(v: unknown): 'location_online' | 'location
 /** The Space a form keeps for a location: none when Online. */
 export function spaceForLocation(location: EventLocationType, space: string): string {
   return location === 'online' ? '' : space;
+}
+
+/** The Center a form keeps for a location: none when Online (stage 2). */
+export function centerForLocation(location: EventLocationType, center: string): string {
+  return location === 'online' ? '' : center;
 }
