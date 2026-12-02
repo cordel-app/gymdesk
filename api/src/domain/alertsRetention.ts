@@ -19,7 +19,10 @@
  * twice because its alert was deleted.
  */
 
-export const ALERT_RETENTION_DAYS = 30;
+import { ALERT_WINDOW_DAYS } from './memberAlertWindow';
+
+/** The Alerts page's own window (#3803): an alert the page can show is never deleted, and none it cannot show is kept. */
+export const ALERT_RETENTION_DAYS = ALERT_WINDOW_DAYS;
 
 /** Rows deleted per statement. A literal in the SQL: no query binds `LIMIT`. */
 export const ALERT_RETENTION_BATCH_SIZE = 5000;
