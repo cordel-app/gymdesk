@@ -21,6 +21,22 @@
 log_format pay_no_query '$remote_addr - [$time_local] "$request_method $uri $server_protocol" '
                         '$status $body_bytes_sent $request_time "$http_user_agent"';
 
+# The page's own files (the HTML and /js/, /css/) are revalidated on every load:
+# they carry no version in their name, so without a Cache-Control header a browser
+# caches them heuristically and keeps running the previous deploy's script for
+# days (seen on dev after the card-update consent fix). `no-cache` still lets the
+# browser keep them; it only asks with the ETag nginx already sends, so an
+# unchanged file is a 304. The routes proxied to the API keep the API's own
+# headers (an empty value makes `add_header` emit nothing). One server-level
+# `add_header` on purpose: one inside a `location` would drop the security
+# headers below for that location.
+map $uri $pay_cache_control {
+    default              "no-cache";
+    ~^/payment-page/     "";
+    ~^/themes/           "";
+    /webhooks/payment    "";
+}
+
 server {
     listen 80;
     server_name _;
@@ -33,6 +49,7 @@ server {
     add_header X-Frame-Options SAMEORIGIN always;
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy no-referrer always;
+    add_header Cache-Control $pay_cache_control always;
 
     # Token lookups — Traefik terminates TLS; this proxies to the Gymdesk API.
     location /payment-page/ {
