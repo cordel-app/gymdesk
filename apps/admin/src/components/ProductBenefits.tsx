@@ -318,6 +318,22 @@ export const BENEFIT_ITEM_COLUMN_MIN_WIDTH = 180;
  */
 export const BENEFIT_ITEM_COMPACT_WIDTH = 200;
 
+/**
+ * #3767 — the editor's Quantity track. A plain quantity is a narrow number
+ * input; on a Membership Plan section (`showPerMemberQuantity`) an Individual
+ * line carries the `× Member` suffix beside the input in the same cell, so the
+ * track widens to fit both, and the input keeps `PER_MEMBER_QUANTITY_INPUT_MIN_WIDTH`
+ * rather than shrinking under the suffix.
+ */
+export const PER_MEMBER_QUANTITY_INPUT_MIN_WIDTH = 64;
+export function benefitEditorQuantityTrackWidth(opts: {
+  quantityColumn: BenefitQuantityColumn;
+  showPerMemberQuantity: boolean;
+}): number {
+  if (opts.showPerMemberQuantity) return 170;
+  return opts.quantityColumn === 'duration' ? 120 : 90;
+}
+
 export function productBenefitColumns(opts: {
   showFrequency: boolean;
   showAction: boolean;
@@ -582,7 +598,7 @@ export function ProductBenefitEditor({
   // scrolls inside its wrapper instead of overlapping.
   const PRODUCT_MIN = 200;
   const fixedTracks = [
-    quantityColumn === 'duration' ? 120 : 90,
+    benefitEditorQuantityTrackWidth({ quantityColumn, showPerMemberQuantity }),
     ...(showFrequency ? [130] : []),
     ...(benefitContext ? [160, 120] : []),
     ...(showDirectDiscount ? [110] : []),
@@ -660,9 +676,9 @@ export function ProductBenefitEditor({
                         <input
                           type="number" min="1" step="1" value={row.quantity}
                           onChange={(e) => updateBenefitRow(setDraft, categoryItems, idx, { quantity: parseInt(e.target.value, 10) || 1 })}
-                          style={{ ...inlineSelectSt, width: '100%', minWidth: 0 }}
+                          style={{ ...inlineSelectSt, flex: 1, width: 'auto', minWidth: PER_MEMBER_QUANTITY_INPUT_MIN_WIDTH }}
                         />
-                        <span style={{ fontSize: 13 }} data-per-member>{t('per_member_quantity_suffix')}</span>
+                        <span style={{ fontSize: 13, flexShrink: 0 }} data-per-member>{t('per_member_quantity_suffix')}</span>
                       </span>
                     ) : (
                       <input
