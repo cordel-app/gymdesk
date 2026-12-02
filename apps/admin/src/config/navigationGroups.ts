@@ -1,6 +1,8 @@
 import { AppRole, AppModule, canAccessModule } from './permissions';
 import type { NavIconName } from '@/components/icons/navIconNames';
 import { MEMBER_TABS } from '@/app/[locale]/members/memberTabs';
+import { LIBRARY_TABS } from '@/components/goalLibrary/goalProfile';
+import { TAX_COMPLIANCE_FEATURE_KEY, TAX_COMPLIANCE_TABS } from '@/app/[locale]/tax-compliance/taxComplianceView';
 
 export interface NavItem {
   href: string;
@@ -262,6 +264,8 @@ export const navigationGroups: NavGroup[] = [
         href: '/{{locale}}/nutrition/nutrition-library',
         labelKey: 'nav.nutrition_library',
         featureKey: 'nutrition.nutrition_library',
+        // #3731 stage 3: Foods and Nutrition Goals are child flags of the item.
+        cardTabs: LIBRARY_TABS.map((tab) => ({ featureKey: tab.featureKey, labelKey: `goal_library.${tab.labelKey}` })),
       },
       {
         href: '/{{locale}}/nutrition/nutrition-plan-templates',
@@ -390,6 +394,10 @@ export const navigationGroups: NavGroup[] = [
         // #2647: the gym's fiscal identity and tax-compliance configuration.
         href: '/{{locale}}/tax-compliance',
         labelKey: 'nav.tax_compliance',
+        // #3731 stage 3: the section had no flag; it has one now, and each of
+        // its tabs is a child flag of it.
+        featureKey: TAX_COMPLIANCE_FEATURE_KEY,
+        cardTabs: TAX_COMPLIANCE_TABS.map((tab) => ({ featureKey: tab.featureKey, labelKey: `tax_compliance.${tab.labelKey}` })),
       },
       {
         href: '/{{locale}}/recycle-bin',

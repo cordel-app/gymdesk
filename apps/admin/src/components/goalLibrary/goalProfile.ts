@@ -160,8 +160,11 @@ export function truncateDescription(text: string | null | undefined, max = DESCR
  * is resolved.
  */
 export const LIBRARY_TABS = [
-  { id: 'foods', labelKey: 'tab_foods' },
-  { id: 'nutrition', labelKey: 'tab_nutrition_goals' },
+  // #3731 stage 3 — each tab is a child flag of the Nutrition Library item
+  // (`nutrition.nutrition_library`). Cordel's Base library renders the same
+  // strip; a superadmin acting as themselves sees every tab.
+  { id: 'foods', labelKey: 'tab_foods', featureKey: 'nutrition.nutrition_library.foods' },
+  { id: 'nutrition', labelKey: 'tab_nutrition_goals', featureKey: 'nutrition.nutrition_library.nutrition_goals' },
 ] as const;
 
 export type LibraryTabId = (typeof LIBRARY_TABS)[number]['id'];

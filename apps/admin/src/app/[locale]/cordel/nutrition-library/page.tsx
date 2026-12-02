@@ -35,7 +35,7 @@ import { btnStyle, btnSmall, primaryBtnSmall, cardSurfaceStyle } from '@/compone
 // `/platform` router roots and their superadmin permissions.
 import { LibraryTabs } from '@/components/goalLibrary/LibraryTabs';
 import { GoalLibrarySection } from '@/components/goalLibrary/GoalLibrarySection';
-import { LibraryTabId, isGoalTab } from '@/components/goalLibrary/goalProfile';
+import { LIBRARY_TABS, LibraryTabId, isGoalTab } from '@/components/goalLibrary/goalProfile';
 import { inlineActionsRowStyle } from '@/components/formChrome';
 
 interface Category { id: number; slug: string }
@@ -536,7 +536,8 @@ export default function CordelNutritionLibraryPage() {
         )}
       </div>
 
-      <LibraryTabs active={tab} onChange={setTab} label={(key) => tGoals(key as any)} />
+      {/* #3731 stage 3: a platform page for a superadmin, who sees every tab. */}
+      <LibraryTabs tabs={LIBRARY_TABS} active={tab} onChange={setTab} label={(key) => tGoals(key as any)} />
 
       {/* The Base Nutrition Goals tab. Base Personal Goals is its own Cordel
           section since #948 (§5), rendering this same component. */}

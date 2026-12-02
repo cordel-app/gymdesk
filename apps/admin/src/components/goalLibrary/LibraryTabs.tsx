@@ -4,6 +4,9 @@ import React from 'react';
 import { Tabs } from '@/components/Tabs';
 import { LIBRARY_TABS, LibraryTabId } from './goalProfile';
 
+/** One tab of `LIBRARY_TABS`. */
+export type LibraryTab = (typeof LIBRARY_TABS)[number];
+
 /**
  * #947 §1/§2/§6 — the Nutrition Library's tabs: Foods and Nutrition Goals.
  *
@@ -21,11 +24,16 @@ import { LIBRARY_TABS, LibraryTabId } from './goalProfile';
  * The labels stay the page's: it is handed a `label` resolver so each library
  * translates in its own namespace, the way every other shared component here
  * does (#901).
+ *
+ * #3731 stage 3 — each tab is a child feature flag of the Nutrition Library
+ * item; the page hands in the tabs `useFlaggedTabs(LIBRARY_TABS)` leaves
+ * visible, so this strip never lists a disabled one.
  */
-export function LibraryTabs({ active, onChange, label }: {
+export function LibraryTabs({ tabs, active, onChange, label }: {
+  tabs: readonly LibraryTab[];
   active: LibraryTabId;
   onChange: (tab: LibraryTabId) => void;
   label: (key: string) => string;
 }) {
-  return <Tabs tabs={LIBRARY_TABS} active={active} onChange={onChange} label={label} />;
+  return <Tabs tabs={tabs} active={active} onChange={onChange} label={label} />;
 }

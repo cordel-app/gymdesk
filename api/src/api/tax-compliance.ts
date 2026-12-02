@@ -21,6 +21,7 @@ import {
   COMPLIANCE_HISTORY_MAX_LIMIT,
 } from './compliance-audit-events';
 import { complianceCredentialsRouter } from './compliance-credentials';
+import { requireFeatureEnabled } from '../infra/featureFlags';
 
 /**
  * #2647 stages 1–3: Settings → Tax & Compliance (Tax Profile, Tax Configuration,
@@ -31,8 +32,16 @@ import { complianceCredentialsRouter } from './compliance-credentials';
  */
 export const taxComplianceRouter = Router();
 
+// #3731 stage 3 — each tab of the page is a child flag of
+// `system.tax_compliance` (the mount's own flag, app.ts). A route only one tab
+// reads is behind that tab's flag too; the profile (the page reads it for every
+// tab) and the integrations (Electronic Invoicing and Credentials both list
+// them) are shared and stay behind the section's flag alone.
+taxComplianceRouter.use('/history', requireFeatureEnabled('system.tax_compliance.history'));
+taxComplianceRouter.all('/configuration', requireFeatureEnabled('system.tax_compliance.configuration'));
+
 // #2647 stage 3: Certificates & Credentials.
-taxComplianceRouter.use('/credentials', complianceCredentialsRouter);
+taxComplianceRouter.use('/credentials', requireFeatureEnabled('system.tax_compliance.credentials'), complianceCredentialsRouter);
 
 const PROFILE_SELECT = TAX_PROFILE_FIELDS
   .map((f) => (f === 'tax_registration_date' ? `DATE_FORMAT(${f}, '%Y-%m-%d') AS ${f}` : f))

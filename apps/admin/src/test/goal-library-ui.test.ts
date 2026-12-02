@@ -125,7 +125,9 @@ describe('library tabs (§1, §2, §6)', () => {
   it('renders the tab strip from the declaration, never a hardcoded list', () => {
     // #961 — the strip itself moved to the app's shared `Tabs`, so this module
     // binds that component to LIBRARY_TABS and still spells no label.
-    expect(tabsSrc).toContain('tabs={LIBRARY_TABS}');
+    // #3731 stage 3: the page hands in the flag-filtered LIBRARY_TABS.
+    expect(tabsSrc).toContain('(typeof LIBRARY_TABS)[number]');
+    expect(tabsSrc).toContain('tabs={tabs}');
     expect(tabsSrc).toContain("from '@/components/Tabs'");
     for (const tab of LIBRARY_TABS) {
       expect(tabsSrc).not.toContain(`'${tab.labelKey}'`);

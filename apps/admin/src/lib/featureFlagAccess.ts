@@ -14,3 +14,30 @@ export function isFeatureFlagOn(flags: Record<string, boolean>, featureKey: stri
   }
   return true;
 }
+
+/**
+ * #3731 stage 3 — the in-page tabs (a tab strip drawn by the page itself, not
+ * a route) this user may see, in strip order: each tab is shown while its flag
+ * and every ancestor are on (`isFeatureFlagOn()`). `allFlagsOn` is a
+ * superadmin acting as themselves, who sees every tab (#439).
+ */
+export function visibleFlaggedTabs<T extends { featureKey: string }>(
+  tabs: readonly T[],
+  flags: Record<string, boolean>,
+  allFlagsOn: boolean,
+): T[] {
+  return tabs.filter((tab) => allFlagsOn || isFeatureFlagOn(flags, tab.featureKey));
+}
+
+/**
+ * #3731 stage 3 — the tab a page actually shows: the selected one while it is
+ * visible, else the first visible tab, else `null` (every tab is off, so the
+ * page renders none of them and requests nothing for them).
+ */
+export function resolveFlaggedTab<Id extends string>(
+  selected: Id,
+  visible: readonly { id: Id }[],
+): Id | null {
+  if (visible.some((tab) => tab.id === selected)) return selected;
+  return visible[0]?.id ?? null;
+}

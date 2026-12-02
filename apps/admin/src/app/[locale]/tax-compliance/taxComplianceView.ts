@@ -5,12 +5,20 @@
 
 export type TaxComplianceTab = 'profile' | 'configuration' | 'e_invoicing' | 'credentials' | 'history';
 
-export const TAX_COMPLIANCE_TABS: readonly { id: TaxComplianceTab; labelKey: string }[] = [
-  { id: 'profile', labelKey: 'tab_profile' },
-  { id: 'configuration', labelKey: 'tab_configuration' },
-  { id: 'e_invoicing', labelKey: 'tab_e_invoicing' },
-  { id: 'credentials', labelKey: 'tab_credentials' },
-  { id: 'history', labelKey: 'tab_history' },
+/**
+ * #3731 stage 3 — the Tax & Compliance item's own flag, and each tab's child
+ * flag under it (`system.tax_compliance.<id>`). Declared on the tab so the
+ * Feature Flags page (through `navigationGroups.ts`) and the completeness gate
+ * read one list.
+ */
+export const TAX_COMPLIANCE_FEATURE_KEY = 'system.tax_compliance';
+
+export const TAX_COMPLIANCE_TABS: readonly { id: TaxComplianceTab; labelKey: string; featureKey: string }[] = [
+  { id: 'profile', labelKey: 'tab_profile', featureKey: 'system.tax_compliance.profile' },
+  { id: 'configuration', labelKey: 'tab_configuration', featureKey: 'system.tax_compliance.configuration' },
+  { id: 'e_invoicing', labelKey: 'tab_e_invoicing', featureKey: 'system.tax_compliance.e_invoicing' },
+  { id: 'credentials', labelKey: 'tab_credentials', featureKey: 'system.tax_compliance.credentials' },
+  { id: 'history', labelKey: 'tab_history', featureKey: 'system.tax_compliance.history' },
 ];
 
 export interface TaxProfile {

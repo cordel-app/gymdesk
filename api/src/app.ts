@@ -447,7 +447,8 @@ app.use('/nutrition-library', requireAuth(), tenantContext, requireModuleAccess(
 // from the same key `requireFeatureEnabled` is given beside it. With no override
 // declared for a key the guard answers exactly what the module gate did.
 app.use('/personal-goals', requireAuth(), tenantContext, requireFeatureAccess('nutrition.personal_goals', 'NUTRITION'), requireFeatureEnabled('nutrition.personal_goals'), personalGoalsRouter);
-app.use('/nutrition-goals', requireAuth(), tenantContext, requireFeatureAccess('nutrition.nutrition_library', 'NUTRITION'), requireFeatureEnabled('nutrition.nutrition_library'), nutritionGoalsRouter);
+// #3731 stage 3: read only by the Nutrition Library's Nutrition Goals tab, so it is behind that tab's flag too.
+app.use('/nutrition-goals', requireAuth(), tenantContext, requireFeatureAccess('nutrition.nutrition_library', 'NUTRITION'), requireFeatureEnabled('nutrition.nutrition_library'), requireFeatureEnabled('nutrition.nutrition_library.nutrition_goals'), nutritionGoalsRouter);
 // #948 §4: Assigned Personal Goals. Behind the **Personal Goals** flag and not a
 // Nutrition one — the assignments are the catalogue's own domain (§8), and a gym
 // that hid Personal Goals hid the goals its members hold with them.
@@ -512,7 +513,8 @@ app.use('/audit-logs',       requireAuth(), tenantContext, requireModuleAccess('
 app.use('/system/themes',    requireAuth(), tenantContext, requireModuleAccess('SYSTEM'), requireFeatureEnabled('system.themes'), gymThemesRouter);
 app.use('/system/website-integration', requireAuth(), tenantContext, requireModuleAccess('SYSTEM'), requireFeatureEnabled('system.website_integration'), websiteIntegrationRouter);
 app.use('/system/localization', requireAuth(), tenantContext, requireModuleAccess('SYSTEM'), gymLocalizationRouter);
-app.use('/system/tax-compliance', requireAuth(), tenantContext, requireModuleAccess('SYSTEM'), taxComplianceRouter);
+// #3731 stage 3: behind the section's own flag; the routes only one tab reads are behind that tab's flag too (tax-compliance.ts).
+app.use('/system/tax-compliance', requireAuth(), tenantContext, requireModuleAccess('SYSTEM'), requireFeatureEnabled('system.tax_compliance'), taxComplianceRouter);
 app.use('/recycle-bin',      requireAuth(), tenantContext, requireModuleAccess('SYSTEM'), requireFeatureEnabled('system.recycle_bin'), recycleBinRouter);
 
 // Global error handler — must be last, after all routes.
