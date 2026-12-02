@@ -20,6 +20,12 @@ const MEMBER_TABS_SRC = readFileSync(join(ROOT, 'apps', 'admin', 'src', 'app', '
 const memberTabIds = [...MEMBER_TABS_SRC.slice(MEMBER_TABS_SRC.indexOf('MEMBER_TAB_IDS = ['), MEMBER_TABS_SRC.indexOf('] as const;')).matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
 const memberTabKeys = [...MEMBER_TABS_SRC.matchAll(/featureKey: '([a-z_.]+)'/g)].map((m) => m[1]);
 
+const TAX_VIEW_SRC = readFileSync(join(ROOT, 'apps', 'admin', 'src', 'app', '[locale]', 'tax-compliance', 'taxComplianceView.ts'), 'utf8');
+const GOAL_PROFILE_SRC = readFileSync(join(ROOT, 'apps', 'admin', 'src', 'components', 'goalLibrary', 'goalProfile.ts'), 'utf8');
+const TAX_ROUTER_SRC = readFileSync(join(ROOT, 'api', 'src', 'api', 'tax-compliance.ts'), 'utf8');
+const taxTabs = [...TAX_VIEW_SRC.matchAll(/\{ id: '([a-z_]+)', labelKey: '[a-z_]+', featureKey: '([a-z_.]+)' \}/g)].map((m) => [m[1], m[2]]);
+const libraryTabKeys = [...GOAL_PROFILE_SRC.matchAll(/\{ id: '[a-z_]+', labelKey: '[a-z_]+', featureKey: '([a-z_.]+)' \}/g)].map((m) => m[1]);
+
 const navFeatureKeys = [...new Set([...NAV.matchAll(/featureKey: '([a-z_.]+)'/g)].map((m) => m[1]))];
 const navTabKeys = [...NAV.matchAll(/\{ id: '[a-z_]+', href: '[^']+', labelKey: '[^']+', featureKey: '([a-z_.]+)'/g)].map((m) => m[1]);
 
@@ -82,5 +88,26 @@ describe('#3731 navigation-to-flags completeness', () => {
     };
     dirs.forEach(walk);
     expect(offenders).toEqual([]);
+  });
+
+  it('#3731 stage 3: every Tax & Compliance tab is a seeded child flag of system.tax_compliance', () => {
+    expect(TAX_VIEW_SRC).toContain("TAX_COMPLIANCE_FEATURE_KEY = 'system.tax_compliance'");
+    expect(taxTabs.length).toBe(5);
+    for (const [id, key] of taxTabs) expect(key).toBe(`system.tax_compliance.${id}`);
+    const missing = ['system.tax_compliance', ...taxTabs.map(([, key]) => key)].filter((key) => !MIGRATIONS.includes(`'${key}'`));
+    expect(missing).toEqual([]);
+  });
+
+  it('#3731 stage 3: every Nutrition Library tab is a seeded child flag of nutrition.nutrition_library', () => {
+    expect(libraryTabKeys).toEqual(['nutrition.nutrition_library.foods', 'nutrition.nutrition_library.nutrition_goals']);
+    expect(libraryTabKeys.filter((key) => !MIGRATIONS.includes(`'${key}'`))).toEqual([]);
+  });
+
+  it('#3731 stage 3: gates the routes only one tab reads, and the sections, on their flags', () => {
+    expect(APP).toMatch(/app\.use\('\/nutrition-goals',[^\n]*requireFeatureEnabled\('nutrition\.nutrition_library\.nutrition_goals'\)/);
+    expect(APP).toMatch(/app\.use\('\/system\/tax-compliance',[^\n]*requireFeatureEnabled\('system\.tax_compliance'\)/);
+    expect(TAX_ROUTER_SRC).toContain("use('/history', requireFeatureEnabled('system.tax_compliance.history'))");
+    expect(TAX_ROUTER_SRC).toContain("all('/configuration', requireFeatureEnabled('system.tax_compliance.configuration'))");
+    expect(TAX_ROUTER_SRC).toContain("use('/credentials', requireFeatureEnabled('system.tax_compliance.credentials')");
   });
 });

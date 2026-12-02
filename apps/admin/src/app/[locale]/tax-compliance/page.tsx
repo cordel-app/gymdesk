@@ -6,6 +6,8 @@ import { useApiClient } from '@/lib/apiClient';
 import { useGym } from '@/context/GymContext';
 import { canWriteModule } from '@/config/permissions';
 import { Tabs } from '@/components/Tabs';
+import { useFlaggedTabs } from '@/lib/useFlaggedTabs';
+import { resolveFlaggedTab } from '@/lib/featureFlagAccess';
 import { CardSection } from '@/components/CardSection';
 import {
   formFieldLabelStyle,
@@ -43,13 +45,19 @@ interface ComplianceEvent {
  */
 export default function TaxCompliancePage() {
   const t = useTranslations('tax_compliance');
+  const tCommon = useTranslations('common');
   const locale = useLocale();
   const { apiFetch } = useApiClient();
   const { activeGym, isSuperadmin } = useGym();
   const fmt = useGymFormatSettings();
   const canWrite = isSuperadmin || (activeGym?.role != null && canWriteModule(activeGym.role, 'SYSTEM'));
 
-  const [tab, setTab] = useState<TaxComplianceTab>('profile');
+  const [selectedTab, setTab] = useState<TaxComplianceTab>('profile');
+  // #3731 stage 3 — each tab is a child flag of `system.tax_compliance`; a
+  // disabled tab is neither listed nor mounted. `tab` is null while the flags
+  // load or when every tab is off.
+  const { visible: visibleTabs, loading: tabsLoading } = useFlaggedTabs(TAX_COMPLIANCE_TABS);
+  const tab = tabsLoading ? null : resolveFlaggedTab(selectedTab, visibleTabs);
   const [profile, setProfile] = useState<TaxProfile | null>(null);
   const [options, setOptions] = useState<TaxProfileOptions | null>(null);
   const [configOptions, setConfigOptions] = useState<TaxConfigurationOptions | null>(null);
@@ -97,7 +105,10 @@ export default function TaxCompliancePage() {
     <div style={{ padding: 24, maxWidth: 860 }}>
       <h1 style={{ marginTop: 0 }}>{t('title')}</h1>
       <p style={{ ...cardMutedTextStyle, marginBottom: 16 }}>{t('intro')}</p>
-      <Tabs tabs={TAX_COMPLIANCE_TABS} active={tab} onChange={setTab} label={(k) => t(k)} ariaLabel={t('title')} />
+      {!tabsLoading && !tab && (
+        <p role="status" style={cardMutedTextStyle}>{tCommon('feature_disabled')}</p>
+      )}
+      {tab && <Tabs tabs={visibleTabs} active={tab} onChange={setTab} label={(k) => t(k)} ariaLabel={t('title')} />}
 
       {tab === 'profile' && (
         <div style={{ ...innerCardStyle, marginTop: 16 }}>

@@ -41,8 +41,10 @@ import { FoodThumbnail } from '@/components/nutritionLibrary/FoodThumbnail';
 import { FoodImageModal, type FoodImageTarget } from '@/components/nutritionLibrary/FoodImageModal';
 import { LibraryTabs } from '@/components/goalLibrary/LibraryTabs';
 import { GoalLibrarySection } from '@/components/goalLibrary/GoalLibrarySection';
-import { LibraryTabId, isGoalTab } from '@/components/goalLibrary/goalProfile';
-import { formHelpTextStyle, inlineActionsRowStyle } from '@/components/formChrome';
+import { LIBRARY_TABS, LibraryTabId, isGoalTab } from '@/components/goalLibrary/goalProfile';
+import { useFlaggedTabs } from '@/lib/useFlaggedTabs';
+import { resolveFlaggedTab } from '@/lib/featureFlagAccess';
+import { formHelpTextStyle, inlineActionsRowStyle, cardMutedTextStyle } from '@/components/formChrome';
 
 interface Category { id: number; slug: string }
 interface NutritionalQuality { id: number; slug: string }
@@ -102,6 +104,13 @@ export default function NutritionLibraryPage() {
   // asks for the content and actions to change without navigating away, and the
   // Foods list this page has already loaded survives a round trip to a goals tab.
   const [tab, setTab] = useState<LibraryTabId>('foods');
+  // #3731 stage 3 — each tab is a child flag of `nutrition.nutrition_library`.
+  // A disabled tab is neither listed nor mounted, and the Foods list is not
+  // requested while the Foods tab is off. `activeTab` is null while the flags
+  // load or when every tab is off.
+  const { visible: visibleTabs, loading: tabsLoading } = useFlaggedTabs(LIBRARY_TABS);
+  const activeTab = tabsLoading ? null : resolveFlaggedTab(tab, visibleTabs);
+  const foodsVisible = !tabsLoading && visibleTabs.some((v) => v.id === 'foods');
 
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   // #2336: the Description translations modal, for a form being edited or a read-only row.
@@ -171,7 +180,7 @@ export default function NutritionLibraryPage() {
     } finally { setLoading(false); }
   }, [apiFetch, activeGymId, search, categoryFilter, qualityFilter, showDeleted, sort]);
 
-  useEffect(() => { if (!gymLoading) load(); }, [gymLoading, load]);
+  useEffect(() => { if (!gymLoading && foodsVisible) load(); }, [gymLoading, foodsVisible, load]);
 
   function toggleId(ids: number[], id: number): number[] {
     return ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
@@ -459,18 +468,24 @@ export default function NutritionLibraryPage() {
         <h1 style={{ margin: 0 }}>{t('nutrition_library.title')}</h1>
         {/* The Foods tab's own `+ Add` (§7). The goals tab renders its own, which
             is why this one is absent rather than relabelled while it is open. */}
-        {tab === 'foods' && (
+        {activeTab === 'foods' && (
           <button style={readOnlyStyle(btnStyle(), !canWrite)} onClick={openInlineNew} disabled={!canWrite || creating} title={readOnlyTitle}>{t('nutrition_library.add_new')}</button>
         )}
       </div>
 
-      <LibraryTabs active={tab} onChange={setTab} label={(key) => tGoals(key as any)} />
+      {!tabsLoading && !activeTab && (
+        // #3731 stage 3 — every Nutrition Library tab is switched off.
+        <div role="status" style={{ ...cardMutedTextStyle, padding: 24 }}>{t('common.feature_disabled')}</div>
+      )}
+      {activeTab && (
+        <LibraryTabs tabs={visibleTabs} active={activeTab} onChange={setTab} label={(key) => tGoals(key as any)} />
+      )}
 
       {/* The Nutrition Goals tab. Personal Goals is its own section since #948,
           rendering this same component with `kind="personal"`. */}
-      {isGoalTab(tab) && (
+      {activeTab && isGoalTab(activeTab) && (
         <GoalLibrarySection
-          kind={tab}
+          kind={activeTab}
           scope="gym"
           canWrite={canWrite}
           readOnlyTitle={readOnlyTitle}
@@ -481,7 +496,7 @@ export default function NutritionLibraryPage() {
 
       {/* The Foods tab — this page's own body, left at its original indentation so
           the diff that wrapped it stays readable. */}
-      {tab === 'foods' && (
+      {activeTab === 'foods' && (
       <>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 16, flexWrap: 'wrap' }}>
         <input
