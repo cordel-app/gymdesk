@@ -13,7 +13,7 @@
  */
 import type { Tx } from '../infra/db';
 import { db } from '../infra/db';
-import { persistedBillingEventStatusSql } from '../domain/billingEventPersistedStatus';
+import { BILLING_RUN_OBLIGATION_TYPES, persistedBillingEventStatusSql } from '../domain/billingEventPersistedStatus';
 
 type Exec = Pick<Tx, 'query'> | typeof db;
 
@@ -70,6 +70,19 @@ export async function syncBillingEventStatusesForSets(
   const ids = [...new Set(productSetIds.filter((id) => id != null).map((id) => Number(id)))].filter(Number.isInteger);
   if (ids.length === 0) return;
   await applyStatuses(exec, `be.product_set_id IN (${ids.map(() => '?').join(', ')})`, ids);
+}
+
+/**
+ * #3816 stage 2: before the billing run selects by `billing_events.status`, it
+ * re-derives the status of every obligation in its scope (an obligation type,
+ * due on or before `today`), so a row whose stored status drifted (written by an
+ * image older than stage 1, or by a writer the gate missed) is neither charged
+ * on a stale `scheduled` nor left out on a stale `paid`. It changes only rows
+ * whose status moved, and goes with the rule in stage 4.
+ */
+export async function syncDueObligationStatuses(exec: Exec, today: string): Promise<void> {
+  const types = BILLING_RUN_OBLIGATION_TYPES.map(() => '?').join(', ');
+  await applyStatuses(exec, `be.event_type IN (${types}) AND be.billing_date <= ?`, [...BILLING_RUN_OBLIGATION_TYPES, today]);
 }
 
 export interface StatusDrift { id: number; stored: string | null; expected: string | null }
