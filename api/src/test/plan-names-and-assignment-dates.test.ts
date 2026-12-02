@@ -53,6 +53,8 @@ describe('migration 526 moves a Nutrition Plan name suffix into the date columns
     const stale = await insertPlan('Bulk [2026-09-01 - Open End]', 'completed', '2026-09-01', '2026-09-30');
     const brackets = await insertPlan('Plain [phase 1] plan', 'active', '2026-05-05', '2026-06-06');
     const plain = await insertPlan('Plain', 'active', null, null);
+    // An impossible date is not a recognized suffix: skipped, never a failed deploy.
+    const impossible = await insertPlan('Odd [2026-02-30 - Open End]', 'active', null, null);
 
     await migration.up(knexLike);
     await migration.up(knexLike);
@@ -62,6 +64,7 @@ describe('migration 526 moves a Nutrition Plan name suffix into the date columns
     expect(await read(stale)).toEqual({ name: 'Bulk', start_date: '2026-09-01', end_date: '2026-09-30' });
     expect(await read(brackets)).toEqual({ name: 'Plain [phase 1] plan', start_date: '2026-05-05', end_date: '2026-06-06' });
     expect(await read(plain)).toEqual({ name: 'Plain', start_date: null, end_date: null });
+    expect(await read(impossible)).toEqual({ name: 'Odd [2026-02-30 - Open End]', start_date: null, end_date: null });
   });
 });
 

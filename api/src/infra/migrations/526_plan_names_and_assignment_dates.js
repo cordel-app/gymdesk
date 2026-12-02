@@ -18,19 +18,30 @@ const NUTRITION = 'member_nutrition_plans';
 const ASSIGNMENTS = 'member_training_plans';
 
 // `<base> [YYYY-MM-DD - YYYY-MM-DD|Open End]` at the very end of the name, the shape
-// versionedNutritionPlanName() wrote.
-const SUFFIX_RE = '^(.*\\S)[[:space:]]*\\[([0-9]{4}-[0-9]{2}-[0-9]{2}) - ([0-9]{4}-[0-9]{2}-[0-9]{2}|Open End)\\][[:space:]]*$';
+// versionedNutritionPlanName() wrote. Parsed here rather than CAST in SQL, so a suffix
+// naming an impossible date is skipped instead of failing the deploy under strict mode.
+const SUFFIX_RE = /^(.*\S)\s*\[(\d{4}-\d{2}-\d{2}) - (\d{4}-\d{2}-\d{2}|Open End)\]\s*$/;
+
+function isRealDate(value) {
+  const d = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+}
 
 exports.up = async (knex) => {
-  await knex.raw(
-    `UPDATE ${NUTRITION}
-        SET start_date = CAST(REGEXP_REPLACE(name, ?, '$2') AS DATE),
-            end_date   = IF(REGEXP_REPLACE(name, ?, '$3') = 'Open End', end_date,
-                            CAST(REGEXP_REPLACE(name, ?, '$3') AS DATE)),
-            name       = REGEXP_REPLACE(name, ?, '$1')
-      WHERE name REGEXP ?`,
-    [SUFFIX_RE, SUFFIX_RE, SUFFIX_RE, SUFFIX_RE, SUFFIX_RE],
+  const [rows] = await knex.raw(
+    `SELECT id, name FROM ${NUTRITION} WHERE name LIKE ?`, ['%]'],
   );
+  for (const row of rows) {
+    const m = SUFFIX_RE.exec(row.name ?? '');
+    if (!m) continue;
+    const [, base, start, end] = m;
+    if (!isRealDate(start) || (end !== 'Open End' && !isRealDate(end))) continue;
+    if (end === 'Open End') {
+      await knex.raw(`UPDATE ${NUTRITION} SET name = ?, start_date = ? WHERE id = ?`, [base, start, row.id]);
+    } else {
+      await knex.raw(`UPDATE ${NUTRITION} SET name = ?, start_date = ?, end_date = ? WHERE id = ?`, [base, start, end, row.id]);
+    }
+  }
 
   if (await knex.schema.hasColumn(ASSIGNMENTS, 'valid_from')) {
     await knex.raw(`ALTER TABLE ${ASSIGNMENTS} RENAME COLUMN valid_from TO start_date`);
