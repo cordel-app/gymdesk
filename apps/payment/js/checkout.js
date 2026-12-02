@@ -153,10 +153,7 @@
       pageTitleEl.textContent = payT('title_card_update');
       amountRowEl.hidden = true;
       payButtonEl.textContent = payT('save_card_button');
-      consentTextEl.textContent = payT('consent_card_update', {
-        gym: gym,
-        interval: billingIntervalLabel(data.billingInterval),
-      });
+      consentTextEl.textContent = cardUpdateConsent(gym, data.billingInterval);
     } else if (isPurchase) {
       amountRowEl.hidden = false;
       amountEl.textContent = formatAmount(data.amount, data.currency);
