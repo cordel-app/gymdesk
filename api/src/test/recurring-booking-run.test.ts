@@ -33,6 +33,7 @@
 // holds.
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { cleanupExpiredAlerts } from '../api/alerts-retention';
 import { DateTime } from 'luxon';
 import { db } from '../infra/db';
 import { slotIdentityKey } from '../domain/personalTrainingSlots';
@@ -1078,6 +1079,31 @@ describe('Alerts — a date the run could not book', () => {
     const alerts = await skipAlerts(gymId, memberId);
     expect(alerts).toHaveLength(2);
     expect(alerts.some((a) => a.payload.reason === 'already_booked')).toBe(false);
+  });
+
+  it('#3804: does not alert again once the retention job deleted the earlier alerts', async () => {
+    // The run recorded each alerted (slot, date) beside the alert.
+    const { rows: notices } = await db.query<{ slot_key: string; date: string }>(
+      `SELECT slot_key, DATE_FORMAT(skip_date, '%Y-%m-%d') AS date
+         FROM recurring_booking_skip_notices WHERE gym_id = ? AND member_id = ? ORDER BY skip_date`,
+      [gymId, memberId],
+    );
+    expect(notices.map((n) => n.date).sort()).toEqual([fullDate, missingDate].sort());
+    expect(notices.every((n) => n.slot_key === slotKey)).toBe(true);
+
+    // The alerts are older than the retention window and the cleanup deletes them.
+    await db.query(
+      `UPDATE member_notifications SET created_at = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 31 DAY)
+        WHERE gym_id = ? AND member_id = ? AND type = 'recurring_booking_skipped'`,
+      [gymId, memberId],
+    );
+    await cleanupExpiredAlerts();
+    expect(await skipAlerts(gymId, memberId)).toEqual([]);
+
+    const res = await runJob({ member_id: memberId });
+    expect(res.status).toBe(200);
+    expect(onlyMember(res.body).notified).toBe(0);
+    expect(await skipAlerts(gymId, memberId)).toEqual([]);
   });
 });
 
