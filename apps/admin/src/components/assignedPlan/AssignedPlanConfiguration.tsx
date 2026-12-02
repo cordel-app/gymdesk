@@ -79,7 +79,9 @@ import type {
   AppliedPromotion,
   AssignedPlanSnapshot,
   AssignedPlanSnapshotBenefit,
+  MembershipFeePromotion,
 } from './types';
+import { membershipFeePromotionColumns, type FeePromotionLabel } from '@/lib/membershipFeePromotions';
 
 // Mirrors SNAPSHOT_EDITABLE_STATUSES in api/src/api/user-memberships.ts (a Draft
 // is fully editable, #1108): a
@@ -162,6 +164,8 @@ interface Props {
   beneficiaries?: FeeBeneficiary[];
   /** #2945 — the current-cycle fee of each beneficiary whose fee carries its own discount. */
   currentFeeByMember?: Record<string, number> | null;
+  /** #3753 — the Promotions the engine applied to the current cycle's fee (`membership_fee_promotions`). */
+  engineFeePromotions?: MembershipFeePromotion[] | null;
   /**
    * Whether the card is in Edit mode (#797/#897). Outside it every section is
    * read-only and carries no `Edit` button at all — absent, not disabled.
@@ -288,7 +292,7 @@ function toAllocationRows(
 }
 
 export function AssignedPlanConfiguration({
-  assignedPlanId, planStatus, snapshot, promotions = [], feeInclTax = null, feeTaxPercent = null, currentFee = null, planAccess = [], feeScope = null, beneficiaries = [], currentFeeByMember = null, cardEditing, canWrite, readOnlyTitle,
+  assignedPlanId, planStatus, snapshot, promotions = [], feeInclTax = null, feeTaxPercent = null, currentFee = null, planAccess = [], feeScope = null, beneficiaries = [], currentFeeByMember = null, engineFeePromotions = null, cardEditing, canWrite, readOnlyTitle,
   promotionsSelectable = false, membershipPlanId = null, ownerMemberId = null, onChanged, cartPlan = null,
 }: Props) {
   const endpoints = configurationEndpoints(cartPlan
@@ -324,6 +328,17 @@ export function AssignedPlanConfiguration({
   }
   const feePromotions = applied
     .filter((p) => p.membership_fee_benefits.some((b) => b.enabled && b.action && b.action !== 'no_benefit'));
+  // #3753 — the engine's own answer for this cycle first (a Free/Bonus promotional period
+  // included), then any applied Promotion with a configured fee benefit not pricing this cycle.
+  const feePromotionColumns = membershipFeePromotionColumns(engineFeePromotions, feePromotions.map((p) => ({
+    promotion_name: p.promotion_name,
+    benefits: p.membership_fee_benefits
+      .filter((b) => b.enabled && b.action && b.action !== 'no_benefit')
+      .map((b) => ({ action: b.action as string, value: b.value ?? null })),
+  })));
+  const feePromotionText = (l: FeePromotionLabel) => (l.kind === 'period'
+    ? t(`timeline_${l.periodStatus}` as any)
+    : benefitTreatmentLabel(tp as any, 'promotion', { action: l.action, value: l.value } as any));
   // #2626 — the Membership Fee as one row of the shared Product grid. The
   // Benefit column is the Personal Membership Fee Benefit (#772, the direct
   // benefit agreed with this member); the Promotions touching the fee and their
@@ -345,10 +360,8 @@ export function AssignedPlanConfiguration({
     direct_discount_percent: feeDiscountValue(snapshot.personal_fee_benefit) || null,
     mandatory: true,
     applied_tax_percent: feeTaxPercent,
-    applied_promotions: feePromotions.map((p) => p.promotion_name),
-    applied_promotion_benefits: feePromotions.flatMap((p) => p.membership_fee_benefits
-      .filter((b) => b.enabled && b.action && b.action !== 'no_benefit')
-      .map((b) => benefitTreatmentLabel(tp as any, 'promotion', { action: b.action, value: b.value } as any))),
+    applied_promotions: feePromotionColumns.names,
+    applied_promotion_benefits: feePromotionColumns.benefits.map(feePromotionText),
     direct_discount_line_incl_tax: null,
     original_price_incl_tax: feeInclTax ?? (snapshot.membership_fee_price != null ? Number(snapshot.membership_fee_price) : null),
     final_price_incl_tax: currentFee,

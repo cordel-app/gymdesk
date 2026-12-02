@@ -2,6 +2,7 @@ import { db } from '../infra/db';
 import { PromotionApplication, loadPromotionApplicationsFor, regularMembershipFee } from './user-memberships';
 import {
   MembershipFeeContext,
+  SimulationBenefit,
   SimulationPromotion,
   resolveMembershipFee,
 } from '../domain/billingSimulation';
@@ -161,6 +162,13 @@ export interface DueMembershipFee {
    * ledger row, so a €0 cycle says which agreement made it free.
    */
   periodStatus: PlanDurationStatus | PromotionTimelineStatus | null;
+  /**
+   * #3753 — the applied Promotions that priced this cycle, as the resolver applied them (a
+   * Free/Bonus promotional period's waiver, a Pay period's Membership Fee Benefit). The same
+   * benefits the Initial Payment's fee line carries as its reasons, so a surface naming the
+   * Promotions behind a fee cannot disagree with the price beside it. Display only.
+   */
+  promotionBenefits: SimulationBenefit[];
 }
 
 // mysql2 may return DATE columns as Date objects rather than strings depending
@@ -327,6 +335,7 @@ async function priceWithApplications(
     // a period waived it or the benefits simply priced it at zero.
     waived: amount === 0,
     periodStatus: (waiver?.period_status ?? null) as DueMembershipFee['periodStatus'],
+    promotionBenefits: resolved.benefits.filter((b) => b.source === 'promotion'),
   };
 }
 
