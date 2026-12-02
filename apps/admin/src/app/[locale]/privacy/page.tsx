@@ -16,7 +16,7 @@ export default function PrivacyPage({ params }: { params: { locale: string } }) 
       </p>
       <p>{content.intro}</p>
       {content.sections.map((section) => (
-        <section key={section.heading}>
+        <section key={section.heading} id={section.id}>
           <h2 style={{ fontSize: 20, marginTop: 32 }}>{section.heading}</h2>
           {section.paragraphs.map((paragraph) => (
             <p key={paragraph}>{paragraph}</p>

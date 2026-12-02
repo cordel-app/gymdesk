@@ -4,16 +4,21 @@
 // must stay public (see isPublicRoute in src/middleware.ts).
 
 export const PRIVACY_CONTACT_EMAIL = 'xavier.egea@gmail.com';
-export const PRIVACY_LAST_UPDATED = '2026-09-30';
+export const PRIVACY_LAST_UPDATED = '2026-12-02';
 
-export type PrivacySection = { heading: string; paragraphs: string[] };
+// The account-deletion section's anchor. Google Play's Data safety form points at
+// `/{locale}/privacy#delete-account` as the app's account deletion URL (#1077), so
+// the id must stay stable across locales and edits.
+export const PRIVACY_DELETE_ACCOUNT_ID = 'delete-account';
+
+export type PrivacySection = { id?: string; heading: string; paragraphs: string[] };
 export type PrivacyContent = { title: string; lastUpdated: string; intro: string; sections: PrivacySection[] };
 
 const en: PrivacyContent = {
   title: 'Privacy Policy',
   lastUpdated: 'Last updated',
   intro:
-    'Cordel Fitness Pro is a gym management platform. This policy explains what personal data we process when gyms, their staff and their members use the platform, and why.',
+    'Cordel Fitness Pro is a gym management platform. This policy explains what personal data we process when gyms, their staff and their members use the platform, and why. It also covers the Cordel Fitness app for Android and iOS, which members use to reach their gym.',
   sections: [
     {
       heading: 'Who is responsible',
@@ -27,6 +32,9 @@ const en: PrivacyContent = {
       paragraphs: [
         'Account data: name, email address and profile photo. When you sign in with Google we receive only your name, email address and profile photo; we do not access your Gmail, contacts, files or any other Google data.',
         'Gym data: memberships, bookings, attendance, training and nutrition plans, and payment records that the gym creates while using the platform.',
+        'What members enter in the Cordel Fitness app: an optional phone number and profile photo, the bookings they make, the training they log (sets, weights and repetitions) and the readings of their personal goals, such as body weight, and the plans and products they buy.',
+        'Payments: a card is entered on the payment provider\'s own page (MONEI) and goes straight to it; we never see or store the card number, only the result of the payment.',
+        'On a phone, the app also registers a notification token so the gym\'s alerts can be delivered. The app does not access your location, contacts or advertising ID, and contains no advertising or analytics tools.',
       ],
     },
     {
@@ -39,13 +47,21 @@ const en: PrivacyContent = {
     {
       heading: 'Service providers',
       paragraphs: [
-        'We rely on providers that process data on our behalf: Clerk (authentication), Google (sign-in with Google), Oracle Cloud (database hosting), Cloudflare R2 (image storage), Resend (email delivery) and the gym\'s payment provider (payments).',
+        'We rely on providers that process data on our behalf: Clerk (authentication), Google (sign-in with Google), Oracle Cloud (database hosting), Cloudflare R2 (image storage), Resend (email delivery), Google Firebase Cloud Messaging (push notifications in the mobile app) and MONEI (payments).',
       ],
     },
     {
       heading: 'Retention',
       paragraphs: [
         'We keep data while the gym uses the platform and as long as the law requires afterwards, for example for billing records. Deleted records are removed after the gym\'s recycle-bin period.',
+      ],
+    },
+    {
+      id: PRIVACY_DELETE_ACCOUNT_ID,
+      heading: 'Delete your account',
+      paragraphs: [
+        `To delete your Cordel Fitness account and its personal data, email ${PRIVACY_CONTACT_EMAIL} from the address you sign in with, with the subject "Delete my account" and the name of your gym, or ask your gym to do it.`,
+        'We delete the account and its personal data within 30 days. Records the law requires us to keep, such as invoices and payment records, are kept for the legal period and then deleted. Signing out of the app removes its notification token straight away.',
       ],
     },
     {
@@ -61,7 +77,7 @@ const es: PrivacyContent = {
   title: 'Política de privacidad',
   lastUpdated: 'Última actualización',
   intro:
-    'Cordel Fitness Pro es una plataforma de gestión de gimnasios. Esta política explica qué datos personales tratamos cuando los gimnasios, su personal y sus miembros usan la plataforma, y con qué fin.',
+    'Cordel Fitness Pro es una plataforma de gestión de gimnasios. Esta política explica qué datos personales tratamos cuando los gimnasios, su personal y sus miembros usan la plataforma, y con qué fin. También cubre la app Cordel Fitness para Android e iOS, con la que los miembros acceden a su gimnasio.',
   sections: [
     {
       heading: 'Responsable',
@@ -75,6 +91,9 @@ const es: PrivacyContent = {
       paragraphs: [
         'Datos de cuenta: nombre, correo electrónico y foto de perfil. Si inicias sesión con Google solo recibimos tu nombre, correo electrónico y foto de perfil; no accedemos a tu Gmail, contactos, archivos ni a ningún otro dato de Google.',
         'Datos del gimnasio: altas, reservas, asistencia, planes de entrenamiento y nutrición, y registros de pago que el gimnasio crea al usar la plataforma.',
+        'Lo que los miembros introducen en la app Cordel Fitness: un teléfono y una foto de perfil opcionales, las reservas que hacen, el entrenamiento que registran (series, pesos y repeticiones) y las mediciones de sus objetivos personales, como el peso corporal, y los planes y productos que compran.',
+        'Pagos: la tarjeta se introduce en la página del propio proveedor de pagos (MONEI) y va directamente a él; nunca vemos ni guardamos el número de la tarjeta, solo el resultado del pago.',
+        'En el móvil, la app también registra un identificador de notificaciones para poder entregar los avisos del gimnasio. La app no accede a tu ubicación, tus contactos ni tu identificador de publicidad, y no incluye herramientas de publicidad ni de analítica.',
       ],
     },
     {
@@ -87,13 +106,21 @@ const es: PrivacyContent = {
     {
       heading: 'Proveedores',
       paragraphs: [
-        'Nos apoyamos en proveedores que tratan datos por nuestra cuenta: Clerk (autenticación), Google (inicio de sesión con Google), Oracle Cloud (alojamiento de la base de datos), Cloudflare R2 (almacenamiento de imágenes), Resend (envío de correos) y el proveedor de pagos del gimnasio (cobros).',
+        'Nos apoyamos en proveedores que tratan datos por nuestra cuenta: Clerk (autenticación), Google (inicio de sesión con Google), Oracle Cloud (alojamiento de la base de datos), Cloudflare R2 (almacenamiento de imágenes), Resend (envío de correos), Google Firebase Cloud Messaging (notificaciones de la app móvil) y MONEI (cobros).',
       ],
     },
     {
       heading: 'Conservación',
       paragraphs: [
         'Conservamos los datos mientras el gimnasio usa la plataforma y, después, durante el tiempo que exija la ley, por ejemplo para los registros de facturación. Los registros eliminados se borran al terminar el periodo de la papelera del gimnasio.',
+      ],
+    },
+    {
+      id: PRIVACY_DELETE_ACCOUNT_ID,
+      heading: 'Eliminar tu cuenta',
+      paragraphs: [
+        `Para eliminar tu cuenta de Cordel Fitness y sus datos personales, escribe a ${PRIVACY_CONTACT_EMAIL} desde la dirección con la que inicias sesión, con el asunto "Eliminar mi cuenta" y el nombre de tu gimnasio, o pídeselo a tu gimnasio.`,
+        'Eliminamos la cuenta y sus datos personales en un plazo de 30 días. Los registros que la ley nos obliga a conservar, como las facturas y los registros de pago, se guardan durante el plazo legal y después se eliminan. Al cerrar sesión en la app se elimina al momento su identificador de notificaciones.',
       ],
     },
     {
@@ -109,7 +136,7 @@ const ca: PrivacyContent = {
   title: 'Política de privadesa',
   lastUpdated: 'Darrera actualització',
   intro:
-    'Cordel Fitness Pro és una plataforma de gestió de gimnasos. Aquesta política explica quines dades personals tractem quan els gimnasos, el seu personal i els seus membres fan servir la plataforma, i amb quina finalitat.',
+    'Cordel Fitness Pro és una plataforma de gestió de gimnasos. Aquesta política explica quines dades personals tractem quan els gimnasos, el seu personal i els seus membres fan servir la plataforma, i amb quina finalitat. També cobreix l\'app Cordel Fitness per a Android i iOS, amb la qual els membres accedeixen al seu gimnàs.',
   sections: [
     {
       heading: 'Responsable',
@@ -123,6 +150,9 @@ const ca: PrivacyContent = {
       paragraphs: [
         "Dades de compte: nom, correu electrònic i foto de perfil. Si inicies sessió amb Google només rebem el teu nom, correu electrònic i foto de perfil; no accedim al teu Gmail, contactes, fitxers ni a cap altra dada de Google.",
         'Dades del gimnàs: altes, reserves, assistència, plans d\'entrenament i nutrició, i registres de pagament que el gimnàs crea en fer servir la plataforma.',
+        "El que els membres introdueixen a l'app Cordel Fitness: un telèfon i una foto de perfil opcionals, les reserves que fan, l'entrenament que registren (sèries, pesos i repeticions) i les mesures dels seus objectius personals, com el pes corporal, i els plans i productes que compren.",
+        "Pagaments: la targeta s'introdueix a la pàgina del mateix proveïdor de pagaments (MONEI) i va directament a ell; mai no veiem ni guardem el número de la targeta, només el resultat del pagament.",
+        "Al mòbil, l'app també registra un identificador de notificacions per poder lliurar els avisos del gimnàs. L'app no accedeix a la teva ubicació, els teus contactes ni el teu identificador de publicitat, i no inclou eines de publicitat ni d'analítica.",
       ],
     },
     {
@@ -135,13 +165,21 @@ const ca: PrivacyContent = {
     {
       heading: 'Proveïdors',
       paragraphs: [
-        "Ens recolzem en proveïdors que tracten dades per compte nostre: Clerk (autenticació), Google (inici de sessió amb Google), Oracle Cloud (allotjament de la base de dades), Cloudflare R2 (emmagatzematge d'imatges), Resend (enviament de correus) i el proveïdor de pagaments del gimnàs (cobraments).",
+        "Ens recolzem en proveïdors que tracten dades per compte nostre: Clerk (autenticació), Google (inici de sessió amb Google), Oracle Cloud (allotjament de la base de dades), Cloudflare R2 (emmagatzematge d'imatges), Resend (enviament de correus), Google Firebase Cloud Messaging (notificacions de l'app mòbil) i MONEI (cobraments).",
       ],
     },
     {
       heading: 'Conservació',
       paragraphs: [
         'Conservem les dades mentre el gimnàs fa servir la plataforma i, després, durant el temps que exigeixi la llei, per exemple per als registres de facturació. Els registres eliminats s\'esborren en acabar el període de la paperera del gimnàs.',
+      ],
+    },
+    {
+      id: PRIVACY_DELETE_ACCOUNT_ID,
+      heading: 'Eliminar el teu compte',
+      paragraphs: [
+        `Per eliminar el teu compte de Cordel Fitness i les seves dades personals, escriu a ${PRIVACY_CONTACT_EMAIL} des de l'adreça amb què inicies sessió, amb l'assumpte "Eliminar el meu compte" i el nom del teu gimnàs, o demana-ho al teu gimnàs.`,
+        "Eliminem el compte i les seves dades personals en un termini de 30 dies. Els registres que la llei ens obliga a conservar, com les factures i els registres de pagament, es guarden durant el termini legal i després s'eliminen. En tancar la sessió a l'app se n'elimina al moment l'identificador de notificacions.",
       ],
     },
     {
