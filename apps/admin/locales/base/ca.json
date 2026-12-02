@@ -76,7 +76,8 @@
     "jobs": "Tasques",
     "tax_compliance": "Fiscalitat i compliment",
     "transfer": "Exportar / Importar",
-    "base_meals": "Àpats base"
+    "base_meals": "Àpats base",
+    "gym_settings": "Configuració del gimnàs"
   },
   "dashboard": {
     "title": "Tauler",
@@ -7119,5 +7120,22 @@
     "conflict_message": "Un Producte Obligatori de Només Personal no es pot incloure en una Promoció Pública, perquè els membres no s’hi poden inscriure. No s’ha desat res: fes el Producte Públic, marca’l com a Opcional a la Promoció o fes la Promoció Només Personal.",
     "conflict_item": "{product} — {promotion}",
     "back": "Tornar"
+  },
+  "gym_settings": {
+    "title": "Configuració del gimnàs",
+    "welcome_section": "Missatge de benvinguda predeterminat",
+    "welcome_hint": "Inici → Donar la benvinguda s'obre amb aquesta icona, títol i cos; el personal pot editar el missatge abans d'enviar-lo.",
+    "welcome_title": "Títol",
+    "welcome_body": "Cos",
+    "no_icon": "Sense icona",
+    "not_configured": "Sense configurar",
+    "edit": "Edita",
+    "save": "Desa",
+    "saving": "Desant…",
+    "cancel": "Cancel·la",
+    "translations_open": "Traduccions de {field}",
+    "translations_title": "{field} — traduccions",
+    "translations_save": "Aplica",
+    "translations_close": "Tanca"
   }
 }
