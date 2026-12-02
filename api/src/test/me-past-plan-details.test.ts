@@ -174,7 +174,7 @@ describe('GET /me/membership — past plan details (#2779)', () => {
     expect(plan.details.promotions).toEqual([expect.objectContaining({
       name: 'Spring Offer',
       status: 'applied',
-      membership_fee_benefits: [{ action: 'percentage_discount', value: 20, duration_months: 3 }],
+      membership_fee_benefits: [{ action: 'percentage_discount', value: 20, duration_months: 3, duration_unit: 'months' }],
       products: [{ product_name: 'Personal Training', quantity: 2, action: 'waive', value: null }],
     })]);
   });

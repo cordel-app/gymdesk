@@ -31,6 +31,14 @@ export interface PromotionTimelineConfig {
   membershipFeeValue?: number | null;
   membershipFeeEnabled?: boolean;
   membershipFeeDurationMonths?: number | null;
+  /**
+   * #3777 — what `membershipFeeDurationMonths` counts. `months` (the default, and what the billing
+   * engine passes, since it resolves a billing-period Duration against the plan's own cadence) keeps
+   * the pre-#3777 rule. `billing_periods` is the Promotion screen's preview of a catalogue Duration:
+   * the preview has no plan, so one period is one month, and a Promotion with no Free / Paid / Bonus
+   * months still shows the periods its Duration discounts.
+   */
+  membershipFeeDurationUnit?: 'months' | 'billing_periods';
 }
 
 export interface PromotionTimelinePeriod {
@@ -128,6 +136,19 @@ export function computePromotionTimeline(config: PromotionTimelineConfig, anchor
   for (let i = 0; i < free; i++) pushPeriod('free_promotion');
   for (let i = 0; i < paid; i++) pushPeriod(i < prepaid ? 'prepaid_promotion' : 'pay_promotion');
   for (let i = 0; i < bonus; i++) pushPeriod('bonus_promotion');
+  // #3777: a Duration counted in billing periods applies even with no timeline — the preview shows
+  // the periods it discounts, then the regular price. With a timeline it is capped by it, exactly as
+  // above, so nothing else in this function differs between the two units.
+  if (promoDurationMonths === 0 && config.membershipFeeDurationUnit === 'billing_periods'
+    && mfEnabled && mfDurationMonths != null && mfDurationMonths > 0) {
+    for (let i = 0; i < mfDurationMonths; i++) {
+      const startsOn = cursor;
+      const next = addMonthsToDateStr(cursor, 1);
+      periods.push({ period, status: 'pay_promotion', startsOn, endsOn: dayBefore(next), billingAction: mfAction, billingValue: mfValue });
+      cursor = next;
+      period++;
+    }
+  }
   pushPeriod('pay_regular', true);
 
   return { periods };

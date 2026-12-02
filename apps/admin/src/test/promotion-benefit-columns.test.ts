@@ -79,19 +79,18 @@ describe('#919/#920: one grid for the three Promotion sections', () => {
 });
 
 describe('#919/#920: the Membership Fee Promotion duration', () => {
-  it('labels the column Duration, never Duration (months)', () => {
-    // The value is a count of the Promotion's periods; the column said
-    // "(months)", which is what both tickets asked to drop. The key itself is
-    // the rename — `col_duration` already existed in the namespace.
+  it('labels the column Duration (Plan billing frequency), never Duration (months)', () => {
+    // #3777: the value is a count of the assigned plan's billing periods, so the
+    // column reads `col_mf_duration` in both halves of the section.
     expect(promotionsSrc).not.toContain('col_duration_months');
-    expect(promotionsSrc.match(/t\('col_duration'\)/g) ?? []).toHaveLength(2);
+    expect(promotionsSrc.match(/t\('col_mf_duration'\)/g) ?? []).toHaveLength(2);
   });
 
   it('still renders the duration in both halves of the section', () => {
     // One for the editor's column header, one for the read-only table's <th> —
     // the rename must not have dropped the column from either half.
-    expect(promotionsSrc).toContain("<span style={colHeaderSt}>{t('col_duration')}</span>");
-    expect(promotionsSrc).toContain("<th style={thSt}>{t('col_duration')}</th>");
+    expect(promotionsSrc).toContain("<span style={colHeaderSt}>{t('col_mf_duration')}</span>");
+    expect(promotionsSrc).toContain("<th style={thSt}>{t('col_mf_duration')}</th>");
   });
 });
 
@@ -104,7 +103,7 @@ describe('#919/#920: locale coverage', () => {
     // #1128: a Product's billing frequency is labelled from the one
     // `billing_frequency` namespace, not from this one.
     // The Membership Fee Promotion column.
-    'col_duration',
+    'col_duration', 'col_mf_duration',
   ];
 
   for (const code of LOCALE_CODES) {

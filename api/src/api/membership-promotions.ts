@@ -37,6 +37,9 @@ import {
   NEW_MEMBERS_ONLY_ERROR,
 } from './new-member-eligibility';
 import { recordBillingEventCreatedAudit } from './billing-event-audit';
+import {
+  CATALOGUE_MEMBERSHIP_FEE_DURATION_UNIT, toMembershipFeeDurationUnit, type MembershipFeeDurationUnit,
+} from '../domain/membershipFeeBenefitWindow';
 
 /**
  * P4.4: apply/revoke promotions on a user_membership.
@@ -113,6 +116,12 @@ export interface SnapshotMembershipFeeBenefit {
   action: string | null;
   value: number | null;
   duration_months: number | null;
+  /**
+   * #3777 — what `duration_months` counts, frozen with the application. Absent on every snapshot
+   * written before #3777, which reads as `months` (`toMembershipFeeDurationUnit()`), so no existing
+   * application is re-priced.
+   */
+  duration_unit?: MembershipFeeDurationUnit;
 }
 
 interface PromotionSnapshot {
@@ -158,6 +167,7 @@ export async function fetchLiveBenefits(exec: Queryable, promotionId: number): P
       enabled: !!r.enabled, action: r.action ?? null,
       value: r.value != null ? parseFloat(r.value) : null,
       duration_months: r.duration_months ?? null,
+      duration_unit: CATALOGUE_MEMBERSHIP_FEE_DURATION_UNIT,
     })),
   };
 }
@@ -355,6 +365,7 @@ async function loadStandingApplicationsForPricing(
         value: b.value ?? null,
         enabled: !!b.enabled,
         durationMonths: b.duration_months ?? null,
+        durationUnit: toMembershipFeeDurationUnit(b.duration_unit),
       })),
     };
   }));

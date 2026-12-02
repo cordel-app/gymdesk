@@ -92,6 +92,7 @@ import { ASSIGNMENT_BENEFICIARIES } from '../domain/assignmentBeneficiaries';
 import { loadPlanAccessEntries } from './plan-center-access';
 import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
 import { recordBillingEventCreatedAudit } from './billing-event-audit';
+import { toMembershipFeeDurationUnit } from '../domain/membershipFeeBenefitWindow';
 
 // #1108 stage 1 — an assignment is created `draft` and becomes `active` through
 // one explicit commit. #511 stage 1 had added two pre-activation statuses,
@@ -515,6 +516,7 @@ async function loadApplicationsKeyedBy(
       value: b.value ?? null,
       enabled: !!b.enabled,
       durationMonths: b.duration_months ?? null,
+      durationUnit: toMembershipFeeDurationUnit(b.duration_unit),
     }));
     const num = (v: unknown) => Math.max(0, Math.trunc(Number(v)) || 0);
     return {

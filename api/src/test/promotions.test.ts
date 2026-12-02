@@ -707,15 +707,29 @@ describe('Membership Fee Benefit', () => {
     expect(res.body.duration_months).toBe(3);
   });
 
-  it('rejects a duration greater than the promotion duration (Case 3)', async () => {
+  // #3777 reverses #625's cap: the Duration is the benefit's own, counted in the
+  // assigned plan's billing periods, so the Promotion's timeline no longer bounds it.
+  it('accepts a duration greater than the promotion duration (#3777)', async () => {
     const promo = await createPromoWithDuration('MF Dur Over', 1, 2, 2); // duration 5
     const res = await request
       .put(`/promotions/${promo}/membership-fee-benefit`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
       .send(mfBody({ action: 'fixed_price', value: 100, duration_months: 7 }));
-    expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/promotion duration/i);
+    expect(res.status).toBe(200);
+    expect(res.body.duration_months).toBe(7);
+  });
+
+  it('rejects a duration above the billing-period maximum, or not a positive integer (#3777)', async () => {
+    const promo = await createPromoWithDuration('MF Dur Max', 0, 0, 0);
+    for (const duration_months of [37, 0, 2.5]) {
+      const res = await request
+        .put(`/promotions/${promo}/membership-fee-benefit`)
+        .set('Authorization', TEST_AUTH_HEADER)
+        .set('x-gym-id', gymId)
+        .send(mfBody({ action: 'fixed_price', value: 100, duration_months }));
+      expect(res.status, String(duration_months)).toBe(400);
+    }
   });
 
   it('uses free + paid + bonus for the max — not paid alone (Case 5)', async () => {
@@ -729,14 +743,15 @@ describe('Membership Fee Benefit', () => {
     expect(ok.status).toBe(200);
   });
 
-  it('rejects any positive duration when the promotion has no duration (Case 6)', async () => {
+  it('accepts a positive duration when the promotion has no Free / Paid / Bonus (#3777)', async () => {
     const promo = await createPromoWithDuration('MF Dur Zero', 0, 0, 0); // duration 0
     const res = await request
       .put(`/promotions/${promo}/membership-fee-benefit`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
-      .send(mfBody({ action: 'fixed_price', value: 100, duration_months: 1 }));
-    expect(res.status).toBe(400);
+      .send(mfBody({ action: 'fixed_price', value: 100, duration_months: 3 }));
+    expect(res.status).toBe(200);
+    expect(res.body.duration_months).toBe(3);
   });
 
   it('allows a null (unbounded) duration regardless of the promotion duration', async () => {

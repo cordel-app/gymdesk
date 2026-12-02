@@ -99,7 +99,7 @@ export interface PastPlanPromotion {
   status: string;
   applied_at: string | null;
   revoked_at: string | null;
-  membership_fee_benefits: Array<{ action: string; value: number | null; duration_months: number | null }>;
+  membership_fee_benefits: Array<{ action: string; value: number | null; duration_months: number | null; duration_unit?: 'months' | 'billing_periods' }>;
   products: Array<{ product_name: string; quantity: number; action: string; value: number | null }>;
 }
 

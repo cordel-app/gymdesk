@@ -1,6 +1,7 @@
 import { db } from '../infra/db';
 import { promotionHolderSql } from './plan-snapshot-lines';
 import { fetchLiveBenefits, membershipFeeBenefitsFromSnapshot } from './membership-promotions';
+import { toMembershipFeeDurationUnit, type MembershipFeeDurationUnit } from '../domain/membershipFeeBenefitWindow';
 
 /**
  * #3154 — what the Members App's *Your gym is preparing a change* card says
@@ -24,7 +25,7 @@ export interface PlanViewPromotion {
   paid_months: number | null;
   bonus_months: number | null;
   /** The Promotion's Membership Fee Benefit (the first enabled one), or `null` when it has none. */
-  membership_fee_benefit: { action: string; value: number | null; duration_months: number | null } | null;
+  membership_fee_benefit: { action: string; value: number | null; duration_months: number | null; duration_unit: MembershipFeeDurationUnit } | null;
 }
 
 const num = (v: unknown): number | null => (v == null || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
@@ -72,7 +73,7 @@ export async function loadPlanPromotionsForView(
       paid_months: num(snap ? snap.paid_months : r.paid_months),
       bonus_months: num(snap ? snap.bonus_months : r.bonus_months),
       membership_fee_benefit: fee
-        ? { action: String(fee.action), value: num(fee.value), duration_months: num(fee.duration_months) }
+        ? { action: String(fee.action), value: num(fee.value), duration_months: num(fee.duration_months), duration_unit: toMembershipFeeDurationUnit(fee.duration_unit) }
         : null,
     };
     const key = Number(r.plan_snapshot_id);

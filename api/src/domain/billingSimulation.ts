@@ -84,6 +84,7 @@ import {
   personalFeeBenefitApplies,
 } from './personalFeeBenefit';
 import { applyPeriodBenefit, PromotionBenefitAction } from './promotionBenefits';
+import { membershipFeeBenefitWindowEnd } from './membershipFeeBenefitWindow';
 import {
   NO_PRODUCT_BENEFIT,
   ProductBenefit,
@@ -357,6 +358,12 @@ export interface MembershipFeeContext {
    * undiscounted fee.
    */
   personalFeeBenefit: PersonalFeeBenefit;
+  /**
+   * #3777 — the contract's real start, kept when `startsAt` has been moved onto the first
+   * schedule date (`makeAlignedFeeResolver()`), so a Membership Fee Benefit counted in billing
+   * periods measures its window from where the contract really began. Absent means `startsAt`.
+   */
+  contractStartsAt?: string;
 }
 
 export interface BillingSimulationInput {
@@ -697,7 +704,10 @@ function cachePromotionTimeline(promo: AppliedPromotionForBilling) {
     bonusMonths: promo.bonusMonths,
     membershipFeeAction: membershipFeeBenefit?.action ?? undefined,
     membershipFeeValue: membershipFeeBenefit?.value ?? null,
-    membershipFeeEnabled: membershipFeeBenefit?.enabled ?? false,
+    // #3777: a Duration counted in billing periods is not part of the month timeline — it is
+    // resolved against the plan's cadence by `billingPeriodFeeBenefit()` instead.
+    membershipFeeEnabled: (membershipFeeBenefit?.enabled ?? false)
+      && membershipFeeBenefit?.durationUnit !== 'billing_periods',
     membershipFeeDurationMonths: membershipFeeBenefit?.durationMonths ?? null,
   }, promo.appliedAt);
   timelineCache.set(promo, timeline);
@@ -740,7 +750,7 @@ export function resolveMembershipFee(regular: number, date: string, a: Membershi
 
 /** Everything that is bounded in time: the Promotions, then the Plan's own durations. */
 function resolveAgreedMembershipFee(regular: number, date: string, a: MembershipFeeContext): ResolvedCharge {
-  const fromPromotions = resolvePromotionMembershipFee(regular, date, a.promotions);
+  const fromPromotions = resolvePromotionMembershipFee(regular, date, a);
   // The governing Promotion decided the fee, so its own period is what this
   // cycle's status is — the Plan's Billing & Duration is not consulted at all.
   if (fromPromotions.promotional || fromPromotions.benefits.length > 0) return fromPromotions;
@@ -856,7 +866,7 @@ function resolvePrepaidMembershipFee(
  * last as `resolveMembershipFee()` does; `null` when no Promotion governs the date.
  */
 function promotionGovernedFee(regular: number, date: string, a: MembershipFeeContext): ResolvedCharge | null {
-  const fromPromotions = resolvePromotionMembershipFee(regular, date, a.promotions);
+  const fromPromotions = resolvePromotionMembershipFee(regular, date, a);
   if (!fromPromotions.promotional && fromPromotions.benefits.length === 0) return null;
   return withPersonalFeeBenefit(fromPromotions, a.personalFeeBenefit);
 }
@@ -893,7 +903,8 @@ function withPersonalFeeBenefit(resolved: ResolvedCharge, benefit: PersonalFeeBe
  * resolve a date through here, so none of them can answer a different price for
  * the same cycle.
  */
-function resolvePromotionMembershipFee(regular: number, date: string, promotions: AppliedPromotionForBilling[]): ResolvedCharge {
+function resolvePromotionMembershipFee(regular: number, date: string, a: MembershipFeeContext): ResolvedCharge {
+  const promotions = a.promotions;
   let amount = regular;
   const benefits: SimulationBenefit[] = [];
   // A paid promotional period with no Membership Fee Benefit charges the
@@ -920,6 +931,15 @@ function resolvePromotionMembershipFee(regular: number, date: string, promotions
     } else if (billingAction != null && billingAction !== 'no_benefit') {
       amount = applyPeriodBenefit(amount, billingAction, billingValue);
       benefits.push({ source: 'promotion', name: promo.name ?? null, action: billingAction, value: billingValue, period_status: status, ...durationField(promotionDuration(promo)) });
+    } else {
+      // #3777 — a Duration counted in the plan's billing periods.
+      const fee = billingPeriodFeeBenefit(promo, date, status, a);
+      if (fee) {
+        amount = applyPeriodBenefit(amount, fee.action, fee.value);
+        promotional = true;
+        periodStatus = fee.periodStatus;
+        benefits.push({ source: 'promotion', name: promo.name ?? null, action: fee.action, value: fee.value, period_status: fee.periodStatus, ...durationField(fee.duration) });
+      }
     }
 
     // The Promotion's own Membership Fee Benefit is already part of its
@@ -938,6 +958,54 @@ function resolvePromotionMembershipFee(regular: number, date: string, promotions
 
   const pending = promotions.some((p) => date < p.appliedAt && hasPromotionalEffect(p));
   return { amount: round2(amount), benefits, promotional, pending, periodStatus };
+}
+
+/**
+ * #3777 — a Membership Fee Benefit whose Duration counts the assigned plan's billing periods, on
+ * `date` (`membershipFeeBenefitWindow.ts` holds the window rule). It applies in a Pay or Pre-paid
+ * period of the Promotion's own timeline and, when the Promotion has no timeline at all, in the
+ * periods its Duration covers; never in a Free or Bonus period (already waived) and never after a
+ * configured timeline has ended. The window is counted from the later of the application and the
+ * contract's real start (`contractStartsAt`, never the first schedule date an aligned stream moved
+ * `startsAt` to), on the plan's cadence. A null Duration means the whole timeline, so with no
+ * timeline it applies nowhere. `null` when it does not apply on `date`.
+ */
+function billingPeriodFeeBenefit(
+  promo: AppliedPromotionForBilling, date: string, status: PromotionTimelineStatus, a: MembershipFeeContext,
+): { action: PromotionBenefitAction; value: number | null; periodStatus: PromotionTimelineStatus; duration: BenefitDuration | null } | null {
+  const b = promo.membershipFeeBenefits[0];
+  if (!b || b.durationUnit !== 'billing_periods' || !b.enabled || b.action == null || b.action === 'no_benefit') return null;
+  if (status === 'free_promotion' || status === 'bonus_promotion') return null;
+  const timelineMonths = Math.max(0, Math.trunc(promo.freeMonths) || 0)
+    + Math.max(0, Math.trunc(promo.paidMonths) || 0) + Math.max(0, Math.trunc(promo.bonusMonths) || 0);
+  if (timelineMonths > 0 && status === 'pay_regular') return null;
+  const cadence = a.planDuration.cadence;
+  if (b.durationMonths == null) {
+    if (timelineMonths === 0) return null;
+  } else {
+    const contractStart = a.contractStartsAt ?? a.startsAt;
+    const start = promo.appliedAt > contractStart ? promo.appliedAt : contractStart;
+    if (date < start || date >= membershipFeeBenefitWindowEnd(cadence, start, b.durationMonths)) return null;
+  }
+  const duration = b.durationMonths != null
+    ? benefitDuration(b.durationMonths, cadenceDurationUnit(cadence))
+    : promotionDuration(promo);
+  return {
+    action: b.action,
+    value: b.value,
+    periodStatus: status === 'pay_regular' ? 'pay_promotion' : status,
+    duration,
+  };
+}
+
+/** #3777 — the `BenefitDuration` unit one period of a plan cadence is, or `null` for one it cannot name. */
+function cadenceDurationUnit(cadence: { interval: number; unit: string }): BenefitDurationUnit | null {
+  const interval = Number(cadence.interval);
+  if (interval === 1 && cadence.unit === 'month') return 'month';
+  if (interval === 4 && cadence.unit === 'week') return 'four_weeks';
+  if (interval === 1 && cadence.unit === 'week') return 'week';
+  if (interval === 1 && cadence.unit === 'year') return 'year';
+  return null;
 }
 
 /** Does this Promotion change the Membership Fee at all, in any period? */
@@ -1188,7 +1256,7 @@ export function makeAlignedFeeResolver(
   // pre-paid, paid or bonus period. Its first charge is the stretch, prorated by actual days at the
   // price of the period it leads into, **plus** the whole Pre-paid Duration when that period starts
   // one — so the first schedule date, already paid up front, then bills nothing.
-  const durationContext = { ...ctx, startsAt: joinDate };
+  const durationContext = { ...ctx, startsAt: joinDate, contractStartsAt: ctx.contractStartsAt ?? ctx.startsAt };
   // #3764 — and on or after the 15th, neither does it consume a Promotion month.
   const laterContext = { ...durationContext, promotions: promotionsPastStretch(ctx, stretch, cadence.interval, cadence.unit) };
   return (date, occurrence) => {
