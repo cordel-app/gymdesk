@@ -133,6 +133,21 @@ the lead period's. Before, a one-month fee discount on the joining month was nev
 The engine is the one place, so the plan simulation, Save & Pay's initial charge and the persisted
 obligations move together; a stretch no Promotion governs is priced exactly as before.
 
+**A Membership Fee Promotion's Duration counts the plan's billing periods (#3777).** A Promotion
+applied from now on freezes `duration_unit: 'billing_periods'` beside its `duration_months` in its
+snapshot (a Draft reference reads the same from the catalogue). Its discount runs for that many
+periods of the assigned plan's cadence, on the plan's billing calendar, from the later of the
+application and the contract's real start — even when the Promotion has no Free / Paid / Bonus months.
+The prorated first stretch is always discounted; it consumes one of the periods only when the start
+falls before the cycle midpoint (the 15th monthly; two weeks into a 4-week grid cycle), otherwise
+the N periods start at the first schedule date. With a Free / Paid / Bonus timeline the count runs
+through Free periods too and the discount stops when the timeline ends (2 Free + 2 Paid with 3
+periods: Free, Free, Paid discounted, Paid 2 regular). An application frozen before #3777 has no
+`duration_unit` and keeps its calendar-month Duration bounded by the timeline, so nothing already
+applied is re-priced. One place: `domain/membershipFeeBenefitWindow.ts` +
+`billingPeriodFeeBenefit()` in `resolveMembershipFee()`, so every simulation, Save & Pay and the
+nightly run agree.
+
 **On or after the 15th the stretch does not consume a Promotion month (#3764).** #3024's day-15
 rule now counts the Membership Fee's Promotions too: a Monthly plan joining mid-period on or after
 the 15th takes the Promotion on its prorated stretch (priced as #3506 says) and every Promotion
@@ -913,6 +928,17 @@ attempted today, past its failed days, already Overdue, already Failed with no c
 `skipped`. The run answers `skipped` and stores it in `billing_run_log.skipped` (migration 501),
 and the Job Runs page reads Updated Items as `processed - skipped` (`jobRunMetrics()`).
 
+**Selection (#3816 stage 2).** The run selects by the persisted status: `billing_events.status` in
+`scheduled`, `failed` or `overdue`, an obligation type (`charge_created`, `failed_billing`) and
+`billing_date <= today` (`billingRunSelectionSql()`), with **no** Product Set status join, so a due
+obligation of a superseded set (a plan changed or retired after its date) is still collected; a
+`pending`, `paid`, `waived` or `cancelled` event is never selected. Before selecting, the scope's
+stored statuses are re-derived (`syncDueObligationStatuses()`) and each event's again under its row
+lock, and every transition the run makes writes its status explicitly (`pending` when an attempt
+starts, then `paid` / `failed`; `waived`; `overdue`; `failed` with no card). An expired attempt on a
+`scheduled` or `failed` obligation does not stop a retry; `chargeGuard()` and the cadence still do.
+A failed initial checkout event (`payment_recorded`) is its checkout's, never the run's.
+
 A cancelled event is never selected (#3566). When the run does attempt a charge (or a waiver) on an
 Overdue event — its payer moved back to Automated — it clears `overdue_at`.
 
@@ -923,8 +949,7 @@ error and In flight → `pending`, Waived → `waived`, Overdue → `overdue`, N
 `waived_billing`, a completed attempt, a pending attempt, `is_scheduled` (Overdue when marked), a
 failed/expired/cancelled attempt or `failed_billing` (Overdue when marked), an attempt-less initial
 event of a Pending Payment set, an attempt-less payment-recording type, else NULL), re-derived by
-`syncBillingEventStatuses()` from every writer. Stage 1 adds no reader: selection here still reads
-`is_scheduled` / `event_type`, and the displays keep `deriveBillingEventStatus()` /
+`syncBillingEventStatuses()` from every writer. Stage 1 adds no reader; since stage 2 the run's selection reads it (above), and the displays keep `deriveBillingEventStatus()` /
 `ledgerEventStatus()`. Where the two differ the column follows #3816: a staff waiver is `waived`
 (the display says paid), a Pay now link raised on a scheduled obligation is `pending` (the display
 says scheduled), and Save & Pay's attempt-less initial event is `pending` (the derivation says

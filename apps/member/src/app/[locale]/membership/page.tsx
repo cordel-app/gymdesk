@@ -1510,8 +1510,12 @@ export default function MembershipPage() {
         const feeFacts = promo.membership_fee_benefits.flatMap((b) => {
           const benefit = pastPromotionBenefitText(b.action, b.value, null, gymFmt);
           if (!benefit) return [];
+          // #3777: an application made before #3777 counts calendar months; a newer one counts
+          // the plan's billing periods.
+          const durationKey = b.duration_unit === 'billing_periods'
+            ? 'membership.promotion_duration_periods' : 'membership.promotion_duration_months';
           const duration = b.duration_months != null
-            ? ` (${t('membership.promotion_duration_months', { count: b.duration_months })})` : '';
+            ? ` (${t(durationKey, { count: b.duration_months })})` : '';
           return [`${t('membership.past_plan_fee')}: ${pastText(benefit)}${duration}`];
         });
         const productFacts = promo.products.map((g) => {

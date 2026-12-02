@@ -119,7 +119,7 @@ describe('Promotions: Membership Fee recurrence fields removed (#814)', () => {
     // periods, so it is labelled `Duration` (`col_duration`) rather than
     // `Duration (months)`. The column itself is still here, which is what this
     // asserts.
-    for (const key of ['col_duration', 'col_action', 'col_value', 'col_enabled']) {
+    for (const key of ['col_mf_duration', 'col_action', 'col_value', 'col_enabled']) {
       expect(editor, `the section editor no longer renders "${key}"`).toContain(`'${key}'`);
       expect(view, `the read-only section no longer renders "${key}"`).toContain(`'${key}'`);
     }

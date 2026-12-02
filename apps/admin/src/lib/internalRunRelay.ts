@@ -51,6 +51,8 @@ export const INTERNAL_RUN_API_PATHS = [
   // Events (#3445). Its own workflow, billing-window-maintenance.yml, so a
   // failure there never stops the nightly charges and the other way round.
   '/billing/maintain-window',
+  // #3804: the daily retention cleanup of members' alerts older than 30 days.
+  '/alerts-retention/run',
 ] as const;
 
 /**

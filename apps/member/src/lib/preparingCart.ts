@@ -59,7 +59,12 @@ export function planPromotionTerms(p: ViewPromotionLike, gym?: GymFormatSettings
       default: break;
     }
     if (terms.length > 0 && positive(fee.duration_months)) {
-      terms.push({ key: 'membership.preparing_term_duration_months', values: { count: Number(fee.duration_months) } });
+      // #3777: a Duration frozen before #3777 counts calendar months, a newer one billing periods.
+      terms.push({
+        key: fee.duration_unit === 'billing_periods'
+          ? 'membership.preparing_term_duration_periods' : 'membership.preparing_term_duration_months',
+        values: { count: Number(fee.duration_months) },
+      });
     }
   }
   if (positive(p.free_months)) terms.push({ key: 'membership.preparing_term_free_months', values: { count: Number(p.free_months) } });

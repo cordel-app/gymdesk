@@ -17,6 +17,7 @@ import { loadProductSetSimulationAssignment } from './product-set-configuration'
 import { membershipFeeUnitsSql } from '../domain/membershipFeeScope';
 import { feeMemberDiscountsSql, parseFeeMemberDiscounts } from '../domain/feeMemberDiscounts';
 import { loadLivePromotionGrants } from './assigned-plan-snapshot';
+import { toMembershipFeeDurationUnit } from '../domain/membershipFeeBenefitWindow';
 
 /**
  * #2125 stage 6 — the engine's input for a ProductSet version that holds **N** Membership
@@ -136,6 +137,7 @@ async function loadPlanPromotions(exec: Exec, gymId: string, planSnapshotId: num
       value: b.value ?? null,
       enabled: !!b.enabled,
       durationMonths: b.duration_months ?? null,
+      durationUnit: toMembershipFeeDurationUnit(b.duration_unit),
     }));
     return {
       name: (snap?.name as string | undefined) ?? row.promotion_name ?? null,

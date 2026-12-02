@@ -402,7 +402,7 @@ export function PromotionDetailModal({ promotion, onClose }: {
                   <CardDetailRow
                     label={t('promo_duration')}
                     value={b.duration_months != null
-                      ? t('months_value', { n: b.duration_months })
+                      ? t(b.duration_unit === 'billing_periods' ? 'billing_periods_value' : 'months_value', { n: b.duration_months })
                       : t('promo_duration_unbounded')}
                   />
                 </div>

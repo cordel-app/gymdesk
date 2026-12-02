@@ -79,6 +79,8 @@ export interface PastPlanFeeBenefit {
   action: string;
   value: number | null;
   duration_months: number | null;
+  /** #3777 — what `duration_months` counts; `months` for an application made before #3777. */
+  duration_unit: 'months' | 'billing_periods';
 }
 
 /** One Promotion applied to a past plan. */
@@ -183,7 +185,7 @@ function parseSnapshot(snapshot: unknown): any {
  */
 export function shapePastPlanPromotion(
   row: PastPlanPromotionRow,
-  feeBenefits: ReadonlyArray<{ enabled?: boolean; action: string | null; value: number | null; duration_months: number | null }>,
+  feeBenefits: ReadonlyArray<{ enabled?: boolean; action: string | null; value: number | null; duration_months: number | null; duration_unit?: string }>,
   grants: readonly PastPlanPromotionGrant[],
 ): PastPlanPromotion {
   const snap = parseSnapshot(row.snapshot);
@@ -200,6 +202,7 @@ export function shapePastPlanPromotion(
         action: String(b.action),
         value: numberOrNull(b.value),
         duration_months: numberOrNull(b.duration_months),
+        duration_unit: b.duration_unit === 'billing_periods' ? 'billing_periods' as const : 'months' as const,
       })),
     products: [...grants],
   };

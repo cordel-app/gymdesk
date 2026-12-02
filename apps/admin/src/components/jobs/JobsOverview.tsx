@@ -5,6 +5,9 @@ import { useApiClient } from '@/lib/apiClient';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime } from '@/lib/gymFormat';
 import { primaryBtnSmall } from '@/components/ui';
+import { secondaryBtnSmall } from '@/components/formChrome';
+import { FilterField, filterControlStyle } from '@/components/FilterBar';
+import type { JobRunMode } from '@/lib/jobReport';
 import {
   type JobRun, type SystemJobOverview, jobDescriptionKey, jobLabelKey, manualRunErrorKey, scheduleLabel,
 } from '@/lib/jobRuns';
@@ -16,7 +19,10 @@ import { JobRunLog } from './JobRunLog';
  * it through the API (`POST …/jobs/:job/run`). Whether a job may be started is the API's
  * answer; the client holds no secret and decides nothing.
  */
-const GRID = 'minmax(180px, 1.2fr) minmax(220px, 2fr) minmax(170px, 1.1fr) minmax(150px, 1fr) 72px';
+const GRID = 'minmax(180px, 1.2fr) minmax(220px, 2fr) minmax(170px, 1.1fr) minmax(150px, 1fr) minmax(220px, auto)';
+
+/** #3808: the selector's value for every gym; any other value is a gym id. */
+const ALL_GYMS = '';
 
 type Feedback = { tone: 'ok' | 'bad'; key: string };
 
@@ -28,11 +34,16 @@ export function JobsOverview({ t }: { t: (k: string, v?: any) => string }) {
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [running, setRunning] = useState<Set<string>>(new Set());
   const [feedback, setFeedback] = useState<Record<string, Feedback>>({});
+  const [gyms, setGyms] = useState<Array<{ id: string; name: string }>>([]);
+  const [gymScope, setGymScope] = useState<string>(ALL_GYMS);
 
   async function load() {
     try {
-      const res = (await apiFetch('/platform/job-runs/jobs')) as { items: SystemJobOverview[] };
+      const res = (await apiFetch('/platform/job-runs/jobs')) as {
+        items: SystemJobOverview[]; gyms?: Array<{ id: string; name: string }>;
+      };
       setItems(res.items);
+      setGyms(res.gyms ?? []);
       setFailed(false);
     } catch {
       setFailed(true);
@@ -46,14 +57,22 @@ export function JobsOverview({ t }: { t: (k: string, v?: any) => string }) {
     setItems((prev) => prev?.map((i) => (i.job === job ? { ...i, latest_run: run } : i)) ?? prev);
   }
 
-  async function runNow(job: string) {
+  /** No mode is the plain run (#3471); a mode is a #3808 Debug / Sandbox run in the selected scope. */
+  async function runNow(job: string, mode?: JobRunMode) {
     if (running.has(job)) return;
     setRunning((prev) => new Set(prev).add(job));
     setFeedback((prev) => { const next = { ...prev }; delete next[job]; return next; });
     try {
-      const res = (await apiFetch(`/platform/job-runs/jobs/${job}/run`, { method: 'POST' })) as { latest_run: JobRun | null };
+      const body = mode ? { mode, ...(gymScope !== ALL_GYMS ? { gym_id: gymScope } : {}) } : undefined;
+      const res = (await apiFetch(`/platform/job-runs/jobs/${job}/run`, {
+        method: 'POST',
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      })) as { latest_run: JobRun | null };
       setLatest(job, res.latest_run);
-      setFeedback((prev) => ({ ...prev, [job]: { tone: 'ok', key: 'run_success' } }));
+      setFeedback((prev) => ({
+        ...prev,
+        [job]: { tone: 'ok', key: mode === 'sandbox' ? 'run_success_sandbox' : mode === 'debug' ? 'run_success_debug' : 'run_success' },
+      }));
     } catch (err: any) {
       setLatest(job, err?.body?.latest_run);
       setFeedback((prev) => ({ ...prev, [job]: { tone: 'bad', key: manualRunErrorKey(err?.body?.error) } }));
@@ -75,7 +94,21 @@ export function JobsOverview({ t }: { t: (k: string, v?: any) => string }) {
 
   return (
     <div style={{ overflowX: 'auto' }}>
-      <div style={{ minWidth: 860 }}>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'flex-end', gap: 8, margin: '0 0 8px', flexWrap: 'wrap' }}>
+        <FilterField label={t('gym_scope')} htmlFor="jobs-gym-scope">
+          <select
+            id="jobs-gym-scope"
+            style={filterControlStyle}
+            value={gymScope}
+            onChange={(e) => setGymScope(e.target.value)}
+          >
+            <option value={ALL_GYMS}>{t('all_gyms')}</option>
+            {gyms.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+          </select>
+        </FilterField>
+        <span style={{ color: '#888', fontSize: 12.5, maxWidth: 320 }}>{t('gym_scope_hint')}</span>
+      </div>
+      <div style={{ minWidth: 980 }}>
         <div role="row" style={{
           display: 'grid', gridTemplateColumns: GRID, gap: 10, padding: '8px 14px',
           fontSize: 12, fontWeight: 600, color: '#666', borderBottom: '1px solid #ddd',
@@ -108,17 +141,40 @@ export function JobsOverview({ t }: { t: (k: string, v?: any) => string }) {
                 <span style={{ color: '#888', fontSize: 12.5 }}>{descKey ? t(descKey) : ''}</span>
                 <span style={{ color: '#666', fontSize: 13 }}>{scheduleLabel(item.schedule, t)}</span>
                 <span style={{ color: '#666', fontSize: 13 }}>{run ? started : t('never_run')}</span>
-                <span style={{ textAlign: 'right' }}>
-                  <button
-                    type="button"
-                    style={{ ...primaryBtnSmall(), opacity: !item.manual || busy ? 0.5 : 1, cursor: !item.manual || busy ? 'not-allowed' : 'pointer' }}
-                    disabled={!item.manual || busy}
-                    aria-label={t('run_now_aria', { job: label })}
-                    title={item.manual ? (busy ? t('running') : t('run_now')) : t('run_not_manual')}
-                    onClick={() => runNow(item.job)}
-                  >
-                    {busy ? '…' : <span aria-hidden="true">▶</span>}
-                  </button>
+                <span style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                  {item.diagnostics ? (<>
+                    <button
+                      type="button"
+                      style={{ ...primaryBtnSmall(), opacity: busy ? 0.5 : 1, cursor: busy ? 'not-allowed' : 'pointer' }}
+                      disabled={busy}
+                      aria-label={t('run_debug_aria', { job: label })}
+                      title={busy ? t('running') : t('run_debug_title')}
+                      onClick={() => runNow(item.job, 'debug')}
+                    >
+                      {busy ? '…' : <><span aria-hidden="true">▶</span> {t('run_debug')}</>}
+                    </button>
+                    <button
+                      type="button"
+                      style={{ ...secondaryBtnSmall, opacity: busy ? 0.5 : 1, cursor: busy ? 'not-allowed' : 'pointer' }}
+                      disabled={busy}
+                      aria-label={t('run_sandbox_aria', { job: label })}
+                      title={busy ? t('running') : t('run_sandbox_title')}
+                      onClick={() => runNow(item.job, 'sandbox')}
+                    >
+                      {busy ? '…' : <><span aria-hidden="true">▷</span> {t('run_sandbox')}</>}
+                    </button>
+                  </>) : (
+                    <button
+                      type="button"
+                      style={{ ...primaryBtnSmall(), opacity: !item.manual || busy ? 0.5 : 1, cursor: !item.manual || busy ? 'not-allowed' : 'pointer' }}
+                      disabled={!item.manual || busy}
+                      aria-label={t('run_now_aria', { job: label })}
+                      title={item.manual ? (busy ? t('running') : t('run_now_no_diagnostics')) : t('run_not_manual')}
+                      onClick={() => runNow(item.job)}
+                    >
+                      {busy ? '…' : <span aria-hidden="true">▶</span>}
+                    </button>
+                  )}
                 </span>
               </div>
               {fb && (

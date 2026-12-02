@@ -12,6 +12,9 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Application } from 'express';
 import { MANUAL_RUN_HEADER, MANUAL_RUN_HEADER_VALUE, type SystemJob } from '../domain/systemJobs';
+import {
+  JOB_GYM_SCOPE_HEADER, JOB_RUN_MODE_HEADER, ORDINARY_RUN, type JobRunOptions,
+} from '../domain/jobDiagnostics';
 
 export interface JobRouteAnswer {
   status: number;
@@ -27,7 +30,18 @@ export function isManualRunInFlight(job: string): boolean {
 
 const MANUAL_RUN_TIMEOUT_MS = 660_000;
 
-export async function callJobRoute(app: Application, job: SystemJob, secret: string): Promise<JobRouteAnswer> {
+export async function callJobRoute(
+  app: Application,
+  job: SystemJob,
+  secret: string,
+  options: JobRunOptions = ORDINARY_RUN,
+): Promise<JobRouteAnswer> {
+  // #3808: a diagnostic run tells the route its mode and gym scope; an ordinary one sends neither.
+  const diagnostic: Record<string, string> = {};
+  if (options.mode) {
+    diagnostic[JOB_RUN_MODE_HEADER] = options.mode;
+    if (options.gymId) diagnostic[JOB_GYM_SCOPE_HEADER] = options.gymId;
+  }
   inFlight.add(job.job);
   const server = http.createServer(app);
   try {
@@ -45,6 +59,7 @@ export async function callJobRoute(app: Application, job: SystemJob, secret: str
         headers: {
           'content-type': 'application/json', 'x-internal-secret': secret,
           [MANUAL_RUN_HEADER]: MANUAL_RUN_HEADER_VALUE,
+          ...diagnostic,
         },
         timeout: MANUAL_RUN_TIMEOUT_MS,
       }, (res) => {

@@ -30,6 +30,8 @@ describe('the allowlist', () => {
       '/booking-reminders/run',
       // #3444: the daily rolling-window maintenance.
       '/billing/maintain-window',
+      // #3804: the daily alerts retention cleanup.
+      '/alerts-retention/run',
     ]);
   });
 

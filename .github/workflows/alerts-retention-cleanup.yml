@@ -1,0 +1,73 @@
+name: Alerts Retention Cleanup
+
+# #3804: deletes members' alerts (member_notifications) older than 30 days, read
+# or unread, through POST /alerts-retention/run (the admin relay forwards it).
+# Batched and idempotent in the API, so it is safe to retry; the concurrency
+# group below keeps two runs of one environment from overlapping. Its history
+# is the Cordel -> Jobs tab's (job_run_log, job alerts_retention_cleanup).
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub environment to run against
+        type: choice
+        options: [dev, pro]
+        default: dev
+
+concurrency:
+  group: alerts-retention-cleanup-${{ inputs.environment || 'dev' }}
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Delete alerts older than 30 days
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment || 'dev' }}
+    env:
+      API_BASE_URL: ${{ vars.API_BASE_URL }}
+
+    steps:
+      - name: Check environment configuration
+        run: |
+          set -euo pipefail
+          if [ -z "${API_BASE_URL:-}" ]; then
+            echo "::error title=API_BASE_URL is not set::The GitHub environment this job runs in has no API_BASE_URL variable (the admin app's relay prefix, https://admin.<host>/api/internal). Add it under Settings -> Environments -> <this job's environment> -> Environment variables."
+            exit 1
+          fi
+          echo "Calling $API_BASE_URL"
+
+      - name: POST /alerts-retention/run
+        env:
+          INTERNAL_JOBS_SECRET: ${{ secrets.INTERNAL_JOBS_SECRET }}
+        run: |
+          set -euo pipefail
+
+          rc=0
+          body="$(curl -sS --fail-with-body -X POST "$API_BASE_URL/alerts-retention/run" \
+            -H "X-Internal-Secret: $INTERNAL_JOBS_SECRET" \
+            -H "Content-Type: application/json" \
+            --max-time 300)" || rc=$?
+
+          printf 'POST /alerts-retention/run -> %s\n' "$body"
+
+          if [ "$rc" -ne 0 ]; then
+            echo "::error title=Alerts retention cleanup failed::POST /alerts-retention/run failed (curl exit $rc). Nothing is lost by retrying: re-run this workflow."
+            exit 1
+          fi
+
+          deleted="$(printf '%s' "$body" | jq -er '.alerts_deleted | numbers' 2>/dev/null)" || {
+            echo "::error title=Alerts retention cleanup answered an unreadable body::POST /alerts-retention/run returned 2xx without the alerts_deleted counter."
+            exit 1
+          }
+          cutoff="$(printf '%s' "$body" | jq -r '.cutoff // "unknown"')"
+          notices="$(printf '%s' "$body" | jq -r '.skip_notices_deleted // 0')"
+          {
+            echo "### Alerts retention cleanup"
+            echo ""
+            echo "| Cutoff (UTC) | Alerts deleted | Past skip notices pruned |"
+            echo "|---|---|---|"
+            echo "| $cutoff | $deleted | $notices |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Alerts retention cleanup completed: $deleted alert(s) older than $cutoff deleted."

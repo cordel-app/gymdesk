@@ -360,9 +360,93 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
     expect(sc).toHaveLength(0);
   });
 
-  it('only executes events of an Active ProductSet', async () => {
-    const { eventId } = await setup({ setStatus: 'superseded' });
+});
+
+describe('#3816 stage 2: the run selects by persisted Billing Event status', () => {
+  async function statusOf(id: number) {
+    const { rows } = await db.query<any>('SELECT status FROM billing_events WHERE id = ?', [id]);
+    return rows[0]?.status ?? null;
+  }
+
+  it('charges a due obligation whose Product Set is no longer Active', async () => {
+    const { eventId } = await setup({ setStatus: 'superseded', date: YESTERDAY });
+    await executeDueScheduledEvents({ today: TODAY });
+    expect(await attempts(eventId)).toEqual([expect.objectContaining({ method: 'provider', status: 'completed' })]);
+    expect(await statusOf(eventId)).toBe('paid');
+  });
+
+  it('does not charge an obligation dated after today', async () => {
+    const tomorrow = (() => { const d = new Date(); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); })();
+    const { eventId } = await setup({ date: tomorrow });
     await executeDueScheduledEvents({ today: TODAY });
     expect((await attempts(eventId)).length).toBe(0);
+  });
+
+  it('retries a failed obligation after an expired attempt, and persists each transition', async () => {
+    const { eventId, memberId } = await setup({ date: YESTERDAY });
+    // An earlier collection attempt (a payment link) that expired on a previous day.
+    await db.query(
+      `INSERT INTO payment_requests (gym_id, member_id, amount, currency, billing_event_id, status, provider, provider_order,
+                                     source, attempt, method, created_at)
+       VALUES (?, ?, 25, 'EUR', ?, 'expired', 'monei', ?, 'admin', 1, 'provider', UTC_TIMESTAMP() - INTERVAL 2 DAY)`,
+      [gymId, memberId, eventId, `ORD-${eventId}`]);
+    await db.query("UPDATE billing_events SET is_scheduled = 0, event_type = 'failed_billing' WHERE id = ?", [eventId]);
+    provider.next = { success: false, providerRef: 'r', providerStatus: 'FAILED' };
+    await executeDueScheduledEvents({ today: TODAY });
+    expect(await statusOf(eventId)).toBe('failed');
+    expect((await attempts(eventId)).map((a: any) => a.status)).toEqual(['expired', 'failed']);
+  });
+
+  it('an expired attempt on a still-scheduled obligation leaves it chargeable', async () => {
+    const { eventId, memberId } = await setup({ date: YESTERDAY });
+    await db.query(
+      `INSERT INTO payment_requests (gym_id, member_id, amount, currency, billing_event_id, status, provider, provider_order,
+                                     source, attempt, method, created_at)
+       VALUES (?, ?, 25, 'EUR', ?, 'expired', 'monei', ?, 'admin', 1, 'provider', UTC_TIMESTAMP() - INTERVAL 1 DAY)`,
+      [gymId, memberId, eventId, `ORD-S-${eventId}`]);
+    await executeDueScheduledEvents({ today: TODAY });
+    expect(await statusOf(eventId)).toBe('paid');
+  });
+
+  it('never selects a pending, cancelled or waived obligation', async () => {
+    const pending = await setup({ date: YESTERDAY });
+    await db.query(
+      `INSERT INTO payment_requests (gym_id, member_id, amount, currency, billing_event_id, status, provider, provider_order,
+                                     source, attempt, method, created_at)
+       VALUES (?, ?, 25, 'EUR', ?, 'pending', 'monei', ?, 'admin', 1, 'provider', UTC_TIMESTAMP() - INTERVAL 1 DAY)`,
+      [gymId, pending.memberId, pending.eventId, `ORD-P-${pending.eventId}`]);
+    const cancelled = await setup({ date: YESTERDAY });
+    await db.query('UPDATE billing_events SET cancelled_at = UTC_TIMESTAMP() WHERE id = ?', [cancelled.eventId]);
+    const waived = await setup({ date: YESTERDAY });
+    await db.query("UPDATE billing_events SET is_scheduled = 0, event_type = 'waived_billing' WHERE id = ?", [waived.eventId]);
+
+    await executeDueScheduledEvents({ today: TODAY });
+    expect(provider.calls.length).toBe(0);
+    expect(await statusOf(pending.eventId)).toBe('pending');
+    expect(await statusOf(cancelled.eventId)).toBe('cancelled');
+    expect((await attempts(cancelled.eventId)).length).toBe(0);
+    expect((await attempts(waived.eventId)).length).toBe(0);
+  });
+
+  it('leaves an in-flight outcome pending and does not charge it again', async () => {
+    const { eventId } = await setup({ date: YESTERDAY });
+    provider.next = { success: false, providerRef: 'r', providerStatus: 'PENDING' };
+    await executeDueScheduledEvents({ today: TODAY });
+    expect(await statusOf(eventId)).toBe('pending');
+    provider.calls = [];
+    await executeDueScheduledEvents({ today: TODAY });
+    expect(provider.calls.length).toBe(0);
+  });
+
+  it('does not charge a failed initial checkout event (not an obligation of the run)', async () => {
+    const { eventId, memberId } = await setup({ date: YESTERDAY });
+    await db.query("UPDATE billing_events SET is_scheduled = 0, event_type = 'payment_recorded' WHERE id = ?", [eventId]);
+    await db.query(
+      `INSERT INTO payment_requests (gym_id, member_id, amount, currency, billing_event_id, status, provider, provider_order,
+                                     source, attempt, method, created_at)
+       VALUES (?, ?, 25, 'EUR', ?, 'failed', 'monei', ?, 'admin', 1, 'provider', UTC_TIMESTAMP() - INTERVAL 1 DAY)`,
+      [gymId, memberId, eventId, `ORD-I-${eventId}`]);
+    await executeDueScheduledEvents({ today: TODAY });
+    expect((await attempts(eventId)).length).toBe(1);
   });
 });
