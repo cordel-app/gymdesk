@@ -94,13 +94,6 @@ interface Props {
   /** #1810 — lets a host share the toggle with the chart under the section. */
   showZero?: boolean;
   onShowZeroChange?: (next: boolean) => void;
-  /**
-   * #2627 — whether this component draws its own "Billing Simulation Details"
-   * accordion (#2448). `BillingEventSimulationPanel` already wraps it in that
-   * accordion, so it passes `false` and the content renders directly, with no
-   * second, nested one. Omitted, the section keeps its own (the Promotion card).
-   */
-  collapsible?: boolean;
 }
 
 export function fmtMoney(amount: number): string {
@@ -302,7 +295,6 @@ function MainTableHeader({ t }: { t: Translate }) {
 
 export function BillingEventSimulation({
   simulation, t, formatDate, cycleNote, zeroToggle, showZero: controlledShowZero, onShowZeroChange,
-  collapsible = true,
 }: Props) {
   const [localShowZero, setLocalShowZero] = useState(false);
   const showZero = controlledShowZero ?? localShowZero;
@@ -310,8 +302,6 @@ export function BillingEventSimulation({
     setLocalShowZero(next);
     onShowZeroChange?.(next);
   };
-  // #2448 — everything under the chart is one collapsible section, closed by default.
-  const [detailsOpen, setDetailsOpen] = useState(false);
   const dates = visibleBillingDates(simulation?.dates ?? [], !zeroToggle || showZero);
   const signature = dates.map((group) => group.date).join('|');
 
@@ -350,19 +340,6 @@ export function BillingEventSimulation({
 
   return (
     <div>
-      {collapsible && (
-        <button
-          type="button"
-          onClick={() => setDetailsOpen((v) => !v)}
-          aria-expanded={detailsOpen}
-          style={detailsHeader}
-        >
-          <span aria-hidden="true" style={chevron}>{detailsOpen ? '▾' : '▸'}</span>
-          {t('simulation_details')}
-        </button>
-      )}
-      {(!collapsible || detailsOpen) && (
-      <div>
       {zeroToggle && (
         <label style={zeroToggleStyle}>
           <input type="checkbox" checked={showZero} onChange={(e) => setShowZero(e.target.checked)} />
@@ -419,8 +396,6 @@ export function BillingEventSimulation({
 
       <p style={footnote}>{t('simulation_disclaimer')}</p>
       {simulation.truncated && <p style={footnote}>{t('simulation_truncated')}</p>}
-      </div>
-      )}
     </div>
   );
 }
@@ -463,11 +438,6 @@ const tableStyle: React.CSSProperties = {
 };
 const zeroToggleStyle: React.CSSProperties = {
   display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, marginBottom: 8, cursor: 'pointer',
-};
-const detailsHeader: React.CSSProperties = {
-  display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '6px 0',
-  background: 'none', border: 'none', textAlign: 'left', cursor: 'pointer',
-  fontSize: 11, fontWeight: 700, letterSpacing: '0.04em', color: 'inherit',
 };
 const hint: React.CSSProperties = { color: '#888', fontSize: 13, margin: 0 };
 const toolbar: React.CSSProperties = {
