@@ -113,7 +113,13 @@ async function loadCandidateOccurrences(
                        AND ceb2.status IN ('booked', 'waitlisted')) AS member_booked,
             EXISTS (SELECT 1 FROM calendar_event_bookings ceb3
                      WHERE ceb3.calendar_event_id = ce.id AND ceb3.member_id = ?
-                       AND ceb3.status = 'booked' AND ceb3.prebooked_at IS NOT NULL) AS member_prebooked
+                       AND ceb3.status = 'booked' AND ceb3.prebooked_at IS NOT NULL) AS member_prebooked,
+            -- #3761: a cancellation by a person (the Member, or staff removing them)
+            -- keeps the recurring job off this date; a Pre-booked session the system
+            -- released (#3648) does not, since nobody chose to give the date up.
+            EXISTS (SELECT 1 FROM calendar_event_bookings ceb4
+                     WHERE ceb4.calendar_event_id = ce.id AND ceb4.member_id = ?
+                       AND ceb4.status = 'cancelled' AND ceb4.prebooking_released_at IS NULL) AS member_cancelled
      FROM calendar_events ce
      JOIN activity_types at ON at.id = ce.activity_type_id
      JOIN professional_services ps ON ps.id = ce.professional_service_id
@@ -123,7 +129,7 @@ async function loadCandidateOccurrences(
        AND ce.professional_service_id IN (${marks})
        AND ce.starts_at >= ? AND ce.starts_at < ?
      ORDER BY ce.starts_at ASC`,
-    [memberId, memberId, gymId, ...serviceIds, fromUtc, toUtc],
+    [memberId, memberId, memberId, gymId, ...serviceIds, fromUtc, toUtc],
   );
   return rows;
 }

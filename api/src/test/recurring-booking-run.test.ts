@@ -43,6 +43,7 @@ import {
   createTestMembership,
   request,
 } from './helpers';
+import { cancelBooking } from '../api/bookings';
 
 const SECRET = 'test-recurring-bookings-secret';
 
@@ -644,6 +645,90 @@ describe('The rolling window — happy path and idempotence', () => {
     expect(res.status).toBe(200);
     expect(res.body.processed).toBe(1);
     expect(onlyMember(res.body)).toMatchObject({ gym_id: gymId, member_id: memberId, created: 0 });
+  });
+});
+
+// ─── #3761: a cancelled occurrence stays cancelled ────────────────────────────
+
+describe('#3761 — an occurrence cancelled for the Member is not booked again', () => {
+  const weekday = targetWeekday();
+  let gymId: string;
+  let memberId: number;
+  let firstRun: BookingRow[];
+
+  const reservedCount = async () => {
+    const { rows } = await db.query<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM professional_service_reservations
+        WHERE gym_id = ? AND status = 'reserved'`,
+      [gymId],
+    );
+    return Number(rows[0].n);
+  };
+
+  beforeAll(async () => {
+    ({ gymId, memberId } = await buildFixture({ gymName: 'RBR Cancelled Gym', weekday, startTime: '09:00' }));
+    await selectSlot(gymId, memberId, await gridSlot(gymId, memberId, weekday));
+    const res = await runJob({ gym_id: gymId });
+    expect(res.status).toBe(200);
+    firstRun = await bookingRows(gymId, memberId);
+    // Three dates: one the Member cancels, one staff removes, one the system releases.
+    expect(firstRun.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("skips a date the Member cancelled and a date staff removed them from, run after run", async () => {
+    const [memberCancelled, staffRemoved] = firstRun;
+    await cancelBooking(gymId, memberCancelled.id, null, { spendLateCancel: false });
+    const removal = await request
+      .delete(`/bookings/${staffRemoved.id}`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId);
+    expect(removal.status).toBe(204);
+    const reservedBefore = await reservedCount();
+
+    for (let pass = 0; pass < 2; pass++) {
+      const res = await runJob({ gym_id: gymId, detail: true });
+      expect(res.status).toBe(200);
+      const report = onlyMember(res.body);
+      expect(report.created).toBe(0);
+      expect(report.failed).toBe(0);
+      const results = report.slots[0].results;
+      for (const cancelled of [memberCancelled, staffRemoved]) {
+        expect(results.find((r: any) => r.calendar_event_id === cancelled.calendar_event_id))
+          .toMatchObject({ outcome: 'skipped', reason: 'member_cancelled' });
+      }
+    }
+
+    // Nothing re-booked on the two dates, the rest of the window still held,
+    // and no unit reserved again for the skipped dates.
+    const after = await bookingRows(gymId, memberId);
+    expect(after).toHaveLength(firstRun.length);
+    expect(after.filter((r) => r.status === 'booked')).toHaveLength(firstRun.length - 2);
+    expect(await reservedCount()).toBe(reservedBefore);
+    // The Member chose this: no "could not book" alert for it.
+    expect(await skipAlerts(gymId, memberId)).toEqual([]);
+  });
+
+  it('keeps the weekly schedule intact and the grid reports the date as cancelled for the Member', async () => {
+    const slot = await gridSlot(gymId, memberId, weekday);
+    expect(slot.selected).toBe(true);
+    const statuses = slot.dates.map((d: any) => d.status);
+    expect(statuses.filter((s: string) => s === 'member_cancelled')).toHaveLength(2);
+    expect(statuses.filter((s: string) => s === 'already_booked')).toHaveLength(firstRun.length - 2);
+  });
+
+  it('books again a Pre-booked session the system released, since nobody gave it up', async () => {
+    const released = firstRun[2];
+    await cancelBooking(gymId, released.id, null, { spendLateCancel: false });
+    await db.query(
+      'UPDATE calendar_event_bookings SET prebooking_released_at = UTC_TIMESTAMP() WHERE id = ?',
+      [released.id],
+    );
+
+    const res = await runJob({ gym_id: gymId });
+    expect(res.status).toBe(200);
+    expect(onlyMember(res.body).created).toBe(1);
+    const rows = await bookingRows(gymId, memberId);
+    expect(rows.some((r) => r.calendar_event_id === released.calendar_event_id && r.status === 'booked')).toBe(true);
   });
 });
 
