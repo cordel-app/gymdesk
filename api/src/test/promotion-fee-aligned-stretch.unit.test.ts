@@ -4,6 +4,10 @@
 // the Billing - Plan Simulation, Save & Pay or the persisted obligations: a one-month 50% Promotion
 // vanished entirely. A Promotion governing the stretch's own dates now prices it; the Plan's
 // Billing & Duration still counts from the first schedule date.
+//
+// #3764 (product owner, applying #3024's day-15 rule to the Membership Fee): the plan here joins on
+// the 27th, so the stretch takes the Promotion without consuming one of its months — the
+// Promotion's months then count from the first schedule date.
 
 import { describe, expect, it } from 'vitest';
 import { SimulationAssignment, SimulationPromotion } from '../domain/billingSimulation';
@@ -32,16 +36,17 @@ const feeCharges = (promotions: SimulationPromotion[], alignTo: string | null = 
 };
 
 describe('a Promotion on the prorated stretch of an aligned plan (#3506)', () => {
-  it('discounts the stretch when the Promotion covers its month, and only that month', () => {
-    expect(feeCharges([half(1)])).toEqual([
-      ['2026-11-27', 4.67], // 4/30 × 70 × 50%: November is the Promotion's discounted month
-      ['2026-12-01', 70], ['2027-01-01', 70],
+  it('discounts the stretch and, joined after the 15th, still the Promotion\'s full month (#3764)', () => {
+    expect(feeCharges([half(1)]).slice(0, 3)).toEqual([
+      ['2026-11-27', 4.67], // 4/30 × 70 × 50%: the stretch takes the Promotion
+      ['2026-12-01', 35], // ...without consuming its one month
+      ['2027-01-01', 70],
     ]);
   });
 
   it('keeps discounting the schedule dates the Promotion still covers', () => {
     expect(feeCharges([half(2)])).toEqual([
-      ['2026-11-27', 4.67], ['2026-12-01', 35], ['2027-01-01', 70],
+      ['2026-11-27', 4.67], ['2026-12-01', 35], ['2027-01-01', 35], ['2027-02-01', 70],
     ]);
   });
 

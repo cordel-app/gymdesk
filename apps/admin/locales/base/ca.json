@@ -5864,6 +5864,7 @@
     "timeline_bonus_promotion": "Bonus (promoció)",
     "timeline_pay_regular": "Pagament (regular)",
     "timeline_no_charge": "Sense càrrec",
+    "timeline_prorated_period": "Prorratejat",
     "timeline_prepaid_periods": "{count, plural, one {# període prepagat} other {# períodes prepagats}}",
     "tax_included_suffix": "IVA inclòs",
     "timeline_disclaimer": "Simulació de la configuració pròpia d’aquest pla assignat, incloses les seves promocions aplicades. Els períodes futurs són una projecció i encara no s’han facturat.",

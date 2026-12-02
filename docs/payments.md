@@ -133,6 +133,18 @@ the lead period's. Before, a one-month fee discount on the joining month was nev
 The engine is the one place, so the plan simulation, Save & Pay's initial charge and the persisted
 obligations move together; a stretch no Promotion governs is priced exactly as before.
 
+**On or after the 15th the stretch does not consume a Promotion month (#3764).** #3024's day-15
+rule now counts the Membership Fee's Promotions too: a Monthly plan joining mid-period on or after
+the 15th takes the Promotion on its prorated stretch (priced as #3506 says) and every Promotion
+whose timeline starts in the joining month is re-anchored on the first schedule date for the
+charges after it, so a one-month free Promotion leaves the stretch **and** the first full month
+free. Joined on the 1st–14th, the joining month is the Promotion's first, as before.
+`makeAlignedFeeResolver()` (`domain/billingSimulation.ts`) is the one place; the fee stream and the
+Assigned Plan card's Membership Fee Simulation both price through it, so the table, the Billing -
+Plan Simulation, Save & Pay's initial charge and the persisted obligations agree. Obligations already
+persisted are not rewritten; obligations generated after this change (a new version, the daily
+window top-up) follow the rule.
+
 **An added plan owes its own first cycle, whatever day it starts on (#3441).** The added plan's
 lines are taken from its own start date with a first version's rule (`addedPlansFirstCycle()` in
 `product-set-configuration.ts`, over `firstCycleEvents()`): the events on its start date and, for a

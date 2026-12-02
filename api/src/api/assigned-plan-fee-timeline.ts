@@ -20,6 +20,28 @@ import { toPlanDurationCadence } from '../domain/planDuration';
 import type { PlanDurationCadence } from '../domain/planDuration';
 import { computeAssignmentExampleTimeline } from '../domain/assignmentExampleTimeline';
 import type { ExampleTimelineResult } from '../domain/exampleTimeline';
+import { db } from '../infra/db';
+import { GYM_ASSIGNMENT_ROWS_SQL } from '../domain/planAssignments';
+import { ASSIGNMENT_CONFIG_JOIN } from './assignment-config';
+
+/**
+ * #3764 — the anchor of the schedule the assignment's plan bills on, when it is earlier than the
+ * assignment's start: the same `alignTo` `loadSimulationAssignments()` hands the engine for the
+ * Billing Event Forecast beside this table, so both draw the same prorated first stretch.
+ */
+async function loadScheduleAlignment(gymId: string, umId: number, startsAt: string): Promise<string | null> {
+  const { rows } = await db.query<{ anchor_date: unknown }>(
+    `SELECT asch.anchor_date
+       FROM ${GYM_ASSIGNMENT_ROWS_SQL} um${ASSIGNMENT_CONFIG_JOIN()}
+       LEFT JOIN product_set_schedules asch ON asch.id = cfg.schedule_id
+      WHERE um.id = ?`,
+    [gymId, umId],
+  );
+  const anchor = rows[0]?.anchor_date;
+  if (anchor == null) return null;
+  const date = toDateOnly(anchor);
+  return date < startsAt ? date : null;
+}
 
 function toDateOnly(v: unknown): string {
   return v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10);
@@ -61,6 +83,7 @@ export async function assignedPlanFeeTimeline(
     context: membershipFeeContextFor(row, applications),
     cadence: timelineCadence(row),
     regularFeeOn: (date) => (negotiatedFeeLapsed(row, date) ? afterLapse : frozen),
+    alignTo: await loadScheduleAlignment(gymId, Number(row.id), startsAt),
   });
 }
 

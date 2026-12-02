@@ -5837,6 +5837,7 @@
     "timeline_bonus_promotion": "Bonus (promoción)",
     "timeline_pay_regular": "Pago (regular)",
     "timeline_no_charge": "Sin cargo",
+    "timeline_prorated_period": "Prorrateado",
     "timeline_prepaid_periods": "{count, plural, one {# periodo prepagado} other {# periodos prepagados}}",
     "tax_included_suffix": "IVA incluido",
     "timeline_disclaimer": "Simulación de la configuración propia de este plan asignado, incluidas sus promociones aplicadas. Los períodos futuros son una proyección y aún no se han facturado.",

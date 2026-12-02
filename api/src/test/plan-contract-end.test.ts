@@ -150,11 +150,15 @@ describe('#3726 — non-renewing Plans end after one complete cycle', () => {
 
   it('the assignment keeps its frozen configuration when the catalogue changes', async () => {
     const planId = await createPlan(gymId, { autoRenew: false, paid: 2 });
-    const { umId } = await assignPlan(gymId, planId);
+    // On a schedule date, so the cycle counts from the start itself (#3764: a mid-month start
+    // counts it from the first schedule date, as the Billing Event Forecast does).
+    const start = firstOfNextMonth();
+    const { umId } = await assignPlan(gymId, planId, start);
     await db.query('UPDATE billing_policies SET auto_renew = 1 WHERE membership_plan_id = ?', [planId]);
     await db.query('UPDATE membership_plans SET paid_periods = 6 WHERE id = ?', [planId]);
     const body = await getAssignment(gymId, umId);
-    expect(body.example_timeline.contractEnd).toBe(dayBefore(monthsFromToday(2)));
+    expect(body.example_timeline.contractEnd).toBe(dayBefore(monthsFrom(start, 2)));
+    expect(body.billing_event_simulation.contract_end).toBe(body.example_timeline.contractEnd);
   });
 
   it('persists no obligation after the cycle end once activated', async () => {

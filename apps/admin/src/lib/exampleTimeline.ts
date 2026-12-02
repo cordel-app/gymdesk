@@ -40,6 +40,12 @@ export interface ExampleTimelinePeriodRow {
    * collects a Pre-paid Duration up front; `null` on every other row.
    */
   prepaidPeriods: number | null;
+  /**
+   * #3764 — the prorated first stretch of an assigned plan joining its billing schedule
+   * mid-period, as the engine reports it. Its `period` is `0` (the periods count from the first
+   * schedule date after it). Absent on every other row.
+   */
+  proration?: { proratedDays: number; periodDays: number };
 }
 
 export interface ExampleTimelineProjection {
@@ -164,6 +170,8 @@ export function exampleTimelineRowCycle(
   const length = Math.trunc(cycle?.length ?? 0);
   const row = periods[index];
   if (!cycle || !(length > 0) || !row) return null;
+  // #3764 — a prorated first stretch (period 0) precedes the cycle and belongs to no iteration.
+  if (Math.trunc(row.period) < 1) return null;
 
   // The period numbers are counted from the contract's own anchor (period 1 is
   // the first iteration's first period), so which iteration a row sits in is

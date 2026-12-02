@@ -34,7 +34,12 @@
 //
 // Nothing is persisted and nothing is charged.
 
-import { MembershipFeeContext, resolveMembershipFee } from './billingSimulation';
+import {
+  MembershipFeeContext,
+  alignedFeeStretch,
+  makeAlignedFeeResolver,
+} from './billingSimulation';
+import { advanceBillingDate } from './billingDate';
 import { PlanDurationCadence, planDurationContractEnd, withDurationCadence } from './planDuration';
 import {
   ExampleTimelineResult,
@@ -74,6 +79,13 @@ export interface AssignmentExampleTimelineInput {
    * caller resolves both once and picks between them per date).
    */
   regularFeeOn: (date: string) => number | null;
+  /**
+   * #3764 — the anchor of the billing schedule the plan bills on (the engine's
+   * `SimulationAssignment.alignTo`), when it is earlier than `starts_at`. A plan joining its
+   * schedule mid-period has a prorated first stretch, then periods counted from the first schedule
+   * date; the rows show exactly that, priced by the engine's own fee resolver.
+   */
+  alignTo?: string | null;
   /** "Today", `YYYY-MM-DD`. Defaults to the UTC date — tests pin it. */
   today?: string;
 }
@@ -94,13 +106,49 @@ export function computeAssignmentExampleTimeline(
     ? { ...input.context, planDuration: withDurationCadence(input.context.planDuration, cadence) }
     : input.context;
 
+  // #3764 — the prorated first stretch of a plan joining its schedule mid-period, the engine's.
+  const stretch = cadence ? alignedFeeStretch(startsAt, input.alignTo, cadence.interval, cadence.unit) : null;
+  // Billing & Duration, the period numbers and the contract end count from the first schedule date.
+  const anchor = stretch?.joinDate ?? startsAt;
+  const resolverFor = (regular: number) => makeAlignedFeeResolver(regular, context, stretch, cadence);
+
+  const priceFor = (periodStartsOn: string, occurrence: number) => {
+    const regular = input.regularFeeOn(periodStartsOn);
+    // No fee to quote at all (no frozen price, no Plan price window): the row
+    // reads as the admin's empty value rather than as €0.00, which would
+    // claim the member is charged nothing.
+    if (regular == null) {
+      return {
+        status: 'pay_regular' as const, amount: null, waived: false, prepaidPeriods: null, regular: true,
+      };
+    }
+    const resolved = resolverFor(regular)(periodStartsOn, occurrence);
+    const amount = Math.round(Math.max(0, resolved.amount) * 100) / 100;
+    return {
+      // Reported by the resolver, never re-classified here: the precedence
+      // between an applied Promotion and the Plan's own durations is its
+      // decision alone.
+      status: resolved.periodStatus ?? 'pay_regular',
+      amount,
+      // The same rule `priceMembershipFeeOn()` applies: a cycle that owes
+      // nothing is waived, whether a period waived it or the benefits priced
+      // it at zero. A Pre-paid lump is never waived — it charges.
+      waived: amount === 0,
+      prepaidPeriods: resolved.prepaidPeriods ?? null,
+      // The horizon: a cycle still inside a configured window (a Promotion's
+      // timeline, the assignment's own durations) is not the contract's
+      // regular charge, and neither is one whose Promotion has yet to start.
+      regular: !resolved.promotional && !resolved.pending,
+    };
+  };
+
   // #1130 stage 3 — the shared rule, because the Billing Event Forecast beside
   // this table counts its displayed iterations from the very same period.
-  const { startOn, firstPeriod } = periodContaining(startsAt, today, cadence);
+  const { startOn, firstPeriod } = periodContaining(anchor, today < anchor ? anchor : today, cadence);
 
-  return walkExampleTimeline({
+  const result = walkExampleTimeline({
     cadence,
-    anchorDate: startsAt,
+    anchorDate: anchor,
     startOn,
     firstPeriod,
     // #1130 — the same bound the Plan preview takes, from the same helper and
@@ -108,36 +156,28 @@ export function computeAssignmentExampleTimeline(
     // has no regular period for the trailing rule to find.
     cycle: timelineCycleFor(context.planDuration),
     // #3726 — an assignment frozen as ending after its cycle stops on that end.
-    contractEnd: planDurationContractEnd(context.planDuration, startsAt),
+    contractEnd: planDurationContractEnd(context.planDuration, anchor),
     reasonWhenNoCadence: NO_CADENCE_REASON,
-    priceOn: (periodStartsOn) => {
-      const regular = input.regularFeeOn(periodStartsOn);
-      // No fee to quote at all (no frozen price, no Plan price window): the row
-      // reads as the admin's empty value rather than as €0.00, which would
-      // claim the member is charged nothing.
-      if (regular == null) {
-        return {
-          status: 'pay_regular', amount: null, waived: false, prepaidPeriods: null, regular: true,
-        };
-      }
-      const resolved = resolveMembershipFee(regular, periodStartsOn, context);
-      const amount = Math.round(Math.max(0, resolved.amount) * 100) / 100;
-      return {
-        // Reported by the resolver, never re-classified here: the precedence
-        // between an applied Promotion and the Plan's own durations is its
-        // decision alone.
-        status: resolved.periodStatus ?? 'pay_regular',
-        amount,
-        // The same rule `priceMembershipFeeOn()` applies: a cycle that owes
-        // nothing is waived, whether a period waived it or the benefits priced
-        // it at zero. A Pre-paid lump is never waived — it charges.
-        waived: amount === 0,
-        prepaidPeriods: resolved.prepaidPeriods ?? null,
-        // The horizon: a cycle still inside a configured window (a Promotion's
-        // timeline, the assignment's own durations) is not the contract's
-        // regular charge, and neither is one whose Promotion has yet to start.
-        regular: !resolved.promotional && !resolved.pending,
-      };
-    },
+    // Every row after the stretch is a later occurrence of the engine's fee stream.
+    priceOn: (periodStartsOn) => priceFor(periodStartsOn, stretch ? 1 : 0),
   });
+
+  // #3764 — the stretch is shown while it is still ahead (or running): the rows
+  // start at the period containing today, and a stretch already behind us is
+  // the ledger's.
+  if (stretch && result.available && today < stretch.joinDate) {
+    const priced = priceFor(startsAt, 0);
+    result.periods.unshift({
+      period: 0,
+      status: priced.status,
+      startsOn: startsAt,
+      endsOn: advanceBillingDate(stretch.joinDate, -1, 'day'),
+      amount: priced.waived ? null : priced.amount,
+      waived: priced.waived,
+      prepaidPeriods: priced.prepaidPeriods,
+      proration: { proratedDays: stretch.proratedDays, periodDays: stretch.periodDays },
+    });
+    result.anchorDate = startsAt;
+  }
+  return result;
 }

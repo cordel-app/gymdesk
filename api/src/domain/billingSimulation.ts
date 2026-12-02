@@ -1128,31 +1128,72 @@ function planStreamEnd(a: SimulationAssignment): string | null {
   return a.endsAt != null ? minDate(a.endsAt, contractEnd) : contractEnd;
 }
 
-function buildMembershipFeeStream(a: SimulationAssignment): Stream | null {
-  if (a.membershipFeePrice == null || a.recurringInterval == null || a.recurringUnit == null) return null;
-  const regular = round2(a.membershipFeePrice);
-  const base = cadenceForBillingPolicy(a.recurringInterval, a.recurringUnit);
-  // #2125 stage 8 — a plan joining a running schedule: prorated first stretch, then the schedule's dates.
-  const joinDate = a.alignTo ? nextAlignedDate(a.alignTo, a.startsAt, base.advance) : null;
-  const proration = joinDate
-    ? prorate(1, { interval: a.recurringInterval, unit: a.recurringUnit }, a.startsAt, joinDate, { calendarMonth: true })
-    : null;
-  const cadence: Cadence = joinDate
-    ? { ...base, advance: (d) => (d === a.startsAt ? joinDate : base.advance(d)) }
-    : base;
+/**
+ * #2125 stage 8 / M5c — where a plan joins a running schedule mid-period: the first schedule date
+ * after its start, and the prorated stretch before it. `null` when the plan starts on a schedule
+ * date or has no schedule to join. Exported so the Assigned Plan card's Membership Fee Simulation
+ * (#3764) draws the very stretch the fee stream below charges.
+ */
+export interface AlignedFeeStretch {
+  joinDate: string;
+  proratedDays: number;
+  periodDays: number;
+}
+
+export function alignedFeeStretch(
+  startsAt: string, alignTo: string | null | undefined, interval: number | string, unit: string,
+): AlignedFeeStretch | null {
+  if (!alignTo) return null;
+  const base = cadenceForBillingPolicy(Number(interval), unit as BillingUnit);
+  const joinDate = nextAlignedDate(alignTo, startsAt, base.advance);
+  if (!joinDate) return null;
+  const p = prorate(1, { interval: Number(interval), unit: unit as BillingUnit }, startsAt, joinDate, { calendarMonth: true });
+  return { joinDate, proratedDays: p.proratedDays, periodDays: p.periodDays };
+}
+
+/**
+ * #3764 — the existing #3024 15th-day rule, applied to the Membership Fee's Promotions: a Monthly
+ * plan joined mid-period on or after the 15th gives its prorated stretch the Promotion's first
+ * period without consuming it, so the Promotion's months count from the first schedule date. A
+ * Promotion whose timeline starts in the joining month is re-anchored on that date for every
+ * charge after the stretch. Joined on the 1st-14th the stretch is the first month, as before.
+ */
+function promotionsPastStretch(
+  ctx: MembershipFeeContext, stretch: AlignedFeeStretch, interval: number | string, unit: string,
+): AppliedPromotionForBilling[] {
+  const shift = promotionCycleShift({ interval: Number(interval), unit: unit as BillingUnit }, ctx.startsAt, true);
+  if (shift === 0) return ctx.promotions;
+  const joiningMonth = ctx.startsAt.slice(0, 7);
+  return ctx.promotions.map((p) => (
+    p.appliedAt.slice(0, 7) === joiningMonth && p.appliedAt.slice(0, 10) < stretch.joinDate
+      ? { ...p, appliedAt: stretch.joinDate }
+      : p
+  ));
+}
+
+/**
+ * The Membership Fee of one occurrence of a plan's fee stream: `resolveMembershipFee()` for a plan
+ * billed from its own start, and for a plan joining a schedule mid-period (#2125 M5c) the prorated
+ * stretch on occurrence 0 and the schedule's dates after it. The one implementation the engine's
+ * fee stream and the Membership Fee Simulation (#3764) both price with.
+ */
+export function makeAlignedFeeResolver(
+  regular: number, ctx: MembershipFeeContext, stretch: AlignedFeeStretch | null,
+  cadence: { interval: number | string; unit: string } | null,
+): (date: string, occurrence: number) => ResolvedCharge {
+  if (!stretch || !cadence) return (date) => resolveMembershipFee(regular, date, ctx);
+  const { joinDate } = stretch;
   // #2125 M5c (Oscar, 2026-11-11) — an aligned plan's Billing & Duration is counted from its first
   // schedule date, never from the prorated stretch before it: the stretch does not consume a free,
   // pre-paid, paid or bonus period. Its first charge is the stretch, prorated by actual days at the
   // price of the period it leads into, **plus** the whole Pre-paid Duration when that period starts
   // one — so the first schedule date, already paid up front, then bills nothing.
-  // #2945 — each fee unit's own benefit, when a beneficiary's fee carries a Direct Discount of its
-  // own; `null` keeps the pre-#2945 path (one fee priced, then multiplied by the units).
-  const unitBenefits = feeUnitBenefits(a.personalFeeBenefit, a.membershipFeeMemberDiscounts, feeUnits(a));
-  const resolveFor = (ctx: SimulationAssignment) => (date: string, occurrence: number): ResolvedCharge => {
-    const durationContext = joinDate ? { ...ctx, startsAt: joinDate } : ctx;
-    if (!joinDate || !proration) return resolveMembershipFee(regular, date, ctx);
+  const durationContext = { ...ctx, startsAt: joinDate };
+  // #3764 — and on or after the 15th, neither does it consume a Promotion month.
+  const laterContext = { ...durationContext, promotions: promotionsPastStretch(ctx, stretch, cadence.interval, cadence.unit) };
+  return (date, occurrence) => {
     if (occurrence !== 0) {
-      const resolved = resolveMembershipFee(regular, date, durationContext);
+      const resolved = resolveMembershipFee(regular, date, laterContext);
       // The first schedule date's Pre-paid lump was collected with the prorated stretch.
       if (date === joinDate && (resolved.prepaidPeriods ?? 0) > 0) {
         return {
@@ -1170,12 +1211,30 @@ function buildMembershipFeeStream(a: SimulationAssignment): Stream | null {
     // Promotion whose discounted month is the one the plan joins in was never applied at all. The
     // Plan's Billing & Duration still counts from the first schedule date, and its Pre-paid lump
     // is still the lead period's.
-    const own = promotionGovernedFee(regular, a.startsAt, ctx);
+    const own = promotionGovernedFee(regular, ctx.startsAt, ctx);
     const perPeriod = own ? own.amount : (periods > 0 ? lead.amount / periods : lead.amount);
-    const stretch = round2(perPeriod * proration.proratedDays / proration.periodDays);
+    const amount = round2(perPeriod * stretch.proratedDays / stretch.periodDays);
     const basis = own ? { ...own, prepaidPeriods: lead.prepaidPeriods } : lead;
-    return { ...basis, amount: round2(stretch + lump), proratedAmount: stretch, prepaidAmount: lump };
+    return { ...basis, amount: round2(amount + lump), proratedAmount: amount, prepaidAmount: lump };
   };
+}
+
+function buildMembershipFeeStream(a: SimulationAssignment): Stream | null {
+  if (a.membershipFeePrice == null || a.recurringInterval == null || a.recurringUnit == null) return null;
+  const regular = round2(a.membershipFeePrice);
+  const base = cadenceForBillingPolicy(a.recurringInterval, a.recurringUnit);
+  // #2125 stage 8 — a plan joining a running schedule: prorated first stretch, then the schedule's dates.
+  const stretch = alignedFeeStretch(a.startsAt, a.alignTo, a.recurringInterval, a.recurringUnit);
+  const joinDate = stretch?.joinDate ?? null;
+  const proration = stretch;
+  const cadence: Cadence = joinDate
+    ? { ...base, advance: (d) => (d === a.startsAt ? joinDate : base.advance(d)) }
+    : base;
+  // #2945 — each fee unit's own benefit, when a beneficiary's fee carries a Direct Discount of its
+  // own; `null` keeps the pre-#2945 path (one fee priced, then multiplied by the units).
+  const unitBenefits = feeUnitBenefits(a.personalFeeBenefit, a.membershipFeeMemberDiscounts, feeUnits(a));
+  const feeCadence = { interval: a.recurringInterval, unit: a.recurringUnit };
+  const resolveFor = (ctx: SimulationAssignment) => makeAlignedFeeResolver(regular, ctx, stretch, feeCadence);
   const resolveOne = resolveFor(a);
   const resolveUnits = unitBenefits?.map((b) => resolveFor({ ...a, personalFeeBenefit: b })) ?? null;
   return {
