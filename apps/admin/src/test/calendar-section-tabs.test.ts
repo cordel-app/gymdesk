@@ -30,9 +30,16 @@ describe('#1749 Calendar section tabs', () => {
     expect(group.items[0].alsoActiveFor).toContain('/{{locale}}/calendar/operating-hours');
     expect(read('app', '[locale]', 'calendar', 'operating-hours', 'page.tsx')).toContain('<CalendarSectionTabs active="operating_hours" />');
   });
-  it('gates the Activities tab like the retired sidebar entry', () => {
-    const src = read('components', 'CalendarSectionTabs.tsx');
-    expect(src).toContain("useModuleAccess('ORGANIZATION')");
-    expect(src).toContain("flags['organization.activity_types']");
+  it('#3731: gates each tab by its own child flag of the Calendar section', () => {
+    const group = navigationGroups.find((g) => g.id === 'calendar')!;
+    const tabs = group.items[0].tabs!;
+    expect(tabs.map((t) => [t.id, t.featureKey])).toEqual([
+      ['calendar', 'calendar.calendar'],
+      ['activities', 'calendar.activities'],
+      ['operating_hours', 'calendar.operating_hours'],
+    ]);
+    // Activities still needs the module its retired sidebar entry needed.
+    expect(tabs.find((t) => t.id === 'activities')!.module).toBe('ORGANIZATION');
+    expect(read('components', 'CalendarSectionTabs.tsx')).toContain('visibleNavTabs(');
   });
 });

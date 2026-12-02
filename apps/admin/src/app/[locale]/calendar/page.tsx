@@ -28,6 +28,7 @@ import { CalendarCenterFilter } from './CalendarCenterFilter';
 import { filterControlStyle } from '@/components/FilterBar';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymTime, type GymFormatSettings } from '@/lib/gymFormat';
+import { FeatureRouteGuard } from '@/components/FeatureRouteGuard';
 
 interface ActivityType {
   id: number; name: string; color: string | null;
@@ -79,7 +80,20 @@ function readStoredWidth(): number {
   return DEFAULT_PANEL_WIDTH;
 }
 
+/**
+ * #3731: the Calendar tab renders only while `calendar.calendar` is on. A page
+ * wrapper rather than a `calendar/layout.tsx`, which would also wrap Operating
+ * Hours and tie that tab's flag to this one.
+ */
 export default function CalendarPage() {
+  return (
+    <FeatureRouteGuard featureKey="calendar.calendar">
+      <CalendarPageContent />
+    </FeatureRouteGuard>
+  );
+}
+
+function CalendarPageContent() {
   const t = useTranslations('calendar');
   const router = useRouter();
   const locale = useLocale();

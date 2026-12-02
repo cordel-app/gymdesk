@@ -1598,7 +1598,8 @@
     "replace_plan_add": "Afegir a més",
     "replace_plan_replace": "Substituir",
     "replace_plan_confirm": "Continuar",
-    "replace_plan_cancel": "Cancel·lar"
+    "replace_plan_cancel": "Cancel·lar",
+    "feature_disabled": "Aquesta secció no està disponible."
   },
   "system_gyms": {
     "title": "Gimnasos",

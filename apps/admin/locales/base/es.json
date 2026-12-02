@@ -1597,7 +1597,8 @@
     "replace_plan_add": "Añadir además",
     "replace_plan_replace": "Reemplazar",
     "replace_plan_confirm": "Continuar",
-    "replace_plan_cancel": "Cancelar"
+    "replace_plan_cancel": "Cancelar",
+    "feature_disabled": "Esta sección no está disponible."
   },
   "system_gyms": {
     "title": "Gimnasios",
