@@ -29,6 +29,8 @@ import {
   request,
   activateAssignment,
 } from './helpers';
+import { calendarAnchorOnOrBefore } from '../domain/calendarSchedule';
+import { advanceBillingDate } from '../domain/billingDate';
 
 afterAll(async () => {
   await cleanupTestGyms();
@@ -45,6 +47,18 @@ function dayOffset(days: number): string {
 }
 
 const TODAY = () => dayOffset(0);
+
+// #3764 — a plan starting between two dates of its billing calendar shows a prorated first
+// stretch; these cases are about the periods after it, so they start on the calendar's own date
+// (the 1st of the month, or the 4-week grid date), which has none whatever today's day is.
+const MONTHLY = { interval: 1, unit: 'month' as const };
+const START = (cadence: { interval: number; unit: string } = MONTHLY) =>
+  calendarAnchorOnOrBefore(cadence as never, TODAY());
+const addDays = (date: string, days: number) => {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+};
 
 async function createPlan(gymId: string, opts: {
   price?: number | null;
@@ -96,15 +110,17 @@ async function createMember(gymId: string): Promise<number> {
   return insertId;
 }
 
-const assign = (gymId: string, planId: number, memberId: number, startsAt = TODAY()) =>
+const assign = (gymId: string, planId: number, memberId: number, startsAt = START()) =>
   request
     .post('/user-memberships')
     .set('Authorization', TEST_AUTH_HEADER)
     .set('x-gym-id', gymId)
     .send({ member_id: memberId, membership_plan_id: planId, starts_at: startsAt });
 
-async function assignPlan(gymId: string, planId: number, opts: { activate?: boolean } = {}): Promise<number> {
-  const res = await assign(gymId, planId, await createMember(gymId));
+async function assignPlan(
+  gymId: string, planId: number, opts: { activate?: boolean; startsAt?: string } = {},
+): Promise<number> {
+  const res = await assign(gymId, planId, await createMember(gymId), opts.startsAt);
   expect(res.status).toBe(201);
   // #3726 — this file is about each period of the Billing & Duration beside the
   // regular-fee periods after it, so its assignments are the pre-#3726 shape
@@ -144,12 +160,12 @@ describe('Assigned Plan — Membership Fee Simulation (#924 stage 3)', () => {
     const timeline = await timelineOf(gymId, umId);
 
     expect(timeline.available).toBe(true);
-    expect(timeline.anchorDate).toBe(TODAY());
+    expect(timeline.anchorDate).toBe(START());
     expect(timeline.currency).toBe('EUR');
     // Nothing is configured, so the table is the two trailing regular periods.
     expect(timeline.periods).toHaveLength(2);
     expect(timeline.periods[0]).toMatchObject({
-      period: 1, startsOn: TODAY(), status: 'pay_regular', amount: 70, waived: false,
+      period: 1, startsOn: START(), status: 'pay_regular', amount: 70, waived: false,
     });
     // Billing does not stop where the table does.
     expect(timeline.periods[1].endsOn).toBeNull();
@@ -189,14 +205,16 @@ describe('Assigned Plan — Membership Fee Simulation (#924 stage 3)', () => {
   });
 
   it('counts the durations in the assignment’s own cadence, not in months (#892)', async () => {
+    const fourWeekly = { interval: 4, unit: 'week' };
     const umId = await assignPlan(
       gymId,
-      await createPlan(gymId, { price: 70, free: 2, paid: 4, cadence: { interval: 4, unit: 'week' } }),
+      await createPlan(gymId, { price: 70, free: 2, paid: 4, cadence: fourWeekly }),
+      { startsAt: START(fourWeekly) },
     );
     const timeline = await timelineOf(gymId, umId);
     expect(timeline.periods.filter((p: any) => p.status === 'free_plan')).toHaveLength(2);
     // Four weeks per row, so the second period starts 28 days in.
-    expect(timeline.periods[1].startsOn).toBe(dayOffset(28));
+    expect(timeline.periods[1].startsOn).toBe(addDays(START(fourWeekly), 28));
   });
 
   it('applies the Personal Membership Fee Benefit to every period (#772)', async () => {
@@ -226,7 +244,9 @@ describe('Assigned Plan — Membership Fee Simulation (#924 stage 3)', () => {
 
   it('lets an applied Promotion decide the period, and names it in the status', async () => {
     const planId = await createPlan(gymId, { price: 70, free: 1, paid: 6 });
-    const umId = await assignPlan(gymId, planId, { activate: false });
+    // Starts today, the day the Promotion is applied, so the Promotion governs its first period
+    // (a prorated stretch, #3764, unless today is a schedule date).
+    const umId = await assignPlan(gymId, planId, { activate: false, startsAt: TODAY() });
 
     const { insertId: promotionId } = await db.query(
       `INSERT INTO promotions
@@ -257,6 +277,29 @@ describe('Assigned Plan — Membership Fee Simulation (#924 stage 3)', () => {
     expect(timeline.periods[timeline.periods.length - 1]).toMatchObject({
       status: 'pay_regular', amount: 70,
     });
+  });
+
+  it('shows the prorated first stretch of a plan joining its billing calendar mid-month (#3764)', async () => {
+    // The 20th of next month: after the 15th, ahead of today, and never a schedule date.
+    const nextMonth = advanceBillingDate(START(), 1, 'month');
+    const startsAt = `${nextMonth.slice(0, 8)}20`;
+    const firstScheduleDate = advanceBillingDate(nextMonth, 1, 'month');
+    const umId = await assignPlan(gymId, await createPlan(gymId, { price: 70 }), { startsAt });
+
+    const res = await getAssignment(gymId, umId);
+    expect(res.status).toBe(200);
+    const [stretch, first] = res.body.example_timeline.periods;
+    const days = Math.round((Date.parse(firstScheduleDate) - Date.parse(startsAt)) / 86_400_000);
+    const monthDays = new Date(Date.UTC(+nextMonth.slice(0, 4), +nextMonth.slice(5, 7), 0)).getUTCDate();
+    expect(stretch).toMatchObject({
+      period: 0, startsOn: startsAt, endsOn: addDays(firstScheduleDate, -1),
+      proration: { proratedDays: days, periodDays: monthDays },
+    });
+    expect(first).toMatchObject({ period: 1, startsOn: firstScheduleDate, amount: 70 });
+    // The same figure the Billing Event Forecast beside it (and Save & Pay) charges.
+    const forecastFee = res.body.billing_event_simulation.dates[0].lines
+      .find((l: any) => l.kind === 'membership_fee');
+    expect(stretch.amount).toBe(forecastFee.actual_charge);
   });
 
   it('says why there is no timeline when the assignment has no billing frequency', async () => {
