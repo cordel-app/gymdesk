@@ -38,13 +38,15 @@ import {
   type MemberProfile,
 } from './memberProfile';
 import {
-  MEMBER_TABS,
   memberTabFromParam,
+  resolveMemberTab,
+  visibleMemberTabs,
   type MemberTabId,
 } from './memberTabs';
+import { useImpersonation } from '@/context/ImpersonationContext';
 import { Tabs } from '@/components/Tabs';
 import { validateDocumentId } from '@/lib/documentId';
-import { innerCardStyle, inlineActionsRowStyle, formControlStyle } from '@/components/formChrome';
+import { innerCardStyle, inlineActionsRowStyle, formControlStyle, cardMutedTextStyle } from '@/components/formChrome';
 import { profileGridStyle, profileFieldLabelStyle, PROFILE_ROW_GAP } from './MemberProfileLayout';
 import { INVITATION_ACTION_LABEL_KEYS, initialInvitationState, invitationMenu, type InvitationActionId } from './membersAppInvitation';
 import { API_MUTATION_EVENT, affectsMemberProducts, type ApiMutationDetail } from '@/lib/apiMutations';
@@ -280,6 +282,16 @@ export default function MembersPage() {
   const canManageNutrition = isSuperadmin || (activeGym?.role != null && canWriteModule(activeGym.role, 'NUTRITION'));
   const canReadPayments = isSuperadmin || (activeGym?.role != null && canAccessModule(activeGym.role, 'PAYMENTS'));
   const canManagePackages = isSuperadmin || (activeGym?.role != null && canWriteModule(activeGym.role, 'PAYMENTS'));
+  // #3731 stage 2 — every Member card tab is its own child flag of
+  // `membership.members`; a tab whose flag (or an ancestor) is off is neither
+  // listed nor mounted, so it requests nothing. A superadmin acting as
+  // themselves sees every tab, as on the sidebar.
+  const { isImpersonating } = useImpersonation();
+  const visibleTabs = visibleMemberTabs({
+    flags: featureFlags,
+    allFlagsOn: isSuperadmin && !isImpersonating,
+    canReadPayments,
+  });
   // #948 §4: the PERSONAL GOALS section writes through `/member-personal-goals`,
   // which is mounted on NUTRITION — the same module the catalogue is. #1070: and
   // behind `nutrition.personal_goals`, whose own override decides this, so the
@@ -748,7 +760,7 @@ export default function MembersPage() {
    */
   function renderRow(m: Member) {
     const isExpanded = expandedMemberIds.has(m.id);
-    const activeTab = tabFor(m.id);
+    const activeTab = resolveMemberTab(tabFor(m.id), visibleTabs);
     const toggle = () => guardUnsaved(() => toggleExpand(m));
 
     return (
@@ -809,7 +821,13 @@ export default function MembersPage() {
           </div>
         </div>
 
-        {isExpanded && (
+        {isExpanded && !activeTab && (
+          // #3731 stage 2 — every Member card tab is switched off.
+          <div style={listExpandedStyle}>
+            <div role="status" style={{ ...cardMutedTextStyle, padding: 24 }}>{t('common.feature_disabled')}</div>
+          </div>
+        )}
+        {isExpanded && activeTab && (
           <div style={listExpandedStyle}>
             {/* #961 — the Member's five work areas. The strip is the app's one
                 tab component (`components/Tabs.tsx`, promoted out of the
@@ -818,7 +836,7 @@ export default function MembersPage() {
                 the card is a workspace rather than one very long column. */}
             <div style={tabStripWrapStyle}>
               <Tabs
-                tabs={MEMBER_TABS.filter((tb) => (tb.id !== 'payments' && tb.id !== 'purchases') || canReadPayments)}
+                tabs={visibleTabs}
                 active={activeTab}
                 onChange={(tab) => selectTab(m.id, tab)}
                 counts={tabCounts[m.id]}
