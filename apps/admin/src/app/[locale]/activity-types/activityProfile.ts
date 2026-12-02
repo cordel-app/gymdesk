@@ -1,0 +1,96 @@
+/**
+ * #3738: the Activity card's General section, declared once for both halves.
+ *
+ * The inline Edit form and the read-only expanded view render the same fields,
+ * in the same order and the same two-column grid, through
+ * `ActivityGeneralLayout`; each half supplies only a cell's contents. A field
+ * added here therefore appears in both halves, and neither can drop one the
+ * other shows (the read-only view had lost Name and Colour, and carried
+ * Capacity, which the form edits under Booking access).
+ *
+ * The issue's order is Colour → Center → Space → Default Trainer, after the
+ * fields the form already opened with.
+ */
+export type ActivityGeneralField =
+  | 'name'
+  | 'status'
+  | 'description'
+  | 'duration_minutes'
+  | 'intensity_level'
+  | 'color'
+  | 'default_center'
+  | 'default_space'
+  | 'default_trainer';
+
+export interface ActivityGeneralFieldSpec {
+  key: ActivityGeneralField;
+  /** A key in the `activity_types` namespace. */
+  labelKey: string;
+  /** Spans both columns of the grid. */
+  fullWidth?: boolean;
+  /** The form marks it required. */
+  required?: boolean;
+}
+
+export const ACTIVITY_GENERAL_FIELDS: readonly ActivityGeneralFieldSpec[] = [
+  { key: 'name', labelKey: 'label_name', required: true },
+  { key: 'status', labelKey: 'label_status' },
+  { key: 'description', labelKey: 'label_description', fullWidth: true },
+  { key: 'duration_minutes', labelKey: 'label_duration', required: true },
+  { key: 'intensity_level', labelKey: 'label_intensity' },
+  { key: 'color', labelKey: 'label_color' },
+  { key: 'default_center', labelKey: 'label_default_center' },
+  { key: 'default_space', labelKey: 'label_default_space' },
+  { key: 'default_trainer', labelKey: 'label_default_trainer' },
+];
+
+// ─── Intensity ────────────────────────────────────────────────────────────────
+
+/**
+ * #3738: Intensity is picked on a six-stop slider — `N/A`, then 1 to 5. Stop 0
+ * is the unset intensity (`intensity_level` NULL), never a stored 0: the API
+ * accepts 1–5 or null and nothing else.
+ */
+export const INTENSITY_STOPS = [0, 1, 2, 3, 4, 5] as const;
+
+/** A form value (`''` or `'1'`..`'5'`) or a stored one → the slider stop. */
+export function intensitySliderValue(value: string | number | null | undefined): number {
+  const n = typeof value === 'number' ? value : parseInt(String(value ?? ''), 10);
+  return Number.isInteger(n) && n >= 1 && n <= 5 ? n : 0;
+}
+
+/** A slider stop → the form value: `''` for N/A, else the level. */
+export function intensityFormValue(stop: number): string {
+  return stop >= 1 && stop <= 5 ? String(stop) : '';
+}
+
+/** What a stored intensity reads as: the level, or the N/A label. */
+export function intensityText(value: number | null | undefined, naLabel: string): string {
+  const stop = intensitySliderValue(value ?? null);
+  return stop === 0 ? naLabel : String(stop);
+}
+
+// ─── Center-dependent selections ─────────────────────────────────────────────
+
+/**
+ * #3738: changing the Center keeps a Space or Default Trainer only while it is
+ * still one of that Center's options; anything else is cleared. With no Center
+ * chosen nothing narrows, so nothing is cleared. `trainerIds` is `null` while
+ * the Center's trainers are still loading — the trainer is then left for the
+ * load to decide.
+ */
+export function selectionsForCenter(
+  form: { default_center_id: string; default_space_id: string; default_trainer_membership_id: string },
+  centerId: string,
+  spaces: ReadonlyArray<{ id: number; center_id: number }>,
+  trainerIds: ReadonlyArray<number> | null,
+): { default_center_id: string; default_space_id: string; default_trainer_membership_id: string } {
+  if (!centerId) return { ...form, default_center_id: '' };
+  const space = form.default_space_id
+    && spaces.some((s) => String(s.id) === form.default_space_id && String(s.center_id) === centerId)
+    ? form.default_space_id : '';
+  const trainer = form.default_trainer_membership_id
+    && (trainerIds === null || trainerIds.some((id) => String(id) === form.default_trainer_membership_id))
+    ? form.default_trainer_membership_id : '';
+  return { default_center_id: centerId, default_space_id: space, default_trainer_membership_id: trainer };
+}

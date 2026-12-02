@@ -4371,7 +4371,7 @@
     "label_description": "Descripció",
     "label_duration": "Durada (minuts)",
     "label_capacity": "Aforament màxim",
-    "label_intensity": "Intensitat (1–5)",
+    "label_intensity": "Intensitat",
     "label_status": "Estat",
     "label_default_center": "Centre",
     "label_default_space": "Espai",
@@ -4463,7 +4463,8 @@
       "error_weekday_required": "Has de seleccionar almenys un dia.",
       "error_ordinal_required": "L'ocurrència i el dia són obligatoris per a regles mensuals.",
       "error_end_time_after_start": "L'hora de fi ha de ser posterior a l'hora d'inici."
-    }
+    },
+    "intensity_na": "N/D"
   },
   "staff": {
     "title": "Personal",

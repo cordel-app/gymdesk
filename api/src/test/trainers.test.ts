@@ -147,3 +147,74 @@ describe('GET /trainers', () => {
     expect(res.body.map((r: any) => r.name)).toEqual(['Gil Elsewhere']);
   });
 });
+
+// #3738: the Activity form's Default Trainer picker offers, for a chosen
+// Center, only the trainers associated with it. A gym of its own, so the
+// ordering assertion above keeps its exact list.
+describe('GET /trainers?center_id=', () => {
+  let centerGymId: string;
+  let centerA: number;
+  let centerB: number;
+  let atAMembershipId: number;
+  let atBothMembershipId: number;
+  let removedFromAMembershipId: number;
+  let noCenterMembershipId: number;
+
+  async function assign(staffId: number, centerId: number, deleted = false) {
+    await db.query(
+      `INSERT INTO staff_centers (gym_id, staff_id, center_id, is_default, deleted_at)
+       VALUES (?, ?, ?, 0, ?)`,
+      [centerGymId, staffId, centerId, deleted ? new Date() : null],
+    );
+  }
+
+  beforeAll(async () => {
+    centerGymId = await createTestGym('Trainers Center Gym');
+    await createTestMembership(centerGymId, 'admin');
+    centerA = Number((await db.query(`INSERT INTO centers (gym_id, name, status) VALUES (?, 'Center A', 'active')`, [centerGymId])).insertId);
+    centerB = Number((await db.query(`INSERT INTO centers (gym_id, name, status) VALUES (?, 'Center B', 'active')`, [centerGymId])).insertId);
+
+    atAMembershipId = await insertMembership(centerGymId, 'Hana AtA', 'trainer_performance');
+    await assign(await insertStaff(centerGymId, { first: 'Hana', last: 'AtA', profile: 'Personal Trainer', membershipId: atAMembershipId }), centerA);
+
+    atBothMembershipId = await insertMembership(centerGymId, 'Ivo Both', 'trainer_performance');
+    const ivo = await insertStaff(centerGymId, { first: 'Ivo', last: 'Both', profile: 'Personal Trainer', membershipId: atBothMembershipId });
+    await assign(ivo, centerA);
+    await assign(ivo, centerB);
+
+    removedFromAMembershipId = await insertMembership(centerGymId, 'Jon Moved', 'trainer_performance');
+    await assign(await insertStaff(centerGymId, { first: 'Jon', last: 'Moved', profile: 'Personal Trainer', membershipId: removedFromAMembershipId }), centerA, true);
+
+    noCenterMembershipId = await insertMembership(centerGymId, 'Kai Nowhere', 'trainer_performance');
+    await insertStaff(centerGymId, { first: 'Kai', last: 'Nowhere', profile: 'Personal Trainer', membershipId: noCenterMembershipId });
+  });
+
+  const get = (q: string) => request.get(`${BASE}${q}`).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', centerGymId);
+
+  it('offers only the trainers with a live assignment to that Center', async () => {
+    const res = await get(`?center_id=${centerA}`);
+    expect(res.status).toBe(200);
+    expect(res.body.map((r: any) => r.gym_membership_id)).toEqual([atAMembershipId, atBothMembershipId]);
+
+    const resB = await get(`?center_id=${centerB}`);
+    expect(resB.body.map((r: any) => r.gym_membership_id)).toEqual([atBothMembershipId]);
+  });
+
+  it('without center_id offers every assignable trainer, centerless ones included', async () => {
+    const res = await get('');
+    expect(res.body.map((r: any) => r.gym_membership_id)).toEqual(
+      [atAMembershipId, atBothMembershipId, removedFromAMembershipId, noCenterMembershipId],
+    );
+  });
+
+  it('refuses a malformed center_id', async () => {
+    const res = await get('?center_id=abc');
+    expect(res.status).toBe(400);
+  });
+
+  it('does not reach another gym’s Center', async () => {
+    const res = await request.get(`${BASE}?center_id=${centerA}`).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([]);
+  });
+});
