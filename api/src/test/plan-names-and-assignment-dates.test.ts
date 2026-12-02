@@ -3,7 +3,7 @@ import { db } from '../infra/db';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
 
 /**
- * #3827: an Assigned Nutrition Plan's name carries no dates (migration 526 moves a legacy
+ * #3827: an Assigned Nutrition Plan's name carries no dates (migration 527 moves a legacy
  * `[start - end]` suffix into start_date / end_date), and a Training Plan assignment's dates
  * are `start_date` / `end_date`.
  */
@@ -25,7 +25,7 @@ afterAll(async () => {
   await db.end();
 });
 
-describe('migration 526 moves a Nutrition Plan name suffix into the date columns', () => {
+describe('migration 527 moves a Nutrition Plan name suffix into the date columns', () => {
   // The migration's own `up`, run through the test pool. The training-plan columns are
   // already renamed in the test schema, so their guards report nothing to rename.
   const knexLike = {
@@ -33,7 +33,7 @@ describe('migration 526 moves a Nutrition Plan name suffix into the date columns
     schema: { hasColumn: async () => false },
   };
   // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const migration = require('../infra/migrations/526_plan_names_and_assignment_dates.js');
+  const migration = require('../infra/migrations/527_plan_names_and_assignment_dates.js');
 
   const insertPlan = async (name: string, status: string, start: string | null, end: string | null) => (await db.query(
     `INSERT INTO member_nutrition_plans (gym_id, member_id, name, status, start_date, end_date) VALUES (?, ?, ?, ?, ?, ?)`,

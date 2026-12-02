@@ -36,8 +36,16 @@ export function columnLetter(index: number): string {
   return out;
 }
 
-function cellXml(value: XlsxCell, ref: string, bold: boolean): string {
-  const style = bold ? ' s="1"' : '';
+/**
+ * #3808: how a column's numbers are shown. `eur` is a two-decimal euro amount, `int` a
+ * whole count; text cells and blank cells are unaffected. Indexes into `cellXfs` below.
+ */
+export type XlsxColumnFormat = 'eur' | 'int' | null;
+const FORMAT_STYLE: Record<'eur' | 'int', number> = { eur: 2, int: 3 };
+
+function cellXml(value: XlsxCell, ref: string, bold: boolean, format: XlsxColumnFormat = null): string {
+  const styleId = bold ? 1 : (format && typeof value === 'number' ? FORMAT_STYLE[format] : 0);
+  const style = styleId ? ` s="${styleId}"` : '';
   if (typeof value === 'number' && Number.isFinite(value)) {
     return `<c r="${ref}"${style}><v>${value}</v></c>`;
   }
@@ -46,10 +54,10 @@ function cellXml(value: XlsxCell, ref: string, bold: boolean): string {
   return `<c r="${ref}"${style} t="inlineStr"><is><t xml:space="preserve">${xmlEscape(text)}</t></is></c>`;
 }
 
-export function worksheetXml(header: string[], rows: XlsxCell[][]): string {
+export function worksheetXml(header: string[], rows: XlsxCell[][], formats: XlsxColumnFormat[] = []): string {
   const all: XlsxCell[][] = [header, ...rows];
   const body = all.map((row, r) => {
-    const cells = row.map((v, c) => cellXml(v, `${columnLetter(c)}${r + 1}`, r === 0)).join('');
+    const cells = row.map((v, c) => cellXml(v, `${columnLetter(c)}${r + 1}`, r === 0, formats[c] ?? null)).join('');
     return `<row r="${r + 1}">${cells}</row>`;
   }).join('');
   const cols = header.length
@@ -67,9 +75,26 @@ export function worksheetXml(header: string[], rows: XlsxCell[][]): string {
     + '</worksheet>';
 }
 
+export interface XlsxSheet {
+  name: string;
+  header: string[];
+  rows: XlsxCell[][];
+  /** #3808: per column, how its numbers are shown (absent = plain). */
+  formats?: XlsxColumnFormat[];
+}
+
+function sheetName(name: string, index: number): string {
+  return xmlEscape(name.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31) || `Sheet${index + 1}`);
+}
+
 /** The bytes of a one-sheet workbook. A sheet name is cut to Excel's 31 characters. */
-export function buildXlsx(sheetName: string, header: string[], rows: XlsxCell[][]): Uint8Array {
-  const name = xmlEscape(sheetName.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31) || 'Sheet1');
+export function buildXlsx(sheetTitle: string, header: string[], rows: XlsxCell[][]): Uint8Array {
+  return buildXlsxWorkbook([{ name: sheetTitle, header, rows }]);
+}
+
+/** #3808: the bytes of a workbook of one or more sheets, in the order given. */
+export function buildXlsxWorkbook(sheets: XlsxSheet[]): Uint8Array {
+  const list = sheets.length ? sheets : [{ name: 'Sheet1', header: [], rows: [] }];
   const files: Record<string, Uint8Array> = {
     '[Content_Types].xml': strToU8(
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -77,7 +102,7 @@ export function buildXlsx(sheetName: string, header: string[], rows: XlsxCell[][
       + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
       + '<Default Extension="xml" ContentType="application/xml"/>'
       + '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
-      + '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+      + list.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')
       + '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
       + '</Types>',
     ),
@@ -90,28 +115,33 @@ export function buildXlsx(sheetName: string, header: string[], rows: XlsxCell[][
     'xl/workbook.xml': strToU8(
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-      + `<sheets><sheet name="${name}" sheetId="1" r:id="rId1"/></sheets>`
+      + `<sheets>${list.map((sh, i) => `<sheet name="${sheetName(sh.name, i)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets>`
       + '</workbook>',
     ),
     'xl/_rels/workbook.xml.rels': strToU8(
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-      + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
-      + '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+      + list.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')
+      + `<Relationship Id="rId${list.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>`
       + '</Relationships>',
     ),
     'xl/styles.xml': strToU8(
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+      + '<numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00\\ &quot;€&quot;"/></numFmts>'
       + '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>'
       + '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>'
       + '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
       + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-      + '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
-      + '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>'
+      + '<cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+      + '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+      + '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
+      + '<xf numFmtId="1" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>'
       + '</styleSheet>',
     ),
-    'xl/worksheets/sheet1.xml': strToU8(worksheetXml(header, rows)),
   };
+  list.forEach((sh, i) => {
+    files[`xl/worksheets/sheet${i + 1}.xml`] = strToU8(worksheetXml(sh.header, sh.rows, sh.formats));
+  });
   return zipSync(files, { level: 6 });
 }

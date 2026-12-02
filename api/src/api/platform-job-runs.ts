@@ -18,6 +18,7 @@ import {
   JobRun, JobRunFilter, JobRunRow, normalizeJobRun, parseJobRunFilter,
 } from '../domain/jobRuns';
 import { SYSTEM_JOBS, manualRunRefusal, systemJobOf } from '../domain/systemJobs';
+import { parseManualRunOptions } from '../domain/jobDiagnostics';
 import { callJobRoute, isManualRunInFlight } from './system-job-trigger';
 
 export const platformJobRunsRouter = Router();
@@ -25,18 +26,21 @@ export const platformJobRunsRouter = Router();
 /** One SELECT per source, all with the same columns. Literals only — no user input. */
 const SOURCES_SQL = `
   SELECT 'billing_run_log' AS source, id AS source_id, 'billing_run' AS job, status,
+         NULL AS run_mode, NULL AS gym_scope_id, NULL AS gym_scope_name,
          started_at, finished_at, NULL AS http_status, NULL AS error_summary,
          JSON_OBJECT('run_date', run_date, 'processed', processed, 'succeeded', succeeded,
                      'failed', failed, 'waived', waived, 'skipped', skipped) AS details
     FROM billing_run_log
   UNION ALL
   SELECT 'recurring_booking_run_log', id, 'recurring_bookings', status,
+         NULL, NULL, NULL,
          started_at, finished_at, NULL, NULL,
          JSON_OBJECT('run_date', run_date, 'processed', processed, 'created', created,
                      'skipped', skipped, 'failed', failed, 'notified', notified)
     FROM recurring_booking_run_log
   UNION ALL
-  SELECT 'job_run_log', id, job, status, started_at, finished_at, http_status, error_summary, details
+  SELECT 'job_run_log', id, job, status, run_mode, gym_scope_id, gym_scope_name,
+         started_at, finished_at, http_status, error_summary, details
     FROM job_run_log
 `;
 
@@ -112,14 +116,20 @@ platformJobRunsRouter.get(
   async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const latest = await latestRuns();
+      // #3808: the gyms a diagnostic run may be scoped to (the selector's options after All gyms).
+      const { rows: gyms } = await db.query<{ id: string; name: string }>(
+        `SELECT id, name FROM gyms WHERE status = 'active' AND deleted_at IS NULL ORDER BY name, id`,
+      );
       res.json({
         items: SYSTEM_JOBS.map((j) => ({
           job: j.job,
           manual: j.manual && !!process.env[j.secretEnv],
+          diagnostics: j.manual && !!j.diagnostics && !!process.env[j.secretEnv],
           schedule: j.schedule,
           running: isManualRunInFlight(j.job),
           latest_run: latest.get(j.job) ?? null,
         })),
+        gyms,
       });
     } catch (err) { next(err); }
   },
@@ -134,6 +144,11 @@ platformJobRunsRouter.get(
  *                                               route answered 429 (a run in progress)
  *   409 { error: 'manual_run_not_supported' }   the job is the scheduler's alone
  *   503 { error: 'not_configured' }             the job's secret is not set here
+ *   400 { error: 'invalid_mode' | 'invalid_gym' }  #3808: body `{ mode?, gym_id? }` refused
+ *   409 { error: 'diagnostics_not_supported' }  #3808: the job has no Debug / Sandbox path yet
+ *
+ * #3808: `mode: 'debug' | 'sandbox'` starts a diagnostic run, limited to `gym_id` (an active
+ * gym) or all gyms when it is absent; no mode is the plain run, which takes no scope.
  *   502 { error: 'job_failed', http_status, latest_run }  the route answered an error
  */
 platformJobRunsRouter.post(
@@ -144,13 +159,25 @@ platformJobRunsRouter.post(
       const jobName = String(req.params.job);
       const entry = systemJobOf(jobName);
       const secret = entry ? process.env[entry.secretEnv] : undefined;
-      const refusal = manualRunRefusal(jobName, !!secret);
+      const parsed = parseManualRunOptions(req.body);
+      const diagnostic = parsed.ok && parsed.options.mode !== null;
+      const refusal = manualRunRefusal(jobName, !!secret, diagnostic);
       if (refusal === 'unknown_job') return res.status(404).json({ error: refusal });
-      if (refusal === 'manual_run_not_supported') return res.status(409).json({ error: refusal });
+      if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+      if (refusal === 'manual_run_not_supported' || refusal === 'diagnostics_not_supported') {
+        return res.status(409).json({ error: refusal });
+      }
       if (refusal === 'not_configured') return res.status(503).json({ error: refusal });
+      if (parsed.options.gymId) {
+        const { rows } = await db.query(
+          `SELECT 1 FROM gyms WHERE id = ? AND status = 'active' AND deleted_at IS NULL`,
+          [parsed.options.gymId],
+        );
+        if (rows.length === 0) return res.status(400).json({ error: 'invalid_gym' });
+      }
       if (isManualRunInFlight(entry!.job)) return res.status(409).json({ error: 'job_already_running' });
 
-      const answer = await callJobRoute(req.app, entry!, secret!);
+      const answer = await callJobRoute(req.app, entry!, secret!, parsed.options);
       const latest = (await latestRuns(entry!.job)).get(entry!.job) ?? null;
       if (answer.status === 429) {
         return res.status(409).json({ error: 'job_already_running', http_status: 429, latest_run: latest });
@@ -159,6 +186,47 @@ platformJobRunsRouter.post(
         return res.status(502).json({ error: 'job_failed', http_status: answer.status, latest_run: latest });
       }
       res.json({ job: entry!.job, http_status: answer.status, latest_run: latest });
+    } catch (err) { next(err); }
+  },
+);
+
+/**
+ * GET /platform/job-runs/runs/:id/report — #3808: one execution and its per-entity report,
+ * for the workbook the Admin builds. `:id` is the run's id as the list reports it
+ * (`job_run_log:<n>`); only a diagnostic run has a report, so any other id is a 404 —
+ * including a run of the two nightly logs, which never takes a mode.
+ *
+ *   200 { run, amount, rows }   rows in the order the job evaluated them
+ */
+platformJobRunsRouter.get(
+  '/runs/:id/report',
+  requireSuperadmin,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const match = /^job_run_log:(\d+)$/.exec(String(req.params.id));
+      if (!match) return res.status(404).json({ error: 'not_found' });
+      const { rows: runRows } = await db.query(
+        `SELECT r.* FROM (${SOURCES_SQL}) r
+          WHERE r.source = 'job_run_log' AND r.source_id = ? AND r.run_mode IS NOT NULL`,
+        [match[1]],
+      );
+      if (runRows.length === 0) return res.status(404).json({ error: 'not_found' });
+      const run = normalizeJobRun(runRows[0] as JobRunRow);
+      const { rows } = await db.query(
+        `SELECT gym_id, gym_name, member_id, member_name, entity_name, entity_id,
+                related_entity_name, related_entity_id, process_status, amount,
+                provider_status, provider_message, internal_message
+           FROM job_run_report_rows WHERE job_run_log_id = ? ORDER BY id`,
+        [match[1]],
+      );
+      res.json({
+        run,
+        amount: systemJobOf(run.job)?.diagnostics?.amount ?? null,
+        rows: (rows as Record<string, unknown>[]).map((r) => ({
+          ...r,
+          amount: r.amount === null || r.amount === undefined ? null : Number(r.amount),
+        })),
+      });
     } catch (err) { next(err); }
   },
 );

@@ -47,6 +47,7 @@
 // `⋮ → Details` with the audit link — which is where #799 puts an actor.
 
 import React, { useEffect, useRef, useState } from 'react';
+import { isListedInStaffPlanPicker } from '@/lib/planAssignability';
 import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { viewBillingEventsPath } from '@/components/assignedPlan/assignedPlanBillingEvents';
@@ -118,7 +119,7 @@ export function MemberMembershipPlans({
   // #1107: Past plans is a collapsible card, collapsed whenever the section mounts.
   const [pastOpen, setPastOpen] = useState(false);
 
-  // §2: only Active + Public Membership Plans may be offered. The server
+  // #3818: staff may assign any Active plan, Public or Staff Only. The server
   // enforces the same rule on assignment, so this filter only keeps the picker
   // from offering something the API would refuse.
   useEffect(() => {
@@ -126,13 +127,10 @@ export function MemberMembershipPlans({
     optionsLoadedRef.current = true;
     setOptionsLoading(true);
     setOptionsError(false);
-    // #1659: Active (and Public, the server's assignability rule) plus Draft
-    // plans, listed with their status; a Draft is shown but not selectable.
-    apiFetch<(AssignablePlan & { enrollment_status?: string })[]>('/membership-plans')
-      .then((rows) => setOptions(
-        (Array.isArray(rows) ? rows : []).filter((p) => p.lifecycle_status === 'draft'
-          || (p.lifecycle_status === 'active' && p.enrollment_status === 'public')),
-      ))
+    // #1659: Active plans (Public and Staff Only, #3818) plus Draft plans,
+    // listed with their status; a Draft is shown but not selectable.
+    apiFetch<AssignablePlan[]>('/membership-plans')
+      .then((rows) => setOptions((Array.isArray(rows) ? rows : []).filter(isListedInStaffPlanPicker)))
       .catch(() => {
         // A failed load must not be remembered as "loaded": reopening retries.
         optionsLoadedRef.current = false;

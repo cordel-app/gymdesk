@@ -69,6 +69,37 @@ export interface PersistedStatusInput {
   productSetStatus: string | null;
 }
 
+/**
+ * #3816 stage 2: what the nightly billing run selects. An obligation the run
+ * charges is one of its own schedule's (`charge_created`, written by
+ * `materialiseScheduledEvents()`) or one it failed to collect (`failed_billing`):
+ * the type classifies the row as a recurring obligation, the persisted status
+ * says whether it is chargeable. A `payment_recorded` initial event whose
+ * checkout attempt failed is also `failed`, but it is a checkout's, settled by
+ * its own Pay now / webhook and its activation, never charged by the run.
+ */
+export const BILLING_RUN_OBLIGATION_TYPES = ['charge_created', 'failed_billing'] as const;
+
+/**
+ * The persisted statuses the run selects: a first attempt (`scheduled`), a retry
+ * (`failed`), and `overdue`, which the run re-reads so an Overdue obligation whose
+ * payer turned Automated is charged (and the overdue mark cleared, #3566). The run
+ * never selects `pending`, `paid`, `waived` or `cancelled`.
+ */
+export const BILLING_RUN_SELECTABLE_STATUSES = ['scheduled', 'failed', 'overdue'] as const;
+
+export function isBillingRunSelectable(status: string | null | undefined): boolean {
+  return status != null && (BILLING_RUN_SELECTABLE_STATUSES as readonly string[]).includes(status);
+}
+
+/** The run's selection over a `billing_events` alias: due on or before the bound date (one `?`). */
+export function billingRunSelectionSql(alias = 'be'): string {
+  const q = (xs: readonly string[]) => xs.map((x) => `'${x}'`).join(', ');
+  return `${alias}.status IN (${q(BILLING_RUN_SELECTABLE_STATUSES)})
+        AND ${alias}.event_type IN (${q(BILLING_RUN_OBLIGATION_TYPES)})
+        AND ${alias}.billing_date <= ?`;
+}
+
 const PAYMENT_RECORDING_TYPES = new Set(['payment_recorded', 'recurring_payment', 'product_purchase']);
 
 export function persistedBillingEventStatus(i: PersistedStatusInput): PersistedBillingEventStatus | null {

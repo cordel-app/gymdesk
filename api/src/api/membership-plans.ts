@@ -1,4 +1,5 @@
 import { RUNNING_ASSIGNMENT_STATUSES_SQL } from '../domain/assignmentStatus';
+import { planAssignabilityRefusal } from '../domain/planAssignability';
 import { ownerFamilyMemberIds } from './owner-family';
 import { nameSimulatedEvents } from './billing-event-name';
 import { parseLineDirectDiscountInput, toLineDirectDiscount } from '../domain/lineDirectDiscount';
@@ -590,11 +591,11 @@ const PLAN_SORT = {
 membershipPlansRouter.get('/', async (req, res) => {
   const { gymId } = getTenantContext(req);
   const status = req.query.lifecycle_status as string | undefined;
-  // #634 §2: the Member page's plan picker offers only Active + Public plans,
-  // so it asks for `lifecycle_status=active&enrollment_status=public`. The rule
-  // itself is enforced on assignment (planAssignabilityError in
-  // user-memberships.ts) — this filter only keeps the picker from offering what
-  // the API would refuse.
+  // #3818: the Members page's plan picker asks for `lifecycle_status=active`
+  // (staff may assign Public and Staff Only plans alike). The rule itself is
+  // enforced on assignment (`planAssignabilityRefusal()`,
+  // domain/planAssignability.ts) — these filters only keep a picker from
+  // offering what the API would refuse.
   const enrollment = req.query.enrollment_status as string | undefined;
   // #3744: the Plans table's Center filter (a physical Center or Online).
   const location = parsePlanLocationFilter(req.query.location);
@@ -938,11 +939,15 @@ membershipPlansRouter.post('/:id/assign', requireRole('admin'), async (req, res,
   const { rows: planRows } = await db.query(
     // `name` is only wording — it is what #956's replacement warning calls the
     // Plan being assigned.
-    'SELECT id, name, member_limit FROM membership_plans WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
+    'SELECT id, name, member_limit, lifecycle_status, enrollment_status FROM membership_plans WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
     [req.params.id, gymId],
   );
   if (planRows.length === 0) return res.status(404).json({ error: 'Plan not found' });
   const plan = planRows[0];
+  // #3818: staff may assign any Active plan, Public or Staff Only; a Draft,
+  // paused or inactive one is refused here as on every other staff path.
+  const assignRefusal = planAssignabilityRefusal(plan, 'staff');
+  if (assignRefusal) return res.status(400).json({ error: assignRefusal });
 
   // #2879: staff choose the beneficiaries from the owner's family, and the owner (the
   // payer) need not be one of them. `beneficiary_member_ids` names them; the legacy

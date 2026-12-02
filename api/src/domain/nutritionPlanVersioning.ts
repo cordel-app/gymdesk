@@ -5,7 +5,7 @@ import { DateTime } from 'luxon';
  * `edit-draft` / `publish-version` routes in api/src/api/member-nutrition-plans.ts.
  *
  * Since #3827 a version's name is the plan's name and nothing else: its boundaries are
- * `start_date` / `end_date` alone (migration 526 moved the `[<start> - <end>]` suffix the
+ * `start_date` / `end_date` alone (migration 527 moved the `[<start> - <end>]` suffix the
  * name used to carry into those columns).
  */
 

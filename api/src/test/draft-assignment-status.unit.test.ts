@@ -211,8 +211,12 @@ describe('a Draft bills nothing and books nothing', () => {
     const run = code(API_SRC, 'api', 'billing.ts');
     expect(run).not.toContain('FROM user_memberships');
     expect(run).toContain('executeDueScheduledEvents');
-    // Only an Active set's events are executed, so a Draft bills nothing.
-    expect(code(API_SRC, 'api', 'scheduled-event-execution.ts')).toContain("ps.status = 'active'");
+    // #3816 stage 2: the run executes persisted obligations (`charge_created` /
+    // `failed_billing`), which only an activation materialises, so a Draft bills nothing.
+    const run2 = code(API_SRC, 'api', 'scheduled-event-execution.ts');
+    expect(run2).toContain('billingRunSelectionSql');
+    expect(code(API_SRC, 'domain', 'billingEventPersistedStatus.ts'))
+      .toContain("BILLING_RUN_OBLIGATION_TYPES = ['charge_created', 'failed_billing']");
   });
 
   it('leaves the booking gate reading active assignments only', () => {
