@@ -163,12 +163,12 @@ export function ProductSetForecast({ forecast, loading, error, chartSimulation, 
   return (
     <>
       {/* #1951 — the chart plots every period, €0.00 ones included, whatever the
-          details below hide: it is fed the unfiltered simulation with showZero.
+          details below hide: it is fed the unfiltered simulation (#3769: the panel's
+          chart always plots every period).
           #2470 — chart first, then the collapsed Billing Simulation Details. */}
       <BillingEventSimulationPanel
         simulation={forecast}
         chartSimulation={chartSimulation ?? forecast}
-        chartShowZero
         t={translate}
         formatDate={formatDate}
         detailsTitle={tPlan('section_billing_simulation_details')}

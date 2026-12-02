@@ -1185,6 +1185,8 @@
     "pt_rule_searching": "Buscando huecos disponibles…",
     "pt_rule_title": "Huecos semanales de {service} · próximos {months, plural, one {mes} other {# meses}}",
     "pt_rule_table_aria": "Disponibilidad semanal de {service}",
+    "pt_rule_threshold_note": "Se muestran los huecos con más del {percent} % de disponibilidad en {months, plural, one {el próximo mes} other {los próximos # meses}}. Cada porcentaje refleja la disponibilidad durante ese periodo.",
+    "pt_rule_no_slots_above_threshold": "Ningún hueco de {service} tiene más del {percent} % de disponibilidad en {months, plural, one {el próximo mes} other {los próximos # meses}}.",
     "pt_rule_percent": "{percent} %",
     "pt_rule_hint": "Cada porcentaje indica cuántas clases de ese hueco en los próximos {months, plural, one {mes} other {# meses}} están libres; 100 % significa todas. Al guardar, primero se reservan las clases que cubre el saldo y el resto se prerreservan cuando hay una renovación prevista.",
     "pt_rule_save": "Guardar",
