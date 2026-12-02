@@ -193,6 +193,40 @@ describe('Professional Services Schedule entries', () => {
     expect(await patternOf(gymId, a)).toEqual([]);
   });
 
+  it('#3090 stage 9: adds several slots in one request and spends the balance on the earliest classes', async () => {
+    // A member of their own with a 10-session package and no booking yet.
+    const c = await member(gymId);
+    await grantSessions(gymId, c, slot10.professional_service_id);
+
+    // One invalid slot in the list refuses the whole request and writes nothing.
+    const refused = await api('post', gymId, c, {
+      slots: [identity(slot10), { ...identity(slot12), start_time: '05:00', end_time: '06:00' }],
+    });
+    expect(refused.status).toBe(400);
+    expect(refused.body.code).toBe('slot_not_available');
+    expect(await patternOf(gymId, c)).toEqual([]);
+    expect((await api('post', gymId, c, { slot: identity(slot10), slots: [identity(slot12)] })).status).toBe(400);
+    expect((await api('post', gymId, c, { slots: [] })).status).toBe(400);
+
+    const res = await api('post', gymId, c, { slots: [identity(slot10), identity(slot12)] });
+    expect(res.status).toBe(201);
+    expect(await patternOf(gymId, c)).toEqual([`${slot10.weekday}@10:00`, `${slot12.weekday}@12:00`]);
+    expect(res.body.entries.map((e: any) => e.start_time).sort()).toEqual(['10:00', '12:00']);
+
+    // Ten units over more than ten classes: taken in date order across both
+    // slots, so the earliest weeks of each slot are the ones booked.
+    const { rows } = await db.query<any>(
+      `SELECT DATE_FORMAT(ce.starts_at, '%H:%i') AS t
+         FROM calendar_event_bookings b JOIN calendar_events ce ON ce.id = b.calendar_event_id
+        WHERE b.gym_id = ? AND b.member_id = ? AND b.status = 'booked'`,
+      [gymId, c],
+    );
+    expect(rows).toHaveLength(10);
+    expect(res.body.created).toBe(10);
+    expect(rows.filter((r: any) => r.t === '10:00')).toHaveLength(5);
+    expect(rows.filter((r: any) => r.t === '12:00')).toHaveLength(5);
+  });
+
   it('is tenant isolated and needs auth', async () => {
     const other = await createTestGym(`PTS Entries Other ${uniq()}`);
     await createTestMembership(other, 'admin');

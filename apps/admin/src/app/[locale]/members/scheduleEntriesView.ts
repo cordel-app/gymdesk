@@ -237,3 +237,99 @@ export function scheduleSummarySlots(entries: ScheduleEntry[]): {
     more: Math.max(0, sorted.length - SCHEDULE_SUMMARY_LIMIT),
   };
 }
+
+/* ── #3090 stage 9: + Add Schedule Rule's weekly availability table ────────── */
+
+/** A slot as the grid reports it, with its availability over the window. */
+export interface AvailabilitySlot extends OfferedSlot {
+  /** The API's `available_count / occurrence_count`, rounded down (100 = every date free). */
+  availability_percent?: number;
+  available_count?: number;
+  occurrence_count?: number;
+}
+
+export interface AvailabilityColumn {
+  /** ISO weekday, 1=Monday … 7=Sunday (the grid's numbering). */
+  weekday: number;
+  slots: AvailabilitySlot[];
+}
+
+/**
+ * The weekly table for one Professional Service: Monday to Sunday, each column
+ * the slots the grid offers that service on that weekday, by start then end time.
+ * A weekday with nothing offered is still a column (it reads `—`).
+ */
+export function weeklyAvailabilityColumns(
+  days: { weekday: number; slots: AvailabilitySlot[] }[],
+  serviceId: number,
+): AvailabilityColumn[] {
+  const byDay = new Map<number, AvailabilitySlot[]>();
+  for (let wd = 1; wd <= 7; wd++) byDay.set(wd, []);
+  const seen = new Set<string>();
+  for (const d of days) for (const s of d.slots) {
+    if (s.professional_service_id !== serviceId) continue;
+    const key = entrySlotKey(s);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    byDay.get(s.weekday)?.push(s);
+  }
+  return [...byDay.entries()].map(([weekday, slots]) => ({
+    weekday,
+    slots: slots.sort((a, b) => a.start_time.localeCompare(b.start_time) || a.end_time.localeCompare(b.end_time)
+      || a.activity_type_name.localeCompare(b.activity_type_name)),
+  }));
+}
+
+/** The percentage a slot is shown with: the API's, never recomputed here. */
+export function slotAvailabilityPercent(slot: AvailabilitySlot): number {
+  return typeof slot.availability_percent === 'number' ? slot.availability_percent : 0;
+}
+
+export type AvailabilityTone = 'high' | 'medium' | 'low';
+
+/** 80–100 % green, 60–79 % yellow, below 60 % gray (the 22:18Z comment). */
+export function availabilityTone(percent: number): AvailabilityTone {
+  if (percent >= 80) return 'high';
+  if (percent >= 60) return 'medium';
+  return 'low';
+}
+
+/** The `StatusBadge` status each tone wears — existing tones, no new colour. */
+export function availabilityBadgeStatus(tone: AvailabilityTone): string {
+  return tone === 'high' ? 'active' : tone === 'medium' ? 'pending' : 'inactive';
+}
+
+/**
+ * What the confirmation lists: the selected slots by weekday (Monday first),
+ * each weekday's times in order, and how many classes a week they make.
+ */
+export function scheduleRuleConfirmation(selected: AvailabilitySlot[]): {
+  days: { weekday: number; times: string[] }[];
+  perWeek: number;
+} {
+  const byDay = new Map<number, AvailabilitySlot[]>();
+  const seen = new Set<string>();
+  for (const s of selected) {
+    const key = entrySlotKey(s);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    byDay.set(s.weekday, [...(byDay.get(s.weekday) ?? []), s]);
+  }
+  const days = [...byDay.entries()].sort(([a], [b]) => a - b).map(([weekday, slots]) => ({
+    weekday,
+    times: slots.sort((a, b) => a.start_time.localeCompare(b.start_time) || a.end_time.localeCompare(b.end_time))
+      .map((s) => `${s.start_time}–${s.end_time}`),
+  }));
+  return { days, perWeek: seen.size };
+}
+
+/** Toggling one slot of the table's selection, keyed by identity. */
+export function toggleRuleSlot(selected: string[], slot: EntrySlotIdentity): string[] {
+  const key = entrySlotKey(slot);
+  return selected.includes(key) ? selected.filter((k) => k !== key) : [...selected, key];
+}
+
+/** The body of `POST …/entries` for several slots at once. */
+export function createEntriesBody(slots: EntrySlotIdentity[], memberIds: number[]) {
+  return { slots: slots.map(entryIdentity), member_ids: memberIds };
+}
