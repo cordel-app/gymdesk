@@ -358,16 +358,22 @@ productSetDraftRouter.delete('/promotions/:applicationId', requireModuleWrite('P
  * obligation using up its slot. So on a billing date (a monthly plan on the 1st) the period paid
  * today is one of the two, and the forecast lists only the dates of that window it generates.
  */
-export function withoutCoveredDates<T extends { dates: Array<{ date: string; total: number }>; total: number }>(
+export function withoutCoveredDates<T extends {
+  dates: Array<{ date: string; total: number; lines?: ReadonlyArray<{ proration?: unknown }> }>; total: number;
+}>(
   sim: T, coveredDates: string[], cycles: number = MAX_COVERED_CYCLES,
 ): T {
   if (coveredDates.length === 0) return sim;
   const covered = new Set(coveredDates);
-  const windowDates = sim.dates.filter((d) => d.total > 0).map((d) => d.date).sort().slice(0, cycles);
+  // A prorated first stretch (every line prorated) is a stub, never a cycle of the schedule: like
+  // `selectGlobalWindow()` it holds no slot of the window, so a plan that started between two
+  // schedule dates still forecasts the two regular dates the commit generates.
+  const isStub = (d: T['dates'][number]) => (d.lines?.length ?? 0) > 0 && d.lines!.every((l) => l.proration);
+  const windowDates = sim.dates.filter((d) => d.total > 0 && !isStub(d)).map((d) => d.date).sort().slice(0, cycles);
   const window = new Set(windowDates);
   const last = windowDates[windowDates.length - 1];
   const dates = sim.dates.filter((d) => !covered.has(d.date)
-    && (d.total > 0 ? window.has(d.date) : last != null && d.date <= last));
+    && (isStub(d) || (d.total > 0 ? window.has(d.date) : last != null && d.date <= last)));
   return { ...sim, dates, total: Math.round(dates.reduce((n, d) => n + d.total, 0) * 100) / 100 };
 }
 
