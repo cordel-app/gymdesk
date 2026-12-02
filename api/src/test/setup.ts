@@ -1,4 +1,8 @@
 import { vi } from 'vitest';
+import { installBillingStatusFixture } from './billingStatusFixture';
+
+// #3816 stage 3: a fixture's hand-written Billing Event keeps its persisted status.
+installBillingStatusFixture();
 
 // Mock @clerk/backend so tests need no live Clerk instance.
 // verifyToken accepts any token and resolves to a fixed userId.
