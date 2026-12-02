@@ -7,6 +7,7 @@ import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
 import { type MemberProfessionalService, loadMemberProfessionalServiceGrants, loadPlanSessionAllowanceLines, resolveMemberProfessionalServices } from '../domain/memberProfessionalServices';
 import { expectsRenewedCredit, renewingServices } from '../domain/prebooking';
+import { defaultRuleMemberIds, type RegularServiceSource } from '../domain/scheduleEntries';
 import { weeklyAllowanceByService } from '../domain/weeklySlotAllowance';
 import { resolveActivityTypeEligibility } from './activity-eligibility';
 import { bookMemberOnSession } from './bookings';
@@ -247,6 +248,61 @@ function describeSelections(selections: StoredSelection[], days: WeeklySlotDay[]
   return selections.map((s) => ({ ...s, matched: offered.has(slotIdentityKey(s)) }));
 }
 
+/**
+ * #3090 stage 11: the members `+ Add Schedule Rule` ticks by default per
+ * Professional Service. The regular sources are the wallet's renewing grants
+ * (plan Session Benefit lines and recurring Product lines, the Pre-booking rule's
+ * kinds): a plan line is grouped by its assignment's anchor and is for the member
+ * holding it; a Product line is for the member it was bought for, else its owner.
+ * `defaultRuleMemberIds()` picks the first source; nothing is stored.
+ */
+async function loadDefaultRuleMembers(gymId: string, memberId: number): Promise<Map<number, number[]>> {
+  const grants = await loadMemberProfessionalServiceGrants(gymId, memberId);
+  const planLines = grants.filter((g) => g.kind === 'plan_session');
+  const productLines = grants.filter((g) => g.kind === 'membership_service');
+  const sources: RegularServiceSource[] = [];
+  if (planLines.length > 0) {
+    const ids = [...new Set(planLines.map((g) => Number(g.reference_id)))];
+    const { rows } = await db.query<{ id: number; anchor: number | null }>(
+      `SELECT umss.id, pa.anchor_plan_snapshot_id AS anchor
+         FROM plan_session_snapshots umss
+         JOIN plan_snapshots pa ON pa.id = umss.plan_snapshot_id AND pa.gym_id = umss.gym_id
+        WHERE umss.gym_id = ? AND umss.id IN (${ids.map(() => '?').join(', ')})`,
+      [gymId, ...ids],
+    );
+    const anchorOf = new Map(rows.map((r) => [Number(r.id), Number(r.anchor ?? r.id)]));
+    for (const g of planLines) {
+      if (g.holder_member_id == null) continue;
+      sources.push({
+        professional_service_id: Number(g.professional_service_id),
+        kind: 'plan',
+        source_id: anchorOf.get(Number(g.reference_id)) ?? Number(g.reference_id),
+        member_id: Number(g.holder_member_id),
+      });
+    }
+  }
+  if (productLines.length > 0) {
+    const ids = [...new Set(productLines.map((g) => Number(g.reference_id)))];
+    const { rows } = await db.query<{ source_id: number; assigned_member_id: number | null }>(
+      `SELECT source_id, assigned_member_id FROM product_periodical_snapshots
+        WHERE gym_id = ? AND source_id IN (${ids.map(() => '?').join(', ')})`,
+      [gymId, ...ids],
+    );
+    const assignee = new Map(rows.map((r) => [Number(r.source_id), r.assigned_member_id]));
+    for (const g of productLines) {
+      const member = assignee.get(Number(g.reference_id)) ?? g.holder_member_id;
+      if (member == null) continue;
+      sources.push({
+        professional_service_id: Number(g.professional_service_id),
+        kind: 'product',
+        source_id: Number(g.reference_id),
+        member_id: Number(member),
+      });
+    }
+  }
+  return defaultRuleMemberIds(sources);
+}
+
 /** 404s a member that is not this gym's, or is soft-deleted. */
 async function findMember(gymId: string, memberId: number): Promise<boolean> {
   const { rows } = await db.query(
@@ -274,6 +330,7 @@ memberPersonalTrainingSlotsRouter.get('/', async (req, res, next) => {
     // #3090 stage 4: what the member's own plans include per week, per service. The
     // grid warns when the selected weekly slots exceed it; nothing is refused.
     const includedPerWeek = weeklyAllowanceByService(await loadPlanSessionAllowanceLines(gymId, memberId));
+    const defaultMembers = await loadDefaultRuleMembers(gymId, memberId);
 
     res.json({
       timezone,
@@ -286,6 +343,8 @@ memberPersonalTrainingSlotsRouter.get('/', async (req, res, next) => {
         sessions: s.sessions,
         // `null`: no renewing plan allowance for this service, so nothing to compare against.
         included_per_week: includedPerWeek.get(s.professional_service_id) ?? null,
+        // #3090 stage 11: who `+ Add Schedule Rule` ticks by default (the first plan providing it).
+        default_member_ids: defaultMembers.get(s.professional_service_id) ?? [],
       })),
       selections: describeSelections(selections, days),
       days,
