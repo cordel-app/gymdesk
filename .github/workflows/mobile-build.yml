@@ -93,6 +93,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
 
       - run: npm ci
 
@@ -123,6 +124,26 @@ jobs:
           else
             echo "::warning::No ANDROID_DEBUG_KEYSTORE_B64 secret: Gradle will create a new debug key, whose SHA-1 is not the one registered for Google sign-in."
           fi
+
+      - name: Maven Central mirror
+        run: |
+          # Maven Central answers anonymous CI traffic with 429 Too Many Requests, and
+          # Gradle does not fall through to the next repository on a 429, so every
+          # mavenCentral() of the build (ours and the Capacitor plugins') is pointed at
+          # Google's full mirror of it instead. The native project is untouched.
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/maven-central-mirror.gradle" <<'GRADLE'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def redirect = { repos ->
+            repos.withType(MavenArtifactRepository).configureEach { repo ->
+              if (repo.url.toString().startsWith('https://repo.maven.apache.org/')) repo.url = mirror
+            }
+          }
+          allprojects {
+            redirect(buildscript.repositories)
+            redirect(repositories)
+          }
+          GRADLE
 
       - name: Android SDK
         run: |
@@ -257,6 +278,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
 
       - run: npm ci
 
@@ -281,6 +303,26 @@ jobs:
           KEYSTORE="$RUNNER_TEMP/upload.keystore"
           echo "$ANDROID_UPLOAD_KEYSTORE_B64" | base64 --decode > "$KEYSTORE"
           echo "ANDROID_UPLOAD_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
+
+      - name: Maven Central mirror
+        run: |
+          # Maven Central answers anonymous CI traffic with 429 Too Many Requests, and
+          # Gradle does not fall through to the next repository on a 429, so every
+          # mavenCentral() of the build (ours and the Capacitor plugins') is pointed at
+          # Google's full mirror of it instead. The native project is untouched.
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/maven-central-mirror.gradle" <<'GRADLE'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def redirect = { repos ->
+            repos.withType(MavenArtifactRepository).configureEach { repo ->
+              if (repo.url.toString().startsWith('https://repo.maven.apache.org/')) repo.url = mirror
+            }
+          }
+          allprojects {
+            redirect(buildscript.repositories)
+            redirect(repositories)
+          }
+          GRADLE
 
       - name: Android SDK
         run: |
