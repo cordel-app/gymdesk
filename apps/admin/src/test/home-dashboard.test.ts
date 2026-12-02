@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { navigationGroups, filterNavGroups } from '@/config/navigationGroups';
-import { nextHalfHour, quickActionHref, startClassHref, editClassHref, canStartClass, taskHref, orderedTasks, memberHref, pendingEventHref, TASK_ORDER, TASK_ACTION_KEY } from '@/lib/homeDashboard';
+import { nextHalfHour, quickActionHref, startClassHref, editClassHref, canStartClass, taskHref, orderedTasks, memberHref, pendingEventHref, TASK_ORDER, TASK_ACTION_KEY, withoutWelcomedMember } from '@/lib/homeDashboard';
 
 const LOCALES = ['en', 'es', 'ca'].map((l) => JSON.parse(readFileSync(join(__dirname, '..', '..', 'locales', 'base', `${l}.json`), 'utf-8')));
 
@@ -122,5 +122,31 @@ describe('Home class actions (#1877)', () => {
     // #3096: Celebrate is replaced by the calendar icon, which opens the event in edit mode.
     expect(src).not.toContain("t('class_celebrate')");
     expect(src).toContain('editClassHref(k.id, locale)');
+  });
+});
+
+describe('withoutWelcomedMember (#3800)', () => {
+  const tasks = [
+    { key: 'welcome_new_members' as const, count: 3, samples: [{ id: 1, name: 'Ana' }, { id: 2, name: 'Bea' }] },
+    { key: 'access_to_review' as const, count: 1, samples: [{ id: 1, name: 'Ana' }] },
+  ];
+  it('drops the member from the welcome task and lowers its count', () => {
+    const next = withoutWelcomedMember(tasks, 1);
+    expect(next[0]).toEqual({ key: 'welcome_new_members', count: 2, samples: [{ id: 2, name: 'Bea' }] });
+    expect(next[1]).toBe(tasks[1]);
+  });
+  it('leaves the tasks alone for a member the task does not list', () => {
+    expect(withoutWelcomedMember(tasks, 9)).toEqual(tasks);
+  });
+  it('drops the task from the ordered list once its count reaches zero', () => {
+    const one = [{ key: 'welcome_new_members' as const, count: 1, samples: [{ id: 5, name: 'Eva' }] }];
+    expect(orderedTasks(withoutWelcomedMember(one, 5))).toEqual([]);
+  });
+  it('has the Ignore dialog copy in every locale', () => {
+    for (const l of LOCALES) {
+      for (const k of ['action_ignore', 'ignore_welcome_title', 'ignore_welcome_message', 'ignore_welcome_confirm', 'ignore_welcome_cancel', 'ignore_welcome_error']) {
+        expect(typeof l.home[k]).toBe("string");
+      }
+    }
   });
 });

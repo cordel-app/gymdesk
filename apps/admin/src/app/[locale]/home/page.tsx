@@ -22,12 +22,14 @@ import {
 import { StatusBadge } from '@/components/StatusBadge';
 import { mandatoryStatusKey, mandatoryStatusTone } from '../members/mandatoryProductsView';
 import { InlineStyle } from '@/components/InlineStyle';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { useToast } from '@/components/Toast';
 import { secondaryBtnSmall, cardMutedTextStyle as mutedTextStyle } from '@/components/formChrome';
 import { HomeClassAttendees, HomeClassCancel, type AttendeesMode } from '@/components/home/HomeClassAttendees';
 import { CalendarClockIcon, CheckIcon, ListIcon, XCircleIcon, ClipboardCheckIcon, ContactsIcon, LightningIcon, MegaphoneIcon, UserPlusIcon, WalletIcon, ArrowRightIcon } from '@/components/home/HomeIcons';
 import { CalendarIcon, CreditCardIcon, UsersIcon, DumbbellIcon, BuildingIcon } from '@/components/icons/NavIcons';
 import {
-  HomeData, TASK_ACTION_KEY, canStartClass, editClassHref, memberHref, orderedTasks, pendingEventHref, quickActionHref, startClassHref, taskHref,
+  HomeData, TASK_ACTION_KEY, canStartClass, withoutWelcomedMember, editClassHref, memberHref, orderedTasks, pendingEventHref, quickActionHref, startClassHref, taskHref,
   type HomeTaskKey, type QuickActionKey,
 } from '@/lib/homeDashboard';
 
@@ -76,6 +78,10 @@ export default function HomePage() {
   const sentence = typeof motivationalSentence === 'string' ? motivationalSentence.trim() : '';
   const [imageFor, setImageFor] = useState<{ id: number; name: string; image_url?: string | null; image_thumbnail_url?: string | null } | null>(null);
   const [welcomeFor, setWelcomeFor] = useState<{ id: number; name: string } | null>(null);
+  // #3800: Ignore marks the member welcomed (the same PUT a sent welcome uses).
+  const [ignoreFor, setIgnoreFor] = useState<{ id: number; name: string } | null>(null);
+  const [ignoring, setIgnoring] = useState(false);
+  const { toast } = useToast();
   const [messageClass, setMessageClass] = useState<{ id: number; name: string } | null>(null);
   const tc = useTranslations('calendar');
   const [attendeesFor, setAttendeesFor] = useState<{ id: number; name: string; mode: AttendeesMode; hasService?: boolean } | null>(null);
@@ -224,7 +230,12 @@ export default function HomePage() {
                             ) : <Avatar name={s.name} src={null} />}
                             <Link href={memberHref(s.id, locale)} style={{ color: 'inherit', fontWeight: 600 }}>{s.name}</Link>
                           </div>
-                          <button type="button" style={primaryBtnSmall()} onClick={() => setWelcomeFor(s)}>{t(TASK_ACTION_KEY[task.key])}</button>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end' }}>
+                            <button type="button" style={primaryBtnSmall()} onClick={() => setWelcomeFor(s)}>{t(TASK_ACTION_KEY[task.key])}</button>
+                            {canWriteMembers && (
+                              <button type="button" style={secondaryBtnSmall} onClick={() => setIgnoreFor(s)} data-testid={`home-welcome-ignore-${s.id}`}>{t('action_ignore')}</button>
+                            )}
+                          </div>
                         </div>
                       ))}
                     </>
@@ -449,6 +460,32 @@ export default function HomePage() {
         <PromotionImageModal name={imageFor.name} imageUrl={imageFor.image_url ?? imageFor.image_thumbnail_url}
           onClose={() => setImageFor(null)} closeLabel={tm('close')} noImageLabel={tm('image_none')} />
       )}
+      <ConfirmDialog
+        open={!!ignoreFor}
+        tone="primary"
+        title={t('ignore_welcome_title')}
+        message={ignoreFor ? t('ignore_welcome_message', { name: ignoreFor.name }) : ''}
+        confirmLabel={t('ignore_welcome_confirm')}
+        cancelLabel={t('ignore_welcome_cancel')}
+        busy={ignoring}
+        onCancel={() => { if (!ignoring) setIgnoreFor(null); }}
+        onConfirm={async () => {
+          if (!ignoreFor || ignoring) return;
+          const member = ignoreFor;
+          setIgnoring(true);
+          try {
+            await apiFetch(`/members/${member.id}/welcomed`, { method: 'PUT', body: JSON.stringify({ welcomed: true }) });
+            setData((d) => (d ? { ...d, tasks: withoutWelcomedMember(d.tasks, member.id) } : d));
+            setIgnoreFor(null);
+            load();
+          } catch (err: any) {
+            // The dialog stays open so Confirm is the retry; nothing is dismissed.
+            toast(err?.message ?? t('ignore_welcome_error'));
+          } finally {
+            setIgnoring(false);
+          }
+        }}
+      />
       {welcomeFor && (
         <MemberCommunicationModal
           memberId={welcomeFor.id}

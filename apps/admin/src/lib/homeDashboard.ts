@@ -130,6 +130,19 @@ export function orderedTasks(tasks: HomeTask[]): HomeTask[] {
     .filter((t): t is HomeTask => !!t && t.count > 0);
 }
 
+/**
+ * #3800: a member staff marked welcomed (Welcome or Ignore) leaves the
+ * "welcome new members" task at once, before the refetch confirms it: the
+ * sample is dropped and the count lowered by one. Called only after
+ * `PUT /members/:id/welcomed` succeeded, so a failure never hides the task.
+ */
+export function withoutWelcomedMember(tasks: HomeTask[], memberId: number): HomeTask[] {
+  return tasks.map((task) => {
+    if (task.key !== 'welcome_new_members' || !task.samples?.some((s) => s.id === memberId)) return task;
+    return { ...task, count: Math.max(0, task.count - 1), samples: task.samples.filter((s) => s.id !== memberId) };
+  });
+}
+
 export interface HomeData {
   /** #2171: a random gym exercise image for the welcome banner, null when none. */
   welcome_image_url?: string | null;
