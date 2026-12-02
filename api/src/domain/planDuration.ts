@@ -149,6 +149,20 @@ export interface PlanDuration {
    * what the contract bills, not a display preference.
    */
   repeats: boolean;
+  /**
+   * #3726 — does the contract **end** after one complete cycle? Set only where
+   * `repeats` is false: a catalogue Plan whose Auto Renew is No (its previews
+   * are simulations), and an assignment whose plan snapshot was frozen with
+   * `ends_after_cycle = 1` (every assignment created after #3726 from a
+   * non-renewing Plan). Every assignment frozen before it keeps `false`, so it
+   * still settles into its regular price after the cycle (#1130 answer C) —
+   * the owner's decision that existing snapshots stay unchanged.
+   *
+   * The end itself is `planDurationContractEnd()`, never stored: it is a
+   * function of the frozen durations and the start date, so a Draft whose start
+   * date moves keeps an end that moves with it.
+   */
+  endsAfterCycle: boolean;
 }
 
 /** "Never configured" — also what a NULL/0 column set normalizes to. */
@@ -158,6 +172,7 @@ export const NO_PLAN_DURATION: PlanDuration = {
   // Nothing is configured, so there is no cycle to repeat — and `repeats` with
   // a zero-length cycle is a no-op anyway (`planDurationCycleLength()` below).
   repeats: false,
+  endsAfterCycle: false,
 };
 
 /**
@@ -219,6 +234,7 @@ export function toPlanDuration(
   prepaidPeriods: unknown,
   cadence: PlanDurationCadence,
   repeats: unknown,
+  endsAfterCycle: unknown = false,
 ): PlanDuration {
   const count = (v: unknown) => Math.max(0, Math.trunc(Number(v)) || 0);
   const paid = count(paidPeriods);
@@ -231,6 +247,8 @@ export function toPlanDuration(
     // #1130 — required for the reason `cadence` is: a caller that could omit it
     // would silently stop a renewing contract's cycle after its first pass.
     repeats: toPlanDurationRepeats(repeats),
+    // #3726 — a renewing contract never ends after its cycle, whatever the flag says.
+    endsAfterCycle: !toPlanDurationRepeats(repeats) && toPlanDurationRepeats(endsAfterCycle),
   };
 }
 
@@ -288,6 +306,29 @@ function boundary(duration: PlanDuration, startsAt: string, periods: number): st
  */
 export function planDurationCycleLength(duration: PlanDuration): number {
   return duration.freePeriods + duration.paidPeriods + duration.bonusPeriods;
+}
+
+/**
+ * #3726 — the **last day** (inclusive, `YYYY-MM-DD`) of a contract that ends
+ * after one complete cycle, or `null` for one that does not end
+ * (`endsAfterCycle` off, which includes every renewing contract).
+ *
+ * The cycle is Free + Paid + Bonus periods of the duration's own cadence
+ * (`planDurationCycleLength()`, so the Pre-paid Duration — the first slice *of*
+ * the Paid Duration — is never counted twice), and a contract with nothing
+ * configured runs **one** Billing Frequency period: the issue's "if all
+ * duration fields are unconfigured, use one Billing Frequency period as the
+ * complete cycle". The boundary is the same single step from `startsAt` every
+ * other boundary here is measured with; the end is the day before it.
+ *
+ * This is the one place the end of a non-renewing contract is decided: the
+ * billing engine stops the plan's streams on it (and so the persisted
+ * obligations and the nightly run), and both simulations stop on it.
+ */
+export function planDurationContractEnd(duration: PlanDuration, startsAt: string): string | null {
+  if (!duration.endsAfterCycle || duration.repeats) return null;
+  const periods = Math.max(1, planDurationCycleLength(duration));
+  return advanceBillingDate(boundary(duration, startsAt.slice(0, 10), periods), -1, 'day');
 }
 
 /**

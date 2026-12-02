@@ -50,6 +50,7 @@ import {
   SimulationAssignment,
   ProductFrequency,
   computeBillingSimulation,
+  assignmentContractEnd,
 } from './billingSimulation';
 import {
   BillingEventDate,
@@ -210,6 +211,7 @@ export function computePlanBillingEventSimulation(
     tax_included: true,
     truncated: simulation.truncated,
     cycle,
+    contract_end: assignmentContractEnd(assignment),
     ...groupBillingEventsByDate(simulation, mandatoryByCharge, {
       iterationOf: (date) => planDurationCycleIteration(duration, anchor, date),
     }),

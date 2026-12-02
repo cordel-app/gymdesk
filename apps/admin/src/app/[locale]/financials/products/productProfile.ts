@@ -243,6 +243,9 @@ export interface ProductFormRow {
   /** #2606: 0/1 from MySQL. */
   one_time_purchase?: number;
   one_per_member?: number;
+  /** #3743: 0/1 from MySQL. */
+  online_product?: number | boolean;
+  mandatory_online?: number | boolean;
   sharing_type?: ProductSharingType;
   professional_services?: { id: number }[];
 }
@@ -265,6 +268,8 @@ export interface ProductFormValues {
   mandatory: boolean;
   one_time_purchase: boolean;
   one_per_member: boolean;
+  online_product: boolean;
+  mandatory_online: boolean;
   sharing_type: ProductSharingType;
   professionalServiceIds: number[];
 }
@@ -295,6 +300,8 @@ export function toProductFormValues(item: ProductFormRow): ProductFormValues {
     mandatory: Boolean(item.mandatory),
     one_time_purchase: Boolean(item.one_time_purchase),
     one_per_member: Boolean(item.one_per_member),
+    online_product: Boolean(item.online_product),
+    mandatory_online: Boolean(item.mandatory_online),
     sharing_type: item.sharing_type ?? 'individual',
     professionalServiceIds: item.professional_services?.map((s) => s.id) ?? [],
   };
@@ -399,6 +406,8 @@ export function newProductFormValues(defaultTaxRateId = ''): ProductFormValues {
     mandatory: false,
     one_time_purchase: false,
     one_per_member: false,
+    online_product: false,
+    mandatory_online: false,
     sharing_type: 'individual',
     professionalServiceIds: [],
   };
@@ -439,10 +448,49 @@ export function toProductPayload(form: ProductFormValues, sessionType: string) {
     package_information: form.package_information.trim() || null,
     validity_days: form.validity_days !== '' ? parseInt(form.validity_days, 10) : null,
     tax_rate_id: form.tax_rate_id !== '' ? parseInt(form.tax_rate_id, 10) : null,
-    mandatory: form.mandatory,
     one_time_purchase: form.one_time_purchase,
     one_per_member: form.one_per_member,
+    online_product: form.online_product,
+    // #3743: what the toggles show is what is sent, already consistent.
+    mandatory: form.mandatory && !form.online_product,
+    mandatory_online: form.mandatory_online && form.online_product,
     sharing_type: effectiveSharingType(form),
     professional_service_ids: form.type === sessionType ? form.professionalServiceIds : undefined,
   };
+}
+
+/**
+ * #3743 — the Online product / Mandatory online / Mandatory toggles, mirroring
+ * the API's `decideProductOnlineFlags()` so the form never shows a combination
+ * the save would refuse:
+ *
+ * * Enabling Online product clears Mandatory, which stays disabled while it is on.
+ * * Mandatory online is available only while Online product is on; turning
+ *   Online product off clears it.
+ * * Mandatory and Mandatory online are mutually exclusive: enabling one clears the other.
+ */
+export type ProductOnlineFlagsForm = Pick<ProductFormValues, 'mandatory' | 'online_product' | 'mandatory_online'>;
+
+export function onlineProductChange(enabled: boolean): ProductOnlineFlagsForm {
+  return enabled
+    ? { online_product: true, mandatory: false, mandatory_online: false }
+    : { online_product: false, mandatory: false, mandatory_online: false };
+}
+
+export function mandatoryOnlineChange(enabled: boolean): Partial<ProductOnlineFlagsForm> {
+  return enabled ? { mandatory_online: true, mandatory: false } : { mandatory_online: false };
+}
+
+export function mandatoryChange(enabled: boolean): Partial<ProductOnlineFlagsForm> {
+  return enabled ? { mandatory: true, mandatory_online: false } : { mandatory: false };
+}
+
+/** Mandatory online can be set only on an Online product. */
+export function mandatoryOnlineDisabled(form: Pick<ProductFormValues, 'online_product'>): boolean {
+  return !form.online_product;
+}
+
+/** An Online product is never Mandatory (it uses Mandatory online instead). */
+export function mandatoryDisabled(form: Pick<ProductFormValues, 'online_product'>): boolean {
+  return form.online_product;
 }

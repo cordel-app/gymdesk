@@ -14,7 +14,14 @@
 // Entries are listed under their parent Professional Service. Since stage 8
 // each service is one `ProfessionalServiceRow` (the Balance section's layout):
 // image, name, a one-line summary of its schedule and an Active / None chip,
-// expanding to the entries.
+// expanding to the entries. Since stage 9 there is no section-level Edit: an
+// expanded service lists its schedule rules each with Edit and ✕, and a
+// `+ Add Schedule Rule` beneath them that — only when pressed — re-reads the
+// two-month projection and shows that service's slots as a weekly table
+// (weekday columns, a checkbox per slot, its availability percentage in a chip);
+// Save asks for confirmation and posts every ticked slot in one request, which
+// books the earliest classes the balance covers and Pre-books the rest where the
+// booking path allows it (#3648).
 
 import React, { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -37,39 +44,48 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { cardSectionHeaderStyle } from '@/components/CardSectionHeader';
 import type { FamilyMember } from './slotFamilyBooking';
 import {
-  createEntryBody, deleteEntryBody, entryErrorKey, entryServiceOptions, entrySlotKey,
-  entrySlotOptionsForService, firstSlotKeyFor, initialEntryMembers, scheduleServiceRows, scheduleSummarySlots,
-  initialEntryService, toggleEntryMember, updateEntryBody,
-  type OfferedSlot, type ScheduleEntry, type ScheduleServiceSource,
+  availabilityBadgeStatus, availabilityTone, createEntriesBody, deleteEntryBody, entryErrorKey,
+  entryServiceOptions, entrySlotKey, entrySlotOptionsForService, initialEntryMembers, scheduleRuleConfirmation,
+  scheduleServiceRows, scheduleSummarySlots, slotAvailabilityPercent, toggleEntryMember, toggleRuleSlot,
+  updateEntryBody, weeklyAvailabilityColumns,
+  type AvailabilitySlot, type OfferedSlot, type ScheduleEntry, type ScheduleServiceSource,
 } from './scheduleEntriesView';
 import { ProfessionalServiceRow } from './ProfessionalServiceRow';
 import { StatusBadge } from '@/components/StatusBadge';
 import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
 
 interface Draft {
-  /** null: a new entry; otherwise the entry being edited. */
-  entry: ScheduleEntry | null;
+  /** The entry being edited (stage 9: a new rule is added through the weekly table). */
+  entry: ScheduleEntry;
   /** #3090 stage 7: chosen before any slot is offered; null until staff pick one. */
   serviceId: number | null;
   slotKey: string;
   memberIds: number[];
 }
 
+/** #3090 stage 9: the `+ Add Schedule Rule` flow of one service. */
+interface RuleDraft {
+  serviceId: number;
+  /** True while the projection is being re-read. */
+  loading: boolean;
+  /** Ticked slot keys. */
+  slotKeys: string[];
+  memberIds: number[];
+  confirming: boolean;
+}
+
 export function MemberScheduleEntries({
-  memberId, days, services, windowMonths, family, editing, canWrite, headerAction, onChanged,
+  memberId, days, services, windowMonths, family, canWrite, onChanged,
 }: {
   memberId: number;
   /** #3090 stage 7: the Professional Services the member holds, as the API reports them. */
   services: { professional_service_id: number; name: string }[];
   /** #3648 stage 3: the rolling window, as the API reports it (`window.months`), for the copy. */
   windowMonths: number;
-  days: { slots: OfferedSlot[] }[];
+  days: { weekday: number; slots: AvailabilitySlot[] }[];
   family: FamilyMember[];
-  editing: boolean;
   canWrite: boolean;
-  /** #3090 stage 6: the section's Edit button, drawn beside the entries' title. */
-  headerAction?: React.ReactNode;
-  /** Re-reads the grid after a write, since a write books dates and changes the pattern. */
+  /** Re-reads the grid (after a write, and when a rule is about to be added). */
   onChanged: () => Promise<void> | void;
 }) {
   const t = useTranslations('members');
@@ -78,6 +94,7 @@ export function MemberScheduleEntries({
   const { toast } = useToast();
   const [entries, setEntries] = useState<ScheduleEntry[] | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [rule, setRule] = useState<RuleDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ScheduleEntry | null>(null);
@@ -99,11 +116,6 @@ export function MemberScheduleEntries({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [memberId]);
 
-  // Leaving Edit mode closes an open form (#1029: no editor survives the mode).
-  useEffect(() => {
-    if (!editing) { setDraft(null); setError(null); }
-  }, [editing]);
-
   // The family as the selector lists it: the card's member always among them.
   const people: FamilyMember[] = family.some((m) => m.member_id === memberId)
     ? family
@@ -118,16 +130,57 @@ export function MemberScheduleEntries({
     ].filter(Boolean).join(' · ');
   }
 
-  function startAdd() {
-    const serviceId = initialEntryService(entryServiceOptions(services, days));
+  // #3090 stage 9: availability is searched only now — the projection is
+  // re-read before the weekly table is shown.
+  async function startAddRule(serviceId: number) {
     setError(null);
-    setDraft({
-      entry: null, serviceId, slotKey: firstSlotKeyFor(days, serviceId), memberIds: initialEntryMembers(memberId),
-    });
+    setDraft(null);
+    setRule({ serviceId, loading: true, slotKeys: [], memberIds: initialEntryMembers(memberId), confirming: false });
+    try {
+      await onChanged();
+    } finally {
+      setRule((r) => (r && r.serviceId === serviceId ? { ...r, loading: false } : r));
+    }
+  }
+
+  function ruleSlots(r: RuleDraft): AvailabilitySlot[] {
+    const all = weeklyAvailabilityColumns(days, r.serviceId).flatMap((c) => c.slots);
+    return all.filter((s) => r.slotKeys.includes(entrySlotKey(s)));
+  }
+
+  function askToSaveRule() {
+    if (!rule || saving) return;
+    if (rule.slotKeys.length === 0) { setError(t('pt_rule_error_pick_slot')); return; }
+    if (rule.memberIds.length === 0) { setError(t('pt_entries_error_pick_member')); return; }
+    setError(null);
+    setRule({ ...rule, confirming: true });
+  }
+
+  async function saveRule() {
+    if (!rule || saving) return;
+    const slots = ruleSlots(rule);
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ entries: ScheduleEntry[]; created: number; prebooked?: number }>(path, {
+        method: 'POST',
+        body: JSON.stringify(createEntriesBody(slots, rule.memberIds)),
+      });
+      setEntries(res.entries);
+      setRule(null);
+      toast(t('pt_rule_saved', { created: res.created, prebooked: res.prebooked ?? 0 }), 'success');
+      await onChanged();
+    } catch (err) {
+      setRule((r) => (r ? { ...r, confirming: false } : r));
+      setError(refusal(err));
+    } finally {
+      setSaving(false);
+    }
   }
 
   function startEdit(entry: ScheduleEntry) {
     setError(null);
+    setRule(null);
     setDraft({
       entry, serviceId: entry.professional_service_id, slotKey: entrySlotKey(entry),
       memberIds: entry.members.map((m) => m.member_id),
@@ -137,9 +190,10 @@ export function MemberScheduleEntries({
   function chooseService(value: string) {
     if (!draft) return;
     const serviceId = value === '' ? null : Number(value);
-    const own = draft.entry && draft.entry.professional_service_id === serviceId ? entrySlotKey(draft.entry) : null;
+    const own = draft.entry.professional_service_id === serviceId ? entrySlotKey(draft.entry) : null;
+    const first = entrySlotOptionsForService(days, serviceId)[0];
     setError(null);
-    setDraft({ ...draft, serviceId, slotKey: own ?? firstSlotKeyFor(days, serviceId) });
+    setDraft({ ...draft, serviceId, slotKey: own ?? (first ? entrySlotKey(first) : '') });
   }
 
   function refusal(err: unknown): string {
@@ -159,10 +213,8 @@ export function MemberScheduleEntries({
     setError(null);
     try {
       const res = await apiFetch<{ entries: ScheduleEntry[]; created: number }>(path, {
-        method: draft.entry ? 'PUT' : 'POST',
-        body: JSON.stringify(draft.entry
-          ? updateEntryBody(draft.entry, slot, draft.memberIds)
-          : createEntryBody(slot, draft.memberIds)),
+        method: 'PUT',
+        body: JSON.stringify(updateEntryBody(draft.entry, slot, draft.memberIds)),
       });
       setEntries(res.entries);
       setDraft(null);
@@ -196,7 +248,7 @@ export function MemberScheduleEntries({
 
   if (entries === null) return null;
 
-  const form = (current: ScheduleEntry | null) => {
+  const form = (current: ScheduleEntry) => {
     if (!draft) return null;
     const serviceOptions = entryServiceOptions(services, days, current);
     const slotOptions = entrySlotOptionsForService(days, draft.serviceId, current);
@@ -238,20 +290,7 @@ export function MemberScheduleEntries({
           </select>
         </label>
       )}
-      <fieldset style={fieldset}>
-        <legend style={formFieldLabelStyle}>{t('pt_entries_members')}</legend>
-        {people.map((m) => (
-          <label key={m.member_id} style={memberRow}>
-            <input
-              type="checkbox"
-              checked={draft.memberIds.includes(m.member_id)}
-              disabled={saving}
-              onChange={() => setDraft({ ...draft, memberIds: toggleEntryMember(draft.memberIds, m.member_id) })}
-            />
-            <span>{m.name}</span>
-          </label>
-        ))}
-      </fieldset>
+      {membersFieldset(draft.memberIds, (id) => setDraft({ ...draft, memberIds: toggleEntryMember(draft.memberIds, id) }))}
       <p style={dim}>{t('pt_entries_bookings_kept', { months: windowMonths })}</p>
       {error && <p style={formErrorStyle}>{error}</p>}
       <div style={inlineActionsRowStyle}>
@@ -266,19 +305,94 @@ export function MemberScheduleEntries({
     );
   };
 
+  const membersFieldset = (selected: number[], onToggle: (id: number) => void) => (
+    <fieldset style={fieldset}>
+      <legend style={formFieldLabelStyle}>{t('pt_entries_members')}</legend>
+      {people.map((m) => (
+        <label key={m.member_id} style={memberRow}>
+          <input
+            type="checkbox"
+            checked={selected.includes(m.member_id)}
+            disabled={saving}
+            onChange={() => onToggle(m.member_id)}
+          />
+          <span>{m.name}</span>
+        </label>
+      ))}
+    </fieldset>
+  );
+
+  // #3090 stage 9: the weekly availability table of one service.
+  const ruleForm = (r: RuleDraft, serviceName: string) => {
+    if (r.loading) return <p style={dim} role="status">{t('pt_rule_searching')}</p>;
+    const columns = weeklyAvailabilityColumns(days, r.serviceId);
+    const any = columns.some((c) => c.slots.length > 0);
+    return (
+      <div style={formBox}>
+        <div style={cardSubLabelStyle}>{t('pt_rule_title', { service: serviceName, months: windowMonths })}</div>
+        {!any ? (
+          <p style={dim} role="status">{t('pt_entries_no_slots', { service: serviceName, months: windowMonths })}</p>
+        ) : (
+          <div style={weekGrid} role="group" aria-label={t('pt_rule_table_aria', { service: serviceName })}>
+            {columns.map((col) => (
+              <div key={col.weekday} style={weekColumn}>
+                <div style={weekHeader}>{tWeekday(String(col.weekday % 7))}</div>
+                {col.slots.length === 0 ? <div style={weekEmpty}>—</div> : col.slots.map((slot) => {
+                  const key = entrySlotKey(slot);
+                  const percent = slotAvailabilityPercent(slot);
+                  return (
+                    <label key={key} style={weekSlot} title={[slot.activity_type_name, slot.center_name].filter(Boolean).join(' · ')}>
+                      <span style={weekSlotLine}>
+                        <input
+                          type="checkbox"
+                          checked={r.slotKeys.includes(key)}
+                          disabled={saving}
+                          onChange={() => setRule({ ...r, slotKeys: toggleRuleSlot(r.slotKeys, slot) })}
+                        />
+                        <span style={weekTime}>{slot.start_time}–{slot.end_time}</span>
+                      </span>
+                      <span style={weekChip}>
+                        <StatusBadge
+                          status={availabilityBadgeStatus(availabilityTone(percent))}
+                          label={t('pt_rule_percent', { percent })}
+                        />
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        )}
+        {membersFieldset(r.memberIds, (id) => setRule({ ...r, memberIds: toggleEntryMember(r.memberIds, id) }))}
+        <p style={dim}>{t('pt_rule_hint', { months: windowMonths })}</p>
+        {error && <p style={formErrorStyle}>{error}</p>}
+        <div style={inlineActionsRowStyle}>
+          <button type="button" style={primaryBtnSmall()} onClick={askToSaveRule} disabled={saving || !any}>
+            {saving ? t('pt_slots_booking') : t('pt_rule_save')}
+          </button>
+          <button type="button" style={secondaryBtnSmall} onClick={() => { setRule(null); setError(null); }} disabled={saving}>
+            {t('pt_slots_cancel')}
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  const confirmation = rule?.confirming ? scheduleRuleConfirmation(ruleSlots(rule)) : null;
+
   return (
     <div style={section}>
       <div style={cardSectionHeaderStyle}>
         <div style={{ ...cardSubLabelStyle, margin: 0 }}>{t('pt_entries_title')}</div>
-        {headerAction}
       </div>
-      {entries.length === 0 && walletServices.length === 0 && !draft && <p style={dim}>{t('pt_entries_none')}</p>}
+      {entries.length === 0 && walletServices.length === 0 && <p style={dim}>{t('pt_entries_none')}</p>}
       {/* #3090 stage 8: one row per Professional Service, in the Balance
           section's layout, with its schedule summarised beside it and an
           Active / None chip; expanding it lists the entries. */}
       {scheduleServiceRows(walletServices, entries).map((svc) => {
         const id = svc.professional_service_id;
-        const isOpen = openIds.includes(id) || (draft?.entry?.professional_service_id === id);
+        const isOpen = openIds.includes(id) || draft?.entry.professional_service_id === id || rule?.serviceId === id;
         const { slots, more } = scheduleSummarySlots(svc.entries);
         const summary = svc.entries.length === 0
           ? t('pt_schedule_summary_none')
@@ -303,11 +417,11 @@ export function MemberScheduleEntries({
             onToggle={() => setOpenIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))}
             toggleLabel={t('pt_schedule_toggle', { service: svc.name })}
           >
-            {svc.entries.length === 0
+            {svc.entries.length === 0 && rule?.serviceId !== id
               ? <p style={dim}>{t('pt_schedule_service_none')}</p>
               : svc.entries.map((entry) => {
                 const key = entrySlotKey(entry);
-                const isEditing = draft?.entry && entrySlotKey(draft.entry) === key;
+                const isEditing = draft !== null && entrySlotKey(draft.entry) === key;
                 return (
                   <div key={key} style={row}>
                     {isEditing ? form(entry) : (
@@ -316,9 +430,9 @@ export function MemberScheduleEntries({
                           <div style={rowTitle}>{label(entry)}</div>
                           <div style={dim}>{entry.members.map((m) => m.name).join(', ')}</div>
                         </div>
-                        {editing && canWrite && (
+                        {canWrite && (
                           <div style={rowActions}>
-                            <button type="button" style={secondaryBtnSmall} disabled={saving || !!draft} onClick={() => startEdit(entry)}>
+                            <button type="button" style={secondaryBtnSmall} disabled={saving || !!draft || !!rule} onClick={() => startEdit(entry)}>
                               {t('pt_entries_edit')}
                             </button>
                             <button
@@ -337,22 +451,48 @@ export function MemberScheduleEntries({
                   </div>
                 );
               })}
+            {rule?.serviceId === id && <div style={row}>{ruleForm(rule, svc.name)}</div>}
+            {canWrite && rule?.serviceId !== id && (
+              // #3090 stage 9: availability is searched only when this is pressed.
+              <button
+                type="button"
+                style={{ ...dashedAddBtnStyle, marginTop: 6 }}
+                onClick={() => void startAddRule(id)}
+                disabled={saving || !!draft || !!rule}
+              >
+                {t('pt_rule_add')}
+              </button>
+            )}
           </ProfessionalServiceRow>
         );
       })}
-      {draft && draft.entry === null && <div style={row}>{form(null)}</div>}
-      {editing && canWrite && !draft && (
-        // #3090 stage 7: always opens the flow; slots are judged once a service is chosen.
-        <button type="button" style={dashedAddBtnStyle} onClick={startAdd} disabled={saving}>
-          {t('pt_entries_add')}
-        </button>
-      )}
       <ProfessionalServiceImageModal
         target={imageRow ? { name: imageRow.name, imageUrl: imageRow.image_url ?? imageRow.image_thumbnail_url, description: imageRow.display_description } : null}
         onClose={() => setImageRow(null)}
         closeLabel={t('prof_services_close')}
         noImageLabel={t('prof_services_no_image')}
         noDescriptionLabel={t('prof_services_no_description')}
+      />
+      <ConfirmDialog
+        open={confirmation !== null}
+        tone="primary"
+        title={t('pt_rule_confirm_title')}
+        message={t('pt_rule_confirm_message', { months: windowMonths })}
+        details={confirmation ? (
+          <div>
+            <ul style={confirmList}>
+              {confirmation.days.map((d) => (
+                <li key={d.weekday}><strong>{tWeekday(String(d.weekday % 7))}</strong>: {d.times.join(', ')}</li>
+              ))}
+            </ul>
+            <p style={{ margin: '8px 0 0', fontSize: 14 }}>{t('pt_rule_confirm_per_week', { count: confirmation.perWeek })}</p>
+          </div>
+        ) : null}
+        confirmLabel={t('pt_rule_confirm')}
+        cancelLabel={t('pt_slots_cancel')}
+        busy={saving}
+        onConfirm={() => void saveRule()}
+        onCancel={() => setRule((r) => (r ? { ...r, confirming: false } : r))}
       />
       <ConfirmDialog
         open={deleting !== null}
@@ -378,3 +518,17 @@ const rowActions: React.CSSProperties = { display: 'flex', alignItems: 'center',
 const formBox: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 8 };
 const fieldset: React.CSSProperties = { border: 'none', padding: 0, margin: 0 };
 const memberRow: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, padding: '2px 0' };
+// #3090 stage 9: the weekly availability table — the grid's own column shape.
+const weekGrid: React.CSSProperties = {
+  display: 'grid', gridTemplateColumns: 'repeat(7, minmax(96px, 1fr))', gap: 8, overflowX: 'auto',
+};
+const weekColumn: React.CSSProperties = { minWidth: 96, display: 'flex', flexDirection: 'column', gap: 6 };
+const weekHeader: React.CSSProperties = { ...cardSubLabelStyle, margin: 0, textAlign: 'center' };
+const weekEmpty: React.CSSProperties = { ...cardMutedTextStyle, textAlign: 'center', padding: '6px 0' };
+const weekSlot: React.CSSProperties = {
+  ...innerCardStyle, padding: '6px 8px', margin: 0, display: 'flex', flexDirection: 'column', gap: 4, cursor: 'pointer',
+};
+const weekSlotLine: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 6 };
+const weekTime: React.CSSProperties = { fontSize: 13, fontWeight: 600 };
+const weekChip: React.CSSProperties = { fontSize: 12 };
+const confirmList: React.CSSProperties = { margin: 0, paddingLeft: 18, fontSize: 14, lineHeight: 1.6 };

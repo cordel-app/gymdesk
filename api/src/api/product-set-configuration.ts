@@ -270,6 +270,8 @@ export async function snapshotProductSetFromPlan(tx: Tx, input: {
     plan.free_periods ?? null, plan.paid_periods ?? null, plan.bonus_periods ?? null,
     plan.pay_beforehand_periods ?? null,
     toPlanDurationRepeats(plan.auto_renew ?? false) ? 1 : 0,
+    // #3726 — a snapshot frozen from a Plan that does not renew ends after one cycle.
+    plan.recurring_billing_interval != null && !toPlanDurationRepeats(plan.auto_renew ?? false) ? 1 : 0,
     plan.recurring_billing_interval ?? null, plan.recurring_billing_unit ?? null,
     input.origin ?? null,
     // #2834 — the Plan's Membership Fee scope, frozen onto the snapshot.
@@ -281,7 +283,7 @@ export async function snapshotProductSetFromPlan(tx: Tx, input: {
   if (snapshotId != null) {
     await tx.query(
       `UPDATE plan_snapshots SET schedule_id = ?, membership_fee_price = ?, free_periods = ?, paid_periods = ?,
-              bonus_periods = ?, pay_beforehand_periods = ?, auto_renew = ?, recurring_billing_interval = ?,
+              bonus_periods = ?, pay_beforehand_periods = ?, auto_renew = ?, ends_after_cycle = ?, recurring_billing_interval = ?,
               recurring_billing_unit = ?, origin = ?, membership_fee_scope = ?, member_limit = ?, membership_plan_id = ?,
               modified_at = UTC_TIMESTAMP()
         WHERE id = ?`, [...values, membershipPlanId, snapshotId]);
@@ -290,9 +292,9 @@ export async function snapshotProductSetFromPlan(tx: Tx, input: {
       `INSERT INTO plan_snapshots
          (gym_id, member_id, membership_plan_id, status, starts_at, ends_at,
           schedule_id, membership_fee_price, free_periods, paid_periods, bonus_periods, pay_beforehand_periods,
-          auto_renew, recurring_billing_interval, recurring_billing_unit, origin, membership_fee_scope,
+          auto_renew, ends_after_cycle, recurring_billing_interval, recurring_billing_unit, origin, membership_fee_scope,
           member_limit, anchor_plan_snapshot_id, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [gymId, set.owner_member_id, membershipPlanId, set.status, toDateOnly(set.starts_at),
         set.ends_at != null ? toDateOnly(set.ends_at) : null, ...values, set.user_membership_id ?? null,
         set.created_by ?? null]);
@@ -467,7 +469,7 @@ export async function loadProductSetSimulationAssignment(
     `SELECT ps.id, ps.owner_member_id, ps.membership_plan_id, ps.starts_at, ps.ends_at,
             mp.name AS plan_name,
             snap.membership_fee_price, snap.free_periods, snap.paid_periods, snap.bonus_periods,
-            snap.pay_beforehand_periods, snap.auto_renew,
+            snap.pay_beforehand_periods, snap.auto_renew, snap.ends_after_cycle,
             snap.personal_fee_benefit_action, snap.personal_fee_benefit_value,
             sch.cadence_interval, sch.cadence_unit, sch.anchor_date,
             ${membershipFeeUnitsSql('snap')} AS membership_fee_units,
@@ -577,7 +579,7 @@ export async function loadProductSetSimulationAssignment(
     planBenefits,
     planDuration: toPlanDuration(
       row.free_periods, row.paid_periods, row.bonus_periods, row.pay_beforehand_periods,
-      cadence, row.auto_renew,
+      cadence, row.auto_renew, row.ends_after_cycle,
     ),
     personalFeeBenefit: toPersonalFeeBenefit(row.personal_fee_benefit_action, row.personal_fee_benefit_value),
     // #2834 — one fee per beneficiary for a `per_member` snapshot, one otherwise.

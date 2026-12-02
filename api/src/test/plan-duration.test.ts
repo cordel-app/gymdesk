@@ -35,7 +35,7 @@ describe('toPlanDuration', () => {
     expect(toPlanDuration('1', '12', '2', '3', FOUR_WEEKS, false))
       .toEqual({
         freePeriods: 1, paidPeriods: 12, bonusPeriods: 2, prepaidPeriods: 3, cadence: FOUR_WEEKS,
-        repeats: false,
+        repeats: false, endsAfterCycle: false,
       });
   });
 
