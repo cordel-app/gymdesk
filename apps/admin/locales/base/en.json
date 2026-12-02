@@ -719,6 +719,7 @@
     "checkout_initial_payment": "Initial Payment",
     "checkout_contracted": "Contracted Products & Plans",
     "purchase_status_completed": "Completed",
+    "checkout_membership_fee_line": "Membership Fee · {plan}",
     "checkout_col_item": "Item",
     "checkout_col_product": "Product",
     "checkout_col_quantity": "Qty",
@@ -1598,7 +1599,8 @@
     "replace_plan_add": "Add alongside",
     "replace_plan_replace": "Replace",
     "replace_plan_confirm": "Continue",
-    "replace_plan_cancel": "Cancel"
+    "replace_plan_cancel": "Cancel",
+    "feature_disabled": "This section is not available."
   },
   "system_gyms": {
     "title": "Gyms",
@@ -2467,7 +2469,18 @@
     "col_sharing_type": "Sharing type",
     "sharing_individual": "Individual",
     "sharing_shared": "Family",
-    "sharing_none": "—"
+    "sharing_none": "—",
+    "col_center": "Center",
+    "label_location": "Location",
+    "location_placeholder": "Select a center or Online",
+    "location_help": "An Online plan stays Online. A plan at a physical center can later move to other physical centers, never to Online.",
+    "error_location_required": "Choose the plan’s location.",
+    "location_online_locked": "The location of an Online plan cannot be changed.",
+    "filter_status": "Status",
+    "filter_center": "Center",
+    "filter_all_centers": "All",
+    "filter_clear": "Clear filters",
+    "no_matches": "No plans match these filters."
   },
   "prices": {
     "title": "Prices",

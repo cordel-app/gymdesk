@@ -29,7 +29,7 @@ export async function loadPendingInitialPayment(gymId: string, productSetId: num
   if (!ev) return null;
   const eventId = Number(ev.id);
   const { rows: lineRows } = await db.query<any>(
-    `SELECT id, source, item_name, quantity, regular_unit_price, treatment_action, treatment_value, promotion_name,
+    `SELECT id, kind, source, item_name, quantity, regular_unit_price, treatment_action, treatment_value, promotion_name,
             prorated_days, period_days, tax_rate_percent, amount_excl_tax, amount, line_key
        FROM billing_event_lines
       WHERE gym_id = ? AND billing_event_id = ?
