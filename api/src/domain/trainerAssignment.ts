@@ -56,9 +56,39 @@ export const ASSIGNABLE_TRAINERS_FROM = `
  */
 export const ASSIGNABLE_TRAINERS_ORDER = ' ORDER BY s.first_name ASC, s.last_name ASC, s.id ASC';
 
+/**
+ * #3738: the Activity form offers, for a chosen Center, only the assignable
+ * trainers associated with it — a live `staff_centers` row for that Center. It
+ * narrows what a picker **offers** and nothing else: who may be *stored* as a
+ * trainer is still the scope above alone (`isAssignableTrainer()`), so a staff
+ * member assigned to no Center is never refused by a writer. Takes one more
+ * parameter, the center id, after the gym id.
+ */
+export const ASSIGNABLE_TRAINERS_AT_CENTER = `
+    AND EXISTS (
+      SELECT 1 FROM staff_centers sc
+       WHERE sc.staff_id = s.id
+         AND sc.gym_id = s.gym_id
+         AND sc.center_id = ?
+         AND sc.deleted_at IS NULL
+    )
+`;
+
 /** `SELECT <columns>` over the shared scope, ordered per §5. */
-export function assignableTrainersSql(columns: string): string {
-  return `SELECT ${columns} ${ASSIGNABLE_TRAINERS_FROM} ${ASSIGNABLE_TRAINERS_ORDER}`;
+export function assignableTrainersSql(columns: string, opts: { atCenter?: boolean } = {}): string {
+  const center = opts.atCenter ? ASSIGNABLE_TRAINERS_AT_CENTER : '';
+  return `SELECT ${columns} ${ASSIGNABLE_TRAINERS_FROM} ${center} ${ASSIGNABLE_TRAINERS_ORDER}`;
+}
+
+/**
+ * #3738: a `?center_id=` query value — absent or blank is no narrowing, a
+ * positive integer narrows, anything else is a 400 rather than a coercion.
+ */
+export function parseTrainerCenterFilter(value: unknown): { centerId: number | null } | { error: string } {
+  if (value === undefined || value === '') return { centerId: null };
+  const raw = String(value);
+  if (!/^[1-9][0-9]*$/.test(raw)) return { error: 'center_id must be a positive integer' };
+  return { centerId: parseInt(raw, 10) };
 }
 
 /** Parse a request body value into a membership id, `null` (explicit clear), or an error. */

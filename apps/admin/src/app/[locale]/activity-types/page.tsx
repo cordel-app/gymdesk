@@ -36,6 +36,9 @@ import { PromotionImageModal as ActivityImageModal } from '../promotions/Promoti
 import { ExerciseViewToggle, useExerciseViewMode } from '@/components/exercises/ExerciseViewToggle';
 import { dashedAddBtnStyle, formControlStyle, inlineActionsRowStyle, rowRemoveBtnStyle, secondaryBtnSmall } from '@/components/formChrome';
 import { bookingAccessLabelKey } from './bookingAccess';
+import { ActivityGeneralLayout } from './ActivityGeneralLayout';
+import { IntensitySlider } from './IntensitySlider';
+import { intensityText, selectionsForCenter, type ActivityGeneralField, type ActivityGeneralFieldSpec } from './activityProfile';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -241,6 +244,11 @@ export default function ActivityTypesPage() {
   const [editSelectedServices, setEditSelectedServices] = useState<Set<number>>(new Set());
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  // #3738: the Default Trainer options for the Center chosen in the open form,
+  // narrowed by the API (`GET /trainers?center_id=`); null = no Center chosen
+  // (every trainer is offered) or still loading.
+  const [centerTrainers, setCenterTrainers] = useState<Trainer[] | null>(null);
+  const centerTrainersFor = useRef<string>('');
   // #1373: a staged image whose upload failed right after the activity was created.
   const [imageRetry, setImageRetry] = useState<{ activityId: number; file: Blob; error: string } | null>(null);
 
@@ -292,6 +300,32 @@ export default function ActivityTypesPage() {
   }, [gymLoading, canRead]);
 
   useEffect(() => { if (!gymLoading && canRead) load(); }, [activeGymId, gymLoading]);
+
+  // #3738: reload the Center's trainers whenever the open form's Center moves.
+  useEffect(() => {
+    const centerId = editingId !== null ? editForm.default_center_id : '';
+    centerTrainersFor.current = centerId;
+    setCenterTrainers(null);
+    if (!centerId) return;
+    apiFetch<Trainer[]>(`/trainers?center_id=${encodeURIComponent(centerId)}`)
+      .then((list) => { if (centerTrainersFor.current === centerId) setCenterTrainers(list); })
+      .catch(() => { if (centerTrainersFor.current === centerId) setCenterTrainers([]); });
+  }, [editingId, editForm.default_center_id]);
+
+  /**
+   * #3738: picking another Center keeps a Space or Default Trainer only while
+   * it is still one of that Center's options. The trainer is judged once the
+   * Center's list has loaded.
+   */
+  async function changeCenter(centerId: string) {
+    setEditForm((f) => ({ ...f, ...selectionsForCenter(f, centerId, spaces, null) }));
+    if (!centerId) return;
+    try {
+      const list = await apiFetch<Trainer[]>(`/trainers?center_id=${encodeURIComponent(centerId)}`);
+      const ids = list.map((tr) => tr.gym_membership_id);
+      setEditForm((f) => (f.default_center_id === centerId ? { ...f, ...selectionsForCenter(f, centerId, spaces, ids) } : f));
+    } catch { /* the options effect reports nothing either; the API still validates the save */ }
+  }
 
   async function load() {
     if (!activeGymId) { setLoading(false); return; }
@@ -1120,6 +1154,93 @@ export default function ActivityTypesPage() {
 
   // ─── Row renderer ─────────────────────────────────────────────────────────────
 
+  // ─── General fields (#3738) ───────────────────────────────────────────────────
+  // One declaration (`ACTIVITY_GENERAL_FIELDS`), two cell renderers: the Edit
+  // form's controls and the read-only view's values, in the same grid.
+
+  function renderEditField(
+    row: ActivityType,
+    key: ActivityGeneralField,
+    spec: ActivityGeneralFieldSpec,
+    filteredSpaces: Space[],
+    trainerOptions: { gym_membership_id: number; name: string; unavailable: boolean }[],
+  ): React.ReactNode {
+    const id = `activity-${row.id}-${key}`;
+    const label = (
+      <label htmlFor={id} style={inlineLabelStyle}>{t(spec.labelKey as any)}{spec.required ? ' *' : ''}</label>
+    );
+    switch (key) {
+      case 'name':
+        return <>{label}<input id={id} value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} autoFocus style={inlineInputStyle} /></>;
+      case 'status':
+        return <>{label}<select id={id} value={editForm.status} onChange={(e) => setEditForm({ ...editForm, status: e.target.value as ActivityType['status'] })} style={inlineSelectStyle}>
+          {STATUSES.map((st) => <option key={st} value={st}>{tStatus(st)}</option>)}
+        </select></>;
+      case 'description':
+        return <>{label}<textarea id={id} value={editForm.description} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} rows={2} style={{ ...inlineInputStyle, resize: 'vertical' }} /></>;
+      case 'duration_minutes':
+        return <>{label}<input id={id} type="number" min="1" step="1" value={editForm.duration_minutes} onChange={(e) => setEditForm({ ...editForm, duration_minutes: e.target.value })} style={inlineInputStyle} /></>;
+      case 'intensity_level':
+        return <>{label}<IntensitySlider
+          id={id}
+          value={editForm.intensity_level}
+          onChange={(next) => setEditForm({ ...editForm, intensity_level: next })}
+          naLabel={t('intensity_na')}
+          ariaLabel={t(spec.labelKey as any)}
+        /></>;
+      case 'color':
+        return <>{label}<div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <input id={id} type="color" value={editForm.color || '#3b82f6'} onChange={(e) => setEditForm({ ...editForm, color: e.target.value })} style={{ width: 36, height: 34, border: 'none', cursor: 'pointer', padding: 0 }} />
+          {editForm.color && <button onClick={() => setEditForm({ ...editForm, color: '' })} style={{ fontSize: 12, color: '#888', background: 'none', border: 'none', cursor: 'pointer' }}>Clear</button>}
+        </div></>;
+      case 'default_center':
+        return <>{label}<select id={id} value={editForm.default_center_id} onChange={(e) => changeCenter(e.target.value)} style={inlineSelectStyle}>
+          <option value="">—</option>
+          {centers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select></>;
+      case 'default_space':
+        return <>{label}<select id={id} value={editForm.default_space_id} onChange={(e) => setEditForm({ ...editForm, default_space_id: e.target.value })} style={inlineSelectStyle}>
+          <option value="">—</option>
+          {filteredSpaces.map((sp) => <option key={sp.id} value={sp.id}>{sp.name}</option>)}
+        </select></>;
+      case 'default_trainer':
+        return <>{label}<select id={id} value={editForm.default_trainer_membership_id} onChange={(e) => setEditForm({ ...editForm, default_trainer_membership_id: e.target.value })} style={inlineSelectStyle}>
+          <option value="">—</option>
+          {trainerOptions.map((tr) => (
+            <option key={tr.gym_membership_id} value={tr.gym_membership_id} disabled={tr.unavailable}>{tr.name}</option>
+          ))}
+        </select></>;
+    }
+  }
+
+  function renderReadOnlyField(row: ActivityType, key: ActivityGeneralField, spec: ActivityGeneralFieldSpec): React.ReactNode {
+    let value: React.ReactNode;
+    switch (key) {
+      case 'name': value = row.name; break;
+      case 'status': value = tStatus(row.status); break;
+      case 'description': value = row.description ?? '—'; break;
+      case 'duration_minutes': value = `${row.duration_minutes} min`; break;
+      case 'intensity_level': value = intensityText(row.intensity_level, t('intensity_na')); break;
+      case 'color':
+        value = row.color ? (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <span aria-hidden style={{ display: 'inline-block', width: 12, height: 12, borderRadius: 3, background: row.color, border: '1px solid rgba(0,0,0,0.15)' }} />
+            {row.color.toUpperCase()}
+          </span>
+        ) : '—';
+        break;
+      case 'default_center': value = row.default_center_name ?? '—'; break;
+      case 'default_space': value = row.default_space_name ?? '—'; break;
+      case 'default_trainer': value = row.default_trainer_name ?? '—'; break;
+    }
+    return (
+      <>
+        <span style={inlineLabelStyle}>{t(spec.labelKey as any)}</span>
+        <div style={{ fontSize: 14, color: 'var(--gd-text, #111)', padding: '8px 0', whiteSpace: key === 'description' ? 'pre-wrap' : undefined, overflowWrap: 'anywhere' }}>{value}</div>
+      </>
+    );
+  }
+
   function renderRow(row: ActivityType) {
     const isExpanded = expanded.has(row.id);
     const isEditing = editingId === row.id;
@@ -1141,10 +1262,14 @@ export default function ActivityTypesPage() {
     // appearing to have none. The value is preserved either way: the `PUT`
     // treats an unchanged id as not a new selection, and a save that never
     // touches this field never sends it.
+    // #3738: with a Center chosen, only that Center's trainers are offered; the
+    // stored trainer still reads (disabled) while it is the form's value.
+    const offeredTrainers = editForm.default_center_id ? (centerTrainers ?? []) : trainers;
     const trainerOptions = [
-      ...trainers.map((tr) => ({ gym_membership_id: tr.gym_membership_id, name: tr.name, unavailable: false })),
+      ...offeredTrainers.map((tr) => ({ gym_membership_id: tr.gym_membership_id, name: tr.name, unavailable: false })),
       ...(row.default_trainer_membership_id
-        && !trainers.some((tr) => tr.gym_membership_id === row.default_trainer_membership_id)
+        && String(row.default_trainer_membership_id) === editForm.default_trainer_membership_id
+        && !offeredTrainers.some((tr) => tr.gym_membership_id === row.default_trainer_membership_id)
         ? [{
             gym_membership_id: row.default_trainer_membership_id,
             name: row.default_trainer_name ?? String(row.default_trainer_membership_id),
@@ -1208,66 +1333,7 @@ export default function ActivityTypesPage() {
         {isEditing && (
           <div style={{ padding: '16px 20px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
             <SectionHeader title={t('section_general')} />
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
-              <div>
-                <label style={inlineLabelStyle}>{t('label_name')} *</label>
-                <input value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} autoFocus style={inlineInputStyle} />
-              </div>
-              <div>
-                <label style={inlineLabelStyle}>{t('label_status')}</label>
-                <select value={editForm.status} onChange={(e) => setEditForm({ ...editForm, status: e.target.value as ActivityType['status'] })} style={inlineSelectStyle}>
-                  {STATUSES.map((s) => <option key={s} value={s}>{tStatus(s)}</option>)}
-                </select>
-              </div>
-              <div style={{ gridColumn: '1 / -1' }}>
-                <label style={inlineLabelStyle}>{t('label_description')}</label>
-                <textarea value={editForm.description} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} rows={2} style={{ ...inlineInputStyle, resize: 'vertical' }} />
-              </div>
-              <div>
-                <label style={inlineLabelStyle}>{t('label_duration')} *</label>
-                <input type="number" min="1" step="1" value={editForm.duration_minutes} onChange={(e) => setEditForm({ ...editForm, duration_minutes: e.target.value })} style={inlineInputStyle} />
-              </div>
-              <div>
-                <label style={inlineLabelStyle}>{t('label_intensity')}</label>
-                <input type="number" min="1" max="5" step="1" value={editForm.intensity_level} onChange={(e) => setEditForm({ ...editForm, intensity_level: e.target.value })} style={inlineInputStyle} />
-              </div>
-              <div>
-                <label style={inlineLabelStyle}>{t('label_color')}</label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <input type="color" value={editForm.color || '#3b82f6'} onChange={(e) => setEditForm({ ...editForm, color: e.target.value })} style={{ width: 36, height: 34, border: 'none', cursor: 'pointer', padding: 0 }} />
-                  {editForm.color && <button onClick={() => setEditForm({ ...editForm, color: '' })} style={{ fontSize: 12, color: '#888', background: 'none', border: 'none', cursor: 'pointer' }}>Clear</button>}
-                </div>
-              </div>
-              <div>
-                <label style={inlineLabelStyle}>{t('label_default_center')}</label>
-                <select
-                  value={editForm.default_center_id}
-                  onChange={(e) => setEditForm({ ...editForm, default_center_id: e.target.value, default_space_id: '' })}
-                  style={inlineSelectStyle}
-                >
-                  <option value="">—</option>
-                  {centers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-              </div>
-              <div>
-                <label style={inlineLabelStyle}>{t('label_default_space')}</label>
-                <select value={editForm.default_space_id} onChange={(e) => setEditForm({ ...editForm, default_space_id: e.target.value })} style={inlineSelectStyle}>
-                  <option value="">—</option>
-                  {filteredSpaces.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
-              </div>
-              <div>
-                <label style={inlineLabelStyle}>{t('label_default_trainer')}</label>
-                <select value={editForm.default_trainer_membership_id} onChange={(e) => setEditForm({ ...editForm, default_trainer_membership_id: e.target.value })} style={inlineSelectStyle}>
-                  <option value="">—</option>
-                  {trainerOptions.map((tr) => (
-                    <option key={tr.gym_membership_id} value={tr.gym_membership_id} disabled={tr.unavailable}>
-                      {tr.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+            <ActivityGeneralLayout renderField={(key, spec) => renderEditField(row, key, spec, filteredSpaces, trainerOptions)} />
 
             <SectionHeader title={t('section_media')} />
             <div style={{ marginBottom: 12 }}>
@@ -1375,16 +1441,7 @@ export default function ActivityTypesPage() {
         {isExpanded && !isEditing && (
           <div style={{ padding: '0 20px 16px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
             <SectionHeader title={t('section_general')} />
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px 32px', marginBottom: 8 }}>
-              <DetailRow label={t('label_description')} value={row.description ?? '—'} />
-              <DetailRow label={t('label_duration')} value={`${row.duration_minutes} min`} />
-              <DetailRow label={t('label_capacity')} value={String(row.max_capacity)} />
-              <DetailRow label={t('label_intensity')} value={row.intensity_level ? String(row.intensity_level) : '—'} />
-              <DetailRow label={t('label_status')} value={tStatus(row.status)} />
-              <DetailRow label={t('label_default_center')} value={row.default_center_name ?? '—'} />
-              <DetailRow label={t('label_default_space')} value={row.default_space_name ?? '—'} />
-              <DetailRow label={t('label_default_trainer')} value={row.default_trainer_name ?? '—'} />
-            </div>
+            <ActivityGeneralLayout renderField={(key, spec) => renderReadOnlyField(row, key, spec)} />
 
             <SectionHeader title={t('section_media')} />
             <div style={{ marginBottom: 8 }}>
@@ -1393,6 +1450,10 @@ export default function ActivityTypesPage() {
 
             <SectionHeader title={t('section_booking_access')} />
             <DetailRow label={t('label_public_event')} value={bookingAccessText(row)} />
+            {/* #3738: Capacity sits where the form edits it — Booking access, unless the
+                activity books through Professional Services. */}
+            {bookingAccessLabelKey(!!row.public_event, eligibleServicesMap.get(row.id)) !== 'public_event_no'
+              && <DetailRow label={t('label_capacity')} value={String(row.max_capacity)} />}
             <DetailRow label={t('label_waitlist_mode')} value={t(`waitlist_mode_${row.waitlist_mode}` as any)} />
             {!row.public_event && (
               <div style={{ margin: '4px 0 10px' }}>
@@ -1620,7 +1681,7 @@ export default function ActivityTypesPage() {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <ModalDetail label={t('label_duration')} value={`${details.duration_minutes} min`} />
               <ModalDetail label={t('label_capacity')} value={String(details.max_capacity)} />
-              <ModalDetail label={t('label_intensity')} value={details.intensity_level ? String(details.intensity_level) : '—'} />
+              <ModalDetail label={t('label_intensity')} value={intensityText(details.intensity_level, t('intensity_na'))} />
               <div>
                 <span style={detailLabelStyle}>{t('label_status')}</span>
                 <div style={{ marginTop: 4 }}>
