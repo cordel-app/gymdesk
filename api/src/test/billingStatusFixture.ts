@@ -46,8 +46,10 @@ export function installBillingStatusFixture(): void {
   installed = true;
   const original = db.query.bind(db);
   (db as any).query = async (sql: string, params: any[] = []) => {
+    // The caller is read before awaiting: after an `await` the synchronous frames are gone.
+    const sync = WRITE.test(sql) && TABLES.test(sql) && !writesStatusItself(sql) && calledFromTest();
     const result = await original(sql, params);
-    if (WRITE.test(sql) && TABLES.test(sql) && !writesStatusItself(sql) && calledFromTest()) {
+    if (sync) {
       const drift = await findBillingEventStatusDrift(db, null, 10_000);
       if (drift.length > 0) await syncBillingEventStatuses(db, drift.map((d) => d.id));
     }
