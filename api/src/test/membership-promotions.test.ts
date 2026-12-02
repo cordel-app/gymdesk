@@ -103,6 +103,27 @@ async function setMembershipFeeBenefit(
   );
 }
 
+// #3777: an application made before #3777 carries no `duration_unit` in its snapshot, so its
+// Duration counts calendar months from `applied_at` — which is what back-dating `applied_at`
+// simulates the passage of time against. These tests pin that legacy rule.
+async function markApplicationPre3777(promoId: number) {
+  await db.query(
+    `UPDATE plan_promotion_snapshots
+        SET snapshot = JSON_REMOVE(snapshot, '$.membership_fee_benefits[0].duration_unit')
+      WHERE promotion_id = ? AND snapshot IS NOT NULL`,
+    [promoId],
+  );
+  // A fixture application read live (no snapshot) is given one in the pre-#3777 shape.
+  await db.query(
+    `UPDATE plan_promotion_snapshots pps
+       JOIN promotion_membership_fee_benefits b ON b.promotion_id = pps.promotion_id
+        SET pps.snapshot = JSON_OBJECT('membership_fee_benefits', JSON_ARRAY(JSON_OBJECT(
+              'enabled', b.enabled = 1, 'action', b.action, 'value', b.value, 'duration_months', b.duration_months)))
+      WHERE pps.promotion_id = ? AND pps.snapshot IS NULL`,
+    [promoId],
+  );
+}
+
 async function backdateAppliedAt(umId: number, promoId: number, monthsAgo: number) {
   await legacyChildQuery(
     `UPDATE user_membership_promotions SET applied_at = applied_at - INTERVAL ? MONTH
@@ -244,6 +265,7 @@ describe('POST /user-memberships/:id/promotions — membership fee benefit durat
     const applied = await apply(umId, promoId);
     expect(Number(applied.body.membership_fee)).toBe(0);
 
+    await markApplicationPre3777(promoId);
     await backdateAppliedAt(umId, promoId, 6);
 
     // Trigger a fresh recompute via a second stackable promotion targeting
@@ -253,6 +275,20 @@ describe('POST /user-memberships/:id/promotions — membership fee benefit durat
     const res = await apply(umId, promoId2);
     expect(res.status).toBe(201);
     expect(Number(res.body.membership_fee)).toBe(100);
+  });
+
+  // #3777: a Duration counted in the plan's billing periods applies even when the
+  // Promotion has no Free / Paid / Bonus months, which before #3777 discounted nothing.
+  it('a billing-period Duration applies on a Promotion with no timeline (#3777)', async () => {
+    const planId = await createPlan(gymId, `PB-Plan-NoTimeline-${Date.now()}-${Math.random()}`);
+    const memberId = await createMember(gymId, `PB-Member-NoTimeline-${Date.now()}`);
+    const umId = await createUserMembership(gymId, memberId, planId, 100);
+    const promoId = await createPromo(gymId, `PB-NoTimeline-${Date.now()}-${Math.random()}`, true, false, 0);
+    await targetPlan(gymId, promoId, planId);
+    await setMembershipFeeBenefit(gymId, promoId, 'fixed_discount', 40, { durationMonths: 3 });
+    const res = await apply(umId, promoId);
+    expect(res.status).toBe(201);
+    expect(Number(res.body.membership_fee)).toBe(60);
   });
 
   it('a disabled benefit has no effect', async () => {

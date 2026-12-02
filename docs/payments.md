@@ -133,6 +133,21 @@ the lead period's. Before, a one-month fee discount on the joining month was nev
 The engine is the one place, so the plan simulation, Save & Pay's initial charge and the persisted
 obligations move together; a stretch no Promotion governs is priced exactly as before.
 
+**A Membership Fee Promotion's Duration counts the plan's billing periods (#3777).** A Promotion
+applied from now on freezes `duration_unit: 'billing_periods'` beside its `duration_months` in its
+snapshot (a Draft reference reads the same from the catalogue). Its discount runs for that many
+periods of the assigned plan's cadence, on the plan's billing calendar, from the later of the
+application and the contract's real start — even when the Promotion has no Free / Paid / Bonus months.
+The prorated first stretch is always discounted; it consumes one of the periods only when the start
+falls before the cycle midpoint (the 15th monthly; two weeks into a 4-week grid cycle), otherwise
+the N periods start at the first schedule date. With a Free / Paid / Bonus timeline the count runs
+through Free periods too and the discount stops when the timeline ends (2 Free + 2 Paid with 3
+periods: Free, Free, Paid discounted, Paid 2 regular). An application frozen before #3777 has no
+`duration_unit` and keeps its calendar-month Duration bounded by the timeline, so nothing already
+applied is re-priced. One place: `domain/membershipFeeBenefitWindow.ts` +
+`billingPeriodFeeBenefit()` in `resolveMembershipFee()`, so every simulation, Save & Pay and the
+nightly run agree.
+
 **On or after the 15th the stretch does not consume a Promotion month (#3764).** #3024's day-15
 rule now counts the Membership Fee's Promotions too: a Monthly plan joining mid-period on or after
 the 15th takes the Promotion on its prorated stretch (priced as #3506 says) and every Promotion
