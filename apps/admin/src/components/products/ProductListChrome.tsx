@@ -40,6 +40,10 @@ export interface ProductRowData {
   is_system?: number | boolean;
   mandatory: number | boolean;
   one_time_purchase?: number | boolean;
+  /** #3743: how the Product is shared; both lists carry it. */
+  sharing_type?: 'individual' | 'shared';
+  /** #3743: Gym Products only — a Base Product has no Online product flag. */
+  online_product?: number | boolean;
   amount: string | null;
   currency: string;
   billing_frequency: string | null;
@@ -84,6 +88,8 @@ const LIST_COLUMNS: ListColumn[] = [
   { key: 'price', labelKey: 'col_price', width: 200, mobile: 'secondary' },
   { key: 'tax_rate', labelKey: 'col_tax_rate', width: 80, mobile: 'secondary' },
   { key: 'frequency', labelKey: 'col_frequency', width: 110, mobile: 'secondary' },
+  // #3743: Sharing Type, and Online product where the row carries it.
+  { key: 'sharing_online', labelKey: 'col_sharing_online', width: 110, mobile: 'secondary' },
   { key: 'created_by', labelKey: 'col_created_by', width: 100, mobile: 'secondary' },
   { key: 'created_at', labelKey: 'col_created_at', width: 90, mobile: 'secondary' },
   { key: 'status', labelKey: 'col_status', width: 90, mobile: 'keep' },
@@ -248,6 +254,14 @@ export function ProductListRow({
       </div>
       <div className={CELL_CLASS.frequency} style={{ ...cellStyle, fontSize: 13, color: '#666' }}>
         {billingFrequencyLabel(item.billing_frequency as any, tFreq as any) ?? '—'}
+      </div>
+      <div className={CELL_CLASS.sharing_online} style={{ ...cellStyle, fontSize: 13, color: '#666' }}>
+        <div>{item.sharing_type ? t(item.sharing_type === 'shared' ? 'sharing_shared' : 'sharing_individual') : '—'}</div>
+        {item.online_product !== undefined && (
+          <div style={{ fontSize: 12 }}>
+            {t('online_product_cell', { value: t(item.online_product ? 'yes' : 'no') })}
+          </div>
+        )}
       </div>
       <div className={CELL_CLASS.created_by} style={{ ...cellStyle, fontSize: 13, color: '#888' }}>
         {item.created_by ?? '—'}

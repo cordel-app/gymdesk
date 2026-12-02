@@ -1,6 +1,6 @@
 // #2860 — the Product Set Summary's two sections, as pure decisions.
 import { describe, expect, it } from 'vitest';
-import { contractedItems, immediateCancellationItems, initialPaymentBreakdown, type ChargeLineLike } from '../domain/checkoutSummary';
+import { chargeLineView, contractedItems, immediateCancellationItems, initialPaymentBreakdown, type ChargeLineLike } from '../domain/checkoutSummary';
 
 const line = (o: Partial<ChargeLineLike>): ChargeLineLike => ({
   item_name: 'Item', quantity: 1, amount: 0, regular_unit_price: null, promotion_name: null,
@@ -287,5 +287,22 @@ describe('initialPaymentBreakdown — a Session Benefit quantity summed over ren
       line({ quantity: 2 }),
     ], 0);
     expect(out.lines.map((l) => l.session_allowance)).toEqual([null, null]);
+  });
+});
+
+describe('#3763 the Initial Payment line kind', () => {
+  it('carries a Membership Fee line kind so the screen can label it, and nothing else', () => {
+    const base = {
+      quantity: 1, amount: 10, regular_unit_price: 30, promotion_name: null, treatment_action: null,
+      treatment_value: null, tax_rate_percent: 21, amount_excl_tax: 8.26, prorated_days: 10, period_days: 30,
+    };
+    const out = initialPaymentBreakdown([
+      chargeLineView({ ...base, item_name: 'on-line-test', kind: 'membership_fee' }),
+      chargeLineView({ ...base, item_name: 'Locker', kind: 'product' }),
+      chargeLineView({ ...base, item_name: 'Old', kind: 'bogus' }),
+    ], 30);
+    expect(out.lines.map((l) => [l.name, l.kind])).toEqual([
+      ['on-line-test', 'membership_fee'], ['Locker', 'product'], ['Old', null],
+    ]);
   });
 });

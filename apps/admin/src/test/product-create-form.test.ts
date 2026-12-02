@@ -58,6 +58,7 @@ describe('one form for creating and editing a Product (#2948)', () => {
       amount: 90, billing_frequency: 'once', status: 'inactive', enrollment_status: 'staff_only',
       notes: 'n', package_information: 'p', validity_days: 60, tax_rate_id: 7,
       mandatory: true, one_time_purchase: true, one_per_member: true,
+      online_product: false, mandatory_online: false,
       // #2662: linked to a Professional Service, so always Family.
       sharing_type: 'shared',
       professional_service_ids: [3],

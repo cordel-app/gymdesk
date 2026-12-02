@@ -26,7 +26,7 @@ import { billingFrequencyLabel, cadenceFrequencyLabel, prepaidPaymentLabel } fro
 import { lineSourceLabelKey } from '@/lib/billingEventLineSource';
 import type { ContractedItemLike, ImmediateCancellationLike, InitialPaymentLike } from './productsWorkflowView';
 import { LineReasonText } from './LineReasonText';
-import { basePriceFormula, compactInitialPaymentLabel, contractedMembersText, discountEntries, initialPaymentLineAction, lineReducedToZero, sessionAllowanceNote, splitContracted, waiveNeedsConfirmation } from './productsWorkflowView';
+import { basePriceFormula, compactInitialPaymentLabel, initialPaymentLineName, contractedMembersText, discountEntries, initialPaymentLineAction, lineReducedToZero, sessionAllowanceNote, splitContracted, waiveNeedsConfirmation } from './productsWorkflowView';
 import { secondaryBtnSmall } from '@/components/formChrome';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 
@@ -59,6 +59,8 @@ export function InitialPaymentSection({ payment, compact = false, waive = null }
   const fmt = useGymFormatSettings();
   const [confirming, setConfirming] = React.useState<{ lineKey: string; name: string; amount: number } | null>(null);
   if (!payment) return null;
+  // #3763 — a Membership Fee line names itself and its plan.
+  const feeLabel = (plan: string) => t('checkout_membership_fee_line', { plan });
   if (payment.total == null) return <p style={cardHintStyle}>{t('review_error_amount')}</p>;
   if (payment.lines.length === 0) return <p style={cardHintStyle}>{t('review_nothing_due')}</p>;
   const totalsBlock = (
@@ -85,7 +87,7 @@ export function InitialPaymentSection({ payment, compact = false, waive = null }
           <tbody>
             {payment.lines.map((l, i) => (
               <tr key={i} data-initial-payment-line>
-                <td style={compactItem}>{compactInitialPaymentLabel(l)}</td>
+                <td style={compactItem}>{compactInitialPaymentLabel(l, feeLabel)}</td>
                 <td style={tdNum}>{money(l.amount)}</td>
               </tr>
             ))}
@@ -122,7 +124,7 @@ export function InitialPaymentSection({ payment, compact = false, waive = null }
             return (
               <tr key={i} data-initial-payment-line>
                 <td style={td}>
-                  {l.name ?? '—'}
+                  {initialPaymentLineName(l, feeLabel)}
                   {l.fee_split && (
                     // #2970 — the prorated stretch and the full prepaid periods are separate parts of
                     // this charge, each with its own dates and amount (VAT included).
@@ -206,7 +208,7 @@ export function InitialPaymentSection({ payment, compact = false, waive = null }
                         style={secondaryBtnSmall}
                         disabled={waive.busyKey != null}
                         onClick={() => (waiveNeedsConfirmation(action.kind, l.amount)
-                          ? setConfirming({ lineKey: action.lineKey, name: l.name ?? '—', amount: l.amount })
+                          ? setConfirming({ lineKey: action.lineKey, name: initialPaymentLineName(l, feeLabel), amount: l.amount })
                           : waive.onAction(action.kind, action.lineKey))}
                       >
                         {t(action.kind === 'waive' ? 'checkout_action_waive' : 'checkout_action_revert_waive')}
