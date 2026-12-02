@@ -266,6 +266,32 @@ without a Firebase config. **Not** checked: a Google sign-in (no Google account 
 device), an actual push, or a device. Pro needs the same set of clients, secrets and
 `MOBILE_APP_SCHEME` before its first build.
 
+**Building the production app against the `dev` backend (decided 2026-12-02).** Until the `pro`
+environment exists, `com.cordel.fitness` is published to Google Play loading members.vdicube.com;
+the move to the cordel.tech domain comes later, and what is registered on vdicube in the meantime
+is disposable. The workflow's **app** input picks the profile independently of the environment:
+`gh workflow run mobile-build.yml --ref main -f environment=dev -f app=cordel-fitness -f release=true`.
+The environment still decides everything the build gets (`CORDEL_FITNESS_MEMBERS_URL`,
+`MOBILE_ALLOW_NAVIGATION`, the Google client ids, `GOOGLE_SERVICES_JSON_B64`, the upload key and
+the Play service account), so before the first run:
+
+- Play Console (the personal account): create the app `com.cordel.fitness` ("Cordel Fitness") and
+  give the `play-publisher-dev` service account release rights on it too. The `dev` upload key may
+  be reused; Play App Signing gives the new app its **own** signing key, whose fingerprints are
+  under App integrity once the first AAB is uploaded.
+- Firebase: add the Android app `com.cordel.fitness` to the same project and re-download
+  `google-services.json` (it then lists both apps) into `GOOGLE_SERVICES_JSON_B64`.
+- Google Cloud `cordel-fitness-pro`: an Android OAuth client for `com.cordel.fitness` with the
+  shared debug SHA-1 and the new app's Play signing SHA-1.
+- `dev` environment: add a `com.cordel.fitness` entry to `MOBILE_APP_ASSOCIATIONS` (the new Play
+  signing SHA-256; base64, as the existing value) and to `FCM_SERVICE_ACCOUNTS`, then redeploy the
+  API and the Members App.
+- Add the future cordel.tech Members App host to the `dev` `MOBILE_ALLOW_NAVIGATION` before the
+  first public build, so the switch can later be a redirect from vdicube instead of a blank app on
+  versions nobody updated; keep vdicube serving or redirecting until they have.
+- `MOBILE_APP_SCHEME` on `dev` stays `com.cordel.fitness.dev`, so the site's *Open in the app*
+  opens the dev app, not this one.
+
 Per-environment inputs: `CORDEL_FITNESS_MEMBERS_URL` (variable, already used by the web deploy),
 `MOBILE_ALLOW_NAVIGATION` (variable — **must include the Clerk Frontend API host**, see §2),
 `NEXT_PUBLIC_GOOGLE_*_CLIENT_ID` (secrets, reused as the shell's Google clients) and
