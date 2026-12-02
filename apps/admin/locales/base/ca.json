@@ -5602,7 +5602,13 @@
     "sharing_individual_required": "Un producte Un per membre sempre és Individual.",
     "help_mandatory": "Si està activat, aquest producte s'afegeix a tots els plans de membresia i no se'n pot treure. Els membres que no l'han pagat apareixen a Inici.",
     "help_one_time_purchase": "Si està activat, un membre només pot comprar aquest producte una vegada. Fes-lo servir per a articles únics, com ara una quota d'inscripció o l'accés a una app de fitness prèmium.",
-    "help_one_per_member": "Si està activat, un membre només pot tenir una assignació activa d'aquest producte alhora, tant si l'ha comprat, afegit com a element recurrent o inclòs en el seu pla de membresia. El pot tornar a obtenir quan acabi, per exemple una assegurança anual."
+    "help_one_per_member": "Si està activat, un membre només pot tenir una assignació activa d'aquest producte alhora, tant si l'ha comprat, afegit com a element recurrent o inclòs en el seu pla de membresia. El pot tornar a obtenir quan acabi, per exemple una assegurança anual.",
+    "label_online_product": "Producte en línia",
+    "help_online_product": "Si està activat, aquest Producte només s'aplica a serveis en línia contractats. No pot ser Obligatori; fes servir Obligatori en línia.",
+    "label_mandatory_online": "Obligatori en línia",
+    "help_mandatory_online": "L'equivalent en línia d'Obligatori. Només disponible per a un Producte en línia; exclou Obligatori.",
+    "col_sharing_online": "Ús compartit / En línia",
+    "online_product_cell": "En línia: {value}"
   },
   "assigned_plans_page": {
     "item_action_value_percentage_discount": "Descompte (%)",

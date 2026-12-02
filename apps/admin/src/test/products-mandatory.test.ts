@@ -61,7 +61,8 @@ describe('Products: Mandatory attribute (#832)', () => {
   });
 
   it('submits the flag from the create and the edit payload', () => {
-    expect(profile).toContain('mandatory: form.mandatory,');
+    // #3743: an Online product never submits Mandatory.
+    expect(profile).toContain('mandatory: form.mandatory && !form.online_product,');
     expect(page).toContain('toProductPayload(inlineNew, SESSION_TYPE)');
     expect(page).toContain('toProductPayload(editForm, SESSION_TYPE)');
   });
@@ -81,8 +82,10 @@ describe('Products: Mandatory attribute (#832)', () => {
 
   it('shows the flag on the read-only expanded row and in the Details modal', () => {
     // #974: the expanded card reads the flag through the shared layout's
-    // read-only cell, from the same `isMandatory` the list badge uses.
-    expect(page).toContain("{isMandatory ? t('yes') : t('no')}");
+    // read-only cell, from the same `isMandatory` the list badge uses —
+    // since #3743 as a non-interactive switch.
+    expect(page).toContain("['label_mandatory', isMandatory]");
+    expect(page).toContain('<YesNoToggleValue checked={on}');
     expect(page).toContain("value={details.mandatory ? t('yes') : t('no')}");
   });
 

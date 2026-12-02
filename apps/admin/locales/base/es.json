@@ -5575,7 +5575,13 @@
     "sharing_individual_required": "Un producto Uno por miembro siempre es Individual.",
     "help_mandatory": "Si está activado, este producto se añade a todos los planes de membresía y no se puede quitar de ellos. Los miembros que no lo han pagado aparecen en Inicio.",
     "help_one_time_purchase": "Si está activado, un miembro solo puede comprar este producto una vez. Úsalo para artículos únicos, como una cuota de inscripción o el acceso a una app de fitness premium.",
-    "help_one_per_member": "Si está activado, un miembro solo puede tener una asignación activa de este producto a la vez, ya sea comprado, añadido como elemento recurrente o incluido en su plan de membresía. Puede volver a obtenerlo cuando termine, por ejemplo un seguro anual."
+    "help_one_per_member": "Si está activado, un miembro solo puede tener una asignación activa de este producto a la vez, ya sea comprado, añadido como elemento recurrente o incluido en su plan de membresía. Puede volver a obtenerlo cuando termine, por ejemplo un seguro anual.",
+    "label_online_product": "Producto online",
+    "help_online_product": "Si está activado, este Producto solo se aplica a servicios online contratados. No puede ser Obligatorio; usa Obligatorio online.",
+    "label_mandatory_online": "Obligatorio online",
+    "help_mandatory_online": "El equivalente online de Obligatorio. Solo disponible para un Producto online; excluye Obligatorio.",
+    "col_sharing_online": "Uso compartido / Online",
+    "online_product_cell": "Online: {value}"
   },
   "assigned_plans_page": {
     "item_action_value_percentage_discount": "Descuento (%)",

@@ -43,6 +43,7 @@ import {
   productFlagsColumnStyle,
   productTextareaStyle,
   YesNoToggle,
+  YesNoToggleValue,
   productValueStyle,
 } from './ProductLayout';
 import { ProductFlagRow } from './ProductFlagRow';
@@ -70,6 +71,11 @@ import {
   sharingTypeLockedToFamily,
   sharingTypeLockedToIndividual,
   onePerMemberChange,
+  onlineProductChange,
+  mandatoryOnlineChange,
+  mandatoryChange,
+  mandatoryOnlineDisabled,
+  mandatoryDisabled,
 } from './productProfile';
 import { BILLING_FREQUENCY_NAMESPACE, billingFrequencyLabel } from '@/lib/billingFrequency';
 import {
@@ -139,6 +145,8 @@ interface Product {
   /** #1349: 0/1 from MySQL; a badge only, never derived from billing_frequency. */
   one_time_purchase?: number;
   one_per_member?: number;
+  online_product?: number | boolean;
+  mandatory_online?: number | boolean;
   sharing_type?: 'individual' | 'shared';
   description: string | null;
   translations?: Partial<Record<'es' | 'ca', { name: string; description: string | null }>>;
@@ -670,10 +678,31 @@ export default function ProductsPage() {
         // `PUT /:id`'s `is_system` guard, unlike the three fields above it.
         return (
           <div style={productFlagsColumnStyle}>
+            {/* #3743: Online product, Mandatory online, Mandatory, then the rest. */}
+            <ProductFlagRow label={t('label_online_product')} help={t('help_online_product')}>
+              <YesNoToggle
+                checked={form.online_product}
+                onChange={(v) => setForm(onlineProductChange(v))}
+                yesLabel={t('yes')}
+                noLabel={t('no')}
+                ariaLabel={t('label_online_product')}
+              />
+            </ProductFlagRow>
+            <ProductFlagRow label={t('label_mandatory_online')} help={t('help_mandatory_online')}>
+              <YesNoToggle
+                checked={form.mandatory_online}
+                onChange={(v) => setForm(mandatoryOnlineChange(v))}
+                disabled={mandatoryOnlineDisabled(form)}
+                yesLabel={t('yes')}
+                noLabel={t('no')}
+                ariaLabel={t('label_mandatory_online')}
+              />
+            </ProductFlagRow>
             <ProductFlagRow label={t('label_mandatory')} help={t('help_mandatory')}>
               <YesNoToggle
                 checked={form.mandatory}
-                onChange={(v) => setForm({ mandatory: v })}
+                onChange={(v) => setForm(mandatoryChange(v))}
+                disabled={mandatoryDisabled(form)}
                 yesLabel={t('yes')}
                 noLabel={t('no')}
                 ariaLabel={t('label_mandatory')}
@@ -876,15 +905,18 @@ export default function ProductsPage() {
           // #2623: each flag on one row, label left and value right; Sharing Type below them.
           return (
             <div style={productFlagsColumnStyle}>
-              <ProductFlagRow label={t('label_mandatory')}>
-                <div style={productValueStyle}>{isMandatory ? t('yes') : t('no')}</div>
-              </ProductFlagRow>
-              <ProductFlagRow label={t('one_time_purchase')}>
-                <div style={productValueStyle}>{item.one_time_purchase ? t('yes') : t('no')}</div>
-              </ProductFlagRow>
-              <ProductFlagRow label={t('one_per_member')}>
-                <div style={productValueStyle}>{item.one_per_member ? t('yes') : t('no')}</div>
-              </ProductFlagRow>
+              {/* #3743: the form's order, each Yes/No as a non-interactive switch. */}
+              {([
+                ['label_online_product', Boolean(item.online_product)],
+                ['label_mandatory_online', Boolean(item.mandatory_online)],
+                ['label_mandatory', isMandatory],
+                ['one_time_purchase', Boolean(item.one_time_purchase)],
+                ['one_per_member', Boolean(item.one_per_member)],
+              ] as const).map(([labelKey, on]) => (
+                <ProductFlagRow key={labelKey} label={t(labelKey)}>
+                  <YesNoToggleValue checked={on} yesLabel={t('yes')} noLabel={t('no')} ariaLabel={t(labelKey)} />
+                </ProductFlagRow>
+              ))}
               <div>
                 <label style={formFieldLabelStyle}>{t('sharing_type')}</label>
                 <div style={productValueStyle}>{item.sharing_type === 'shared' ? t('sharing_shared') : t('sharing_individual')}</div>
@@ -1175,6 +1207,8 @@ export default function ProductsPage() {
               <ModalField label={t('label_units')} value={details.units != null ? String(details.units) : '—'} />
               <ModalField label={t('label_status')} value={tStatus(details.status)} />
               <ModalField label={t('label_enrollment_status')} value={tStatus(details.enrollment_status)} />
+              <ModalField label={t('label_online_product')} value={details.online_product ? t('yes') : t('no')} />
+              <ModalField label={t('label_mandatory_online')} value={details.mandatory_online ? t('yes') : t('no')} />
               <ModalField label={t('label_mandatory')} value={details.mandatory ? t('yes') : t('no')} />
             </div>
 
