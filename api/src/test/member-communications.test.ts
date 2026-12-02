@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
 import { invalidateFeatureFlagsCache } from '../infra/featureFlags';
 import {
-  TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request,
+  TEST_AUTH_HEADER, TEST_USER_ID, cleanupTestGyms, createTestGym, createTestMembership, createTestStaffForMembership, request,
 } from './helpers';
 
 const FLAG = 'membership.staff_communications';
@@ -99,6 +99,19 @@ describe('POST /members/:id/communications', () => {
     // #3563: no icon chosen → nothing stored for it, exactly as before.
     expect('icon' in payload).toBe(false);
     expect((await rows(gymId, otherMemberId)).length).toBe(0);
+  });
+
+  it('#3803: names the sending Staff member in the payload', async () => {
+    const { rows: gm } = await db.query(
+      'SELECT id FROM gym_memberships WHERE gym_id = ? AND user_id = ?', [gymId, TEST_USER_ID],
+    );
+    const staffId = await createTestStaffForMembership(gymId, gm[0].id, 'Laura', 'Coach');
+    const target = await seedMember(gymId, 'sender-target');
+    const res = await request.post(`/members/${target}/communications`).set(h(gymId)).send(body);
+    expect(res.status).toBe(200);
+    const got = await rows(gymId, target);
+    const payload = typeof got[0].payload === 'string' ? JSON.parse(got[0].payload) : got[0].payload;
+    expect(payload.sender_staff_id).toBe(staffId);
   });
 
   it('#3563: stores the chosen icon, clears an explicit no-icon and refuses an unknown one', async () => {

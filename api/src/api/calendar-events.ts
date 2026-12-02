@@ -30,6 +30,7 @@ import { resolveCenterId } from '../infra/centerContext';
 import { recordAudit } from '../infra/audit';
 import { recordNotifications, sendBulkNotification } from '../infra/notifications';
 import { parseCommunicationInput, communicationPayloadFields, STAFF_COMMUNICATIONS_FEATURE } from '../domain/staffCommunication';
+import { loadCommunicationSender } from './communication-sender';
 import { bookMemberOnSession } from './bookings';
 import { loadServiceCapacityViews } from './service-capacity';
 import { spendSessionForBooking } from './service-consumption';
@@ -976,7 +977,8 @@ classSessionsRouter.post(
   requireFeatureWrite(STAFF_COMMUNICATIONS_FEATURE, 'CALENDAR'),
   async (req, res, next) => {
     try {
-      const { gymId } = getTenantContext(req);
+      const ctx = getTenantContext(req);
+      const { gymId } = ctx;
       const parsed = parseCommunicationInput(req.body);
       if (!parsed.ok) return res.status(400).json({ error: parsed.error });
 
@@ -998,13 +1000,15 @@ classSessionsRouter.post(
       );
       const memberIds: number[] = bookedRows.map((r: any) => r.member_id);
       const eventId = Number(req.params.id);
+      // #3803: who wrote it, so the Members App can show the sender.
+      const sender = await loadCommunicationSender(ctx);
 
       const recipients = await recordNotifications(gymId, memberIds.map((memberId) => ({
         memberId,
         type: 'staff_message' as const,
         entityType: 'session' as const,
         entityId: eventId,
-        payload: { ...communicationPayloadFields(parsed), starts_at: session.starts_at },
+        payload: { ...communicationPayloadFields(parsed), ...sender, starts_at: session.starts_at },
       })));
 
       recordAudit(req, {
