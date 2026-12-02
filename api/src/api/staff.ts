@@ -12,6 +12,7 @@ import { db } from '../infra/db';
 import { soleActiveCenterId } from '../infra/centerContext';
 import { getTenantContext, requireRole } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
+import { parseStaffLocationFlags, staffLocationConflict, STAFF_AT_CENTER_SQL } from '../domain/staffLocations';
 import { AppRole, STAFF_PROFILES, roleForProfile } from '../infra/permissions';
 import {
   AccessError, MembershipRow, GrantStatus,
@@ -164,6 +165,8 @@ const STAFF_SELECT = `
   s.work_end_time,
   s.break_duration_minutes,
   s.notes,
+  s.all_centers,
+  s.online_access,
   s.deleted_at,
   s.created_at,
   s.modified_at,
@@ -199,8 +202,9 @@ staffRouter.get('/', async (req, res) => {
   const params: any[] = [gymId];
 
   if (req.query.center_id) {
-    joins.push('JOIN staff_centers sc ON sc.staff_id = s.id AND sc.center_id = ? AND sc.deleted_at IS NULL');
-    params.unshift(Number(req.query.center_id));
+    // #3739: a staff member assigned to all centers is at every one of them.
+    where.push(STAFF_AT_CENTER_SQL);
+    params.push(Number(req.query.center_id));
   }
   if (req.query.q) {
     const q = `%${req.query.q}%`;
@@ -283,7 +287,17 @@ staffRouter.post('/', requireRole('admin'), async (req, res, next) => {
     return res.status(400).json({ error: `profile must be one of: ${STAFF_PROFILES.join(', ')}` });
   }
 
-  const centers = await resolveStaffCenters(gymId, center_ids, default_center_id);
+  // #3739: All centers and Online beside the specific centers.
+  const locationFlags = parseStaffLocationFlags(req.body);
+  if ('error' in locationFlags) return res.status(400).json({ error: locationFlags.error });
+  const allCenters = locationFlags.allCenters ?? false;
+  const onlineAccess = locationFlags.online ?? false;
+  const conflict = staffLocationConflict(allCenters, center_ids);
+  if (conflict) return res.status(400).json({ error: conflict });
+
+  const centers = allCenters
+    ? { ids: [] as number[], defaultId: null }
+    : await resolveStaffCenters(gymId, center_ids, default_center_id);
   if ('error' in centers) return res.status(400).json({ error: centers.error });
 
   try {
@@ -300,6 +314,7 @@ staffRouter.post('/', requireRole('admin'), async (req, res, next) => {
           direct_manager_id, employee_number,
           company_email, company_phone, personal_phone, emergency_contact, emergency_phone,
           working_days, work_start_time, work_end_time, break_duration_minutes, notes,
+          all_centers, online_access,
           created_by, modified_by, created_at, modified_at
         ) VALUES (
           ?, ?, ?, ?, ?, ?,
@@ -308,6 +323,7 @@ staffRouter.post('/', requireRole('admin'), async (req, res, next) => {
           ?, ?,
           ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?,
+          ?, ?,
           ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP()
         )`,
         [
@@ -320,6 +336,7 @@ staffRouter.post('/', requireRole('admin'), async (req, res, next) => {
           emergency_contact ?? null, emergency_phone ?? null,
           working_days ?? null, work_start_time ?? null, work_end_time ?? null,
           break_duration_minutes ?? null, notes ?? null,
+          allCenters ? 1 : 0, onlineAccess ? 1 : 0,
           actor, actor,
         ],
       );
@@ -549,6 +566,7 @@ staffRouter.post('/:id/duplicate', requireRole('admin'), async (req, res, next) 
           direct_manager_id,
           company_email, company_phone, personal_phone, emergency_contact, emergency_phone,
           working_days, work_start_time, work_end_time, break_duration_minutes, notes,
+          all_centers, online_access,
           created_by, modified_by, created_at, modified_at
         ) VALUES (
           ?, ?, ?, ?, ?,
@@ -557,6 +575,7 @@ staffRouter.post('/:id/duplicate', requireRole('admin'), async (req, res, next) 
           ?,
           ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?,
+          ?, ?,
           ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP()
         )`,
         [
@@ -569,6 +588,7 @@ staffRouter.post('/:id/duplicate', requireRole('admin'), async (req, res, next) 
           src.emergency_contact, src.emergency_phone,
           src.working_days, src.work_start_time, src.work_end_time,
           src.break_duration_minutes, src.notes,
+          src.all_centers ? 1 : 0, src.online_access ? 1 : 0,
           actor, actor,
         ],
       );

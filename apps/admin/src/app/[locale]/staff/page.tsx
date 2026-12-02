@@ -7,6 +7,12 @@ import { useLocale } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { useGym } from '@/context/GymContext';
 import { useCenter } from '@/context/CenterContext';
+import { CenterScopePicker } from '@/components/CenterScopePicker';
+import { EMPTY_MASS_SELECTION, type MassScopeSelection } from '@/lib/massCommunication';
+import {
+  missingDefaultCenter, nextDefaultCenter, staffLocationLabels, staffSelectionFrom, staffSpecificCenterIds,
+  toStaffLocationPayload,
+} from '@/lib/staffLocations';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ContextMenu, ContextMenuItem } from '@/components/ContextMenu';
@@ -56,6 +62,9 @@ export interface StaffMember extends StaffProfile {
   modified_at: string;
   created_by: string | null;
   modified_by: string | null;
+  /** #3739: assigned to every center (no specific rows) and to Online. */
+  all_centers?: number | boolean;
+  online_access?: number | boolean;
 }
 
 const PROFILES = [
@@ -286,7 +295,8 @@ export default function StaffPage() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const [assignedCenterIds, setAssignedCenterIds] = useState<Set<number>>(new Set());
+  /** #3739: the Assigned Centers picker, in the mass communication selector's shape. */
+  const [locationSel, setLocationSel] = useState<MassScopeSelection>(EMPTY_MASS_SELECTION);
   const [defaultCenterId, setDefaultCenterId] = useState<number | null>(null);
   /** #798: the expanded card's own centers, with their names, for the read-only view. */
   const [expandedCenters, setExpandedCenters] = useState<StaffCenterAssignment[] | null>(null);
@@ -351,7 +361,7 @@ export default function StaffPage() {
     setExpandedId(null);
     setEditingId('new');
     setFormError(null);
-    setAssignedCenterIds(centers.length === 1 ? new Set([centers[0].id]) : new Set());
+    setLocationSel(staffSelectionFrom(false, false, centers.length === 1 ? [centers[0].id] : []));
     setDefaultCenterId(centers.length === 1 ? centers[0].id : null);
     setTimeout(() => firstNameRef.current?.focus(), 50);
   }
@@ -386,14 +396,14 @@ export default function StaffPage() {
     setEditingId(member.id);
     setFormError(null);
     loadClerkStatus(member.id);
-    setAssignedCenterIds(new Set());
+    setLocationSel(staffSelectionFrom(member.all_centers, member.online_access, []));
     setDefaultCenterId(null);
     apiFetch<StaffCenterAssignment[]>(`/staff/${member.id}/centers`)
       .then((assignments) => {
-        setAssignedCenterIds(new Set(assignments.map((a) => a.center_id)));
+        setLocationSel(staffSelectionFrom(member.all_centers, member.online_access, assignments.map((a) => a.center_id)));
         setDefaultCenterId(assignments.find((a) => a.is_default)?.center_id ?? null);
       })
-      .catch(() => { setAssignedCenterIds(new Set()); setDefaultCenterId(null); });
+      .catch(() => { setLocationSel(staffSelectionFrom(member.all_centers, member.online_access, [])); setDefaultCenterId(null); });
     setTimeout(() => firstNameRef.current?.focus(), 50);
   }
 
@@ -401,16 +411,15 @@ export default function StaffPage() {
     setEditingId(null);
     setFormError(null);
     setClerkStatus(null);
-    setAssignedCenterIds(new Set());
+    setLocationSel(EMPTY_MASS_SELECTION);
     setDefaultCenterId(null);
   }
 
-  function toggleCenter(id: number, checked: boolean) {
-    const next = new Set(assignedCenterIds);
-    if (checked) next.add(id); else next.delete(id);
-    setAssignedCenterIds(next);
-    if (!checked && defaultCenterId === id) setDefaultCenterId(null);
-    if (checked && next.size === 1) setDefaultCenterId(id);
+  /** #3739: a picker change, keeping the Default Center only while it is still a held center. */
+  function changeLocations(update: (s: MassScopeSelection) => MassScopeSelection) {
+    const next = update(locationSel);
+    setLocationSel(next);
+    setDefaultCenterId(nextDefaultCenter(next, defaultCenterId));
   }
 
   async function handleSave() {
@@ -418,7 +427,7 @@ export default function StaffPage() {
       setFormError(t('error_required'));
       return;
     }
-    if (showCenters && assignedCenterIds.size > 1 && (defaultCenterId == null || !assignedCenterIds.has(defaultCenterId))) {
+    if (showCenters && missingDefaultCenter(locationSel, defaultCenterId)) {
       setFormError(t('error_default_not_assigned'));
       return;
     }
@@ -427,10 +436,7 @@ export default function StaffPage() {
     try {
       if (editingId === 'new') {
         const body: Record<string, unknown> = { ...form };
-        if (showCenters) {
-          body.center_ids = Array.from(assignedCenterIds);
-          body.default_center_id = defaultCenterId;
-        }
+        if (showCenters) Object.assign(body, toStaffLocationPayload(locationSel, defaultCenterId));
         const created = await apiFetch<StaffMember & { access?: { status: string; error?: string } }>(
           '/staff', { method: 'POST', body: JSON.stringify(body) },
         );
@@ -448,7 +454,7 @@ export default function StaffPage() {
         if (showCenters) {
           await apiFetch(`/staff/${editingId}/centers`, {
             method: 'PUT',
-            body: JSON.stringify({ center_ids: Array.from(assignedCenterIds), default_center_id: defaultCenterId }),
+            body: JSON.stringify(toStaffLocationPayload(locationSel, defaultCenterId)),
           });
         }
         // Saving an active record with no login creates one (and may email an invitation).
@@ -710,20 +716,21 @@ export default function StaffPage() {
         <p style={subsectionLabelStyle}>{t('subsection_centers')}</p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 360 }}>
           <FormRow label={t('label_assigned_centers')}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 160, overflowY: 'auto', border: '1px solid #eee', borderRadius: 6, padding: 10 }}>
-              {centers.map((c) => (
-                <label key={c.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}>
-                  <input type="checkbox" checked={assignedCenterIds.has(c.id)}
-                         onChange={(e) => toggleCenter(c.id, e.target.checked)} />
-                  {c.name}
-                </label>
-              ))}
-            </div>
+            <CenterScopePicker
+              selection={locationSel}
+              onChange={changeLocations}
+              centers={centers}
+              testIdPrefix="staff-location"
+              labels={{
+                allCenters: t('location_all_centers'), specificCenters: t('location_specific_centers'),
+                online: t('location_online'),
+              }}
+            />
           </FormRow>
           <FormRow label={t('label_default_center')}>
-            <select style={selectStyle} value={defaultCenterId ?? ''} onChange={(e) => setDefaultCenterId(e.target.value ? Number(e.target.value) : null)}>
+            <select style={selectStyle} value={defaultCenterId ?? ''} disabled={staffSpecificCenterIds(locationSel).length === 0} onChange={(e) => setDefaultCenterId(e.target.value ? Number(e.target.value) : null)}>
               <option value="">{t('default_center_none')}</option>
-              {centers.filter((c) => assignedCenterIds.has(c.id)).map((c) => (
+              {centers.filter((c) => staffSpecificCenterIds(locationSel).includes(c.id)).map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
             </select>
@@ -836,8 +843,15 @@ export default function StaffPage() {
     );
   }
 
+  /** #3739: All centers / the specific centers, then Online, as one line; null when none. */
+  function locationText(member: StaffMember, assignments: { name: string }[]): string | null {
+    const labels = staffLocationLabels(member.all_centers, member.online_access, assignments);
+    if (labels.length === 0) return null;
+    return labels.map((l) => (l.key === 'center' ? l.name : t(l.key === 'all_centers' ? 'location_all_centers' : 'location_online'))).join(', ');
+  }
+
   /** Assigned Centers + Default Center. A staff member is allowed zero centers (#440). */
-  function renderReadOnlyCenters() {
+  function renderReadOnlyCenters(member: StaffMember) {
     if (!showCenters) return null;
     const assignments = expandedCenters;
     const defaultCenter = assignments?.find((c) => c.is_default) ?? null;
@@ -850,7 +864,7 @@ export default function StaffPage() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 16 }}>
             <ReadRow
               label={t('label_assigned_centers')}
-              value={assignments.length > 0 ? assignments.map((c) => c.name).join(', ') : t('centers_none')}
+              value={locationText(member, assignments) ?? t('centers_none')}
             />
             <ReadRow label={t('label_default_center')} value={defaultCenter?.name ?? EMPTY_VALUE} />
           </div>
@@ -910,7 +924,7 @@ export default function StaffPage() {
             </div>
           ))}
 
-          {renderReadOnlyCenters()}
+          {renderReadOnlyCenters(member)}
 
           <div>
             <p style={subsectionLabelStyle}>{t('section_clerk')}</p>
@@ -1153,9 +1167,8 @@ export default function StaffPage() {
           {field(t('label_hire_date'), member.hire_date)}
           {field(t('label_contract_end_date'), member.contract_end_date)}
           {field(t('label_termination_date'), member.termination_date)}
-          {field(t('label_centers'), detailsCenters.length > 0
-            ? detailsCenters.map((c) => c.is_default ? `${c.name} (${t('default_center_badge')})` : c.name).join(', ')
-            : null)}
+          {field(t('label_centers'), locationText(member, detailsCenters.map((c) => (
+            c.is_default ? { name: `${c.name} (${t('default_center_badge')})` } : c))))}
           {field(t('label_employee_number'), member.employee_number)}
           <hr style={{ border: 'none', borderTop: '1px solid #e8e8ed', margin: '20px 0' }} />
           {field(t('label_company_email'), member.company_email)}
