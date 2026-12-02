@@ -276,6 +276,17 @@ describe('the native side of what WP1 and WP2 decided', () => {
     // app rather than as a second instance of it.
     expect(manifest).toContain('android:launchMode="singleTask"');
   });
+
+  // #1077: Firebase Messaging's Play services dependency merges AD_ID into the
+  // manifest; the app reads no advertising ID, so Play's declaration says "No"
+  // and the merged manifest must agree.
+  it('removes the advertising ID permission a dependency merges in', () => {
+    const manifest = read('android/app/src/main/AndroidManifest.xml');
+    expect(manifest).toContain('xmlns:tools="http://schemas.android.com/tools"');
+    expect(manifest).toMatch(
+      /<uses-permission android:name="com\.google\.android\.gms\.permission\.AD_ID" tools:node="remove" \/>/,
+    );
+  });
 });
 
 describe('the runbook', () => {
