@@ -515,7 +515,16 @@ describe('POST /membership-plans/:id/assign — the one-active-plan rule', () =>
         JOIN product_sets ps ON ps.id = be.product_set_id
        WHERE ${productSetOfLegacyAssignmentSql('?', 'ps')} AND be.event_type = 'payment_recorded'`, [draft]);
     expect(initial).toHaveLength(1);
-    expect(Number(initial[0].amount)).toBe(30);
+    // #3762: the back-dated added plan owes its own €30 for every month elapsed since 1 March
+    // (its start included, a period starting today excluded), never the running plan's €50.
+    const today = new Date().toISOString().slice(0, 10);
+    let elapsed = 0;
+    for (let m = 2; ; m++) {
+      const d = new Date(Date.UTC(2026, m, 1)).toISOString().slice(0, 10);
+      if (d > today || (d === today && d !== '2026-03-01')) break;
+      elapsed++;
+    }
+    expect(Number(initial[0].amount)).toBe(30 * elapsed);
 
     // The first plan is untouched while the payment is outstanding.
     const { rows: still } = await db.query<any>(`SELECT status FROM ${TEST_ASSIGNMENTS} um WHERE id = ?`, [live]);

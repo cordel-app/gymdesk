@@ -289,7 +289,11 @@ describe('the payment activates', () => {
 
   it('POST /:id/record-payment writes the cash payment and activates in one go', async () => {
     const memberId = await createMember();
-    const umId = await assignDraft(memberId, await createPaidPlan());
+    // Starting on the 1st of next month, one whole cycle: a back-dated start would also owe the
+    // periods elapsed since (#3762), and a start mid-month a prorated stretch.
+    const now = new Date();
+    const nextFirst = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
+    const umId = await assignDraft(memberId, await createPaidPlan(), nextFirst);
     await api('post', `/user-memberships/${umId}/save-and-pay`).send({});
     const res = await api('post', `/user-memberships/${umId}/record-payment`).send({ notes: 'cash at the desk' });
     expect(res.status).toBe(200);
