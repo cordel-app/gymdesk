@@ -2,7 +2,9 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { NextIntlClientProvider } from 'next-intl';
 import { describe, expect, it } from 'vitest';
-import { ProductBenefitView } from '@/components/ProductBenefits';
+import {
+  PER_MEMBER_QUANTITY_INPUT_MIN_WIDTH, ProductBenefitEditor, ProductBenefitView, benefitEditorQuantityTrackWidth,
+} from '@/components/ProductBenefits';
 import { ProductBenefitRow, ProductOption, isPerMemberBenefitRow, updateBenefitRow } from '@/lib/benefitEditing';
 import en from '../../locales/base/en.json';
 
@@ -49,5 +51,26 @@ describe('Plan benefit quantity per member (#3750)', () => {
     updateBenefitRow((fn) => { draft = fn(draft); }, options, 0, { product_id: 2 });
     expect(draft[0].product_sharing_type).toBe('shared');
     expect(isPerMemberBenefitRow(draft[0])).toBe(false);
+  });
+
+  // #3767 — the editable `[ 2 ] × Member` cell must leave the number visible.
+  it('widens the editor quantity track for the per-member suffix and keeps the input a real width', () => {
+    const plain = benefitEditorQuantityTrackWidth({ quantityColumn: 'quantity', showPerMemberQuantity: false });
+    const perMember = benefitEditorQuantityTrackWidth({ quantityColumn: 'quantity', showPerMemberQuantity: true });
+    // Room for the input at its minimum, the gap and the longest suffix (`× Miembro`, ~75px).
+    expect(perMember).toBeGreaterThanOrEqual(PER_MEMBER_QUANTITY_INPUT_MIN_WIDTH + 4 + 80);
+    expect(perMember).toBeGreaterThan(plain);
+    expect(benefitEditorQuantityTrackWidth({ quantityColumn: 'duration', showPerMemberQuantity: false })).toBe(120);
+
+    const html = renderToStaticMarkup(createElement(
+      NextIntlClientProvider as any, { locale: 'en', messages: en, timeZone: 'UTC' },
+      createElement(ProductBenefitEditor as any, {
+        t, addKey: 'add_benefit', draft: [row('individual', 12)], setDraft: () => {}, categoryItems: [],
+        showFrequency: false, showPerMemberQuantity: true,
+      }),
+    ));
+    expect(html).toContain('× Member');
+    expect(html).toContain(`min-width:${PER_MEMBER_QUANTITY_INPUT_MIN_WIDTH}px`);
+    expect(html).toContain(`${perMember}px`);
   });
 });
