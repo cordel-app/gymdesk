@@ -17,6 +17,11 @@ import { LINE_REASON_SOURCES, LINE_REASON_TYPES, type LineReason } from './billi
 /** One line of the commit charge, as `GET /product-sets/:id/review` reports it. */
 export interface ChargeLineLike {
   item_name: string | null;
+  /**
+   * #3763 — what the line is (`membership_fee`, `product`, `service`, `adjustment`), so a screen can
+   * label the Membership Fee line as such beside its plan name; `null` on a read that carries none.
+   */
+  kind?: ChargeLineKind | null;
   quantity: number;
   /** The line's charge, VAT included. */
   amount: number;
@@ -53,6 +58,15 @@ export interface ChargeLineLike {
   waive_refusal?: WaiveRefusalCode | null;
   /** #3282 stage 3 — a waived line's In Cart final price before the waiver; absent where unknown. */
   price_before_waive?: number | null;
+}
+
+/** #3763 — the engine's line kinds (`BillingEventLineRow.kind`). */
+export type ChargeLineKind = 'membership_fee' | 'product' | 'service' | 'adjustment';
+const CHARGE_LINE_KINDS: readonly string[] = ['membership_fee', 'product', 'service', 'adjustment'];
+
+/** #3763 — a stored or engine line kind, `null` for anything else. */
+export function chargeLineKindOf(v: unknown): ChargeLineKind | null {
+  return typeof v === 'string' && CHARGE_LINE_KINDS.includes(v) ? v as ChargeLineKind : null;
 }
 
 /** #3284 stage 3 — the codes a disabled Waive states (`domain/initialPaymentWaiver.ts`). */
@@ -105,7 +119,7 @@ function sessionAllowanceOf(v: any): SessionAllowanceBreakdown | null {
  */
 export function chargeLineView(l: any): ChargeLineLike {
   return {
-    item_name: l.item_name ?? null, quantity: Number(l.quantity), amount: Number(l.amount),
+    item_name: l.item_name ?? null, kind: chargeLineKindOf(l.kind), quantity: Number(l.quantity), amount: Number(l.amount),
     regular_unit_price: l.regular_unit_price != null ? Number(l.regular_unit_price) : null,
     promotion_name: l.promotion_name ?? null,
     treatment_action: l.treatment_action ?? null,
@@ -160,6 +174,8 @@ export function lineRegularTotal(
 
 export interface InitialPaymentLine {
   name: string | null;
+  /** #3763 — the line's kind; a `membership_fee` line is labelled "Membership Fee · <plan>". */
+  kind: ChargeLineKind | null;
   quantity: number;
   /** The price of one unit for a whole period, VAT included, before discounts (its list price). */
   unit_price: number;
@@ -360,7 +376,7 @@ export function initialPaymentBreakdown(lines: ChargeLineLike[], amountDue: numb
     row.tax = round2(row.tax + tax);
     taxes.set(key, row);
     return {
-      name: l.item_name, quantity, unit_price: unit, line_total: lineTotal, discount,
+      name: l.item_name, kind: chargeLineKindOf(l.kind), quantity, unit_price: unit, line_total: lineTotal, discount,
       base_price: lineTotal, price,
       charged_unit_price: charged.unit, charged_unit_breakdown: charged.breakdown,
       base_price_breakdown: basePriceBreakdown(l.regular_unit_price, quantity, proration),

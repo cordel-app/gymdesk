@@ -27,6 +27,7 @@ import {
 } from './product-image-storage';
 import { parseListSort } from '../domain/listSort';
 import { PRODUCT_SORT } from '../domain/productSort';
+import { decideProductOnlineFlags } from '../domain/productOnlineFlags';
 
 export const productsRouter = Router();
 
@@ -48,6 +49,8 @@ const SELECT = `
     gc.one_time_purchase,
     gc.sharing_type,
     gc.one_per_member,
+    gc.online_product,
+    gc.mandatory_online,
     gc.description,
     gc.amount,
     gc.currency,
@@ -97,6 +100,13 @@ function validateMandatory(mandatory: any): string | null {
   if (mandatory === undefined || mandatory === null) return null;
   if (typeof mandatory === 'boolean' || mandatory === 0 || mandatory === 1) return null;
   return 'mandatory must be a boolean';
+}
+
+/** #3743: the two online flags take Mandatory's input shape (boolean or 0/1). */
+function validateOnlineFlagInputs(onlineProduct: unknown, mandatoryOnline: unknown): string | null {
+  return validateMandatory(onlineProduct)?.replace('mandatory', 'online_product')
+    ?? validateMandatory(mandatoryOnline)?.replace('mandatory', 'mandatory_online')
+    ?? null;
 }
 
 export async function validateTaxRateId(gymId: string, taxRateId: any): Promise<string | null> {
@@ -381,7 +391,7 @@ productsRouter.post('/', requireRole('admin'), async (req, res, next) => {
   const {
     name, type, units, description, amount, billing_frequency, status, enrollment_status, notes,
     package_information, validity_days, tax_rate_id, tax_behavior, professional_service_ids,
-    mandatory, sharing_type, one_time_purchase, one_per_member,
+    mandatory, sharing_type, one_time_purchase, one_per_member, online_product, mandatory_online,
   } = req.body;
 
   if (!name?.trim()) return res.status(400).json({ error: 'name is required' });
@@ -409,6 +419,11 @@ productsRouter.post('/', requireRole('admin'), async (req, res, next) => {
   if (oneTimeErr) return res.status(400).json({ error: oneTimeErr });
   const onePerMemberErr = validateMandatory(one_per_member)?.replace('mandatory', 'one_per_member') ?? null;
   if (onePerMemberErr) return res.status(400).json({ error: onePerMemberErr });
+  // #3743: Online product / Mandatory online, judged with Mandatory by one rule.
+  const onlineFlagsErr = validateOnlineFlagInputs(online_product, mandatory_online);
+  if (onlineFlagsErr) return res.status(400).json({ error: onlineFlagsErr });
+  const onlineFlags = decideProductOnlineFlags({ mandatory, online_product, mandatory_online });
+  if (!onlineFlags.ok) return res.status(400).json({ error: onlineFlags.error, code: onlineFlags.code });
   if (validity_days != null && validity_days !== '' && (!Number.isInteger(Number(validity_days)) || Number(validity_days) < 0)) {
     return res.status(400).json({ error: 'validity_days must be a non-negative integer' });
   }
@@ -445,9 +460,10 @@ productsRouter.post('/', requireRole('admin'), async (req, res, next) => {
       const { insertId } = await tx.query(
         `INSERT INTO products
            (gym_id, name, type, units, description, amount, currency, billing_frequency, status, enrollment_status,
-            is_system, mandatory, one_time_purchase, sharing_type, one_per_member, notes, package_information, validity_days, tax_rate_id, tax_behavior,
+            is_system, mandatory, one_time_purchase, sharing_type, one_per_member, online_product, mandatory_online,
+            notes, package_information, validity_days, tax_rate_id, tax_behavior,
             created_by)
-         VALUES (?, ?, ?, ?, ?, ?, 'EUR', ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, 'EUR', ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           gymId,
           name.trim(),
@@ -460,10 +476,12 @@ productsRouter.post('/', requireRole('admin'), async (req, res, next) => {
           enrollment_status || 'public',
           // #832: absent means non-mandatory — the ticket's default for a new
           // item and for every row that existed before the column did.
-          mandatory ? 1 : 0,
+          onlineFlags.value.mandatory ? 1 : 0,
           one_time_purchase ? 1 : 0,
           sharingDecision.value || 'individual',
           one_per_member ? 1 : 0,
+          onlineFlags.value.online_product ? 1 : 0,
+          onlineFlags.value.mandatory_online ? 1 : 0,
           notes?.trim() || null,
           package_information?.trim() || null,
           validity_days != null && validity_days !== '' ? parseInt(validity_days, 10) : null,
@@ -487,7 +505,7 @@ productsRouter.post('/', requireRole('admin'), async (req, res, next) => {
       entityType: 'product',
       entityId: String(insertId),
       entityName: name.trim(),
-      next: { name: name.trim(), type, units, amount, billing_frequency, status, enrollment_status, tax_rate_id, tax_behavior, professional_service_ids, mandatory: mandatory ? 1 : 0 },
+      next: { name: name.trim(), type, units, amount, billing_frequency, status, enrollment_status, tax_rate_id, tax_behavior, professional_service_ids, mandatory: onlineFlags.value.mandatory ? 1 : 0, online_product: onlineFlags.value.online_product ? 1 : 0, mandatory_online: onlineFlags.value.mandatory_online ? 1 : 0 },
     });
     res.status(201).json((await shapeRows(req, [rows[0]], psMap))[0]);
   } catch (err: any) {
@@ -526,9 +544,10 @@ productsRouter.post('/:id/duplicate', requireRole('admin'), async (req, res, nex
       const { insertId } = await tx.query(
         `INSERT INTO products
            (gym_id, name, type, units, description, amount, currency, billing_frequency, status, enrollment_status,
-            is_system, mandatory, one_time_purchase, sharing_type, one_per_member, notes, package_information, validity_days, tax_rate_id, tax_behavior,
+            is_system, mandatory, one_time_purchase, sharing_type, one_per_member, online_product, mandatory_online,
+            notes, package_information, validity_days, tax_rate_id, tax_behavior,
             image_url, image_thumbnail_url, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           gymId,
           name,
@@ -553,6 +572,9 @@ productsRouter.post('/:id/duplicate', requireRole('admin'), async (req, res, nex
           // Professional Service link (Family) — then it is copied as it stands.
           linkedServiceIds.length > 0 ? orig.sharing_type : normalizeSharingTypeForOnePerMember(orig.sharing_type, orig.one_per_member),
           orig.one_per_member,
+          // #3743: copied as they stand, like Mandatory.
+          orig.online_product,
+          orig.mandatory_online,
           orig.notes,
           orig.package_information,
           orig.validity_days,
@@ -597,7 +619,7 @@ productsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
   const {
     description, amount, billing_frequency, notes, name, type, units, status, enrollment_status,
     package_information, validity_days, tax_rate_id, tax_behavior, professional_service_ids,
-    mandatory, sharing_type, one_time_purchase, one_per_member,
+    mandatory, sharing_type, one_time_purchase, one_per_member, online_product, mandatory_online,
   } = req.body;
 
   if (type && !VALID_TYPES.includes(type)) {
@@ -632,6 +654,9 @@ productsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
   const onePerMemberErr = validateMandatory(one_per_member)?.replace('mandatory', 'one_per_member') ?? null;
   if (onePerMemberErr) return res.status(400).json({ error: onePerMemberErr });
   const onePerMemberProvided = one_per_member !== undefined && one_per_member !== null;
+  // #3743: Online product / Mandatory online, decided with Mandatory against the stored row below.
+  const onlineFlagsErr = validateOnlineFlagInputs(online_product, mandatory_online);
+  if (onlineFlagsErr) return res.status(400).json({ error: onlineFlagsErr });
   // #2254: absent keeps the stored translations; a locale given blank clears it.
   let translations: Record<string, { name: string; description: string | null }> | null = null;
   let cleared: string[] = [];
@@ -649,7 +674,10 @@ productsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
     const { rows: existing } = await db.query(
       `SELECT id, is_system, name AS current_name, type AS current_type,
               billing_frequency AS current_billing_frequency,
-              one_per_member AS current_one_per_member
+              one_per_member AS current_one_per_member,
+              mandatory AS current_mandatory,
+              online_product AS current_online_product,
+              mandatory_online AS current_mandatory_online
          FROM products WHERE id = ? AND gym_id = ? AND deleted_at IS NULL`,
       [req.params.id, gymId],
     );
@@ -660,6 +688,15 @@ productsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
     const freqErr = productFrequencyWriteError(billing_frequency, existing[0].current_billing_frequency);
     if (freqErr) return res.status(400).json({ error: freqErr });
     const isSystem = existing[0].is_system;
+    const onlineFlags = decideProductOnlineFlags(
+      { mandatory, online_product, mandatory_online },
+      {
+        mandatory: Boolean(existing[0].current_mandatory),
+        online_product: Boolean(existing[0].current_online_product),
+        mandatory_online: Boolean(existing[0].current_mandatory_online),
+      },
+    );
+    if (!onlineFlags.ok) return res.status(400).json({ error: onlineFlags.error, code: onlineFlags.code });
     // System items can never change type (the UPDATE below no-ops `type` when
     // isSystem), so their effective type after this write is always the
     // current one; custom items take the requested type if given.
@@ -732,12 +769,14 @@ productsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
          -- #832: written for a System item as readily as for a custom one — the
          -- ticket requires the flag to be editable on both kinds — so it is
          -- deliberately not wrapped in the IF(? = 0, ...) is_system guard the
-         -- catalogue-shape columns below carry. The first placeholder is
-         -- mandatoryProvided, the shape PUT /promotions/:id uses for
-         -- only_applicable_for_new_members.
-         mandatory                 = IF(?, ?, mandatory),
+         -- catalogue-shape columns below carry. Its value, with online_product
+         -- and mandatory_online, is decideProductOnlineFlags()' (#3743), which
+         -- keeps the stored flag when the request does not name it.
+         mandatory                 = ?,
          one_time_purchase         = IF(?, ?, one_time_purchase),
          one_per_member            = IF(?, ?, one_per_member),
+         online_product            = ?,
+         mandatory_online          = ?,
          sharing_type              = COALESCE(?, sharing_type),
          notes                     = ?,
          name                      = COALESCE(IF(? = 0, ?, NULL), name),
@@ -757,9 +796,12 @@ productsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
         status ?? null, status ?? null,
         status ?? null,
         enrollment_status ?? null,
-        mandatoryProvided ? 1 : 0, mandatory ? 1 : 0,
+        // #3743: the three flags after `decideProductOnlineFlags()` — absent kept the stored value.
+        onlineFlags.value.mandatory ? 1 : 0,
         oneTimeProvided ? 1 : 0, one_time_purchase ? 1 : 0,
         onePerMemberProvided ? 1 : 0, one_per_member ? 1 : 0,
+        onlineFlags.value.online_product ? 1 : 0,
+        onlineFlags.value.mandatory_online ? 1 : 0,
         sharingDecision.value,
         notes ?? null,
         isSystem, name?.trim() ?? null,
@@ -802,7 +844,7 @@ productsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
       entityType: 'product',
       entityId: String(req.params.id),
       entityName: rows[0]?.name ?? rows[0]?.charge_type_name,
-      next: { description, amount, billing_frequency, notes, name, type, units, status, enrollment_status, tax_rate_id, tax_behavior, ...(translations ? { translations } : {}), professional_service_ids: professionalServiceIdsToPersist, mandatory: mandatoryProvided ? (mandatory ? 1 : 0) : undefined },
+      next: { description, amount, billing_frequency, notes, name, type, units, status, enrollment_status, tax_rate_id, tax_behavior, ...(translations ? { translations } : {}), professional_service_ids: professionalServiceIdsToPersist, mandatory: mandatoryProvided ? (mandatory ? 1 : 0) : undefined, online_product: online_product ?? undefined, mandatory_online: mandatory_online ?? undefined },
     });
     res.json((await shapeRows(req, [rows[0]], psMap))[0]);
   } catch (err: any) {

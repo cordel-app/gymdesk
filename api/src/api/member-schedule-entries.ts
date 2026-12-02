@@ -9,6 +9,7 @@ import {
   belowFamilyMinimum,
   groupScheduleEntries,
   parseEntryMemberIds,
+  parseEntrySlots,
   parseOneSlot,
 } from '../domain/scheduleEntries';
 import { ownerFamilyMemberIds } from './owner-family';
@@ -25,7 +26,7 @@ import {
  * Schedule entries.
  *
  *   GET    /members/:memberId/personal-training-slots/entries   the family's entries
- *   POST   …/entries   { slot, member_ids? }                   add the slot to each member's pattern and book it
+ *   POST   …/entries   { slot | slots, member_ids? }           add the slot(s) to each member's pattern and book them
  *   PUT    …/entries   { previous_slot, slot, member_ids? }    move an entry to another slot and/or other members
  *   DELETE …/entries   { slot }                                remove the slot from every family member holding it
  *
@@ -139,26 +140,37 @@ async function removeSlot(gymId: string, memberIds: number[], slot: SlotIdentity
   }
 }
 
-/** Adds `slot` to each member's stored pattern and books the window for it. */
-async function addAndBook(gymId: string, memberIds: number[], slot: SlotIdentity, actor: string | null) {
-  const key = slotIdentityKey(slot);
+/**
+ * Adds `slots` to each member's stored pattern and books the window for them —
+ * #3090 stage 9: all the slots in one run, so the member's balance is spent on
+ * the earliest classes across every slot and the later ones are Pre-booked
+ * where the booking path allows it (#3648).
+ */
+async function addAndBook(gymId: string, memberIds: number[], slots: SlotIdentity[], actor: string | null) {
   const members: Array<Record<string, unknown>> = [];
   let created = 0;
+  let prebooked = 0;
   let skipped = 0;
   let failed = 0;
   for (const id of memberIds) {
     const current = await loadSelections(gymId, id);
-    if (!current.some((s) => slotIdentityKey(s) === key)) {
-      await replaceSelections(gymId, id, [...current, slot], current, actor);
+    const held = new Set(current.map((s) => slotIdentityKey(s)));
+    const added = slots.filter((s) => !held.has(slotIdentityKey(s)));
+    if (added.length > 0) {
+      await replaceSelections(gymId, id, [...current, ...added], current, actor);
     }
     const projection = await loadProjection(gymId, id, await loadSelections(gymId, id));
-    const run = await bookSelectedSlots(gymId, id, [slot], projection.days, actor);
+    const run = await bookSelectedSlots(gymId, id, slots, projection.days, actor);
     created += run.created;
+    prebooked += run.prebooked;
     skipped += run.skipped;
     failed += run.failed;
-    members.push({ member_id: id, created: run.created, skipped: run.skipped, failed: run.failed, slots: describeSlotRun(run.slots) });
+    members.push({
+      member_id: id, created: run.created, prebooked: run.prebooked, skipped: run.skipped, failed: run.failed,
+      slots: describeSlotRun(run.slots),
+    });
   }
-  return { created, skipped, failed, members };
+  return { created, prebooked, skipped, failed, members };
 }
 
 memberScheduleEntriesRouter.get('/', async (req, res, next) => {
@@ -176,24 +188,33 @@ memberScheduleEntriesRouter.post('/', requireModuleWrite('MEMBERS'), async (req,
   const { gymId } = getTenantContext(req);
   const memberId = parseMemberId(req);
   if (memberId === null) return res.status(400).json({ error: 'memberId must be a positive integer' });
-  const body = (req.body ?? {}) as { slot?: unknown; member_ids?: unknown };
-  const slot = parseOneSlot(body.slot, 'slot');
-  if ('error' in slot) return res.status(400).json({ error: slot.error });
+  const body = (req.body ?? {}) as { slot?: unknown; slots?: unknown; member_ids?: unknown };
+  // #3090 stage 9: several weekly slots in one request (`slots`), or one (`slot`).
+  const parsed = parseEntrySlots(body.slot, body.slots);
+  if ('error' in parsed) return res.status(400).json({ error: parsed.error });
   const ids = parseEntryMemberIds(body.member_ids, memberId);
   if ('error' in ids) return res.status(400).json({ error: ids.error });
 
   try {
     if (!(await findMember(gymId, memberId))) return res.status(404).json({ error: 'Member not found' });
     const familyIds = await ownerFamilyMemberIds(db, gymId, memberId);
-    const refusal = await judgeMembers(gymId, familyIds, ids.ids, slot.slot);
-    if (refusal) return res.status(refusal.status).json(refusal.body);
+    // Every slot is judged for every member before anything is written.
+    for (const slot of parsed.slots) {
+      const refusal = await judgeMembers(gymId, familyIds, ids.ids, slot);
+      if (refusal) return res.status(refusal.status).json(refusal.body);
+    }
 
-    const run = await addAndBook(gymId, ids.ids, slot.slot, resolveRequestActor(getTenantContext(req)));
+    const run = await addAndBook(gymId, ids.ids, parsed.slots, resolveRequestActor(getTenantContext(req)));
     recordAudit(req, {
       action: 'create_schedule_entry',
       entityType: 'member',
       entityId: String(memberId),
-      next: { slot: slotIdentityKey(slot.slot), member_ids: ids.ids, created: run.created },
+      next: {
+        ...(parsed.slots.length === 1
+          ? { slot: slotIdentityKey(parsed.slots[0]) }
+          : { slots: parsed.slots.map((sl) => slotIdentityKey(sl)) }),
+        member_ids: ids.ids, created: run.created, prebooked: run.prebooked,
+      },
     });
     res.status(201).json({ ...run, entries: await loadEntries(gymId, familyIds) });
   } catch (err) { next(err); }
@@ -230,7 +251,7 @@ memberScheduleEntriesRouter.put('/', requireModuleWrite('MEMBERS'), async (req, 
       .map((m) => m.member_id)
       .filter((id) => !(sameSlot && ids.ids.includes(id)));
     await removeSlot(gymId, leaving, previous.slot, actor);
-    const run = await addAndBook(gymId, ids.ids, slot.slot, actor);
+    const run = await addAndBook(gymId, ids.ids, [slot.slot], actor);
 
     recordAudit(req, {
       action: 'update_schedule_entry',
