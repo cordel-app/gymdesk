@@ -1386,41 +1386,48 @@ when a gym asks for its own app. Tick items off in the PR that completes them.
 
 ### Accounts (start early — verification takes days or weeks)
 
-- [ ] **D-U-N-S number** for the company (free; the slowest step, both stores ask for it for an
-      organization account).
+- [ ] **D-U-N-S number** for the company (free; the slowest step). Only Apple needs it now, for
+      the organization account below; Google Play does not (see the decision below).
 - [ ] **Apple Developer Program**, organization account (99 USD/year). Needed for Sign in with
       Apple, associated domains (universal links), TestFlight and the App Store.
-- [ ] **Google Play Console**, organization account (25 USD, one time). Check Google's current
-      testing requirement for new accounts before planning the first release.
-- [ ] **Decide which account publishes what, before the first store upload.** The organization
-      accounts above need a legal entity and a D-U-N-S, which can take weeks; a personal
-      (individual) account needs only identity verification and unblocks #1075 and the iOS/Android
-      testing of #1077 sooner. The two are not interchangeable afterwards, so the plan is:
-      - **Personal account, only for the development app.** Publish `cordel-fitness-dev`
-        (`com.cordel.fitness.dev`, `apps/mobile/profiles/cordel-fitness-dev.json`) there: Sign in
-        with Apple, Associated Domains, TestFlight and Play internal testing can all be verified
-        with it. The store listing shows the holder's own name (Apple's seller name, and on Google
-        Play possibly the contact address), so it is never the production listing.
-      - **Never register `com.cordel.fitness` (the production id) on a personal account.** A
-        Google Play package name is reserved to the first account that uses it for ever, even if
-        the app is deleted afterwards; an Apple Bundle ID belongs to one Team and can only move
-        by deleting the App ID, which is normally not possible once the app has been published.
-        Check both portals' current rules before relying on this. Creating `com.cordel.fitness`
-        first under the organization accounts is what makes a migration unnecessary.
-      - **Production lives in the organization accounts**, created from scratch with the
-        production profile, its own Firebase/Google clients and its own Clerk Apple connection.
-      - If the production id ever *is* published from a personal account, the options are a
-        store app transfer (Apple and Google both offer one) or a new id. A transfer changes the
-        Apple **Team ID** (so `MOBILE_APP_ASSOCIATIONS`, Clerk's Apple connection with its Team
-        ID/Key ID/private key, the APNs key and the Associated Domains capability are all redone,
-        and Sign in with Apple users need Apple's transfer-identifier process or they lose their
-        link). A new id means a new `appId` in the profile, `MOBILE_APP_SCHEME`,
-        `MOBILE_DEFAULT_APP_ID`, a new key in `FCM_SERVICE_ACCOUNTS` and
-        `MOBILE_APP_ASSOCIATIONS`, new Google OAuth clients and new Firebase apps. Nothing in the
-        repository names a Team ID, fingerprint or account: all of it is configuration.
-      - Closing the personal account afterwards: Apple, a deletion request at
-        `privacy.apple.com`; Google Play, close the developer account. The identifiers it used
-        stay burnt, which is why only the `.dev` id belongs there.
+- [x] **Google Play Console**: Xavier's personal (individual) developer account, created in 2014,
+      25 USD already paid, identity re-verified on 2026-11-24. **Decision (2026-12-02): it publishes
+      both Android apps**, the development one and the production one. There is no organization
+      Play account in the plan. The account predates November 2023, so Google's rule that a new
+      personal account must run a closed test (12 testers, 14 days) before its first production
+      release does not apply; check the current text anyway before the first production upload.
+- [ ] **Google Play trader status** (EU Digital Services Act): the account is declared
+      *non-trader*. Before the production app is public, decide whether it has to be declared a
+      trader (an app through which a business sells its services usually is); a trader's name,
+      address, phone and email are shown on the store listing.
+- [ ] **Decide which account publishes what, before the first store upload.**
+      - **Google Play: decided, the personal account above publishes both apps.**
+        `cordel-fitness-dev` (`com.cordel.fitness.dev`) is already on its internal track, and
+        `cordel-fitness` (`com.cordel.fitness`) is created there too, with the production profile,
+        its own Firebase app and Google OAuth clients. The listing shows the account holder's
+        developer name, not the company's. A Google Play package name stays with the first account
+        that uses it for ever, so if production must move to an organization account later the
+        way is Google Play's **app transfer**, which keeps the package name, the users and the
+        reviews; on Android a transfer changes no configuration this repository reads (the Play
+        app signing key moves with the app, so `MOBILE_APP_ASSOCIATIONS` and the OAuth clients'
+        SHA-1 stay valid; confirm in the transfer's own documentation at the time).
+      - **Apple: production lives in the organization account.** A personal account may hold only
+        the development app (`com.cordel.fitness.dev`), to verify Sign in with Apple, Associated
+        Domains and TestFlight before the organization account exists; its listing shows the
+        holder's own name, so it is never the production listing.
+      - **Never register `com.cordel.fitness` on a personal Apple account.** An Apple Bundle ID
+        belongs to one Team and can only move by deleting the App ID, which is normally not
+        possible once the app has been published. Check the portal's current rules before
+        relying on this.
+      - If the iOS production id ever *is* published from a personal Apple account, the options
+        are an App Store app transfer or a new id. A transfer changes the Apple **Team ID** (so
+        `MOBILE_APP_ASSOCIATIONS`, Clerk's Apple connection with its Team ID/Key ID/private key,
+        the APNs key and the Associated Domains capability are all redone, and Sign in with Apple
+        users need Apple's transfer-identifier process or they lose their link). A new id means a
+        new `appId` in the profile, `MOBILE_APP_SCHEME`, `MOBILE_DEFAULT_APP_ID`, a new key in
+        `FCM_SERVICE_ACCOUNTS` and `MOBILE_APP_ASSOCIATIONS`, new Google OAuth clients and new
+        Firebase apps. Nothing in the repository names a Team ID, fingerprint or account: all of
+        it is configuration.
 - [ ] **Firebase project** for push (FCM delivers to iOS through APNs): upload the APNs key,
       create the Android app, and set the FCM credentials as API environment variables.
 - [ ] *(stage 2)* Read the **current text of App Store guideline 4.2.6** (template apps) before
