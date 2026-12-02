@@ -42,6 +42,12 @@ export interface JobRun {
   issues?: JobRunIssue[];
   /** #3009: `processed = updated + skipped`; `null` when the run stored nothing to count from. */
   metrics?: JobMetrics | null;
+  /** #3808: `debug` | `sandbox` for a diagnostic run; `null` / absent for an ordinary one. */
+  mode?: 'debug' | 'sandbox' | null;
+  /** #3808: the gym a diagnostic run was limited to; `null` = all gyms. */
+  gym_scope?: { id: string; name: string | null } | null;
+  /** #3808: whether this execution has a downloadable per-entity report. */
+  report_available?: boolean;
 }
 
 export interface JobMetrics {
@@ -359,6 +365,8 @@ export interface SystemJobOverview {
   job: JobRunJob;
   /** Whether the application may start it (the API's answer, never decided here). */
   manual: boolean;
+  /** #3808: whether the job offers Play with Debug / Play Sandbox (the API's answer). */
+  diagnostics?: boolean;
   /** #3652: the UTC cron expressions the scheduler fires it on (empty = manual only). */
   schedule?: readonly string[];
   running: boolean;
@@ -434,5 +442,7 @@ export function manualRunErrorKey(code: unknown): string {
   if (code === 'manual_run_not_supported') return 'run_error_not_supported';
   if (code === 'not_configured') return 'run_error_not_configured';
   if (code === 'job_failed') return 'run_error_job_failed';
+  if (code === 'diagnostics_not_supported') return 'run_error_diagnostics_not_supported';
+  if (code === 'invalid_gym') return 'run_error_invalid_gym';
   return 'run_error_generic';
 }

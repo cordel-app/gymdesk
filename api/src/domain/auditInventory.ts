@@ -34,6 +34,7 @@ export const AUDIT_INVENTORY: Readonly<Record<string, readonly [AuditClass, stri
   "billing_policies": ["parent", "membership_plans (Billing & Duration section)"],
   "billing_run_log": ["ledger", "system run log"],
   "job_run_log": ["ledger", "system job run log (#1996), no gym_id"],
+  "job_run_report_rows": ["parent", "job_run_log (one Debug/Sandbox run's per-entity report, #3808)"],
   "bookings": ["legacy", "legacy table, no writer left (replaced by calendar_event_bookings)"],
   "calendar_event_eligible_professional_services": ["parent", "calendar_events"],
   "calendar_event_service_capacity": ["parent", "calendar_events (an occurrence's per-service capacity overrides, #1984)"],

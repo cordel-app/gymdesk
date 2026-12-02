@@ -17,6 +17,7 @@
  * the per-event duplicate-charge safeguards still apply (`api/billing.ts`).
  */
 import { JOB_RUN_JOBS, type JobRunJob } from './jobRuns';
+import type { JobReportAmountKind } from './jobDiagnostics';
 
 export interface SystemJob {
   job: JobRunJob;
@@ -33,17 +34,23 @@ export interface SystemJob {
    * so the Jobs tab never shows a cadence the scheduler does not run.
    */
   schedule: readonly string[];
+  /**
+   * #3808: whether the job has a Debug / Sandbox path (`domain/jobDiagnostics.ts`), and what
+   * its report's Amount column counts. `null` = the plain manual Play only, until the job's
+   * own stage adds the path.
+   */
+  diagnostics: { amount: JobReportAmountKind } | null;
 }
 
 export const SYSTEM_JOBS: readonly SystemJob[] = [
-  { job: 'billing_run', path: '/billing/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'] },
-  { job: 'recurring_bookings', path: '/recurring-bookings/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 3 * * *'] },
-  { job: 'billing_cleanup', path: '/billing/cleanup', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'] },
-  { job: 'promotion_lifecycle', path: '/promotion-lifecycle/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'] },
-  { job: 'plan_allowance_renewals', path: '/plan-allowance-renewals/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['37 4 * * *', '37 10 * * *'] },
-  { job: 'booking_reminders', path: '/booking-reminders/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['*/15 * * * *'] },
-  { job: 'assignment_lifecycle', path: '/assignment-lifecycle/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'] },
-  { job: 'billing_window_maintenance', path: '/billing/maintain-window', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['23 5 * * *'] },
+  { job: 'billing_run', path: '/billing/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'], diagnostics: null },
+  { job: 'recurring_bookings', path: '/recurring-bookings/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 3 * * *'], diagnostics: null },
+  { job: 'billing_cleanup', path: '/billing/cleanup', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'], diagnostics: null },
+  { job: 'promotion_lifecycle', path: '/promotion-lifecycle/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'], diagnostics: { amount: null } },
+  { job: 'plan_allowance_renewals', path: '/plan-allowance-renewals/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['37 4 * * *', '37 10 * * *'], diagnostics: null },
+  { job: 'booking_reminders', path: '/booking-reminders/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['*/15 * * * *'], diagnostics: null },
+  { job: 'assignment_lifecycle', path: '/assignment-lifecycle/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'], diagnostics: null },
+  { job: 'billing_window_maintenance', path: '/billing/maintain-window', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['23 5 * * *'], diagnostics: null },
 ];
 
 /**
@@ -64,13 +71,18 @@ export function registryMatchesHistory(): boolean {
     && JOB_RUN_JOBS.every((j) => SYSTEM_JOBS.some((s) => s.job === j));
 }
 
-export type ManualRunRefusal = 'unknown_job' | 'manual_run_not_supported' | 'not_configured';
+export type ManualRunRefusal = 'unknown_job' | 'manual_run_not_supported' | 'not_configured' | 'diagnostics_not_supported';
 
 /** Whether a job may be started now; the secret's presence is the caller's to pass. */
-export function manualRunRefusal(job: string, secretConfigured: boolean): ManualRunRefusal | null {
+export function manualRunRefusal(
+  job: string,
+  secretConfigured: boolean,
+  diagnostic = false,
+): ManualRunRefusal | null {
   const entry = systemJobOf(job);
   if (!entry) return 'unknown_job';
   if (!entry.manual) return 'manual_run_not_supported';
+  if (diagnostic && !entry.diagnostics) return 'diagnostics_not_supported';
   if (!secretConfigured) return 'not_configured';
   return null;
 }
