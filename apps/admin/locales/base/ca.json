@@ -720,6 +720,7 @@
     "checkout_initial_payment": "Pagament inicial",
     "checkout_contracted": "Productes i plans contractats",
     "purchase_status_completed": "Completada",
+    "checkout_membership_fee_line": "Quota de membresia · {plan}",
     "checkout_col_item": "Concepte",
     "checkout_col_product": "Producte",
     "checkout_col_quantity": "Quant.",

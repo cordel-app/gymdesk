@@ -137,7 +137,10 @@ export interface InitialPaymentLike {
   /** #2890 — the lines' totals before discounts. */
   total_before_discounts: number;
   lines: Array<{
-    name: string | null; quantity: number; unit_price: number; line_total: number; discount: number;
+    name: string | null;
+    /** #3763 — the line's kind (`membership_fee`, `product`, …); absent on a read that carries none. */
+    kind?: string | null;
+    quantity: number; unit_price: number; line_total: number; discount: number;
     /** #3282 stage 3 — Price (the cart's final price, prorated) and Base Price (before discounts). */
     price?: number; base_price?: number;
     /** #3381 — what one unit is charged (amount ÷ quantity), and how a prorated one is made up. */
@@ -413,8 +416,24 @@ export function sessionAllowanceNote(
   };
 }
 
-export function compactInitialPaymentLabel(l: Pick<InitialPaymentLike['lines'][number], 'name' | 'quantity'>): string {
-  const name = l.name ?? '—';
+/**
+ * #3763 — the item an Initial Payment line names. A Membership Fee line reads
+ * "Membership Fee · <plan>" (`feeLabel` is the page's locale key, given the plan name), prorated or
+ * not, so it is told apart from a Product and from another plan's fee; every other line is its name.
+ */
+export function initialPaymentLineName(
+  l: Pick<InitialPaymentLike['lines'][number], 'name' | 'kind'>,
+  feeLabel: (plan: string) => string,
+): string {
+  if (l.kind === 'membership_fee' && l.name) return feeLabel(l.name);
+  return l.name ?? '—';
+}
+
+export function compactInitialPaymentLabel(
+  l: Pick<InitialPaymentLike['lines'][number], 'name' | 'quantity' | 'kind'>,
+  feeLabel: (plan: string) => string = (plan) => plan,
+): string {
+  const name = initialPaymentLineName(l, feeLabel);
   return l.quantity > 1 ? `${name} × ${l.quantity}` : name;
 }
 
