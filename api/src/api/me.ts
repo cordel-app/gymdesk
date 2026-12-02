@@ -63,6 +63,9 @@ import { FAMILY_GROUP_MESSAGES, isFamilyGroupService, judgeFamilyParticipants, p
 import { loadServiceCapacityViews } from './service-capacity';
 import { ACTIVE_REMINDER_ONLY_SQL } from '../domain/bookingReminders';
 import { notificationCategory } from '../domain/notificationCategory';
+import { ALERT_WINDOW_SQL } from '../domain/memberAlertWindow';
+import { payloadSenderStaffId } from '../domain/staffCommunication';
+import { loadSenderImages, type AlertSender } from './communication-sender';
 import { getPaymentProvider } from '../payments';
 import { toMinorUnits } from '../payments/money';
 import { receiptPdf } from './receipt-documents';
@@ -2611,17 +2614,42 @@ meRouter.get('/notifications', requireRole('member'), async (req: Request, res: 
     const { rows } = await db.query(
       `SELECT mn.id, mn.type, mn.entity_type, mn.entity_id, mn.payload, mn.read_at, mn.created_at
        FROM member_notifications mn
-       WHERE mn.gym_id = ? AND mn.member_id = ? AND ${ACTIVE_REMINDER_ONLY_SQL}
+       WHERE mn.gym_id = ? AND mn.member_id = ? AND ${ACTIVE_REMINDER_ONLY_SQL} AND ${ALERT_WINDOW_SQL}
        ORDER BY mn.created_at DESC LIMIT ${limit} OFFSET ${offset}`,
       [gymId, memberId],
     );
     const { rows: countRows } = await db.query(
-      `SELECT COUNT(*) AS unread FROM member_notifications mn WHERE mn.gym_id = ? AND mn.member_id = ? AND mn.read_at IS NULL AND ${ACTIVE_REMINDER_ONLY_SQL}`,
+      `SELECT COUNT(*) AS unread FROM member_notifications mn WHERE mn.gym_id = ? AND mn.member_id = ? AND mn.read_at IS NULL AND ${ACTIVE_REMINDER_ONLY_SQL} AND ${ALERT_WINDOW_SQL}`,
       [gymId, memberId],
+    );
+    // #3803: a staff-sent alert carries its sender — the first name stored in
+    // the payload and that Staff member's current thumbnail (null when the
+    // payload names no Staff record, which the app draws as the avatar fallback).
+    const payloadOf = (r: any): any => {
+      if (typeof r.payload !== 'string') return r.payload;
+      try { return JSON.parse(r.payload); } catch { return null; }
+    };
+    const senderImages = await loadSenderImages(
+      gymId,
+      rows.filter((r: any) => notificationCategory(r.type) === 'staff')
+        .map((r: any) => payloadSenderStaffId(payloadOf(r)))
+        .filter((id: number | null): id is number => id !== null),
     );
     // #1391: Staff vs Auto is derived from the type, never stored.
     res.json({
-      items: rows.map((r: any) => ({ ...r, category: notificationCategory(r.type) })),
+      items: rows.map((r: any) => {
+        const category = notificationCategory(r.type);
+        if (category !== 'staff') return { ...r, category, sender: null };
+        const payload = payloadOf(r);
+        const staffId = payloadSenderStaffId(payload);
+        const image = staffId ? senderImages.get(staffId) : undefined;
+        const sender: AlertSender = {
+          first_name: typeof payload?.sender_first_name === 'string' ? payload.sender_first_name : null,
+          image_url: image?.image_url ?? null,
+          image_thumbnail_url: image?.image_thumbnail_url ?? null,
+        };
+        return { ...r, category, sender };
+      }),
       unread: Number(countRows[0].unread),
     });
   } catch (err: any) {
@@ -2637,7 +2665,7 @@ meRouter.get('/notifications/count', requireRole('member'), async (req: Request,
   try {
     const memberId = await resolveMemberId(gymId, ctx);
     const { rows } = await db.query(
-      `SELECT COUNT(*) AS unread FROM member_notifications mn WHERE mn.gym_id = ? AND mn.member_id = ? AND mn.read_at IS NULL AND ${ACTIVE_REMINDER_ONLY_SQL}`,
+      `SELECT COUNT(*) AS unread FROM member_notifications mn WHERE mn.gym_id = ? AND mn.member_id = ? AND mn.read_at IS NULL AND ${ACTIVE_REMINDER_ONLY_SQL} AND ${ALERT_WINDOW_SQL}`,
       [gymId, memberId],
     );
     res.json({ unread: Number(rows[0].unread) });
@@ -2654,7 +2682,10 @@ meRouter.put('/notifications/read-all', requireRole('member'), async (req: Reque
   try {
     const memberId = await resolveMemberId(gymId, ctx);
     const { rowCount } = await db.query(
-      'UPDATE member_notifications SET read_at = UTC_TIMESTAMP() WHERE gym_id = ? AND member_id = ? AND read_at IS NULL',
+      // #3803: the Alerts page calls this when it opens; it reads only the
+      // alerts the page shows (the 30-day window), never older ones.
+      `UPDATE member_notifications mn SET mn.read_at = UTC_TIMESTAMP()
+        WHERE mn.gym_id = ? AND mn.member_id = ? AND mn.read_at IS NULL AND ${ALERT_WINDOW_SQL}`,
       [gymId, memberId],
     );
     res.json({ updated: rowCount });

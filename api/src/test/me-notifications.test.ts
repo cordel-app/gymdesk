@@ -301,3 +301,114 @@ describe('PUT /me/notifications/read-all', () => {
     expect(res.body.updated).toBe(0);
   });
 });
+
+// ---------------------------------------------------------------------------
+// #3803: the 30-day window and the sender of a staff alert
+// ---------------------------------------------------------------------------
+
+describe('#3803 Alerts window and sender', () => {
+  let windowGymId: string;
+  let mid: number;
+  const asMember = (gid: string) => ({ Authorization: TEST_AUTH_HEADER, 'x-gym-id': gid });
+
+  async function insertAged(daysAgo: number, type = 'booking_confirmed', payload = '{"title":"Yoga"}') {
+    const { insertId } = await db.query(
+      `INSERT INTO member_notifications (gym_id, member_id, type, entity_type, entity_id, payload, created_at)
+       VALUES (?, ?, ?, NULL, NULL, ?, UTC_TIMESTAMP() - INTERVAL ? DAY)`,
+      [windowGymId, mid, type, payload, daysAgo],
+    );
+    return insertId as number;
+  }
+
+  beforeAll(async () => {
+    // Its own gym and member, so the window counts are this block's alone.
+    windowGymId = await createTestGym('Alerts Window Gym');
+    await createTestMembership(windowGymId, 'member');
+    const { insertId } = await db.query(
+      `INSERT INTO members (gym_id, name, email) VALUES (?, 'Window Member', ?)`,
+      [windowGymId, `alerts-window-${Date.now()}@test.com`],
+    );
+    mid = insertId;
+    // The test identity resolves to this gym's member through impersonation-free lookup:
+    // point the shared Clerk user at this member for the block, restoring it after.
+    await db.query('UPDATE members SET clerk_user_id = NULL WHERE clerk_user_id = ?', [TEST_USER_ID]);
+    await db.query('UPDATE members SET clerk_user_id = ? WHERE id = ?', [TEST_USER_ID, mid]);
+  });
+
+  afterAll(async () => {
+    await db.query('UPDATE members SET clerk_user_id = NULL WHERE id = ?', [mid]);
+    await db.query('UPDATE members SET clerk_user_id = ? WHERE id = ?', [TEST_USER_ID, memberId]);
+  });
+
+  it('lists and counts only alerts of the last 30 days, and read-all leaves older ones untouched', async () => {
+    const recent = await insertAged(29);
+    const old = await insertAged(31);
+
+    const list = await request.get('/me/notifications').set(asMember(windowGymId));
+    expect(list.status).toBe(200);
+    const ids = list.body.items.map((n: any) => n.id);
+    expect(ids).toContain(recent);
+    expect(ids).not.toContain(old);
+    expect(list.body.unread).toBe(1);
+
+    const count = await request.get('/me/notifications/count').set(asMember(windowGymId));
+    expect(count.body.unread).toBe(1);
+
+    const readAll = await request.put('/me/notifications/read-all').set(asMember(windowGymId));
+    expect(readAll.status).toBe(200);
+    expect(readAll.body.updated).toBe(1);
+
+    const { rows } = await db.query(
+      'SELECT id, read_at FROM member_notifications WHERE id IN (?, ?)', [recent, old],
+    );
+    const byId = new Map(rows.map((r: any) => [r.id, r.read_at]));
+    expect(byId.get(recent)).not.toBeNull();
+    // Not shown, not read, and not deleted.
+    expect(byId.has(old)).toBe(true);
+    expect(byId.get(old)).toBeNull();
+  });
+
+  it('reports a staff alert\'s sender with that Staff member\'s thumbnail, and none on an Auto alert', async () => {
+    const { insertId: gmId } = await db.query(
+      `INSERT INTO gym_memberships (user_id, gym_id, role, status) VALUES ('user_alerts_sender', ?, 'admin', 'active')`,
+      [windowGymId],
+    );
+    const { insertId: staffId } = await db.query(
+      `INSERT INTO staff (gym_id, gym_membership_id, first_name, last_name, email, profile,
+                          employment_status, current_status, hire_date, image_url, image_thumbnail_url)
+       VALUES (?, ?, 'Laura', 'Coach', ?, 'Personal Trainer', 'active', 'available', '2026-01-01',
+               'https://img.test/s.webp', 'https://img.test/s-thumbnail.webp')`,
+      [windowGymId, gmId, `laura-${Date.now()}@test.com`],
+    );
+    const withStaff = await insertAged(1, 'staff_message',
+      JSON.stringify({ title: 'Hi', message: 'Hello', sender_first_name: 'Laura', sender_staff_id: staffId }));
+    const legacy = await insertAged(1, 'staff_message', JSON.stringify({ title: 'Old', message: 'No sender' }));
+    const auto = await insertAged(1);
+
+    const res = await request.get('/me/notifications').set(asMember(windowGymId));
+    const byId = new Map(res.body.items.map((n: any) => [n.id, n]));
+    expect((byId.get(withStaff) as any).sender).toEqual({
+      first_name: 'Laura',
+      image_url: 'https://img.test/s.webp',
+      image_thumbnail_url: 'https://img.test/s-thumbnail.webp',
+    });
+    // A staff alert with no recorded sender falls back (the app draws its avatar fallback).
+    expect((byId.get(legacy) as any).sender).toEqual({ first_name: null, image_url: null, image_thumbnail_url: null });
+    expect((byId.get(auto) as any).category).toBe('auto');
+    expect((byId.get(auto) as any).sender).toBeNull();
+  });
+
+  it('never reads another gym\'s Staff image through a forged sender id', async () => {
+    const otherGym = await createTestGym('Alerts Window Other Gym');
+    const { insertId: foreignStaff } = await db.query(
+      `INSERT INTO staff (gym_id, first_name, last_name, email, profile,
+                          employment_status, current_status, hire_date, image_thumbnail_url)
+       VALUES (?, 'Other', 'Gym', ?, 'Personal Trainer', 'active', 'available', '2026-01-01', 'https://img.test/other.webp')`,
+      [otherGym, `other-${Date.now()}@test.com`],
+    );
+    const id = await insertAged(1, 'staff_message', JSON.stringify({ title: 'X', message: 'Y', sender_staff_id: foreignStaff }));
+    const res = await request.get('/me/notifications').set(asMember(windowGymId));
+    const row = res.body.items.find((n: any) => n.id === id);
+    expect(row.sender.image_thumbnail_url).toBeNull();
+  });
+});

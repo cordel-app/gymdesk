@@ -37,6 +37,7 @@
 import {
   MembershipFeeContext,
   alignedFeeStretch,
+  durationCountStart,
   makeAlignedFeeResolver,
 } from './billingSimulation';
 import { advanceBillingDate } from './billingDate';
@@ -156,7 +157,8 @@ export function computeAssignmentExampleTimeline(
     // has no regular period for the trailing rule to find.
     cycle: timelineCycleFor(context.planDuration),
     // #3726 — an assignment frozen as ending after its cycle stops on that end.
-    contractEnd: planDurationContractEnd(context.planDuration, anchor),
+    // #3774 — measured from where the engine counts the Billing & Duration (`durationCountStart()`).
+    contractEnd: planDurationContractEnd(context.planDuration, durationCountStart(startsAt, stretch, cadence, context.planDuration)),
     reasonWhenNoCadence: NO_CADENCE_REASON,
     // Every row after the stretch is a later occurrence of the engine's fee stream.
     priceOn: (periodStartsOn) => priceFor(periodStartsOn, stretch ? 1 : 0),

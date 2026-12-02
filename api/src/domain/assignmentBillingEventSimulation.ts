@@ -48,7 +48,7 @@
 //
 // Nothing is persisted and nothing is charged.
 
-import { SimulationAssignment, assignmentContractEnd, computeBillingSimulation } from './billingSimulation';
+import { SimulationAssignment, assignmentContractEnd, assignmentDurationStart, computeBillingSimulation } from './billingSimulation';
 import {
   periodContaining,
   timelineCycleFor,
@@ -142,6 +142,7 @@ export function computeAssignmentBillingEventSimulation(
   // and the card cannot group a third iteration of cards the rows never list.
   const duration = input.assignment.planDuration;
   const startsAt = input.assignment.startsAt.slice(0, 10);
+  const durationStart = assignmentDurationStart(input.assignment);
   const cycle = timelineCycleFor(duration);
   const { startOn } = periodContaining(startsAt, from, duration.cadence);
   const simulation = computeBillingSimulation({
@@ -163,7 +164,8 @@ export function computeAssignmentBillingEventSimulation(
     // The real iteration, counted from the contract's own `starts_at`: a member
     // on their third cycle reads `3` and `4` rather than being relabelled `1`
     // and `2`, exactly as the rows above do.
-    iterationOf: (date) => planDurationCycleIteration(duration, startsAt, date),
+    // #3774 — counted from where the engine counts the Billing & Duration.
+    iterationOf: (date) => planDurationCycleIteration(duration, durationStart, date),
   });
   if (grouped.dates.length === 0) return emptyBillingEventSimulation(NOTHING_TO_BILL_REASON);
 

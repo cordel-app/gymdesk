@@ -96,3 +96,24 @@ export function senderFirstName(actorName: string | null | undefined): string | 
   const first = actorName?.trim().split(/\s+/)[0];
   return first ? first : null;
 }
+
+/**
+ * #3803: who sent a staff communication, as stored in its payload. The staff
+ * member's id lets the Members App draw that person's thumbnail beside the
+ * alert; it is `null` for an actor with no Staff record (a superadmin), whose
+ * alert then shows the standard avatar fallback. The image itself is read
+ * when the alert is listed, never copied into the payload.
+ */
+export function communicationSenderFields(sender: { firstName: string | null; staffId: number | null }) {
+  return {
+    ...(sender.firstName ? { sender_first_name: sender.firstName } : {}),
+    ...(sender.staffId ? { sender_staff_id: sender.staffId } : {}),
+  };
+}
+
+/** A payload's `sender_staff_id`, when it is a usable id. */
+export function payloadSenderStaffId(payload: unknown): number | null {
+  const raw = (payload as { sender_staff_id?: unknown } | null)?.sender_staff_id;
+  const id = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : NaN;
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
