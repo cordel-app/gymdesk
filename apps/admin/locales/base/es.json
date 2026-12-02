@@ -2558,6 +2558,7 @@
     "col_starts": "Fecha inicio",
     "col_ends": "Fecha fin",
     "col_status": "Estado",
+    "col_enrollment": "Inscripción",
     "col_actions": "Acciones",
     "yes": "Sí",
     "no": "No",
