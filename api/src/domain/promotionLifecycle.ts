@@ -81,3 +81,40 @@ export function promotionExpiryWhereSql(alias: string): string {
       AND ${alias}.ends_at IS NOT NULL
       AND ${alias}.ends_at < UTC_TIMESTAMP()`;
 }
+
+/**
+ * #3751: the statuses the **calendar** decides. A save that moves a Promotion's
+ * dates re-decides which of these two it is — `expired` once `ends_at` has
+ * passed, `active` otherwise — so a Promotion whose End Date was moved into the
+ * future reads Active again at once, without waiting for (or being able to
+ * outlive) the sweep above. `inactive` is a staff decision and is never in this
+ * set, so a save never switches a Promotion back on; `deleted` is the Recycle
+ * Bin's. There is no "upcoming" status in this model: a Promotion whose
+ * `starts_at` is still ahead is `active`, exactly as the sweep and every apply
+ * path already treat it (the apply paths refuse it until it starts).
+ */
+export const DATE_DRIVEN_STATUSES: readonly PromotionLifecycleStatus[] = ['active', 'expired'];
+
+/**
+ * The value `lifecycle_status` takes when a Promotion is saved, given the SQL
+ * expressions for the status and the End Date that save leaves on the row
+ * (`statusExpr`, `endsAtExpr`: code-level SQL, each typically one placeholder
+ * or a `COALESCE(?, column)`). Each is spelled twice in the result, so a
+ * caller binds `reconciledLifecycleStatusParams()` in its place.
+ *
+ * Same comparison as `promotionExpiryWhereSql()` — `ends_at < UTC_TIMESTAMP()`,
+ * evaluated by the database — so the save and the sweep cannot disagree about
+ * one Promotion, and a status outside `DATE_DRIVEN_STATUSES` (an explicit
+ * `inactive`) is returned unchanged.
+ */
+export function reconciledLifecycleStatusSql(statusExpr: string, endsAtExpr: string): string {
+  const statuses = DATE_DRIVEN_STATUSES.map((s) => `'${s}'`).join(', ');
+  return `CASE WHEN (${statusExpr}) IN (${statuses})
+      THEN IF((${endsAtExpr}) IS NOT NULL AND (${endsAtExpr}) < UTC_TIMESTAMP(), 'expired', 'active')
+      ELSE (${statusExpr}) END`;
+}
+
+/** The parameters for `reconciledLifecycleStatusSql()`, in placeholder order. */
+export function reconciledLifecycleStatusParams<S, E>(status: S, endsAt: E): [S, E, E, S] {
+  return [status, endsAt, endsAt, status];
+}
