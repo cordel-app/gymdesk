@@ -30,6 +30,8 @@ meProgressRouter.use(
   requireRole('member'),
   requireFeatureEnabled('training'),
   requireFeatureEnabled('member_web.my_products'),
+  // #3731 stage 4: read only by My Training's Progress tab.
+  requireFeatureEnabled('member_web.my_products.progress'),
 );
 
 export const json = (v: unknown): any => {

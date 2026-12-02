@@ -25,6 +25,7 @@ import { groupLimits, groupServiceOf, initialParticipants, isFamilyOnlyBooking, 
 import { FamilyParticipantsPicker } from '@/components/FamilyParticipantsPicker';
 import { requiredServiceIds, productsPathForServices } from '@/lib/serviceRequired';
 import { BOOKINGS_TABS, UPCOMING_WINDOW_DAYS, bookingsTabAfter, type BookingsTab } from '@/lib/bookingsTabs';
+import { MY_BOOKINGS_TAB_FLAGS, resolveFlaggedTab, visibleFlaggedTabs } from '@/lib/memberWebTabs';
 import { CancelBookingConfirmDialog } from '@/components/CancelBookingConfirmDialog';
 import { ActivityMetaIcon } from '@/components/ActivityMetaIcon';
 import { ImagePreviewButton } from '@/components/ImagePreview';
@@ -155,7 +156,15 @@ export default function MemberSchedulePage() {
   const [pastError, setPastError] = useState<string | null>(null);
   const [expandedPast, setExpandedPast] = useState<number | null>(null);
   // #1893: Upcoming and Past are two tabs of one page; Upcoming is the default.
-  const [tab, setTab] = useState<BookingsTab>('upcoming');
+  const [selectedTab, setTab] = useState<BookingsTab>('upcoming');
+  // #3731 stage 4: each tab is a child flag of `member_web.my_bookings`; a tab
+  // whose flag is off is neither drawn nor read. A superadmin acting as
+  // themselves sees every tab, as with the page's own flag.
+  const visibleTabs = visibleFlaggedTabs(BOOKINGS_TABS, MY_BOOKINGS_TAB_FLAGS,
+    (key) => (isSuperadmin && !isImpersonating) || isFeatureEnabled(featureFlags, key));
+  const tab = resolveFlaggedTab(selectedTab, visibleTabs);
+  const upcomingVisible = visibleTabs.includes('upcoming');
+  const pastVisible = visibleTabs.includes('past');
 
   // #1880: the Calendar's own three filters, answered by the same `/me/schedule`
   // query parameters (`center_id`, `trainer_membership_id`, `activity_type_id`),
@@ -167,6 +176,7 @@ export default function MemberSchedulePage() {
   const [filterTrainerId, setFilterTrainerId] = useState('');
 
   async function load() {
+    if (!upcomingVisible) { setLoading(false); return; }
     setLoading(true);
     setLoadError(null);
     // #1983: the Upcoming tab is the next 7 days, as an absolute instant window.
@@ -185,6 +195,7 @@ export default function MemberSchedulePage() {
   }
 
   async function loadPast() {
+    if (!pastVisible) { setPastLoading(false); return; }
     setPastLoading(true);
     setPastError(null);
     try {
@@ -291,7 +302,7 @@ export default function MemberSchedulePage() {
       )}
 
       <div role="tablist" aria-label={t('member_schedule.title')} style={styles.tabs}>
-        {BOOKINGS_TABS.map((id) => (
+        {visibleTabs.map((id) => (
           <button
             key={id}
             type="button"
@@ -304,7 +315,7 @@ export default function MemberSchedulePage() {
             onKeyDown={(e) => {
               if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
               e.preventDefault();
-              const next = bookingsTabAfter(tab, e.key === 'ArrowRight' ? 1 : -1);
+              const next = bookingsTabAfter(id, e.key === 'ArrowRight' ? 1 : -1, visibleTabs);
               setTab(next);
               document.getElementById(`bookings-tab-${next}`)?.focus();
             }}
