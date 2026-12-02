@@ -1300,7 +1300,7 @@ export function makeAlignedFeeResolver(
   // stretch is that period, prorated.
   const countStart = durationCountStart(ctx.startsAt, stretch, cadence, ctx.planDuration);
   if (countStart < joinDate) {
-    const counted = { ...ctx, startsAt: countStart };
+    const counted = { ...ctx, startsAt: countStart, contractStartsAt: ctx.contractStartsAt ?? ctx.startsAt };
     return (date, occurrence) => {
       if (occurrence !== 0) return resolveMembershipFee(regular, date, counted);
       const own = promotionGovernedFee(regular, ctx.startsAt, ctx);
