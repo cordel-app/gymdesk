@@ -69,7 +69,13 @@ export type SlotDateStatus =
   /** Every seat is taken (`booked_count >= effective_capacity`). */
   | 'full'
   /** The Member already holds a booking or a waitlist place on this occurrence. */
-  | 'already_booked';
+  | 'already_booked'
+  /**
+   * #3761: the Member's booking on this occurrence was cancelled by a person (the
+   * Member, or staff removing them), so the recurring job leaves it alone. The
+   * cancelled `calendar_event_bookings` row is the record: nothing else is stored.
+   */
+  | 'member_cancelled';
 
 /** One occurrence row as the loader returns it. Times are UTC, as stored. */
 export interface SlotOccurrenceRow {
@@ -91,6 +97,11 @@ export interface SlotOccurrenceRow {
   member_booked: number | boolean;
   /** #3648 stage 3: 1 when that row is a Pre-booked one (`booked`, `prebooked_at` set). */
   member_prebooked?: number | boolean;
+  /**
+   * #3761: 1 when this Member has a `cancelled` row on the occurrence that a person
+   * cancelled (not a Pre-booked session the system released, `prebooking_released_at`).
+   */
+  member_cancelled?: number | boolean;
 }
 
 export interface SlotDate {
@@ -227,6 +238,9 @@ export function expectedSlotDates(
 
 function dateStatus(row: SlotOccurrenceRow): SlotDateStatus {
   if (Number(row.member_booked) === 1 || row.member_booked === true) return 'already_booked';
+  // #3761: checked before the event's own status, because a Member who cancelled
+  // the date is not owed a "your session was cancelled" alert for it afterwards.
+  if (Number(row.member_cancelled) === 1 || row.member_cancelled === true) return 'member_cancelled';
   if (row.status !== 'scheduled') return 'not_scheduled';
   // A missing capacity means "not limited here" rather than "no seats": both
   // ce.capacity and at.max_capacity being null is a data state the booking

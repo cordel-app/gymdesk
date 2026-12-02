@@ -40,7 +40,7 @@ import { overWeeklyAllowance } from './slotWeeklyAllowance';
 import { MemberScheduleEntries } from './MemberScheduleEntries';
 import { isPreBooked } from '@/lib/bookingEntitlement';
 
-type SlotDateStatus = 'available' | 'no_occurrence' | 'not_scheduled' | 'full' | 'already_booked';
+type SlotDateStatus = 'available' | 'no_occurrence' | 'not_scheduled' | 'full' | 'already_booked' | 'member_cancelled';
 
 interface SlotDate {
   date: string;

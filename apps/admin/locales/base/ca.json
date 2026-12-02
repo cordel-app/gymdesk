@@ -563,6 +563,7 @@
     "pt_slots_status_not_scheduled": "Cancel·lada",
     "pt_slots_status_full": "Completa",
     "pt_slots_status_already_booked": "Reservada",
+    "pt_slots_status_member_cancelled": "Cancel·lada per a aquest membre",
     "pt_slots_family_not_available": "No disponible per a {name}: la franja no se'ls ofereix, no s'ha reservat res.",
     "pt_slots_cancel": "Cancel·lar",
     "pt_slots_booking": "Reservant…",

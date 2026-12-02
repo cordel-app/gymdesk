@@ -562,6 +562,7 @@
     "pt_slots_status_not_scheduled": "Cancelled",
     "pt_slots_status_full": "Full",
     "pt_slots_status_already_booked": "Booked",
+    "pt_slots_status_member_cancelled": "Cancelled for this member",
     "pt_slots_family_not_available": "Not available for {name}: this slot is not offered to them, nothing was booked.",
     "pt_slots_cancel": "Cancel",
     "pt_slots_booking": "Booking…",
