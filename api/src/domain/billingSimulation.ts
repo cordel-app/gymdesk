@@ -1103,12 +1103,56 @@ function feeUnits(a: SimulationAssignment): number {
 export function assignmentContractEnd(
   a: Pick<SimulationAssignment, 'startsAt' | 'alignTo' | 'recurringInterval' | 'recurringUnit' | 'planDuration'>,
 ): string | null {
-  let anchor = a.startsAt;
-  if (a.alignTo && a.recurringInterval != null && a.recurringUnit != null) {
-    const base = cadenceForBillingPolicy(a.recurringInterval, a.recurringUnit);
-    anchor = nextAlignedDate(a.alignTo, a.startsAt, base.advance) ?? a.startsAt;
+  return planDurationContractEnd(a.planDuration, assignmentDurationStart(a));
+}
+
+/**
+ * #3774 — the date an assignment's Billing & Duration is counted from: where the cycle, its
+ * period statuses and its end are all measured. `startsAt` for a plan billed from its own start,
+ * else `durationCountStart()` over the stretch of the schedule it joins.
+ */
+export function assignmentDurationStart(
+  a: Pick<SimulationAssignment, 'startsAt' | 'alignTo' | 'recurringInterval' | 'recurringUnit' | 'planDuration'>,
+): string {
+  if (a.recurringInterval == null || a.recurringUnit == null) return a.startsAt.slice(0, 10);
+  const stretch = alignedFeeStretch(a.startsAt.slice(0, 10), a.alignTo, a.recurringInterval, a.recurringUnit);
+  return durationCountStart(a.startsAt, stretch, { interval: a.recurringInterval, unit: a.recurringUnit }, a.planDuration);
+}
+
+/**
+ * #3774 — the one rule for where a plan joining its schedule mid-period counts its Billing &
+ * Duration from, so the Membership Fee Simulation, the Billing Event Simulation and the
+ * persisted obligations measure one cycle with one boundary.
+ *
+ * - No stretch (billed from its own start, or starting on a schedule date): `startsAt`.
+ * - A contract that **ends after its cycle** (#3726), on a plain Monthly cadence, joined before
+ *   the 15th (#3024's `PROMOTION_CYCLE_CUTOFF_DAY`): the schedule date on or before the start,
+ *   so the enrollment month — the prorated stretch — *is* the first benefit period and the cycle
+ *   ends one period earlier.
+ * - Otherwise (joined on or after the 15th, another cadence, or a renewing contract, whose
+ *   behaviour is unchanged): the first schedule date, #2125 M5c's rule — the stretch takes the
+ *   first period's treatment without consuming it.
+ */
+export function durationCountStart(
+  startsAt: string,
+  stretch: AlignedFeeStretch | null,
+  cadence: { interval: number | string; unit: string } | null,
+  duration: PlanDuration,
+): string {
+  const start = startsAt.slice(0, 10);
+  if (!stretch || !cadence) return start;
+  if (stretchConsumesFirstPeriod(start, cadence, duration)) {
+    return advanceBillingDate(stretch.joinDate, -Number(cadence.interval), cadence.unit as BillingUnit);
   }
-  return planDurationContractEnd(a.planDuration, anchor);
+  return stretch.joinDate;
+}
+
+function stretchConsumesFirstPeriod(
+  startsAt: string, cadence: { interval: number | string; unit: string }, duration: PlanDuration,
+): boolean {
+  if (!duration.endsAfterCycle || duration.repeats) return false;
+  if (Number(cadence.interval) !== 1 || cadence.unit !== 'month') return false;
+  return promotionCycleShift({ interval: 1, unit: 'month' }, startsAt, true) === 0;
 }
 
 /**
@@ -1183,6 +1227,26 @@ export function makeAlignedFeeResolver(
 ): (date: string, occurrence: number) => ResolvedCharge {
   if (!stretch || !cadence) return (date) => resolveMembershipFee(regular, date, ctx);
   const { joinDate } = stretch;
+  // #3774 — a non-renewing Monthly plan joined before the 15th: the stretch is the first
+  // benefit period itself, so every occurrence is classified from the period it falls in and the
+  // stretch is that period, prorated.
+  const countStart = durationCountStart(ctx.startsAt, stretch, cadence, ctx.planDuration);
+  if (countStart < joinDate) {
+    const counted = { ...ctx, startsAt: countStart };
+    return (date, occurrence) => {
+      if (occurrence !== 0) return resolveMembershipFee(regular, date, counted);
+      const own = promotionGovernedFee(regular, ctx.startsAt, ctx);
+      const first = resolveMembershipFee(regular, ctx.startsAt, counted);
+      const periods = first.prepaidPeriods ?? 0;
+      const perPeriod = own ? own.amount : (periods > 0 ? first.amount / periods : first.amount);
+      const amount = round2(perPeriod * stretch.proratedDays / stretch.periodDays);
+      // A Pre-paid Duration starting with the enrollment month: the stretch is its first period,
+      // prorated, and the rest of the lump is collected with it.
+      const lump = periods > 0 ? round2(perPeriod * (periods - 1)) : 0;
+      const basis = own ? { ...own, prepaidPeriods: first.prepaidPeriods } : first;
+      return { ...basis, amount: round2(amount + lump), proratedAmount: amount, prepaidAmount: lump };
+    };
+  }
   // #2125 M5c (Oscar, 2026-11-11) — an aligned plan's Billing & Duration is counted from its first
   // schedule date, never from the prorated stretch before it: the stretch does not consume a free,
   // pre-paid, paid or bonus period. Its first charge is the stretch, prorated by actual days at the

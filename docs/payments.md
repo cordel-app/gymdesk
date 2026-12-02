@@ -778,6 +778,18 @@ derived, so a Draft whose start moves keeps an end that moves with it. A snapsho
 stored status is not moved on the end date (no sweep); its billing simply has no further
 obligation.
 
+**Where a non-renewing cycle is counted from (#3774).** `durationCountStart()`
+(`domain/billingSimulation.ts`) is the one rule, read by the engine's fee resolver, its contract
+end (`assignmentContractEnd()`), the Assigned Plan's Membership Fee Simulation and its Billing
+Event Simulation. A plan billed from its own start counts from `starts_at`. A non-renewing plan on
+a plain Monthly cadence joining its schedule mid-month before the 15th (#3024's cutoff) counts
+from the schedule date on or before its start, so the enrollment month (the prorated stretch) is
+the first benefit period and the cycle ends one period earlier: Bonus 3 joined 2 December bills 2
+December, 1 January and 1 February and nothing on 1 March. The stretch is that first period
+prorated; a Pre-paid Duration starting with it collects the prorated first period plus the other
+pre-paid periods whole. Joined on or after the 15th, on another cadence, or renewing, the count
+starts at the first schedule date (#2125 M5c, unchanged). Nothing is stored or rewritten.
+
 **Membership Fee scope (#2834).** A plan snapshot's `membership_fee_scope` decides how many
 fees a cycle owes: `per_family` (the default) one per assignment, `per_member` one per
 beneficiary of that snapshot (`plan_snapshot_beneficiaries`, never fewer than one). The engine
