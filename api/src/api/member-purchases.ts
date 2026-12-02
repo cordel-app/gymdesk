@@ -19,7 +19,7 @@ import { purchaseTotalAmount } from '../domain/purchaseTotal';
 import { purchaseListFilterSql, type PurchaseListFilter } from '../domain/purchaseListFilters';
 import { db } from '../infra/db';
 import { loadRefundSummaries } from './billing-event-refunds';
-import { deriveBillingEventStatus, displayBillingEventStatus } from '../domain/billingEventStatus';
+import { shownBillingEventStatus } from '../domain/billingEventPersistedStatus';
 import { purchasePayment, type PurchaseAttempt, type PurchasePayment } from '../domain/purchasePayment';
 
 export const MEMBER_PURCHASES_MAX_LIMIT = 200;
@@ -323,10 +323,7 @@ async function cancelledEventIds(gymId: string, ids: number[], inIds: string): P
 async function loadEvents(gymId: string, ids: number[], inIds: string): Promise<Map<number, PurchaseBillingEvent[]>> {
   const out = new Map<number, PurchaseBillingEvent[]>();
   const { rows: eventRows } = await db.query<any>(
-    `SELECT be.id, be.purchase_id, be.name, be.event_type, be.amount, be.created_at, be.cancelled_at, be.is_scheduled,
-            (SELECT pr.status FROM payment_requests pr
-              WHERE pr.billing_event_id = be.id AND pr.transaction_type = 'payment'
-              ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx_status
+    `SELECT be.id, be.purchase_id, be.name, be.event_type, be.amount, be.created_at, be.status AS persisted_status
        FROM billing_events be
       WHERE be.gym_id = ? AND be.purchase_id IN (${inIds})
       ORDER BY be.id`,
@@ -352,13 +349,10 @@ async function loadEvents(gymId: string, ids: number[], inIds: string): Promise<
 
   for (const r of eventRows) {
     const id = Number(r.id);
-    const status = Number(r.is_scheduled) === 1
-      ? 'scheduled'
-      // #3352: a refund reads on the event's own status (the Billing Events list's display rule),
-      // never on the payment status, which is the provider's alone.
-      : displayBillingEventStatus(
-        deriveBillingEventStatus(r.event_type, r.latest_tx_status, r.cancelled_at != null),
-        refunds.get(id)?.refund_state);
+    // #3816 stage 3: the event's persisted status (`billing_events.status`), as the
+    // Billing Events list shows it; #3352: a refund reads on that status, never on
+    // the payment status, which is the provider's alone.
+    const status = shownBillingEventStatus(r.persisted_status, refunds.get(id)?.refund_state);
     const list = out.get(Number(r.purchase_id)) ?? [];
     list.push({
       id,
