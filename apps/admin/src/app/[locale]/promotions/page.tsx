@@ -1397,44 +1397,11 @@ export default function PromotionsPage() {
     );
   }
 
-  // #1387: the two Membership-Plan-specific blocks of the main form, rendered
-  // inside the Membership Plan Promotion section. Same draft state as before.
-  function renderPlanScopeFields() {
+  // #3775: Suitable Membership Plans sits immediately below Applies To — the
+  // target it narrows — in both halves of the card and in the create form.
+  function renderSuitablePlansFields() {
     return (
       <>
-        {/* Billing & Duration — #1135: the Free / Paid / Pre-paid / Bonus months
-            are the span of the Membership Fee Promotion and of the Promotion's
-            own Membership Fee Simulation (`promotionTimeline.ts`); they decide
-            nothing about a granted Product, whose coverage is its own grant's
-            Duration. So the section is absent — not disabled — for a Product
-            Promotion, exactly as #926 left Suitable Membership Plans and the
-            Membership Fee Promotion. The stored months are untouched: the draft
-            still carries them, so a save while the target is a Product writes
-            them back unchanged and switching the target back shows them again. */}
-        {targetsMembershipPlan(editForm.applies_to) && (
-        <div style={nestedSt}>
-          <CardSectionHeader title={t('section_billing_duration')} />
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '0 16px' }}>
-            <div>
-              <label style={inlineLabelSt}>{t('label_free_months')}</label>
-              <input type="number" min="0" value={editForm.free_months} onChange={(e) => setEditForm({ ...editForm, free_months: e.target.value })} style={inlineInputSt} placeholder="0" />
-            </div>
-            <div>
-              <label style={inlineLabelSt}>{t('label_paid_months')}</label>
-              <input type="number" min="0" value={editForm.paid_months} onChange={(e) => setEditForm({ ...editForm, paid_months: e.target.value })} style={inlineInputSt} placeholder="0" />
-            </div>
-            <div>
-              <label style={inlineLabelSt}>{t('label_pay_beforehand_months')}</label>
-              <input type="number" min="0" value={editForm.pay_beforehand_months} onChange={(e) => setEditForm({ ...editForm, pay_beforehand_months: e.target.value })} style={inlineInputSt} placeholder="0" />
-            </div>
-            <div>
-              <label style={inlineLabelSt}>{t('label_bonus_months')}</label>
-              <input type="number" min="0" value={editForm.bonus_months} onChange={(e) => setEditForm({ ...editForm, bonus_months: e.target.value })} style={inlineInputSt} placeholder="0" />
-            </div>
-          </div>
-        </div>
-        )}
-
         {/* Suitable Membership Plans (#554) — which active plans this promotion
             can be applied to. Backed by promotion_membership_plans; eligibility
             is enforced server-side both here (active-plan validation on save)
@@ -1483,6 +1450,48 @@ export default function PromotionsPage() {
           )}
         </div>
         )}
+      </>
+    );
+  }
+
+  // #1387: Billing & Duration, the Membership-Plan-specific block of the main
+  // form rendered inside the Membership Plan Promotion section.
+  function renderPlanScopeFields() {
+    return (
+      <>
+        {/* Billing & Duration — #1135: the Free / Paid / Pre-paid / Bonus months
+            are the span of the Membership Fee Promotion and of the Promotion's
+            own Membership Fee Simulation (`promotionTimeline.ts`); they decide
+            nothing about a granted Product, whose coverage is its own grant's
+            Duration. So the section is absent — not disabled — for a Product
+            Promotion, exactly as #926 left Suitable Membership Plans and the
+            Membership Fee Promotion. The stored months are untouched: the draft
+            still carries them, so a save while the target is a Product writes
+            them back unchanged and switching the target back shows them again. */}
+        {targetsMembershipPlan(editForm.applies_to) && (
+        <div style={nestedSt}>
+          <CardSectionHeader title={t('section_billing_duration')} />
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '0 16px' }}>
+            <div>
+              <label style={inlineLabelSt}>{t('label_free_months')}</label>
+              <input type="number" min="0" value={editForm.free_months} onChange={(e) => setEditForm({ ...editForm, free_months: e.target.value })} style={inlineInputSt} placeholder="0" />
+            </div>
+            <div>
+              <label style={inlineLabelSt}>{t('label_paid_months')}</label>
+              <input type="number" min="0" value={editForm.paid_months} onChange={(e) => setEditForm({ ...editForm, paid_months: e.target.value })} style={inlineInputSt} placeholder="0" />
+            </div>
+            <div>
+              <label style={inlineLabelSt}>{t('label_pay_beforehand_months')}</label>
+              <input type="number" min="0" value={editForm.pay_beforehand_months} onChange={(e) => setEditForm({ ...editForm, pay_beforehand_months: e.target.value })} style={inlineInputSt} placeholder="0" />
+            </div>
+            <div>
+              <label style={inlineLabelSt}>{t('label_bonus_months')}</label>
+              <input type="number" min="0" value={editForm.bonus_months} onChange={(e) => setEditForm({ ...editForm, bonus_months: e.target.value })} style={inlineInputSt} placeholder="0" />
+            </div>
+          </div>
+        </div>
+        )}
+
       </>
     );
   }
@@ -1565,10 +1574,13 @@ export default function PromotionsPage() {
   }
 
   // Read-only counterpart of renderMembershipFeeEditor (#627).
-  function renderMembershipFeeView(mf: MembershipFeeBenefit | null) {
-    if (!mf || (mf.action ?? 'no_benefit') === 'no_benefit') {
-      return <p style={hintSt}>{t('no_membership_fee_benefit')}</p>;
-    }
+  // #3775: it shows the configured row whatever its action — "No promotion"
+  // included — exactly as the editor does, so staff read the stored value
+  // without entering Edit mode. A Promotion with no stored row reads as the
+  // editor's own default.
+  function renderMembershipFeeView(stored: MembershipFeeBenefit | null) {
+    const mf = stored ?? defaultMfDraft();
+    const action = mf.action ?? 'no_benefit';
     return (
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
         <thead>
@@ -1584,7 +1596,7 @@ export default function PromotionsPage() {
           <tr style={{ opacity: mf.enabled ? 1 : 0.45 }}>
             <td style={tdSt}>{membershipFeeName}</td>
             <td style={tdSt}>{mf.duration_months ?? '—'}</td>
-            <td style={tdSt}>{t(`cb_action_${mf.action}` as any)}</td>
+            <td style={tdSt}>{t(`cb_action_${action}` as any)}</td>
             <td style={tdSt}>{mf.value ?? '—'}</td>
             <td style={tdSt}>{mf.enabled ? '✓' : '—'}</td>
           </tr>
@@ -1725,8 +1737,9 @@ export default function PromotionsPage() {
             {renderSectionError(sectionError)}
           </>
         ) : renderMembershipFeeView(cachedMf[promo.id] ?? null)}
-        {/* #1387: Billing & Duration and Suitable Membership Plans belong to this
-            section; they follow the card's Edit mode and its main Save. */}
+        {/* #1387: Billing & Duration belongs to this section; it follows the
+            card's Edit mode and its main Save. Suitable Membership Plans moved
+            under Applies To (#3775). */}
         {cardEditing ? renderPlanScopeFields() : renderPlanScopeView(promo)}
       </div>
     );
@@ -1788,19 +1801,22 @@ export default function PromotionsPage() {
           ? renderMainFields()
           : renderMainView(promo)}
 
+        {/* #3775: Suitable Membership Plans immediately below Applies To. */}
+        {editing ? renderSuitablePlansFields() : renderSuitablePlansView(promo)}
+
         {renderMediaSection(promo)}
+
+        {/* #3775: Membership Plan Promotion above Session Promotion. */}
+        {cardTargetsMembershipPlan(promo) && renderMembershipFeeSection(promo)}
 
         {/* #626: the Charge Benefits section was removed from the Promotion
             editor. Promotion benefits are configured only through the
             Session / One-off / Periodical and Membership Fee sections below. */}
-        {/* #1387: Membership Plan Promotion sits above One-off (after Session).
-            #926: absent — not disabled — for a Product Promotion; the stored
+        {/* #926: the Membership Plan Promotion (rendered above, #3775) is
+            absent — not disabled — for a Product Promotion; the stored
             benefit row comes back if the target is switched back. */}
         {PRODUCT_BENEFIT_SECTIONS.map((cfg) => (
-          <Fragment key={cfg.section}>
-            {renderProductBenefitSection(promo, cfg)}
-            {cfg.section === 'session' && cardTargetsMembershipPlan(promo) && renderMembershipFeeSection(promo)}
-          </Fragment>
+          <Fragment key={cfg.section}>{renderProductBenefitSection(promo, cfg)}</Fragment>
         ))}
 
         {/* The two projections, always read-only and kept last. They answer
@@ -1828,7 +1844,15 @@ export default function PromotionsPage() {
     return (
       <div style={{ padding: '16px 20px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
         {renderMainFields()}
+        {renderSuitablePlansFields()}
         {renderMediaSection(null)}
+        {targetsMembershipPlan(editForm.applies_to) && (
+          <div style={subSectionSt}>
+            {renderSectionHeader('section_membership_fee_benefits', null)}
+            {renderMembershipFeeEditor(NEW_ID)}
+            {renderPlanScopeFields()}
+          </div>
+        )}
         {PRODUCT_BENEFIT_SECTIONS.map((cfg) => (
           <Fragment key={cfg.section}>
             <div style={subSectionSt}>
@@ -1842,13 +1866,6 @@ export default function PromotionsPage() {
                 quantityColumn: cfg.quantityColumn,
               })}
             </div>
-            {cfg.section === 'session' && targetsMembershipPlan(editForm.applies_to) && (
-              <div style={subSectionSt}>
-                {renderSectionHeader('section_membership_fee_benefits', null)}
-                {renderMembershipFeeEditor(NEW_ID)}
-                {renderPlanScopeFields()}
-              </div>
-            )}
           </Fragment>
         ))}
         {targetsMembershipPlan(editForm.applies_to) && renderTimeline()}
@@ -1857,9 +1874,9 @@ export default function PromotionsPage() {
     );
   }
 
-  // #1387: read-only counterpart, rendered inside the Membership Plan Promotion section.
+  // #1387: read-only counterpart of Billing & Duration, rendered inside the
+  // Membership Plan Promotion section.
   function renderPlanScopeView(promo: Promo) {
-    const associatedPlans = cachedPlans[promo.id] ?? [];
     const target = promotionTargetOrDefault(promo.applies_to);
     const free = promo.free_months ?? 0;
     const paid = promo.paid_months ?? 0;
@@ -1887,6 +1904,16 @@ export default function PromotionsPage() {
           </div>
         )}
 
+      </>
+    );
+  }
+
+  // #3775: read-only counterpart of renderSuitablePlansFields.
+  function renderSuitablePlansView(promo: Promo) {
+    const associatedPlans = cachedPlans[promo.id] ?? [];
+    const target = promotionTargetOrDefault(promo.applies_to);
+    return (
+      <>
         {/* #926: Membership-Plan-specific, so absent for a Product
             Promotion exactly as it is in the form above. */}
         {targetsMembershipPlan(target) && (
