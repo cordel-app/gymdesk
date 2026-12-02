@@ -20,6 +20,7 @@
  *
  * Bookings for sessions live in calendar_event_bookings (migration 132).
  */
+import { effectiveEventCapacitySql } from '../domain/eventCapacity';
 import { Router, type Request } from 'express';
 import { db, type Tx } from '../infra/db';
 import { getTenantContext, requireFeatureWrite, requireModuleWrite, requireRole } from '../infra/tenantContext';
@@ -167,7 +168,7 @@ const SESSION_SELECT = `
          at.max_capacity AS class_type_capacity,
          at.duration_minutes AS class_type_duration,
          at.is_shareable,
-         COALESCE(ce.capacity, at.max_capacity) AS effective_capacity,
+         ${effectiveEventCapacitySql()} AS effective_capacity,
          COALESCE(ce.waitlist_mode, at.waitlist_mode) AS effective_waitlist_mode,
          sp.name AS space_name,
          gm.name AS trainer_name,

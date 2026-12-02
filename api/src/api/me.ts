@@ -1,3 +1,4 @@
+import { effectiveEventCapacitySql } from '../domain/eventCapacity';
 import { paymentDescriptionForEvent } from './purchases';
 import { BASE_MEAL_JOIN_SQL, baseMealColumnsSql } from './base-meal-reference';
 import { RUNNING_ASSIGNMENT_STATUSES_SQL } from '../domain/assignmentStatus';
@@ -874,7 +875,7 @@ meRouter.get('/schedule', requireRole('member'), requireFeatureEnabled('calendar
               ce.center_id, c.name AS center_name,
               sp.name AS space_name,
               tm.name AS trainer_name,
-              COALESCE(ce.capacity, at.max_capacity) AS effective_capacity,
+              ${effectiveEventCapacitySql()} AS effective_capacity,
               COALESCE(ce.waitlist_mode, at.waitlist_mode) AS effective_waitlist_mode,
               CASE
                 WHEN ce.trainer_membership_id IS NOT NULL AND ce.space_id IS NOT NULL
