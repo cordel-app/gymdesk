@@ -148,6 +148,14 @@ describe('#1130 stage 2: which iteration a row belongs to', () => {
     expect(cells[2]?.endsSegment).toBe(true);
   });
 
+  // #3764 — a prorated first stretch (period 0) precedes the cycle: no number, no line, and the
+  // first iteration still starts on the row after it.
+  it('leaves the prorated stretch outside every iteration', () => {
+    const cells = exampleTimelineRowCycles(periods(0, 5), repeating);
+    expect(cells[0]).toBeNull();
+    expect(cells[1]?.label).toBe('1');
+  });
+
   it('answers nothing for an index the projection does not hold', () => {
     expect(exampleTimelineRowCycle(periods(1, 2), repeating, 5)).toBeNull();
   });
