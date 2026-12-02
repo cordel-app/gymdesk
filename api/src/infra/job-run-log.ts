@@ -69,9 +69,9 @@ export class JobReport {
 
   constructor(private readonly runId: number | null) {}
 
-  /** Rows added so far, written or not. */
+  /** Rows written so far. */
   get count(): number {
-    return this.written + this.buffer.length;
+    return this.written;
   }
 
   async add(row: JobReportRow): Promise<void> {
@@ -83,7 +83,6 @@ export class JobReport {
     const rows = this.buffer;
     this.buffer = [];
     if (this.runId == null || rows.length === 0) return;
-    this.written += rows.length;
     const placeholders = rows.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
     const params = rows.flatMap((r) => [
       this.runId, r.gym_id, r.gym_name, r.member_id, r.member_name, r.entity_name, r.entity_id,
@@ -99,8 +98,10 @@ export class JobReport {
          VALUES ${placeholders}`,
         params,
       );
-    } catch {
-      // The job's own outcome wins over a report write that failed.
+      this.written += rows.length;
+    } catch (err) {
+      // The job's own outcome wins over a report write that failed; say so, never silently.
+      console.error(`job run ${this.runId}: ${rows.length} report rows could not be written: ${safeErrorSummary(err)}`);
     }
   }
 }
