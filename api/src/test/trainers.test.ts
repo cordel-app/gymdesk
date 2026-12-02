@@ -159,6 +159,7 @@ describe('GET /trainers?center_id=', () => {
   let atBothMembershipId: number;
   let removedFromAMembershipId: number;
   let noCenterMembershipId: number;
+  let allCentersMembershipId: number;
 
   async function assign(staffId: number, centerId: number, deleted = false) {
     await db.query(
@@ -187,6 +188,11 @@ describe('GET /trainers?center_id=', () => {
 
     noCenterMembershipId = await insertMembership(centerGymId, 'Kai Nowhere', 'trainer_performance');
     await insertStaff(centerGymId, { first: 'Kai', last: 'Nowhere', profile: 'Personal Trainer', membershipId: noCenterMembershipId });
+
+    // #3739: assigned to All centres, so no staff_centers rows at all.
+    allCentersMembershipId = await insertMembership(centerGymId, 'Lia Everywhere', 'trainer_performance');
+    const lia = await insertStaff(centerGymId, { first: 'Lia', last: 'Everywhere', profile: 'Personal Trainer', membershipId: allCentersMembershipId });
+    await db.query('UPDATE staff SET all_centers = 1 WHERE id = ?', [lia]);
   });
 
   const get = (q: string) => request.get(`${BASE}${q}`).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', centerGymId);
@@ -194,16 +200,16 @@ describe('GET /trainers?center_id=', () => {
   it('offers only the trainers with a live assignment to that Center', async () => {
     const res = await get(`?center_id=${centerA}`);
     expect(res.status).toBe(200);
-    expect(res.body.map((r: any) => r.gym_membership_id)).toEqual([atAMembershipId, atBothMembershipId]);
+    expect(res.body.map((r: any) => r.gym_membership_id)).toEqual([atAMembershipId, atBothMembershipId, allCentersMembershipId]);
 
     const resB = await get(`?center_id=${centerB}`);
-    expect(resB.body.map((r: any) => r.gym_membership_id)).toEqual([atBothMembershipId]);
+    expect(resB.body.map((r: any) => r.gym_membership_id)).toEqual([atBothMembershipId, allCentersMembershipId]);
   });
 
   it('without center_id offers every assignable trainer, centerless ones included', async () => {
     const res = await get('');
     expect(res.body.map((r: any) => r.gym_membership_id)).toEqual(
-      [atAMembershipId, atBothMembershipId, removedFromAMembershipId, noCenterMembershipId],
+      [atAMembershipId, atBothMembershipId, removedFromAMembershipId, noCenterMembershipId, allCentersMembershipId],
     );
   });
 

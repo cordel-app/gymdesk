@@ -58,7 +58,8 @@ export const ASSIGNABLE_TRAINERS_ORDER = ' ORDER BY s.first_name ASC, s.last_nam
 
 /**
  * #3738: the Activity form offers, for a chosen Center, only the assignable
- * trainers associated with it — a live `staff_centers` row for that Center. It
+ * trainers associated with it — a live `staff_centers` row for that Center, or
+ * (#3739) a staff member assigned to All centres, who holds no rows. It
  * narrows what a picker **offers** and nothing else: who may be *stored* as a
  * trainer is still the scope above alone (`isAssignableTrainer()`), so a staff
  * member assigned to no Center is never refused by a writer. Takes one more
@@ -66,11 +67,19 @@ export const ASSIGNABLE_TRAINERS_ORDER = ' ORDER BY s.first_name ASC, s.last_nam
  */
 export const ASSIGNABLE_TRAINERS_AT_CENTER = `
     AND EXISTS (
-      SELECT 1 FROM staff_centers sc
-       WHERE sc.staff_id = s.id
-         AND sc.gym_id = s.gym_id
-         AND sc.center_id = ?
-         AND sc.deleted_at IS NULL
+      SELECT 1 FROM centers c
+       WHERE c.id = ?
+         AND c.gym_id = s.gym_id
+         AND (
+           s.all_centers = 1
+           OR EXISTS (
+             SELECT 1 FROM staff_centers sc
+              WHERE sc.staff_id = s.id
+                AND sc.gym_id = s.gym_id
+                AND sc.center_id = c.id
+                AND sc.deleted_at IS NULL
+           )
+         )
     )
 `;
 

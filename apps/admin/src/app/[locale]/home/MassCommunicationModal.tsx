@@ -7,12 +7,12 @@ import { useToast } from '@/components/Toast';
 import { CrudModal } from '@/components/CrudModal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { formFieldLabelStyle, formControlStyle } from '@/components/formChrome';
+import { CenterScopePicker } from '@/components/CenterScopePicker';
 import { CommunicationIconPicker } from '@/components/CommunicationIconPicker';
 import type { CommunicationIconId } from '@/components/communicationIcons';
 import {
-  EMPTY_MASS_SELECTION, canSend, disabledControls, hasAnyScope, missingSpecificCenter, newSendKey, scopeBullets,
-  selectionKey, toRequestScopes, toggleAllCenters, toggleAllMembers, toggleCenter, toggleOnline,
-  toggleSpecificCenters, type MassScopeSelection,
+  EMPTY_MASS_SELECTION, canSend, hasAnyScope, missingSpecificCenter, newSendKey, scopeBullets,
+  selectionKey, toRequestScopes, type MassScopeSelection,
 } from '@/lib/massCommunication';
 
 // Mirrors `COMMUNICATION_TITLE_MAX` / `COMMUNICATION_MESSAGE_MAX` in
@@ -121,17 +121,6 @@ export function MassCommunicationModal({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const checkbox = (checked: boolean, onChange: () => void, label: string, testId: string, disabled = false) => (
-    <label
-      key={testId}
-      style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.5 : 1 }}
-    >
-      <input type="checkbox" checked={checked} disabled={disabled} onChange={onChange} data-testid={testId} />
-      {label}
-    </label>
-  );
-  const disabled = disabledControls(selection);
-
   const bullets = scopeBullets(selection, centers);
 
   return (
@@ -150,15 +139,17 @@ export function MassCommunicationModal({ onClose }: { onClose: () => void }) {
         <p style={{ margin: '0 0 12px', fontSize: 13, color: '#6b7280' }}>{t('mass_hint')}</p>
         <fieldset style={{ border: 'none', padding: 0, margin: '0 0 12px' }}>
           <legend style={formFieldLabelStyle}>{t('mass_recipients')}</legend>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {checkbox(selection.all_members, () => setSelection(toggleAllMembers), t('mass_all_members'), 'mass-scope-all-members')}
-            {checkbox(selection.all_centers, () => setSelection(toggleAllCenters), t('mass_all_centers'), 'mass-scope-all-centers', disabled.others)}
-            {checkbox(selection.specific_centers, () => setSelection(toggleSpecificCenters), t('mass_specific_centers'), 'mass-scope-specific-centers', disabled.others)}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 8, paddingLeft: 24 }}>
-              {centers.map((c) => checkbox(selection.center_ids.includes(c.id), () => setSelection((s) => toggleCenter(s, c.id)), c.name, `mass-scope-center-${c.id}`, disabled.centers))}
-            </div>
-            {checkbox(selection.online, () => setSelection(toggleOnline), t('mass_online'), 'mass-scope-online', disabled.others)}
-          </div>
+          <CenterScopePicker
+            selection={selection}
+            onChange={setSelection}
+            centers={centers}
+            showAllMembers
+            testIdPrefix="mass-scope"
+            labels={{
+              allMembers: t('mass_all_members'), allCenters: t('mass_all_centers'),
+              specificCenters: t('mass_specific_centers'), online: t('mass_online'),
+            }}
+          />
         </fieldset>
         <p aria-live="polite" data-testid="mass-recipient-count" style={{ margin: '0 0 14px', fontSize: 14, fontWeight: 600 }}>
           {missingSpecificCenter(selection) ? t('mass_specific_centers_required')
