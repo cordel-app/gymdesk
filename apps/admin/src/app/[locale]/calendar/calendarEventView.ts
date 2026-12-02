@@ -26,6 +26,8 @@ export interface CalendarEventView {
   /** Somebody covering the scheduled trainer (sessions only, #193). */
   coveringTrainer: string | null;
   space: string | null;
+  /** #3742: held Online — the info card says so instead of naming a Space. */
+  online: boolean;
   center: string | null;
   status: string;
   /** `null` where the event has no enrolment (a custom event). */
@@ -82,7 +84,7 @@ export function eventTimeLines(view: CalendarEventView, f: EventTimeFormat): str
 }
 
 export interface EventDetailRow {
-  key: 'activity' | 'professional_service' | 'trainer' | 'covering_trainer' | 'space' | 'center';
+  key: 'activity' | 'professional_service' | 'trainer' | 'covering_trainer' | 'space' | 'location' | 'center';
   value: string | null;
 }
 
@@ -99,7 +101,9 @@ export function eventDetailRows(view: CalendarEventView): EventDetailRow[] {
   if (view.coveringTrainer && view.coveringTrainer !== view.trainer) {
     rows.push({ key: 'covering_trainer', value: view.coveringTrainer });
   }
-  rows.push({ key: 'space', value: view.space });
+  // #3742: an Online event has no Space to name; its row says where it is held.
+  if (view.online) rows.push({ key: 'location', value: 'online' });
+  else rows.push({ key: 'space', value: view.space });
   if (view.center) rows.push({ key: 'center', value: view.center });
   return rows;
 }
@@ -131,6 +135,7 @@ export function customEventView(
       : null,
     coveringTrainer: null,
     space: byId(lookups.spaces, form.space_id),
+    online: form.location_type === 'online',
     center: byId(lookups.centers, form.center_id),
     status: form.status,
     capacity: form.event_type !== 'professional_services' && form.capacity ? { enrolled: 0, total: Number(form.capacity) } : null,
@@ -142,6 +147,7 @@ export function sessionEventView(s: {
   class_type_name: string; starts_at: string; ends_at: string;
   professional_service_name: string | null; trainer_name: string | null;
   effective_trainer_name: string | null; space_name: string | null;
+  location_type?: string | null;
   effective_capacity: number; status: string;
   execution_status: string | null;
 }, enrolled: number): CalendarEventView {
@@ -156,6 +162,7 @@ export function sessionEventView(s: {
     trainer: s.trainer_name,
     coveringTrainer: s.effective_trainer_name,
     space: s.space_name,
+    online: s.location_type === 'online',
     center: null,
     status: s.execution_status ?? s.status,
     capacity: { enrolled, total: s.effective_capacity },

@@ -1,4 +1,5 @@
 'use client';
+import type { EventLocationType } from '../../../lib/eventLocation';
 
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -22,6 +23,8 @@ export interface CalendarEventForm {
   title: string;
   activity_type_id: string;
   space_id: string;
+  /** #3742: physical or Online; an Online event holds no Space. */
+  location_type: EventLocationType;
   center_id: string;
   trainer_membership_id: string;
   /** #1891: the Professional Service a custom event delivers (empty = none). */
@@ -214,7 +217,7 @@ export function toDateLocal(d: Date): string {
 }
 
 export const EMPTY_FORM: CalendarEventForm = {
-  title: '', activity_type_id: '', space_id: '', center_id: '', trainer_membership_id: '', professional_service_id: '',
+  title: '', activity_type_id: '', space_id: '', location_type: 'physical', center_id: '', trainer_membership_id: '', professional_service_id: '',
   event_type: 'public', capacity: '', eligible_professional_service_ids: [],
   color: '', starts_at: '', ends_at: '', all_day: false, description: '', status: 'scheduled',
 };

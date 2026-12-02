@@ -2,6 +2,7 @@ import { DateTime } from 'luxon';
 import { SYSTEM_ACTOR } from './auditActor';
 import { db } from '../infra/db';
 import { bookMemberOnSession } from '../api/bookings';
+import { toEventLocationType } from './eventLocation';
 
 export interface ScheduleRule {
   id: number;
@@ -428,7 +429,7 @@ export async function materializeScheduleRule(
   const { rows: ruleRows } = await db.query(
     `SELECT r.*, at.name AS activity_type_name,
             at.default_space_id, at.default_trainer_membership_id, at.color, at.max_capacity,
-            at.default_center_id, at.gym_id, at.duration_minutes, at.professional_service_id
+            at.default_center_id, at.location_type, at.gym_id, at.duration_minutes, at.professional_service_id
      FROM activity_type_schedule_rules r
      JOIN activity_types at ON at.id = r.activity_type_id
      WHERE r.id = ?`,
@@ -451,6 +452,7 @@ export async function materializeScheduleRule(
     default_space_id: number | null;
     default_trainer_membership_id: number | null;
     default_center_id: number | null;
+    location_type: string | null;
     color: string | null;
     max_capacity: number;
     gym_id: string;
@@ -475,7 +477,10 @@ export async function materializeScheduleRule(
       center_id: rule.default_center_id ?? null,
       title: rule.activity_type_name,
       activity_type_id: rule.activity_type_id,
-      space_id: rule.default_space_id ?? null,
+      // #3742: an occurrence is held where its Activity is, and an Online
+      // one holds no Space.
+      location_type: toEventLocationType(rule.location_type),
+      space_id: toEventLocationType(rule.location_type) === 'online' ? null : (rule.default_space_id ?? null),
       trainer_membership_id: rule.default_trainer_membership_id ?? null,
       color: rule.color ?? null,
       capacity: rule.max_capacity,
@@ -512,12 +517,12 @@ export async function materializeScheduleRule(
     const chunk = newRows.slice(i, i + CHUNK);
     await db.query(
       `INSERT INTO calendar_events
-         (gym_id, center_id, title, activity_type_id, space_id, trainer_membership_id, color,
+         (gym_id, center_id, title, activity_type_id, space_id, location_type, trainer_membership_id, color,
           capacity, professional_service_id, starts_at, ends_at, all_day, status, schedule_rule_id,
           created_at, modified_at, created_by)
-       VALUES ${chunk.map(() => '(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').join(',')}`,
+       VALUES ${chunk.map(() => '(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').join(',')}`,
       chunk.flatMap((r) => [
-        r.gym_id, r.center_id, r.title, r.activity_type_id, r.space_id,
+        r.gym_id, r.center_id, r.title, r.activity_type_id, r.space_id, r.location_type,
         r.trainer_membership_id, r.color, r.capacity, r.professional_service_id,
         r.starts_at, r.ends_at, r.all_day, r.status, r.schedule_rule_id, r.created_at, r.modified_at, actor,
       ]),

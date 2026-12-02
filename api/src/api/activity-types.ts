@@ -21,6 +21,7 @@ import { parseTrainerMembershipId, validateTrainerMembershipId } from '../domain
 // #980 stage 2 made that vocabulary editable on the occurrence too, so it is
 // declared once in the domain module both writers read rather than twice.
 import { WAITLIST_MODES } from '../domain/waitlistMode';
+import { decideEventLocation } from '../domain/eventLocation';
 // #1373: an Activity Type's image — the storage half is `activity-image-storage.ts`.
 import {
   ACTIVITY_STORAGE_NOT_INITIALIZED,
@@ -243,8 +244,15 @@ activityTypesRouter.post('/', requireRole('admin'), async (req, res, next) => {
   }
   const err = validate(req.body); if (err) return res.status(400).json({ error: err });
 
+  // #3742: physical (the default) or Online; an Online activity holds no Space.
+  const location = decideEventLocation({
+    submitted: req.body.location_type, current: null,
+    spaceSubmitted: 'default_space_id' in req.body, spaceValue: default_space_id,
+  });
+  if ('error' in location) return res.status(400).json({ error: location.error });
+
   const centerId = default_center_id ? parseInt(default_center_id, 10) : null;
-  const spaceId = default_space_id ? parseInt(default_space_id, 10) : null;
+  const spaceId = default_space_id && !location.clearSpace ? parseInt(default_space_id, 10) : null;
   if (!(await validateCenter(gymId, centerId))) return res.status(404).json({ error: 'Center not found' });
   const spaceErr = await validateSpace(gymId, spaceId, centerId);
   if (spaceErr) return res.status(400).json({ error: spaceErr });
@@ -272,15 +280,15 @@ activityTypesRouter.post('/', requireRole('admin'), async (req, res, next) => {
     const { insertId } = await db.query(
       `INSERT INTO activity_types
        (gym_id, name, description, duration_minutes, intensity_level, max_capacity, status,
-        default_space_id, default_trainer_membership_id, default_center_id, color, is_shareable, public_event,
+        default_space_id, default_trainer_membership_id, default_center_id, location_type, color, is_shareable, public_event,
         waitlist_mode, professional_service_id, created_by)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [gymId, name.trim(), description ?? null,
        parseInt(duration_minutes, 10),
        intensity_level != null && intensity_level !== '' ? parseInt(intensity_level, 10) : null,
        parseInt(max_capacity, 10),
        status ?? 'active',
-       spaceId, parsedTrainer.id, centerId, color ?? null,
+       spaceId, parsedTrainer.id, centerId, location.locationType, color ?? null,
        is_shareable ? 1 : 0,
        publicEvent,
        waitlist_mode ?? 'disabled',
@@ -304,6 +312,8 @@ const PROPAGATABLE_FIELDS: Array<{ atField: string; ceField: string; label: stri
   { atField: 'default_space_id', ceField: 'space_id', label: 'Space' },
   { atField: 'default_trainer_membership_id', ceField: 'trainer_membership_id', label: 'Trainer' },
   { atField: 'default_center_id', ceField: 'center_id', label: 'Center' },
+  // #3742: an occurrence is held where its Activity is.
+  { atField: 'location_type', ceField: 'location_type', label: 'Location' },
   { atField: 'color', ceField: 'color', label: 'Color' },
   { atField: 'max_capacity', ceField: 'capacity', label: 'Capacity' },
   // #647: an occurrence inherits its Professional Service from the Activity
@@ -330,11 +340,23 @@ activityTypesRouter.put('/:id', requireRole('admin'), async (req, res, next) => 
   if (currentRows.length === 0) return res.status(404).json({ error: 'Activity type not found' });
   const current = currentRows[0];
 
+  // #3742: a change to Online clears the Activity's Space in the same write;
+  // a Space named on an Online activity is a 400.
+  const location = decideEventLocation({
+    submitted: req.body.location_type, current: current.location_type,
+    spaceSubmitted: 'default_space_id' in req.body, spaceValue: default_space_id,
+  });
+  if ('error' in location) return res.status(400).json({ error: location.error });
+  if (location.clearSpace && ('default_space_id' in req.body || current.default_space_id != null)) {
+    req.body.default_space_id = null;
+  }
+  const locationType = 'location_type' in req.body ? location.locationType : undefined;
+
   const centerId = 'default_center_id' in req.body
     ? (default_center_id ? parseInt(default_center_id, 10) : null)
     : undefined;
   const spaceId = 'default_space_id' in req.body
-    ? (default_space_id ? parseInt(default_space_id, 10) : null)
+    ? (req.body.default_space_id ? parseInt(req.body.default_space_id, 10) : null)
     : undefined;
 
   if (centerId !== undefined && !(await validateCenter(gymId, centerId))) {
@@ -374,7 +396,7 @@ activityTypesRouter.put('/:id', requireRole('admin'), async (req, res, next) => 
 
   const submitted: Record<string, any> = {
     default_space_id: spaceId, default_trainer_membership_id: trainerId,
-    default_center_id: centerId, color: colorVal, max_capacity: capacity,
+    default_center_id: centerId, location_type: locationType, color: colorVal, max_capacity: capacity,
     professional_service_id: serviceId,
   };
   // #3085: "Apply to future events" re-applies the Activity's whole resulting
@@ -391,6 +413,13 @@ activityTypesRouter.put('/:id', requireRole('admin'), async (req, res, next) => 
     ...f,
     value: submitted[f.atField] !== undefined ? submitted[f.atField] : (current[f.atField] ?? null),
   }));
+  // #3742: future events moving Online lose their Space too — even one an
+  // occurrence set for itself, since an Online event cannot hold one.
+  if (propagations.some((p) => p.atField === 'location_type' && p.value === 'online')
+    && !propagations.some((p) => p.atField === 'default_space_id')) {
+    const spaceField = PROPAGATABLE_FIELDS.find((f) => f.atField === 'default_space_id')!;
+    propagations.push({ ...spaceField, value: null });
+  }
 
   let cancelEventIds: number[] = [];
   let cancelBookingCount = 0;
@@ -484,6 +513,7 @@ activityTypesRouter.put('/:id', requireRole('admin'), async (req, res, next) => 
           default_space_id               = IF(?, ?, default_space_id),
           default_trainer_membership_id  = IF(?, ?, default_trainer_membership_id),
           default_center_id              = IF(?, ?, default_center_id),
+          location_type                  = COALESCE(?, location_type),
           color                          = IF(?, ?, color),
           is_shareable                   = IF(?, ?, is_shareable),
           public_event                   = IF(?, ?, public_event),
@@ -502,6 +532,7 @@ activityTypesRouter.put('/:id', requireRole('admin'), async (req, res, next) => 
           'default_space_id' in req.body ? 1 : 0, spaceId ?? null,
           'default_trainer_membership_id' in req.body ? 1 : 0, trainerId ?? null,
           'default_center_id' in req.body ? 1 : 0, centerId ?? null,
+          locationType ?? null,
           'color' in req.body ? 1 : 0, color ?? null,
           'is_shareable' in req.body ? 1 : 0, is_shareable ? 1 : 0,
           'public_event' in req.body ? 1 : 0, public_event ? 1 : 0,
@@ -679,12 +710,12 @@ activityTypesRouter.post('/:id/duplicate', requireRole('admin'), async (req, res
     const { insertId } = await tx.query(
       `INSERT INTO activity_types
        (gym_id, name, description, duration_minutes, intensity_level, max_capacity, status,
-        default_space_id, default_trainer_membership_id, default_center_id, color, waitlist_mode,
+        default_space_id, default_trainer_membership_id, default_center_id, location_type, color, waitlist_mode,
         professional_service_id, created_by)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [gymId, `${src.name} (copy)`, src.description, src.duration_minutes,
        src.intensity_level, src.max_capacity, 'active',
-       src.default_space_id, src.default_trainer_membership_id, src.default_center_id, src.color,
+       src.default_space_id, src.default_trainer_membership_id, src.default_center_id, src.location_type, src.color,
        src.waitlist_mode,
        // #647: the copy is delivered by the same Professional Service — the
        // duplicate stays inside the gym the value was already validated against.

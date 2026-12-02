@@ -1600,7 +1600,10 @@
     "replace_plan_replace": "Replace",
     "replace_plan_confirm": "Continue",
     "replace_plan_cancel": "Cancel",
-    "feature_disabled": "This section is not available."
+    "feature_disabled": "This section is not available.",
+    "location_label": "Location",
+    "location_physical": "Physical center",
+    "location_online": "Online"
   },
   "system_gyms": {
     "title": "Gyms",
@@ -4442,7 +4445,8 @@
       "error_ordinal_required": "Occurrence and day are required for monthly rules.",
       "error_end_time_after_start": "End time must be after start time."
     },
-    "intensity_na": "N/A"
+    "intensity_na": "N/A",
+    "label_location": "Location"
   },
   "weekday": {
     "0": "Sunday",
@@ -5355,7 +5359,8 @@
     "communication_required": "Title and message are required.",
     "cancel_reason_note": "The reason you enter is sent to the booked members in the cancellation alert.",
     "edit_event": "Edit event",
-    "booking_pre_booked": "Pre-booked"
+    "booking_pre_booked": "Pre-booked",
+    "event_location": "Location"
   },
   "gym_charges": {
     "title": "Gym Charges",

@@ -26,6 +26,8 @@ import { isPreBooked, type BookingEntitlementState } from '@/lib/bookingEntitlem
 import { eventPanelSurfaceStyle } from './EventPanelChrome';
 import { CalendarEventHeader, CalendarEventInfoCard, DetailRow } from './CalendarEventDetails';
 import { sessionEventView } from './calendarEventView';
+import { EventLocationRadios } from '../../../components/EventLocationRadios';
+import { spaceForLocation, toEventLocationType, type EventLocationType } from '../../../lib/eventLocation';
 
 interface ClassSession {
   id: number;
@@ -39,6 +41,8 @@ interface ClassSession {
   effective_trainer_name: string | null;
   space_id: number | null;
   space_name: string | null;
+  /** #3742: physical (default) or online. */
+  location_type?: string | null;
   center_id: number | null;
   /**
    * #647: the occurrence's single Professional Service, inherited from the
@@ -278,6 +282,7 @@ export function ClassSessionDetailPanel({
   const [editingDetails, setEditingDetails] = useState(false);
   const [draftTrainerId, setDraftTrainerId] = useState('');
   const [draftSpaceId, setDraftSpaceId] = useState('');
+  const [draftLocation, setDraftLocation] = useState<EventLocationType>('physical');
   const [draftWaitlistMode, setDraftWaitlistMode] = useState<WaitlistMode>('disabled');
   const [draftEligibleIds, setDraftEligibleIds] = useState<Set<number>>(new Set());
   const [savingDetails, setSavingDetails] = useState(false);
@@ -508,6 +513,7 @@ export function ClassSessionDetailPanel({
     if (!session) return;
     setDraftTrainerId(session.trainer_membership_id ? String(session.trainer_membership_id) : '');
     setDraftSpaceId(session.space_id ? String(session.space_id) : '');
+    setDraftLocation(toEventLocationType(session.location_type));
     // Seeded from the *effective* mode, which is what the read-only card above
     // showed: an occurrence with no setting of its own is subject to its
     // Activity Type's, so that is the value staff are editing away from.
@@ -550,7 +556,9 @@ export function ClassSessionDetailPanel({
   function detailsPayload(current: ClassSession): Record<string, unknown> {
     const body: Record<string, unknown> = {};
     const nextTrainer = draftTrainerId ? Number(draftTrainerId) : null;
-    const nextSpace   = draftSpaceId   ? Number(draftSpaceId)   : null;
+    const nextSpace   = spaceForLocation(draftLocation, draftSpaceId) ? Number(draftSpaceId) : null;
+    // #3742: Online clears the Space; the API refuses one beside it.
+    if (draftLocation !== toEventLocationType(current.location_type)) body.location_type = draftLocation;
     if (nextTrainer !== (current.trainer_membership_id ?? null)) body.trainer_membership_id = nextTrainer;
     if (nextSpace   !== (current.space_id ?? null))              body.space_id              = nextSpace;
     if (draftWaitlistMode !== current.effective_waitlist_mode)   body.waitlist_mode         = draftWaitlistMode;
@@ -930,12 +938,21 @@ export function ClassSessionDetailPanel({
               </select>
             </div>
             <div>
+              <span style={formFieldLabelStyle}>{t('event_location')}</span>
+              <EventLocationRadios
+                name="session-location"
+                value={draftLocation}
+                disabled={savingDetails}
+                onChange={(loc) => { setDraftLocation(loc); setDraftSpaceId(spaceForLocation(loc, draftSpaceId)); }}
+              />
+            </div>
+            <div>
               <label style={formFieldLabelStyle} htmlFor="session-space">{t('event_space')}</label>
               <select
                 id="session-space"
                 value={draftSpaceId}
                 onChange={(e) => setDraftSpaceId(e.target.value)}
-                disabled={savingDetails}
+                disabled={savingDetails || draftLocation === 'online'}
                 style={formControlStyle}
               >
                 <option value="">—</option>

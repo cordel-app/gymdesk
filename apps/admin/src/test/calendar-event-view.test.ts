@@ -15,7 +15,7 @@ const fmt: EventTimeFormat = {
 };
 
 const form = (over: Partial<CalendarEventForm> = {}): CalendarEventForm => ({
-  title: 'Open day', activity_type_id: '', space_id: '', center_id: '', trainer_membership_id: '',
+  title: 'Open day', activity_type_id: '', space_id: '', location_type: 'physical', center_id: '', trainer_membership_id: '',
   professional_service_id: '', event_type: 'public', capacity: '', eligible_professional_service_ids: [], color: '', starts_at: '2026-10-24T10:00', ends_at: '2026-10-24T11:30',
   all_day: false, description: '', status: 'scheduled', ...over,
 });
@@ -130,5 +130,19 @@ describe('both panels render the shared layout', () => {
 
   it('the custom panel offers no enrolment or waiting list', () => {
     expect(read('EventDetailsPanel.tsx')).not.toMatch(/waitlist|Enrolled members/i);
+  });
+});
+
+describe('#3742 — an Online event', () => {
+  it('names its location instead of a Space, and a physical one keeps the Space row', () => {
+    const online = customEventView(form({ location_type: 'online', space_id: '' }), lookups as any);
+    expect(online.online).toBe(true);
+    const keys = eventDetailRows(online).map((r) => r.key);
+    expect(keys).toContain('location');
+    expect(keys).not.toContain('space');
+
+    const physical = customEventView(form({ space_id: '4' }), lookups as any);
+    expect(eventDetailRows(physical)).toContainEqual({ key: 'space', value: 'Room A' });
+    expect(eventDetailRows(physical).map((r) => r.key)).not.toContain('location');
   });
 });

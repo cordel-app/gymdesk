@@ -62,13 +62,18 @@ export function CalendarEventInfoCard({ view, showRows = true, extraRows, childr
   footer?: ReactNode;
 }) {
   const t = useTranslations('calendar');
+  const tCommon = useTranslations('common');
   const statusLabel = STATUS_KEYS.includes(view.status) ? t(`status_${view.status}` as any) : view.status.toUpperCase();
   return (
     <div style={cardStyle} data-testid="calendar-event-info">
       {showRows && (
         <>
           {eventDetailRows(view).map((r) => (
-            <DetailRow key={r.key} label={t(`event_${r.key === 'activity' ? 'activity_type' : r.key}` as any)} value={r.value} />
+            <DetailRow
+              key={r.key}
+              label={t(`event_${r.key === 'activity' ? 'activity_type' : r.key}` as any)}
+              value={r.key === 'location' ? tCommon('location_online') : r.value}
+            />
           ))}
           {extraRows}
         </>

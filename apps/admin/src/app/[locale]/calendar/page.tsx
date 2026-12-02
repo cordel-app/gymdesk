@@ -16,6 +16,7 @@ import { CalendarSectionTabs } from '@/components/CalendarSectionTabs';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { nextHalfHour } from '@/lib/homeDashboard';
 import { toDateTimeLocal, toDateLocal, EMPTY_FORM, type CalendarEventForm } from './CalendarEventModal';
+import { toEventLocationType } from '../../../lib/eventLocation';
 import { EventDetailsPanel, type EventImageInfo, type EventMeta } from './EventDetailsPanel';
 import { ClassSessionDetailPanel } from './ClassSessionDetailPanel';
 import { weeklyToBusinessHours, closedWeekdays, closedDayClassNames, holidayBackgroundEvents, type WeeklyShiftDTO, type HolidayDTO } from '@/lib/operatingHoursDisplay';
@@ -309,6 +310,7 @@ function CalendarPageContent() {
       title:                 e.title,
       activity_type_id:      e.activity_type_id ? String(e.activity_type_id) : '',
       space_id:              e.space_id ? String(e.space_id) : '',
+      location_type:         toEventLocationType(e.location_type),
       center_id:             e.center_id ? String(e.center_id) : '',
       trainer_membership_id: e.trainer_membership_id ? String(e.trainer_membership_id) : '',
       professional_service_id: e.professional_service_id ? String(e.professional_service_id) : '',
@@ -345,7 +347,8 @@ function CalendarPageContent() {
     const body: Record<string, any> = {
       title:                 form.title.trim(),
       activity_type_id:      form.activity_type_id ? Number(form.activity_type_id) : null,
-      space_id:              form.space_id ? Number(form.space_id) : null,
+      space_id:              form.space_id && form.location_type !== 'online' ? Number(form.space_id) : null,
+      location_type:         form.location_type,
       center_id:             form.center_id ? Number(form.center_id) : null,
       trainer_membership_id: form.trainer_membership_id ? Number(form.trainer_membership_id) : null,
       event_type:            form.event_type,

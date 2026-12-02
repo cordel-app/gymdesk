@@ -43,6 +43,8 @@ interface Session {
   starts_at: string;
   ends_at: string;
   space_name: string | null;
+  /** #3742: physical (default) or online. */
+  location_type?: string | null;
   center_name: string | null;
   trainer_name: string | null;
   effective_capacity: number;
@@ -453,7 +455,8 @@ export default function MemberSchedulePage() {
                   </div>
                   {([
                     ['center', s.center_name],
-                    ['space', s.space_name],
+                    // #3742: an Online event names no Space; it says where it is held instead.
+              ['space', s.location_type === 'online' ? t('member_schedule.location_online') : s.space_name],
                     ['trainer', s.trainer_name],
                   ] as const).map(([icon, value]) => (value && value.trim() ? (
                     <div key={icon} style={{ ...styles.sub, display: 'flex', alignItems: 'center', gap: 6 }}>
