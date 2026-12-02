@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { privacyContentFor } from '../app/[locale]/privacy/privacyContent';
+import { PRIVACY_DELETE_ACCOUNT_ID, privacyContentFor } from '../app/[locale]/privacy/privacyContent';
 
 // The privacy policy is the URL on the Google OAuth consent screen. Google only
 // lets an External app stay published while that URL is reachable, so the page
@@ -32,5 +32,18 @@ describe('public privacy policy page', () => {
     }
     expect(privacyContentFor('fr')).toBe(privacyContentFor('en'));
     expect(privacyContentFor('es')).not.toBe(privacyContentFor('en'));
+  });
+
+  // #1077: Google Play's Data safety form gives `/{locale}/privacy#delete-account`
+  // as the app's account deletion URL, so every locale must carry that section.
+  it('has an account deletion section under a stable anchor in every locale', () => {
+    expect(PRIVACY_DELETE_ACCOUNT_ID).toBe('delete-account');
+    for (const locale of ['en', 'es', 'ca']) {
+      const section = privacyContentFor(locale).sections.find((s) => s.id === PRIVACY_DELETE_ACCOUNT_ID);
+      expect(section, locale).toBeDefined();
+      expect(section!.paragraphs.join(' ')).toContain('@');
+    }
+    const page = readFileSync(join(ADMIN_SRC, 'app', '[locale]', 'privacy', 'page.tsx'), 'utf8');
+    expect(page).toContain('id={section.id}');
   });
 });
