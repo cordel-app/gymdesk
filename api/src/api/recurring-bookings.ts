@@ -147,32 +147,56 @@ async function loadRunTargets(
 /**
  * Alerts this Member has already been sent, as `skipNotificationKey()` values.
  *
- * Read per member rather than per gym: the window is two months of a handful of
- * weekly slots, so this is tens of rows, and keeping it per member means one
- * Member with a long history cannot blow up the run's memory.
+ * #3804: read from `recurring_booking_skip_notices` (one row per alerted slot and
+ * date, written beside the alert) rather than from the alert rows themselves: the
+ * daily retention job deletes every alert older than 30 days, and a date this run
+ * alerts about can be up to two months away, so reading the alerts back would alert
+ * the same date twice. The ledger keeps a row until its date has passed.
  *
- * `member_notifications.created_at` defaults to `CURRENT_TIMESTAMP` (migration
- * 087), i.e. the server's local zone, while the bound below is `UTC_TIMESTAMP()`
- * — deliberately not worth reconciling here. The lookback is only a bound on
- * how far back to read *dedupe keys*; a few hours of skew cannot let an alert
- * through twice, because the window it has to cover is two months and the
- * lookback is 120 days.
+ * The alert rows still inside the lookback are read too, so an alert whose ledger
+ * row failed to be written (the two writes are not one transaction) is still not
+ * sent twice while the alert exists.
+ *
+ * Read per member rather than per gym: the window is two months of a handful of
+ * weekly slots, so this is tens of rows.
  */
 async function loadSentNotificationKeys(gymId: string, memberId: number): Promise<Set<string>> {
   const { rows } = await db.query<{ slot_key: string | null; date: string | null }>(
-    `SELECT payload ->> '$.slot_key' AS slot_key,
+    `SELECT slot_key, DATE_FORMAT(skip_date, '%Y-%m-%d') AS date
+       FROM recurring_booking_skip_notices
+      WHERE gym_id = ? AND member_id = ?
+     UNION ALL
+     SELECT payload ->> '$.slot_key' AS slot_key,
             payload ->> '$.date'     AS date
        FROM member_notifications
       WHERE gym_id = ? AND member_id = ?
         AND type = 'recurring_booking_skipped'
         AND created_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? DAY)`,
-    [gymId, memberId, NOTIFICATION_LOOKBACK_DAYS],
+    [gymId, memberId, gymId, memberId, NOTIFICATION_LOOKBACK_DAYS],
   );
   const keys = new Set<string>();
   for (const row of rows) {
     if (row.slot_key && row.date) keys.add(skipNotificationKey(row.slot_key, row.date));
   }
   return keys;
+}
+
+/**
+ * #3804: records the (slot, date) pairs just alerted, so the dedupe outlives the
+ * alert rows. INSERT IGNORE: a pair already recorded is not an error.
+ */
+async function recordSkipNotices(
+  gymId: string,
+  memberId: number,
+  notifications: SkipNotification[],
+): Promise<void> {
+  if (notifications.length === 0) return;
+  const values = notifications.map(() => '(?, ?, ?, ?)').join(', ');
+  const params = notifications.flatMap((n) => [gymId, memberId, n.slot_key, n.date]);
+  await db.query(
+    `INSERT IGNORE INTO recurring_booking_skip_notices (gym_id, member_id, slot_key, skip_date) VALUES ${values}`,
+    params,
+  );
 }
 
 /**
@@ -249,6 +273,7 @@ export async function runMemberRecurringBookings(
   const alreadySent = await loadSentNotificationKeys(gymId, memberId);
   const notifications = planSkipNotifications(run.slots, alreadySent);
   const notified = await writeSkipNotifications(gymId, memberId, notifications);
+  if (notified > 0) await recordSkipNotices(gymId, memberId, notifications);
 
   return {
     ...base,

@@ -68,7 +68,7 @@ describe('shapePastPlanPromotion', () => {
       [],
     );
     expect(promo).toMatchObject({ name: 'Spring', status: 'revoked', applied_at: '2026-03-01', revoked_at: '2026-04-02' });
-    expect(promo.membership_fee_benefits).toEqual([{ action: 'waive', value: null, duration_months: 1 }]);
+    expect(promo.membership_fee_benefits).toEqual([{ action: 'waive', value: null, duration_months: 1, duration_unit: 'months' }]);
   });
 
   it('answers no name when the snapshot holds none, rather than the live one', () => {

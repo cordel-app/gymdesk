@@ -73,6 +73,7 @@ export const AUDIT_INVENTORY: Readonly<Record<string, readonly [AuditClass, stri
   "gym_memberships": ["technical", "login grant; the actor is recorded on the staff / member row that caused it"],
   "member_device_tokens": ["technical", "push registration of an installation, upserted by the app"],
   "member_notifications": ["ledger", "system-written alerts; the member is the owner"],
+  "recurring_booking_skip_notices": ["technical", "dedupe of the recurring-booking skip alerts (#3804), written by the run, pruned once the date passed"],
   "mass_communications": ["ledger", "one bulk staff send (#3562): append-only, created_by only; delivered_at is stamped by the send itself"],
   "member_nutrition_plan_days": ["parent", "member_nutrition_plans"],
   "member_nutrition_plan_goals": ["parent", "member_nutrition_plans"],

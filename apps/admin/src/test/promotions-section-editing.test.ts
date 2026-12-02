@@ -122,15 +122,11 @@ describe('Promotions: editing split by section (#627)', () => {
     expect(pageSrc).toMatch(/renderExpandedSection[\s\S]*?isEditingCard\(promo\.id\)/);
   });
 
-  it('still preserves the Membership Fee Benefit duration cap (#625)', () => {
-    // The benefit is no longer saved alongside the Promotion, so shortening the
-    // Promotion has to re-constrain an already-saved, over-long duration.
-    expect(pageSrc).toContain('async function clampSavedMembershipFeeDuration');
-    expect(pageSrc).toMatch(/async function handleSaveMain[\s\S]*?clampSavedMembershipFeeDuration\(promoId\)/);
-    // The live cap follows whichever section is open: the unsaved form while
-    // editing the main configuration, the saved Promotion otherwise.
-    expect(pageSrc).toContain('function mfMaxDurationMonths');
-    expect(pageSrc).toContain('promotionDurationFromPromo');
+  it('no longer caps the Membership Fee Benefit duration by the Promotion timeline (#3777)', () => {
+    // #3777 reverses #625's cap: the Duration is the benefit's own, in Plan billing periods, so
+    // shortening the Promotion re-constrains nothing.
+    expect(pageSrc).not.toContain('clampSavedMembershipFeeDuration');
+    expect(pageSrc).not.toContain('function mfMaxDurationMonths');
   });
 
   it('introduces no modal for Promotion editing', () => {

@@ -17,6 +17,7 @@ export const JOB_RUN_JOBS = [
   'booking_reminders',
   'assignment_lifecycle',
   'billing_window_maintenance',
+  'alerts_retention_cleanup',
 ] as const;
 export type JobRunJob = (typeof JOB_RUN_JOBS)[number];
 
