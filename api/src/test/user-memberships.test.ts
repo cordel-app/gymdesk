@@ -531,7 +531,8 @@ describe('POST /user-memberships', () => {
     expect(res.body.error).toMatch(/active/i);
   });
 
-  it('returns 400 when the plan is not public', async () => {
+  // #3818 reverses #634 §2 for staff: Staff Only governs the Members App only.
+  it('assigns an Active Staff Only plan (staff may assign it)', async () => {
     const memberId = await createMember(gymId);
     const planId = await createPlan(gymId, '1', { enrollment_status: 'staff_only' });
     const res = await request
@@ -539,8 +540,7 @@ describe('POST /user-memberships', () => {
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
       .send({ member_id: memberId, membership_plan_id: planId, starts_at: '2026-01-01' });
-    expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/public/i);
+    expect(res.status).toBe(201);
   });
 });
 

@@ -171,7 +171,7 @@ productSetDraftRouter.post('/plans', requireModuleWrite('PAYMENTS'), async (req,
     if (req.body?.owner_is_beneficiary !== undefined && typeof req.body.owner_is_beneficiary !== 'boolean') {
       return res.status(400).json({ error: 'owner_is_beneficiary must be a boolean' });
     }
-    const planError = await planAssignabilityError(gymId, planId);
+    const planError = await planAssignabilityError(gymId, planId, 'staff');
     if (planError) return res.status(planError.status).json({ error: planError.error });
     const promotionIds = req.body?.promotion_ids ?? [];
     if (!Array.isArray(promotionIds) || promotionIds.some((id: unknown) => !Number.isInteger(Number(id)) || Number(id) <= 0)) {

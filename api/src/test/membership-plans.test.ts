@@ -1363,7 +1363,7 @@ describe('POST /membership-plans/:id/assign', () => {
   it('returns 403 when called by a non-admin role', async () => {
     const gymRO = await createTestGym('Assign Role Guard Gym');
     await createTestMembership(gymRO, 'front_desk');
-    const planId = await createPlan(gymRO, { name: 'Assign Role Guard Plan', member_limit: '1' });
+    const planId = await createPlan(gymRO, { name: 'Assign Role Guard Plan', lifecycle_status: 'active', member_limit: '1' });
     const memberId = await createMember(gymRO);
     const res = await request
       .post(`/membership-plans/${planId}/assign`)
@@ -1383,7 +1383,7 @@ describe('POST /membership-plans/:id/assign', () => {
   });
 
   it('returns 404 for a soft-deleted plan', async () => {
-    const planId = await createPlan(gymId, { name: 'Assign Soft Deleted Plan', member_limit: '1' });
+    const planId = await createPlan(gymId, { name: 'Assign Soft Deleted Plan', lifecycle_status: 'active', member_limit: '1' });
     await db.query('UPDATE membership_plans SET deleted_at = NOW() WHERE id = ?', [planId]);
     const memberId = await createMember(gymId);
     const res = await request
@@ -1396,7 +1396,7 @@ describe('POST /membership-plans/:id/assign', () => {
 
   it('returns 404 when the plan belongs to another gym (cross-gym tenant isolation)', async () => {
     const gymOther = await createTestGym('Assign Cross Gym Plan Owner');
-    const planInOtherGym = await createPlan(gymOther, { name: 'Cross Gym Assign Plan', member_limit: '1' });
+    const planInOtherGym = await createPlan(gymOther, { name: 'Cross Gym Assign Plan', lifecycle_status: 'active', member_limit: '1' });
     const memberId = await createMember(gymId);
     const res = await request
       // caller has admin access to gymId; the plan itself lives in gymOther.
@@ -1410,7 +1410,7 @@ describe('POST /membership-plans/:id/assign', () => {
   // ── Body validation ──
 
   it('returns 400 when member_ids is missing', async () => {
-    const planId = await createPlan(gymId, { name: 'Assign Missing MemberIds Plan', member_limit: '1' });
+    const planId = await createPlan(gymId, { name: 'Assign Missing MemberIds Plan', lifecycle_status: 'active', member_limit: '1' });
     const memberId = await createMember(gymId);
     const res = await request
       .post(`/membership-plans/${planId}/assign`)
@@ -1422,7 +1422,7 @@ describe('POST /membership-plans/:id/assign', () => {
   });
 
   it('returns 400 when member_ids is an empty array', async () => {
-    const planId = await createPlan(gymId, { name: 'Assign Empty MemberIds Plan', member_limit: '1' });
+    const planId = await createPlan(gymId, { name: 'Assign Empty MemberIds Plan', lifecycle_status: 'active', member_limit: '1' });
     const res = await request
       .post(`/membership-plans/${planId}/assign`)
       .set('Authorization', TEST_AUTH_HEADER)
@@ -1433,7 +1433,7 @@ describe('POST /membership-plans/:id/assign', () => {
   });
 
   it('returns 400 when starts_at is missing', async () => {
-    const planId = await createPlan(gymId, { name: 'Assign Missing StartsAt Plan', member_limit: '1' });
+    const planId = await createPlan(gymId, { name: 'Assign Missing StartsAt Plan', lifecycle_status: 'active', member_limit: '1' });
     const memberId = await createMember(gymId);
     const res = await request
       .post(`/membership-plans/${planId}/assign`)
@@ -1445,7 +1445,7 @@ describe('POST /membership-plans/:id/assign', () => {
   });
 
   it('returns 400 when owner_member_id is not one of member_ids', async () => {
-    const planId = await createPlan(gymId, { name: 'Assign Bad Owner Plan', member_limit: '1' });
+    const planId = await createPlan(gymId, { name: 'Assign Bad Owner Plan', lifecycle_status: 'active', member_limit: '1' });
     const memberId = await createMember(gymId);
     const otherMemberId = await createMember(gymId);
     const res = await request
@@ -1458,7 +1458,7 @@ describe('POST /membership-plans/:id/assign', () => {
   });
 
   it('returns 400 when a member_limit="1" plan is submitted with 2 members', async () => {
-    const planId = await createPlan(gymId, { name: 'Assign Limit1 Overflow Plan', member_limit: '1' });
+    const planId = await createPlan(gymId, { name: 'Assign Limit1 Overflow Plan', lifecycle_status: 'active', member_limit: '1' });
     const m1 = await createMember(gymId);
     const m2 = await createMember(gymId);
     const res = await request
@@ -1471,7 +1471,7 @@ describe('POST /membership-plans/:id/assign', () => {
   });
 
   it('returns 400 when a member_limit="2" plan is submitted with only 1 member', async () => {
-    const planId = await createPlan(gymId, { name: 'Assign Limit2 Underflow Plan', member_limit: '2' });
+    const planId = await createPlan(gymId, { name: 'Assign Limit2 Underflow Plan', lifecycle_status: 'active', member_limit: '2' });
     const m1 = await createMember(gymId);
     const res = await request
       .post(`/membership-plans/${planId}/assign`)
@@ -1483,7 +1483,7 @@ describe('POST /membership-plans/:id/assign', () => {
   });
 
   it('returns 400 when a submitted member_id does not exist', async () => {
-    const planId = await createPlan(gymId, { name: 'Assign Nonexistent Member Plan', member_limit: '1' });
+    const planId = await createPlan(gymId, { name: 'Assign Nonexistent Member Plan', lifecycle_status: 'active', member_limit: '1' });
     const res = await request
       .post(`/membership-plans/${planId}/assign`)
       .set('Authorization', TEST_AUTH_HEADER)
@@ -1494,7 +1494,7 @@ describe('POST /membership-plans/:id/assign', () => {
   });
 
   it('returns 400 when a submitted member_id is soft-deleted', async () => {
-    const planId = await createPlan(gymId, { name: 'Assign Deleted Member Plan', member_limit: '1' });
+    const planId = await createPlan(gymId, { name: 'Assign Deleted Member Plan', lifecycle_status: 'active', member_limit: '1' });
     const memberId = await createMember(gymId);
     await db.query('UPDATE members SET deleted_at = NOW() WHERE id = ?', [memberId]);
     const res = await request
@@ -1507,7 +1507,7 @@ describe('POST /membership-plans/:id/assign', () => {
   });
 
   it('returns 400 when a submitted member_id belongs to another gym', async () => {
-    const planId = await createPlan(gymId, { name: 'Assign Cross Gym Member Plan', member_limit: '1' });
+    const planId = await createPlan(gymId, { name: 'Assign Cross Gym Member Plan', lifecycle_status: 'active', member_limit: '1' });
     const otherGym = await createTestGym('Assign Foreign Member Gym');
     const foreignMemberId = await createMember(otherGym);
     const res = await request
@@ -1522,7 +1522,7 @@ describe('POST /membership-plans/:id/assign', () => {
   // ── Happy path: member_limit = '1' ──
 
   it('assigns a member_limit="1" plan: creates the membership, the covered member, and a billing event', async () => {
-    const planId = await createPlan(gymId, { name: 'Assign Single Happy Plan', member_limit: '1' });
+    const planId = await createPlan(gymId, { name: 'Assign Single Happy Plan', lifecycle_status: 'active', member_limit: '1' });
     const memberId = await createMember(gymId);
 
     const res = await request
@@ -1575,7 +1575,7 @@ describe('POST /membership-plans/:id/assign', () => {
   // ── Happy path: member_limit = '2' ──
 
   it('assigns a member_limit="2" plan with two members and an explicit owner', async () => {
-    const planId = await createPlan(gymId, { name: 'Assign Couple Happy Plan', member_limit: '2' });
+    const planId = await createPlan(gymId, { name: 'Assign Couple Happy Plan', lifecycle_status: 'active', member_limit: '2' });
     const owner = await createMember(gymId);
     const partner = await createMember(gymId);
     await createTestFamily(gymId, owner, [partner]);
@@ -1618,8 +1618,8 @@ describe('POST /membership-plans/:id/assign', () => {
   // route grew for it is covered in one-active-membership-plan.test.ts.
 
   it('drafts a second membership beside a live one and 409s on the commit, cancelling nothing', async () => {
-    const existingPlanId = await createPlan(gymId, { name: 'Assign Existing Active Plan', member_limit: '1' });
-    const newPlanId = await createPlan(gymId, { name: 'Assign Parallel Target Plan', member_limit: '1' });
+    const existingPlanId = await createPlan(gymId, { name: 'Assign Existing Active Plan', lifecycle_status: 'active', member_limit: '1' });
+    const newPlanId = await createPlan(gymId, { name: 'Assign Parallel Target Plan', lifecycle_status: 'active', member_limit: '1' });
     const memberId = await createMember(gymId);
     await createActiveUserMembership(gymId, memberId, existingPlanId);
 
@@ -1650,7 +1650,7 @@ describe('POST /membership-plans/:id/assign', () => {
   });
 
   it('409s on the commit when the member already has an active membership on the same plan', async () => {
-    const planId = await createPlan(gymId, { name: 'Assign Duplicate Target Plan', member_limit: '1' });
+    const planId = await createPlan(gymId, { name: 'Assign Duplicate Target Plan', lifecycle_status: 'active', member_limit: '1' });
     const memberId = await createMember(gymId);
     await createActiveUserMembership(gymId, memberId, planId);
 
@@ -1909,7 +1909,7 @@ describe('Membership Plan Pricing (#547)', () => {
   });
 
   it('reprices a running assignment as a new version, which is what the card then reads (#1325 PR 3e-2)', async () => {
-    const planId = await createPlan(gymId, { name: 'Pricing Apply Version Plan' });
+    const planId = await createPlan(gymId, { name: 'Pricing Apply Version Plan', lifecycle_status: 'active' });
     await savePricing(planId, { price: 60, tax_rate_id: taxRate21 });
     const memberId = await createMember(gymId);
     const created = await request
