@@ -37,6 +37,7 @@ import { PLAN_LINE_TABLE, primaryPlanSnapshotId } from './plan-snapshot-lines';
 import { loadPlanSnapshotInheritance, loadPlanSnapshotScheduleKeys, loadProductSetSimulationAssignments } from './plan-snapshot-assignments';
 import { productSetHistoryIds } from './product-set-history';
 import { insertRecurringLine, ownRecurringLine, updateRecurringLine } from './recurring-line-writer';
+import { advanceBillingDate } from '../domain/billingDate';
 import { linkCancellingPlans } from './entitlement-plan-links';
 import { membershipFeeUnitsSql, toMembershipFeeScope } from '../domain/membershipFeeScope';
 import { feeMemberDiscountsSql, parseFeeMemberDiscounts } from '../domain/feeMemberDiscounts';
@@ -767,12 +768,32 @@ export function firstCycleEvents<T extends { date: string; scheduleKey: string |
   const late: T[] = [];
   for (const e of planned) {
     const key = e.scheduleKey ?? '~';
-    if (e.date <= startsAt || e.date > today || covered.has(key)) continue;
+    if (e.date <= startsAt || e.date > today) continue;
+    // #3762: a back-dated version owes every period that elapsed before today, on every schedule,
+    // as it would have accrued had it been active since its start date. A period starting today is
+    // the next regular obligation (`materialiseScheduledEvents()` generates it from today).
+    if (e.date < today) { covered.add(key); late.push(e); continue; }
+    if (covered.has(key)) continue;
     covered.add(key);
     late.push(e);
   }
   return [...onStart, ...late];
 }
+
+/**
+ * #3762 — how far `planScheduledEvents()` must project for a version's first payment: a start date
+ * in the past runs every stream through one year past today, so each period elapsed since the start
+ * (and the date that ends the last of them) is projected; a start today or later keeps one cycle.
+ */
+export function firstCycleProjection(startsAt: string, today: string): {
+  cycles: number; opts: { horizonUntil?: string };
+} {
+  if (startsAt >= today) return { cycles: 1, opts: {} };
+  return { cycles: BACKDATED_CYCLES, opts: { horizonUntil: advanceBillingDate(today, 1, 'year') } };
+}
+
+/** Enough cycles for every period elapsed since a back-dated start (and the next one) to be kept. */
+const BACKDATED_CYCLES = 400;
 
 /**
  * #3441 — the first cycle of each plan a replacing version adds, from that plan's own start date:
@@ -790,7 +811,9 @@ export async function addedPlansFirstCycle(gymId: string, productSetId: number, 
   assignments.forEach((a, i) => { if (!inherited[i]) startsByPlan.set(a.userMembershipId, a.startsAt); });
   const out: Array<Awaited<ReturnType<typeof planScheduledEvents>>[number]> = [];
   for (const start of [...new Set(startsByPlan.values())].sort()) {
-    const planned = await planScheduledEvents(gymId, productSetId, start, 1, exec, { newPlansOnly: true });
+    const projection = firstCycleProjection(start, today);
+    const planned = await planScheduledEvents(gymId, productSetId, start, projection.cycles, exec,
+      { newPlansOnly: true, ...projection.opts });
     for (const e of firstCycleEvents(planned, start, today < start ? start : today)) {
       const lines = e.lines.filter((l) => lineSource(l) === 'plan' && startsByPlan.get(l.user_membership_id) === start);
       if (lines.length > 0) out.push({ ...e, lines });
