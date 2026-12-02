@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <application
         android:allowBackup="true"
@@ -93,4 +94,13 @@
       the banner and nothing else.
     -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!--
+      #1077 — the app shows no ads and reads no advertising ID, but a Google
+      Play services dependency of Firebase Messaging merges this permission
+      into the manifest, and Play then requires the Advertising ID declaration
+      to say the app uses it. Removed here so the merged manifest says what
+      the app does. Do not remove this element.
+    -->
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
 </manifest>
