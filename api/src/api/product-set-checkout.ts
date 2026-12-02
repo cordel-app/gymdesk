@@ -11,7 +11,7 @@ import { toMinorUnits } from '../payments/money';
 import { BlockingEvent, blockingEvents, LockEvent } from '../domain/billingEventEditLock';
 import { normaliseProviderStatus } from '../domain/providerPaymentStatus';
 import { BillingEventLineRow, lineFromSimulation, lineSource, linesTotal } from '../domain/billingEventLines';
-import { addedPlansFirstCycle, firstCycleEvents, planScheduledEvents } from './product-set-configuration';
+import { addedPlansFirstCycle, firstCycleEvents, firstCycleProjection, planScheduledEvents } from './product-set-configuration';
 
 // #3441: moved beside `planScheduledEvents()`, which activation also asks; kept exported here.
 export { firstCycleEvents };
@@ -147,8 +147,13 @@ export async function initialCharge(
   // #2125 stage 14: a version that adds a plan beside the running ones carries them as inherited
   // native snapshots; what it owes now is the added plan alone, never the plans already paid.
   const addsAPlan = opts.previousProductSetId == null && await carriesInheritedNativePlans(gymId, productSetId, exec);
-  const planned = await planScheduledEvents(gymId, productSetId, startsAt, 1, exec, { newPlansOnly: addsAPlan });
   const today = todayUtc();
+  // #3762: a first version whose start date is in the past projects every period elapsed since
+  // then (not one cycle). A replacing version keeps one cycle: what it adds is decided below.
+  const projection = opts.previousProductSetId == null
+    ? firstCycleProjection(startsAt, today) : firstCycleProjection(today, today);
+  const planned = await planScheduledEvents(gymId, productSetId, startsAt, projection.cycles, exec,
+    { newPlansOnly: addsAPlan, ...projection.opts });
   let first = firstCycleEvents(planned, startsAt, today);
   // #3167: a recurring Product added to a first version whose plan starts later starts today, on
   // its own; its first stretch (prorated, or a whole year) is due now, beside the plan's first cycle.
@@ -243,7 +248,7 @@ export async function initialCharge(
     simulationLines: applyWaiversToSimulationLines(
       [...first.flatMap((e) => e.lines), ...purchases.map((p) => p.simulation)], lines, split.index),
     scheduleKey: planEvent && opts.previousProductSetId == null ? PLAN_SCHEDULE_KEY : null,
-    periodEnd: planEvent && opts.previousProductSetId == null ? proratedPeriodEnd(planEvent) : null,
+    periodEnd: planEvent && opts.previousProductSetId == null ? initialPeriodEnd(planEvent, first, planned) : null,
     cartPurchases: cart.map((p) => ({ id: p.id, amount: p.amount, product_name: p.product_name })),
     ...(earliestDate(first) != null && earliestDate(first) !== startsAt ? { billingDate: earliestDate(first)! } : {}),
     coveredDates: [...new Set(first.map((e) => e.date))].sort(),
@@ -252,6 +257,24 @@ export async function initialCharge(
       return period ? [{ index: split.index[index], ...period }] : [];
     }),
   };
+}
+
+/**
+ * #3762 — the last day the initial payment pays for on the plan's schedule: a back-dated plan's
+ * payment covers every period elapsed since its start, so it runs to the day before the plan
+ * schedule's next date after the last of them (`proratedPeriodEnd()` when it covers only the first).
+ */
+export function initialPeriodEnd(
+  planEvent: { date: string; scheduleKey: string | null; periodEnd: string | null; lines: SimulationLine[] },
+  covered: Array<{ date: string; scheduleKey: string | null; periodEnd: string | null }>,
+  planned: Array<{ date: string; scheduleKey: string | null }>,
+): string | null {
+  const onPlan = covered.filter((e) => e.scheduleKey === planEvent.scheduleKey && e.date > planEvent.date);
+  if (onPlan.length === 0) return proratedPeriodEnd(planEvent);
+  const last = onPlan.map((e) => e.date).sort().pop()!;
+  const next = planned.filter((e) => e.scheduleKey === planEvent.scheduleKey && e.date > last).map((e) => e.date).sort()[0];
+  if (next != null) return advanceBillingDate(next, -1, 'day');
+  return covered.find((e) => e.scheduleKey === planEvent.scheduleKey && e.date === last)?.periodEnd ?? null;
 }
 
 /**
