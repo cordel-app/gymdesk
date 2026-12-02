@@ -44,6 +44,7 @@ const read = (...parts: string[]) => stripComments(readFileSync(join(...parts), 
 const rowSrc = read(MEMBERS_DIR, 'MemberExpandedRow.tsx');
 const pageSrc = read(MEMBERS_DIR, 'page.tsx');
 const tabsSrc = read(SRC, 'components', 'Tabs.tsx');
+const memberTabsSrc = read(MEMBERS_DIR, 'memberTabs.ts');
 
 function messages(code: string): Record<string, any> {
   return JSON.parse(readFileSync(join(LOCALES_DIR, `${code}.json`), 'utf-8'));
@@ -107,7 +108,7 @@ describe('Member card tabs: the declaration (#961)', () => {
     expect(sectionsForTab('payments')).toEqual(['section_payments']);
     // #3273: Purchases sits immediately after Payments, behind the same read access.
     expect(sectionsForTab('purchases')).toEqual(['section_purchases']);
-    expect(pageSrc).toContain("(tb.id !== 'payments' && tb.id !== 'purchases') || canReadPayments");
+    expect(memberTabsSrc).toContain("(tab.id === 'payments' || tab.id === 'purchases') && !opts.canReadPayments");
   });
 
   it('gives every section exactly one tab', () => {
@@ -186,7 +187,7 @@ describe('Member card tabs: only the selected tab renders (#961)', () => {
 describe('Member card tabs: the shared strip (#961)', () => {
   it('is the app\'s one tab component, rendered from MEMBER_TABS', () => {
     expect(pageSrc).toContain('<Tabs');
-    expect(pageSrc).toContain('tabs={MEMBER_TABS.filter(');
+    expect(pageSrc).toContain('tabs={visibleTabs}');
     expect(pageSrc).toContain("from '@/components/Tabs'");
     // Promoted out of the Nutrition Library's own strip rather than copied:
     // one tab look and one keyboard implementation in the app.
