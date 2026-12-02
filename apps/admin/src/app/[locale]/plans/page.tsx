@@ -14,7 +14,9 @@ import { formatGymDate, formatGymDateOnly, type GymFormatSettings } from '@/lib/
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { StatusBadge } from '@/components/StatusBadge';
-import { StatusFilter } from '@/components/StatusFilter';
+import { FilterBar, FilterField, filterButtonStyle, filterControlStyle } from '@/components/FilterBar';
+import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
+import { appendListSortParams, nextSort, type ListSort } from '@/lib/listSort';
 import { ContextMenu, ContextMenuItem } from '@/components/ContextMenu';
 import { btnStyle, btnSmall, cardSurfaceStyle, readOnlyStyle } from '@/components/ui';
 import { SectionEditButton } from '@/components/SectionEditButton';
@@ -44,6 +46,12 @@ import {
   saveBenefitSection,
 } from '@/components/ProductBenefits';
 import {
+  DEFAULT_PLAN_SORT,
+  PLAN_SORT_KEYS,
+  isOnlinePlan,
+  planLocationPayload,
+  planLocationSummary,
+  type PlanSortKey,
   DEFAULT_PLAN_BILLING_FREQUENCY,
   EMPTY_PLAN_GENERAL_FORM,
   ENROLLMENT_STATUSES,
@@ -98,7 +106,7 @@ interface BillingPolicy {
   auto_renew: boolean | number;
 }
 
-interface Center { id: number; name: string; }
+interface Center { id: number; name: string; status?: string; }
 // #547: `status` is the price's place in the plan's history — 'active' is the
 // price in force, 'applied' the price in force that has already been pushed onto
 // the plan's Assigned Plans, 'inactive' a superseded price kept for history.
@@ -245,6 +253,8 @@ type InlineNew = {
   enrollment_status: Plan['enrollment_status'];
   member_limit: Plan['member_limit'];
   tax_rate_id: string;
+  /** #3744: '' (not chosen), 'online' or a Center id. */
+  location: string;
   saving: boolean;
   error: string | null;
 };
@@ -252,7 +262,7 @@ type InlineNew = {
 function emptyInlineNew(): InlineNew {
   return {
     name: '', description: '', lifecycle_status: 'draft', enrollment_status: 'staff_only', member_limit: '1',
-    tax_rate_id: '', saving: false, error: null,
+    tax_rate_id: '', location: '', saving: false, error: null,
   };
 }
 
@@ -297,6 +307,8 @@ interface ListColumn extends ListGridColumn {
 const LIST_COLUMNS: ListColumn[] = [
   { key: 'name', labelKey: 'col_name', width: 140, grow: 2, mobile: 'name' },
   { key: 'description', labelKey: 'col_description', width: 160, grow: 3, mobile: 'secondary' },
+  // #3744: the plan's location (a physical Center, several, all, or Online).
+  { key: 'center', labelKey: 'col_center', width: 120, grow: 2, mobile: 'secondary' },
   { key: 'created_by', labelKey: 'col_created_by', width: 120, grow: 2, mobile: 'secondary' },
   { key: 'created_at', labelKey: 'col_created_at', width: 100, mobile: 'secondary' },
   { key: 'status', labelKey: 'col_status', width: 90, mobile: 'keep' },
@@ -362,6 +374,11 @@ export default function PlansPage() {
   // Status filter (aligned with the Promotions list header — the list endpoint
   // already supports ?lifecycle_status=, so this is presentation-only wiring)
   const [statusFilter, setStatusFilter] = useState('');
+  // #3744: the Center filter ('' = all, 'online', or a Center id) and the
+  // clicked header's sort, both applied by the API.
+  const [locationFilter, setLocationFilter] = useState('');
+  const [sort, setSort] = useState<ListSort<PlanSortKey>>(DEFAULT_PLAN_SORT);
+  const toggleSort = (key: PlanSortKey) => setSort((current) => nextSort(current, key));
   // #1369: Cards (default) or the expandable List; both read the same `plans`.
   const [viewMode, setViewMode] = usePlanViewMode();
 
@@ -451,6 +468,8 @@ export default function PlansPage() {
     if (!gymLoading && activeGymId) {
       apiFetch<Product[]>('/products?availability=available').then(setProducts).catch(() => {});
       apiFetch<TaxRate[]>('/taxes').then(setTaxRates).catch(() => setTaxRates([]));
+      // #3744: the Center filter and the create form's location list them.
+      apiFetch<Center[]>('/centers').then(setAllCenters).catch(() => setAllCenters([]));
     }
   }, [gymLoading, activeGymId]);
 
@@ -479,6 +498,8 @@ export default function PlansPage() {
     try {
       const params = new URLSearchParams();
       if (statusFilter) params.set('lifecycle_status', statusFilter);
+      if (locationFilter) params.set('location', locationFilter);
+      appendListSortParams(params, sort);
       const qs = params.toString();
       const data = await apiFetch<Plan[]>(`/membership-plans${qs ? `?${qs}` : ''}`);
       setPlans(data);
@@ -490,7 +511,7 @@ export default function PlansPage() {
     }
   }
 
-  useEffect(() => { if (!gymLoading) load(); }, [activeGymId, gymLoading, statusFilter]);
+  useEffect(() => { if (!gymLoading) load(); }, [activeGymId, gymLoading, statusFilter, locationFilter, sort]);
 
   // ─── Accordion toggle ───────────────────────────────────────────────────────
 
@@ -582,6 +603,8 @@ export default function PlansPage() {
   async function saveInlineNew() {
     if (!inlineNew) return;
     if (!inlineNew.name.trim()) { setInlineNew({ ...inlineNew, error: t('plans.error_required') }); return; }
+    const location = planLocationPayload(inlineNew.location);
+    if (location === null) { setInlineNew({ ...inlineNew, error: t('plans.error_location_required') }); return; }
     setInlineNew({ ...inlineNew, saving: true, error: null });
     try {
       const created = await apiFetch<Plan>('/membership-plans', {
@@ -595,6 +618,7 @@ export default function PlansPage() {
           tax_rate_id: taxRateValue(inlineNew.tax_rate_id) !== '' ? parseInt(taxRateValue(inlineNew.tax_rate_id), 10) : null,
           // #547: a plan's price is always the final VAT-inclusive customer price.
           tax_behavior: 'inclusive',
+          location,
         }),
       });
       await apiFetch(`/membership-plans/${created.id}/billing-policy`, {
@@ -989,6 +1013,22 @@ export default function PlansPage() {
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
             <div>
+              <label style={inlineLabelStyle} htmlFor="new_plan_location">{t('plans.label_location')} *</label>
+              <select
+                id="new_plan_location"
+                value={inlineNew.location}
+                onChange={(e) => setInlineNew({ ...inlineNew, location: e.target.value })}
+                style={inlineSelectStyle}
+              >
+                <option value="">{t('plans.location_placeholder')}</option>
+                {allCenters.filter((c) => !c.status || c.status === 'active').map((c) => (
+                  <option key={c.id} value={String(c.id)}>{c.name}</option>
+                ))}
+                <option value="online">{t('plans.center_mode_online')}</option>
+              </select>
+              <p style={{ ...fieldDescStyle, margin: '4px 0 0' }}>{t('plans.location_help')}</p>
+            </div>
+            <div>
               <label style={inlineLabelStyle}>{t('plans.label_tax_rate')}</label>
               <select
                 value={taxRateValue(inlineNew.tax_rate_id)}
@@ -1031,6 +1071,15 @@ export default function PlansPage() {
     }, 50);
   }
 
+  /** #3744: the Center column's words for a plan's location. */
+  function locationText(plan: Plan): string {
+    const summary = planLocationSummary(plan);
+    if (summary.kind === 'online') return t('plans.center_mode_online');
+    if (summary.kind === 'all_centers') return t('plans.center_mode_all_centers');
+    if (summary.kind === 'member_default_center') return t('plans.center_mode_member_default_center');
+    return [...summary.names, ...(summary.online ? [t('plans.center_online')] : [])].join(', ');
+  }
+
   function planMenuItems(plan: Plan): ContextMenuItem[] {
     return [
         { kind: 'details' as const, label: t('plans.details'), onClick: () => setDetailFor(plan) },
@@ -1051,23 +1100,39 @@ export default function PlansPage() {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20, gap: 12, flexWrap: 'wrap' }}>
         <h1 style={{ margin: 0 }}>{t('plans.title')}</h1>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <StatusFilter
-            value={statusFilter}
-            onChange={setStatusFilter}
-            options={LIFECYCLE_STATUSES.map((s) => ({ value: s, label: t(`status.${s}`) }))}
-            allLabel={t('status.all')}
-          />
           <PlanViewToggle value={viewMode} onChange={setViewMode} />
           <button onClick={openInlineNew} title={readOnlyTitle} style={readOnlyStyle(btnStyle(), !canWrite)} disabled={!canWrite || inlineNew !== null}>{t('plans.add')}</button>
         </div>
       </div>
+
+      {/* #3744: the Assigned Plans filter bar (#724) — labelled fields, a Clear. */}
+      <FilterBar>
+        <FilterField label={t('plans.filter_status')}>
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={filterControlStyle} aria-label={t('plans.filter_status')}>
+            <option value="">{t('status.all')}</option>
+            {LIFECYCLE_STATUSES.map((s) => <option key={s} value={s}>{t(`status.${s}`)}</option>)}
+          </select>
+        </FilterField>
+        <FilterField label={t('plans.filter_center')}>
+          <select value={locationFilter} onChange={(e) => setLocationFilter(e.target.value)} style={filterControlStyle} aria-label={t('plans.filter_center')}>
+            <option value="">{t('plans.filter_all_centers')}</option>
+            {allCenters.map((c) => <option key={c.id} value={String(c.id)}>{c.name}</option>)}
+            <option value="online">{t('plans.center_mode_online')}</option>
+          </select>
+        </FilterField>
+        {(statusFilter || locationFilter) && (
+          <button onClick={() => { setStatusFilter(''); setLocationFilter(''); }} style={filterButtonStyle}>
+            {t('plans.filter_clear')}
+          </button>
+        )}
+      </FilterBar>
 
       {loading ? (
         <p style={{ color: '#888' }}>{t('plans.loading')}</p>
       ) : plans.length === 0 && !inlineNew ? (
         <>
           {renderInlineNewRow()}
-          <p style={{ color: '#888' }}>{t('plans.empty')}</p>
+          <p style={{ color: '#888' }}>{statusFilter || locationFilter ? t('plans.no_matches') : t('plans.empty')}</p>
         </>
       ) : (
         /* The header band and the cards share LIST_GRID_COLUMNS and scroll
@@ -1077,11 +1142,16 @@ export default function PlansPage() {
         <div className={LIST_MIN_WIDTH_CLASS} style={{ minWidth: LIST_MIN_WIDTH }}>
         {/* Column headers (List view only — the card grid has none) */}
         {viewMode === 'list' && <div className={LIST_GRID_ROW_CLASS} style={colHeaderStyle}>
-          {LIST_COLUMNS.map((col) => (
-            <div key={col.key} className={CELL_CLASS[col.key]}>
-              {col.labelKey ? t(`plans.${col.labelKey}`) : null}
-            </div>
-          ))}
+          {LIST_COLUMNS.map((col) => {
+            const sortKey = (PLAN_SORT_KEYS as readonly string[]).includes(col.key) ? col.key as PlanSortKey : null;
+            return (
+              <div key={col.key} className={CELL_CLASS[col.key]} role="columnheader" aria-sort={headerAriaSort(sort, sortKey)}>
+                {col.labelKey
+                  ? <SortableHeaderLabel label={t(`plans.${col.labelKey}`)} sortKey={sortKey} sort={sort} onSort={toggleSort} />
+                  : null}
+              </div>
+            );
+          })}
         </div>}
 
         {/* Inline create */}
@@ -1156,6 +1226,9 @@ export default function PlansPage() {
                   </div>
                   <div className={CELL_CLASS.description} style={{ fontSize: 13.5, color: '#888', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {descText}
+                  </div>
+                  <div className={CELL_CLASS.center} style={{ fontSize: 13, color: '#888', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={locationText(plan)}>
+                    {locationText(plan)}
                   </div>
                   <div className={CELL_CLASS.created_by} style={{ fontSize: 13, color: '#888', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {plan.created_by ?? '—'}
@@ -1619,7 +1692,7 @@ export default function PlansPage() {
                     {/* CENTERS (§9) */}
                     <SectionHeader
                       title={t('plans.section_centers')}
-                      action={isEditing && centersForPlanId !== plan.id ? (
+                      action={!isOnlinePlan(plan) && isEditing && centersForPlanId !== plan.id ? (
                         <SectionEditButton
                           label={t('plans.edit')}
                           onClick={() => openCenters(plan)}
@@ -1630,7 +1703,8 @@ export default function PlansPage() {
                     />
                     {isEditing && centersForPlanId === plan.id ? (
                       <div style={{ margin: '6px 0 10px' }}>
-                        {(['all_centers', 'member_default_center', 'specific_centers', 'online'] as const).map((m) => (
+                        {/* #3744: a physical plan moves between physical configurations, never to Online. */}
+                        {(['all_centers', 'member_default_center', 'specific_centers'] as const).map((m) => (
                           <Fragment key={m}>
                           <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '4px 0' }}>
                             <input
@@ -1672,7 +1746,12 @@ export default function PlansPage() {
                           saveLabel: t('plans.save'),
                         })}
                       </div>
-                    ) : plan.center_access_mode === 'all_centers' || plan.center_access_mode === 'member_default_center' || plan.center_access_mode === 'online' ? (
+                    ) : plan.center_access_mode === 'online' ? (
+                      <>
+                        <DetailRow label="" value={t('plans.center_mode_online')} />
+                        {isEditing && <p style={{ ...fieldDescStyle, margin: '4px 0 0' }}>{t('plans.location_online_locked')}</p>}
+                      </>
+                    ) : plan.center_access_mode === 'all_centers' || plan.center_access_mode === 'member_default_center' ? (
                       <DetailRow label="" value={t(`plans.center_mode_${plan.center_access_mode}`)} />
                     ) : (plan.centers ?? []).length === 0 && Number(plan.online_access) !== 1 ? (
                       <DetailRow label="" value={t('plans.all_centers')} />
@@ -2004,10 +2083,11 @@ const rowStyle: React.CSSProperties = {
   cursor: 'pointer', userSelect: 'none',
 };
 
+/** #3744: the Billing Events / Assigned Plans header band (#3697), on this list's grid. */
 const colHeaderStyle: React.CSSProperties = {
+  ...sortableHeaderBandStyle,
   display: 'grid', gridTemplateColumns: LIST_GRID_COLUMNS,
-  alignItems: 'center', padding: `6px ${ROW_PADDING_X}px`, marginBottom: 4, gap: LIST_COLUMN_GAP,
-  fontSize: 11, fontWeight: 600, color: '#999', textTransform: 'uppercase', letterSpacing: '0.04em',
+  alignItems: 'center', padding: `6px ${ROW_PADDING_X}px`, gap: LIST_COLUMN_GAP,
 };
 
 const detailRowStyle: React.CSSProperties = {
