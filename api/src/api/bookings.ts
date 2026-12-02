@@ -1,3 +1,4 @@
+import { effectiveEventCapacitySql } from '../domain/eventCapacity';
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import { db, Tx } from '../infra/db';
@@ -43,7 +44,7 @@ const SELECT = `
          ce.starts_at AS session_starts_at, ce.ends_at AS session_ends_at,
          ce.status AS session_status,
          at.name AS class_type_name,
-         COALESCE(ce.capacity, at.max_capacity) AS effective_capacity,
+         ${effectiveEventCapacitySql()} AS effective_capacity,
          -- #1382: what the refund action is offered from. A ledger row exists
          -- only when this booking spent a Professional Service session
          -- (#1189 stage 3); returned_at says it was already given back.
@@ -143,7 +144,7 @@ export async function bookMemberOnSession(
   const run = async (tx: Tx) => {
     const { rows: session } = await tx.query(
       `SELECT ce.id, ce.activity_type_id, ce.status, ce.center_id,
-              COALESCE(ce.capacity, at.max_capacity) AS effective_capacity,
+              ${effectiveEventCapacitySql()} AS effective_capacity,
               COALESCE(ce.waitlist_mode, at.waitlist_mode) AS effective_waitlist_mode
        FROM calendar_events ce
        JOIN activity_types at ON at.id = ce.activity_type_id
@@ -347,7 +348,7 @@ export async function cancelBooking(
       [b.calendar_event_id],
     );
     const { rows: capRows } = await tx.query(
-      `SELECT COALESCE(ce.capacity, at.max_capacity) AS effective_capacity
+      `SELECT ${effectiveEventCapacitySql()} AS effective_capacity
          FROM calendar_events ce JOIN activity_types at ON at.id = ce.activity_type_id WHERE ce.id = ?`,
       [b.calendar_event_id],
     );

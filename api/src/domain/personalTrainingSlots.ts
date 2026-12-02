@@ -84,7 +84,7 @@ export interface SlotOccurrenceRow {
   /** `calendar_events.center_id` — null in a single-center gym. */
   center_id: number | null;
   center_name: string | null;
-  /** `COALESCE(ce.capacity, at.max_capacity)`. */
+  /** `effectiveEventCapacitySql()` (#3735): the lowest of the Activity, Space and service limits. */
   effective_capacity: number | string | null;
   booked_count: number | string;
   /** 1 when this Member already has a 'booked' or 'waitlisted' row on the occurrence. */

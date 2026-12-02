@@ -11,6 +11,7 @@
  * Mounted with auth + tenantContext only (any staff role may open Home); the
  * response simply omits what the caller may not read.
  */
+import { effectiveEventCapacitySql } from '../domain/eventCapacity';
 import { RUNNING_ASSIGNMENT_STATUSES_SQL } from '../domain/assignmentStatus';
 import { themeHomeImageUrl } from '../domain/themeHomeImage';
 import { effectiveImageUrlSql } from '../domain/effectiveExerciseImage';
@@ -475,7 +476,7 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
       const { rows: classes } = await db.query<any>(
         `SELECT ce.id, ce.starts_at, ce.ends_at, ce.status, at.name AS name,
                 gmt.name AS trainer_name, sp.name AS space_name, ps.name AS service_name, ce.professional_service_id AS service_id, cn.name AS center_name,
-                COALESCE(ce.capacity, at.max_capacity) AS capacity,
+                ${effectiveEventCapacitySql()} AS capacity,
                 (SELECT COUNT(*) FROM calendar_event_bookings b WHERE b.calendar_event_id = ce.id AND b.status = 'booked') AS booked_count,
                 (SELECT COUNT(*) FROM calendar_event_bookings b WHERE b.calendar_event_id = ce.id AND b.status = 'waitlisted') AS waitlist_count
            FROM calendar_events ce

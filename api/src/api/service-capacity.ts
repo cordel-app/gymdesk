@@ -8,6 +8,7 @@
  * occurrence's own rows when `eligible_services_override` is set, else its
  * Activity Type's.
  */
+import { effectiveEventCapacitySql } from '../domain/eventCapacity';
 import type { Tx } from '../infra/db';
 import { serviceCapacityView, effectiveServiceCapacity, type ServiceCapacityView } from '../domain/serviceCapacity';
 
@@ -24,7 +25,7 @@ export async function loadServiceCapacityViews(
 
   const { rows: events } = await q.query(
     `SELECT ce.id, ce.eligible_services_override AS own_list,
-            COALESCE(ce.capacity, at.max_capacity) AS event_capacity
+            ${effectiveEventCapacitySql()} AS event_capacity
        FROM calendar_events ce
        JOIN activity_types at ON at.id = ce.activity_type_id
       WHERE ce.gym_id = ? AND ce.id IN (${ph})`,

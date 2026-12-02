@@ -1,3 +1,4 @@
+import { effectiveEventCapacitySql } from '../domain/eventCapacity';
 import { Router } from 'express';
 import { DateTime } from 'luxon';
 import { db, Tx } from '../infra/db';
@@ -104,7 +105,7 @@ async function loadCandidateOccurrences(
             ps.name                      AS professional_service_name,
             ce.center_id,
             c.name                       AS center_name,
-            COALESCE(ce.capacity, at.max_capacity) AS effective_capacity,
+            ${effectiveEventCapacitySql()} AS effective_capacity,
             (SELECT COUNT(*) FROM calendar_event_bookings ceb
               WHERE ceb.calendar_event_id = ce.id AND ceb.status = 'booked') AS booked_count,
             EXISTS (SELECT 1 FROM calendar_event_bookings ceb2
