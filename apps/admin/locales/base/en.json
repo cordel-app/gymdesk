@@ -75,7 +75,8 @@
     "jobs": "Jobs",
     "tax_compliance": "Tax & Compliance",
     "transfer": "Export / Import",
-    "base_meals": "Base Meals"
+    "base_meals": "Base Meals",
+    "gym_settings": "Gym Settings"
   },
   "dashboard": {
     "title": "Dashboard",
@@ -7107,5 +7108,22 @@
     "conflict_message": "A Mandatory Staff Only Product cannot be included in a Public Promotion, because members cannot enroll in that Product. Nothing was saved: make the Product Public, mark it Optional in the Promotion, or make the Promotion Staff Only.",
     "conflict_item": "{product} — {promotion}",
     "back": "Back"
+  },
+  "gym_settings": {
+    "title": "Gym Settings",
+    "welcome_section": "Default Welcome Message",
+    "welcome_hint": "Home → Welcome Member opens with this icon, title and body; staff can still edit the message before sending it.",
+    "welcome_title": "Title",
+    "welcome_body": "Body",
+    "no_icon": "No icon",
+    "not_configured": "Not configured",
+    "edit": "Edit",
+    "save": "Save",
+    "saving": "Saving…",
+    "cancel": "Cancel",
+    "translations_open": "{field} translations",
+    "translations_title": "{field} — translations",
+    "translations_save": "Apply",
+    "translations_close": "Close"
   }
 }
