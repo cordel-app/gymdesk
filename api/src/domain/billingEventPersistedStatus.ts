@@ -89,7 +89,7 @@ export function persistedBillingEventStatus(i: PersistedStatusInput): PersistedB
 /**
  * The same rule as one SQL expression over the `billing_events` row aliased
  * `alias`. Reads `payment_requests` and `product_sets` only, so it may be the
- * right-hand side of an `UPDATE billing_events` (MySQL error 1093 forbids a
+ * right-hand side of an update of the events table (MySQL error 1093 forbids a
  * subquery on the table being updated).
  */
 export function persistedBillingEventStatusSql(alias = 'be'): string {
