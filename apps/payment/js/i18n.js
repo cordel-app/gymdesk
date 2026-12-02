@@ -24,6 +24,8 @@ var PAY_MESSAGES = {
     gym_fallback: 'el gimnasio',
     consent_card_update:
       'No se realizará ningún cargo ahora. Al guardar esta tarjeta autorizas a {gym} a cargar en ella tu cuota de membresía {interval} hasta que canceles tu membresía.',
+    consent_card_update_no_plan:
+      'No se realizará ningún cargo ahora. Al guardar esta tarjeta autorizas a {gym} a cargar en ella los pagos que contrates con el gimnasio, hasta que la elimines.',
     consent_purchase:
       'Al completar este pago autorizas a {gym} a cargar {amount} en esta tarjeta{item}. Es un pago único.',
     consent_purchase_item: ' por {item}',
@@ -54,7 +56,9 @@ var PAY_MESSAGES = {
     payment_failed: 'The payment could not be completed.',
     gym_fallback: 'the gym',
     consent_card_update:
-      'Nothing will be charged now. By saving this card you authorise {gym} to charge your membership fee to it {interval} until you cancel your membership.',
+      'Nothing will be charged now. By saving this card you authorise {gym} to charge your membership fee to this card {interval} until you cancel your membership.',
+    consent_card_update_no_plan:
+      'Nothing will be charged now. By saving this card you authorise {gym} to charge it for the payments you agree with the gym, until you remove it.',
     consent_purchase:
       'By completing this payment you authorise {gym} to charge {amount} to this card{item}. This is a one-off payment.',
     consent_purchase_item: ' for {item}',
@@ -86,6 +90,8 @@ var PAY_MESSAGES = {
     gym_fallback: 'el gimnàs',
     consent_card_update:
       "Ara no es farà cap càrrec. En desar aquesta targeta autoritzes {gym} a carregar-hi la teva quota de membresia {interval} fins que cancel·lis la teva membresia.",
+    consent_card_update_no_plan:
+      "Ara no es farà cap càrrec. En desar aquesta targeta autoritzes {gym} a carregar-hi els pagaments que contractis amb el gimnàs, fins que l'eliminis.",
     consent_purchase:
       'En completar aquest pagament autoritzes {gym} a carregar {amount} en aquesta targeta{item}. És un pagament únic.',
     consent_purchase_item: ' per {item}',
