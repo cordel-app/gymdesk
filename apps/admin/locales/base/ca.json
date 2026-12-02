@@ -1185,6 +1185,8 @@
     "pt_rule_searching": "S'estan cercant franges disponibles…",
     "pt_rule_title": "Franges setmanals de {service} · propers {months, plural, one {mes} other {# mesos}}",
     "pt_rule_table_aria": "Disponibilitat setmanal de {service}",
+    "pt_rule_threshold_note": "Es mostren les franges amb més del {percent} % de disponibilitat en {months, plural, one {el proper mes} other {els propers # mesos}}. Cada percentatge reflecteix la disponibilitat durant aquest període.",
+    "pt_rule_no_slots_above_threshold": "Cap franja de {service} té més del {percent} % de disponibilitat en {months, plural, one {el proper mes} other {els propers # mesos}}.",
     "pt_rule_percent": "{percent} %",
     "pt_rule_hint": "Cada percentatge indica quantes classes d'aquesta franja en els propers {months, plural, one {mes} other {# mesos}} són lliures; 100 % vol dir totes. En desar, primer es reserven les classes que cobreix el saldo i la resta es prereserven quan hi ha una renovació prevista.",
     "pt_rule_save": "Desa",
