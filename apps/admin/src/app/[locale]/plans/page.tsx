@@ -173,6 +173,12 @@ interface Plan extends PlanGeneralRow {
   // #818: the Example timeline — read-only, computed by the backend on every
   // read, never persisted. Its rows are the Plan's own billing periods.
   example_timeline: PlanExampleTimeline;
+  /**
+   * #3744 stage 2: the Products this plan's sections may newly select, decided by
+   * the API from the plan's location (Online plans take Online products only,
+   * physical plans non-online ones). Absent on an older API: nothing narrowed.
+   */
+  selectable_product_ids?: number[];
   // #915 — read-only, computed on every read, persisted nowhere.
   billing_event_simulation: PlanBillingEventSimulationData;
 }
@@ -863,8 +869,10 @@ export default function PlansPage() {
   // Active, tenant-scoped items grouped by the server-computed category. New
   // selections only ever come from these; an item already attached to the plan
   // but since deactivated is merged back per-row by benefitRowOptions().
-  function categoryItems(section: BenefitSection): Product[] {
-    return products.filter((gc) => gc.benefit_category === section && gc.status === 'active');
+  function categoryItems(section: BenefitSection, plan: Plan): Product[] {
+    const selectable = plan.selectable_product_ids ? new Set(plan.selectable_product_ids) : null;
+    return products.filter((gc) => gc.benefit_category === section && gc.status === 'active'
+      && (selectable === null || selectable.has(Number(gc.id))));
   }
 
   // ─── Render helpers ─────────────────────────────────────────────────────────
@@ -1640,12 +1648,17 @@ export default function PlansPage() {
                         />
                         {isEditing && isEditingBenefit(plan.id, section) ? (
                           <div style={{ margin: '6px 0 10px' }}>
+                            <p style={{ ...hintSt, marginTop: 0 }}>
+                              {t(plan.center_access_mode === 'online'
+                                ? 'plans.products_location_online_hint'
+                                : 'plans.products_location_physical_hint')}
+                            </p>
                             <ProductBenefitEditor
                               t={(key, values) => t(`plans.${key}` as any, values as any)}
                               addKey={addKey}
                               draft={benefitDraft}
                               setDraft={setBenefitDraft}
-                              categoryItems={categoryItems(section)}
+                              categoryItems={categoryItems(section, plan)}
                               showFrequency={showFrequency}
                               frequencyColumn={frequencyColumn}
                               enforceMandatory

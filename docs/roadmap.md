@@ -6,7 +6,7 @@ The record of how each ticket landed is `docs/changelog.md` — one entry per sh
 
 ## Status (2026-10-09)
 
-Derived from the GitHub issue state on that date: **1,307 issues closed, 14 open** (4 of those 17 are work already merged whose issue stays open for a later stage or a deployment step — they are named under *Open work*).
+Derived from the GitHub issue state on that date: **1,308 issues closed, 13 open** (4 of those 17 are work already merged whose issue stays open for a later stage or a deployment step — they are named under *Open work*).
 
 | Area | State | Shipped | Open |
 |---|---|---|---|
@@ -32,7 +32,6 @@ Every open issue, with what has merged and what is left. An issue appears once, 
 - [#1191](https://github.com/cordel-app/gymdesk/issues/1191) Linked Assigned Plans of a multi-member Membership. PR #1221 open.
 
 **Products & Members App**
-- [#3744](https://github.com/cordel-app/gymdesk/issues/3744) Membership Plans: Online location rules and the Plans table. Stage 1 merged with its PR (location chosen at creation and locked to its kind, sortable/filterable table with a Center column); stage 2 — Product eligibility by location and Mandatory online Products — waits on #3743.
 - [#1121](https://github.com/cordel-app/gymdesk/issues/1121) Additional Products & Services in the Members App. Stage 1 (#1156, the catalogue) and stage 2 (#1159, buying a one-off Product) merged; a recurring purchase and the later stages are open.
 - [#1224](https://github.com/cordel-app/gymdesk/issues/1224) My Training Plan and My Progress tabs in the Members App. The owner's answers add a migration (an exercise's own result type) and an Admin change; the revised plan is on the thread awaiting approval.
 

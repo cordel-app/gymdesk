@@ -41,6 +41,7 @@
 import { ProductBenefitCategory, classifyProduct } from './productClassification';
 import { DEFAULT_BENEFIT_ACTION, ProductBenefit } from './productBenefitActions';
 import { SessionBenefitFrequency, productSessionFrequency } from './sessionBenefitFrequency';
+import { isMandatoryForPlanLocation } from './planProductLocation';
 
 /**
  * The quantity a mandatory item is added with when a Plan does not have it
@@ -65,6 +66,12 @@ export interface MandatoryProduct {
   billing_frequency: string | null;
   status: string;
   mandatory: boolean | number;
+  /**
+   * #3744 stage 2 — #3743's flags. An Online plan carries the `mandatory_online`
+   * Products instead of the `mandatory` ones (`planProductLocation.ts`).
+   */
+  online_product?: boolean | number | null;
+  mandatory_online?: boolean | number | null;
   /** #3629: `products.one_per_member`, so an implicit row says it is one per member. */
   one_per_member?: boolean | number;
   /** #3693: `products.sharing_type`, so an implicit row says Individual or Family like a stored one. */
@@ -89,13 +96,15 @@ export function isMandatoryProduct(item: { mandatory: boolean | number }): boole
 /**
  * The mandatory items that belong in one section. Classification is
  * `classifyProduct()` and nothing else (#550), so an item can never be
- * mandatory in a section it would not otherwise belong to.
+ * mandatory in a section it would not otherwise belong to. Which flag makes an
+ * item mandatory is the plan's location (#3744 stage 2): `mandatory` for a
+ * physical plan (the default), `mandatory_online` for an Online one.
  */
 export function mandatoryItemsForCategory(
-  candidates: MandatoryProduct[], category: ProductBenefitCategory,
+  candidates: MandatoryProduct[], category: ProductBenefitCategory, online = false,
 ): MandatoryProduct[] {
   return candidates.filter(
-    (item) => isMandatoryProduct(item) && classifyProduct(item) === category,
+    (item) => isMandatoryForPlanLocation(item, online) && classifyProduct(item) === category,
   );
 }
 

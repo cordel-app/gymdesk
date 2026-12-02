@@ -57,6 +57,7 @@ import {
   mergeMandatoryBenefits,
   withMandatoryBenefits,
 } from '../domain/mandatoryPlanBenefits';
+import { isOnlinePlan, mandatoryForPlanLocationSql, productFitsPlanLocation } from '../domain/planProductLocation';
 import {
   DEFAULT_PLAN_BENEFIT_MANDATORY, parsePlanBenefitMandatoryInput, toPlanBenefitMandatory,
 } from '../domain/planBenefitMandatory';
@@ -357,6 +358,7 @@ export async function enrichPlan(
       `SELECT gc.id, gc.gym_id, gc.name, gc.type, gc.amount, gc.currency, gc.billing_frequency,
               gc.status, gc.availability, gc.enrollment_status, gc.is_system, gc.mandatory,
               gc.one_per_member, gc.sharing_type, gc.tax_behavior, tr.rate_percent AS tax_rate_percent,
+              gc.online_product, gc.mandatory_online,
               ct.code AS charge_type_code, ct.name AS charge_type_name
        FROM products gc
        LEFT JOIN charge_types ct ON ct.id = gc.charge_type_id
@@ -489,12 +491,14 @@ export async function enrichPlan(
   // #916: and each row carries the Original / Final Price the card shows — one
   // pricing pass over the merged section, so a Mandatory item the Plan has no
   // stored row for yet is quoted exactly like a configured one.
+  // #3744 stage 2: an Online plan carries the `mandatory_online` Products instead.
+  const online = isOnlinePlan(plan.center_access_mode);
   const sessionSection = withPlanBenefitPrices(
-    mergeMandatoryBenefits(sessionBenefits, mandatoryItemsForCategory(products, 'session')), products);
+    mergeMandatoryBenefits(sessionBenefits, mandatoryItemsForCategory(products, 'session', online)), products);
   const oneoffSection = withPlanBenefitPrices(
-    mergeMandatoryBenefits(oneoffBenefits, mandatoryItemsForCategory(products, 'oneoff')), products);
+    mergeMandatoryBenefits(oneoffBenefits, mandatoryItemsForCategory(products, 'oneoff', online)), products);
   const periodicalSection = withPlanBenefitPrices(
-    mergeMandatoryBenefits(periodicalBenefits, mandatoryItemsForCategory(products, 'periodical')), products);
+    mergeMandatoryBenefits(periodicalBenefits, mandatoryItemsForCategory(products, 'periodical', online)), products);
 
   // #915: the Billing Event Simulation — the same three sections the card
   // renders, projected into the billing events a member enrolling today would
@@ -518,6 +522,11 @@ export async function enrichPlan(
   return {
     ...plan,
     declined_benefit_keys: [...(opts.declined ?? [])],
+    // #3744 stage 2: the Products this plan's sections may newly select, decided by
+    // its location (`productFitsPlanLocation()`); the Admin's pickers offer these only.
+    selectable_product_ids: products
+      .filter((p: any) => productFitsPlanLocation(p, online))
+      .map((p: any) => Number(p.id)),
     current_price: currentPrice ? currentPrice.price : null,
     price_history: priceHistory,
     billing_policy: billingPolicy,
@@ -1824,19 +1833,31 @@ async function loadPlanBenefits(
  * inactive item. `enrichPlan` does not call this: it already has the same
  * catalogue in hand for the Benefit pickers.
  */
-async function loadMandatoryProducts(gymId: string): Promise<MandatoryProduct[]> {
+async function loadMandatoryProducts(gymId: string, online: boolean): Promise<MandatoryProduct[]> {
   const { rows } = await db.query<MandatoryProduct>(
     // #916: the price columns come along, so an implicit row quotes its
     // Original and Final Price like a stored one instead of reading "—".
+    // #3744 stage 2: an Online plan's candidates are the `mandatory_online` ones.
     `SELECT gc.id, gc.name, gc.type, gc.billing_frequency, gc.status, gc.mandatory, gc.one_per_member,
+            gc.online_product, gc.mandatory_online,
             gc.sharing_type, gc.amount, gc.tax_behavior, tr.rate_percent AS tax_rate_percent
        FROM products gc
        LEFT JOIN tax_rates tr ON tr.id = gc.tax_rate_id
-      WHERE gc.gym_id = ? AND gc.deleted_at IS NULL AND gc.status = 'active' AND gc.mandatory = 1
+      WHERE gc.gym_id = ? AND gc.deleted_at IS NULL AND gc.status = 'active'
+        AND ${mandatoryForPlanLocationSql('gc', online)}
       ORDER BY gc.name ASC`,
     [gymId],
   );
   return rows;
+}
+
+/** #3744 stage 2: whether a live plan of the gym is Online; `null` when it does not exist. */
+async function loadPlanIsOnline(planId: string | string[] | number, gymId: string): Promise<boolean | null> {
+  const { rows } = await db.query<{ center_access_mode: string | null }>(
+    'SELECT center_access_mode FROM membership_plans WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
+    [planId, gymId],
+  );
+  return rows.length === 0 ? null : isOnlinePlan(rows[0].center_access_mode);
 }
 
 /**
@@ -1875,11 +1896,12 @@ for (const { path, category } of PLAN_BENEFIT_ROUTES) {
   membershipPlansRouter.get(`/:id/${path}`, async (req, res, next) => {
     const { gymId } = getTenantContext(req);
     try {
-      if (!(await planExists(req.params.id, gymId))) return res.status(404).json({ error: 'Plan not found' });
+      const online = await loadPlanIsOnline(req.params.id, gymId);
+      if (online === null) return res.status(404).json({ error: 'Plan not found' });
       const rows = await loadPlanBenefits(table, req.params.id, gymId);
       // #893 §1/§5: a mandatory item is part of the section whether or not this
       // Plan has a row for it — the editor and the read-only view both read this.
-      const mandatory = mandatoryItemsForCategory(await loadMandatoryProducts(gymId), category);
+      const mandatory = mandatoryItemsForCategory(await loadMandatoryProducts(gymId, online), category, online);
       // #916: the section's own endpoint reports the same Original / Final
       // Price pair `enrichPlan` embeds, so the card and a refetch of one
       // section cannot disagree about what a line costs.
@@ -1892,7 +1914,8 @@ for (const { path, category } of PLAN_BENEFIT_ROUTES) {
     const planId = parseInt(String(req.params.id), 10);
     const { items } = req.body;
     if (!Array.isArray(items)) return res.status(400).json({ error: 'items must be an array' });
-    if (!(await planExists(req.params.id, gymId))) return res.status(404).json({ error: 'Plan not found' });
+    const online = await loadPlanIsOnline(req.params.id, gymId);
+    if (online === null) return res.status(404).json({ error: 'Plan not found' });
 
     // #997: the pair each line is stored with, read before the loop because
     // `parseProductBenefitInput()` needs it — a retired `percentage_discount`
@@ -1966,7 +1989,7 @@ for (const { path, category } of PLAN_BENEFIT_ROUTES) {
 
       const placeholders = productIds.map(() => '?').join(',');
       const { rows: products } = await db.query(
-        `SELECT id, type, billing_frequency, status, one_per_member FROM products
+        `SELECT id, type, billing_frequency, status, one_per_member, online_product FROM products
          WHERE gym_id = ? AND deleted_at IS NULL AND id IN (${placeholders})`,
         [gymId, ...productIds],
       );
@@ -1976,6 +1999,18 @@ for (const { path, category } of PLAN_BENEFIT_ROUTES) {
       const newlyInactive = products.find((si: any) => si.status !== 'active' && !existingIds.has(si.id));
       if (newlyInactive) {
         return res.status(400).json({ error: `Product ${newlyInactive.id} is not active in this gym` });
+      }
+      // #3744 stage 2: a newly selected Product must match the plan's location —
+      // an Online product on an Online plan, a non-online one on a physical plan.
+      // A line the plan already holds is kept, like an item gone inactive.
+      const wrongLocation = products.find((si: any) => !productFitsPlanLocation(si, online) && !existingIds.has(si.id));
+      if (wrongLocation) {
+        return res.status(400).json({
+          code: 'product_location_mismatch',
+          error: online
+            ? `Product ${wrongLocation.id} is not an Online product and cannot be added to an Online plan`
+            : `Product ${wrongLocation.id} is an Online product and cannot be added to a plan at a physical center`,
+        });
       }
       const mismatched = products.find((si: any) => classifyProduct(si) !== category);
       if (mismatched) {
@@ -1996,7 +2031,7 @@ for (const { path, category } of PLAN_BENEFIT_ROUTES) {
     // Plan picks up an item that became mandatory after it was configured.
     // A mandatory item the client *did* send passes through untouched, quantity
     // included (§4), and §8's no-duplicates rule is the merge's `has` check.
-    const mandatory = mandatoryItemsForCategory(await loadMandatoryProducts(gymId), category);
+    const mandatory = mandatoryItemsForCategory(await loadMandatoryProducts(gymId, online), category, online);
     const toWrite = withMandatoryBenefits(submitted, mandatory);
 
     const callerMemberId = await getCallerMembershipId(req);

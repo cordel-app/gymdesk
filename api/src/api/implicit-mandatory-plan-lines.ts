@@ -24,20 +24,26 @@ import { DEFAULT_BENEFIT_ACTION } from '../domain/productBenefitActions';
 import { productSessionFrequency } from '../domain/sessionBenefitFrequency';
 import { planBenefitTableForCategory } from '../domain/productClassification';
 import { PLAN_LINE_TABLE, PLAN_LINE_CATEGORIES } from './plan-snapshot-lines';
+import { isOnlinePlan, mandatoryForPlanLocationSql } from '../domain/planProductLocation';
 
 interface CandidateRow extends MandatoryProduct {
   currency: string | null;
   charge_type_name: string | null;
 }
 
-/** The gym's mandatory-Product candidates — the same set `loadMandatoryProducts()` reads. */
-async function loadCandidates(tx: Tx, gymId: string): Promise<CandidateRow[]> {
+/**
+ * The gym's mandatory-Product candidates for a plan at this location — the same set
+ * `loadMandatoryProducts()` reads (#3744 stage 2: `mandatory_online` for an Online plan).
+ */
+async function loadCandidates(tx: Tx, gymId: string, online: boolean): Promise<CandidateRow[]> {
   const { rows } = await tx.query<CandidateRow>(
     `SELECT gc.id, gc.name, gc.type, gc.billing_frequency, gc.status, gc.mandatory,
+            gc.online_product, gc.mandatory_online,
             gc.amount, gc.currency, ct.name AS charge_type_name
        FROM products gc
        LEFT JOIN charge_types ct ON ct.id = gc.charge_type_id
-      WHERE gc.gym_id = ? AND gc.deleted_at IS NULL AND gc.status = 'active' AND gc.mandatory = 1
+      WHERE gc.gym_id = ? AND gc.deleted_at IS NULL AND gc.status = 'active'
+        AND ${mandatoryForPlanLocationSql('gc', online)}
       ORDER BY gc.name ASC`,
     [gymId],
   );
@@ -54,11 +60,14 @@ export async function insertImplicitMandatoryPlanLines(tx: Tx, input: {
   membershipPlanId: number;
 }): Promise<number> {
   const { gymId, planSnapshotId, membershipPlanId } = input;
-  const candidates = await loadCandidates(tx, gymId);
+  const { rows: planRows } = await tx.query<{ center_access_mode: string | null }>(
+    'SELECT center_access_mode FROM membership_plans WHERE id = ? AND gym_id = ?', [membershipPlanId, gymId]);
+  const online = isOnlinePlan(planRows[0]?.center_access_mode);
+  const candidates = await loadCandidates(tx, gymId, online);
   if (candidates.length === 0) return 0;
   let written = 0;
   for (const category of PLAN_LINE_CATEGORIES as ProductBenefitCategory[]) {
-    const items = mandatoryItemsForCategory(candidates, category) as CandidateRow[];
+    const items = mandatoryItemsForCategory(candidates, category, online) as CandidateRow[];
     if (items.length === 0) continue;
     const { rows: stored } = await tx.query<{ product_id: number }>(
       `SELECT product_id FROM ${planBenefitTableForCategory(category)}
