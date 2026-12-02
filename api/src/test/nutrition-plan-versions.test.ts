@@ -56,10 +56,12 @@ describe('assigned nutrition plan versions (#1970)', () => {
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('active');
     expect(res.body.end_date).toBeNull();
-    expect(res.body.name).toMatch(/^Cut \[\d{4}-\d{2}-\d{2} - Open End\]$/);
+    expect(res.body.name).toBe('Cut'); // #3827: the dates live in start_date / end_date only
+    expect(res.body.start_date).not.toBeNull();
     const orig = await auth(request.get(`/member-nutrition-plans/${planId}`));
     expect(orig.body.status).toBe('completed');
-    expect(orig.body.name).toMatch(/^Cut \[\d{4}-\d{2}-\d{2} - \d{4}-\d{2}-\d{2}\]$/);
+    expect(orig.body.name).toBe('Cut');
+    expect(orig.body.end_date).not.toBeNull();
     expect((await auth(request.post(`/member-nutrition-plans/${draftId}/publish-version`))).status).toBe(409);
     expect((await auth(request.post(`/member-nutrition-plans/${planId}/edit-draft`))).status).toBe(409);
   });

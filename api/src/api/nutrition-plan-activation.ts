@@ -1,5 +1,5 @@
 import { Tx } from '../infra/db';
-import { nextDay, versionedNutritionPlanName } from '../domain/nutritionPlanVersioning';
+import { nextDay } from '../domain/nutritionPlanVersioning';
 
 /**
  * #3474: activating a Draft assigned Nutrition Plan — the one place it happens, for the
@@ -10,7 +10,8 @@ import { nextDay, versionedNutritionPlanName } from '../domain/nutritionPlanVers
  * deleted or overwritten: the previous plan keeps its content and history.
  *
  * - A version Draft (#1970, `draft_of_plan_id`) keeps its rules: the plan it was created
- *   from must still be active, is renamed with its date range, and the Draft starts tomorrow.
+ *   from must still be active and the Draft starts tomorrow. Names are never rewritten: a
+ *   version's boundaries are its `start_date` / `end_date` (#3827).
  * - Any active plan is completed with `end_date` today (never before its own start) and the
  *   Draft starts the day after the latest such end date.
  * - With no active plan the Draft starts on its own start date, or today if that is past.
@@ -72,25 +73,22 @@ export async function activateDraftNutritionPlanTx(
   for (const plan of active) {
     const start = dateOnly(plan.start_date);
     const end = start && start > today ? start : today;
-    const isSource = Number(plan.id) === Number(draft.draft_of_plan_id);
-    const name = isSource ? versionedNutritionPlanName(plan.name, start ?? today, end) : plan.name;
     await tx.query(
-      `UPDATE member_nutrition_plans SET status = 'completed', end_date = ?, name = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
+      `UPDATE member_nutrition_plans SET status = 'completed', end_date = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
        WHERE id = ? AND gym_id = ?`,
-      [end, name, actor, plan.id, gymId],
+      [end, actor, plan.id, gymId],
     );
-    previousPlans.push({ id: Number(plan.id), name });
+    previousPlans.push({ id: Number(plan.id), name: plan.name });
     if (latestEnd === null || end > latestEnd) latestEnd = end;
   }
 
   const ownStart = dateOnly(draft.start_date);
   const startDate = latestEnd !== null ? nextDay(latestEnd) : (ownStart && ownStart > today ? ownStart : today);
-  const name = draft.draft_of_plan_id ? versionedNutritionPlanName(draft.name, startDate, null) : draft.name;
   await tx.query(
-    `UPDATE member_nutrition_plans SET status = 'active', start_date = ?, end_date = NULL, draft_of_plan_id = NULL, name = ?,
+    `UPDATE member_nutrition_plans SET status = 'active', start_date = ?, end_date = NULL, draft_of_plan_id = NULL,
             modified_at = UTC_TIMESTAMP(), modified_by = ?
      WHERE id = ? AND gym_id = ?`,
-    [startDate, name, actor, draft.id, gymId],
+    [startDate, actor, draft.id, gymId],
   );
   return { previousPlans, startDate };
 }

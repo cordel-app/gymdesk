@@ -10,7 +10,7 @@ import { localizedNameExpr } from '../domain/nutritionLibrary';
 import { getRequestLocale, SupportedLocale } from '../infra/locale';
 import { resolveRequestActor } from '../domain/auditActor';
 import { gymToday } from '../domain/workoutProgress';
-import { baseNutritionPlanName, nutritionPlanEditMode } from '../domain/nutritionPlanVersioning';
+import { nutritionPlanEditMode } from '../domain/nutritionPlanVersioning';
 import { MEMBER_PLAN_COMPONENT_TYPES, isComponentType } from '../domain/nutritionComponentTypes';
 import { memberNotesSetParams, parseMemberNotesInput } from '../domain/nutritionPlanMemberNotes';
 import { memberNutritionPlanConversionRouter } from './nutrition-plan-template-conversion';
@@ -448,7 +448,7 @@ memberNutritionPlansRouter.post('/:id/edit-draft', requireModuleWrite('NUTRITION
       const { insertId } = await tx.query(
         `INSERT INTO member_nutrition_plans (gym_id, member_id, template_id, name, description, member_notes, start_date, status, draft_of_plan_id, created_by)
          VALUES (?, ?, ?, ?, ?, ?, CURRENT_DATE(), 'draft', ?, ?)`,
-        [gymId, src.member_id, src.template_id, baseNutritionPlanName(src.name), src.description ?? null, src.member_notes ?? null, id, actor],
+        [gymId, src.member_id, src.template_id, src.name, src.description ?? null, src.member_notes ?? null, id, actor],
       );
       await copyNutritionPlanContentsTx(tx, gymId, id, insertId);
       return insertId;

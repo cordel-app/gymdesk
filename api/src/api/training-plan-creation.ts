@@ -21,7 +21,7 @@ export type CreateTrainingPlanArgs = {
   templateId: number | null;
   name: string | null; // required by callers when templateId is null
   description: string | null | undefined; // undefined/null -> inherit template's when cloning
-  startDate: string | null; // YYYY-MM-DD; null -> today (also used as the assignment's valid_from)
+  startDate: string | null; // YYYY-MM-DD; null -> today (also used as the assignment's start_date)
   validTo: string | null;
   /** #2573: true once staff confirmed that an existing active plan is superseded. */
   confirmReplace?: boolean;
@@ -60,7 +60,7 @@ export async function supersedeActivePlansTx(
   );
   await tx.query(
     `UPDATE member_training_plans SET status = 'completed',
-            valid_to = DATE_SUB(COALESCE(?, CURRENT_DATE()), INTERVAL 1 DAY)
+            end_date = DATE_SUB(COALESCE(?, CURRENT_DATE()), INTERVAL 1 DAY)
      WHERE training_plan_id IN (${marks}) AND gym_id = ? AND status = 'active'`,
     [startDate, ...ids, gymId],
   );
@@ -152,7 +152,7 @@ export async function createTrainingPlanTx(tx: Tx, args: CreateTrainingPlanArgs)
 
   const { insertId: mtpId } = await tx.query(
     `INSERT INTO member_training_plans
-      (gym_id, member_id, training_plan_id, template_id, name, description, status, valid_from, valid_to, created_by)
+      (gym_id, member_id, training_plan_id, template_id, name, description, status, start_date, end_date, created_by)
      VALUES (?, ?, ?, ?, ?, ?, 'active', COALESCE(?, CURRENT_DATE()), ?, ?)`,
     [gymId, memberId, planId, templateId ?? null, planName, planDescription, startDate, validTo ?? null, actor],
   );
