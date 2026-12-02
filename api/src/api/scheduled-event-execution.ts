@@ -14,6 +14,8 @@ import { recordStatusChange } from './billing-events';
 import { payerMemberSql } from './payer-resolution';
 import { chargesAutomatically } from '../domain/memberDefaultPaymentMethod';
 import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
+import { billingRunSelectionSql, isBillingRunSelectable } from '../domain/billingEventPersistedStatus';
+import { syncBillingEventStatuses, syncDueObligationStatuses } from './billing-event-persisted-status';
 
 /**
  * #1325 PR 2c — executing a ProductSet's persisted Billing Events.
@@ -27,6 +29,18 @@ import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
  * Since #1325 PR 3 it is the **whole** of `POST /billing/run`: the assignment
  * pass that priced the cycle `next_billing_date` named is gone, and every
  * committed assignment is a ProductSet version whose obligations are here.
+ *
+ * #3816 stage 2: the run selects by the persisted Billing Event status
+ * (`billing_events.status`, `billingRunSelectionSql()`): a `scheduled`, `failed`
+ * or `overdue` obligation (`charge_created` / `failed_billing`) due on or before
+ * today — whatever the lifecycle of the Product Set that created it, so a due
+ * obligation of a superseded set (a plan changed or cancelled after the date) is
+ * still collected. Before selecting, the scope's stored statuses are re-derived
+ * (`syncDueObligationStatuses()`), and each event's again under its row lock, so
+ * a drifted row is never charged on a stale status. Every transition the run
+ * makes writes the status it moves the event to (`pending` when an attempt
+ * starts, `paid`, `failed`, `waived`, `overdue`); an in-flight or unknown
+ * outcome leaves it `pending`, which the run never selects.
  *
  * Per event, in order, under the event's row lock:
  *   1. `chargeGuard()` over the raw status of *every* earlier attempt — a
@@ -163,19 +177,18 @@ export async function executeDueScheduledEvents(opts: {
   const log = opts.log;
   const feeTypeId = await chargeTypeId();
 
-  // First attempts (scheduled and due, Overdue included: it is still `is_scheduled`)
-  // and retries (failed, set still Active). #3566: a cancelled event is resolved and
-  // never selected; a pending attempt is refused by the charge guard below.
+  // #3816 stage 2: first attempts (`scheduled`), retries (`failed`) and Overdue
+  // obligations, by persisted status, whatever their Product Set's status. A
+  // `pending`, `paid`, `waived` or `cancelled` event is never selected; a pending
+  // attempt is also refused by the charge guard below.
+  await syncDueObligationStatuses(db, opts.today);
   const { rows: due } = await db.query<DueEvent>(
     `SELECT be.id, be.gym_id, be.product_set_id, be.member_id, ${payerMemberSql('be.member_id', 'be.gym_id')} AS payer_member_id, be.amount, be.name, pm.payment_token, pm.sequence_id, pm.provider,
             (SELECT pay.default_payment_method FROM members pay
               WHERE pay.id = ${payerMemberSql('be.member_id', 'be.gym_id')} AND pay.gym_id = be.gym_id) AS payer_default_payment_method
        FROM billing_events be
-       JOIN product_sets ps ON ps.id = be.product_set_id AND ps.status = 'active'
        LEFT JOIN payment_methods pm ON pm.member_id = ${payerMemberSql('be.member_id', 'be.gym_id')} AND pm.gym_id = be.gym_id
-      WHERE be.billing_date <= ?
-        AND be.cancelled_at IS NULL
-        AND (be.is_scheduled = 1 OR be.event_type = 'failed_billing')
+      WHERE ${billingRunSelectionSql('be')}
       ORDER BY be.billing_date ASC, be.id ASC`,
     [opts.today],
   );
@@ -189,11 +202,13 @@ export async function executeDueScheduledEvents(opts: {
 
     // Phase 1 — decide, and write the attempt row before any provider call.
     const decided = await db.transaction(async (tx): Promise<'go' | 'waived' | 'skip' | 'overdue' | 'no_token'> => {
-      const { rows: locked } = await tx.query<{ is_scheduled: number; event_type: string; amount: string; cancelled_at: Date | null; overdue_at: Date | null }>(
-        'SELECT is_scheduled, event_type, amount, cancelled_at, overdue_at FROM billing_events WHERE id = ? FOR UPDATE', [event.id]);
+      await tx.query('SELECT id FROM billing_events WHERE id = ? FOR UPDATE', [event.id]);
+      // #3816 stage 2: decided on the status as it stands under the lock.
+      await syncBillingEventStatuses(tx, [event.id]);
+      const { rows: locked } = await tx.query<{ status: string | null; event_type: string; amount: string; overdue_at: Date | null }>(
+        'SELECT status, event_type, amount, overdue_at FROM billing_events WHERE id = ?', [event.id]);
       const ev = locked[0];
-      if (!ev || ev.cancelled_at != null) return 'skip';
-      if (Number(ev.is_scheduled) !== 1 && ev.event_type !== 'failed_billing') return 'skip';
+      if (!ev || !isBillingRunSelectable(ev.status)) return 'skip';
       amount = Number(ev.amount);
 
       const attempts = await loadAttempts(tx, event.id);
@@ -216,7 +231,7 @@ export async function executeDueScheduledEvents(opts: {
         // #3597: an event the run already marked Overdue is unchanged — skipped.
         if (ev.overdue_at != null) return 'skip';
         await withBillingEventAudit(tx, event.gym_id, [event.id], 'overdue_marked', () => tx.query(
-          `UPDATE billing_events SET modified_at = UTC_TIMESTAMP(), modified_by = ?, overdue_at = UTC_TIMESTAMP()
+          `UPDATE billing_events SET status = 'overdue', modified_at = UTC_TIMESTAMP(), modified_by = ?, overdue_at = UTC_TIMESTAMP()
             WHERE id = ? AND overdue_at IS NULL`,
           [SYSTEM_ACTOR, event.id]), 'billing_run');
         return 'overdue';
@@ -240,7 +255,7 @@ export async function executeDueScheduledEvents(opts: {
         attemptId = insertId;
         await recordPaymentAttempt(tx, insertId, 'billing_run');
         await withBillingEventAudit(tx, event.gym_id, [event.id], 'waived', () => tx.query(
-          `UPDATE billing_events SET is_scheduled = 0, event_type = 'waived_billing', payer_member_id = ?, overdue_at = NULL,
+          `UPDATE billing_events SET status = 'waived', is_scheduled = 0, event_type = 'waived_billing', payer_member_id = ?, overdue_at = NULL,
                 modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`, [event.payer_member_id, SYSTEM_ACTOR, event.id]),
           'billing_run');
         return 'waived';
@@ -255,8 +270,8 @@ export async function executeDueScheduledEvents(opts: {
         // rejection counts). One already Failed is unchanged — skipped.
         if (ev.event_type === 'failed_billing') return 'skip';
         await withBillingEventAudit(tx, event.gym_id, [event.id], 'no_payment_token', () => tx.query(
-          `UPDATE billing_events SET is_scheduled = 0, event_type = 'failed_billing', payer_member_id = ?,
-                  modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`,
+          `UPDATE billing_events SET status = IF(overdue_at IS NULL, 'failed', 'overdue'), is_scheduled = 0,
+                  event_type = 'failed_billing', payer_member_id = ?, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`,
           [event.payer_member_id, SYSTEM_ACTOR, event.id]), 'billing_run');
         return 'no_token';
       }
@@ -270,10 +285,10 @@ export async function executeDueScheduledEvents(opts: {
       );
       attemptId = insertId;
       await recordPaymentAttempt(tx, insertId, 'billing_run');
-      // The event leaves "scheduled" the moment an attempt exists; its status is
-      // now its latest attempt's. The type is settled below.
+      // The event leaves `scheduled` for `pending` the moment an attempt exists.
+      // The type and the final status are settled below.
       await withBillingEventAudit(tx, event.gym_id, [event.id], 'attempt_started', () => tx.query(
-        'UPDATE billing_events SET is_scheduled = 0, payer_member_id = ?, overdue_at = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?',
+        "UPDATE billing_events SET status = 'pending', is_scheduled = 0, payer_member_id = ?, overdue_at = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?",
         [event.payer_member_id, SYSTEM_ACTOR, event.id]), 'billing_run');
       return 'go';
     });
@@ -315,10 +330,10 @@ export async function executeDueScheduledEvents(opts: {
             result.errorMessage?.slice(0, 500) ?? null, SYSTEM_ACTOR, attemptId],
         );
         if (internal === 'completed') {
-          await tx.query(`UPDATE billing_events SET event_type = 'recurring_payment',
+          await tx.query(`UPDATE billing_events SET status = 'paid', event_type = 'recurring_payment',
               modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`, [SYSTEM_ACTOR, event.id]);
         } else if (internal === 'failed') {
-          await tx.query(`UPDATE billing_events SET event_type = 'failed_billing',
+          await tx.query(`UPDATE billing_events SET status = 'failed', event_type = 'failed_billing',
               modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`, [SYSTEM_ACTOR, event.id]);
           if (await pauseAfterFailedDays(tx, event)) summary.paused += 1;
         }
