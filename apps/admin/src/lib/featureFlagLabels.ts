@@ -43,18 +43,34 @@ const LABEL_KEYS: Map<string, string> = (() => {
   return map;
 })();
 
-const MY_PRODUCTS_SECTION_FLAGS = new Set([
+/**
+ * The Members App's in-page tabs, each a child flag of the Member Web section
+ * that gates its page, in the order their strips draw them: #3728's three My
+ * Products sections and #3731 stage 4's My Training and My Bookings tabs. The
+ * Members App declares them (`apps/member/src/lib/memberWebTabs.ts`,
+ * `membersAppFeatures.ts`) and this app cannot import it, so
+ * `api/src/test/member-web-tab-flags.unit.test.ts` keeps the two lists and the
+ * seeding migrations in step. Named `feature_flags.flag_<key with dots as _>`.
+ */
+export const MEMBER_WEB_TAB_FLAGS = [
+  'member_web.my_products.plan',
+  'member_web.my_products.progress',
+  'member_web.my_bookings.upcoming',
+  'member_web.my_bookings.past',
   'member_web.my_membership.professional_services',
   'member_web.my_membership.payments',
   'member_web.my_membership.purchases',
-]);
+] as const;
+const MEMBER_WEB_TAB_FLAG_SET = new Set<string>(MEMBER_WEB_TAB_FLAGS);
+/** Above every navigation position, so a tab flag never interleaves with one. */
+const MEMBER_WEB_TAB_ORDER_BASE = 1_000_000;
 
 /** The locale key a feature flag's display name resolves through, or `null`. */
 export function featureFlagLabelKey(featureKey: string): string | null {
   // #2227: a Members App flag named after the section it gates.
   if (featureKey === 'member_web.my_products') return 'feature_flags.flag_member_web_my_products';
-  // #3728: the three My Products page sections, nested under the flag that gates the page.
-  if (MY_PRODUCTS_SECTION_FLAGS.has(featureKey)) return `feature_flags.flag_${featureKey.replace(/\./g, '_')}`;
+  // #3728 / #3731 stage 4: the Members App's tabs, nested under the flag that gates their page.
+  if (MEMBER_WEB_TAB_FLAG_SET.has(featureKey)) return `feature_flags.flag_${featureKey.replace(/\./g, '_')}`;
   return LABEL_KEYS.get(featureKey) ?? null;
 }
 
@@ -108,6 +124,9 @@ const ITEM_ORDER: Map<string, number> = (() => {
 })();
 
 export function featureFlagItemOrder(featureKey: string): number {
+  // #3731 stage 4: a Members App tab flag follows its strip's order.
+  const tabIndex = (MEMBER_WEB_TAB_FLAGS as readonly string[]).indexOf(featureKey);
+  if (tabIndex >= 0) return MEMBER_WEB_TAB_ORDER_BASE + tabIndex;
   return ITEM_ORDER.get(featureKey) ?? Number.MAX_SAFE_INTEGER;
 }
 

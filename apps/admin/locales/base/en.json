@@ -6142,7 +6142,11 @@
     "override_legend": "A value in red is an explicit override of the inherited permission.",
     "flag_member_web_my_membership_professional_services": "Professional Services",
     "flag_member_web_my_membership_payments": "Payments",
-    "flag_member_web_my_membership_purchases": "Purchases"
+    "flag_member_web_my_membership_purchases": "Purchases",
+    "flag_member_web_my_products_plan": "My Training Plan",
+    "flag_member_web_my_products_progress": "My Progress",
+    "flag_member_web_my_bookings_upcoming": "Upcoming",
+    "flag_member_web_my_bookings_past": "Past bookings"
   },
   "nutrition_plans": {
     "col_name": "Name",

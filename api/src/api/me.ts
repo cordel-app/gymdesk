@@ -1523,7 +1523,8 @@ meRouter.delete('/shared-training-requests/:id', requireRole('member'), requireF
  * active plans at once), each with its full clone tree (workouts -> blocks
  * -> exercises).
  */
-meRouter.get('/training-plans', requireRole('member'), requireFeatureEnabled('training.training_plans'), requireFeatureEnabled('member_web.my_products'), async (req: Request, res: Response, next: NextFunction) => {
+// #3731 stage 4: read only by My Training's My Training Plan tab, so it is behind that tab's flag too.
+meRouter.get('/training-plans', requireRole('member'), requireFeatureEnabled('training.training_plans'), requireFeatureEnabled('member_web.my_products'), requireFeatureEnabled('member_web.my_products.plan'), async (req: Request, res: Response, next: NextFunction) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   try {
@@ -3097,7 +3098,8 @@ meRouter.get('/upcoming', requireRole('member'), requireFeatureEnabled('member_w
 });
 
 /** #194: past booking history (sessions + events), paginated. */
-meRouter.get('/activity-history', requireRole('member'), requireFeatureEnabled('member_web.my_bookings'), async (req: Request, res: Response, next: NextFunction) => {
+// #3731 stage 4: read only by My Bookings' Past tab, so it is behind that tab's flag too.
+meRouter.get('/activity-history', requireRole('member'), requireFeatureEnabled('member_web.my_bookings'), requireFeatureEnabled('member_web.my_bookings.past'), async (req: Request, res: Response, next: NextFunction) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? 20), 10) || 20, 1), 100);

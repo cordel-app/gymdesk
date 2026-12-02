@@ -21,6 +21,7 @@ import { exerciseVideoKind, exerciseVideoPosterUrl } from '@/lib/exerciseMedia';
 import { DAY_STATUSES, blockCredits, blockLevelOn, dayCompletion, dayStatus, dayStatusKey, withBlockLevel, type BlockLevel, type DayBlockLog } from '@/lib/trainingDayStatus';
 import { dayIndicatorBackground } from '@/lib/nutritionDayIndicator';
 import { plansOnDate } from '@/lib/trainingPlanDates';
+import { MY_TRAINING_TAB_FLAGS, TRAINING_TABS, resolveFlaggedTab, visibleFlaggedTabs, type TrainingTab } from '@/lib/memberWebTabs';
 import {
   EMPTY_PROGRESS, TrainingProgress, deviceToday, monthCardLabel, stepWeek, swipeWeekDelta, weekDates, weekStart, weekdayOf,
 } from '@/lib/trainingWeek';
@@ -132,9 +133,17 @@ export default function TrainingPage() {
   const [resultInputs, setResultInputs] = useState<Record<number, string>>({});
   const [legendOpen, setLegendOpen] = useState(false);
   // #1224: the page has two tabs; My Training Plan stays the default.
-  const [tab, setTab] = useState<'plan' | 'progress'>('plan');
+  const [selectedTab, setTab] = useState<TrainingTab>('plan');
+  // #3731 stage 4: each tab is a child flag of `member_web.my_products`; a tab
+  // whose flag is off is neither drawn nor read. A superadmin acting as
+  // themselves sees every tab, as with the page's own flag.
+  const visibleTabs = visibleFlaggedTabs(TRAINING_TABS, MY_TRAINING_TAB_FLAGS,
+    (key) => (isSuperadmin && !isImpersonating) || isFeatureEnabled(featureFlags, key));
+  const tab = resolveFlaggedTab(selectedTab, visibleTabs);
+  const planVisible = visibleTabs.includes('plan');
 
   async function loadPlans() {
+    if (!planVisible) { setLoading(false); return; }
     setLoading(true);
     try {
       setPlans(await apiFetch<TrainingPlan[]>('/me/training-plans'));
@@ -170,9 +179,9 @@ export default function TrainingPage() {
   }
 
   useEffect(() => {
-    if (appLoading || !isLinked) return;
+    if (appLoading || !isLinked || !planVisible) return;
     loadProgress(selectedDate);
-  }, [appLoading, isLinked, selectedDate, allBlockLogs]);
+  }, [appLoading, isLinked, selectedDate, allBlockLogs, planVisible]);
 
   function onTouchEnd(e: React.TouchEvent) {
     if (!touchStart) return;
@@ -260,7 +269,7 @@ export default function TrainingPage() {
     <main style={styles.container} onTouchStart={(e) => setTouchStart({ x: e.touches[0].clientX, y: e.touches[0].clientY })} onTouchEnd={onTouchEnd}>
 
       <div role="tablist" style={styles.tabs}>
-        {(['plan', 'progress'] as const).map((id) => (
+        {visibleTabs.map((id) => (
           <button
             key={id}
             type="button"
@@ -274,7 +283,7 @@ export default function TrainingPage() {
         ))}
       </div>
 
-      {tab === 'progress' ? <MemberProgress /> : (<>
+      {tab === null ? null : tab === 'progress' ? <MemberProgress /> : (<>
       {message && <div style={styles.message}>{message}</div>}
 
       <TrainingSummaryCards cards={[

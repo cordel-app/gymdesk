@@ -6128,7 +6128,11 @@
     "override_legend": "Un valor en rojo es una excepción explícita al permiso heredado.",
     "flag_member_web_my_membership_professional_services": "Servicios profesionales",
     "flag_member_web_my_membership_payments": "Pagos",
-    "flag_member_web_my_membership_purchases": "Compras"
+    "flag_member_web_my_membership_purchases": "Compras",
+    "flag_member_web_my_products_plan": "Mi plan de entrenamiento",
+    "flag_member_web_my_products_progress": "Mi progreso",
+    "flag_member_web_my_bookings_upcoming": "Próximas",
+    "flag_member_web_my_bookings_past": "Reservas pasadas"
   },
   "nutrition_plans": {
     "col_name": "Nombre",

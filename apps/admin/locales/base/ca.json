@@ -6155,7 +6155,11 @@
     "override_legend": "Un valor en vermell és una excepció explícita al permís heretat.",
     "flag_member_web_my_membership_professional_services": "Serveis professionals",
     "flag_member_web_my_membership_payments": "Pagaments",
-    "flag_member_web_my_membership_purchases": "Compres"
+    "flag_member_web_my_membership_purchases": "Compres",
+    "flag_member_web_my_products_plan": "El meu pla d'entrenament",
+    "flag_member_web_my_products_progress": "El meu progrés",
+    "flag_member_web_my_bookings_upcoming": "Properes",
+    "flag_member_web_my_bookings_past": "Reserves passades"
   },
   "nutrition_plans": {
     "col_name": "Nom",
