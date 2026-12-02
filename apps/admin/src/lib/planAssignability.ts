@@ -7,7 +7,7 @@
  * inactive plans are not offered.
  */
 export interface PickerPlanStatus {
-  lifecycle_status: string;
+  lifecycle_status?: string | null;
 }
 
 /** Whether staff may select this plan in an assignment picker. */
