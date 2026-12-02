@@ -520,7 +520,7 @@ Then, by branch:
 
 | Branch | What it writes |
 |---|---|
-| `completed` **and** `source = 'card_update'` | the request → `completed`, and the `payment_methods` upsert. **Nothing else**: no Billing Event, no `next_billing_date`, no dunning reset (#788 — replacing a card is not paying) |
+| `completed` **and** `source = 'card_update'` — and, for a card verification only, MONEI's `AUTHORIZED` (a zero-amount `VERIF` captures nothing, so an approved one never reads `SUCCEEDED`; `isApprovedCardVerification()`) | the request → `completed`, and the `payment_methods` upsert. **Nothing else**: no Billing Event, no `next_billing_date`, no dunning reset (#788 — replacing a card is not paying) |
 | `completed` | the five writes below, in one transaction |
 | `failed` / `expired` | `payment_requests.status` and `provider_ref` only — and only on a row still `pending`, since a terminal row is never revived by a non-`completed` payload |
 | `pending` | **nothing** — an intermediate status must not flip the row, or the guard above would strand it before the real outcome arrives |

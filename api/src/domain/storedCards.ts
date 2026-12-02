@@ -17,6 +17,20 @@
 export const CARD_UPDATE_SOURCE = 'card_update';
 
 /**
+ * Whether the provider's raw status means a card verification was approved.
+ * A zero-amount `VERIF` captures nothing, so MONEI leaves an approved one
+ * `AUTHORIZED` ("Transaction approved", seen on dev 2026-12-02) rather than
+ * `SUCCEEDED`, which means funds were captured. For a payment with an amount
+ * `AUTHORIZED` stays in flight (`classifyProviderStatus()`); only a card
+ * verification reads it as done.
+ */
+export function isApprovedCardVerification(rawProviderStatus: unknown): boolean {
+  if (typeof rawProviderStatus !== 'string') return false;
+  const value = rawProviderStatus.trim().toUpperCase();
+  return value === 'AUTHORIZED' || value === 'SUCCEEDED';
+}
+
+/**
  * What the hosted payment page is being opened for. It reaches the page in the
  * token response, and the member app's return page in a `purpose` query
  * parameter, because both render a card replacement differently from a charge
