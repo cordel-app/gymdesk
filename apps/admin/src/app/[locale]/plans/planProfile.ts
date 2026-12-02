@@ -622,3 +622,49 @@ export type PlanSimulationLine = BillingEventSimulationLine;
 export type PlanSimulationDate = BillingEventSimulationDate;
 export type PlanBillingEventSimulation = BillingEventSimulationData;
 export const planSimulationPriceLabelKey = simulationPriceLabelKey;
+
+// ─── Location (#3744) ─────────────────────────────────────────────────────────
+
+/**
+ * #3744: what the Plans table's Center column says about a plan. The location
+ * is the plan's center access (#2383/#2420) — nothing is stored beside it — so
+ * this only names the case; the page resolves the words.
+ */
+export type PlanLocationSummary =
+  | { kind: 'online' }
+  | { kind: 'all_centers' }
+  | { kind: 'member_default_center' }
+  | { kind: 'centers'; names: string[]; online: boolean };
+
+export function planLocationSummary(plan: {
+  center_access_mode?: string | null;
+  centers?: { name: string }[] | null;
+  online_access?: number | boolean | null;
+}): PlanLocationSummary {
+  const mode = plan.center_access_mode ?? 'specific_centers';
+  if (mode === 'online') return { kind: 'online' };
+  if (mode === 'all_centers') return { kind: 'all_centers' };
+  if (mode === 'member_default_center') return { kind: 'member_default_center' };
+  const names = (plan.centers ?? []).map((c) => c.name);
+  const online = Number(plan.online_access ?? 0) === 1;
+  // A legacy specific plan naming nothing is unrestricted (resolveCenterAccess()).
+  if (names.length === 0 && !online) return { kind: 'all_centers' };
+  return { kind: 'centers', names, online };
+}
+
+/** An Online plan's location never changes; a physical one never becomes Online (#3744). */
+export function isOnlinePlan(plan: { center_access_mode?: string | null }): boolean {
+  return plan.center_access_mode === 'online';
+}
+
+/** The create form's location: `''` (not chosen), `'online'` or a Center id. */
+export function planLocationPayload(value: string): number | 'online' | null {
+  if (value === 'online') return 'online';
+  const n = Number(value);
+  return value !== '' && Number.isInteger(n) && n > 0 ? n : null;
+}
+
+/** #3744: the Plans table's sortable columns, as `GET /membership-plans?sort=` names them. */
+export type PlanSortKey = 'name' | 'description' | 'created_by' | 'created_at' | 'status' | 'enrollment' | 'center';
+export const PLAN_SORT_KEYS: readonly PlanSortKey[] = ['name', 'description', 'created_by', 'created_at', 'status', 'enrollment', 'center'];
+export const DEFAULT_PLAN_SORT = { key: 'name' as PlanSortKey, direction: 'asc' as const };

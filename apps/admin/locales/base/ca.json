@@ -2447,7 +2447,18 @@
     "col_sharing_type": "Tipus d'ús compartit",
     "sharing_individual": "Individual",
     "sharing_shared": "Familiar",
-    "sharing_none": "—"
+    "sharing_none": "—",
+    "col_center": "Centre",
+    "label_location": "Ubicació",
+    "location_placeholder": "Selecciona un centre o Online",
+    "location_help": "Un pla Online continua sent Online. Un pla en un centre físic pot passar després a altres centres físics, mai a Online.",
+    "error_location_required": "Tria la ubicació del pla.",
+    "location_online_locked": "La ubicació d’un pla Online no es pot canviar.",
+    "filter_status": "Estat",
+    "filter_center": "Centre",
+    "filter_all_centers": "Tots",
+    "filter_clear": "Esborra els filtres",
+    "no_matches": "Cap pla coincideix amb aquests filtres."
   },
   "prices": {
     "title": "Preus",
