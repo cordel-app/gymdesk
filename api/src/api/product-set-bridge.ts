@@ -23,6 +23,7 @@ import { linkCancellingPlans } from './entitlement-plan-links';
 import { assignmentOfAnchorSql, assignmentOfLegacyIdSql, productSetOfLegacyAssignmentSql, productSetLegacyAssignmentIdSql, productSetAssignmentSql } from '../domain/planAssignments';
 import { removePlanPromotion } from './plan-promotion-writer';
 import { copyProductApplications, removeProductPromotion } from './product-promotion-writer';
+import { syncBillingEventStatuses } from './billing-event-persisted-status';
 
 /**
  * #1325 PR 5 / PR 3 — the bridge between the assignment screens and ProductSets.
@@ -281,6 +282,7 @@ export async function linkInitialPaymentToSet(tx: Tx, gymId: string, userMembers
   await tx.query(
     `UPDATE billing_events SET product_set_id = ?, schedule_id = ?, period_start = ?, period_end = ?, billing_date = ?
       WHERE id = ?`, [set.id, scheduleId, startsAt, prepaidEnd, startsAt, ev[0].id]);
+  await syncBillingEventStatuses(tx, [ev[0].id]);
 }
 
 /* ── Edit: an assignment write becomes a new version ─────────────────────── */

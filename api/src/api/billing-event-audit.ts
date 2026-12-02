@@ -9,6 +9,7 @@ import {
   type BillingEventAuditAction, type BillingEventAuditState, type BillingEventChangeReason, type BillingEventFacts,
 } from '../domain/billingEventAudit';
 import { ledgerEventStatus } from '../domain/memberPaymentView';
+import { syncBillingEventStatuses, syncBillingEventStatusesForRequests } from './billing-event-persisted-status';
 
 /**
  * #3571: the one writer of the Billing Event audit trail.
@@ -196,6 +197,8 @@ export async function recordPaymentOutcomeAudit(
   tx: Exec, paymentRequestId: number, previous: BillingAuditState | null,
   systemSource: BillingAuditSystemSource | null = null,
 ): Promise<void> {
+  // #3816 stage 1: the attempt's outcome moved, so its event's persisted status follows.
+  await syncBillingEventStatusesForRequests(tx, [paymentRequestId]);
   if (previous) {
     const now = await loadRequest(tx, paymentRequestId);
     if (!now || (now.status === previous.payment_status && now.provider_status === previous.provider_status)) return;
@@ -292,6 +295,8 @@ async function writeEventEntry(
 export async function recordBillingEventCreatedAudit(
   tx: Exec, gymId: string, billingEventId: number, systemSource: BillingAuditSystemSource | null = null,
 ): Promise<void> {
+  // #3816 stage 1: a new Billing Event is written with its persisted status.
+  await syncBillingEventStatuses(tx, [billingEventId]);
   const r = (await loadEvents(tx, gymId, [Number(billingEventId)])).get(Number(billingEventId));
   if (r) await writeEventEntry(tx, r, 'billing_event_created', null, null, systemSource);
 }
@@ -318,6 +323,8 @@ export async function withBillingEventAudit<T>(
   const reqIds = reqs.map((x) => Number(x.id));
   const reqBefore = await Promise.all(reqIds.map((id) => billingAuditState(tx, id)));
   const result = await fn();
+  // #3816 stage 1: whatever the write moved, the persisted status follows it.
+  await syncBillingEventStatuses(tx, ids);
   for (let i = 0; i < reqIds.length; i += 1) {
     if (reqBefore[i]) await recordPaymentOutcomeAudit(tx, reqIds[i], reqBefore[i], systemSource);
   }
