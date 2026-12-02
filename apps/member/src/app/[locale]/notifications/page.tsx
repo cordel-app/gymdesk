@@ -9,6 +9,7 @@ import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime } from '@/lib/gymFormat';
 import { memberTheme, primaryButtonStyle, secondaryButtonStyle, sectionCardStyle } from '@/lib/memberChrome';
 import { CommunicationIcon, isCommunicationIconId } from '@/components/communicationIcons';
+import { AlertSenderIcon, type AlertSender } from '@/components/AlertSenderIcon';
 
 interface Notification {
   id: number;
@@ -20,6 +21,8 @@ interface Notification {
   payload: { title?: string; message?: string; reason?: string; starts_at?: string; sender_first_name?: string; [key: string]: unknown } | null;
   read_at: string | null;
   created_at: string;
+  /** #3803: a staff-sent alert's sender (first name and current thumbnail); null for an Auto alert. */
+  sender?: AlertSender | null;
 }
 
 function timeAgo(iso: string, locale: string): string {
@@ -69,17 +72,27 @@ export default function NotificationsPage() {
   const { isLinked, loading: appLoading, refreshUnreadCount } = useApp();
 
   const [items, setItems] = useState<Notification[]>([]);
-  const [unread, setUnread] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [marking, setMarking] = useState(false);
   const [category, setCategory] = useState<CategoryFilter>('all');
 
+  // #3803: opening Alerts is what reads them. The list is fetched first (so
+  // the page can still tell which alerts were new), then every alert of the
+  // 30-day window the page shows is marked read through the existing
+  // read-all, and the unread indicators and the bell badge clear only once
+  // that has succeeded. Nothing else marks an alert read.
   async function load() {
     setLoading(true);
     try {
       const data = await apiFetch<{ items: Notification[]; unread: number }>('/me/notifications');
       setItems(data.items);
-      setUnread(data.unread);
+      if (data.unread > 0) {
+        try {
+          await apiFetch('/me/notifications/read-all', { method: 'PUT' });
+          const now = new Date().toISOString();
+          setItems((prev) => prev.map((n) => ({ ...n, read_at: n.read_at ?? now })));
+          refreshUnreadCount();
+        } catch {}
+      }
     } catch {}
     finally { setLoading(false); }
   }
@@ -89,26 +102,6 @@ export default function NotificationsPage() {
     if (!isLinked) { router.replace(`/${locale}`); return; }
     load();
   }, [appLoading, isLinked, locale]);
-
-  async function markAllRead() {
-    setMarking(true);
-    try {
-      await apiFetch('/me/notifications/read-all', { method: 'PUT' });
-      setItems((prev) => prev.map((n) => ({ ...n, read_at: n.read_at ?? new Date().toISOString() })));
-      setUnread(0);
-      refreshUnreadCount();
-    } catch {}
-    finally { setMarking(false); }
-  }
-
-  async function markRead(id: number) {
-    try {
-      await apiFetch(`/me/notifications/${id}/read`, { method: 'PUT' });
-      setItems((prev) => prev.map((n) => n.id === id ? { ...n, read_at: new Date().toISOString() } : n));
-      setUnread((c) => Math.max(0, c - 1));
-      refreshUnreadCount();
-    } catch {}
-  }
 
   function typeLabel(type: string, payload?: Notification['payload']): ReactNode {
     if (type === 'staff_message' && payload?.sender_first_name) {
@@ -126,14 +119,6 @@ export default function NotificationsPage() {
 
   return (
     <main style={styles.container}>
-      <div style={styles.header}>
-        {unread > 0 && (
-          <button style={styles.markAllBtn} onClick={markAllRead} disabled={marking}>
-            {t('mark_all_read')}
-          </button>
-        )}
-      </div>
-
       <div role="tablist" aria-label={t('title')} style={styles.filters}>
         {CATEGORY_FILTERS.map((c) => (
           <button
@@ -160,8 +145,9 @@ export default function NotificationsPage() {
             <li
               key={n.id}
               style={{ ...styles.item, ...(n.read_at ? null : styles.itemUnread) }}
-              onClick={() => !n.read_at && markRead(n.id)}
             >
+              <AlertSenderIcon category={n.category ?? 'auto'} sender={n.sender ?? null} />
+              <div style={styles.itemBody}>
               <div style={styles.itemTop}>
                 <span style={styles.typeLabel}>
                   {typeLabel(n.type, n.payload)}
@@ -195,6 +181,7 @@ export default function NotificationsPage() {
                   {formatGymDateTime(n.payload.starts_at, gymFormat)}
                 </div>
               )}
+              </div>
               {!n.read_at && <div style={styles.unreadDot} />}
             </li>
           ))}
@@ -206,17 +193,15 @@ export default function NotificationsPage() {
 
 const styles: Record<string, React.CSSProperties> = {
   container: { padding: 16, maxWidth: 720, margin: '0 auto', paddingBottom: 80 },
-  header: { display: 'flex', alignItems: 'center', justifyContent: 'flex-end', marginBottom: 16 },
-  markAllBtn: {
-    ...secondaryButtonStyle,
-    padding: '6px 12px', fontSize: 13, fontWeight: 500,
-  },
   list: { listStyle: 'none', margin: 0, padding: 0 },
   item: {
     ...sectionCardStyle,
     position: 'relative', borderRadius: 10, padding: '12px 14px', marginBottom: 8,
-    cursor: 'pointer', transition: 'background 0.15s',
+    transition: 'background 0.15s',
+    // #3803: the sender's thumbnail or the system cog sits left of the alert.
+    display: 'flex', alignItems: 'flex-start', gap: 12,
   },
+  itemBody: { flex: 1, minWidth: 0 },
   // An unread alert is tinted with the theme's own accent rather than a fixed
   // lilac wash: the same `color-mix` the status pills use (#983).
   itemUnread: { background: `color-mix(in srgb, ${memberTheme.primaryButton} 8%, ${memberTheme.surface})` },

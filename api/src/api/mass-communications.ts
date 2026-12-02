@@ -28,8 +28,9 @@ import { deriveAccessRights } from '../domain/memberAccessRights';
 import { memberPaymentStatusSql } from '../domain/memberPaymentStatus';
 import { resolveCenterAccess } from '../domain/planCenterAccess';
 import {
-  communicationPayloadFields, parseCommunicationInput, senderFirstName, MEMBER_COMMUNICATIONS_FEATURE,
+  communicationPayloadFields, parseCommunicationInput, MEMBER_COMMUNICATIONS_FEATURE,
 } from '../domain/staffCommunication';
+import { loadCommunicationSender } from './communication-sender';
 import {
   memberInScopes, parseMassCommunicationScopes, parseSendKey, scopesNeedCenterAccess,
   type MassCommunicationScopes,
@@ -155,7 +156,7 @@ massCommunicationsRouter.post('/', ...gates, async (req, res, next) => {
 
     // #3563 stage 2: title, message and the optional icon, as every sender writes them.
     const payload = {
-      ...communicationPayloadFields(parsed), sender_first_name: senderFirstName(ctx.actorName),
+      ...communicationPayloadFields(parsed), ...(await loadCommunicationSender(ctx)),
       mass_communication_id: claimId,
     };
     let recipients: number;
