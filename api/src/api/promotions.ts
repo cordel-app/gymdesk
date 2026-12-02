@@ -231,6 +231,8 @@ promotionsRouter.get('/timeline', async (req, res) => {
       membershipFeeValue: mfValue,
       membershipFeeEnabled: mfEnabled,
       membershipFeeDurationMonths: mfDurationMonths,
+      // #3777: the catalogue's Duration counts billing periods.
+      membershipFeeDurationUnit: 'billing_periods',
     },
     anchorDate,
   );

@@ -48,7 +48,7 @@ import {
 } from '@/components/listChrome';
 import { PromotionDetailModal } from './PromotionDetailModal';
 import { PromotionImageModal } from './PromotionImageModal';
-import { mfDurationOptions, promotionTimelineMonths } from './membershipFeeDuration';
+import { mfDurationOptions } from './membershipFeeDuration';
 import { isAllSelected, isIndeterminate, toggleSelectAll } from '@/lib/suitablePlansSelection';
 import {
   DEFAULT_PROMOTION_TARGET,
@@ -280,21 +280,6 @@ const truncate = (s: string | null, n = 60) =>
 // The timeline endpoint returns plain YYYY-MM-DD days: formatted with the gym's date
 // format and never moved across a time zone (formatGymDateOnly).
 
-// #625: total Promotion duration in months (free + paid + bonus). This is the
-// ceiling for the Membership Fee Benefit duration. Pay Beforehand is excluded —
-// it only reclassifies paid months as prepaid, it never lengthens the Promotion.
-function promotionDurationFromForm(form: { free_months: string; paid_months: string; bonus_months: string }): number {
-  const n = (v: string) => parseInt(v, 10) || 0;
-  return promotionTimelineMonths(n(form.free_months), n(form.paid_months), n(form.bonus_months));
-}
-
-// Same ceiling, computed from a saved Promotion instead of the edit form —
-// needed now that a Benefit section can be edited (#627) without the main
-// configuration being in edit mode.
-function promotionDurationFromPromo(promo: Promo): number {
-  return promotionTimelineMonths(promo.free_months, promo.paid_months, promo.bonus_months);
-}
-
 // PUT body for the Membership Fee Benefit singleton (#551) — `value` is only
 // sent for the actions that take one.
 function membershipFeeBody(mf: MembershipFeeBenefit, durationMonths: number | null) {
@@ -516,7 +501,10 @@ export default function PromotionsPage() {
     const mfValue = mf?.value ?? null;
     const mfDurationMonths = mf?.duration_months ?? null;
 
-    if (!free_months && !paid_months && !pay_beforehand_months && !bonus_months) {
+    // #3777: a Membership Fee Benefit with a Duration of its own is previewed even when the
+    // Promotion has no Free / Paid / Bonus months.
+    const mfHasOwnDuration = mfEnabled && mfAction !== 'no_benefit' && mfDurationMonths != null;
+    if (!free_months && !paid_months && !pay_beforehand_months && !bonus_months && !mfHasOwnDuration) {
       setTimeline(null);
       setTimelineError(null);
       return;
@@ -548,39 +536,6 @@ export default function PromotionsPage() {
     editForm.free_months, editForm.paid_months, editForm.pay_beforehand_months, editForm.bonus_months,
     mfDraft?.action, mfDraft?.value, mfDraft?.enabled, mfDraft?.duration_months,
   ]);
-
-  // #625: when the Promotion duration shrinks while editing (e.g. reducing
-  // free/paid/bonus months), an already-entered Membership Fee Benefit duration
-  // must be re-constrained down to the new maximum so it never outlasts the
-  // Promotion. Only clamps an explicit (non-null) over-long value; a null
-  // (unbounded) duration is left alone.
-  //
-  // #899 replaced the Duration input with a selector, so this is the one place
-  // a selection can still fall out of range: the value was valid when it was
-  // picked and the Promotion shrank underneath it. Without this the select
-  // would simply render blank while the draft still carried the old number.
-  useEffect(() => {
-    if (editingId == null) return;
-    const max = mfMaxDurationMonths(editingId);
-    setMfDraft((prev) => {
-      if (!prev || prev.duration_months == null) return prev;
-      if (max > 0 && prev.duration_months > max) return { ...prev, duration_months: max };
-      return prev;
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editingId, openSection, rows, editForm.free_months, editForm.paid_months, editForm.bonus_months]);
-
-  // #625 + #627: the ceiling for the Membership Fee Benefit duration. While the
-  // card is in Edit mode (or a Promotion is being created) that is the unsaved
-  // form's duration — the main configuration is editable throughout Edit mode
-  // since #897; for a card that is merely expanded it is the saved duration.
-  function mfMaxDurationMonths(promoId: number): number {
-    if (promoId === NEW_ID || editingId === promoId) {
-      return promotionDurationFromForm(editForm);
-    }
-    const promo = rows.find((r) => r.id === promoId);
-    return promo ? promotionDurationFromPromo(promo) : 0;
-  }
 
   // Source of truth for the Suitable Membership Plans picker (#554): active,
   // tenant-scoped plans loaded dynamically from the Membership Plans API —
@@ -891,7 +846,6 @@ export default function PromotionsPage() {
           method: 'PUT',
           body: JSON.stringify({ membership_plan_ids: plansDraft }),
         });
-        await clampSavedMembershipFeeDuration(promoId);
       }
       // #897: saving leaves Edit mode but keeps the card open, so the staff
       // member lands on the read-only view of what they just saved. The
@@ -906,25 +860,6 @@ export default function PromotionsPage() {
     } finally {
       setEditSaving(false);
     }
-  }
-
-  // #625 + #627: a Membership Fee Benefit can never outlast its Promotion, and
-  // the backend rejects (400) a duration above the Promotion's. The benefit is
-  // no longer saved alongside the Promotion, so shortening the Promotion here
-  // has to re-constrain an already-saved, now-too-long duration itself —
-  // otherwise that benefit would be stuck un-saveable until it was shortened by
-  // hand. A null duration already means "the whole Promotion" and is left alone.
-  async function clampSavedMembershipFeeDuration(promoId: number) {
-    const mf = cachedMf[promoId];
-    if (!mf || mf.duration_months == null) return;
-    const max = promotionDurationFromForm(editForm);
-    if (max > 0 && mf.duration_months <= max) return;
-    const clamped = max > 0 ? max : null;
-    await apiFetch(`/promotions/${promoId}/membership-fee-benefit`, {
-      method: 'PUT',
-      body: JSON.stringify(membershipFeeBody(mf, clamped)),
-    });
-    setCachedMf((prev) => ({ ...prev, [promoId]: { ...mf, duration_months: clamped } }));
   }
 
   // #627: one Benefit section, saved on its own. Only that section's endpoint
@@ -1504,19 +1439,15 @@ export default function PromotionsPage() {
   // #814: Duration, Action, Value, Enabled — the Quantity / Every / Unit
   // columns it inherited from the Period Benefits shape are gone.
   function renderMembershipFeeEditor(promoId: number) {
-    // #625: the Membership Fee Benefit can never outlast the Promotion, so its
-    // duration is bounded by the total Promotion duration
-    // (free + paid + bonus — Pay Beforehand only reclassifies paid months as
-    // prepaid, it never lengthens the Promotion). #899 made that bound the
-    // Duration selector's own option list rather than a cap applied after the
-    // fact, so there is nothing left to truncate on the way in.
-    const maxDuration = mfMaxDurationMonths(promoId);
+    // #3777: the Duration is the benefit's own, counted in the assigned plan's billing periods, and
+    // no longer bounded by the Promotion's Free / Paid / Bonus timeline (the engine still stops it
+    // where a configured timeline ends).
     return (
       <>
       {mfDraft && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 70px 120px 80px 55px', gap: '3px 8px', alignItems: 'center' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 150px 120px 80px 55px', gap: '3px 8px', alignItems: 'center' }}>
           <span style={colHeaderSt}>{t('col_benefit_type')}</span>
-          <span style={colHeaderSt}>{t('col_duration')}</span>
+          <span style={colHeaderSt}>{t('col_mf_duration')}</span>
           <span style={colHeaderSt}>{t('col_action')}</span>
           <span style={colHeaderSt}>{t('col_value')}</span>
           <span style={colHeaderSt}>{t('col_enabled')}</span>
@@ -1526,23 +1457,19 @@ export default function PromotionsPage() {
             return (
               <div style={{ display: 'contents' }}>
                 <span style={{ fontSize: 13 }}>{membershipFeeName}</span>
-                {/* #899: a selector, not a free-text number. The options are
-                    the durations the Promotion can actually carry (1..max, plus
-                    "—" for the whole Promotion), so an out-of-range value cannot
-                    be typed and then silently truncated — it is simply not
-                    offered. A Promotion with no periods at all (max 0) offers
-                    "—" alone, which is what keeps a positive duration off a
-                    zero-period Promotion. */}
+                {/* #899: a selector, not a free-text number. #3777: its options are every
+                    Duration the API accepts (1..MAX_MEMBERSHIP_FEE_DURATION_PERIODS, plus "—" for the
+                    whole Promotion), independent of the Promotion's timeline. */}
                 <select
                   value={mfDraft.duration_months ?? ''}
                   onChange={(e) => updateMfDraft({
                     duration_months: e.target.value ? parseInt(e.target.value, 10) : null,
                   })}
-                  title={maxDuration > 0 ? t('mf_duration_max_hint', { max: maxDuration }) : undefined}
+                  title={t('mf_duration_hint')}
                   style={{ ...inlineSelectSt, width: '100%' }}
                 >
                   <option value="">—</option>
-                  {mfDurationOptions(maxDuration).map((n) => (
+                  {mfDurationOptions().map((n) => (
                     <option key={n} value={n}>{n}</option>
                   ))}
                 </select>
@@ -1589,7 +1516,7 @@ export default function PromotionsPage() {
         <thead>
           <tr>
             <th style={thSt}>{t('col_benefit_type')}</th>
-            <th style={thSt}>{t('col_duration')}</th>
+            <th style={thSt}>{t('col_mf_duration')}</th>
             <th style={thSt}>{t('col_action')}</th>
             <th style={thSt}>{t('col_value')}</th>
             <th style={thSt}>{t('col_enabled')}</th>
