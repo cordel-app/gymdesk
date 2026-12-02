@@ -5,7 +5,7 @@ import {
   groupEntriesByService, scheduleServiceRows, scheduleSummarySlots,
   weeklyAvailabilityColumns, slotAvailabilityPercent, availabilityTone, availabilityBadgeStatus,
   scheduleRuleConfirmation, toggleRuleSlot, createEntriesBody,
-  isRuleSlotShown, ruleAvailabilityColumns,
+  isRuleSlotShown, ruleAvailabilityColumns, initialRuleMembers, weeklyTableRows,
 } from '../app/[locale]/members/scheduleEntriesView';
 
 const slot = (weekday: number, start: string, extra: Record<string, unknown> = {}) => ({
@@ -185,5 +185,32 @@ describe('#3090 stage 10: + Add Schedule Rule shows only slots above 50 %', () =
     expect(none.offered).toBe(true);
     expect(none.columns.every((c) => c.slots.length === 0)).toBe(true);
     expect(ruleAvailabilityColumns([], 7).offered).toBe(false);
+  });
+});
+
+describe('#3090 stage 11: rule defaults and table rows', () => {
+  const people = [{ member_id: 5 }, { member_id: 3 }, { member_id: 9 }];
+
+  it('starts a rule with the API default members, in the family order, kept to the family', () => {
+    const services = [{ professional_service_id: 7, default_member_ids: [3, 5, 42] }];
+    expect(initialRuleMembers(services, 7, people, 9)).toEqual([5, 3]);
+  });
+
+  it('falls back to the card member when the service has no default', () => {
+    expect(initialRuleMembers([{ professional_service_id: 7, default_member_ids: [] }], 7, people, 9)).toEqual([9]);
+    expect(initialRuleMembers([], 7, people, 9)).toEqual([9]);
+    expect(initialRuleMembers([{ professional_service_id: 7, default_member_ids: [42] }], 7, people, 9)).toEqual([9]);
+  });
+
+  it('lays the weekday columns out as rows, padding shorter weekdays', () => {
+    const cols = weeklyAvailabilityColumns([
+      { weekday: 1, slots: [slot(1, '09:00'), slot(1, '10:00')] },
+      { weekday: 3, slots: [slot(3, '18:00')] },
+    ], 2);
+    const rows = weeklyTableRows(cols);
+    expect(rows).toHaveLength(2);
+    expect(rows[0].map((c) => c?.start_time ?? null)).toEqual(['09:00', null, '18:00', null, null, null, null]);
+    expect(rows[1].map((c) => c?.start_time ?? null)).toEqual(['10:00', null, null, null, null, null, null]);
+    expect(weeklyTableRows(weeklyAvailabilityColumns([], 2))).toEqual([]);
   });
 });

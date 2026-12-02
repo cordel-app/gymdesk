@@ -21,7 +21,11 @@
 // (weekday columns, a checkbox per slot, its availability percentage in a chip);
 // Save asks for confirmation and posts every ticked slot in one request, which
 // books the earliest classes the balance covers and Pre-books the rest where the
-// booking path allows it (#3648).
+// booking path allows it (#3648). Since stage 11 the rule starts with every
+// family member of the first plan regularly providing the service ticked (the
+// API's `default_member_ids`), the table is a real table — weekdays in its
+// header, the slots above 50 % below them — and when no slot qualifies the
+// reason is said in red and Save says it again rather than doing nothing.
 
 import React, { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -45,9 +49,9 @@ import { cardSectionHeaderStyle } from '@/components/CardSectionHeader';
 import type { FamilyMember } from './slotFamilyBooking';
 import {
   availabilityBadgeStatus, availabilityTone, createEntriesBody, deleteEntryBody, entryErrorKey,
-  entryServiceOptions, entrySlotKey, entrySlotOptionsForService, initialEntryMembers, scheduleRuleConfirmation,
+  entryServiceOptions, entrySlotKey, entrySlotOptionsForService, scheduleRuleConfirmation,
   scheduleServiceRows, scheduleSummarySlots, slotAvailabilityPercent, toggleEntryMember, toggleRuleSlot,
-  RULE_SLOT_MIN_AVAILABILITY_PERCENT, ruleAvailabilityColumns, updateEntryBody,
+  RULE_SLOT_MIN_AVAILABILITY_PERCENT, initialRuleMembers, ruleAvailabilityColumns, updateEntryBody, weeklyTableRows,
   type AvailabilitySlot, type OfferedSlot, type ScheduleEntry, type ScheduleServiceSource,
 } from './scheduleEntriesView';
 import { ProfessionalServiceRow } from './ProfessionalServiceRow';
@@ -79,7 +83,7 @@ export function MemberScheduleEntries({
 }: {
   memberId: number;
   /** #3090 stage 7: the Professional Services the member holds, as the API reports them. */
-  services: { professional_service_id: number; name: string }[];
+  services: { professional_service_id: number; name: string; default_member_ids?: number[] }[];
   /** #3648 stage 3: the rolling window, as the API reports it (`window.months`), for the copy. */
   windowMonths: number;
   days: { weekday: number; slots: AvailabilitySlot[] }[];
@@ -135,7 +139,10 @@ export function MemberScheduleEntries({
   async function startAddRule(serviceId: number) {
     setError(null);
     setDraft(null);
-    setRule({ serviceId, loading: true, slotKeys: [], memberIds: initialEntryMembers(memberId), confirming: false });
+    setRule({
+      serviceId, loading: true, slotKeys: [],
+      memberIds: initialRuleMembers(services, serviceId, people, memberId), confirming: false,
+    });
     try {
       await onChanged();
     } finally {
@@ -148,8 +155,19 @@ export function MemberScheduleEntries({
     return all.filter((s) => r.slotKeys.includes(entrySlotKey(s)));
   }
 
-  function askToSaveRule() {
+  /** #3090 stage 11: why the rule table is not shown, or null when it has a slot. */
+  function noSlotReason(r: RuleDraft, serviceName: string): string | null {
+    const { columns, offered } = ruleAvailabilityColumns(days, r.serviceId);
+    if (columns.some((c) => c.slots.length > 0)) return null;
+    return offered
+      ? t('pt_rule_no_slots_above_threshold', { service: serviceName, percent: RULE_SLOT_MIN_AVAILABILITY_PERCENT, months: windowMonths })
+      : t('pt_entries_no_slots', { service: serviceName, months: windowMonths });
+  }
+
+  function askToSaveRule(serviceName: string) {
     if (!rule || saving) return;
+    const reason = noSlotReason(rule, serviceName);
+    if (reason) { setError(reason); return; }
     if (rule.slotKeys.length === 0) { setError(t('pt_rule_error_pick_slot')); return; }
     if (rule.memberIds.length === 0) { setError(t('pt_entries_error_pick_member')); return; }
     setError(null);
@@ -322,59 +340,69 @@ export function MemberScheduleEntries({
     </fieldset>
   );
 
-  // #3090 stage 9: the weekly availability table of one service.
+  // #3090 stage 9: the weekly availability table of one service. Stage 11: a real
+  // table (weekdays in the header row), and the no-slot reason in red.
   const ruleForm = (r: RuleDraft, serviceName: string) => {
     if (r.loading) return <p style={dim} role="status">{t('pt_rule_searching')}</p>;
     const { columns, offered } = ruleAvailabilityColumns(days, r.serviceId);
-    const any = columns.some((c) => c.slots.length > 0);
+    const reason = noSlotReason(r, serviceName);
+    // One red line: the error a Save raised, else why there is no table.
+    const message = error ?? reason;
     return (
       <div style={formBox}>
         <div style={cardSubLabelStyle}>{t('pt_rule_title', { service: serviceName, months: windowMonths })}</div>
         {/* #3090 stage 10: the visibility threshold and the percentages share one window. */}
         {offered && <p style={dim}>{t('pt_rule_threshold_note', { percent: RULE_SLOT_MIN_AVAILABILITY_PERCENT, months: windowMonths })}</p>}
-        {!any ? (
-          <p style={dim} role="status">
-            {offered
-              ? t('pt_rule_no_slots_above_threshold', { service: serviceName, percent: RULE_SLOT_MIN_AVAILABILITY_PERCENT, months: windowMonths })
-              : t('pt_entries_no_slots', { service: serviceName, months: windowMonths })}
-          </p>
-        ) : (
-          <div style={weekGrid} role="group" aria-label={t('pt_rule_table_aria', { service: serviceName })}>
-            {columns.map((col) => (
-              <div key={col.weekday} style={weekColumn}>
-                <div style={weekHeader}>{tWeekday(String(col.weekday % 7))}</div>
-                {col.slots.length === 0 ? <div style={weekEmpty}>—</div> : col.slots.map((slot) => {
-                  const key = entrySlotKey(slot);
-                  const percent = slotAvailabilityPercent(slot);
-                  return (
-                    <label key={key} style={weekSlot} title={[slot.activity_type_name, slot.center_name].filter(Boolean).join(' · ')}>
-                      <span style={weekSlotLine}>
-                        <input
-                          type="checkbox"
-                          checked={r.slotKeys.includes(key)}
-                          disabled={saving}
-                          onChange={() => setRule({ ...r, slotKeys: toggleRuleSlot(r.slotKeys, slot) })}
-                        />
-                        <span style={weekTime}>{slot.start_time}–{slot.end_time}</span>
-                      </span>
-                      <span style={weekChip}>
-                        <StatusBadge
-                          status={availabilityBadgeStatus(availabilityTone(percent))}
-                          label={t('pt_rule_percent', { percent })}
-                        />
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            ))}
+        {reason === null && (
+          <div style={tableWrap}>
+            <table style={weekTable} aria-label={t('pt_rule_table_aria', { service: serviceName })}>
+              <thead>
+                <tr>
+                  {columns.map((col) => (
+                    <th key={col.weekday} scope="col" style={weekHeader}>{tWeekday(String(col.weekday % 7))}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {weeklyTableRows(columns).map((cells, i) => (
+                  <tr key={i}>
+                    {cells.map((slot, j) => {
+                      if (!slot) return <td key={j} style={weekCell} />;
+                      const key = entrySlotKey(slot);
+                      const percent = slotAvailabilityPercent(slot);
+                      return (
+                        <td key={key} style={weekCell}>
+                          <label style={weekSlot} title={[slot.activity_type_name, slot.center_name].filter(Boolean).join(' · ')}>
+                            <span style={weekSlotLine}>
+                              <input
+                                type="checkbox"
+                                checked={r.slotKeys.includes(key)}
+                                disabled={saving}
+                                onChange={() => setRule({ ...r, slotKeys: toggleRuleSlot(r.slotKeys, slot) })}
+                              />
+                              <span style={weekTime}>{slot.start_time}–{slot.end_time}</span>
+                            </span>
+                            <span style={weekChip}>
+                              <StatusBadge
+                                status={availabilityBadgeStatus(availabilityTone(percent))}
+                                label={t('pt_rule_percent', { percent })}
+                              />
+                            </span>
+                          </label>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
         {membersFieldset(r.memberIds, (id) => setRule({ ...r, memberIds: toggleEntryMember(r.memberIds, id) }))}
         <p style={dim}>{t('pt_rule_hint', { months: windowMonths })}</p>
-        {error && <p style={formErrorStyle}>{error}</p>}
+        {message && <p style={formErrorStyle} role="alert">{message}</p>}
         <div style={inlineActionsRowStyle}>
-          <button type="button" style={primaryBtnSmall()} onClick={askToSaveRule} disabled={saving || !any}>
+          <button type="button" style={primaryBtnSmall()} onClick={() => askToSaveRule(serviceName)} disabled={saving}>
             {saving ? t('pt_slots_booking') : t('pt_rule_save')}
           </button>
           <button type="button" style={secondaryBtnSmall} onClick={() => { setRule(null); setError(null); }} disabled={saving}>
@@ -524,13 +552,14 @@ const rowActions: React.CSSProperties = { display: 'flex', alignItems: 'center',
 const formBox: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 8 };
 const fieldset: React.CSSProperties = { border: 'none', padding: 0, margin: 0 };
 const memberRow: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, padding: '2px 0' };
-// #3090 stage 9: the weekly availability table — the grid's own column shape.
-const weekGrid: React.CSSProperties = {
-  display: 'grid', gridTemplateColumns: 'repeat(7, minmax(96px, 1fr))', gap: 8, overflowX: 'auto',
+// #3090 stage 11: the weekly availability table — weekdays in the header row,
+// each weekday's slots running down its column.
+const tableWrap: React.CSSProperties = { overflowX: 'auto' };
+const weekTable: React.CSSProperties = {
+  borderCollapse: 'separate', borderSpacing: 6, width: '100%', tableLayout: 'fixed', minWidth: 7 * 104,
 };
-const weekColumn: React.CSSProperties = { minWidth: 96, display: 'flex', flexDirection: 'column', gap: 6 };
 const weekHeader: React.CSSProperties = { ...cardSubLabelStyle, margin: 0, textAlign: 'center' };
-const weekEmpty: React.CSSProperties = { ...cardMutedTextStyle, textAlign: 'center', padding: '6px 0' };
+const weekCell: React.CSSProperties = { verticalAlign: 'top', padding: 0 };
 const weekSlot: React.CSSProperties = {
   ...innerCardStyle, padding: '6px 8px', margin: 0, display: 'flex', flexDirection: 'column', gap: 4, cursor: 'pointer',
 };

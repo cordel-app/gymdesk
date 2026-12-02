@@ -369,3 +369,31 @@ export function toggleRuleSlot(selected: string[], slot: EntrySlotIdentity): str
 export function createEntriesBody(slots: EntrySlotIdentity[], memberIds: number[]) {
   return { slots: slots.map(entryIdentity), member_ids: memberIds };
 }
+
+/* ── #3090 stage 11 ───────────────────────────────────────────────────────── */
+
+/**
+ * The members a new rule starts with: the API's `default_member_ids` for the
+ * service (every member of the first plan regularly providing it), kept to the
+ * family the selector lists, in its order; the card's member when none is left.
+ */
+export function initialRuleMembers(
+  services: { professional_service_id: number; default_member_ids?: number[] }[],
+  serviceId: number,
+  people: { member_id: number }[],
+  memberId: number,
+): number[] {
+  const defaults = services.find((s) => s.professional_service_id === serviceId)?.default_member_ids ?? [];
+  const picked = people.map((p) => p.member_id).filter((id) => defaults.includes(id));
+  return picked.length > 0 ? picked : initialEntryMembers(memberId);
+}
+
+/**
+ * The rule table's body rows: row `i` holds each weekday column's `i`-th slot
+ * (null where that weekday has fewer), so the weekdays head the table and their
+ * slots run down below them.
+ */
+export function weeklyTableRows(columns: AvailabilityColumn[]): (AvailabilitySlot | null)[][] {
+  const depth = Math.max(0, ...columns.map((c) => c.slots.length));
+  return Array.from({ length: depth }, (_, i) => columns.map((c) => c.slots[i] ?? null));
+}

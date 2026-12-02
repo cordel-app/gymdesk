@@ -136,3 +136,45 @@ export function belowFamilyMinimum(
   const min = Math.max(1, Number(service.min_participants ?? 1));
   return memberCount < min ? min : null;
 }
+
+/**
+ * #3090 stage 11: one regular source of a Professional Service the family holds —
+ * a plan's Session Benefit line (`plan`, grouped by the assignment's anchor) or a
+ * recurring Product line (`product`) — and one member it is for. "Regular" is the
+ * Pre-booking rule's renewing kinds (`RENEWING_GRANT_KINDS`), never a second list.
+ */
+export interface RegularServiceSource {
+  professional_service_id: number;
+  kind: 'plan' | 'product';
+  /** The plan assignment's anchor id, or the recurring line's id. */
+  source_id: number;
+  member_id: number;
+}
+
+/**
+ * #3090 stage 11: the family members `+ Add Schedule Rule` ticks by default for
+ * each Professional Service — every member of the first regular source providing
+ * it: a plan before a Product, the first plan (lowest assignment id) when there
+ * are several. A service with no regular source has no entry (the card's member).
+ */
+export function defaultRuleMemberIds(sources: RegularServiceSource[]): Map<number, number[]> {
+  const rank = (s: RegularServiceSource) => (s.kind === 'plan' ? 0 : 1);
+  const first = new Map<number, RegularServiceSource>();
+  for (const s of sources) {
+    const cur = first.get(s.professional_service_id);
+    if (!cur || rank(s) < rank(cur) || (rank(s) === rank(cur) && s.source_id < cur.source_id)) {
+      first.set(s.professional_service_id, s);
+    }
+  }
+  const out = new Map<number, number[]>();
+  for (const [serviceId, chosen] of first) {
+    const ids = new Set<number>();
+    for (const s of sources) {
+      if (s.professional_service_id === serviceId && s.kind === chosen.kind && s.source_id === chosen.source_id) {
+        ids.add(s.member_id);
+      }
+    }
+    out.set(serviceId, [...ids].sort((a, b) => a - b));
+  }
+  return out;
+}
