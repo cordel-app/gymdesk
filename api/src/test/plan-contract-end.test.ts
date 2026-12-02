@@ -34,6 +34,23 @@ function monthsFromToday(months: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/**
+ * The 1st of next month: a monthly plan's schedule date (#2125 M5c). A start between two schedule
+ * dates counts the Billing Event Simulation's cycle from the next one, so the cycle-end assertions
+ * start on a schedule date to hold on every day of the month.
+ */
+function firstOfNextMonth(): string {
+  const d = new Date(`${dayOffset(0).slice(0, 8)}01T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+function monthsFrom(date: string, months: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  return d.toISOString().slice(0, 10);
+}
+
 /** The day before `date`. */
 function dayBefore(date: string): string {
   const d = new Date(`${date}T00:00:00Z`);
@@ -65,7 +82,9 @@ async function createPlan(gymId: string, opts: {
   return insertId;
 }
 
-async function assignPlan(gymId: string, planId: number): Promise<{ umId: number; memberId: number }> {
+async function assignPlan(
+  gymId: string, planId: number, startsAt: string = dayOffset(0),
+): Promise<{ umId: number; memberId: number }> {
   const { insertId: memberId } = await db.query(
     'INSERT INTO members (gym_id, name, email) VALUES (?, ?, ?)',
     [gymId, 'PCE Member', `pce-${uniq()}@test.com`],
@@ -74,7 +93,7 @@ async function assignPlan(gymId: string, planId: number): Promise<{ umId: number
     .post('/user-memberships')
     .set('Authorization', TEST_AUTH_HEADER)
     .set('x-gym-id', gymId)
-    .send({ member_id: memberId, membership_plan_id: planId, starts_at: dayOffset(0) });
+    .send({ member_id: memberId, membership_plan_id: planId, starts_at: startsAt });
   expect(res.status).toBe(201);
   return { umId: res.body.id as number, memberId };
 }
@@ -116,10 +135,11 @@ describe('#3726 — non-renewing Plans end after one complete cycle', () => {
 
   it('a new assignment freezes the flag and its simulations stop at the cycle end', async () => {
     const planId = await createPlan(gymId, { autoRenew: false, paid: 2 });
-    const { umId } = await assignPlan(gymId, planId);
+    const start = firstOfNextMonth();
+    const { umId } = await assignPlan(gymId, planId, start);
     expect(await snapshotFlag(umId)).toBe(1);
 
-    const end = dayBefore(monthsFromToday(2));
+    const end = dayBefore(monthsFrom(start, 2));
     const body = await getAssignment(gymId, umId);
     expect(body.example_timeline.contractEnd).toBe(end);
     expect(body.example_timeline.periods).toHaveLength(2);

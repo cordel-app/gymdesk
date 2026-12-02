@@ -1068,7 +1068,7 @@ meRouter.get('/trainers', requireRole('member'), requireFeatureEnabled('calendar
 /**
  * A lightweight, member-facing list of the gym's active activity types for the
  * calendar's activity filter. `/activity-types` is the staff router (behind the
- * ORGANIZATION module and `organization.activity_types`), which a member can
+ * ORGANIZATION module and `calendar.activities`, #3731), which a member can
  * never read — the Calendar asked it anyway, swallowed the 403 and so never
  * offered the filter. id + name + colour only, no staff-facing configuration.
  */

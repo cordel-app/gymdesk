@@ -719,6 +719,7 @@
     "checkout_initial_payment": "Initial Payment",
     "checkout_contracted": "Contracted Products & Plans",
     "purchase_status_completed": "Completed",
+    "checkout_membership_fee_line": "Membership Fee · {plan}",
     "checkout_col_item": "Item",
     "checkout_col_product": "Product",
     "checkout_col_quantity": "Qty",
@@ -1596,7 +1597,8 @@
     "replace_plan_add": "Add alongside",
     "replace_plan_replace": "Replace",
     "replace_plan_confirm": "Continue",
-    "replace_plan_cancel": "Cancel"
+    "replace_plan_cancel": "Cancel",
+    "feature_disabled": "This section is not available."
   },
   "system_gyms": {
     "title": "Gyms",
@@ -5600,7 +5602,13 @@
     "sharing_individual_required": "A One per Member product is always Individual.",
     "help_mandatory": "When on, this Product is added to every Membership Plan and cannot be removed from one. Members who have not paid for it are listed on Home.",
     "help_one_time_purchase": "When on, a member can purchase this Product only once. Use it for one-off items such as a Registration Fee or Premium Fitness App Access.",
-    "help_one_per_member": "When on, a member can have only one active assignment of this Product at a time, whether bought, added as a recurring item or included in their Membership Plan. They can get it again after it ends, for example an annual Insurance Fee."
+    "help_one_per_member": "When on, a member can have only one active assignment of this Product at a time, whether bought, added as a recurring item or included in their Membership Plan. They can get it again after it ends, for example an annual Insurance Fee.",
+    "label_online_product": "Online product",
+    "help_online_product": "When on, this Product applies only to contracted online services. It cannot be Mandatory; use Mandatory online instead.",
+    "label_mandatory_online": "Mandatory online",
+    "help_mandatory_online": "The online equivalent of Mandatory. Available only for an Online product; it excludes Mandatory.",
+    "col_sharing_online": "Sharing / Online",
+    "online_product_cell": "Online: {value}"
   },
   "assigned_plans_page": {
     "item_action_value_percentage_discount": "Discount (%)",
