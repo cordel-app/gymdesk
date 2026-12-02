@@ -48,6 +48,7 @@
     "membership": "Els Meus Productes",
     "profile": "Perfil",
     "alerts": "Alertes",
+    "alerts_unread": "Alertes, {count, plural, one {# sense llegir} other {# sense llegir}}",
     "goals": "Els Meus Objectius",
     "user_menu": "Menú del compte",
     "logout": "Tanca la sessió",

@@ -1,12 +1,14 @@
 'use client';
 
+import { useEffect } from 'react';
 import { resolveHeaderLogo } from '@/lib/headerLogo';
 import { usePathname, useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useApp } from '@/context/AppContext';
-import { memberTheme, withSafeArea } from '@/lib/memberChrome';
+import { memberTheme, unreadBadgeStyle, withSafeArea } from '@/lib/memberChrome';
 import { MemberUserMenu } from '@/components/MemberUserMenu';
 import { headerBackPath } from '@/lib/membershipPages';
+import { unreadBadgeLabel } from '@/lib/unreadAlertBadge';
 
 const SECTION_TITLE_KEYS: Record<string, string> = {
   calendar: 'nav.calendar',
@@ -36,7 +38,13 @@ export function TopBar() {
   const router = useRouter();
   const locale = useLocale();
   const t = useTranslations();
-  const { isLinked, unreadNotifications, theme, gymName, isSuperadmin } = useApp();
+  const { isLinked, unreadNotifications, refreshUnreadCount, theme, gymName, isSuperadmin } = useApp();
+
+  // #3805: re-read the unread count on every navigation, so the badge is
+  // current on each page the bell appears on.
+  useEffect(() => {
+    if (isLinked) void refreshUnreadCount();
+  }, [pathname, isLinked, refreshUnreadCount]);
 
   if (pathname.includes('/sign-in') || pathname.includes('/sign-up')) return null;
   if (!isLinked) return null;
@@ -49,6 +57,8 @@ export function TopBar() {
   const backLabel = backPath ? t('nav.back_to_products') : t('nav.back_home');
   const isHome = pathname === homePath;
   const isNotifications = pathname.startsWith(`${homePath}/notifications`);
+  // #3805: the number on the bell; null (no badge) when nothing is unread.
+  const unreadLabel = unreadBadgeLabel(unreadNotifications);
 
   // #1565: the back button names the current section, not the destination.
   const segment = pathname.split('/')[2] ?? '';
@@ -140,7 +150,7 @@ export function TopBar() {
         {!isNotifications && (
           <button
             onClick={() => router.push(`${homePath}/notifications`)}
-            aria-label={t('nav.alerts')}
+            aria-label={unreadLabel ? t('nav.alerts_unread', { count: unreadNotifications }) : t('nav.alerts')}
             style={{
               position: 'relative',
               background: 'none',
@@ -162,12 +172,13 @@ export function TopBar() {
               <path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
               <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
             </svg>
-            {unreadNotifications > 0 && (
-              <span style={{
-                position: 'absolute', top: 4, right: 5,
-                width: 8, height: 8, borderRadius: '50%',
-                background: memberTheme.statusError,
-              }} />
+            {/* #3805: the unread count in a small circle overlapping the bell's
+                top-right corner — the red dot it replaces, grown into a number.
+                Its look is `unreadBadgeStyle` (memberChrome). */}
+            {unreadLabel && (
+              <span aria-hidden="true" data-testid="unread-alert-badge" style={unreadBadgeStyle}>
+                {unreadLabel}
+              </span>
             )}
           </button>
         )}

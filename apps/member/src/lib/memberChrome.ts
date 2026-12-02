@@ -213,6 +213,32 @@ export const destructiveButtonStyle: CSSProperties = {
 export type StatusTone = 'success' | 'warning' | 'error' | 'info' | 'neutral';
 
 /**
+ * #3805: the unread-alert count on the header bell — a small filled circle in
+ * the theme's error colour, overlapping the bell's top-right corner. The text
+ * is white because it sits on a filled, saturated status colour (no theme
+ * setting names a "text on status" colour). No ring: the bar behind it is the
+ * header colour on Home and transparent (over page artwork) elsewhere.
+ */
+export const unreadBadgeStyle: CSSProperties = {
+  position: 'absolute',
+  top: -2,
+  right: -4,
+  minWidth: 16,
+  height: 16,
+  padding: '0 4px',
+  boxSizing: 'border-box',
+  borderRadius: 8,
+  background: memberTheme.statusError,
+  color: '#ffffff',
+  fontSize: 10,
+  fontWeight: 700,
+  lineHeight: '16px',
+  textAlign: 'center',
+  fontVariantNumeric: 'tabular-nums',
+  pointerEvents: 'none',
+};
+
+/**
  * A status pill's two colours.
  *
  * The foreground is the Theme's own status colour; the background is that

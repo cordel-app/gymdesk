@@ -166,6 +166,48 @@ describe('GET /me/notifications/count', () => {
   });
 });
 
+// #3805: the bell's badge reads this count, so it must agree with the Alerts
+// list and follow read-state changes.
+describe('GET /me/notifications/count — read-state updates (#3805)', () => {
+  const count = async () => (await request
+    .get('/me/notifications/count')
+    .set('Authorization', TEST_AUTH_HEADER)
+    .set('x-gym-id', gymId)).body.unread;
+
+  it('counts zero, one and several, drops on a single read and reaches zero on read-all', async () => {
+    await db.query(
+      'UPDATE member_notifications SET read_at = UTC_TIMESTAMP() WHERE gym_id = ? AND member_id = ? AND read_at IS NULL',
+      [gymId, memberId],
+    );
+    expect(await count()).toBe(0);
+
+    const first = await insertNotification(gymId, memberId, null);
+    expect(await count()).toBe(1);
+
+    await insertNotification(gymId, memberId, null);
+    await insertNotification(gymId, memberId, null);
+    expect(await count()).toBe(3);
+
+    const list = await request
+      .get('/me/notifications')
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId);
+    expect(list.body.unread).toBe(3);
+
+    await request
+      .put(`/me/notifications/${first}/read`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId);
+    expect(await count()).toBe(2);
+
+    await request
+      .put('/me/notifications/read-all')
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId);
+    expect(await count()).toBe(0);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // PUT /me/notifications/:id/read
 // ---------------------------------------------------------------------------

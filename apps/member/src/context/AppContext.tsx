@@ -6,6 +6,7 @@ import { useImpersonation } from '@/context/ImpersonationContext';
 import type { MembersImages } from '@/lib/membersBackground';
 import { MEMBER_ACCESS_REVOKED_EVENT, readAccessRevocation, type MemberAccessRevocation } from '@/lib/memberAccessRevoked';
 import { GYM_MAINTENANCE_EVENT, readGymMaintenance, type GymMaintenance } from '@/lib/gymMaintenance';
+import { UNREAD_COUNT_POLL_MS } from '@/lib/unreadAlertBadge';
 
 const ACTIVE_GYM_KEY = 'activeGymId';
 
@@ -378,6 +379,25 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
       }
     } catch {}
   }, [gymId, getToken, buildHeaders]);
+
+  // #3805: the bell's badge follows alerts that arrive while the app is open.
+  // A native shell is also told by the push listener (NativeShell); a browser
+  // has no push, so the cheap count is re-read every minute while the page is
+  // visible and at once when it becomes visible again. Nothing polls in a
+  // hidden tab or before the member is linked.
+  useEffect(() => {
+    if (!isLinked || !gymId || typeof document === 'undefined') return;
+    const visible = () => document.visibilityState === 'visible';
+    const timer = setInterval(() => { if (visible()) void fetchUnreadCount(); }, UNREAD_COUNT_POLL_MS);
+    const onVisible = () => { if (visible()) void fetchUnreadCount(); };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, [isLinked, gymId, fetchUnreadCount]);
 
   function setActiveCenterId(id: number) {
     setActiveCenterIdState(id);
