@@ -188,6 +188,8 @@ export interface AppliedPromotion {
   // migration 199. This card never displayed them.
   membership_fee_benefits: Array<{
     enabled: boolean; action: string | null; value: number | null; duration_months: number | null;
+    /** #3777 — absent on an application made before #3777, whose Duration is calendar months. */
+    duration_unit?: 'months' | 'billing_periods';
   }>;
   // #635 stage 7 — the Products the application granted, read from its
   // own snapshot (§16), so editing or deleting the Promotion never moves them.

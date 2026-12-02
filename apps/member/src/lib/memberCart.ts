@@ -55,7 +55,7 @@ export interface CartPromotion {
   free_months?: number | null;
   paid_months?: number | null;
   bonus_months?: number | null;
-  membership_fee_benefit?: { action: string; value: number | null; duration_months: number | null } | null;
+  membership_fee_benefit?: { action: string; value: number | null; duration_months: number | null; duration_unit?: 'months' | 'billing_periods' } | null;
   benefit_action?: string | null;
   benefit_value?: number | null;
   duration_cycles?: number | null;

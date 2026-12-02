@@ -9,7 +9,7 @@ import {
   classifyProduct,
   ProductBenefitCategory,
 } from '../domain/productClassification';
-import { promotionDurationMonths } from '../domain/promotionBenefits';
+import { MAX_MEMBERSHIP_FEE_DURATION_PERIODS } from '../domain/membershipFeeBenefitWindow';
 import {
   NO_PRODUCT_BENEFIT,
   ProductBenefit,
@@ -129,9 +129,11 @@ promotionDetailsRouter.put('/plans', requireRole('admin'), async (req, res, next
 // old endpoint resolved the charge type server-side and refused to take one
 // from the client.
 //
-// `action`/`value` are what billing applies, for `duration_months` months
-// counted from when the Promotion was applied (see the fee resolution in
-// membership-promotions.ts). Those four fields are the whole benefit.
+// `action`/`value` are what billing applies, for `duration_months` billing
+// periods of the assigned plan (#3777; an application made before #3777 keeps
+// reading its frozen Duration in calendar months), counted from when the
+// Promotion was applied (`domain/membershipFeeBenefitWindow.ts`). Those four
+// fields are the whole benefit.
 //
 // #814 removed the three it used to carry beside them — `quantity`,
 // `frequency_interval` and `frequency_unit` (migration 199). They were
@@ -146,8 +148,11 @@ const MEMBERSHIP_FEE_ACTIONS = ['no_benefit', 'waive', 'percentage_discount', 'f
 function validateMembershipFeeBenefit(body: any) {
   const { duration_months, action, value } = body;
   if (duration_months != null) {
-    const dur = parseInt(duration_months, 10);
-    if (isNaN(dur) || dur <= 0) return 'duration_months must be a positive integer';
+    const dur = Number(duration_months);
+    if (!Number.isInteger(dur) || dur <= 0) return 'duration_months must be a positive integer';
+    if (dur > MAX_MEMBERSHIP_FEE_DURATION_PERIODS) {
+      return `duration_months cannot exceed ${MAX_MEMBERSHIP_FEE_DURATION_PERIODS} billing periods`;
+    }
   }
   if (action != null && !MEMBERSHIP_FEE_ACTIONS.includes(action)) return `Invalid action: ${action}`;
   if (action === 'percentage_discount') {
@@ -186,35 +191,17 @@ promotionDetailsRouter.get('/membership-fee-benefit', async (req, res, next) => 
 promotionDetailsRouter.put('/membership-fee-benefit', requireRole('admin'), async (req, res, next) => {
   const { gymId } = getTenantContext(req);
   const promotionId = parseInt((req.params as any).id, 10);
-  // #625: the Promotion's own duration (free + paid + bonus) is the ceiling for
-  // the benefit's duration, so load it alongside the existence check rather
-  // than via the id-only verifyPromotion helper.
+  // #3777: the Duration is the benefit's own, counted in the assigned plan's billing periods, so
+  // the Promotion's Free / Paid / Bonus timeline no longer caps it (the engine still never applies
+  // it past a configured timeline). Only the existence check is left here.
   const { rows: promoRows } = await db.query(
-    'SELECT free_months, paid_months, bonus_months FROM promotions WHERE id = ? AND gym_id = ?',
+    'SELECT id FROM promotions WHERE id = ? AND gym_id = ?',
     [promotionId, gymId],
   );
   if (promoRows.length === 0) return res.status(404).json({ error: 'Promotion not found' });
 
   const err = validateMembershipFeeBenefit(req.body);
   if (err) return res.status(400).json({ error: err });
-
-  // #625: a Membership Fee Benefit can never outlast the Promotion. Reject an
-  // explicit duration greater than the total Promotion duration so an invalid
-  // configuration is never persisted (the Promotion is the source of truth and
-  // is never extended to accommodate the benefit). A null duration is allowed —
-  // it is treated as "the whole Promotion" when the forecast/billing applies it.
-  const promoDuration = promotionDurationMonths(
-    promoRows[0].free_months, promoRows[0].paid_months, promoRows[0].bonus_months,
-  );
-  const rawDuration = req.body.duration_months;
-  if (rawDuration != null && rawDuration !== '') {
-    const dur = parseInt(rawDuration, 10);
-    if (dur > promoDuration) {
-      return res.status(400).json({
-        error: `duration_months cannot exceed the promotion duration of ${promoDuration} month(s)`,
-      });
-    }
-  }
 
   const { duration_months, enabled, action, value } = req.body;
   try {
