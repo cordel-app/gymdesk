@@ -349,7 +349,7 @@ function CalendarPageContent() {
       activity_type_id:      form.activity_type_id ? Number(form.activity_type_id) : null,
       space_id:              form.space_id && form.location_type !== 'online' ? Number(form.space_id) : null,
       location_type:         form.location_type,
-      center_id:             form.center_id ? Number(form.center_id) : null,
+      center_id:             form.center_id && form.location_type !== 'online' ? Number(form.center_id) : null,
       trainer_membership_id: form.trainer_membership_id ? Number(form.trainer_membership_id) : null,
       event_type:            form.event_type,
       capacity:              form.event_type === 'professional_services' ? null : (form.capacity ? Number(form.capacity) : null),
@@ -780,6 +780,7 @@ function CalendarPageContent() {
             />
             <div style={{ width: panelWidth, flexShrink: 0, overflow: 'hidden' }}>
               <ClassSessionDetailPanel
+                centers={centers}
                 sessionId={sessionPanelId}
                 startInEdit={sessionStartInEdit}
                 onClose={closeSessionPanel}

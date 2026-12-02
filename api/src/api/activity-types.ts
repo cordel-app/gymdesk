@@ -244,14 +244,16 @@ activityTypesRouter.post('/', requireRole('admin'), async (req, res, next) => {
   }
   const err = validate(req.body); if (err) return res.status(400).json({ error: err });
 
-  // #3742: physical (the default) or Online; an Online activity holds no Space.
+  // #3742: physical (the default) or Online; an Online activity holds no Space
+  // and, since stage 2, no Center.
   const location = decideEventLocation({
     submitted: req.body.location_type, current: null,
     spaceSubmitted: 'default_space_id' in req.body, spaceValue: default_space_id,
+    centerSubmitted: 'default_center_id' in req.body, centerValue: default_center_id,
   });
   if ('error' in location) return res.status(400).json({ error: location.error });
 
-  const centerId = default_center_id ? parseInt(default_center_id, 10) : null;
+  const centerId = default_center_id && !location.clearCenter ? parseInt(default_center_id, 10) : null;
   const spaceId = default_space_id && !location.clearSpace ? parseInt(default_space_id, 10) : null;
   if (!(await validateCenter(gymId, centerId))) return res.status(404).json({ error: 'Center not found' });
   const spaceErr = await validateSpace(gymId, spaceId, centerId);
@@ -340,20 +342,24 @@ activityTypesRouter.put('/:id', requireRole('admin'), async (req, res, next) => 
   if (currentRows.length === 0) return res.status(404).json({ error: 'Activity type not found' });
   const current = currentRows[0];
 
-  // #3742: a change to Online clears the Activity's Space in the same write;
-  // a Space named on an Online activity is a 400.
+  // #3742: a change to Online clears the Activity's Space and Center in the
+  // same write; a Space or Center named on an Online activity is a 400.
   const location = decideEventLocation({
     submitted: req.body.location_type, current: current.location_type,
     spaceSubmitted: 'default_space_id' in req.body, spaceValue: default_space_id,
+    centerSubmitted: 'default_center_id' in req.body, centerValue: default_center_id,
   });
   if ('error' in location) return res.status(400).json({ error: location.error });
   if (location.clearSpace && ('default_space_id' in req.body || current.default_space_id != null)) {
     req.body.default_space_id = null;
   }
+  if (location.clearCenter && ('default_center_id' in req.body || current.default_center_id != null)) {
+    req.body.default_center_id = null;
+  }
   const locationType = 'location_type' in req.body ? location.locationType : undefined;
 
   const centerId = 'default_center_id' in req.body
-    ? (default_center_id ? parseInt(default_center_id, 10) : null)
+    ? (req.body.default_center_id ? parseInt(req.body.default_center_id, 10) : null)
     : undefined;
   const spaceId = 'default_space_id' in req.body
     ? (req.body.default_space_id ? parseInt(req.body.default_space_id, 10) : null)
@@ -413,12 +419,15 @@ activityTypesRouter.put('/:id', requireRole('admin'), async (req, res, next) => 
     ...f,
     value: submitted[f.atField] !== undefined ? submitted[f.atField] : (current[f.atField] ?? null),
   }));
-  // #3742: future events moving Online lose their Space too — even one an
-  // occurrence set for itself, since an Online event cannot hold one.
-  if (propagations.some((p) => p.atField === 'location_type' && p.value === 'online')
-    && !propagations.some((p) => p.atField === 'default_space_id')) {
-    const spaceField = PROPAGATABLE_FIELDS.find((f) => f.atField === 'default_space_id')!;
-    propagations.push({ ...spaceField, value: null });
+  // #3742: future events moving Online lose their Space and (stage 2) their
+  // Center too — even one an occurrence set for itself, since an Online event
+  // cannot hold one.
+  if (propagations.some((p) => p.atField === 'location_type' && p.value === 'online')) {
+    for (const atField of ['default_space_id', 'default_center_id']) {
+      if (propagations.some((p) => p.atField === atField)) continue;
+      const field = PROPAGATABLE_FIELDS.find((f) => f.atField === atField)!;
+      propagations.push({ ...field, value: null });
+    }
   }
 
   let cancelEventIds: number[] = [];
