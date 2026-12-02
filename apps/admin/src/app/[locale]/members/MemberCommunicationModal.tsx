@@ -19,9 +19,18 @@ const MESSAGE_MAX = 2000;
  * decides whether to offer it and the API refuses anyone else. The Member is
  * the URL's (`memberId`), never part of the body.
  */
-export function MemberCommunicationModal({ memberId, memberName, onClose, onSent }: {
+/** #3801: a draft the modal opens with (the gym's Default Welcome Message); any field may be absent. */
+export interface CommunicationDraft {
+  icon?: CommunicationIconId | null;
+  title?: string | null;
+  body?: string | null;
+}
+
+export function MemberCommunicationModal({ memberId, memberName, initial, onClose, onSent }: {
   memberId: number;
   memberName: string;
+  /** #3801: pre-fills the fields; edits here never write it back. */
+  initial?: CommunicationDraft | null;
   onClose: () => void;
   /** Called once, after the API accepted the communication (never on cancel or error). */
   onSent?: () => void;
@@ -29,9 +38,9 @@ export function MemberCommunicationModal({ memberId, memberName, onClose, onSent
   const t = useTranslations('members');
   const { apiFetch } = useApiClient();
   const { toast } = useToast();
-  const [title, setTitle] = useState('');
-  const [message, setMessage] = useState('');
-  const [icon, setIcon] = useState<CommunicationIconId | null>(null);
+  const [title, setTitle] = useState(initial?.title ?? '');
+  const [message, setMessage] = useState(initial?.body ?? '');
+  const [icon, setIcon] = useState<CommunicationIconId | null>(initial?.icon ?? null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

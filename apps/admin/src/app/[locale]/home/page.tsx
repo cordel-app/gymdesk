@@ -9,7 +9,7 @@ import { useApiClient } from '@/lib/apiClient';
 import { useGym } from '@/context/GymContext';
 import { useFeatureFlags } from '@/context/FeatureFlagsContext';
 import { canWriteFeature, canWriteModule } from '@/config/permissions';
-import { MemberCommunicationModal } from '../members/MemberCommunicationModal';
+import { MemberCommunicationModal, type CommunicationDraft } from '../members/MemberCommunicationModal';
 import { ClassCommunicationModal } from '../calendar/ClassCommunicationModal';
 import { MassCommunicationModal } from './MassCommunicationModal';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
@@ -78,6 +78,22 @@ export default function HomePage() {
   const sentence = typeof motivationalSentence === 'string' ? motivationalSentence.trim() : '';
   const [imageFor, setImageFor] = useState<{ id: number; name: string; image_url?: string | null; image_thumbnail_url?: string | null } | null>(null);
   const [welcomeFor, setWelcomeFor] = useState<{ id: number; name: string } | null>(null);
+  // #3801: the gym's Default Welcome Message, read (in the request locale) each
+  // time the modal opens; `undefined` while loading, `null` when unavailable.
+  const [welcomeDraft, setWelcomeDraft] = useState<CommunicationDraft | null | undefined>(undefined);
+  useEffect(() => {
+    if (!welcomeFor) { setWelcomeDraft(undefined); return; }
+    let cancelled = false;
+    (async () => {
+      try {
+        const d = (await apiFetch('/welcome-message')) as CommunicationDraft;
+        if (!cancelled) setWelcomeDraft(d);
+      } catch {
+        if (!cancelled) setWelcomeDraft(null);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [welcomeFor, apiFetch]);
   // #3800: Ignore marks the member welcomed (the same PUT a sent welcome uses).
   const [ignoreFor, setIgnoreFor] = useState<{ id: number; name: string } | null>(null);
   const [ignoring, setIgnoring] = useState(false);
@@ -486,10 +502,11 @@ export default function HomePage() {
           }
         }}
       />
-      {welcomeFor && (
+      {welcomeFor && welcomeDraft !== undefined && (
         <MemberCommunicationModal
           memberId={welcomeFor.id}
           memberName={welcomeFor.name}
+          initial={welcomeDraft}
           onClose={() => setWelcomeFor(null)}
           onSent={async () => {
             // The task counts `welcomed_at IS NULL`, so a sent welcome stamps it
