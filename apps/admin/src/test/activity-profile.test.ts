@@ -1,0 +1,75 @@
+// #3738: the Activity card's General field set, the Intensity slider's stops
+// and the Center-dependent Space / Default Trainer selections.
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import {
+  ACTIVITY_GENERAL_FIELDS,
+  intensityFormValue,
+  intensitySliderValue,
+  intensityText,
+  selectionsForCenter,
+} from '../app/[locale]/activity-types/activityProfile';
+
+describe('ACTIVITY_GENERAL_FIELDS', () => {
+  it('orders Colour, Center, Space, Default Trainer as the issue asks', () => {
+    const keys = ACTIVITY_GENERAL_FIELDS.map((f) => f.key);
+    const at = (k: string) => keys.indexOf(k as any);
+    expect(at('color')).toBeLessThan(at('default_center'));
+    expect(at('default_center')).toBeLessThan(at('default_space'));
+    expect(at('default_space')).toBeLessThan(at('default_trainer'));
+    expect(keys.slice(-4)).toEqual(['color', 'default_center', 'default_space', 'default_trainer']);
+  });
+
+  it('is the one layout both halves of the card render', () => {
+    const page = readFileSync(join(__dirname, '../app/[locale]/activity-types/page.tsx'), 'utf8');
+    expect(page.match(/<ActivityGeneralLayout /g)).toHaveLength(2);
+    expect(page).toContain('renderEditField(row, key, spec');
+    expect(page).toContain('renderReadOnlyField(row, key, spec)');
+  });
+});
+
+describe('intensity slider', () => {
+  it('maps N/A to stop 0 and the levels to themselves', () => {
+    expect(intensitySliderValue('')).toBe(0);
+    expect(intensitySliderValue(null)).toBe(0);
+    expect(intensitySliderValue(3)).toBe(3);
+    expect(intensitySliderValue('5')).toBe(5);
+    expect(intensitySliderValue('9')).toBe(0);
+  });
+
+  it('writes N/A back as an unset value, never 0', () => {
+    expect(intensityFormValue(0)).toBe('');
+    expect(intensityFormValue(4)).toBe('4');
+  });
+
+  it('reads an unset intensity as N/A', () => {
+    expect(intensityText(null, 'N/A')).toBe('N/A');
+    expect(intensityText(2, 'N/A')).toBe('2');
+  });
+});
+
+describe('selectionsForCenter', () => {
+  const spaces = [{ id: 1, center_id: 10 }, { id: 2, center_id: 20 }];
+  const form = { default_center_id: '10', default_space_id: '1', default_trainer_membership_id: '7' };
+
+  it('clears a Space and a Default Trainer that the new Center does not offer', () => {
+    expect(selectionsForCenter(form, '20', spaces, [8])).toEqual({
+      default_center_id: '20', default_space_id: '', default_trainer_membership_id: '',
+    });
+  });
+
+  it('keeps selections still valid for the new Center', () => {
+    expect(selectionsForCenter({ ...form, default_space_id: '2' }, '20', spaces, [7, 8])).toEqual({
+      default_center_id: '20', default_space_id: '2', default_trainer_membership_id: '7',
+    });
+  });
+
+  it('leaves the trainer alone while the Center’s trainers are loading', () => {
+    expect(selectionsForCenter(form, '20', spaces, null).default_trainer_membership_id).toBe('7');
+  });
+
+  it('narrows nothing when the Center is cleared', () => {
+    expect(selectionsForCenter(form, '', spaces, [])).toEqual({ ...form, default_center_id: '' });
+  });
+});
