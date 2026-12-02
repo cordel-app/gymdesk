@@ -1,3 +1,4 @@
+import { parseSpaceCapacityInput, SPACE_CAPACITY_ERROR } from '../domain/spaceCapacity';
 import { Router, type Request, type Response } from 'express';
 import { db } from '../infra/db';
 import { getTenantContext, requireRole } from '../infra/tenantContext';
@@ -49,7 +50,7 @@ spacesRouter.get('/', async (req, res) => {
   const ORDER_MAP: Record<string, string> = {
     name: 's.name ASC',
     center: 'c.name ASC',
-    capacity: 's.capacity ASC',
+    capacity: 's.capacity IS NULL ASC, s.capacity ASC',
     created: 's.created_at DESC',
     status: 's.status ASC',
   };
@@ -76,10 +77,11 @@ spacesRouter.post('/', requireRole('admin'), async (req, res, next) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   const actor = resolveRequestActor(ctx);
-  const { name, description, capacity, status, center_id, notes, opening_time, closing_time, max_concurrent_groups } = req.body;
-  if (!name || capacity == null) return res.status(400).json({ error: 'name and capacity are required' });
-  const cap = parseInt(capacity, 10);
-  if (isNaN(cap) || cap <= 0) return res.status(400).json({ error: 'capacity must be a positive integer' });
+  const { name, description, status, center_id, notes, opening_time, closing_time, max_concurrent_groups } = req.body;
+  const capInput = parseSpaceCapacityInput(req.body);
+  if (!name || capInput.kind === 'absent') return res.status(400).json({ error: 'name and capacity are required' });
+  if (capInput.kind === 'invalid') return res.status(400).json({ error: SPACE_CAPACITY_ERROR });
+  const cap = capInput.capacity;
   if (status && !STATUSES.includes(status)) return res.status(400).json({ error: `status must be one of: ${STATUSES.join(', ')}` });
   const maxGroups = max_concurrent_groups != null ? parseInt(max_concurrent_groups, 10) : 1;
   if (isNaN(maxGroups) || maxGroups < 1) return res.status(400).json({ error: 'max_concurrent_groups must be a positive integer' });
@@ -110,9 +112,9 @@ spacesRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   const actor = resolveRequestActor(ctx);
-  const { name, description, capacity, status, center_id, notes, opening_time, closing_time, max_concurrent_groups } = req.body;
-  const cap = capacity != null ? parseInt(capacity, 10) : null;
-  if (cap !== null && (isNaN(cap) || cap <= 0)) return res.status(400).json({ error: 'capacity must be a positive integer' });
+  const { name, description, status, center_id, notes, opening_time, closing_time, max_concurrent_groups } = req.body;
+  const capInput = parseSpaceCapacityInput(req.body);
+  if (capInput.kind === 'invalid') return res.status(400).json({ error: SPACE_CAPACITY_ERROR });
   if (status && !STATUSES.includes(status)) return res.status(400).json({ error: `status must be one of: ${STATUSES.join(', ')}` });
   const maxGroups = max_concurrent_groups != null ? parseInt(max_concurrent_groups, 10) : null;
   if (maxGroups !== null && (isNaN(maxGroups) || maxGroups < 1)) return res.status(400).json({ error: 'max_concurrent_groups must be a positive integer' });
@@ -121,7 +123,7 @@ spacesRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
       `UPDATE spaces SET
         name                 = COALESCE(?, name),
         description          = IF(?, ?, description),
-        capacity             = COALESCE(?, capacity),
+        capacity             = IF(?, ?, capacity),
         status               = COALESCE(?, status),
         center_id            = IF(?, ?, center_id),
         notes                = IF(?, ?, notes),
@@ -134,7 +136,7 @@ spacesRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
       [
         name?.trim() ?? null,
         'description' in req.body ? 1 : 0, description ?? null,
-        cap,
+        capInput.kind === 'value' ? 1 : 0, capInput.kind === 'value' ? capInput.capacity : null,
         status ?? null,
         'center_id' in req.body ? 1 : 0, center_id ?? null,
         'notes' in req.body ? 1 : 0, notes ?? null,
