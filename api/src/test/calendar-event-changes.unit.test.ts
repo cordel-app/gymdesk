@@ -81,6 +81,7 @@ describe('diffAuditedFields (#980 §11)', () => {
       'activity_type_id',
       'trainer_membership_id',
       'space_id',
+      'location_type',
       'starts_at',
       'ends_at',
       'capacity',

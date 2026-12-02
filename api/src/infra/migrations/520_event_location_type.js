@@ -13,15 +13,23 @@
  * has, while `ADD COLUMN ... DEFAULT` is instant.
  */
 exports.up = async (knex) => {
-  await knex.raw(
-    "ALTER TABLE activity_types ADD COLUMN location_type VARCHAR(16) NOT NULL DEFAULT 'physical' AFTER default_center_id",
-  );
-  await knex.raw(
-    "ALTER TABLE calendar_events ADD COLUMN location_type VARCHAR(16) NOT NULL DEFAULT 'physical' AFTER space_id",
-  );
+  if (!(await knex.schema.hasColumn('activity_types', 'location_type'))) {
+    await knex.raw(
+      "ALTER TABLE activity_types ADD COLUMN location_type VARCHAR(16) NOT NULL DEFAULT 'physical' AFTER default_center_id",
+    );
+  }
+  if (!(await knex.schema.hasColumn('calendar_events', 'location_type'))) {
+    await knex.raw(
+      "ALTER TABLE calendar_events ADD COLUMN location_type VARCHAR(16) NOT NULL DEFAULT 'physical' AFTER space_id",
+    );
+  }
 };
 
 exports.down = async (knex) => {
-  await knex.raw('ALTER TABLE calendar_events DROP COLUMN location_type');
-  await knex.raw('ALTER TABLE activity_types DROP COLUMN location_type');
+  if (await knex.schema.hasColumn('calendar_events', 'location_type')) {
+    await knex.raw('ALTER TABLE calendar_events DROP COLUMN location_type');
+  }
+  if (await knex.schema.hasColumn('activity_types', 'location_type')) {
+    await knex.raw('ALTER TABLE activity_types DROP COLUMN location_type');
+  }
 };
