@@ -5,6 +5,7 @@ import {
   groupEntriesByService, scheduleServiceRows, scheduleSummarySlots,
   weeklyAvailabilityColumns, slotAvailabilityPercent, availabilityTone, availabilityBadgeStatus,
   scheduleRuleConfirmation, toggleRuleSlot, createEntriesBody,
+  isRuleSlotShown, ruleAvailabilityColumns,
 } from '../app/[locale]/members/scheduleEntriesView';
 
 const slot = (weekday: number, start: string, extra: Record<string, unknown> = {}) => ({
@@ -154,5 +155,35 @@ describe('#3090 stage 9: + Add Schedule Rule weekly table', () => {
       slots: [{ weekday: 1, start_time: '09:00', end_time: '10:00', activity_type_id: 1, professional_service_id: 7, center_id: null }],
       member_ids: [5],
     });
+  });
+});
+
+describe('#3090 stage 10: + Add Schedule Rule shows only slots above 50 %', () => {
+  const s = (weekday: number, start: string, extra: Record<string, unknown>) => ({
+    weekday, start_time: start, end_time: '23:00', activity_type_id: 1, professional_service_id: 7,
+    center_id: null, professional_service_name: 'PT', activity_type_name: 'Act', center_name: null, ...extra,
+  });
+
+  it('hides a slot at exactly 50 % and below, shows one above', () => {
+    expect(isRuleSlotShown(s(1, '09:00', { availability_percent: 51 }))).toBe(true);
+    expect(isRuleSlotShown(s(1, '09:00', { availability_percent: 50 }))).toBe(false);
+    expect(isRuleSlotShown(s(1, '09:00', { availability_percent: 10 }))).toBe(false);
+  });
+
+  it('judges on the counts, so a rounded-down 50 that is really above 50 % is shown', () => {
+    expect(isRuleSlotShown(s(1, '09:00', { availability_percent: 50, available_count: 101, occurrence_count: 200 }))).toBe(true);
+    expect(isRuleSlotShown(s(1, '09:00', { availability_percent: 50, available_count: 4, occurrence_count: 8 }))).toBe(false);
+    expect(isRuleSlotShown(s(1, '09:00', { availability_percent: 0, available_count: 0, occurrence_count: 0 }))).toBe(false);
+  });
+
+  it('filters the table and says whether the service offered any slot at all', () => {
+    const days = [{ weekday: 1, slots: [s(1, '09:00', { availability_percent: 100 }), s(1, '10:00', { availability_percent: 50 })] }];
+    const shown = ruleAvailabilityColumns(days, 7);
+    expect(shown.offered).toBe(true);
+    expect(shown.columns[0].slots.map((x) => x.start_time)).toEqual(['09:00']);
+    const none = ruleAvailabilityColumns([{ weekday: 1, slots: [s(1, '10:00', { availability_percent: 40 })] }], 7);
+    expect(none.offered).toBe(true);
+    expect(none.columns.every((c) => c.slots.length === 0)).toBe(true);
+    expect(ruleAvailabilityColumns([], 7).offered).toBe(false);
   });
 });

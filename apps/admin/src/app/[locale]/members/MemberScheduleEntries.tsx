@@ -47,7 +47,7 @@ import {
   availabilityBadgeStatus, availabilityTone, createEntriesBody, deleteEntryBody, entryErrorKey,
   entryServiceOptions, entrySlotKey, entrySlotOptionsForService, initialEntryMembers, scheduleRuleConfirmation,
   scheduleServiceRows, scheduleSummarySlots, slotAvailabilityPercent, toggleEntryMember, toggleRuleSlot,
-  updateEntryBody, weeklyAvailabilityColumns,
+  RULE_SLOT_MIN_AVAILABILITY_PERCENT, ruleAvailabilityColumns, updateEntryBody,
   type AvailabilitySlot, type OfferedSlot, type ScheduleEntry, type ScheduleServiceSource,
 } from './scheduleEntriesView';
 import { ProfessionalServiceRow } from './ProfessionalServiceRow';
@@ -144,7 +144,7 @@ export function MemberScheduleEntries({
   }
 
   function ruleSlots(r: RuleDraft): AvailabilitySlot[] {
-    const all = weeklyAvailabilityColumns(days, r.serviceId).flatMap((c) => c.slots);
+    const all = ruleAvailabilityColumns(days, r.serviceId).columns.flatMap((c) => c.slots);
     return all.filter((s) => r.slotKeys.includes(entrySlotKey(s)));
   }
 
@@ -325,13 +325,19 @@ export function MemberScheduleEntries({
   // #3090 stage 9: the weekly availability table of one service.
   const ruleForm = (r: RuleDraft, serviceName: string) => {
     if (r.loading) return <p style={dim} role="status">{t('pt_rule_searching')}</p>;
-    const columns = weeklyAvailabilityColumns(days, r.serviceId);
+    const { columns, offered } = ruleAvailabilityColumns(days, r.serviceId);
     const any = columns.some((c) => c.slots.length > 0);
     return (
       <div style={formBox}>
         <div style={cardSubLabelStyle}>{t('pt_rule_title', { service: serviceName, months: windowMonths })}</div>
+        {/* #3090 stage 10: the visibility threshold and the percentages share one window. */}
+        {offered && <p style={dim}>{t('pt_rule_threshold_note', { percent: RULE_SLOT_MIN_AVAILABILITY_PERCENT, months: windowMonths })}</p>}
         {!any ? (
-          <p style={dim} role="status">{t('pt_entries_no_slots', { service: serviceName, months: windowMonths })}</p>
+          <p style={dim} role="status">
+            {offered
+              ? t('pt_rule_no_slots_above_threshold', { service: serviceName, percent: RULE_SLOT_MIN_AVAILABILITY_PERCENT, months: windowMonths })
+              : t('pt_entries_no_slots', { service: serviceName, months: windowMonths })}
+          </p>
         ) : (
           <div style={weekGrid} role="group" aria-label={t('pt_rule_table_aria', { service: serviceName })}>
             {columns.map((col) => (

@@ -285,6 +285,42 @@ export function slotAvailabilityPercent(slot: AvailabilitySlot): number {
   return typeof slot.availability_percent === 'number' ? slot.availability_percent : 0;
 }
 
+/**
+ * #3090 stage 10: + Add Schedule Rule shows a slot only while it is free on
+ * MORE than this share of its expected dates in the window (exactly 50 % is
+ * hidden). The member's own recurring-booking grid is not filtered by it.
+ */
+export const RULE_SLOT_MIN_AVAILABILITY_PERCENT = 50;
+
+/**
+ * Whether the rule table shows a slot: judged on the API's own counts when it
+ * reports them (so 101 free of 200 is shown though its rounded-down percentage
+ * reads 50), else on its percentage.
+ */
+export function isRuleSlotShown(slot: AvailabilitySlot): boolean {
+  const { available_count: available, occurrence_count: expected } = slot;
+  if (typeof available === 'number' && typeof expected === 'number') {
+    return expected > 0 && available * 100 > RULE_SLOT_MIN_AVAILABILITY_PERCENT * expected;
+  }
+  return slotAvailabilityPercent(slot) > RULE_SLOT_MIN_AVAILABILITY_PERCENT;
+}
+
+/**
+ * The rule table's columns: `weeklyAvailabilityColumns()` with only the slots
+ * `isRuleSlotShown()` keeps, and whether the service offered any slot at all
+ * before the threshold (so an empty table can say why).
+ */
+export function ruleAvailabilityColumns(
+  days: { weekday: number; slots: AvailabilitySlot[] }[],
+  serviceId: number,
+): { columns: AvailabilityColumn[]; offered: boolean } {
+  const all = weeklyAvailabilityColumns(days, serviceId);
+  return {
+    columns: all.map((c) => ({ weekday: c.weekday, slots: c.slots.filter(isRuleSlotShown) })),
+    offered: all.some((c) => c.slots.length > 0),
+  };
+}
+
 export type AvailabilityTone = 'high' | 'medium' | 'low';
 
 /** 80–100 % green, 60–79 % yellow, below 60 % gray (the 22:18Z comment). */

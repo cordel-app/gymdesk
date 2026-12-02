@@ -1185,6 +1185,8 @@
     "pt_rule_searching": "Searching for available slots…",
     "pt_rule_title": "Weekly slots for {service} · next {months, plural, one {month} other {# months}}",
     "pt_rule_table_aria": "Weekly availability of {service}",
+    "pt_rule_threshold_note": "Showing slots with more than {percent}% availability over the next {months, plural, one {month} other {# months}}. Each percentage reflects availability across this period.",
+    "pt_rule_no_slots_above_threshold": "No slot of {service} has more than {percent}% availability over the next {months, plural, one {month} other {# months}}.",
     "pt_rule_percent": "{percent}%",
     "pt_rule_hint": "Each percentage is how many of that slot's classes in the next {months, plural, one {month} other {# months}} are free; 100% means every one. On Save, the classes the balance covers are booked first and the rest are pre-booked where a renewal is due.",
     "pt_rule_save": "Save",
