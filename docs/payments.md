@@ -778,6 +778,18 @@ derived, so a Draft whose start moves keeps an end that moves with it. A snapsho
 stored status is not moved on the end date (no sweep); its billing simply has no further
 obligation.
 
+**Where a non-renewing cycle is counted from (#3774).** `durationCountStart()`
+(`domain/billingSimulation.ts`) is the one rule, read by the engine's fee resolver, its contract
+end (`assignmentContractEnd()`), the Assigned Plan's Membership Fee Simulation and its Billing
+Event Simulation. A plan billed from its own start counts from `starts_at`. A non-renewing plan on
+a plain Monthly cadence joining its schedule mid-month before the 15th (#3024's cutoff) counts
+from the schedule date on or before its start, so the enrollment month (the prorated stretch) is
+the first benefit period and the cycle ends one period earlier: Bonus 3 joined 2 December bills 2
+December, 1 January and 1 February and nothing on 1 March. The stretch is that first period
+prorated; a Pre-paid Duration starting with it collects the prorated first period plus the other
+pre-paid periods whole. Joined on or after the 15th, on another cadence, or renewing, the count
+starts at the first schedule date (#2125 M5c, unchanged). Nothing is stored or rewritten.
+
 **Membership Fee scope (#2834).** A plan snapshot's `membership_fee_scope` decides how many
 fees a cycle owes: `per_family` (the default) one per assignment, `per_member` one per
 beneficiary of that snapshot (`plan_snapshot_beneficiaries`, never fewer than one). The engine
@@ -903,6 +915,20 @@ and the Job Runs page reads Updated Items as `processed - skipped` (`jobRunMetri
 
 A cancelled event is never selected (#3566). When the run does attempt a charge (or a waiver) on an
 Overdue event — its payer moved back to Automated — it clears `overdue_at`.
+
+**Persisted status (#3816 stage 1).** Each outcome above also lands on `billing_events.status`
+(migration 524): an attempt taken → `pending`, Success → `paid`, Rejected → `failed`, Provider
+error and In flight → `pending`, Waived → `waived`, Overdue → `overdue`, No stored card →
+`failed`. The rule is `domain/billingEventPersistedStatus.ts` (cancelled, then a completed waive or
+`waived_billing`, a completed attempt, a pending attempt, `is_scheduled` (Overdue when marked), a
+failed/expired/cancelled attempt or `failed_billing` (Overdue when marked), an attempt-less initial
+event of a Pending Payment set, an attempt-less payment-recording type, else NULL), re-derived by
+`syncBillingEventStatuses()` from every writer. Stage 1 adds no reader: selection here still reads
+`is_scheduled` / `event_type`, and the displays keep `deriveBillingEventStatus()` /
+`ledgerEventStatus()`. Where the two differ the column follows #3816: a staff waiver is `waived`
+(the display says paid), a Pay now link raised on a scheduled obligation is `pending` (the display
+says scheduled), and Save & Pay's attempt-less initial event is `pending` (the derivation says
+paid). `npm run billing-events:sync-status` reports, and with `--execute` repairs, a drift.
 
 **Manual run (#3566).** A superadmin may start the run from Cordel → Jobs at any time: the in-process
 trigger sends `X-Job-Trigger: manual`, and `claimRun(…, { allowAfterCompleted: true })` then skips

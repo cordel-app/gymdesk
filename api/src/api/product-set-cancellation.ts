@@ -12,6 +12,7 @@ import { releaseJoinedCartPurchases } from './cart-checkout';
 import { syncPlanSnapshot } from './plan-snapshot-sync';
 import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
 import { withBillingEventAudit } from './billing-event-audit';
+import { syncBillingEventStatusesForSets } from './billing-event-persisted-status';
 
 /**
  * #2747 stage 1 — cancelling a Product Set that awaits its first payment.
@@ -179,6 +180,7 @@ export async function cancelPendingProductSet(
     `UPDATE product_sets SET status = 'cancelled', cancelled_at = UTC_TIMESTAMP(), cancelled_by = ?
       WHERE id = ? AND status = 'pending_payment'`,
     [actor, productSetId]);
+  await syncBillingEventStatusesForSets(tx, [productSetId]);
   // #3251: the cart is kept, cancelled, with its Billing Events.
   const { purchaseOfSet, touchPurchases } = await import('./purchases');
   await touchPurchases(tx, gymId, [await purchaseOfSet(tx, gymId, productSetId)]);
@@ -307,6 +309,7 @@ export async function returnCancelledCheckoutToCart(
     // #3274: back in the cart, the purchase takes a fresh two hours (`syncPurchase()`'s status move).
     `UPDATE product_sets SET status = 'in_cart', payment_request_id = NULL, pending_at = NULL
       WHERE id = ? AND status = 'pending_payment'`, [productSetId]);
+  await syncBillingEventStatusesForSets(tx, [productSetId]);
   if (set.user_membership_id != null) {
     await writeAssignmentLifecycle(tx, gymId, Number(set.user_membership_id), { status: 'in_cart', from: 'pending_payment', actor });
   }
