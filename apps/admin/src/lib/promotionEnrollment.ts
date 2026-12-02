@@ -22,6 +22,15 @@ export function promotionEnrollmentOrDefault(value: unknown): PromotionEnrollmen
 }
 
 /**
+ * The badge tone an enrollment status reads in (#3819): the Membership Plans
+ * list's own mapping, so a Public / Staff Only badge looks the same on both
+ * compact lists.
+ */
+export function promotionEnrollmentBadgeStatus(value: unknown): 'active' | 'paused' {
+  return promotionEnrollmentOrDefault(value) === 'public' ? 'active' : 'paused';
+}
+
+/**
  * The conflicts a refused write reported, recognised by shape (status, code and
  * a list), or `null` for any other error, which keeps reading as an error line.
  */
