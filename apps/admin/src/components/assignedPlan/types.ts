@@ -307,6 +307,11 @@ export interface AssignedPlanDetail {
   membership_fee: number | null;
   /** #2945 — the current-cycle fee of each beneficiary whose fee carries its own discount. */
   membership_fee_by_member?: Record<string, number> | null;
+  /**
+   * #3753 — the applied Promotions that priced the current cycle's fee, as the engine applied
+   * them (`period_status` names a Free/Bonus promotional period's waiver). Display only.
+   */
+  membership_fee_promotions?: MembershipFeePromotion[] | null;
   /** #2834 — `per_member` | `per_family`, frozen on the assignment's plan snapshot. */
   membership_fee_scope?: string | null;
   /** #2802: the access the plan grants each beneficiary (centers, On-line); display only. */
@@ -352,4 +357,12 @@ export interface AssignedPlanDetail {
    * response written before the projection existed.
    */
   billing_event_simulation: BillingEventSimulationData | null;
+}
+
+/** #3753 — one Promotion benefit the engine applied to the current cycle's Membership Fee. */
+export interface MembershipFeePromotion {
+  name: string | null;
+  action: string;
+  value: number | null;
+  period_status: string | null;
 }

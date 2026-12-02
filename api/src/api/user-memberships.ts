@@ -627,7 +627,14 @@ userMembershipsRouter.get('/:id', async (req, res) => {
   // cycle from here on will (#924 stage 3). Loading it twice is two queries for
   // one question.
   const feeRow = await loadFeeAssignment(gymId, Number(um.id));
-  const membershipFee = feeRow ? (await priceMembershipFeeOn(feeRow, currentCycleDate(feeRow))).amount : null;
+  const pricedFee = feeRow ? await priceMembershipFeeOn(feeRow, currentCycleDate(feeRow)) : null;
+  const membershipFee = pricedFee ? pricedFee.amount : null;
+  // #3753 — the Promotions that priced that same cycle, as the resolver applied them (a Free or
+  // Bonus promotional period's waiver included, which no configured fee benefit names), so the
+  // card's Membership Fee row names what made its Final Price.
+  const membershipFeePromotions = (pricedFee?.promotionBenefits ?? []).map((b) => ({
+    name: b.name, action: b.action, value: b.value, period_status: b.period_status ?? null,
+  }));
   // #2945 — a beneficiary whose fee carries its own Direct Discount: that fee for the current
   // cycle, priced by the same resolver with that discount in place of the shared benefit. Keyed
   // by member id; a member following the shared benefit is absent and reads `membership_fee`.
@@ -684,6 +691,7 @@ userMembershipsRouter.get('/:id', async (req, res) => {
     // regular fee it is priced from and the one an edit writes.
     membership_fee: membershipFee,
     membership_fee_by_member: membershipFeeByMember,
+    membership_fee_promotions: membershipFeePromotions,
     plan_access: planAccess,
     members,
     billing_policy: billingPolicy,
