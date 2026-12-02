@@ -397,16 +397,16 @@ app.use('/members/:memberId/family', requireAuth(), tenantContext, requireModule
 // MEMBERS module (it reads one Member's entitlements) but on the Professional
 // Services feature flag, since it has nothing to return when that is off.
 // #3681 — the family-wide Mandatory Products register (read-only).
-app.use('/members/:memberId/mandatory-products', requireAuth(), tenantContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('membership.members'), memberMandatoryProductsRouter);
+app.use('/members/:memberId/mandatory-products', requireAuth(), tenantContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('membership.members'), requireFeatureEnabled('membership.members.products_services'), memberMandatoryProductsRouter);
 app.use('/members/:memberId/product-purchases', requireAuth(), tenantContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('membership.members'), memberProductPurchasesRouter);
-app.use('/members/:memberId/professional-services', requireAuth(), tenantContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('organization.professional_services'), memberProfessionalServicesRouter);
+app.use('/members/:memberId/professional-services', requireAuth(), tenantContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('organization.professional_services'), requireFeatureEnabled('membership.members.professional_services'), memberProfessionalServicesRouter);
 // #647 stage 2: the weekly Personal Training availability projection. Same
 // gating as stage 1 — it is a read of one Member's slots, and it has nothing
 // to project when Professional Services are switched off.
-app.use('/members/:memberId/personal-training-slots/entries', requireAuth(), tenantContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('organization.professional_services'), memberScheduleEntriesRouter);
-app.use('/members/:memberId/personal-training-slots', requireAuth(), tenantContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('organization.professional_services'), memberPersonalTrainingSlotsRouter);
+app.use('/members/:memberId/personal-training-slots/entries', requireAuth(), tenantContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('organization.professional_services'), requireFeatureEnabled('membership.members.professional_services'), memberScheduleEntriesRouter);
+app.use('/members/:memberId/personal-training-slots', requireAuth(), tenantContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('organization.professional_services'), requireFeatureEnabled('membership.members.professional_services'), memberPersonalTrainingSlotsRouter);
 // #2720: the Member card's Bookings tab — the /bookings router's own gates.
-app.use('/members/:memberId/bookings', requireAuth(), tenantContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('calendar.calendar'), memberBookingsRouter);
+app.use('/members/:memberId/bookings', requireAuth(), tenantContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('calendar.calendar'), requireFeatureEnabled('membership.members.bookings'), memberBookingsRouter);
 app.use('/bookings',       requireAuth(), tenantContext, centerContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('calendar.calendar'), bookingsRouter);
 
 // TRAINING module — admin/trainer_performance/trainer_perf_nutrition=RW, front_desk/nutritionist(ASSIGNED)=R, accountant/member=NONE
@@ -419,9 +419,9 @@ app.use('/training-plans',   requireAuth(), tenantContext, requireModuleAccess('
 app.use('/members/:memberId/training-plans', requireAuth(), tenantContext, requireModuleAccess('TRAINING'), requireFeatureEnabled('training.training_plans'), trainingPlansRouter);
 app.use('/members/:memberId/member-training-plans', requireAuth(), tenantContext, requireModuleAccess('TRAINING'), requireFeatureEnabled('training.training_plans'), memberTrainingPlansRouter);
 // #3575: the Progress sub-tab of a Member's Training Plan section (read only).
-app.use('/members/:memberId/training-progress', requireAuth(), tenantContext, requireModuleAccess('TRAINING'), requireFeatureEnabled('training.training_plans'), memberTrainingProgressRouter);
+app.use('/members/:memberId/training-progress', requireAuth(), tenantContext, requireModuleAccess('TRAINING'), requireFeatureEnabled('training.training_plans'), requireFeatureEnabled('membership.members.training_plan'), memberTrainingProgressRouter);
 app.use('/members/:memberId/exercise-logs', requireAuth(), tenantContext, requireModuleAccess('TRAINING'), requireFeatureEnabled('training'), exerciseLogsRouter);
-app.use('/members/:memberId/progress', requireAuth(), tenantContext, requireModuleAccess('TRAINING'), requireFeatureEnabled('training'), memberProgressRouter);
+app.use('/members/:memberId/progress', requireAuth(), tenantContext, requireModuleAccess('TRAINING'), requireFeatureEnabled('training'), requireFeatureEnabled('membership.members.progress'), memberProgressRouter);
 app.use('/members/:memberId/workout-block-logs', requireAuth(), tenantContext, requireModuleAccess('TRAINING'), requireFeatureEnabled('training'), workoutBlockLogsRouter);
 // #614: Calendar is its own permission module (#247) — front desk can create/edit events.
 app.use('/class-sessions',         requireAuth(), tenantContext, centerContext, requireModuleAccess('CALENDAR'), requireFeatureEnabled('calendar.calendar'), classSessionsRouter);
@@ -432,7 +432,7 @@ app.use('/shared-training-requests', requireAuth(), tenantContext, requireModule
 app.use('/nutrition-plan-templates', requireAuth(), tenantContext, requireModuleAccess('NUTRITION'), requireFeatureEnabled('nutrition.nutrition_plan_templates'), nutritionPlanTemplatesRouter);
 app.use('/member-nutrition-plans', requireAuth(), tenantContext, requireModuleAccess('NUTRITION'), requireFeatureEnabled('nutrition.nutrition_plans'), memberNutritionPlansRouter);
 // #3574: the Progress sub-tab of a Member's Nutrition Plan section (read only).
-app.use('/members/:memberId/nutrition-progress', requireAuth(), tenantContext, requireModuleAccess('NUTRITION'), requireFeatureEnabled('nutrition.nutrition_plans'), memberNutritionProgressRouter);
+app.use('/members/:memberId/nutrition-progress', requireAuth(), tenantContext, requireModuleAccess('NUTRITION'), requireFeatureEnabled('nutrition.nutrition_plans'), requireFeatureEnabled('membership.members.nutrition'), memberNutritionProgressRouter);
 // Global read-only catalog — no gym_id required; only requireAuth + module gate
 app.use('/nutrition-library', requireAuth(), tenantContext, requireModuleAccess('NUTRITION'), requireFeatureEnabled('nutrition.nutrition_library'), nutritionLibraryRouter);
 // #947/#948: the two goal catalogues. **Nutrition Goals** is still a tab of the

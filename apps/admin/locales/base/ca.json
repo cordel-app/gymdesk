@@ -2466,7 +2466,9 @@
     "filter_center": "Centre",
     "filter_all_centers": "Tots",
     "filter_clear": "Esborra els filtres",
-    "no_matches": "Cap pla coincideix amb aquests filtres."
+    "no_matches": "Cap pla coincideix amb aquests filtres.",
+    "products_location_online_hint": "Pla en línia: només es poden afegir productes en línia, i s’hi inclouen tots els productes obligatoris en línia.",
+    "products_location_physical_hint": "Pla en un centre físic: no s’hi poden afegir productes en línia, i s’hi inclouen tots els productes obligatoris."
   },
   "prices": {
     "title": "Preus",

@@ -2480,7 +2480,9 @@
     "filter_center": "Center",
     "filter_all_centers": "All",
     "filter_clear": "Clear filters",
-    "no_matches": "No plans match these filters."
+    "no_matches": "No plans match these filters.",
+    "products_location_online_hint": "Online plan: only Online products can be added, and every Mandatory online product is included.",
+    "products_location_physical_hint": "Plan at a physical center: Online products cannot be added, and every Mandatory product is included."
   },
   "prices": {
     "title": "Prices",

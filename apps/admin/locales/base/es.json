@@ -2466,7 +2466,9 @@
     "filter_center": "Centro",
     "filter_all_centers": "Todos",
     "filter_clear": "Borrar filtros",
-    "no_matches": "Ningún plan coincide con estos filtros."
+    "no_matches": "Ningún plan coincide con estos filtros.",
+    "products_location_online_hint": "Plan online: solo se pueden añadir productos online, y se incluyen todos los productos obligatorios online.",
+    "products_location_physical_hint": "Plan en un centro físico: no se pueden añadir productos online, y se incluyen todos los productos obligatorios."
   },
   "prices": {
     "title": "Precios",
