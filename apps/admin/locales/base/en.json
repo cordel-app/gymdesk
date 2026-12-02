@@ -4349,7 +4349,7 @@
     "label_description": "Description",
     "label_duration": "Duration (minutes)",
     "label_capacity": "Max capacity",
-    "label_intensity": "Intensity (1–5)",
+    "label_intensity": "Intensity",
     "label_status": "Status",
     "label_default_center": "Center",
     "label_default_space": "Space",
@@ -4441,7 +4441,8 @@
       "error_weekday_required": "At least one day must be selected.",
       "error_ordinal_required": "Occurrence and day are required for monthly rules.",
       "error_end_time_after_start": "End time must be after start time."
-    }
+    },
+    "intensity_na": "N/A"
   },
   "weekday": {
     "0": "Sunday",

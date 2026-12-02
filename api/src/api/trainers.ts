@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { db } from '../infra/db';
 import { getTenantContext } from '../infra/tenantContext';
-import { assignableTrainersSql } from '../domain/trainerAssignment';
+import { assignableTrainersSql, parseTrainerCenterFilter } from '../domain/trainerAssignment';
 
 /**
  * #986: a "trainer" is anyone who may be assigned to deliver an activity, and
@@ -16,14 +16,19 @@ export const trainersRouter = Router();
 
 trainersRouter.get('/', async (req, res) => {
   const { gymId } = getTenantContext(req);
+  // #3738: `?center_id=` narrows the offer to the trainers associated with
+  // that Center (the Activity form's Default Trainer picker); without it the
+  // list is every assignable trainer, as before.
+  const filter = parseTrainerCenterFilter(req.query.center_id);
+  if ('error' in filter) return res.status(400).json({ error: filter.error });
   const { rows } = await db.query(
     assignableTrainersSql(`
       gm.id AS gym_membership_id, gm.user_id, gm.role, gm.created_at,
       gm.max_concurrent_groups,
       s.id AS staff_id, s.profile, s.employment_status,
       CONCAT(s.first_name, ' ', s.last_name) AS name
-    `),
-    [gymId],
+    `, { atCenter: filter.centerId !== null }),
+    filter.centerId !== null ? [gymId, filter.centerId] : [gymId],
   );
   res.json(rows);
 });

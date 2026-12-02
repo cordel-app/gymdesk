@@ -4344,7 +4344,7 @@
     "label_description": "Descripción",
     "label_duration": "Duración (minutos)",
     "label_capacity": "Aforo máximo",
-    "label_intensity": "Intensidad (1–5)",
+    "label_intensity": "Intensidad",
     "label_status": "Estado",
     "label_default_center": "Centro",
     "label_default_space": "Espacio",
@@ -4436,7 +4436,8 @@
       "error_weekday_required": "Debes seleccionar al menos un día.",
       "error_ordinal_required": "La ocurrencia y el día son obligatorios para reglas mensuales.",
       "error_end_time_after_start": "La hora de fin debe ser posterior a la hora de inicio."
-    }
+    },
+    "intensity_na": "N/D"
   },
   "staff": {
     "title": "Personal",
