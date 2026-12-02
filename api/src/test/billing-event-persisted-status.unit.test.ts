@@ -7,7 +7,7 @@ import {
 } from '../domain/billingEventPersistedStatus';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const migration = require('../infra/migrations/523_billing_events_status.js');
+const migration = require('../infra/migrations/524_billing_events_status.js');
 
 const base: PersistedStatusInput = {
   eventType: 'recurring_payment', cancelled: false, isScheduled: false, overdue: false,
@@ -65,11 +65,11 @@ describe('persisted Billing Event status rule (#3816 stage 1)', () => {
   it('answers only statuses the CHECK admits', () => {
     expect(PERSISTED_BILLING_EVENT_STATUSES).toEqual(
       ['scheduled', 'pending', 'failed', 'paid', 'waived', 'cancelled', 'overdue']);
-    const migrationText = fs.readFileSync(path.resolve(__dirname, '../infra/migrations/523_billing_events_status.js'), 'utf8');
+    const migrationText = fs.readFileSync(path.resolve(__dirname, '../infra/migrations/524_billing_events_status.js'), 'utf8');
     for (const s of PERSISTED_BILLING_EVENT_STATUSES) expect(migrationText).toContain(`'${s}'`);
   });
 
-  it("migration 523's backfill expression is the module's rule", () => {
+  it("migration 524's backfill expression is the module's rule", () => {
     const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
     expect(norm(migration.STATUS_SQL)).toBe(norm(persistedBillingEventStatusSql('be')));
   });

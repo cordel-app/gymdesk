@@ -14,7 +14,7 @@
  *
  * This module is the one place the rule is decided. `persistedBillingEventStatus()`
  * is the rule; `persistedBillingEventStatusSql()` is the same rule as one SQL
- * expression over a `billing_events` alias, which the sync and migration 523's
+ * expression over a `billing_events` alias, which the sync and migration 524's
  * backfill write with (the migration carries a copy, which
  * `billing-event-persisted-status.unit.test.ts` keeps in step).
  *
@@ -49,7 +49,7 @@
  * event is `paid` here, as its money was collected.
  */
 
-/** The persisted Billing Event statuses (mirrored by `chk_billing_events_status`, migration 523). */
+/** The persisted Billing Event statuses (mirrored by `chk_billing_events_status`, migration 524). */
 export const PERSISTED_BILLING_EVENT_STATUSES = [
   'scheduled', 'pending', 'failed', 'paid', 'waived', 'cancelled', 'overdue',
 ] as const;

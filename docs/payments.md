@@ -905,7 +905,7 @@ A cancelled event is never selected (#3566). When the run does attempt a charge 
 Overdue event — its payer moved back to Automated — it clears `overdue_at`.
 
 **Persisted status (#3816 stage 1).** Each outcome above also lands on `billing_events.status`
-(migration 523): an attempt taken → `pending`, Success → `paid`, Rejected → `failed`, Provider
+(migration 524): an attempt taken → `pending`, Success → `paid`, Rejected → `failed`, Provider
 error and In flight → `pending`, Waived → `waived`, Overdue → `overdue`, No stored card →
 `failed`. The rule is `domain/billingEventPersistedStatus.ts` (cancelled, then a completed waive or
 `waived_billing`, a completed attempt, a pending attempt, `is_scheduled` (Overdue when marked), a
