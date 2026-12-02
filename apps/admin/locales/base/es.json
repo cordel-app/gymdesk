@@ -1600,7 +1600,10 @@
     "replace_plan_replace": "Reemplazar",
     "replace_plan_confirm": "Continuar",
     "replace_plan_cancel": "Cancelar",
-    "feature_disabled": "Esta sección no está disponible."
+    "feature_disabled": "Esta sección no está disponible.",
+    "location_label": "Ubicación",
+    "location_physical": "Centro físico",
+    "location_online": "En línea"
   },
   "system_gyms": {
     "title": "Gimnasios",
@@ -4437,7 +4440,8 @@
       "error_ordinal_required": "La ocurrencia y el día son obligatorios para reglas mensuales.",
       "error_end_time_after_start": "La hora de fin debe ser posterior a la hora de inicio."
     },
-    "intensity_na": "N/D"
+    "intensity_na": "N/D",
+    "label_location": "Ubicación"
   },
   "staff": {
     "title": "Personal",
@@ -5338,7 +5342,8 @@
     "communication_required": "El título y el mensaje son obligatorios.",
     "cancel_reason_note": "El motivo que escribas se envía a los miembros con reserva en la alerta de cancelación.",
     "edit_event": "Editar evento",
-    "booking_pre_booked": "Prerreservado"
+    "booking_pre_booked": "Prerreservado",
+    "event_location": "Ubicación"
   },
   "gym_charges": {
     "title": "Cargos del Gimnasio",

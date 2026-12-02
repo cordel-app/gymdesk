@@ -18,7 +18,13 @@ describe('ACTIVITY_GENERAL_FIELDS', () => {
     expect(at('color')).toBeLessThan(at('default_center'));
     expect(at('default_center')).toBeLessThan(at('default_space'));
     expect(at('default_space')).toBeLessThan(at('default_trainer'));
-    expect(keys.slice(-4)).toEqual(['color', 'default_center', 'default_space', 'default_trainer']);
+    expect(keys.slice(-5)).toEqual(['color', 'default_center', 'location', 'default_space', 'default_trainer']);
+  });
+
+  it('puts the location (#3742) between the Center and the Space it governs', () => {
+    const keys = ACTIVITY_GENERAL_FIELDS.map((f) => f.key);
+    expect(keys.indexOf('location')).toBe(keys.indexOf('default_center') + 1);
+    expect(keys.indexOf('location')).toBe(keys.indexOf('default_space') - 1);
   });
 
   it('is the one layout both halves of the card render', () => {

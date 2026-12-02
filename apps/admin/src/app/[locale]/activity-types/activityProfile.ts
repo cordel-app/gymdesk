@@ -19,6 +19,7 @@ export type ActivityGeneralField =
   | 'intensity_level'
   | 'color'
   | 'default_center'
+  | 'location'
   | 'default_space'
   | 'default_trainer';
 
@@ -40,6 +41,8 @@ export const ACTIVITY_GENERAL_FIELDS: readonly ActivityGeneralFieldSpec[] = [
   { key: 'intensity_level', labelKey: 'label_intensity' },
   { key: 'color', labelKey: 'label_color' },
   { key: 'default_center', labelKey: 'label_default_center' },
+  // #3742: Physical center or Online; an Online activity holds no Space.
+  { key: 'location', labelKey: 'label_location' },
   { key: 'default_space', labelKey: 'label_default_space' },
   { key: 'default_trainer', labelKey: 'label_default_trainer' },
 ];

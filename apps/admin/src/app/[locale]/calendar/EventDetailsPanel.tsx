@@ -11,6 +11,8 @@ import { EventImageControl } from './EventImageControl';
 import { EventPanelHeader, eventPanelSurfaceStyle } from './EventPanelChrome';
 import { CalendarEventHeader, CalendarEventInfoCard } from './CalendarEventDetails';
 import { customEventView } from './calendarEventView';
+import { EventLocationRadios } from '../../../components/EventLocationRadios';
+import { spaceForLocation, toEventLocationType } from '../../../lib/eventLocation';
 
 interface ActivityType {
   id: number; name: string; color: string | null;
@@ -18,6 +20,8 @@ interface ActivityType {
   max_capacity: number | null;
   default_space_id: number | null;
   default_trainer_membership_id: number | null;
+  /** #3742 */
+  location_type?: string | null;
 }
 interface Space { id: number; name: string }
 interface Center { id: number; name: string }
@@ -135,7 +139,11 @@ export function EventDetailsPanel({
     const at = activityTypes.find((a) => String(a.id) === id);
     if (!at) return;
     if (at.color) field('color', at.color);
-    if (at.default_space_id) field('space_id', String(at.default_space_id));
+    // #3742: the event is held where its Activity is, by default.
+    const location = toEventLocationType(at.location_type);
+    field('location_type', location);
+    if (location === 'online') field('space_id', '');
+    else if (at.default_space_id) field('space_id', String(at.default_space_id));
     if (at.default_trainer_membership_id) field('trainer_membership_id', String(at.default_trainer_membership_id));
     if (form.starts_at && at.duration_minutes) {
       const start = new Date(form.starts_at);
@@ -304,8 +312,16 @@ export function EventDetailsPanel({
           {centers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
 
+        <div style={{ marginTop: 12 }}><FormLabel>{t('event_location')}</FormLabel></div>
+        <EventLocationRadios
+          name="custom-event-location"
+          value={form.location_type}
+          disabled={!canWrite || busy}
+          onChange={(loc) => setForm((f) => ({ ...f, location_type: loc, space_id: spaceForLocation(loc, f.space_id) }))}
+        />
+
         <div style={{ marginTop: 12 }}><FormLabel>{t('event_space')}</FormLabel></div>
-        <select value={form.space_id} onChange={(e) => field('space_id', e.target.value)} style={selectStyle} disabled={!canWrite || busy}>
+        <select value={form.space_id} onChange={(e) => field('space_id', e.target.value)} style={selectStyle} disabled={!canWrite || busy || form.location_type === 'online'}>
           <option value="">—</option>
           {visibleSpaces.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>

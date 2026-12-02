@@ -38,6 +38,8 @@ import { dashedAddBtnStyle, formControlStyle, inlineActionsRowStyle, rowRemoveBt
 import { bookingAccessLabelKey } from './bookingAccess';
 import { ActivityGeneralLayout } from './ActivityGeneralLayout';
 import { IntensitySlider } from './IntensitySlider';
+import { EventLocationRadios } from '../../../components/EventLocationRadios';
+import { eventLocationLabelKey, spaceForLocation, toEventLocationType, type EventLocationType } from '../../../lib/eventLocation';
 import { intensityText, selectionsForCenter, type ActivityGeneralField, type ActivityGeneralFieldSpec } from './activityProfile';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -54,6 +56,8 @@ interface ActivityType {
   default_space_name: string | null;
   default_center_id: number | null;
   default_center_name: string | null;
+  /** #3742: physical (default) or online. */
+  location_type?: EventLocationType;
   default_trainer_membership_id: number | null;
   default_trainer_name: string | null;
   color: string | null;
@@ -112,6 +116,7 @@ const emptyEditForm = {
   intensity_level: '',
   status: 'active' as ActivityType['status'],
   default_center_id: '',
+  location_type: 'physical' as EventLocationType,
   default_space_id: '',
   default_trainer_membership_id: '',
   color: '',
@@ -139,6 +144,8 @@ type InlineNew = {
   duration_minutes: string;
   max_capacity: string;
   color: string;
+  /** #3742 */
+  location_type: EventLocationType;
   /** #1373: the prepared 1080 × 1080 PNG, held until the activity exists. */
   image: Blob | null;
   saving: boolean;
@@ -206,6 +213,7 @@ export default function ActivityTypesPage() {
   const gymFmt = useGymFormatSettings();
   const ts = useTranslations('activity_types.schedule');
   const tStatus = useTranslations('status');
+  const tCommon = useTranslations('common');
   const tWeekday = useTranslations('weekday');
   const locale = useLocale();
   const router = useRouter();
@@ -404,7 +412,7 @@ export default function ActivityTypesPage() {
   // ─── Inline new ─────────────────────────────────────────────────────────────
 
   function openInlineNew() {
-    setInlineNew({ name: '', duration_minutes: '', max_capacity: '', color: '', image: null, saving: false, error: null });
+    setInlineNew({ name: '', duration_minutes: '', max_capacity: '', color: '', location_type: 'physical', image: null, saving: false, error: null });
     setTimeout(() => newNameRef.current?.focus(), 50);
   }
 
@@ -423,6 +431,7 @@ export default function ActivityTypesPage() {
           duration_minutes: parseInt(inlineNew.duration_minutes, 10),
           max_capacity: parseInt(inlineNew.max_capacity, 10),
           color: inlineNew.color || null,
+          location_type: inlineNew.location_type,
         }),
       });
       // #1373 §2: the key needs the activity's id, so a staged image is uploaded
@@ -468,6 +477,7 @@ export default function ActivityTypesPage() {
       intensity_level: row.intensity_level ? String(row.intensity_level) : '',
       status: row.status,
       default_center_id: row.default_center_id ? String(row.default_center_id) : '',
+      location_type: toEventLocationType(row.location_type),
       default_space_id: row.default_space_id ? String(row.default_space_id) : '',
       default_trainer_membership_id: row.default_trainer_membership_id ? String(row.default_trainer_membership_id) : '',
       color: row.color ?? '',
@@ -545,7 +555,9 @@ export default function ActivityTypesPage() {
           intensity_level: editForm.intensity_level ? parseInt(editForm.intensity_level, 10) : null,
           status: editForm.status,
           default_center_id: editForm.default_center_id ? parseInt(editForm.default_center_id, 10) : null,
-          default_space_id: editForm.default_space_id ? parseInt(editForm.default_space_id, 10) : null,
+          location_type: editForm.location_type,
+          default_space_id: spaceForLocation(editForm.location_type, editForm.default_space_id)
+            ? parseInt(editForm.default_space_id, 10) : null,
           default_trainer_membership_id: editForm.default_trainer_membership_id
             ? parseInt(editForm.default_trainer_membership_id, 10) : null,
           color: editForm.color || null,
@@ -1087,7 +1099,7 @@ export default function ActivityTypesPage() {
     const meta = [
       { icon: 'center' as const, label: row.default_center_name },
       { icon: 'trainer' as const, label: row.default_trainer_name },
-      { icon: 'space' as const, label: row.default_space_name },
+      { icon: 'space' as const, label: toEventLocationType(row.location_type) === 'online' ? tCommon('location_online') : row.default_space_name },
     ].filter((m) => m.label);
     return (
       <div style={{ display: 'flex', flexDirection: 'column' }}>
@@ -1198,8 +1210,14 @@ export default function ActivityTypesPage() {
           <option value="">—</option>
           {centers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select></>;
+      case 'location':
+        return <>{label}<EventLocationRadios
+          name={id}
+          value={editForm.location_type}
+          onChange={(loc) => setEditForm({ ...editForm, location_type: loc, default_space_id: spaceForLocation(loc, editForm.default_space_id) })}
+        /></>;
       case 'default_space':
-        return <>{label}<select id={id} value={editForm.default_space_id} onChange={(e) => setEditForm({ ...editForm, default_space_id: e.target.value })} style={inlineSelectStyle}>
+        return <>{label}<select id={id} value={editForm.default_space_id} disabled={editForm.location_type === 'online'} onChange={(e) => setEditForm({ ...editForm, default_space_id: e.target.value })} style={inlineSelectStyle}>
           <option value="">—</option>
           {filteredSpaces.map((sp) => <option key={sp.id} value={sp.id}>{sp.name}</option>)}
         </select></>;
@@ -1230,6 +1248,7 @@ export default function ActivityTypesPage() {
         ) : '—';
         break;
       case 'default_center': value = row.default_center_name ?? '—'; break;
+      case 'location': value = tCommon(eventLocationLabelKey(row.location_type)); break;
       case 'default_space': value = row.default_space_name ?? '—'; break;
       case 'default_trainer': value = row.default_trainer_name ?? '—'; break;
     }
@@ -1504,6 +1523,14 @@ export default function ActivityTypesPage() {
               <input type="number" min="1" step="1" value={inlineNew.max_capacity} onChange={(e) => setInlineNew({ ...inlineNew, max_capacity: e.target.value })} style={inlineInputStyle} />
             </div>
             <div>
+              <label style={inlineLabelStyle}>{t('label_location')}</label>
+              <EventLocationRadios
+                name="activity-new-location"
+                value={inlineNew.location_type}
+                onChange={(loc) => setInlineNew({ ...inlineNew, location_type: loc })}
+              />
+            </div>
+            <div>
               <label style={inlineLabelStyle}>{t('label_color')}</label>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <input
@@ -1689,6 +1716,7 @@ export default function ActivityTypesPage() {
                 </div>
               </div>
               <ModalDetail label={t('label_default_center')} value={details.default_center_name ?? '—'} />
+              <ModalDetail label={t('label_location')} value={tCommon(eventLocationLabelKey(details.location_type))} />
               <ModalDetail label={t('label_default_space')} value={details.default_space_name ?? '—'} />
               <ModalDetail label={t('label_default_trainer')} value={details.default_trainer_name ?? '—'} />
             </div>
