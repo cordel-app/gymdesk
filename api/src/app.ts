@@ -145,6 +145,7 @@ import { centerContext } from './infra/centerContext';
 import { publicRegistrationsRouter } from './api/public-registrations';
 import { websiteIntegrationRouter } from './api/website-integration';
 import { gymLocalizationRouter } from './api/gym-localization';
+import { gymSettingsRouter, welcomeMessageRouter } from './api/gym-welcome-message';
 import { taxComplianceRouter } from './api/tax-compliance';
 import { swaggerSpec } from './infra/swagger';
 import { requestLogger } from './middleware/requestLogger';
@@ -386,6 +387,8 @@ app.use('/trainer-availability', requireAuth(), tenantContext, centerContext, re
 app.use('/operating-hours', requireAuth(), tenantContext, requireModuleAccess('ORGANIZATION'), requireFeatureEnabled('calendar.operating_hours'), operatingHoursRouter);
 
 // MEMBERS module — admin/front_desk=RW, trainer*/nutritionist=R_ASSIGNED, accountant/member=NONE
+// #3801: the Default Welcome Message, resolved in the request locale for Home's Welcome Member modal.
+app.use('/welcome-message', requireAuth(), tenantContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('membership.members'), welcomeMessageRouter);
 app.use('/members',       requireAuth(), tenantContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('membership.members'), membersRouter);
 // #3562: Home → Send Mass Communication (#1390's alert, to a resolved audience).
 app.use('/mass-communications', requireAuth(), tenantContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('membership.members'), massCommunicationsRouter);
@@ -513,6 +516,8 @@ app.use('/audit-logs',       requireAuth(), tenantContext, requireModuleAccess('
 app.use('/system/themes',    requireAuth(), tenantContext, requireModuleAccess('SYSTEM'), requireFeatureEnabled('system.themes'), gymThemesRouter);
 app.use('/system/website-integration', requireAuth(), tenantContext, requireModuleAccess('SYSTEM'), requireFeatureEnabled('system.website_integration'), websiteIntegrationRouter);
 app.use('/system/localization', requireAuth(), tenantContext, requireModuleAccess('SYSTEM'), gymLocalizationRouter);
+// #3801: Settings → Gym Settings (the Default Welcome Message).
+app.use('/system/gym-settings', requireAuth(), tenantContext, requireModuleAccess('SYSTEM'), gymSettingsRouter);
 // #3731 stage 3: behind the section's own flag; the routes only one tab reads are behind that tab's flag too (tax-compliance.ts).
 app.use('/system/tax-compliance', requireAuth(), tenantContext, requireModuleAccess('SYSTEM'), requireFeatureEnabled('system.tax_compliance'), taxComplianceRouter);
 app.use('/recycle-bin',      requireAuth(), tenantContext, requireModuleAccess('SYSTEM'), requireFeatureEnabled('system.recycle_bin'), recycleBinRouter);
