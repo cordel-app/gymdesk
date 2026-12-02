@@ -272,3 +272,26 @@ describe('MoneiProvider.executeRecurring() (#3727)', () => {
     expect(body).not.toHaveProperty('descriptor');
   });
 });
+
+describe('MoneiProvider.createCardVerificationRequest()', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('opens a recurring sequence, so MONEI returns the sequenceId a later charge needs', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      id: 'pay_v', status: 'PENDING', nextAction: { redirectUrl: 'https://pay.test' },
+    }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { MoneiProvider } = await import('../payments/providers/monei');
+    await new MoneiProvider('k', 's').createCardVerificationRequest({
+      orderId: 'o-v', currency: 'EUR', description: 'Card verification', memberEmail: 'm@test.com',
+      okUrl: 'https://ok', koUrl: 'https://ko', notificationUrl: 'https://cb',
+    });
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body).toMatchObject({
+      amount: 0, transactionType: 'VERIF', generatePaymentToken: true, sequence: { type: 'recurring' },
+    });
+  });
+});

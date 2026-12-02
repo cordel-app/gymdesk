@@ -1767,7 +1767,7 @@ as it. Every insert into `gyms` must set that column (NOT NULL since migration 1
 #### Card replacement is not a payment (#788)
 
 `createCardVerificationRequest()` deliberately takes **no amount**; the Monei adapter sends
-`amount: 0` + `transactionType: 'VERIF'` + `generatePaymentToken: true`. The
+`amount: 0` + `transactionType: 'VERIF'` + `generatePaymentToken: true` + `sequence: { type: 'recurring' }` (without it MONEI returns no `sequenceId`, and no card is stored). The
 `payment_requests` row it writes exists only to carry the page token and the provider order:
 `source = 'card_update'`, `amount = 0.00`, `charge_type_id` **NULL**. It is therefore not a
 financial row, and every surface that reads `payment_requests` as money excludes it. The

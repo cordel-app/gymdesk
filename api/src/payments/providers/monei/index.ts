@@ -75,6 +75,13 @@ export class MoneiProvider implements PaymentProvider {
       completeUrl: params.okUrl,
       cancelUrl: params.koUrl,
       generatePaymentToken: true,
+      // The verified card is what the nightly run charges later, and MONEI
+      // returns a `sequenceId` only for the first payment of a sequence
+      // ("Mark the first payment of the series with the sequence parameter",
+      // docs.monei.com/docs/guides/save-payment-method). Without it the
+      // verification came back with no `sequenceId` and no card was stored
+      // (seen on dev 2026-12-02, Register now with a MONEI test card).
+      sequence: { type: 'recurring' },
     });
 
     if (!payment.id) {
