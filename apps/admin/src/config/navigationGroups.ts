@@ -391,6 +391,11 @@ export const navigationGroups: NavGroup[] = [
         labelKey: 'nav.localization',
       },
       {
+        // #3801: the gym's own settings; its first is the Default Welcome Message.
+        href: '/{{locale}}/gym-settings',
+        labelKey: 'nav.gym_settings',
+      },
+      {
         // #2647: the gym's fiscal identity and tax-compliance configuration.
         href: '/{{locale}}/tax-compliance',
         labelKey: 'nav.tax_compliance',

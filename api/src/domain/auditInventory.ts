@@ -50,6 +50,7 @@ export const AUDIT_INVENTORY: Readonly<Record<string, readonly [AuditClass, stri
   "exercise_translations": ["parent", "exercises"],
   "exercise_description_translations": ["parent", "exercises"],
   "center_description_translations": ["parent", "centers"],
+  "gym_welcome_message_translations": ["parent", "gyms (#3801: the Default Welcome Message's translations)"],
   "base_payment_method_translations": ["parent", "base_payment_methods"],
   "base_personal_goal_translations": ["parent", "base_personal_goals"],
   "base_nutrition_goal_translations": ["parent", "base_nutrition_goals"],
