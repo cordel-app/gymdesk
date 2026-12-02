@@ -214,3 +214,24 @@ describe('paymentWebhookClientKey', () => {
     );
   });
 });
+
+describe('the page\'s own files are revalidated on every load', () => {
+  // They carry no version in their name: without a Cache-Control header a browser
+  // kept running the previous deploy's checkout script for days.
+  it('sends no-cache for the page and its scripts, from one server-level header', () => {
+    expect(CONFIG).toContain('add_header Cache-Control $pay_cache_control always;');
+    expect(CONFIG).toMatch(/map \$uri \$pay_cache_control \{[^}]*default\s+"no-cache";/);
+  });
+
+  it('leaves the routes proxied to the API with the API\'s own headers', () => {
+    const map = CONFIG.match(/map \$uri \$pay_cache_control \{([^}]*)\}/)![1];
+    expect(map).toMatch(/~\^\/payment-page\/\s+"";/);
+    expect(map).toMatch(/~\^\/themes\/\s+"";/);
+    expect(map).toMatch(/\/webhooks\/payment\s+"";/);
+  });
+
+  it('adds no header inside a location, which would drop the security headers there', () => {
+    const locations = CONFIG.split(/\n\s*location\s/).slice(1);
+    for (const block of locations) expect(block.split('\n    }')[0]).not.toContain('add_header');
+  });
+});
