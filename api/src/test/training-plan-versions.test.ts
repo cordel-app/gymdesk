@@ -30,7 +30,7 @@ describe('assigned training plan versions (#1969)', () => {
     );
     planId = ins.insertId;
     await db.query(
-      `INSERT INTO member_training_plans (gym_id, member_id, training_plan_id, name, status, valid_from) VALUES (?, ?, ?, 'Strength', 'active', CURRENT_DATE - INTERVAL 10 DAY)`,
+      `INSERT INTO member_training_plans (gym_id, member_id, training_plan_id, name, status, start_date) VALUES (?, ?, ?, 'Strength', 'active', CURRENT_DATE - INTERVAL 10 DAY)`,
       [gymId, memberId, planId],
     );
     const w = await auth(request.post(`${base()}/${planId}/workouts`)).send({ name: 'Day 1' });

@@ -10,8 +10,8 @@ import { TrainingPlanEditorModal } from './TrainingPlanEditorModal';
 
 interface TemplateOption { id: number; name: string; status: string }
 interface Assignment {
-  id: number; training_plan_id: number; training_plan_name: string; status: 'active' | 'completed' | 'cancelled' | 'expired' | 'draft';
-  valid_from: string | null; valid_to: string | null; created_at: string;
+  id: number; training_plan_id: number; training_plan_name: string; name: string | null; status: 'active' | 'completed' | 'cancelled' | 'expired' | 'draft';
+  start_date: string | null; end_date: string | null; created_at: string;
 }
 
 type AssignMode = 'template' | 'scratch';
@@ -91,18 +91,18 @@ export function MemberTrainingPlansModal({ memberId, memberName, onClose }: { me
               <tr style={{ textAlign: 'left', borderBottom: '1px solid #eee' }}>
                 <th style={th}>{t('member_training_plans.col_plan')}</th>
                 <th style={th}>{t('member_training_plans.col_status')}</th>
-                <th style={th}>{t('member_training_plans.col_valid_from')}</th>
-                <th style={th}>{t('member_training_plans.col_valid_to')}</th>
+                <th style={th}>{t('member_training_plans.col_start_date')}</th>
+                <th style={th}>{t('member_training_plans.col_end_date')}</th>
                 <th style={{ ...th, width: 220 }} />
               </tr>
             </thead>
             <tbody>
               {assignments.map((a) => (
                 <tr key={a.id} style={{ borderBottom: '1px solid #f4f4f4' }}>
-                  <td style={td}>{a.training_plan_name}</td>
+                  <td style={td}>{a.name ?? a.training_plan_name}</td>
                   <td style={td}><StatusBadge status={a.status} label={t(`member_training_plans.status_${a.status}`)} /></td>
-                  <td style={td}>{a.valid_from ?? '—'}</td>
-                  <td style={td}>{a.valid_to ?? '—'}</td>
+                  <td style={td}>{a.start_date ?? '—'}</td>
+                  <td style={td}>{a.end_date ?? t('training_plans.open_ended')}</td>
                   <td style={{ ...td, display: 'flex', gap: 6 }}>
                     <button onClick={() => setEditingPlan(a)} style={btnSmall('#1e7e40')}>{t('member_training_plans.view_edit')}</button>
                     {a.status === 'active' && (

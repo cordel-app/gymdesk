@@ -78,9 +78,11 @@ interface TrainingPlanAssignment {
   id: number;
   training_plan_id: number;
   training_plan_name: string;
+  /** #3827: the assignment row's own name, shown exactly as stored. */
+  name: string | null;
   status: 'active' | 'completed' | 'cancelled' | 'expired' | 'draft';
-  valid_from: string | null;
-  valid_to: string | null;
+  start_date: string | null;
+  end_date: string | null;
 }
 
 interface NutritionPlan {
@@ -826,7 +828,7 @@ export function MemberExpandedRow({
                         {p.start_date && (
                           <div style={{ fontSize: 11, color: '#999', marginTop: 2 }}>
                             {formatGymDateOnly(p.start_date, gymFmt)}
-                            {p.end_date ? ` → ${formatGymDateOnly(p.end_date, gymFmt)}` : ''}
+                            {` → ${p.end_date ? formatGymDateOnly(p.end_date, gymFmt) : t('nutrition_plans.open_ended')}`}
                           </div>
                         )}
                         {p.status && (
@@ -943,10 +945,10 @@ export function MemberExpandedRow({
                       <PlanCard
                         key={p.id}
                         planId={p.training_plan_id}
-                        name={p.training_plan_name}
+                        name={p.name ?? p.training_plan_name}
                         status={p.status}
-                        validFrom={p.valid_from}
-                        validTo={p.valid_to}
+                        validFrom={p.start_date}
+                        validTo={p.end_date}
                         onEdit={canManageTraining ? () => router.push(`/${locale}/training-plans?open=${p.training_plan_id}&member_id=${memberId}`) : undefined}
                         editLabel={t('members.edit')}
                       />
@@ -965,10 +967,10 @@ export function MemberExpandedRow({
                       <PlanCard
                         key={p.id}
                         planId={p.training_plan_id}
-                        name={p.training_plan_name}
+                        name={p.name ?? p.training_plan_name}
                         status={p.status}
-                        validFrom={p.valid_from}
-                        validTo={p.valid_to}
+                        validFrom={p.start_date}
+                        validTo={p.end_date}
                         editLabel={t('members.edit')}
                         dim
                       />
@@ -1136,8 +1138,8 @@ function PlanCard({
               {(validFrom || validTo) && (
                 <span style={{ fontSize: 12, color: '#888' }}>
                   {validFrom ? formatGymDateOnly(validFrom, gymFmt) : ''}
-                  {validFrom && validTo ? ' — ' : ''}
-                  {validTo ? formatGymDateOnly(validTo, gymFmt) : ''}
+                  {validFrom ? ' — ' : ''}
+                  {validTo ? formatGymDateOnly(validTo, gymFmt) : t('training_plans.open_ended')}
                 </span>
               )}
             </div>

@@ -527,7 +527,7 @@ trainingPlanTemplatesRouter.post('/:id/assign', requireModuleWrite('TRAINING'), 
         name: name ?? null,
         description: description ?? null,
         startDate: start_date ?? null,
-        validTo: valid_to ?? null,
+        validTo: req.body.end_date ?? valid_to ?? null, // #3827: end_date; valid_to from an older client
         confirmReplace: confirm === true,
       });
     });
