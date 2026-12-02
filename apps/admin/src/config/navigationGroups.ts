@@ -1,5 +1,6 @@
 import { AppRole, AppModule, canAccessModule } from './permissions';
 import type { NavIconName } from '@/components/icons/navIconNames';
+import { MEMBER_TABS } from '@/app/[locale]/members/memberTabs';
 
 export interface NavItem {
   href: string;
@@ -23,6 +24,20 @@ export interface NavItem {
    * tab cannot exist without a flag (`nav-tab-flags.test.ts`).
    */
   tabs?: NavTab[];
+  /**
+   * #3731 stage 2: tabs drawn inside the page's expanded card rather than as
+   * routes (the Member card). Each is a child flag of the item's own key, named
+   * and ordered on the Feature Flags page from here; the page itself decides
+   * visibility from its own declaration (`memberTabs.ts`), which this list is.
+   */
+  cardTabs?: NavCardTab[];
+}
+
+/** #3731 stage 2: one tab of an item's card — no route, its own flag. */
+export interface NavCardTab {
+  featureKey: string;
+  /** Fully qualified locale key (namespace included). */
+  labelKey: string;
 }
 
 /** #3731: one tab of a navigation item's page — its own route and its own flag. */
@@ -127,6 +142,8 @@ export const navigationGroups: NavGroup[] = [
         href: '/{{locale}}/members',
         labelKey: 'nav.members',
         featureKey: 'membership.members',
+        // #3731 stage 2: every Member card tab is a child flag of the item.
+        cardTabs: MEMBER_TABS.map((tab) => ({ featureKey: tab.featureKey, labelKey: `members.${tab.labelKey}` })),
       },
     ],
   },

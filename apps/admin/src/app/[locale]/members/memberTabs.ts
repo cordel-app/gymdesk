@@ -28,6 +28,8 @@
  *   & Services"). They keep the relative order the single column had.
  */
 
+import { isFeatureFlagOn } from '@/lib/featureFlagAccess';
+
 export const MEMBER_TAB_IDS = [
   'profile',
   'family',
@@ -71,18 +73,34 @@ export interface MemberTab {
   labelKey: string;
   /** The sections this tab renders, in the order it renders them. */
   sections: readonly MemberSectionKey[];
+  /**
+   * #3731 stage 2 — the tab's own child feature flag, under the Members item's
+   * `membership.members`. Always `memberTabFeatureKey(id)`; spelled on the
+   * declaration so the Feature Flags page and the completeness gate read one
+   * list.
+   */
+  featureKey: string;
+}
+
+/** #3731 — the parent flag every Member card tab sits under. */
+export const MEMBER_TABS_PARENT_FEATURE_KEY = 'membership.members';
+
+export function memberTabFeatureKey(id: MemberTabId): string {
+  return `${MEMBER_TABS_PARENT_FEATURE_KEY}.${id}`;
 }
 
 export const MEMBER_TABS: readonly MemberTab[] = [
   {
     id: 'profile',
+    featureKey: 'membership.members.profile',
     labelKey: 'tab_profile',
     sections: ['section_profile', 'section_center_access', 'section_account'],
   },
   // #2123 — Family sits between Profile and Products.
-  { id: 'family', labelKey: 'tab_family', sections: ['section_family'] },
+  { id: 'family', featureKey: 'membership.members.family', labelKey: 'tab_family', sections: ['section_family'] },
   {
     id: 'products_services',
+    featureKey: 'membership.members.products_services',
     labelKey: 'tab_products_services',
     // #1521 — Membership Plans, then the Products card (what the Member
     // purchased), with the Billing Events Forecast directly below it. The
@@ -101,23 +119,24 @@ export const MEMBER_TABS: readonly MemberTab[] = [
     ],
   },
   // #2720 — the Member's bookings, between Products and Professional Services.
-  { id: 'bookings', labelKey: 'tab_bookings', sections: ['section_bookings'] },
+  { id: 'bookings', featureKey: 'membership.members.bookings', labelKey: 'tab_bookings', sections: ['section_bookings'] },
   {
     id: 'professional_services',
+    featureKey: 'membership.members.professional_services',
     labelKey: 'tab_professional_services',
     sections: ['section_professional_services', 'section_pt_slots'],
   },
-  { id: 'nutrition', labelKey: 'tab_nutrition', sections: ['section_nutrition_plans'] },
+  { id: 'nutrition', featureKey: 'membership.members.nutrition', labelKey: 'tab_nutrition', sections: ['section_nutrition_plans'] },
   // #948 §4 shipped the assignments this tab shows, so it is never an empty
   // tab for a feature that does not exist yet (the thread's `Q3` answer).
-  { id: 'personal_goals', labelKey: 'tab_personal_goals', sections: ['section_personal_goals'] },
-  { id: 'training_plan', labelKey: 'tab_training_plan', sections: ['section_training_plans'] },
+  { id: 'personal_goals', featureKey: 'membership.members.personal_goals', labelKey: 'tab_personal_goals', sections: ['section_personal_goals'] },
+  { id: 'training_plan', featureKey: 'membership.members.training_plan', labelKey: 'tab_training_plan', sections: ['section_training_plans'] },
   // #1231 — the exercises the Member has logged, with their readings.
-  { id: 'progress', labelKey: 'tab_progress', sections: ['section_progress'] },
+  { id: 'progress', featureKey: 'membership.members.progress', labelKey: 'tab_progress', sections: ['section_progress'] },
   // #2099 — the member's actual billing events and their payment transactions.
-  { id: 'payments', labelKey: 'tab_payments', sections: ['section_payments'] },
+  { id: 'payments', featureKey: 'membership.members.payments', labelKey: 'tab_payments', sections: ['section_payments'] },
   // #3273 — the Member's purchases (#3251's carts), beside Payments and behind the same read access.
-  { id: 'purchases', labelKey: 'tab_purchases', sections: ['section_purchases'] },
+  { id: 'purchases', featureKey: 'membership.members.purchases', labelKey: 'tab_purchases', sections: ['section_purchases'] },
 ] as const;
 
 /** The tab a Member opens on, and the one an unusable `?tab=` falls back to. */
@@ -130,6 +149,34 @@ export function isMemberTabId(value: string | null | undefined): value is Member
 /** The selected tab for a URL that may carry anything at all in `?tab=`. */
 export function memberTabFromParam(value: string | null | undefined): MemberTabId {
   return isMemberTabId(value) ? value : DEFAULT_MEMBER_TAB;
+}
+
+/**
+ * #3731 stage 2 — the Member card tabs this user may see, in strip order. A
+ * tab is shown while its flag and every ancestor are on
+ * (`isFeatureFlagOn()`, the API's rule) and, for Payments and Purchases, while
+ * the role reads PAYMENTS (#2099, unchanged). A superadmin acting as
+ * themselves sees every tab, as they see every sidebar entry (#439).
+ */
+export function visibleMemberTabs(opts: {
+  flags: Record<string, boolean>;
+  allFlagsOn: boolean;
+  canReadPayments: boolean;
+}): MemberTab[] {
+  return MEMBER_TABS.filter((tab) => {
+    if ((tab.id === 'payments' || tab.id === 'purchases') && !opts.canReadPayments) return false;
+    return opts.allFlagsOn || isFeatureFlagOn(opts.flags, tab.featureKey);
+  });
+}
+
+/**
+ * #3731 stage 2 — the tab a card actually shows: the selected one while it is
+ * visible, else the first visible tab, else `null` (every tab is off, so the
+ * card renders no section at all).
+ */
+export function resolveMemberTab(selected: MemberTabId, visible: readonly MemberTab[]): MemberTabId | null {
+  if (visible.some((tab) => tab.id === selected)) return selected;
+  return visible[0]?.id ?? null;
 }
 
 export function sectionsForTab(id: MemberTabId): readonly MemberSectionKey[] {

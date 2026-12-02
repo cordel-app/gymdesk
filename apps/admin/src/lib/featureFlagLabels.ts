@@ -35,7 +35,7 @@ const LABEL_KEYS: Map<string, string> = (() => {
     for (const item of group.items) {
       if (item.featureKey && !map.has(item.featureKey)) map.set(item.featureKey, item.labelKey);
       // #3731: a page's tabs are flags too, named as the tab strip names them.
-      for (const tab of item.tabs ?? []) {
+      for (const tab of [...(item.tabs ?? []), ...(item.cardTabs ?? [])]) {
         if (!map.has(tab.featureKey)) map.set(tab.featureKey, tab.labelKey);
       }
     }
@@ -98,7 +98,7 @@ const ITEM_ORDER: Map<string, number> = (() => {
       if (item.featureKey && !map.has(item.featureKey)) map.set(item.featureKey, index);
       index += 1;
       // #3731: tab flags follow the strip's order.
-      for (const tab of item.tabs ?? []) {
+      for (const tab of [...(item.tabs ?? []), ...(item.cardTabs ?? [])]) {
         if (!map.has(tab.featureKey)) map.set(tab.featureKey, index);
         index += 1;
       }
