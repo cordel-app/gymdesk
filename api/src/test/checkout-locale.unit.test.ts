@@ -108,6 +108,23 @@ describe('the page picks its language from the path (#1480)', () => {
   });
 });
 
+describe('the card-update consent sentence', () => {
+  it('names the membership fee and its interval for a member with a plan', () => {
+    expect(loadPage('/en/checkout').cardUpdateConsent('My Gym', '1 month')).toBe(
+      'Nothing will be charged now. By saving this card you authorise My Gym to charge your membership fee to this card monthly until you cancel your membership.',
+    );
+  });
+
+  it('promises no membership fee and no interval to a member with no plan', () => {
+    for (const locale of ['en', 'es', 'ca']) {
+      const text = loadPage(`/${locale}/checkout`).cardUpdateConsent('My Gym', null);
+      expect(text).toContain('My Gym');
+      expect(text).not.toMatch(/billing period|período de facturación|període de facturació/);
+      expect(text).not.toMatch(/membership fee|cuota de membresía|quota de membresia/);
+    }
+  });
+});
+
 describe('nothing else spells the checkout URL or the page\'s Spanish (#1480)', () => {
   const walk = (dir: string): string[] =>
     readdirSync(dir).flatMap((n) => {

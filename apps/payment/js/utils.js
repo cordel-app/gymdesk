@@ -12,6 +12,15 @@ function formatAmount(amount, currency) {
   }
 }
 
+// The card-update consent sentence. A member with no plan has no membership fee
+// and no billing interval (the page gets `billingInterval: null`), so they read a
+// sentence that promises neither, rather than "charge your membership fee to this
+// card billing period".
+function cardUpdateConsent(gym, billingInterval) {
+  if (!billingInterval) return payT('consent_card_update_no_plan', { gym: gym });
+  return payT('consent_card_update', { gym: gym, interval: billingIntervalLabel(billingInterval) });
+}
+
 function billingIntervalLabel(raw) {
   if (!raw) return payT('interval_default');
   var parts = String(raw).trim().split(/\s+/);
