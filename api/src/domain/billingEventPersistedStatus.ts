@@ -1,0 +1,115 @@
+/**
+ * #3816 stage 1: the persisted status of a Billing Event (`billing_events.status`).
+ *
+ * The issue makes the Billing Event's functional state one stored column rather
+ * than something re-derived on every read from `event_type`, the latest Payment
+ * Transaction and the `is_scheduled` flag. Stage 1 adds the column, backfills it
+ * and keeps it in step from every writer (`syncBillingEventStatuses()` in
+ * `api/src/api/billing-event-persisted-status.ts`); nothing reads it yet, so the
+ * derivations the readers use today (`deriveBillingEventStatus()`,
+ * `ledgerEventStatus()`) are untouched and the two may legitimately differ where
+ * this rule follows the issue rather than today's display (see below). Later
+ * stages move the billing run, then the readers, onto the column and drop
+ * `is_scheduled`.
+ *
+ * This module is the one place the rule is decided. `persistedBillingEventStatus()`
+ * is the rule; `persistedBillingEventStatusSql()` is the same rule as one SQL
+ * expression over a `billing_events` alias, which the sync and migration 523's
+ * backfill write with (the migration carries a copy, which
+ * `billing-event-persisted-status.unit.test.ts` keeps in step).
+ *
+ * The rule, in order (the first that applies wins):
+ *
+ *  1. `cancelled_at` set → `cancelled` (an administrative terminal state, #2533).
+ *  2. The latest attempt (by `created_at`, then `id`; a refund has no
+ *     `billing_event_id` and is never an attempt) is a `waive` that completed, or
+ *     the type is `waived_billing` → `waived`. Today's display reads a staff
+ *     waiver's completed `waive` attempt as *paid*; the issue says waived.
+ *  3. The latest attempt `completed` → `paid`.
+ *  4. The latest attempt `pending` → `pending` — even on an event still
+ *     `is_scheduled` (a Pay now link raised on a scheduled obligation), where
+ *     today's ledger reads *scheduled*: an attempt in progress is `pending`.
+ *  5. `is_scheduled = 1` → `scheduled` (`overdue` when `overdue_at` is set). An
+ *     expired or failed attempt on a still-scheduled obligation does not decide
+ *     its status (the issue's expired-attempt rule).
+ *  6. The latest attempt `failed` / `expired` / `cancelled`, or the type
+ *     `failed_billing` → `failed` (`overdue` when `overdue_at` is set).
+ *  7. No attempt, type `payment_recorded`, owned by a Product Set still
+ *     `pending_payment` → `pending`: the initial event Save & Pay to the Members
+ *     App writes before any attempt (#3609), which today's derivation reads as
+ *     *paid* although nothing was collected.
+ *  8. No attempt, a payment-recording type (`payment_recorded`,
+ *     `recurring_payment`, `product_purchase`) → `paid` (money recorded outside an
+ *     attempt: a manual append, a cash entry, a purchase a Promotion waived).
+ *  9. Anything else (`adjustment`, the retired `status_changed`, a
+ *     `card_verification` with no attempt) → `null`: a row that records no
+ *     obligation has no obligation status.
+ *
+ * Refunds stay a display question (`displayBillingEventStatus()`): a refunded
+ * event is `paid` here, as its money was collected.
+ */
+
+/** The persisted Billing Event statuses (mirrored by `chk_billing_events_status`, migration 523). */
+export const PERSISTED_BILLING_EVENT_STATUSES = [
+  'scheduled', 'pending', 'failed', 'paid', 'waived', 'cancelled', 'overdue',
+] as const;
+
+export type PersistedBillingEventStatus = typeof PERSISTED_BILLING_EVENT_STATUSES[number];
+
+export interface PersistedStatusInput {
+  eventType: string;
+  cancelled: boolean;
+  isScheduled: boolean;
+  overdue: boolean;
+  /** The latest attempt's `payment_requests.status`, `null` with none. */
+  latestAttemptStatus: string | null;
+  /** The latest attempt's `payment_requests.method`. */
+  latestAttemptMethod: string | null;
+  /** `product_sets.status` of the event's Product Set, `null` with none. */
+  productSetStatus: string | null;
+}
+
+const PAYMENT_RECORDING_TYPES = new Set(['payment_recorded', 'recurring_payment', 'product_purchase']);
+
+export function persistedBillingEventStatus(i: PersistedStatusInput): PersistedBillingEventStatus | null {
+  if (i.cancelled) return 'cancelled';
+  const tx = i.latestAttemptStatus;
+  if ((tx === 'completed' && i.latestAttemptMethod === 'waive') || i.eventType === 'waived_billing') return 'waived';
+  if (tx === 'completed') return 'paid';
+  if (tx === 'pending') return 'pending';
+  if (i.isScheduled) return i.overdue ? 'overdue' : 'scheduled';
+  if (tx === 'failed' || tx === 'expired' || tx === 'cancelled' || i.eventType === 'failed_billing') {
+    return i.overdue ? 'overdue' : 'failed';
+  }
+  if (tx == null && i.eventType === 'payment_recorded' && i.productSetStatus === 'pending_payment') return 'pending';
+  if (tx == null && PAYMENT_RECORDING_TYPES.has(i.eventType)) return 'paid';
+  return null;
+}
+
+/**
+ * The same rule as one SQL expression over the `billing_events` row aliased
+ * `alias`. Reads `payment_requests` and `product_sets` only, so it may be the
+ * right-hand side of an `UPDATE billing_events` (MySQL error 1093 forbids a
+ * subquery on the table being updated).
+ */
+export function persistedBillingEventStatusSql(alias = 'be'): string {
+  const latest = (col: string) => `(SELECT pr_s.${col} FROM payment_requests pr_s
+      WHERE pr_s.billing_event_id = ${alias}.id
+      ORDER BY pr_s.created_at DESC, pr_s.id DESC LIMIT 1)`;
+  const tx = latest('status');
+  const method = latest('method');
+  return `(CASE
+    WHEN ${alias}.cancelled_at IS NOT NULL THEN 'cancelled'
+    WHEN (${tx} = 'completed' AND ${method} = 'waive') OR ${alias}.event_type = 'waived_billing' THEN 'waived'
+    WHEN ${tx} = 'completed' THEN 'paid'
+    WHEN ${tx} = 'pending' THEN 'pending'
+    WHEN ${alias}.is_scheduled = 1 THEN IF(${alias}.overdue_at IS NOT NULL, 'overdue', 'scheduled')
+    WHEN ${tx} IN ('failed', 'expired', 'cancelled') OR ${alias}.event_type = 'failed_billing'
+      THEN IF(${alias}.overdue_at IS NOT NULL, 'overdue', 'failed')
+    WHEN ${tx} IS NULL AND ${alias}.event_type = 'payment_recorded'
+      AND (SELECT ps_s.status FROM product_sets ps_s WHERE ps_s.id = ${alias}.product_set_id) = 'pending_payment'
+      THEN 'pending'
+    WHEN ${tx} IS NULL AND ${alias}.event_type IN ('payment_recorded', 'recurring_payment', 'product_purchase') THEN 'paid'
+    ELSE NULL
+  END)`;
+}

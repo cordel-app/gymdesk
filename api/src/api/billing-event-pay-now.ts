@@ -36,6 +36,7 @@ import { resolvePayerFor } from './payer-resolution';
 import { payerCheckoutUrl } from './checkout-url';
 import { paymentDescriptionForEvent } from './purchases';
 import { activateWithEvents } from './product-set-configuration';
+import { syncBillingEventStatuses, syncBillingEventStatusesForRequests } from './billing-event-persisted-status';
 
 export interface PayNowFailure { status: number; error: string; message?: string }
 
@@ -154,6 +155,7 @@ async function expireAttempts(tx: Tx, ids: readonly number[], actor: string | nu
       WHERE id IN (${ids.map(() => '?').join(',')}) AND status = 'pending' AND page_token IS NOT NULL`,
     [actor, ...ids],
   );
+  await syncBillingEventStatusesForRequests(tx, ids);
 }
 
 async function chargeTypeIdFor(ev: PayNowContext): Promise<number | null> {
@@ -255,6 +257,7 @@ export async function closeAsPaid(exec: Pick<Tx, 'query'>, gymId: string, billin
         AND (is_scheduled = 1 OR event_type IN ('charge_created', 'failed_billing'))`,
     [actor, billingEventId, gymId],
   );
+  await syncBillingEventStatuses(exec, [billingEventId]);
 }
 
 export interface PayNowCheckoutResult {
