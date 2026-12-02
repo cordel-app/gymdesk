@@ -874,6 +874,8 @@ meRouter.get('/schedule', requireRole('member'), requireFeatureEnabled('calendar
               COALESCE(ce.color, at.color) AS color,
               ce.center_id, c.name AS center_name,
               sp.name AS space_name,
+              -- #3742: physical or Online, so the member sees where it is held.
+              ce.location_type,
               tm.name AS trainer_name,
               ${effectiveEventCapacitySql()} AS effective_capacity,
               COALESCE(ce.waitlist_mode, at.waitlist_mode) AS effective_waitlist_mode,

@@ -27,6 +27,8 @@ export const SESSION_AUDITED_FIELDS = [
   'activity_type_id',
   'trainer_membership_id',
   'space_id',
+  // #3742 — physical or Online; a move Online clears the Space beside it.
+  'location_type',
   'starts_at',
   'ends_at',
   'capacity',

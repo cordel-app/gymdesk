@@ -66,6 +66,8 @@ interface ScheduleSession {
   center_id: number | null;
   center_name: string | null;
   space_name: string | null;
+  /** #3742: physical (default) or online. */
+  location_type?: string | null;
   trainer_name: string | null;
   effective_capacity: number;
   booked_count: number;
@@ -649,7 +651,8 @@ export default function MemberCalendarPage() {
             </p>
             {([
               ['center', selected.center_name],
-              ['space', selected.space_name],
+              // #3742: an Online event names no Space; it says where it is held instead.
+              ['space', selected.location_type === 'online' ? tRoot('member_schedule.location_online') : selected.space_name],
               ['trainer', selected.trainer_name],
             ] as const).map(([icon, value]) => (value && value.trim() ? (
               <p key={icon} style={{ margin: '0 0 2px', fontSize: 13, color: memberTheme.textMuted, display: 'flex', alignItems: 'center', gap: 6 }}>

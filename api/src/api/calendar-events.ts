@@ -21,6 +21,7 @@
  * Bookings for sessions live in calendar_event_bookings (migration 132).
  */
 import { effectiveEventCapacitySql } from '../domain/eventCapacity';
+import { decideEventLocation, type EventLocationType } from '../domain/eventLocation';
 import { Router, type Request } from 'express';
 import { db, type Tx } from '../infra/db';
 import { getTenantContext, requireFeatureWrite, requireModuleWrite, requireRole } from '../infra/tenantContext';
@@ -436,6 +437,25 @@ async function readSessionAndAudit(
   return after;
 }
 
+/**
+ * #3742: decide a write's location (physical or Online) through the one rule,
+ * and when the event ends up Online, write `space_id = NULL` by putting it in
+ * the body — every write here already treats `'space_id' in req.body` as "set
+ * this column". `current` is the stored row's value (`null` on create),
+ * `fallback` the Activity's for an occurrence being created.
+ */
+function applyEventLocation(
+  body: any, current: unknown, fallback: unknown, currentSpaceId: unknown,
+): { error: string } | { locationType: EventLocationType; changed: boolean } {
+  const decision = decideEventLocation({
+    submitted: body.location_type, current, fallback,
+    spaceSubmitted: 'space_id' in body, spaceValue: body.space_id,
+  });
+  if ('error' in decision) return decision;
+  if (decision.clearSpace && ('space_id' in body || currentSpaceId != null)) body.space_id = null;
+  return { locationType: decision.locationType, changed: 'location_type' in body };
+}
+
 export const classSessionsRouter = Router();
 
 classSessionsRouter.get('/', async (req, res) => {
@@ -549,6 +569,14 @@ classSessionsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, n
   const memberIds = normalizeMemberIds(req.body);
   if (typeof memberIds === 'string') return res.status(400).json({ error: memberIds });
 
+  // #3742: an occurrence is held where its Activity is unless the request says otherwise.
+  const { rows: atLocation } = await db.query(
+    'SELECT location_type FROM activity_types WHERE id = ? AND gym_id = ?',
+    [activity_type_id, gymId],
+  );
+  const location = applyEventLocation(req.body, null, atLocation[0]?.location_type, null);
+  if ('error' in location) return res.status(400).json({ error: location.error });
+
   try {
     const resolvedCenterId = await resolveCenterId(gymId, req, center_id);
     const err = await validateSessionRefs(gymId, req.body, resolvedCenterId);
@@ -579,7 +607,7 @@ classSessionsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, n
     }
 
     const trainerId  = trainer_membership_id ?? null;
-    const spaceIdVal = space_id ?? null;
+    const spaceIdVal = req.body.space_id ?? null;
     const startsAtDate = new Date(starts_at);
     const endsAtDate   = new Date(ends_at);
 
@@ -592,11 +620,11 @@ classSessionsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, n
 
         const { insertId } = await tx.query(
           `INSERT INTO calendar_events
-           (gym_id, center_id, title, activity_type_id, trainer_membership_id, space_id,
+           (gym_id, center_id, title, activity_type_id, trainer_membership_id, space_id, location_type,
             starts_at, ends_at, capacity, professional_service_id,
             created_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [gymId, resolvedCenterId, activityTitle, activity_type_id, trainerId, spaceIdVal,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [gymId, resolvedCenterId, activityTitle, activity_type_id, trainerId, spaceIdVal, location.locationType,
            startsAtDate, endsAtDate, cap, serviceId, actor],
         );
         for (const memberId of memberIds) {
@@ -616,11 +644,11 @@ classSessionsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, n
     const row = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
         `INSERT INTO calendar_events
-         (gym_id, center_id, title, activity_type_id, trainer_membership_id, space_id,
+         (gym_id, center_id, title, activity_type_id, trainer_membership_id, space_id, location_type,
           starts_at, ends_at, capacity, professional_service_id,
           created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [gymId, resolvedCenterId, activityTitle, activity_type_id, trainerId, spaceIdVal,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [gymId, resolvedCenterId, activityTitle, activity_type_id, trainerId, spaceIdVal, location.locationType,
          startsAtDate, endsAtDate, cap, serviceId, actor],
       );
       for (const memberId of memberIds) {
@@ -704,7 +732,7 @@ classSessionsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res,
       `SELECT ce.center_id, ce.trainer_membership_id AS cur_trainer, ce.space_id AS cur_space,
               ce.starts_at AS cur_starts, ce.ends_at AS cur_ends, ce.activity_type_id AS cur_activity,
               ce.activity_type_id, ce.trainer_membership_id, ce.space_id, ce.starts_at, ce.ends_at,
-              ce.capacity, ce.allows_shared_booking, ce.professional_service_id, ce.waitlist_mode,
+              ce.capacity, ce.allows_shared_booking, ce.professional_service_id, ce.waitlist_mode, ce.location_type,
               ce.eligible_services_override, ${ELIGIBLE_SERVICES_JSON_SQL},
               at.name AS activity_name
        FROM calendar_events ce
@@ -730,11 +758,16 @@ classSessionsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res,
       }
     }
 
+    // #3742: moving an occurrence Online clears its Space in the same write.
+    const location = applyEventLocation(req.body, cur.location_type, null, cur.cur_space);
+    if ('error' in location) return res.status(400).json({ error: location.error });
+    const locationValue = location.changed ? location.locationType : null;
+
     const err = await validateSessionRefs(gymId, req.body, cur.center_id, cur.cur_trainer ?? null);
     if (err) return res.status(err.includes('inactive') || err.includes('center') ? 400 : 404).json({ error: err });
 
     const effTrainer  = 'trainer_membership_id' in req.body ? (trainer_membership_id ?? null) : cur.cur_trainer;
-    const effSpace    = 'space_id'               in req.body ? (space_id ?? null)               : cur.cur_space;
+    const effSpace    = 'space_id'               in req.body ? (req.body.space_id ?? null)      : cur.cur_space;
     const effStarts   = starts_at ? new Date(starts_at) : cur.cur_starts;
     const effEnds     = ends_at   ? new Date(ends_at)   : cur.cur_ends;
     const effActivity = 'activity_type_id' in req.body ? activity_type_id : cur.cur_activity;
@@ -761,6 +794,7 @@ classSessionsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res,
             activity_type_id      = COALESCE(?, activity_type_id),
             trainer_membership_id = IF(?, ?, trainer_membership_id),
             space_id              = IF(?, ?, space_id),
+            location_type         = COALESCE(?, location_type),
             starts_at             = COALESCE(?, starts_at),
             ends_at               = COALESCE(?, ends_at),
             capacity              = IF(?, ?, capacity),
@@ -773,7 +807,8 @@ classSessionsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res,
           [
             activity_type_id ?? null,
             'trainer_membership_id' in req.body ? 1 : 0, trainer_membership_id ?? null,
-            'space_id'              in req.body ? 1 : 0, space_id ?? null,
+            'space_id'              in req.body ? 1 : 0, req.body.space_id ?? null,
+            locationValue,
             starts_at ? new Date(starts_at) : null,
             ends_at   ? new Date(ends_at)   : null,
             'max_capacity_override' in req.body ? 1 : 0,
@@ -805,6 +840,7 @@ classSessionsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res,
           activity_type_id       = COALESCE(?, activity_type_id),
           trainer_membership_id  = IF(?, ?, trainer_membership_id),
           space_id               = IF(?, ?, space_id),
+          location_type          = COALESCE(?, location_type),
           starts_at              = COALESCE(?, starts_at),
           ends_at                = COALESCE(?, ends_at),
           capacity               = IF(?, ?, capacity),
@@ -818,7 +854,8 @@ classSessionsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res,
         [
           activity_type_id ?? null,
           'trainer_membership_id' in req.body ? 1 : 0, trainer_membership_id ?? null,
-          'space_id'              in req.body ? 1 : 0, space_id ?? null,
+          'space_id'              in req.body ? 1 : 0, req.body.space_id ?? null,
+          locationValue,
           starts_at ? new Date(starts_at) : null,
           ends_at   ? new Date(ends_at)   : null,
           'max_capacity_override' in req.body ? 1 : 0,
@@ -1546,6 +1583,12 @@ calendarEventsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, 
     return res.status(400).json({ error: 'center_id not found for this gym' });
   }
 
+  // #3742: a calendar entry is physical unless the request says Online, and an
+  // Online one holds no Space.
+  const location = applyEventLocation(req.body, null, null, null);
+  if ('error' in location) return res.status(400).json({ error: location.error });
+  const spaceId = req.body.space_id ?? null;
+
   // #647: a manually created calendar entry sets its Professional Service
   // directly — there is no Activity Type here to inherit one from.
   const parsedService = parseProfessionalServiceId(professional_service_id);
@@ -1557,8 +1600,8 @@ calendarEventsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, 
   if ('error' in typed) return res.status(400).json({ error: typed.error });
   const tf = typed.fields;
 
-  if (space_id) {
-    const conflict = await checkConflict(gymId, 'space_id', space_id, starts_at, ends_at);
+  if (spaceId) {
+    const conflict = await checkConflict(gymId, 'space_id', spaceId, starts_at, ends_at);
     if (conflict) return res.status(409).json({ error: 'Space is already booked during this time.' });
   }
   if (trainer_membership_id) {
@@ -1570,11 +1613,11 @@ calendarEventsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, 
     const insertId = await db.transaction(async (tx) => {
       const { insertId: newId } = await tx.query(
         `INSERT INTO calendar_events
-         (gym_id, title, activity_type_id, space_id, center_id, trainer_membership_id, color,
+         (gym_id, title, activity_type_id, space_id, location_type, center_id, trainer_membership_id, color,
           starts_at, ends_at, all_day, description, status, professional_service_id,
           event_type, capacity, eligible_services_override, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [gymId, title.trim(), activity_type_id ?? null, space_id ?? null, center_id ?? null,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [gymId, title.trim(), activity_type_id ?? null, spaceId, location.locationType, center_id ?? null,
          trainer_membership_id ?? null, color ?? null,
          starts_at, ends_at, all_day ? 1 : 0,
          description ?? null, status ?? 'scheduled', tf ? tf.primaryServiceId : parsedService.id,
@@ -1618,6 +1661,8 @@ calendarEventsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res
   if ('center_id' in req.body && center_id && !(await isValidCenterId(gymId, center_id))) {
     return res.status(400).json({ error: 'center_id not found for this gym' });
   }
+  const location = applyEventLocation(req.body, existing[0].location_type, null, existing[0].space_id);
+  if ('error' in location) return res.status(400).json({ error: location.error });
 
   let serviceId: number | null | undefined;
   if ('professional_service_id' in req.body) {
@@ -1633,7 +1678,7 @@ calendarEventsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res
   const tf = typed.fields;
   if (tf) serviceId = tf.primaryServiceId;
 
-  const resolvedSpaceId   = 'space_id'              in req.body ? (space_id ?? null)              : existing[0].space_id;
+  const resolvedSpaceId   = 'space_id'              in req.body ? (req.body.space_id ?? null)     : existing[0].space_id;
   const resolvedTrainerId = 'trainer_membership_id' in req.body ? (trainer_membership_id ?? null) : existing[0].trainer_membership_id;
   const selfId = Number(req.params.id);
 
@@ -1652,6 +1697,7 @@ calendarEventsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res
         title                  = COALESCE(?, title),
         activity_type_id       = IF(?, ?, activity_type_id),
         space_id               = IF(?, ?, space_id),
+        location_type          = COALESCE(?, location_type),
         center_id              = IF(?, ?, center_id),
         trainer_membership_id  = IF(?, ?, trainer_membership_id),
         color                  = IF(?, ?, color),
@@ -1670,7 +1716,8 @@ calendarEventsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res
       [
         title?.trim() ?? null,
         'activity_type_id'      in req.body ? 1 : 0, activity_type_id ?? null,
-        'space_id'              in req.body ? 1 : 0, space_id ?? null,
+        'space_id'              in req.body ? 1 : 0, req.body.space_id ?? null,
+        location.changed ? location.locationType : null,
         'center_id'             in req.body ? 1 : 0, center_id ?? null,
         'trainer_membership_id' in req.body ? 1 : 0, trainer_membership_id ?? null,
         'color'                 in req.body ? 1 : 0, color ?? null,

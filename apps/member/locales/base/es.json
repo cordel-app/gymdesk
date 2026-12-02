@@ -280,7 +280,8 @@
     "buy": "Comprar",
     "show_booking_options": "Mostrar opciones de reserva",
     "hide_booking_options": "Ocultar opciones de reserva",
-    "view_options": "Ver opciones"
+    "view_options": "Ver opciones",
+    "location_online": "En línea"
   },
   "member_calendar": {
     "filter_all": "Todos",
