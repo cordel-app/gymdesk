@@ -61,6 +61,7 @@ import type { ManualPaymentMethod } from '../domain/paymentAttemptMethod';
 import { classifyProviderStatus, normaliseProviderStatus } from '../domain/providerPaymentStatus';
 import { completeProductPurchase, cancelProductPurchase } from './me-products';
 import { ensurePaidEventDocumentsLater } from './paid-event-documents';
+import { syncBillingEventStatusesForRequests } from './billing-event-persisted-status';
 
 type Conn = Pick<Tx, 'query'>;
 
@@ -406,6 +407,7 @@ async function chargeStoredToken(
           WHERE id = ? AND gym_id = ? AND status = 'pending'`,
         [internal, result.providerRef ?? null, raw, result.errorCode ?? null, result.errorMessage?.slice(0, 500) ?? null,
           actor, paymentRequestId, gymId]);
+      await syncBillingEventStatusesForRequests(tx, [paymentRequestId]);
       if (internal === 'completed') await completeProductPurchase(tx as Tx, gymId, paymentRequestId);
       if (internal === 'failed') await cancelProductPurchase(tx, gymId, paymentRequestId);
     });

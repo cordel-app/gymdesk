@@ -916,6 +916,20 @@ and the Job Runs page reads Updated Items as `processed - skipped` (`jobRunMetri
 A cancelled event is never selected (#3566). When the run does attempt a charge (or a waiver) on an
 Overdue event — its payer moved back to Automated — it clears `overdue_at`.
 
+**Persisted status (#3816 stage 1).** Each outcome above also lands on `billing_events.status`
+(migration 524): an attempt taken → `pending`, Success → `paid`, Rejected → `failed`, Provider
+error and In flight → `pending`, Waived → `waived`, Overdue → `overdue`, No stored card →
+`failed`. The rule is `domain/billingEventPersistedStatus.ts` (cancelled, then a completed waive or
+`waived_billing`, a completed attempt, a pending attempt, `is_scheduled` (Overdue when marked), a
+failed/expired/cancelled attempt or `failed_billing` (Overdue when marked), an attempt-less initial
+event of a Pending Payment set, an attempt-less payment-recording type, else NULL), re-derived by
+`syncBillingEventStatuses()` from every writer. Stage 1 adds no reader: selection here still reads
+`is_scheduled` / `event_type`, and the displays keep `deriveBillingEventStatus()` /
+`ledgerEventStatus()`. Where the two differ the column follows #3816: a staff waiver is `waived`
+(the display says paid), a Pay now link raised on a scheduled obligation is `pending` (the display
+says scheduled), and Save & Pay's attempt-less initial event is `pending` (the derivation says
+paid). `npm run billing-events:sync-status` reports, and with `--execute` repairs, a drift.
+
 **Manual run (#3566).** A superadmin may start the run from Cordel → Jobs at any time: the in-process
 trigger sends `X-Job-Trigger: manual`, and `claimRun(…, { allowAfterCompleted: true })` then skips
 the once-per-UTC-day rule while still refusing an overlap (`429`). Both runs are rows of

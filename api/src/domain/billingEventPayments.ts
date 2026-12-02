@@ -19,6 +19,7 @@ import {
   isPaymentActionable,
   isNonObligationEvent,
 } from './billingEventStatus';
+import { syncBillingEventStatuses } from '../api/billing-event-persisted-status';
 
 /**
  * #640: the two audited payment actions available on a failed/rejected Billing
@@ -176,6 +177,7 @@ async function closeScheduledEvent(tx: Tx, ev: EventContext, outcome: 'paid' | '
       WHERE id = ? AND gym_id = ? AND (is_scheduled = 1 OR event_type IN ('charge_created', 'failed_billing'))`,
     [outcome === 'paid' ? 'recurring_payment' : 'failed_billing', actor, ev.id, ev.gym_id],
   );
+  await syncBillingEventStatuses(tx, [ev.id]);
 }
 
 /**
@@ -544,6 +546,7 @@ export async function waiveBillingEvent(
         WHERE id = ? AND gym_id = ?`,
       [actor, event.id, gymId],
     );
+    await syncBillingEventStatuses(tx, [event.id]);
 
     return {
       result: {
