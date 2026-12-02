@@ -561,10 +561,16 @@ export function AssignedPlanExpandedRow({ assignedPlanId, onChanged, embedded = 
                 cycle: exampleTimelineRowCycle(
                   detail.example_timeline!.periods, detail.example_timeline!.cycle, i,
                 ),
-                period: row.endsOn ? String(row.period) : `${row.period}+`,
-                dates: row.endsOn
+                // #3764 — the prorated first stretch reads as such, with the engine's days.
+                period: row.proration
+                  ? t('timeline_prorated_period')
+                  : row.endsOn ? String(row.period) : `${row.period}+`,
+                dates: (row.endsOn
                   ? `${fmtTimelineDate(row.startsOn, gymFmt)} – ${fmtTimelineDate(row.endsOn, gymFmt)}`
-                  : t('timeline_dates_from', { date: fmtTimelineDate(row.startsOn, gymFmt) }),
+                  : t('timeline_dates_from', { date: fmtTimelineDate(row.startsOn, gymFmt) }))
+                  + (row.proration
+                    ? ` (${t('simulation_prorated', { days: row.proration.proratedDays, period: row.proration.periodDays })})`
+                    : ''),
                 status: t(ASSIGNED_PLAN_TIMELINE_STATUS_LABEL_KEYS[row.status] as any),
                 billing: formatExampleTimelineBilling(
                   row,

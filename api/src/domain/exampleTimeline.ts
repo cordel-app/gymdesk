@@ -55,6 +55,12 @@ export interface ExampleTimelinePeriod {
    * collects them; `null` on every other row.
    */
   prepaidPeriods: number | null;
+  /**
+   * #3764 — set on the one row that is a prorated first stretch: an assigned plan joining its
+   * billing schedule mid-period. Its `period` is `0`, because the Billing & Duration (and so every
+   * period number) counts from the first schedule date after it (#2125 M5c). Absent elsewhere.
+   */
+  proration?: { proratedDays: number; periodDays: number };
 }
 
 export interface ExampleTimelineResult {

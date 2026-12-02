@@ -5853,6 +5853,7 @@
     "timeline_bonus_promotion": "Bonus (promotion)",
     "timeline_pay_regular": "Pay (regular)",
     "timeline_no_charge": "No charge",
+    "timeline_prorated_period": "Prorated",
     "timeline_prepaid_periods": "{count, plural, one {# period prepaid} other {# periods prepaid}}",
     "tax_included_suffix": "VAT included",
     "timeline_disclaimer": "Simulation of this assigned plan’s own configuration, including its applied promotions. Future periods are projected, not yet billed.",
