@@ -10,7 +10,7 @@
  *
  * One row per alerted (gym, member, slot, date), UNIQUE, written beside the alert;
  * the retention job prunes a row once its date has passed (nothing re-examines a past
- * date). The existing skip alerts are copied in (INSERT IGNORE, safe to re-run), so
+ * date). The existing skip alerts for dates still ahead are copied in (INSERT IGNORE, safe to re-run), so
  * no Member is alerted again by the switch. A row belongs to its Member (cascade).
  */
 const TABLE = 'recurring_booking_skip_notices';
@@ -44,6 +44,8 @@ exports.up = async (knex) => {
        AND JSON_UNQUOTE(JSON_EXTRACT(mn.payload, '$.slot_key')) IS NOT NULL
        AND CHAR_LENGTH(JSON_UNQUOTE(JSON_EXTRACT(mn.payload, '$.slot_key'))) <= 191
        AND JSON_UNQUOTE(JSON_EXTRACT(mn.payload, '$.date')) REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+       AND CAST(JSON_UNQUOTE(JSON_EXTRACT(mn.payload, '$.date')) AS DATE) IS NOT NULL
+       AND CAST(JSON_UNQUOTE(JSON_EXTRACT(mn.payload, '$.date')) AS DATE) >= UTC_DATE()
   `);
 };
 
