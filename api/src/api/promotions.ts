@@ -14,7 +14,11 @@ import { insertAndFetch } from '../infra/db-helpers';
 import { isNewMember, isNewMemberForNewAssignment } from './new-member-eligibility';
 import { computePromotionTimeline, validatePayBeforehandMonths } from '../domain/promotionTimeline';
 import { PromotionBenefitAction } from '../domain/promotionBenefits';
-import { PROMOTION_LIFECYCLE_STATUSES } from '../domain/promotionLifecycle';
+import {
+  PROMOTION_LIFECYCLE_STATUSES,
+  reconciledLifecycleStatusParams,
+  reconciledLifecycleStatusSql,
+} from '../domain/promotionLifecycle';
 import {
   DEFAULT_PROMOTION_TARGET,
   describePromotionTargets,
@@ -286,7 +290,7 @@ promotionsRouter.post('/', requireRole('admin'), async (req, res, next) => {
          (gym_id, name, description, starts_at, ends_at, stackable, only_applicable_for_new_members,
           applies_to, lifecycle_status, enrollment_status, created_by, free_months, paid_months, bonus_months,
           pay_beforehand_months)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ${reconciledLifecycleStatusSql('?', '?')}, ?, ?, ?, ?, ?, ?)`,
       [
         gymId, name.trim(), description ?? null,
         new Date(starts_at), new Date(ends_at),
@@ -298,7 +302,10 @@ promotionsRouter.post('/', requireRole('admin'), async (req, res, next) => {
         // #926: omitted means a Membership Plan Promotion — what every
         // Promotion was before the column existed, and the column's own DEFAULT.
         applies_to ?? DEFAULT_PROMOTION_TARGET,
-        lifecycle_status ?? 'active',
+        // #3751: the date-driven status is decided from the End Date being
+        // saved, so a Promotion created with a past End Date is Expired at once
+        // and one created as Expired with a future End Date is Active.
+        ...reconciledLifecycleStatusParams(lifecycle_status ?? 'active', new Date(ends_at)),
         // #3620: omitted means Public — what every Promotion was before the column existed.
         enrollment_status ?? DEFAULT_PROMOTION_ENROLLMENT_STATUS,
         actor,
@@ -357,7 +364,11 @@ promotionsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
         -- Benefit row and the promotion_membership_plans rows stay exactly as
         -- stored (§4), so switching back shows what was there before.
         applies_to            = IF(?, ?, applies_to),
-        lifecycle_status      = COALESCE(?, lifecycle_status),
+        -- #3751: an Active or Expired Promotion is re-decided from the End Date
+        -- this save leaves on the row (its own dates, never the sweep's), so
+        -- moving the End Date forward makes an Expired Promotion Active again.
+        -- An explicit Inactive is kept.
+        lifecycle_status      = ${reconciledLifecycleStatusSql('COALESCE(?, lifecycle_status)', 'COALESCE(?, ends_at)')},
         enrollment_status     = COALESCE(?, enrollment_status),
         free_months           = IF(?, ?, free_months),
         paid_months           = IF(?, ?, paid_months),
@@ -379,7 +390,7 @@ promotionsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
         // "supplied" would write the default and silently re-target a Product
         // Item Promotion as a Membership Plan one.
         applies_to != null ? 1 : 0, applies_to ?? DEFAULT_PROMOTION_TARGET,
-        lifecycle_status ?? null,
+        ...reconciledLifecycleStatusParams(lifecycle_status ?? null, ends_at ? new Date(ends_at) : null),
         enrollment_status ?? null,
         'free_months' in req.body ? 1 : 0, free_months ?? null,
         'paid_months' in req.body ? 1 : 0, paid_months ?? null,
