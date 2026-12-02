@@ -21,7 +21,8 @@ import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { StatusBadge } from '@/components/StatusBadge';
 import { StatusFilter } from '@/components/StatusFilter';
 import { btnSmall, cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
-import { inlineActionsRowStyle } from '@/components/formChrome';
+import { formCheckboxLabelStyle, inlineActionsRowStyle } from '@/components/formChrome';
+import { spaceCapacityFormValues, spaceCapacityLabel, spaceCapacityPayload } from './spaceCapacity';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import { MemberImageField } from '@/components/MemberImageField';
 import { CardGrid, CardSquareImage } from '@/components/CardGrid';
@@ -41,7 +42,8 @@ interface Space {
   gym_id: string;
   name: string;
   description: string | null;
-  capacity: number;
+  /** #3737: null = Unlimited. */
+  capacity: number | null;
   status: 'active' | 'inactive' | 'under_maintenance' | 'deleted';
   center_id: number | null;
   center_name: string | null;
@@ -67,6 +69,7 @@ const emptyEditForm = {
   name: '',
   description: '',
   capacity: '',
+  unlimited: false,
   status: 'active' as Space['status'],
   center_id: '',
   notes: '',
@@ -80,6 +83,7 @@ type InlineNew = {
   name: string;
   description: string;
   capacity: string;
+  unlimited: boolean;
   center_id: string;
   saving: boolean;
   error: string | null;
@@ -227,7 +231,7 @@ export default function SpacesPage() {
 
   function openInlineNew() {
     const defaultCenterId = centers.length === 1 ? String(centers[0].id) : '';
-    setInlineNew({ name: '', description: '', capacity: '', center_id: defaultCenterId, saving: false, error: null });
+    setInlineNew({ name: '', description: '', capacity: '', unlimited: false, center_id: defaultCenterId, saving: false, error: null });
     setTimeout(() => newNameRef.current?.focus(), 50);
   }
 
@@ -241,8 +245,8 @@ export default function SpacesPage() {
       setInlineNew({ ...inlineNew, error: t('error_required') });
       return;
     }
-    const cap = parseInt(inlineNew.capacity, 10);
-    if (isNaN(cap) || cap <= 0) {
+    const cap = spaceCapacityPayload(inlineNew.unlimited, inlineNew.capacity);
+    if (cap === 'invalid') {
       setInlineNew({ ...inlineNew, error: t('error_capacity') });
       return;
     }
@@ -275,7 +279,7 @@ export default function SpacesPage() {
     setEditForm({
       name: space.name,
       description: space.description ?? '',
-      capacity: String(space.capacity),
+      ...spaceCapacityFormValues(space.capacity),
       status: space.status,
       center_id: space.center_id ? String(space.center_id) : '',
       notes: space.notes ?? '',
@@ -293,8 +297,8 @@ export default function SpacesPage() {
 
   async function handleSave(space: Space) {
     if (!editForm.name.trim()) { setEditError(t('error_required')); return; }
-    const cap = parseInt(editForm.capacity, 10);
-    if (isNaN(cap) || cap <= 0) { setEditError(t('error_capacity')); return; }
+    const cap = spaceCapacityPayload(editForm.unlimited, editForm.capacity);
+    if (cap === 'invalid') { setEditError(t('error_capacity')); return; }
     setEditSaving(true); setEditError(null);
     try {
       await apiFetch(`/spaces/${space.id}`, {
@@ -384,10 +388,20 @@ export default function SpacesPage() {
               <label style={inlineLabelStyle}>{t('label_capacity')} *</label>
               <input
                 type="number" min="1" step="1"
-                value={inlineNew.capacity}
+                value={inlineNew.unlimited ? '' : inlineNew.capacity}
+                disabled={inlineNew.unlimited}
+                aria-label={t('label_capacity')}
                 onChange={(e) => setInlineNew({ ...inlineNew, capacity: e.target.value })}
                 style={inlineInputStyle}
               />
+              <label style={{ ...formCheckboxLabelStyle, marginTop: 6 }}>
+                <input
+                  type="checkbox"
+                  checked={inlineNew.unlimited}
+                  onChange={(e) => setInlineNew({ ...inlineNew, unlimited: e.target.checked })}
+                />
+                {t('capacity_unlimited')}
+              </label>
             </div>
             {isMultiCenter && (
               <div>
@@ -458,7 +472,7 @@ export default function SpacesPage() {
                 </div>
               </div>
               {space.center_name && <div style={{ fontSize: 13, color: '#888' }}>{space.center_name}</div>}
-              <div style={{ fontSize: 13, color: '#666' }}>{t('label_capacity')}: {space.capacity}</div>
+              <div style={{ fontSize: 13, color: '#666' }}>{t('label_capacity')}: {spaceCapacityLabel(space.capacity, t('capacity_unlimited'))}</div>
               <div style={{ fontSize: 12.5, color: '#888' }}>{space.created_by ?? '—'} · {fmtDate(space.created_at)}</div>
               <div><StatusBadge status={space.status} label={tStatus(space.status)} /></div>
             </div>
@@ -477,7 +491,7 @@ export default function SpacesPage() {
             {descText}
           </div>
           <div className={CELL_CLASS.capacity} style={{ textAlign: 'center', fontSize: 14 }}>
-            {space.capacity}
+            {spaceCapacityLabel(space.capacity, t('capacity_unlimited'))}
           </div>
           <div className={CELL_CLASS.status}>
             <StatusBadge status={space.status} label={tStatus(space.status)} />
@@ -514,10 +528,20 @@ export default function SpacesPage() {
                 <label style={inlineLabelStyle}>{t('label_capacity')} *</label>
                 <input
                   type="number" min="1" step="1"
-                  value={editForm.capacity}
+                  value={editForm.unlimited ? '' : editForm.capacity}
+                  disabled={editForm.unlimited}
+                  aria-label={t('label_capacity')}
                   onChange={(e) => setEditForm({ ...editForm, capacity: e.target.value })}
                   style={inlineInputStyle}
                 />
+                <label style={{ ...formCheckboxLabelStyle, marginTop: 6 }}>
+                  <input
+                    type="checkbox"
+                    checked={editForm.unlimited}
+                    onChange={(e) => setEditForm({ ...editForm, unlimited: e.target.checked })}
+                  />
+                  {t('capacity_unlimited')}
+                </label>
               </div>
               <div style={{ gridColumn: '1 / -1' }}>
                 <label style={inlineLabelStyle}>{t('label_description')}</label>
@@ -616,7 +640,7 @@ export default function SpacesPage() {
             <SectionHeader title={t('section_general')} />
             <DetailRow label={t('label_description')} value={space.description ?? '—'} />
             <DetailRow label={t('label_center')} value={space.center_name ?? '—'} />
-            <DetailRow label={t('label_capacity')} value={String(space.capacity)} />
+            <DetailRow label={t('label_capacity')} value={spaceCapacityLabel(space.capacity, t('capacity_unlimited'))} />
             <DetailRow label={t('label_status')} value={tStatus(space.status)} />
 
             <SectionHeader title={t('section_availability')} />
@@ -745,7 +769,7 @@ export default function SpacesPage() {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div>
                 <span style={detailLabelStyle}>{t('label_capacity')}</span>
-                <p style={{ margin: '2px 0 0', fontSize: 14 }}>{details.capacity}</p>
+                <p style={{ margin: '2px 0 0', fontSize: 14 }}>{spaceCapacityLabel(details.capacity, t('capacity_unlimited'))}</p>
               </div>
               <div>
                 <span style={detailLabelStyle}>{t('label_status')}</span>

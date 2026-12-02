@@ -31,7 +31,7 @@ beforeAll(async () => {
   activityId = at;
 });
 
-async function createSpace(capacity: number): Promise<number> {
+async function createSpace(capacity: number | null): Promise<number> {
   const { insertId } = await db.query(
     `INSERT INTO spaces (gym_id, name, capacity, status, center_id) VALUES (?, ?, ?, 'active', ?)`,
     [gymId, `Space ${uniq()}`, capacity, centerId],
@@ -111,5 +111,13 @@ describe('effective event capacity (#3735)', () => {
     const third = await book(id);
     expect(third.status).toBe(409);
     expect(third.body.code).toBe('session_full_waitlist_not_open');
+  });
+
+  // #3737: an Unlimited space imposes no ceiling; the other finite limits still apply.
+  it('ignores an Unlimited space and keeps the finite limits', async () => {
+    const unlimited = await createSpace(null);
+    expect(Number(await capacityOf(await createSession({ spaceId: unlimited, serviceId: await createService(3) })))).toBe(3);
+    expect(Number(await capacityOf(await createSession({ spaceId: unlimited })))).toBe(5);
+    expect(Number(await capacityOf(await createSession({ capacity: 40, spaceId: unlimited })))).toBe(40);
   });
 });

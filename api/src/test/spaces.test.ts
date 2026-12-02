@@ -151,6 +151,55 @@ describe('GET /spaces/:id', () => {
   });
 });
 
+describe('Unlimited capacity (#3737)', () => {
+  const post = (body: object) =>
+    request.post('/spaces').set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId).send(body);
+  const put = (id: number, body: object) =>
+    request.put(`/spaces/${id}`).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId).send(body);
+
+  it('creates a space with Unlimited capacity and reports it as null', async () => {
+    const res = await post({ name: 'Open Field', capacity: null });
+    expect(res.status).toBe(201);
+    expect(res.body.capacity).toBeNull();
+  });
+
+  it('still requires the capacity field on create', async () => {
+    expect((await post({ name: 'No Capacity Field' })).status).toBe(400);
+  });
+
+  it('refuses a zero, negative or non-integer capacity', async () => {
+    for (const capacity of [0, -3, 2.5, 'ten']) {
+      expect((await post({ name: `Bad ${String(capacity)}`, capacity })).status).toBe(400);
+    }
+  });
+
+  it('switches between a number and Unlimited, and keeps the value when capacity is not sent', async () => {
+    const id = (await post({ name: 'Switcher', capacity: 12 })).body.id;
+    const toUnlimited = await put(id, { capacity: null });
+    expect(toUnlimited.status).toBe(200);
+    expect(toUnlimited.body.capacity).toBeNull();
+    const renamed = await put(id, { name: 'Switcher Renamed' });
+    expect(renamed.body.capacity).toBeNull();
+    const back = await put(id, { capacity: 7 });
+    expect(back.body.capacity).toBe(7);
+  });
+
+  it('copies Unlimited on Duplicate', async () => {
+    const id = (await post({ name: 'Dup Unlimited', capacity: null })).body.id;
+    const dup = await request.post(`/spaces/${id}/duplicate`).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+    expect(dup.status).toBe(201);
+    expect(dup.body.capacity).toBeNull();
+  });
+
+  it('sorts Unlimited spaces after every numeric capacity', async () => {
+    const res = await request.get('/spaces?sort=capacity').set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+    const caps = res.body.map((s: any) => s.capacity);
+    const firstNull = caps.indexOf(null);
+    expect(firstNull).toBeGreaterThan(-1);
+    expect(caps.slice(firstNull).every((c: any) => c === null)).toBe(true);
+  });
+});
+
 describe('PUT /spaces/:id', () => {
   it('updates a space', async () => {
     const create = await request
