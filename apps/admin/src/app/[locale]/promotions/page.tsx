@@ -14,6 +14,7 @@ import { StaffOnlyMandatoryConflictDialog } from '@/components/StaffOnlyMandator
 import {
   PROMOTION_ENROLLMENT_STATUSES,
   promotionEnrollmentOrDefault,
+  promotionEnrollmentBadgeStatus,
   staffOnlyMandatoryConflictsOf,
   type PromotionEnrollmentStatus,
   type StaffOnlyMandatoryConflict,
@@ -89,6 +90,8 @@ const LIST_COLUMNS: ListColumn[] = [
   { key: 'starts', labelKey: 'col_starts', width: 90, mobile: 'secondary' },
   { key: 'ends', labelKey: 'col_ends', width: 90, mobile: 'secondary' },
   { key: 'status', labelKey: 'col_status', width: 80, mobile: 'keep' },
+  // #3819: Public / Staff Only, beside the lifecycle status as on Membership Plans.
+  { key: 'enrollment', labelKey: 'col_enrollment', width: 90, mobile: 'secondary' },
   // The chevron is the row's own affordance rather than a value, so it stays.
   { key: 'expand', width: 13, mobile: 'keep' },
   { key: 'actions', width: 32, mobile: 'actions' },
@@ -1924,6 +1927,16 @@ export default function PromotionsPage() {
 
   // ─── Card header (Cards view, #1831) ────────────────────────────────────────
 
+  // #3819: the compact row's and card's Public / Staff Only badge.
+  function renderEnrollmentBadge(promo: Promo) {
+    return (
+      <StatusBadge
+        status={promotionEnrollmentBadgeStatus(promo.enrollment_status)}
+        label={tStatus(promotionEnrollmentOrDefault(promo.enrollment_status))}
+      />
+    );
+  }
+
   // The closed card. The expanded body below it is the list row's own
   // (renderExpandedSection), so the two views cannot drift.
   function renderCardHeader(promo: Promo, isExpanded: boolean, menuItems: ContextMenuItem[]) {
@@ -1948,7 +1961,8 @@ export default function PromotionsPage() {
           <div style={{ fontSize: 13, color: 'var(--gd-text-secondary, #666)' }}>
             {iso(promo.starts_at)} → {iso(promo.ends_at)}
           </div>
-          <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            {renderEnrollmentBadge(promo)}
             <StatusBadge status={promo.lifecycle_status} label={tStatus(promo.lifecycle_status)} />
           </div>
         </div>
@@ -2013,6 +2027,9 @@ export default function PromotionsPage() {
           <div className={CELL_CLASS.ends} style={{ fontSize: 13, color: '#888' }}>{iso(promo.ends_at)}</div>
           <div className={CELL_CLASS.status}>
             <StatusBadge status={promo.lifecycle_status} label={tStatus(promo.lifecycle_status)} />
+          </div>
+          <div className={CELL_CLASS.enrollment}>
+            {renderEnrollmentBadge(promo)}
           </div>
           <span className={CELL_CLASS.expand} style={{ fontSize: 13, color: '#aaa', display: 'inline-block', transform: isExpanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }}>▾</span>
           <div className={CELL_CLASS.actions} onClick={(e) => e.stopPropagation()}>

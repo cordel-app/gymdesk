@@ -119,6 +119,7 @@ describe('gate: audited tables', () => {
     { file: 'api/base-product-image-storage.ts', table: 'base_products', why: 'image references re-point after a rename; the PUT that triggered it already recorded modified_by' },
     { file: 'api/payment-method-image-storage.ts', table: 'base_payment_methods', why: 'image references re-point after a rename; the PUT that triggered it already recorded modified_by' },
     { file: 'api/staff-image-storage.ts', table: 'staff', why: 'image references re-point after a rename; the PUT that triggered it already recorded modified_by' },
+    { file: 'api/billing-event-persisted-status.ts', table: 'billing_events', why: 'persisted status re-derived from the write that just changed the event or its attempt (#3816 stage 1); that write records the modifier' },
     { file: 'api/payment-attempt.ts', table: 'billing_events', why: 'attempt_count bookkeeping for the attempt just inserted (#2451); a counter, not a business edit of the event' },
     { file: 'api/payment-attempt.ts', table: 'payment_requests', why: 'attempt position and payment-method snapshot written right after the same transaction inserted the row (#2451), which carries created_by' },
     { file: 'api/staff.ts', table: 'staff', why: 'gym_membership_id link/unlink bookkeeping when app access is granted or revoked' },

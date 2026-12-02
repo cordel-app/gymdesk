@@ -66,6 +66,7 @@ import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
 import { loadAppliedPromotionLists } from './member-product-promotions';
 import { withPromotionDescriptions } from './cart-promotion-terms';
 import { purchaseView } from '../domain/purchaseView';
+import { syncBillingEventStatusesForRequests } from './billing-event-persisted-status';
 
 /**
  * #1325 PR 2d — the ProductSet-keyed commercial API.
@@ -515,6 +516,7 @@ productSetsRouter.post('/:id/pay', requireModuleWrite('PAYMENTS'), async (req, r
                   completed_at = ${internal === 'completed' ? 'UTC_TIMESTAMP()' : 'NULL'}, modified_at = UTC_TIMESTAMP(), modified_by = ?
             WHERE id = ?`,
           [internal, result.providerRef ?? null, raw, result.errorCode ?? null, result.errorMessage?.slice(0, 500) ?? null, actor, attemptId]);
+        await syncBillingEventStatusesForRequests(tx, [attemptId]);
         if (internal === 'completed') {
           const a = await activateWithEvents(tx, { gymId, productSetId: Number(set.id), today: todayUtc(), actor });
           if (a.kind !== 'ok') throw new Error(a.kind);

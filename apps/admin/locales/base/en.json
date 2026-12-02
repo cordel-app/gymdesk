@@ -2573,6 +2573,7 @@
     "col_starts": "Start Date",
     "col_ends": "End Date",
     "col_status": "Status",
+    "col_enrollment": "Enrollment",
     "col_actions": "Actions",
     "yes": "Yes",
     "no": "No",

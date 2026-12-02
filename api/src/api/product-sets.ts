@@ -16,6 +16,7 @@ import {
   PendingAttempt,
   canCancelPending,
 } from '../domain/productSet';
+import { syncBillingEventStatusesForSets } from './billing-event-persisted-status';
 
 /**
  * #1325 — the one writer of `product_sets`.
@@ -170,6 +171,8 @@ export async function submitForPayment(tx: Tx, gymId: string, id: number, paymen
     `UPDATE product_sets SET status = 'pending_payment', payment_request_id = ?, pending_at = UTC_TIMESTAMP() WHERE id = ? AND status = 'in_cart'`,
     [paymentRequestId, id],
   );
+  // #3816 stage 1: an initial event with no attempt yet reads `pending` while its set awaits payment.
+  await syncBillingEventStatusesForSets(tx, [id]);
   await syncPlanSnapshot(tx, gymId, id);
   await touchPurchases(tx, gymId, [row.purchase_id]);
   return { kind: 'ok', productSet: { ...row, status: 'pending_payment' } };
@@ -204,6 +207,7 @@ export async function activate(tx: Tx, gymId: string, id: number): Promise<MoveO
       `UPDATE product_sets SET status = 'superseded', superseded_at = UTC_TIMESTAMP() WHERE id = ? AND status = 'active'`,
       [previous.id],
     );
+    await syncBillingEventStatusesForSets(tx, [previous.id]);
     // #1991 stage 3: what the predecessor version still has applied is history,
     // Product-target applications included (they have no assignment to carry
     // them). Idempotent: only `applied` rows move, and `revoked` ones stay revoked.
@@ -218,6 +222,7 @@ export async function activate(tx: Tx, gymId: string, id: number): Promise<MoveO
     `UPDATE product_sets SET status = 'active', activated_at = UTC_TIMESTAMP() WHERE id = ?`,
     [id],
   );
+  await syncBillingEventStatusesForSets(tx, [id]);
   // #2746: and become the member's with it (a duplicate activation returned above, so this runs once).
   await activateSetPurchases(tx, gymId, id);
   // M6b-6: the superseded set first, so its own snapshots state how their plans ended before the new
@@ -324,6 +329,7 @@ export async function returnPendingToDraft(tx: Tx, gymId: string, id: number, ac
     // #3274: back in the cart, the purchase takes a fresh two hours (`syncPurchase()`'s status move).
     `UPDATE product_sets SET status = 'in_cart', payment_request_id = NULL, pending_at = NULL
       WHERE id = ? AND status = 'pending_payment'`, [id]);
+  await syncBillingEventStatusesForSets(tx, [id]);
   const { rows: linked } = await tx.query<{ um_id: number | null }>(
     `SELECT ${productSetLegacyAssignmentIdSql()} AS um_id FROM product_sets ps WHERE ps.id = ? AND ps.gym_id = ?`, [id, gymId]);
   if (linked[0]?.um_id != null) {

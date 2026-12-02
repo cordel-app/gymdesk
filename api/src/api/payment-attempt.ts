@@ -2,6 +2,7 @@ import { db, type Tx } from '../infra/db';
 import { paymentMethodCodeFor, type PaymentMethodCode } from '../domain/paymentAttemptSnapshot';
 import type { BillingAuditSystemSource } from '../domain/billingEventAudit';
 import { recordPaymentAttemptAudit } from './billing-event-audit';
+import { syncBillingEventStatuses } from './billing-event-persisted-status';
 
 type Exec = Pick<Tx, 'query'> | typeof db;
 
@@ -48,6 +49,8 @@ async function stamp(
     [attempt, snap?.id ?? null, snap ? snap.code : null, snap ? snap.name : null, paymentRequestId]);
   // #3571: every Payment Transaction (a retry included) is its own audit entry, in this transaction.
   await recordPaymentAttemptAudit(tx, paymentRequestId, systemSource);
+  // #3816 stage 1: a new attempt moves its Billing Event's persisted status.
+  await syncBillingEventStatuses(tx, [pr.billing_event_id]);
   return attempt;
 }
 
