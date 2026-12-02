@@ -48,6 +48,7 @@
     "membership": "Mis Productos",
     "profile": "Perfil",
     "alerts": "Alertas",
+    "alerts_unread": "Alertas, {count, plural, one {# sin leer} other {# sin leer}}",
     "goals": "Mis Objetivos",
     "user_menu": "Menú de la cuenta",
     "logout": "Cerrar sesión",
