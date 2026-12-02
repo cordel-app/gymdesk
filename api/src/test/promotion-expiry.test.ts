@@ -260,3 +260,102 @@ describe('expired on the Promotions API', () => {
     expect(await statusOf(id)).toBe('active');
   });
 });
+
+// ─── Saving dates re-decides the status (#3751) ───────────────────────────────
+//
+// The sweep only ever moves Active → Expired. A save that moves the End Date
+// re-decides the date-driven status from the dates it leaves on the row, so the
+// list shows the right status at once instead of an Expired Promotion that runs
+// for another month.
+
+describe('saving a Promotion re-decides its date-driven status (#3751)', () => {
+  const put = (id: number, body: Record<string, unknown>) =>
+    request.put(`/promotions/${id}`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send(body);
+
+  it('an Expired Promotion whose End Date moves into the future is Active again', async () => {
+    const id = await createPromo({ name: 'Extended', status: 'active', endsAt: dayOffset(-1) });
+    await sweep();
+    expect(await statusOf(id)).toBe('expired');
+
+    // The editor carries the status it was opened with back unchanged.
+    const res = await put(id, { ends_at: dayOffset(20), lifecycle_status: 'expired' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.lifecycle_status).toBe('active');
+    expect(await statusOf(id)).toBe('active');
+
+    const list = await request.get('/promotions')
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId);
+    expect(list.body.find((p: any) => p.id === id)?.lifecycle_status).toBe('active');
+  });
+
+  it('an Active Promotion whose End Date moves into the past is Expired at once', async () => {
+    const id = await createPromo({ name: 'Shortened', status: 'active', endsAt: dayOffset(20) });
+
+    const res = await put(id, { ends_at: dayOffset(-2), lifecycle_status: 'active' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.lifecycle_status).toBe('expired');
+  });
+
+  it('a Promotion that starts in the future is Active (the model has no upcoming status)', async () => {
+    const id = await createPromo({ name: 'Upcoming', status: 'active', endsAt: dayOffset(-1) });
+    await sweep();
+
+    const res = await put(id, { starts_at: dayOffset(5), ends_at: dayOffset(40) });
+
+    expect(res.status).toBe(200);
+    expect(res.body.lifecycle_status).toBe('active');
+  });
+
+  it('an Inactive Promotion stays Inactive whatever its dates', async () => {
+    const id = await createPromo({ name: 'Switched Off', status: 'inactive', endsAt: dayOffset(-1) });
+
+    const future = await put(id, { ends_at: dayOffset(30) });
+    expect(future.body.lifecycle_status).toBe('inactive');
+
+    const past = await put(id, { ends_at: dayOffset(-3) });
+    expect(past.body.lifecycle_status).toBe('inactive');
+  });
+
+  it('a save that does not touch the dates keeps an Expired Promotion Expired', async () => {
+    const id = await createPromo({ name: 'Renamed Only', status: 'active', endsAt: dayOffset(-1) });
+    await sweep();
+
+    const res = await put(id, { name: 'Renamed Only 2' });
+
+    expect(res.body.lifecycle_status).toBe('expired');
+  });
+
+  it('POST decides the status from the dates it is created with', async () => {
+    const create = (body: Record<string, unknown>) =>
+      request.post('/promotions')
+        .set('Authorization', TEST_AUTH_HEADER)
+        .set('x-gym-id', gymId)
+        .send({ starts_at: dayOffset(-30), free_months: 1, ...body });
+
+    const past = await create({ name: 'Created Past', ends_at: dayOffset(-1) });
+    expect(past.status).toBe(201);
+    expect(past.body.lifecycle_status).toBe('expired');
+
+    const future = await create({ name: 'Created Future', ends_at: dayOffset(10), lifecycle_status: 'expired' });
+    expect(future.body.lifecycle_status).toBe('active');
+
+    const inactive = await create({ name: 'Created Inactive', ends_at: dayOffset(-1), lifecycle_status: 'inactive' });
+    expect(inactive.body.lifecycle_status).toBe('inactive');
+  });
+
+  it('does not touch another gym\'s Promotion', async () => {
+    const id = await createPromo({ gym: otherGymId, name: 'Other Gym', status: 'active', endsAt: dayOffset(-1) });
+    await sweep();
+
+    const res = await put(id, { ends_at: dayOffset(20) });
+
+    expect(res.status).toBe(404);
+    expect(await statusOf(id)).toBe('expired');
+  });
+});
