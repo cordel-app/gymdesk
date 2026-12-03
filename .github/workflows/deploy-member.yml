@@ -211,6 +211,9 @@ jobs:
               # its output says which.
               echo "--- last container log lines ---"
               podman logs --tail 40 fitness-members 2>&1 || true
+              journalctl --user -u fitness-members.service --no-pager -n 40 -o cat 2>&1 || true
+              echo "--- response headers (Clerk states its reason in x-clerk-auth-*) ---"
+              curl -sS -D - -o /dev/null --max-time 5 http://127.0.0.1:8082/en 2>&1 | grep -i -E '^(HTTP|x-clerk|x-middleware|location)' || true
             }
 
             # 127.0.0.1, never `localhost`: on corfront `localhost` resolves to ::1 first,
