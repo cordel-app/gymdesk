@@ -17,7 +17,9 @@ import { draftReferencePlanPromotionSql } from '../domain/draftPromotionApplicat
 /**
  * #3026 stage 3c-3 — what a superseded Product Set still had applied is history: the standing
  * applications on the plan snapshots that set alone links become `superseded`. A snapshot the
- * successor links too is its contract as well and is left as it is.
+ * successor links too is its contract as well and is left as it is — and so is a snapshot whose
+ * Promotions another set's snapshot reuses (`promotions_plan_snapshot_id`, #3890's price-only
+ * successor and M6b-2's lifecycle copy): those rows are still that snapshot's standing applications.
  */
 export async function supersedePlanPromotionsOfSet(
   tx: Tx, gymId: string, productSetId: number, actor: string | null,
@@ -28,7 +30,9 @@ export async function supersedePlanPromotionsOfSet(
         SET pps.status = 'superseded', pps.modified_at = UTC_TIMESTAMP(), pps.modified_by = ?
       WHERE pps.gym_id = ? AND pps.status = 'applied'
         AND NOT EXISTS (SELECT 1 FROM product_set_plan_snapshots o
-                         WHERE o.plan_snapshot_id = pps.plan_snapshot_id AND o.product_set_id <> j.product_set_id)`,
+                          JOIN plan_snapshots d ON d.id = o.plan_snapshot_id
+                         WHERE COALESCE(d.promotions_plan_snapshot_id, d.id) = pps.plan_snapshot_id
+                           AND o.product_set_id <> j.product_set_id)`,
     [productSetId, actor, gymId]);
 }
 
@@ -46,7 +50,8 @@ export async function supersedePlanPromotionsOfAssignment(
       WHERE pps.gym_id = ? AND s.anchor_plan_snapshot_id = ? AND pps.status = 'applied'
         AND NOT EXISTS (SELECT 1 FROM product_set_plan_snapshots o
                           JOIN product_sets ops ON ops.id = o.product_set_id
-                         WHERE o.plan_snapshot_id = pps.plan_snapshot_id
+                          JOIN plan_snapshots d ON d.id = o.plan_snapshot_id
+                         WHERE COALESCE(d.promotions_plan_snapshot_id, d.id) = pps.plan_snapshot_id
                            AND ops.status IN ('active', 'in_cart', 'pending_payment'))`,
     [actor, gymId, userMembershipId]);
 }
