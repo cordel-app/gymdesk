@@ -515,7 +515,7 @@ request, so every payment stayed `pending` whatever its outcome.
 
 **Since #1083 Monei does not call this route directly.** It posts to the isolated payment
 app — `PAYMENT_NOTIFICATION_URL` is `https://pay.vdicube.com/webhooks/payment` on dev and
-`https://pay.cordel.tech/webhooks/payment` on pro — and that app's nginx relays the request
+`https://pay.fitness.cordel.tech/webhooks/payment` on pro — and that app's nginx relays the request
 here at the API's **internal** address, so the provider needs no public route to the API.
 The relay is one `location = /webhooks/payment` block in
 `apps/payment/templates/default.conf.template`, and three of its properties are the point
@@ -682,7 +682,7 @@ to provision and rotate.
   so every scheduled run answered `401` and no recurring charge ran on `dev`.
 - **The call arrives through the admin app** (#1086). `vars.API_BASE_URL` is the admin
   app's relay prefix — `https://admin.vdicube.com/api/internal` on `dev`,
-  `https://admin.cordel.tech/api/internal` on `pro` — so the workflows still call
+  `https://fitness.cordel.tech/api/internal` on `pro` — so the workflows still call
   `$API_BASE_URL/billing/run` unchanged while GitHub's runners no longer need a public
   API. `apps/admin/src/app/api/internal/[...path]/route.ts` forwards the POST to
   `CORDEL_FITNESS_API_URL` and hands back the API's own status and body byte for byte,
