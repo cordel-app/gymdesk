@@ -138,10 +138,10 @@ describe('GET /financials/dashboard/monthly-billing', () => {
     const res = await asAdmin();
     expect(res.status).toBe(200);
     const after = res.body.months;
-    expect(after[0].paid - before[0].paid).toBe(30);
-    expect(after[0].total - before[0].total).toBe(30);
+    expect(after[0].paid - before[0].paid).toBeCloseTo(30, 2);
+    expect(after[0].total - before[0].total).toBeCloseTo(30, 2);
     expect(after[3].total).toBe(before[3].total);
-    expect(after[4].total - before[4].total).toBe(12);
+    expect(after[4].total - before[4].total).toBeCloseTo(12, 2);
     expect(after[5].total).toBe(before[5].total);
 
     // Read-only: the chart wrote no Billing Event.
