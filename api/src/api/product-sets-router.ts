@@ -17,7 +17,7 @@ import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
 import { canCancelPending } from '../domain/productSet';
 import { resolveDeclinedBenefits } from './declined-plan-benefits';
-import { effectivePrice } from './user-memberships';
+import { currentPlanPrice } from './user-memberships';
 import { resolveMemberId } from './me';
 import { loadMemberProductSetView } from './me-product-set-lines';
 import { productSetDraftRouter, edit as editDraft, simulationHandler } from './product-set-draft-router';
@@ -190,7 +190,7 @@ productSetsRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, res) => 
   let fee: number | null = null;
   let declined: Array<{ section: string; product_id: number }> = [];
   if (planId !== null) {
-    const eff = await effectivePrice(planId, gymId, starts_at);
+    const eff = await currentPlanPrice(planId, gymId);
     if (!eff) return res.status(404).json({ error: 'Plan not found' });
     const parsed = membership_fee_price != null && membership_fee_price !== '' ? Number(membership_fee_price) : eff.price;
     if (!Number.isFinite(parsed) || parsed < 0) return res.status(400).json({ error: 'membership_fee_price must be a non-negative number' });

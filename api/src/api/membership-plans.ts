@@ -19,7 +19,7 @@ import { refuseWhilePurchasePending } from './pending-purchase-guard';
 import { getTenantContext, requireRole } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { handleDupEntry } from '../infra/db-helpers';
-import { ASSIGNMENT_CREATION_STATUS, effectivePrice, parsePromotionIds, snapshotFeeForAssignment, LIST_SELECT as MEMBERSHIP_LIST_SELECT, MEMBERS_SELECT as MEMBERSHIP_MEMBERS_SELECT } from './user-memberships';
+import { ASSIGNMENT_CREATION_STATUS, currentPlanPrice, parsePromotionIds, snapshotFeeForAssignment, LIST_SELECT as MEMBERSHIP_LIST_SELECT, MEMBERS_SELECT as MEMBERSHIP_MEMBERS_SELECT } from './user-memberships';
 import { recordStatusChange, sourceForRole } from './billing-events';
 import { applyPromotionToMembership, validatePromotionSelection } from './membership-promotions';
 import { resolveDeclinedBenefits, recordDeclinedBenefitsAudit } from './declined-plan-benefits';
@@ -1008,7 +1008,7 @@ membershipPlansRouter.post('/:id/assign', requireRole('admin'), async (req, res,
   }
   const ownerIsBeneficiary = beneficiaryIds.includes(ownerId);
 
-  const eff = await effectivePrice(Number(req.params.id), gymId, starts_at);
+  const eff = await currentPlanPrice(Number(req.params.id), gymId);
   if (!eff) return res.status(404).json({ error: 'Plan not found' });
 
   // #2809: the selection is validated as a set before anything is created —

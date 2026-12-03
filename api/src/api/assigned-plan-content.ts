@@ -1,0 +1,50 @@
+import { Tx } from '../infra/db';
+import {
+  canonicalRows, canonicalTranslations, NUTRITION_CONTENT_COLUMNS, TRAINING_CONTENT_COLUMNS,
+} from '../domain/assignedPlanContent';
+
+/**
+ * #3870: the I/O half of `domain/assignedPlanContent.ts` — loads a plan's content tree in the
+ * canonical shape the comparison reads. Run inside the activation transaction, so the draft
+ * and its source are read as that transaction sees them.
+ */
+
+type Exec = Pick<Tx, 'query'>;
+
+export async function loadTrainingPlanContent(exec: Exec, planId: number | string): Promise<unknown> {
+  const { rows: workouts } = await exec.query('SELECT * FROM workouts WHERE training_plan_id = ?', [planId]);
+  const tree: unknown[] = [];
+  for (const w of canonicalRows(workouts, TRAINING_CONTENT_COLUMNS.workouts)) {
+    const { rows: names } = await exec.query('SELECT * FROM workout_translations WHERE workout_id = ?', [w.row.id]);
+    const { rows: descriptions } = await exec.query('SELECT * FROM workout_description_translations WHERE workout_id = ?', [w.row.id]);
+    const { rows: blocks } = await exec.query('SELECT * FROM workout_blocks WHERE workout_id = ?', [w.row.id]);
+    const blockTree: unknown[] = [];
+    for (const b of canonicalRows(blocks, TRAINING_CONTENT_COLUMNS.blocks)) {
+      const { rows: exercises } = await exec.query('SELECT * FROM workout_exercises WHERE workout_block_id = ?', [b.row.id]);
+      blockTree.push([b.values, canonicalRows(exercises, TRAINING_CONTENT_COLUMNS.exercises).map((e) => e.values)]);
+    }
+    tree.push([w.values, canonicalTranslations(names), canonicalTranslations(descriptions), blockTree]);
+  }
+  return tree;
+}
+
+export async function loadNutritionPlanContent(exec: Exec, planId: number | string): Promise<unknown> {
+  const { rows: days } = await exec.query('SELECT * FROM member_nutrition_plan_days WHERE member_nutrition_plan_id = ?', [planId]);
+  const dayTree: unknown[] = [];
+  for (const d of canonicalRows(days, NUTRITION_CONTENT_COLUMNS.days)) {
+    const { rows: meals } = await exec.query('SELECT * FROM member_nutrition_plan_meals WHERE member_nutrition_plan_day_id = ?', [d.row.id]);
+    const mealTree: unknown[] = [];
+    for (const m of canonicalRows(meals, NUTRITION_CONTENT_COLUMNS.meals)) {
+      const { rows: items } = await exec.query('SELECT * FROM member_nutrition_plan_meal_items WHERE meal_id = ?', [m.row.id]);
+      mealTree.push([m.values, canonicalRows(items, NUTRITION_CONTENT_COLUMNS.items).map((i) => i.values)]);
+    }
+    dayTree.push([d.values, mealTree]);
+  }
+  const { rows: restrictions } = await exec.query('SELECT * FROM member_nutrition_plan_restrictions WHERE member_nutrition_plan_id = ?', [planId]);
+  const { rows: goals } = await exec.query('SELECT * FROM member_nutrition_plan_goals WHERE member_nutrition_plan_id = ?', [planId]);
+  return [
+    dayTree,
+    canonicalRows(restrictions, NUTRITION_CONTENT_COLUMNS.restrictions).map((r) => r.values),
+    canonicalRows(goals, NUTRITION_CONTENT_COLUMNS.goals).map((g) => g.values),
+  ];
+}
