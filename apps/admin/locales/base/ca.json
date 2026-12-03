@@ -5640,8 +5640,10 @@
     "help_online_product": "Si està activat, aquest Producte només s'aplica a serveis en línia contractats. No pot ser Obligatori; fes servir Obligatori en línia.",
     "label_mandatory_online": "Obligatori en línia",
     "help_mandatory_online": "L'equivalent en línia d'Obligatori. Només disponible per a un Producte en línia; exclou Obligatori.",
-    "col_sharing_online": "Ús compartit / En línia",
-    "online_product_cell": "En línia: {value}"
+    "col_sharing_type": "Tipus d'ús compartit",
+    "col_online": "En línia",
+    "online_chip_online": "En línia",
+    "online_chip_offline": "Presencial"
   },
   "assigned_plans_page": {
     "item_action_value_percentage_discount": "Descompte (%)",
