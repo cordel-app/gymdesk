@@ -17,6 +17,7 @@ import {
   themeMemberFolderKeys,
   type MemberImageRow,
 } from '../domain/themeMemberImages';
+import { allocateThemeSlug } from './entity-slugs';
 import { themeRootFolderKeys, themeStorageFolderKeys } from '../domain/themeFolders';
 import { buildThemeLogoKey, themeLogoFolderKeys, themeLogoUrl } from '../domain/themeLogo';
 import { themeLogoSymbolUrl } from '../domain/themeLogoSymbol';
@@ -57,7 +58,7 @@ const LOGO_MAX_BYTES = 512 * 1024; // 512 KB
  * into the platform's own R2 folder: `shapeTheme()` derives `logo_url` from it,
  * so a list or a write that forgot the column would report a logo-less theme.
  */
-const THEME_SELECT_COLS = 'id, gym_id, is_system_default, name, description, status, logo_mime, '
+const THEME_SELECT_COLS = 'id, gym_id, is_system_default, name, slug, description, status, logo_mime, '
   + 'logo_updated_at, logo_object_key, logo_symbol_object_key, home_image_object_key, logo_contains_gym_name, tokens, created_at, created_by, modified_at, modified_by';
 
 /**
@@ -128,7 +129,7 @@ themesRouter.get('/', requireSuperadmin, async (req, res) => {
   // usage_count: distinct orgs using this base theme as their default or via center assignment
   const sql = `
     SELECT
-      t.id, t.gym_id, t.is_system_default, t.name, t.description, t.status,
+      t.id, t.gym_id, t.is_system_default, t.name, t.slug, t.description, t.status,
       t.logo_mime, t.logo_updated_at, t.logo_object_key, t.logo_symbol_object_key, t.home_image_object_key, t.logo_contains_gym_name, t.tokens, t.created_at, t.created_by, t.modified_at, t.modified_by, t.deleted_at, t.deleted_by,
       (
         SELECT COUNT(DISTINCT gg.id)
@@ -152,7 +153,7 @@ themesRouter.get('/', requireSuperadmin, async (req, res) => {
 
 themesRouter.get('/:id', requireSuperadmin, async (req, res) => {
   const { rows } = await db.query(
-    `SELECT t.id, t.gym_id, t.is_system_default, t.name, t.description, t.status,
+    `SELECT t.id, t.gym_id, t.is_system_default, t.name, t.slug, t.description, t.status,
             t.logo_mime, t.logo_updated_at, t.logo_object_key, t.logo_symbol_object_key, t.home_image_object_key, t.logo_contains_gym_name, t.tokens, t.created_at, t.created_by, t.modified_at, t.modified_by, t.deleted_at, t.deleted_by,
             (
               SELECT COUNT(DISTINCT gg.id) FROM gyms gg
@@ -229,8 +230,8 @@ export async function createBaseTheme(
 
   const id = opts.id ?? randomUUID();
   await db.query(
-    'INSERT INTO themes (id, gym_id, is_system_default, name, description, status, logo_contains_gym_name, tokens, created_at, created_by) VALUES (?, NULL, 0, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)',
-    [id, name.trim(), description?.trim() ?? null, resolvedStatus, logo_contains_gym_name ?? true, JSON.stringify(mergedTokens), resolvePlatformActor(req.superadminName)],
+    'INSERT INTO themes (id, gym_id, is_system_default, name, slug, description, status, logo_contains_gym_name, tokens, created_at, created_by) VALUES (?, NULL, 0, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)',
+    [id, name.trim(), await allocateThemeSlug(null, name), description?.trim() ?? null, resolvedStatus, logo_contains_gym_name ?? true, JSON.stringify(mergedTokens), resolvePlatformActor(req.superadminName)],
   );
   const { rows } = await db.query(
     `SELECT ${THEME_SELECT_COLS} FROM themes WHERE id = ?`,
@@ -842,8 +843,8 @@ themesRouter.post('/clone/:sourceId', requireSuperadmin, async (req, res) => {
   const id = randomUUID();
   const tokens = typeof src.tokens === 'string' ? src.tokens : JSON.stringify(src.tokens);
   await db.query(
-    "INSERT INTO themes (id, gym_id, is_system_default, name, status, logo_contains_gym_name, tokens, created_at, created_by) VALUES (?, NULL, 0, ?, 'draft', ?, ?, UTC_TIMESTAMP(), ?)",
-    [id, baseName, src.logo_contains_gym_name, tokens, resolvePlatformActor(req.superadminName)],
+    "INSERT INTO themes (id, gym_id, is_system_default, name, slug, status, logo_contains_gym_name, tokens, created_at, created_by) VALUES (?, NULL, 0, ?, ?, 'draft', ?, ?, UTC_TIMESTAMP(), ?)",
+    [id, baseName, await allocateThemeSlug(null, baseName), src.logo_contains_gym_name, tokens, resolvePlatformActor(req.superadminName)],
   );
   const { rows } = await db.query(
     `SELECT ${THEME_SELECT_COLS} FROM themes WHERE id = ?`,

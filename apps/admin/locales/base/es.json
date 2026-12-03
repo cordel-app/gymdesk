@@ -1721,6 +1721,7 @@
     "error_maintenance_until_required": "Indica el fin previsto del mantenimiento."
   },
   "themes": {
+    "details_slug": "Slug",
     "title": "Temas base",
     "add": "+ Nuevo tema",
     "loading": "Cargando…",
@@ -3917,6 +3918,7 @@
     "image_open": "Abrir la imagen de {name}"
   },
   "gym_themes": {
+    "details_slug": "Slug",
     "title": "Temas",
     "loading": "Cargando…",
     "empty": "Sin temas aún.",

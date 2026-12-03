@@ -67,6 +67,7 @@ interface Theme {
   id: string;
   gym_id: string | null;
   name: string;
+  slug: string | null;
   description: string | null;
   status: 'draft' | 'active' | 'inactive' | 'deleted';
   is_base: boolean;
@@ -1116,6 +1117,7 @@ export default function GymThemesPage() {
         {details && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <DetailRow label={t('label_name')} value={details.name} />
+            <DetailRow label={t('details_slug')} value={details.slug ?? '—'} />
             <DetailRow label={t('label_description')} value={details.description ?? '—'} />
             <DetailRow label={t('details_type')} value={details.is_base ? t('badge_system') : t('badge_mine')} />
             <DetailRow label={t('col_status')} value={<StatusBadge status={details.status} label={tStatus(details.status)} />} />

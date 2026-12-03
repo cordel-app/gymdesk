@@ -1722,6 +1722,7 @@
     "error_maintenance_until_required": "Indica el final previst del manteniment."
   },
   "themes": {
+    "details_slug": "Slug",
     "title": "Temes base",
     "add": "+ Nou tema",
     "loading": "Carregant…",
@@ -3944,6 +3945,7 @@
     "image_open": "Obre la imatge de {name}"
   },
   "gym_themes": {
+    "details_slug": "Slug",
     "title": "Temes",
     "loading": "Carregant…",
     "empty": "Encara no hi ha temes.",
