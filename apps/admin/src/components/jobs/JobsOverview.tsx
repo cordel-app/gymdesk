@@ -19,7 +19,7 @@ import { JobRunLog } from './JobRunLog';
  * it through the API (`POST …/jobs/:job/run`). Whether a job may be started is the API's
  * answer; the client holds no secret and decides nothing.
  */
-const GRID = 'minmax(180px, 1.2fr) minmax(220px, 2fr) minmax(170px, 1.1fr) minmax(150px, 1fr) minmax(220px, auto)';
+const GRID = 'minmax(180px, 1.2fr) minmax(220px, 2fr) minmax(170px, 1.1fr) minmax(150px, 1fr) minmax(260px, auto)';
 
 /** #3808: the selector's value for every gym; any other value is a gym id. */
 const ALL_GYMS = '';
@@ -142,39 +142,38 @@ export function JobsOverview({ t }: { t: (k: string, v?: any) => string }) {
                 <span style={{ color: '#666', fontSize: 13 }}>{scheduleLabel(item.schedule, t)}</span>
                 <span style={{ color: '#666', fontSize: 13 }}>{run ? started : t('never_run')}</span>
                 <span style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-                  {item.diagnostics ? (<>
-                    <button
-                      type="button"
-                      style={{ ...primaryBtnSmall(), opacity: busy ? 0.5 : 1, cursor: busy ? 'not-allowed' : 'pointer' }}
-                      disabled={busy}
-                      aria-label={t('run_debug_aria', { job: label })}
-                      title={busy ? t('running') : t('run_debug_title')}
-                      onClick={() => runNow(item.job, 'debug')}
-                    >
-                      {busy ? '…' : <><span aria-hidden="true">▶</span> {t('run_debug')}</>}
-                    </button>
-                    <button
-                      type="button"
-                      style={{ ...secondaryBtnSmall, opacity: busy ? 0.5 : 1, cursor: busy ? 'not-allowed' : 'pointer' }}
-                      disabled={busy}
-                      aria-label={t('run_sandbox_aria', { job: label })}
-                      title={busy ? t('running') : t('run_sandbox_title')}
-                      onClick={() => runNow(item.job, 'sandbox')}
-                    >
-                      {busy ? '…' : <><span aria-hidden="true">▷</span> {t('run_sandbox')}</>}
-                    </button>
-                  </>) : (
-                    <button
-                      type="button"
-                      style={{ ...primaryBtnSmall(), opacity: !item.manual || busy ? 0.5 : 1, cursor: !item.manual || busy ? 'not-allowed' : 'pointer' }}
-                      disabled={!item.manual || busy}
-                      aria-label={t('run_now_aria', { job: label })}
-                      title={item.manual ? (busy ? t('running') : t('run_now_no_diagnostics')) : t('run_not_manual')}
-                      onClick={() => runNow(item.job)}
-                    >
-                      {busy ? '…' : <span aria-hidden="true">▶</span>}
-                    </button>
-                  )}
+                  {/* #3808: every job shows [Sandbox ▶] [Debug ▶] ▶. Sandbox and Debug are offered
+                      only by a job whose diagnostic path exists; ▶ is the plain run of all gyms. */}
+                  {(['sandbox', 'debug'] as const).map((mode) => {
+                    const offered = item.manual && item.diagnostics !== null;
+                    const off = !offered || busy;
+                    const title = !item.manual ? t('run_not_manual')
+                      : !item.diagnostics ? t('run_error_diagnostics_not_supported')
+                      : busy ? t('running') : t(`run_${mode}_title`);
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        style={{ ...secondaryBtnSmall, opacity: off ? 0.5 : 1, cursor: off ? 'not-allowed' : 'pointer' }}
+                        disabled={off}
+                        aria-label={t(`run_${mode}_aria`, { job: label })}
+                        title={title}
+                        onClick={() => runNow(item.job, mode)}
+                      >
+                        {t(`run_${mode}`)} <span aria-hidden="true">▶</span>
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    style={{ ...primaryBtnSmall(), opacity: !item.manual || busy ? 0.5 : 1, cursor: !item.manual || busy ? 'not-allowed' : 'pointer' }}
+                    disabled={!item.manual || busy}
+                    aria-label={t('run_now_aria', { job: label })}
+                    title={item.manual ? (busy ? t('running') : t('run_now_title')) : t('run_not_manual')}
+                    onClick={() => runNow(item.job)}
+                  >
+                    {busy ? '…' : <span aria-hidden="true">▶</span>}
+                  </button>
                 </span>
               </div>
               {fb && (
