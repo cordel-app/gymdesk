@@ -16,8 +16,9 @@ interface Target {
   role: string;
   status?: string;
   gymId: string;
-  /** #592: HR profile of the Staff record that owns this login, when there is one. */
+  /** #3831: every staff target is a Staff record; its profile and id. */
   profile?: string | null;
+  staffId?: number;
 }
 
 interface Props {
@@ -83,7 +84,7 @@ export function ImpersonationDialog({ onClose }: Props) {
         id: string; name: string; role: string; gym_id: string; gymIds: string[];
       }>(`/platform/impersonation/${encodeURIComponent(target.id)}`, {
         method: 'POST',
-        body: JSON.stringify({ targetType: target.type }),
+        body: JSON.stringify({ targetType: target.type, staffId: target.staffId }),
       });
 
       startImpersonation({
@@ -153,18 +154,15 @@ export function ImpersonationDialog({ onClose }: Props) {
             </div>
           )}
           {targets.map((c) => {
-            // Staff granted via an existing Clerk user without a name/email fall back to their
-            // raw technical user_id as `name` (see impersonation.ts) — never show that as the
-            // primary label (#504); show a human-readable placeholder with the id as secondary info.
-            const isUnnamed = c.name === c.id;
-            const displayName = isUnnamed ? t('unnamed_staff') : c.name;
+            // #3831: every target is a Staff record, so the name is the Staff page's.
+            const displayName = c.name;
             // Prefer the Staff record's profile (what the Staff page shows); otherwise translate
             // the auth role — never show the raw enum value (e.g. "front_desk").
             const roleLabel = c.profile || t(`role_${c.role}` as any);
             // A pending invitation has no Clerk identity to act as yet — list it (so the
             // admin sees why the person is missing) but don't let a session start on it.
             const isPending = c.status === 'invited';
-            const secondary = [roleLabel, isPending ? t('pending_invitation') : null, isUnnamed ? c.id : c.email]
+            const secondary = [roleLabel, isPending ? t('pending_invitation') : null, c.email]
               .filter(Boolean)
               .join(' · ');
 

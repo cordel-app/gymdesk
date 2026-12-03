@@ -57,6 +57,33 @@ vi.mock('@clerk/backend', async (importOriginal) => {
 const STAFF_ID = 'impersonation-staff-id';
 const LINKED_MEMBER_CLERK_ID = 'impersonation-linked-member-id';
 
+/**
+ * #3831: a staff impersonation target is a Staff record that owns a login.
+ * Inserts both and answers the ids.
+ */
+async function insertStaffLogin(
+  gymId: string,
+  userId: string,
+  opts: { role?: string; status?: string; first: string; last: string; email?: string | null; employeeNumber?: string | null },
+): Promise<{ membershipId: number; staffId: number }> {
+  const { insertId: membershipId } = await db.query(
+    `INSERT INTO gym_memberships (user_id, gym_id, role, status, name)
+     VALUES (?, ?, ?, ?, ?)`,
+    [userId, gymId, opts.role ?? 'trainer_performance', opts.status ?? 'active', `${opts.first} ${opts.last}`],
+  );
+  const { insertId: staffId } = await db.query(
+    `INSERT INTO staff (gym_id, gym_membership_id, first_name, last_name, email, employee_number, profile, hire_date, created_at, modified_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'Trainer', '2026-01-01', UTC_TIMESTAMP(), UTC_TIMESTAMP())`,
+    [gymId, membershipId, opts.first, opts.last, opts.email ?? null, opts.employeeNumber ?? null],
+  );
+  return { membershipId, staffId };
+}
+
+async function removeStaffLogin(ids: { membershipId: number; staffId: number }) {
+  await db.query('DELETE FROM staff WHERE id = ?', [ids.staffId]);
+  await db.query('DELETE FROM gym_memberships WHERE id = ?', [ids.membershipId]);
+}
+
 afterAll(async () => {
   await cleanupTestGyms();
   await db.end();
@@ -72,12 +99,8 @@ describe('GET /platform/impersonation/targets', () => {
   beforeAll(async () => {
     gymId = await createTestGym('Targets Test Gym');
 
-    // Staff member
-    await db.query(
-      `INSERT INTO gym_memberships (user_id, gym_id, role, status, name)
-       VALUES (?, ?, 'trainer_performance', 'active', 'Alice Trainer')`,
-      [STAFF_ID, gymId],
-    );
+    // Staff member (a Staff record owning a login — #3831)
+    await insertStaffLogin(gymId, STAFF_ID, { first: 'Alice', last: 'Trainer', email: `alice+${gymId}@test.com`, employeeNumber: 'EMP-3831' });
 
     // Linked member (has a Clerk account)
     const { insertId: lId } = await db.query(
@@ -204,11 +227,7 @@ describe('GET /platform/impersonation/targets', () => {
 
   it('includes invited (non-active) staff in results', async () => {
     const invitedStaffId = 'impersonation-invited-staff-id';
-    await db.query(
-      `INSERT INTO gym_memberships (user_id, gym_id, role, status, name)
-       VALUES (?, ?, 'trainer_performance', 'invited', 'Invited Trainer')`,
-      [invitedStaffId, gymId],
-    );
+    const ids = await insertStaffLogin(gymId, invitedStaffId, { status: 'invited', first: 'Invited', last: 'Trainer' });
 
     const res = await request
       .get('/platform/impersonation/targets')
@@ -220,29 +239,52 @@ describe('GET /platform/impersonation/targets', () => {
     expect(match).toBeDefined();
     expect(match.status).toBe('invited');
 
-    await db.query('DELETE FROM gym_memberships WHERE user_id = ?', [invitedStaffId]);
+    await removeStaffLogin(ids);
   });
 
-  it('includes staff with no name/email (granted via existing Clerk user — regression #364)', async () => {
-    // Mirrors a legacy direct grant: only user_id/gym_id/role are set, so both name and
-    // email are NULL. A plain `name LIKE ?` filter used to silently drop this row.
-    const namelessStaffId = 'impersonation-nameless-staff-id';
+  it('does not list a standalone admin membership with no Staff record (#3831)', async () => {
+    const ownerId = 'impersonation-owner-admin-id';
     await db.query(
-      `INSERT INTO gym_memberships (user_id, gym_id, role) VALUES (?, ?, 'trainer_performance')`,
-      [namelessStaffId, gymId],
+      `INSERT INTO gym_memberships (user_id, gym_id, role, status, name)
+       VALUES (?, ?, 'admin', 'active', 'Gym Owner')`,
+      [ownerId, gymId],
     );
 
     const res = await request
       .get('/platform/impersonation/targets')
       .set('Authorization', TEST_AUTH_HEADER)
-      .query({ gym_id: gymId, q: '' });
+      .query({ gym_id: gymId, q: '', type: 'staff' });
 
     expect(res.status).toBe(200);
-    const match = res.body.find((u: any) => u.id === namelessStaffId);
-    expect(match).toBeDefined();
-    expect(match.name).toBe(namelessStaffId);
+    expect(res.body.map((u: any) => u.id)).not.toContain(ownerId);
+    expect(res.body.map((u: any) => u.id)).toContain(STAFF_ID);
 
-    await db.query('DELETE FROM gym_memberships WHERE user_id = ?', [namelessStaffId]);
+    await db.query('DELETE FROM gym_memberships WHERE user_id = ?', [ownerId]);
+  });
+
+  it('lists each Staff record once, hides a deleted one, and searches as the Staff page does (#3831)', async () => {
+    const deleted = await insertStaffLogin(gymId, 'impersonation-deleted-staff-id', { first: 'Gone', last: 'Away' });
+    await db.query('UPDATE staff SET deleted_at = UTC_TIMESTAMP() WHERE id = ?', [deleted.staffId]);
+
+    const all = await request
+      .get('/platform/impersonation/targets')
+      .set('Authorization', TEST_AUTH_HEADER)
+      .query({ gym_id: gymId, q: '', type: 'staff' });
+    expect(all.status).toBe(200);
+    expect(all.body.filter((u: any) => u.id === STAFF_ID)).toHaveLength(1);
+    expect(all.body.map((u: any) => u.id)).not.toContain('impersonation-deleted-staff-id');
+
+    // Email and employee number match, as on GET /staff?q=.
+    for (const q of [`alice+${gymId}`, 'EMP-3831']) {
+      const res = await request
+        .get('/platform/impersonation/targets')
+        .set('Authorization', TEST_AUTH_HEADER)
+        .query({ gym_id: gymId, q, type: 'staff' });
+      expect(res.body.map((u: any) => u.id)).toEqual([STAFF_ID]);
+      expect(res.body[0]).toMatchObject({ name: 'Alice Trainer', email: `alice+${gymId}@test.com`, profile: 'Trainer' });
+    }
+
+    await removeStaffLogin(deleted);
   });
 
   it('shows the linked Staff record\'s name and profile for a login, and skips Staff rows with no login (#592)', async () => {
@@ -281,7 +323,7 @@ describe('GET /platform/impersonation/targets', () => {
       .query({ gym_id: gymId, q: '', type: 'staff' });
     expect(all.body.find((u: any) => u.name === 'No Login')).toBeUndefined();
 
-    await db.query('DELETE FROM staff WHERE gym_id = ?', [gymId]);
+    await db.query('DELETE FROM staff WHERE gym_membership_id = ? OR (gym_id = ? AND last_name = ?)', [gmId, gymId, 'Login']);
     await db.query('DELETE FROM gym_memberships WHERE id = ?', [gmId]);
   });
 
@@ -344,11 +386,7 @@ describe('GET /platform/impersonation/targets', () => {
   it('does not include staff from a different gym (tenant isolation — #504)', async () => {
     const gymB = await createTestGym('Targets Test Gym B');
     const otherGymStaffId = 'impersonation-other-gym-staff-id';
-    await db.query(
-      `INSERT INTO gym_memberships (user_id, gym_id, role, status, name)
-       VALUES (?, ?, 'admin', 'active', 'Javier Otro Gimnasio')`,
-      [otherGymStaffId, gymB],
-    );
+    const ids0 = await insertStaffLogin(gymB, otherGymStaffId, { role: 'admin', first: 'Javier', last: 'Otro Gimnasio' });
 
     const res = await request
       .get('/platform/impersonation/targets')
@@ -359,7 +397,7 @@ describe('GET /platform/impersonation/targets', () => {
     const ids = res.body.map((u: any) => u.id);
     expect(ids).not.toContain(otherGymStaffId);
 
-    await db.query('DELETE FROM gym_memberships WHERE user_id = ?', [otherGymStaffId]);
+    await removeStaffLogin(ids0);
   });
 });
 
@@ -517,20 +555,12 @@ describe('POST /platform/impersonation/:targetId — member impersonation', () =
 
 describe('POST /platform/impersonation/:targetId — staff impersonation', () => {
   let gymId: string;
+  let graceStaffId: number;
+  const GRACE_ID = 'impersonation-grace-staff-id';
 
   beforeAll(async () => {
     gymId = await createTestGym('Staff Impersonation Test Gym');
-    await db.query(
-      `INSERT INTO gym_memberships (user_id, gym_id, role, status, name)
-       VALUES (?, ?, 'member', 'active', 'Grace Staff')`,
-      [LINKED_MEMBER_CLERK_ID, gymId],
-    );
-    // Also insert a members row so the linked clerk user has a profile in this gym
-    await db.query(
-      `INSERT IGNORE INTO members (gym_id, name, email, clerk_user_id)
-       VALUES (?, 'Grace Staff', ?, ?)`,
-      [gymId, `grace+${gymId}@test.com`, LINKED_MEMBER_CLERK_ID],
-    );
+    ({ staffId: graceStaffId } = await insertStaffLogin(gymId, GRACE_ID, { role: 'front_desk', first: 'Grace', last: 'Staff' }));
   });
 
   beforeEach(() => {
@@ -545,11 +575,7 @@ describe('POST /platform/impersonation/:targetId — staff impersonation', () =>
 
   it('refuses to start a session on a staff member whose invitation is still pending', async () => {
     const placeholderId = `invited_${Date.now()}`;
-    await db.query(
-      `INSERT INTO gym_memberships (user_id, gym_id, role, status, email, name)
-       VALUES (?, ?, 'front_desk', 'invited', 'pending@impersonation.test', 'Pending Staff')`,
-      [placeholderId, gymId],
-    );
+    const ids = await insertStaffLogin(gymId, placeholderId, { role: 'front_desk', status: 'invited', first: 'Pending', last: 'Staff' });
 
     const res = await request
       .post(`/platform/impersonation/${placeholderId}`)
@@ -559,7 +585,7 @@ describe('POST /platform/impersonation/:targetId — staff impersonation', () =>
 
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/not accepted their invitation/);
-    await db.query('DELETE FROM gym_memberships WHERE user_id = ?', [placeholderId]);
+    await removeStaffLogin(ids);
   });
 
   it('returns 400 when trying to impersonate yourself as staff', async () => {
@@ -605,28 +631,28 @@ describe('POST /platform/impersonation/:targetId — staff impersonation', () =>
     });
 
     const res = await request
-      .post(`/platform/impersonation/${LINKED_MEMBER_CLERK_ID}`)
+      .post(`/platform/impersonation/${GRACE_ID}`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
       .send({ targetType: 'staff' });
 
     expect(res.status).toBe(200);
-    expect(res.body.id).toBe(LINKED_MEMBER_CLERK_ID);
-    expect(mockGetUser).not.toHaveBeenCalledWith(LINKED_MEMBER_CLERK_ID);
+    expect(res.body.id).toBe(GRACE_ID);
+    expect(mockGetUser).not.toHaveBeenCalledWith(GRACE_ID);
   });
 
   it('returns target data with gymIds on success', async () => {
     const res = await request
-      .post(`/platform/impersonation/${LINKED_MEMBER_CLERK_ID}`)
+      .post(`/platform/impersonation/${GRACE_ID}`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
       .send({ targetType: 'staff' });
 
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
-      id: LINKED_MEMBER_CLERK_ID,
-      name: expect.any(String),
-      role: 'member',
+      id: GRACE_ID,
+      name: 'Grace Staff',
+      role: 'front_desk',
       gym_id: gymId,
       gymIds: expect.arrayContaining([gymId]),
     });
@@ -638,11 +664,7 @@ describe('POST /platform/impersonation/:targetId — staff impersonation', () =>
     // died on its first call. Invited staff still appear in GET /targets (see above);
     // only starting a session is refused.
     const invitedId = 'impersonation-invited-post-staff-id';
-    await db.query(
-      `INSERT INTO gym_memberships (user_id, gym_id, role, status, name)
-       VALUES (?, ?, 'trainer_performance', 'invited', 'Invited Post Trainer')`,
-      [invitedId, gymId],
-    );
+    const ids = await insertStaffLogin(gymId, invitedId, { status: 'invited', first: 'Invited', last: 'Post Trainer' });
 
     const res = await request
       .post(`/platform/impersonation/${invitedId}`)
@@ -653,13 +675,59 @@ describe('POST /platform/impersonation/:targetId — staff impersonation', () =>
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/not accepted their invitation/);
 
-    await db.query('DELETE FROM gym_memberships WHERE user_id = ?', [invitedId]);
+    await removeStaffLogin(ids);
+  });
+
+  it('refuses a standalone membership with no Staff record (#3831)', async () => {
+    const ownerId = 'impersonation-post-owner-id';
+    await db.query(
+      `INSERT INTO gym_memberships (user_id, gym_id, role, status, name)
+       VALUES (?, ?, 'admin', 'active', 'Gym Owner')`,
+      [ownerId, gymId],
+    );
+
+    const res = await request
+      .post(`/platform/impersonation/${ownerId}`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({ targetType: 'staff' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/Staff record/);
+
+    await db.query('DELETE FROM gym_memberships WHERE user_id = ?', [ownerId]);
+  });
+
+  it('refuses a deleted Staff record\'s login, and a staffId that does not own the login (#3831)', async () => {
+    const ids = await insertStaffLogin(gymId, 'impersonation-post-deleted-id', { first: 'Deleted', last: 'Person' });
+    await db.query('UPDATE staff SET deleted_at = UTC_TIMESTAMP() WHERE id = ?', [ids.staffId]);
+    const deleted = await request
+      .post('/platform/impersonation/impersonation-post-deleted-id')
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({ targetType: 'staff' });
+    expect(deleted.status).toBe(400);
+
+    const mismatched = await request
+      .post(`/platform/impersonation/${GRACE_ID}`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({ targetType: 'staff', staffId: ids.staffId });
+    expect(mismatched.status).toBe(400);
+
+    const matched = await request
+      .post(`/platform/impersonation/${GRACE_ID}`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({ targetType: 'staff', staffId: graceStaffId });
+    expect(matched.status).toBe(200);
+
+    await removeStaffLogin(ids);
   });
 
   it('returns 400 for tenant isolation (target in wrong gym)', async () => {
     const gymB = await createTestGym('Gym B Isolation Staff');
     const res = await request
-      .post(`/platform/impersonation/${LINKED_MEMBER_CLERK_ID}`)
+      .post(`/platform/impersonation/${GRACE_ID}`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymB)
       .send({ targetType: 'staff' });
