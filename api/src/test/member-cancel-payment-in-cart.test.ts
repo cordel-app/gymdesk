@@ -220,8 +220,8 @@ describe('Members App Cancel returns the purchase to In Cart (#3309)', () => {
   it('a payment link that expired leaves the checkout pending until its 24 hours are up (#3307 stage 3)', async () => {
     const p = await pending(undefined, { assignment: false });
     await db.query(`UPDATE payment_requests SET status = 'expired' WHERE id = ?`, [p.request.id]);
-    const { expirePendingPayments } = await import('../api/product-set-cancellation');
-    await expirePendingPayments();
+    const { expireDueCheckouts } = await import('../api/checkout-expiry');
+    await expireDueCheckouts();
     expect((await one('SELECT status FROM product_sets WHERE id = ?', [p.id])).status).toBe('pending_payment');
     expect((await one('SELECT status FROM payment_requests WHERE id = ?', [p.request.id])).status).toBe('expired');
   });
