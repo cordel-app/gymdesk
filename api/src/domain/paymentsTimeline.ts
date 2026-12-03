@@ -5,7 +5,7 @@
 //
 //  - the member's persisted Billing Events (the ledger the Payments tab lists),
 //    each one point: a persisted obligation not yet executed
-//    (`is_scheduled = 1`, not cancelled) is `scheduled` at its billing date, and
+//    (on its schedule, `onScheduleSql()`, not cancelled) is `scheduled` at its billing date, and
 //    every other event is a `payment` at the day its payment completed, else the
 //    day it is (or was) executed on (`scheduledExecutionDate()`, #3297's rule);
 //  - the forecast of the member's Active Product Set: the engine's obligations
@@ -69,7 +69,7 @@ export interface TimelineEventInput {
   name: string | null;
   billing_date: Date | string | null;
   created_at: Date | string;
-  is_scheduled: boolean;
+  on_schedule: boolean;
   /** #3816 stage 4: the event's persisted status (`billing_events.status`). */
   status: string | null;
   /** The key of the billing schedule the event belongs to; `null` when it has none. */
@@ -151,7 +151,7 @@ export function buildPaymentsTimeline(input: {
     if (!isPlotted(e.event_type)) continue;
     // #3435: a cancelled attempt that collected nothing is not a payment.
     if (isHiddenFromMemberPayments({ cancelled: e.cancelled, latestTxStatus: e.latest_tx_status, collected: e.paid_at != null })) continue;
-    const scheduled = e.is_scheduled && !e.cancelled;
+    const scheduled = e.on_schedule && !e.cancelled;
     const billingDay = scheduledExecutionDate(e.billing_date, e.created_at);
     if (!e.cancelled && e.schedule_key != null) {
       persistedObligations.add(obligationKey(e.schedule_key, day(e.period_start ?? e.billing_date ?? e.created_at)));
@@ -161,7 +161,7 @@ export function buildPaymentsTimeline(input: {
     }
     // #3311 stage 3: an expired attempt that collected nothing is not a point.
     if (isExpiredUncollected(e)) continue;
-    if (!e.cancelled && !e.is_scheduled && e.billing_date != null) {
+    if (!e.cancelled && !e.on_schedule && e.billing_date != null) {
       const set = productsPaidOn.get(billingDay) ?? new Set<number>();
       for (const id of e.product_ids ?? []) set.add(id);
       productsPaidOn.set(billingDay, set);

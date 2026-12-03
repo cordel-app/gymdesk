@@ -1,5 +1,6 @@
 import { db, Tx } from '../infra/db';
 import { AffectedBeneficiary, PayerChangeBlock, payerChangeBlock } from '../domain/familyPayerChange';
+import { onScheduleSql } from '../domain/billingEventPersistedStatus';
 
 type Q = Pick<Tx, 'query'> | typeof db;
 
@@ -21,7 +22,7 @@ export async function checkFamilyPayerChange(
       `SELECT COUNT(*) AS n
          FROM billing_events be JOIN product_sets ps ON ps.id = be.product_set_id
         WHERE be.gym_id = ? AND ps.owner_member_id = ? AND ps.status = 'active'
-          AND (be.is_scheduled = 1 OR (be.event_type = 'failed_billing'
+          AND (${onScheduleSql('be')} OR (be.event_type = 'failed_billing'
                AND NOT EXISTS (SELECT 1 FROM payment_requests pr
                                 WHERE pr.billing_event_id = be.id AND pr.status = 'completed')))`,
       [gymId, memberId]);
