@@ -1721,6 +1721,7 @@
     "error_maintenance_until_required": "Enter the expected end of the maintenance."
   },
   "themes": {
+    "details_slug": "Slug",
     "title": "Base Themes",
     "add": "+ New Theme",
     "loading": "Loading…",
@@ -3931,6 +3932,7 @@
     "image_open": "Open the image of {name}"
   },
   "gym_themes": {
+    "details_slug": "Slug",
     "title": "Themes",
     "loading": "Loading…",
     "empty": "No themes yet.",

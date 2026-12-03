@@ -55,6 +55,7 @@ interface Theme {
   id: string;
   gym_id: string | null;
   name: string;
+  slug: string | null;
   description: string | null;
   status: 'draft' | 'active' | 'inactive' | 'deleted';
   type: 'system' | 'custom';
@@ -826,6 +827,7 @@ export default function ThemesPage() {
     id: NEW_ID,
     gym_id: null,
     name: t('new_theme_placeholder'),
+    slug: null,
     description: null,
     status: 'draft',
     type: 'system',
@@ -937,6 +939,7 @@ export default function ThemesPage() {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <DetailRow label={t('details_name')} value={detailsTheme.name} />
+        <DetailRow label={t('details_slug')} value={detailsTheme.slug ?? '—'} />
         <DetailRow
           label={t('details_type')}
           value={

@@ -35,7 +35,7 @@ export async function allocateGlobalSlug(
 /** The `[a-z0-9-]` slugs of `rows` matching `base` or `base-<n>`, for `nextAvailableSlug()`. */
 async function takenSlugs(
   exec: Pick<Tx, 'query'>,
-  table: 'base_exercises' | 'exercises' | GoalSlugTable | 'professional_services' | FoodSlugTable,
+  table: 'base_exercises' | 'exercises' | GoalSlugTable | 'professional_services' | FoodSlugTable | 'themes',
   base: string,
   scope: { gymId: number | string } | null | 'base_rows',
   column: 'slug' | 'entity_slug' = 'slug',
@@ -157,4 +157,20 @@ export async function allocateGymFoodSlug(
 ): Promise<string> {
   const base = generateSlug(name, 'food');
   return nextAvailableSlug(base, await takenSlugs(exec, 'nutrition_library_items', base, { gymId }));
+}
+
+/**
+ * #3917: the slug a new Theme is created with — from its name. Base Themes (`gym_id IS NULL`) and
+ * each gym's own Themes are separate scopes of the one table (deleted rows included, so a slug is
+ * never reused; `themes_scope_slug_unique` is the backstop). A clone is a new Theme and is slugged
+ * from its own name.
+ */
+export async function allocateThemeSlug(
+  gymId: number | string | null,
+  name: string | null | undefined,
+  exec: Pick<Tx, 'query'> = db,
+): Promise<string> {
+  const base = generateSlug(name, 'theme');
+  const scope = gymId === null ? 'base_rows' as const : { gymId };
+  return nextAvailableSlug(base, await takenSlugs(exec, 'themes', base, scope));
 }

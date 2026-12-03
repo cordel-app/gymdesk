@@ -229,3 +229,39 @@ describe('every production food insert writes a slug (#2951 stage 5)', () => {
     expect(sql.split('VALUES')[0]).toMatch(/\bslug\b/);
   });
 });
+
+describe('migration 535 carries the same slug rule (#3917)', () => {
+  const source = readFileSync(join(__dirname, '../infra/migrations/535_theme_slugs.js'), 'utf8');
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval
+  const load = new Function(`${source.split('const UNIQUE_KEY')[0]}; return { generateSlug, nextAvailableSlug, SLUG_MAX };`);
+  const migration = load() as {
+    generateSlug: (name: string, fallback: string) => string;
+    nextAvailableSlug: (base: string, used: Set<string>) => string;
+    SLUG_MAX: number;
+  };
+
+  it('agrees with the domain module', () => {
+    expect(migration.SLUG_MAX).toBe(ENTITY_SLUG_MAX);
+    for (const name of ['Crimson Base', 'Thème Élégant (copy)', '  Dark -- Night ', '***', 'a'.repeat(200)]) {
+      expect(migration.generateSlug(name, 'theme')).toBe(generateSlug(name, 'theme'));
+    }
+    expect(migration.nextAvailableSlug('black', new Set(['black', 'black-2']))).toBe('black-3');
+  });
+});
+
+describe('every production Theme insert writes a slug (#3917)', () => {
+  // `slug` stays nullable (as the other slug columns do), so the writers are what guarantee one.
+  const root = join(__dirname, '..');
+  const files = readdirSync(root, { recursive: true, encoding: 'utf8' })
+    .filter((f) => f.endsWith('.ts') && !f.startsWith('test') && !f.includes('infra/migrations'));
+  const inserts = files.flatMap((f) =>
+    (readFileSync(join(root, f), 'utf8').match(/INSERT (?:IGNORE )?INTO themes\b[\s\S]*?VALUES/g) ?? [])
+      .map((sql) => [f, sql] as const));
+
+  it('finds the three writers', () => {
+    expect(inserts.length).toBeGreaterThanOrEqual(3);
+  });
+  it.each(inserts)('%s names slug', (_file, sql) => {
+    expect(sql).toMatch(/\bslug\b/);
+  });
+});

@@ -11,6 +11,7 @@ import { themeLogoSymbolUrl } from '../domain/themeLogoSymbol';
 import { themeHomeImageUrl } from '../domain/themeHomeImage';
 import { homeImageBodyParser, removeHomeImage, uploadHomeImage } from './theme-home-image';
 import { logoSymbolBodyParser, removeLogoSymbol, uploadLogoSymbol, type LogoSymbolScope } from './theme-logo-symbol';
+import { allocateThemeSlug } from './entity-slugs';
 import { themeStorageFolderKeys } from '../domain/themeFolders';
 import {
   assignedCenterIds,
@@ -108,7 +109,7 @@ function shapeTheme(row: any, gymThemeId: string | null = null, memberImages: Me
   };
 }
 
-const SELECT_COLS = 'id, gym_id, name, description, status, logo_mime, logo_updated_at, logo_object_key, logo_symbol_object_key, home_image_object_key, logo_contains_gym_name, tokens, created_at, created_by, modified_at, modified_by, deleted_at, deleted_by';
+const SELECT_COLS = 'id, gym_id, name, slug, description, status, logo_mime, logo_updated_at, logo_object_key, logo_symbol_object_key, home_image_object_key, logo_contains_gym_name, tokens, created_at, created_by, modified_at, modified_by, deleted_at, deleted_by';
 
 /** The Members image rows of one theme, for the single-theme responses (#725). */
 async function loadThemeMemberImages(gymId: string, themeId: string): Promise<MemberImageRow[]> {
@@ -369,11 +370,12 @@ gymThemesRouter.post('/clone/:sourceId', async (req, res, next) => {
           // Cloning is the only way a customer theme comes into existence, so
           // this is where the creator snapshot is captured (#712).
           await tx.query(
-            `INSERT INTO themes (id, gym_id, name, status, logo_contains_gym_name, tokens, created_at, created_by,
+            `INSERT INTO themes (id, gym_id, name, slug, status, logo_contains_gym_name, tokens, created_at, created_by,
                                  logo_object_key, logo_mime, logo_updated_at)
-             VALUES (?, ?, ?, 'draft', ?, ?, UTC_TIMESTAMP(), ?, ?, ?, ${logo ? 'UTC_TIMESTAMP()' : 'NULL'})`,
+             VALUES (?, ?, ?, ?, 'draft', ?, ?, UTC_TIMESTAMP(), ?, ?, ?, ${logo ? 'UTC_TIMESTAMP()' : 'NULL'})`,
             [
-              id, gymId, baseName, src.logo_contains_gym_name, tokens, resolveRequestActor(tenantCtx),
+              // #3917: a clone is a new Theme, slugged once from its own name.
+              id, gymId, baseName, await allocateThemeSlug(gymId, baseName, tx), src.logo_contains_gym_name, tokens, resolveRequestActor(tenantCtx),
               logo?.objectKey ?? null, logo?.mime ?? null,
             ],
           );
