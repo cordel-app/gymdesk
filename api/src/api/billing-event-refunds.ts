@@ -6,7 +6,7 @@ import { issueRefundRectificationSafely } from './billing-invoices';
 import { getPaymentProvider } from '../payments';
 import { canCancelPending } from '../domain/productSet';
 import {
-  BillingEventStatus, canCancelBillingEvent, deriveBillingEventStatus,
+  BillingEventStatus, canCancelBillingEvent,
 } from '../domain/billingEventStatus';
 import {
   LineState, RefundBalance, RefundMethod, RefundRequestInput, RefundState,
