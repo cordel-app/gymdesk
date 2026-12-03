@@ -6,6 +6,7 @@ import { isFeatureEnabled } from '../infra/featureFlags';
 import { recordNotifications } from '../infra/notifications';
 import {
   SkipNotification,
+  SlotRunReport,
   planSkipNotifications,
   skipNotificationKey,
 } from '../domain/personalTrainingSlots';
@@ -16,6 +17,10 @@ import {
   loadSelections,
 } from './member-personal-training-slots';
 import { settlePrebookings } from './prebookings';
+import { JobReport, finishJobRun, startJobRun } from '../infra/job-run-log';
+import { jobRunOptionsFromHeaders, type JobRunOptions } from '../domain/jobDiagnostics';
+import { buildJobMetrics } from '../domain/jobRuns';
+import { plannedSlotRun, recurringBookingReportRows } from '../domain/recurringBookingReport';
 
 /**
  * #647 stage 4: the rolling 2-month Personal Training booking window.
@@ -261,27 +266,70 @@ export async function runMemberRecurringBookings(
   memberId: number,
   detail = false,
 ): Promise<MemberRunReport> {
-  const base = { gym_id: gymId, member_id: memberId, created: 0, skipped: 0, failed: 0, notified: 0 };
+  const pass = await memberPass(gymId, memberId, false);
+  return {
+    gym_id: gymId,
+    member_id: memberId,
+    created: pass.created,
+    skipped: pass.skipped,
+    failed: pass.failed,
+    notified: pass.notified,
+    ...(detail ? { slots: describeSlotRun(pass.slots) } : {}),
+  };
+}
+
+/** What one Member's pass did (or, in Sandbox, would do). */
+interface MemberPass {
+  created: number;
+  skipped: number;
+  failed: number;
+  notified: number;
+  slots: SlotRunReport[];
+  /** The skip alerts written (or, in Sandbox, that would be written). */
+  alerts: SkipNotification[];
+}
+
+/**
+ * One Member's pass. The ordinary run and a Debug run book through `bookSelectedSlots()` and
+ * write the skip alerts; a Sandbox pass (#3808 stage 5) reads the same selections, projection,
+ * plan and sent-alert ledger and writes nothing: no booking, no alert, no ledger row.
+ */
+async function memberPass(gymId: string, memberId: number, sandbox: boolean): Promise<MemberPass> {
+  const empty: MemberPass = { created: 0, skipped: 0, failed: 0, notified: 0, slots: [], alerts: [] };
 
   const selections = await loadSelections(gymId, memberId);
   // A Member whose last selection was removed between the target query and here.
-  if (selections.length === 0) return base;
+  if (selections.length === 0) return empty;
 
   const projection = await loadProjection(gymId, memberId, selections);
-  const run = await bookSelectedSlots(gymId, memberId, selections, projection.days, SYSTEM_ACTOR);
-
   const alreadySent = await loadSentNotificationKeys(gymId, memberId);
+
+  if (sandbox) {
+    const slots = plannedSlotRun(projection.days, selections);
+    const alerts = planSkipNotifications(slots, alreadySent);
+    const results = slots.flatMap((sl) => sl.results);
+    return {
+      created: results.filter((r) => r.outcome === 'booked').length,
+      skipped: results.filter((r) => r.outcome === 'skipped').length,
+      failed: 0,
+      notified: alerts.length,
+      slots,
+      alerts,
+    };
+  }
+
+  const run = await bookSelectedSlots(gymId, memberId, selections, projection.days, SYSTEM_ACTOR);
   const notifications = planSkipNotifications(run.slots, alreadySent);
   const notified = await writeSkipNotifications(gymId, memberId, notifications);
   if (notified > 0) await recordSkipNotices(gymId, memberId, notifications);
 
   return {
-    ...base,
     created: run.created,
     skipped: run.skipped,
     failed: run.failed,
     notified,
-    ...(detail ? { slots: describeSlotRun(run.slots) } : {}),
+    slots: run.slots,
+    alerts: notified > 0 ? notifications : [],
   };
 }
 
@@ -312,6 +360,8 @@ export async function runMemberRecurringBookings(
  */
 recurringBookingsRouter.post('/run', async (req: Request, res: Response) => {
   if (!checkInternalSecret(req, res)) return;
+  const options = jobRunOptionsFromHeaders(req.headers as Record<string, unknown>);
+  if (options.mode) return diagnosticRun(req, res, options);
 
   const body = (req.body ?? {}) as {
     gym_id?: unknown; member_id?: unknown; limit?: unknown; detail?: unknown;
@@ -435,3 +485,103 @@ recurringBookingsRouter.post('/run', async (req: Request, res: Response) => {
     res.status(500).json({ error: 'Recurring booking run failed' });
   }
 });
+
+/**
+ * #3808 stage 5: the Debug / Sandbox run, started only from Cordel → Jobs (the in-process
+ * trigger sends the mode; the admin relay forwards neither header, so the scheduled run never
+ * takes this path).
+ *
+ * It walks every Member with stored weekly slots — limited to the gym scope when one is given
+ * (`loadRunTargets()`, the scheduled run's own query) — and writes one report row per evaluated
+ * date of each slot (`recurringBookingReportRows()`): Processed for a booking created (Amount 1),
+ * Skipped with the projection's or the booking path's reason, Failed with the error. A Member
+ * whose pass throws gets one Failed row and the run carries on, as the scheduled run does.
+ *
+ * Debug is the real run: it settles the scope's Pre-booked sessions first, books through
+ * `bookSelectedSlots()` and writes the skip alerts. Sandbox runs the same selection, projection
+ * and plan and has no write path. Neither claims the nightly run-log slot (like a scoped re-run,
+ * the run is idempotent by construction); the run is recorded in `job_run_log`, which is where a
+ * diagnostic run and its report live.
+ */
+async function diagnosticRun(req: Request, res: Response, options: JobRunOptions): Promise<void> {
+  const sandbox = options.mode === 'sandbox';
+  const jobRunId = await startJobRun('recurring_bookings', options);
+  const report = new JobReport(jobRunId);
+  try {
+    if (!(await isFeatureEnabled(FEATURE_KEY))) {
+      const result = { skipped_reason: 'feature_disabled', mode: options.mode };
+      await finishJobRun(jobRunId, 'skipped', { httpStatus: 200, details: { ...result, metrics: buildJobMetrics(0, 0) } });
+      res.json(result);
+      return;
+    }
+
+    const prebookings = sandbox ? null : await settlePrebookings(options.gymId ? { gymId: options.gymId } : {});
+    const targets = await loadRunTargets(options.gymId, null, null);
+    const names = await loadTargetNames(targets);
+
+    let created = 0;
+    let skipped = 0;
+    let failed = 0;
+    let notified = 0;
+    for (const target of targets) {
+      const who = {
+        gym_id: target.gym_id,
+        gym_name: names.gyms.get(target.gym_id) ?? null,
+        member_id: target.member_id,
+        member_name: names.members.get(target.member_id) ?? null,
+        provider_status: null,
+        provider_message: null,
+      };
+      try {
+        const pass = await memberPass(target.gym_id, target.member_id, sandbox);
+        created += pass.created;
+        skipped += pass.skipped;
+        failed += pass.failed;
+        notified += pass.notified;
+        for (const row of recurringBookingReportRows(pass.slots, pass.alerts, sandbox)) {
+          await report.add({ ...who, ...row });
+        }
+      } catch (err) {
+        failed += 1;
+        const message = err instanceof Error ? err.message : String(err);
+        req.log.error({ err, ...target }, 'recurring-bookings/run: diagnostic member pass failed');
+        await report.add({
+          ...who, entity_name: null, entity_id: null, related_entity_name: null, related_entity_id: null,
+          process_status: 'failed', amount: null, internal_message: `Member pass failed: ${message}`,
+        });
+      }
+    }
+    await report.flush();
+
+    const result = { processed: targets.length, created, skipped, failed, notified, prebookings, mode: options.mode };
+    const metrics = buildJobMetrics(created, skipped + failed);
+    await finishJobRun(jobRunId, 'completed', { httpStatus: 200, details: { ...result, metrics } });
+    req.log.info({ ...result, gym: options.gymId }, 'recurring bookings diagnostic run');
+    res.json(result);
+  } catch (err) {
+    await report.flush();
+    await finishJobRun(jobRunId, 'failed', { httpStatus: 500, error: err });
+    req.log.error({ err: (err as Error).message }, 'recurring bookings diagnostic run failed');
+    res.status(500).json({ error: 'Recurring booking run failed' });
+  }
+}
+
+/** The gym and member names the report names its rows with, read once for the whole run. */
+async function loadTargetNames(targets: RunTarget[]): Promise<{ gyms: Map<string, string>; members: Map<number, string> }> {
+  const gyms = new Map<string, string>();
+  const members = new Map<number, string>();
+  if (targets.length === 0) return { gyms, members };
+  const gymIds = [...new Set(targets.map((t) => t.gym_id))];
+  const { rows: g } = await db.query<{ id: string; name: string }>(
+    `SELECT id, name FROM gyms WHERE id IN (${gymIds.map(() => '?').join(', ')})`,
+    gymIds,
+  );
+  for (const r of g) gyms.set(String(r.id), r.name);
+  const memberIds = [...new Set(targets.map((t) => t.member_id))];
+  const { rows: m } = await db.query<{ id: number; name: string }>(
+    `SELECT id, name FROM members WHERE id IN (${memberIds.map(() => '?').join(', ')})`,
+    memberIds,
+  );
+  for (const r of m) members.set(Number(r.id), r.name);
+  return { gyms, members };
+}
