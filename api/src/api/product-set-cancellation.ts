@@ -2,7 +2,7 @@ import { assignmentOfLegacyIdSql, productSetLegacyAssignmentIdSql } from '../dom
 import type { logger } from '../lib/logger';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
 import { db, type Tx } from '../infra/db';
-import { PENDING_EXPIRY_HOURS, pendingCancellation, pendingClockSql, type PendingAttempt } from '../domain/productSet';
+import { pendingCancellation, type PendingAttempt } from '../domain/productSet';
 import { getPaymentProvider } from '../payments';
 import { normaliseProviderStatus } from '../domain/providerPaymentStatus';
 import { settleFromProviderLookup } from './payment-settlement';
@@ -58,7 +58,9 @@ export type CancelPendingOutcome =
   | { kind: 'not_found' }
   | { kind: 'not_allowed'; status: string }
   | { kind: 'payment_settled' }
-  | { kind: 'payment_unresolved' };
+  | { kind: 'payment_unresolved' }
+  /** #3865: an expiry whose initial event's deadline moved (a new attempt) since it was selected. */
+  | { kind: 'not_due' };
 
 /**
  * Asks the provider about the set's submitted, unresolved attempts and settles
@@ -141,8 +143,15 @@ export async function cancelPendingProductSet(
   // The events are locked before their attempts are read, so a webhook settling
   // one either committed first (its attempt reads `completed`) or waits for us
   // and then finds the event cancelled.
-  const { rows: events } = await tx.query<{ id: number }>(
-    'SELECT id FROM billing_events WHERE gym_id = ? AND product_set_id = ? FOR UPDATE', [gymId, productSetId]);
+  const { rows: events } = await tx.query<{ id: number; open_deadline: number; due: number }>(
+    `SELECT id, (cancelled_at IS NULL AND expires_at IS NOT NULL) AS open_deadline,
+            (cancelled_at IS NULL AND expires_at IS NOT NULL AND expires_at <= UTC_TIMESTAMP()) AS due
+       FROM billing_events WHERE gym_id = ? AND product_set_id = ? FOR UPDATE`, [gymId, productSetId]);
+  // #3865: the 24-hour expiry is the open initial event's deadline, re-checked under the lock: a new
+  // attempt made since the cleanup selected it moved the deadline, and the checkout stays pending.
+  if (expire && events.some((e) => Number(e.open_deadline)) && !events.some((e) => Number(e.due))) {
+    return { kind: 'not_due' };
+  }
   const eventIds = events.map((e) => Number(e.id));
   const marks = eventIds.map(() => '?').join(',');
   const attempts: PendingAttempt[] = [];
@@ -337,65 +346,7 @@ export function cancelPendingResponse(out: CancelPendingOutcome): { status: numb
       return { status: 409, body: { error: 'payment_settled', message: 'This Product Set has been paid; refund its Billing Event instead.' } };
     case 'payment_unresolved':
       return { status: 409, body: { error: 'payment_unresolved', message: 'A payment for this Product Set is still being processed.' } };
+    case 'not_due':
+      return { status: 409, body: { error: 'not_due' } };
   }
-}
-
-/**
- * #3307 stage 3 — a Pending Payment checkout that was not paid within
- * `PENDING_EXPIRY_HOURS` (24) of being saved for payment expires, as a whole:
- * the set's initial Billing Event is persisted `expired_24h` (`expired_at` beside
- * `cancelled_at`, #3864), its open attempts close as `expired_24h`, every one-time Product
- * of the checkout still `pending_payment` (linked or joined from the cart)
- * becomes `cancelled` (#3307 stage 7), and the set and its assignment are closed as a
- * cancellation is (`cancelPendingProductSet()`, the one terminal writer). Nothing
- * is deleted; a payment that settles later is recorded on its attempt and
- * activates nothing (#2533 stage 2).
- *
- * The provider is asked first about every submitted attempt
- * (`reconcileSetPayments()`, outside any transaction): a payment it reports
- * captured activates the set instead, and an attempt it still holds in flight
- * or whose outcome is unknown leaves the set pending for the next run. Each set
- * is re-checked under its locks, so a repeated or concurrent run changes nothing
- * twice. Returns how many checkouts expired.
- */
-export async function expirePendingPayments(
-  log?: Log,
-  opts: { gymId?: string | null; onOutcome?: (set: ExpiredPendingSetRow, outcome: CancelPendingOutcome) => void | Promise<void> } = {},
-): Promise<number> {
-  const rows = await selectExpiredPendingSets(opts.gymId ?? null);
-  const lg = log ?? (await import('../lib/logger')).logger;
-  let n = 0;
-  for (const r of rows) {
-    const gymId = r.gym_id;
-    const id = Number(r.id);
-    await reconcileSetPayments(gymId, id, lg);
-    const out = await db.transaction((tx) => cancelPendingProductSet(tx, gymId, id,
-      { actor: SYSTEM_ACTOR, actorUserId: null, source: 'system' }, { expire: true }));
-    if (out.kind === 'cancelled') n += 1;
-    if (opts.onOutcome) await opts.onOutcome(r, out);
-  }
-  return n;
-}
-
-/** #3808 stage 7: one Pending Payment checkout past its 24 hours. */
-export interface ExpiredPendingSetRow { id: number; gym_id: string; owner_member_id: number | null; initial_amount: string | number | null }
-
-/**
- * The Pending Payment checkouts past `PENDING_EXPIRY_HOURS` — the expiry step's selection, also
- * read by the Sandbox (#3808 stage 7), optionally limited to one gym. `initial_amount` is the
- * checkout's open initial Billing Event, for the report.
- */
-export async function selectExpiredPendingSets(gymId: string | null = null): Promise<ExpiredPendingSetRow[]> {
-  const { rows } = await db.query<ExpiredPendingSetRow>(
-    `SELECT ps.id, ps.gym_id, ps.owner_member_id,
-            (SELECT be.amount FROM billing_events be
-              WHERE be.product_set_id = ps.id AND be.gym_id = ps.gym_id AND be.event_type = 'payment_recorded'
-                AND be.cancelled_at IS NULL
-              ORDER BY be.id DESC LIMIT 1) AS initial_amount
-       FROM product_sets ps
-      WHERE ps.status = 'pending_payment'
-        AND ${pendingClockSql('ps')} < UTC_TIMESTAMP() - INTERVAL ${PENDING_EXPIRY_HOURS} HOUR${gymId ? ' AND ps.gym_id = ?' : ''}
-      ORDER BY ps.id`,
-    gymId ? [gymId] : []);
-  return rows;
 }

@@ -1,3 +1,4 @@
+import { startCheckoutDeadline } from './checkout-deadline';
 import { planSnapshotInheritedSql } from './plan-snapshot-lines';
 import { recordPaymentAttempt } from './payment-attempt';
 import { AttemptMethod } from '../domain/paymentAttemptMethod';
@@ -434,6 +435,8 @@ export async function ensureInitialEvent(tx: Tx, input: {
       input.charge.billingDate ?? input.startsAt, input.actor],
   );
   await writeLines(tx, input.gymId, insertId, await withLinePeriods(tx, input.productSetId, input.charge));
+  // #3865: the checkout's 24 hours start with its event (each attempt restarts them).
+  await startCheckoutDeadline(tx, input.gymId, Number(insertId));
   await recordBillingEventCreatedAudit(tx, input.gymId, Number(insertId));
   // #3251 stage 2: the checkout's initial event is its cart's.
   await stampEventPurchase(tx, input.gymId, Number(insertId), await purchaseOfSet(tx, input.gymId, input.productSetId));
