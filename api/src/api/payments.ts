@@ -46,6 +46,7 @@ import { payNowFlags, payNowManual, payNowMembersApp, payNowState } from './bill
 import { payNowFlowFor, payNowMethodAvailability } from '../domain/billingEventPayNow';
 import { purchaseCartExpiredSql } from '../domain/cartExpiry';
 import { getRequestLocale } from '../infra/locale';
+import { shownBillingEventStatus } from '../domain/billingEventPersistedStatus';
 import { ledgerEventStatus, paymentCoverage, refundCoverage, type PaymentCoverage } from '../domain/memberPaymentView';
 import { parseManualPaymentMethod } from '../domain/paymentAttemptMethod';
 import { PENDING_PAYMENT_STATUS, commitAssignment } from './assignment-commit';
@@ -453,6 +454,7 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
       latest_tx_status: string | null;
       collected_amount: string | null;
       event_billing_date: Date | string | null; is_scheduled: number | boolean; overdue: number | boolean;
+      persisted_status: string | null;
       from_product_set: number | boolean;
       latest_provider_status: string | null;
       cancelled_at: Date | null;
@@ -482,6 +484,7 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
               be.created_at, be.amount, be.event_type, NULL AS currency,
               be.created_by AS be_created_by, be.modified_at, be.modified_by,
               be.billing_date AS event_billing_date, be.is_scheduled, (be.overdue_at IS NOT NULL) AS overdue,
+              be.status AS persisted_status,
               (be.product_set_id IS NOT NULL) AS from_product_set,
               be.cancelled_at, be.expired_at, be.attempt_count,
               (SELECT pr.payment_method_name FROM payment_requests pr
@@ -608,7 +611,9 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
         normalized_payment_status: normalizePaymentStatus(r.latest_provider_status),
         amount: r.amount,
         event_type: r.event_type,
-        status: displayBillingEventStatus(status, refund?.refund_state, r.expired_at != null),
+        // #3816 stage 3: the status shown is the persisted one (`billing_events.status`);
+        // the payment actions below still read the derived `status` until stage 4.
+        status: shownBillingEventStatus(r.persisted_status, refund?.refund_state, r.expired_at != null),
         currency: r.currency,
         payment_method_name: r.payment_method_name ?? null,
         attempt_count: Number(r.attempt_count ?? 0),
@@ -858,7 +863,7 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
               be.receipt_number, be.receipt_issued_at,
               be.modified_at, be.modified_by,
               be.cancelled_at, be.cancelled_by, be.expired_at, be.attempt_count,
-              be.is_scheduled, (be.overdue_at IS NOT NULL) AS overdue,
+              be.is_scheduled, be.status AS persisted_status,
               (SELECT pr.payment_method_name FROM payment_requests pr
                 WHERE pr.billing_event_id = be.id AND pr.payment_method_name IS NOT NULL
                 ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS payment_method_name,
@@ -942,12 +947,8 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
       purchase_id: ev.purchase_id != null ? Number(ev.purchase_id) : null,
       amount: ev.amount,
       currency: 'EUR',
-      // #3566: an event the billing run marked Overdue reads so while it is unresolved.
-      status: displayBillingEventStatus(
-        Number(ev.overdue) === 1
-          ? ledgerEventStatus(ev.event_type, ev.latest_tx_status, ev.cancelled_at != null, Number(ev.is_scheduled) === 1, true)
-          : ledgerStatus,
-        refund?.refund_state, ev.expired_at != null),
+      // #3816 stage 3: the persisted status (`billing_events.status`), as on the list.
+      status: shownBillingEventStatus(ev.persisted_status, refund?.refund_state, ev.expired_at != null),
       payment_status: ev.latest_provider_status ?? null,
       normalized_payment_status: normalizePaymentStatus(ev.latest_provider_status),
       payment_method_name: ev.payment_method_name ?? null,

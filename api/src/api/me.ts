@@ -117,8 +117,8 @@ import {
   toMemberPastPlan,
 } from '../domain/memberPlanHistory';
 import { attachPastPlanDetails } from './me-past-plan-details';
-import { ledgerEventStatus, paymentCoverage, refundCoverage, scheduledExecutionDate } from '../domain/memberPaymentView';
-import { displayBillingEventStatus } from '../domain/billingEventStatus';
+import { paymentCoverage, refundCoverage, scheduledExecutionDate } from '../domain/memberPaymentView';
+import { shownBillingEventStatus } from '../domain/billingEventPersistedStatus';
 import { loadRefundSummaries } from './billing-event-refunds';
 import { resolveMembershipFee } from '../domain/billingSimulation';
 import { toPersonalFeeBenefit } from '../domain/personalFeeBenefit';
@@ -3242,24 +3242,18 @@ async function loadMemberLedgerItems(
   extraParams: Array<string | number>,
   tail: string,
 ): Promise<any[]> {
-  // #1123 §4 — each past event reports its `status` ("Status: Paid"), derived
-  // by the one implementation the staff ledger reads it through
-  // (`deriveBillingEventStatus`, #640/#787: the latest transaction's status,
-  // falling back to what the event type itself says). A second rule here
-  // would let the member's Payments card call an event paid that the
-  // Payments dashboard calls failed.
+  // #1123 §4 — each past event reports its `status` ("Status: Paid"). Since
+  // #3816 stage 3 it is the event's persisted `billing_events.status`, the
+  // value the staff ledger shows too, so the two apps cannot disagree.
   const where = ['be.gym_id = ?', 'be.member_id = ?', "be.event_type <> 'card_verification'", ...extraWhere];
   const { rows } = await db.query<any>(
     `SELECT be.id, be.event_type, be.name, be.previous_status, be.new_status,
             be.amount, be.notes, be.created_at, be.receipt_number, be.receipt_issued_at, be.cancelled_at, be.expired_at,
-            be.billing_date, be.is_scheduled, (be.overdue_at IS NOT NULL) AS overdue,
+            be.billing_date, be.status AS persisted_status,
             ct.code AS charge_type_code,
             (SELECT pr.amount FROM payment_requests pr
               WHERE pr.billing_event_id = be.id AND pr.transaction_type = 'payment' AND pr.status = 'completed'
               ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS collected_amount,
-            (SELECT pr.status FROM payment_requests pr
-              WHERE pr.billing_event_id = be.id
-              ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx_status,
             (SELECT pr.payment_method_name FROM payment_requests pr WHERE pr.billing_event_id = be.id AND pr.payment_method_name IS NOT NULL ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS payment_method_name
      FROM billing_events be
      LEFT JOIN charge_types ct ON ct.id = be.charge_type_id
@@ -3275,16 +3269,14 @@ async function loadMemberLedgerItems(
   // #3297 — full or partial refund, from the one refund summary (#2480).
   const refundsByEvent = await loadRefundSummaries(gymId, rows.map((r: any) => Number(r.id)));
   return rows.map(({
-    latest_tx_status, receipt_issued_at: _receiptIssuedAt, billing_date, is_scheduled, overdue, collected_amount, expired_at, ...row
+    receipt_issued_at: _receiptIssuedAt, billing_date, persisted_status, collected_amount, expired_at, ...row
   }: any) => ({
     ...row,
-    // #3297 — a persisted, not-yet-executed obligation reads `scheduled`, as on
-    // the staff list (`ledgerEventStatus()`), and every event carries the day it
-    // is (or was) executed on, which is what the Payments view groups by.
+    // #3816 stage 3: the persisted status (`billing_events.status`), as on the
+    // staff list, and every event carries the day it is (or was) executed on,
+    // which is what the Payments view groups by.
     // #3307 stage 3: a checkout's event the 24-hour expiry closed reads `expired_24h`.
-    status: displayBillingEventStatus(
-      ledgerEventStatus(row.event_type, latest_tx_status, row.cancelled_at != null, Number(is_scheduled) === 1, Number(overdue) === 1),
-      null, expired_at != null),
+    status: shownBillingEventStatus(persisted_status, null, expired_at != null),
     scheduled_date: scheduledExecutionDate(billing_date, row.created_at),
     payment_type: paymentCoverage(collected_amount, row.amount),
     refund_type: refundCoverage(refundsByEvent.get(Number(row.id))?.refund_state),
