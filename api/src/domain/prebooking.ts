@@ -1,3 +1,4 @@
+import { DateTime } from 'luxon';
 import type { ProfessionalServiceGrantKind, ProfessionalServiceGrantRow } from './memberProfessionalServices';
 
 /**
@@ -84,4 +85,30 @@ export function bookingEntitlementState(row: { status: string; prebooked_at: unk
 export function bookingEntitlementStateSql(alias: string): string {
   return `CASE WHEN ${alias}.status <> 'booked' THEN NULL
               WHEN ${alias}.prebooked_at IS NULL THEN 'booked' ELSE 'pre_booked' END`;
+}
+
+/**
+ * #3895 stage 2: the rolling **booking horizon** of a recurring slot. A staff
+ * recurring-slot booking (the manual Book and the nightly run) reserves a unit only
+ * for an occurrence inside it; a later occurrence is kept Pre-booked, even while the
+ * member has balance left, whenever the member holds a renewing source of the
+ * service, and `confirmPrebookings()` books it once its date enters the horizon. The
+ * horizon is the gym-local day the run happens on and the six days after it.
+ */
+export const RECURRING_BOOKING_HORIZON_DAYS = 7;
+
+/** The first gym-local date (`yyyy-MM-dd`) past the booking horizon. */
+export function bookingHorizonEndDate(timezone: string, now: Date = new Date()): string {
+  return DateTime.fromJSDate(now).setZone(timezone).startOf('day')
+    .plus({ days: RECURRING_BOOKING_HORIZON_DAYS }).toFormat('yyyy-MM-dd');
+}
+
+/** Whether a gym-local date (`yyyy-MM-dd`) falls inside the horizon ending before `horizonEnd`. */
+export function isWithinBookingHorizon(localDate: string, horizonEnd: string): boolean {
+  return localDate < horizonEnd;
+}
+
+/** The gym-local date (`yyyy-MM-dd`) of a UTC instant. */
+export function gymLocalDate(instant: Date, timezone: string): string {
+  return DateTime.fromJSDate(instant).setZone(timezone).toFormat('yyyy-MM-dd');
 }

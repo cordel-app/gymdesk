@@ -140,6 +140,13 @@ export async function bookMemberOnSession(
    * (`prebooked_at`, no reservation) instead of being refused.
    */
   prebookWhenNoBalance = false,
+  /**
+   * #3895 stage 2: the occurrence lies past the recurring-slot booking horizon
+   * (`domain/prebooking.ts`). With `prebookWhenNoBalance`, it is kept Pre-booked even
+   * while a unit is available, whenever the member holds a renewing source of the
+   * service; otherwise it is booked as before.
+   */
+  prebookAhead = false,
 ) {
   const run = async (tx: Tx) => {
     const { rows: session } = await tx.query(
@@ -222,6 +229,12 @@ export async function bookMemberOnSession(
       // #2605: a booking reserves one Professional Service unit. Staff overrides
       // and accepted negative balances book without one.
       if (reserveService && !negativeBalanceOk) {
+        if (prebookWhenNoBalance && prebookAhead && !overrideAccess && !force) {
+          const { markPrebookedIfExpected } = await import('./prebookings');
+          if (await markPrebookedIfExpected(tx, gymId, memberId, insertId, Number(session[0].id), Number(session[0].activity_type_id), chosenServiceId)) {
+            return { id: insertId, status: 'booked', waitlist_position: null, over_capacity: false, prebooked: true };
+          }
+        }
         const sr = await serviceReservation();
         const outcome = await sr.reserveForBooking(
           tx, gymId, memberId, insertId, Number(session[0].id), Number(session[0].activity_type_id),
