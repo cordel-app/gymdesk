@@ -2,32 +2,34 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  PERSISTED_BILLING_EVENT_STATUSES, persistedBillingEventStatus, persistedBillingEventStatusSql,
+  PERSISTED_BILLING_EVENT_STATUSES, onScheduleSql, persistedBillingEventStatus, persistedBillingEventStatusSql,
   type PersistedStatusInput,
 } from '../domain/billingEventPersistedStatus';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const migration = require('../infra/migrations/524_billing_events_status.js');
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const migration531 = require('../infra/migrations/531_drop_billing_events_is_scheduled.js');
 
 const base: PersistedStatusInput = {
-  eventType: 'recurring_payment', cancelled: false, isScheduled: false, overdue: false,
+  eventType: 'recurring_payment', cancelled: false, onSchedule: false, overdue: false,
   latestAttemptStatus: null, latestAttemptMethod: null, productSetStatus: 'active',
 };
 const st = (o: Partial<PersistedStatusInput>) => persistedBillingEventStatus({ ...base, ...o });
 
 describe('persisted Billing Event status rule (#3816 stage 1)', () => {
   it('a scheduled obligation with no attempt is scheduled, overdue when marked', () => {
-    expect(st({ isScheduled: true })).toBe('scheduled');
-    expect(st({ isScheduled: true, overdue: true })).toBe('overdue');
+    expect(st({ onSchedule: true })).toBe('scheduled');
+    expect(st({ onSchedule: true, overdue: true })).toBe('overdue');
   });
 
   it('an expired or failed attempt on a still-scheduled obligation leaves it scheduled', () => {
-    expect(st({ isScheduled: true, latestAttemptStatus: 'expired', latestAttemptMethod: 'provider' })).toBe('scheduled');
-    expect(st({ isScheduled: true, latestAttemptStatus: 'failed', latestAttemptMethod: 'provider' })).toBe('scheduled');
+    expect(st({ onSchedule: true, latestAttemptStatus: 'expired', latestAttemptMethod: 'provider' })).toBe('scheduled');
+    expect(st({ onSchedule: true, latestAttemptStatus: 'failed', latestAttemptMethod: 'provider' })).toBe('scheduled');
   });
 
   it('an attempt in progress is pending, even on a scheduled obligation', () => {
-    expect(st({ isScheduled: true, latestAttemptStatus: 'pending', latestAttemptMethod: 'provider' })).toBe('pending');
+    expect(st({ onSchedule: true, latestAttemptStatus: 'pending', latestAttemptMethod: 'provider' })).toBe('pending');
     expect(st({ eventType: 'failed_billing', latestAttemptStatus: 'pending', overdue: true })).toBe('pending');
   });
 
@@ -47,7 +49,7 @@ describe('persisted Billing Event status rule (#3816 stage 1)', () => {
 
   it('cancellation wins over every payment result', () => {
     expect(st({ cancelled: true, latestAttemptStatus: 'completed', latestAttemptMethod: 'provider' })).toBe('cancelled');
-    expect(st({ cancelled: true, isScheduled: true })).toBe('cancelled');
+    expect(st({ cancelled: true, onSchedule: true })).toBe('cancelled');
   });
 
   it('an initial event with no attempt awaits payment while its set is pending payment', () => {
@@ -69,9 +71,16 @@ describe('persisted Billing Event status rule (#3816 stage 1)', () => {
     for (const s of PERSISTED_BILLING_EVENT_STATUSES) expect(migrationText).toContain(`'${s}'`);
   });
 
-  it("migration 524's backfill expression is the module's rule", () => {
+  it("migration 524's backfill expression is the module's rule, with the flag stage 6 replaced", () => {
     const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
-    expect(norm(migration.STATUS_SQL)).toBe(norm(persistedBillingEventStatusSql('be')));
+    // #3816 stage 6: the rule reads the on-schedule expression where 524 read `is_scheduled = 1`.
+    const ruleWithFlag = norm(persistedBillingEventStatusSql('be')).replace(norm(onScheduleSql('be')), 'be.is_scheduled = 1');
+    expect(norm(migration.STATUS_SQL)).toBe(ruleWithFlag);
+  });
+
+  it("migration 531's on-schedule expression is the module's", () => {
+    const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
+    expect(norm(migration531.ON_SCHEDULE_SQL)).toBe(norm(onScheduleSql('be')));
   });
 });
 
@@ -108,7 +117,7 @@ function sources(dir: string): string[] {
 }
 
 const STATEMENT = /(INSERT INTO (?:payment_requests|billing_events)\s*\(|UPDATE (?:payment_requests|billing_events)\b[^`'"]*?\bSET\b)([\s\S]{0,600}?)(?:`|'\s*,|'\))/g;
-const RELEVANT_SET = /\b(status|billing_event_id|is_scheduled|event_type|cancelled_at|overdue_at|product_set_id)\s*=/;
+const RELEVANT_SET = /\b(status|billing_event_id|source|event_type|cancelled_at|overdue_at|product_set_id)\s*=/;
 
 describe('persisted Billing Event status gate (#3816 stage 1)', () => {
   it('every write of what the rule reads is followed by a re-derivation', () => {

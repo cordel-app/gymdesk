@@ -94,6 +94,7 @@ import { loadPlanAccessEntries } from './plan-center-access';
 import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
 import { recordBillingEventCreatedAudit } from './billing-event-audit';
 import { toMembershipFeeDurationUnit } from '../domain/membershipFeeBenefitWindow';
+import { onScheduleSql } from '../domain/billingEventPersistedStatus';
 
 // #1108 stage 1 — an assignment is created `draft` and becomes `active` through
 // one explicit commit. #511 stage 1 had added two pre-activation statuses,
@@ -568,7 +569,7 @@ async function computeBillingEventsView(gymId: string, um: {
        FROM billing_events be
       WHERE be.gym_id = ?
         AND ${eventsOfAssignmentSql()}
-        AND be.is_scheduled = 0
+        AND NOT ${onScheduleSql('be')}
       ORDER BY be.created_at ASC, be.id ASC`,
     [gymId, ...eventsOfAssignmentParams(gymId, um.id)],
   );

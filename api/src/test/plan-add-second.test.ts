@@ -49,7 +49,7 @@ const feeLines = async (setId: number) => {
   const { rows } = await db.query<any>(
     `SELECT be.billing_date, bl.regular_unit_price AS price, bl.amount, bl.prorated_days
        FROM billing_events be JOIN billing_event_lines bl ON bl.billing_event_id = be.id
-      WHERE be.product_set_id = ? AND be.is_scheduled = 1 AND bl.kind = 'membership_fee'
+      WHERE be.product_set_id = ? AND be.event_type = 'charge_created' AND bl.kind = 'membership_fee'
       ORDER BY be.billing_date, bl.regular_unit_price DESC`, [setId]);
   return rows.map((r: any) => ({ date: (r.billing_date instanceof Date ? r.billing_date.toISOString() : String(r.billing_date)).slice(0, 10), price: Number(r.price), amount: Number(r.amount), prorated: r.prorated_days }));
 };

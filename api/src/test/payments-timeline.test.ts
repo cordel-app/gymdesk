@@ -51,15 +51,16 @@ async function createPlan(gid: string, price: number): Promise<number> {
 }
 
 async function insertEvent(opts: {
-  type: string; amount: number; billingDate: string | null; productSetId: number | null; isScheduled?: boolean;
+  type: string; amount: number; billingDate: string | null; productSetId: number | null; onSchedule?: boolean;
   scheduleId?: number | null;
 }): Promise<number> {
   const { insertId } = await db.query(
     `INSERT INTO billing_events
-       (gym_id, member_id, product_set_id, event_type, charge_type_id, source, actor_user_id, amount, billing_date, is_scheduled,
+       (gym_id, member_id, product_set_id, event_type, charge_type_id, source, actor_user_id, amount, billing_date,
         schedule_id, period_start)
-     VALUES (?, ?, ?, ?, ?, 'system', NULL, ?, ?, ?, ?, ?)`,
-    [gymId, memberId, opts.productSetId, opts.type, chargeTypeId, opts.amount, opts.billingDate, opts.isScheduled ? 1 : 0,
+     VALUES (?, ?, ?, ?, ?, 'system', NULL, ?, ?, ?, ?)`,
+    // #3816 stage 6: an obligation on its schedule is a `charge_created` row the run has not attempted.
+    [gymId, memberId, opts.productSetId, opts.onSchedule ? 'charge_created' : opts.type, chargeTypeId, opts.amount, opts.billingDate,
       opts.scheduleId ?? null, opts.scheduleId != null ? opts.billingDate : null],
   );
   return insertId;
@@ -149,10 +150,10 @@ describe('GET /payments/members/:memberId/timeline', () => {
   it('forecasts what is not persisted yet, and a persisted obligation replaces the forecast on its date', async () => {
     const { rows: persisted } = await db.query<any>(
       `SELECT id, billing_date, amount FROM billing_events
-        WHERE gym_id = ? AND member_id = ? AND is_scheduled = 1 ORDER BY billing_date`, [gymId, memberId]);
+        WHERE gym_id = ? AND member_id = ? AND event_type = 'charge_created' ORDER BY billing_date`, [gymId, memberId]);
     expect(persisted.length).toBeGreaterThan(0);
     // Without the persisted obligations, the engine's forecast stands on their dates.
-    await db.query('UPDATE billing_events SET is_scheduled = 0, cancelled_at = UTC_TIMESTAMP() WHERE gym_id = ? AND member_id = ? AND is_scheduled = 1', [gymId, memberId]);
+    await db.query("UPDATE billing_events SET cancelled_at = UTC_TIMESTAMP() WHERE gym_id = ? AND member_id = ? AND event_type = 'charge_created'", [gymId, memberId]);
     const forecastOnly = (await asAdmin(`/payments/members/${memberId}/timeline`)).body.points
       .filter((p: any) => p.kind === 'forecast');
     expect(forecastOnly.length).toBeGreaterThanOrEqual(2);
@@ -162,13 +163,13 @@ describe('GET /payments/members/:memberId/timeline', () => {
     // #3446: an event on the same date that is not this obligation (no schedule) hides nothing.
     const first = forecastOnly[0];
     const unrelated = await insertEvent({
-      type: 'payment_recorded', amount: 5, billingDate: first.date, productSetId: setId, isScheduled: true,
+      type: 'payment_recorded', amount: 5, billingDate: first.date, productSetId: setId, onSchedule: true,
     });
     const withUnrelated = (await asAdmin(`/payments/members/${memberId}/timeline`)).body.points as any[];
     expect(withUnrelated.filter((p) => p.date === first.date).map((p) => [p.kind, p.billing_event_id])).toEqual([
       ['scheduled', unrelated], ['forecast', null],
     ]);
-    await db.query('UPDATE billing_events SET cancelled_at = UTC_TIMESTAMP(), is_scheduled = 0 WHERE id = ?', [unrelated]);
+    await db.query('UPDATE billing_events SET cancelled_at = UTC_TIMESTAMP() WHERE id = ?', [unrelated]);
 
     // The obligation itself — the plan schedule's period — replaces the forecast.
     const { rows: sch } = await db.query<any>(
@@ -177,7 +178,7 @@ describe('GET /payments/members/:memberId/timeline', () => {
     await db.query('UPDATE billing_events SET period_start = NULL WHERE schedule_id = ? AND period_start = ? AND cancelled_at IS NOT NULL',
       [sch[0].id, first.date]);
     const scheduled = await insertEvent({
-      type: 'payment_recorded', amount: first.amount, billingDate: first.date, productSetId: setId, isScheduled: true,
+      type: 'payment_recorded', amount: first.amount, billingDate: first.date, productSetId: setId, onSchedule: true,
       scheduleId: sch[0].id,
     });
     const res = await asAdmin(`/payments/members/${memberId}/timeline`);
@@ -241,7 +242,7 @@ describe('#3435: cancelled attempts are left out, failed and pending are marked'
   });
 
   it('a cancelled persisted obligation reads cancelled, never scheduled, in the table and is off the chart', async () => {
-    const ev = await insertEvent({ type: 'payment_recorded', amount: 15, billingDate: dayOffset(30), productSetId: setId, isScheduled: true });
+    const ev = await insertEvent({ type: 'payment_recorded', amount: 15, billingDate: dayOffset(30), productSetId: setId, onSchedule: true });
     await db.query('UPDATE billing_events SET cancelled_at = UTC_TIMESTAMP() WHERE id = ?', [ev]);
     const list = await asAdmin(`/payments/billing-events?member_id=${memberId}&limit=200`);
     expect((list.body.items as any[]).find((r) => r.id === ev)).toMatchObject({ status: 'cancelled' });

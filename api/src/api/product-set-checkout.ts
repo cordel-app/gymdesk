@@ -29,6 +29,7 @@ import { initialLineTaxRate, withLineTax } from '../domain/initialChargeTaxes';
 import { applyInitialPaymentWaivers, applyWaiversToSimulationLines, initialPaymentLineKeys, lineWaivable, splitPrepaidMembershipFees } from '../domain/initialPaymentWaiver';
 import { loadInitialPaymentWaivers } from './initial-payment-waivers';
 import { recordBillingEventCreatedAudit } from './billing-event-audit';
+import { onScheduleSql } from '../domain/billingEventPersistedStatus';
 
 /**
  * #1325 PR 2d — the editing lock's SQL half, and the checkout of a ProductSet.
@@ -49,7 +50,7 @@ import { recordBillingEventCreatedAudit } from './billing-event-audit';
  */
 export async function loadEditLock(gymId: string, ownerMemberId: number, today: string): Promise<BlockingEvent[]> {
   const { rows } = await db.query<any>(
-    `SELECT be.id, be.billing_date, be.is_scheduled, be.event_type, be.cancelled_at,
+    `SELECT be.id, be.billing_date, ${onScheduleSql('be')} AS on_schedule, be.event_type, be.cancelled_at,
             (SELECT pr.method FROM payment_requests pr WHERE pr.billing_event_id = be.id
               ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS method,
             (SELECT pr.provider_status FROM payment_requests pr WHERE pr.billing_event_id = be.id
@@ -68,7 +69,7 @@ export async function loadEditLock(gymId: string, ownerMemberId: number, today: 
   const events: LockEvent[] = rows.map((r: any) => ({
     id: Number(r.id),
     billingDate: r.billing_date instanceof Date ? r.billing_date.toISOString().slice(0, 10) : String(r.billing_date ?? '').slice(0, 10) || null,
-    isScheduled: Number(r.is_scheduled) === 1,
+    onSchedule: Number(r.on_schedule) === 1,
     eventType: String(r.event_type),
     cancelled: r.cancelled_at != null,
     latestAttempt: Number(r.attempts) > 0
@@ -426,8 +427,8 @@ export async function ensureInitialEvent(tx: Tx, input: {
   const { insertId } = await tx.query(
     `INSERT INTO billing_events
        (gym_id, member_id, event_type, name, source, amount, charge_type_id, product_set_id, schedule_id,
-        period_start, period_end, billing_date, is_scheduled, created_by)
-     VALUES (?, ?, 'payment_recorded', ?, 'customer', ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+        period_start, period_end, billing_date, created_by)
+     VALUES (?, ?, 'payment_recorded', ?, 'customer', ?, ?, ?, ?, ?, ?, ?, ?)`,
     [input.gymId, input.memberId, name, input.charge.amount.toFixed(2), input.chargeTypeId, input.productSetId,
       scheduleId, input.startsAt, scheduleId != null ? input.charge.periodEnd ?? null : null,
       input.charge.billingDate ?? input.startsAt, input.actor],

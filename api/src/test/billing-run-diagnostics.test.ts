@@ -57,8 +57,8 @@ async function dueEvent(gymId: string, name: string, card = true): Promise<{ eve
       [gymId, m.insertId]);
   }
   const e = await db.query(
-    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date, is_scheduled)
-     VALUES (?, ?, 'charge_created', 'system', 25, ?, ?, 1)`,
+    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date)
+     VALUES (?, ?, 'charge_created', 'system', 25, ?, ?)`,
     [gymId, m.insertId, s.insertId, TODAY]);
   return { eventId: e.insertId, memberId: m.insertId, setId: s.insertId };
 }

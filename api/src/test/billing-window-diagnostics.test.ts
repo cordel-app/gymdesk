@@ -60,13 +60,13 @@ async function activeSet(gymId: string, name: string): Promise<{ setId: number; 
 async function emptyWindow(setId: number): Promise<void> {
   await db.query(
     `DELETE be FROM billing_events be
-      WHERE be.product_set_id = ? AND be.is_scheduled = 1
+      WHERE be.product_set_id = ? AND be.event_type = 'charge_created'
         AND NOT EXISTS (SELECT 1 FROM payment_requests pr WHERE pr.billing_event_id = be.id)`, [setId]);
 }
 
 async function scheduled(setId: number): Promise<{ n: number; total: number }> {
   const { rows } = await db.query<{ n: number; total: number | null }>(
-    'SELECT COUNT(*) AS n, SUM(amount) AS total FROM billing_events WHERE product_set_id = ? AND is_scheduled = 1', [setId]);
+    "SELECT COUNT(*) AS n, SUM(amount) AS total FROM billing_events WHERE product_set_id = ? AND event_type = 'charge_created'", [setId]);
   return { n: Number(rows[0].n), total: Number(rows[0].total ?? 0) };
 }
 

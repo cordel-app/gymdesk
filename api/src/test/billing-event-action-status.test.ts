@@ -33,9 +33,9 @@ async function event(memberId: number, type: string, opts: { scheduled?: boolean
   const psId = await ensureTestProductSet(gymId, memberId);
   const { insertId } = await db.query(
     `INSERT INTO billing_events
-       (gym_id, product_set_id, member_id, event_type, amount, source, billing_date, is_scheduled, overdue_at)
-     VALUES (?, ?, ?, ?, '20.00', 'system', ?, ?, ?)`,
-    [gymId, psId, memberId, type, daysAgo(3), opts.scheduled ? 1 : 0, opts.overdue ? new Date() : null]);
+       (gym_id, product_set_id, member_id, event_type, amount, source, billing_date, overdue_at)
+     VALUES (?, ?, ?, ?, '20.00', 'system', ?, ?)`,
+    [gymId, psId, memberId, opts.scheduled ? 'charge_created' : type, daysAgo(3), opts.overdue ? new Date() : null]);
   return Number(insertId);
 }
 

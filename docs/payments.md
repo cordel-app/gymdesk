@@ -744,11 +744,15 @@ ProductSet version whose obligations were persisted as Billing Events when it wa
 ```sql
 SELECT be.id, be.gym_id, be.product_set_id, be.member_id, be.amount, pm.payment_token, pm.sequence_id, pm.provider
   FROM billing_events be
-  JOIN product_sets ps ON ps.id = be.product_set_id AND ps.status = 'active'
   LEFT JOIN payment_methods pm ON pm.member_id = be.member_id AND pm.gym_id = be.gym_id
- WHERE be.billing_date <= <today>
-   AND (be.is_scheduled = 1 OR be.event_type = 'failed_billing')
+ WHERE be.status IN ('scheduled', 'failed', 'overdue')
+   AND be.event_type IN ('charge_created', 'failed_billing')
+   AND be.billing_date <= <today>
 ```
+
+(#3816 stage 2 replaced the active-set join and the `is_scheduled` test with the persisted
+status; stage 6, migration 531, dropped `is_scheduled`. Whether an obligation is still on its
+schedule is now `onScheduleSql()`: a `charge_created` row with a billing date and no `billing_run` attempt.)
 
 Only an **Active** set's events are executed (a Draft or a Pending Payment version bills
 nothing), and a `failed_billing` event is selected again for its retry. The stored card is a
@@ -914,10 +918,10 @@ Per due event, under the event's row lock, exactly one of these:
 |---|---|---|---|
 | **Refused by the charge guard** (an earlier attempt settled, is in flight, has an unknown outcome or was refunded) | no | untouched | untouched; logged for reconciliation |
 | **Already attempted today**, or `MAX_FAILED_DAYS` (2) failed days reached | no | untouched | untouched |
-| **Waived** (`amount = 0`) | no | `is_scheduled = 0`, `event_type = 'waived_billing'` | one `completed` row, `method 'waive'` |
-| **No stored card** (payer on Automated) | no | **Failed** (#3597): `is_scheduled = 0`, `event_type = 'failed_billing'`; one already Failed is left untouched (skipped). It never counts towards a pause (#785) and is charged by a later run once a card is stored | nothing written — both payment status fields stay NULL |
-| **Payer's Default Payment Method is not Automated** (#3497: `members.default_payment_method` is `members_app`, `cash` or `card`; a non-zero amount) | no | **Overdue** (#3566): `overdue_at` set once (the event stays `is_scheduled` or `failed_billing`, and reads `overdue` through `ledgerEventStatus()`), for staff or a payment link to collect. Decided after the charge guard, so an event with a pending or unknown attempt is left alone, and before the per-day cadence, since marking is not an attempt | nothing written — both payment status fields stay NULL |
-| **Success** | yes | `is_scheduled = 0`, `event_type = 'recurring_payment'` | the attempt row, written **before** the call, closed `completed` with the raw `provider_status` (NULL when the answer named none, #3289) |
+| **Waived** (`amount = 0`) | no | `status = 'waived'`, `event_type = 'waived_billing'` | one `completed` row, `method 'waive'` |
+| **No stored card** (payer on Automated) | no | **Failed** (#3597): `status = 'failed'`, `event_type = 'failed_billing'`; one already Failed is left untouched (skipped). It never counts towards a pause (#785) and is charged by a later run once a card is stored | nothing written — both payment status fields stay NULL |
+| **Payer's Default Payment Method is not Automated** (#3497: `members.default_payment_method` is `members_app`, `cash` or `card`; a non-zero amount) | no | **Overdue** (#3566): `overdue_at` set once (the event keeps its type, `charge_created` or `failed_billing`, and its persisted status reads `overdue`), for staff or a payment link to collect. Decided after the charge guard, so an event with a pending or unknown attempt is left alone, and before the per-day cadence, since marking is not an attempt | nothing written — both payment status fields stay NULL |
+| **Success** | yes | `status = 'paid'`, `event_type = 'recurring_payment'` | the attempt row, written **before** the call, closed `completed` with the raw `provider_status` (NULL when the answer named none, #3289) |
 | **Rejected** | yes, declined | `event_type = 'failed_billing'` | the attempt closed `failed`, with `failure_code`/`failure_message` and the raw status |
 | **In flight** (`PENDING_PROCESSING`, …) | yes | unchanged | the attempt stays `pending` with the raw status — the webhook settles it |
 | **Provider error** (threw / never answered) | attempted | unchanged | the attempt stays `pending` with **no** provider status: an unknown outcome, never a failure |
@@ -946,7 +950,7 @@ Overdue event — its payer moved back to Automated — it clears `overdue_at`.
 (migration 524): an attempt taken → `pending`, Success → `paid`, Rejected → `failed`, Provider
 error and In flight → `pending`, Waived → `waived`, Overdue → `overdue`, No stored card →
 `failed`. The rule is `domain/billingEventPersistedStatus.ts` (cancelled, then a completed waive or
-`waived_billing`, a completed attempt, a pending attempt, `is_scheduled` (Overdue when marked), a
+`waived_billing`, a completed attempt, a pending attempt, on its schedule (`onScheduleSql()`, which replaced `is_scheduled` in stage 6; Overdue when marked), a
 failed/expired/cancelled attempt or `failed_billing` (Overdue when marked), an attempt-less initial
 event of a Pending Payment set, an attempt-less payment-recording type, else NULL), re-derived by
 `syncBillingEventStatuses()` from every writer. Stage 1 adds no reader; since stage 2 the run's selection reads it (above), and since stage 3 the
@@ -2178,7 +2182,7 @@ usable, the stored-card Monei charge stays **Retry Payment**) and writes nothing
 sends `POST …/pay-now` `{ method }`. *Members App* raises a hosted checkout as an attempt on the
 **same** event — a still-valid link nobody opened is reused, a lapsed unopened one is expired —
 and the webhook settles it; a scheduled obligation or failed charge paid this way leaves the
-schedule (`is_scheduled = 0`, `recurring_payment`). *Cash* / *Card* record a completed
+schedule (retyped `recurring_payment`). *Cash* / *Card* record a completed
 `cash` / `card_terminal` attempt with no provider call: an unopened link is expired first, a
 scheduled obligation leaves the schedule (the nightly run finds nothing to collect on its date),
 and the initial event of a Pending Payment Product Set activates it in the same transaction, as

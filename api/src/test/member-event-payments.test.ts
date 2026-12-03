@@ -16,6 +16,7 @@ import {
   TEST_AUTH_HEADER, TEST_USER_ID, cleanupTestGyms, createTestGym, createTestMembership, request,
   ensureTestProductSet, legacyAssignmentQuery, legacyChildQuery,
 } from './helpers';
+import { onScheduleSql } from '../domain/billingEventPersistedStatus';
 
 let gymId: string;
 let otherGymId: string;
@@ -64,9 +65,9 @@ async function memberWithEvent(kind: 'failed' | 'scheduled') {
   const { rows: ct } = await db.query<{ id: number }>("SELECT id FROM charge_types WHERE code = 'membership_fee' LIMIT 1");
   const { insertId: eventId } = await db.query(
     `INSERT INTO billing_events
-       (gym_id, product_set_id, member_id, event_type, amount, charge_type_id, source, billing_date, is_scheduled)
-     VALUES (?, ?, ?, ?, '40.00', ?, 'system', CURRENT_DATE(), ?)`,
-    [gymId, setId, memberId, kind === 'failed' ? 'failed_billing' : 'charge_created', ct[0].id, kind === 'scheduled' ? 1 : 0]);
+       (gym_id, product_set_id, member_id, event_type, amount, charge_type_id, source, billing_date)
+     VALUES (?, ?, ?, ?, '40.00', ?, 'system', CURRENT_DATE())`,
+    [gymId, setId, memberId, kind === 'failed' ? 'failed_billing' : 'charge_created', ct[0].id]);
   if (kind === 'failed') {
     await db.query(
       `INSERT INTO payment_requests (gym_id, member_id, amount, currency, charge_type_id, billing_event_id, status,
@@ -87,7 +88,7 @@ const staffPayNow = (eventId: number) => staff() &&
 const requestsOf = async (eventId: number) =>
   (await db.query<any>('SELECT id, status, source, consent_given_at FROM payment_requests WHERE billing_event_id = ? ORDER BY id', [eventId])).rows;
 const eventRow = async (eventId: number) =>
-  (await db.query<any>('SELECT cancelled_at, is_scheduled, event_type FROM billing_events WHERE id = ?', [eventId])).rows[0];
+  (await db.query<any>(`SELECT cancelled_at, ${onScheduleSql('billing_events')} AS on_schedule, event_type FROM billing_events WHERE id = ?`, [eventId])).rows[0];
 
 describe('GET /me/event-payments', () => {
   it('lists an event staff sent with Pay now, with its amount and persisted lines', async () => {
@@ -176,7 +177,7 @@ describe('POST /me/event-payments/:id/cancel', () => {
     expect(reqs.every((r) => r.status !== 'pending')).toBe(true);
     const ev = await eventRow(f.eventId);
     expect(ev.cancelled_at).toBeNull();
-    expect(Number(ev.is_scheduled)).toBe(1);
+    expect(Number(ev.on_schedule)).toBe(1);
     expect((await request.get('/me/event-payments').set(h())).body).toEqual([]);
 
     staff();

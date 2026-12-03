@@ -30,16 +30,16 @@ async function member(name: string): Promise<number> {
 async function event(memberId: number, type: string, opts: { scheduled?: boolean; billingDate?: string; amount?: string } = {}): Promise<number> {
   const psId = await ensureTestProductSet(gymId, memberId);
   const { insertId } = await db.query(
-    `INSERT INTO billing_events (gym_id, product_set_id, member_id, event_type, amount, source, billing_date, is_scheduled)
-     VALUES (?, ?, ?, ?, ?, 'system', ?, ?)`,
-    [gymId, psId, memberId, type, opts.amount ?? '20.00', opts.billingDate ?? today, opts.scheduled ? 1 : 0]);
+    `INSERT INTO billing_events (gym_id, product_set_id, member_id, event_type, amount, source, billing_date)
+     VALUES (?, ?, ?, ?, ?, 'system', ?)`,
+    [gymId, psId, memberId, opts.scheduled ? 'charge_created' : type, opts.amount ?? '20.00', opts.billingDate ?? today]);
   return Number(insertId);
 }
 
-async function attempt(memberId: number, eventId: number, status: string, method = 'provider') {
+async function attempt(memberId: number, eventId: number, status: string, method = 'provider', source = 'billing_run') {
   await db.query(
     `INSERT INTO payment_requests (gym_id, member_id, amount, currency, billing_event_id, status, provider, source, method)
-     VALUES (?, ?, '20.00', 'EUR', ?, ?, 'monei', 'billing_run', ?)`, [gymId, memberId, eventId, status, method]);
+     VALUES (?, ?, '20.00', 'EUR', ?, ?, 'monei', ?, ?)`, [gymId, memberId, eventId, status, source, method]);
 }
 
 /** Writes a stored status by hand: the readers must report it whatever the latest attempt says. */
@@ -74,7 +74,8 @@ beforeAll(async () => {
   dueMemberId = await member('Due Dario');
   // A still-scheduled obligation due in the past whose earlier attempt expired: `scheduled`, due.
   dueScheduledId = await event(dueMemberId, 'charge_created', { scheduled: true, billingDate: daysAgo(2) });
-  await attempt(dueMemberId, dueScheduledId, 'expired');
+  // #3816 stage 6: the member's own Pay now link expired; a run attempt would take it off its schedule.
+  await attempt(dueMemberId, dueScheduledId, 'expired', 'provider', 'customer');
   // Last: the test fixture re-syncs every drifted row after a later hand-written write.
   await storeStatus(storedWaivedId, 'waived');
 });

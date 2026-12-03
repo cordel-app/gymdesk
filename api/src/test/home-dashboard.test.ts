@@ -146,9 +146,10 @@ describe('GET /dashboard/home — pending payment members (#1466)', () => {
     const event = async (fields: { type?: string; amount: string; due: string; scheduled?: number; attempts?: number; overdue?: boolean; cancelled?: boolean }) => {
       const r = await db.query(
         `INSERT INTO billing_events (gym_id, product_set_id, member_id, event_type, amount, source, billing_date,
-                                     is_scheduled, attempt_count, overdue_at, cancelled_at)
-         VALUES (?, ?, ?, ?, ?, 'system', ${fields.due}, ?, ?, ${fields.overdue ? 'UTC_TIMESTAMP()' : 'NULL'}, ${fields.cancelled ? 'UTC_TIMESTAMP()' : 'NULL'})`,
-        [gym, setId, memberId, fields.type ?? 'recurring_payment', fields.amount, fields.scheduled ?? 0, fields.attempts ?? 0],
+                                     attempt_count, overdue_at, cancelled_at)
+         VALUES (?, ?, ?, ?, ?, 'system', ${fields.due}, ?, ${fields.overdue ? 'UTC_TIMESTAMP()' : 'NULL'}, ${fields.cancelled ? 'UTC_TIMESTAMP()' : 'NULL'})`,
+        // #3816 stage 6: a scheduled obligation is a `charge_created` row the run has not attempted.
+        [gym, setId, memberId, fields.scheduled ? 'charge_created' : (fields.type ?? 'recurring_payment'), fields.amount, fields.attempts ?? 0],
       );
       return Number(r.insertId);
     };

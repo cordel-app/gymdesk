@@ -167,7 +167,7 @@ productSetsRouter.get('/:id', async (req, res) => {
   if (!set) return res.status(404).json({ error: 'ProductSet not found' });
   const assignment = await loadProductSetSimulationAssignment(gymId, Number(set.id));
   const { rows: events } = await db.query<any>(
-    `SELECT id, event_type, amount, billing_date, period_start, period_end, is_scheduled, schedule_id, purchase_id
+    `SELECT id, event_type, amount, billing_date, period_start, period_end, status, schedule_id, purchase_id
        FROM billing_events WHERE gym_id = ? AND product_set_id = ? ORDER BY billing_date, id`,
     [gymId, Number(set.id)]);
   // #3307 — the purchase (#3251's cart) the version belongs to, with its own status, so the Admin
