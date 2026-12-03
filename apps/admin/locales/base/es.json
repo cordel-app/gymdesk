@@ -2127,6 +2127,7 @@
   },
   "status": {
     "all": "Todos los estados",
+    "active_draft": "Activo + Borrador",
     "active": "Activo",
     "inactive": "Inactivo",
     "paused": "Pausado",

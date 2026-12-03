@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { parseStatusListFilter, statusListSql } from '../domain/listStatusFilter';
 import { db } from '../infra/db';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
@@ -43,10 +44,10 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 gymTrainingPlansRouter.get('/', async (req, res, next) => {
   const { gymId } = getTenantContext(req);
-  const status = req.query.status as string | undefined;
-  if (status && !LIST_STATUSES.includes(status)) {
-    return res.status(400).json({ error: `status must be one of: ${LIST_STATUSES.join(', ')}` });
-  }
+  // #3868: one status or a combination (`active,draft`, the Admin's default).
+  const statusFilter = parseStatusListFilter(req.query.status, LIST_STATUSES);
+  if ('error' in statusFilter) return res.status(400).json({ error: statusFilter.error });
+  const statuses = statusFilter.statuses;
   const name = typeof req.query.name === 'string' ? req.query.name.trim() : '';
   const toId = (v: any) => (v == null || v === '' ? null : Number(v));
   const memberId = toId(req.query.member_id);
@@ -76,7 +77,7 @@ gymTrainingPlansRouter.get('/', async (req, res, next) => {
   try {
     const where: string[] = ['tp.gym_id = ?', "tp.status != 'deleted'"];
     const params: any[] = [gymId];
-    if (status) { where.push('tp.status = ?'); params.push(status); }
+    if (statuses) { where.push(statusListSql('tp.status', statuses)); params.push(...statuses); }
     if (name) { where.push('tp.name LIKE ?'); params.push(`%${name}%`); }
     if (memberId !== null) { where.push('tp.member_id = ?'); params.push(memberId); }
     if (createdBy !== null) { where.push('tp.created_by = ?'); params.push(createdBy); }
