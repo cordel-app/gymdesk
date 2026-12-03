@@ -107,6 +107,9 @@ export interface ReminderCandidate {
   center_name?: string | null;
   space_name?: string | null;
   trainer_name?: string | null;
+  /** #3808 stage 6: what a diagnostic report names; unused by the alert itself. */
+  gym_name?: string | null;
+  member_name?: string | null;
 }
 
 /**
@@ -134,22 +137,32 @@ export interface ReminderCandidate {
  * writes it) and the entry's own name for a manual one — so this needs no join
  * to `activity_types` and cannot answer `null` for an occurrence that has none.
  */
-export function reminderCandidatesSql(limit: number = BOOKING_REMINDER_MAX_PER_RUN): string {
+export function reminderCandidatesSql(
+  limit: number = BOOKING_REMINDER_MAX_PER_RUN,
+  opts: { gymScoped?: boolean } = {},
+): string {
+  // #3808 stage 6: a diagnostic run may be limited to one gym. The scope narrows what the
+  // run selects (one more bound parameter, `reminderCandidatesParams(lead, gymId)`), never
+  // the rule: every other condition below is the scheduled run's.
+  const scope = opts.gymScoped ? 'AND ce.gym_id = ?' : '';
   return `
     SELECT ce.gym_id, ceb.member_id, ce.id AS calendar_event_id, ce.title, ce.starts_at,
-           c.name AS center_name, sp.name AS space_name, tm.name AS trainer_name
+           c.name AS center_name, sp.name AS space_name, tm.name AS trainer_name,
+           g.name AS gym_name, m.name AS member_name
       FROM calendar_event_bookings ceb
       JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
       LEFT JOIN centers c ON c.id = ce.center_id AND c.gym_id = ce.gym_id
       LEFT JOIN spaces sp ON sp.id = ce.space_id AND sp.gym_id = ce.gym_id
       LEFT JOIN gym_memberships tm ON tm.id = ce.trainer_membership_id AND tm.gym_id = ce.gym_id
       JOIN members m ON m.id = ceb.member_id AND m.gym_id = ceb.gym_id
+      JOIN gyms g ON g.id = ce.gym_id
      WHERE ceb.status = 'booked'
        AND ce.status = 'scheduled'
        AND ce.deleted_at IS NULL
        AND m.deleted_at IS NULL
        AND ce.starts_at > UTC_TIMESTAMP()
        AND ce.starts_at <= DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? MINUTE)
+       ${scope}
        AND NOT EXISTS (
              SELECT 1 FROM member_notifications mn
               WHERE mn.gym_id = ce.gym_id
@@ -178,8 +191,9 @@ function limitClause(limit: number): string {
 /** The parameters `reminderCandidatesSql()` takes, in order. */
 export function reminderCandidatesParams(
   leadMinutes: number = BOOKING_REMINDER_LEAD_MINUTES,
-): [number] {
-  return [leadMinutes];
+  gymId: string | null = null,
+): [number] | [number, string] {
+  return gymId ? [leadMinutes, gymId] : [leadMinutes];
 }
 
 /**

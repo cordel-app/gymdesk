@@ -153,9 +153,14 @@ export function canCancelBillingEvent(status: BillingEventStatus | null): status
  * Retry Payment and Manual payment are offered only for a failed/rejected
  * event (issue §1: "Do not show payment actions for events where they are not
  * applicable"). A paid, pending or purely informational event offers neither.
+ *
+ * #3816 stage 5: `status` is the persisted one (`billing_events.status`), where an
+ * obligation the run marked Overdue reads `overdue` — a due obligation nothing
+ * collected, actionable exactly as a failed one (before, the derived status of
+ * such an event was `failed`, or the obligation was scheduled and due).
  */
 export function isPaymentActionable(status: BillingEventStatus | null): boolean {
-  return status === 'failed';
+  return status === 'failed' || status === 'overdue';
 }
 
 /**
@@ -177,9 +182,10 @@ export function isPaymentActionable(status: BillingEventStatus | null): boolean 
  * "cancel" — an unresolved obligation simply stays unresolved.
  */
 export interface PaymentActionInput {
+  /** #3816 stage 5: the event's persisted status (`persistedStatusOf(billing_events.status)`). */
   status: BillingEventStatus | null;
   eventType: string;
-  /** A persisted obligation that is due today or earlier and nothing has collected. */
+  /** A `scheduled` obligation that is due today or earlier (`isDueScheduledObligation()`). */
   scheduledAndDue: boolean;
   /** The event hangs off a membership or a ProductSet (a transaction needs one). */
   linked: boolean;

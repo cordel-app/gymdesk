@@ -31,12 +31,16 @@ describe('job run diagnostics (#3808)', () => {
   });
 
   it('only a job that declares diagnostics may take a mode', () => {
-    expect(SYSTEM_JOBS.filter((j) => j.diagnostics).map((j) => j.job)).toEqual(['promotion_lifecycle', 'plan_allowance_renewals', 'assignment_lifecycle', 'billing_window_maintenance']);
+    expect(SYSTEM_JOBS.filter((j) => j.diagnostics).map((j) => j.job)).toEqual(['billing_run', 'recurring_bookings', 'billing_cleanup', 'promotion_lifecycle', 'plan_allowance_renewals', 'booking_reminders', 'assignment_lifecycle', 'billing_window_maintenance', 'alerts_retention_cleanup']);
     expect(manualRunRefusal('promotion_lifecycle', true, true)).toBeNull();
     expect(manualRunRefusal('assignment_lifecycle', true, true)).toBeNull();
     expect(manualRunRefusal('billing_window_maintenance', true, true)).toBeNull();
-    expect(manualRunRefusal('billing_run', true, true)).toBe('diagnostics_not_supported');
-    expect(manualRunRefusal('billing_run', true, false)).toBeNull();
+    expect(manualRunRefusal('billing_run', true, true)).toBeNull();
+    // #3808 stage 9: once every job declares diagnostics there is no job left to refuse.
+    for (const j of SYSTEM_JOBS.filter((x) => !x.diagnostics)) {
+      expect(manualRunRefusal(j.job, true, true)).toBe('diagnostics_not_supported');
+      expect(manualRunRefusal(j.job, true, false)).toBeNull();
+    }
   });
 
   it('bounds a row to the table and keeps blanks blank', () => {

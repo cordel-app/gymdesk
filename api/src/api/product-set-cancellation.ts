@@ -354,12 +354,11 @@ export function cancelPendingResponse(out: CancelPendingOutcome): { status: numb
  * is re-checked under its locks, so a repeated or concurrent run changes nothing
  * twice. Returns how many checkouts expired.
  */
-export async function expirePendingPayments(log?: Log): Promise<number> {
-  const { rows } = await db.query<{ id: number; gym_id: string }>(
-    `SELECT ps.id, ps.gym_id FROM product_sets ps
-      WHERE ps.status = 'pending_payment'
-        AND ${pendingClockSql('ps')} < UTC_TIMESTAMP() - INTERVAL ${PENDING_EXPIRY_HOURS} HOUR
-      ORDER BY ps.id`);
+export async function expirePendingPayments(
+  log?: Log,
+  opts: { gymId?: string | null; onOutcome?: (set: ExpiredPendingSetRow, outcome: CancelPendingOutcome) => void | Promise<void> } = {},
+): Promise<number> {
+  const rows = await selectExpiredPendingSets(opts.gymId ?? null);
   const lg = log ?? (await import('../lib/logger')).logger;
   let n = 0;
   for (const r of rows) {
@@ -369,6 +368,30 @@ export async function expirePendingPayments(log?: Log): Promise<number> {
     const out = await db.transaction((tx) => cancelPendingProductSet(tx, gymId, id,
       { actor: SYSTEM_ACTOR, actorUserId: null, source: 'system' }, { expire: true }));
     if (out.kind === 'cancelled') n += 1;
+    if (opts.onOutcome) await opts.onOutcome(r, out);
   }
   return n;
+}
+
+/** #3808 stage 7: one Pending Payment checkout past its 24 hours. */
+export interface ExpiredPendingSetRow { id: number; gym_id: string; owner_member_id: number | null; initial_amount: string | number | null }
+
+/**
+ * The Pending Payment checkouts past `PENDING_EXPIRY_HOURS` — the expiry step's selection, also
+ * read by the Sandbox (#3808 stage 7), optionally limited to one gym. `initial_amount` is the
+ * checkout's open initial Billing Event, for the report.
+ */
+export async function selectExpiredPendingSets(gymId: string | null = null): Promise<ExpiredPendingSetRow[]> {
+  const { rows } = await db.query<ExpiredPendingSetRow>(
+    `SELECT ps.id, ps.gym_id, ps.owner_member_id,
+            (SELECT be.amount FROM billing_events be
+              WHERE be.product_set_id = ps.id AND be.gym_id = ps.gym_id AND be.event_type = 'payment_recorded'
+                AND be.cancelled_at IS NULL
+              ORDER BY be.id DESC LIMIT 1) AS initial_amount
+       FROM product_sets ps
+      WHERE ps.status = 'pending_payment'
+        AND ${pendingClockSql('ps')} < UTC_TIMESTAMP() - INTERVAL ${PENDING_EXPIRY_HOURS} HOUR${gymId ? ' AND ps.gym_id = ?' : ''}
+      ORDER BY ps.id`,
+    gymId ? [gymId] : []);
+  return rows;
 }

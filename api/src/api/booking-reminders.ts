@@ -4,13 +4,15 @@ import { recordNotifications } from '../infra/notifications';
 import { convertStartedReservations } from './service-reservation';
 import { expireCarts } from './cart-expiry';
 import { submitPendingVerifactuRecords } from './verifactu-submission';
-import { finishJobRun, startJobRun } from '../infra/job-run-log';
+import { JobReport, finishJobRun, startJobRun } from '../infra/job-run-log';
+import { jobRunOptionsFromHeaders, type JobRunOptions } from '../domain/jobDiagnostics';
 import { buildJobMetrics, sumJobMetrics } from '../domain/jobRuns';
 import {
   BOOKING_REMINDER_LEAD_MINUTES,
   BOOKING_REMINDER_MAX_PER_RUN,
   groupRemindersByGym,
   reminderCandidatesParams,
+  reminderNotificationRow,
   reminderCandidatesSql,
   type ReminderCandidate,
 } from '../domain/bookingReminders';
@@ -84,6 +86,8 @@ function checkInternalSecret(req: Request, res: Response): boolean {
  */
 bookingRemindersRouter.post('/run', async (req: Request, res: Response) => {
   if (!checkInternalSecret(req, res)) return;
+  const options = jobRunOptionsFromHeaders(req.headers as Record<string, unknown>);
+  if (options.mode) return diagnosticRun(req, res, options);
 
   const jobRunId = await startJobRun('booking_reminders');
   try {
@@ -178,3 +182,95 @@ bookingRemindersRouter.post('/run', async (req: Request, res: Response) => {
     res.status(500).json({ error: 'Internal server error' });
   }
 });
+
+/** When a candidate's occurrence starts, as the report states it (UTC). */
+function startsAtText(value: string | Date): string {
+  return value instanceof Date ? value.toISOString() : String(value);
+}
+
+/**
+ * #3808 stage 6: the Debug / Sandbox run. It selects the bookings owed a 2-hour reminder
+ * exactly as the scheduled pass does (`reminderCandidatesSql()`), limited to the gym scope
+ * when one is given, and writes one report row per booking: Processed when the reminder was
+ * raised (Debug) or would be (Sandbox), Failed when the gym's insert failed (Debug).
+ *
+ * Debug raises the reminders through `recordNotifications()`, the scheduled pass's own writer,
+ * so the alert row and its push copy are the real ones. Sandbox has no write path: no
+ * `member_notifications` row is inserted and therefore no push is sent.
+ *
+ * Neither mode runs the scheduled pass's other sweeps (reservation conversion, cart expiry,
+ * VERI*FACTU submission): they are not booking reminders, they take no gym scope, and the next
+ * scheduled pass (every 15 minutes) runs them as before.
+ */
+async function diagnosticRun(req: Request, res: Response, options: JobRunOptions): Promise<void> {
+  const sandbox = options.mode === 'sandbox';
+  const jobRunId = await startJobRun('booking_reminders', options);
+  const report = new JobReport(jobRunId);
+  try {
+    const { rows } = await db.query(
+      reminderCandidatesSql(BOOKING_REMINDER_MAX_PER_RUN, { gymScoped: options.gymId != null }),
+      reminderCandidatesParams(BOOKING_REMINDER_LEAD_MINUTES, options.gymId),
+    );
+    const candidates = rows as ReminderCandidate[];
+
+    const byGym = new Map<string, ReminderCandidate[]>();
+    for (const c of candidates) byGym.set(c.gym_id, [...(byGym.get(c.gym_id) ?? []), c]);
+
+    let created = 0;
+    let failed = 0;
+    for (const [gymId, gymCandidates] of byGym) {
+      let error: string | null = null;
+      if (!sandbox) {
+        try {
+          created += await recordNotifications(gymId, gymCandidates.map(reminderNotificationRow));
+        } catch (err) {
+          error = (err as Error).message;
+          failed += gymCandidates.length;
+        }
+      }
+      for (const c of gymCandidates) {
+        const when = startsAtText(c.starts_at);
+        await report.add({
+          gym_id: c.gym_id,
+          gym_name: c.gym_name ?? null,
+          member_id: c.member_id,
+          member_name: c.member_name ?? null,
+          entity_name: c.title,
+          entity_id: c.calendar_event_id,
+          related_entity_name: null,
+          related_entity_id: null,
+          process_status: error ? 'failed' : 'processed',
+          amount: null,
+          provider_status: null,
+          provider_message: null,
+          internal_message: error
+            ? `Reminder not raised: ${error}`
+            : `${sandbox ? 'Would raise' : 'Raised'} the 2-hour reminder for the session starting ${when}${sandbox ? ' (no alert written, no push sent)' : ''}`,
+        });
+      }
+    }
+    await report.flush();
+
+    const raised = sandbox ? candidates.length : created;
+    const result = {
+      candidates: candidates.length,
+      created: sandbox ? 0 : created,
+      gyms: byGym.size,
+      lead_minutes: BOOKING_REMINDER_LEAD_MINUTES,
+      capped: candidates.length >= BOOKING_REMINDER_MAX_PER_RUN,
+      mode: options.mode,
+    };
+    // A gym whose insert failed costs that gym's reminders only, as on the scheduled pass,
+    // which still completes (#1113): its rows say Failed and the counter says how many.
+    const body = { ...result, ...(failed > 0 ? { failed } : {}) };
+    const metrics = buildJobMetrics(raised, candidates.length - raised);
+    await finishJobRun(jobRunId, 'completed', { httpStatus: 200, details: { ...body, metrics } });
+    req.log.info({ ...body, gym: options.gymId }, 'booking reminder diagnostic run');
+    res.json(body);
+  } catch (err) {
+    await report.flush();
+    await finishJobRun(jobRunId, 'failed', { httpStatus: 500, error: err });
+    req.log.error({ err: (err as Error).message }, 'booking reminder diagnostic run failed');
+    res.status(500).json({ error: 'Internal server error' });
+  }
+}
