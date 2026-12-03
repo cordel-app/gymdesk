@@ -128,7 +128,7 @@ export async function runBillingCleanup(log: Log): Promise<BillingCleanupResult>
   // its one-time lines together — re-checked under its locks, so one changed or paid in between survives.
   const cartsExpired = await expireCarts();
   // #3307 stage 3: a Pending Payment not paid within 24 hours expires, its initial Billing Event
-  // reading *24h expired*.
+  // reading *Expired 24h*.
   const pendingExpired = await expirePendingPayments(log);
   // #2480 follow-up: a provider refund left pending is settled from the provider's own record.
   const refunds = await reconcilePendingProviderRefunds(log);
@@ -346,14 +346,14 @@ export async function diagnoseBillingCleanup(options: JobRunOptions, report: Job
   if (sandbox) {
     const sets = await selectExpiredPendingSets(gymId);
     for (const s of sets) {
-      await setRow(s, 'processed', 'Would ask the provider about its attempts (not asked in a Sandbox), then expire the checkout (24h expired) unless a payment settled or is still in flight');
+      await setRow(s, 'processed', 'Would ask the provider about its attempts (not asked in a Sandbox), then expire the checkout (Expired 24h) unless a payment settled or is still in flight');
     }
     result.pending_payments_expired = sets.length;
   } else {
     result.pending_payments_expired = await expirePendingPayments(log, {
       gymId,
       onOutcome: (s, out) => out.kind === 'cancelled'
-        ? setRow(s, 'processed', 'Expired the checkout (24h expired): its initial Billing Event, open attempts and one-time Products closed')
+        ? setRow(s, 'processed', 'Expired the checkout (Expired 24h): its initial Billing Event, open attempts and one-time Products closed')
         : setRow(s, 'skipped', `Skipped: ${out.kind.replace(/_/g, ' ')}`),
     });
   }

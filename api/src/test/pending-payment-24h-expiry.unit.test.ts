@@ -1,23 +1,24 @@
 // #3307 stages 3 and 7 — the pure halves of the 24-hour Pending Payment expiry:
-// the event's display status and the status set the purchase snapshot CHECKs
-// accept. Since stage 7 `expired_24h` is a Billing Event display status only:
-// no purchase status, no cart line status, no snapshot CHECK value (migration 489).
+// the event's status and the status set the purchase snapshot CHECKs accept.
+// Since stage 7 `expired_24h` is no purchase status, no cart line status and no
+// snapshot CHECK value (migration 489); since #3864 it is a persisted Billing
+// Event and Payment Transaction status.
 import { describe, expect, it } from 'vitest';
 import { BILLING_EVENT_STATUSES, displayBillingEventStatus } from '../domain/billingEventStatus';
+import { shownBillingEventStatus } from '../domain/billingEventPersistedStatus';
 import { CART_ITEM_STATUS } from '../domain/purchaseStatus';
 import * as purchaseDomain from '../domain/memberProductPurchase';
 import { MEMBER_PRODUCT_STATUSES } from '../domain/memberProductPurchase';
 import { PENDING_EXPIRY_HOURS } from '../domain/productSet';
 
 describe('24h expiry', () => {
-  it('a cancelled event the expiry closed reads expired_24h; nothing else changes', () => {
+  it('#3864: expired_24h is a status of its own, persisted and shown as stored', () => {
     expect(BILLING_EVENT_STATUSES).toContain('expired_24h');
-    expect(displayBillingEventStatus('cancelled', null, true)).toBe('expired_24h');
-    expect(displayBillingEventStatus('cancelled', null, false)).toBe('cancelled');
+    expect(shownBillingEventStatus('expired_24h', null)).toBe('expired_24h');
+    // A cancellation is never shown as an expiry.
+    expect(shownBillingEventStatus('cancelled', null)).toBe('cancelled');
     expect(displayBillingEventStatus('cancelled', null)).toBe('cancelled');
-    // A collected payment keeps its own status, expired_at or not.
-    expect(displayBillingEventStatus('paid', 'full', true)).toBe('refunded');
-    expect(displayBillingEventStatus('pending', null, true)).toBe('pending');
+    expect(displayBillingEventStatus('paid', 'full')).toBe('refunded');
   });
 
   it('expired_24h is not a purchase or cart line status', () => {

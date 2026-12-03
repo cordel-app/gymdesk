@@ -23,3 +23,12 @@ export function billingEventStatusLabelKey(
     ? `billing_events_page.status_${row.status}`
     : null;
 }
+
+/**
+ * #3864 — a Payment Transaction's own status (`payment_requests.status`) is shown
+ * as stored, except `expired_24h`, which reads the same **Expired 24h** label as
+ * the Billing Event it belongs to. `null` means print the stored value.
+ */
+export function transactionStatusLabelKey(status: string | null | undefined): string | null {
+  return status === 'expired_24h' ? 'billing_events_page.status_expired_24h' : null;
+}
