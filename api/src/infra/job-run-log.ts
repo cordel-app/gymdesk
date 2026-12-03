@@ -15,6 +15,9 @@ import {
 } from '../domain/jobDiagnostics';
 
 export const JOB_NAMES = [
+  // #3808 stage 9: only a Debug / Sandbox run is written here; the scheduled run keeps
+  // `billing_run_log`.
+  'billing_run',
   'billing_cleanup',
   'promotion_lifecycle',
   'plan_allowance_renewals',

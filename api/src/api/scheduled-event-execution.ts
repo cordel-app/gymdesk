@@ -7,14 +7,15 @@ import crypto from 'crypto';
 import { db, Tx } from '../infra/db';
 import { getPaymentProvider } from '../payments';
 import { toMinorUnits } from '../payments/money';
-import { chargeGuard, EarlierAttempt } from '../domain/chargeGuard';
 import { classifyProviderStatus, normaliseProviderStatus } from '../domain/providerPaymentStatus';
 import { issueReceiptNumber } from '../domain/receiptNumbers';
 import { recordStatusChange } from './billing-events';
 import { payerMemberSql } from './payer-resolution';
-import { chargesAutomatically } from '../domain/memberDefaultPaymentMethod';
 import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
-import { billingRunSelectionSql, isBillingRunSelectable } from '../domain/billingEventPersistedStatus';
+import {
+  BILLING_RUN_OBLIGATION_TYPES, BILLING_RUN_SELECTABLE_STATUSES, billingRunSelectionSql, persistedBillingEventStatusSql,
+} from '../domain/billingEventPersistedStatus';
+import { decideDueEvent, type BillingRunDecision, type DecisionAttempt } from '../domain/billingRunDecision';
 import { syncBillingEventStatuses, syncDueObligationStatuses } from './billing-event-persisted-status';
 
 /**
@@ -93,7 +94,7 @@ export interface ExecutionSummary {
   noToken: number;
 }
 
-interface DueEvent {
+export interface DueEvent {
   id: number;
   gym_id: string;
   product_set_id: number;
@@ -108,9 +109,54 @@ interface DueEvent {
   provider: string | null;
   /** #3497: the payer's stored Default Payment Method (NULL = Automated), read when the attempt is decided. */
   payer_default_payment_method: string | null;
+  /** #3808 stage 9: names the diagnostic report rows carry. */
+  gym_name: string | null;
+  member_name: string | null;
+}
+
+/**
+ * #3808 stage 9: what the run did with one due Billing Event, handed to a Debug run's
+ * report. `skip` carries the decision's reason; a provider answer carries its raw status
+ * and message.
+ */
+export type ExecutedEventOutcome =
+  | { kind: 'skip'; decision: Extract<BillingRunDecision, { kind: 'skip' }> }
+  | { kind: 'overdue' | 'waived' | 'no_token' }
+  | {
+    kind: 'succeeded' | 'failed' | 'unknown';
+    providerStatus: string | null;
+    providerMessage: string | null;
+    paused: boolean;
+  };
+
+/**
+ * The due events' columns, over a `WHERE` the caller supplies (the run's persisted
+ * selection, or a Sandbox's derived one) and an optional gym scope applied in the query.
+ */
+async function loadDueEvents(where: string, params: unknown[], gymId: string | null): Promise<DueEvent[]> {
+  const { rows } = await db.query<DueEvent>(
+    `SELECT be.id, be.gym_id, be.product_set_id, be.member_id, ${payerMemberSql('be.member_id', 'be.gym_id')} AS payer_member_id, be.amount, be.name, pm.payment_token, pm.sequence_id, pm.provider,
+            (SELECT pay.default_payment_method FROM members pay
+              WHERE pay.id = ${payerMemberSql('be.member_id', 'be.gym_id')} AND pay.gym_id = be.gym_id) AS payer_default_payment_method,
+            (SELECT g.name FROM gyms g WHERE g.id = be.gym_id) AS gym_name,
+            (SELECT m.name FROM members m WHERE m.id = be.member_id) AS member_name
+       FROM billing_events be
+       LEFT JOIN payment_methods pm ON pm.member_id = ${payerMemberSql('be.member_id', 'be.gym_id')} AND pm.gym_id = be.gym_id
+      WHERE ${where} ${gymId ? 'AND be.gym_id = ?' : ''}
+      ORDER BY be.billing_date ASC, be.id ASC`,
+    gymId ? [...params, gymId] : params,
+  );
+  return rows;
 }
 
 type Outcome = 'succeeded' | 'failed' | 'waived' | 'skipped' | 'unknown';
+
+function toDecisionAttempt(a: any): DecisionAttempt {
+  return {
+    id: Number(a.id), method: a.method, providerStatus: a.provider_status, providerRef: a.provider_ref,
+    status: a.status, attempt_day: String(a.attempt_day), today: Number(a.today) === 1,
+  };
+}
 
 async function loadAttempts(tx: Tx, eventId: number) {
   const { rows } = await tx.query<any>(
@@ -169,6 +215,10 @@ async function chargeTypeId(): Promise<number | null> {
 
 export async function executeDueScheduledEvents(opts: {
   today: string;
+  /** #3808 stage 9: a Debug run's gym scope, applied in the selection. */
+  gymId?: string | null;
+  /** #3808 stage 9: told what the run did with each due event (a Debug run's report). */
+  onEvent?: (event: DueEvent, amount: number, outcome: ExecutedEventOutcome) => Promise<void>;
   log?: { info: (o: object, m: string) => void; warn: (o: object, m: string) => void; error: (o: object, m: string) => void };
 }): Promise<ExecutionSummary> {
   const summary: ExecutionSummary = {
@@ -182,16 +232,7 @@ export async function executeDueScheduledEvents(opts: {
   // `pending`, `paid`, `waived` or `cancelled` event is never selected; a pending
   // attempt is also refused by the charge guard below.
   await syncDueObligationStatuses(db, opts.today);
-  const { rows: due } = await db.query<DueEvent>(
-    `SELECT be.id, be.gym_id, be.product_set_id, be.member_id, ${payerMemberSql('be.member_id', 'be.gym_id')} AS payer_member_id, be.amount, be.name, pm.payment_token, pm.sequence_id, pm.provider,
-            (SELECT pay.default_payment_method FROM members pay
-              WHERE pay.id = ${payerMemberSql('be.member_id', 'be.gym_id')} AND pay.gym_id = be.gym_id) AS payer_default_payment_method
-       FROM billing_events be
-       LEFT JOIN payment_methods pm ON pm.member_id = ${payerMemberSql('be.member_id', 'be.gym_id')} AND pm.gym_id = be.gym_id
-      WHERE ${billingRunSelectionSql('be')}
-      ORDER BY be.billing_date ASC, be.id ASC`,
-    [opts.today],
-  );
+  const due = await loadDueEvents(billingRunSelectionSql('be'), [opts.today], opts.gymId ?? null);
 
   for (const event of due) {
     summary.processed += 1;
@@ -200,7 +241,9 @@ export async function executeDueScheduledEvents(opts: {
     let orderId = '';
     let amount = Number(event.amount);
 
-    // Phase 1 — decide, and write the attempt row before any provider call.
+    // Phase 1 — decide (`decideDueEvent()`, the one rule a Sandbox asks too), and
+    // write the attempt row before any provider call.
+    let skipDecision: Extract<BillingRunDecision, { kind: 'skip' }> | null = null;
     const decided = await db.transaction(async (tx): Promise<'go' | 'waived' | 'skip' | 'overdue' | 'no_token'> => {
       await tx.query('SELECT id FROM billing_events WHERE id = ? FOR UPDATE', [event.id]);
       // #3816 stage 2: decided on the status as it stands under the lock.
@@ -208,18 +251,20 @@ export async function executeDueScheduledEvents(opts: {
       const { rows: locked } = await tx.query<{ status: string | null; event_type: string; amount: string; overdue_at: Date | null }>(
         'SELECT status, event_type, amount, overdue_at FROM billing_events WHERE id = ?', [event.id]);
       const ev = locked[0];
-      if (!ev || !isBillingRunSelectable(ev.status)) return 'skip';
-      amount = Number(ev.amount);
-
-      const attempts = await loadAttempts(tx, event.id);
-      const earlier: EarlierAttempt[] = attempts.map((a: any) => ({
-        id: Number(a.id), method: a.method, providerStatus: a.provider_status,
-        providerRef: a.provider_ref, status: a.status,
-      }));
-      const guard = chargeGuard(earlier);
-      if (!guard.allowed) {
-        log?.warn({ eventId: event.id, reason: guard.reason, attemptIds: guard.attemptIds },
-          'scheduled events: charge refused by the guard — needs reconciliation');
+      if (ev) amount = Number(ev.amount);
+      const attempts = ev ? await loadAttempts(tx, event.id) : [];
+      const decision = decideDueEvent(
+        ev ? { status: ev.status, event_type: ev.event_type, amount, overdue_at: ev.overdue_at } : null,
+        attempts.map(toDecisionAttempt),
+        { payment_token: event.payment_token, sequence_id: event.sequence_id, default_payment_method: event.payer_default_payment_method },
+        MAX_FAILED_DAYS,
+      );
+      if (decision.kind === 'skip') {
+        skipDecision = decision;
+        if (decision.reason === 'charge_guard') {
+          log?.warn({ eventId: event.id, reason: decision.detail, attemptIds: decision.attemptIds },
+            'scheduled events: charge refused by the guard — needs reconciliation');
+        }
         return 'skip';
       }
       // #3566: a payer whose Default Payment Method is not Automated (#3497) is
@@ -227,23 +272,18 @@ export async function executeDueScheduledEvents(opts: {
       // nothing is attempted — no payment row, so both payment status fields stay
       // NULL. Decided after the guard, so an event with a pending or unknown attempt
       // is left alone, and before the per-day cadence, since marking is not an attempt.
-      if (amount !== 0 && !chargesAutomatically(event.payer_default_payment_method)) {
-        // #3597: an event the run already marked Overdue is unchanged — skipped.
-        if (ev.overdue_at != null) return 'skip';
+      if (decision.kind === 'overdue') {
         await withBillingEventAudit(tx, event.gym_id, [event.id], 'overdue_marked', () => tx.query(
           `UPDATE billing_events SET status = 'overdue', modified_at = UTC_TIMESTAMP(), modified_by = ?, overdue_at = UTC_TIMESTAMP()
             WHERE id = ? AND overdue_at IS NULL`,
           [SYSTEM_ACTOR, event.id]), 'billing_run');
         return 'overdue';
       }
-      if (attempts.some((a: any) => Number(a.today) === 1)) return 'skip'; // one attempt per run day
-      const failedDays = new Set(attempts.filter((a: any) => a.method === 'provider').map((a: any) => String(a.attempt_day)));
-      if (failedDays.size >= MAX_FAILED_DAYS) return 'skip';
 
       const nextAttempt = attempts.reduce((m: number, a: any) => Math.max(m, Number(a.attempt)), 0) + 1;
       orderId = `EVT-${String(event.gym_id).slice(0, 8)}-${event.id}-${crypto.randomUUID().slice(0, 8)}`;
 
-      if (amount === 0) {
+      if (decision.kind === 'waive') {
         const { insertId } = await tx.query(
           `INSERT INTO payment_requests
              (gym_id, member_id, payer_member_id, amount, currency, charge_type_id, billing_event_id, status, provider,
@@ -263,12 +303,11 @@ export async function executeDueScheduledEvents(opts: {
 
       // #3497: only a payer whose Default Payment Method is Automated reaches here
       // (#3566 marked any other one Overdue above).
-      if (!event.payment_token || !event.sequence_id) {
+      if (decision.kind === 'no_token') {
         // #3597: an Automated payer with no stored card cannot be charged. The due
         // event becomes Failed (`failed_billing`) with no payment row, so both payment
         // status fields stay NULL and no pause is counted (#785: only a provider
         // rejection counts). One already Failed is unchanged — skipped.
-        if (ev.event_type === 'failed_billing') return 'skip';
         await withBillingEventAudit(tx, event.gym_id, [event.id], 'no_payment_token', () => tx.query(
           `UPDATE billing_events SET status = IF(overdue_at IS NULL, 'failed', 'overdue'), is_scheduled = 0,
                   event_type = 'failed_billing', payer_member_id = ?, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`,
@@ -293,10 +332,22 @@ export async function executeDueScheduledEvents(opts: {
       return 'go';
     });
 
-    if (decided === 'skip') { summary.skipped += 1; continue; }
-    if (decided === 'overdue') { summary.overdue += 1; continue; }
-    if (decided === 'waived') { summary.waived += 1; continue; }
-    if (decided === 'no_token') { summary.failed += 1; summary.noToken += 1; continue; }
+    if (decided === 'skip') {
+      summary.skipped += 1;
+      if (skipDecision) await opts.onEvent?.(event, amount, { kind: 'skip', decision: skipDecision });
+      continue;
+    }
+    if (decided === 'overdue') { summary.overdue += 1; await opts.onEvent?.(event, amount, { kind: 'overdue' }); continue; }
+    if (decided === 'waived') { summary.waived += 1; await opts.onEvent?.(event, amount, { kind: 'waived' }); continue; }
+    if (decided === 'no_token') {
+      summary.failed += 1; summary.noToken += 1;
+      await opts.onEvent?.(event, amount, { kind: 'no_token' });
+      continue;
+    }
+
+    let providerStatus: string | null = null;
+    let providerMessage: string | null = null;
+    let paused = false;
 
     // Phase 2 — the provider, outside any transaction.
     try {
@@ -317,6 +368,8 @@ export async function executeDueScheduledEvents(opts: {
       // An in-flight status is neither success nor failure: leave the attempt
       // `pending` for the webhook to settle, and the event unresolved.
       const internal = settled ? 'completed' : cls === 'in_flight' ? 'pending' : 'failed';
+      providerStatus = rawStatus;
+      providerMessage = [result.errorCode, result.errorMessage].filter(Boolean).join(': ') || null;
 
       await db.transaction(async (tx) => {
         const before = await billingAuditState(tx, attemptId);
@@ -335,7 +388,7 @@ export async function executeDueScheduledEvents(opts: {
         } else if (internal === 'failed') {
           await tx.query(`UPDATE billing_events SET status = 'failed', event_type = 'failed_billing',
               modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`, [SYSTEM_ACTOR, event.id]);
-          if (await pauseAfterFailedDays(tx, event)) summary.paused += 1;
+          if (await pauseAfterFailedDays(tx, event)) { summary.paused += 1; paused = true; }
         }
         // #3571: the provider's answer, audited with the write it caused.
         await recordPaymentOutcomeAudit(tx, attemptId, before, 'billing_run');
@@ -346,6 +399,7 @@ export async function executeDueScheduledEvents(opts: {
       // provider status — an unknown outcome, never a definite failure.
       log?.error({ eventId: event.id, err: (err as Error).message }, 'scheduled events: provider error');
       outcome = 'unknown';
+      providerMessage = (err as Error).message;
     }
 
     if (outcome === 'succeeded') {
@@ -360,6 +414,55 @@ export async function executeDueScheduledEvents(opts: {
     } else if (outcome === 'failed' || outcome === 'unknown') {
       summary.failed += 1;
     }
+    if (outcome === 'succeeded' || outcome === 'failed' || outcome === 'unknown') {
+      await opts.onEvent?.(event, amount, { kind: outcome, providerStatus, providerMessage, paused });
+    }
   }
   return summary;
+}
+
+/** #3808 stage 9: one due event as a Sandbox decides it. */
+export interface SimulatedDueEvent {
+  event: DueEvent;
+  amount: number;
+  decision: BillingRunDecision;
+}
+
+/**
+ * #3808 stage 9: the billing run's Sandbox. The same selection, read through the
+ * status rule rather than the stored column (re-deriving the stored status is a write),
+ * and the same per-event decision (`decideDueEvent()`) over the same rows, read without a
+ * lock. Nothing is written, no provider is called and no receipt is numbered.
+ */
+export async function simulateDueScheduledEvents(opts: {
+  today: string; gymId?: string | null;
+}): Promise<SimulatedDueEvent[]> {
+  const q = (xs: readonly string[]) => xs.map((x) => `'${x}'`).join(', ');
+  const derived = persistedBillingEventStatusSql('be');
+  const due = await loadDueEvents(
+    `(${derived}) IN (${q(BILLING_RUN_SELECTABLE_STATUSES)})
+      AND be.event_type IN (${q(BILLING_RUN_OBLIGATION_TYPES)})
+      AND be.billing_date <= ?`,
+    [opts.today], opts.gymId ?? null);
+  const out: SimulatedDueEvent[] = [];
+  for (const event of due) {
+    const { rows: evRows } = await db.query<{ status: string | null; event_type: string; amount: string; overdue_at: Date | null }>(
+      `SELECT ${derived} AS status, be.event_type, be.amount, be.overdue_at FROM billing_events be WHERE be.id = ?`, [event.id]);
+    const ev = evRows[0];
+    const { rows: attempts } = await db.query<any>(
+      `SELECT id, method, provider_status, provider_ref, status, attempt,
+              DATE(created_at) AS attempt_day, (DATE(created_at) = UTC_DATE()) AS today
+         FROM payment_requests WHERE billing_event_id = ? ORDER BY attempt ASC, id ASC`,
+      [event.id],
+    );
+    const amount = Number(ev?.amount ?? event.amount);
+    const decision = decideDueEvent(
+      ev ? { status: ev.status, event_type: ev.event_type, amount, overdue_at: ev.overdue_at } : null,
+      attempts.map(toDecisionAttempt),
+      { payment_token: event.payment_token, sequence_id: event.sequence_id, default_payment_method: event.payer_default_payment_method },
+      MAX_FAILED_DAYS,
+    );
+    out.push({ event, amount, decision });
+  }
+  return out;
 }
