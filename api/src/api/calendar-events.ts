@@ -47,6 +47,7 @@ import {
 } from './activity-image-storage';
 import { clearEventImage, storeEventImage } from './calendar-event-image-storage';
 import { parseCalendarEventType, parseEventCapacity, parseEventServiceIds } from '../domain/calendarEventType';
+import { parseEventIntensityInput } from '../domain/eventIntensity';
 import { parseWaitlistModeInput, waitlistModeClosesQueue, type WaitlistMode } from '../domain/waitlistMode';
 
 // ─── Shared helpers ──────────────────────────────────────────────────────────
@@ -575,6 +576,9 @@ classSessionsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, n
   const memberIds = normalizeMemberIds(req.body);
   if (typeof memberIds === 'string') return res.status(400).json({ error: memberIds });
 
+  const intensityInput = parseEventIntensityInput(req.body);
+  if ('error' in intensityInput) return res.status(400).json({ error: intensityInput.error });
+
   // #3742: an occurrence is held where its Activity is unless the request says otherwise.
   const { rows: atLocation } = await db.query(
     'SELECT location_type FROM activity_types WHERE id = ? AND gym_id = ?',
@@ -594,7 +598,7 @@ classSessionsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, n
 
     // Fetch activity type name for the title field (required on calendar_events).
     const { rows: atRows2 } = await db.query(
-      'SELECT name, is_shareable, professional_service_id FROM activity_types WHERE id = ? AND gym_id = ?',
+      'SELECT name, is_shareable, professional_service_id, intensity_level FROM activity_types WHERE id = ? AND gym_id = ?',
       [activity_type_id, gymId],
     );
     const activityTitle = atRows2[0]?.name ?? '';
@@ -612,6 +616,9 @@ classSessionsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, n
     } else {
       serviceId = atRows2[0]?.professional_service_id ?? null;
     }
+    // #3833: the occurrence starts with its Activity's intensity unless the
+    // request names one of its own.
+    const intensity = intensityInput.value !== undefined ? intensityInput.value : (atRows2[0]?.intensity_level ?? null);
 
     const trainerId  = trainer_membership_id ?? null;
     const spaceIdVal = req.body.space_id ?? null;
@@ -628,11 +635,11 @@ classSessionsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, n
         const { insertId } = await tx.query(
           `INSERT INTO calendar_events
            (gym_id, center_id, title, activity_type_id, trainer_membership_id, space_id, location_type,
-            starts_at, ends_at, capacity, professional_service_id,
+            starts_at, ends_at, capacity, professional_service_id, intensity_level,
             created_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [gymId, resolvedCenterId, activityTitle, activity_type_id, trainerId, spaceIdVal, location.locationType,
-           startsAtDate, endsAtDate, cap, serviceId, actor],
+           startsAtDate, endsAtDate, cap, serviceId, intensity, actor],
         );
         for (const memberId of memberIds) {
           await bookMemberOnSession(gymId, memberId, insertId, true, false, tx, false, actor);
@@ -652,11 +659,11 @@ classSessionsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, n
       const { insertId } = await tx.query(
         `INSERT INTO calendar_events
          (gym_id, center_id, title, activity_type_id, trainer_membership_id, space_id, location_type,
-          starts_at, ends_at, capacity, professional_service_id,
+          starts_at, ends_at, capacity, professional_service_id, intensity_level,
           created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [gymId, resolvedCenterId, activityTitle, activity_type_id, trainerId, spaceIdVal, location.locationType,
-         startsAtDate, endsAtDate, cap, serviceId, actor],
+         startsAtDate, endsAtDate, cap, serviceId, intensity, actor],
       );
       for (const memberId of memberIds) {
         await bookMemberOnSession(gymId, memberId, insertId, true, false, tx, false, actor);
@@ -706,6 +713,11 @@ classSessionsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res,
     }
   }
 
+  // #3833: the occurrence's own intensity; the Activity is never written here.
+  const intensityInput = parseEventIntensityInput(req.body);
+  if ('error' in intensityInput) return res.status(400).json({ error: intensityInput.error });
+  const intensity = intensityInput.value;
+
   // #980 stage 2 §3 — the occurrence's own Waitlist setting, judged in the one
   // place that owns the vocabulary. Only a field the request sent changes it:
   // an absent key keeps what the occurrence is stored with, which for an event
@@ -739,7 +751,7 @@ classSessionsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res,
       `SELECT ce.center_id, ce.trainer_membership_id AS cur_trainer, ce.space_id AS cur_space,
               ce.starts_at AS cur_starts, ce.ends_at AS cur_ends, ce.activity_type_id AS cur_activity,
               ce.activity_type_id, ce.trainer_membership_id, ce.space_id, ce.starts_at, ce.ends_at,
-              ce.capacity, ce.allows_shared_booking, ce.professional_service_id, ce.waitlist_mode, ce.location_type,
+              ce.capacity, ce.intensity_level, ce.allows_shared_booking, ce.professional_service_id, ce.waitlist_mode, ce.location_type,
               ce.eligible_services_override, ${ELIGIBLE_SERVICES_JSON_SQL},
               at.name AS activity_name
        FROM calendar_events ce
@@ -823,6 +835,7 @@ classSessionsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res,
             starts_at             = COALESCE(?, starts_at),
             ends_at               = COALESCE(?, ends_at),
             capacity              = IF(?, ?, capacity),
+            intensity_level       = IF(?, ?, intensity_level),
             professional_service_id = IF(?, ?, professional_service_id),
             waitlist_mode         = IF(?, ?, waitlist_mode),
             eligible_services_override = IF(?, ?, eligible_services_override),
@@ -839,6 +852,7 @@ classSessionsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res,
             ends_at   ? new Date(ends_at)   : null,
             'max_capacity_override' in req.body ? 1 : 0,
             max_capacity_override != null && max_capacity_override !== '' ? parseInt(max_capacity_override, 10) : null,
+            intensity !== undefined ? 1 : 0, intensity ?? null,
             serviceId !== undefined ? 1 : 0, serviceId ?? null,
             waitlistMode !== undefined ? 1 : 0, waitlistMode ?? null,
             eligibleIds !== undefined ? 1 : 0, Array.isArray(eligibleIds) ? 1 : 0,
@@ -871,6 +885,7 @@ classSessionsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res,
           starts_at              = COALESCE(?, starts_at),
           ends_at                = COALESCE(?, ends_at),
           capacity               = IF(?, ?, capacity),
+          intensity_level        = IF(?, ?, intensity_level),
           allows_shared_booking  = IF(?, ?, allows_shared_booking),
           professional_service_id = IF(?, ?, professional_service_id),
           waitlist_mode          = IF(?, ?, waitlist_mode),
@@ -888,6 +903,7 @@ classSessionsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res,
           ends_at   ? new Date(ends_at)   : null,
           'max_capacity_override' in req.body ? 1 : 0,
           max_capacity_override != null && max_capacity_override !== '' ? parseInt(max_capacity_override, 10) : null,
+          intensity !== undefined ? 1 : 0, intensity ?? null,
           'allows_shared_booking' in req.body ? 1 : 0, allows_shared_booking ? 1 : 0,
           serviceId !== undefined ? 1 : 0, serviceId ?? null,
           waitlistMode !== undefined ? 1 : 0, waitlistMode ?? null,
@@ -1646,13 +1662,15 @@ calendarEventsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, 
         `INSERT INTO calendar_events
          (gym_id, title, activity_type_id, space_id, location_type, center_id, trainer_membership_id, color,
           starts_at, ends_at, all_day, description, status, professional_service_id,
-          event_type, capacity, eligible_services_override, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          event_type, capacity, eligible_services_override, intensity_level, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                 (SELECT at.intensity_level FROM activity_types at WHERE at.id = ? AND at.gym_id = ?), ?)`,
         [gymId, title.trim(), activity_type_id ?? null, spaceId, location.locationType, req.body.center_id ?? null,
          trainer_membership_id ?? null, color ?? null,
          starts_at, ends_at, all_day ? 1 : 0,
          description ?? null, status ?? 'scheduled', tf ? tf.primaryServiceId : parsedService.id,
-         tf ? tf.type : null, tf ? tf.capacity : null, tf?.type === 'professional_services' ? 1 : 0, actor],
+         tf ? tf.type : null, tf ? tf.capacity : null, tf?.type === 'professional_services' ? 1 : 0,
+         activity_type_id ?? null, gymId, actor],
       );
       if (tf?.type === 'professional_services') await writeEligibleServices(tx, gymId, String(newId), tf.serviceIds);
       return newId;

@@ -10,6 +10,7 @@ import {
   formErrorStyle,
   formFieldErrorStyle,
   formHelpTextStyle,
+  formValueStyle,
   innerCardStyle,
   secondaryBtnStyle,
 } from '@/components/formChrome';
@@ -42,7 +43,7 @@ export type { MemberEditFormValues };
 export function MemberEditForm({
   form, isNewMember, welcomed, error, saving,
   image,
-  showCenters, centerOptions, defaultCenterId,
+  showCenters, onlineMember = false, centerOptions, defaultCenterId,
   onChange, onDefaultCenterChange,
   paymentMethod = null,
   onSave, onCancel,
@@ -77,6 +78,8 @@ export function MemberEditForm({
   error: string | null;
   saving: boolean;
   showCenters: boolean;
+  /** #3832: an Online Member has no Default Center; the slot reads Online and offers no control. */
+  onlineMember?: boolean;
   /** #2381: the centers the Member's Membership Plans cover. */
   centerOptions: CenterOption[];
   defaultCenterId: number | null;
@@ -96,6 +99,7 @@ export function MemberEditForm({
   onCancel: () => void;
 }) {
   const t = useTranslations('members');
+  const tCommon = useTranslations('common');
   const welcomedInputId = React.useId();
   const docCheck = validateDocumentId(form.nif_nie_passport);
   const showDocError = form.nif_nie_passport !== '' && !docCheck.valid;
@@ -191,7 +195,9 @@ export function MemberEditForm({
             </>
           )}
           centers={
-            showCenters
+            onlineMember
+              ? { defaultLabel: t('default_center'), default: <p style={formValueStyle}>{tCommon('location_online')}</p> }
+              : showCenters
               ? {
                   defaultLabel: t('default_center'),
                   default: (

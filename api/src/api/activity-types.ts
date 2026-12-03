@@ -419,6 +419,18 @@ activityTypesRouter.put('/:id', requireRole('admin'), async (req, res, next) => 
     ...f,
     value: submitted[f.atField] !== undefined ? submitted[f.atField] : (current[f.atField] ?? null),
   }));
+  // #3833: an occurrence's intensity is its own once created, so an Activity
+  // edit reaches it only through "Apply to future events", which overwrites it
+  // on every future occurrence (an occurrence's own value included). A plain
+  // edit of the Activity's intensity leaves its events as they are.
+  if (applyAll) {
+    propagations.push({
+      atField: 'intensity_level', ceField: 'intensity_level', label: 'Intensity',
+      value: 'intensity_level' in req.body
+        ? (intensity_level != null && intensity_level !== '' ? parseInt(intensity_level, 10) : null)
+        : (current.intensity_level ?? null),
+    });
+  }
   // #3742: future events moving Online lose their Space and (stage 2) their
   // Center too — even one an occurrence set for itself, since an Online event
   // cannot hold one.

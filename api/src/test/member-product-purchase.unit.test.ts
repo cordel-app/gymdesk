@@ -330,12 +330,14 @@ describe('a purchase is not a membership cycle (the money paths)', () => {
   // The pending key is UNIQUE, so a purchase left pending by a missed webhook
   // would block that member from ever buying the Product again.
   it('the cleanup run frees a purchase whose payment is over', () => {
-    const billing = read(REPO, 'api', 'src', 'api', 'billing.ts');
+    // #3808 stage 7: the cleanup's steps live in `billing-cleanup.ts`, which the route calls.
+    expect(read(REPO, 'api', 'src', 'api', 'billing.ts')).toContain('runBillingCleanup');
+    const billing = read(REPO, 'api', 'src', 'api', 'billing-cleanup.ts');
     expect(billing).toContain('cancelAbandonedPurchases');
     // `expired` stays the total the workflow parses (#778/#780), and the
     // purchases are reported beside it rather than folded into it.
     expect(billing).toContain('const expired = unopened + abandoned;');
-    expect(billing).toContain('purchases_cancelled: purchasesCancelled');
+    expect(billing).toContain('purchases_cancelled: purchasesCancelled,');
   });
 
   // #1235 reversed the Members list's `payment_status` from "the membership

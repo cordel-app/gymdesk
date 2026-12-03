@@ -1,12 +1,14 @@
 import { Router, Request, Response } from 'express';
 import { db } from '../infra/db';
-import { finishJobRun, startJobRun } from '../infra/job-run-log';
+import { JobReport, finishJobRun, startJobRun } from '../infra/job-run-log';
 import { buildJobMetrics } from '../domain/jobRuns';
+import { jobRunOptionsFromHeaders, type JobRunOptions } from '../domain/jobDiagnostics';
 import {
   ALERT_RETENTION_BATCH_SIZE,
   ALERT_RETENTION_CUTOFF_SQL,
   ALERT_RETENTION_DAYS,
   DELETE_EXPIRED_ALERTS_SQL,
+  alertReportTitle,
 } from '../domain/alertsRetention';
 
 /**
@@ -84,6 +86,9 @@ export async function cleanupExpiredAlerts(): Promise<AlertsRetentionResult> {
 alertsRetentionRouter.post('/run', async (req: Request, res: Response) => {
   if (!checkInternalSecret(req, res)) return;
 
+  const options = jobRunOptionsFromHeaders(req.headers as Record<string, unknown>);
+  if (options.mode) return diagnosticRun(req, res, options);
+
   const jobRunId = await startJobRun('alerts_retention_cleanup');
   try {
     const result = await cleanupExpiredAlerts();
@@ -97,3 +102,167 @@ alertsRetentionRouter.post('/run', async (req: Request, res: Response) => {
     res.status(500).json({ error: 'Internal server error' });
   }
 });
+
+interface AlertCandidate {
+  id: number;
+  gym_id: string;
+  gym_name: string | null;
+  member_id: number;
+  member_name: string | null;
+  type: string;
+  payload: unknown;
+  entity_type: string | null;
+  entity_id: number | null;
+  created_at: unknown;
+}
+
+interface SkipNoticeCandidate {
+  id: number;
+  gym_id: string;
+  gym_name: string | null;
+  member_id: number;
+  member_name: string | null;
+  slot_key: string;
+  skip_date: unknown;
+}
+
+function isoDate(value: unknown): string {
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  return String(value ?? '').slice(0, 10);
+}
+
+/**
+ * #3808 stage 8: the Debug / Sandbox run of the Alerts Retention job. It selects exactly what
+ * the ordinary run deletes — every alert created before the run's one cutoff, and every
+ * recurring-booking skip notice whose date has passed — narrowed to the gym scope in the
+ * query, and writes one report row per record: Processed, since every selected record is
+ * (or would be) deleted.
+ *
+ * Debug deletes in the same batches as the ordinary run, each batch in one short transaction
+ * that locks the rows it read and deletes exactly those (still past the cutoff), so the report
+ * names what was deleted. Sandbox reads the same rows with the same predicates, a keyset page
+ * at a time, and has no write path at all.
+ */
+async function diagnosticRun(req: Request, res: Response, options: JobRunOptions): Promise<void> {
+  const sandbox = options.mode === 'sandbox';
+  const jobRunId = await startJobRun('alerts_retention_cleanup', options);
+  const report = new JobReport(jobRunId);
+  try {
+    const { rows: cutoffRows } = await db.query<{ cutoff: Date }>(`SELECT ${ALERT_RETENTION_CUTOFF_SQL} AS cutoff`);
+    const cutoff = cutoffRows[0].cutoff;
+    const scope = options.gymId ? 'AND mn.gym_id = ?' : '';
+    const scopeParams = options.gymId ? [options.gymId] : [];
+
+    let alertsDeleted = 0;
+    let batches = 0;
+    let lastId = 0;
+    for (;;) {
+      const select = `SELECT mn.id, mn.gym_id, g.name AS gym_name, mn.member_id, m.name AS member_name,
+                             mn.type, mn.payload, mn.entity_type, mn.entity_id, mn.created_at
+                        FROM member_notifications mn
+                        JOIN gyms g ON g.id = mn.gym_id
+                        LEFT JOIN members m ON m.id = mn.member_id
+                       WHERE mn.created_at < ? AND mn.id > ? ${scope}
+                       ORDER BY mn.id
+                       LIMIT ${ALERT_RETENTION_BATCH_SIZE}`;
+      const params = [cutoff, lastId, ...scopeParams];
+      let batch: AlertCandidate[];
+      if (sandbox) {
+        batch = (await db.query<AlertCandidate>(select, params)).rows;
+      } else {
+        batch = await db.transaction(async (tx) => {
+          const { rows } = await tx.query<AlertCandidate>(`${select} FOR UPDATE OF mn`, params);
+          if (rows.length > 0) {
+            await tx.query(
+              `DELETE FROM member_notifications WHERE created_at < ? AND id IN (${rows.map(() => '?').join(', ')})`,
+              [cutoff, ...rows.map((r) => r.id)],
+            );
+          }
+          return rows;
+        });
+      }
+      if (batch.length > 0) batches += 1;
+      for (const a of batch) {
+        alertsDeleted += 1;
+        await report.add({
+          gym_id: a.gym_id,
+          gym_name: a.gym_name,
+          member_id: a.member_id,
+          member_name: a.member_name,
+          entity_name: alertReportTitle(a.type, a.payload),
+          entity_id: a.id,
+          related_entity_name: a.entity_type,
+          related_entity_id: a.entity_id,
+          process_status: 'processed',
+          amount: null,
+          provider_status: null,
+          provider_message: null,
+          internal_message: `${sandbox ? 'Would delete' : 'Deleted'}: sent ${isoDate(a.created_at)}, `
+            + `older than ${ALERT_RETENTION_DAYS} days (type ${a.type})`,
+        });
+      }
+      if (batch.length < ALERT_RETENTION_BATCH_SIZE) break;
+      lastId = Number(batch[batch.length - 1].id);
+    }
+
+    const noticeScope = options.gymId ? 'AND n.gym_id = ?' : '';
+    const noticeSelect = `SELECT n.id, n.gym_id, g.name AS gym_name, n.member_id, m.name AS member_name,
+                                 n.slot_key, n.skip_date
+                            FROM recurring_booking_skip_notices n
+                            JOIN gyms g ON g.id = n.gym_id
+                            LEFT JOIN members m ON m.id = n.member_id
+                           WHERE n.skip_date < UTC_DATE() ${noticeScope}
+                           ORDER BY n.id`;
+    let notices: SkipNoticeCandidate[];
+    if (sandbox) {
+      notices = (await db.query<SkipNoticeCandidate>(noticeSelect, scopeParams)).rows;
+    } else {
+      notices = await db.transaction(async (tx) => {
+        const { rows } = await tx.query<SkipNoticeCandidate>(`${noticeSelect} FOR UPDATE OF n`, scopeParams);
+        if (rows.length > 0) {
+          await tx.query(
+            `DELETE FROM recurring_booking_skip_notices
+              WHERE skip_date < UTC_DATE() AND id IN (${rows.map(() => '?').join(', ')})`,
+            rows.map((r) => r.id),
+          );
+        }
+        return rows;
+      });
+    }
+    for (const n of notices) {
+      await report.add({
+        gym_id: n.gym_id,
+        gym_name: n.gym_name,
+        member_id: n.member_id,
+        member_name: n.member_name,
+        entity_name: `Recurring booking skip notice ${isoDate(n.skip_date)}`,
+        entity_id: n.id,
+        related_entity_name: n.slot_key,
+        related_entity_id: null,
+        process_status: 'processed',
+        amount: null,
+        provider_status: null,
+        provider_message: null,
+        internal_message: `${sandbox ? 'Would delete' : 'Deleted'}: skipped date ${isoDate(n.skip_date)} has passed`,
+      });
+    }
+    await report.flush();
+
+    const result: AlertsRetentionResult = {
+      cutoff: cutoff instanceof Date ? cutoff.toISOString() : String(cutoff),
+      retention_days: ALERT_RETENTION_DAYS,
+      alerts_deleted: alertsDeleted,
+      batches,
+      skip_notices_deleted: notices.length,
+    };
+    const metrics = buildJobMetrics(alertsDeleted);
+    await finishJobRun(jobRunId, 'completed', { httpStatus: 200, details: { ...result, metrics } });
+    req.log.info({ ...result, mode: options.mode, gym: options.gymId }, 'alerts retention diagnostic run');
+    res.json({ ...result, mode: options.mode });
+  } catch (err) {
+    await report.flush();
+    await finishJobRun(jobRunId, 'failed', { httpStatus: 500, error: err });
+    req.log.error({ err: (err as Error).message }, 'alerts retention diagnostic run failed');
+    res.status(500).json({ error: 'Internal server error' });
+  }
+}

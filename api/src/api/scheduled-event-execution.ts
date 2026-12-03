@@ -284,6 +284,9 @@ export async function executeDueScheduledEvents(opts: {
       orderId = `EVT-${String(event.gym_id).slice(0, 8)}-${event.id}-${crypto.randomUUID().slice(0, 8)}`;
 
       if (decision.kind === 'waive') {
+        // #3816 stage 5: the audit's previous state is read before the attempt,
+        // which moves the persisted status as soon as it exists.
+        await withBillingEventAudit(tx, event.gym_id, [event.id], 'waived', async () => {
         const { insertId } = await tx.query(
           `INSERT INTO payment_requests
              (gym_id, member_id, payer_member_id, amount, currency, charge_type_id, billing_event_id, status, provider,
@@ -294,10 +297,10 @@ export async function executeDueScheduledEvents(opts: {
         );
         attemptId = insertId;
         await recordPaymentAttempt(tx, insertId, 'billing_run');
-        await withBillingEventAudit(tx, event.gym_id, [event.id], 'waived', () => tx.query(
+        await tx.query(
           `UPDATE billing_events SET status = 'waived', is_scheduled = 0, event_type = 'waived_billing', payer_member_id = ?, overdue_at = NULL,
-                modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`, [event.payer_member_id, SYSTEM_ACTOR, event.id]),
-          'billing_run');
+                modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`, [event.payer_member_id, SYSTEM_ACTOR, event.id]);
+        }, 'billing_run');
         return 'waived';
       }
 
@@ -315,6 +318,8 @@ export async function executeDueScheduledEvents(opts: {
         return 'no_token';
       }
 
+      // #3816 stage 5: one audited change from the state before the attempt existed.
+      await withBillingEventAudit(tx, event.gym_id, [event.id], 'attempt_started', async () => {
       const { insertId } = await tx.query(
         `INSERT INTO payment_requests
            (gym_id, member_id, payer_member_id, amount, currency, charge_type_id, billing_event_id, status, provider,
@@ -326,9 +331,10 @@ export async function executeDueScheduledEvents(opts: {
       await recordPaymentAttempt(tx, insertId, 'billing_run');
       // The event leaves `scheduled` for `pending` the moment an attempt exists.
       // The type and the final status are settled below.
-      await withBillingEventAudit(tx, event.gym_id, [event.id], 'attempt_started', () => tx.query(
+      await tx.query(
         "UPDATE billing_events SET status = 'pending', is_scheduled = 0, payer_member_id = ?, overdue_at = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?",
-        [event.payer_member_id, SYSTEM_ACTOR, event.id]), 'billing_run');
+        [event.payer_member_id, SYSTEM_ACTOR, event.id]);
+      }, 'billing_run');
       return 'go';
     });
 
