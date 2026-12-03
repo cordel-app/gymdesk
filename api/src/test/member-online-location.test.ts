@@ -135,7 +135,7 @@ describe('Online members (#3832)', () => {
 
   it('reports the location on the members list', async () => {
     const created = await post(multiGymId, { name: 'Online Listed', email: uniqueEmail('j'), location_type: 'online' });
-    const res = await request.get('/members?search=Online%20Listed')
+    const res = await request.get('/members?q=Online%20Listed')
       .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', multiGymId);
     expect(res.status).toBe(200);
     const rows = Array.isArray(res.body) ? res.body : res.body.rows ?? res.body.members;
