@@ -2151,6 +2151,7 @@
   },
   "status": {
     "all": "All statuses",
+    "active_draft": "Active + Draft",
     "active": "Active",
     "inactive": "Inactive",
     "paused": "Paused",
