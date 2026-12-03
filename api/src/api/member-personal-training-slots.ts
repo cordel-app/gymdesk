@@ -6,7 +6,7 @@ import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
 import { type MemberProfessionalService, loadMemberProfessionalServiceGrants, loadPlanSessionAllowanceLines, resolveMemberProfessionalServices } from '../domain/memberProfessionalServices';
-import { expectsRenewedCredit, renewingServices } from '../domain/prebooking';
+import { bookingHorizonEndDate, expectsRenewedCredit, isWithinBookingHorizon, renewingServices } from '../domain/prebooking';
 import { defaultRuleMemberIds, type RegularServiceSource } from '../domain/scheduleEntries';
 import { weeklyAllowanceByService } from '../domain/weeklySlotAllowance';
 import { resolveActivityTypeEligibility } from './activity-eligibility';
@@ -222,14 +222,15 @@ export async function loadSelections(gymId: string, memberId: number): Promise<S
  * Everything the grid needs, in the gym's timezone. Shared by all three routes
  * and by stage 4's nightly job.
  */
+async function loadGymTimezone(gymId: string): Promise<string> {
+  const { rows } = await db.query<{ timezone: string }>('SELECT timezone FROM gyms WHERE id = ?', [gymId]);
+  return rows[0]?.timezone ?? 'Europe/Madrid';
+}
+
 export async function loadProjection(gymId: string, memberId: number, selections: SlotIdentity[]) {
   // The grid is drawn in gym-local time — the same conversion
   // `materializeScheduleRule` used to write the occurrences.
-  const { rows: gymRows } = await db.query<{ timezone: string }>(
-    'SELECT timezone FROM gyms WHERE id = ?',
-    [gymId],
-  );
-  const timezone = gymRows[0]?.timezone ?? 'Europe/Madrid';
+  const timezone = await loadGymTimezone(gymId);
 
   const from = DateTime.utc().setZone(timezone);
   const to = from.plus({ months: RECURRING_SLOT_WINDOW_MONTHS });
@@ -582,10 +583,15 @@ export async function bookSelectedSlots(
   })));
   for (const plan of plans) skipped += plan.skip.length;
 
+  // #3895 stage 2: only the dates inside the rolling booking horizon take a unit
+  // now; a later one is kept Pre-booked until it enters the horizon.
+  const horizonEnd = bookingHorizonEndDate(await loadGymTimezone(gymId));
+
   for (const { plan, occurrence } of chronologicalOccurrences(plans)) {
     // #3895 stage 1: booked under the slot's own service, so the booking counts
     // toward that service's places and is spent from it.
-    const result = await bookOccurrence(gymId, memberId, occurrence, actor, Number(plans[plan].selection.professional_service_id));
+    const result = await bookOccurrence(gymId, memberId, occurrence, actor, Number(plans[plan].selection.professional_service_id),
+      !isWithinBookingHorizon(occurrence.date, horizonEnd));
     if (result.outcome === 'booked') { created += 1; if (result.prebooked) prebooked += 1; }
     else if (result.outcome === 'skipped') skipped += 1;
     else failed += 1;
@@ -785,12 +791,13 @@ async function bookOccurrence(
   occurrence: { date: string; calendar_event_id: number },
   actor: string | null,
   professionalServiceId?: number,
+  prebookAhead = false,
 ): Promise<BookingResult> {
   try {
     const booking = await db.transaction(async (tx) => {
       const result = await bookMemberOnSession(
         gymId, memberId, occurrence.calendar_event_id, false, false, tx, false, actor,
-        professionalServiceId, true, true,
+        professionalServiceId, true, true, prebookAhead,
       );
       if (result.status !== 'booked') {
         // Rolls the waitlist row back — see the route comment above.

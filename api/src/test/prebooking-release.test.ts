@@ -124,8 +124,9 @@ describe('releasing Pre-booked sessions', () => {
   it('keeps a pre-booking while the plan is still entitled', async () => {
     const m = await member();
     await withPlan(m, 1);
-    await slotBook(m, await event(7));
-    const pre = await slotBook(m, await event(14));
+    // #3895 stage 2: inside the 7-day booking horizon, where a confirmation pass looks.
+    await slotBook(m, await event(1));
+    const pre = await slotBook(m, await event(3));
     expect(pre.prebooked).toBe(true);
     const run = await settlePrebookings({ gymId, memberId: m });
     expect(run).toMatchObject({ confirmed: 0, released: 0, still_prebooked: 1 });

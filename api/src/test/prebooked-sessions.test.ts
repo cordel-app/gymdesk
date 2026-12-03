@@ -149,9 +149,10 @@ describe('confirming Pre-booked sessions', () => {
   it('becomes Booked, with its reservation, once a unit is available; earliest session first; idempotent', async () => {
     const m = await member();
     await withPlan(m, 1);
-    await slotBook(m, await event(6));
-    const later = await slotBook(m, await event(20));
-    const earlier = await slotBook(m, await event(13));
+    // #3895 stage 2: all inside the 7-day booking horizon, which a confirmation pass honours.
+    await slotBook(m, await event(1));
+    const later = await slotBook(m, await event(4));
+    const earlier = await slotBook(m, await event(3));
     expect(later.prebooked && earlier.prebooked).toBe(true);
 
     // Nothing available yet: both stay Pre-booked.

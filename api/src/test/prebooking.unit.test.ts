@@ -51,3 +51,16 @@ describe('#3648 stage 2: renewing services and whether a pre-booking is still du
     expect(prebookingStillDue([], [], null)).toBe(true);
   });
 });
+
+describe('#3895 stage 2: the recurring-slot booking horizon', () => {
+  it('is today and the six following gym-local days', async () => {
+    const { bookingHorizonEndDate, isWithinBookingHorizon, gymLocalDate } = await import('../domain/prebooking');
+    const now = new Date('2026-12-03T23:30:00Z');
+    // 23:30 UTC is already 4 December in Madrid.
+    expect(bookingHorizonEndDate('UTC', now)).toBe('2026-12-10');
+    expect(bookingHorizonEndDate('Europe/Madrid', now)).toBe('2026-12-11');
+    expect(isWithinBookingHorizon('2026-12-09', '2026-12-10')).toBe(true);
+    expect(isWithinBookingHorizon('2026-12-10', '2026-12-10')).toBe(false);
+    expect(gymLocalDate(new Date('2026-12-10T23:30:00Z'), 'Europe/Madrid')).toBe('2026-12-11');
+  });
+});
