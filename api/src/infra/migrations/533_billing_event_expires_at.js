@@ -43,7 +43,7 @@ async function hasIndex(knex) {
 
 exports.up = async (knex) => {
   if (!(await hasColumn(knex))) {
-    await knex.raw('ALTER TABLE billing_events ADD COLUMN expires_at DATETIME NULL AFTER expired_at, ALGORITHM=INSTANT');
+    await knex.raw('ALTER TABLE billing_events ADD COLUMN expires_at DATETIME NULL');
   }
   if (!(await hasIndex(knex))) {
     await knex.raw('ALTER TABLE billing_events ADD INDEX idx_billing_events_expires_at (expires_at)');
@@ -58,7 +58,9 @@ exports.up = async (knex) => {
                          WHERE pr.billing_event_id = be.id AND pr.transaction_type = 'payment'), be.created_at)
             ) + INTERVAL 24 HOUR
       WHERE be.expires_at IS NULL AND be.cancelled_at IS NULL
-        AND be.event_type = 'payment_recorded' AND ps.status = 'pending_payment'`);
+        AND be.event_type = 'payment_recorded' AND ps.status = 'pending_payment'
+        AND NOT EXISTS (SELECT 1 FROM payment_requests prc
+                         WHERE prc.billing_event_id = be.id AND prc.status = 'completed')`);
 
   await knex.raw(
     `UPDATE billing_events be

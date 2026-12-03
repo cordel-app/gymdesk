@@ -322,6 +322,35 @@ actor is `System`. A captured payment activates the set; an in-flight or unknown
 pending for the next run; a second run finds no pending set and changes nothing. The response
 reports `pending_payments_expired`.
 
+**Since #3865 (migration 533) the 24 hours are the Billing Event's, not the Product Set's.**
+`billing_events.expires_at` is the one persisted checkout deadline (there is no
+`payment_requests.expires_at`, and `page_token_expires` keeps its 10-minute meaning). Its two
+writers are `api/checkout-deadline.ts`: `startCheckoutDeadline()` gives a checkout event
+`created_at + 24 h` when it is created — a Product Set's initial event (`ensureInitialEvent()`,
+also when staff send it to the Members App with no attempt), a standalone one-time purchase's
+hosted checkout (`startProductPurchase()`) and a Members App cart checkout (`startCartCheckout()`,
+`members_app` flow only) — and `resetCheckoutDeadline()`, called by `recordPaymentAttempt()` in the
+transaction that inserted the attempt, moves it to that attempt's `created_at + 24 h` on an open
+event that already has one. A scheduled obligation, a staff ledger row, a staff cash/card/token
+charge never get a deadline, so Pay now or Retry on a recurring obligation never enters this flow.
+The cleanup step is `expireDueCheckouts()` (`api/checkout-expiry.ts`): it selects the due events
+(`dueCheckoutEventSql()`: `expires_at <= now`, not cancelled, `payment_recorded` /
+`product_purchase`, persisted `pending` or `failed`), asks the provider about each one's submitted
+pending attempts first (#2087's read-back), then closes it under its locks — a Product Set's event
+through `cancelPendingProductSet(…, { expire: true })` (which now re-checks the event's deadline and
+answers `not_due` when a new attempt moved it), a standalone event through
+`expireStandaloneCheckout()`: its pending attempts `expired_24h`, `cancelled_at` + `expired_at`, and
+only the purchases linked to that event (`billing_event_{oneoff,session}_snapshots`) `cancelled`, the
+cart re-derived from what remains. A settled payment completes instead, an in-flight or unknown one
+leaves the event due for the next run without moving the deadline. **A failed or link-expired attempt
+on a checkout with a deadline no longer cancels its purchases** (`cancelProductPurchase()` and
+`cancelAbandonedPurchases()` skip an event with `expires_at`): the member may pay again until the
+event expires. A staff stored-token charge has no deadline and its failure still cancels at once.
+Migration 533 backfills the deadline for open checkouts: a pending set's initial event takes the
+later of the set's old clock and its latest attempt, + 24 h (never earlier than the old rule), a
+standalone `product_purchase` event with a pending purchase its latest attempt (else its creation)
++ 24 h; every other row keeps NULL. The Products Summary's countdown reads the event's deadline.
+
 **A member cancelling their own pending payment (#3309).** `POST /me/product-sets/:id/cancel`
 ends the **payment attempt**, not the purchase: `returnCancelledCheckoutToCart()` (same module)
 runs the same provider read-back and the same `pendingCancellation()` guard, then closes the set's
