@@ -6,6 +6,7 @@ import { apiRateLimitKey } from '../domain/apiRateLimit';
 import {
   StorageOperationError,
   describeStorageError,
+  buildStorageObjectUrl,
   getStorageObject,
   isStorageConfigured,
   storageKeyFromObjectUrl,
@@ -34,7 +35,22 @@ import {
   transferImageRateLimitMax,
   GYM_TRANSFER_FIELDS,
   BASE_MEAL_TRANSFER_FIELDS,
+  isValidThemeTransferId,
+  parseBaseThemeTransferRecord,
+  themeMembersSlotFromTransferSlot,
 } from '../domain/entityTransfer';
+import {
+  createBaseTheme,
+  loadBaseTheme,
+  updateBaseTheme,
+  uploadBaseThemeHomeImage,
+  uploadBaseThemeLogo,
+  uploadBaseThemeLogoSymbol,
+  uploadBaseThemeMembersImage,
+} from './themes';
+import { loadPlatformMemberImagesByTheme } from './theme-member-images';
+import { MEMBER_IMAGE_MIME_TYPES, MEMBER_IMAGE_SLOTS, bytesMatchImageMime } from '../domain/themeMemberImages';
+import { LOGO_SYMBOL_MAX_BYTES } from './theme-logo-symbol';
 import { createGym, loadPlatformGym, updateGym } from './gyms';
 import {
   createBaseMeal,
@@ -942,6 +958,124 @@ platformTransferRouter.post(
       const result = await storeBaseMealImageFromRequest(req, meal);
       if (!result.ok) return res.status(result.status).json(result.body);
       res.json({ entity: await loadBaseMeal(found.id) });
+    } catch (err) { next(err); }
+  },
+);
+
+// ── Base Themes (#3860) ─────────────────────────────────────────────────────
+
+/**
+ * A Base Theme has no slug, so its archive is keyed by its id (a UUID generated
+ * once and never rewritten): an import updates the Base Theme carrying that id
+ * and creates one under it otherwise. The images are the stored objects
+ * themselves, named without the `?v=` cache-buster the editor's URLs carry, so
+ * `GET /object` can read them back. A logo still held as a pre-#829
+ * `logo_bytes` blob has no object and is not carried.
+ */
+platformTransferRouter.get('/base_themes', requireSuperadmin, async (_req, res, next) => {
+  try {
+    const { rows } = await db.query<any>(
+      `SELECT id, name, description, status, logo_contains_gym_name, tokens,
+              logo_object_key, logo_symbol_object_key, home_image_object_key
+         FROM themes WHERE gym_id IS NULL AND deleted_at IS NULL ORDER BY created_at ASC, id ASC`,
+    );
+    const memberImages = await loadPlatformMemberImagesByTheme(rows.map((r: any) => r.id));
+    res.json({
+      type: 'base_themes',
+      entities: rows.map((t: any) => {
+        const members = new Map((memberImages.get(t.id) ?? []).map((m) => [m.slot, m.object_key]));
+        const images: Record<string, string | null> = {
+          logo: buildStorageObjectUrl(t.logo_object_key),
+          logo_symbol: buildStorageObjectUrl(t.logo_symbol_object_key),
+          home_image: buildStorageObjectUrl(t.home_image_object_key),
+        };
+        for (const slot of MEMBER_IMAGE_SLOTS) images[`members_${slot}`] = buildStorageObjectUrl(members.get(slot));
+        return {
+          slug: t.id,
+          data: {
+            name: t.name,
+            description: t.description ?? null,
+            status: t.status,
+            logo_contains_gym_name: !!t.logo_contains_gym_name,
+            tokens: typeof t.tokens === 'string' ? JSON.parse(t.tokens) : (t.tokens ?? null),
+          },
+          images,
+        };
+      }),
+    });
+  } catch (err) { next(err); }
+});
+
+/** A theme id is global: it may name a Base Theme or a gym's Custom Theme. */
+async function findThemeById(id: string) {
+  const { rows } = await db.query<{ id: string; gym_id: number | null; deleted_at: string | null }>(
+    'SELECT id, gym_id, deleted_at FROM themes WHERE id = ?', [id],
+  );
+  return rows[0] ?? null;
+}
+
+platformTransferRouter.post('/base_themes', requireSuperadmin, async (req, res, next) => {
+  try {
+    const parsed = parseBaseThemeTransferRecord(req.body);
+    if ('error' in parsed) return res.status(400).json({ error: parsed.error });
+    const { id, input } = parsed.record;
+    const found = await findThemeById(id);
+    // A Custom Theme is a gym's own: an import never writes one, whatever its id.
+    if (found && found.gym_id !== null) return res.status(409).json({ error: 'This id belongs to a Custom Theme, not a Base Theme' });
+    if (found?.deleted_at) return res.status(409).json(DELETED_REFUSAL);
+    let action: TransferAction;
+    let result;
+    if (found) {
+      action = 'updated';
+      result = await updateBaseTheme(req, id, input);
+    } else {
+      action = 'created';
+      // A Base Theme is created Draft or Active; an archive's `inactive` is then
+      // written by the updater, as a Gym's is.
+      const { status, ...create } = input;
+      result = await createBaseTheme(req, status === 'inactive' ? create : input, { id });
+      if (result.ok && status === 'inactive') result = await updateBaseTheme(req, id, { status });
+    }
+    if (!result.ok) return res.status(result.status).json(result.body);
+    res.status(action === 'created' ? 201 : 200).json({ action, entity: await loadBaseTheme(result.id) });
+  } catch (err) { next(err); }
+});
+
+const themeTransferBodyParser = express.raw({
+  type: (req) => (req.headers['content-type'] ?? '').startsWith('image/'),
+  limit: LOGO_SYMBOL_MAX_BYTES + 64 * 1024,
+});
+
+/**
+ * One archived image of a Base Theme, stored by the theme's own writer for that
+ * asset exactly as the editor's upload is (each judges the bytes, its size and
+ * type, and answers with the refreshed theme). A Members App image is always
+ * stored as `<slot>.png` whatever it holds, so its type is read from the bytes.
+ */
+platformTransferRouter.post(
+  '/base_themes/:slug/image/:slot',
+  requireSuperadmin,
+  transferImageLimiter,
+  themeTransferBodyParser,
+  async (req, res, next) => {
+    try {
+      const slot = String(req.params.slot);
+      const membersSlot = themeMembersSlotFromTransferSlot(slot);
+      if (!membersSlot && !['logo', 'logo_symbol', 'home_image'].includes(slot)) {
+        return res.status(400).json({ error: 'Unknown Base Theme image slot' });
+      }
+      if (!isValidThemeTransferId(req.params.slug)) return res.status(404).json({ error: 'Theme not found' });
+      const found = await findThemeById(req.params.slug);
+      if (!found || found.gym_id !== null || found.deleted_at) return res.status(404).json({ error: 'Theme not found' });
+      const raw: unknown = req.body;
+      if (typeof raw === 'string' || Array.isArray(raw) || !Buffer.isBuffer(raw)) {
+        return res.status(400).json({ error: 'Request body must be raw image bytes' });
+      }
+      if (slot === 'logo') return await uploadBaseThemeLogo(req, res, found.id);
+      if (slot === 'logo_symbol') return await uploadBaseThemeLogoSymbol(req, res, found.id);
+      if (slot === 'home_image') return await uploadBaseThemeHomeImage(req, res, found.id);
+      const mime = MEMBER_IMAGE_MIME_TYPES.find((m) => bytesMatchImageMime(m, raw));
+      return await uploadBaseThemeMembersImage(req, res, found.id, membersSlot as string, mime);
     } catch (err) { next(err); }
   },
 );

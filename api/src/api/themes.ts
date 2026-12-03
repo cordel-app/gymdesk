@@ -174,18 +174,46 @@ themesRouter.get('/:id', requireSuperadmin, async (req, res) => {
 
 // ─── Create ───────────────────────────────────────────────────────────────────
 
-themesRouter.post('/', requireSuperadmin, async (req, res) => {
-  const { name, description, tokens, status, logo_contains_gym_name } = req.body;
-  if (!name?.trim()) return res.status(400).json({ error: 'name is required' });
+export type BaseThemeWriteResult =
+  | { ok: true; id: string }
+  | { ok: false; status: number; body: Record<string, unknown> };
+
+const refuseTheme = (status: number, body: Record<string, unknown>): BaseThemeWriteResult => ({ ok: false, status, body });
+
+/** A Base Theme as every single-theme response shapes it, or null. */
+export async function loadBaseTheme(id: string) {
+  const { rows } = await db.query(
+    `SELECT ${THEME_SELECT_COLS} FROM themes WHERE id = ? AND gym_id IS NULL`,
+    [id],
+  );
+  if (rows.length === 0) return null;
+  return shapeTheme(rows[0], await loadThemeMemberImages(id));
+}
+
+/**
+ * Creates a Base Theme. The editor's `POST /` and #3860's import both write
+ * through this. `opts.id` is the import's: an archived theme keeps the id it was
+ * exported with, which is its identity across databases (a theme has no slug).
+ */
+export async function createBaseTheme(
+  req: express.Request,
+  body: Record<string, any>,
+  opts: { id?: string } = {},
+): Promise<BaseThemeWriteResult> {
+  const { name, description, tokens, status, logo_contains_gym_name } = body ?? {};
+  if (typeof name !== 'string' || !name.trim()) return refuseTheme(400, { error: 'name is required' });
+  if (description !== undefined && description !== null && typeof description !== 'string') {
+    return refuseTheme(400, { error: 'description must be a string' });
+  }
 
   const ALLOWED_CREATE_STATUSES = ['draft', 'active'];
   const resolvedStatus = status ?? 'draft';
   if (!ALLOWED_CREATE_STATUSES.includes(resolvedStatus)) {
-    return res.status(400).json({ error: `status must be one of: ${ALLOWED_CREATE_STATUSES.join(', ')}` });
+    return refuseTheme(400, { error: `status must be one of: ${ALLOWED_CREATE_STATUSES.join(', ')}` });
   }
 
   if (logo_contains_gym_name !== undefined && typeof logo_contains_gym_name !== 'boolean') {
-    return res.status(400).json({ error: 'logo_contains_gym_name must be a boolean' });
+    return refuseTheme(400, { error: 'logo_contains_gym_name must be a boolean' });
   }
 
   // Enforce name uniqueness among non-deleted rows.
@@ -193,13 +221,13 @@ themesRouter.post('/', requireSuperadmin, async (req, res) => {
     "SELECT id FROM themes WHERE name = ? AND deleted_at IS NULL",
     [name.trim()],
   );
-  if (existing.length > 0) return res.status(409).json({ error: 'A theme with this name already exists' });
+  if (existing.length > 0) return refuseTheme(409, { error: 'A theme with this name already exists' });
 
   const mergedTokens = tokens ?? defaultTokens();
   const err = validateTokens(mergedTokens);
-  if (err) return res.status(400).json({ error: err });
+  if (err) return refuseTheme(400, { error: err });
 
-  const id = randomUUID();
+  const id = opts.id ?? randomUUID();
   await db.query(
     'INSERT INTO themes (id, gym_id, is_system_default, name, description, status, logo_contains_gym_name, tokens, created_at, created_by) VALUES (?, NULL, 0, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)',
     [id, name.trim(), description?.trim() ?? null, resolvedStatus, logo_contains_gym_name ?? true, JSON.stringify(mergedTokens), resolvePlatformActor(req.superadminName)],
@@ -209,39 +237,57 @@ themesRouter.post('/', requireSuperadmin, async (req, res) => {
     [id],
   );
   recordAudit(req, { action: 'create', entityType: 'theme', entityId: id, next: shapeTheme(rows[0]) });
+  return { ok: true, id };
+}
+
+themesRouter.post('/', requireSuperadmin, async (req, res) => {
+  const result = await createBaseTheme(req, req.body);
+  if (!result.ok) return res.status(result.status).json(result.body);
+  const { rows } = await db.query(`SELECT ${THEME_SELECT_COLS} FROM themes WHERE id = ?`, [result.id]);
   res.status(201).json(shapeTheme(rows[0]));
 });
 
 // ─── Update name / tokens / status ───────────────────────────────────────────
 
-themesRouter.put('/:id', requireSuperadmin, async (req, res) => {
-  const { name, description, tokens, status, logo_contains_gym_name } = req.body;
+/** Updates a Base Theme's own content (the editor's `PUT /:id` and #3860's import). */
+export async function updateBaseTheme(
+  req: express.Request,
+  themeId: string,
+  body: Record<string, any>,
+): Promise<BaseThemeWriteResult> {
+  const { name, description, tokens, status, logo_contains_gym_name } = body ?? {};
   const ALLOWED_STATUSES = ['draft', 'active', 'inactive'];
   if (status !== undefined && !ALLOWED_STATUSES.includes(status)) {
-    return res.status(400).json({ error: `status must be one of: ${ALLOWED_STATUSES.join(', ')}` });
+    return refuseTheme(400, { error: `status must be one of: ${ALLOWED_STATUSES.join(', ')}` });
   }
   if (logo_contains_gym_name !== undefined && typeof logo_contains_gym_name !== 'boolean') {
-    return res.status(400).json({ error: 'logo_contains_gym_name must be a boolean' });
+    return refuseTheme(400, { error: 'logo_contains_gym_name must be a boolean' });
+  }
+  if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
+    return refuseTheme(400, { error: 'name must be a non-empty string' });
+  }
+  if (description !== undefined && description !== null && typeof description !== 'string') {
+    return refuseTheme(400, { error: 'description must be a string' });
   }
 
   const { rows: existingRows } = await db.query(
     'SELECT id, name, status, tokens, logo_mime, logo_updated_at, logo_contains_gym_name, deleted_at FROM themes WHERE id = ? AND gym_id IS NULL',
-    [req.params.id],
+    [themeId],
   );
-  if (existingRows.length === 0) return res.status(404).json({ error: 'Theme not found', cause: 'not_found' });
+  if (existingRows.length === 0) return refuseTheme(404, { error: 'Theme not found', cause: 'not_found' });
   const current = existingRows[0];
-  if (current.deleted_at) return res.status(409).json({ error: 'Theme is deleted' });
+  if (current.deleted_at) return refuseTheme(409, { error: 'Theme is deleted' });
 
   // Block status downgrade when theme is assigned
   if (status === 'draft' || status === 'inactive') {
-    const { isGymDefault, centerCount } = await checkThemeProtected(req.params.id as string);
+    const { isGymDefault, centerCount } = await checkThemeProtected(themeId);
     if (isGymDefault) {
-      return res.status(409).json({
+      return refuseTheme(409, {
         error: `This Theme cannot be marked as ${status === 'draft' ? 'Draft' : 'Inactive'} because it is configured as the Gym Default Theme.`,
       });
     }
     if (centerCount > 0) {
-      return res.status(409).json({
+      return refuseTheme(409, {
         error: `This Theme cannot be marked as ${status === 'draft' ? 'Draft' : 'Inactive'} because it is assigned to one or more Centers.`,
       });
     }
@@ -250,16 +296,16 @@ themesRouter.put('/:id', requireSuperadmin, async (req, res) => {
   if (name !== undefined && name.trim() !== current.name) {
     const { rows: nameConflict } = await db.query(
       'SELECT id FROM themes WHERE name = ? AND deleted_at IS NULL AND id != ?',
-      [name.trim(), req.params.id],
+      [name.trim(), themeId],
     );
-    if (nameConflict.length > 0) return res.status(409).json({ error: 'A theme with this name already exists' });
+    if (nameConflict.length > 0) return refuseTheme(409, { error: 'A theme with this name already exists' });
   }
 
   let tokensMerged = typeof current.tokens === 'string' ? JSON.parse(current.tokens) : current.tokens;
   if (tokens !== undefined) {
     tokensMerged = tokens;
     const err = validateTokens(tokensMerged);
-    if (err) return res.status(400).json({ error: err });
+    if (err) return refuseTheme(400, { error: err });
   }
 
   await db.query(
@@ -272,13 +318,20 @@ themesRouter.put('/:id', requireSuperadmin, async (req, res) => {
        modified_at            = UTC_TIMESTAMP(),
        modified_by            = ?
      WHERE id = ?`,
-    [name?.trim() ?? null, description !== undefined ? description : null, description ?? null, status ?? null, logo_contains_gym_name ?? null, JSON.stringify(tokensMerged), resolvePlatformActor(req.superadminName), req.params.id],
+    [name?.trim() ?? null, description !== undefined ? description : null, description ?? null, status ?? null, logo_contains_gym_name ?? null, JSON.stringify(tokensMerged), resolvePlatformActor(req.superadminName), themeId],
   );
   const { rows } = await db.query(
     `SELECT ${THEME_SELECT_COLS} FROM themes WHERE id = ?`,
-    [req.params.id],
+    [themeId],
   );
-  recordAudit(req, { action: 'update', entityType: 'theme', entityId: req.params.id, previous: shapeTheme(current), next: shapeTheme(rows[0]) });
+  recordAudit(req, { action: 'update', entityType: 'theme', entityId: themeId, previous: shapeTheme(current), next: shapeTheme(rows[0]) });
+  return { ok: true, id: themeId };
+}
+
+themesRouter.put('/:id', requireSuperadmin, async (req, res) => {
+  const result = await updateBaseTheme(req, String(req.params.id), req.body);
+  if (!result.ok) return res.status(result.status).json(result.body);
+  const { rows } = await db.query(`SELECT ${THEME_SELECT_COLS} FROM themes WHERE id = ?`, [result.id]);
   res.json(shapeTheme(rows[0]));
 });
 
@@ -310,138 +363,144 @@ themesRouter.put('/:id', requireSuperadmin, async (req, res) => {
 // (#824), minus the 409: the platform folder is a constant rather than a per-gym
 // row, so no gym's bucket gates it and its markers are written on demand here.
 
+/**
+ * Stores a Base Theme logo (the editor's `POST /:id/logo` and #3860's import).
+ * Sends the response itself, like every handler of this router.
+ */
+export async function uploadBaseThemeLogo(req: express.Request, res: express.Response, themeId: string) {
+  // A request can repeat the header, so what Node leaves here is not
+  // necessarily the string its type says: an array would reach
+  // `buildThemeLogoKey()` below as the stored object's extension
+  // (CodeQL `js/type-confusion-through-parameter-tampering`), so it is
+  // narrowed here rather than asserted.
+  const rawContentType: unknown = req.headers['content-type'];
+  const mime = typeof rawContentType === 'string' ? rawContentType.split(';')[0]?.trim() : undefined;
+  if (!mime || !ALLOWED_MIME_TYPES.includes(mime)) {
+    return res.status(415).json({ error: `Unsupported image type. Allowed: ${ALLOWED_MIME_TYPES.join(', ')}`, cause: 'invalid_file' });
+  }
+  // `req.body` is whatever a parser left there, and a request can make that a
+  // string or an array — both of which carry a `length` and numeric indices,
+  // so they would flow into the size check and the stored object below as if
+  // they were bytes (CodeQL `js/type-confusion-through-parameter-tampering`).
+  const raw: unknown = req.body;
+  if (typeof raw === 'string' || Array.isArray(raw) || !Buffer.isBuffer(raw)) {
+    return res.status(400).json({ error: 'Request body must be raw image bytes', cause: 'invalid_file' });
+  }
+  const body: Buffer = raw;
+  if (body.length === 0) return res.status(400).json({ error: 'Request body is empty', cause: 'invalid_file' });
+  if (body.length > LOGO_MAX_BYTES) {
+    return res.status(413).json({ error: 'Logo exceeds 512 KB limit', cause: 'invalid_file' });
+  }
+
+  if (!isStorageConfigured()) {
+    const missingConfig = getMissingStorageConfigKeys();
+    return res.status(503).json({
+      error: `Cloudflare storage has not been configured for this deployment (missing: ${missingConfig.join(', ')})`,
+      stage: 'resolve_path',
+      cause: 'not_configured',
+      missingConfig,
+      diagnostics: getStorageDiagnostics(),
+    });
+  }
+
+  // The theme's `name` is part of its folder, so it is read here rather than
+  // assumed: a renamed theme writes to its new folder, and the key it held
+  // before is swept below exactly as a type change is.
+  const { rows: existing } = await db.query<{ id: string; name: string; logo_object_key: string | null }>(
+    'SELECT id, name, logo_object_key FROM themes WHERE id = ? AND gym_id IS NULL AND deleted_at IS NULL',
+    [themeId],
+  );
+  if (existing.length === 0) return res.status(404).json({ error: 'Theme not found', cause: 'not_found' });
+  const theme = existing[0];
+
+  const key = buildThemeLogoKey(PLATFORM_STORAGE_ROOT, theme.id, theme.name, mime);
+
+  // `cordel/`, `cordel/themes/`, the theme's own folder and its `logo/` leaf,
+  // created on demand — the same chain the Base Theme Members upload writes
+  // (#732), because no Gym Bucket Initialization owns the platform root.
+  // Idempotent: every key ends in `/`, so what it overwrites is always another
+  // zero-byte marker and never a file.
+  const logoFolderKeys = [
+    ...themeRootFolderKeys(PLATFORM_STORAGE_ROOT),
+    ...themeLogoFolderKeys(PLATFORM_STORAGE_ROOT, theme.id, theme.name),
+  ];
+  try {
+    await ensureStorageFolders(logoFolderKeys);
+  } catch (err: any) {
+    const details = err instanceof StorageOperationError
+      ? err.details
+      : describeStorageError(err, { operation: 'ensureStorageFolders', key });
+    logger.error(
+      { err, details, diagnostics: getStorageDiagnostics(), cause: storageCauseFromDetails(details), actor: (req as any).auth?.userId ?? null, themeId: theme.id },
+      'Cloudflare R2 base theme logo folder creation failed',
+    );
+    return res.status(502).json({
+      error: `Failed to create the theme logo folder: ${details.message}`,
+      stage: folderStageForKey(details.key, logoFolderKeys, 'create_logo_folder'),
+      path: details.key ?? key,
+      cause: storageCauseFromDetails(details),
+      details,
+    });
+  }
+
+  try {
+    await uploadStorageObject(key, mime, body);
+  } catch (err: any) {
+    const details = err instanceof StorageOperationError
+      ? err.details
+      : describeStorageError(err, { operation: 'uploadStorageObject', key });
+    logger.error(
+      { err, details, diagnostics: getStorageDiagnostics(), cause: storageCauseFromDetails(details), actor: (req as any).auth?.userId ?? null, themeId: theme.id },
+      'Cloudflare R2 base theme logo upload failed',
+    );
+    return res.status(502).json({
+      error: `Failed to upload logo: ${details.message}`,
+      stage: 'upload_logo',
+      path: key,
+      cause: storageCauseFromDetails(details),
+      details,
+    });
+  }
+
+  // One logo per theme: `logo.png` and `logo.svg` are different keys, and so
+  // are two folders of a renamed theme, so whatever this theme pointed at
+  // before is removed. Best-effort *after* the new logo is safely stored — the
+  // upload has already succeeded and is what was asked for, so a failure here
+  // is an orphan to sweep, not a failed save. No sibling theme is touched: the
+  // key names this theme's own folder.
+  const previousKey = theme.logo_object_key;
+  if (previousKey && previousKey !== key) {
+    try {
+      await deleteStorageObject(previousKey);
+    } catch (err: any) {
+      const details = err instanceof StorageOperationError
+        ? err.details
+        : describeStorageError(err, { operation: 'deleteStorageObject', key: previousKey });
+      logger.warn(
+        { err, details, themeId: theme.id },
+        'Replaced base theme logo left an orphaned object in Cloudflare R2',
+      );
+    }
+  }
+
+  // `logo_bytes = NULL`: R2 is the source of the binary now, and leaving the
+  // old blob behind would be a second copy the readers could prefer.
+  await db.query(
+    'UPDATE themes SET logo_bytes = NULL, logo_object_key = ?, logo_mime = ?, logo_updated_at = UTC_TIMESTAMP(), modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?',
+    [key, mime, resolvePlatformActor(req.superadminName), theme.id],
+  );
+  const { rows } = await db.query(
+    `SELECT ${THEME_SELECT_COLS} FROM themes WHERE id = ?`,
+    [theme.id],
+  );
+  res.json(shapeTheme(rows[0], await loadThemeMemberImages(theme.id)));
+}
+
 themesRouter.post(
   '/:id/logo',
   requireSuperadmin,
   express.raw({ type: (req: any) => (req.headers['content-type'] ?? '').startsWith('image/'), limit: '600kb' }),
-  async (req, res) => {
-    // A request can repeat the header, so what Node leaves here is not
-    // necessarily the string its type says: an array would reach
-    // `buildThemeLogoKey()` below as the stored object's extension
-    // (CodeQL `js/type-confusion-through-parameter-tampering`), so it is
-    // narrowed here rather than asserted.
-    const rawContentType: unknown = req.headers['content-type'];
-    const mime = typeof rawContentType === 'string' ? rawContentType.split(';')[0]?.trim() : undefined;
-    if (!mime || !ALLOWED_MIME_TYPES.includes(mime)) {
-      return res.status(415).json({ error: `Unsupported image type. Allowed: ${ALLOWED_MIME_TYPES.join(', ')}`, cause: 'invalid_file' });
-    }
-    // `req.body` is whatever a parser left there, and a request can make that a
-    // string or an array — both of which carry a `length` and numeric indices,
-    // so they would flow into the size check and the stored object below as if
-    // they were bytes (CodeQL `js/type-confusion-through-parameter-tampering`).
-    const raw: unknown = req.body;
-    if (typeof raw === 'string' || Array.isArray(raw) || !Buffer.isBuffer(raw)) {
-      return res.status(400).json({ error: 'Request body must be raw image bytes', cause: 'invalid_file' });
-    }
-    const body: Buffer = raw;
-    if (body.length === 0) return res.status(400).json({ error: 'Request body is empty', cause: 'invalid_file' });
-    if (body.length > LOGO_MAX_BYTES) {
-      return res.status(413).json({ error: 'Logo exceeds 512 KB limit', cause: 'invalid_file' });
-    }
-
-    if (!isStorageConfigured()) {
-      const missingConfig = getMissingStorageConfigKeys();
-      return res.status(503).json({
-        error: `Cloudflare storage has not been configured for this deployment (missing: ${missingConfig.join(', ')})`,
-        stage: 'resolve_path',
-        cause: 'not_configured',
-        missingConfig,
-        diagnostics: getStorageDiagnostics(),
-      });
-    }
-
-    // The theme's `name` is part of its folder, so it is read here rather than
-    // assumed: a renamed theme writes to its new folder, and the key it held
-    // before is swept below exactly as a type change is.
-    const { rows: existing } = await db.query<{ id: string; name: string; logo_object_key: string | null }>(
-      'SELECT id, name, logo_object_key FROM themes WHERE id = ? AND gym_id IS NULL AND deleted_at IS NULL',
-      [req.params.id],
-    );
-    if (existing.length === 0) return res.status(404).json({ error: 'Theme not found', cause: 'not_found' });
-    const theme = existing[0];
-
-    const key = buildThemeLogoKey(PLATFORM_STORAGE_ROOT, theme.id, theme.name, mime);
-
-    // `cordel/`, `cordel/themes/`, the theme's own folder and its `logo/` leaf,
-    // created on demand — the same chain the Base Theme Members upload writes
-    // (#732), because no Gym Bucket Initialization owns the platform root.
-    // Idempotent: every key ends in `/`, so what it overwrites is always another
-    // zero-byte marker and never a file.
-    const logoFolderKeys = [
-      ...themeRootFolderKeys(PLATFORM_STORAGE_ROOT),
-      ...themeLogoFolderKeys(PLATFORM_STORAGE_ROOT, theme.id, theme.name),
-    ];
-    try {
-      await ensureStorageFolders(logoFolderKeys);
-    } catch (err: any) {
-      const details = err instanceof StorageOperationError
-        ? err.details
-        : describeStorageError(err, { operation: 'ensureStorageFolders', key });
-      logger.error(
-        { err, details, diagnostics: getStorageDiagnostics(), cause: storageCauseFromDetails(details), actor: (req as any).auth?.userId ?? null, themeId: theme.id },
-        'Cloudflare R2 base theme logo folder creation failed',
-      );
-      return res.status(502).json({
-        error: `Failed to create the theme logo folder: ${details.message}`,
-        stage: folderStageForKey(details.key, logoFolderKeys, 'create_logo_folder'),
-        path: details.key ?? key,
-        cause: storageCauseFromDetails(details),
-        details,
-      });
-    }
-
-    try {
-      await uploadStorageObject(key, mime, body);
-    } catch (err: any) {
-      const details = err instanceof StorageOperationError
-        ? err.details
-        : describeStorageError(err, { operation: 'uploadStorageObject', key });
-      logger.error(
-        { err, details, diagnostics: getStorageDiagnostics(), cause: storageCauseFromDetails(details), actor: (req as any).auth?.userId ?? null, themeId: theme.id },
-        'Cloudflare R2 base theme logo upload failed',
-      );
-      return res.status(502).json({
-        error: `Failed to upload logo: ${details.message}`,
-        stage: 'upload_logo',
-        path: key,
-        cause: storageCauseFromDetails(details),
-        details,
-      });
-    }
-
-    // One logo per theme: `logo.png` and `logo.svg` are different keys, and so
-    // are two folders of a renamed theme, so whatever this theme pointed at
-    // before is removed. Best-effort *after* the new logo is safely stored — the
-    // upload has already succeeded and is what was asked for, so a failure here
-    // is an orphan to sweep, not a failed save. No sibling theme is touched: the
-    // key names this theme's own folder.
-    const previousKey = theme.logo_object_key;
-    if (previousKey && previousKey !== key) {
-      try {
-        await deleteStorageObject(previousKey);
-      } catch (err: any) {
-        const details = err instanceof StorageOperationError
-          ? err.details
-          : describeStorageError(err, { operation: 'deleteStorageObject', key: previousKey });
-        logger.warn(
-          { err, details, themeId: theme.id },
-          'Replaced base theme logo left an orphaned object in Cloudflare R2',
-        );
-      }
-    }
-
-    // `logo_bytes = NULL`: R2 is the source of the binary now, and leaving the
-    // old blob behind would be a second copy the readers could prefer.
-    await db.query(
-      'UPDATE themes SET logo_bytes = NULL, logo_object_key = ?, logo_mime = ?, logo_updated_at = UTC_TIMESTAMP(), modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?',
-      [key, mime, resolvePlatformActor(req.superadminName), theme.id],
-    );
-    const { rows } = await db.query(
-      `SELECT ${THEME_SELECT_COLS} FROM themes WHERE id = ?`,
-      [theme.id],
-    );
-    res.json(shapeTheme(rows[0], await loadThemeMemberImages(theme.id)));
-  },
+  (req, res) => uploadBaseThemeLogo(req, res, String(req.params.id)),
 );
 
 // ─── Logo delete ──────────────────────────────────────────────────────────────
@@ -526,135 +585,147 @@ async function resolveWritableBaseTheme(
   return rows[0];
 }
 
+/**
+ * Stores one Members App image of a Base Theme (the editor's route and #3860's
+ * import). `mimeOverride` is the import's: the type it read from the bytes,
+ * since an archived `<slot>.png` may hold any of the accepted types.
+ */
+export async function uploadBaseThemeMembersImage(
+  req: express.Request,
+  res: express.Response,
+  themeId: string,
+  slot: string,
+  mimeOverride?: string,
+) {
+  if (!isMemberImageSlot(slot)) {
+    return res.status(400).json({ error: `Unknown Members image slot. Allowed: ${MEMBER_IMAGE_SLOTS.join(', ')}` });
+  }
+  const mime = mimeOverride ?? req.headers['content-type']?.split(';')[0]?.trim();
+  if (!mime || !(MEMBER_IMAGE_MIME_TYPES as readonly string[]).includes(mime)) {
+    return res.status(415).json({ error: `Unsupported image type. Allowed: ${MEMBER_IMAGE_MIME_TYPES.join(', ')}`, cause: 'invalid_file' });
+  }
+  // `req.body` is whatever a parser left there, and a request can make that a
+  // string or an array — both of which carry a `length` and numeric indices,
+  // so they would flow into the size and signature checks below as if they
+  // were bytes (CodeQL `js/type-confusion-through-parameter-tampering`).
+  const raw: unknown = req.body;
+  if (typeof raw === 'string' || Array.isArray(raw) || !Buffer.isBuffer(raw)) {
+    return res.status(400).json({ error: 'Request body must be raw image bytes', cause: 'invalid_file' });
+  }
+  const body: Buffer = raw;
+  if (body.length === 0) return res.status(400).json({ error: 'Request body is empty', cause: 'invalid_file' });
+  if (body.length > MEMBER_IMAGE_MAX_BYTES) {
+    return res.status(413).json({ error: `Image exceeds ${MEMBER_IMAGE_MAX_BYTES / (1024 * 1024)} MB limit`, cause: 'invalid_file' });
+  }
+  // The header is the client's word; the signature is the file's. #732
+  // requires the server to validate independently of the browser.
+  if (!bytesMatchImageMime(mime, body)) {
+    return res.status(400).json({ error: 'File contents do not match the declared image type', cause: 'invalid_file' });
+  }
+
+  if (!isStorageConfigured()) {
+    const missingConfig = getMissingStorageConfigKeys();
+    return res.status(503).json({
+      error: `Cloudflare storage has not been configured for this deployment (missing: ${missingConfig.join(', ')})`,
+      // #1042: this answer named neither the step nor the cause, so the
+      // admin could say only "something failed" — the same drift as the 502
+      // below it.
+      stage: 'resolve_path',
+      cause: 'not_configured',
+      missingConfig,
+    });
+  }
+
+  const theme = await resolveWritableBaseTheme(themeId, res);
+  if (!theme) return;
+
+  const key = buildThemeMemberImageKey(PLATFORM_STORAGE_ROOT, theme.id, theme.name, slot);
+  // The row before this upload: it is what stays in place if anything below
+  // fails, which is how "the existing image remains available if replacement
+  // fails" holds — nothing is written until the new object is in the bucket.
+  const { rows: previous } = await db.query<{ object_key: string }>(
+    'SELECT object_key FROM theme_member_images WHERE gym_id IS NULL AND theme_id = ? AND slot = ?',
+    [theme.id, slot],
+  );
+
+  const memberFolderKeys = themeMemberFolderKeys(PLATFORM_STORAGE_ROOT, theme.id, theme.name);
+  try {
+    await ensureStorageFolders(memberFolderKeys);
+    await uploadStorageObject(key, mime, body);
+  } catch (err: any) {
+    const details = err instanceof StorageOperationError
+      ? err.details
+      : describeStorageError(err, { operation: 'uploadStorageObject', key });
+    logger.error(
+      { err, details, diagnostics: getStorageDiagnostics(), cause: storageCauseFromDetails(details), actor: (req as any).auth?.userId ?? null, themeId: theme.id, slot },
+      'Cloudflare R2 base theme Members image upload failed',
+    );
+    return res.status(502).json({
+      error: `Failed to upload image: ${details.message}`,
+      // #1042: this was the one storage answer in either Theme router that
+      // named neither the step nor the object — the Base Themes counterpart
+      // of the drift #830 removed from the admin. Two calls share this
+      // handler, so the stage is read off the one that actually threw.
+      stage: details.operation === 'ensureStorageFolders'
+        ? folderStageForKey(details.key, memberFolderKeys, 'create_members_folder')
+        : 'upload_members_image',
+      path: details.key ?? key,
+      cause: storageCauseFromDetails(details),
+      details,
+    });
+  }
+
+  // The key is deterministic, so a replacement normally overwrites the object
+  // it replaces and there is nothing to clean up. The exception is a theme
+  // renamed since the last upload: its folder moved, so the row's old key is
+  // now unreachable. Removing it is best-effort *after* the new object is
+  // safely stored — a failure here is an orphan to sweep, not a failed save.
+  const staleKey = previous[0]?.object_key;
+  if (staleKey && staleKey !== key) {
+    try {
+      await deleteStorageObject(staleKey);
+    } catch (err: any) {
+      const details = err instanceof StorageOperationError
+        ? err.details
+        : describeStorageError(err, { operation: 'deleteStorageObject', key: staleKey });
+      logger.warn(
+        { err, details, themeId: theme.id, slot },
+        'Replaced base theme Members image left an orphaned object in Cloudflare R2',
+      );
+    }
+  }
+
+  // One upsert against `uq_theme_member_images (theme_id, slot)` rather than a
+  // branch on the row read above: two uploads of the same slot racing each
+  // other would otherwise both see "no row" and the second would fail on the
+  // unique key. `modified_at` is assigned explicitly because a replacement
+  // writes the *same* key and MySQL skips a row whose assigned values all
+  // match — which would freeze the `?v=` cache-buster the Members App reads.
+  // `gym_id` is assigned too, so whichever router wrote last also owns the
+  // row: the column is what says whether an image is the platform's, and no
+  // cross-table CHECK can keep it in step with `themes.gym_id`.
+  await db.query(
+    `INSERT INTO theme_member_images (gym_id, theme_id, slot, object_key, created_at, modified_at)
+     VALUES (NULL, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())
+     ON DUPLICATE KEY UPDATE
+       gym_id      = VALUES(gym_id),
+       object_key  = VALUES(object_key),
+       modified_at = UTC_TIMESTAMP()`,
+    [theme.id, slot, key],
+  );
+
+  const { rows } = await db.query(
+    `SELECT ${THEME_SELECT_COLS} FROM themes WHERE id = ?`,
+    [theme.id],
+  );
+  res.json(shapeTheme(rows[0], await loadThemeMemberImages(theme.id)));
+}
+
 themesRouter.post(
   '/:id/members-images/:slot',
   requireSuperadmin,
   express.raw({ type: (req: any) => (req.headers['content-type'] ?? '').startsWith('image/'), limit: MEMBER_IMAGE_MAX_BYTES + 64 * 1024 }),
-  async (req, res) => {
-    const slot = req.params.slot;
-    if (!isMemberImageSlot(slot)) {
-      return res.status(400).json({ error: `Unknown Members image slot. Allowed: ${MEMBER_IMAGE_SLOTS.join(', ')}` });
-    }
-    const mime = req.headers['content-type']?.split(';')[0]?.trim();
-    if (!mime || !(MEMBER_IMAGE_MIME_TYPES as readonly string[]).includes(mime)) {
-      return res.status(415).json({ error: `Unsupported image type. Allowed: ${MEMBER_IMAGE_MIME_TYPES.join(', ')}`, cause: 'invalid_file' });
-    }
-    // `req.body` is whatever a parser left there, and a request can make that a
-    // string or an array — both of which carry a `length` and numeric indices,
-    // so they would flow into the size and signature checks below as if they
-    // were bytes (CodeQL `js/type-confusion-through-parameter-tampering`).
-    const raw: unknown = req.body;
-    if (typeof raw === 'string' || Array.isArray(raw) || !Buffer.isBuffer(raw)) {
-      return res.status(400).json({ error: 'Request body must be raw image bytes', cause: 'invalid_file' });
-    }
-    const body: Buffer = raw;
-    if (body.length === 0) return res.status(400).json({ error: 'Request body is empty', cause: 'invalid_file' });
-    if (body.length > MEMBER_IMAGE_MAX_BYTES) {
-      return res.status(413).json({ error: `Image exceeds ${MEMBER_IMAGE_MAX_BYTES / (1024 * 1024)} MB limit`, cause: 'invalid_file' });
-    }
-    // The header is the client's word; the signature is the file's. #732
-    // requires the server to validate independently of the browser.
-    if (!bytesMatchImageMime(mime, body)) {
-      return res.status(400).json({ error: 'File contents do not match the declared image type', cause: 'invalid_file' });
-    }
-
-    if (!isStorageConfigured()) {
-      const missingConfig = getMissingStorageConfigKeys();
-      return res.status(503).json({
-        error: `Cloudflare storage has not been configured for this deployment (missing: ${missingConfig.join(', ')})`,
-        // #1042: this answer named neither the step nor the cause, so the
-        // admin could say only "something failed" — the same drift as the 502
-        // below it.
-        stage: 'resolve_path',
-        cause: 'not_configured',
-        missingConfig,
-      });
-    }
-
-    const theme = await resolveWritableBaseTheme(req.params.id as string, res);
-    if (!theme) return;
-
-    const key = buildThemeMemberImageKey(PLATFORM_STORAGE_ROOT, theme.id, theme.name, slot);
-    // The row before this upload: it is what stays in place if anything below
-    // fails, which is how "the existing image remains available if replacement
-    // fails" holds — nothing is written until the new object is in the bucket.
-    const { rows: previous } = await db.query<{ object_key: string }>(
-      'SELECT object_key FROM theme_member_images WHERE gym_id IS NULL AND theme_id = ? AND slot = ?',
-      [theme.id, slot],
-    );
-
-    const memberFolderKeys = themeMemberFolderKeys(PLATFORM_STORAGE_ROOT, theme.id, theme.name);
-    try {
-      await ensureStorageFolders(memberFolderKeys);
-      await uploadStorageObject(key, mime, body);
-    } catch (err: any) {
-      const details = err instanceof StorageOperationError
-        ? err.details
-        : describeStorageError(err, { operation: 'uploadStorageObject', key });
-      logger.error(
-        { err, details, diagnostics: getStorageDiagnostics(), cause: storageCauseFromDetails(details), actor: (req as any).auth?.userId ?? null, themeId: theme.id, slot },
-        'Cloudflare R2 base theme Members image upload failed',
-      );
-      return res.status(502).json({
-        error: `Failed to upload image: ${details.message}`,
-        // #1042: this was the one storage answer in either Theme router that
-        // named neither the step nor the object — the Base Themes counterpart
-        // of the drift #830 removed from the admin. Two calls share this
-        // handler, so the stage is read off the one that actually threw.
-        stage: details.operation === 'ensureStorageFolders'
-          ? folderStageForKey(details.key, memberFolderKeys, 'create_members_folder')
-          : 'upload_members_image',
-        path: details.key ?? key,
-        cause: storageCauseFromDetails(details),
-        details,
-      });
-    }
-
-    // The key is deterministic, so a replacement normally overwrites the object
-    // it replaces and there is nothing to clean up. The exception is a theme
-    // renamed since the last upload: its folder moved, so the row's old key is
-    // now unreachable. Removing it is best-effort *after* the new object is
-    // safely stored — a failure here is an orphan to sweep, not a failed save.
-    const staleKey = previous[0]?.object_key;
-    if (staleKey && staleKey !== key) {
-      try {
-        await deleteStorageObject(staleKey);
-      } catch (err: any) {
-        const details = err instanceof StorageOperationError
-          ? err.details
-          : describeStorageError(err, { operation: 'deleteStorageObject', key: staleKey });
-        logger.warn(
-          { err, details, themeId: theme.id, slot },
-          'Replaced base theme Members image left an orphaned object in Cloudflare R2',
-        );
-      }
-    }
-
-    // One upsert against `uq_theme_member_images (theme_id, slot)` rather than a
-    // branch on the row read above: two uploads of the same slot racing each
-    // other would otherwise both see "no row" and the second would fail on the
-    // unique key. `modified_at` is assigned explicitly because a replacement
-    // writes the *same* key and MySQL skips a row whose assigned values all
-    // match — which would freeze the `?v=` cache-buster the Members App reads.
-    // `gym_id` is assigned too, so whichever router wrote last also owns the
-    // row: the column is what says whether an image is the platform's, and no
-    // cross-table CHECK can keep it in step with `themes.gym_id`.
-    await db.query(
-      `INSERT INTO theme_member_images (gym_id, theme_id, slot, object_key, created_at, modified_at)
-       VALUES (NULL, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())
-       ON DUPLICATE KEY UPDATE
-         gym_id      = VALUES(gym_id),
-         object_key  = VALUES(object_key),
-         modified_at = UTC_TIMESTAMP()`,
-      [theme.id, slot, key],
-    );
-
-    const { rows } = await db.query(
-      `SELECT ${THEME_SELECT_COLS} FROM themes WHERE id = ?`,
-      [theme.id],
-    );
-    res.json(shapeTheme(rows[0], await loadThemeMemberImages(theme.id)));
-  },
+  (req, res) => uploadBaseThemeMembersImage(req, res, String(req.params.id), String(req.params.slot)),
 );
 
 themesRouter.delete('/:id/members-images/:slot', requireSuperadmin, async (req, res) => {
@@ -943,3 +1014,13 @@ themesRouter.post('/:id/home-image', requireSuperadmin, homeImageBodyParser, asy
 themesRouter.delete('/:id/home-image', requireSuperadmin, async (req, res, next) => {
   try { await removeHomeImage(baseHomeImageScope(req, res), req, res); } catch (err) { next(err); }
 });
+
+/** Stores a Base Theme's logo symbol through its own writer (#3860's import). */
+export function uploadBaseThemeLogoSymbol(req: express.Request, res: express.Response, themeId: string) {
+  return uploadLogoSymbol(baseLogoSymbolScope(req, res), req, res, themeId);
+}
+
+/** Stores a Base Theme's Home Image through its own writer (#3860's import). */
+export function uploadBaseThemeHomeImage(req: express.Request, res: express.Response, themeId: string) {
+  return uploadHomeImage(baseHomeImageScope(req, res), req, res, themeId);
+}
