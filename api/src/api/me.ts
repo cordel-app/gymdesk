@@ -515,6 +515,36 @@ async function createSelfRegisteredMember(
   }
 }
 
+// #3859: a Clerk account link staff created for a Member whose email already has a
+// Clerk account. It names its Member, and links only when this signed-in account
+// holds the Member's current email as a verified address (never by email match
+// alone, never by possession of the URL). Every check here is the server's own:
+// the request only selects this flow, it authorizes nothing.
+async function linkThroughAccountLink(
+  res: Response,
+  gymId: string,
+  userId: string,
+  rawToken: unknown,
+  verifiedEmails: string[],
+) {
+  const token = parseAccountLinkToken(rawToken);
+  if (!token) return res.status(404).json({ code: 'account_link_invalid', error: 'This account link is not valid.' });
+  const { rows: grants } = await db.query<{ role: string }>(
+    'SELECT role FROM gym_memberships WHERE user_id = ? AND gym_id = ?',
+    [userId, gymId],
+  );
+  if (grants[0] && grants[0].role !== 'member') {
+    return res.status(409).json({ code: 'staff_login', error: STAFF_EMAIL_CONFLICT });
+  }
+  const result = await redeemAccountLink(gymId, token, userId, verifiedEmails);
+  if (!result.ok) {
+    const status = result.refusal === 'clerk_account_linked_elsewhere' ? 409 : ACCOUNT_LINK_REFUSAL_STATUS[result.refusal];
+    return res.status(status).json({ code: result.refusal, error: ACCOUNT_LINK_REFUSAL_MESSAGES[result.refusal] });
+  }
+  const { rows: linked } = await db.query('SELECT * FROM members WHERE id = ? AND gym_id = ?', [result.memberId, gymId]);
+  return res.json({ ...linked[0], already_linked: result.already_linked });
+}
+
 meLinkRouter.post('/', async (req: Request, res: Response, next: NextFunction) => {
   const userId = req.auth?.userId;
   const gymId = req.headers['x-gym-id'] as string | undefined;
@@ -524,27 +554,9 @@ meLinkRouter.post('/', async (req: Request, res: Response, next: NextFunction) =
   try {
     const clerkUser = await clerkClient.users.getUser(userId);
 
-    // #3859: a Clerk account link staff created for a Member whose email already has a
-    // Clerk account. It names its Member, and links only when this signed-in account
-    // holds the Member's current email as a verified address (never by email match
-    // alone, never by possession of the URL).
+    // #3859: a request naming a Clerk account link is that flow and nothing else.
     if (req.body?.[ACCOUNT_LINK_PARAM] !== undefined) {
-      const token = parseAccountLinkToken(req.body[ACCOUNT_LINK_PARAM]);
-      if (!token) return res.status(404).json({ code: 'account_link_invalid', error: 'This account link is not valid.' });
-      const { rows: grants } = await db.query<{ role: string }>(
-        'SELECT role FROM gym_memberships WHERE user_id = ? AND gym_id = ?',
-        [userId, gymId],
-      );
-      if (grants[0] && grants[0].role !== 'member') {
-        return res.status(409).json({ code: 'staff_login', error: STAFF_EMAIL_CONFLICT });
-      }
-      const result = await redeemAccountLink(gymId, token, userId, verifiedEmailsOf(clerkUser));
-      if (!result.ok) {
-        const status = result.refusal === 'clerk_account_linked_elsewhere' ? 409 : ACCOUNT_LINK_REFUSAL_STATUS[result.refusal];
-        return res.status(status).json({ code: result.refusal, error: ACCOUNT_LINK_REFUSAL_MESSAGES[result.refusal] });
-      }
-      const { rows: linked } = await db.query('SELECT * FROM members WHERE id = ? AND gym_id = ?', [result.memberId, gymId]);
-      return res.json({ ...linked[0], already_linked: result.already_linked });
+      return await linkThroughAccountLink(res, gymId, userId, req.body[ACCOUNT_LINK_PARAM], verifiedEmailsOf(clerkUser));
     }
 
     const email = clerkUser.emailAddresses[0]?.emailAddress;
