@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { BILLING_FREQUENCY_NAMESPACE, prepaidPaymentLabel } from '@/lib/billingFrequency';
 import { useRouter } from 'next/navigation';
@@ -31,6 +31,7 @@ import { PlanImageDetails } from './PlanImageDetails';
 import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import { PlanCard } from './PlanCard';
+import { PlanCenterAccessFields } from './PlanCenterAccessFields';
 import { PlanViewToggle, usePlanViewMode } from './PlanViewToggle';
 import { computeVatPreview } from '@/lib/priceVat';
 import { ExampleTimeline } from '@/components/ExampleTimeline';
@@ -49,7 +50,10 @@ import {
   DEFAULT_PLAN_SORT,
   PLAN_SORT_KEYS,
   isOnlinePlan,
-  planLocationPayload,
+  planCreationLocationPayload,
+  emptyPlanCreationLocation,
+  centersEditBlocked,
+  type PlanCreationLocationForm,
   planLocationSummary,
   type PlanSortKey,
   DEFAULT_PLAN_BILLING_FREQUENCY,
@@ -259,8 +263,8 @@ type InlineNew = {
   enrollment_status: Plan['enrollment_status'];
   member_limit: Plan['member_limit'];
   tax_rate_id: string;
-  /** #3744: '' (not chosen), 'online' or a Center id. */
-  location: string;
+  /** #3884: the location type and, for a physical plan, its center applicability. */
+  location: PlanCreationLocationForm;
   saving: boolean;
   error: string | null;
 };
@@ -268,7 +272,7 @@ type InlineNew = {
 function emptyInlineNew(): InlineNew {
   return {
     name: '', description: '', lifecycle_status: 'draft', enrollment_status: 'staff_only', member_limit: '1',
-    tax_rate_id: '', location: '', saving: false, error: null,
+    tax_rate_id: '', location: emptyPlanCreationLocation(), saving: false, error: null,
   };
 }
 
@@ -609,8 +613,8 @@ export default function PlansPage() {
   async function saveInlineNew() {
     if (!inlineNew) return;
     if (!inlineNew.name.trim()) { setInlineNew({ ...inlineNew, error: t('plans.error_required') }); return; }
-    const location = planLocationPayload(inlineNew.location);
-    if (location === null) { setInlineNew({ ...inlineNew, error: t('plans.error_location_required') }); return; }
+    const location = planCreationLocationPayload(inlineNew.location);
+    if ('errorKey' in location) { setInlineNew({ ...inlineNew, error: t(location.errorKey) }); return; }
     setInlineNew({ ...inlineNew, saving: true, error: null });
     try {
       const created = await apiFetch<Plan>('/membership-plans', {
@@ -624,7 +628,7 @@ export default function PlansPage() {
           tax_rate_id: taxRateValue(inlineNew.tax_rate_id) !== '' ? parseInt(taxRateValue(inlineNew.tax_rate_id), 10) : null,
           // #547: a plan's price is always the final VAT-inclusive customer price.
           tax_behavior: 'inclusive',
-          location,
+          ...location.body,
         }),
       });
       await apiFetch(`/membership-plans/${created.id}/billing-policy`, {
@@ -749,6 +753,9 @@ export default function PlansPage() {
 
   async function handleSaveCenters() {
     if (centersForPlanId == null) return;
+    const editedPlan = plans.find((p) => p.id === centersForPlanId);
+    // #3884: Specific centers with none checked is not saved.
+    if (editedPlan && centersEditBlocked(editedPlan, centerAccessMode, selectedCenterIds)) return;
     try {
       await apiFetch(`/membership-plans/${centersForPlanId}/centers`, {
         method: 'PUT',
@@ -1024,16 +1031,30 @@ export default function PlansPage() {
               <label style={inlineLabelStyle} htmlFor="new_plan_location">{t('plans.label_location')} *</label>
               <select
                 id="new_plan_location"
-                value={inlineNew.location}
-                onChange={(e) => setInlineNew({ ...inlineNew, location: e.target.value })}
+                value={inlineNew.location.type}
+                onChange={(e) => setInlineNew({
+                  ...inlineNew,
+                  location: { ...inlineNew.location, type: e.target.value as PlanCreationLocationForm['type'] },
+                })}
                 style={inlineSelectStyle}
               >
                 <option value="">{t('plans.location_placeholder')}</option>
-                {allCenters.filter((c) => !c.status || c.status === 'active').map((c) => (
-                  <option key={c.id} value={String(c.id)}>{c.name}</option>
-                ))}
+                <option value="physical">{t('plans.location_physical')}</option>
                 <option value="online">{t('plans.center_mode_online')}</option>
               </select>
+              {inlineNew.location.type === 'physical' && (
+                <div style={{ marginTop: 6 }}>
+                  <PlanCenterAccessFields
+                    idPrefix="new_plan"
+                    mode={inlineNew.location.mode}
+                    onModeChange={(mode) => setInlineNew({ ...inlineNew, location: { ...inlineNew.location, mode } })}
+                    centerIds={inlineNew.location.centerIds}
+                    onCenterIdsChange={(centerIds) => setInlineNew({ ...inlineNew, location: { ...inlineNew.location, centerIds } })}
+                    centers={allCenters.filter((c) => !c.status || c.status === 'active')}
+                    t={t}
+                  />
+                </div>
+              )}
               <p style={{ ...fieldDescStyle, margin: '4px 0 0' }}>{t('plans.location_help')}</p>
             </div>
             <div>
@@ -1717,42 +1738,18 @@ export default function PlansPage() {
                     {isEditing && centersForPlanId === plan.id ? (
                       <div style={{ margin: '6px 0 10px' }}>
                         {/* #3744: a physical plan moves between physical configurations, never to Online. */}
-                        {(['all_centers', 'member_default_center', 'specific_centers'] as const).map((m) => (
-                          <Fragment key={m}>
-                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '4px 0' }}>
-                            <input
-                              type="radio"
-                              name={`center_mode_${plan.id}`}
-                              id={`center_mode_${plan.id}_${m}`}
-                              checked={centerAccessMode === m}
-                              onChange={() => setCenterAccessMode(m)}
-                            />
-                            <label htmlFor={`center_mode_${plan.id}_${m}`} style={{ fontSize: 13, cursor: 'pointer' }}>
-                              <strong>{t(`plans.center_mode_${m}`)}</strong>
-                              <div style={{ opacity: 0.7 }}>{t(`plans.center_mode_${m}_help`)}</div>
-                            </label>
-                          </div>
-                          {m === 'specific_centers' && centerAccessMode === 'specific_centers' && (
-                            <div style={{ paddingLeft: 24 }}>
-                              {allCenters.map((c) => (
-                                <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0' }}>
-                                  <input
-                                    type="checkbox"
-                                    id={`center_${plan.id}_${c.id}`}
-                                    checked={selectedCenterIds.includes(c.id)}
-                                    onChange={(e) => {
-                                      setSelectedCenterIds((prev) =>
-                                        e.target.checked ? [...prev, c.id] : prev.filter((id) => id !== c.id),
-                                      );
-                                    }}
-                                  />
-                                  <label htmlFor={`center_${plan.id}_${c.id}`} style={{ fontSize: 13, cursor: 'pointer' }}>{c.name}</label>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                          </Fragment>
-                        ))}
+                        <PlanCenterAccessFields
+                          idPrefix={`plan_${plan.id}`}
+                          mode={centerAccessMode}
+                          onModeChange={setCenterAccessMode}
+                          centerIds={selectedCenterIds}
+                          onCenterIdsChange={setSelectedCenterIds}
+                          centers={allCenters}
+                          t={t}
+                        />
+                        {centersEditBlocked(plan, centerAccessMode, selectedCenterIds) && (
+                          <p role="alert" style={{ ...formErrorStyle, margin: '6px 0 0' }}>{t('plans.error_specific_centers_required')}</p>
+                        )}
                         {sectionSaveActions({
                           onCancel: () => setCentersForPlanId(null),
                           onSave: handleSaveCenters,

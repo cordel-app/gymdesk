@@ -10,6 +10,12 @@
 import type { PlanCenterAccessMode } from './planCenterAccess';
 
 export const ONLINE_LOCATION = 'online';
+/** #3884: the creation form's other location type — a physical plan whose centers are chosen beside it. */
+export const PHYSICAL_LOCATION = 'physical';
+
+/** #3884: the center applicability a physical plan may be created with. */
+export const PHYSICAL_CENTER_ACCESS_MODES = ['all_centers', 'member_default_center', 'specific_centers'] as const;
+export type PhysicalCenterAccessMode = (typeof PHYSICAL_CENTER_ACCESS_MODES)[number];
 
 export type PlanLocationInput =
   | { kind: 'absent' }
@@ -24,6 +30,77 @@ export function parsePlanLocationInput(raw: unknown): PlanLocationInput {
   const n = typeof raw === 'number' ? raw : typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : NaN;
   if (Number.isInteger(n) && n > 0) return { kind: 'center', centerId: n };
   return { kind: 'error', error: "location must be 'online' or a center id" };
+}
+
+export type PlanCreationLocation =
+  | { kind: 'default' }
+  | { kind: 'online' }
+  | { kind: 'physical'; mode: PhysicalCenterAccessMode; centerIds: number[] }
+  | { kind: 'error'; code?: 'specific_centers_required'; error: string };
+
+function positiveIntegers(raw: unknown): number[] | null {
+  if (!Array.isArray(raw)) return null;
+  const ids: number[] = [];
+  for (const v of raw) {
+    const n = typeof v === 'number' ? v : typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : NaN;
+    if (!Number.isInteger(n) || n <= 0) return null;
+    if (!ids.includes(n)) ids.push(n);
+  }
+  return ids;
+}
+
+/**
+ * #3884: the location a plan is created with, judged in one place. The location
+ * type is `'online'` or `'physical'`; a physical plan names its center
+ * applicability (`center_access_mode`, one of the three physical modes, else
+ * `all_centers`) and, for Specific centers, at least one center
+ * (`center_ids`) — an empty selection is refused, never saved. #3744's single
+ * Center id is still read, as Specific centers with that one Center. Absent
+ * keeps the default (specific centers, none named).
+ */
+export function parsePlanCreationLocation(body: {
+  location?: unknown; center_access_mode?: unknown; center_ids?: unknown;
+}): PlanCreationLocation {
+  const raw = body.location;
+  if (raw === PHYSICAL_LOCATION) {
+    const modeRaw = body.center_access_mode ?? 'all_centers';
+    if (!(PHYSICAL_CENTER_ACCESS_MODES as readonly unknown[]).includes(modeRaw)) {
+      return { kind: 'error', error: `center_access_mode must be one of: ${PHYSICAL_CENTER_ACCESS_MODES.join(', ')}` };
+    }
+    const mode = modeRaw as PhysicalCenterAccessMode;
+    if (mode !== 'specific_centers') return { kind: 'physical', mode, centerIds: [] };
+    const ids = positiveIntegers(body.center_ids ?? []);
+    if (ids === null) return { kind: 'error', error: 'center_ids must be an array of center ids' };
+    if (ids.length === 0) {
+      return { kind: 'error', code: 'specific_centers_required', error: 'Select at least one center for a plan at specific centers' };
+    }
+    return { kind: 'physical', mode, centerIds: ids };
+  }
+  const legacy = parsePlanLocationInput(raw);
+  if (legacy.kind === 'absent') return { kind: 'default' };
+  if (legacy.kind === 'online') return { kind: 'online' };
+  if (legacy.kind === 'center') return { kind: 'physical', mode: 'specific_centers', centerIds: [legacy.centerId] };
+  return { kind: 'error', error: "location must be 'online', 'physical' or a center id" };
+}
+
+/**
+ * #3884: whether a Centers edit leaves a Specific centers plan with no center.
+ * Refused, unless the plan already holds exactly that legacy configuration
+ * (specific centers, no rows, no On-line — read as unrestricted by
+ * `resolveCenterAccess()`), which keeps its saved meaning.
+ */
+export function emptySpecificCentersRefused(args: {
+  nextMode: PlanCenterAccessMode;
+  nextCenterCount: number;
+  nextOnline: boolean;
+  currentMode: PlanCenterAccessMode | string | null | undefined;
+  currentCenterCount: number;
+  currentOnline: boolean;
+}): boolean {
+  if (args.nextMode !== 'specific_centers' || args.nextCenterCount > 0 || args.nextOnline) return false;
+  const alreadyLegacyEmpty = (args.currentMode ?? 'specific_centers') === 'specific_centers'
+    && args.currentCenterCount === 0 && !args.currentOnline;
+  return !alreadyLegacyEmpty;
 }
 
 export function isOnlineLocationMode(mode: string | null | undefined): boolean {
