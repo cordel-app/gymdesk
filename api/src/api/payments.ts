@@ -30,7 +30,6 @@ import { PURCHASE_LIST_STATUSES, type PurchaseListFilter } from '../domain/purch
 import { cancelPendingPurchase, cancelPurchaseResponse, linkedPendingCartOf, reconcilePurchasePayments } from './purchase-cancellation';
 import {
   BILLING_EVENT_STATUSES,
-  deriveBillingEventStatus,
   displayBillingEventStatus,
   isPaymentCollected,
   isPaymentActionable,
@@ -45,8 +44,8 @@ import { payNowFlags, payNowManual, payNowMembersApp, payNowState } from './bill
 import { payNowFlowFor, payNowMethodAvailability } from '../domain/billingEventPayNow';
 import { purchaseCartExpiredSql } from '../domain/cartExpiry';
 import { getRequestLocale } from '../infra/locale';
-import { shownBillingEventStatus } from '../domain/billingEventPersistedStatus';
-import { ledgerEventStatus, paymentCoverage, refundCoverage, type PaymentCoverage } from '../domain/memberPaymentView';
+import { isDueScheduledObligation, persistedStatusOf, shownBillingEventStatus } from '../domain/billingEventPersistedStatus';
+import { paymentCoverage, refundCoverage, type PaymentCoverage } from '../domain/memberPaymentView';
 import { parseManualPaymentMethod } from '../domain/paymentAttemptMethod';
 import { PENDING_PAYMENT_STATUS, commitAssignment } from './assignment-commit';
 import { activeProductSetIdForMember, productSetIdForAssignment } from './product-set-bridge';
@@ -588,9 +587,9 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
       modified_at: r.modified_at, modified_by: r.modified_by,
     })));
     const past: BillingEventRow[] = realRows.map((r) => {
-      const scheduledEvent = Number(r.is_scheduled) === 1;
       const cancelled = r.cancelled_at != null;
-      const status = ledgerEventStatus(r.event_type, r.latest_tx_status, cancelled, scheduledEvent, Number(r.overdue) === 1);
+      // #3816 stage 5: the payment actions, Cancel and Pay now read the persisted status.
+      const status = persistedStatusOf(r.persisted_status);
       const refund = refundsByEvent.get(Number(r.id));
       return {
         id: r.id,
@@ -610,8 +609,7 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
         normalized_payment_status: normalizePaymentStatus(r.latest_provider_status),
         amount: r.amount,
         event_type: r.event_type,
-        // #3816 stage 3: the status shown is the persisted one (`billing_events.status`);
-        // the payment actions below still read the derived `status` until stage 4.
+        // #3816 stage 3: the status shown is the persisted one (`billing_events.status`).
         status: shownBillingEventStatus(r.persisted_status, refund?.refund_state, r.expired_at != null),
         currency: r.currency,
         payment_method_name: r.payment_method_name ?? null,
@@ -640,10 +638,9 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
         // amount — an event missing either offers no payment action.
         ...(() => {
           const a = paymentActionsFor({
-            status: deriveBillingEventStatus(r.event_type, r.latest_tx_status, cancelled),
+            status,
             eventType: r.event_type,
-            scheduledAndDue: scheduledEvent
-              && (toDateOnly(r.event_billing_date) as string) <= new Date().toISOString().slice(0, 10),
+            scheduledAndDue: isDueScheduledObligation(r.persisted_status, toDateOnly(r.event_billing_date)),
             linked: r.user_membership_id != null || Number(r.from_product_set) === 1,
             membershipStatus: r.membership_status,
             hasMembership: r.user_membership_id != null,
@@ -839,7 +836,7 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
               be.receipt_number, be.receipt_issued_at,
               be.modified_at, be.modified_by,
               be.cancelled_at, be.cancelled_by, be.expired_at, be.attempt_count,
-              be.is_scheduled, be.status AS persisted_status,
+              be.is_scheduled, be.billing_date, be.status AS persisted_status,
               (SELECT pr.payment_method_name FROM payment_requests pr
                 WHERE pr.billing_event_id = be.id AND pr.payment_method_name IS NOT NULL
                 ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS payment_method_name,
@@ -869,15 +866,13 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
     if (rows.length === 0) return res.status(404).json({ error: 'Billing event not found' });
     const ev = rows[0];
 
-    const status = deriveBillingEventStatus(ev.event_type, ev.latest_tx_status, ev.cancelled_at != null);
-    // #3570: the status shown is the list's (`ledgerEventStatus()`), so a persisted
-    // obligation reads `scheduled` here too rather than no status at all.
-    const ledgerStatus = ledgerEventStatus(
-      ev.event_type, ev.latest_tx_status, ev.cancelled_at != null, Number(ev.is_scheduled) === 1);
+    // #3816 stage 5: the actions read the persisted status, as the list's do.
+    const status = persistedStatusOf(ev.persisted_status);
     const refund = (await loadRefundSummaries(gymId, [billingEventId])).get(billingEventId);
     const mayRefund = await callerMayRefund(req);
     const actions = paymentActionsFor({
-      status, eventType: ev.event_type, scheduledAndDue: false,
+      status, eventType: ev.event_type,
+      scheduledAndDue: isDueScheduledObligation(ev.persisted_status, toDateOnly(ev.billing_date)),
       linked: ev.product_set_id != null, membershipStatus: ev.membership_status,
       hasMembership: ev.user_membership_id != null, amount: parseFloat(ev.amount ?? '0'),
     });
@@ -931,7 +926,7 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
       attempt_count: Number(ev.attempt_count ?? 0),
       cancelled_at: ev.cancelled_at ? new Date(ev.cancelled_at).toISOString() : null,
       cancelled_by: auditActorField(ev.cancelled_by),
-      can_cancel: canCancelBillingEvent(ledgerStatus),
+      can_cancel: canCancelBillingEvent(status),
       can_refund: mayRefund && isPaymentCollected(ev.event_type, ev.latest_tx_status) && refund != null && Number(refund.refundable_amount) > 0,
       refunded_amount: refund?.refunded_amount ?? null,
       refundable_amount: refund?.refundable_amount ?? null,

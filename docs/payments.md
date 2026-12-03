@@ -953,9 +953,14 @@ event of a Pending Payment set, an attempt-less payment-recording type, else NUL
 displays do (`shownBillingEventStatus()`: the staff Billing Events list, its filter and detail, the
 Members App ledger and Past Payments, a purchase's events), and since stage 4 the reporting readers
 (the failed-payments badge, the Payments dashboard, Home's outstanding payments and pending-payment
-members, the Payments timeline, the monthly billing chart, the Mandatory Products register), while
-the payment actions, the member Payment Status, invoices and the audit keep
-`deriveBillingEventStatus()` / `ledgerEventStatus()` until stage 5. Where the two differ the column follows #3816: a staff waiver is `waived`
+members, the Payments timeline, the monthly billing chart, the Mandatory Products register), and since
+stage 5 the action readers (`paymentActionsFor()` on the list and the Details view, the staff
+settlement guard, Pay now, Cancel, the Billing Event audit entries, the member Payment Status). An
+`overdue` obligation is actionable like a `failed` one, a `scheduled` one once it is due; the member
+Payment Status counts `paid`, `pending`, `failed` and an attempted `overdue` event. Whether an event's
+money was collected (receipts, refunds, an invoice's paid representation) stays `isPaymentCollected()`,
+a question about the attempts that ignores cancellation (#2533). Where the column and the old
+derivation differ it follows #3816: a staff waiver is `waived`
 (the display says paid), a Pay now link raised on a scheduled obligation is `pending` (the display
 says scheduled), and Save & Pay's attempt-less initial event is `pending` (the derivation says
 paid). `npm run billing-events:sync-status` reports, and with `--execute` repairs, a drift.
