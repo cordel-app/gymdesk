@@ -52,6 +52,8 @@ describe('assigned nutrition plan versions (#1970)', () => {
   it('publish-version ends the old version and activates the draft once', async () => {
     const { rows } = await db.query('SELECT id FROM member_nutrition_plans WHERE draft_of_plan_id = ?', [planId]);
     const draftId = rows[0].id;
+    // #3870: a version is created only when the content changed.
+    expect((await auth(request.post(`/member-nutrition-plans/${draftId}/days`)).send({ weekday: 2 })).status).toBe(201);
     const res = await auth(request.post(`/member-nutrition-plans/${draftId}/publish-version`));
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('active');
@@ -130,5 +132,61 @@ describe('assigned nutrition plan versions (#1970)', () => {
     expect(orig.body.status).toBe('active');
     expect(orig.body.end_date).toBeNull();
     expect(Number(orig.body.day_count)).toBe(0);
+  });
+});
+
+describe('metadata-only edits of an assigned nutrition plan create no version (#3870)', () => {
+  let gymId: string;
+  let memberId: number;
+  const auth = (r: any) => r.set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+
+  beforeAll(async () => {
+    gymId = await createTestGym('Metadata Edit Nutrition Gym');
+    await createTestMembership(gymId, 'admin');
+    const m = await db.query(`INSERT INTO members (gym_id, name, email) VALUES (?, 'MN Member', ?)`, [gymId, `mn-${Date.now()}@test.com`]);
+    memberId = m.insertId;
+  });
+
+  async function activePlanWithDay(name: string): Promise<number> {
+    const ins = await db.query(
+      `INSERT INTO member_nutrition_plans (gym_id, member_id, name, status, start_date) VALUES (?, ?, ?, 'active', CURRENT_DATE - INTERVAL 7 DAY)`,
+      [gymId, memberId, name],
+    );
+    await db.query(`INSERT INTO member_nutrition_plan_days (gym_id, member_nutrition_plan_id, weekday, position) VALUES (?, ?, 1, 0)`, [gymId, ins.insertId]);
+    return ins.insertId;
+  }
+
+  it('a name, description and notes change updates the plan in place and discards the draft', async () => {
+    const planId = await activePlanWithDay('Lean');
+    const draft = await auth(request.post(`/member-nutrition-plans/${planId}/edit-draft`));
+    expect(draft.status).toBe(201);
+    const put = await auth(request.put(`/member-nutrition-plans/${draft.body.id}`))
+      .send({ name: 'Lean 2', description: 'Desc', member_notes: 'Drink water' });
+    expect(put.status).toBe(200);
+
+    const res = await auth(request.post(`/member-nutrition-plans/${draft.body.id}/activate`));
+    expect(res.status).toBe(200);
+    expect(res.body.updated_in_place).toBe(true);
+    expect(res.body.id).toBe(planId);
+
+    const { rows } = await db.query<any>('SELECT id, status, name, description, member_notes, end_date FROM member_nutrition_plans WHERE member_id = ?', [memberId]);
+    expect(rows.find((r: any) => r.id === planId)).toMatchObject({
+      status: 'active', name: 'Lean 2', description: 'Desc', member_notes: 'Drink water', end_date: null,
+    });
+    expect(rows.find((r: any) => r.id === draft.body.id).status).toBe('deleted');
+  });
+
+  it('a content change (with or without metadata) still creates a new version', async () => {
+    const planId = await activePlanWithDay('Gain');
+    const draft = await auth(request.post(`/member-nutrition-plans/${planId}/edit-draft`));
+    expect((await auth(request.put(`/member-nutrition-plans/${draft.body.id}`)).send({ name: 'Gain 2' })).status).toBe(200);
+    expect((await auth(request.post(`/member-nutrition-plans/${draft.body.id}/days`)).send({ weekday: 5 })).status).toBe(201);
+
+    const res = await auth(request.post(`/member-nutrition-plans/${draft.body.id}/activate`));
+    expect(res.status).toBe(200);
+    expect(res.body.updated_in_place).toBeUndefined();
+    expect(res.body.id).toBe(draft.body.id);
+    const { rows } = await db.query<any>('SELECT status FROM member_nutrition_plans WHERE id = ?', [planId]);
+    expect(rows[0].status).toBe('completed');
   });
 });

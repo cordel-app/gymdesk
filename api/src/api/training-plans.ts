@@ -1050,6 +1050,13 @@ async function activateRoute(req: any, res: any, next: any, versionOnly: boolean
     const today = await gymLocalToday(gymId);
     const result = await db.transaction((tx) =>
       activateDraftTrainingPlanTx(tx, { gymId, memberId, planId, actor, today, versionOnly }));
+    if (result.updatedInPlaceId != null) {
+      // #3870: only metadata changed — the source plan was updated and the Draft discarded.
+      const { rows } = await db.query(`${planTreeSelect(getRequestLocale(req))} WHERE tp.id = ?`, [result.updatedInPlaceId]);
+      recordAudit(req, { action: 'update', entityType: 'training_plan', entityId: result.updatedInPlaceId, next: rows[0] });
+      recordAudit(req, { action: 'delete', entityType: 'training_plan', entityId: planId, next: { reason: 'metadata_only_edit', updated_plan_id: result.updatedInPlaceId } });
+      return res.json({ ...rows[0], updated_in_place: true, previous_plan_id: null, previous_plan_name: null });
+    }
     const { rows } = await db.query(`${planTreeSelect(getRequestLocale(req))} WHERE tp.id = ?`, [planId]);
     recordAudit(req, { action: 'status_change', entityType: 'training_plan', entityId: planId,
       previous: { status: 'draft' }, next: { status: 'active', replaces: result.previousIds, start_date: result.startDate } });
