@@ -64,7 +64,7 @@ const LINKED_MEMBER_CLERK_ID = 'impersonation-linked-member-id';
 async function insertStaffLogin(
   gymId: string,
   userId: string,
-  opts: { role?: string; status?: string; first: string; last: string; email?: string | null; employeeNumber?: string | null },
+  opts: { role?: string; status?: string; first: string; last: string; email?: string; employeeNumber?: string | null },
 ): Promise<{ membershipId: number; staffId: number }> {
   const { insertId: membershipId } = await db.query(
     `INSERT INTO gym_memberships (user_id, gym_id, role, status, name)
@@ -74,7 +74,7 @@ async function insertStaffLogin(
   const { insertId: staffId } = await db.query(
     `INSERT INTO staff (gym_id, gym_membership_id, first_name, last_name, email, employee_number, profile, hire_date, created_at, modified_at)
      VALUES (?, ?, ?, ?, ?, ?, 'Trainer', '2026-01-01', UTC_TIMESTAMP(), UTC_TIMESTAMP())`,
-    [gymId, membershipId, opts.first, opts.last, opts.email ?? null, opts.employeeNumber ?? null],
+    [gymId, membershipId, opts.first, opts.last, opts.email ?? `${userId}@impersonation.test`, opts.employeeNumber ?? null],
   );
   return { membershipId, staffId };
 }
