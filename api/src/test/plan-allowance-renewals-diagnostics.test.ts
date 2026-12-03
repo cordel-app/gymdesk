@@ -65,8 +65,8 @@ async function renewingLine(gymId: string, memberName: string, planName: string,
   const { rows } = await db.query<{ line_id: number; snap: number }>(
     `SELECT pss.id AS line_id, pss.plan_snapshot_id AS snap FROM plan_session_snapshots pss
       WHERE pss.plan_snapshot_id IN (SELECT plan_snapshot_id FROM product_set_plan_snapshots WHERE product_set_id = ?)`, [setId]);
-  // The plan started three days ago, so the first run owes the weekly renewals since then.
-  await db.query('UPDATE plan_snapshots SET starts_at = ? WHERE id = ?', [day(-3), rows[0].snap]);
+  // The plan started ten days ago, so the first run owes the one weekly renewal of three days ago.
+  await db.query('UPDATE plan_snapshots SET starts_at = ? WHERE id = ?', [day(-10), rows[0].snap]);
   return { memberId: Number(memberId), planId: Number(planId), lineId: Number(rows[0].line_id) };
 }
 
