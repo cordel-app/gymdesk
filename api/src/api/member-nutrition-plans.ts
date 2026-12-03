@@ -483,6 +483,13 @@ async function activateHandler(req: any, res: any, next: any) {
   try {
     const today = await gymTodayFor(gymId);
     const result = await db.transaction((tx) => activateDraftNutritionPlanTx(tx, { gymId, draftId: id, actor, today }));
+    if (result.updatedInPlaceId != null) {
+      // #3870: only metadata changed — the source plan was updated and the Draft discarded.
+      const { rows } = await db.query(`${PLAN_SELECT} WHERE mnp.id = ?`, [result.updatedInPlaceId]);
+      recordAudit(req, { action: 'update', entityType: 'member_nutrition_plan', entityId: result.updatedInPlaceId, next: rows[0] });
+      recordAudit(req, { action: 'delete', entityType: 'member_nutrition_plan', entityId: id, next: { reason: 'metadata_only_edit', updated_plan_id: result.updatedInPlaceId } });
+      return res.json({ ...withEditMode(rows, today)[0], updated_in_place: true, previous_plan_id: null, previous_plan_name: null });
+    }
     const { rows } = await db.query(`${PLAN_SELECT} WHERE mnp.id = ?`, [id]);
     const previous = result.previousPlans[0] ?? null;
     recordAudit(req, { action: 'status_change', entityType: 'member_nutrition_plan', entityId: id,

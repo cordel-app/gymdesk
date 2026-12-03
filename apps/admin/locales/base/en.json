@@ -3445,7 +3445,8 @@
     "save_and_activate": "Save and Activate",
     "save_draft_title": "Save the Draft",
     "save_draft_question": "Save the changes as a Draft, or save them and activate the plan?",
-    "draft_saved": "Draft saved."
+    "draft_saved": "Draft saved.",
+    "updated_in_place": "Changes saved. Only the plan's details changed, so no new version was created."
   },
   "template_workouts": {
     "title": "Workouts",
@@ -6232,7 +6233,8 @@
     "activate_confirm_none": "This plan will become the member's active nutrition plan.",
     "keep_as_draft": "Keep as Draft",
     "activated": "Nutrition plan activated.",
-    "convert_to_template": "Convert to Template"
+    "convert_to_template": "Convert to Template",
+    "updated_in_place": "Changes saved. Only the plan's details changed, so no new version was created."
   },
   "operating_hours": {
     "title": "Operating Hours & Holidays",

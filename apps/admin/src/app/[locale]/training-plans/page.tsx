@@ -427,11 +427,14 @@ export default function TrainingPlansPage() {
     setActivationBusy(true);
     try {
       if (fromSave) await putEdit(row);
-      await apiFetch(`/members/${row.member_id}/training-plans/${row.id}/activate`, { method: 'POST' });
+      const result = await apiFetch(
+        `/members/${row.member_id}/training-plans/${row.id}/activate`, { method: 'POST' }) as { id: number; updated_in_place?: boolean } | null;
       setActivation(null);
       if (fromSave || editingId === row.id) { setEditingId(null); setEditError(null); setCreatedDraftId(null); setSavedDraftId(null); }
+      // #3870: a version Draft that changed only metadata updated the plan in place and was discarded.
+      if (result?.updated_in_place) toast(t('training_plans.updated_in_place'), 'success');
       load();
-      refetchHierarchy(row.id);
+      refetchHierarchy(result?.updated_in_place ? result.id : row.id);
     } catch (err: any) {
       setActivation(null);
       if (fromSave) setEditError(err.message ?? t('training_plans.error_generic'));
