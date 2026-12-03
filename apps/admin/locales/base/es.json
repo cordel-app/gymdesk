@@ -2491,6 +2491,8 @@
     "location_help": "Un plan Online sigue siendo Online. Un plan en un centro físico puede pasar después a otros centros físicos, nunca a Online.",
     "error_location_required": "Elige la ubicación del plan.",
     "location_online_locked": "La ubicación de un plan Online no se puede cambiar.",
+    "filter_name": "Nombre",
+    "filter_name_placeholder": "Buscar por nombre",
     "filter_status": "Estado",
     "filter_center": "Centro",
     "filter_all_centers": "Todos",

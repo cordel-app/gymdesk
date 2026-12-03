@@ -1,3 +1,4 @@
+import { PLAN_NAME_SEARCH_SQL, parsePlanNameSearch, planNameLikePattern } from '../domain/planNameSearch';
 import { RUNNING_ASSIGNMENT_STATUSES_SQL } from '../domain/assignmentStatus';
 import { planAssignabilityRefusal } from '../domain/planAssignability';
 import { ownerFamilyMemberIds } from './owner-family';
@@ -600,6 +601,8 @@ membershipPlansRouter.get('/', async (req, res) => {
   // #3744: the Plans table's Center filter (a physical Center or Online).
   const location = parsePlanLocationFilter(req.query.location);
   if (location.kind === 'error') return res.status(400).json({ error: location.error });
+  // #3888: the name search, combined with the Status and Center filters.
+  const nameSearch = parsePlanNameSearch(req.query.q);
   let sql = `SELECT mp.*
              FROM membership_plans mp
              WHERE mp.gym_id = ? AND mp.deleted_at IS NULL`;
@@ -608,6 +611,7 @@ membershipPlansRouter.get('/', async (req, res) => {
   if (enrollment) { sql += ' AND mp.enrollment_status = ?'; params.push(enrollment); }
   const locationSql = planLocationFilterSql(location);
   if (locationSql) { sql += ` AND ${locationSql.sql}`; params.push(...locationSql.params); }
+  if (nameSearch) { sql += ` AND ${PLAN_NAME_SEARCH_SQL}`; params.push(planNameLikePattern(nameSearch)); }
   // #3744: every column of the Plans table sorts by its header (#3697's parser).
   sql += ` ORDER BY ${parseListSort(req.query as Record<string, unknown>, PLAN_SORT).orderBy}`;
   const { rows } = await db.query<PlanRow>(sql, params);

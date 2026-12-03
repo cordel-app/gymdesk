@@ -2491,6 +2491,8 @@
     "location_help": "Un pla Online continua sent Online. Un pla en un centre físic pot passar després a altres centres físics, mai a Online.",
     "error_location_required": "Tria la ubicació del pla.",
     "location_online_locked": "La ubicació d’un pla Online no es pot canviar.",
+    "filter_name": "Nom",
+    "filter_name_placeholder": "Cerca per nom",
     "filter_status": "Estat",
     "filter_center": "Centre",
     "filter_all_centers": "Tots",
