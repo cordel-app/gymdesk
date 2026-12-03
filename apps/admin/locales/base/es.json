@@ -3519,6 +3519,7 @@
     "col_notes": "Notas",
     "rest_min": "{n} min",
     "search_placeholder": "Buscar ejercicio…",
+    "exercise_unavailable": "Ejercicio no disponible",
     "add": "Añadir",
     "add_heading": "Añadir un ejercicio",
     "edit_heading": "Editar ejercicio",

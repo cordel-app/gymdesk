@@ -3519,6 +3519,7 @@
     "col_notes": "Notes",
     "rest_min": "{n} min",
     "search_placeholder": "Cerca exercici…",
+    "exercise_unavailable": "Exercici no disponible",
     "add": "Afegeix",
     "add_heading": "Afegeix un exercici",
     "edit_heading": "Edita exercici",
