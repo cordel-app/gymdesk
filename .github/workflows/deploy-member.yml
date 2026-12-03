@@ -206,6 +206,11 @@ jobs:
               echo "--- proxy variables ---"; p=$(env | grep -i -E '^(http|https|no|all)_proxy=' | sed -E 's#(://)[^@/]*@#\1***@#' || true); echo "${p:-none set}"
               echo "--- from inside the container ---"
               podman exec fitness-members node -e "fetch('http://127.0.0.1:8082/en').then(r=>console.log('HTTP',r.status)).catch(e=>console.log('error',e.cause?.code||e.message))" 2>&1 || true
+              # The app's own last lines: a 500 on the sign-in page is the app's error (a
+              # Clerk key that does not match its instance, an unreachable API), and only
+              # its output says which.
+              echo "--- last container log lines ---"
+              podman logs --tail 40 fitness-members 2>&1 || true
             }
 
             # 127.0.0.1, never `localhost`: on corfront `localhost` resolves to ::1 first,
