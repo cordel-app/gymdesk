@@ -830,6 +830,38 @@ export async function effectivePrice(planId: number, gymId: string, date: string
 }
 
 /**
+ * #3886 — the price a Membership Plan is assigned at: its **current** catalogue
+ * price at the moment it is added, never the price window covering the
+ * assignment's `starts_at`. One rule for every path that creates an assignment
+ * (staff assign, Assign New Plan, the bulk assign, a plan added to a Product Set
+ * or a staff cart, the Members App's plan choice), so a back- or forward-dated
+ * start can neither pick a historical row nor freeze `membership_fee_price` NULL
+ * because it predates the current row's `valid_from`.
+ *
+ * "Current" is the row covering today (UTC, the date the Plan card reports its
+ * Current price from, `enrichPlan`), with #547's tie-break. A Plan with no row
+ * covering today (its first price starts later) is assigned at its next price,
+ * the earliest one still to start — never an older one. With neither, the
+ * answer is `effectivePrice()`'s no-window shape (`plan_price_id` null).
+ * `null` only when the Plan is not this gym's. An existing assignment keeps the
+ * price frozen on its snapshot; nothing here reads or rewrites one.
+ */
+export async function currentPlanPrice(planId: number, gymId: string, today: string = new Date().toISOString().slice(0, 10)):
+  Promise<{ price: number; plan_price_id: number | null; base_price: number } | null>
+{
+  const covering = await effectivePrice(planId, gymId, today);
+  if (!covering || covering.plan_price_id != null) return covering;
+  const { rows } = await db.query<{ id: number; price: string }>(
+    `SELECT id, price FROM membership_plan_prices
+     WHERE membership_plan_id = ? AND gym_id = ? AND valid_from > ?
+     ORDER BY valid_from ASC, (status = 'inactive') ASC, id DESC LIMIT 1`,
+    [planId, gymId, today],
+  );
+  if (rows.length === 0) return covering;
+  return { price: Number(rows[0].price), plan_price_id: rows[0].id, base_price: covering.base_price };
+}
+
+/**
  * The regular (pre-Promotion) Membership Fee an assignment bills: the price
  * frozen onto it at assignment time (#635 stage 3), falling back to its Plan's
  * price window covering its start date only when it has none.
@@ -892,7 +924,7 @@ userMembershipsRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, res,
   const planError = await planAssignabilityError(gymId, Number(membership_plan_id), 'staff');
   if (planError) return res.status(planError.status).json({ error: planError.error });
 
-  const eff = await effectivePrice(Number(membership_plan_id), gymId, starts_at);
+  const eff = await currentPlanPrice(Number(membership_plan_id), gymId);
   if (!eff) return res.status(404).json({ error: 'Plan not found' });
 
   // #1184 stage 3: optional Plan benefits declined for this assignment — one
@@ -1485,7 +1517,7 @@ userMembershipsRouter.post('/:id/assign-new-plan', requireRole('admin'), async (
   const planError = await planAssignabilityError(gymId, Number(membership_plan_id), 'staff');
   if (planError) return res.status(planError.status).json({ error: planError.error });
 
-  const eff = await effectivePrice(Number(membership_plan_id), gymId, starts_at);
+  const eff = await currentPlanPrice(Number(membership_plan_id), gymId);
   if (!eff) return res.status(404).json({ error: 'Plan not found' });
 
   // #1184 stage 3: optional Plan benefits declined for this assignment — one

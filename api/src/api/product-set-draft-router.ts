@@ -16,7 +16,7 @@ import { composeDraftSimulation, toBillingEventLine } from '../domain/draftBilli
 import { commitCharge } from './product-set-checkout';
 import { ProductBenefitCategory } from '../domain/productClassification';
 import { resolveRequestActor } from '../domain/auditActor';
-import { effectivePrice, planAssignabilityError } from './user-memberships';
+import { currentPlanPrice, planAssignabilityError } from './user-memberships';
 import { judgeMemberBeneficiaries } from './member-plan-beneficiaries';
 import { resolveDeclinedBenefits } from './declined-plan-benefits';
 import { applyPromotionToProductSet, validatePromotionSelection } from './membership-promotions';
@@ -193,7 +193,7 @@ productSetDraftRouter.post('/plans', requireModuleWrite('PAYMENTS'), async (req,
     if (selectionError) return res.status(selectionError.status ?? 400).json({ error: selectionError.error });
     const draftStart = rows[0].starts_at instanceof Date ? rows[0].starts_at.toISOString().slice(0, 10) : String(rows[0].starts_at).slice(0, 10);
     const startsAt = req.body?.starts_at ? String(req.body.starts_at).slice(0, 10) : draftStart;
-    const eff = await effectivePrice(planId, gymId, startsAt);
+    const eff = await currentPlanPrice(planId, gymId);
     if (!eff) return res.status(404).json({ error: 'Plan not found' });
     const declined = await resolveDeclinedBenefits(gymId, planId, req.body?.declined_benefits);
     if (declined.error !== undefined) return res.status(400).json({ error: declined.error });
