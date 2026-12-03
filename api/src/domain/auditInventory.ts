@@ -74,6 +74,7 @@ export const AUDIT_INVENTORY: Readonly<Record<string, readonly [AuditClass, stri
   "member_device_tokens": ["technical", "push registration of an installation, upserted by the app"],
   "member_notifications": ["ledger", "system-written alerts; the member is the owner"],
   "recurring_booking_skip_notices": ["technical", "dedupe of the recurring-booking skip alerts (#3804), written by the run, pruned once the date passed"],
+  "member_account_links": ["ledger", "Clerk account links staff created (#3859): created_by only; superseded_at and used_at are stamped once by the link writer"],
   "mass_communications": ["ledger", "one bulk staff send (#3562): append-only, created_by only; delivered_at is stamped by the send itself"],
   "member_nutrition_plan_days": ["parent", "member_nutrition_plans"],
   "member_nutrition_plan_goals": ["parent", "member_nutrition_plans"],

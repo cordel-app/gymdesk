@@ -14,7 +14,8 @@ describe('member Account chips (#1326)', () => {
   });
   it('refetches clerk-status when the invitation changes', () => {
     expect(row).toMatch(/accountVersion[\s\S]*clerk-status/);
-    expect((page.match(/setAccountVersion\(\(v\) => v \+ 1\)/g) ?? []).length).toBe(4);
+    // Invite, re-invite (twice: success and conflict), revoke, and #3859's account link.
+    expect((page.match(/setAccountVersion\(\(v\) => v \+ 1\)/g) ?? []).length).toBe(5);
     expect(page).toContain('accountVersion={accountVersion}');
   });
 });

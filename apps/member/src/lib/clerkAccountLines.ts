@@ -8,7 +8,7 @@
  * one (a member who linked before the column existed) renders the line without
  * a date rather than inventing one.
  */
-import { DEFAULT_GYM_FORMAT, formatGymDate, type GymFormatSettings } from './gymFormat';
+import { DEFAULT_GYM_FORMAT, formatGymDate, formatGymDateTime, type GymFormatSettings } from './gymFormat';
 
 export interface ClerkAccountFields {
   clerk_user_id?: string | null;
@@ -18,6 +18,10 @@ export interface ClerkAccountFields {
   account_exists?: boolean;
   invited_at?: string | null;
   enrolled_at?: string | null;
+  /** #3859: when staff last created a Clerk account link for the member. */
+  account_link_created_at?: string | null;
+  /** #3859: when a Clerk account link last linked the member. */
+  account_link_used_at?: string | null;
 }
 
 export interface ClerkAccountLine {
@@ -60,6 +64,17 @@ export function clerkInvitationLine(f: ClerkAccountFields, locale: string, setti
   }
   // #2183: an unlinked member whose email already has a Clerk account was invited (or
   // registered) outside Gymdesk; the refused invite marks them Invited (owner, 2026-11-08), never "None".
+  // #3859: an account link staff created is its own state, never a Clerk invitation;
+  // it reads with its date and time, and once used, as the account link completing.
+  if (!(f.enrolled ?? !!f.clerk_user_id) && f.account_exists && f.account_link_created_at) {
+    const d = new Date(f.account_link_created_at);
+    const date = Number.isNaN(d.getTime()) ? null : formatGymDateTime(d, settings);
+    return { key: date ? 'clerk_invitation_account_link_created_on' : 'clerk_invitation_account_link_created', date };
+  }
+  if ((f.enrolled ?? !!f.clerk_user_id) && f.account_link_used_at) {
+    const date = formatClerkDate(f.account_link_used_at, locale, settings);
+    return { key: date ? 'clerk_invitation_account_link_completed_on' : 'clerk_invitation_account_link_completed', date };
+  }
   if (!(f.enrolled ?? !!f.clerk_user_id) && f.account_exists) {
     const date = formatClerkDate(f.invited_at, locale, settings);
     return { key: date ? 'clerk_invitation_invited_on' : 'clerk_invitation_invited', date };
