@@ -4,7 +4,8 @@
  * Stages 1–5 made `billing_events.status` the Billing Event's persisted state and
  * moved every reader onto it. The flag stayed only as one input of the status
  * rule ("a persisted obligation the run has not attempted yet"), and that fact is
- * the row itself: a `charge_created` obligation with no `billing_run` attempt (`onScheduleSql()` in `domain/billingEventPersistedStatus.ts`;
+ * the row itself: a `charge_created` obligation with a `billing_date` (a manual
+ * `charge_created` appended by staff has none) and no `billing_run` attempt (`onScheduleSql()` in `domain/billingEventPersistedStatus.ts`;
  * `ON_SCHEDULE_SQL` below is a copy, which `billing-event-persisted-status.unit.test.ts`
  * keeps in step). Every writer that cleared the flag also retyped the event or
  * gave it a run attempt, so the two are the same fact stored twice.
@@ -15,11 +16,19 @@
  * when any disagrees, naming the ids, rather than guessing which of the two was
  * right. Nothing is rewritten: the persisted statuses already hold the answer.
  *
+ * `down` re-adds the column (outside the index) and sets it from the same
+ * expression on non-cancelled rows; a cancelled row comes back 0 — the status
+ * says `cancelled` whatever it held.
+ *
+ * The old image still names `is_scheduled` until it restarts, so requests and a
+ * job that land between this migration and the restart fail; deploy away from
+ * the scheduled billing jobs.
+ *
  * MySQL removes the column from `billing_events_product_set_index`
  * (product_set_id, is_scheduled, billing_date) by itself; the index stays on the
  * two remaining columns.
  */
-const ON_SCHEDULE_SQL = `(be.event_type = 'charge_created'
+const ON_SCHEDULE_SQL = `(be.event_type = 'charge_created' AND be.billing_date IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM payment_requests pr_o
                      WHERE pr_o.billing_event_id = be.id AND pr_o.source = 'billing_run'))`;
 

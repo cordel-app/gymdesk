@@ -752,7 +752,7 @@ SELECT be.id, be.gym_id, be.product_set_id, be.member_id, be.amount, pm.payment_
 
 (#3816 stage 2 replaced the active-set join and the `is_scheduled` test with the persisted
 status; stage 6, migration 531, dropped `is_scheduled`. Whether an obligation is still on its
-schedule is now `onScheduleSql()`: a `charge_created` row with no `billing_run` attempt.)
+schedule is now `onScheduleSql()`: a `charge_created` row with a billing date and no `billing_run` attempt.)
 
 Only an **Active** set's events are executed (a Draft or a Pending Payment version bills
 nothing), and a `failed_billing` event is selected again for its retry. The stored card is a
