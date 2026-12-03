@@ -72,6 +72,8 @@ describe('assigned training plan versions (#1969)', () => {
   it('publish-version ends the old version and activates the draft once', async () => {
     const { rows } = await db.query("SELECT id FROM training_plans WHERE draft_of_plan_id = ?", [planId]);
     const draftId = rows[0].id;
+    // #3870: a version is created only when the content changed.
+    expect((await auth(request.post(`${base()}/${draftId}/workouts`)).send({ name: 'Day 2' })).status).toBe(201);
     const res = await auth(request.post(`${base()}/${draftId}/publish-version`));
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('active');
@@ -146,5 +148,70 @@ describe('same-day edit of an assigned training plan (#3409)', () => {
     expect(res.status).toBe(201);
     expect(res.body.status).toBe('draft');
     expect(res.body.draft_of_plan_id).toBe(planId);
+  });
+});
+
+describe('metadata-only edits of an assigned training plan create no version (#3870)', () => {
+  let gymId: string;
+  let memberId: number;
+  const base = () => `/members/${memberId}/training-plans`;
+  const auth = (r: any) => r.set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+
+  beforeAll(async () => {
+    gymId = await createTestGym('Metadata Edit Training Gym');
+    await createTestMembership(gymId, 'admin');
+    const m = await db.query(`INSERT INTO members (gym_id, name, email) VALUES (?, 'M Member', ?)`, [gymId, `mt-${Date.now()}@test.com`]);
+    memberId = m.insertId;
+  });
+
+  async function activePlanWithWorkout(name: string): Promise<number> {
+    const ins = await db.query(
+      `INSERT INTO training_plans (gym_id, member_id, name, status, start_date) VALUES (?, ?, ?, 'active', CURRENT_DATE - INTERVAL 10 DAY)`,
+      [gymId, memberId, name],
+    );
+    await db.query(
+      `INSERT INTO member_training_plans (gym_id, member_id, training_plan_id, name, status, start_date) VALUES (?, ?, ?, ?, 'active', CURRENT_DATE - INTERVAL 10 DAY)`,
+      [gymId, memberId, ins.insertId, name],
+    );
+    const w = await auth(request.post(`${base()}/${ins.insertId}/workouts`)).send({ name: 'Day 1' });
+    expect(w.status).toBe(201);
+    return ins.insertId;
+  }
+
+  it('a name and description change updates the plan in place and discards the draft', async () => {
+    const planId = await activePlanWithWorkout('Meta');
+    const draft = await auth(request.post(`${base()}/${planId}/edit-draft`));
+    expect(draft.status).toBe(201);
+    expect((await auth(request.put(`${base()}/${draft.body.id}`)).send({ name: 'Meta Renamed', description: 'Notes' })).status).toBe(200);
+
+    const res = await auth(request.post(`${base()}/${draft.body.id}/activate`));
+    expect(res.status).toBe(200);
+    expect(res.body.updated_in_place).toBe(true);
+    expect(res.body.id).toBe(planId);
+
+    const { rows } = await db.query<any>('SELECT id, status, name, description, end_date FROM training_plans WHERE member_id = ? ORDER BY id', [memberId]);
+    const plan = rows.find((r: any) => r.id === planId);
+    expect(plan).toMatchObject({ status: 'active', name: 'Meta Renamed', description: 'Notes', end_date: null });
+    expect(rows.find((r: any) => r.id === draft.body.id).status).toBe('deleted');
+    const { rows: mtp } = await db.query<any>("SELECT name FROM member_training_plans WHERE training_plan_id = ? AND status = 'active'", [planId]);
+    expect(mtp[0].name).toBe('Meta Renamed');
+    expect(rows.filter((r: any) => r.status === 'active')).toHaveLength(1);
+  });
+
+  it('a content change (with or without metadata) still creates a new version', async () => {
+    const planId = await activePlanWithWorkout('Mixed');
+    const draft = await auth(request.post(`${base()}/${planId}/edit-draft`));
+    const workoutId = draft.body.workouts[0].id;
+    expect((await auth(request.put(`${base()}/${draft.body.id}`)).send({ name: 'Mixed 2' })).status).toBe(200);
+    const block = await auth(request.post(`${base()}/${draft.body.id}/workouts/${workoutId}/blocks`)).send({ name: 'Warm-up', type: 'Standard' });
+    expect(block.status).toBe(201);
+
+    const res = await auth(request.post(`${base()}/${draft.body.id}/activate`));
+    expect(res.status).toBe(200);
+    expect(res.body.updated_in_place).toBeUndefined();
+    expect(res.body.id).toBe(draft.body.id);
+    expect(res.body.status).toBe('active');
+    const { rows } = await db.query<any>('SELECT status FROM training_plans WHERE id = ?', [planId]);
+    expect(rows[0].status).toBe('completed');
   });
 });

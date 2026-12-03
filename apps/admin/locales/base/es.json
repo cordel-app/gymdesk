@@ -113,6 +113,19 @@
     "invitation_status_checking": "Comprobando la invitación a la Members App…",
     "invitation_status_unavailable": "Estado de la invitación a la Members App no disponible",
     "invitation_account_exists": "La cuenta existe (no vinculada)",
+    "action_account_link": "Crear enlace de cuenta Clerk",
+    "action_account_link_again": "Crear un nuevo enlace de cuenta Clerk",
+    "account_link_confirm_title": "Crear enlace de cuenta Clerk",
+    "account_link_confirm_message": "El email de {name} ya tiene una cuenta de Clerk. Crea un enlace que vincule esa cuenta a este miembro. Gymdesk no lo envía: lo copias y lo envías tú.",
+    "account_link_confirm_member": "Miembro: {name}",
+    "account_link_confirm_email": "Envíalo a: {email}",
+    "account_link_confirm_again": "Los enlaces creados antes para este miembro dejan de funcionar.",
+    "account_link_confirm": "Crear enlace",
+    "account_link_created_title": "Enlace de cuenta Clerk creado",
+    "account_link_created_message": "Copia este enlace y envíalo a {email}. Funciona una vez, hasta el {expires}, y solo para la cuenta de Clerk con ese email verificado.",
+    "account_link_copy": "Copiar enlace",
+    "account_link_copied": "Enlace copiado.",
+    "account_link_close": "Cerrar",
     "confirm_delete": "¿Eliminar este miembro? Si no pertenece a otro gimnasio ni tiene acceso de personal, también se elimina su cuenta de acceso y necesitará una nueva invitación.",
     "confirm_revoke": "¿Cancelar la invitación pendiente a la Members App de este miembro? Ya no podrá aceptarla. El miembro y sus datos se conservan.",
     "toast_invited": "Invitación enviada.",
@@ -668,6 +681,10 @@
     "clerk_status_account_exists": "Cuenta existente (sin vincular)",
     "clerk_invitation_invited_on": "Invitado · {date}",
     "clerk_invitation_invited": "Invitado",
+    "clerk_invitation_account_link_created_on": "Enlace de cuenta creado · {date}",
+    "clerk_invitation_account_link_created": "Enlace de cuenta creado",
+    "clerk_invitation_account_link_completed_on": "Enlace de cuenta usado · {date}",
+    "clerk_invitation_account_link_completed": "Enlace de cuenta usado",
     "clerk_invitation_none": "Ninguna",
     "clerk_invitation_accepted_on": "Aceptada · {date}",
     "clerk_invitation_accepted": "Aceptada",
@@ -2127,6 +2144,7 @@
   },
   "status": {
     "all": "Todos los estados",
+    "active_draft": "Activo + Borrador",
     "active": "Activo",
     "inactive": "Inactivo",
     "paused": "Pausado",
@@ -3431,7 +3449,8 @@
     "save_and_activate": "Guardar y activar",
     "save_draft_title": "Guardar el borrador",
     "save_draft_question": "¿Guardar los cambios como borrador, o guardarlos y activar el plan?",
-    "draft_saved": "Borrador guardado."
+    "draft_saved": "Borrador guardado.",
+    "updated_in_place": "Cambios guardados. Solo han cambiado los datos del plan, así que no se ha creado una nueva versión."
   },
   "template_workouts": {
     "title": "Rutinas",
@@ -6220,7 +6239,8 @@
     "activate_confirm_none": "Este plan pasará a ser el plan de nutrición activo del miembro.",
     "keep_as_draft": "Mantener como borrador",
     "activated": "Plan de nutrición activado.",
-    "convert_to_template": "Convertir en plantilla"
+    "convert_to_template": "Convertir en plantilla",
+    "updated_in_place": "Cambios guardados. Solo han cambiado los datos del plan, así que no se ha creado una nueva versión."
   },
   "operating_hours": {
     "title": "Horario y Festivos",

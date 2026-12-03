@@ -12,6 +12,7 @@ import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { StatusBadge } from '@/components/StatusBadge';
 import { StatusFilter } from '@/components/StatusFilter';
+import { ACTIVE_DRAFT_STATUS_FILTER } from '@/lib/assignedStatusFilter';
 import { ContextMenu } from '@/components/ContextMenu';
 import { CrudModal, FormLabel } from '@/components/CrudModal';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
@@ -138,7 +139,8 @@ export default function TrainingPlansPage() {
   const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
 
-  const [statusFilter, setStatusFilter] = useState('');
+  // #3868: Active + Draft is the default, shown as the control's selected value.
+  const [statusFilter, setStatusFilter] = useState(ACTIVE_DRAFT_STATUS_FILTER);
   const [nameInput, setNameInput] = useState('');
   const [nameQuery, setNameQuery] = useState('');
   const [memberFilter, setMemberFilter] = useState(searchParams.get('member_id') ?? '');
@@ -427,11 +429,14 @@ export default function TrainingPlansPage() {
     setActivationBusy(true);
     try {
       if (fromSave) await putEdit(row);
-      await apiFetch(`/members/${row.member_id}/training-plans/${row.id}/activate`, { method: 'POST' });
+      const result = await apiFetch(
+        `/members/${row.member_id}/training-plans/${row.id}/activate`, { method: 'POST' }) as { id: number; updated_in_place?: boolean } | null;
       setActivation(null);
       if (fromSave || editingId === row.id) { setEditingId(null); setEditError(null); setCreatedDraftId(null); setSavedDraftId(null); }
+      // #3870: a version Draft that changed only metadata updated the plan in place and was discarded.
+      if (result?.updated_in_place) toast(t('training_plans.updated_in_place'), 'success');
       load();
-      refetchHierarchy(row.id);
+      refetchHierarchy(result?.updated_in_place ? result.id : row.id);
     } catch (err: any) {
       setActivation(null);
       if (fromSave) setEditError(err.message ?? t('training_plans.error_generic'));
@@ -535,7 +540,7 @@ export default function TrainingPlansPage() {
         </FilterField>
         <FilterField label={t('training_plans.filter_label_status')} htmlFor="tp-filter-status">
           <StatusFilter id="tp-filter-status" value={statusFilter} onChange={setStatusFilter}
-            options={STATUSES.map((s) => ({ value: s, label: t(`status.${s}`) }))} allLabel={t('status.all')}
+            options={[{ value: ACTIVE_DRAFT_STATUS_FILTER, label: t('status.active_draft') }, ...STATUSES.map((s) => ({ value: s, label: t(`status.${s}`) }))]} allLabel={t('status.all')}
             style={filterControlStyle} />
         </FilterField>
       </FilterBar>

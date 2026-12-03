@@ -45,6 +45,21 @@ describe.each([['admin', admin], ['member', member]])('%s clerkAccountLines', (_
     expect(m.clerkInvitationLine({ has_pending_invitation: false, invited_at: '2026-10-01T08:00:00Z',
       enrolled: false }, 'en')).toEqual({ key: 'clerk_invitation_cancelled', date: null });
   });
+  // #3859: an account link staff created is its own state, distinct from a Clerk invitation.
+  it('an account link reads as created (with date and time), and as used once linked', () => {
+    const created = m.clerkInvitationLine({ account_exists: true, enrolled: false, invited_at: '2026-10-01T08:00:00Z',
+      account_link_created_at: '2026-12-03T17:45:00Z' }, 'en');
+    expect(created.key).toBe('clerk_invitation_account_link_created_on');
+    expect(created.date).toContain('03/12/2026');
+    expect(created.date).toMatch(/\d{2}:\d{2}/);
+    expect(m.clerkInvitationLine({ account_exists: true, enrolled: false }, 'en').key).toBe('clerk_invitation_invited');
+    expect(m.clerkInvitationLine({ enrolled: true, enrolled_at: '2026-12-04T09:00:00Z', invited_at: '2026-10-01T08:00:00Z',
+      account_link_created_at: '2026-12-03T17:45:00Z', account_link_used_at: '2026-12-04T09:00:00Z' }, 'en'))
+      .toEqual({ key: 'clerk_invitation_account_link_completed_on', date: '04/12/2026' });
+    // A real pending invitation is still a pending invitation.
+    expect(m.clerkInvitationLine({ has_pending_invitation: true, account_link_created_at: '2026-12-03T17:45:00Z' }, 'en').key)
+      .toBe('clerk_invitation_invited');
+  });
   it('a pending invitation wins over history', () => {
     expect(m.clerkInvitationLine({ has_pending_invitation: true, invited_at: '2026-10-01T08:00:00Z',
       enrolled: false }, 'en').key).toBe('clerk_invitation_invited_on');
@@ -54,7 +69,8 @@ describe.each([['admin', admin], ['member', member]])('%s clerkAccountLines', (_
 describe('locale keys and writers', () => {
   const keys = ['label_clerk_status', 'label_clerk_invitation', 'clerk_status_enrolled_on', 'clerk_status_enrolled',
     'clerk_status_not_enrolled', 'clerk_status_account_exists', 'clerk_invitation_invited_on', 'clerk_invitation_invited', 'clerk_invitation_none', 'clerk_invitation_accepted_on',
-    'clerk_invitation_accepted', 'clerk_invitation_cancelled'];
+    'clerk_invitation_accepted', 'clerk_invitation_cancelled', 'clerk_invitation_account_link_created_on',
+    'clerk_invitation_account_link_created', 'clerk_invitation_account_link_completed_on', 'clerk_invitation_account_link_completed'];
   it.each(['en', 'es', 'ca'])('both apps carry the keys in %s', (l) => {
     for (const [app, ns] of [['admin', 'members'], ['member', 'profile']] as const) {
       const j = JSON.parse(readFileSync(join(__dirname, `../../../apps/${app}/locales/base/${l}.json`), 'utf8'));

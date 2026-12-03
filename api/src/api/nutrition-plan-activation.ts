@@ -1,5 +1,7 @@
 import { Tx } from '../infra/db';
 import { nextDay } from '../domain/nutritionPlanVersioning';
+import { sameAssignedPlanContent } from '../domain/assignedPlanContent';
+import { loadNutritionPlanContent } from './assigned-plan-content';
 
 /**
  * #3474: activating a Draft assigned Nutrition Plan — the one place it happens, for the
@@ -20,6 +22,12 @@ import { nextDay } from '../domain/nutritionPlanVersioning';
 export type ActivationResult = {
   previousPlans: { id: number; name: string }[];
   startDate: string;
+  /**
+   * #3870: set when a version Draft changed only the plan's metadata. The source plan took the
+   * Draft's name, description and member notes in place, the Draft was discarded (soft-deleted)
+   * and no version was created: this is the id of the plan that stays active.
+   */
+  updatedInPlaceId?: number;
 };
 
 const dateOnly = (v: any): string | null =>
@@ -50,7 +58,7 @@ export async function activateDraftNutritionPlanTx(
 ): Promise<ActivationResult> {
   const { gymId, draftId, actor, today } = args;
   const { rows: draftRows } = await tx.query(
-    'SELECT id, member_id, name, status, start_date, draft_of_plan_id FROM member_nutrition_plans WHERE id = ? AND gym_id = ? FOR UPDATE',
+    'SELECT id, member_id, name, description, member_notes, status, start_date, draft_of_plan_id FROM member_nutrition_plans WHERE id = ? AND gym_id = ? FOR UPDATE',
     [draftId, gymId],
   );
   const draft = draftRows[0];
@@ -66,6 +74,22 @@ export async function activateDraftNutritionPlanTx(
 
   if (draft.draft_of_plan_id && !active.some((p: any) => Number(p.id) === Number(draft.draft_of_plan_id))) {
     throw httpError(409, 'The plan this draft was created from is no longer active', 'source_not_active');
+  }
+
+  // #3870: a version Draft whose content is its source's changed only metadata — no new version.
+  if (draft.draft_of_plan_id
+    && sameAssignedPlanContent(await loadNutritionPlanContent(tx, draft.id), await loadNutritionPlanContent(tx, draft.draft_of_plan_id))) {
+    const source = active.find((p: any) => Number(p.id) === Number(draft.draft_of_plan_id));
+    await tx.query(
+      `UPDATE member_nutrition_plans SET name = ?, description = ?, member_notes = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
+       WHERE id = ? AND gym_id = ?`,
+      [draft.name, draft.description ?? null, draft.member_notes ?? null, actor, draft.draft_of_plan_id, gymId],
+    );
+    await tx.query(
+      "UPDATE member_nutrition_plans SET status = 'deleted', deleted_at = UTC_TIMESTAMP(), deleted_by = ? WHERE id = ? AND gym_id = ?",
+      [actor, draft.id, gymId],
+    );
+    return { previousPlans: [], startDate: dateOnly(source.start_date) ?? today, updatedInPlaceId: Number(draft.draft_of_plan_id) };
   }
 
   const previousPlans: { id: number; name: string }[] = [];

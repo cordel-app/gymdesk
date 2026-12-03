@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { parseStatusListFilter, statusListSql } from '../domain/listStatusFilter';
 import { db, Tx } from '../infra/db';
 import { BASE_MEAL_JOIN_SQL, baseMealColumnsSql, listBaseMealsHandler, resolveBaseMealInput } from './base-meal-reference';
 import { goalRowsSql, parseGoalIllustrationInput, validateGoalIllustration } from './nutrition-goal-illustration';
@@ -216,10 +217,10 @@ memberNutritionPlansRouter.get('/', async (req, res, next) => {
   }
   // #2661: the list's Status filter is a closed set (a deleted plan is never
   // listed), the Member filter a free-text, partial match on the member's name.
-  const status = typeof req.query.status === 'string' && req.query.status !== '' ? req.query.status : null;
-  if (status !== null && !LISTABLE_PLAN_STATUSES.includes(status)) {
-    return res.status(400).json({ error: `status must be one of: ${LISTABLE_PLAN_STATUSES.join(', ')}` });
-  }
+  // #3868: one status or a combination (`active,draft`, the Admin's default).
+  const statusFilter = parseStatusListFilter(req.query.status, LISTABLE_PLAN_STATUSES);
+  if ('error' in statusFilter) return res.status(400).json({ error: statusFilter.error });
+  const statuses = statusFilter.statuses;
   const memberName = typeof req.query.member === 'string' ? req.query.member.trim() : '';
   // #3697: the clicked header's column (newest first by default), through the one list-sort parser.
   const sort = parseListSort(req.query, ASSIGNED_NUTRITION_PLAN_SORT);
@@ -227,7 +228,7 @@ memberNutritionPlansRouter.get('/', async (req, res, next) => {
     const where: string[] = ["mnp.gym_id = ?", "mnp.status != 'deleted'"];
     const params: any[] = [gymId];
     if (memberId !== null) { where.push('mnp.member_id = ?'); params.push(memberId); }
-    if (status !== null) { where.push('mnp.status = ?'); params.push(status); }
+    if (statuses !== null) { where.push(statusListSql('mnp.status', statuses)); params.push(...statuses); }
     if (memberName) {
       where.push('m.name LIKE ?');
       params.push(`%${memberName}%`);
@@ -483,6 +484,13 @@ async function activateHandler(req: any, res: any, next: any) {
   try {
     const today = await gymTodayFor(gymId);
     const result = await db.transaction((tx) => activateDraftNutritionPlanTx(tx, { gymId, draftId: id, actor, today }));
+    if (result.updatedInPlaceId != null) {
+      // #3870: only metadata changed — the source plan was updated and the Draft discarded.
+      const { rows } = await db.query(`${PLAN_SELECT} WHERE mnp.id = ?`, [result.updatedInPlaceId]);
+      recordAudit(req, { action: 'update', entityType: 'member_nutrition_plan', entityId: result.updatedInPlaceId, next: rows[0] });
+      recordAudit(req, { action: 'delete', entityType: 'member_nutrition_plan', entityId: id, next: { reason: 'metadata_only_edit', updated_plan_id: result.updatedInPlaceId } });
+      return res.json({ ...withEditMode(rows, today)[0], updated_in_place: true, previous_plan_id: null, previous_plan_name: null });
+    }
     const { rows } = await db.query(`${PLAN_SELECT} WHERE mnp.id = ?`, [id]);
     const previous = result.previousPlans[0] ?? null;
     recordAudit(req, { action: 'status_change', entityType: 'member_nutrition_plan', entityId: id,
