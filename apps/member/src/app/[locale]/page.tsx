@@ -21,7 +21,7 @@ import {
   statusTone,
 } from '@/lib/memberChrome';
 import type { MemberBackgroundSlot } from '@/lib/membersBackground';
-import { EventServicesList, type EventService } from '@/components/EventServicesList';
+import { EventServicesList, bookedChipStyle, hasBookedService, type EventService } from '@/components/EventServicesList';
 import { BookingDetailDialog } from '@/components/BookingDetailDialog';
 import { CancelBookingConfirmDialog } from '@/components/CancelBookingConfirmDialog';
 import { isFamilyOnlyBooking } from '@/lib/familyParticipants';
@@ -384,10 +384,17 @@ export default function HomePage() {
                     </p>
                   ) : null)}
                   {nextBooking.my_booking_status === 'booked' && nextBooking.my_professional_service_id != null && (
-                    <EventServicesList services={nextBooking.professional_services} bookedId={nextBooking.my_professional_service_id} />
+                    <EventServicesList services={nextBooking.professional_services} bookedId={nextBooking.my_professional_service_id} showBookedChip={false} />
                   )}
                   {sameDayMore > 0 && (
                     <p style={styles.bookingSub}>{t('home.more_bookings_that_day', { count: sameDayMore })}</p>
+                  )}
+                  {/* #3862 — the Booked chip sits at the card's bottom-right, on a
+                      row of its own, so it never covers the service or any detail. */}
+                  {nextBooking.my_booking_status === 'booked' && hasBookedService(nextBooking.professional_services, nextBooking.my_professional_service_id) && (
+                    <div style={styles.bookingFooter}>
+                      <span style={bookedChipStyle}>{t('event_services.booked')}</span>
+                    </div>
                   )}
                 </div>
               </div>
@@ -614,6 +621,7 @@ const styles: Record<string, React.CSSProperties> = {
   bookingImageBox: { flex: '0 0 112px', alignSelf: 'stretch', position: 'relative', overflow: 'hidden' },
   bookingImage:    { width: '100%', height: '100%', objectFit: 'cover', display: 'block' },
   bookingInfo:     { flex: '1 1 0', minWidth: 0, padding: '16px 18px' },
+  bookingFooter:   { marginTop: 8, display: 'flex', justifyContent: 'flex-end' },
   bookingRow:      { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 },
   bookingDetail:   { margin: '4px 0 0', fontSize: 13, color: memberTheme.textMuted, display: 'flex', gap: 6, alignItems: 'center' },
   srOnly:          { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' },

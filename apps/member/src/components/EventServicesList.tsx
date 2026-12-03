@@ -44,9 +44,15 @@ export interface ServiceChooser {
   onChoose: (id: number) => void;
 }
 
-export function EventServicesList({ services, bookedId = null, choose = null, collapsed = false }: {
+export function EventServicesList({ services, bookedId = null, choose = null, collapsed = false, showBookedChip = true }: {
   services: EventService[] | null | undefined;
   bookedId?: number | null;
+  /**
+   * #3862 — the home's My Next Bookings card draws the `Booked` chip at its own
+   * bottom-right corner (`bookedChipStyle`), so the service row keeps the room
+   * for the name instead of squeezing the chip beside it.
+   */
+  showBookedChip?: boolean;
   choose?: ServiceChooser | null;
   /** #2904 — only the heading: the choices stay folded until the card is expanded. */
   collapsed?: boolean;
@@ -104,7 +110,7 @@ export function EventServicesList({ services, bookedId = null, choose = null, co
               ) : circle}
             </div>
             <span style={styles.name}>{s.name}</span>
-            {bookedId != null && <span style={styles.chip}>{t('booked')}</span>}
+            {bookedId != null && showBookedChip && <span style={styles.chip}>{t('booked')}</span>}
             {choice ? (
               <span style={{ ...styles.capacity, ...(choice.disabled ? styles.balanceZero : null) }}>{choice.balance == null ? '' : t('balance', { n: choice.balance })}</span>
             ) : (
@@ -135,6 +141,14 @@ export function EventServicesList({ services, bookedId = null, choose = null, co
   );
 }
 
+/** The `Booked` chip's look, shared with the home card that places it itself (#3862). */
+export const bookedChipStyle: React.CSSProperties = { flex: '0 0 auto', fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 999, background: memberTheme.pageBackground, color: memberTheme.textSecondary, border: `1px solid ${memberTheme.separator}`, whiteSpace: 'nowrap' };
+
+/** Whether `bookedId` names one of the event's services, i.e. whether a `Booked` chip is shown. */
+export function hasBookedService(services: EventService[] | null | undefined, bookedId: number | null | undefined): boolean {
+  return bookedId != null && !!services?.some((s) => s.id === bookedId);
+}
+
 const styles: Record<string, React.CSSProperties> = {
   wrap: { display: 'flex', flexDirection: 'column', gap: 8, margin: '10px 0' },
   title: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: memberTheme.textMuted },
@@ -143,7 +157,7 @@ const styles: Record<string, React.CSSProperties> = {
   img: { width: SIZE, height: SIZE, objectFit: 'cover', display: 'block', borderRadius: '50%' },
   placeholder: { width: SIZE, height: SIZE, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: memberTheme.pageBackground, color: memberTheme.textMuted },
   name: { flex: 1, minWidth: 0, fontSize: 14, color: memberTheme.text, overflowWrap: 'anywhere' },
-  chip: { flex: '0 0 auto', fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 999, background: memberTheme.pageBackground, color: memberTheme.textSecondary, border: `1px solid ${memberTheme.separator}` },
+  chip: bookedChipStyle,
   option: { padding: 8, borderRadius: 10, border: `1px solid ${memberTheme.separator}`, cursor: 'pointer' },
   optionSelected: { borderColor: memberTheme.primaryButton, boxShadow: `0 0 0 2px ${memberTheme.primaryButton}` },
   balanceZero: { color: memberTheme.statusError },
