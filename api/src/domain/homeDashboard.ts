@@ -9,7 +9,7 @@
 import { DateTime } from 'luxon';
 import { canAccess, type AppModule, type AppRole } from '../infra/permissions';
 import { DEFAULT_GYM_LOCALIZATION, isValidTimeZone } from './gymLocalization';
-import { deriveBillingEventStatus, isNonObligationEvent } from './billingEventStatus';
+import { isNonObligationEvent } from './billingEventStatus';
 
 export interface UtcWindow {
   /** Inclusive lower bound, `YYYY-MM-DD HH:mm:ss` UTC. */
@@ -121,11 +121,8 @@ export interface PendingPaymentEventRow {
   billing_event_id: number | string;
   member_id: number | string | null;
   event_type: string;
-  latest_tx_status: string | null;
-  is_scheduled: number | boolean;
-  /** `billing_events.overdue_at IS NOT NULL` (#3566). */
-  overdue: number | boolean;
-  cancelled: number | boolean;
+  /** #3816 stage 4: the event's persisted status (`billing_events.status`). */
+  status: string | null;
   billing_date: string | Date | null;
   created_at: string | Date;
   attempt_count: number | string | null;
@@ -150,25 +147,24 @@ export interface PendingPaymentGroup {
 
 /**
  * #3569: whether a Billing Event needs staff attention on Home's pending
- * payments card, and how. It decides nothing new: a rejected or expired attempt
- * is `deriveBillingEventStatus()`'s `failed`, an attempt in flight its
- * `pending`, an event the billing run marked Overdue (`overdue_at`, #3566) reads
- * `overdue` while still unresolved (as `ledgerEventStatus()` does), and a
- * persisted obligation due today or earlier with no attempt is the same "due"
- * `unpaidMandatoryStatus()` calls `overdue`. A cancelled, paid or waived event,
- * a non-obligation event and anything due after `today` answer `null`.
+ * payments card, and how. #3816 stage 4: read from the event's persisted status
+ * (`billing_events.status`), never re-derived from the latest attempt: `failed`,
+ * `pending` and `overdue` are themselves, and a `scheduled` obligation due today
+ * or earlier is the "due" `unpaidMandatoryStatus()` calls `overdue`. A cancelled,
+ * paid or waived event, a non-obligation event and anything due after `today`
+ * answer `null`.
  */
 export function pendingPaymentEventStatus(row: PendingPaymentEventRow, today: string): PendingPaymentEventStatus | null {
-  if (Number(row.cancelled) === 1 || row.cancelled === true) return null;
-  if (isNonObligationEvent(row.event_type) || row.event_type === 'waived_billing') return null;
+  if (isNonObligationEvent(row.event_type)) return null;
   const due = dateOnly(row.billing_date) ?? dateOnly(row.created_at);
   if (due == null || due > today) return null;
-  const overdue = Number(row.overdue) === 1 || row.overdue === true;
-  if (row.latest_tx_status == null && Number(row.is_scheduled) === 1) return 'overdue';
-  const status = deriveBillingEventStatus(row.event_type, row.latest_tx_status);
-  if (status === 'failed') return overdue ? 'overdue' : 'failed';
-  if (status === 'pending') return 'pending';
-  return null;
+  switch (row.status) {
+    case 'failed': return 'failed';
+    case 'pending': return 'pending';
+    case 'overdue':
+    case 'scheduled': return 'overdue';
+    default: return null;
+  }
 }
 
 /**
@@ -214,11 +210,10 @@ export type UnpaidMandatoryStatus = 'failed' | 'pending' | 'overdue';
 
 export interface MandatoryProductEventRow {
   event_type: string;
-  latest_tx_status: string | null;
-  is_scheduled: number | boolean;
+  /** #3816 stage 4: the event's persisted status (`billing_events.status`). */
+  status: string | null;
   /** `YYYY-MM-DD` (or a Date) — the obligation's due date; null for an event that carries none. */
   billing_date: string | Date | null;
-  cancelled: boolean;
 }
 
 function dateOnly(v: string | Date | null): string | null {
@@ -228,24 +223,24 @@ function dateOnly(v: string | Date | null): string | null {
 
 /**
  * #3186: whether a Billing Event that bills a Mandatory recurring Product leaves
- * that Product unpaid, and how. It decides nothing new: a rejected or expired
- * attempt is `deriveBillingEventStatus()`'s `failed` (#779), an attempt in
- * flight its `pending`, and a persisted obligation (`is_scheduled`) that is due
- * today or earlier with no attempt is the same "scheduled and due" the Billing
- * Events list offers payment actions for (`overdue` here). A future obligation,
- * a paid, waived or cancelled event and a non-obligation event answer `null`.
+ * that Product unpaid, and how. #3816 stage 4: read from the event's persisted
+ * status (`billing_events.status`): `failed` and `pending` are themselves,
+ * `overdue` is `overdue`, and a `scheduled` obligation counts (as `overdue`) only
+ * once it is due today or earlier. A paid, waived or cancelled event and a
+ * non-obligation event answer `null`.
  */
 export function unpaidMandatoryStatus(row: MandatoryProductEventRow, today: string): UnpaidMandatoryStatus | null {
-  if (row.cancelled) return null;
-  if (isNonObligationEvent(row.event_type) || row.event_type === 'waived_billing') return null;
-  if (row.latest_tx_status == null && Number(row.is_scheduled) === 1) {
-    const due = dateOnly(row.billing_date);
-    return due != null && due <= today ? 'overdue' : null;
+  if (isNonObligationEvent(row.event_type)) return null;
+  switch (row.status) {
+    case 'failed': return 'failed';
+    case 'pending': return 'pending';
+    case 'overdue': return 'overdue';
+    case 'scheduled': {
+      const due = dateOnly(row.billing_date);
+      return due != null && due <= today ? 'overdue' : null;
+    }
+    default: return null;
   }
-  const status = deriveBillingEventStatus(row.event_type, row.latest_tx_status);
-  if (status === 'failed') return 'failed';
-  if (status === 'pending') return 'pending';
-  return null;
 }
 
 /** #1754: the four-week attendance KPIs look at this many complete weeks. */

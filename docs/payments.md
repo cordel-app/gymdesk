@@ -951,9 +951,11 @@ failed/expired/cancelled attempt or `failed_billing` (Overdue when marked), an a
 event of a Pending Payment set, an attempt-less payment-recording type, else NULL), re-derived by
 `syncBillingEventStatuses()` from every writer. Stage 1 adds no reader; since stage 2 the run's selection reads it (above), and since stage 3 the
 displays do (`shownBillingEventStatus()`: the staff Billing Events list, its filter and detail, the
-Members App ledger and Past Payments, a purchase's events), while the payment actions, Home, the
-dashboards, the member Payment Status and the audit keep `deriveBillingEventStatus()` /
-`ledgerEventStatus()` until the next stage. Where the two differ the column follows #3816: a staff waiver is `waived`
+Members App ledger and Past Payments, a purchase's events), and since stage 4 the reporting readers
+(the failed-payments badge, the Payments dashboard, Home's outstanding payments and pending-payment
+members, the Payments timeline, the monthly billing chart, the Mandatory Products register), while
+the payment actions, the member Payment Status, invoices and the audit keep
+`deriveBillingEventStatus()` / `ledgerEventStatus()` until stage 5. Where the two differ the column follows #3816: a staff waiver is `waived`
 (the display says paid), a Pay now link raised on a scheduled obligation is `pending` (the display
 says scheduled), and Save & Pay's attempt-less initial event is `pending` (the derivation says
 paid). `npm run billing-events:sync-status` reports, and with `--execute` repairs, a drift.

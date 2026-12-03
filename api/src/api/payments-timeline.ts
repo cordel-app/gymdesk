@@ -41,7 +41,7 @@ export async function loadTimelineEventInputs(
   const whereParams = 'memberId' in scope ? [scope.memberId] : [scope.since, scope.since, scope.since, scope.since];
   const { rows } = await db.query<any>(
     `SELECT be.id, be.event_type, be.amount, be.name, be.billing_date, be.created_at,
-            be.is_scheduled, sch.schedule_key, be.period_start, be.cancelled_at,
+            be.is_scheduled, be.status, sch.schedule_key, be.period_start, be.cancelled_at,
             COALESCE(sch.owner_member_id, ps.owner_member_id, be.member_id) AS owner_member_id,
             (SELECT pr.status FROM payment_requests pr
               WHERE pr.billing_event_id = be.id
@@ -91,6 +91,7 @@ export async function loadTimelineEventInputs(
     billing_date: r.billing_date,
     created_at: r.created_at,
     is_scheduled: Number(r.is_scheduled) === 1,
+    status: r.status ?? null,
     schedule_key: r.schedule_key ?? null,
     period_start: r.period_start ?? null,
     product_ids: productsByEvent.get(Number(r.id)) ?? [],

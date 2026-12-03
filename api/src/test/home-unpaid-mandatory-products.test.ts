@@ -105,8 +105,10 @@ const registerOf = (g: string, memberId: number) =>
 
 describe('GET /dashboard/home — members without mandatory product (#3186, #3681 stage 2)', () => {
   it('lists exactly the members the Mandatory Products register reports Missing or Expired', async () => {
+    // #3816 stage 4: a rejected attempt the run took leaves the obligation unscheduled and `failed`
+    // (a still-scheduled obligation reads `scheduled` whatever an earlier attempt did).
     const failed = await memberWithPlan('Failed Fiona');
-    await event(failed.setId, failed.memberId, insuranceId, { dueInDays: -5, tx: 'failed' });
+    await event(failed.setId, failed.memberId, insuranceId, { dueInDays: -5, tx: 'failed', scheduled: false });
 
     const pending = await memberWithPlan('Pending Pablo');
     await event(pending.setId, pending.memberId, insuranceId, { dueInDays: -1, tx: 'pending' });
@@ -122,12 +124,12 @@ describe('GET /dashboard/home — members without mandatory product (#3186, #368
 
     // Towel is not Mandatory: its failed payment does not make the member out of date.
     const optional = await memberWithPlan('Optional Olga');
-    await event(optional.setId, optional.memberId, towelId, { dueInDays: -2, tx: 'failed' });
+    await event(optional.setId, optional.memberId, towelId, { dueInDays: -2, tx: 'failed', scheduled: false });
 
     // Locker Rental: unpaid and due, the plan line says Mandatory and a Promotion requires it,
     // but the Product itself is not Mandatory — never listed (#3568).
     const locker = await memberWithPlan('Locker Lena');
-    await event(locker.setId, locker.memberId, lockerId, { dueInDays: -4, tx: 'failed' });
+    await event(locker.setId, locker.memberId, lockerId, { dueInDays: -4, tx: 'failed', scheduled: false });
     await event(locker.setId, locker.memberId, lockerId, { dueInDays: 0 });
 
     const waived = await memberWithPlan('Zero Zack');

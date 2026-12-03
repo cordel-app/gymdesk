@@ -32,7 +32,6 @@ import {
   BILLING_EVENT_STATUSES,
   deriveBillingEventStatus,
   displayBillingEventStatus,
-  isAwaitingAction,
   isPaymentCollected,
   isPaymentActionable,
   isReceiptableEvent,
@@ -684,7 +683,7 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
 });
 
 export interface FailedPaymentsAttention {
-  /** Billing Events whose derived status is `failed` (`isAwaitingAction`). */
+  /** Billing Events whose persisted status is `failed` (#3816). */
   count: number;
   /** Creation instant of the oldest of them (ISO, UTC), or null when count is 0. */
   oldest_created_at: string | null;
@@ -693,12 +692,8 @@ export interface FailedPaymentsAttention {
 /**
  * #779: the failed payments awaiting a staff decision, for one gym.
  *
- * The same population the Billing Events list returns for `status=failed`, and
- * the status is still derived by the shared pure function rather than spelled
- * as SQL. The WHERE only narrows the candidates to rows that *can* derive to
- * `failed` — a `failed_billing` row, or one with at least one failed/expired
- * transaction — so a gym's growing history of settled charges is never scanned
- * through the latest-transaction subquery.
+ * The same population the Billing Events list returns for `status=failed`:
+ * since #3816 stage 4 both read the persisted `billing_events.status`.
  *
  * Events, not memberships: the badge must agree with the row count of the list
  * it links to, and since #785 one assignment contributes at most two before the
@@ -706,37 +701,18 @@ export interface FailedPaymentsAttention {
  * webhook inserts `payment_recorded` only on `completed`), so it is not counted.
  */
 export async function loadFailedPaymentsAttention(gymId: string, memberId?: number): Promise<FailedPaymentsAttention> {
-  const { rows } = await db.query<{
-    event_type: string; latest_tx_status: string | null; cnt: number | string; oldest: Date | string;
-  }>(
-    `SELECT e.event_type, e.latest_tx_status, COUNT(*) AS cnt, MIN(e.created_at) AS oldest
-       FROM (
-         SELECT be.event_type, be.created_at,
-                (SELECT pr.status FROM payment_requests pr
-                  WHERE pr.billing_event_id = be.id
-                  ORDER BY pr.created_at DESC, pr.id DESC
-                  LIMIT 1) AS latest_tx_status
-           FROM billing_events be
-          WHERE be.gym_id = ?${memberId === undefined ? '' : ' AND be.member_id = ?'}
-            AND be.event_type NOT IN ('product_purchase', 'card_verification')
-            AND be.cancelled_at IS NULL
-            AND (be.event_type = 'failed_billing'
-                 OR EXISTS (SELECT 1 FROM payment_requests pf
-                             WHERE pf.billing_event_id = be.id
-                               AND pf.status IN ('failed', 'expired')))
-       ) e
-      GROUP BY e.event_type, e.latest_tx_status`,
+  // #3816 stage 4: the persisted status, so the badge counts exactly the rows the
+  // list's `status=failed` filter shows (that filter reads `billing_events.status`).
+  const { rows } = await db.query<{ cnt: number | string; oldest: Date | string | null }>(
+    `SELECT COUNT(*) AS cnt, MIN(be.created_at) AS oldest
+       FROM billing_events be
+      WHERE be.gym_id = ?${memberId === undefined ? '' : ' AND be.member_id = ?'}
+        AND be.event_type NOT IN ('product_purchase', 'card_verification')
+        AND be.status = 'failed'`,
     memberId === undefined ? [gymId] : [gymId, memberId],
   );
-
-  let count = 0;
-  let oldest: Date | null = null;
-  for (const r of rows) {
-    if (!isAwaitingAction(r.event_type, r.latest_tx_status)) continue;
-    count += Number(r.cnt);
-    const at = new Date(r.oldest);
-    if (!oldest || at < oldest) oldest = at;
-  }
+  const count = Number(rows[0]?.cnt ?? 0);
+  const oldest = count > 0 && rows[0]?.oldest != null ? new Date(rows[0].oldest) : null;
   return { count, oldest_created_at: oldest ? oldest.toISOString() : null };
 }
 

@@ -13,7 +13,6 @@
 import { Router } from 'express';
 import { db } from '../infra/db';
 import { getTenantContext } from '../infra/tenantContext';
-import { deriveBillingEventStatus } from '../domain/billingEventStatus';
 import { advanceBillingDate } from './billing';
 import { ASSIGNMENT_CADENCE } from './assigned-plan-snapshot';
 import { loadFailedPaymentsAttention } from './payments';
@@ -90,8 +89,8 @@ export function monthWindows(today: string): MonthWindows {
  * |-----------------------------|---------------------------------------------------|
  * | Scheduled this month        | projected billing dates falling in this month      |
  * | Total last month            | every `billing_events` row created last month      |
- * | Failed last month           | …of those, the ones whose status derives to failed |
- * | Successful last month       | …of those, the ones whose status derives to paid   |
+ * | Failed last month           | …of those, the ones whose status is failed         |
+ * | Successful last month       | …of those, the ones whose status is paid           |
  *
  * "Total" counts every ledger row, which is exactly what the Billing Events
  * page lists — so it is not necessarily `failed + successful`: an `adjustment`
@@ -105,36 +104,23 @@ paymentsDashboardRouter.get('/summary', async (req, res, next) => {
 
     // ── Cards 2-4: last month's ledger rows ──
     //
-    // A Billing Event's status is not stored: it is the status of its latest
-    // linked Payment Transaction, falling back to the event type (#640,
-    // `domain/billingEventStatus.ts`). Grouping by those two inputs in SQL and
-    // mapping the groups through the shared pure function keeps the status
-    // vocabulary in one place instead of re-spelling it as a CASE expression
-    // that could drift from the Billing Events page.
-    const { rows: lastMonth } = await db.query<{
-      event_type: string; latest_tx_status: string | null; cnt: number | string;
-    }>(
-      `SELECT e.event_type, e.latest_tx_status, COUNT(*) AS cnt
-         FROM (
-           SELECT be.event_type,
-                  (SELECT pr.status FROM payment_requests pr
-                    WHERE pr.billing_event_id = be.id
-                    ORDER BY pr.created_at DESC, pr.id DESC
-                    LIMIT 1) AS latest_tx_status
-             FROM billing_events be
-            WHERE be.gym_id = ?
-              AND be.created_at >= ?
-              AND be.created_at < ?
-              -- #1325 PR 2: a one-off purchase and a card verification are
-              -- ledger rows, not membership/ProductSet obligations, and are
-              -- not counted in the billing cards.
-              AND be.event_type NOT IN ('product_purchase', 'card_verification')
-              -- #1325: a persisted, not-yet-executed obligation is not a ledger row yet.
-              AND be.is_scheduled = 0
-              -- #2480: a cancelled event is neither collected nor owed.
-              AND be.cancelled_at IS NULL
-         ) e
-        GROUP BY e.event_type, e.latest_tx_status`,
+    // #3816 stage 4: a Billing Event's status is persisted (`billing_events.status`),
+    // so the cards count it rather than re-deriving it from the latest attempt.
+    const { rows: lastMonth } = await db.query<{ status: string | null; cnt: number | string }>(
+      `SELECT be.status, COUNT(*) AS cnt
+         FROM billing_events be
+        WHERE be.gym_id = ?
+          AND be.created_at >= ?
+          AND be.created_at < ?
+          -- #1325 PR 2: a one-off purchase and a card verification are
+          -- ledger rows, not membership/ProductSet obligations, and are
+          -- not counted in the billing cards.
+          AND be.event_type NOT IN ('product_purchase', 'card_verification')
+          -- #1325: a persisted, not-yet-executed obligation is not a ledger row yet.
+          AND be.is_scheduled = 0
+          -- #2480: a cancelled event is neither collected nor owed.
+          AND (be.status IS NULL OR be.status <> 'cancelled')
+        GROUP BY be.status`,
       [gymId, w.previousMonthStart, w.currentMonthStart],
     );
 
@@ -144,20 +130,17 @@ paymentsDashboardRouter.get('/summary', async (req, res, next) => {
     for (const row of lastMonth) {
       const count = Number(row.cnt);
       totalLastMonth += count;
-      switch (deriveBillingEventStatus(row.event_type, row.latest_tx_status)) {
-        case 'failed': failedLastMonth += count; break;
-        case 'paid':   successfulLastMonth += count; break;
-        default: break;
-      }
+      if (row.status === 'failed') failedLastMonth += count;
+      else if (row.status === 'paid') successfulLastMonth += count;
     }
 
     // ── Card 1: billing events scheduled for this month ──
     //
     // #1325: a ProductSet's obligations are persisted, so the card counts the
-    // rows themselves — due today or later this month, still scheduled.
+    // rows themselves — due today or later this month, still `scheduled` (#3816).
     const { rows: persisted } = await db.query<{ n: number }>(
       `SELECT COUNT(*) AS n FROM billing_events
-        WHERE gym_id = ? AND is_scheduled = 1 AND billing_date >= ? AND billing_date <= ?`,
+        WHERE gym_id = ? AND status = 'scheduled' AND billing_date >= ? AND billing_date <= ?`,
       [gymId, w.today, w.currentMonthEnd],
     );
     const scheduledThisMonth = Number(persisted[0]?.n ?? 0);

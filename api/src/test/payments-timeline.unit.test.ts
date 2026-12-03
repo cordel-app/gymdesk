@@ -3,16 +3,26 @@
 
 import { describe, expect, it } from 'vitest';
 import { buildPaymentsTimeline, commonForecastHorizon, type TimelineEventInput } from '../domain/paymentsTimeline';
+import { persistedBillingEventStatus } from '../domain/billingEventPersistedStatus';
 
 const TODAY = '2026-06-15';
 
+// #3816 stage 4: a point's status is the event's persisted one. A fixture that names
+// none is given the one the production rule stores for its inputs (as the sync would).
 function event(over: Partial<TimelineEventInput>): TimelineEventInput {
-  return {
+  const e = {
     id: 1, event_type: 'payment_recorded', amount: 50, name: null,
     billing_date: null, created_at: '2026-01-10T08:00:00Z', is_scheduled: false, schedule_key: null, period_start: null,
     cancelled: false, latest_tx_status: null, paid_at: null, lines: [],
     ...over,
-  };
+  } as TimelineEventInput;
+  if (!('status' in over)) {
+    e.status = persistedBillingEventStatus({
+      eventType: e.event_type, cancelled: e.cancelled, isScheduled: e.is_scheduled, overdue: false,
+      latestAttemptStatus: e.latest_tx_status, latestAttemptMethod: null, productSetStatus: null,
+    });
+  }
+  return e;
 }
 
 const forecastDate = (date: string, total = 70, schedule_key: string | null = 'plan') => ({
@@ -116,6 +126,20 @@ describe('buildPaymentsTimeline', () => {
       forecast: [],
     });
     expect(t.points).toEqual([expect.objectContaining({ kind: 'payment', status: 'cancelled', alert: null })]);
+  });
+
+  it('#3816 stage 4: reads the persisted status, never the latest attempt', () => {
+    const t = buildPaymentsTimeline({
+      today: TODAY,
+      events: [
+        event({ id: 1, billing_date: '2026-03-01', latest_tx_status: 'failed', status: 'waived' }),
+        event({ id: 2, billing_date: '2026-04-01', event_type: 'failed_billing', status: 'overdue' }),
+      ],
+      forecast: [],
+    });
+    expect(t.points.map((p) => [p.billing_event_id, p.status, p.alert])).toEqual([
+      [1, 'waived', null], [2, 'overdue', null],
+    ]);
   });
 
   it('#3435: marks failed and pending payments, never a paid, scheduled or forecast point', () => {
