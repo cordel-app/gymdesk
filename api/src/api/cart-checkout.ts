@@ -33,6 +33,7 @@
  * The amounts are the purchases' frozen ones (`resolvePurchase()` priced each when it entered the
  * cart): a cart is paid at the price it shows, exactly as a cart Product Set's linked purchases are.
  */
+import { startCheckoutDeadline } from './checkout-deadline';
 import { amountChangedBody, isStaleAmount } from '../domain/expectedCheckoutAmount';
 import { checkoutNameStillHolds, nameCheckoutFromContents, paymentDescriptionForEvent, planCheckoutPurchase, splitOffCheckout, stampEventPurchase } from './purchases';
 import crypto from 'crypto';
@@ -363,6 +364,8 @@ export async function startCartCheckout(input: {
         [gymId, memberId, payer.payerMemberId, eventName, amount.toFixed(2), chargeTypeId, input.actorName],
       );
       await recordBillingEventCreatedAudit(tx, gymId, Number(eventId));
+      // #3865: only the member's hosted checkout waits on them; a staff charge or cash resolves now.
+      if (flow === 'members_app') await startCheckoutDeadline(tx, gymId, Number(eventId));
       await tx.query('UPDATE payment_requests SET billing_event_id = ? WHERE id = ? AND gym_id = ?',
         [eventId, paymentRequestId, gymId]);
       // A staff token charge is the provider's but not the member's Members App checkout (#2451).

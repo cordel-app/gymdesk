@@ -457,6 +457,7 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
       latest_provider_status: string | null;
       cancelled_at: Date | null;
       expired_at: Date | null;
+      expires_at: Date | null;
       attempt_count: number | string | null;
       payment_method_name: string | null;
       receipt_number: string | null;
@@ -484,7 +485,7 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
               be.billing_date AS event_billing_date, (be.overdue_at IS NOT NULL) AS overdue,
               be.status AS persisted_status,
               (be.product_set_id IS NOT NULL) AS from_product_set,
-              be.cancelled_at, be.expired_at, be.attempt_count,
+              be.cancelled_at, be.expired_at, be.expires_at, be.attempt_count,
               (SELECT pr.payment_method_name FROM payment_requests pr
                 WHERE pr.billing_event_id = be.id AND pr.payment_method_name IS NOT NULL
                 ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS payment_method_name,
@@ -615,6 +616,8 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
         payment_method_name: r.payment_method_name ?? null,
         attempt_count: Number(r.attempt_count ?? 0),
         cancelled_at: r.cancelled_at ? new Date(r.cancelled_at).toISOString() : null,
+        // #3865: the checkout's 24-hour deadline (NULL: an event that never expires this way).
+        expires_at: r.expires_at ? new Date(r.expires_at).toISOString() : null,
         can_cancel: canCancelBillingEvent(status),
         can_refund: mayRefund && isPaymentCollected(r.event_type, r.latest_tx_status) && refund != null && Number(refund.refundable_amount) > 0,
         refunded_amount: refund?.refunded_amount ?? null,
@@ -835,7 +838,7 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
               be.previous_status, be.new_status,
               be.receipt_number, be.receipt_issued_at,
               be.modified_at, be.modified_by,
-              be.cancelled_at, be.cancelled_by, be.expired_at, be.attempt_count,
+              be.cancelled_at, be.cancelled_by, be.expired_at, be.expires_at, be.attempt_count,
               be.billing_date, be.status AS persisted_status,
               (SELECT pr.payment_method_name FROM payment_requests pr
                 WHERE pr.billing_event_id = be.id AND pr.payment_method_name IS NOT NULL
@@ -925,6 +928,7 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
       payment_method_name: ev.payment_method_name ?? null,
       attempt_count: Number(ev.attempt_count ?? 0),
       cancelled_at: ev.cancelled_at ? new Date(ev.cancelled_at).toISOString() : null,
+      expires_at: ev.expires_at ? new Date(ev.expires_at).toISOString() : null,
       cancelled_by: auditActorField(ev.cancelled_by),
       can_cancel: canCancelBillingEvent(status),
       can_refund: mayRefund && isPaymentCollected(ev.event_type, ev.latest_tx_status) && refund != null && Number(refund.refundable_amount) > 0,
