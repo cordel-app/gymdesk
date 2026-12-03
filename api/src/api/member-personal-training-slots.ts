@@ -380,6 +380,21 @@ async function loadDefaultRuleMembers(gymId: string, memberId: number): Promise<
   return defaultRuleMemberIds(sources);
 }
 
+/** #3895 stage 3: `booking_type` and `min_participants` of the given services. */
+async function loadParticipantRequirements(gymId: string, serviceIds: number[]) {
+  const out = new Map<number, { booking_type: string | null; min_participants: number | null }>();
+  if (serviceIds.length === 0) return out;
+  const { rows } = await db.query<{ id: number; booking_type: string | null; min_participants: number | null }>(
+    `SELECT id, booking_type, min_participants FROM professional_services
+      WHERE (gym_id IS NULL OR gym_id = ?) AND id IN (${serviceIds.map(() => '?').join(',')})`,
+    [gymId, ...serviceIds],
+  );
+  for (const r of rows) {
+    out.set(Number(r.id), { booking_type: r.booking_type, min_participants: r.min_participants == null ? null : Number(r.min_participants) });
+  }
+  return out;
+}
+
 /** 404s a member that is not this gym's, or is soft-deleted. */
 async function findMember(gymId: string, memberId: number): Promise<boolean> {
   const { rows } = await db.query(
@@ -408,6 +423,9 @@ memberPersonalTrainingSlotsRouter.get('/', async (req, res, next) => {
     // grid warns when the selected weekly slots exceed it; nothing is refused.
     const includedPerWeek = weeklyAllowanceByService(await loadPlanSessionAllowanceLines(gymId, memberId));
     const defaultMembers = await loadDefaultRuleMembers(gymId, memberId);
+    // #3895 stage 3: each service's participant requirement, which the rule
+    // picker's Search button mirrors (`participantRequirementMet()`).
+    const requirement = await loadParticipantRequirements(gymId, services.map((s) => s.professional_service_id));
 
     res.json({
       timezone,
@@ -422,6 +440,8 @@ memberPersonalTrainingSlotsRouter.get('/', async (req, res, next) => {
         included_per_week: includedPerWeek.get(s.professional_service_id) ?? null,
         // #3090 stage 11: who `+ Add Schedule Rule` ticks by default (the first plan providing it).
         default_member_ids: defaultMembers.get(s.professional_service_id) ?? [],
+        booking_type: requirement.get(s.professional_service_id)?.booking_type ?? null,
+        min_participants: requirement.get(s.professional_service_id)?.min_participants ?? null,
       })),
       selections: describeSelections(selections, days),
       days,
