@@ -471,9 +471,7 @@ export function MemberPurchasedProducts({
   ];
 
   // #3847 — a past Product is history: the same columns, and a menu that only reads it.
-  const pastColumns: Column<PurchasedProduct>[] = [
-    ...baseColumns.slice(0, -1),
-    {
+  const pastActionsColumn: Column<PurchasedProduct> = {
       header: '',
       width: 48,
       mobile: 'actions',
@@ -494,8 +492,9 @@ export function MemberPurchasedProducts({
           />
         );
       },
-    },
-  ];
+  };
+  // The Products table's own columns, with the read-only menu in place of its actions column.
+  const pastColumns = [...baseColumns.slice(0, -1), pastActionsColumn];
 
   // #3020 — the edited row draws the form's cells in the columns' own places; every other row reads as before.
   const editCells: Record<string, React.ReactNode> | null = editing ? (() => {
