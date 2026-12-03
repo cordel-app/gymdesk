@@ -123,6 +123,17 @@ first stretch is owed in full (matched by Product, it read as already paid and t
 review, Save & Pay, the free activation and the Draft's initial-payment forecast group all read
 this one figure, and reading it writes nothing.
 
+**A plan is assigned at its current price, never the start date's window (#3886).** The regular
+Membership Fee frozen onto a new assignment's plan snapshot (`plan_snapshots.membership_fee_price`)
+is `currentPlanPrice()` (`api/src/api/user-memberships.ts`): the price row covering today (UTC, the
+date the Plan card reports its Current price from, #547's tie-break), else the earliest row still to
+start, never an older one; with no row at all it stays NULL as before. Every creation path asks it
+(`POST /user-memberships`, `assign-new-plan`, `POST /membership-plans/:id/assign`, the staff
+`POST /product-sets` and `POST /product-sets/:id/plans`, the Members App's plan choice and its
+catalogue preview). `effectivePrice(date)` remains the window lookup, read only as the fallback for
+an existing assignment that froze no fee (`regularMembershipFee()`, `snapshotFeeForAssignment()`).
+Promotions discount that frozen fee as before; an existing assignment's snapshot is never repriced.
+
 **A Promotion covering the alignment stretch prices it (#3506).** A plan that joins the billing
 calendar mid-period bills a prorated first stretch at the fee of the period it leads into (M5c),
 with its Billing & Duration counted from the first schedule date. A Promotion's timeline is its own
