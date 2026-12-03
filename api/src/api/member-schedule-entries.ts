@@ -12,6 +12,7 @@ import {
   parseEntrySlots,
   parseOneSlot,
 } from '../domain/scheduleEntries';
+import { participantRequirementMet, searchRuleSlots } from '../domain/scheduleRuleSearch';
 import { ownerFamilyMemberIds } from './owner-family';
 import {
   bookSelectedSlots,
@@ -29,6 +30,7 @@ import {
  *   POST   …/entries   { slot | slots, member_ids? }           add the slot(s) to each member's pattern and book them
  *   PUT    …/entries   { previous_slot, slot, member_ids? }    move an entry to another slot and/or other members
  *   DELETE …/entries   { slot }                                remove the slot from every family member holding it
+ *   POST   …/entries/search { professional_service_id, member_ids }  #3895 stage 3: the slots the members could take together (read only)
  *
  * An entry is a slot identity plus the family members whose
  * `member_recurring_slots` hold it (`domain/scheduleEntries.ts`). Nothing new is
@@ -181,6 +183,55 @@ memberScheduleEntriesRouter.get('/', async (req, res, next) => {
     if (!(await findMember(gymId, memberId))) return res.status(404).json({ error: 'Member not found' });
     const familyIds = await ownerFamilyMemberIds(db, gymId, memberId);
     res.json({ entries: await loadEntries(gymId, familyIds) });
+  } catch (err) { next(err); }
+});
+
+/**
+ * #3895 stage 3: the Search of `+ Add Schedule Rule`. Read only — nothing is
+ * stored or booked. The members must be of the card member's family and satisfy
+ * the service's participant requirement (`participantRequirementMet()`, the rule
+ * the Admin's Search button mirrors); each is projected through
+ * `loadProjection()` (their own balances and eligibility) and
+ * `searchRuleSlots()` keeps the slots free for the whole group on more than half
+ * of their dates.
+ */
+memberScheduleEntriesRouter.post('/search', async (req, res, next) => {
+  const { gymId } = getTenantContext(req);
+  const memberId = parseMemberId(req);
+  if (memberId === null) return res.status(400).json({ error: 'memberId must be a positive integer' });
+  const body = (req.body ?? {}) as { professional_service_id?: unknown; member_ids?: unknown };
+  const serviceId = Number(body.professional_service_id);
+  if (!Number.isInteger(serviceId) || serviceId <= 0) {
+    return res.status(400).json({ error: 'professional_service_id must be a positive integer' });
+  }
+  const ids = parseEntryMemberIds(body.member_ids, memberId);
+  if ('error' in ids) return res.status(400).json({ error: ids.error });
+
+  try {
+    if (!(await findMember(gymId, memberId))) return res.status(404).json({ error: 'Member not found' });
+    const { rows } = await db.query<{ booking_type: string | null; min_participants: number | null }>(
+      `SELECT booking_type, min_participants FROM professional_services
+        WHERE id = ? AND (gym_id IS NULL OR gym_id = ?) AND deleted_at IS NULL`,
+      [serviceId, gymId],
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Professional Service not found' });
+    const familyIds = new Set(await ownerFamilyMemberIds(db, gymId, memberId));
+    const outsider = ids.ids.find((id) => !familyIds.has(id));
+    if (outsider !== undefined) {
+      return res.status(400).json({ error: 'Member is not part of this family', code: 'member_not_in_family', member_id: outsider });
+    }
+    if (!participantRequirementMet(rows[0], ids.ids.length)) {
+      return res.status(400).json({
+        error: 'This service needs more participants from the family',
+        code: 'participants_below_minimum',
+        min_participants: Math.max(1, Number(rows[0].min_participants ?? 1)),
+      });
+    }
+
+    const projections = [];
+    for (const id of ids.ids) projections.push(await loadProjection(gymId, id, await loadSelections(gymId, id)));
+    const result = searchRuleSlots(projections.map((p) => p.days), serviceId);
+    res.json({ window: projections[0].window, ...result });
   } catch (err) { next(err); }
 });
 

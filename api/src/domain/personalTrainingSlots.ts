@@ -128,6 +128,12 @@ export interface SlotDate {
    * Booked place, a waiting-list place, a date the Member does not hold).
    */
   entitlement_state?: Extract<BookingEntitlementState, 'pre_booked'>;
+  /**
+   * #3895 stage 3: on an `available` date, the places still free for this row's
+   * service on the occurrence (the lower of the event's and the service's free
+   * places); `null` when nothing limits it. Absent on every other date.
+   */
+  free_places?: number | null;
 }
 
 /**
@@ -256,6 +262,24 @@ export function expectedSlotDates(
   return dates;
 }
 
+/**
+ * #3895 stage 3: the places still free for a row's service on its occurrence —
+ * the event's free places, capped by the service's own (the rule `dateStatus()`
+ * reads `full` from). `null` when the event has no capacity (unbounded).
+ */
+export function occurrenceFreePlaces(row: SlotOccurrenceRow): number | null {
+  if (row.effective_capacity == null) return null;
+  const capacity = Number(row.effective_capacity);
+  if (!Number.isFinite(capacity)) return null;
+  let free = capacity - Number(row.booked_count);
+  if (row.service_booked_count != null) {
+    const serviceMax = row.service_max_capacity == null ? null : Number(row.service_max_capacity);
+    const serviceCapacity = effectiveServiceCapacity({ serviceMax, eventCapacity: capacity });
+    free = Math.min(free, serviceCapacity - Number(row.service_booked_count));
+  }
+  return Math.max(0, free);
+}
+
 function dateStatus(row: SlotOccurrenceRow): SlotDateStatus {
   if (Number(row.member_booked) === 1 || row.member_booked === true) return 'already_booked';
   // #3761: checked before the event's own status, because a Member who cancelled
@@ -343,8 +367,9 @@ export function projectWeeklySlots(input: WeeklySlotProjectionInput): WeeklySlot
       const status = dateStatus(row);
       const prebooked = status === 'already_booked' && row.member_prebooked != null
         && (Number(row.member_prebooked) === 1 || row.member_prebooked === true);
-      return prebooked
-        ? { date, calendar_event_id: row.calendar_event_id, status, entitlement_state: 'pre_booked' as const }
+      if (prebooked) return { date, calendar_event_id: row.calendar_event_id, status, entitlement_state: 'pre_booked' as const };
+      return status === 'available'
+        ? { date, calendar_event_id: row.calendar_event_id, status, free_places: occurrenceFreePlaces(row) }
         : { date, calendar_event_id: row.calendar_event_id, status };
     });
 
