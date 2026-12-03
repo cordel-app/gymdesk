@@ -3,7 +3,7 @@
 // without a reachable privacy policy URL on an authorized domain, so this page
 // must stay public (see isPublicRoute in src/middleware.ts).
 
-export const PRIVACY_CONTACT_EMAIL = 'xavier.egea@gmail.com';
+export const PRIVACY_CONTACT_EMAIL = 'privacy@cordel.tech';
 export const PRIVACY_LAST_UPDATED = '2026-12-02';
 
 // The account-deletion section's anchor. Google Play's Data safety form points at
