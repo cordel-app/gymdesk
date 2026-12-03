@@ -145,7 +145,7 @@ export function JobsOverview({ t }: { t: (k: string, v?: any) => string }) {
                   {/* #3808: every job shows [Sandbox ▶] [Debug ▶] ▶. Sandbox and Debug are offered
                       only by a job whose diagnostic path exists; ▶ is the plain run of all gyms. */}
                   {(['sandbox', 'debug'] as const).map((mode) => {
-                    const offered = item.manual && item.diagnostics !== null;
+                    const offered = item.manual && item.diagnostics;
                     const off = !offered || busy;
                     const title = !item.manual ? t('run_not_manual')
                       : !item.diagnostics ? t('run_error_diagnostics_not_supported')
