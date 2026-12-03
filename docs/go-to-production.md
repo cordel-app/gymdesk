@@ -1,12 +1,52 @@
 # Go-to-production requirements
 
-**Status: there is no production environment yet.** Everything deployed today
-(`api.vdicube.com`, `admin.vdicube.com`) is the GitHub `dev` environment, backed by a
-Clerk **Development** instance. It is internet-reachable but holds no real customer data.
+**Status (2026-12-03): `pro` is being stood up and nothing is deployed to it yet.** The
+GitHub `pro` environment holds its variables and secrets, the two self-hosted runners
+(`corback01-pro`, `corfront01-pro`) are online and the hosts are
+`fitness.cordel.tech` (admin), `members.fitness.cordel.tech` and `pay.fitness.cordel.tech`.
+Everything running today (`admin.vdicube.com`, `members.vdicube.com`) is the `dev`
+environment, backed by a Clerk **Development** instance, with no real customer data.
 
 This file is the single checklist of what must be true before the first real gym is
 onboarded. Add an item here whenever a ticket defers something "until production".
 Tick items off in the PR that completes them.
+
+## 0. First PRO deployment
+
+`pro` starts with an **empty database**, so every item below that is about a migration's
+order, a backfill, a settle run or a one-time sweep of existing rows or objects does not
+apply to this first deployment: all migrations run from the first to the latest on empty
+tables. Those items matter again only for a database that already holds data. What the
+first deployment needs, in order:
+
+- [x] **Runner labels** (2026-12-03). The deploy jobs ask for `[self-hosted, corback, pro]`
+      and `[self-hosted, corfront, pro]`; the `pro` runners carry `corback` / `corfront`
+      beside their own `corback01` / `corfront01`.
+- [ ] **TLS on the two-level hosts.** `members.fitness.cordel.tech` and
+      `pay.fitness.cordel.tech` fail the TLS handshake (2026-12-03) while
+      `fitness.cordel.tech` answers. A certificate for `*.cordel.tech` does not cover them.
+- [ ] **Clerk Production** (§2): instance, DNS records, `pk_live_…` / `sk_live_…` in the
+      `pro` environment, webhook endpoint `https://fitness.cordel.tech/api/webhooks/clerk`.
+- [ ] **The four quadlet units exist on the `pro` hosts and name the `:pro` image tag**
+      (`Image=ghcr.io/<owner>/fitness-{api,admin,members,pay}:pro`). `dev` builds and
+      pulls `:latest`, `pro` builds and pulls `:pro`; a `pro` deploy refuses a unit that
+      names another tag.
+- [ ] **Protect the `pro` GitHub environment**: required reviewers and deployments limited
+      to `main` (it has no protection rule today).
+- [ ] **Variables still missing in `pro`** (`APP_BRAND_NAME` was set on 2026-12-03; keep `APP_ENV_LABEL` unset):
+      `VERIFACTU_ENVIRONMENT=production` with the `VERIFACTU_SOFTWARE_*` set,
+      the secret `COMPLIANCE_CREDENTIALS_ENCRYPTION_KEY`, `TZ`, and the hop counts
+      (`TRUST_PROXY_HOPS`, `PAYMENT_WEBHOOK_RELAY_HOPS`, `INTERNAL_RUN_RELAY_HOPS`,
+      `PUBLIC_REGISTRATION_RELAY_HOPS`) for the proxies in front of `pro`.
+- [ ] **Runner smoke test on `pro`** for both hosts (`runner-smoke.yml`, with the DDL
+      check on corback), then deploy in this order: API (runs the migrations), payment,
+      admin, members.
+- [ ] **Initial data**: two superadmins (§3), the Base catalogues moved from `dev` with
+      Cordel → Export / Import, the `cordel/` tree in the `pro` bucket, the first gym.
+- [ ] **Scheduled jobs against `pro`**: the six scheduled workflows run against `dev`
+      only on their schedule; add `pro` once the first deployment is healthy.
+- [ ] **A real payment on the live Monei account** (§5): charge, webhook, refund, card
+      verification and the receipt.
 
 ## 1. Environment and secrets
 
@@ -75,15 +115,6 @@ Tick items off in the PR that completes them.
 - [ ] **Declare the VERI*FACTU software and pass AEAT's test service** (#2648 stage 4). Set the GitHub variables `VERIFACTU_SOFTWARE_PRODUCER_NAME`, `VERIFACTU_SOFTWARE_PRODUCER_NIF`, `VERIFACTU_SOFTWARE_NAME`, `VERIFACTU_SOFTWARE_ID` (2 characters) and `VERIFACTU_SOFTWARE_VERSION` on each environment (forwarded by `deploy.yml`); until then nothing is submitted. Before `pro`: on `dev` (`VERIFACTU_ENVIRONMENT` unset = AEAT test), upload a real test certificate in Tax & Compliance, mark the integration `authorized`, issue a simplified, a full and a rectifying invoice and check each record reaches `accepted` in `verifactu_records` (the request and AEAT's answer are in `verifactu_submissions`). The XML was built from the published XSDs and has not yet been sent to AEAT; adjust from what the test service answers. The software producer's declaración responsable is a legal step outside the code.
 - [x] `NODE_ENV=production` in the API container — `deploy.yml` already sets it
       (`APP_NODE_ENV`), keep it when adding the production target.
-- [ ] **After deploying #2125 M6b-51c-4 (migration 453), run `npm run plan-assignments:settle -- --execute` once on each environment** (from the VPS, as the compiled script). The migration fills every assignment anchor's `assignment_*` lifecycle columns, but an assignment changed by the previous release between the migration and the new code going live keeps stale values; the settle run repairs them (`repairAnchorLifecycles()`), and `plan-assignments:validate` must then report no `assignment_lifecycle_mismatch` before the stage that makes those columns the source.
-- [ ] **Before deploying #2125 M6b-51d-7b, run `npm run plan-assignments:settle -- --execute` (the step above) on the release before it, on each environment.** From 51d-7b the anchor snapshot is the only record of an assignment's lifecycle and that release no longer carries the repair from `user_memberships`, so an anchor left out of step by a deploy gap is fixed only by running the step first. `plan-assignments:validate` no longer reports lifecycle drift (its lifecycle checks are retired).
-- [ ] **#2125 M6b-51d-7c-1 (migration 457) drops `payment_requests_user_membership_id_foreign` and stops writing `user_memberships`.** Deploy the migration with the API (the new code creates assignments with no legacy row, which the old key would refuse); rolling back past it needs migration 457's `down`, which refuses once a payment request names an assignment created by the new code.
-- [ ] **#2125 M7b (migration 460) adds a CHECK on `plan_snapshots.assignment_status`.** It rebuilds `plan_snapshots` (ALGORITHM=COPY), blocking its writes for the copy; deploy it in a quiet window. It refuses while a row holds a value outside the ten assignment statuses: `SELECT id, assignment_status FROM plan_snapshots WHERE assignment_status IS NOT NULL AND assignment_status NOT IN ('in_cart','pending_payment','active','to_be_canceled','paused','active_cancel_at_period_end','to_be_reactivated','cancelled','expired','superseded');` should return nothing.
-- [ ] **#2125 N1 (migration 461) changes every Membership Plan assignment id to its anchor plan snapshot id and drops `plan_assignment_ids`.** It deletes the `user_membership` audit rows of assignments no snapshot names and re-keys `payment_requests.user_membership_id`; an assignment id a person bookmarked or an old Admin URL then names nothing or another assignment. Acceptable only because production has no data yet (Oscar, 2026-11-22). Run `npm run plan-assignments:validate` before the migration; it refuses while an assignment id has no single anchor.
-- [ ] **#2125 N3b (migration 471) drops `product_sets.plan_assignment_id` for a `projects_assignment` flag on `product_set_plan_snapshots`.** Deploy the migration with the API (the old API writes the dropped column). It refuses, listing them, while a set linked to an assignment links no plan snapshot of it; correct or discard those sets first, then run `npm run plan-assignments:validate`.
-- [ ] **#2125 N3a (migration 464) drops `payment_requests.user_membership_id` and renames `plan_assignment_id` to `anchor_plan_snapshot_id`.** Deploy the migration with the API (the old API writes the dropped column). A request whose `user_membership_id` named no anchor loses that link; run `npm run plan-assignments:validate` afterwards.
-- [ ] **#2125 M7a (migration 459) drops `plan_allowance_renewals.user_membership_session_id`.** Before deploying, `SELECT COUNT(*) FROM plan_allowance_renewals WHERE plan_session_snapshot_id IS NULL;` should be 0: those renewals (left by migration 354 with no plan snapshot line) grant nothing, and the migration refuses while one exists. Delete them by hand once confirmed, then re-run.
-- [ ] **#2125 M6b-51d-7c-2 (migration 458) drops `user_memberships`, one-way.** Deploy it only in a release **after** the one carrying migration 457 is live (the pre-457 API still writes the table and would 500 once it is gone). Take a database backup before deploying it. The migration refuses (and drops nothing) while a payment request names an assignment no plan snapshot names; if it refuses, inspect the listed ids before retrying.
 - [ ] A production MySQL database, migrated with `npm run db:migrate`. **Do not run
       `npm run db:seed` against it** (see §3).
 - [ ] **Confirm the HeatWave schema's default collation matches dev** (`utf8mb4_0900_ai_ci`).
@@ -93,12 +124,6 @@ Tick items off in the PR that completes them.
       been verified locally (#643). If migration 166 aborts with an "unexpected
       charset/collation" error, that is this check failing loudly rather than the
       nutrition endpoints breaking at runtime.
-- [ ] **Schedule migration 168 in a maintenance window** (#647). Adding the
-      `professional_service_id` foreign key to `calendar_events` is not an INPLACE
-      ALTER while `foreign_key_checks` is on, so MySQL rebuilds the table with
-      ALGORITHM=COPY and blocks concurrent DML for the duration. Harmless on the
-      dev/CI datasets it has been run against; on a large production
-      `calendar_events` it is the one statement in the file worth timing first.
 - [x] **Set `INTERNAL_JOBS_SECRET`** in the API's environment and as the
       GitHub secret of the same name (#647 stage 4; since the unification it is the one
       secret every internal job route takes, replacing `BILLING_`, `RECURRING_BOOKINGS_`
@@ -125,6 +150,815 @@ Tick items off in the PR that completes them.
       answered 401 (no MIT charge ran on `dev`). The `dev` values were generated fresh on
       2026-09-27 and have never been displayed; what remains for launch is giving
       `production` its own.
+- [x] ~~**Run `npm run memberships:multi-active` before migration 213 — and read what it
+      says** (#956).~~ Retired by #2125 M6b-11: a member may hold several live plans since #2125 stage 3, and the report is gone. The rest of this item is kept as history. 213 restores the one-active-Membership-per-Member UNIQUE index, and
+      it cannot be created while a Member owns two live rows, so the migration cancels
+      all but their current one first (`active` before `paused`, then the latest
+      `starts_at`, then the latest `id`) with `closed_at` and `ends_at` stamped and a
+      `status_changed` ledger row each. That is the one destructive step in the ticket
+      and it is **not reversible** — a swept row is indistinguishable from one an admin
+      closed, which is why `down()` only puts the narrower index back. The report is
+      read-only and lists exactly what the sweep will do, naming the keeper per Member,
+      so run it, decide whether the keeper it picked is the one that gym wants, and fix
+      the exceptions by hand *before* migrating. Its second half lists the Members
+      covered by two live plans without owning either (a family plan somebody else owns
+      plus one of their own): the index is keyed on the owner, so the sweep deliberately
+      leaves those and the API refuses only their *next* assignment — resolving them is
+      a per-gym decision and no migration can take it. Its third half lists any live
+      assignment with **no `gym_id`** (the column is nullable there and NOT NULL on
+      `billing_events`): migration 213 refuses to run while one exists, naming the ids,
+      because the ledger row its sweep writes needs a gym — set `gym_id` on those rows
+      or close them first. Every row the sweep cancels carries
+      `Migration 213 (#956): superseded by assignment #N` in its `billing_events.notes`,
+      which is the only way to tell one apart from an assignment an admin closed, so
+      keep it in mind if the sweep has to be unpicked by hand. The index swap itself is
+      two statements, `ADD` before `DROP` so a failure leaves the old constraint standing
+      rather than none, both asserted `ALGORITHM=INPLACE, LOCK=NONE` — so a server that
+      could only do it by rebuilding `user_memberships` fails loudly instead. A
+      maintenance window is wanted for the sweep's locks (it is a full scan of
+      `user_memberships`, which carries no index on `status`) rather than for the DDL.
+- [ ] **Give the production bucket a public origin and set `CLOUDFLARE_R2_PUBLIC_URL`** (#713, #725).
+      Every media URL the API hands to the apps is built on that variable, and the browser fetches it
+      unauthenticated. Without it the URL falls back to `${CLOUDFLARE_R2_ENDPOINT}/${CLOUDFLARE_R2_BUCKET}/<key>`,
+      the S3 API endpoint, which answers `400 Authorization`: every image renders broken, and every Members
+      App background shows the theme colour instead. Connect a custom domain to the production bucket in the
+      Cloudflare account that owns it (r2.dev is rate-limited and meant for development only), put that
+      origin in the `CLOUDFLARE_R2_PUBLIC_URL` variable of the GitHub **environment** the deploy runs in
+      (`dev` today; a repository-level variable is not read) with no trailing slash and no bucket name,
+      and redeploy. **Never point `CLOUDFLARE_R2_ENDPOINT` at the public origin**: the API uploads through
+      that variable, and a public origin cannot accept an S3 write. `GET /themes/:id/logo` keeps working
+      either way, because it reads the object with the deployment's credentials.
+- [ ] **Confirm the R2 objects under `themes/<theme>/members_app/` are publicly readable too** (#725). The
+      Members App backgrounds are fetched by the member's browser directly from
+      the public origin and, unlike the logo, have **no API route that serves the bytes**: a missing public
+      origin means a theme colour where the artwork should be, not a broken image. Setting
+      `CLOUDFLARE_R2_PUBLIC_URL`, as in the item above, covers both.
+- [ ] **Create the `cordel/` tree by hand in the Cloudflare console** (#1035 §2/§10). Gym Bucket
+      Initialization has never written it and must not: the platform tree — `cordel/nutrition/`,
+      `cordel/goals/`, `cordel/exercises/images/` and `cordel/themes/` — is yours to create. Nothing breaks
+      without it, because R2 has no directories and the platform upload routes write their own markers on
+      first use; this is so the bucket browser shows the tree before anything has been uploaded.
+- [ ] **Load the Base Exercise descriptions** (#1608), after the catalogue import: run `exercises:backfill-descriptions` (from the deployed image on the VPS: `node dist/scripts/backfill-exercise-descriptions.js`;
+      its workflow was removed) once as the default dry run, read the report, then again with `--execute`. Existing non-empty values are never overwritten; the run ends with a completeness line and fails if any Base
+      Exercise still lacks one of its six values.
+- [ ] **Import the Base Exercise catalogue** (#964): run the importer from the VPS against that environment's database
+      (`node dist/scripts/import-free-exercise-db.js`; its workflow was removed) — the same reason migrations run there,
+      since the database is VCN-private — using the API image already deployed, so deploy first if the host has none. Locally the same thing is `cd api && npm run exercises:import-free-db`
+      against whatever `api/.env` points at. It needs no `CLOUDFLARE_R2_*` credentials — the import stores no
+      image at all — but it does need outbound HTTPS to fetch the dataset, or a local copy passed with
+      `--from <file>` (set `FREE_EXERCISE_DB_URL`, or the workflow's `dataset_url` input, if you mirror it).
+      The workflow's `dry_run` defaults to **true**: it prints the same report without writing, so the first
+      dispatch is always a rehearsal and the real import is a second one with the box unticked.
+      The run is idempotent (a second pass reports every exercise *unchanged*), never aborts on one
+      record, and exits non-zero if anything failed. **Read the report**:
+      `Potential duplicates` are Base Exercises whose name or slug the dataset claims but which carry
+      another source id — nothing is merged, they are yours to reconcile — and `New muscles created` lists
+      any muscle key stored on a link that `MUSCLE_KEYS` does not offer yet, which needs a code change
+      (the list plus a `muscles.<key>` label in all three locales) before the picker shows it. Re-run it
+      after the dataset gains exercises; it will not touch a name or description an administrator edited,
+      nor re-create a Base Exercise somebody deleted.
+- [ ] **Populate the Base Nutrition Library images** (#715): `cd api && npm run nutrition:base-images`
+      against the real database, with the `CLOUDFLARE_R2_*` variables set. The PR that landed
+      the feature could not do it — a PR session has neither the platform's base library nor R2
+      credentials — so every base food created before that run has `image_url = NULL` and its card
+      shows "No image yet" until this is run. It is idempotent (a food that already has an image is
+      skipped), never aborts on one failure, and prints discovered / already present / generated /
+      uploaded / failed with each failure's food id and name; re-run it after adding base foods, or
+      pass `--only <ids>`. **Review the artwork before accepting it**: with no `--from <dir>` the
+      script renders a consistent stylized form per food, not a photograph of it — supply real
+      artwork with `--from`, or replace individual foods later with **Upload Image** on the expanded
+      card (512×512 transparent PNG).
+      **Real artwork exists for all 32 base foods and must be uploaded too.** A set of 512×512
+      transparent PNGs was produced in October 2026, one per base food, each already passing the upload
+      route's checks (PNG signature, exactly 512×512, alpha channel). The pictures were generated with
+      Gemini on a flat `#FF00FF` backdrop and keyed to transparency afterwards — asking for a
+      "transparent" background paints a checkerboard into the picture instead. Pass that folder as
+      `--from` so the run uses it instead of the generated placeholders. The files are named after the
+      food (`Salmon.png`, `Brown-Rice.png`, `Sweet-Potatoes.png`), which the script matches by
+      sanitized name, so they still apply if the production ids differ from the development ones. A
+      food with no matching file falls back to the generated form without any warning, so run it with
+      `--dry-run` first, which lists each food as `supplied` or `generated`, and check that the
+      `supplied` count reads 32. The images are not in the repository; the set currently lives outside
+      it as `~/Downloads/base-nutrition-images-gemini/` on the machine it was prepared on, so move it
+      somewhere durable before this step. The development deployment (admin.vdicube.com) already has
+      all 32 (uploaded 11 October 2026 through **Upload Image** and checked against the published
+      objects); production does not, and has no public origin yet either — see the
+      `CLOUDFLARE_R2_PUBLIC_URL` item above, without which the stored URLs do not load in a browser.
+- [ ] **Upload the Base Exercise images** (#716). Unlike the base foods above there is deliberately
+      no generator and no backfill script: the ticket's own answer put generating the artwork out of
+      scope, so every Base Exercise has `image_url = NULL` and its expanded card reads "No image yet"
+      until an administrator uploads a master on Cordel → Base Exercises (**Upload Image**, a
+      2048×2048 transparent PNG — the 512×512 thumbnail is made from it in the browser). The upload
+      needs the `CLOUDFLARE_R2_*` variables set; without them the route answers 503 and nothing is
+      written. Nothing falls back to another image, so a Gym Exercise imported before its base
+      exercise has artwork carries no image either — re-importing (#719 part 3) is what picks it up.
+- [ ] **Upload the Base Exercise videos** (#717). Same story as the images above and for the same
+      reason: no generator, no backfill, so every Base Exercise has `video_url = NULL` (or an
+      external link someone typed) until an administrator uploads an MP4 on Cordel → Base
+      Exercises (**Upload Video**; the 512×512 poster is captured from the clip in the browser).
+      Needs the `CLOUDFLARE_R2_*` variables, and `EXERCISE_VIDEO_MAX_MB` if 50 MB is the wrong
+      ceiling for this deployment — the upload is buffered in the API process, so that number is
+      also a memory budget per request. Nothing falls back to another video, so a Gym Exercise
+      imported before its base exercise has one carries none either; re-importing (#719 part 3)
+      is what picks it up, and it is what a System poster comes from.
+- [ ] **Set `SUPPORTED_LOCALES` / `DEFAULT_LOCALE` explicitly** in the API's production env
+      (#643). Both default to `en,es,ca` / `en`, which matches the apps' next-intl
+      configuration today — if a locale is ever added to the frontends, the API must be
+      updated in the same deploy or the new language will silently fall back to English.
+
+- [ ] **The API's own logs reach Grafana Cloud Loki** (#1186): `fitness-api.container` named
+      no log driver, so its stdout never reached the journal the Fleet collector reads, while
+      corfront's units carry `LogDriver=journald`. `deploy.yml` writes that line into the unit
+      on every deploy (with #1192's env-file change). Verify after the next API deploy with
+      `{host="corback"} |= "request completed"` in Explore.
+- [ ] **Clean up after the `_CMDLINE` secret leak** (#1192, found 2026-10-07). Until #1192,
+      `deploy.yml` wrote the API's environment as inline quadlet `Environment=` lines, which
+      quadlet passes as `podman run --env KEY=value`; journald records that command line in the
+      `_CMDLINE` field of podman's own entries, and the Fleet pipeline `policy_alloy_fleet_writer`
+      (`loki.source.journal`, `format_as_json = true`) ships whole entries to Grafana Cloud Loki.
+      Every dev API secret — and the migrations user's `DATABASE_URL` — has been readable in Loki
+      since #448 (2026-09-08). #1192 stops new copies (env file + `-e NAME`). Owner steps:
+      1. [ ] **Rotate** every dev value the API container received: the database password(s),
+             `CLOUDFLARE_R2_SECRET_ACCESS_KEY`, `CLERK_SECRET_KEY`, `CLERK_WEBHOOK_SIGNING_SECRET`,
+             `MONEI_API_KEY`, `MONEI_WEBHOOK_SECRET`, the three `*_INTERNAL_SECRET`s and
+             `DATABASE_URL_MIGRATIONS` (retired by #3723: rotate `CORDEL_FITNESS_DB_DEPLOY_PASSWORD`
+             instead) — after #1192 is deployed, so the new values do not leak
+             the same way.
+      2. [ ] **Stop shipping `_CMDLINE`** in the Fleet pipeline, so a future process that does take
+             a secret on its command line cannot leak it either (e.g. a `stage.template`/`stage.output`
+             that keeps `MESSAGE` and the fields the pipeline labels, or a `stage.drop` on `_CMDLINE`).
+      3. [ ] **Delete the stored lines** with a Grafana Cloud Loki deletion request for
+             `{host="corback"} |= "_CMDLINE" |= "--env"` over the affected period.
+
+## 2. Clerk production instance
+
+Clerk Development and Production instances are separate: users, user ids and metadata do
+**not** carry over.
+
+- [ ] Create the Clerk Production instance and configure its domain / DNS records.
+- [ ] API: `CLERK_SECRET_KEY` (`sk_live_…`), `CLERK_PUBLISHABLE_KEY` (`pk_live_…`).
+- [ ] Re-create the Clerk webhook endpoint on the production instance, subscribed to **`user.created` and `user.deleted`** (#709),
+      and set its `CLERK_WEBHOOK_SIGNING_SECRET`. **(#1085)** Its URL is the **admin app's** relay, not the API:
+      `https://fitness.cordel.tech/api/webhooks/clerk` on pro (`https://admin.vdicube.com/api/webhooks/clerk` on dev).
+      The admin container therefore needs `CORDEL_FITNESS_API_URL` pointing at the API (its hostname may stay public: #1087 allows only corfront through) — the relay
+      forwards the raw body and the three `svix-*` headers byte for byte and the API still verifies the signature, so the
+      signing secret does not change and never leaves the API. After pointing the endpoint at the new URL, send a test
+      event from the Clerk dashboard and confirm a **2xx**: a 404 means the admin app has not been redeployed with the
+      route, a 401 or a redirect to `/en/…` means the middleware exemption is missing, and a 502 means
+      `CORDEL_FITNESS_API_URL` is wrong. Anything missed in the switch-over is replayable from the endpoint's
+      *Replay → Replay missing messages*.
+  - [ ] **pro** (Clerk Production instance): Dashboard → Configure → Webhooks → Add Endpoint →
+        `https://fitness.cordel.tech/api/webhooks/clerk`, events `user.created` + `user.deleted`, **enabled**. Copy the
+        endpoint's signing secret into the pro API's `CLERK_WEBHOOK_SIGNING_SECRET` (GitHub secret → `deploy.yml`) and
+        redeploy the API. Confirm the **pro admin container** has `CORDEL_FITNESS_API_URL` set to the pro API's
+        internal address, then send a test event and confirm a 2xx. Do not leave a second endpoint pointing at the
+        API directly (`https://api.cordel.tech/webhooks/clerk`): both would deliver every event.
+  - [ ] **dev** (Clerk Development instance): edit the existing endpoint's URL to
+        `https://admin.vdicube.com/api/webhooks/clerk`; its signing secret does not change. Send a test event and
+        confirm a 2xx.
+- [ ] Recreate the customised *Invitation* email template (Spanish/Catalan/English via `lang`
+      conditionals — see `docs/wordpress-integration.md`) on the production instance; templates
+      belong to each instance and are not copied over. Custom templates are a Clerk **premium**
+      feature: free on Development, a paid plan on Production.
+- [ ] **Invitation emails land in Spam** (seen on Development, 2026-10-04: a member invited at
+      an ordinary Gmail address found it in Spam). Clerk sends from its own shared domain there.
+      Before inviting real members, configure a sending domain of ours with SPF/DKIM on the
+      production instance, and re-test with Gmail and Outlook. See §6 (mobile app) — an
+      invitation the member never finds is the only way into the app.
+- [ ] Admin and member apps: `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` is a Docker build `ARG`,
+      baked in at **build time** — the production images must be built with the `pk_live_…`
+      key; changing a runtime variable is not enough.
+- [ ] **Session lifetime.** Clerk ends every session a fixed time after sign-in (Configure →
+      Sessions → *Maximum lifetime*, default 7 days), however active the user is, and each
+      browser runs its own clock, so a user on several devices is asked to sign in again
+      almost daily (measured on a real Development user, September 2026). Changing it on
+      Production is a paid-plan feature: decide the value and the plan before launch.
+
+### Google sign-in (custom OAuth credentials)
+
+Development already signs in with our own Google OAuth client instead of Clerk's shared one
+(which shows "Clerk" on Google's page and asks for consent on every sign-in). It lives in
+Google Cloud project **Cordel Fitness Pro** (`cordel-fitness-pro`, owner `xavier.egea@gmail.com`),
+OAuth client **Clerk sign-in**, app published (*In production*, External). Production reuses the
+same project and client:
+
+- [ ] Clerk Production → SSO connections → Google → **Use custom credentials**: paste the same
+      Client ID and secret (Google shows the secret once, so keep a copy somewhere safe).
+- [ ] Google client *Clerk sign-in* → add Production's redirect URI
+      (`https://clerk.<prod-domain>/v1/oauth_callback`, exactly as Clerk shows it).
+- [ ] Google **Branding**: home page and privacy policy link on the production domain
+      (`https://admin.<prod-domain>/privacy`; the page ships with the admin app, #921), and add
+      `<prod-domain>` to *Authorized domains*. `vdicube.com` is **not** the production domain.
+- [ ] **Brand verification**, so Google's page says "Cordel Fitness Pro" instead of a domain. Until
+      then Google shows the redirect domain (today `accounts.dev`, Clerk's Development host).
+      Verification requires proving ownership of **every** authorized domain, so first remove
+      `vdicube.com` and `accounts.dev` (this breaks custom-credential Google sign-in on the
+      Development instance: switch it back to Clerk's shared credentials), verify
+      `<prod-domain>` in Google Search Console, then Google Auth Platform → Verification Center →
+      *Verify branding*. Uploading a logo also requires verification.
+
+## 3. First superadmin (bootstrap)
+
+Platform superadmin is **not** a database row. It is Clerk user metadata:
+`publicMetadata.platform_role === 'superadmin'`, checked by `requireSuperadmin` and
+`tenantContext` (`api/src/infra/tenantContext.ts`). `publicMetadata` can only be written
+with the Clerk secret key, so a user cannot grant it to themselves from a browser.
+
+Because `POST /platform/superadmins` itself requires a superadmin, the **first** one has to
+be created out of band, once per Clerk instance:
+
+1. Sign up in the production admin app so your user exists in the production Clerk instance.
+2. In the [Clerk Dashboard](https://dashboard.clerk.com) (production instance) → **Users** →
+   your user → **Metadata** → **Public**, set:
+
+   ```json
+   { "platform_role": "superadmin" }
+   ```
+
+3. Reload the admin app (sign out and back in if the role does not show). `/platform/*`
+   and **System → Users** are now available.
+
+Everything after that happens in the admin app, with no dashboard or server access:
+
+- **More superadmins** — **System → Users** → `POST /platform/superadmins`. Promotes an
+  existing user, or sends a Clerk invitation that carries `platform_role` so the invitee
+  lands as a superadmin. Revoke with `DELETE /platform/superadmins/:userId`. Grants and
+  revokes are recorded in `audit_logs`. Self-revoke is blocked, but nothing stops the last
+  two superadmins revoking each other — "at least one" is a convention, not enforced.
+- **Gyms** — `POST /platform/gyms` (creates the gym and its first Center).
+
+- [ ] First production superadmin created via the Clerk Dashboard.
+- [ ] At least **two** superadmins exist before launch, so losing one account does not lock
+      the platform out (recovery would otherwise mean going back to the Clerk Dashboard).
+
+### Why not `npm run db:seed`?
+
+`api/src/infra/seed.ts` does set `platform_role` for `SEED_USER_ID`, but it is a **local /
+dev** tool: it also upserts a placeholder gym (`My Gym`, slug `my-gym`) and makes the seed
+user its admin. That gym does not belong in a production database. Use the dashboard step
+above instead.
+
+There is deliberately no HTTP bootstrap endpoint. The old unauthenticated
+`POST /dev/seed-gym` was removed in #600 and must not come back in any form.
+
+## 4. API surface
+
+- [ ] Every route mounted in `api/src/app.ts` goes through `requireAuth()` unless it is
+      deliberately public: `/health`, `/docs`, `/public`, `/payment-page`, `/billing`,
+      `/promotion-lifecycle` and `/recurring-bookings` (`X-Internal-Secret` + the per-route
+      internal-run limiter, #783 — no IP restriction), `/themes`, and the two `/webhooks/*`
+      routes (signature-verified). Re-audit this list before launch. Note that three of
+      them are no longer called from outside at all: Monei posts to the payment app
+      (#1083), Clerk to the admin app (#1085) and the nightly workflows to the admin app's
+      `/api/internal` (#1086), each of which relays to the API — so what is still owed is
+      not loosening any of these but deciding whether the API's own host stays reachable
+      (#1087).
+- [ ] Decide whether `/docs` (Swagger UI) should be exposed in production.
+- [ ] **Close out `js/missing-rate-limiting`** (#767): `/products` and `/taxes`
+      carried `// lgtm[js/missing-rate-limiting]` comments that suppressed nothing (inline
+      suppression is inert here — see *Code scanning* in `docs/architecture.md`), and
+      removing them leaves the alerts, if any are open, visible again. They are false
+      positives: `app.ts` applies a global `apiLimiter` (`API_RATE_LIMIT_MAX` requests / 15 min, per
+      signed-in person or, unauthenticated, per IP — #1395)
+      with `app.use()` before every route, so no route is unthrottled — the `as any` cast
+      the limiter needs is the most likely reason CodeQL does not see it. If the rule has
+      open alerts, dismiss them with that reasoning rather than bolting a second limiter
+      onto two routes; if it has none, nothing is owed. Worth deciding before launch either
+      way, since 500/15 min is a *global* default nobody has tuned per route.
+- [ ] **Move website registrations onto the admin relay** (#1175), per environment, before
+      #1087 closes the API host:
+      1. Set the GitHub variable **`PUBLIC_REGISTRATION_BASE_URL`** to the admin relay base
+         (`https://admin.vdicube.com/api` on `dev`, `https://fitness.cordel.tech/api` on `pro`)
+         and redeploy the API; Website Integration then shows
+         `…/api/public/gyms/<gymRef>/registrations`. Until it is set the page shows the path
+         alone, which is still better than the pay-host URL it showed after #1083.
+      2. Set **`PUBLIC_REGISTRATION_RELAY_HOPS`** (GitHub variable) to the number of proxies
+         between the admin relay and the API — `1` if the relay reaches the API through
+         corback's Traefik, `0` if it reaches the container directly — or every gym's website
+         shares one 60/hour budget. Same question as `INTERNAL_RUN_RELAY_HOPS` (§4b).
+      3. With an admin app carrying the route deployed, send the health-check probe
+         (`{"name":"test","email":""}` with a gym's key) through the relay: `200`.
+      4. Tell every gym with a key (`SELECT id, name FROM gyms WHERE website_api_key_prefix IS
+         NOT NULL`) to replace its WordPress endpoint with the one on its Website Integration
+         page, and confirm each with the probe.
+- [ ] If a Content-Security-Policy is ever added in front of the **admin** app (only
+      `apps/payment/templates/default.conf.template` sets one today), its `img-src` must allow
+      `https://img.youtube.com` — workout exercise rows load a YouTube poster from there
+      for an exercise whose video is a YouTube link (#720) — plus the R2 endpoint that
+      serves uploaded exercise images.
+
+- [ ] The same applies to the **member** app, with two more directives: My Training Plan
+      shows the same exercise media (#723), so `img-src` needs `https://img.youtube.com`
+      and the R2 endpoint, `frame-src` needs `https://www.youtube-nocookie.com` (the
+      video viewer's embed) and `media-src` needs the R2 endpoint (a video stored as an
+      object plays in a `<video>` element).
+
+## 4b. Scheduled runs (GitHub Actions)
+
+The nightly billing run, the recurring booking run and (#1113) the quarter-hourly booking
+reminder run are triggered by GitHub Actions,
+which is a deliberate decision (2026-09-26: keep the trigger, make the API and the
+workflows robust to its delays) rather than a placeholder. These are the pieces of that
+hardening:
+
+- [x] **One completed run per UTC date, not 23 hours since the last start** (#780).
+      `billing_run_log` and `recurring_booking_run_log` are histories now (migration 193,
+      one row per run with `run_date`, `status`, `started_at`/`finished_at` and the run's
+      counters), and `POST /billing/run` / `POST /recurring-bookings/run` refuse only when
+      a run for today's UTC date has already **completed**. A late cron no longer skips a
+      day, and a crashed run no longer locks one — the row is closed as `failed`, and a
+      row left `in_progress` past `STALE_RUN_MINUTES` (30) is taken over. An attempt that
+      finds today's run already done answers `200 { skipped_reason:
+      'already_completed_today', run_date, …zeroed counters }`, which both workflows treat
+      as a green no-op; a genuine overlap is still `429`.
+- [x] **A second scheduled attempt** at 10:00 UTC as a safety net for a run GitHub dropped
+      (#781). `.github/workflows/billing-run.yml` carries both `0 6 * * *` and `0 10 * * *`;
+      the job body is unchanged, so the second attempt hits the item above and is reported
+      as a green no-op on every day the first one completed. `POST /billing/cleanup` runs
+      twice a day as a result, which is idempotent. `recurring-booking-run.yml`
+      deliberately keeps its single 03:00 schedule (#781 §3): a dropped booking night is
+      recovered by the next one, because the run re-projects the rolling window from *now*.
+      Still to do before the first real gym: confirm on a live day that the 10:00 run is
+      green and charges nobody, and that a manually skipped 06:00 run is charged at 10:00.
+- [x] **A freshness alert** when no run has completed in 26 hours (#782, #872) — the only
+      signal that covers "nothing reached the API at all", which no red workflow can report
+      because there is no run. `GET /health/runs` (unauthenticated, outside `/billing/`)
+      answers `{ billing, recurring_bookings }` with `{ last_completed_at, age_hours, stale }`
+      each (threshold `RUN_FRESHNESS_THRESHOLD_HOURS`, default 26). Configured by hand in
+      Grafana Cloud on 2026-10-06 (stack `maroonyogurt3482`, folder **Gymdesk**, group
+      `run-freshness`, every 5 min): two alert rules that read
+      `https://admin.vdicube.com/api/health/runs` (the admin relay of the API's
+      `/health/runs`, #1166) through the **Infinity** data source —
+      *nightly billing run is stale* (`severity=critical`) and *recurring bookings run is
+      stale* (`severity=warning`) — each firing after 10 min of `stale: true`, with **No data
+      and Error → Alerting** so an unreachable endpoint fires too, routed by the default
+      policy to the `gymdesk-dev` contact point (email to Xavier and Oscar). Proved on
+      2026-10-06 with a temporary inverted copy that fired and resolved within two
+      evaluations. Full setup in `docs/payments.md` → Observability today.
+- [x] **Prove the freshness alert's email arrives**: *Test* on the `gymdesk-dev` contact
+      point delivered `[FIRING:1] TestAlert Grafana` from
+      `grafana@maroonyogurt3482.grafana.net` on 2026-10-06 18:17 UTC (received by Xavier).
+- [ ] **A production contact point** for the freshness alerts once there is a production
+      stack, tested the same way.
+- [x] **Route the freshness alerts through the admin app before the API goes private**
+      (#1166, ahead of #1087): both rules (`gymdesk-billing-run-stale`,
+      `gymdesk-recurring-bookings-run-stale`) were repointed from `api.vdicube.com/health/runs`
+      to `https://admin.vdicube.com/api/health/runs` on 2026-10-06, after the relay was live on
+      dev and 10/10 queries from Grafana Cloud succeeded, so closing the API host no longer
+      fires them. A production stack points its rules at the production admin host the same way.
+      The Synthetic Monitoring check `gymdesk-run-freshness-dev` was missed by that repoint
+      and was repointed the same way on 2026-10-09; a production stack's check needs the
+      production admin host too.
+- [x] **Decide the `/billing/` GitHub Actions IP allowlist** (#783): removed, not
+      automated — replaced by a per-route limiter on the internal run routes. The
+      allowlist never ran (no nginx on corback), so nothing needs undoing on a server; what is
+      still owed before launch is generating fresh values for both internal secrets in the
+      `production` environment (§1).
+- [ ] **A `production` GitHub environment** for the scheduled and deploy workflows (#784).
+      The workflows are parametrised; the environment itself and the one-line switch are
+      the owner steps in §1.
+- [ ] **Bounded automatic retry, then pause** on a rejected recurring charge (#785). See
+      the `#640` follow-up item in §5.
+- [ ] **The runs go through the admin app now, so three things are owed on each
+      environment** (#1086). `.github/workflows/billing-run.yml` and
+      `recurring-booking-run.yml` call `$API_BASE_URL/<path>` unchanged; what moved is that
+      `API_BASE_URL` is the **admin app's relay prefix** —
+      `https://admin.vdicube.com/api/internal` on `dev`,
+      `https://fitness.cordel.tech/api/internal` on `pro` — and the relay
+      (`apps/admin/src/app/api/internal/[...path]/route.ts`) forwards each POST to the API
+      at `CORDEL_FITNESS_API_URL`, handing back its status and body byte for byte. Both
+      GitHub variables were already set to those values on 2026-10-05, so **the scheduled
+      runs fail on both environments until the admin app carrying that route is deployed**.
+      1. Deploy the admin app, then dispatch `billing-run.yml` against `dev` and confirm
+         the counters come back as before, that a wrong `X-Internal-Secret` is still a
+         `401` (relayed, not invented) and that a path outside the allowlist — e.g.
+         `https://admin.vdicube.com/api/internal/gyms` — is a `404` from the relay.
+      2. **Set the GitHub variable `INTERNAL_RUN_RELAY_HOPS=1`** (then redeploy the API;
+         `deploy.yml` forwards it since #1177, and a value set by hand on the unit is wiped
+         by the next deploy) if a reverse proxy sits between the
+         admin container and the API (i.e. the admin app reaches it through Traefik rather
+         than at an internal address). The internal-run budget is keyed per client address
+         and only a failed secret spends it (#783), so keyed on the relay instead, ten wrong
+         guesses from anywhere answer the nightly run `429` for the rest of the window.
+         Check it by sending one wrong-secret POST through the relay and reading which
+         address the API's log attributes it to. Leave it unset where the relay talks to
+         the API directly — the default (0) is then already right.
+      3. Check Traefik's own idle/response timeout on the **admin** host against
+         `/recurring-bookings/run`'s 600 s budget. The relay itself waits 660 s
+         (`INTERNAL_RUN_RELAY_TIMEOUT_MS`), so `curl --max-time 600` is meant to be the
+         first to give up; a shorter timeout at the edge would report a run the API
+         completed as a failure, and #780's guard would then refuse the retry as
+         `already_completed_today`.
+      With this done the API no longer has to be reachable from GitHub's runners — the last
+      of the three inbound paths (#1083 Monei, #1085 Clerk, #1086 these runs). Whether it
+      is then actually closed is the open question in #1087.
+- [ ] **A new secret and a new schedule for the 2-hour training reminder** (#1113 §2).
+      `POST /booking-reminders/run` is fired by `.github/workflows/booking-reminder-run.yml`
+      every 15 minutes — the only scheduled run that is not nightly, because a reminder two
+      hours before a 07:00 class has to be raised at 05:00. Three owner steps, in this
+      order, and until the first one is done **no member is ever reminded** and nothing else
+      notices (the route answers `401`, the workflow goes red, and the alert is simply
+      absent from the Members App):
+      1. Make sure `INTERNAL_JOBS_SECRET` (`openssl rand -hex 32`) is set as a GitHub
+         **secret** in each environment and redeploy the API: `deploy.yml` forwards it into
+         the unit and refuses to deploy while it is empty. It is the same secret every other
+         internal job takes.
+      2. Nothing else to configure — the workflow reads the same `API_BASE_URL` variable the
+         other two do, and `/booking-reminders/run` is already on the relay's allowlist
+         (#1086). It follows that this run is red on both environments until the admin app
+         carrying that relay is deployed, exactly as the item above says.
+      3. Watch the first day. Expect most passes to answer `candidates=0` (most
+         quarter-hours have no class about to start) — that is the ordinary outcome, not a
+         failure. A `capped` warning means a pass hit `BOOKING_REMINDER_MAX_PER_RUN` (500)
+         and the next one will finish the backlog; it only needs attention if it recurs.
+      Note the cost: 96 scheduled runs a day on this repository's Actions minutes. The
+      cadence is one line in that workflow and nothing else depends on it, so it can be
+      relaxed (every 30 minutes still reminds every member, a little later) without touching
+      the API — the run asks for events starting *within* two hours precisely so that a
+      later pass sends the reminder closer to the class rather than dropping it.
+
+## 5. Payments (Monei / PCI)
+
+Settled in `docs/decisions.md` (§8 payment page / SAQ A, §15 the scheduler, §16 no member
+notification, §17 minor units) — listed here so they are not missed. The four PCI/Monei
+account items below have no ticket: they are account and attestation work, not code.
+
+**Before working through this section, read `docs/payments.md`** — it documents both
+processes end to end and carries the **manual test runbook** (§C) that exercises them
+against Monei test keys. Most items here are "confirm X against the live account", and the
+runbook is how.
+
+- [ ] Live `MONEI_API_KEY`, `MONEI_WEBHOOK_SECRET` and `MONEI_ACCOUNT_ID`; webhook endpoint
+      registered on the live Monei account, subscribed to **charge** events — and since
+      #1083 that endpoint is the **payment app's** relay, `https://pay.fitness.cordel.tech/webhooks/payment`,
+      not the API's own route. `PAYMENT_ENV`, `PAYMENT_PAGE_URL`, `PAYMENT_OK_URL`,
+      `PAYMENT_KO_URL` and `PAYMENT_NOTIFICATION_URL` set for the live hosts — see the env
+      table in `docs/payments.md` § Provider layer for the full list and what reads each.
+      The two return URLs carry **no locale** (#1081), as above.
+- [ ] **#1081 — confirm the localized payment return on a real deployment.** The redirect
+      itself is next-intl's and was exercised in isolation (cookie first, then
+      `Accept-Language`, then `en`, query string preserved); what needs a deployed
+      environment and a hosted-payment return is: (a) a real return from the payment page,
+      3DS included, so the `NEXT_LOCALE` cookie is confirmed to reach that cross-site
+      top-level navigation; (b) the `purpose=card_update` return still polling after the
+      redirect; (c) a signed-out return being sent to sign-in and brought back to the right
+      localized page. Both pages are deliberately not public — each polls an authenticated
+      route.
+- [ ] **#2087 — confirm the payment read-back against the live account.** With the live
+      key (and `MONEI_ACCOUNT_ID` for a Connect partner key), `GET /v1/payments/{id}` must
+      answer for a merchant payment, or every hosted-page confirmation answers `502` and
+      payments fall back to the webhook alone. Also confirm, on a 3DS payment, that the
+      redirect to `PAYMENT_OK_URL` carries the payment `id` in its query (the Members App's
+      return page confirms with it; with no `id` it only polls, as before). Runbook step 5b.
+- [ ] **corfront env from GitHub — the variables each corfront deploy now requires, per
+      environment.** `deploy-admin.yml` / `deploy-member.yml` need the variable
+      `CORDEL_FITNESS_API_URL` (the API's address as corfront reaches it) and the secret
+      `CLERK_SECRET_KEY`; optional variables `INTERNAL_RUN_RELAY_TIMEOUT_MS`, `TENANT`, `TZ`
+      (admin) and `MOBILE_APP_ASSOCIATIONS`, `TZ` (members). The first deploy prints the API
+      address the unit held, and stops, naming the keys, if the unit carries an `Environment=`
+      the workflow does not manage — add that key to GitHub and to the workflow, never back
+      to the unit. Tell Oscar the `Environment=` lines of `fitness-admin`, `fitness-members`
+      and `fitness-pay` are written by CI from now on.
+- [ ] **#1083 — the webhook relay's own two settings, on each environment.** Neither is a
+      repo change; both are wrong by default on pro.
+  - [ ] Set the GitHub **variable** `CORDEL_FITNESS_API_URL` (the one the admin and member
+        deploys read too) in each environment to the API's address as corfront
+        reaches it (**no trailing slash**), then run `deploy-payment.yml`: it writes it into
+        the `fitness-pay` unit and refuses to deploy while it is empty. Never edit the
+        unit by hand — the next deploy rewrites its `Environment=` lines. The deploy probes the
+        relay afterwards (the same `GET` Monei's dashboard preflights with), so a wrong address
+        fails it rather than losing confirmations quietly.
+  - [ ] Set the GitHub variable **`PAYMENT_WEBHOOK_RELAY_HOPS=1`** (then redeploy the API;
+        `deploy.yml` forwards it since #1177 — a value set by hand on the `fitness-api` unit
+        is wiped by the next deploy) once
+        `PAYMENT_NOTIFICATION_URL` points at the relay. It defaults to `0`, which keys the
+        webhook's 60/min budget on the relay instead of the paying member — every gym's
+        confirmations would then share one bucket. Do **not** raise `TRUST_PROXY_HOPS`
+        instead: that trusts one more caller-supplied `X-Forwarded-For` entry on every route
+        (`docs/payments.md` §A5, `decisions.md` #19).
+  - [ ] Deploy the payment app **before** the next API deploy of each environment:
+        `PAYMENT_NOTIFICATION_URL` already holds the pay-host URL in the GitHub `dev` and
+        `pro` environments, and it reaches the API on its next `deploy.yml` run — so an API
+        deployed ahead of the relay would hand Monei a URL that 404s.
+- [ ] **Monei AoC** (Attestation of Compliance) obtained — SAQ A eligibility is void
+      without it.
+- [ ] **PCI DSS v4.0 Req 6.4.3** — versioned `monei.js` URL + `sha384` SRI hash from Monei,
+      recorded in `apps/payment/SCRIPT-INVENTORY.md`; otherwise a page-integrity monitoring
+      service as the compensating control.
+- [ ] Dedicated VPS for `fitness-pay` — recommended, currently an accepted risk; required
+      before any formal QSA assessment.
+- [ ] **Retry Payment runs the provider charge inside the HTTP request** (#640): one click
+      fires up to two `executeRecurring` calls sequentially, so a slow or unreachable
+      provider holds the admin's request open for as long as both calls take. Acceptable
+      against Monei's test endpoint; before the first real gym, either bound it with a
+      provider-side timeout or move the retry onto the same background path as the nightly
+      run.
+- [ ] **Verify the nightly run's settled-charge path against the real provider** (#635
+      stage 3): until that ticket, `POST /billing/run` read `insertId` off `rows`, so
+      every charge the provider actually settled threw on the next INSERT, was caught as
+      a "provider error", rolled back, and left `next_billing_date` where it was — which
+      would have re-charged the same period the following night. No environment has a
+      configured provider yet, so the fix is covered only by a stubbed-provider test.
+      The same stub hid a second defect for as long: the run and the staff Retry passed
+      the euro amount (`29.99`) to `executeRecurring()` where the customer checkout passes
+      cents (`2999`), so a real renewal would have charged twenty-nine cents. Both MIT
+      callers now convert through `toMinorUnits()` (`payments/money.ts`), asserted by
+      stubbed-provider tests. Run one real charge end to end in staging and confirm the
+      **amount Monei settled**, the `billing_events` row, its `payment_requests` row and
+      the advanced `next_billing_date` before the first live gym.
+- [ ] **Confirm zero-amount card verification against the live Monei account** (#788):
+      replacing a stored card sends `amount: 0` + `transactionType: 'VERIF'` +
+      `generatePaymentToken: true`, which is MONEI's documented tokenisation — but some
+      acquirers answer a zero-amount verification with a small authorisation they then
+      void, and no environment has a configured provider yet, so the flow is covered only
+      by a stubbed-provider test. Run one replacement end to end in staging and confirm:
+      the member is **not** charged (or is charged a voided authorisation that clears), the
+      `completed` webhook carries `paymentToken`/`sequenceId`, `payment_methods` holds the
+      new pair, and no `billing_events` row was written. If the acquirer requires a real
+      authorisation, decide then whether the flow voids it (a new provider method) or the
+      amount becomes configuration — it is deliberately neither today.
+- [x] **The nightly billing run auto-retries once, then pauses** (#640 → #785): the
+      retry-once-then-pause rule from #640 Q3 now applies to the unattended run too.
+      A first rejection bumps `user_memberships.failed_attempts` and is retried on the
+      **next run day** (`next_billing_date` does not move); the second consecutive
+      rejection of the same cycle pauses the assignment through `recordStatusChange`
+      (`active → paused`, `source = 'system'`), which drops it out of the run's
+      `WHERE status = 'active'`. A provider exception and a missing stored card do not
+      count (`domain/billingDunning.ts`). **Still open before production:** the member
+      is *not* notified (#785 was decided as an internal process — the staff see it via
+      the paused status and #779), and reactivation is explicit, so someone has to work
+      the paused list. Confirm both are acceptable operationally, and watch the first
+      month's `paused` counter in the Billing Run workflow log for a rule that pauses
+      more members than expected.
+- [ ] **Confirm the receipt numbering the nightly run now allocates** (#787). The run
+      issues a *factura simplificada* number for every charge it settles, so from the
+      first live night the gym's `receipt_sequences` advances unattended rather than only
+      when a staff member clicks. Before the first real gym: agree with the gym that
+      every recurring charge should carry a numbered receipt (it is a fiscal document
+      series, and a number allocated is a number that must stay accounted for), and
+      confirm the gym's fiscal identity fields (`legal_name`, `cif`, `fiscal_address`,
+      `fiscal_phone`) and its system tax rate are set — the PDF falls back to a 21% IVA
+      rate when no `is_system` `tax_rates` row exists. Note the allocation runs *after*
+      the charge transaction commits and its failure is logged and swallowed, so a gym
+      whose receipts stop appearing is a log to read (`billing/run: receipt number
+      allocation failed`), not a red run; the on-demand `POST /payments/:id/receipt`
+      issues anything the run missed.
+- [ ] **Set `PAYMENT_REQUEST_ABANDONED_HOURS` against Monei's real retry schedule** (#789).
+      `POST /billing/cleanup` no longer expires a payment request whose checkout page was
+      opened until this window has passed (default 24 h, measured from the token's own
+      ten-minute TTL); only a request that was *never* opened still expires with its token.
+      The window exists because a terminal webhook can arrive long after the member left the
+      Card Input — Monei retries after a transient 5xx on our side — and a row expired in
+      the meantime used to be skipped as already-processed, losing a payment that had been
+      made. No environment has a configured provider yet, so the default was chosen as a
+      generous guess and not measured: before the first live gym, confirm how long Monei
+      keeps retrying a `charge.succeeded` and how long its own hosted payment stays
+      resolvable, and set the window past both. Erring long costs only a `pending` row
+      lingering on the Payments screens; erring short loses money silently. The webhook
+      accepting a `completed` payload on an already-`expired` row is the backstop for
+      whatever the schedule turns out to be — verify it stays that and not the normal path,
+      by watching for `Payment webhook: completing a request cleanup had already expired` in
+      the first month's logs.
+- [ ] **A gym's Payment Provider is metadata, not yet the adapter selector** (#636):
+      `gyms.payment_provider_id` is mandatory and administered from Cordel → Payment
+      Providers, but `getPaymentProvider()` still resolves the adapter (and its
+      credentials) from `PAYMENT_PROVIDER` / `MONEI_*`. With `monei` the only adapter
+      implemented the two can't disagree; before a second one ships, point the charge
+      path at the gym's `provider_key` and decide where that provider's credentials
+      come from (per-gym env vars, or a secret store — never MySQL, per CLAUDE.md).
+- [x] **Review the Membership Fee drift report, then switch
+      `billing.date_aware_membership_fee` on** (#635 stage 12) — **superseded by stage 15.**
+      The review happened on the #635 thread and its answer was to stop switching it:
+      *"remove the billing.date_aware_membership_fee feature flag entirely, as well as the
+      stored final_price approach."* Migration 191 deletes both flag rows and the
+      `user_memberships.final_price` column, and **Payments → Membership Fee Drift** is
+      gone with them. There is no flag left to flip.
+- [x] **Migration 186's `down()` deliberately keeps its row** (#635 stage 12) — also
+      superseded: migration 191 removes the row together with the code that read it,
+      which is exactly the condition 186's comment named.
+- [ ] **An exercise video upload is buffered in the API process** (#719 part 2):
+      `EXERCISE_VIDEO_MAX_MB` (default 50, clamped at 200) is what bounds that memory,
+      and the request body is base64, so peak usage is roughly 1.4× the cap per
+      concurrent upload. Size the API container for the value you set, or lower it.
+      A presigned PUT straight to R2 is the change that removes this ceiling; it needs
+      `@aws-sdk/s3-request-presigner` and CORS on the bucket, and is not in this part.
+- [ ] **No sweep exists for orphaned exercise media objects** (#719 parts 1–2): the
+      media routes delete the objects they replace, but `PUT /exercises/:id` clears a
+      thumbnail/poster reference (when the master or video URL is repointed) without
+      deleting the object, and a hard-deleted gym leaves its whole folder behind. Write
+      a sweep, or accept the orphans and budget the storage.
+- [x] **`POST /storage/uploads/exercise-image` retired** (#1714 stage 2): removed with its router; nothing to do at deploy time.
+## 6. Mobile app (iOS / Android)
+
+WP1 (push API), WP2 (the Members App's native half), WP3 (the shell, `apps/mobile`) and WP4
+(universal links / App Links) are done; nothing has been built on a device or published. Plan and spike findings in `docs/mobile-app.md`,
+the manual checks in `docs/mobile-runbook.md`, decision in `docs/decisions.md` #18. Stage 1 is
+**one generic app** ("Cordel Fitness", `com.cordel.fitness`); items marked *(stage 2)* only matter
+when a gym asks for its own app. Tick items off in the PR that completes them.
+
+### The shell's own configuration (#1074 — each of these is a file or a value, not code)
+
+- [x] **Icon and splash artwork.** Done (#1077): the Cordel logo (orange `#F84D02` tile, white
+      glyph) is in both native projects — Android legacy, round and adaptive launcher icons (adaptive
+      background `#F84D02`), the Android splash drawables, the iOS 1024 App Icon and the iOS splash
+      set — with the sources in `apps/mobile/profiles/cordel-fitness/` (`icon.png` 1024×1024,
+      `splash.png` 2732×2732). The dev and pro apps share it. To change it, replace the two sources
+      and run `npx @capacitor/assets generate --assetPath profiles/cordel-fitness`, then check the
+      adaptive icon keeps the glyph inside Android's 66dp safe zone.
+- [ ] **The Firebase iOS SDK**, added in Xcode (*Add Package Dependencies…* →
+      `firebase-ios-sdk`, product **FirebaseMessaging**, on the `App` target). The Swift that uses
+      it is already in `AppDelegate.swift` behind `#if canImport(FirebaseMessaging)`, so the
+      project compiles without it — but until it is added iOS registers its **APNs** token and
+      the API's FCM delivery can never reach that device. Android needs no counterpart.
+- [ ] **`GoogleService-Info.plist` and `google-services.json`** in
+      `apps/mobile/profiles/cordel-fitness/` (both gitignored); `npm run profile:apply` copies
+      them into the two projects.
+- [ ] **`GOOGLE_SERVICES_JSON_B64`** in the `pro` GitHub environment (the pro Firebase
+      project's `google-services.json`, base64) so CI's Android builds carry push; dev has its own.
+- [ ] **`aps-environment`** is `development` in `ios/App/App/App.entitlements`; confirm a
+      distribution export carries `production`.
+- [ ] Run `npm run profile:apply` before any release build, and check
+      `git diff apps/mobile/ios apps/mobile/android` names only the identity values.
+
+### Accounts (start early — verification takes days or weeks)
+
+- [ ] **D-U-N-S number** for the company (free; the slowest step). Only Apple needs it now, for
+      the organization account below; Google Play does not (see the decision below).
+- [ ] **Apple Developer Program**, organization account (99 USD/year). Needed for Sign in with
+      Apple, associated domains (universal links), TestFlight and the App Store.
+- [x] **Google Play Console**: Xavier's personal (individual) developer account, created in 2014,
+      25 USD already paid, identity re-verified on 2026-11-24. **Decision (2026-12-02): it publishes
+      both Android apps**, the development one and the production one. There is no organization
+      Play account in the plan. The account predates November 2023, so Google's rule that a new
+      personal account must run a closed test (12 testers, 14 days) before its first production
+      release does not apply; check the current text anyway before the first production upload.
+- [ ] **Google Play trader status** (EU Digital Services Act): the account is declared
+      *non-trader*. Before the production app is public, decide whether it has to be declared a
+      trader (an app through which a business sells its services usually is); a trader's name,
+      address, phone and email are shown on the store listing.
+- [ ] **Decide which account publishes what, before the first store upload.**
+      - **Google Play: decided, the personal account above publishes both apps.**
+        `cordel-fitness-dev` (`com.cordel.fitness.dev`) is already on its internal track, and
+        `cordel-fitness` (`com.cordel.fitness`) is created there too, with the production profile,
+        its own Firebase app and Google OAuth clients. The listing shows the account holder's
+        developer name, not the company's. A Google Play package name stays with the first account
+        that uses it for ever, so if production must move to an organization account later the
+        way is Google Play's **app transfer**, which keeps the package name, the users and the
+        reviews; on Android a transfer changes no configuration this repository reads (the Play
+        app signing key moves with the app, so `MOBILE_APP_ASSOCIATIONS` and the OAuth clients'
+        SHA-1 stay valid; confirm in the transfer's own documentation at the time).
+      - **Apple: production lives in the organization account.** A personal account may hold only
+        the development app (`com.cordel.fitness.dev`), to verify Sign in with Apple, Associated
+        Domains and TestFlight before the organization account exists; its listing shows the
+        holder's own name, so it is never the production listing.
+      - **Never register `com.cordel.fitness` on a personal Apple account.** An Apple Bundle ID
+        belongs to one Team and can only move by deleting the App ID, which is normally not
+        possible once the app has been published. Check the portal's current rules before
+        relying on this.
+      - If the iOS production id ever *is* published from a personal Apple account, the options
+        are an App Store app transfer or a new id. A transfer changes the Apple **Team ID** (so
+        `MOBILE_APP_ASSOCIATIONS`, Clerk's Apple connection with its Team ID/Key ID/private key,
+        the APNs key and the Associated Domains capability are all redone, and Sign in with Apple
+        users need Apple's transfer-identifier process or they lose their link). A new id means a
+        new `appId` in the profile, `MOBILE_APP_SCHEME`, `MOBILE_DEFAULT_APP_ID`, a new key in
+        `FCM_SERVICE_ACCOUNTS` and `MOBILE_APP_ASSOCIATIONS`, new Google OAuth clients and new
+        Firebase apps. Nothing in the repository names a Team ID, fingerprint or account: all of
+        it is configuration.
+- [ ] **Firebase project** for push (FCM delivers to iOS through APNs): upload the APNs key,
+      create the Android app, and set the FCM credentials as API environment variables.
+- [ ] *(stage 2)* Read the **current text of App Store guideline 4.2.6** (template apps) before
+      promising a gym its own app: it may require each gym's app to be submitted from the gym's
+      own Apple Developer account (own D-U-N-S and 99 USD/year per gym).
+
+### Sign-in
+
+- [ ] Clerk Production exists (§2) and the Members App is built with its `pk_live_…` key.
+- [ ] **Put the Production Clerk Frontend API host in the shell's `allowNavigation`**
+      (`apps/mobile/profiles/cordel-fitness.json` or `MOBILE_ALLOW_NAVIGATION`). Anything not on
+      that list opens in Safari, so a missing host sends the sign-in out of the app. Seen on the
+      development instance (`<instance>.clerk.accounts.dev`, simulator run 2026-10-08); confirm
+      which host production uses and test a fresh install.
+- [ ] Set `NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID` and `NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID` as GitHub
+      secrets (#1073 — they are build args of `apps/member/Dockerfile`, baked into the bundle, so
+      a change needs a rebuild). Until both are set the native Google button is not rendered at
+      all and the app signs in with email and password; neither value is a secret, but both have
+      to be the **production** project's.
+- [ ] Google Cloud project `cordel-fitness-pro`: create the **iOS** OAuth client (Bundle ID
+      `com.cordel.fitness`) and the **Android** client (package name + SHA-1 of the debug key
+      *and* of the Google Play signing key). The existing web client *Clerk sign-in* stays the
+      one Clerk holds: the token's `aud` must be that **web** client. Client IDs are not secrets;
+      the web client's secret is only ever pasted into Clerk by a person.
+      *(Development: the iOS client `…ddue41qcinsvg7n3cbdk17rvblpjucuq` exists.)*
+- [ ] **Sign in with Apple** (App Store guideline 4.8, equivalent privacy-preserving option
+      next to Google): Apple connection in Clerk with Services ID, Team ID, Key ID and private key;
+      *Sign in with Apple* capability on the app. Needs its own spike first
+      (`docs/mobile-app.md` WP3b). The button and entitlement are built behind flags (#1075):
+      set GitHub variable `APPLE_SIGN_IN=true` for the Members App build and
+      `MOBILE_APPLE_SIGN_IN=true` for the shell, then `profile:apply`; confirm
+      `lib/nativeSignIn.ts`'s Clerk exchange on a device and record the result.
+- [x] Decide how a member who hides their email on Apple (private relay address) is linked:
+      by the invitation's member id (`POST /me/link`, #1075 stage 1); email is the fallback.
+- [ ] Verify a **first-time** Google sign-in by an *invited* member under Clerk's restricted
+      mode (the spike only used a user that already existed).
+- [ ] Note for testing: Clerk's *Block email subaddresses* is on for Google, so `name+tag@…`
+      aliases cannot sign in with Google (they work with email + password).
+
+### Links and push
+
+- [x] `apple-app-site-association` and `assetlinks.json` **served** from the Members App
+      (#1076 — two route handlers in `apps/member`, reached by a `next.config.js` rewrite so the
+      `200` stays on the canonical path; `application/json`, no redirect; the middleware never
+      sees either path). They answer `404` until the variable below is set, which is a domain
+      that associates no app.
+- [ ] **Set `MOBILE_APP_ASSOCIATIONS`** in the production Members App environment (#1076 — a JSON
+      object keyed by app id, `{"com.cordel.fitness":{"apple_team_id":"…","android_sha256_cert_fingerprints":["…"]}}`,
+      or that JSON base64-encoded for the quadlet `Environment=` lines). The Android value must
+      include **Play App Signing's** fingerprint, not only the upload key's: Play re-signs the
+      app, and an installed release verifies against the key it was signed with. Until it is set a
+      tapped invitation opens in the browser and completes there — nothing fails.
+- [ ] **Enable *Associated Domains*** on the App ID in the Apple Developer portal. The
+      entitlement is already committed (`applinks:` the app profile's own `serverUrl` host,
+      written by `npm run profile:apply`), but the capability on the App ID is what makes a
+      provisioning profile carry it.
+- [ ] Check an invitation link opens the app from **Notes** and from **Mail**, on iOS and
+      Android, and that the same link still works in a browser with the app not installed. Known
+      caveat, not a defect: some in-app browsers (a mail client's own WebView, Gmail on Android)
+      do not trigger a universal link at all. A Clerk invitation email always links to Clerk's own
+      domain, so its tap opens the browser; `/link` then offers *Open in the app* (set GitHub variable
+      `MOBILE_APP_SCHEME` to the profile's custom URL scheme, `com.cordel.fitness`).
+- [ ] Push: set `FCM_SERVICE_ACCOUNTS` in the production API environment (#1072 — a JSON object
+      keyed by app id; set it **base64-encoded** in GitHub, since `deploy.yml` writes the API's
+      environment as one `KEY=value` line each into an env file, #1192) and `MOBILE_DEFAULT_APP_ID` if the
+      generic app's id is not `com.cordel.fitness`; run migration 221; verify a notification
+      reaches a physical iPhone and a physical Android phone. Until the variable is set the API
+      sends no push at all and every alert still reaches the Members App — nothing fails.
+- [ ] *(stage 2)* Association files list every app, and push credentials are resolved per
+      `app_id`, from one variable each (`MOBILE_APP_ASSOCIATIONS`, `FCM_SERVICE_ACCOUNTS`) keyed
+      by app id — a second app is a new key in both. The app itself is already a second `apps/mobile/profiles/<id>.json` plus its own
+      store plumbing and no code change — rehearse it with `docs/mobile-runbook.md` §6.
+
+### Store submission
+
+- [ ] *(after the Apple account exists)* **TestFlight link on the Mobile builds page.** For an iOS
+      build the page should offer *Open in TestFlight* instead of a download (a signed app cannot
+      be installed from a downloaded file). Needs the app in App Store Connect and its public
+      link; keep it as a per-environment GitHub variable written by CI into the build's sidecar
+      as an optional field, and have the page show the button when it is present. The simulator
+      builds can stop being published to the page then (they cannot be installed on a phone).
+- [ ] *(when a gym asks for betas)* Decide how a gym gets its beta: the store testing channels in
+      its own developer account (TestFlight, Play internal/closed testing), or a gym-scoped page
+      in the Admin app. See `docs/mobile-app.md`, "What a gym that wants its own app needs to
+      know".
+
+- [ ] Privacy policy URL, store listing text, screenshots, age rating, data-safety / privacy
+      nutrition labels.
+- [ ] A **demo account** for App Review (sign-in is by invitation, so a reviewer cannot
+      register): a member of a demo gym with its credentials in the review notes.
+- [ ] Justify *minimum functionality* (guideline 4.2) in the review notes: native push, native
+      sign-in, links that open the app.
+- [ ] TestFlight and Google Play internal testing track, then a physical-device pass on each
+      platform (the simulator is not enough for push or for Sign in with Apple).
+- [ ] CI that builds the iOS app on a macOS runner (the build needs the current Xcode, which may
+      require a newer macOS than a developer's Mac). *Partly done (#1077):* `mobile-build.yml`
+      builds an **ad-hoc signed simulator** app and an Android debug APK; the **signed** iOS build and
+      TestFlight upload still need the Apple Developer account. The signed Android **release**
+      job exists (`android-release`, #1077, `docs/mobile-runbook.md` §5c); it still needs the
+      upload key and its secrets per environment.
+- [ ] **Android upload key** generated and kept in the password manager, its five
+      `ANDROID_UPLOAD_*` secrets set in the `pro` environment (and `dev` to rehearse), and
+      **Play App Signing** enabled on the first, manual upload in the Play Console (§5c).
+- [ ] **`GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`** (a service account with release rights in the Play
+      Console) so `android-release` uploads to the internal track; switch
+      `GOOGLE_PLAY_RELEASE_STATUS` to `completed` once the app has been published once.
+- [ ] Register **Play App Signing's** SHA-1 in the Android OAuth client and its SHA-256 in
+      `MOBILE_APP_ASSOCIATIONS` — not the upload key's.
+- [ ] Web releases reach the app without a store review, native changes do not: agree who
+      releases what, and keep an error screen with retry for when the web is down.
+- [ ] **Self-hosted deploy runners for PRO (#2046 follow-up).** DEV deploys from runners on the VPSs (decision #22). For PRO: separate runners on the PRO hosts labelled `pro`, a `pro` GitHub environment with required approvers and deployments limited to `main`, and `infra/runner/install-runner.sh` run through a non-SSH path (cloud console / instance setup). Then close port 22 to the owner's IP, as on DEV, and confirm `deploy*.yml` dispatched with `environment: pro` get picked up.
+- [ ] **Monei refunds (#2480).** Confirm `POST /v1/payments/{id}/refund` against the live account (full and partial, the `refundReason` value, whether a refund webhook arrives), and decide how a refund left `pending` by an unreachable provider is reconciled (today it stays pending and keeps its amount reserved until handled by hand).
+
+## 7. Only for a database that already holds data
+
+These items are about the order or the maintenance window of a migration, a backfill, a
+settle run, or a one-time sweep of rows or bucket objects that already exist. `pro` starts
+with an empty database and an empty bucket, so none of them applies to its first deployment
+(section 0). They are kept, unchanged, for an environment that is migrated with data in it.
+
+- [ ] **After deploying #2125 M6b-51c-4 (migration 453), run `npm run plan-assignments:settle -- --execute` once on each environment** (from the VPS, as the compiled script). The migration fills every assignment anchor's `assignment_*` lifecycle columns, but an assignment changed by the previous release between the migration and the new code going live keeps stale values; the settle run repairs them (`repairAnchorLifecycles()`), and `plan-assignments:validate` must then report no `assignment_lifecycle_mismatch` before the stage that makes those columns the source.
+- [ ] **Before deploying #2125 M6b-51d-7b, run `npm run plan-assignments:settle -- --execute` (the step above) on the release before it, on each environment.** From 51d-7b the anchor snapshot is the only record of an assignment's lifecycle and that release no longer carries the repair from `user_memberships`, so an anchor left out of step by a deploy gap is fixed only by running the step first. `plan-assignments:validate` no longer reports lifecycle drift (its lifecycle checks are retired).
+- [ ] **#2125 M6b-51d-7c-1 (migration 457) drops `payment_requests_user_membership_id_foreign` and stops writing `user_memberships`.** Deploy the migration with the API (the new code creates assignments with no legacy row, which the old key would refuse); rolling back past it needs migration 457's `down`, which refuses once a payment request names an assignment created by the new code.
+- [ ] **#2125 M7b (migration 460) adds a CHECK on `plan_snapshots.assignment_status`.** It rebuilds `plan_snapshots` (ALGORITHM=COPY), blocking its writes for the copy; deploy it in a quiet window. It refuses while a row holds a value outside the ten assignment statuses: `SELECT id, assignment_status FROM plan_snapshots WHERE assignment_status IS NOT NULL AND assignment_status NOT IN ('in_cart','pending_payment','active','to_be_canceled','paused','active_cancel_at_period_end','to_be_reactivated','cancelled','expired','superseded');` should return nothing.
+- [ ] **#2125 N1 (migration 461) changes every Membership Plan assignment id to its anchor plan snapshot id and drops `plan_assignment_ids`.** It deletes the `user_membership` audit rows of assignments no snapshot names and re-keys `payment_requests.user_membership_id`; an assignment id a person bookmarked or an old Admin URL then names nothing or another assignment. Acceptable only because production has no data yet (Oscar, 2026-11-22). Run `npm run plan-assignments:validate` before the migration; it refuses while an assignment id has no single anchor.
+- [ ] **#2125 N3b (migration 471) drops `product_sets.plan_assignment_id` for a `projects_assignment` flag on `product_set_plan_snapshots`.** Deploy the migration with the API (the old API writes the dropped column). It refuses, listing them, while a set linked to an assignment links no plan snapshot of it; correct or discard those sets first, then run `npm run plan-assignments:validate`.
+- [ ] **#2125 N3a (migration 464) drops `payment_requests.user_membership_id` and renames `plan_assignment_id` to `anchor_plan_snapshot_id`.** Deploy the migration with the API (the old API writes the dropped column). A request whose `user_membership_id` named no anchor loses that link; run `npm run plan-assignments:validate` afterwards.
+- [ ] **#2125 M7a (migration 459) drops `plan_allowance_renewals.user_membership_session_id`.** Before deploying, `SELECT COUNT(*) FROM plan_allowance_renewals WHERE plan_session_snapshot_id IS NULL;` should be 0: those renewals (left by migration 354 with no plan snapshot line) grant nothing, and the migration refuses while one exists. Delete them by hand once confirmed, then re-run.
+- [ ] **#2125 M6b-51d-7c-2 (migration 458) drops `user_memberships`, one-way.** Deploy it only in a release **after** the one carrying migration 457 is live (the pre-457 API still writes the table and would 500 once it is gone). Take a database backup before deploying it. The migration refuses (and drops nothing) while a payment request names an assignment no plan snapshot names; if it refuses, inspect the listed ids before retrying.
+- [ ] **Schedule migration 168 in a maintenance window** (#647). Adding the
+      `professional_service_id` foreign key to `calendar_events` is not an INPLACE
+      ALTER while `foreign_key_checks` is on, so MySQL rebuilds the table with
+      ALGORITHM=COPY and blocks concurrent DML for the duration. Harmless on the
+      dev/CI datasets it has been run against; on a large production
+      `calendar_events` it is the one statement in the file worth timing first.
 - [ ] **Run migration 170 in the same maintenance window as 168** (#647 stage 4).
       `ALTER TABLE member_notifications ADD CONSTRAINT chk_member_notifications_type`
       accepts neither ALGORITHM=INPLACE nor LOCK=NONE (errno 1845 then 1846, verified
@@ -273,33 +1107,6 @@ Tick items off in the PR that completes them.
 - [ ] **Backfill the receipts and simplified invoices of historical paid Billing Events** (#3511). Once the private bucket and the fiscal profile are configured, run `npm run billing:backfill-paid-documents` from the VPS as the compiled `node dist/scripts/backfill-paid-event-documents.js`: dry run first (it lists the events), then `-- --execute` (optionally `-- --since YYYY-MM-DD`). Documents are issued today in the current series (with VeriFactu on, each invoice is reported to the AEAT), so decide the cut-off date before running. Repeatable; a second run finds nothing.
 - [ ] **Run `npm run reservations:backfill` once after migration 381 is live** (#2605 stage 3). Dry run first, then `-- --execute`, from the VPS as the compiled `node dist/scripts/backfill-service-reservations.js`: it gives every future booking made before the reservation model its held unit, so Admin → Members → Professional Services reads the right `available + booked` split and the event-start pass can consume those bookings. A member whose remaining balance is already fully booked is reported, not reserved. Repeatable; a second run finds nothing.
 - [ ] **Run `npm run plan-lines:split` once after #2657 stage 4 is deployed** (#2657 stage 4). Dry run first, then `-- --execute`, from the VPS as the compiled `node dist/scripts/split-committed-plan-lines.js`: it splits every Individual Product line of an Active or Pending Payment plan committed before migration 409 into one line per member (a Session line's renewals and spends follow, so no balance moves; billing is unchanged). A Draft, a Shared line and history are left alone. Repeatable; a second run finds nothing.
-- [x] ~~**Run `npm run memberships:multi-active` before migration 213 — and read what it
-      says** (#956).~~ Retired by #2125 M6b-11: a member may hold several live plans since #2125 stage 3, and the report is gone. The rest of this item is kept as history. 213 restores the one-active-Membership-per-Member UNIQUE index, and
-      it cannot be created while a Member owns two live rows, so the migration cancels
-      all but their current one first (`active` before `paused`, then the latest
-      `starts_at`, then the latest `id`) with `closed_at` and `ends_at` stamped and a
-      `status_changed` ledger row each. That is the one destructive step in the ticket
-      and it is **not reversible** — a swept row is indistinguishable from one an admin
-      closed, which is why `down()` only puts the narrower index back. The report is
-      read-only and lists exactly what the sweep will do, naming the keeper per Member,
-      so run it, decide whether the keeper it picked is the one that gym wants, and fix
-      the exceptions by hand *before* migrating. Its second half lists the Members
-      covered by two live plans without owning either (a family plan somebody else owns
-      plus one of their own): the index is keyed on the owner, so the sweep deliberately
-      leaves those and the API refuses only their *next* assignment — resolving them is
-      a per-gym decision and no migration can take it. Its third half lists any live
-      assignment with **no `gym_id`** (the column is nullable there and NOT NULL on
-      `billing_events`): migration 213 refuses to run while one exists, naming the ids,
-      because the ledger row its sweep writes needs a gym — set `gym_id` on those rows
-      or close them first. Every row the sweep cancels carries
-      `Migration 213 (#956): superseded by assignment #N` in its `billing_events.notes`,
-      which is the only way to tell one apart from an assignment an admin closed, so
-      keep it in mind if the sweep has to be unpicked by hand. The index swap itself is
-      two statements, `ADD` before `DROP` so a failure leaves the old constraint standing
-      rather than none, both asserted `ALGORITHM=INPLACE, LOCK=NONE` — so a server that
-      could only do it by rebuilding `user_memberships` fails loudly instead. A
-      maintenance window is wanted for the sweep's locks (it is a full scan of
-      `user_memberships`, which carries no index on `status`) rather than for the DDL.
 - [ ] **Time migration 175's backfill before running it** (#635 stage 2). The DDL is
       cheap — six nullable column adds on `user_memberships` plus three new tables —
       but the file ends with data statements that touch every existing row: one
@@ -331,17 +1138,6 @@ Tick items off in the PR that completes them.
       `SELECT id, gym_id, name FROM themes WHERE logo_bytes IS NOT NULL`. Note the rollback is one-way for an R2-backed logo:
       `down()` drops the key and returns those rows to "no logo" (the object survives in the bucket, but
       nothing can reach it), so the header falls back to the gym name rather than rendering a broken image.
-- [ ] **Give the production bucket a public origin and set `CLOUDFLARE_R2_PUBLIC_URL`** (#713, #725).
-      Every media URL the API hands to the apps is built on that variable, and the browser fetches it
-      unauthenticated. Without it the URL falls back to `${CLOUDFLARE_R2_ENDPOINT}/${CLOUDFLARE_R2_BUCKET}/<key>`,
-      the S3 API endpoint, which answers `400 Authorization`: every image renders broken, and every Members
-      App background shows the theme colour instead. Connect a custom domain to the production bucket in the
-      Cloudflare account that owns it (r2.dev is rate-limited and meant for development only), put that
-      origin in the `CLOUDFLARE_R2_PUBLIC_URL` variable of the GitHub **environment** the deploy runs in
-      (`dev` today; a repository-level variable is not read) with no trailing slash and no bucket name,
-      and redeploy. **Never point `CLOUDFLARE_R2_ENDPOINT` at the public origin**: the API uploads through
-      that variable, and a public origin cannot accept an S3 write. `GET /themes/:id/logo` keeps working
-      either way, because it reads the object with the deployment's credentials.
 - [ ] **Rewrite the media URLs stored before `CLOUDFLARE_R2_PUBLIC_URL` was set.** Theme logos and Members
       App backgrounds store an object key and pick up the public origin on the next read.
       `nutrition_library_items.image_url` and the four `exercises` media columns store a whole URL, so rows
@@ -352,11 +1148,6 @@ Tick items off in the PR that completes them.
       keeps every key byte for byte. Until it runs, those images stay broken, but nothing is lost: a
       replaced-media sweep compares objects, not URL strings, so the mixed state never deletes an object
       that is still in use.
-- [ ] **Confirm the R2 objects under `themes/<theme>/members_app/` are publicly readable too** (#725). The
-      Members App backgrounds are fetched by the member's browser directly from
-      the public origin and, unlike the logo, have **no API route that serves the bytes**: a missing public
-      origin means a theme colour where the artwork should be, not a broken image. Setting
-      `CLOUDFLARE_R2_PUBLIC_URL`, as in the item above, covers both.
 - [ ] **Re-run Initialize Bucket for every gym provisioned before the `themes/` folder existed** (#735).
       The gym-level `themes/` marker is written by `initializeGymBucket()`, so a gym whose bucket was
       initialized earlier does not have it until a superadmin re-runs **Cordel → Gyms → Initialize Bucket**
@@ -409,11 +1200,6 @@ Tick items off in the PR that completes them.
       `Nutrition/`, `Nutrition/Images/` and `Exercises/` trees and their markers — deleting an object a row
       still points at is what turns a working image into a broken one. The ticket's §6 is explicit that
       nothing in the application may do this for you.
-- [ ] **Create the `cordel/` tree by hand in the Cloudflare console** (#1035 §2/§10). Gym Bucket
-      Initialization has never written it and must not: the platform tree — `cordel/nutrition/`,
-      `cordel/goals/`, `cordel/exercises/images/` and `cordel/themes/` — is yours to create. Nothing breaks
-      without it, because R2 has no directories and the platform upload routes write their own markers on
-      first use; this is so the bucket browser shows the tree before anything has been uploaded.
 - [ ] **Sweep the Members image objects of themes that were renamed or deleted** (#725). Remove clears the
       row and deliberately leaves the object (the ticket requires it), and a theme renamed between two
       uploads leaves its old folder behind — the next upload sweeps that one object best-effort, nothing
@@ -430,69 +1216,6 @@ Tick items off in the PR that completes them.
       destination objects, but if that sweep itself could not run (the log line is
       *"Failed theme clone left an orphaned object in Cloudflare R2"*) the keys it names sit under a
       `themes/<theme_id>-…/` folder whose id no `themes` row carries, so they are safe to delete by hand.
-- [ ] **Load the Base Exercise descriptions** (#1608), after the catalogue import: run `exercises:backfill-descriptions` (from the deployed image on the VPS: `node dist/scripts/backfill-exercise-descriptions.js`;
-      its workflow was removed) once as the default dry run, read the report, then again with `--execute`. Existing non-empty values are never overwritten; the run ends with a completeness line and fails if any Base
-      Exercise still lacks one of its six values.
-- [ ] **Import the Base Exercise catalogue** (#964): run the importer from the VPS against that environment's database
-      (`node dist/scripts/import-free-exercise-db.js`; its workflow was removed) — the same reason migrations run there,
-      since the database is VCN-private — using the API image already deployed, so deploy first if the host has none. Locally the same thing is `cd api && npm run exercises:import-free-db`
-      against whatever `api/.env` points at. It needs no `CLOUDFLARE_R2_*` credentials — the import stores no
-      image at all — but it does need outbound HTTPS to fetch the dataset, or a local copy passed with
-      `--from <file>` (set `FREE_EXERCISE_DB_URL`, or the workflow's `dataset_url` input, if you mirror it).
-      The workflow's `dry_run` defaults to **true**: it prints the same report without writing, so the first
-      dispatch is always a rehearsal and the real import is a second one with the box unticked.
-      The run is idempotent (a second pass reports every exercise *unchanged*), never aborts on one
-      record, and exits non-zero if anything failed. **Read the report**:
-      `Potential duplicates` are Base Exercises whose name or slug the dataset claims but which carry
-      another source id — nothing is merged, they are yours to reconcile — and `New muscles created` lists
-      any muscle key stored on a link that `MUSCLE_KEYS` does not offer yet, which needs a code change
-      (the list plus a `muscles.<key>` label in all three locales) before the picker shows it. Re-run it
-      after the dataset gains exercises; it will not touch a name or description an administrator edited,
-      nor re-create a Base Exercise somebody deleted.
-- [ ] **Populate the Base Nutrition Library images** (#715): `cd api && npm run nutrition:base-images`
-      against the real database, with the `CLOUDFLARE_R2_*` variables set. The PR that landed
-      the feature could not do it — a PR session has neither the platform's base library nor R2
-      credentials — so every base food created before that run has `image_url = NULL` and its card
-      shows "No image yet" until this is run. It is idempotent (a food that already has an image is
-      skipped), never aborts on one failure, and prints discovered / already present / generated /
-      uploaded / failed with each failure's food id and name; re-run it after adding base foods, or
-      pass `--only <ids>`. **Review the artwork before accepting it**: with no `--from <dir>` the
-      script renders a consistent stylized form per food, not a photograph of it — supply real
-      artwork with `--from`, or replace individual foods later with **Upload Image** on the expanded
-      card (512×512 transparent PNG).
-      **Real artwork exists for all 32 base foods and must be uploaded too.** A set of 512×512
-      transparent PNGs was produced in October 2026, one per base food, each already passing the upload
-      route's checks (PNG signature, exactly 512×512, alpha channel). The pictures were generated with
-      Gemini on a flat `#FF00FF` backdrop and keyed to transparency afterwards — asking for a
-      "transparent" background paints a checkerboard into the picture instead. Pass that folder as
-      `--from` so the run uses it instead of the generated placeholders. The files are named after the
-      food (`Salmon.png`, `Brown-Rice.png`, `Sweet-Potatoes.png`), which the script matches by
-      sanitized name, so they still apply if the production ids differ from the development ones. A
-      food with no matching file falls back to the generated form without any warning, so run it with
-      `--dry-run` first, which lists each food as `supplied` or `generated`, and check that the
-      `supplied` count reads 32. The images are not in the repository; the set currently lives outside
-      it as `~/Downloads/base-nutrition-images-gemini/` on the machine it was prepared on, so move it
-      somewhere durable before this step. The development deployment (admin.vdicube.com) already has
-      all 32 (uploaded 11 October 2026 through **Upload Image** and checked against the published
-      objects); production does not, and has no public origin yet either — see the
-      `CLOUDFLARE_R2_PUBLIC_URL` item above, without which the stored URLs do not load in a browser.
-- [ ] **Upload the Base Exercise images** (#716). Unlike the base foods above there is deliberately
-      no generator and no backfill script: the ticket's own answer put generating the artwork out of
-      scope, so every Base Exercise has `image_url = NULL` and its expanded card reads "No image yet"
-      until an administrator uploads a master on Cordel → Base Exercises (**Upload Image**, a
-      2048×2048 transparent PNG — the 512×512 thumbnail is made from it in the browser). The upload
-      needs the `CLOUDFLARE_R2_*` variables set; without them the route answers 503 and nothing is
-      written. Nothing falls back to another image, so a Gym Exercise imported before its base
-      exercise has artwork carries no image either — re-importing (#719 part 3) is what picks it up.
-- [ ] **Upload the Base Exercise videos** (#717). Same story as the images above and for the same
-      reason: no generator, no backfill, so every Base Exercise has `video_url = NULL` (or an
-      external link someone typed) until an administrator uploads an MP4 on Cordel → Base
-      Exercises (**Upload Video**; the 512×512 poster is captured from the clip in the browser).
-      Needs the `CLOUDFLARE_R2_*` variables, and `EXERCISE_VIDEO_MAX_MB` if 50 MB is the wrong
-      ceiling for this deployment — the upload is buffered in the API process, so that number is
-      also a memory budget per request. Nothing falls back to another video, so a Gym Exercise
-      imported before its base exercise has one carries none either; re-importing (#719 part 3)
-      is what picks it up, and it is what a System poster comes from.
 - [ ] **Re-crop exercise images stored before the centre-crop** (#1527, follow-up of #1420). Since
       #1687 an exercise image is centre-cropped to the 1080×1080 square; one uploaded earlier was
       contained with transparent bands, which My Training shows as a grey band. Muscle images
@@ -504,148 +1227,6 @@ Tick items off in the PR that completes them.
       and thumbnails under the same keys, writes no row, and a second run finds nothing. On dev the
       dry run (2026-10-16) found 0 exercises with an image of their own; a pro dispatch before the
       environment exists fails at the first query (`getaddrinfo ENOTFOUND`) and writes nothing.
-- [ ] **Set `SUPPORTED_LOCALES` / `DEFAULT_LOCALE` explicitly** in the API's production env
-      (#643). Both default to `en,es,ca` / `en`, which matches the apps' next-intl
-      configuration today — if a locale is ever added to the frontends, the API must be
-      updated in the same deploy or the new language will silently fall back to English.
-
-- [ ] **The API's own logs reach Grafana Cloud Loki** (#1186): `fitness-api.container` named
-      no log driver, so its stdout never reached the journal the Fleet collector reads, while
-      corfront's units carry `LogDriver=journald`. `deploy.yml` writes that line into the unit
-      on every deploy (with #1192's env-file change). Verify after the next API deploy with
-      `{host="corback"} |= "request completed"` in Explore.
-- [ ] **Clean up after the `_CMDLINE` secret leak** (#1192, found 2026-10-07). Until #1192,
-      `deploy.yml` wrote the API's environment as inline quadlet `Environment=` lines, which
-      quadlet passes as `podman run --env KEY=value`; journald records that command line in the
-      `_CMDLINE` field of podman's own entries, and the Fleet pipeline `policy_alloy_fleet_writer`
-      (`loki.source.journal`, `format_as_json = true`) ships whole entries to Grafana Cloud Loki.
-      Every dev API secret — and the migrations user's `DATABASE_URL` — has been readable in Loki
-      since #448 (2026-09-08). #1192 stops new copies (env file + `-e NAME`). Owner steps:
-      1. [ ] **Rotate** every dev value the API container received: the database password(s),
-             `CLOUDFLARE_R2_SECRET_ACCESS_KEY`, `CLERK_SECRET_KEY`, `CLERK_WEBHOOK_SIGNING_SECRET`,
-             `MONEI_API_KEY`, `MONEI_WEBHOOK_SECRET`, the three `*_INTERNAL_SECRET`s and
-             `DATABASE_URL_MIGRATIONS` (retired by #3723: rotate `CORDEL_FITNESS_DB_DEPLOY_PASSWORD`
-             instead) — after #1192 is deployed, so the new values do not leak
-             the same way.
-      2. [ ] **Stop shipping `_CMDLINE`** in the Fleet pipeline, so a future process that does take
-             a secret on its command line cannot leak it either (e.g. a `stage.template`/`stage.output`
-             that keeps `MESSAGE` and the fields the pipeline labels, or a `stage.drop` on `_CMDLINE`).
-      3. [ ] **Delete the stored lines** with a Grafana Cloud Loki deletion request for
-             `{host="corback"} |= "_CMDLINE" |= "--env"` over the affected period.
-
-## 2. Clerk production instance
-
-Clerk Development and Production instances are separate: users, user ids and metadata do
-**not** carry over.
-
-- [ ] Create the Clerk Production instance and configure its domain / DNS records.
-- [ ] API: `CLERK_SECRET_KEY` (`sk_live_…`), `CLERK_PUBLISHABLE_KEY` (`pk_live_…`).
-- [ ] Re-create the Clerk webhook endpoint on the production instance, subscribed to **`user.created` and `user.deleted`** (#709),
-      and set its `CLERK_WEBHOOK_SIGNING_SECRET`. **(#1085)** Its URL is the **admin app's** relay, not the API:
-      `https://admin.cordel.tech/api/webhooks/clerk` on pro (`https://admin.vdicube.com/api/webhooks/clerk` on dev).
-      The admin container therefore needs `CORDEL_FITNESS_API_URL` pointing at the API (its hostname may stay public: #1087 allows only corfront through) — the relay
-      forwards the raw body and the three `svix-*` headers byte for byte and the API still verifies the signature, so the
-      signing secret does not change and never leaves the API. After pointing the endpoint at the new URL, send a test
-      event from the Clerk dashboard and confirm a **2xx**: a 404 means the admin app has not been redeployed with the
-      route, a 401 or a redirect to `/en/…` means the middleware exemption is missing, and a 502 means
-      `CORDEL_FITNESS_API_URL` is wrong. Anything missed in the switch-over is replayable from the endpoint's
-      *Replay → Replay missing messages*.
-  - [ ] **pro** (Clerk Production instance): Dashboard → Configure → Webhooks → Add Endpoint →
-        `https://admin.cordel.tech/api/webhooks/clerk`, events `user.created` + `user.deleted`, **enabled**. Copy the
-        endpoint's signing secret into the pro API's `CLERK_WEBHOOK_SIGNING_SECRET` (GitHub secret → `deploy.yml`) and
-        redeploy the API. Confirm the **pro admin container** has `CORDEL_FITNESS_API_URL` set to the pro API's
-        internal address, then send a test event and confirm a 2xx. Do not leave a second endpoint pointing at the
-        API directly (`https://api.cordel.tech/webhooks/clerk`): both would deliver every event.
-  - [ ] **dev** (Clerk Development instance): edit the existing endpoint's URL to
-        `https://admin.vdicube.com/api/webhooks/clerk`; its signing secret does not change. Send a test event and
-        confirm a 2xx.
-- [ ] Recreate the customised *Invitation* email template (Spanish/Catalan/English via `lang`
-      conditionals — see `docs/wordpress-integration.md`) on the production instance; templates
-      belong to each instance and are not copied over. Custom templates are a Clerk **premium**
-      feature: free on Development, a paid plan on Production.
-- [ ] **Invitation emails land in Spam** (seen on Development, 2026-10-04: a member invited at
-      an ordinary Gmail address found it in Spam). Clerk sends from its own shared domain there.
-      Before inviting real members, configure a sending domain of ours with SPF/DKIM on the
-      production instance, and re-test with Gmail and Outlook. See §6 (mobile app) — an
-      invitation the member never finds is the only way into the app.
-- [ ] Admin and member apps: `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` is a Docker build `ARG`,
-      baked in at **build time** — the production images must be built with the `pk_live_…`
-      key; changing a runtime variable is not enough.
-- [ ] **Session lifetime.** Clerk ends every session a fixed time after sign-in (Configure →
-      Sessions → *Maximum lifetime*, default 7 days), however active the user is, and each
-      browser runs its own clock, so a user on several devices is asked to sign in again
-      almost daily (measured on a real Development user, September 2026). Changing it on
-      Production is a paid-plan feature: decide the value and the plan before launch.
-
-### Google sign-in (custom OAuth credentials)
-
-Development already signs in with our own Google OAuth client instead of Clerk's shared one
-(which shows "Clerk" on Google's page and asks for consent on every sign-in). It lives in
-Google Cloud project **Cordel Fitness Pro** (`cordel-fitness-pro`, owner `xavier.egea@gmail.com`),
-OAuth client **Clerk sign-in**, app published (*In production*, External). Production reuses the
-same project and client:
-
-- [ ] Clerk Production → SSO connections → Google → **Use custom credentials**: paste the same
-      Client ID and secret (Google shows the secret once, so keep a copy somewhere safe).
-- [ ] Google client *Clerk sign-in* → add Production's redirect URI
-      (`https://clerk.<prod-domain>/v1/oauth_callback`, exactly as Clerk shows it).
-- [ ] Google **Branding**: home page and privacy policy link on the production domain
-      (`https://admin.<prod-domain>/privacy`; the page ships with the admin app, #921), and add
-      `<prod-domain>` to *Authorized domains*. `vdicube.com` is **not** the production domain.
-- [ ] **Brand verification**, so Google's page says "Cordel Fitness Pro" instead of a domain. Until
-      then Google shows the redirect domain (today `accounts.dev`, Clerk's Development host).
-      Verification requires proving ownership of **every** authorized domain, so first remove
-      `vdicube.com` and `accounts.dev` (this breaks custom-credential Google sign-in on the
-      Development instance: switch it back to Clerk's shared credentials), verify
-      `<prod-domain>` in Google Search Console, then Google Auth Platform → Verification Center →
-      *Verify branding*. Uploading a logo also requires verification.
-
-## 3. First superadmin (bootstrap)
-
-Platform superadmin is **not** a database row. It is Clerk user metadata:
-`publicMetadata.platform_role === 'superadmin'`, checked by `requireSuperadmin` and
-`tenantContext` (`api/src/infra/tenantContext.ts`). `publicMetadata` can only be written
-with the Clerk secret key, so a user cannot grant it to themselves from a browser.
-
-Because `POST /platform/superadmins` itself requires a superadmin, the **first** one has to
-be created out of band, once per Clerk instance:
-
-1. Sign up in the production admin app so your user exists in the production Clerk instance.
-2. In the [Clerk Dashboard](https://dashboard.clerk.com) (production instance) → **Users** →
-   your user → **Metadata** → **Public**, set:
-
-   ```json
-   { "platform_role": "superadmin" }
-   ```
-
-3. Reload the admin app (sign out and back in if the role does not show). `/platform/*`
-   and **System → Users** are now available.
-
-Everything after that happens in the admin app, with no dashboard or server access:
-
-- **More superadmins** — **System → Users** → `POST /platform/superadmins`. Promotes an
-  existing user, or sends a Clerk invitation that carries `platform_role` so the invitee
-  lands as a superadmin. Revoke with `DELETE /platform/superadmins/:userId`. Grants and
-  revokes are recorded in `audit_logs`. Self-revoke is blocked, but nothing stops the last
-  two superadmins revoking each other — "at least one" is a convention, not enforced.
-- **Gyms** — `POST /platform/gyms` (creates the gym and its first Center).
-
-- [ ] First production superadmin created via the Clerk Dashboard.
-- [ ] At least **two** superadmins exist before launch, so losing one account does not lock
-      the platform out (recovery would otherwise mean going back to the Clerk Dashboard).
-
-### Why not `npm run db:seed`?
-
-`api/src/infra/seed.ts` does set `platform_role` for `SEED_USER_ID`, but it is a **local /
-dev** tool: it also upserts a placeholder gym (`My Gym`, slug `my-gym`) and makes the seed
-user its admin. That gym does not belong in a production database. Use the dashboard step
-above instead.
-
-There is deliberately no HTTP bootstrap endpoint. The old unauthenticated
-`POST /dev/seed-gym` was removed in #600 and must not come back in any form.
-
-## 4. API surface
-
 - [ ] **Exercises cut-over (#1849 E5/E6).** Before migrations 342 (exclusive exercise
       references) and 343 (delete the legacy System rows of `exercises`) run on a database
       that holds real data: take a `mysqldump` of `exercises`, its four junctions
@@ -683,51 +1264,11 @@ There is deliberately no HTTP bootstrap endpoint. The old unauthenticated
       `npm run goals:audit-base-links` (every check OK; `legacy_system_rows_remaining` is
       informational) and keep the dump until the deploy is verified. 319 refuses to run on an
       inconsistent row; 320 refuses while anything references a legacy System goal.
-
-- [ ] Every route mounted in `api/src/app.ts` goes through `requireAuth()` unless it is
-      deliberately public: `/health`, `/docs`, `/public`, `/payment-page`, `/billing`,
-      `/promotion-lifecycle` and `/recurring-bookings` (`X-Internal-Secret` + the per-route
-      internal-run limiter, #783 — no IP restriction), `/themes`, and the two `/webhooks/*`
-      routes (signature-verified). Re-audit this list before launch. Note that three of
-      them are no longer called from outside at all: Monei posts to the payment app
-      (#1083), Clerk to the admin app (#1085) and the nightly workflows to the admin app's
-      `/api/internal` (#1086), each of which relays to the API — so what is still owed is
-      not loosening any of these but deciding whether the API's own host stays reachable
-      (#1087).
-- [ ] Decide whether `/docs` (Swagger UI) should be exposed in production.
-- [ ] **Close out `js/missing-rate-limiting`** (#767): `/products` and `/taxes`
-      carried `// lgtm[js/missing-rate-limiting]` comments that suppressed nothing (inline
-      suppression is inert here — see *Code scanning* in `docs/architecture.md`), and
-      removing them leaves the alerts, if any are open, visible again. They are false
-      positives: `app.ts` applies a global `apiLimiter` (`API_RATE_LIMIT_MAX` requests / 15 min, per
-      signed-in person or, unauthenticated, per IP — #1395)
-      with `app.use()` before every route, so no route is unthrottled — the `as any` cast
-      the limiter needs is the most likely reason CodeQL does not see it. If the rule has
-      open alerts, dismiss them with that reasoning rather than bolting a second limiter
-      onto two routes; if it has none, nothing is owed. Worth deciding before launch either
-      way, since 500/15 min is a *global* default nobody has tuned per route.
-- [ ] **Move website registrations onto the admin relay** (#1175), per environment, before
-      #1087 closes the API host:
-      1. Set the GitHub variable **`PUBLIC_REGISTRATION_BASE_URL`** to the admin relay base
-         (`https://admin.vdicube.com/api` on `dev`, `https://admin.cordel.tech/api` on `pro`)
-         and redeploy the API; Website Integration then shows
-         `…/api/public/gyms/<gymRef>/registrations`. Until it is set the page shows the path
-         alone, which is still better than the pay-host URL it showed after #1083.
-      2. Set **`PUBLIC_REGISTRATION_RELAY_HOPS`** (GitHub variable) to the number of proxies
-         between the admin relay and the API — `1` if the relay reaches the API through
-         corback's Traefik, `0` if it reaches the container directly — or every gym's website
-         shares one 60/hour budget. Same question as `INTERNAL_RUN_RELAY_HOPS` (§4b).
-      3. With an admin app carrying the route deployed, send the health-check probe
-         (`{"name":"test","email":""}` with a gym's key) through the relay: `200`.
-      4. Tell every gym with a key (`SELECT id, name FROM gyms WHERE website_api_key_prefix IS
-         NOT NULL`) to replace its WordPress endpoint with the one on its Website Integration
-         page, and confirm each with the probe.
 - [ ] Re-point every live website integration at the `{gymId}-{gym-name}` registration
       endpoint (#645) and decide whether to keep accepting the legacy `{gym-slug}` form.
       The fallback exists only so sites configured before #645 keep working; each gym's
       current URL is on **Cordel → Gyms → [Gym] → Website Integration** (#1052), and the health check
       (`{"name":"test","email":""}` → `200`) confirms a site after it is updated.
-
 - [ ] **Migration 222 is migrate-before-deploy and not safely reversible afterwards**
       (#1036). It widens the three `chk_mpgoal_*_by_type` CHECKs to admit `member`, which
       is what lets a member assign a Personal Goal to themselves, so deploying
@@ -737,14 +1278,12 @@ There is deliberately no HTTP bootstrap endpoint. The old unauthenticated
       dropping `end_date` destroys every stamp taken since deploy — `up()` re-adds an empty
       column, so every Past Goal silently reads `—` again. If it has to come out, take the
       route out first.
-
 - [ ] **Migration 225 leaves objects behind if it is ever rolled back** (#1035 stage 2).
       `personal_goals.image_url` is the only record of which object a goal's image is, so
       a `down()` forgets every one of them while the files stay in the bucket — nothing in
       the API deletes an object a row no longer points at. If it has to come out, list
       `<gym prefix>/goals/` and `cordel/goals/` first and sweep them by hand; `up()`
       re-adds an empty column, so every goal silently reads *No image* again.
-
 - [ ] **`goals/` is created for a gym from the next Initialize bucket onwards** (#1035
       stage 2), which is also when the folder appears in the R2 browser for gyms that
       already exist. Nothing depends on the marker — R2 has no directories, so the first
@@ -752,83 +1291,6 @@ There is deliberately no HTTP bootstrap endpoint. The old unauthenticated
       backfill: re-run **Cordel → Gyms → [Gym] → Initialize bucket** per gym when the tree
       should read the way `docs/cloudflare_structure.md` draws it. It is idempotent and
       touches no existing object.
-
-- [ ] If a Content-Security-Policy is ever added in front of the **admin** app (only
-      `apps/payment/templates/default.conf.template` sets one today), its `img-src` must allow
-      `https://img.youtube.com` — workout exercise rows load a YouTube poster from there
-      for an exercise whose video is a YouTube link (#720) — plus the R2 endpoint that
-      serves uploaded exercise images.
-
-- [ ] The same applies to the **member** app, with two more directives: My Training Plan
-      shows the same exercise media (#723), so `img-src` needs `https://img.youtube.com`
-      and the R2 endpoint, `frame-src` needs `https://www.youtube-nocookie.com` (the
-      video viewer's embed) and `media-src` needs the R2 endpoint (a video stored as an
-      object plays in a `<video>` element).
-
-## 4b. Scheduled runs (GitHub Actions)
-
-The nightly billing run, the recurring booking run and (#1113) the quarter-hourly booking
-reminder run are triggered by GitHub Actions,
-which is a deliberate decision (2026-09-26: keep the trigger, make the API and the
-workflows robust to its delays) rather than a placeholder. These are the pieces of that
-hardening:
-
-- [x] **One completed run per UTC date, not 23 hours since the last start** (#780).
-      `billing_run_log` and `recurring_booking_run_log` are histories now (migration 193,
-      one row per run with `run_date`, `status`, `started_at`/`finished_at` and the run's
-      counters), and `POST /billing/run` / `POST /recurring-bookings/run` refuse only when
-      a run for today's UTC date has already **completed**. A late cron no longer skips a
-      day, and a crashed run no longer locks one — the row is closed as `failed`, and a
-      row left `in_progress` past `STALE_RUN_MINUTES` (30) is taken over. An attempt that
-      finds today's run already done answers `200 { skipped_reason:
-      'already_completed_today', run_date, …zeroed counters }`, which both workflows treat
-      as a green no-op; a genuine overlap is still `429`.
-- [x] **A second scheduled attempt** at 10:00 UTC as a safety net for a run GitHub dropped
-      (#781). `.github/workflows/billing-run.yml` carries both `0 6 * * *` and `0 10 * * *`;
-      the job body is unchanged, so the second attempt hits the item above and is reported
-      as a green no-op on every day the first one completed. `POST /billing/cleanup` runs
-      twice a day as a result, which is idempotent. `recurring-booking-run.yml`
-      deliberately keeps its single 03:00 schedule (#781 §3): a dropped booking night is
-      recovered by the next one, because the run re-projects the rolling window from *now*.
-      Still to do before the first real gym: confirm on a live day that the 10:00 run is
-      green and charges nobody, and that a manually skipped 06:00 run is charged at 10:00.
-- [x] **A freshness alert** when no run has completed in 26 hours (#782, #872) — the only
-      signal that covers "nothing reached the API at all", which no red workflow can report
-      because there is no run. `GET /health/runs` (unauthenticated, outside `/billing/`)
-      answers `{ billing, recurring_bookings }` with `{ last_completed_at, age_hours, stale }`
-      each (threshold `RUN_FRESHNESS_THRESHOLD_HOURS`, default 26). Configured by hand in
-      Grafana Cloud on 2026-10-06 (stack `maroonyogurt3482`, folder **Gymdesk**, group
-      `run-freshness`, every 5 min): two alert rules that read
-      `https://admin.vdicube.com/api/health/runs` (the admin relay of the API's
-      `/health/runs`, #1166) through the **Infinity** data source —
-      *nightly billing run is stale* (`severity=critical`) and *recurring bookings run is
-      stale* (`severity=warning`) — each firing after 10 min of `stale: true`, with **No data
-      and Error → Alerting** so an unreachable endpoint fires too, routed by the default
-      policy to the `gymdesk-dev` contact point (email to Xavier and Oscar). Proved on
-      2026-10-06 with a temporary inverted copy that fired and resolved within two
-      evaluations. Full setup in `docs/payments.md` → Observability today.
-- [x] **Prove the freshness alert's email arrives**: *Test* on the `gymdesk-dev` contact
-      point delivered `[FIRING:1] TestAlert Grafana` from
-      `grafana@maroonyogurt3482.grafana.net` on 2026-10-06 18:17 UTC (received by Xavier).
-- [ ] **A production contact point** for the freshness alerts once there is a production
-      stack, tested the same way.
-- [x] **Route the freshness alerts through the admin app before the API goes private**
-      (#1166, ahead of #1087): both rules (`gymdesk-billing-run-stale`,
-      `gymdesk-recurring-bookings-run-stale`) were repointed from `api.vdicube.com/health/runs`
-      to `https://admin.vdicube.com/api/health/runs` on 2026-10-06, after the relay was live on
-      dev and 10/10 queries from Grafana Cloud succeeded, so closing the API host no longer
-      fires them. A production stack points its rules at the production admin host the same way.
-      The Synthetic Monitoring check `gymdesk-run-freshness-dev` was missed by that repoint
-      and was repointed the same way on 2026-10-09; a production stack's check needs the
-      production admin host too.
-- [x] **Decide the `/billing/` GitHub Actions IP allowlist** (#783): removed, not
-      automated — replaced by a per-route limiter on the internal run routes. The
-      allowlist never ran (no nginx on corback), so nothing needs undoing on a server; what is
-      still owed before launch is generating fresh values for both internal secrets in the
-      `production` environment (§1).
-- [ ] **A `production` GitHub environment** for the scheduled and deploy workflows (#784).
-      The workflows are parametrised; the environment itself and the one-line switch are
-      the owner steps in §1.
 - [ ] **The first Promotion expiry sweep will move every past-dated Promotion at once**
       (#900). `POST /promotion-lifecycle/run` is the third step of `billing-run.yml` and
       sets `lifecycle_status = 'expired'` on every `active` Promotion whose `ends_at` has
@@ -841,215 +1303,6 @@ hardening:
       the counter is plausible for the gym's history, and any Promotion a gym still wants
       is given a new End Date and set back to Active (the sweep expires it again
       otherwise). No new secret is owed — the step reuses `INTERNAL_JOBS_SECRET`.
-- [ ] **Bounded automatic retry, then pause** on a rejected recurring charge (#785). See
-      the `#640` follow-up item in §5.
-- [ ] **The runs go through the admin app now, so three things are owed on each
-      environment** (#1086). `.github/workflows/billing-run.yml` and
-      `recurring-booking-run.yml` call `$API_BASE_URL/<path>` unchanged; what moved is that
-      `API_BASE_URL` is the **admin app's relay prefix** —
-      `https://admin.vdicube.com/api/internal` on `dev`,
-      `https://admin.cordel.tech/api/internal` on `pro` — and the relay
-      (`apps/admin/src/app/api/internal/[...path]/route.ts`) forwards each POST to the API
-      at `CORDEL_FITNESS_API_URL`, handing back its status and body byte for byte. Both
-      GitHub variables were already set to those values on 2026-10-05, so **the scheduled
-      runs fail on both environments until the admin app carrying that route is deployed**.
-      1. Deploy the admin app, then dispatch `billing-run.yml` against `dev` and confirm
-         the counters come back as before, that a wrong `X-Internal-Secret` is still a
-         `401` (relayed, not invented) and that a path outside the allowlist — e.g.
-         `https://admin.vdicube.com/api/internal/gyms` — is a `404` from the relay.
-      2. **Set the GitHub variable `INTERNAL_RUN_RELAY_HOPS=1`** (then redeploy the API;
-         `deploy.yml` forwards it since #1177, and a value set by hand on the unit is wiped
-         by the next deploy) if a reverse proxy sits between the
-         admin container and the API (i.e. the admin app reaches it through Traefik rather
-         than at an internal address). The internal-run budget is keyed per client address
-         and only a failed secret spends it (#783), so keyed on the relay instead, ten wrong
-         guesses from anywhere answer the nightly run `429` for the rest of the window.
-         Check it by sending one wrong-secret POST through the relay and reading which
-         address the API's log attributes it to. Leave it unset where the relay talks to
-         the API directly — the default (0) is then already right.
-      3. Check Traefik's own idle/response timeout on the **admin** host against
-         `/recurring-bookings/run`'s 600 s budget. The relay itself waits 660 s
-         (`INTERNAL_RUN_RELAY_TIMEOUT_MS`), so `curl --max-time 600` is meant to be the
-         first to give up; a shorter timeout at the edge would report a run the API
-         completed as a failure, and #780's guard would then refuse the retry as
-         `already_completed_today`.
-      With this done the API no longer has to be reachable from GitHub's runners — the last
-      of the three inbound paths (#1083 Monei, #1085 Clerk, #1086 these runs). Whether it
-      is then actually closed is the open question in #1087.
-- [ ] **A new secret and a new schedule for the 2-hour training reminder** (#1113 §2).
-      `POST /booking-reminders/run` is fired by `.github/workflows/booking-reminder-run.yml`
-      every 15 minutes — the only scheduled run that is not nightly, because a reminder two
-      hours before a 07:00 class has to be raised at 05:00. Three owner steps, in this
-      order, and until the first one is done **no member is ever reminded** and nothing else
-      notices (the route answers `401`, the workflow goes red, and the alert is simply
-      absent from the Members App):
-      1. Make sure `INTERNAL_JOBS_SECRET` (`openssl rand -hex 32`) is set as a GitHub
-         **secret** in each environment and redeploy the API: `deploy.yml` forwards it into
-         the unit and refuses to deploy while it is empty. It is the same secret every other
-         internal job takes.
-      2. Nothing else to configure — the workflow reads the same `API_BASE_URL` variable the
-         other two do, and `/booking-reminders/run` is already on the relay's allowlist
-         (#1086). It follows that this run is red on both environments until the admin app
-         carrying that relay is deployed, exactly as the item above says.
-      3. Watch the first day. Expect most passes to answer `candidates=0` (most
-         quarter-hours have no class about to start) — that is the ordinary outcome, not a
-         failure. A `capped` warning means a pass hit `BOOKING_REMINDER_MAX_PER_RUN` (500)
-         and the next one will finish the backlog; it only needs attention if it recurs.
-      Note the cost: 96 scheduled runs a day on this repository's Actions minutes. The
-      cadence is one line in that workflow and nothing else depends on it, so it can be
-      relaxed (every 30 minutes still reminds every member, a little later) without touching
-      the API — the run asks for events starting *within* two hours precisely so that a
-      later pass sends the reminder closer to the class rather than dropping it.
-
-## 5. Payments (Monei / PCI)
-
-Settled in `docs/decisions.md` (§8 payment page / SAQ A, §15 the scheduler, §16 no member
-notification, §17 minor units) — listed here so they are not missed. The four PCI/Monei
-account items below have no ticket: they are account and attestation work, not code.
-
-**Before working through this section, read `docs/payments.md`** — it documents both
-processes end to end and carries the **manual test runbook** (§C) that exercises them
-against Monei test keys. Most items here are "confirm X against the live account", and the
-runbook is how.
-
-- [ ] Live `MONEI_API_KEY`, `MONEI_WEBHOOK_SECRET` and `MONEI_ACCOUNT_ID`; webhook endpoint
-      registered on the live Monei account, subscribed to **charge** events — and since
-      #1083 that endpoint is the **payment app's** relay, `https://pay.cordel.tech/webhooks/payment`,
-      not the API's own route. `PAYMENT_ENV`, `PAYMENT_PAGE_URL`, `PAYMENT_OK_URL`,
-      `PAYMENT_KO_URL` and `PAYMENT_NOTIFICATION_URL` set for the live hosts — see the env
-      table in `docs/payments.md` § Provider layer for the full list and what reads each.
-      The two return URLs carry **no locale** (#1081), as above.
-- [ ] **#1081 — confirm the localized payment return on a real deployment.** The redirect
-      itself is next-intl's and was exercised in isolation (cookie first, then
-      `Accept-Language`, then `en`, query string preserved); what needs a deployed
-      environment and a hosted-payment return is: (a) a real return from the payment page,
-      3DS included, so the `NEXT_LOCALE` cookie is confirmed to reach that cross-site
-      top-level navigation; (b) the `purpose=card_update` return still polling after the
-      redirect; (c) a signed-out return being sent to sign-in and brought back to the right
-      localized page. Both pages are deliberately not public — each polls an authenticated
-      route.
-- [ ] **#2087 — confirm the payment read-back against the live account.** With the live
-      key (and `MONEI_ACCOUNT_ID` for a Connect partner key), `GET /v1/payments/{id}` must
-      answer for a merchant payment, or every hosted-page confirmation answers `502` and
-      payments fall back to the webhook alone. Also confirm, on a 3DS payment, that the
-      redirect to `PAYMENT_OK_URL` carries the payment `id` in its query (the Members App's
-      return page confirms with it; with no `id` it only polls, as before). Runbook step 5b.
-- [ ] **corfront env from GitHub — the variables each corfront deploy now requires, per
-      environment.** `deploy-admin.yml` / `deploy-member.yml` need the variable
-      `CORDEL_FITNESS_API_URL` (the API's address as corfront reaches it) and the secret
-      `CLERK_SECRET_KEY`; optional variables `INTERNAL_RUN_RELAY_TIMEOUT_MS`, `TENANT`, `TZ`
-      (admin) and `MOBILE_APP_ASSOCIATIONS`, `TZ` (members). The first deploy prints the API
-      address the unit held, and stops, naming the keys, if the unit carries an `Environment=`
-      the workflow does not manage — add that key to GitHub and to the workflow, never back
-      to the unit. Tell Oscar the `Environment=` lines of `fitness-admin`, `fitness-members`
-      and `fitness-pay` are written by CI from now on.
-- [ ] **#1083 — the webhook relay's own two settings, on each environment.** Neither is a
-      repo change; both are wrong by default on pro.
-  - [ ] Set the GitHub **variable** `CORDEL_FITNESS_API_URL` (the one the admin and member
-        deploys read too) in each environment to the API's address as corfront
-        reaches it (**no trailing slash**), then run `deploy-payment.yml`: it writes it into
-        the `fitness-pay` unit and refuses to deploy while it is empty. Never edit the
-        unit by hand — the next deploy rewrites its `Environment=` lines. The deploy probes the
-        relay afterwards (the same `GET` Monei's dashboard preflights with), so a wrong address
-        fails it rather than losing confirmations quietly.
-  - [ ] Set the GitHub variable **`PAYMENT_WEBHOOK_RELAY_HOPS=1`** (then redeploy the API;
-        `deploy.yml` forwards it since #1177 — a value set by hand on the `fitness-api` unit
-        is wiped by the next deploy) once
-        `PAYMENT_NOTIFICATION_URL` points at the relay. It defaults to `0`, which keys the
-        webhook's 60/min budget on the relay instead of the paying member — every gym's
-        confirmations would then share one bucket. Do **not** raise `TRUST_PROXY_HOPS`
-        instead: that trusts one more caller-supplied `X-Forwarded-For` entry on every route
-        (`docs/payments.md` §A5, `decisions.md` #19).
-  - [ ] Deploy the payment app **before** the next API deploy of each environment:
-        `PAYMENT_NOTIFICATION_URL` already holds the pay-host URL in the GitHub `dev` and
-        `pro` environments, and it reaches the API on its next `deploy.yml` run — so an API
-        deployed ahead of the relay would hand Monei a URL that 404s.
-- [ ] **Monei AoC** (Attestation of Compliance) obtained — SAQ A eligibility is void
-      without it.
-- [ ] **PCI DSS v4.0 Req 6.4.3** — versioned `monei.js` URL + `sha384` SRI hash from Monei,
-      recorded in `apps/payment/SCRIPT-INVENTORY.md`; otherwise a page-integrity monitoring
-      service as the compensating control.
-- [ ] Dedicated VPS for `fitness-pay` — recommended, currently an accepted risk; required
-      before any formal QSA assessment.
-- [ ] **Retry Payment runs the provider charge inside the HTTP request** (#640): one click
-      fires up to two `executeRecurring` calls sequentially, so a slow or unreachable
-      provider holds the admin's request open for as long as both calls take. Acceptable
-      against Monei's test endpoint; before the first real gym, either bound it with a
-      provider-side timeout or move the retry onto the same background path as the nightly
-      run.
-- [ ] **Verify the nightly run's settled-charge path against the real provider** (#635
-      stage 3): until that ticket, `POST /billing/run` read `insertId` off `rows`, so
-      every charge the provider actually settled threw on the next INSERT, was caught as
-      a "provider error", rolled back, and left `next_billing_date` where it was — which
-      would have re-charged the same period the following night. No environment has a
-      configured provider yet, so the fix is covered only by a stubbed-provider test.
-      The same stub hid a second defect for as long: the run and the staff Retry passed
-      the euro amount (`29.99`) to `executeRecurring()` where the customer checkout passes
-      cents (`2999`), so a real renewal would have charged twenty-nine cents. Both MIT
-      callers now convert through `toMinorUnits()` (`payments/money.ts`), asserted by
-      stubbed-provider tests. Run one real charge end to end in staging and confirm the
-      **amount Monei settled**, the `billing_events` row, its `payment_requests` row and
-      the advanced `next_billing_date` before the first live gym.
-- [ ] **Confirm zero-amount card verification against the live Monei account** (#788):
-      replacing a stored card sends `amount: 0` + `transactionType: 'VERIF'` +
-      `generatePaymentToken: true`, which is MONEI's documented tokenisation — but some
-      acquirers answer a zero-amount verification with a small authorisation they then
-      void, and no environment has a configured provider yet, so the flow is covered only
-      by a stubbed-provider test. Run one replacement end to end in staging and confirm:
-      the member is **not** charged (or is charged a voided authorisation that clears), the
-      `completed` webhook carries `paymentToken`/`sequenceId`, `payment_methods` holds the
-      new pair, and no `billing_events` row was written. If the acquirer requires a real
-      authorisation, decide then whether the flow voids it (a new provider method) or the
-      amount becomes configuration — it is deliberately neither today.
-- [x] **The nightly billing run auto-retries once, then pauses** (#640 → #785): the
-      retry-once-then-pause rule from #640 Q3 now applies to the unattended run too.
-      A first rejection bumps `user_memberships.failed_attempts` and is retried on the
-      **next run day** (`next_billing_date` does not move); the second consecutive
-      rejection of the same cycle pauses the assignment through `recordStatusChange`
-      (`active → paused`, `source = 'system'`), which drops it out of the run's
-      `WHERE status = 'active'`. A provider exception and a missing stored card do not
-      count (`domain/billingDunning.ts`). **Still open before production:** the member
-      is *not* notified (#785 was decided as an internal process — the staff see it via
-      the paused status and #779), and reactivation is explicit, so someone has to work
-      the paused list. Confirm both are acceptable operationally, and watch the first
-      month's `paused` counter in the Billing Run workflow log for a rule that pauses
-      more members than expected.
-- [ ] **Confirm the receipt numbering the nightly run now allocates** (#787). The run
-      issues a *factura simplificada* number for every charge it settles, so from the
-      first live night the gym's `receipt_sequences` advances unattended rather than only
-      when a staff member clicks. Before the first real gym: agree with the gym that
-      every recurring charge should carry a numbered receipt (it is a fiscal document
-      series, and a number allocated is a number that must stay accounted for), and
-      confirm the gym's fiscal identity fields (`legal_name`, `cif`, `fiscal_address`,
-      `fiscal_phone`) and its system tax rate are set — the PDF falls back to a 21% IVA
-      rate when no `is_system` `tax_rates` row exists. Note the allocation runs *after*
-      the charge transaction commits and its failure is logged and swallowed, so a gym
-      whose receipts stop appearing is a log to read (`billing/run: receipt number
-      allocation failed`), not a red run; the on-demand `POST /payments/:id/receipt`
-      issues anything the run missed.
-- [ ] **Set `PAYMENT_REQUEST_ABANDONED_HOURS` against Monei's real retry schedule** (#789).
-      `POST /billing/cleanup` no longer expires a payment request whose checkout page was
-      opened until this window has passed (default 24 h, measured from the token's own
-      ten-minute TTL); only a request that was *never* opened still expires with its token.
-      The window exists because a terminal webhook can arrive long after the member left the
-      Card Input — Monei retries after a transient 5xx on our side — and a row expired in
-      the meantime used to be skipped as already-processed, losing a payment that had been
-      made. No environment has a configured provider yet, so the default was chosen as a
-      generous guess and not measured: before the first live gym, confirm how long Monei
-      keeps retrying a `charge.succeeded` and how long its own hosted payment stays
-      resolvable, and set the window past both. Erring long costs only a `pending` row
-      lingering on the Payments screens; erring short loses money silently. The webhook
-      accepting a `completed` payload on an already-`expired` row is the backstop for
-      whatever the schedule turns out to be — verify it stays that and not the normal path,
-      by watching for `Payment webhook: completing a request cleanup had already expired` in
-      the first month's logs.
-- [ ] **A gym's Payment Provider is metadata, not yet the adapter selector** (#636):
-      `gyms.payment_provider_id` is mandatory and administered from Cordel → Payment
-      Providers, but `getPaymentProvider()` still resolves the adapter (and its
-      credentials) from `PAYMENT_PROVIDER` / `MONEI_*`. With `monei` the only adapter
-      implemented the two can't disagree; before a second one ships, point the charge
-      path at the gym's `provider_key` and decide where that provider's credentials
-      come from (per-gym env vars, or a secret store — never MySQL, per CLAUDE.md).
 - [ ] **Time migration 175's backfill** (#636): it sets `gyms.payment_provider_id` for
       every existing gym and then runs `ALTER TABLE gyms MODIFY COLUMN … NOT NULL`
       (an ALGORITHM=COPY rebuild). Cheap on a handful of gyms, but it is the busiest
@@ -1250,16 +1503,6 @@ runbook is how.
       deploy output) rather than deleting rows to make the narrow one fit. Roll the API
       back first if the constraint has to narrow; the rows themselves are history and
       should stay.
-- [x] **Review the Membership Fee drift report, then switch
-      `billing.date_aware_membership_fee` on** (#635 stage 12) — **superseded by stage 15.**
-      The review happened on the #635 thread and its answer was to stop switching it:
-      *"remove the billing.date_aware_membership_fee feature flag entirely, as well as the
-      stored final_price approach."* Migration 191 deletes both flag rows and the
-      `user_memberships.final_price` column, and **Payments → Membership Fee Drift** is
-      gone with them. There is no flag left to flip.
-- [x] **Migration 186's `down()` deliberately keeps its row** (#635 stage 12) — also
-      superseded: migration 191 removes the row together with the code that read it,
-      which is exactly the condition 186's comment named.
 - [ ] **Announce that a lapsed Promotion stops discounting** (#635 stage 15): migration
       191 makes date-aware Membership Fee pricing unconditional, so on the first run after
       the deploy a member whose promotional Free/Paid/Bonus months have already elapsed
@@ -1311,18 +1554,6 @@ runbook is how.
       (the default), then with `--execute`. It overwrites each master and thumbnail under the
       same key and writes no row, so a browser may show a cached copy until it refreshes; a
       second run finds nothing.
-- [ ] **An exercise video upload is buffered in the API process** (#719 part 2):
-      `EXERCISE_VIDEO_MAX_MB` (default 50, clamped at 200) is what bounds that memory,
-      and the request body is base64, so peak usage is roughly 1.4× the cap per
-      concurrent upload. Size the API container for the value you set, or lower it.
-      A presigned PUT straight to R2 is the change that removes this ceiling; it needs
-      `@aws-sdk/s3-request-presigner` and CORS on the bucket, and is not in this part.
-- [ ] **No sweep exists for orphaned exercise media objects** (#719 parts 1–2): the
-      media routes delete the objects they replace, but `PUT /exercises/:id` clears a
-      thumbnail/poster reference (when the master or video URL is repointed) without
-      deleting the object, and a hard-deleted gym leaves its whole folder behind. Write
-      a sweep, or accept the orphans and budget the storage.
-- [x] **`POST /storage/uploads/exercise-image` retired** (#1714 stage 2): removed with its router; nothing to do at deploy time.
 - [ ] **Migration 201 must run *before* the API build that reads `*_periods`** (#892):
       the rename of `free_months` / `paid_months` / `pay_beforehand_months` /
       `bonus_months` to `*_periods` on `membership_plans` and `user_memberships` is a
@@ -1352,193 +1583,6 @@ runbook is how.
       `SELECT um.gym_id, COUNT(*) FROM user_memberships um LEFT JOIN billing_policies bp ON bp.membership_plan_id = um.membership_plan_id AND bp.gym_id = um.gym_id WHERE um.status = 'active' AND COALESCE(um.recurring_billing_unit, bp.recurring_billing_unit) <> 'month' AND (um.free_periods > 0 OR um.bonus_periods > 0 OR um.pay_beforehand_periods > 0) GROUP BY um.gym_id`
       — tell those gyms before the deploy. Nothing is back-dated and no adjustment is
       written: the run prices each cycle as it comes.
-
-## 6. Mobile app (iOS / Android)
-
-WP1 (push API), WP2 (the Members App's native half), WP3 (the shell, `apps/mobile`) and WP4
-(universal links / App Links) are done; nothing has been built on a device or published. Plan and spike findings in `docs/mobile-app.md`,
-the manual checks in `docs/mobile-runbook.md`, decision in `docs/decisions.md` #18. Stage 1 is
-**one generic app** ("Cordel Fitness", `com.cordel.fitness`); items marked *(stage 2)* only matter
-when a gym asks for its own app. Tick items off in the PR that completes them.
-
-### The shell's own configuration (#1074 — each of these is a file or a value, not code)
-
-- [x] **Icon and splash artwork.** Done (#1077): the Cordel logo (orange `#F84D02` tile, white
-      glyph) is in both native projects — Android legacy, round and adaptive launcher icons (adaptive
-      background `#F84D02`), the Android splash drawables, the iOS 1024 App Icon and the iOS splash
-      set — with the sources in `apps/mobile/profiles/cordel-fitness/` (`icon.png` 1024×1024,
-      `splash.png` 2732×2732). The dev and pro apps share it. To change it, replace the two sources
-      and run `npx @capacitor/assets generate --assetPath profiles/cordel-fitness`, then check the
-      adaptive icon keeps the glyph inside Android's 66dp safe zone.
-- [ ] **The Firebase iOS SDK**, added in Xcode (*Add Package Dependencies…* →
-      `firebase-ios-sdk`, product **FirebaseMessaging**, on the `App` target). The Swift that uses
-      it is already in `AppDelegate.swift` behind `#if canImport(FirebaseMessaging)`, so the
-      project compiles without it — but until it is added iOS registers its **APNs** token and
-      the API's FCM delivery can never reach that device. Android needs no counterpart.
-- [ ] **`GoogleService-Info.plist` and `google-services.json`** in
-      `apps/mobile/profiles/cordel-fitness/` (both gitignored); `npm run profile:apply` copies
-      them into the two projects.
-- [ ] **`GOOGLE_SERVICES_JSON_B64`** in the `pro` GitHub environment (the pro Firebase
-      project's `google-services.json`, base64) so CI's Android builds carry push; dev has its own.
-- [ ] **`aps-environment`** is `development` in `ios/App/App/App.entitlements`; confirm a
-      distribution export carries `production`.
-- [ ] Run `npm run profile:apply` before any release build, and check
-      `git diff apps/mobile/ios apps/mobile/android` names only the identity values.
-
-### Accounts (start early — verification takes days or weeks)
-
-- [ ] **D-U-N-S number** for the company (free; the slowest step). Only Apple needs it now, for
-      the organization account below; Google Play does not (see the decision below).
-- [ ] **Apple Developer Program**, organization account (99 USD/year). Needed for Sign in with
-      Apple, associated domains (universal links), TestFlight and the App Store.
-- [x] **Google Play Console**: Xavier's personal (individual) developer account, created in 2014,
-      25 USD already paid, identity re-verified on 2026-11-24. **Decision (2026-12-02): it publishes
-      both Android apps**, the development one and the production one. There is no organization
-      Play account in the plan. The account predates November 2023, so Google's rule that a new
-      personal account must run a closed test (12 testers, 14 days) before its first production
-      release does not apply; check the current text anyway before the first production upload.
-- [ ] **Google Play trader status** (EU Digital Services Act): the account is declared
-      *non-trader*. Before the production app is public, decide whether it has to be declared a
-      trader (an app through which a business sells its services usually is); a trader's name,
-      address, phone and email are shown on the store listing.
-- [ ] **Decide which account publishes what, before the first store upload.**
-      - **Google Play: decided, the personal account above publishes both apps.**
-        `cordel-fitness-dev` (`com.cordel.fitness.dev`) is already on its internal track, and
-        `cordel-fitness` (`com.cordel.fitness`) is created there too, with the production profile,
-        its own Firebase app and Google OAuth clients. The listing shows the account holder's
-        developer name, not the company's. A Google Play package name stays with the first account
-        that uses it for ever, so if production must move to an organization account later the
-        way is Google Play's **app transfer**, which keeps the package name, the users and the
-        reviews; on Android a transfer changes no configuration this repository reads (the Play
-        app signing key moves with the app, so `MOBILE_APP_ASSOCIATIONS` and the OAuth clients'
-        SHA-1 stay valid; confirm in the transfer's own documentation at the time).
-      - **Apple: production lives in the organization account.** A personal account may hold only
-        the development app (`com.cordel.fitness.dev`), to verify Sign in with Apple, Associated
-        Domains and TestFlight before the organization account exists; its listing shows the
-        holder's own name, so it is never the production listing.
-      - **Never register `com.cordel.fitness` on a personal Apple account.** An Apple Bundle ID
-        belongs to one Team and can only move by deleting the App ID, which is normally not
-        possible once the app has been published. Check the portal's current rules before
-        relying on this.
-      - If the iOS production id ever *is* published from a personal Apple account, the options
-        are an App Store app transfer or a new id. A transfer changes the Apple **Team ID** (so
-        `MOBILE_APP_ASSOCIATIONS`, Clerk's Apple connection with its Team ID/Key ID/private key,
-        the APNs key and the Associated Domains capability are all redone, and Sign in with Apple
-        users need Apple's transfer-identifier process or they lose their link). A new id means a
-        new `appId` in the profile, `MOBILE_APP_SCHEME`, `MOBILE_DEFAULT_APP_ID`, a new key in
-        `FCM_SERVICE_ACCOUNTS` and `MOBILE_APP_ASSOCIATIONS`, new Google OAuth clients and new
-        Firebase apps. Nothing in the repository names a Team ID, fingerprint or account: all of
-        it is configuration.
-- [ ] **Firebase project** for push (FCM delivers to iOS through APNs): upload the APNs key,
-      create the Android app, and set the FCM credentials as API environment variables.
-- [ ] *(stage 2)* Read the **current text of App Store guideline 4.2.6** (template apps) before
-      promising a gym its own app: it may require each gym's app to be submitted from the gym's
-      own Apple Developer account (own D-U-N-S and 99 USD/year per gym).
-
-### Sign-in
-
-- [ ] Clerk Production exists (§2) and the Members App is built with its `pk_live_…` key.
-- [ ] **Put the Production Clerk Frontend API host in the shell's `allowNavigation`**
-      (`apps/mobile/profiles/cordel-fitness.json` or `MOBILE_ALLOW_NAVIGATION`). Anything not on
-      that list opens in Safari, so a missing host sends the sign-in out of the app. Seen on the
-      development instance (`<instance>.clerk.accounts.dev`, simulator run 2026-10-08); confirm
-      which host production uses and test a fresh install.
-- [ ] Set `NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID` and `NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID` as GitHub
-      secrets (#1073 — they are build args of `apps/member/Dockerfile`, baked into the bundle, so
-      a change needs a rebuild). Until both are set the native Google button is not rendered at
-      all and the app signs in with email and password; neither value is a secret, but both have
-      to be the **production** project's.
-- [ ] Google Cloud project `cordel-fitness-pro`: create the **iOS** OAuth client (Bundle ID
-      `com.cordel.fitness`) and the **Android** client (package name + SHA-1 of the debug key
-      *and* of the Google Play signing key). The existing web client *Clerk sign-in* stays the
-      one Clerk holds: the token's `aud` must be that **web** client. Client IDs are not secrets;
-      the web client's secret is only ever pasted into Clerk by a person.
-      *(Development: the iOS client `…ddue41qcinsvg7n3cbdk17rvblpjucuq` exists.)*
-- [ ] **Sign in with Apple** (App Store guideline 4.8, equivalent privacy-preserving option
-      next to Google): Apple connection in Clerk with Services ID, Team ID, Key ID and private key;
-      *Sign in with Apple* capability on the app. Needs its own spike first
-      (`docs/mobile-app.md` WP3b). The button and entitlement are built behind flags (#1075):
-      set GitHub variable `APPLE_SIGN_IN=true` for the Members App build and
-      `MOBILE_APPLE_SIGN_IN=true` for the shell, then `profile:apply`; confirm
-      `lib/nativeSignIn.ts`'s Clerk exchange on a device and record the result.
-- [x] Decide how a member who hides their email on Apple (private relay address) is linked:
-      by the invitation's member id (`POST /me/link`, #1075 stage 1); email is the fallback.
-- [ ] Verify a **first-time** Google sign-in by an *invited* member under Clerk's restricted
-      mode (the spike only used a user that already existed).
-- [ ] Note for testing: Clerk's *Block email subaddresses* is on for Google, so `name+tag@…`
-      aliases cannot sign in with Google (they work with email + password).
-
-### Links and push
-
-- [x] `apple-app-site-association` and `assetlinks.json` **served** from the Members App
-      (#1076 — two route handlers in `apps/member`, reached by a `next.config.js` rewrite so the
-      `200` stays on the canonical path; `application/json`, no redirect; the middleware never
-      sees either path). They answer `404` until the variable below is set, which is a domain
-      that associates no app.
-- [ ] **Set `MOBILE_APP_ASSOCIATIONS`** in the production Members App environment (#1076 — a JSON
-      object keyed by app id, `{"com.cordel.fitness":{"apple_team_id":"…","android_sha256_cert_fingerprints":["…"]}}`,
-      or that JSON base64-encoded for the quadlet `Environment=` lines). The Android value must
-      include **Play App Signing's** fingerprint, not only the upload key's: Play re-signs the
-      app, and an installed release verifies against the key it was signed with. Until it is set a
-      tapped invitation opens in the browser and completes there — nothing fails.
-- [ ] **Enable *Associated Domains*** on the App ID in the Apple Developer portal. The
-      entitlement is already committed (`applinks:` the app profile's own `serverUrl` host,
-      written by `npm run profile:apply`), but the capability on the App ID is what makes a
-      provisioning profile carry it.
-- [ ] Check an invitation link opens the app from **Notes** and from **Mail**, on iOS and
-      Android, and that the same link still works in a browser with the app not installed. Known
-      caveat, not a defect: some in-app browsers (a mail client's own WebView, Gmail on Android)
-      do not trigger a universal link at all. A Clerk invitation email always links to Clerk's own
-      domain, so its tap opens the browser; `/link` then offers *Open in the app* (set GitHub variable
-      `MOBILE_APP_SCHEME` to the profile's custom URL scheme, `com.cordel.fitness`).
-- [ ] Push: set `FCM_SERVICE_ACCOUNTS` in the production API environment (#1072 — a JSON object
-      keyed by app id; set it **base64-encoded** in GitHub, since `deploy.yml` writes the API's
-      environment as one `KEY=value` line each into an env file, #1192) and `MOBILE_DEFAULT_APP_ID` if the
-      generic app's id is not `com.cordel.fitness`; run migration 221; verify a notification
-      reaches a physical iPhone and a physical Android phone. Until the variable is set the API
-      sends no push at all and every alert still reaches the Members App — nothing fails.
-- [ ] *(stage 2)* Association files list every app, and push credentials are resolved per
-      `app_id`, from one variable each (`MOBILE_APP_ASSOCIATIONS`, `FCM_SERVICE_ACCOUNTS`) keyed
-      by app id — a second app is a new key in both. The app itself is already a second `apps/mobile/profiles/<id>.json` plus its own
-      store plumbing and no code change — rehearse it with `docs/mobile-runbook.md` §6.
-
-### Store submission
-
-- [ ] *(after the Apple account exists)* **TestFlight link on the Mobile builds page.** For an iOS
-      build the page should offer *Open in TestFlight* instead of a download (a signed app cannot
-      be installed from a downloaded file). Needs the app in App Store Connect and its public
-      link; keep it as a per-environment GitHub variable written by CI into the build's sidecar
-      as an optional field, and have the page show the button when it is present. The simulator
-      builds can stop being published to the page then (they cannot be installed on a phone).
-- [ ] *(when a gym asks for betas)* Decide how a gym gets its beta: the store testing channels in
-      its own developer account (TestFlight, Play internal/closed testing), or a gym-scoped page
-      in the Admin app. See `docs/mobile-app.md`, "What a gym that wants its own app needs to
-      know".
-
-- [ ] Privacy policy URL, store listing text, screenshots, age rating, data-safety / privacy
-      nutrition labels.
-- [ ] A **demo account** for App Review (sign-in is by invitation, so a reviewer cannot
-      register): a member of a demo gym with its credentials in the review notes.
-- [ ] Justify *minimum functionality* (guideline 4.2) in the review notes: native push, native
-      sign-in, links that open the app.
-- [ ] TestFlight and Google Play internal testing track, then a physical-device pass on each
-      platform (the simulator is not enough for push or for Sign in with Apple).
-- [ ] CI that builds the iOS app on a macOS runner (the build needs the current Xcode, which may
-      require a newer macOS than a developer's Mac). *Partly done (#1077):* `mobile-build.yml`
-      builds an **ad-hoc signed simulator** app and an Android debug APK; the **signed** iOS build and
-      TestFlight upload still need the Apple Developer account. The signed Android **release**
-      job exists (`android-release`, #1077, `docs/mobile-runbook.md` §5c); it still needs the
-      upload key and its secrets per environment.
-- [ ] **Android upload key** generated and kept in the password manager, its five
-      `ANDROID_UPLOAD_*` secrets set in the `pro` environment (and `dev` to rehearse), and
-      **Play App Signing** enabled on the first, manual upload in the Play Console (§5c).
-- [ ] **`GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`** (a service account with release rights in the Play
-      Console) so `android-release` uploads to the internal track; switch
-      `GOOGLE_PLAY_RELEASE_STATUS` to `completed` once the app has been published once.
-- [ ] Register **Play App Signing's** SHA-1 in the Android OAuth client and its SHA-256 in
-      `MOBILE_APP_ASSOCIATIONS` — not the upload key's.
-- [ ] Web releases reach the app without a store review, native changes do not: agree who
-      releases what, and keep an error screen with retry for when the web is down.
 - [ ] **Migration 258 (#1325 PR 3e-3) is one-way for two kinds of row.** Before running it against an environment with data, check what has no ProductSet version: `SELECT um.status, COUNT(*) FROM user_memberships um WHERE NOT EXISTS (SELECT 1 FROM product_sets ps WHERE ps.user_membership_id = um.id) GROUP BY um.status;`. A `draft` row with none is deleted (with its child rows), a `pending_payment` row with none is closed and its pending payment requests expired, and an `active`/`paused` one is given a superseded version and is not editable until it is re-committed. `down()` restores the columns from each assignment's latest version but not the deleted Drafts.
 - [ ] **Migration 261 (#1325 PR 3e-4a) is one-way.** It deletes the assignment-keyed copies of benefit, Promotion and service rows once the assignment's latest version holds the same row, and re-points the rest to that version; `down()` is a no-op. Before running it, `SELECT COUNT(*) FROM user_membership_promotions WHERE product_set_id IS NULL AND user_membership_id IS NOT NULL;` (and the same for the other four tables) tells how many rows are in play; afterwards the count is 0 for every assignment that has a version (migration 258 guarantees one).
 - [ ] **Migration 262 (#1325 PR 3e-4b) is one-way.** It drops `user_membership_members` (after copying it into the chain's `product_set_members`, which is what the same-named view now reads) and `user_membership_id` from five child tables, deleting any child row with no version. Before running it, `SELECT COUNT(*) FROM user_membership_session WHERE product_set_id IS NULL;` (and the other four tables) should be 0, and `SELECT COUNT(*) FROM user_membership_members umm WHERE NOT EXISTS (SELECT 1 FROM product_sets ps WHERE ps.user_membership_id = umm.user_membership_id);` counts the coverage rows that would be lost with the table. MySQL DDL is not transactional: a failed run is re-run, every step is guarded.
@@ -1554,6 +1598,4 @@ when a gym asks for its own app. Tick items off in the PR that completes them.
 - [ ] **#2125 M6b-8 makes the Financials dashboard's assigned-plan count, Home's plan names and the card-removal check read `plan_snapshots`.** They ask only for running and paused plans, so the settle of M6b-3 is enough (`npm run plan-assignments:settle`, then `npm run plan-assignments:validate` clean on `status`, `member_id`, `starts_at` and `ends_at`) before that image serves traffic. No migration in this stage.
 - [ ] **#2125 M6b-9 makes the One per Member plan check and the Members App's plan-choice check read `plan_snapshots`.** They ask only for running, paused and awaiting-payment plans, so the settle of M6b-3 is enough (`npm run plan-assignments:settle`, then `npm run plan-assignments:validate` clean on `status`, `member_id`, `starts_at` and `ends_at`) before that image serves traffic. No migration in this stage.
 - [ ] **#2125 M6b-10 makes five readers resolve an assignment id through `plan_snapshots`** (the manual Billing Event append, the payment page's billing interval, the plan name beside a Billing Event's transactions, the Audit Log's Membership name). They read only the owner and the Membership Plan, so the condition is that every `user_memberships` row has a plan snapshot naming it that a Product Set links: `npm run plan-assignments:validate` reports no `assignment_without_snapshot` and is clean on `member_id` and `membership_plan_id` before that image serves traffic. An assignment with no such snapshot answers `404 Membership not found` on the manual append and shows no plan name or billing interval. No migration in this stage.
-- [ ] **Self-hosted deploy runners for PRO (#2046 follow-up).** DEV deploys from runners on the VPSs (decision #22). For PRO: separate runners on the PRO hosts labelled `pro`, a `pro` GitHub environment with required approvers and deployments limited to `main`, and `infra/runner/install-runner.sh` run through a non-SSH path (cloud console / instance setup). Then close port 22 to the owner's IP, as on DEV, and confirm `deploy*.yml` dispatched with `environment: pro` get picked up.
-- [ ] **Monei refunds (#2480).** Confirm `POST /v1/payments/{id}/refund` against the live account (full and partial, the `refundReason` value, whether a refund webhook arrives), and decide how a refund left `pending` by an unreachable provider is reconciled (today it stays pending and keeps its amount reserved until handled by hand).
 - [ ] **#3865 moves the 24-hour checkout expiry onto `billing_events.expires_at` (migration 533).** The backfill gives every open checkout a deadline no earlier than the old Product Set clock, so the first cleanup pass after the deploy may expire a batch of already-overdue checkouts at once. Expected; check the `pending_payments_expired` count of that run. A standalone purchase checkout now waits its 24 hours instead of being cancelled when its link lapses.

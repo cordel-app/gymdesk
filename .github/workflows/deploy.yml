@@ -19,6 +19,11 @@ on:
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository_owner }}/fitness-api
+  # One tag per environment: `dev` keeps `:latest`, `pro` builds and pulls `:pro`.
+  # The admin and members images carry build-time values of their environment
+  # (the Clerk publishable key, the browser title), so the two environments
+  # must never share a tag. The unit's `Image=` on each host names its own tag.
+  IMAGE_TAG: ${{ (inputs.environment || 'dev') == 'pro' && 'pro' || 'latest' }}
 
 jobs:
   build:
@@ -69,7 +74,7 @@ jobs:
           file: api/Dockerfile
           push: true
           platforms: linux/arm64
-          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}
           no-cache: true
 
   # The deploy runs on the self-hosted runner on corback (outbound-only agent;
@@ -174,7 +179,7 @@ jobs:
 
             echo "$GHCR_PAT" | podman login ghcr.io -u "$GHCR_USER" --password-stdin
 
-            # Each deploy pulls a new :latest and the previous image loses its
+            # Each deploy pulls a new image under the same tag and the previous image loses its
             # tag; those dangling images filled the disk and deploys stopped at
             # the check below. Prune only dangling images: a tagged image another
             # app's deploy (admin/member/payment, same host) just pulled is safe.
@@ -187,7 +192,16 @@ jobs:
               exit 1
             fi
 
-            podman pull ghcr.io/${{ env.IMAGE_NAME }}:latest
+            podman pull ghcr.io/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}
+
+            # The unit must run the tag this job just pulled. On `dev` the tag is
+            # `:latest`, which is also what an `Image=` with no tag means, so only a
+            # non-default tag is checked: a `pro` unit still naming `:latest` would
+            # restart on the dev build. Checked before the migrations run.
+            if [ "${{ env.IMAGE_TAG }}" != "latest" ] && ! grep -q "^Image=.*:${{ env.IMAGE_TAG }}$" "$HOME/.config/containers/systemd/fitness-api.container"; then
+              echo "ERROR: fitness-api.container does not run ghcr.io/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}; set its Image= line to that tag. Nothing was changed."
+              exit 1
+            fi
 
             # Run DB migrations from the VPS (HeatWave is VCN-private; the CI
             # runner cannot reach it). Uses the DDL-privileged deploy user; the
@@ -203,7 +217,7 @@ jobs:
             podman run --rm \
               -e CORDEL_FITNESS_DB_HOST -e CORDEL_FITNESS_DB_NAME \
               -e CORDEL_FITNESS_DB_DEPLOY_USER -e CORDEL_FITNESS_DB_DEPLOY_PASSWORD \
-              ghcr.io/${{ env.IMAGE_NAME }}:latest \
+              ghcr.io/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }} \
               npx knex migrate:latest --knexfile knexfile.cjs
 
             # --- Runtime env: sync from GitHub (source of truth) ---------------
@@ -215,7 +229,7 @@ jobs:
                      CORDEL_FITNESS_ADMIN_URL CORDEL_FITNESS_MEMBERS_URL \
                      MONEI_API_KEY MONEI_WEBHOOK_SECRET MONEI_ACCOUNT_ID \
                      INTERNAL_JOBS_SECRET; do
-              if [ -z "${!v:-}" ]; then echo "ERROR: $v is empty in GitHub env 'dev'"; exit 1; fi
+              if [ -z "${!v:-}" ]; then echo "ERROR: $v is empty in GitHub env '${{ inputs.environment || 'dev' }}'"; exit 1; fi
             done
 
             # Each variable is one `Environment=KEY=value` line in the unit, one

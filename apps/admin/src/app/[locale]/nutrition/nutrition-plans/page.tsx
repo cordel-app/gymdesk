@@ -20,6 +20,7 @@ import { ContextMenu } from '@/components/ContextMenu';
 import { btnStyle, cardSurfaceStyle, readOnlyStyle } from '@/components/ui';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import { StatusFilter } from '@/components/StatusFilter';
+import { ACTIVE_DRAFT_STATUS_FILTER } from '@/lib/assignedStatusFilter';
 import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, type ListGridColumn,
   listCellClasses, listScrollerClass,
@@ -143,7 +144,8 @@ export default function NutritionPlansPage() {
   const [memberIdScope, setMemberIdScope] = useState(searchParams.get('member_id') ?? '');
   const [memberInput, setMemberInput] = useState('');
   const [memberQuery, setMemberQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
+  // #3868: Active + Draft is the default, shown as the control's selected value.
+  const [statusFilter, setStatusFilter] = useState(ACTIVE_DRAFT_STATUS_FILTER);
   // #3697: the clicked header's column, sorted by the API (newest first by default).
   const [sort, setSort] = useState<ListSort<AssignedNutritionPlanSortKey>>(DEFAULT_ASSIGNED_NUTRITION_PLAN_SORT);
   const toggleSort = (key: AssignedNutritionPlanSortKey) => setSort((current) => nextSort(current, key));
@@ -425,7 +427,7 @@ export default function NutritionPlansPage() {
             id="np-filter-status"
             value={statusFilter}
             onChange={setStatusFilter}
-            options={FILTER_STATUSES.map((st) => ({ value: st, label: t(`status.${st}`) }))}
+            options={[{ value: ACTIVE_DRAFT_STATUS_FILTER, label: t('status.active_draft') }, ...FILTER_STATUSES.map((st) => ({ value: st, label: t(`status.${st}`) }))]}
             allLabel={t('status.all')}
             style={filterControlStyle}
           />

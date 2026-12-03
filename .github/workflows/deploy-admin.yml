@@ -19,6 +19,11 @@ on:
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository_owner }}/fitness-admin
+  # One tag per environment: `dev` keeps `:latest`, `pro` builds and pulls `:pro`.
+  # The admin and members images carry build-time values of their environment
+  # (the Clerk publishable key, the browser title), so the two environments
+  # must never share a tag. The unit's `Image=` on each host names its own tag.
+  IMAGE_TAG: ${{ (inputs.environment || 'dev') == 'pro' && 'pro' || 'latest' }}
 
 jobs:
   build:
@@ -49,7 +54,7 @@ jobs:
           file: apps/admin/Dockerfile
           push: true
           platforms: linux/arm64
-          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}
           no-cache: true
           # #1114 — NEXT_PUBLIC_APP_ENV_LABEL / NEXT_PUBLIC_APP_BRAND_NAME are the
           # browser title's environment label and brand. GitHub *variables* rather
@@ -86,7 +91,7 @@ jobs:
 
             echo "$GHCR_PAT" | podman login ghcr.io -u "$GHCR_USER" --password-stdin
 
-            # Each deploy pulls a new :latest and the previous image loses its
+            # Each deploy pulls a new image under the same tag and the previous image loses its
             # tag; those dangling images fill the disk and stop deploys at the
             # check below (#1850 follow-up: corfront hit 780 MB free). Prune only
             # dangling images: a tagged image, or one a running container uses,
@@ -100,7 +105,7 @@ jobs:
               exit 1
             fi
 
-            podman pull ghcr.io/${{ env.IMAGE_NAME }}:latest
+            podman pull ghcr.io/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}
 
             # --- Runtime env: sync from GitHub (source of truth) ---------------
             # Like deploy.yml (#1177): this job is the only writer of the unit's
@@ -112,6 +117,14 @@ jobs:
             if [ ! -f "$UNIT" ]; then echo "ERROR: quadlet $UNIT not found"; exit 1; fi
             if ! grep -q '^\[Container\]$' "$UNIT"; then
               echo "ERROR: [Container] section not found in $UNIT"; exit 1
+            fi
+            # The unit must run the tag this job just pulled. On `dev` the tag is
+            # `:latest`, which is also what an `Image=` with no tag means, so only a
+            # non-default tag is checked: a `pro` unit still naming `:latest` would
+            # restart on the dev build.
+            if [ "${{ env.IMAGE_TAG }}" != "latest" ] && ! grep -q "^Image=.*:${{ env.IMAGE_TAG }}$" "$UNIT"; then
+              echo "ERROR: $UNIT does not run ghcr.io/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}; set its Image= line to that tag. Nothing was changed."
+              exit 1
             fi
             # The API address the unit carries now, printed so a change is visible in
             # the run log. Addresses only; a secret's value is never printed.
@@ -168,11 +181,11 @@ jobs:
               journalctl --user -xeu fitness-admin.service --no-pager -n 60 || true
               podman ps -a --filter name=fitness-admin || true
               echo "--- image inspection ---"
-              podman image inspect ghcr.io/${{ env.IMAGE_NAME }}:latest --format '{{.Architecture}} / {{.Os}} / cmd={{.Config.Cmd}} / entrypoint={{.Config.Entrypoint}}' || true
+              podman image inspect ghcr.io/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }} --format '{{.Architecture}} / {{.Os}} / cmd={{.Config.Cmd}} / entrypoint={{.Config.Entrypoint}}' || true
               echo "--- direct run: node --version ---"
-              podman run --rm --entrypoint /bin/sh ghcr.io/${{ env.IMAGE_NAME }}:latest -c 'node --version && ls -la /app/apps/admin/server.js 2>&1' 2>&1 || echo "(entrypoint probe failed)"
+              podman run --rm --entrypoint /bin/sh ghcr.io/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }} -c 'node --version && ls -la /app/apps/admin/server.js 2>&1' 2>&1 || echo "(entrypoint probe failed)"
               echo "--- direct run: actual CMD to stderr (no port, will fail on bind if reached) ---"
-              timeout 5 podman run --rm ghcr.io/${{ env.IMAGE_NAME }}:latest 2>&1 | head -20 || true
+              timeout 5 podman run --rm ghcr.io/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }} 2>&1 | head -20 || true
               exit 1
             fi
 

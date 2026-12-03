@@ -22,7 +22,7 @@ Short record of the settled choices that are not obvious from the code. Don't re
 
 ## 21. The GitHub Actions nightly runs are relayed by the admin app, behind an explicit path allowlist (#1086, 2026-10-06)
 
-**Decision**: `.github/workflows/billing-run.yml` and `recurring-booking-run.yml` call the **admin app** — `https://admin.vdicube.com/api/internal/<path>` on dev, `https://admin.cordel.tech/api/internal/<path>` on pro — and that app relays each POST to the API's own route at `CORDEL_FITNESS_API_URL`. The relay is a Next route handler (`apps/admin/src/app/api/internal/[...path]/route.ts`) over a pure decision module (`apps/admin/src/lib/internalRunRelay.ts`) and a transport module (`lib/internalRunUpstream.ts`). `API_BASE_URL` keeps its name and holds the admin origin **plus the prefix**, so the workflows' own `$API_BASE_URL/billing/run` is unchanged.
+**Decision**: `.github/workflows/billing-run.yml` and `recurring-booking-run.yml` call the **admin app** — `https://admin.vdicube.com/api/internal/<path>` on dev, `https://fitness.cordel.tech/api/internal/<path>` on pro — and that app relays each POST to the API's own route at `CORDEL_FITNESS_API_URL`. The relay is a Next route handler (`apps/admin/src/app/api/internal/[...path]/route.ts`) over a pure decision module (`apps/admin/src/lib/internalRunRelay.ts`) and a transport module (`lib/internalRunUpstream.ts`). `API_BASE_URL` keeps its name and holds the admin origin **plus the prefix**, so the workflows' own `$API_BASE_URL/billing/run` is unchanged.
 
 **Why**: this is the third and last of the things that needed a public API (#1083 took Monei, #1085 Clerk). The admin app already fronts the API for every browser call, so a relay costs one route — but unlike those two, this one is reached by a caller with no signature to verify, so it carries an **explicit allowlist** of the four paths instead: `/billing/run`, `/billing/cleanup`, `/promotion-lifecycle/run`, `/recurring-bookings/run`.
 
@@ -41,7 +41,7 @@ Short record of the settled choices that are not obvious from the code. Don't re
 
 ## 20. Clerk's webhook is relayed by the admin app, and the relay forwards rather than verifies (#1085, 2026-10-06)
 
-**Decision**: Clerk posts its webhook to the **admin app** — `https://admin.vdicube.com/api/webhooks/clerk` on dev, `https://admin.cordel.tech/api/webhooks/clerk` on pro — and that app relays the request to the API's own `/webhooks/clerk` at `CORDEL_FITNESS_API_URL`. The relay is a Next route handler (`apps/admin/src/app/api/webhooks/clerk/route.ts`) over a pure decision module (`apps/admin/src/lib/clerkWebhookRelay.ts`).
+**Decision**: Clerk posts its webhook to the **admin app** — `https://admin.vdicube.com/api/webhooks/clerk` on dev, `https://fitness.cordel.tech/api/webhooks/clerk` on pro — and that app relays the request to the API's own `/webhooks/clerk` at `CORDEL_FITNESS_API_URL`. The relay is a Next route handler (`apps/admin/src/app/api/webhooks/clerk/route.ts`) over a pure decision module (`apps/admin/src/lib/clerkWebhookRelay.ts`).
 
 **Why**: Clerk is the second of the three things that still needed a public API (#1083 took the first, #1086 the third). The admin app already fronts the API for every browser call through `/api/proxy`, so a relay costs one route; the **members** app would have done equally well — the two have identical middleware and proxy — and admin was chosen so there is one endpoint to keep in step with the Clerk dashboard rather than a choice to re-make.
 
@@ -58,7 +58,7 @@ Short record of the settled choices that are not obvious from the code. Don't re
 
 ## 19. Monei's webhook is relayed by the payment app, and nginx is the runtime that relays it (#1083, 2026-10-06)
 
-**Decision**: Monei posts its webhook to the **isolated payment app** — `https://pay.vdicube.com/webhooks/payment` on dev, `https://pay.cordel.tech/webhooks/payment` on pro (`PAYMENT_NOTIFICATION_URL`) — and that app relays the request to the API's own `/webhooks/payment` at its **internal** address. The relay is **nginx itself**, with one `location = /webhooks/payment` block: no Node process, no dependency and no new secret enters that container.
+**Decision**: Monei posts its webhook to the **isolated payment app** — `https://pay.vdicube.com/webhooks/payment` on dev, `https://pay.fitness.cordel.tech/webhooks/payment` on pro (`PAYMENT_NOTIFICATION_URL`) — and that app relays the request to the API's own `/webhooks/payment` at its **internal** address. The relay is **nginx itself**, with one `location = /webhooks/payment` block: no Node process, no dependency and no new secret enters that container.
 
 **Why**: it is the last thing the provider needed a public API for. nginx is already the payment app's runtime and already proxies two API paths for the browser (`/payment-page/`, `/themes/`), so a relay costs one block of configuration; a small Node server would be a second runtime to patch, and anything that parses and re-serializes the body would break the HMAC the API verifies over the exact bytes Monei signed.
 

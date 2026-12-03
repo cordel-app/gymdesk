@@ -2144,6 +2144,7 @@
   },
   "status": {
     "all": "Todos los estados",
+    "active_draft": "Activo + Borrador",
     "active": "Activo",
     "inactive": "Inactivo",
     "paused": "Pausado",
@@ -5630,8 +5631,10 @@
     "help_online_product": "Si está activado, este Producto solo se aplica a servicios online contratados. No puede ser Obligatorio; usa Obligatorio online.",
     "label_mandatory_online": "Obligatorio online",
     "help_mandatory_online": "El equivalente online de Obligatorio. Solo disponible para un Producto online; excluye Obligatorio.",
-    "col_sharing_online": "Uso compartido / Online",
-    "online_product_cell": "Online: {value}"
+    "col_sharing_type": "Tipo de uso compartido",
+    "col_online": "Online",
+    "online_chip_online": "Online",
+    "online_chip_offline": "Presencial"
   },
   "assigned_plans_page": {
     "item_action_value_percentage_discount": "Descuento (%)",
