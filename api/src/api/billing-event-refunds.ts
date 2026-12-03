@@ -1,3 +1,4 @@
+import { persistedStatusOf } from '../domain/billingEventPersistedStatus';
 import { db, type Tx } from '../infra/db';
 import { recordPaymentAttempt } from './payment-attempt';
 import { issueRefundReceipt } from './refund-receipts';
@@ -197,7 +198,7 @@ export interface CancelResult {
 export async function cancelBillingEvent(gymId: string, billingEventId: number, actor: string | null): Promise<{ failure: ActionFailure } | { result: CancelResult }> {
   return db.transaction(async (tx) => {
     const { rows } = await tx.query<any>(
-      `SELECT id, event_type, is_scheduled, cancelled_at FROM billing_events WHERE id = ? AND gym_id = ? FOR UPDATE`,
+      `SELECT id, event_type, status, cancelled_at FROM billing_events WHERE id = ? AND gym_id = ? FOR UPDATE`,
       [billingEventId, gymId],
     );
     const ev = rows[0];
@@ -210,8 +211,8 @@ export async function cancelBillingEvent(gymId: string, billingEventId: number, 
         ORDER BY created_at DESC, id DESC`,
       [billingEventId],
     );
-    const status: BillingEventStatus | null = Number(ev.is_scheduled) === 1
-      ? 'scheduled' : deriveBillingEventStatus(ev.event_type, attempts[0]?.status ?? null);
+    // #3816 stage 5: Cancel reads the persisted status (`billing_events.status`).
+    const status: BillingEventStatus | null = persistedStatusOf(ev.status);
     if (!canCancelBillingEvent(status)) {
       return { failure: { status: 409, error: `Only a pending billing event can be cancelled (this one is '${status}').` } };
     }
