@@ -28,6 +28,7 @@ import {
   withProductBenefitPrices,
 } from './product-benefit-pricing';
 import { ProductFrequency } from '../domain/billingSimulation';
+import { PromotionBenefitAction } from '../domain/promotionBenefits';
 import {
   PromotionSimulationGrant,
   computePromotionBillingEventSimulation,
@@ -535,8 +536,26 @@ promotionDetailsRouter.get('/billing-event-simulation', async (req, res, next) =
       }
     }
 
+    // #3880 — the Promotion's own Membership Fee Promotion (the stored singleton).
+    const { rows: feeRows } = await db.query(
+      `SELECT enabled, action, value, duration_months
+       FROM promotion_membership_fee_benefits WHERE promotion_id = ? AND gym_id = ?`,
+      [promotionId, gymId],
+    );
+    const fee = feeRows[0] as
+      | { enabled: number; action: string | null; value: string | number | null; duration_months: number | null }
+      | undefined;
+
     res.json(await nameSimulatedEvents(db, gymId, computePromotionBillingEventSimulation({
       promotionName: promo.name,
+      membershipFeeBenefit: fee
+        ? {
+          enabled: !!fee.enabled,
+          action: (fee.action ?? null) as PromotionBenefitAction | null,
+          value: fee.value == null ? null : Number(fee.value),
+          durationMonths: fee.duration_months ?? null,
+        }
+        : null,
       startsAt: promo.starts_at == null
         ? null
         : (promo.starts_at instanceof Date
