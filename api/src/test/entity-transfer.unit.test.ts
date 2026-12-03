@@ -11,6 +11,10 @@ import {
   parseMuscleTransferRecord,
   parseTransferEntityType,
   transferImageRateLimitMax,
+  BASE_THEME_IMAGE_SLOTS,
+  isValidThemeTransferId,
+  parseBaseThemeTransferRecord,
+  themeMembersSlotFromTransferSlot,
 } from '../domain/entityTransfer';
 
 describe('entity transfer rules', () => {
@@ -78,5 +82,26 @@ describe('entity transfer rules', () => {
     expect(parsed).toEqual({ record: { slug: 'monei', input: { name: 'Monei', provider_key: 'monei' } } });
     expect(parseSlugTransferRecord({ slug: 'Bad' }, PAYMENT_PROVIDER_TRANSFER_FIELDS)).toHaveProperty('error');
     expect(parseSlugTransferRecord([], PAYMENT_PROVIDER_TRANSFER_FIELDS)).toHaveProperty('error');
+  });
+
+  it('keys a Base Theme by its id and carries only its own configuration (#3860)', () => {
+    const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    expect(isValidThemeTransferId(id)).toBe(true);
+    expect(isValidThemeTransferId(id.toUpperCase())).toBe(false);
+    expect(isValidThemeTransferId('ocean')).toBe(false);
+    expect(parseBaseThemeTransferRecord({ slug: id, name: 'Ocean', tokens: {}, is_system_default: true, gym_id: 1 }))
+      .toEqual({ record: { id, input: { name: 'Ocean', tokens: {} } } });
+    expect(parseBaseThemeTransferRecord({ slug: id, tokens: [] })).toHaveProperty('error');
+    expect(parseBaseThemeTransferRecord({ slug: id, tokens: null })).toHaveProperty('error');
+    expect(parseBaseThemeTransferRecord({ slug: 'ocean' })).toHaveProperty('error');
+    expect(parseTransferEntityType('base_themes')).toBe('base_themes');
+  });
+
+  it('names every Base Theme image slot, the Members App ones prefixed', () => {
+    expect(BASE_THEME_IMAGE_SLOTS.slice(0, 3)).toEqual(['logo', 'logo_symbol', 'home_image']);
+    expect(BASE_THEME_IMAGE_SLOTS).toContain('members_personal_goals');
+    expect(themeMembersSlotFromTransferSlot('members_training')).toBe('training');
+    expect(themeMembersSlotFromTransferSlot('members_other')).toBeNull();
+    expect(themeMembersSlotFromTransferSlot('logo')).toBeNull();
   });
 });

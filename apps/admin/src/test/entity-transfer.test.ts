@@ -7,6 +7,7 @@ import {
   buildArchive,
   emptySummary,
   imageExtensionFromUrl,
+  mimeForImagePath,
   imageSlotsToCollect,
   importPayload,
   progressPercent,
@@ -123,5 +124,8 @@ describe('entity transfer archive', () => {
     expect(archiveFileName(NOW)).toBe('cordel-export-2026-11-17T10-30-00Z.zip');
     expect(imageExtensionFromUrl('https://x/a/b.PNG?v=1')).toBe('png');
     expect(imageExtensionFromUrl('https://x/a/b')).toBe('webp');
+    // #3860: a Base Theme logo may be an SVG.
+    expect(imageExtensionFromUrl('https://x/themes/t/logo/logo.svg')).toBe('svg');
+    expect(mimeForImagePath('images/base_themes/t-logo.svg')).toBe('image/svg+xml');
   });
 });

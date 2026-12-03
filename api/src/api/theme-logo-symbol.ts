@@ -54,14 +54,14 @@ async function findTheme(scope: LogoSymbolScope, id: string): Promise<ThemeRow |
   return rows[0] ?? null;
 }
 
-export async function uploadLogoSymbol(scope: LogoSymbolScope, req: express.Request, res: express.Response) {
+export async function uploadLogoSymbol(scope: LogoSymbolScope, req: express.Request, res: express.Response, themeId = String(req.params.id)) {
   const raw: unknown = req.body;
   if (typeof raw === 'string' || Array.isArray(raw) || !Buffer.isBuffer(raw)) {
     return res.status(400).json({ error: 'Request body must be raw image bytes', cause: 'invalid_file' });
   }
   if (raw.length === 0) return res.status(400).json({ error: 'Request body is empty', cause: 'invalid_file' });
 
-  const theme = await findTheme(scope, String(req.params.id));
+  const theme = await findTheme(scope, themeId);
   if (!theme) return res.status(404).json({ error: 'Theme not found', cause: 'not_found' });
 
   // Judged from the decoded bytes, never the Content-Type or the file name.

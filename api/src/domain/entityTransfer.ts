@@ -4,6 +4,7 @@ import { EXERCISE_SLUG_MAX } from './freeExerciseDb';
 import { ExerciseGender } from './exerciseGenderMedia';
 import { MUSCLE_SEXES, MuscleSex } from './muscleImages';
 import { parseMuscleTranslations } from './muscleTranslations';
+import { MEMBER_IMAGE_SLOTS } from './themeMemberImages';
 
 /**
  * A Base Exercise's archive carries its two gender-specific images. Its videos are
@@ -16,6 +17,22 @@ export function exerciseGenderFromSlot(slot: string): ExerciseGender | null {
   if (slot === 'image_male') return 'male';
   if (slot === 'image_female') return 'female';
   return null;
+}
+
+/**
+ * A Base Theme's archive carries every asset the theme's own writers store
+ * (#3860): the logo, the logo symbol (favicon), the Home Image and each Members
+ * App image slot, the last as `members_<slot>`.
+ */
+export const BASE_THEME_IMAGE_SLOTS: readonly string[] = [
+  'logo', 'logo_symbol', 'home_image', ...MEMBER_IMAGE_SLOTS.map((slot) => `members_${slot}`),
+];
+
+/** The Members App slot a transfer slot names (`members_training` → `training`), or null. */
+export function themeMembersSlotFromTransferSlot(slot: string): string | null {
+  if (!slot.startsWith('members_')) return null;
+  const member = slot.slice('members_'.length);
+  return (MEMBER_IMAGE_SLOTS as readonly string[]).includes(member) ? member : null;
 }
 
 /**
@@ -35,7 +52,7 @@ export function exerciseGenderFromSlot(slot: string): ExerciseGender | null {
 export const TRANSFER_ENTITY_TYPES = [
   'muscles', 'payment_providers', 'base_payment_methods', 'base_professional_services',
   'base_personal_goals', 'base_nutrition_goals', 'base_nutrition_library', 'base_exercises', 'gyms',
-  'base_meals',
+  'base_meals', 'base_themes',
 ] as const;
 export type TransferEntityType = (typeof TRANSFER_ENTITY_TYPES)[number];
 
@@ -51,6 +68,7 @@ export const TRANSFER_IMAGE_SLOTS: Record<TransferEntityType, readonly string[]>
   base_exercises: BASE_EXERCISE_IMAGE_SLOTS,
   gyms: [],
   base_meals: ['image'],
+  base_themes: BASE_THEME_IMAGE_SLOTS,
 };
 
 export function parseTransferEntityType(value: unknown): TransferEntityType | null {
@@ -256,3 +274,37 @@ export const GYM_TRANSFER_FIELDS = ['name', 'description', 'plan', 'status'] as 
  * their snake_case `meal_type` handle (`recien_levantado`).
  */
 export const BASE_MEAL_TRANSFER_FIELDS = ['name', 'description', 'status', 'translations'] as const;
+
+/**
+ * The fields of a Base Theme an archive carries (#3860): its own configuration.
+ * Never `is_system_default` (the platform's own choice, as a Payment Provider's
+ * `is_default` is) nor any gym's or Center's assignment of the theme. The
+ * logo's `logo_contains_gym_name` flag is the theme's own and travels with it.
+ */
+export const BASE_THEME_TRANSFER_FIELDS = ['name', 'description', 'status', 'logo_contains_gym_name', 'tokens'] as const;
+
+/**
+ * A Base Theme has no slug: its identity across databases is its id, a UUID
+ * generated once and never rewritten (the archive names it as the record's
+ * `slug`, so the transfer's one key keeps one name). Any other shape is refused.
+ */
+const THEME_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export function isValidThemeTransferId(value: unknown): value is string {
+  return typeof value === 'string' && THEME_ID_PATTERN.test(value);
+}
+
+/** Judges one imported Base Theme: its id and only the fields it carries. */
+export function parseBaseThemeTransferRecord(
+  body: unknown,
+): { record: { id: string; input: Record<string, unknown> } } | { error: string } {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { error: 'body must be an object' };
+  const b = body as Record<string, unknown>;
+  if (!isValidThemeTransferId(b.slug)) return { error: 'slug must be the theme id (a lowercase UUID)' };
+  const input: Record<string, unknown> = {};
+  for (const field of BASE_THEME_TRANSFER_FIELDS) if (b[field] !== undefined) input[field] = b[field];
+  if (input.tokens !== undefined && (input.tokens === null || typeof input.tokens !== 'object' || Array.isArray(input.tokens))) {
+    return { error: 'tokens must be an object' };
+  }
+  return { record: { id: b.slug, input } };
+}

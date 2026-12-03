@@ -36,6 +36,7 @@ const TYPE_LABEL_KEYS: Record<string, string> = {
   base_exercises: 'type_base_exercises',
   gyms: 'type_gyms',
   base_meals: 'type_base_meals',
+  base_themes: 'type_base_themes',
 };
 
 /** A type's label key, or null when the type has none (the page then shows the type as is). */
@@ -94,6 +95,8 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
   gif: 'image/gif',
+  // A Base Theme logo may be an SVG (#3860): the logo's writer accepts one.
+  svg: 'image/svg+xml',
 };
 
 /** The image extension a stored URL names, `webp` when it names none the API accepts. */
