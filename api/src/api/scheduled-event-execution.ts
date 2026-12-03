@@ -334,6 +334,8 @@ export async function executeDueScheduledEvents(opts: {
       await tx.query(
         "UPDATE billing_events SET status = 'pending', is_scheduled = 0, payer_member_id = ?, overdue_at = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?",
         [event.payer_member_id, SYSTEM_ACTOR, event.id]);
+      // Re-derived here as well as by the wrapper, so the persisted-status gate sees it.
+      await syncBillingEventStatuses(tx, [event.id]);
       }, 'billing_run');
       return 'go';
     });
