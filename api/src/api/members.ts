@@ -25,7 +25,7 @@ import { classifyAccount, loadAccountLinksFor } from '../infra/clerk-account-lin
 import { memberPaymentStatusSql } from '../domain/memberPaymentStatus';
 import { latestEnrollmentStatusSql } from '../domain/memberEnrollment';
 import { isNewMemberStatus, newMemberStatusByMember } from './new-member-eligibility';
-import { loadMemberPurchases, withProductConfiguration } from './member-product-promotions';
+import { loadMemberProductLists, withProductConfiguration } from './member-product-promotions';
 import { expireCarts } from './cart-expiry';
 import { loadMemberTabCounts } from './member-tab-counts';
 // A Member's profile image (#1374): the key and the bytes are
@@ -311,7 +311,12 @@ membersRouter.get('/:id/products', async (req, res, next) => {
     if (!rows[0]) return res.status(404).json({ error: 'Member not found' });
     // #3274: a cart past its two hours is expired (as a whole) before its items can be listed.
     await expireCarts({ gymId, ownerMemberId: memberId });
-    res.json({ items: await withProductConfiguration(gymId, await loadMemberPurchases(gymId, memberId)) });
+    // #3847: the current list and the Past Products, each row in exactly one of them.
+    const lists = await loadMemberProductLists(gymId, memberId);
+    res.json({
+      items: await withProductConfiguration(gymId, lists.items),
+      past_items: await withProductConfiguration(gymId, lists.past_items),
+    });
   } catch (err) {
     next(err);
   }

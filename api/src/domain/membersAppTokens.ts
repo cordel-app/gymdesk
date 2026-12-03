@@ -32,7 +32,15 @@ export type MembersAppSettingType =
   | 'card-shadow'
   | 'card-glow'
   | 'card-style'
-  | 'card-touch';
+  | 'card-touch'
+  | 'card-fill';
+
+/**
+ * #3835 — the one word a `card-fill` setting accepts beside a hex colour: the
+ * Section Card is painted with no fill, so the page background or the card's
+ * own artwork shows through it.
+ */
+export const MEMBERS_APP_TRANSPARENT = 'transparent';
 
 /** The bounds of a `font-size` setting, in CSS pixels. */
 export const MEMBERS_APP_FONT_SIZE = { min: 8, max: 48 } as const;
@@ -61,7 +69,7 @@ export const MEMBERS_APP_SETTING_TYPES: Record<string, MembersAppSettingType> = 
   headerSeparatorColor:              'color',
   headerSeparatorWidth:              'pixels',
   backgroundColor:                   'color',
-  sectionCardsBackgroundColor:       'color',
+  sectionCardsBackgroundColor:       'card-fill',
   sectionCardsBorderColor:           'color',
   sectionCardsBorderWidth:           'length',
   sectionCardsShape:                 'card-shape',
@@ -122,6 +130,10 @@ export function validateMembersApp(membersApp: any): string | null {
     if (type === 'color') {
       if (typeof value !== 'string' || !HEX_RE.test(value)) {
         return `membersApp.${key} must be a hex color like #rrggbb`;
+      }
+    } else if (type === 'card-fill') {
+      if (typeof value !== 'string' || !(HEX_RE.test(value) || value === MEMBERS_APP_TRANSPARENT)) {
+        return `membersApp.${key} must be a hex color like #rrggbb or "${MEMBERS_APP_TRANSPARENT}"`;
       }
     } else if (type === 'font') {
       if (typeof value !== 'string' || !FONT_STACKS.includes(value)) {
