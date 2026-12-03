@@ -49,3 +49,31 @@ export function welcomeMessagePayload(form: WelcomeMessageForm) {
     translations,
   };
 }
+
+type WelcomeField = 'title' | 'body';
+
+/**
+ * #3829: what the globe's dialog edits for one field — every system language,
+ * the base locale's value being the field itself (#2300's pattern, as the
+ * Exercise dialog does), the others its translations.
+ */
+export function welcomeFieldTranslationValues(
+  form: WelcomeMessageForm, field: WelcomeField, baseLocale: string,
+): Record<string, string> {
+  const translations = field === 'title' ? form.titleTranslations : form.bodyTranslations;
+  const out: Record<string, string> = { [baseLocale]: form[field] };
+  for (const [locale, value] of Object.entries(translations)) if (locale !== baseLocale) out[locale] = value;
+  return out;
+}
+
+/** The dialog's Apply: the base locale writes the field, every other locale its translation. */
+export function applyWelcomeFieldTranslations(
+  form: WelcomeMessageForm, field: WelcomeField, baseLocale: string, values: Record<string, string>,
+): WelcomeMessageForm {
+  const translations: Record<string, string> = {};
+  for (const [locale, value] of Object.entries(values)) if (locale !== baseLocale) translations[locale] = value;
+  const base = values[baseLocale] ?? form[field];
+  return field === 'title'
+    ? { ...form, title: base, titleTranslations: translations }
+    : { ...form, body: base, bodyTranslations: translations };
+}

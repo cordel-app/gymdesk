@@ -16,7 +16,8 @@ import { CommunicationIcon, NoCommunicationIcon } from '@/components/communicati
 import { FieldTranslationsModal, GlobeButton } from '@/components/exercises/FieldTranslationsModal';
 import { localeLabel, NAMED_LOCALES } from '@/lib/localeLabels';
 import {
-  GymWelcomeMessage, WelcomeMessageForm, welcomeMessageForm, welcomeMessagePayload,
+  GymWelcomeMessage, WelcomeMessageForm, applyWelcomeFieldTranslations, welcomeFieldTranslationValues,
+  welcomeMessageForm, welcomeMessagePayload,
 } from '@/lib/gymWelcomeMessage';
 
 // Mirrors `COMMUNICATION_TITLE_MAX` / `COMMUNICATION_MESSAGE_MAX`; the API enforces them again.
@@ -81,9 +82,10 @@ export default function GymSettingsPage() {
   const editing = form !== null;
   const view = form ?? welcomeMessageForm(saved);
   const fieldLabel = (f: Field) => t(f === 'title' ? 'welcome_title' : 'welcome_body');
-  const translationLocales = NAMED_LOCALES.filter((c) => c !== BASE_LOCALE)
+  // #3829: every system language, the base one included (its value is the field itself).
+  const translationLocales = NAMED_LOCALES
     .map((c) => ({ code: c, label: localeLabel(c, (key) => tAll(key as any)) }));
-  const translationValues = (f: Field) => (f === 'title' ? view.titleTranslations : view.bodyTranslations);
+  const translationValues = (f: Field) => welcomeFieldTranslationValues(view, f, BASE_LOCALE);
   const globe = (f: Field) => (
     <GlobeButton label={t('translations_open', { field: fieldLabel(f) })} onClick={() => setTranslationsFor(f)} />
   );
@@ -165,7 +167,7 @@ export default function GymSettingsPage() {
         emptyLabel={t('not_configured')}
         onSave={(values) => {
           if (form && translationsFor) {
-            setForm(translationsFor === 'title' ? { ...form, titleTranslations: values } : { ...form, bodyTranslations: values });
+            setForm(applyWelcomeFieldTranslations(form, translationsFor, BASE_LOCALE, values));
           }
           setTranslationsFor(null);
         }}
