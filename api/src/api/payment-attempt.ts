@@ -47,10 +47,11 @@ async function stamp(
         SET attempt = COALESCE(?, attempt), base_payment_method_id = ?, payment_method_code = ?, payment_method_name = ?
       WHERE id = ?`,
     [attempt, snap?.id ?? null, snap ? snap.code : null, snap ? snap.name : null, paymentRequestId]);
+  // #3816 stage 1: a new attempt moves its Billing Event's persisted status — before
+  // the audit entry, which records that status (stage 5).
+  await syncBillingEventStatuses(tx, [pr.billing_event_id]);
   // #3571: every Payment Transaction (a retry included) is its own audit entry, in this transaction.
   await recordPaymentAttemptAudit(tx, paymentRequestId, systemSource);
-  // #3816 stage 1: a new attempt moves its Billing Event's persisted status.
-  await syncBillingEventStatuses(tx, [pr.billing_event_id]);
   return attempt;
 }
 

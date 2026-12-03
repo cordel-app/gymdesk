@@ -25,7 +25,7 @@ import { chargeGuard } from '../domain/chargeGuard';
 import { AttemptMethod, ManualPaymentMethod } from '../domain/paymentAttemptMethod';
 import { eventAssignmentSql } from '../domain/billingEventOwnership';
 import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL } from '../domain/planAssignments';
-import { ledgerEventStatus } from '../domain/memberPaymentView';
+import { persistedStatusOf } from '../domain/billingEventPersistedStatus';
 import { BillingEventStatus } from '../domain/billingEventStatus';
 import { purchaseCartExpiredSql } from '../domain/cartExpiry';
 import {
@@ -51,6 +51,7 @@ interface PayNowContext {
   amount: string | null;
   charge_type_id: number | null;
   is_scheduled: number;
+  persisted_status: string | null;
   /** #3566: `billing_events.overdue_at` is set. */
   overdue: number;
   cancelled: number;
@@ -66,7 +67,7 @@ async function loadContext(exec: Pick<Tx, 'query'>, gymId: string, billingEventI
   const { rows } = await exec.query<PayNowContext>(
     `SELECT be.id, be.gym_id, be.member_id, ${eventAssignmentSql()} AS user_membership_id,
             be.product_set_id, ps.status AS set_status, be.event_type, be.amount, be.charge_type_id,
-            be.is_scheduled, (be.overdue_at IS NOT NULL) AS overdue, (be.cancelled_at IS NOT NULL) AS cancelled, (be.expired_at IS NOT NULL) AS expired,
+            be.is_scheduled, be.status AS persisted_status, (be.overdue_at IS NOT NULL) AS overdue, (be.cancelled_at IS NOT NULL) AS cancelled, (be.expired_at IS NOT NULL) AS expired,
             (SELECT pr.status FROM payment_requests pr WHERE pr.billing_event_id = be.id
               ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx_status,
             (SELECT COUNT(*) FROM payment_requests pr
@@ -85,9 +86,9 @@ async function loadContext(exec: Pick<Tx, 'query'>, gymId: string, billingEventI
   return rows[0] ?? null;
 }
 
+/** #3816 stage 5: the event's persisted status (`billing_events.status`). */
 function statusOf(ev: PayNowContext): BillingEventStatus | null {
-  return ledgerEventStatus(ev.event_type, ev.latest_tx_status, Number(ev.cancelled) === 1, Number(ev.is_scheduled) === 1,
-    Number(ev.overdue) === 1);
+  return persistedStatusOf(ev.persisted_status);
 }
 
 /** The eligibility a read reports, from a row the reader already holds. */

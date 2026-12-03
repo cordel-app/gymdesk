@@ -1,3 +1,4 @@
+import { persistedStatusOf } from '../domain/billingEventPersistedStatus';
 import { db, type Tx } from '../infra/db';
 import { recordPaymentAttempt } from './payment-attempt';
 import { issueRefundReceipt } from './refund-receipts';
@@ -5,7 +6,7 @@ import { issueRefundRectificationSafely } from './billing-invoices';
 import { getPaymentProvider } from '../payments';
 import { canCancelPending } from '../domain/productSet';
 import {
-  BillingEventStatus, canCancelBillingEvent, deriveBillingEventStatus,
+  BillingEventStatus, canCancelBillingEvent,
 } from '../domain/billingEventStatus';
 import {
   LineState, RefundBalance, RefundMethod, RefundRequestInput, RefundState,
@@ -197,7 +198,7 @@ export interface CancelResult {
 export async function cancelBillingEvent(gymId: string, billingEventId: number, actor: string | null): Promise<{ failure: ActionFailure } | { result: CancelResult }> {
   return db.transaction(async (tx) => {
     const { rows } = await tx.query<any>(
-      `SELECT id, event_type, is_scheduled, cancelled_at FROM billing_events WHERE id = ? AND gym_id = ? FOR UPDATE`,
+      `SELECT id, event_type, status, cancelled_at FROM billing_events WHERE id = ? AND gym_id = ? FOR UPDATE`,
       [billingEventId, gymId],
     );
     const ev = rows[0];
@@ -210,8 +211,8 @@ export async function cancelBillingEvent(gymId: string, billingEventId: number, 
         ORDER BY created_at DESC, id DESC`,
       [billingEventId],
     );
-    const status: BillingEventStatus | null = Number(ev.is_scheduled) === 1
-      ? 'scheduled' : deriveBillingEventStatus(ev.event_type, attempts[0]?.status ?? null);
+    // #3816 stage 5: Cancel reads the persisted status (`billing_events.status`).
+    const status: BillingEventStatus | null = persistedStatusOf(ev.status);
     if (!canCancelBillingEvent(status)) {
       return { failure: { status: 409, error: `Only a pending billing event can be cancelled (this one is '${status}').` } };
     }
@@ -445,18 +446,39 @@ export interface RefundReconcileResult { completed: number; failed: number }
  * The rows are written under the Billing Event's row lock, as the refund
  * writer's are, and only while still `pending`.
  */
-export async function reconcilePendingProviderRefunds(log: Log): Promise<RefundReconcileResult> {
-  const result: RefundReconcileResult = { completed: 0, failed: 0 };
-  const { rows: originals } = await db.query<{ id: number; gym_id: string; billing_event_id: number; provider_ref: string }>(
-    `SELECT DISTINCT o.id, o.gym_id, o.billing_event_id, o.provider_ref
+/** #3808 stage 7: one refunded payment whose pending provider refund the reconcile step considers. */
+export interface PendingRefundOriginal { id: number; gym_id: string; member_id: number | null; billing_event_id: number; provider_ref: string; pending_amount: string | number | null }
+
+/**
+ * The refunded payments with a provider refund still pending, past its own call — the reconcile
+ * step's selection, also read by the Sandbox (#3808 stage 7), optionally limited to one gym.
+ */
+export async function selectPendingRefundOriginals(gymId: string | null = null): Promise<PendingRefundOriginal[]> {
+  const { rows } = await db.query<PendingRefundOriginal>(
+    `SELECT o.id, o.gym_id, o.member_id, o.billing_event_id, o.provider_ref, SUM(r.amount) AS pending_amount
        FROM payment_requests r
        JOIN payment_requests o ON o.id = r.refund_of_payment_request_id
       WHERE r.transaction_type = 'refund' AND r.status = 'pending' AND r.method = 'provider'
         AND o.provider_ref IS NOT NULL
-        AND r.created_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ${REFUND_RECONCILE_MIN_AGE_MINUTES} MINUTE)
+        AND r.created_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ${REFUND_RECONCILE_MIN_AGE_MINUTES} MINUTE)${gymId ? ' AND o.gym_id = ?' : ''}
+      GROUP BY o.id, o.gym_id, o.member_id, o.billing_event_id, o.provider_ref
       ORDER BY o.id
       LIMIT ${REFUND_RECONCILE_BATCH_SIZE}`,
+    gymId ? [gymId] : [],
   );
+  return rows;
+}
+
+/** #3808 stage 7: what the refund reconcile did for one payment, for a Debug report. */
+export interface PendingRefundOutcome { completed: number; failed: number; providerStatus: string | null; error?: string }
+
+export async function reconcilePendingProviderRefunds(
+  log: Log,
+  opts: { gymId?: string | null; onOutcome?: (o: PendingRefundOriginal, outcome: PendingRefundOutcome) => void | Promise<void> } = {},
+): Promise<RefundReconcileResult> {
+  const result: RefundReconcileResult = { completed: 0, failed: 0 };
+  const originals = await selectPendingRefundOriginals(opts.gymId ?? null);
+  const note = async (o: PendingRefundOriginal, outcome: PendingRefundOutcome) => { if (opts.onOutcome) await opts.onOutcome(o, outcome); };
   if (originals.length === 0) return result;
 
   let provider;
@@ -464,6 +486,7 @@ export async function reconcilePendingProviderRefunds(log: Log): Promise<RefundR
     provider = getPaymentProvider();
   } catch (err) {
     log.error({ err: (err as Error).message }, 'Refund reconcile: no payment provider configured');
+    for (const o of originals) await note(o, { completed: 0, failed: 0, providerStatus: null, error: 'No payment provider configured' });
     return result;
   }
 
@@ -473,6 +496,7 @@ export async function reconcilePendingProviderRefunds(log: Log): Promise<RefundR
       answer = await provider.getRefundedAmount(o.provider_ref);
     } catch (err) {
       log.warn({ paymentRequestId: o.id, err: (err as Error).message }, 'Refund reconcile: provider lookup failed, retried next run');
+      await note(o, { completed: 0, failed: 0, providerStatus: null, error: (err as Error).message });
       continue;
     }
     const settled = await db.transaction(async (tx) => {
@@ -511,6 +535,7 @@ export async function reconcilePendingProviderRefunds(log: Log): Promise<RefundR
     });
     result.completed += settled.completed.length;
     result.failed += settled.failed.length;
+    await note(o, { completed: settled.completed.length, failed: settled.failed.length, providerStatus: answer.providerStatus ?? null });
     for (const id of settled.completed) {
       // As in the refund call: the money moved, so a receipt failure is logged, never undone.
       try {
