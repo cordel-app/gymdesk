@@ -37,7 +37,7 @@ exports.up = async (knex) => {
       created_at            DATETIME     NOT NULL DEFAULT (UTC_TIMESTAMP()),
       created_by            VARCHAR(255) NULL,
       UNIQUE KEY mal_token_hash_unique (token_hash),
-      KEY mal_member_created_idx (gym_id, member_id, created_at),
+      KEY mal_member_idx (gym_id, member_id),
       CONSTRAINT mal_gym_fk FOREIGN KEY (gym_id) REFERENCES gyms(id) ON DELETE CASCADE,
       CONSTRAINT mal_member_fk FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
     ) ENGINE=InnoDB
