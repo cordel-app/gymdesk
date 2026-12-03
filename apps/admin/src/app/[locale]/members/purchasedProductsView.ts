@@ -401,6 +401,14 @@ export function productTypeLabelKey(type: string | null | undefined): string | n
 }
 
 /**
+ * #3847 — the heading of the Past Products card reads `(n)` beside its title and is absent with
+ * nothing to list, as Past plans is (#1107): the list is the API's `past_items`, never re-derived.
+ */
+export function pastProductsShown(past: readonly unknown[] | null | undefined): boolean {
+  return (past?.length ?? 0) > 0;
+}
+
+/**
  * #3189 — what a purchase's End date cell reads: its last valid day (or, for
  * a cancelled purchase with no defined validity, the day it was cancelled,
  * #1693) as a date; with neither, `open_ended` — except for a Merchandise
@@ -408,10 +416,11 @@ export function productTypeLabelKey(type: string | null | undefined): string | n
  * Display only: no date is changed or derived.
  */
 export function purchaseEndDisplay(
-  item: Pick<PurchasedProduct, 'product_type' | 'valid_until' | 'cancelled_on'>,
+  item: Pick<PurchasedProduct, 'product_type' | 'valid_until' | 'cancelled_on'> & Pick<Partial<PurchasedProduct>, 'ends_at'>,
 ): { kind: 'date'; value: string } | { kind: 'open_ended' } | { kind: 'dash' } {
   if (item.product_type === 'merchandise') return { kind: 'dash' };
-  const end = item.valid_until ?? item.cancelled_on ?? null;
+  // #3847 — a recurring line has no validity of its own: its End Date is the line's `ends_at`.
+  const end = item.valid_until ?? item.cancelled_on ?? item.ends_at ?? null;
   return end ? { kind: 'date', value: end } : { kind: 'open_ended' };
 }
 
