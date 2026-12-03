@@ -66,7 +66,8 @@ export interface ThemeAssetSource {
 export interface ThemeAssetDestination {
   folderPrefix: string;
   themeId: string;
-  themeName: string;
+  /** `themeFolderIdentifier()` of the clone: its own slug. */
+  identifier: string;
 }
 
 /**
@@ -100,7 +101,7 @@ export function planThemeAssetCopies(
       kind: 'logo',
       slot: null,
       origin: source.logoObjectKey ? { from: 'object', key: source.logoObjectKey } : { from: 'blob' },
-      destKey: buildThemeLogoKey(dest.folderPrefix, dest.themeId, dest.themeName, source.logoMime),
+      destKey: buildThemeLogoKey(dest.folderPrefix, dest.themeId, dest.identifier, source.logoMime),
       mime: source.logoMime,
     });
   }
@@ -117,7 +118,7 @@ export function planThemeAssetCopies(
       kind: 'members_image',
       slot,
       origin: { from: 'object', key },
-      destKey: buildThemeMemberImageKey(dest.folderPrefix, dest.themeId, dest.themeName, slot),
+      destKey: buildThemeMemberImageKey(dest.folderPrefix, dest.themeId, dest.identifier, slot),
       mime: null,
     });
   }

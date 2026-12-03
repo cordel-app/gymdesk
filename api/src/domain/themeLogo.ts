@@ -12,7 +12,7 @@ export { THEME_LOGO_FOLDER };
 
 /**
  * #824: the one key a theme's logo is stored under —
- * `<folderPrefix>/themes/<theme_id>-<sanitized name>/logo/logo.<ext>`.
+ * `<folderPrefix>/themes/<theme_id>-<theme_slug>/logo/logo.<ext>`.
  *
  * Theme-scoped, which is the whole of the change from #713's gym-wide
  * `Branding/Logo/logo.<ext>`: the key now names the *theme*, so every theme of
@@ -29,10 +29,10 @@ export { THEME_LOGO_FOLDER };
 export function buildThemeLogoKey(
   folderPrefix: string,
   themeId: string,
-  themeName: string,
+  identifier: string,
   mime: string,
 ): string {
-  const themeFolder = buildThemeFolderPrefix(folderPrefix, themeId, themeName);
+  const themeFolder = buildThemeFolderPrefix(folderPrefix, themeId, identifier);
   return `${themeFolder}/${THEME_LOGO_FOLDER}/logo.${extensionForMime(mime)}`;
 }
 
@@ -46,8 +46,8 @@ export function buildThemeLogoKey(
  * operation never creates it. It never creates `Branding/` either: that folder
  * is obsolete.
  */
-export function themeLogoFolderKeys(folderPrefix: string, themeId: string, themeName: string): string[] {
-  const themeFolder = buildThemeFolderPrefix(folderPrefix, themeId, themeName);
+export function themeLogoFolderKeys(folderPrefix: string, themeId: string, identifier: string): string[] {
+  const themeFolder = buildThemeFolderPrefix(folderPrefix, themeId, identifier);
   return [`${themeFolder}/`, `${themeFolder}/${THEME_LOGO_FOLDER}/`];
 }
 

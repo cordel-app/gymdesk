@@ -16,16 +16,25 @@ import { sanitizeStorageFolderName, THEMES_FOLDER } from '../infra/storage';
 export const THEME_STORAGE_FOLDER = THEMES_FOLDER;
 
 /**
- * `<folderPrefix>/themes/<theme_id>-<sanitized theme name>` — the folder that
- * belongs to one theme. The id leads, so two themes of the same gym can share a
- * name (they cannot, but a renamed one can collide with a deleted one) without
- * ever sharing a folder, and `sanitizeStorageFolderName()` is the same
- * sanitizer the gym folder itself is built with, so one rule governs the whole
- * tree — which is why the folder reads `456-CrimsonBase` and not
- * `456-Crimson Base`: a key never carries a space.
+ * #3917: the part of a theme's folder that follows its id — its persisted **slug**, which a
+ * rename never changes, so the folder (and every key under it) stays put. A row with no slug
+ * (one written by a test fixture, or by the previous container during a deploy) keeps the
+ * pre-#3917 name (sanitized by the builder), as `exerciseMediaKeyIdentifier()` does for an exercise.
  */
-export function buildThemeFolderPrefix(folderPrefix: string, themeId: string, themeName: string): string {
-  return `${folderPrefix}/${THEME_STORAGE_FOLDER}/${themeId}-${sanitizeStorageFolderName(themeName)}`;
+export function themeFolderIdentifier(theme: { slug?: string | null; name: string }): string {
+  return theme.slug?.trim() || theme.name;
+}
+
+/**
+ * `<folderPrefix>/themes/<theme_id>-<theme_slug>` — the folder that belongs to one theme. The id
+ * leads, so the folder is unique whatever the slug is (a Base Theme and a gym's may share one),
+ * and `identifier` is `themeFolderIdentifier()`'s answer, never the display name of a Theme that
+ * has a slug: a key never carries something a rename can change. It still goes through
+ * `sanitizeStorageFolderName()`, the tree's one sanitizer: a slug (`[a-z0-9-]`) comes out as it
+ * went in, and nothing handed in here can introduce a `/` or a space.
+ */
+export function buildThemeFolderPrefix(folderPrefix: string, themeId: string, identifier: string): string {
+  return `${folderPrefix}/${THEME_STORAGE_FOLDER}/${themeId}-${sanitizeStorageFolderName(identifier)}`;
 }
 
 /**
@@ -73,9 +82,9 @@ export function themeRootFolderKeys(folderPrefix: string): string[] {
  * first — the theme's own folder and both of its leaves:
  *
  * ```text
- * <folderPrefix>/themes/<theme_id>-<sanitized name>/
- * <folderPrefix>/themes/<theme_id>-<sanitized name>/logo/
- * <folderPrefix>/themes/<theme_id>-<sanitized name>/members_app/
+ * <folderPrefix>/themes/<theme_id>-<theme_slug>/
+ * <folderPrefix>/themes/<theme_id>-<theme_slug>/logo/
+ * <folderPrefix>/themes/<theme_id>-<theme_slug>/members_app/
  * ```
  *
  * Deliberately **not** `<folderPrefix>/` or `<folderPrefix>/themes/`: the gym
@@ -90,7 +99,7 @@ export function themeRootFolderKeys(folderPrefix: string): string[] {
  * The order is part of the contract — `themeFolderStageForKey()` reads it to
  * name the step that failed.
  */
-export function themeStorageFolderKeys(folderPrefix: string, themeId: string, themeName: string): string[] {
-  const themeFolder = buildThemeFolderPrefix(folderPrefix, themeId, themeName);
+export function themeStorageFolderKeys(folderPrefix: string, themeId: string, identifier: string): string[] {
+  const themeFolder = buildThemeFolderPrefix(folderPrefix, themeId, identifier);
   return [`${themeFolder}/`, `${themeFolder}/${THEME_LOGO_FOLDER}/`, `${themeFolder}/${THEME_MEMBERS_FOLDER}/`];
 }

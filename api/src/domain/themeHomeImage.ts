@@ -10,8 +10,8 @@ export const THEME_HOME_FOLDER = 'home';
 export const HOME_IMAGE_FILE = 'home.webp';
 
 /** The one key a theme's Home Image is stored under; the extension is fixed (always WebP). */
-export function buildThemeHomeImageKey(folderPrefix: string, themeId: string, themeName: string): string {
-  return `${buildThemeFolderPrefix(folderPrefix, themeId, themeName)}/${THEME_HOME_FOLDER}/${HOME_IMAGE_FILE}`;
+export function buildThemeHomeImageKey(folderPrefix: string, themeId: string, identifier: string): string {
+  return `${buildThemeFolderPrefix(folderPrefix, themeId, identifier)}/${THEME_HOME_FOLDER}/${HOME_IMAGE_FILE}`;
 }
 
 /** Judged from the decoded bytes; the 1080 x 1080 master is the member-photo pipeline's, the thumbnail is dropped. */
