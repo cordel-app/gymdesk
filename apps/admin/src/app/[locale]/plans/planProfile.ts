@@ -657,11 +657,52 @@ export function isOnlinePlan(plan: { center_access_mode?: string | null }): bool
   return plan.center_access_mode === 'online';
 }
 
-/** The create form's location: `''` (not chosen), `'online'` or a Center id. */
-export function planLocationPayload(value: string): number | 'online' | null {
-  if (value === 'online') return 'online';
-  const n = Number(value);
-  return value !== '' && Number.isInteger(n) && n > 0 ? n : null;
+/** #3884: the center applicability a physical plan is configured with (create form and Centers editor). */
+export const PHYSICAL_CENTER_ACCESS_MODES = ['all_centers', 'member_default_center', 'specific_centers'] as const;
+export type PhysicalCenterAccessMode = (typeof PHYSICAL_CENTER_ACCESS_MODES)[number];
+
+/** #3884: the create form's location — a type, then (physical) the center applicability. */
+export type PlanCreationLocationForm = {
+  /** `''` (not chosen), `'physical'` or `'online'`. */
+  type: '' | 'physical' | 'online';
+  mode: PhysicalCenterAccessMode;
+  centerIds: number[];
+};
+
+export function emptyPlanCreationLocation(): PlanCreationLocationForm {
+  return { type: '', mode: 'all_centers', centerIds: [] };
+}
+
+/**
+ * #3884: the `POST /membership-plans` location fields, or the locale key of the
+ * error that blocks saving. The API judges the same rules
+ * (`parsePlanCreationLocation()`); this only stops an empty request early.
+ */
+export function planCreationLocationPayload(
+  form: PlanCreationLocationForm,
+): { body: Record<string, unknown> } | { errorKey: string } {
+  if (form.type === 'online') return { body: { location: 'online' } };
+  if (form.type !== 'physical') return { errorKey: 'plans.error_location_required' };
+  if (form.mode !== 'specific_centers') return { body: { location: 'physical', center_access_mode: form.mode } };
+  if (form.centerIds.length === 0) return { errorKey: 'plans.error_specific_centers_required' };
+  return { body: { location: 'physical', center_access_mode: 'specific_centers', center_ids: form.centerIds } };
+}
+
+/**
+ * #3884: whether the Centers editor's Save is blocked by an empty Specific
+ * centers selection. A plan already holding that legacy configuration (specific
+ * centers, none named, no On-line) keeps it — the API's
+ * `emptySpecificCentersRefused()` says the same.
+ */
+export function centersEditBlocked(
+  plan: { center_access_mode?: string | null; centers?: unknown[] | null; online_access?: number | boolean | null },
+  mode: string,
+  selectedIds: number[],
+): boolean {
+  if (mode !== 'specific_centers' || selectedIds.length > 0) return false;
+  const legacyEmpty = (plan.center_access_mode ?? 'specific_centers') === 'specific_centers'
+    && (plan.centers ?? []).length === 0 && Number(plan.online_access ?? 0) !== 1;
+  return !legacyEmpty;
 }
 
 /** #3744: the Plans table's sortable columns, as `GET /membership-plans?sort=` names them. */

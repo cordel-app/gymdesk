@@ -70,6 +70,57 @@ describe('POST /membership-plans with a location', () => {
   });
 });
 
+// #3884: a location type, then a physical plan's center applicability.
+describe('POST /membership-plans with a location type', () => {
+  it('creates a physical plan at All centers or the Member default center without naming a center', async () => {
+    const all = await createPlan({ location: 'physical', center_access_mode: 'all_centers' });
+    expect(all.status).toBe(201);
+    expect(all.body.center_access_mode).toBe('all_centers');
+    expect(all.body.centers).toEqual([]);
+    const def = await createPlan({ location: 'physical', center_access_mode: 'member_default_center' });
+    expect(def.status).toBe(201);
+    expect(def.body.center_access_mode).toBe('member_default_center');
+  });
+
+  it('creates a physical plan at several specific centers', async () => {
+    const res = await createPlan({ location: 'physical', center_access_mode: 'specific_centers', center_ids: [centerA, centerB] });
+    expect(res.status).toBe(201);
+    expect(res.body.center_access_mode).toBe('specific_centers');
+    expect(res.body.centers.map((c: { id: number }) => c.id).sort()).toEqual([centerA, centerB].sort());
+  });
+
+  it('refuses Specific centers with none selected, or with a foreign or Online mode, creating nothing', async () => {
+    const name = `Empty-${Date.now()}`;
+    const empty = await api.post('/membership-plans').send({ name, location: 'physical', center_access_mode: 'specific_centers', center_ids: [] });
+    expect(empty.status).toBe(400);
+    expect(empty.body.code).toBe('specific_centers_required');
+    const foreign = await api.post('/membership-plans').send({ name, location: 'physical', center_access_mode: 'specific_centers', center_ids: [centerA, otherGymCenter] });
+    expect(foreign.status).toBe(400);
+    const onlineMode = await api.post('/membership-plans').send({ name, location: 'physical', center_access_mode: 'online' });
+    expect(onlineMode.status).toBe(400);
+    const { rows } = await db.query('SELECT id FROM membership_plans WHERE gym_id = ? AND name = ?', [gymId, name]);
+    expect(rows).toHaveLength(0);
+  });
+});
+
+describe('PUT /membership-plans/:id/centers refuses an empty Specific centers selection', () => {
+  it('refuses saving Specific centers with none checked and keeps the stored configuration', async () => {
+    const { body: plan } = await createPlan({ location: 'physical', center_access_mode: 'all_centers' });
+    const res = await api.put(`/membership-plans/${plan.id}/centers`).send({ center_access_mode: 'specific_centers', center_ids: [] });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('specific_centers_required');
+    const { rows } = await db.query('SELECT center_access_mode FROM membership_plans WHERE id = ?', [plan.id]);
+    expect(rows[0].center_access_mode).toBe('all_centers');
+  });
+
+  it('keeps a plan already saved at specific centers with none named', async () => {
+    const { body: plan } = await createPlan({});
+    const res = await api.put(`/membership-plans/${plan.id}/centers`).send({ center_access_mode: 'specific_centers', center_ids: [] });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([]);
+  });
+});
+
 describe('PUT /membership-plans/:id/centers keeps the location kind', () => {
   it('lets a physical plan move to another physical Center or configuration', async () => {
     const { body: plan } = await createPlan({ location: centerA });

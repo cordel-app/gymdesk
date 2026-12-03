@@ -6,7 +6,7 @@ import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
 import { type MemberProfessionalService, loadMemberProfessionalServiceGrants, loadPlanSessionAllowanceLines, resolveMemberProfessionalServices } from '../domain/memberProfessionalServices';
-import { expectsRenewedCredit, renewingServices } from '../domain/prebooking';
+import { bookingHorizonEndDate, expectsRenewedCredit, isWithinBookingHorizon, renewingServices } from '../domain/prebooking';
 import { defaultRuleMemberIds, type RegularServiceSource } from '../domain/scheduleEntries';
 import { weeklyAllowanceByService } from '../domain/weeklySlotAllowance';
 import { resolveActivityTypeEligibility } from './activity-eligibility';
@@ -24,6 +24,7 @@ import {
   chronologicalOccurrences,
   projectWeeklySlots,
   slotIdentityKey,
+  occurrenceServiceKey,
 } from '../domain/personalTrainingSlots';
 
 /**
@@ -35,8 +36,9 @@ import {
  *
  * The grid answers "which recurring Personal Training slots could this Member
  * take?" over a rolling 2-month window. The eligibility rule is the ticket's:
- * an occurrence counts only when its `calendar_events.professional_service_id`
- * (stage 1, migration 168) is one of the Professional Services the Member
+ * an occurrence counts once per service of its effective eligible-service list
+ * (#3895 stage 1: the occurrence's own list or its Activity's, else the service
+ * delivering it) that is one of the Professional Services the Member
  * holds sessions for — the list `GET /members/:memberId/professional-services`
  * serves, reused here rather than recomputed. On top of that, the Activity
  * Type must be one the Member's plan may book (#481), which is asked through
@@ -69,8 +71,54 @@ export interface StoredSelection extends SlotIdentity {
 }
 
 /**
- * Candidate occurrences: every future `calendar_events` row in the window
- * whose Professional Service the Member holds.
+ * #3895 stage 1: the Professional Services an occurrence is offered under — its
+ * effective eligible-service list, the rule `loadRequiredServices()` applies to a
+ * booking (#980 stage 3): the occurrence's own rows when
+ * `eligible_services_override = 1`, else its Activity Type's. An occurrence whose
+ * effective list is empty (an open activity) is offered under the service that
+ * delivers it (`calendar_events.professional_service_id`), the pre-#3895 key, so
+ * such slots keep their identity. A soft-deleted service is not offered.
+ *
+ * One row per (occurrence, service), as a derived table over `ce`.
+ */
+const OCCURRENCE_SERVICES_SQL = `(
+  SELECT ce1.id AS event_id, ateps.professional_service_id AS service_id
+    FROM calendar_events ce1
+    JOIN activity_type_eligible_professional_services ateps
+      ON ateps.activity_type_id = ce1.activity_type_id AND ateps.gym_id = ce1.gym_id
+   WHERE ce1.gym_id = ? AND ce1.eligible_services_override = 0
+  UNION
+  SELECT ceeps.calendar_event_id AS event_id, ceeps.professional_service_id AS service_id
+    FROM calendar_event_eligible_professional_services ceeps
+    JOIN calendar_events ce2 ON ce2.id = ceeps.calendar_event_id AND ce2.gym_id = ceeps.gym_id
+   WHERE ceeps.gym_id = ? AND ce2.eligible_services_override = 1
+  UNION
+  SELECT ce3.id AS event_id, ce3.professional_service_id AS service_id
+    FROM calendar_events ce3
+   WHERE ce3.gym_id = ? AND ce3.professional_service_id IS NOT NULL
+     AND NOT EXISTS (
+       SELECT 1 FROM activity_type_eligible_professional_services a4
+         JOIN professional_services p4 ON p4.id = a4.professional_service_id AND p4.deleted_at IS NULL
+        WHERE ce3.eligible_services_override = 0
+          AND a4.activity_type_id = ce3.activity_type_id AND a4.gym_id = ce3.gym_id)
+     AND NOT EXISTS (
+       SELECT 1 FROM calendar_event_eligible_professional_services c4
+         JOIN professional_services p5 ON p5.id = c4.professional_service_id AND p5.deleted_at IS NULL
+        WHERE ce3.eligible_services_override = 1
+          AND c4.calendar_event_id = ce3.id AND c4.gym_id = ce3.gym_id)
+)`;
+
+/**
+ * Candidate occurrences: every future `calendar_events` row in the window, once
+ * per effective Professional Service (`OCCURRENCE_SERVICES_SQL`) the Member holds.
+ *
+ * #3895 stage 1: an occurrence is matched through its effective eligible-service
+ * list, never through `calendar_events.professional_service_id` alone — an
+ * Activity-generated occurrence carries NULL there while inheriting its Activity's
+ * list, and was dropped before the eligibility check could read it. A multi-service
+ * occurrence yields one row per matching service, each with that service's own
+ * places (`service_capacity`, `service_booked_count`, `domain/serviceCapacity.ts`'s
+ * rule: the service's maximum capped by the event's capacity).
  *
  * The INNER JOIN to `activity_types` is also the "this is a bookable session,
  * not a plain calendar entry" filter (`activity_type_id IS NOT NULL`), the
@@ -95,6 +143,7 @@ async function loadCandidateOccurrences(
 ): Promise<SlotOccurrenceRow[]> {
   if (serviceIds.length === 0) return [];
   const marks = serviceIds.map(() => '?').join(',');
+  const eventCapacity = effectiveEventCapacitySql();
   const { rows } = await db.query<SlotOccurrenceRow>(
     `SELECT ce.id                        AS calendar_event_id,
             ce.starts_at,
@@ -102,13 +151,17 @@ async function loadCandidateOccurrences(
             ce.status,
             ce.activity_type_id,
             at.name                      AS activity_type_name,
-            ce.professional_service_id,
+            ps.id                        AS professional_service_id,
             ps.name                      AS professional_service_name,
             ce.center_id,
             c.name                       AS center_name,
-            ${effectiveEventCapacitySql()} AS effective_capacity,
+            ${eventCapacity} AS effective_capacity,
             (SELECT COUNT(*) FROM calendar_event_bookings ceb
               WHERE ceb.calendar_event_id = ce.id AND ceb.status = 'booked') AS booked_count,
+            ps.max_capacity              AS service_max_capacity,
+            (SELECT COUNT(*) FROM calendar_event_bookings cebs
+              WHERE cebs.calendar_event_id = ce.id AND cebs.status = 'booked'
+                AND cebs.professional_service_id = ps.id) AS service_booked_count,
             EXISTS (SELECT 1 FROM calendar_event_bookings ceb2
                      WHERE ceb2.calendar_event_id = ce.id AND ceb2.member_id = ?
                        AND ceb2.status IN ('booked', 'waitlisted')) AS member_booked,
@@ -123,14 +176,15 @@ async function loadCandidateOccurrences(
                        AND ceb4.status = 'cancelled' AND ceb4.prebooking_released_at IS NULL) AS member_cancelled
      FROM calendar_events ce
      JOIN activity_types at ON at.id = ce.activity_type_id
-     JOIN professional_services ps ON ps.id = ce.professional_service_id
+     JOIN ${OCCURRENCE_SERVICES_SQL} es ON es.event_id = ce.id
+     JOIN professional_services ps ON ps.id = es.service_id AND ps.deleted_at IS NULL
      LEFT JOIN centers c ON c.id = ce.center_id
      WHERE ce.gym_id = ?
        AND ce.deleted_at IS NULL
-       AND ce.professional_service_id IN (${marks})
+       AND ps.id IN (${marks})
        AND ce.starts_at >= ? AND ce.starts_at < ?
-     ORDER BY ce.starts_at ASC`,
-    [memberId, memberId, memberId, gymId, ...serviceIds, fromUtc, toUtc],
+     ORDER BY ce.starts_at ASC, ps.id ASC`,
+    [memberId, memberId, memberId, gymId, gymId, gymId, gymId, ...serviceIds, fromUtc, toUtc],
   );
   return rows;
 }
@@ -168,14 +222,15 @@ export async function loadSelections(gymId: string, memberId: number): Promise<S
  * Everything the grid needs, in the gym's timezone. Shared by all three routes
  * and by stage 4's nightly job.
  */
+async function loadGymTimezone(gymId: string): Promise<string> {
+  const { rows } = await db.query<{ timezone: string }>('SELECT timezone FROM gyms WHERE id = ?', [gymId]);
+  return rows[0]?.timezone ?? 'Europe/Madrid';
+}
+
 export async function loadProjection(gymId: string, memberId: number, selections: SlotIdentity[]) {
   // The grid is drawn in gym-local time — the same conversion
   // `materializeScheduleRule` used to write the occurrences.
-  const { rows: gymRows } = await db.query<{ timezone: string }>(
-    'SELECT timezone FROM gyms WHERE id = ?',
-    [gymId],
-  );
-  const timezone = gymRows[0]?.timezone ?? 'Europe/Madrid';
+  const timezone = await loadGymTimezone(gymId);
 
   const from = DateTime.utc().setZone(timezone);
   const to = from.plus({ months: RECURRING_SLOT_WINDOW_MONTHS });
@@ -204,24 +259,46 @@ export async function loadProjection(gymId: string, memberId: number, selections
   // carry Eligible Professional Services of its own), over the balances
   // loaded once above — the same rule `bookMemberOnSession` applies, asked
   // through the same function rather than re-implemented.
-  const eligibility = await Promise.all(
-    occurrences.map(async (o) => {
-      const decision = await resolveActivityTypeEligibility(db, gymId, memberId, o.activity_type_id, {
+  //
+  // #3895 stage 1: the question is per (occurrence, service) row — a row is offered
+  // only when booking it under that service would pass the gate: the service is one
+  // the gate matches the member's balance against, or (nothing matched) the member
+  // holds a renewing source of it (#3648's Pre-booked exception). An occurrence the
+  // gate requires nothing for is offered under the service delivering it.
+  const decisions = new Map<number, Promise<{ eligible: boolean; required: number[]; matched: number[] }>>();
+  const decide = (o: SlotOccurrenceRow) => {
+    let d = decisions.get(o.calendar_event_id);
+    if (!d) {
+      d = resolveActivityTypeEligibility(db, gymId, memberId, o.activity_type_id, {
         calendarEventId: o.calendar_event_id,
         memberServices: balances,
-      });
+      }).then((r) => ({
+        eligible: r.eligible,
+        required: r.required.map((x) => Number(x.id)),
+        matched: r.matched.map((m) => Number(m.professional_service_id)),
+      }));
+      decisions.set(o.calendar_event_id, d);
+    }
+    return d;
+  };
+  const eligibility = await Promise.all(
+    occurrences.map(async (o) => {
+      const decision = await decide(o);
+      const serviceId = Number(o.professional_service_id);
+      if (decision.required.length === 0) return decision.eligible;
+      if (decision.eligible) return decision.matched.includes(serviceId);
       // #3648 stage 2: the gate's own Pre-booked exception, asked of the same grants.
-      return decision.eligible || expectsRenewedCredit(grants, decision.required.map((r) => r.id));
+      return decision.required.includes(serviceId) && expectsRenewedCredit(grants, [serviceId]);
     }),
   );
-  const eligibleEventIds = new Set(occurrences.filter((_, i) => eligibility[i]).map((o) => o.calendar_event_id));
+  const eligibleRows = new Set(occurrences.filter((_, i) => eligibility[i]).map(occurrenceServiceKey));
 
   const days: WeeklySlotDay[] = projectWeeklySlots({
     timezone,
     from,
     to,
     occurrences,
-    eligibleEventIds,
+    eligibleRows,
     selectedKeys: new Set(selections.map(slotIdentityKey)),
   });
 
@@ -303,6 +380,21 @@ async function loadDefaultRuleMembers(gymId: string, memberId: number): Promise<
   return defaultRuleMemberIds(sources);
 }
 
+/** #3895 stage 3: `booking_type` and `min_participants` of the given services. */
+async function loadParticipantRequirements(gymId: string, serviceIds: number[]) {
+  const out = new Map<number, { booking_type: string | null; min_participants: number | null }>();
+  if (serviceIds.length === 0) return out;
+  const { rows } = await db.query<{ id: number; booking_type: string | null; min_participants: number | null }>(
+    `SELECT id, booking_type, min_participants FROM professional_services
+      WHERE (gym_id IS NULL OR gym_id = ?) AND id IN (${serviceIds.map(() => '?').join(',')})`,
+    [gymId, ...serviceIds],
+  );
+  for (const r of rows) {
+    out.set(Number(r.id), { booking_type: r.booking_type, min_participants: r.min_participants == null ? null : Number(r.min_participants) });
+  }
+  return out;
+}
+
 /** 404s a member that is not this gym's, or is soft-deleted. */
 async function findMember(gymId: string, memberId: number): Promise<boolean> {
   const { rows } = await db.query(
@@ -331,6 +423,9 @@ memberPersonalTrainingSlotsRouter.get('/', async (req, res, next) => {
     // grid warns when the selected weekly slots exceed it; nothing is refused.
     const includedPerWeek = weeklyAllowanceByService(await loadPlanSessionAllowanceLines(gymId, memberId));
     const defaultMembers = await loadDefaultRuleMembers(gymId, memberId);
+    // #3895 stage 3: each service's participant requirement, which the rule
+    // picker's Search button mirrors (`participantRequirementMet()`).
+    const requirement = await loadParticipantRequirements(gymId, services.map((s) => s.professional_service_id));
 
     res.json({
       timezone,
@@ -345,6 +440,8 @@ memberPersonalTrainingSlotsRouter.get('/', async (req, res, next) => {
         included_per_week: includedPerWeek.get(s.professional_service_id) ?? null,
         // #3090 stage 11: who `+ Add Schedule Rule` ticks by default (the first plan providing it).
         default_member_ids: defaultMembers.get(s.professional_service_id) ?? [],
+        booking_type: requirement.get(s.professional_service_id)?.booking_type ?? null,
+        min_participants: requirement.get(s.professional_service_id)?.min_participants ?? null,
       })),
       selections: describeSelections(selections, days),
       days,
@@ -506,8 +603,15 @@ export async function bookSelectedSlots(
   })));
   for (const plan of plans) skipped += plan.skip.length;
 
+  // #3895 stage 2: only the dates inside the rolling booking horizon take a unit
+  // now; a later one is kept Pre-booked until it enters the horizon.
+  const horizonEnd = bookingHorizonEndDate(await loadGymTimezone(gymId));
+
   for (const { plan, occurrence } of chronologicalOccurrences(plans)) {
-    const result = await bookOccurrence(gymId, memberId, occurrence, actor);
+    // #3895 stage 1: booked under the slot's own service, so the booking counts
+    // toward that service's places and is spent from it.
+    const result = await bookOccurrence(gymId, memberId, occurrence, actor, Number(plans[plan].selection.professional_service_id),
+      !isWithinBookingHorizon(occurrence.date, horizonEnd));
     if (result.outcome === 'booked') { created += 1; if (result.prebooked) prebooked += 1; }
     else if (result.outcome === 'skipped') skipped += 1;
     else failed += 1;
@@ -706,12 +810,14 @@ async function bookOccurrence(
   memberId: number,
   occurrence: { date: string; calendar_event_id: number },
   actor: string | null,
+  professionalServiceId?: number,
+  prebookAhead = false,
 ): Promise<BookingResult> {
   try {
     const booking = await db.transaction(async (tx) => {
       const result = await bookMemberOnSession(
         gymId, memberId, occurrence.calendar_event_id, false, false, tx, false, actor,
-        undefined, true, true,
+        professionalServiceId, true, true, prebookAhead,
       );
       if (result.status !== 'booked') {
         // Rolls the waitlist row back — see the route comment above.

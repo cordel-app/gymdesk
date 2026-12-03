@@ -123,6 +123,17 @@ first stretch is owed in full (matched by Product, it read as already paid and t
 review, Save & Pay, the free activation and the Draft's initial-payment forecast group all read
 this one figure, and reading it writes nothing.
 
+**A plan is assigned at its current price, never the start date's window (#3886).** The regular
+Membership Fee frozen onto a new assignment's plan snapshot (`plan_snapshots.membership_fee_price`)
+is `currentPlanPrice()` (`api/src/api/user-memberships.ts`): the price row covering today (UTC, the
+date the Plan card reports its Current price from, #547's tie-break), else the earliest row still to
+start, never an older one; with no row at all it stays NULL as before. Every creation path asks it
+(`POST /user-memberships`, `assign-new-plan`, `POST /membership-plans/:id/assign`, the staff
+`POST /product-sets` and `POST /product-sets/:id/plans`, the Members App's plan choice and its
+catalogue preview). `effectivePrice(date)` remains the window lookup, read only as the fallback for
+an existing assignment that froze no fee (`regularMembershipFee()`, `snapshotFeeForAssignment()`).
+Promotions discount that frozen fee as before; an existing assignment's snapshot is never repriced.
+
 **A Promotion covering the alignment stretch prices it (#3506).** A plan that joins the billing
 calendar mid-period bills a prorated first stretch at the fee of the period it leads into (M5c),
 with its Billing & Duration counted from the first schedule date. A Promotion's timeline is its own
@@ -132,6 +143,20 @@ from that Promotion (Personal Membership Fee Benefit applied last) and only the 
 the lead period's. Before, a one-month fee discount on the joining month was never charged at all.
 The engine is the one place, so the plan simulation, Save & Pay's initial charge and the persisted
 obligations move together; a stretch no Promotion governs is priced exactly as before.
+
+**A Promotion's Pay Beforehand periods are collected up front (#3881).** #946's Pre-paid rule, one
+entity over: when a Promotion has two or more Pay Beforehand periods, the first of them owes every
+prepaid period, each at the Membership Fee its own period resolves to (3 periods at a €10 fixed
+price are one €30 charge; 3 at 50% of €70 one €105), and the periods it covers bill no Membership
+Fee (`quantity: 0`, `waive` with `prepaid_promotion`). `promotionPrepaidLump()` in
+`resolvePromotionMembershipFee()` (`domain/billingSimulation.ts`) is the one place, so the
+Promotion card's Billing Event Simulation, an Assigned Plan's forecast, Save & Pay and the persisted
+obligations agree. Decisions taken: a single prepaid period is that period's own charge, exactly as
+before; a Promotion's lump is owed once (a Promotion has no repeating cycle); on an aligned plan the
+stretch is priced at one prepaid period, prorated, and collects the rest when the first schedule
+date is already a covered period (joined before the 15th), else the whole lump falls on the first
+schedule date (#3764). Existing persisted obligations are not regenerated: the rule reaches an
+assignment the next time its obligations are generated.
 
 **A Membership Fee Promotion's Duration counts the plan's billing periods (#3777).** A Promotion
 applied from now on freezes `duration_unit: 'billing_periods'` beside its `duration_months` in its

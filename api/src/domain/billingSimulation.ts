@@ -98,6 +98,7 @@ import {
 import {
   PromotionTimelineStatus,
   computePromotionTimeline,
+  PromotionTimelinePeriod,
 } from './promotionTimeline';
 import { ProductBenefitCategory } from './productClassification';
 import {
@@ -916,6 +917,8 @@ function resolvePromotionMembershipFee(regular: number, date: string, a: Members
   // loop folds them in order, so the status reported is the one that decided
   // the number beside it.
   let periodStatus: PromotionTimelineStatus | undefined;
+  // #3881 — set when the governing Promotion's Pay Beforehand lump decides this date.
+  let prepaid: { periods: number } | 'covered' | null = null;
 
   for (const promo of promotions) {
     if (!promotionCoversDate(promo, date)) continue;
@@ -924,8 +927,38 @@ function resolvePromotionMembershipFee(regular: number, date: string, a: Members
       promotional = true;
       periodStatus = status;
     }
+    prepaid = null;
 
-    if (status === 'free_promotion' || status === 'bonus_promotion') {
+    const lump = status === 'prepaid_promotion' ? promotionPrepaidLump(promo, date) : null;
+    if (lump) {
+      // Each prepaid period at the Membership Fee Benefit its own period carries: the timeline's
+      // month-counted one, else a Duration counted in billing periods (#3777).
+      const priced = lump.periods.map((p) => {
+        if (p.billingAction != null && p.billingAction !== 'no_benefit') {
+          return { action: p.billingAction, value: p.billingValue, duration: promotionDuration(promo) };
+        }
+        // A period's own date, never before the application (the timeline starts on the 1st).
+        const on = p.startsOn < promo.appliedAt.slice(0, 10) ? promo.appliedAt.slice(0, 10) : p.startsOn;
+        const fee = billingPeriodFeeBenefit(promo, on, status, a);
+        return fee ? { action: fee.action, value: fee.value, duration: fee.duration } : null;
+      });
+      const lead = priced[0];
+      if (lump.first) {
+        // The first Pay Beforehand period collects every prepaid period up front (#946's rule,
+        // one entity over).
+        const before = amount;
+        amount = round2(priced.reduce((sum, b) => sum + (b ? applyPeriodBenefit(before, b.action, b.value) : before), 0));
+        prepaid = { periods: lump.periods.length };
+        if (lead) {
+          benefits.push({ source: 'promotion', name: promo.name ?? null, action: lead.action, value: lead.value, period_status: status, ...durationField(lead.duration) });
+        }
+      } else {
+        // A prepaid period the first one already paid for.
+        amount = 0;
+        prepaid = 'covered';
+        benefits.push({ source: 'promotion', name: promo.name ?? null, action: 'waive', value: null, period_status: status, ...durationField(lead?.duration ?? promotionDuration(promo)) });
+      }
+    } else if (status === 'free_promotion' || status === 'bonus_promotion') {
       amount = 0;
       benefits.push({ source: 'promotion', name: promo.name ?? null, action: 'waive', value: null, period_status: status, ...durationField(promotionDuration(promo)) });
     } else if (billingAction != null && billingAction !== 'no_benefit') {
@@ -957,7 +990,32 @@ function resolvePromotionMembershipFee(regular: number, date: string, a: Members
   }
 
   const pending = promotions.some((p) => date < p.appliedAt && hasPromotionalEffect(p));
+  if (prepaid === 'covered') {
+    // A prepaid period the first one already paid for: no Membership Fee event (#946's `quantity: 0`).
+    return { amount: 0, quantity: 0, benefits, promotional, pending, periodStatus };
+  }
+  if (prepaid) {
+    return { amount: round2(amount), benefits, promotional, pending, periodStatus, prepaidPeriods: prepaid.periods };
+  }
   return { amount: round2(amount), benefits, promotional, pending, periodStatus };
+}
+
+/**
+ * #3881 — a Promotion's Pay Beforehand periods, when there is more than one: they are paid up
+ * front, so the first of them owes all of them and the rest bill nothing. `first` says whether
+ * `date` falls in the first one. `null` for a single prepaid period (it is simply that period's
+ * charge, exactly as before) and for a date outside them. A Promotion has no repeating cycle, so
+ * the lump is owed once.
+ */
+function promotionPrepaidLump(
+  promo: AppliedPromotionForBilling, date: string,
+): { first: boolean; periods: PromotionTimelinePeriod[] } | null {
+  const { periods } = timelineCache.get(promo) ?? cachePromotionTimeline(promo);
+  const prepaid = periods.filter((p) => p.status === 'prepaid_promotion');
+  if (prepaid.length < 2) return null;
+  const first = prepaid[0];
+  const inFirst = date >= first.startsOn && (first.endsOn == null || date <= first.endsOn);
+  return { first: inFirst, periods: prepaid };
 }
 
 /**
@@ -1306,7 +1364,8 @@ export function makeAlignedFeeResolver(
       const own = promotionGovernedFee(regular, ctx.startsAt, ctx);
       const first = resolveMembershipFee(regular, ctx.startsAt, counted);
       const periods = first.prepaidPeriods ?? 0;
-      const perPeriod = own ? own.amount : (periods > 0 ? first.amount / periods : first.amount);
+      // #3881 — a Promotion's Pay Beforehand lump is priced per period here too.
+      const perPeriod = own ? own.amount / Math.max(1, own.prepaidPeriods ?? 1) : (periods > 0 ? first.amount / periods : first.amount);
       const amount = round2(perPeriod * stretch.proratedDays / stretch.periodDays);
       // A Pre-paid Duration starting with the enrollment month: the stretch is its first period,
       // prorated, and the rest of the lump is collected with it.
@@ -1327,7 +1386,9 @@ export function makeAlignedFeeResolver(
     if (occurrence !== 0) {
       const resolved = resolveMembershipFee(regular, date, laterContext);
       // The first schedule date's Pre-paid lump was collected with the prorated stretch.
-      if (date === joinDate && (resolved.prepaidPeriods ?? 0) > 0) {
+      // (#3881: a Promotion's own Pay Beforehand lump on that date was not — the stretch took one
+      // period's price — so it is still charged.)
+      if (date === joinDate && (resolved.prepaidPeriods ?? 0) > 0 && resolved.periodStatus !== 'prepaid_promotion') {
         return {
           amount: 0, quantity: 0, promotional: true, pending: resolved.pending, periodStatus: 'prepaid_plan',
           benefits: [{ source: 'membership_plan', name: null, action: 'waive', value: null, period_status: 'prepaid_plan' }],
@@ -1344,10 +1405,22 @@ export function makeAlignedFeeResolver(
     // Plan's Billing & Duration still counts from the first schedule date, and its Pre-paid lump
     // is still the lead period's.
     const own = promotionGovernedFee(regular, ctx.startsAt, ctx);
-    const perPeriod = own ? own.amount : (periods > 0 ? lead.amount / periods : lead.amount);
+    const ownPrepaid = own?.periodStatus === 'prepaid_promotion' ? own.prepaidPeriods ?? 0 : 0;
+    const perPeriod = own ? own.amount / Math.max(1, ownPrepaid) : (periods > 0 ? lead.amount / periods : lead.amount);
     const amount = round2(perPeriod * stretch.proratedDays / stretch.periodDays);
-    const basis = own ? { ...own, prepaidPeriods: lead.prepaidPeriods } : lead;
-    return { ...basis, amount: round2(amount + lump), proratedAmount: amount, prepaidAmount: lump };
+    // #3881 — the stretch is the first of a Promotion's Pay Beforehand periods: when the schedule
+    // date after it is already a covered prepaid period, the stretch collects the rest up front.
+    let promoLump = 0;
+    let promoPrepaid: number | undefined;
+    if (ownPrepaid > 1) {
+      const atJoin = resolveMembershipFee(regular, joinDate, laterContext);
+      if (atJoin.quantity === 0 && atJoin.periodStatus === 'prepaid_promotion') {
+        promoLump = round2(perPeriod * (ownPrepaid - 1));
+        promoPrepaid = ownPrepaid - 1;
+      }
+    }
+    const basis = own ? { ...own, prepaidPeriods: lead.prepaidPeriods ?? promoPrepaid } : lead;
+    return { ...basis, amount: round2(amount + lump + promoLump), proratedAmount: amount, prepaidAmount: round2(lump + promoLump) };
   };
 }
 

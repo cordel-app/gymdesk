@@ -1,5 +1,6 @@
 import { DateTime } from 'luxon';
 import type { BookingEntitlementState } from './prebooking';
+import { effectiveServiceCapacity, isServiceFull } from './serviceCapacity';
 
 /**
  * #647 stage 2: the weekly availability projection behind
@@ -102,6 +103,18 @@ export interface SlotOccurrenceRow {
    * cancelled (not a Pre-booked session the system released, `prebooking_released_at`).
    */
   member_cancelled?: number | boolean;
+  /**
+   * #3895 stage 1: this row's Professional Service's own maximum
+   * (`professional_services.max_capacity`) and the `booked` rows naming it on the
+   * occurrence. Absent on a row built before per-service places were read.
+   */
+  service_max_capacity?: number | string | null;
+  service_booked_count?: number | string;
+}
+
+/** #3895 stage 1: one candidate row's identity — an occurrence offered under one service. */
+export function occurrenceServiceKey(row: Pick<SlotOccurrenceRow, 'calendar_event_id' | 'professional_service_id'>): string {
+  return `${Number(row.calendar_event_id)}:${Number(row.professional_service_id)}`;
 }
 
 export interface SlotDate {
@@ -115,6 +128,12 @@ export interface SlotDate {
    * Booked place, a waiting-list place, a date the Member does not hold).
    */
   entitlement_state?: Extract<BookingEntitlementState, 'pre_booked'>;
+  /**
+   * #3895 stage 3: on an `available` date, the places still free for this row's
+   * service on the occurrence (the lower of the event's and the service's free
+   * places); `null` when nothing limits it. Absent on every other date.
+   */
+  free_places?: number | null;
 }
 
 /**
@@ -178,7 +197,14 @@ export interface WeeklySlotProjectionInput {
    * per Activity Type since #980 stage 3, because an occurrence may carry
    * Eligible Professional Services of its own.
    */
-  eligibleEventIds: Set<number>;
+  eligibleEventIds?: Set<number>;
+  /**
+   * #3895 stage 1: rows the Member may book, keyed by `occurrenceServiceKey()` —
+   * an occurrence is offered once per effective Professional Service, and whether
+   * it may be booked is a question per (occurrence, service). When given, it is
+   * used instead of `eligibleEventIds`.
+   */
+  eligibleRows?: Set<string>;
   /**
    * Stage 3: `slotIdentityKey()` of every stored selection, so each projected
    * slot can report whether it is one the Member picked. Omitted by callers
@@ -236,6 +262,24 @@ export function expectedSlotDates(
   return dates;
 }
 
+/**
+ * #3895 stage 3: the places still free for a row's service on its occurrence —
+ * the event's free places, capped by the service's own (the rule `dateStatus()`
+ * reads `full` from). `null` when the event has no capacity (unbounded).
+ */
+export function occurrenceFreePlaces(row: SlotOccurrenceRow): number | null {
+  if (row.effective_capacity == null) return null;
+  const capacity = Number(row.effective_capacity);
+  if (!Number.isFinite(capacity)) return null;
+  let free = capacity - Number(row.booked_count);
+  if (row.service_booked_count != null) {
+    const serviceMax = row.service_max_capacity == null ? null : Number(row.service_max_capacity);
+    const serviceCapacity = effectiveServiceCapacity({ serviceMax, eventCapacity: capacity });
+    free = Math.min(free, serviceCapacity - Number(row.service_booked_count));
+  }
+  return Math.max(0, free);
+}
+
 function dateStatus(row: SlotOccurrenceRow): SlotDateStatus {
   if (Number(row.member_booked) === 1 || row.member_booked === true) return 'already_booked';
   // #3761: checked before the event's own status, because a Member who cancelled
@@ -251,6 +295,13 @@ function dateStatus(row: SlotOccurrenceRow): SlotDateStatus {
   if (row.effective_capacity != null) {
     const capacity = Number(row.effective_capacity);
     if (Number.isFinite(capacity) && Number(row.booked_count) >= capacity) return 'full';
+    // #3895 stage 1: the row's service has places of its own (#1984), capped by the
+    // event's capacity — the rule `bookMemberOnSession` refuses `service_full` on.
+    if (Number.isFinite(capacity) && row.service_booked_count != null) {
+      const serviceMax = row.service_max_capacity == null ? null : Number(row.service_max_capacity);
+      const serviceCapacity = effectiveServiceCapacity({ serviceMax, eventCapacity: capacity });
+      if (isServiceFull(Number(row.service_booked_count), serviceCapacity)) return 'full';
+    }
   }
   return 'available';
 }
@@ -262,7 +313,7 @@ function dateStatus(row: SlotOccurrenceRow): SlotDateStatus {
  * seven columns without inventing the missing ones.
  */
 export function projectWeeklySlots(input: WeeklySlotProjectionInput): WeeklySlotDay[] {
-  const { timezone, from, to, occurrences, eligibleEventIds, selectedKeys } = input;
+  const { timezone, from, to, occurrences, eligibleEventIds, eligibleRows, selectedKeys } = input;
 
   // One pass to bucket occurrences by slot and by local date. A slot can hold
   // at most one occurrence per date; when a gym has somehow scheduled two
@@ -274,7 +325,7 @@ export function projectWeeklySlots(input: WeeklySlotProjectionInput): WeeklySlot
   }>();
 
   for (const row of occurrences) {
-    if (!eligibleEventIds.has(row.calendar_event_id)) continue;
+    if (eligibleRows ? !eligibleRows.has(occurrenceServiceKey(row)) : !eligibleEventIds?.has(row.calendar_event_id)) continue;
     const localStart = toLocal(row.starts_at, timezone);
     const localEnd = toLocal(row.ends_at, timezone);
     if (!localStart.isValid || !localEnd.isValid) continue;
@@ -316,8 +367,9 @@ export function projectWeeklySlots(input: WeeklySlotProjectionInput): WeeklySlot
       const status = dateStatus(row);
       const prebooked = status === 'already_booked' && row.member_prebooked != null
         && (Number(row.member_prebooked) === 1 || row.member_prebooked === true);
-      return prebooked
-        ? { date, calendar_event_id: row.calendar_event_id, status, entitlement_state: 'pre_booked' as const }
+      if (prebooked) return { date, calendar_event_id: row.calendar_event_id, status, entitlement_state: 'pre_booked' as const };
+      return status === 'available'
+        ? { date, calendar_event_id: row.calendar_event_id, status, free_places: occurrenceFreePlaces(row) }
         : { date, calendar_event_id: row.calendar_event_id, status };
     });
 

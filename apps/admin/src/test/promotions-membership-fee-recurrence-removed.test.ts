@@ -112,31 +112,36 @@ describe('Promotions: Membership Fee recurrence fields removed (#814)', () => {
     }
   });
 
-  it('keeps Duration, Action, Value and Enabled in the section', () => {
+  it('keeps Duration, Action and Value in the section, and no Enabled column (#3880)', () => {
     const editor = blocks['the section editor']();
     const view = blocks['the read-only section']();
     // #919/#920 renamed the column key: the duration is a count of membership
     // periods, so it is labelled `Duration` (`col_duration`) rather than
     // `Duration (months)`. The column itself is still here, which is what this
     // asserts.
-    for (const key of ['col_mf_duration', 'col_action', 'col_value', 'col_enabled']) {
+    for (const key of ['col_mf_duration', 'col_action', 'col_value']) {
       expect(editor, `the section editor no longer renders "${key}"`).toContain(`'${key}'`);
       expect(view, `the read-only section no longer renders "${key}"`).toContain(`'${key}'`);
     }
+    expect(editor).not.toContain("'col_enabled'");
+    expect(view).not.toContain("'col_enabled'");
   });
 
-  it('keeps the editor grid and the read-only table on the same five columns', () => {
-    // Benefit type + Duration + Action + Value + Enabled. The grid template is
-    // what keeps the editor's header row aligned with its inputs, so a column
-    // removed from one half and not the other would show up here.
+  it('keeps the editor grid and the read-only table on the same four columns', () => {
+    // Benefit type + Duration + Action + Value (#3880 removed Enabled). The grid
+    // template is what keeps the editor's header row aligned with its inputs, so
+    // a column removed from one half and not the other would show up here.
     const editor = blocks['the section editor']();
-    const template = editor.match(/gridTemplateColumns: '([^']+)'/);
+    expect(editor).toContain('mfGridSt');
+    const template = code.match(/const mfGridSt[\s\S]*?gridTemplateColumns: '([^']+)'/);
     expect(template, 'the section editor has no grid template').not.toBeNull();
-    expect(template![1].trim().split(/\s+/)).toHaveLength(5);
+    expect(template![1].trim().split(/\s+/)).toHaveLength(4);
+    // #3880: packed beside the label, never stretched to the far right.
+    expect(template![1]).not.toMatch(/fr\b/);
 
     const view = blocks['the read-only section']();
-    expect(view.match(/<th /g) ?? [], 'the read-only table is not five columns').toHaveLength(5);
-    expect(view.match(/<td /g) ?? [], 'the read-only row is not five cells').toHaveLength(5);
+    expect(view.match(/<th /g) ?? [], 'the read-only table is not four columns').toHaveLength(4);
+    expect(view.match(/<td /g) ?? [], 'the read-only row is not four cells').toHaveLength(4);
   });
 
   it('drops the week/month unit selector the section was the only user of', () => {

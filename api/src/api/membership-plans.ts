@@ -1,3 +1,4 @@
+import { PLAN_NAME_SEARCH_SQL, parsePlanNameSearch, planNameLikePattern } from '../domain/planNameSearch';
 import { RUNNING_ASSIGNMENT_STATUSES_SQL } from '../domain/assignmentStatus';
 import { planAssignabilityRefusal } from '../domain/planAssignability';
 import { ownerFamilyMemberIds } from './owner-family';
@@ -19,7 +20,7 @@ import { refuseWhilePurchasePending } from './pending-purchase-guard';
 import { getTenantContext, requireRole } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { handleDupEntry } from '../infra/db-helpers';
-import { ASSIGNMENT_CREATION_STATUS, effectivePrice, parsePromotionIds, snapshotFeeForAssignment, LIST_SELECT as MEMBERSHIP_LIST_SELECT, MEMBERS_SELECT as MEMBERSHIP_MEMBERS_SELECT } from './user-memberships';
+import { ASSIGNMENT_CREATION_STATUS, currentPlanPrice, parsePromotionIds, snapshotFeeForAssignment, LIST_SELECT as MEMBERSHIP_LIST_SELECT, MEMBERS_SELECT as MEMBERSHIP_MEMBERS_SELECT } from './user-memberships';
 import { recordStatusChange, sourceForRole } from './billing-events';
 import { applyPromotionToMembership, validatePromotionSelection } from './membership-promotions';
 import { resolveDeclinedBenefits, recordDeclinedBenefitsAudit } from './declined-plan-benefits';
@@ -83,7 +84,7 @@ import {
 import { GYM_ASSIGNMENT_ROWS_SQL, isCurrentAssignmentSnapshotSql } from '../domain/planAssignments';
 import { DEFAULT_MEMBERSHIP_FEE_SCOPE, parseMembershipFeeScopeInput, toMembershipFeeScope } from '../domain/membershipFeeScope';
 import { parseListSort } from '../domain/listSort';
-import { parsePlanLocationFilter, parsePlanLocationInput, planLocationChangeError, planLocationFilterSql } from '../domain/planLocation';
+import { emptySpecificCentersRefused, parsePlanCreationLocation, parsePlanLocationFilter, planLocationChangeError, planLocationFilterSql } from '../domain/planLocation';
 import { isOnePerMemberFlag, planBenefitQuantity, ONE_PER_MEMBER_PLAN_QUANTITY } from '../domain/planBenefitOnePerMember';
 
 interface PlanRow {
@@ -600,6 +601,8 @@ membershipPlansRouter.get('/', async (req, res) => {
   // #3744: the Plans table's Center filter (a physical Center or Online).
   const location = parsePlanLocationFilter(req.query.location);
   if (location.kind === 'error') return res.status(400).json({ error: location.error });
+  // #3888: the name search, combined with the Status and Center filters.
+  const nameSearch = parsePlanNameSearch(req.query.q);
   let sql = `SELECT mp.*
              FROM membership_plans mp
              WHERE mp.gym_id = ? AND mp.deleted_at IS NULL`;
@@ -608,6 +611,7 @@ membershipPlansRouter.get('/', async (req, res) => {
   if (enrollment) { sql += ' AND mp.enrollment_status = ?'; params.push(enrollment); }
   const locationSql = planLocationFilterSql(location);
   if (locationSql) { sql += ` AND ${locationSql.sql}`; params.push(...locationSql.params); }
+  if (nameSearch) { sql += ` AND ${PLAN_NAME_SEARCH_SQL}`; params.push(planNameLikePattern(nameSearch)); }
   // #3744: every column of the Plans table sorts by its header (#3697's parser).
   sql += ` ORDER BY ${parseListSort(req.query as Record<string, unknown>, PLAN_SORT).orderBy}`;
   const { rows } = await db.query<PlanRow>(sql, params);
@@ -653,19 +657,24 @@ membershipPlansRouter.post('/', requireRole('admin'), async (req, res, next) => 
   // #2834 — the Membership Fee scope; a new plan defaults to one fee per assignment.
   const feeScope = parseMembershipFeeScopeInput(req.body);
   if (feeScope.kind === 'error') return res.status(400).json({ error: feeScope.error });
-  // #3744: the plan's location — a physical Center of this gym, or Online —
-  // is its center access, written with the plan. Absent keeps the default
-  // (specific centers, none named).
-  const location = parsePlanLocationInput(req.body.location);
-  if (location.kind === 'error') return res.status(400).json({ error: location.error });
-  if (location.kind === 'center') {
-    const { rows: center } = await db.query(
-      'SELECT id FROM centers WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
-      [location.centerId, gymId],
-    );
-    if (!center[0]) return res.status(400).json({ error: 'location center not found' });
+  // #3744/#3884: the plan's location type — Online, or physical with its
+  // center applicability (All centers, Member default center, Specific
+  // centers) — is its center access, written with the plan. Absent keeps the
+  // default (specific centers, none named).
+  const location = parsePlanCreationLocation(req.body ?? {});
+  if (location.kind === 'error') {
+    return res.status(400).json({ error: location.error, ...(location.code ? { code: location.code } : {}) });
   }
-  const centerAccessMode = location.kind === 'online' ? 'online' : 'specific_centers';
+  const centerIds = location.kind === 'physical' ? location.centerIds : [];
+  if (centerIds.length > 0) {
+    const { rows: found } = await db.query<{ id: number }>(
+      `SELECT id FROM centers WHERE gym_id = ? AND deleted_at IS NULL AND id IN (${centerIds.map(() => '?').join(', ')})`,
+      [gymId, ...centerIds],
+    );
+    if (found.length !== centerIds.length) return res.status(400).json({ error: 'location center not found' });
+  }
+  const centerAccessMode = location.kind === 'online' ? 'online'
+    : location.kind === 'physical' ? location.mode : 'specific_centers';
 
   const callerActor = resolveRequestActor(getTenantContext(req));
   try {
@@ -680,10 +689,10 @@ membershipPlansRouter.post('/', requireRole('admin'), async (req, res, next) => 
          resolvedTaxRateId, tax_behavior || 'inclusive',
          feeScope.kind === 'value' ? feeScope.value : DEFAULT_MEMBERSHIP_FEE_SCOPE, centerAccessMode, callerActor],
       );
-      if (location.kind === 'center') {
+      for (const centerId of centerIds) {
         await tx.query(
           'INSERT INTO membership_plan_centers (gym_id, membership_plan_id, center_id) VALUES (?, ?, ?)',
-          [gymId, insertId, location.centerId],
+          [gymId, insertId, centerId],
         );
       }
       return insertId;
@@ -1008,7 +1017,7 @@ membershipPlansRouter.post('/:id/assign', requireRole('admin'), async (req, res,
   }
   const ownerIsBeneficiary = beneficiaryIds.includes(ownerId);
 
-  const eff = await effectivePrice(Number(req.params.id), gymId, starts_at);
+  const eff = await currentPlanPrice(Number(req.params.id), gymId);
   if (!eff) return res.status(404).json({ error: 'Plan not found' });
 
   // #2809: the selection is validated as a set before anything is created —
@@ -1409,10 +1418,22 @@ membershipPlansRouter.put('/:id/centers', requireRole('admin'), async (req, res,
   // #2406: the legacy On-line flag (plans that combined it with physical
   // centers) is kept as stored unless the request names it; every other mode
   // clears it (#2420: On-line is the `online` mode now).
+  const { rows: curState } = await db.query<{ online_access: number; n: number }>(
+    `SELECT mp.online_access,
+            (SELECT COUNT(*) FROM membership_plan_centers c WHERE c.membership_plan_id = mp.id AND c.gym_id = mp.gym_id) AS n
+       FROM membership_plans mp WHERE mp.id = ? AND mp.gym_id = ?`,
+    [req.params.id, gymId],
+  );
+  const currentOnline = Number(curState[0]?.online_access) === 1;
   let online = mode === 'specific_centers' ? parsed.online : false;
-  if (online === null) {
-    const { rows: cur } = await db.query('SELECT online_access FROM membership_plans WHERE id = ? AND gym_id = ?', [req.params.id, gymId]);
-    online = Number(cur[0]?.online_access) === 1;
+  if (online === null) online = currentOnline;
+  // #3884: Specific centers with no center checked is refused, never saved —
+  // unless the plan already holds that legacy configuration unchanged.
+  if (emptySpecificCentersRefused({
+    nextMode: mode, nextCenterCount: center_ids.length, nextOnline: online,
+    currentMode, currentCenterCount: Number(curState[0]?.n ?? 0), currentOnline,
+  })) {
+    return res.status(400).json({ code: 'specific_centers_required', error: 'Select at least one center for a plan at specific centers' });
   }
   try {
     await db.query('UPDATE membership_plans SET center_access_mode = ?, online_access = ? WHERE id = ? AND gym_id = ?', [mode, online ? 1 : 0, req.params.id, gymId]);

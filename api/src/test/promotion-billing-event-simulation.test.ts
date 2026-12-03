@@ -183,7 +183,7 @@ describe('computePromotionBillingEventSimulation', () => {
     expect(group(result, ANCHOR).lines.every((l) => l.mandatory === false)).toBe(true);
   });
 
-  it('never projects a Membership Fee: a Promotion carries no price of its own', () => {
+  it('projects no Membership Fee when the Promotion configures no fee benefit', () => {
     const result = simulate([grant()]);
     const kinds = new Set(result.dates.flatMap((g) => g.lines.map((l) => l.kind)));
     expect([...kinds]).toEqual(['product']);
@@ -208,5 +208,96 @@ describe('computePromotionBillingEventSimulation', () => {
     expect(line.actual_charge).toBe(20);
     expect(line.regular_price).toBe(20);
     expect(line.benefits).toEqual([]);
+  });
+
+  // #3880 — the Membership Fee Promotion's periods reach the chart when the benefit names a price.
+  describe('Membership Fee Promotion (#3880)', () => {
+    function simulateFee(
+      fee: { action: 'fixed_price' | 'waive' | 'percentage_discount' | 'no_benefit'; value: number | null; enabled?: boolean; durationMonths?: number | null },
+      months: { free?: number; paid?: number; bonus?: number; prepaid?: number } = {},
+      grants: PromotionSimulationGrant[] = [],
+    ) {
+      return computePromotionBillingEventSimulation({
+        promotionName: 'Autumn Offer',
+        freeMonths: months.free ?? 0,
+        paidMonths: months.paid ?? 0,
+        payBeforehandMonths: months.prepaid ?? 0,
+        bonusMonths: months.bonus ?? 0,
+        grants,
+        membershipFeeBenefit: {
+          action: fee.action, value: fee.value, enabled: fee.enabled ?? true,
+          durationMonths: fee.durationMonths ?? null,
+        },
+        anchorDate: '2026-10-01',
+      });
+    }
+    const feeLines = (r: Result) => r.dates.flatMap((g) => g.lines
+      .filter((l) => l.kind === 'membership_fee')
+      .map((l) => ({ date: g.date, charge: l.actual_charge, regular: l.regular_price })));
+
+    it('shows three monthly fee lines at the fixed price, and no regular-price period after them', () => {
+      const result = simulateFee({ action: 'fixed_price', value: 10, durationMonths: 3 });
+      expect(result.available).toBe(true);
+      expect(feeLines(result)).toEqual([
+        { date: '2026-10-01', charge: 10, regular: 10 },
+        { date: '2026-11-01', charge: 10, regular: 10 },
+        { date: '2026-12-01', charge: 10, regular: 10 },
+      ]);
+      expect(result.total).toBe(30);
+    });
+
+    it('bounds the fee lines by the Paid Duration when the benefit names no Duration', () => {
+      const result = simulateFee({ action: 'fixed_price', value: 10 }, { paid: 2 });
+      expect(feeLines(result).map((l) => l.charge)).toEqual([10, 10]);
+    });
+
+    it('shows a waived fee as €0 lines, and the free T-shirt beside the first one', () => {
+      const tshirt = grant({
+        productId: 7, name: 'T-shirt', category: 'oneoff', billingFrequency: 'once',
+        unitPriceInclTax: 15, quantity: 1,
+      });
+      const result = simulateFee({ action: 'waive', value: null, durationMonths: 2 }, {}, [tshirt]);
+      expect(feeLines(result).map((l) => [l.date, l.charge])).toEqual([['2026-10-01', 0], ['2026-11-01', 0]]);
+      expect(labels(result, '2026-10-01')).toContain('T-shirt');
+    });
+
+    it('shows no fee line for a discount, which names no price without a Plan', () => {
+      const result = simulateFee({ action: 'percentage_discount', value: 50, durationMonths: 3 });
+      expect(result.available).toBe(false);
+    });
+
+    // #3881 — Pay Beforehand periods are collected up front, on the first of them.
+    it('collects three prepaid periods at €10 as one €30 charge, with no fee charge on the next two', () => {
+      const result = simulateFee({ action: 'fixed_price', value: 10 }, { paid: 3, prepaid: 3 });
+      expect(feeLines(result)).toEqual([{ date: '2026-10-01', charge: 30, regular: 30 }]);
+      expect(result.total).toBe(30);
+    });
+
+    it('collects only the prepaid periods up front and bills the remaining paid ones each period', () => {
+      const result = simulateFee({ action: 'fixed_price', value: 12 }, { paid: 4, prepaid: 2 });
+      expect(feeLines(result).map((l) => [l.date, l.charge])).toEqual([
+        ['2026-10-01', 24], ['2026-12-01', 12], ['2027-01-01', 12],
+      ]);
+    });
+
+    it('collects the prepaid lump after a free period, on the first prepaid period', () => {
+      const result = simulateFee({ action: 'fixed_price', value: 10 }, { free: 1, paid: 2, prepaid: 2 });
+      expect(feeLines(result).map((l) => [l.date, l.charge])).toEqual([['2026-10-01', 0], ['2026-11-01', 20]]);
+    });
+
+    it('collects a waived prepaid stretch as one €0 line', () => {
+      const result = simulateFee({ action: 'waive', value: null }, { paid: 3, prepaid: 3 });
+      expect(feeLines(result).map((l) => [l.date, l.charge])).toEqual([['2026-10-01', 0]]);
+    });
+
+    it('keeps a single prepaid period as that period\'s own charge', () => {
+      const result = simulateFee({ action: 'fixed_price', value: 10 }, { paid: 2, prepaid: 1 });
+      expect(feeLines(result).map((l) => l.charge)).toEqual([10, 10]);
+    });
+
+    it('shows no fee line for a disabled benefit', () => {
+      const result = simulateFee({ action: 'fixed_price', value: 10, enabled: false, durationMonths: 3 });
+      expect(result.available).toBe(false);
+    });
   });
 });

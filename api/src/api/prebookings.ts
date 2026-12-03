@@ -1,7 +1,7 @@
 import { Tx, db } from '../infra/db';
 import { loadRequiredServices } from './activity-eligibility';
 import { loadMemberProfessionalServiceGrants } from '../domain/memberProfessionalServices';
-import { expectsRenewedCredit, prebookingStillDue } from '../domain/prebooking';
+import { RECURRING_BOOKING_HORIZON_DAYS, bookingHorizonEndDate, expectsRenewedCredit, gymLocalDate, isWithinBookingHorizon, prebookingStillDue } from '../domain/prebooking';
 import { sendNotification } from '../infra/notifications';
 import { reserveForBooking } from './service-reservation';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
@@ -52,7 +52,9 @@ export interface PrebookingConfirmation {
 /**
  * Confirm the Pre-booked sessions whose unit is now available. Scope: one member,
  * one gym, or (no scope) every gym — the nightly runs call it with none. Only an
- * occurrence that has not started and is still scheduled is considered.
+ * occurrence that has not started and is still scheduled is considered, and since
+ * #3895 stage 2 only one inside its gym's rolling booking horizon
+ * (`isWithinBookingHorizon()`): a later one stays Pre-booked until its date enters it.
  */
 export async function confirmPrebookings(
   scope: { gymId?: string; memberId?: number } = {},
@@ -60,22 +62,32 @@ export async function confirmPrebookings(
   const where: string[] = [
     "ceb.status = 'booked'", 'ceb.prebooked_at IS NOT NULL',
     "ce.status = 'scheduled'", 'ce.deleted_at IS NULL', 'ce.starts_at > UTC_TIMESTAMP()',
+    // A coarse bound (no gym is more than a day off UTC); the exact gym-local
+    // horizon is applied to each row below.
+    `ce.starts_at < UTC_TIMESTAMP() + INTERVAL ${RECURRING_BOOKING_HORIZON_DAYS + 1} DAY`,
   ];
   const params: unknown[] = [];
   if (scope.gymId) { where.push('ceb.gym_id = ?'); params.push(scope.gymId); }
   if (scope.memberId != null) { where.push('ceb.member_id = ?'); params.push(scope.memberId); }
-  const { rows } = await db.query(
-    `SELECT ceb.id, ceb.gym_id, ceb.member_id, ceb.calendar_event_id, ceb.professional_service_id, ce.activity_type_id
+  const { rows: candidates } = await db.query(
+    `SELECT ceb.id, ceb.gym_id, ceb.member_id, ceb.calendar_event_id, ceb.professional_service_id, ce.activity_type_id,
+            ce.starts_at, g.timezone
        FROM calendar_event_bookings ceb
        JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
+       JOIN gyms g ON g.id = ceb.gym_id
       WHERE ${where.join(' AND ')}
       ORDER BY ce.starts_at, ceb.id
       LIMIT ${PREBOOKING_CONFIRMATION_MAX_PER_RUN}`,
     params,
   );
+  const now = new Date();
+  const rows = (candidates as any[]).filter((r) => {
+    const timezone = r.timezone ?? 'Europe/Madrid';
+    return isWithinBookingHorizon(gymLocalDate(new Date(r.starts_at), timezone), bookingHorizonEndDate(timezone, now));
+  });
 
   let confirmed = 0;
-  for (const r of rows as any[]) {
+  for (const r of rows) {
     const done = await db.transaction(async (tx) => {
       const { rows: lock } = await tx.query(
         "SELECT id FROM calendar_event_bookings WHERE id = ? AND gym_id = ? AND status = 'booked' AND prebooked_at IS NOT NULL FOR UPDATE",
@@ -178,5 +190,5 @@ export async function settlePrebookings(
 ): Promise<PrebookingConfirmation & { released: number }> {
   const confirmation = await confirmPrebookings(scope);
   const release = await releaseUnduePrebookings(scope);
-  return { ...confirmation, released: release.released, still_prebooked: confirmation.still_prebooked - release.released };
+  return { ...confirmation, released: release.released, still_prebooked: Math.max(0, confirmation.still_prebooked - release.released) };
 }

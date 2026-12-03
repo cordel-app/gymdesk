@@ -397,3 +397,46 @@ export function weeklyTableRows(columns: AvailabilityColumn[]): (AvailabilitySlo
   const depth = Math.max(0, ...columns.map((c) => c.slots.length));
   return Array.from({ length: depth }, (_, i) => columns.map((c) => c.slots[i] ?? null));
 }
+
+/**
+ * #3895 stage 3: a Professional Service's participant requirement, as the
+ * personal-training-slots GET reports it.
+ */
+export interface ParticipantRequirement {
+  booking_type?: string | null;
+  min_participants?: number | null;
+}
+
+/**
+ * Whether `+ Add Schedule Rule`'s Search may run: at least one member, and a
+ * `family_only` service's minimum. Mirrors the API's `participantRequirementMet()`
+ * (`domain/scheduleRuleSearch.ts`), which refuses the search otherwise.
+ */
+export function ruleSearchEnabled(service: ParticipantRequirement | null | undefined, memberCount: number): boolean {
+  if (memberCount <= 0) return false;
+  if (!service || service.booking_type !== 'family_only') return true;
+  return memberCount >= Math.max(1, Number(service.min_participants ?? 1));
+}
+
+/** The body of `POST …/entries/search`. */
+export function ruleSearchBody(serviceId: number, memberIds: number[]) {
+  return { professional_service_id: serviceId, member_ids: memberIds };
+}
+
+/** The search's answer: seven weekday columns (Monday first) of qualifying slots. */
+export interface RuleSearchResult {
+  days: AvailabilityColumn[];
+  /** Whether any slot of the service was offered to every member before the threshold. */
+  offered: boolean;
+}
+
+/**
+ * The seven columns the picker draws, Monday to Sunday, whatever the API sent
+ * (a missing weekday is an empty column, which reads `None`).
+ */
+export function ruleSearchColumns(result: RuleSearchResult | null): AvailabilityColumn[] {
+  return Array.from({ length: 7 }, (_, i) => ({
+    weekday: i + 1,
+    slots: result?.days.find((d) => d.weekday === i + 1)?.slots ?? [],
+  }));
+}

@@ -286,10 +286,18 @@ function membershipFeeBody(mf: MembershipFeeBenefit, durationMonths: number | nu
   const action = mf.action || 'no_benefit';
   return {
     duration_months: durationMonths,
-    enabled: mf.enabled,
+    // #3880: there is no Enabled control any more — the action is the switch, and
+    // `No promotion` is how a Membership Fee Promotion is turned off.
+    enabled: 1,
     action,
     value: VALUED_CHARGE_ACTIONS.includes(action) ? (parseFloat(mf.value ?? '') || 0) : null,
   };
+}
+
+// #3880 — the benefit as it actually prices: a stored row that is disabled bills nothing, so
+// with no Enabled control it reads (and is edited) as `No promotion`.
+function effectiveMembershipFee(mf: MembershipFeeBenefit): MembershipFeeBenefit {
+  return mf.enabled ? mf : { ...mf, enabled: 1, action: 'no_benefit', value: null };
 }
 
 function emptyEditForm(promo?: Promo) {
@@ -658,7 +666,7 @@ export default function PromotionsPage() {
     setOpenSection(section);
     setSectionError(null);
     const { mf, sessionB, oneoffB, periodicalB } = await loadSubResources(promo.id);
-    if (section === 'membership_fee') setMfDraft(mf ? { ...mf } : defaultMfDraft());
+    if (section === 'membership_fee') setMfDraft(mf ? effectiveMembershipFee(mf) : defaultMfDraft());
     if (section === 'session') setSessionDraft(sessionB.map((b) => ({ ...b })));
     if (section === 'oneoff') setOneoffDraft(oneoffB.map((b) => ({ ...b })));
     if (section === 'periodical') setPeriodicalDraft(periodicalB.map((b) => ({ ...b })));
@@ -1407,7 +1415,7 @@ export default function PromotionsPage() {
             still carries them, so a save while the target is a Product writes
             them back unchanged and switching the target back shows them again. */}
         {targetsMembershipPlan(editForm.applies_to) && (
-        <div style={nestedSt}>
+        <div style={billingDurationSt}>
           <CardSectionHeader title={t('section_billing_duration')} />
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '0 16px' }}>
             <div>
@@ -1436,8 +1444,9 @@ export default function PromotionsPage() {
 
   // Membership Fee Benefits (#551) — the item is hardcoded, never selectable.
   // #627: controls only; the section shell owns the title and Edit/Save/Cancel.
-  // #814: Duration, Action, Value, Enabled — the Quantity / Every / Unit
-  // columns it inherited from the Period Benefits shape are gone.
+  // #814: Duration, Action, Value — the Quantity / Every / Unit columns it
+  // inherited from the Period Benefits shape are gone, and #3880 removed Enabled
+  // and placed the three fields right beside the Membership Fee label.
   function renderMembershipFeeEditor(promoId: number) {
     // #3777: the Duration is the benefit's own, counted in the assigned plan's billing periods, and
     // no longer bounded by the Promotion's Free / Paid / Bonus timeline (the engine still stops it
@@ -1445,12 +1454,11 @@ export default function PromotionsPage() {
     return (
       <>
       {mfDraft && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 150px 120px 80px 55px', gap: '3px 8px', alignItems: 'center' }}>
+        <div style={mfGridSt}>
           <span style={colHeaderSt}>{t('col_benefit_type')}</span>
           <span style={colHeaderSt}>{t('col_mf_duration')}</span>
           <span style={colHeaderSt}>{t('col_action')}</span>
           <span style={colHeaderSt}>{t('col_value')}</span>
-          <span style={colHeaderSt}>{t('col_enabled')}</span>
           {(() => {
             const mfAction = mfDraft.action ?? 'no_benefit';
             const mfNeedsValue = ['percentage_discount', 'fixed_discount', 'fixed_price'].includes(mfAction);
@@ -1491,9 +1499,6 @@ export default function PromotionsPage() {
                     style={{ width: 70, padding: '6px 8px', borderRadius: 4, border: '1px solid #ccc', fontSize: 12 }}
                   />
                 ) : <span />}
-                <label style={{ display: 'flex', justifyContent: 'center' }}>
-                  <input type="checkbox" checked={!!mfDraft.enabled} onChange={(e) => updateMfDraft({ enabled: e.target.checked ? 1 : 0 })} />
-                </label>
               </div>
             );
           })()}
@@ -1509,26 +1514,26 @@ export default function PromotionsPage() {
   // without entering Edit mode. A Promotion with no stored row reads as the
   // editor's own default.
   function renderMembershipFeeView(stored: MembershipFeeBenefit | null) {
-    const mf = stored ?? defaultMfDraft();
+    const mf = effectiveMembershipFee(stored ?? defaultMfDraft());
     const action = mf.action ?? 'no_benefit';
+    // #3880: the same columns as the editor, packed beside the label rather than spread across
+    // the card, and no Enabled column.
     return (
-      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+      <table style={{ width: 'auto', borderCollapse: 'collapse', fontSize: 13 }}>
         <thead>
           <tr>
             <th style={thSt}>{t('col_benefit_type')}</th>
             <th style={thSt}>{t('col_mf_duration')}</th>
             <th style={thSt}>{t('col_action')}</th>
             <th style={thSt}>{t('col_value')}</th>
-            <th style={thSt}>{t('col_enabled')}</th>
           </tr>
         </thead>
         <tbody>
-          <tr style={{ opacity: mf.enabled ? 1 : 0.45 }}>
+          <tr>
             <td style={tdSt}>{membershipFeeName}</td>
             <td style={tdSt}>{mf.duration_months ?? '—'}</td>
             <td style={tdSt}>{t(`cb_action_${action}` as any)}</td>
             <td style={tdSt}>{mf.value ?? '—'}</td>
-            <td style={tdSt}>{mf.enabled ? '✓' : '—'}</td>
           </tr>
         </tbody>
       </table>
@@ -1817,7 +1822,7 @@ export default function PromotionsPage() {
         {/* Billing & Duration summary — #1135: Membership-Plan-specific, so
             absent for a Product Promotion exactly as it is in the form above. */}
         {targetsMembershipPlan(target) && (free > 0 || paid > 0 || bonus > 0) && (
-          <div style={nestedSt}>
+          <div style={billingDurationSt}>
             <CardSectionHeader title={t('section_billing_duration')} />
             {/* #879: the look of this summary now lives in the shared
                 component, so the Membership Plan card renders the same one.
@@ -2191,6 +2196,13 @@ const inlineInputSt: React.CSSProperties = { width: '100%', padding: '8px 10px',
 const inlineSelectSt: React.CSSProperties = { width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid #ccc', fontSize: 13, boxSizing: 'border-box', background: '#fff', marginBottom: 8 };
 // #1387: a block nested inside a section — grouped by the section's header, no second rule.
 const nestedSt: React.CSSProperties = { paddingTop: 12, marginTop: 12, paddingLeft: 12, borderLeft: '2px solid var(--gd-card-border, #eee)' };
+// #3880: Billing & Duration carries no vertical bar on its left.
+const billingDurationSt: React.CSSProperties = { paddingTop: 12, marginTop: 12 };
+// #3880: Duration, Action and Value sit right after the Membership Fee label.
+const mfGridSt: React.CSSProperties = {
+  display: 'grid', gridTemplateColumns: 'max-content 150px 180px 80px', justifyContent: 'start',
+  gap: '3px 12px', alignItems: 'center',
+};
 const subSectionSt: React.CSSProperties = { paddingTop: 16, marginTop: 16, borderTop: '1px solid var(--gd-card-border, #eee)' };
 const hintSt: React.CSSProperties = { color: '#aaa', fontSize: 13, margin: 0 };
 const checkboxLabelSt: React.CSSProperties = { display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, cursor: 'pointer' };

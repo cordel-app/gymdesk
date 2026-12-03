@@ -151,4 +151,37 @@ describe('Promotion Billing Event Simulation (#922)', () => {
     );
     expect([...kinds]).toEqual(['product']);
   });
+
+  // #3880 — a Membership Fee Promotion that names the price reaches the chart.
+  it('projects the promotional Membership Fee periods of a Fixed price fee benefit, and no regular one', async () => {
+    const put = await request
+      .put(`/promotions/${promoId}/membership-fee-benefit`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({ duration_months: 3, enabled: 1, action: 'fixed_price', value: 10 });
+    expect(put.status).toBe(200);
+
+    const res = await get(promoId);
+    expect(res.status).toBe(200);
+    const fees = res.body.dates.flatMap((g: any) => g.lines.filter((l: any) => l.kind === 'membership_fee'));
+    expect(fees.length).toBeGreaterThan(0);
+    expect(fees.length).toBeLessThanOrEqual(3);
+    expect(fees.map((l: any) => l.actual_charge)).toContain(10);
+    for (const line of fees) {
+      expect(line.benefits.length).toBeGreaterThan(0);
+      expect(line.regular_price).toBe(line.actual_charge);
+    }
+  });
+
+  it('projects no Membership Fee for a percentage discount, which names no price without a Plan', async () => {
+    await request
+      .put(`/promotions/${promoId}/membership-fee-benefit`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({ duration_months: 3, enabled: 1, action: 'percentage_discount', value: 50 })
+      .expect(200);
+    const res = await get(promoId);
+    const kinds = new Set<string>(res.body.dates.flatMap((g: any) => g.lines.map((l: any) => l.kind)));
+    expect(kinds.has('membership_fee')).toBe(false);
+  });
 });
