@@ -16,7 +16,7 @@ import { syncPurchase } from './purchases';
  * set, or other purchase. The emptied, unconfirmed purchase row is then deleted (`syncPurchase()`).
  *
  * A Pending Payment, completed or cancelled purchase is never selected: #1991's Pending Payment
- * timeout (`expirePendingPayments()`) and the payment-request expiry stay separate.
+ * timeout (`expireDueCheckouts()`, #3865) and the payment-request expiry stay separate.
  */
 
 /** #2962 — one one-time line the expiry deleted. */

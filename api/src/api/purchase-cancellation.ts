@@ -139,7 +139,9 @@ export async function cancelPendingPurchase(
       if (out.kind !== 'cancelled' && out.kind !== 'already_cancelled') {
         // Already refused above for the attempts; anything else is a set that moved under us.
         return out.kind === 'not_found' ? { kind: 'not_found' }
-          : out.kind === 'not_allowed' ? { kind: 'not_allowed', status: out.status } : { kind: out.kind };
+          : out.kind === 'not_allowed' ? { kind: 'not_allowed', status: out.status }
+          // `not_due` is an expiry's answer only (#3865); a cancellation never asks for it.
+          : out.kind === 'not_due' ? { kind: 'not_allowed', status: 'pending_payment' } : { kind: out.kind };
       }
     }
     // The standalone events (a cart checkout's, a staff purchase's): #2480's cancel, in this transaction.
