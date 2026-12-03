@@ -1492,7 +1492,13 @@ created). `startCartCheckout()` (`api/src/api/cart-checkout.ts`) pays all of the
 `403 family_owner_pays`) or `POST /members/:id/product-purchases/checkout` (staff):
 
 1. The cart is read after the cart expiry (#2962, since #3274 the purchase's one clock, `expireCarts()`); empty → `409 cart_empty`, a named id not
-   in it → `404 purchase_not_in_cart`, a zero total → `409 nothing_to_pay`.
+   in it → `404 purchase_not_in_cart`, a zero total → `409 nothing_to_pay` on the member's route.
+   **Since #3845 the staff route completes a zero total instead** (`completeWhenFree`): no method,
+   no provider call and no `payment_requests` row; one €0.00 `product_purchase` Billing Event with
+   its lines (read `paid` with no transaction, #3082's waived purchase), each purchase moved through
+   `pending_payment` to `active` by `completeUnpaidPurchases()` (the confirmed payment's own
+   completion), answered `outcome: 'completed'`. No receipt or invoice for €0.00 (#3511). The
+   Members App keeps the refusal, since its flow expects a hosted page to redirect to.
 2. The provider payment is created for the **sum of the frozen amounts** (each priced when it
    entered the cart; nothing is re-priced — the conservative default, as a cart Product Set's
    linked purchases are), converted once by `toMinorUnits()`.

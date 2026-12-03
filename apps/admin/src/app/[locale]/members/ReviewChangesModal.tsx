@@ -152,11 +152,16 @@ export function ReviewChangesModal({
       }
       if (standalone) {
         // #3733 — the standalone cart: the purchases the Summary lists, paid with the method chosen.
-        if (next.key !== 'review_confirm_pay') { setError(t('review_error_amount')); return; }
-        if (!chosen) { setError(t('pay_error_method_required')); return; }
+        // #3845 — a cart that owes nothing (€0.00 after its Promotions) is confirmed with no method:
+        // the server completes it without any payment.
+        const owesNow = next.key === 'review_confirm_pay';
+        if (owesNow && !chosen) { setError(t('pay_error_method_required')); return; }
         const res = await apiFetch<{ checkoutUrl?: string | null; outcome?: string }>(
           `/members/${standaloneCartMemberId}/product-purchases/checkout`,
-          { method: 'POST', body: JSON.stringify({ purchase_ids: fresh.purchase_ids ?? [], method: chosen.code }) },
+          {
+            method: 'POST',
+            body: JSON.stringify({ purchase_ids: fresh.purchase_ids ?? [], ...(owesNow ? { method: chosen!.code } : {}) }),
+          },
         );
         const done = cartCheckoutCommitted(res);
         if (done.outcome === 'failed') setError(t('pay_outcome_failed'));

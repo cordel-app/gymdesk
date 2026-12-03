@@ -755,6 +755,8 @@ memberProductPurchasesRouter.post('/checkout', requireModuleWrite('MEMBERS'), as
       gymId, memberId, memberEmail: member.email ?? '',
       actorName: resolveRequestActor(tenantCtx) ?? member.name,
       purchaseIds, requestLocale: getRequestLocale(req), method: methodRaw ?? null,
+      // #3845: a cart a Promotion or discount took to €0.00 is confirmed, not refused.
+      completeWhenFree: true,
     });
     recordAudit(req, {
       action: 'update', entityType: 'member', entityId: memberId,
