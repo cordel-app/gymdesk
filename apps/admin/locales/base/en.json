@@ -5627,8 +5627,10 @@
     "help_online_product": "When on, this Product applies only to contracted online services. It cannot be Mandatory; use Mandatory online instead.",
     "label_mandatory_online": "Mandatory online",
     "help_mandatory_online": "The online equivalent of Mandatory. Available only for an Online product; it excludes Mandatory.",
-    "col_sharing_online": "Sharing / Online",
-    "online_product_cell": "Online: {value}"
+    "col_sharing_type": "Sharing type",
+    "col_online": "Online",
+    "online_chip_online": "Online",
+    "online_chip_offline": "Offline"
   },
   "assigned_plans_page": {
     "item_action_value_percentage_discount": "Discount (%)",
