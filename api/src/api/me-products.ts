@@ -1,3 +1,4 @@
+import { startCheckoutDeadline } from './checkout-deadline';
 import { resolvePayerFor } from './payer-resolution';
 import { expireCarts } from './cart-expiry';
 import { recordPaymentAttempt } from './payment-attempt';
@@ -772,6 +773,8 @@ export async function startProductPurchase(
         [input.gymId, input.memberId, payer.payerMemberId, eventName, snapshot.amount.toFixed(2), row.charge_type_id ?? null, actorName],
       );
       await recordBillingEventCreatedAudit(tx, input.gymId, Number(billingEventId));
+      // #3865: a hosted checkout's 24 hours; linking its attempt below restarts them from the attempt.
+      await startCheckoutDeadline(tx, input.gymId, Number(billingEventId));
       await tx.query(
         `UPDATE payment_requests SET billing_event_id = ? WHERE id = ? AND gym_id = ?`,
         [billingEventId, paymentRequestId, input.gymId],
@@ -936,8 +939,14 @@ export async function cancelProductPurchase(
 ): Promise<number> {
   // #2126 stage 5b: the pending purchase is found from its snapshot (its payment reached through
   // the Billing Event junction), and the record and the snapshot move together.
+  // #3865: a hosted checkout whose Billing Event carries a 24-hour deadline is not over when one
+  // attempt fails: the member may pay again, and the event's own expiry (`expireDueCheckouts()`)
+  // cancels its purchases. Only an event with no deadline (a staff charge) ends here.
   const { rows } = await conn.query<{ id: number }>(
-    `SELECT mp.id FROM ${purchaseSnapshotsSql('gym_id = ? AND status = ?')} mp WHERE mp.payment_request_id = ?`,
+    `SELECT mp.id FROM ${purchaseSnapshotsSql('gym_id = ? AND status = ?')} mp
+       JOIN payment_requests pr ON pr.id = mp.payment_request_id
+       LEFT JOIN billing_events be ON be.id = pr.billing_event_id
+      WHERE mp.payment_request_id = ? AND be.expires_at IS NULL`,
     [...purchaseSnapshotParams([gymId, PENDING_PURCHASE_STATUS]), paymentRequestId],
   );
   let changed = 0;
@@ -994,6 +1003,8 @@ export async function selectAbandonedPurchases(
   // #2126 stage 3p / 5b: the abandoned purchases are listed from the Product snapshot tables,
   // their payment reached through the Billing Event junction (stage 5a), and each one is moved
   // on the record and the snapshot together, in a transaction of its own.
+  // #3865: a checkout with a 24-hour deadline (`be.expires_at`) is expired by its Billing Event,
+  // never by one attempt, so it is not listed here.
   const also = opts.alsoRequestIds ?? [];
   const over = also.length > 0
     ? `(pr.status IN ('expired', 'failed') OR pr.id IN (${also.map(() => '?').join(',')}))`
@@ -1006,7 +1017,7 @@ export async function selectAbandonedPurchases(
        FROM ${purchaseSnapshotsSql('status = ?', { notInProductSet: true })} mp
        JOIN payment_requests pr ON pr.id = mp.payment_request_id AND pr.gym_id = mp.gym_id
        LEFT JOIN billing_events be ON be.id = pr.billing_event_id AND be.gym_id = pr.gym_id
-      WHERE ${over} AND be.product_set_id IS NULL${opts.gymId ? ' AND mp.gym_id = ?' : ''}`,
+      WHERE ${over} AND be.product_set_id IS NULL AND be.expires_at IS NULL${opts.gymId ? ' AND mp.gym_id = ?' : ''}`,
     [...purchaseSnapshotParams([PENDING_PURCHASE_STATUS]), ...also, ...(opts.gymId ? [opts.gymId] : [])],
   );
   return rows;

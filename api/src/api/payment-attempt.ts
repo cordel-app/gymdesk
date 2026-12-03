@@ -3,6 +3,7 @@ import { paymentMethodCodeFor, type PaymentMethodCode } from '../domain/paymentA
 import type { BillingAuditSystemSource } from '../domain/billingEventAudit';
 import { recordPaymentAttemptAudit } from './billing-event-audit';
 import { syncBillingEventStatuses } from './billing-event-persisted-status';
+import { resetCheckoutDeadline } from './checkout-deadline';
 
 type Exec = Pick<Tx, 'query'> | typeof db;
 
@@ -47,6 +48,8 @@ async function stamp(
         SET attempt = COALESCE(?, attempt), base_payment_method_id = ?, payment_method_code = ?, payment_method_name = ?
       WHERE id = ?`,
     [attempt, snap?.id ?? null, snap ? snap.code : null, snap ? snap.name : null, paymentRequestId]);
+  // #3865: a new attempt on a checkout event restarts its 24 hours, in this transaction.
+  await resetCheckoutDeadline(tx, paymentRequestId);
   // #3816 stage 1: a new attempt moves its Billing Event's persisted status — before
   // the audit entry, which records that status (stage 5).
   await syncBillingEventStatuses(tx, [pr.billing_event_id]);

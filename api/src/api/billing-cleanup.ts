@@ -6,7 +6,7 @@ import { abandonedRequestHours } from '../domain/paymentRequestExpiry';
 import { billingAuditState, recordPaymentOutcomeAudit } from './billing-event-audit';
 import { cancelAbandonedPurchases, selectAbandonedPurchases } from './me-products';
 import { expireCartInTx, expireCarts, selectExpiredCarts } from './cart-expiry';
-import { expirePendingPayments, selectExpiredPendingSets } from './product-set-cancellation';
+import { expireDueCheckouts, selectDueCheckoutEvents } from './checkout-expiry';
 import { reconcileAbandonedRequests, selectAbandonedForReconcile } from './payment-settlement';
 import { reconcilePendingProviderRefunds, selectPendingRefundOriginals } from './billing-event-refunds';
 import type { logger } from '../lib/logger';
@@ -127,9 +127,10 @@ export async function runBillingCleanup(log: Log): Promise<BillingCleanupResult>
   // #3274: a cart (purchase) past its two hours is expired as a whole — its Product Set Draft and
   // its one-time lines together — re-checked under its locks, so one changed or paid in between survives.
   const cartsExpired = await expireCarts();
-  // #3307 stage 3: a Pending Payment not paid within 24 hours expires, its initial Billing Event
-  // reading *Expired 24h*.
-  const pendingExpired = await expirePendingPayments(log);
+  // #3307 stage 3 / #3865: a checkout not paid within 24 hours of its Billing Event's deadline
+  // (`billing_events.expires_at`) expires — a Product Set's or a standalone purchase's — reading
+  // *Expired 24h*.
+  const pendingExpired = await expireDueCheckouts(log);
   // #2480 follow-up: a provider refund left pending is settled from the provider's own record.
   const refunds = await reconcilePendingProviderRefunds(log);
 
@@ -338,23 +339,24 @@ export async function diagnoseBillingCleanup(options: JobRunOptions, report: Job
       internal_message: `Expired the cart: ${one.productSets} Product Set Draft(s) and ${one.lines.length} one-time line(s)` });
   }
 
-  // 6. Pending Payment checkouts past their 24 hours.
-  const setRow = (s: { id: number; gym_id: string; owner_member_id: number | null; initial_amount: string | number | null }, status: JobReportProcessStatus, message: string) => add({
-    gym_id: s.gym_id, member_id: num(s.owner_member_id), entity_name: 'Product Set', entity_id: s.id,
-    process_status: status, amount: num(s.initial_amount), internal_message: message,
+  // 6. Checkouts past their 24-hour deadline (#3865: due Billing Events, `expires_at`).
+  const eventRow = (e: { id: number; gym_id: string; member_id: number | null; product_set_id: number | null; amount: string | number | null }, status: JobReportProcessStatus, message: string) => add({
+    gym_id: e.gym_id, member_id: num(e.member_id), entity_name: 'Billing Event', entity_id: e.id,
+    related_entity_name: e.product_set_id != null ? 'Product Set' : null, related_entity_id: e.product_set_id,
+    process_status: status, amount: num(e.amount), internal_message: message,
   });
   if (sandbox) {
-    const sets = await selectExpiredPendingSets(gymId);
-    for (const s of sets) {
-      await setRow(s, 'processed', 'Would ask the provider about its attempts (not asked in a Sandbox), then expire the checkout (Expired 24h) unless a payment settled or is still in flight');
+    const events = await selectDueCheckoutEvents(gymId);
+    for (const e of events) {
+      await eventRow(e, 'processed', 'Would ask the provider about its attempts (not asked in a Sandbox), then expire the checkout (Expired 24h) unless a payment settled or is still in flight');
     }
-    result.pending_payments_expired = sets.length;
+    result.pending_payments_expired = events.length;
   } else {
-    result.pending_payments_expired = await expirePendingPayments(log, {
+    result.pending_payments_expired = await expireDueCheckouts(log, {
       gymId,
-      onOutcome: (s, out) => out.kind === 'cancelled'
-        ? setRow(s, 'processed', 'Expired the checkout (Expired 24h): its initial Billing Event, open attempts and one-time Products closed')
-        : setRow(s, 'skipped', `Skipped: ${out.kind.replace(/_/g, ' ')}`),
+      onOutcome: (e, out) => out.kind === 'expired'
+        ? eventRow(e, 'processed', 'Expired the checkout (Expired 24h): its Billing Event, open attempts and linked purchases closed')
+        : eventRow(e, 'skipped', `Skipped: ${out.kind.replace(/_/g, ' ')}`),
     });
   }
 

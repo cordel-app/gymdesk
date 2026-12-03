@@ -601,13 +601,20 @@ describe('the payment decides whether the member holds it (#1121 stage 2 §6, #1
     expect(res.body.items[0]).toMatchObject({ purchase_state: 'purchased' });
   });
 
-  it('a failed payment cancels the purchase and leaves the Product available', async () => {
+  // #3865: a failed attempt leaves the checkout open (the member may pay again); its Billing
+  // Event's 24-hour deadline is what cancels the purchase.
+  it('a failed payment keeps the purchase pending until its checkout expires, then leaves the Product available', async () => {
     const { gid, clerk } = await purchaseGym('Failed');
     const productId = await createItem(gid, { name: 'Day Pass', amount: '10.00', frequency: 'once' });
     expect((await buyAs(gid, clerk, productId)).status).toBe(201);
     const [pending] = await purchaseRows(gid);
 
     await deliverWebhook(pending.provider_order, 'FAILED');
+    expect((await purchaseRows(gid))[0]).toMatchObject({ status: 'pending_payment', request_status: 'failed' });
+
+    await db.query('UPDATE billing_events SET expires_at = UTC_TIMESTAMP() - INTERVAL 1 MINUTE WHERE gym_id = ?', [gid]);
+    const { expireDueCheckouts } = await import('../api/checkout-expiry');
+    await expireDueCheckouts(undefined, { gymId: gid });
 
     const [row] = await purchaseRows(gid);
     expect(row).toMatchObject({ status: 'cancelled', request_status: 'failed' });
