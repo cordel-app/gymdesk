@@ -139,7 +139,7 @@ async function scheduledFor(setId: number, productId: number) {
   const { rows } = await db.query<any>(
     `SELECT DATE_FORMAT(be.billing_date, '%Y-%m-%d') AS d, bl.amount AS charge FROM billing_events be
        JOIN billing_event_lines bl ON bl.billing_event_id = be.id
-      WHERE be.product_set_id = ? AND be.is_scheduled = 1 AND bl.product_id = ? ORDER BY be.billing_date`,
+      WHERE be.product_set_id = ? AND be.event_type = 'charge_created' AND bl.product_id = ? ORDER BY be.billing_date`,
     [setId, productId]);
   return rows.map((r: any) => ({ d: r.d as string, charge: Number(r.charge) }));
 }

@@ -50,7 +50,7 @@ const statusAudits = async (umId: number) => Number((await db.query<any>(
   `SELECT COUNT(*) AS n FROM audit_logs WHERE gym_id = ? AND entity_type = 'user_membership' AND entity_id = ? AND action = 'status_change'`,
   [gymId, String(umId)])).rows[0].n);
 const futureScheduled = async (memberId: number) => (await db.query<any>(
-  `SELECT COUNT(*) AS n FROM billing_events WHERE gym_id = ? AND member_id = ? AND is_scheduled = 1 AND billing_date > UTC_DATE()`,
+  `SELECT COUNT(*) AS n FROM billing_events WHERE gym_id = ? AND member_id = ? AND event_type = 'charge_created' AND billing_date > UTC_DATE()`,
   [gymId, memberId])).rows[0].n as number;
 const allEvents = async (memberId: number) => Number((await db.query<any>(
   'SELECT COUNT(*) AS n FROM billing_events WHERE gym_id = ? AND member_id = ?', [gymId, memberId])).rows[0].n);

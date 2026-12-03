@@ -98,7 +98,7 @@ describe('POST /me/product-sets/:id/plans', () => {
     expect(active.body.plans[0].user_membership_id).toBe(Number(umIds[0].id));
     const { rows: lines } = await db.query<any>(
       `SELECT bl.kind FROM billing_events be JOIN billing_event_lines bl ON bl.billing_event_id = be.id
-        WHERE be.product_set_id = ? AND be.is_scheduled = 1`, [draft.id]);
+        WHERE be.product_set_id = ? AND be.event_type = 'charge_created'`, [draft.id]);
     const kinds = new Set(lines.map((l: any) => l.kind));
     expect(kinds.has('membership_fee')).toBe(true);
     expect(lines.length).toBeGreaterThan(1);

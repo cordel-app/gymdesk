@@ -117,16 +117,15 @@ export type BillingEventChangeReason =
   | 'no_payment_token';
 
 /**
- * A Billing Event's own state: its status as `ledgerEventStatus()` reads it for
- * a persisted obligation (`scheduled` while `is_scheduled`, else the derived
- * status), the Overdue mark (#3566), its type and whether it is still a
- * scheduled obligation. Kept apart from every payment status.
+ * A Billing Event's own state: its persisted status (`billing_events.status`,
+ * #3816), the Overdue mark (#3566) and its type. Kept apart from every payment
+ * status. (#3816 stage 6 dropped the `is_scheduled` flag it also carried: the
+ * persisted status already says whether the obligation is scheduled.)
  */
 export interface BillingEventAuditState {
   billing_event_status: string | null;
   overdue: boolean;
   event_type: string | null;
-  is_scheduled: boolean;
 }
 
 export interface BillingEventFacts {
@@ -148,7 +147,7 @@ export interface BillingEventFacts {
 /** True when anything an entry reports about the event moved. */
 export function billingEventStateChanged(a: BillingEventAuditState, b: BillingEventAuditState): boolean {
   return a.billing_event_status !== b.billing_event_status || a.overdue !== b.overdue
-    || a.event_type !== b.event_type || a.is_scheduled !== b.is_scheduled;
+    || a.event_type !== b.event_type;
 }
 
 export function billingEventAuditEntry(input: {
@@ -178,7 +177,6 @@ export function billingEventAuditEntry(input: {
       period_start: e.periodStart,
       period_end: e.periodEnd,
       schedule_id: e.scheduleId,
-      is_scheduled: input.next.is_scheduled,
       billing_event_status: input.next.billing_event_status,
       overdue: input.next.overdue,
       reason: input.reason,

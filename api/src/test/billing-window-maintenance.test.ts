@@ -78,7 +78,7 @@ async function servicesVersion(lines: Array<{ productId: number; frequency: stri
 async function scheduledEvents(setId: number, opts: { regular?: boolean } = {}) {
   const { rows } = await db.query<any>(
     `SELECT id, schedule_id, period_start, billing_date, amount FROM billing_events be
-      WHERE product_set_id = ? AND is_scheduled = 1
+      WHERE product_set_id = ? AND event_type = 'charge_created'
         ${opts.regular ? 'AND NOT EXISTS (SELECT 1 FROM billing_event_lines l WHERE l.billing_event_id = be.id AND l.prorated_days IS NOT NULL)' : ''}
       ORDER BY billing_date, id`, [setId]);
   return rows.map((r: any) => ({ ...r, amount: Number(r.amount), period_start: iso(r.period_start), billing_date: iso(r.billing_date) }));

@@ -51,7 +51,7 @@ const statusAudits = async (umId: number) => Number((await db.query<any>(
   `SELECT COUNT(*) AS n FROM audit_logs WHERE gym_id = ? AND entity_type = 'user_membership' AND entity_id = ? AND action = 'status_change'`,
   [gymId, String(umId)])).rows[0].n);
 const futureScheduled = async (memberId: number) => (await db.query<any>(
-  `SELECT COUNT(*) AS n FROM billing_events WHERE gym_id = ? AND member_id = ? AND is_scheduled = 1 AND billing_date > UTC_DATE()`,
+  `SELECT COUNT(*) AS n FROM billing_events WHERE gym_id = ? AND member_id = ? AND event_type = 'charge_created' AND billing_date > UTC_DATE()`,
   [gymId, memberId])).rows[0].n as number;
 // The rolling window is the next two positive billing dates from today (`materialiseScheduledEvents()`).
 // The fixture plans bill monthly on the 1st, so on the 1st the period paid today holds one of the two
@@ -129,7 +129,7 @@ describe('commit (#3114)', () => {
     expect(review.body.plans_to_cancel).toEqual([]);
     const auditsBefore = await statusAudits(umId);
     const initialBefore = Number((await db.query<any>(
-      'SELECT COUNT(*) AS n FROM billing_events WHERE gym_id = ? AND member_id = ? AND is_scheduled = 0', [gymId, memberId])).rows[0].n);
+      "SELECT COUNT(*) AS n FROM billing_events WHERE gym_id = ? AND member_id = ? AND event_type <> 'charge_created'", [gymId, memberId])).rows[0].n);
 
     const commit = await authed(request.post(`/product-sets/${mark.body.product_set_id}/activate`));
     expect(commit.status).toBeLessThan(300);
@@ -144,7 +144,7 @@ describe('commit (#3114)', () => {
     expect(await futureScheduled(memberId)).toBe(windowFutureDates());
     // No extra initial charge for the period already paid.
     const { rows: initial } = await db.query<any>(
-      `SELECT COUNT(*) AS n FROM billing_events WHERE gym_id = ? AND member_id = ? AND is_scheduled = 0`, [gymId, memberId]);
+      `SELECT COUNT(*) AS n FROM billing_events WHERE gym_id = ? AND member_id = ? AND event_type <> 'charge_created'`, [gymId, memberId]);
     expect(Number(initial[0].n)).toBe(initialBefore);
   });
 
@@ -232,7 +232,7 @@ describe('the pending In Cart view of a reactivation (#3114 stage 3)', () => {
   }
   const futureDates = async (memberId: number) => (await db.query<any>(
     `SELECT DATE_FORMAT(billing_date, '%Y-%m-%d') AS d FROM billing_events
-      WHERE gym_id = ? AND member_id = ? AND is_scheduled = 1 AND billing_date >= UTC_DATE() ORDER BY billing_date`,
+      WHERE gym_id = ? AND member_id = ? AND event_type = 'charge_created' AND billing_date >= UTC_DATE() ORDER BY billing_date`,
     [gymId, memberId])).rows.map((r: any) => r.d as string);
 
   it('forecasts a reactivated plan paid ahead on every period the commit then persists (#3507)', async () => {

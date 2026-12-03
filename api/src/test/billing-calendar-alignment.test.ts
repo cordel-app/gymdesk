@@ -163,7 +163,7 @@ describe('a 4-weekly item is prorated to the shared 28-day calendar (#2964)', ()
     expect((await pay(sp.body.payment_request_id)).status).toBe(200);
     const { rows: obligations } = await db.query<any>(
       `SELECT DATE_FORMAT(billing_date, '%Y-%m-%d') AS d, amount FROM billing_events
-        WHERE product_set_id = ? AND is_scheduled = 1 ORDER BY billing_date`, [setId]);
+        WHERE product_set_id = ? AND event_type = 'charge_created' ORDER BY billing_date`, [setId]);
     expect(obligations.map((r: any) => r.d)).toEqual([next, advanceBillingDate(next, 4, 'week')]);
     expect(obligations.every((r: any) => Number(r.amount) === 28)).toBe(true);
   });
@@ -250,7 +250,7 @@ describe('a Product a plan includes bills on the plan schedule (#2964)', () => {
     expect((await pay(sp.body.payment_request_id)).status).toBe(200);
     const { rows } = await db.query<any>(
       `SELECT DATE_FORMAT(billing_date, '%Y-%m-%d') AS d FROM billing_events
-        WHERE product_set_id = ? AND is_scheduled = 1 ORDER BY billing_date`, [setId]);
+        WHERE product_set_id = ? AND event_type = 'charge_created' ORDER BY billing_date`, [setId]);
     expect(rows.map((r: any) => r.d)).toEqual([next, advanceBillingDate(next, 1, 'month')]);
   });
 });

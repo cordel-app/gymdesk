@@ -634,8 +634,8 @@ describe('DELETE /user-memberships/:id/services/:serviceId — future-only remov
     const m = await db.query(`SELECT member_id FROM ${TEST_ASSIGNMENTS} um WHERE id = ?`, [umId]);
     const memberId = m.rows[0].member_id;
     const ev = await db.query(
-      `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, schedule_id, period_start, period_end, billing_date, is_scheduled)
-       VALUES (?, ?, 'recurring_payment', 'system', 25, ?, ?, ?, ?, ?, 1)`,
+      `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, schedule_id, period_start, period_end, billing_date)
+       VALUES (?, ?, 'recurring_payment', 'system', 25, ?, ?, ?, ?, ?)`,
       [gymId, memberId, line.product_set_id, line.schedule_id, dayOffset(start), dayOffset(end), dayOffset(start)]);
     await db.query(
       `INSERT INTO payment_requests (gym_id, member_id, amount, status, source, billing_event_id, attempt, method, provider_status)

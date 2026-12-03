@@ -81,7 +81,6 @@ interface EventContext {
   user_membership_id: number | null;
   /** #1325: the ProductSet version that owns the obligation, when one does. */
   product_set_id: number | null;
-  is_scheduled: number;
   billing_date: Date | string | null;
   event_type: string;
   amount: string | null;
@@ -110,7 +109,7 @@ async function loadEventContext(
 ): Promise<EventContext | null> {
   const { rows } = await exec.query<EventContext>(
     `SELECT be.id, be.gym_id, be.member_id, ${eventAssignmentSql()} AS user_membership_id, be.event_type,
-            be.product_set_id, be.is_scheduled, be.billing_date,
+            be.product_set_id, be.billing_date,
             be.amount, be.name, be.charge_type_id, (be.cancelled_at IS NOT NULL) AS cancelled,
             be.status AS persisted_status,
             (SELECT pr.status FROM payment_requests pr
@@ -168,14 +167,15 @@ function guardActionable(ev: EventContext | null): ActionFailure | null {
 /**
  * #1325: the event of a ProductSet leaves the scheduled state once somebody has
  * dealt with it, and its type says how it ended. Idempotent and a no-op for a
- * legacy event (`is_scheduled` is 0 and the type is already settled).
+ * legacy event (the type is already settled). #3816 stage 6: retyping is what
+ * takes it off its schedule (`onScheduleSql()`); there is no flag to clear.
  */
 async function closeScheduledEvent(tx: Tx, ev: EventContext, outcome: 'paid' | 'failed', actor: string | null): Promise<void> {
   if (!ev.product_set_id) return;
   await tx.query(
-    `UPDATE billing_events SET is_scheduled = 0, event_type = ?,
+    `UPDATE billing_events SET event_type = ?,
             modified_at = UTC_TIMESTAMP(), modified_by = ?
-      WHERE id = ? AND gym_id = ? AND (is_scheduled = 1 OR event_type IN ('charge_created', 'failed_billing'))`,
+      WHERE id = ? AND gym_id = ? AND event_type IN ('charge_created', 'failed_billing')`,
     [outcome === 'paid' ? 'recurring_payment' : 'failed_billing', actor, ev.id, ev.gym_id],
   );
   await syncBillingEventStatuses(tx, [ev.id]);
@@ -542,7 +542,7 @@ export async function waiveBillingEvent(
       failureCode: null, failureMessage: null, notes: reason, actor, exec: tx,
     });
     await tx.query(
-      `UPDATE billing_events SET is_scheduled = 0, event_type = 'waived_billing',
+      `UPDATE billing_events SET event_type = 'waived_billing',
               modified_at = UTC_TIMESTAMP(), modified_by = ?
         WHERE id = ? AND gym_id = ?`,
       [actor, event.id, gymId],

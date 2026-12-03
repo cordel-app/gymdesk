@@ -44,6 +44,7 @@ import { feeMemberDiscountsSql, parseFeeMemberDiscounts } from '../domain/feeMem
 import { toPlanMemberLimit } from '../domain/planBeneficiaries';
 import { scheduledEventNameFor } from './billing-event-name';
 import { recordBillingEventCreatedAudit } from './billing-event-audit';
+import { onScheduleSql } from '../domain/billingEventPersistedStatus';
 
 // #3306: a Session Product that decides its renewal Frequency decides the copy's too.
 const SESSION_FREQUENCY_COPY_SQL = effectiveSessionFrequencySql('gc.billing_frequency', 'b.frequency');
@@ -835,7 +836,7 @@ async function dropPaidFirstCycle(
   if (previousId == null) return planned;
   const { rows: paid } = await tx.query(
     `SELECT 1 FROM billing_events
-      WHERE gym_id = ? AND product_set_id = ? AND event_type = 'payment_recorded' AND is_scheduled = 0 AND cancelled_at IS NULL
+      WHERE gym_id = ? AND product_set_id = ? AND event_type = 'payment_recorded' AND cancelled_at IS NULL
       LIMIT 1`, [gymId, productSetId]);
   if (paid.length === 0) return planned;
   const { events } = await addedPlansFirstCycle(gymId, productSetId, today, tx);
@@ -872,7 +873,7 @@ export interface MaterialiseResult {
 }
 
 /**
- * Persists the version's future obligations as `is_scheduled` Billing Events with
+ * Persists the version's future obligations as scheduled Billing Events with
  * their lines. Since #3445 stage 2 the window is the Product Set's (`planScheduledEvents()`'
  * `positiveOnly`): the next two distinct positive billing dates across every schedule, and the
  * obligations of different schedules that fall on one date are consolidated into ONE event,
@@ -929,8 +930,8 @@ export async function materialiseScheduledEvents(tx: Tx, input: {
     const { insertId } = await tx.query(
       `INSERT INTO billing_events
          (gym_id, member_id, event_type, name, source, amount, product_set_id, schedule_id,
-          period_start, period_end, billing_date, is_scheduled, created_by)
-       VALUES (?, ?, 'charge_created', ?, 'system', ?, ?, ?, ?, ?, ?, 1, ?)`,
+          period_start, period_end, billing_date, status, created_by)
+       VALUES (?, ?, 'charge_created', ?, 'system', ?, ?, ?, ?, ?, ?, 'scheduled', ?)`,
       [gymId, setRows[0].owner_member_id, name, amount, productSetId, scheduleId,
         date, periodEnd, date, actor],
     );
@@ -977,7 +978,7 @@ export async function materialiseScheduledEvents(tx: Tx, input: {
         `SELECT be.id FROM billing_events be
            JOIN billing_event_lines bl ON bl.billing_event_id = be.id
           WHERE be.gym_id = ? AND be.product_set_id = ? AND be.event_type = 'payment_recorded'
-            AND be.is_scheduled = 0 AND be.billing_date = ? AND be.cancelled_at IS NULL
+            AND be.billing_date = ? AND be.cancelled_at IS NULL
             AND bl.product_id IN (${productIds.map(() => '?').join(',')})
           LIMIT 1`,
         [gymId, productSetId, event.date, ...productIds]);
@@ -1014,7 +1015,7 @@ export async function replaceFutureScheduledEvents(tx: Tx, input: {
 }): Promise<number> {
   const { rowCount } = await tx.query(
     `DELETE FROM billing_events
-      WHERE gym_id = ? AND product_set_id = ? AND is_scheduled = 1 AND billing_date > ?
+      WHERE gym_id = ? AND product_set_id = ? AND ${onScheduleSql('billing_events')} AND billing_date > ?
         AND NOT EXISTS (SELECT 1 FROM payment_requests pr WHERE pr.billing_event_id = billing_events.id)`,
     [input.gymId, input.previousProductSetId, input.today],
   );

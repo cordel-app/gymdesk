@@ -112,7 +112,7 @@ describe('Billing Event names (#2940)', () => {
     expect((await db.transaction((tx) => activateWithEvents(tx, { gymId, productSetId: first, today: today(), actor: 'System' }))).kind).toBe('ok');
     const { rows: scheduled } = await db.query<any>(
       `SELECT name, DATE_FORMAT(billing_date, '%Y-%m-%d') AS d FROM billing_events
-        WHERE product_set_id = ? AND is_scheduled = 1`, [first]);
+        WHERE product_set_id = ? AND event_type = 'charge_created'`, [first]);
     expect(scheduled.length).toBeGreaterThan(0);
     // #3727: a plan-only obligation is named `Gym · Month · Plan` (the month in English
     // outside a request: these were written by a direct activation).

@@ -97,8 +97,8 @@ async function eventOf(um: number, gym = gymId): Promise<number> {
   const { rows } = await db.query<any>(
     `SELECT id, owner_member_id FROM product_sets WHERE ${productSetOfLegacyAssignmentSql('?', 'product_sets')} AND status = 'active'`, [um]);
   const { insertId } = await db.query(
-    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date, is_scheduled)
-     VALUES (?, ?, 'charge_created', 'system', '10.00', ?, DATE_ADD(CURDATE(), INTERVAL 10 DAY), 1)`,
+    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date)
+     VALUES (?, ?, 'charge_created', 'system', '10.00', ?, DATE_ADD(CURDATE(), INTERVAL 10 DAY))`,
     [gym, rows[0].owner_member_id, rows[0].id]);
   return Number(insertId);
 }
