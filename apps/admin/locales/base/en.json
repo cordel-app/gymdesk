@@ -3536,6 +3536,7 @@
     "col_notes": "Notes",
     "rest_min": "{n} min",
     "search_placeholder": "Search exercise…",
+    "exercise_unavailable": "Exercise unavailable",
     "add": "Add",
     "add_heading": "Add an exercise",
     "edit_heading": "Edit exercise",
