@@ -31,9 +31,10 @@ describe('job run diagnostics (#3808)', () => {
   });
 
   it('only a job that declares diagnostics may take a mode', () => {
-    expect(SYSTEM_JOBS.filter((j) => j.diagnostics).map((j) => j.job)).toEqual(['promotion_lifecycle', 'assignment_lifecycle']);
+    expect(SYSTEM_JOBS.filter((j) => j.diagnostics).map((j) => j.job)).toEqual(['promotion_lifecycle', 'assignment_lifecycle', 'billing_window_maintenance']);
     expect(manualRunRefusal('promotion_lifecycle', true, true)).toBeNull();
     expect(manualRunRefusal('assignment_lifecycle', true, true)).toBeNull();
+    expect(manualRunRefusal('billing_window_maintenance', true, true)).toBeNull();
     expect(manualRunRefusal('billing_run', true, true)).toBe('diagnostics_not_supported');
     expect(manualRunRefusal('billing_run', true, false)).toBeNull();
   });

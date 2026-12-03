@@ -6,7 +6,8 @@ import { abandonedRequestHours } from '../domain/paymentRequestExpiry';
 import { cancelAbandonedPurchases } from './me-products';
 import { expireCarts } from './cart-expiry';
 import { ClaimResult, RunLogTable, claimRun, finishRun } from '../infra/run-log';
-import { finishJobRun, startJobRun } from '../infra/job-run-log';
+import { JobReport, finishJobRun, startJobRun } from '../infra/job-run-log';
+import { jobRunOptionsFromHeaders } from '../domain/jobDiagnostics';
 import { buildJobMetrics } from '../domain/jobRuns';
 import { executeDueScheduledEvents } from './scheduled-event-execution';
 import { issueDueSimplifiedInvoices } from './billing-invoices';
@@ -14,7 +15,7 @@ import { paidDocumentsSince, reconcilePaidEventDocuments } from './paid-event-do
 import { expirePendingPayments } from './product-set-cancellation';
 import { reconcileAbandonedRequests } from './payment-settlement';
 import { reconcilePendingProviderRefunds } from './billing-event-refunds';
-import { maintainBillingWindow } from './billing-window-maintenance';
+import { diagnoseBillingWindow, maintainBillingWindow } from './billing-window-maintenance';
 import { MANUAL_RUN_HEADER, MANUAL_RUN_HEADER_VALUE } from '../domain/systemJobs';
 
 // The date arithmetic itself lives in `domain/billingDate.ts` since #635
@@ -366,6 +367,31 @@ billingRouter.post('/cleanup', async (req: Request, res: Response) => {
  */
 billingRouter.post('/maintain-window', async (req: Request, res: Response) => {
   if (!checkInternalSecret(req, res)) return;
+
+  // #3808 stage 3: a Debug / Sandbox start from Cordel → Jobs (headers the admin relay never forwards).
+  const options = jobRunOptionsFromHeaders(req.headers as Record<string, unknown>);
+  if (options.mode) {
+    const diagRunId = await startJobRun('billing_window_maintenance', options);
+    const report = new JobReport(diagRunId);
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      const result = await diagnoseBillingWindow(today, options, report);
+      await report.flush();
+      const failed = result.failures > 0 || result.product_sets_incomplete > 0;
+      const metrics = buildJobMetrics(result.product_sets_updated, result.product_sets_examined - result.product_sets_updated);
+      await finishJobRun(diagRunId, failed ? 'failed' : 'completed', {
+        httpStatus: failed ? 500 : 200, details: { run_date: today, ...result, metrics },
+      });
+      req.log.info({ ...result, mode: options.mode, gym: options.gymId }, 'billing/maintain-window diagnostic run');
+      res.status(failed ? 500 : 200).json({ run_date: today, ...result, mode: options.mode });
+    } catch (err) {
+      await report.flush();
+      await finishJobRun(diagRunId, 'failed', { httpStatus: 500, error: err });
+      req.log.error({ err: (err as Error).message }, 'billing/maintain-window diagnostic run failed');
+      res.status(500).json({ error: 'Internal server error' });
+    }
+    return;
+  }
 
   const jobRunId = await startJobRun('billing_window_maintenance');
   try {
