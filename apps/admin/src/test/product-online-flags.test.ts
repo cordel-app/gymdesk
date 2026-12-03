@@ -62,15 +62,17 @@ describe('the page wiring', () => {
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
   });
 
-  it('adds a Sharing / Online column to the Products list', () => {
-    expect(chrome).toContain("key: 'sharing_online', labelKey: 'col_sharing_online'");
-    expect(chrome).toContain("t('online_product_cell'");
+  it('shows Sharing Type and Online as two columns, Online as a chip (#3882)', () => {
+    expect(chrome).toContain("key: 'sharing_type', labelKey: 'col_sharing_type'");
+    expect(chrome).toContain("key: 'online', labelKey: 'col_online'");
+    expect(chrome).not.toContain('sharing_online');
+    expect(chrome).toContain("t(online ? 'online_chip_online' : 'online_chip_offline')");
   });
 
   it('has every new label in en, es and ca', () => {
     for (const code of ['en', 'es', 'ca']) {
       const products = JSON.parse(readFileSync(join(__dirname, '..', '..', 'locales', 'base', `${code}.json`), 'utf-8')).products;
-      for (const key of ['label_online_product', 'help_online_product', 'label_mandatory_online', 'help_mandatory_online', 'col_sharing_online', 'online_product_cell']) {
+      for (const key of ['label_online_product', 'help_online_product', 'label_mandatory_online', 'help_mandatory_online', 'col_sharing_type', 'col_online', 'online_chip_online', 'online_chip_offline']) {
         expect(products[key], `${code}.${key}`).toBeTruthy();
       }
     }
