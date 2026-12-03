@@ -11,7 +11,9 @@ describe('memberPaymentStatusSql (#2574)', () => {
     expect(sql).toMatch(/ORDER BY \(.* = 'paid'\), be\.created_at DESC, be\.id DESC/s);
   });
   it('leaves out verifications, waivers, status changes and unattempted obligations', () => {
-    expect(sql).toContain('be.is_scheduled = 0');
+    // #3816 stage 5: by persisted status — a `scheduled` obligation is not counted.
+    expect(sql).not.toContain('is_scheduled');
+    expect(sql).toContain("be.status IN ('paid', 'pending', 'failed')");
     expect(sql).toContain("'card_verification'");
     expect(sql).toContain("'waived_billing'");
   });

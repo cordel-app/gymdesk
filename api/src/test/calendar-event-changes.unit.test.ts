@@ -87,6 +87,8 @@ describe('diffAuditedFields (#980 §11)', () => {
       'starts_at',
       'ends_at',
       'capacity',
+      // #3833 — the occurrence's own intensity.
+      'intensity_level',
       'allows_shared_booking',
       'professional_service_id',
       // #980 stage 2 — the occurrence's own Waitlist setting.

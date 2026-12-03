@@ -164,3 +164,30 @@ export function shownBillingEventStatus(
     : null;
   return displayBillingEventStatus(status, refundState, expired);
 }
+
+/**
+ * #3816 stage 5: the persisted status as the vocabulary the action readers take
+ * (`paymentActionsFor()`, `canCancelBillingEvent()`, Pay now, the audit). A stored
+ * value outside the persisted vocabulary reads as no status. No display state is
+ * applied: a refunded event is `paid` here, as its money was collected.
+ */
+export function persistedStatusOf(persisted: string | null | undefined): PersistedBillingEventStatus | null {
+  return persisted != null && (PERSISTED_BILLING_EVENT_STATUSES as readonly string[]).includes(persisted)
+    ? persisted as PersistedBillingEventStatus
+    : null;
+}
+
+/**
+ * #3816 stage 5: a `scheduled` obligation whose billing date is today or earlier
+ * (UTC, the date the billing run compares). Staff may settle, retry or waive it
+ * like a failed one; a future one is still the run's to attempt.
+ */
+export function isDueScheduledObligation(
+  persisted: string | null | undefined,
+  billingDate: Date | string | null | undefined,
+  today: string = new Date().toISOString().slice(0, 10),
+): boolean {
+  if (persistedStatusOf(persisted) !== 'scheduled' || billingDate == null) return false;
+  const day = billingDate instanceof Date ? billingDate.toISOString().slice(0, 10) : String(billingDate).slice(0, 10);
+  return day <= today;
+}
