@@ -55,7 +55,7 @@ describe('#3733 standalone cart Save & Pay uses the shared modal', () => {
     const confirm = REVIEW_MODAL.slice(REVIEW_MODAL.indexOf('async function confirm()'), REVIEW_MODAL.indexOf('if (!open) return null'));
     expect(confirm).toMatch(/if \(inFlight\.current\)/);
     expect(confirm.indexOf('apiFetch<Review>(reviewPath)')).toBeLessThan(confirm.indexOf('product-purchases/checkout'));
-    expect(confirm).toMatch(/purchase_ids: fresh\.purchase_ids \?\? \[\], method: chosen\.code/);
+    expect(confirm).toMatch(/purchase_ids: fresh\.purchase_ids \?\? \[\], \.\.\.\(owesNow \? \{ method: chosen!\.code \} : \{\}\)/);
     // The method picker is the shared one; choosing calls nothing.
     expect(REVIEW_MODAL).toMatch(/onChange=\{setMethod\}/);
   });
@@ -73,6 +73,10 @@ describe('#3733 standalone cart Save & Pay uses the shared modal', () => {
     expect(cartCheckoutCommitted({ checkoutUrl: null, outcome: 'paid' })).toEqual({ activated: true, checkoutUrl: null, outcome: 'paid' });
     expect(cartCheckoutCommitted({ checkoutUrl: null, outcome: 'failed' }).outcome).toBe('failed');
     expect(cartCheckoutCommitted({ checkoutUrl: 'x', outcome: 'pending' })).toEqual({ activated: false, checkoutUrl: null, outcome: 'pending' });
+  });
+
+  it('#3845: a cart that owed nothing is complete, never an error', () => {
+    expect(cartCheckoutCommitted({ checkoutUrl: null, outcome: 'completed' })).toEqual({ activated: true, checkoutUrl: null, outcome: 'activated' });
   });
 });
 
