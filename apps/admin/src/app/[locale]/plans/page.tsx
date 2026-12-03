@@ -387,6 +387,15 @@ export default function PlansPage() {
   // #3744: the Center filter ('' = all, 'online', or a Center id) and the
   // clicked header's sort, both applied by the API.
   const [locationFilter, setLocationFilter] = useState('');
+  // #3888: the name search, typed in `nameInput` and sent as `?q=` once the
+  // typing pauses; the API matches the plan's stored name whatever the UI
+  // language is.
+  const [nameInput, setNameInput] = useState('');
+  const [nameFilter, setNameFilter] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setNameFilter(nameInput.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [nameInput]);
   const [sort, setSort] = useState<ListSort<PlanSortKey>>(DEFAULT_PLAN_SORT);
   const toggleSort = (key: PlanSortKey) => setSort((current) => nextSort(current, key));
   // #1369: Cards (default) or the expandable List; both read the same `plans`.
@@ -507,6 +516,7 @@ export default function PlansPage() {
     setLoading(true);
     try {
       const params = new URLSearchParams();
+      if (nameFilter) params.set('q', nameFilter);
       if (statusFilter) params.set('lifecycle_status', statusFilter);
       if (locationFilter) params.set('location', locationFilter);
       appendListSortParams(params, sort);
@@ -521,7 +531,7 @@ export default function PlansPage() {
     }
   }
 
-  useEffect(() => { if (!gymLoading) load(); }, [activeGymId, gymLoading, statusFilter, locationFilter, sort]);
+  useEffect(() => { if (!gymLoading) load(); }, [activeGymId, gymLoading, nameFilter, statusFilter, locationFilter, sort]);
 
   // ─── Accordion toggle ───────────────────────────────────────────────────────
 
@@ -1136,6 +1146,16 @@ export default function PlansPage() {
 
       {/* #3744: the Assigned Plans filter bar (#724) — labelled fields, a Clear. */}
       <FilterBar>
+        <FilterField label={t('plans.filter_name')}>
+          <input
+            type="search"
+            value={nameInput}
+            onChange={(e) => setNameInput(e.target.value)}
+            placeholder={t('plans.filter_name_placeholder')}
+            style={filterControlStyle}
+            aria-label={t('plans.filter_name')}
+          />
+        </FilterField>
         <FilterField label={t('plans.filter_status')}>
           <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={filterControlStyle} aria-label={t('plans.filter_status')}>
             <option value="">{t('status.all')}</option>
@@ -1149,8 +1169,8 @@ export default function PlansPage() {
             <option value="online">{t('plans.center_mode_online')}</option>
           </select>
         </FilterField>
-        {(statusFilter || locationFilter) && (
-          <button onClick={() => { setStatusFilter(''); setLocationFilter(''); }} style={filterButtonStyle}>
+        {(nameInput || statusFilter || locationFilter) && (
+          <button onClick={() => { setNameInput(''); setNameFilter(''); setStatusFilter(''); setLocationFilter(''); }} style={filterButtonStyle}>
             {t('plans.filter_clear')}
           </button>
         )}
@@ -1161,7 +1181,7 @@ export default function PlansPage() {
       ) : plans.length === 0 && !inlineNew ? (
         <>
           {renderInlineNewRow()}
-          <p style={{ color: '#888' }}>{statusFilter || locationFilter ? t('plans.no_matches') : t('plans.empty')}</p>
+          <p style={{ color: '#888' }}>{nameFilter || statusFilter || locationFilter ? t('plans.no_matches') : t('plans.empty')}</p>
         </>
       ) : (
         /* The header band and the cards share LIST_GRID_COLUMNS and scroll
