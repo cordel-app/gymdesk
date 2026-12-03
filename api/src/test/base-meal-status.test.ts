@@ -2,7 +2,7 @@
 // but no longer offered or accepted as a new choice.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
-import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, request } from './helpers';
+import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, request, baseMealId } from './helpers';
 
 // A superadmin is an admin of every gym (tenantContext) and may write Cordel's Base Meals.
 vi.mock('@clerk/backend', async (importOriginal) => {
@@ -87,7 +87,7 @@ describe('Base Meal status (#3328 stage 3)', () => {
     expect(picker.body.map((m: any) => m.id)).not.toContain(mealId);
     const url = `/nutrition-plan-templates/${tplId}/days/${dayId}/meals`;
     expect((await request.post(url).set(gym()).send({ base_meal_id: mealId })).status).toBe(400);
-    const lunch = await request.post(url).set(gym()).send({ meal_type: 'lunch' });
+    const lunch = await request.post(url).set(gym()).send({ base_meal_id: await baseMealId('lunch') });
     expect((await request.put(`${url}/${lunch.body.id}`).set(gym()).send({ base_meal_id: mealId })).status).toBe(400);
   });
 

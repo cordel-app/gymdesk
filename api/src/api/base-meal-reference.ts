@@ -12,14 +12,15 @@ import { localizedGoalColumn } from '../domain/nutritionGoalTranslations';
  * The three nutrition-plan routers (gym templates, Base templates, assigned plans)
  * judge a request's meal with {@link resolveBaseMealInput}, read it back with
  * {@link baseMealColumnsSql} + {@link BASE_MEAL_JOIN_SQL}, and serve the picker
- * with {@link listBaseMealsHandler}. `meal_type` stays as a copy of the meal's
- * slug so a reader written before this stage keeps working; the reference is the
- * source of truth.
+ * with {@link listBaseMealsHandler}. Since #3841 (migration 528) the reference
+ * is required and is the meal's only identity: no `meal_type` slug or
+ * `display_name` is stored beside it, and the name every surface shows is the
+ * Base Meal's, localized here.
  */
 
 export type BaseMealInput =
   | { kind: 'absent' }
-  | { kind: 'ok'; id: number; slug: string; name: string }
+  | { kind: 'ok'; id: number }
   | { kind: 'error'; message: string };
 
 type Exec = Pick<Tx, 'query'> | typeof db;
@@ -31,12 +32,12 @@ export interface CurrentMealRef {
 }
 
 /**
- * Judges a request body's meal: `base_meal_id` (preferred) or the legacy
- * `meal_type` slug. Only a live (not soft-deleted) Base Meal may be chosen, and
+ * Judges a request body's meal: `base_meal_id` (#3841: the legacy `meal_type`
+ * slug is no longer read). Only a live (not soft-deleted) Base Meal may be chosen, and
  * since #3328 stage 3 only an `active` one — except the meal an edited row
  * already references (`current`), so an unrelated save of a meal whose Base
  * Meal was deactivated is not refused. An unknown or unavailable id or slug is
- * a 400, never a coercion. Neither field present is `absent`, which a create
+ * a 400, never a coercion. No `base_meal_id` is `absent`, which a create
  * refuses and an update reads as "keep".
  */
 export async function resolveBaseMealInput(
@@ -45,33 +46,24 @@ export async function resolveBaseMealInput(
   current?: CurrentMealRef,
 ): Promise<BaseMealInput> {
   const hasId = body && body.base_meal_id !== undefined && body.base_meal_id !== null && body.base_meal_id !== '';
-  const hasType = body && body.meal_type !== undefined && body.meal_type !== null && body.meal_type !== '';
-  if (!hasId && !hasType) return { kind: 'absent' };
+  if (!hasId) return { kind: 'absent' };
   let currentId: number | null = null;
   if (current) {
     const { rows } = await exec.query<any>(`SELECT base_meal_id FROM ${current.table} WHERE id = ?`, [current.mealId]);
     currentId = rows[0]?.base_meal_id != null ? Number(rows[0].base_meal_id) : null;
   }
   const available = (row: any) => row && (row.status === 'active' || Number(row.id) === currentId);
-  if (hasId) {
-    const id = Number(body.base_meal_id);
-    if (!Number.isInteger(id) || id <= 0) return { kind: 'error', message: 'base_meal_id must be a positive integer' };
-    const { rows } = await exec.query<any>(
-      'SELECT id, slug, name, status FROM base_meals WHERE id = ? AND deleted_at IS NULL', [id],
-    );
-    if (!available(rows[0])) return { kind: 'error', message: 'base_meal_id does not name an available meal' };
-    return { kind: 'ok', id: Number(rows[0].id), slug: rows[0].slug, name: rows[0].name };
-  }
-  if (typeof body.meal_type !== 'string') return { kind: 'error', message: 'meal_type must be a meal slug' };
+  const id = Number(body.base_meal_id);
+  if (!Number.isInteger(id) || id <= 0) return { kind: 'error', message: 'base_meal_id must be a positive integer' };
   const { rows } = await exec.query<any>(
-    'SELECT id, slug, name, status FROM base_meals WHERE slug = ? AND deleted_at IS NULL', [body.meal_type],
+    'SELECT id, status FROM base_meals WHERE id = ? AND deleted_at IS NULL', [id],
   );
-  if (!available(rows[0])) return { kind: 'error', message: 'meal_type does not name an available meal' };
-  return { kind: 'ok', id: Number(rows[0].id), slug: rows[0].slug, name: rows[0].name };
+  if (!available(rows[0])) return { kind: 'error', message: 'base_meal_id does not name an available meal' };
+  return { kind: 'ok', id: Number(rows[0].id) };
 }
 
-/** The join a meal read adds after `FROM <meals table> m`. LEFT, so a legacy meal with no reference still reads. */
-export const BASE_MEAL_JOIN_SQL = 'LEFT JOIN base_meals bm ON bm.id = m.base_meal_id';
+/** The join a meal read adds after `FROM <meals table> m`. Every meal references one (#3841, NOT NULL). */
+export const BASE_MEAL_JOIN_SQL = 'JOIN base_meals bm ON bm.id = m.base_meal_id';
 
 /**
  * The Base Meal fields a meal row reports, resolved for the request locale: the

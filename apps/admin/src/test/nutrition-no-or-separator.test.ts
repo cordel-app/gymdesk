@@ -16,6 +16,8 @@ describe('no OR separators between food items', () => {
   });
 
   it('keeps every food item row', () => {
-    expect(src.match(/<FoodThumbnail imageUrl=/g)?.length).toBeGreaterThanOrEqual(2);
+    // #3841: the meal row's legacy first-food avatar is gone (every meal has a Base Meal), so
+    // the food item row is the one FoodThumbnail left.
+    expect(src.match(/<FoodThumbnail imageUrl=/g)?.length).toBeGreaterThanOrEqual(1);
   });
 });

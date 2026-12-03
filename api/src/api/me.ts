@@ -1652,7 +1652,7 @@ meRouter.get('/nutrition-plan', requireRole('member'), requireFeatureEnabled('nu
     const days = await Promise.all(dayRows.map(async (day: any) => {
       const { rows: mealRows } = await db.query(
         // #3328 stage 2: the meal's Base Meal (localized name, description, image) rides beside it.
-        `SELECT m.id, m.meal_type, m.display_name, m.notes, m.position, ${baseMealColumnsSql(getRequestLocale(req))}
+        `SELECT m.id, m.notes, m.position, ${baseMealColumnsSql(getRequestLocale(req))}
            FROM member_nutrition_plan_meals m ${BASE_MEAL_JOIN_SQL}
           WHERE m.member_nutrition_plan_day_id = ? AND m.gym_id = ? ORDER BY m.position ASC`,
         [day.id, gymId],

@@ -37,9 +37,7 @@ export async function readPlanContentAsTemplateTx(tx: Tx, planId: number | strin
         [meal.id],
       );
       outMeals.push({
-        meal_type: meal.meal_type ?? null,
-        base_meal_id: meal.base_meal_id ?? null,
-        display_name: meal.display_name ?? null,
+        base_meal_id: meal.base_meal_id,
         notes: meal.notes ?? null,
         position: meal.position,
         items: items.map((item: any) => ({

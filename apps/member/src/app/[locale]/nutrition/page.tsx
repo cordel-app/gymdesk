@@ -34,7 +34,7 @@ function dayText(locale: string, ymd: string, opts: Intl.DateTimeFormatOptions):
   return new Intl.DateTimeFormat(locale, { ...opts, timeZone: 'UTC' }).format(new Date(`${ymd}T00:00:00Z`));
 }
 
-interface Meal extends MealImageFields { id: number; meal_type: string | null; display_name: string; notes: string | null; items: NutritionFoodItem[]; meal_name?: string | null }
+interface Meal extends MealImageFields { id: number; notes: string | null; items: NutritionFoodItem[]; meal_name: string }
 interface NutritionDay { id: number; weekday: number; meals: Meal[] }
 interface NutritionPlan {
   id: number;
@@ -204,16 +204,6 @@ export default function NutritionPage() {
     );
   }
 
-  function mealTypeLabel(mealType: string | null): string | null {
-    if (!mealType) return null;
-    try { return t(`nutrition.meal_type.${mealType}` as any); } catch { return mealType; }
-  }
-
-  function mealTitleOf(meal: Meal) {
-    // #3328 stage 2: the Base Meal's own localized name, when the API reports one.
-    return mealTitle(meal.display_name, meal.meal_type, meal.meal_name ?? mealTypeLabel(meal.meal_type));
-  }
-
   if (loading) {
     return <main style={styles.container}><p style={styles.hint}>{t('nutrition.loading')}</p></main>;
   }
@@ -337,7 +327,8 @@ export default function NutritionPage() {
                   const done = level === 'done';
                   const mealActions = completionActions('meal', level, selectedDate, today);
                   const mealBusy = pendingMeal === meal.id;
-                  const title = mealTitleOf(meal);
+                  // #3841: the meal's title is its Base Meal's name, localized by the API — nothing else.
+                  const title = mealTitle(meal);
                   return (
                     // #3428: a meal is a section of its own — its header sits on
                     // the page background, outside the grey card, exactly as the
@@ -345,14 +336,13 @@ export default function NutritionPage() {
                     <div key={meal.id} style={styles.mealBlock}>
                       <div style={styles.mealHead}>
                         {/* #3404: the meal's Base Meal picture, a fixed circle left of its name. */}
-                        <MealThumbnail meal={meal} title={title.title} />
+                        <MealThumbnail meal={meal} title={title} />
                         {/* #3564: the meal's own notes sit right under its name, on the
                             page background and outside the foods' card, clamped to two
                             lines; tapping the text expands and collapses it. */}
                         <div style={styles.mealTitleCol}>
                           <h3 style={styles.mealName}>
-                            {title.title}
-                            {title.suffix && <span style={styles.mealType}> · {title.suffix}</span>}
+                            {title}
                           </h3>
                           <ExpandableNotes notes={meal.notes} style={styles.mealNotes}
                             expandLabel={t('nutrition.plan_notes_expand')} collapseLabel={t('nutrition.plan_notes_collapse')} />
@@ -368,13 +358,13 @@ export default function NutritionPage() {
                             #3489: Fully Done (the full credit) beside Partially Done (half of it). */}
                         {mealActions.showMarkDone && (
                           <button type="button" onClick={() => markMeal(meal, 'done')} disabled={mealBusy}
-                                  aria-label={t('nutrition.fully_done_aria', { name: title.title })} style={styles.reqBtn}>
+                                  aria-label={t('nutrition.fully_done_aria', { name: title })} style={styles.reqBtn}>
                             {t('nutrition.fully_done')}
                           </button>
                         )}
                         {mealActions.showPartiallyDone && (
                           <button type="button" onClick={() => markMeal(meal, 'partial')} disabled={mealBusy}
-                                  aria-label={t('nutrition.partially_done_aria', { name: title.title })} style={styles.reqBtn}>
+                                  aria-label={t('nutrition.partially_done_aria', { name: title })} style={styles.reqBtn}>
                             {t('nutrition.partially_done')}
                           </button>
                         )}
@@ -386,7 +376,7 @@ export default function NutritionPage() {
                         {/* #722: the meal's foods are swipeable image cards, one
                             carousel per meal — the items of a meal are the
                             alternatives the member chooses between. */}
-                        <NutritionFoodCarousel items={meal.items} label={title.title} />
+                        <NutritionFoodCarousel items={meal.items} label={title} />
                       </div>
                       )}
                     </div>
@@ -473,7 +463,6 @@ const styles: Record<string, React.CSSProperties> = {
   srOnly:     { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' },
   mealTitleCol: { flex: '1 1 9rem', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 },
   mealName:   { margin: 0, minWidth: 0, fontSize: 22, fontWeight: 700, lineHeight: 1.2, color: memberTheme.title2, fontFamily: memberTheme.title2Font, overflowWrap: 'anywhere' },
-  mealType:   { fontSize: 14, fontWeight: 500, color: memberTheme.textMuted, textTransform: 'none' },
   mealNotes:  { fontSize: 13, lineHeight: 1.45, color: memberTheme.textMuted, fontStyle: 'italic' },
   sectionEmpty: { color: memberTheme.textMuted, fontSize: 13, margin: '14px 0' },
   emptyCard:  { ...sectionCardStyle, padding: '40px 24px', textAlign: 'center' },

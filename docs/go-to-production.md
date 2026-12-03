@@ -669,6 +669,7 @@ There is deliberately no HTTP bootstrap endpoint. The old unauthenticated
       informational) and keep the dump until the deploy is verified. 333 refuses on an
       inconsistent row; 334 refuses while anything references a legacy System food or a legacy
       row differs from its Base twin.
+- [ ] **Review the Base Meals migration 528 created (#3841).** Before migration 528 runs in production, list the plan meals it cannot resolve by slug or name (`SELECT id, meal_type, display_name FROM nutrition_plan_template_meals WHERE base_meal_id IS NULL` and the same on `member_nutrition_plan_meals`): each distinct label becomes an **inactive** Base Meal in the platform catalogue (visible and exportable from Cordel, shared by every gym that used the label). Re-point those rows at a seeded Base Meal first if a label is a gym's private wording. After the run, review the `base_meals` rows with `status = 'inactive'` and `created_by = 'System'`.
 - [ ] **Nutrition Goals cut-over (#1849 N4).** Before migration 323 (delete the legacy System
       rows of `nutrition_goals`) runs on a database that holds real data: take a `mysqldump` of
       `nutrition_goals`, `nutrition_goal_translations`, `base_nutrition_goals` and
