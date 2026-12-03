@@ -36,7 +36,14 @@ jobs:
   maintain-window:
     name: Rolling window maintenance
     runs-on: ubuntu-latest
-    environment: ${{ inputs.environment || 'dev' }}
+    # On its schedule the job runs once per environment; a manual run uses the one
+    # it was dispatched with. `fail-fast: false`: a failure in one environment must
+    # not cancel the other's run.
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: ${{ fromJSON(github.event_name == 'schedule' && '["dev","pro"]' || format('["{0}"]', inputs.environment || 'dev')) }}
+    environment: ${{ matrix.environment }}
     env:
       API_BASE_URL: ${{ vars.API_BASE_URL }}
 
