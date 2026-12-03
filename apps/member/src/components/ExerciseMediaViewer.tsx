@@ -129,7 +129,7 @@ export function ExerciseVideoViewer({ url, poster, name, onClose }: {
 
 const styles: Record<string, React.CSSProperties> = {
   backdrop:   { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, zIndex: 1000 },
-  panel:      { ...sectionCardStyle, padding: 12, width: '100%', maxWidth: 720, maxHeight: '90vh', overflow: 'auto' },
+  panel:      { ...sectionCardStyle, background: memberTheme.surface, padding: 12, width: '100%', maxWidth: 720, maxHeight: '90vh', overflow: 'auto' },
   panelHead:  { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 },
   panelTitle: { flex: 1, fontSize: 14, fontWeight: 600, color: memberTheme.text },
   closeBtn:   { width: 44, height: 44, borderRadius: '50%', border: `1px solid ${memberTheme.cardBorderColor}`, background: memberTheme.surface, color: memberTheme.text, fontSize: 18, lineHeight: 1, cursor: 'pointer', flex: '0 0 auto' },

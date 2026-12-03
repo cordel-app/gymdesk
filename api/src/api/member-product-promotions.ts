@@ -5,6 +5,7 @@ import { MEMBER_PURCHASE_SNAPSHOTS_SQL, memberPurchaseSnapshotParams } from './p
 import { toItemOrigin, type ItemOrigin } from '../domain/itemOrigin';
 import { DateTime } from 'luxon';
 import { purchaseValidityState } from '../domain/productValidity';
+import { pastPurchaseEndDate } from '../domain/pastMemberProducts';
 import { resolveTimeZone } from '../domain/homeDashboard';
 // #1118 — the I/O half of a Promotion on a member's Product: which offers a
 // catalogue read carries, what an applied one reads back as, and the write that
@@ -520,6 +521,34 @@ export async function loadMemberPurchases(
   return all;
 }
 
+/**
+ * #3847 — the Admin's Members → Products tab: the purchases it lists as current (`items`, every
+ * row `loadMemberPurchases()` answers but the past ones) and its **Past Products** (`past_items`,
+ * newest end first): a paid one-time purchase that is no longer held (`pastPurchaseEndDate()`)
+ * and a recurring line of the Active Product Set whose End Date has passed. A row is in exactly
+ * one of the two lists. Read-only, the same purchase shape; nothing is written.
+ */
+export async function loadMemberProductLists(
+  gymId: string,
+  memberId: number,
+): Promise<{ items: MemberPurchasedProduct[]; past_items: MemberPurchasedProduct[] }> {
+  const all = await loadMemberPurchases(gymId, memberId);
+  const { rows: gymRows } = await db.query<any>('SELECT time_zone FROM gyms WHERE id = ?', [gymId]);
+  const today = DateTime.now().setZone(resolveTimeZone(gymRows[0]?.time_zone)).toISODate()!;
+  const items: MemberPurchasedProduct[] = [];
+  const past: Array<{ item: MemberPurchasedProduct; end: string }> = [];
+  for (const item of all) {
+    const end = item.source === 'recurring' ? null : pastPurchaseEndDate(
+      { status: item.status, valid_until: item.valid_until ?? null, cancelled_on: item.cancelled_on ?? null }, today);
+    if (end) past.push({ item, end }); else items.push(item);
+  }
+  for (const item of await loadRecurringPurchases(gymId, memberId, { ended: true })) {
+    past.push({ item, end: item.ends_at ?? '' });
+  }
+  past.sort((a, b) => b.end.localeCompare(a.end) || b.item.id - a.item.id);
+  return { items, past_items: past.map((p) => p.item) };
+}
+
 /** #3021 — attach each row's Product configuration (one query for the whole list); the staff read only, never `/me`. #3541: the Notes are the snapshot's own (`loadMemberPurchases()`), never read here; the image stays the live Product's. */
 export async function withProductConfiguration(
   gymId: string,
@@ -654,7 +683,14 @@ export async function loadRecurringLinePromotions(
 async function loadRecurringPurchases(
   gymId: string,
   memberId: number,
+  /**
+   * #3847 — `ended`: the lines of the Active version whose End Date has passed (#3539's bound,
+   * the complement of the current list's `ends_at >= CURDATE()`), read as history: no Draft, no
+   * action, status `cancelled`.
+   */
+  opts: { ended?: boolean } = {},
 ): Promise<MemberPurchasedProduct[]> {
+  const ended = opts.ended === true;
   const { rows: setRows } = await db.query<any>(
     `SELECT s.source_id AS id, s.product_id, s.quantity, s.product_name AS item_name,
             s.product_type AS item_type, s.unit_price, s.list_price AS list_unit_price,
@@ -676,8 +712,9 @@ async function loadRecurringPurchases(
        LEFT JOIN payment_requests pr
               ON pr.id = ps.payment_request_id AND pr.gym_id = ps.gym_id
       WHERE ps.gym_id = ? AND ps.owner_member_id = ?
-        AND ps.status IN ('active', 'pending_payment')
-        AND (s.ends_at IS NULL OR s.ends_at >= CURDATE())
+        AND ${ended
+          ? `ps.status = 'active' AND s.ends_at IS NOT NULL AND s.ends_at < CURDATE()`
+          : `ps.status IN ('active', 'pending_payment') AND (s.ends_at IS NULL OR s.ends_at >= CURDATE())`}
       ORDER BY s.created_at DESC, s.source_id DESC`,
     [gymId, memberId],
   );
@@ -694,7 +731,7 @@ async function loadRecurringPurchases(
   // #2479 — the open (unexpired) Draft's own lines are listed too: a line the
   // Draft added shows as a Draft row, and a line it changed shows the Draft's
   // frozen figures, so the list reflects the Product Set being edited.
-  const { rows: draftRows } = await db.query<any>(
+  const { rows: draftRows } = ended ? { rows: [] as any[] } : await db.query<any>(
     `SELECT s.source_id AS id, s.product_id, s.quantity, s.product_name AS item_name,
             s.product_type AS item_type, s.unit_price, s.list_price AS list_unit_price,
             s.direct_discount_percent, s.billing_frequency AS item_billing_frequency,
@@ -713,10 +750,10 @@ async function loadRecurringPurchases(
       ORDER BY s.created_at DESC, s.source_id DESC`,
     [gymId, memberId],
   );
-  const hasDraft = draftRows.length > 0 || (await db.query<any>(
+  const hasDraft = !ended && (draftRows.length > 0 || (await db.query<any>(
     `SELECT id FROM product_sets WHERE gym_id = ? AND owner_member_id = ? AND status = 'in_cart' LIMIT 1`,
     [gymId, memberId],
-  )).rows.length > 0;
+  )).rows.length > 0);
   const draftByRef = new Map<number, any>(draftRows.map((r: any) => [Number(r.line_ref), r]));
   const activeRefs = new Set(rows.map((r: any) => Number(r.line_ref)));
   const today = new Date().toISOString().slice(0, 10);
@@ -796,7 +833,9 @@ async function loadRecurringPurchases(
     // source's end date and the open Draft's copy (`productLineLifecycle()`).
     const draftLine = draftByRef.get(Number(active.line_ref));
     const committedEndsOn = dayOf(active.ends_at);
-    const lifecycle = active.set_status === 'active'
+    const lifecycle = ended
+      ? 'cancelled' as const
+      : active.set_status === 'active'
       ? productLineLifecycle({
         committedEndsOn,
         committedSourceEndsOn: dayOf(active.source_ends_at),
@@ -836,7 +875,7 @@ async function loadRecurringPurchases(
       purchase_id: row.purchase_id == null ? null : Number(row.purchase_id),
       source: 'recurring' as const,
       ends_at: committedEndsOn,
-      can_cancel_immediately: lifecycle != null && canCancelLineImmediately(lifecycle, committedEndsOn, today),
+      can_cancel_immediately: !ended && lifecycle != null && canCancelLineImmediately(lifecycle, committedEndsOn, today),
       // A line the Draft removes or cancels is no longer edited from the list.
       draft_line_id: (lifecycle === 'active' || lifecycle === 'active_cancel_at_period_end') && draftLine != null
         ? Number(draftLine.id) : null,

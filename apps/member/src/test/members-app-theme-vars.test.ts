@@ -446,3 +446,28 @@ describe('Section Card shape, border edges and shadow (#1321 stage 1)', () => {
     expect(vars['--gd-members-card-edges-bottom']).toBe('0');
   });
 });
+
+describe('Section Cards Background may be transparent (#3835)', () => {
+  const setting = MEMBERS_APP_SETTINGS.find((s) => s.key === 'sectionCardsBackgroundColor')!;
+  const withFill = (value: unknown): ThemeTokens => ({ ...DEFAULT_TOKENS, membersApp: { sectionCardsBackgroundColor: value } } as ThemeTokens);
+
+  it('paints the Section Card with no fill while the shared surface keeps its inherited colour', () => {
+    const vars = membersAppCssVars(withFill('transparent'));
+    expect(vars['--gd-members-card-fill']).toBe('transparent');
+    expect(vars[setting.cssVar]).toBe(String(inheritedMembersAppValue(DEFAULT_TOKENS, setting)));
+  });
+
+  it('keeps a chosen colour and the inherited default exactly as before', () => {
+    const coloured = membersAppCssVars(withFill('#123456'));
+    expect(coloured[setting.cssVar]).toBe('#123456');
+    expect(coloured['--gd-members-card-fill']).toBe('#123456');
+    const inherited = membersAppCssVars(DEFAULT_TOKENS);
+    expect(inherited['--gd-members-card-fill']).toBe(inherited[setting.cssVar]);
+  });
+
+  it('is read by sectionCardStyle, while overlays keep the opaque surface', () => {
+    const chrome = readFileSync(join(__dirname, '..', 'lib', 'memberChrome.ts'), 'utf-8');
+    expect(chrome).toMatch(/sectionCardFill: 'var\(--gd-members-card-fill, var\(--gd-card-bg/);
+    expect(chrome).toMatch(/sectionCardStyle: CSSProperties = \{\s*background: memberTheme\.sectionCardFill/);
+  });
+});

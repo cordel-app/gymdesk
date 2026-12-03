@@ -139,7 +139,7 @@ describe('/product-sets — Save & Pay to Active (#1325 PR 2d)', () => {
     expect(act.body.status).toBe('active');
   });
 
-  it('a past unresolved obligation never blocks opening a cart, only committing it (#3599), and says which', async () => {
+  it('a past unresolved obligation blocks neither opening nor committing a cart (#3599, #3846), and edit-check says which', async () => {
     const memberId = await member();
     const free = await plan(0);
     const c = await auth(request.post('/product-sets')).send({ member_id: memberId, membership_plan_id: free, starts_at: TODAY });
@@ -159,14 +159,14 @@ describe('/product-sets — Save & Pay to Active (#1325 PR 2d)', () => {
     const cart = await auth(request.post('/product-sets')).send({ member_id: memberId, membership_plan_id: free, starts_at: TODAY });
     expect(cart.status).toBe(201);
     expect(cart.body.status).toBe('in_cart');
-    // …nor is the event touched by it; committing the cart still waits for it.
+    // #3846: …nor committed, and the event is left exactly as it was.
+    const commit = await auth(request.post(`/product-sets/${cart.body.id}/activate`)).send({});
+    expect(commit.status).toBe(200);
+    expect(commit.body.status).toBe('active');
     const { rows: evRows } = await db.query<any>('SELECT cancelled_at FROM billing_events WHERE id = ?', [ev.insertId]);
     expect(evRows[0].cancelled_at).toBeNull();
     const { rows: prRows } = await db.query<any>('SELECT status, provider_status FROM payment_requests WHERE billing_event_id = ?', [ev.insertId]);
     expect(prRows).toEqual([{ status: 'failed', provider_status: 'FAILED' }]);
-    const commit = await auth(request.post(`/product-sets/${cart.body.id}/activate`)).send({});
-    expect(commit.status).toBe(409);
-    expect(commit.body.error).toBe('edit_locked');
 
     // A refund is not a failure: the same event, refunded, no longer blocks.
     await db.query(`UPDATE payment_requests SET provider_status = 'REFUNDED', status = 'completed' WHERE billing_event_id = ?`, [ev.insertId]);
