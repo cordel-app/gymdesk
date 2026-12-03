@@ -537,11 +537,7 @@ promotionDetailsRouter.get('/billing-event-simulation', async (req, res, next) =
     }
 
     // #3880 — the Promotion's own Membership Fee Promotion (the stored singleton).
-    const { rows: feeRows } = await db.query(
-      `SELECT enabled, action, value, duration_months
-       FROM promotion_membership_fee_benefits WHERE promotion_id = ? AND gym_id = ?`,
-      [promotionId, gymId],
-    );
+    const { rows: feeRows } = await db.query(SELECT_MEMBERSHIP_FEE_BENEFIT, [promotionId, gymId]);
     const fee = feeRows[0] as
       | { enabled: number; action: string | null; value: string | number | null; duration_months: number | null }
       | undefined;
