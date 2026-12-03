@@ -22,6 +22,7 @@ export const JOB_RUN_JOBS = [
   'booking_reminders',
   'assignment_lifecycle',
   'billing_window_maintenance',
+  'alerts_retention_cleanup',
 ] as const;
 export type JobRunJob = (typeof JOB_RUN_JOBS)[number];
 
@@ -38,6 +39,7 @@ export const JOB_RUN_SOURCES = {
   booking_reminders: 'job_run_log',
   assignment_lifecycle: 'job_run_log',
   billing_window_maintenance: 'job_run_log',
+  alerts_retention_cleanup: 'job_run_log',
 } as const satisfies Record<JobRunJob, string>;
 
 export const JOB_RUN_RESULTS = ['success', 'warning', 'error'] as const;
@@ -73,6 +75,15 @@ export interface JobRun {
   issues: JobRunIssue[];
   /** Processed / updated / skipped; `null` when the run stored nothing to count from. */
   metrics: JobMetrics | null;
+  /** #3808: `debug` | `sandbox` for a diagnostic run, `null` for an ordinary one. */
+  mode: 'debug' | 'sandbox' | null;
+  /**
+   * #3808: the gym a diagnostic run was limited to (`null` = all gyms); the name is the one
+   * the gym had when the run started. Always `null` for an ordinary run.
+   */
+  gym_scope: { id: string; name: string | null } | null;
+  /** #3808: whether `GET …/runs/:id/report` answers for this run. */
+  report_available: boolean;
 }
 
 /**
@@ -252,6 +263,9 @@ export interface JobRunRow {
   http_status: number | null;
   error_summary: string | null;
   details: unknown;
+  run_mode?: string | null;
+  gym_scope_id?: string | null;
+  gym_scope_name?: string | null;
 }
 
 function positive(value: unknown): boolean {
@@ -291,6 +305,7 @@ export function normalizeJobRun(row: JobRunRow): JobRun {
     ? Math.max(0, Math.round((Date.parse(finished) - Date.parse(started)) / 1000))
     : null;
   const details = parseDetails(row.details);
+  const mode = row.run_mode === 'debug' || row.run_mode === 'sandbox' ? row.run_mode : null;
   return {
     id: `${row.source}:${row.source_id}`,
     job: row.job as JobRunJob,
@@ -303,5 +318,8 @@ export function normalizeJobRun(row: JobRunRow): JobRun {
     details,
     ...classifyJobRun(row.job, row.status, details),
     metrics: jobRunMetrics(row.job, details),
+    mode,
+    gym_scope: mode && row.gym_scope_id ? { id: String(row.gym_scope_id), name: row.gym_scope_name ?? null } : null,
+    report_available: mode !== null,
   };
 }

@@ -1,4 +1,5 @@
 import { primaryPlanSnapshotId, promotionHolderSql, setOwnerIsBeneficiary } from './plan-snapshot-lines';
+import { planAssignabilityRefusal, type PlanAssignmentChannel } from '../domain/planAssignability';
 import { purchaseOfSet, stampEventPurchase } from './purchases';
 import { ensurePaidEventDocumentsLater } from './paid-event-documents';
 import { recordPaymentAttempt } from './payment-attempt';
@@ -92,6 +93,7 @@ import { ASSIGNMENT_BENEFICIARIES } from '../domain/assignmentBeneficiaries';
 import { loadPlanAccessEntries } from './plan-center-access';
 import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
 import { recordBillingEventCreatedAudit } from './billing-event-audit';
+import { toMembershipFeeDurationUnit } from '../domain/membershipFeeBenefitWindow';
 
 // #1108 stage 1 — an assignment is created `draft` and becomes `active` through
 // one explicit commit. #511 stage 1 had added two pre-activation statuses,
@@ -515,6 +517,7 @@ async function loadApplicationsKeyedBy(
       value: b.value ?? null,
       enabled: !!b.enabled,
       durationMonths: b.duration_months ?? null,
+      durationUnit: toMembershipFeeDurationUnit(b.duration_unit),
     }));
     const num = (v: unknown) => Math.max(0, Math.trunc(Number(v)) || 0);
     return {
@@ -766,31 +769,27 @@ userMembershipsRouter.get('/:id/billing-events', async (req, res) => {
   res.json(await computeBillingEventsView(gymId, rows[0]));
 });
 
-// #634 §2 — only a Membership Plan that is both Active and Public may be
-// assigned. The rule is enforced here, not only in the picker, because the
-// ticket requires that an inactive or non-public Plan "must not be assignable
-// through the API" either. `enrollment_status` is the Plan's Public/Staff-only
-// column (see membership-plans.ts); `lifecycle_status` is draft/active/inactive.
+// #634 §2 / #3818 — which Membership Plans may be assigned depends on who is
+// assigning: staff may assign any Active plan (Public or Staff Only), a member
+// only an Active + Public one. The rule is `planAssignabilityRefusal()`
+// (`domain/planAssignability.ts`); `channel` is required so no caller inherits
+// the other channel's rule by omission. Enforced here, not only in the pickers,
+// so a direct API call cannot assign what the picker would not offer.
 //
 // Returns an error payload when the Plan cannot be assigned, or null when it
 // can. A Plan that does not exist (or belongs to another gym) reports 404,
 // preserving the response every caller already produced for that case.
-export async function planAssignabilityError(gymId: string, planId: number):
+export async function planAssignabilityError(gymId: string, planId: number, channel: PlanAssignmentChannel):
   Promise<{ status: number; error: string } | null>
 {
-  const { rows } = await db.query(
+  const { rows } = await db.query<any>(
     `SELECT lifecycle_status, enrollment_status FROM membership_plans
      WHERE id = ? AND gym_id = ? AND deleted_at IS NULL`,
     [planId, gymId],
   );
   if (rows.length === 0) return { status: 404, error: 'Plan not found' };
-  if (rows[0].lifecycle_status !== 'active') {
-    return { status: 400, error: 'Only an active Membership Plan can be assigned' };
-  }
-  if (rows[0].enrollment_status !== 'public') {
-    return { status: 400, error: 'Only a public Membership Plan can be assigned' };
-  }
-  return null;
+  const refusal = planAssignabilityRefusal(rows[0], channel);
+  return refusal ? { status: 400, error: refusal } : null;
 }
 
 // #2125 (migration 349) dropped `user_memberships_one_active`: a Member may hold
@@ -889,7 +888,7 @@ userMembershipsRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, res,
   const { rows: memberRows } = await db.query('SELECT id FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL', [member_id, gymId]);
   if (memberRows.length === 0) return res.status(404).json({ error: 'Member not found' });
 
-  const planError = await planAssignabilityError(gymId, Number(membership_plan_id));
+  const planError = await planAssignabilityError(gymId, Number(membership_plan_id), 'staff');
   if (planError) return res.status(planError.status).json({ error: planError.error });
 
   const eff = await effectivePrice(Number(membership_plan_id), gymId, starts_at);
@@ -1482,7 +1481,7 @@ userMembershipsRouter.post('/:id/assign-new-plan', requireRole('admin'), async (
     return res.status(400).json({ error: 'promotion_ids must be an array of promotion ids' });
   }
 
-  const planError = await planAssignabilityError(gymId, Number(membership_plan_id));
+  const planError = await planAssignabilityError(gymId, Number(membership_plan_id), 'staff');
   if (planError) return res.status(planError.status).json({ error: planError.error });
 
   const eff = await effectivePrice(Number(membership_plan_id), gymId, starts_at);

@@ -45,7 +45,7 @@ import { assignmentCoversMemberSql, isCurrentAssignmentSnapshotSql, productSetAs
  *                                          the Draft's own Save & Pay)
  *
  * It is the staff assignment made self-service, and it invents no rule of its
- * own: which plans may be assigned is `planAssignabilityError()` (active and
+ * own: which plans may be assigned is `planAssignabilityError(…, 'member')` (active and
  * public), which Promotions may be applied is `validatePromotionSelection()`
  * (the very validation the Assign New Plan editor runs, `only_applicable_for_new_members`
  * included), the Draft is written exactly as `POST /user-memberships` writes
@@ -201,7 +201,7 @@ meMembershipPlansRouter.get('/', async (req, res, next) => {
  *  - a member whose plan is awaiting payment is refused (a checkout is in
  *    flight); a member holding live plans is not (#3312: a further plan is added
  *    beside them in the member's own cart and never replaces one);
- *  - the plan must be assignable (`planAssignabilityError()`, active and public);
+ *  - the plan must be assignable (`planAssignabilityError(…, 'member')`, active and public);
  *  - each Promotion is the staff editor's own validation and must be about a
  *    Membership Plan;
  *  - a declined benefit is #1184's one rule.
@@ -228,7 +228,7 @@ export async function judgeMemberPlanChoice(
     return fail(409, { error: 'plan_pending_payment', message: 'You already have a membership awaiting payment.' });
   }
 
-  const planError = await planAssignabilityError(gymId, planId);
+  const planError = await planAssignabilityError(gymId, planId, 'member');
   if (planError) return fail(planError.status, { error: planError.error });
   const startsAt = new Date().toISOString().slice(0, 10);
   const eff = await effectivePrice(planId, gymId, startsAt);

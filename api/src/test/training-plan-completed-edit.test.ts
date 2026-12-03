@@ -61,7 +61,7 @@ describe('editing a Completed Assigned Training Plan through a Draft copy (#3547
     );
     activeId = a.insertId;
     await db.query(
-      `INSERT INTO member_training_plans (gym_id, member_id, training_plan_id, name, status, valid_from) VALUES (?, ?, ?, 'Current', 'active', CURRENT_DATE - INTERVAL 20 DAY)`,
+      `INSERT INTO member_training_plans (gym_id, member_id, training_plan_id, name, status, start_date) VALUES (?, ?, ?, 'Current', 'active', CURRENT_DATE - INTERVAL 20 DAY)`,
       [gymId, memberId, activeId],
     );
   });

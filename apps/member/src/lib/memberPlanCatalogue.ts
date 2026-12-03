@@ -146,10 +146,10 @@ export function planPromotionBenefitNote(promotion: MemberPlanOfferPromotion, gy
   return promotionBenefitNote(promotion.benefit.action, promotion.benefit.value, currency, gym);
 }
 
-/** *3 months* — the Membership Fee Benefit's own unit, never relabelled as cycles. */
+/** *3 billing periods* — since #3777 an offered Promotion's Duration counts the plan's billing periods. */
 export function planPromotionDurationNote(promotion: MemberPlanOfferPromotion): ProductNote | null {
   if (promotion.duration_months == null || promotion.duration_months <= 0) return null;
-  return { key: 'membership.promotion_duration_months', values: { count: promotion.duration_months } };
+  return { key: 'membership.promotion_duration_periods', values: { count: promotion.duration_months } };
 }
 
 /** A first cycle that owes nothing is activated with no payment to make (#1108 stage 2). */

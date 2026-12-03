@@ -17,6 +17,7 @@
 // existing importers are unaffected.
 
 import { PromotionBenefitAction } from './promotionBenefits';
+import type { MembershipFeeDurationUnit } from './membershipFeeBenefitWindow';
 
 /**
  * The [applied, revoked] window during which an application affected billing.
@@ -54,6 +55,13 @@ export type MembershipFeeBenefit = {
   value: number | null;
   enabled: boolean;
   durationMonths: number | null;
+  /**
+   * #3777 — what `durationMonths` counts. `months` (every application made before #3777) keeps the
+   * calendar-month Duration bounded by the Promotion's timeline; `billing_periods` counts the
+   * assigned plan's billing periods and applies even with no timeline (`membershipFeeBenefitWindow.ts`).
+   * Required so a loader cannot silently price a new application by the old rule, or the reverse.
+   */
+  durationUnit: MembershipFeeDurationUnit;
 };
 
 /**

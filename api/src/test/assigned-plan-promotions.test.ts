@@ -147,6 +147,28 @@ async function finalPrice(gymId: string, umId: number): Promise<number> {
 
 // ─── What the card reads ─────────────────────────────────────────────────────
 
+
+// #3777: an application made before #3777 carries no `duration_unit` in its snapshot, so its
+// Duration counts calendar months from `applied_at` — which is what back-dating `applied_at`
+// simulates the passage of time against. These tests pin that legacy rule.
+async function markApplicationPre3777(promoId: number) {
+  await db.query(
+    `UPDATE plan_promotion_snapshots
+        SET snapshot = JSON_REMOVE(snapshot, '$.membership_fee_benefits[0].duration_unit')
+      WHERE promotion_id = ? AND snapshot IS NOT NULL`,
+    [promoId],
+  );
+  // A fixture application read live (no snapshot) is given one in the pre-#3777 shape.
+  await db.query(
+    `UPDATE plan_promotion_snapshots pps
+       JOIN promotion_membership_fee_benefits b ON b.promotion_id = pps.promotion_id
+        SET pps.snapshot = JSON_OBJECT('membership_fee_benefits', JSON_ARRAY(JSON_OBJECT(
+              'enabled', b.enabled = 1, 'action', b.action, 'value', b.value, 'duration_months', b.duration_months)))
+      WHERE pps.promotion_id = ? AND pps.snapshot IS NULL`,
+    [promoId],
+  );
+}
+
 describe('GET /user-memberships/:id/promotions — the expandable card (#635 §16)', () => {
   let gymId: string;
   let planId: number;
@@ -375,6 +397,7 @@ describe('Promotion pricing reads the application snapshot (#635 §13/§16)', ()
 
     await applyPromotion(gymId, umId, lapsedId);
     expect(await finalPrice(gymId, umId)).toBe(60);
+    await markApplicationPre3777(lapsedId);
 
     // Four months later its three-month window is over: the next recompute
     // drops it, exactly as the SQL gate did before the snapshot cutover.
