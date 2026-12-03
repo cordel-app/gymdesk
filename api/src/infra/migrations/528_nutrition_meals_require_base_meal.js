@@ -71,11 +71,12 @@ async function resolveRemaining(knex, table) {
        WHERE t.base_meal_id IS NULL`);
   }
 
-  // Compared under base_meals' own collation, whatever the plan tables were created with.
-  const raw = hasName && hasType
-    ? "NULLIF(TRIM(COALESCE(NULLIF(TRIM(t.display_name), ''), t.meal_type)), '')"
-    : hasName ? "NULLIF(TRIM(t.display_name), '')" : "NULLIF(TRIM(t.meal_type), '')";
-  const labelExpr = `(CONVERT(${raw} USING utf8mb4) COLLATE utf8mb4_0900_ai_ci)`;
+  // Each column is read under base_meals' own collation before anything combines
+  // or compares it, whatever collation the plan tables were created with.
+  const col = (c) => `(CONVERT(t.${c} USING utf8mb4) COLLATE utf8mb4_0900_ai_ci)`;
+  const labelExpr = hasName && hasType
+    ? `NULLIF(TRIM(COALESCE(NULLIF(TRIM(${col('display_name')}), ''), ${col('meal_type')})), '')`
+    : hasName ? `NULLIF(TRIM(${col('display_name')}), '')` : `NULLIF(TRIM(${col('meal_type')}), '')`;
 
   // By name: the base name or a translated one.
   await knex.raw(`
