@@ -276,7 +276,9 @@ describe('the snapshot (§7, §13, §14, §15)', () => {
     expect([...purchaseRead.matchAll(/JOIN\s+(\w+)/g)].map((m) => m[1]))
       .toEqual(['payment_requests']);
     expect(purchaseRead).toContain('mp.payment_request_id');
-    expect(membersRouterSrc).toContain('loadMemberPurchases(gymId, memberId)');
+    // #3847: the route reads it through the current/past split, which calls the same read.
+    expect(membersRouterSrc).toContain('loadMemberProductLists(gymId, memberId)');
+    expect(statementFrom(ioSrc, 'export async function loadMemberProductLists')).toContain('loadMemberPurchases(gymId, memberId)');
   });
 
   it('reports a stored pair in the Promotion\'s option set', () => {

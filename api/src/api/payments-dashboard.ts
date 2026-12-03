@@ -16,6 +16,7 @@ import { getTenantContext } from '../infra/tenantContext';
 import { advanceBillingDate } from './billing';
 import { ASSIGNMENT_CADENCE } from './assigned-plan-snapshot';
 import { loadFailedPaymentsAttention } from './payments';
+import { onScheduleSql } from '../domain/billingEventPersistedStatus';
 
 export const paymentsDashboardRouter = Router();
 
@@ -117,7 +118,7 @@ paymentsDashboardRouter.get('/summary', async (req, res, next) => {
           -- not counted in the billing cards.
           AND be.event_type NOT IN ('product_purchase', 'card_verification')
           -- #1325: a persisted, not-yet-executed obligation is not a ledger row yet.
-          AND be.is_scheduled = 0
+          AND NOT ${onScheduleSql('be')}
           -- #2480: a cancelled event is neither collected nor owed.
           AND (be.status IS NULL OR be.status <> 'cancelled')
         GROUP BY be.status`,

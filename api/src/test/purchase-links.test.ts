@@ -27,6 +27,7 @@ import {
   TEST_AUTH_HEADER, cleanupTestGyms, createTestDraftAssignment, createTestGym, createTestMembership, request,
 } from './helpers';
 import { withMemberPay } from './memberPay';
+import { onScheduleSql } from '../domain/billingEventPersistedStatus';
 
 const SECRET = 'test-3251-purchase-links-webhook';
 let gymId: string;
@@ -95,7 +96,7 @@ const linesOf = async (setId: number) =>
       WHERE j.product_set_id = ? ORDER BY j.id`, [setId])).rows;
 const eventsOf = async (memberId: number) =>
   (await db.query<any>(
-    `SELECT id, event_type, is_scheduled, amount, purchase_id, product_set_id FROM billing_events
+    `SELECT id, event_type, ${onScheduleSql('billing_events')} AS on_schedule, amount, purchase_id, product_set_id FROM billing_events
       WHERE gym_id = ? AND member_id = ? ORDER BY id`, [gymId, memberId])).rows;
 const purchasesOf = async (memberId: number) =>
   (await db.query<any>('SELECT id, status FROM purchases WHERE owner_member_id = ? ORDER BY id', [memberId])).rows;
@@ -128,7 +129,7 @@ describe('a Membership Plan checkout (#3251 stage 2)', () => {
     expect((await planSnapshotsOf(setId)).map((s: any) => s.purchase_id)).toEqual([cart]);
 
     const pay = must(await staff('post', `/user-memberships/${um}/save-and-pay`).send({}), 'save-and-pay');
-    const initial = (await eventsOf(m.id)).find((e: any) => e.event_type === 'payment_recorded' && e.is_scheduled === 0);
+    const initial = (await eventsOf(m.id)).find((e: any) => e.event_type === 'payment_recorded' && e.on_schedule === 0);
     expect(initial?.purchase_id).toBe(cart);
     expect(pay.status).toBeLessThan(300);
     // A cash first payment on the initial event commits the checkout; a retry changes nothing.
@@ -138,7 +139,7 @@ describe('a Membership Plan checkout (#3251 stage 2)', () => {
     expect(await purchasesOf(m.id)).toEqual([{ id: cart, status: 'completed' }]);
     const events = await eventsOf(m.id);
     expect(events.filter((e: any) => e.purchase_id === cart).map((e: any) => e.id)).toEqual([initial.id]);
-    expect(events.filter((e: any) => e.is_scheduled === 1).every((e: any) => e.purchase_id == null)).toBe(true);
+    expect(events.filter((e: any) => e.on_schedule === 1).every((e: any) => e.purchase_id == null)).toBe(true);
     // The Active version keeps the plan the cart wrote.
     expect((await planSnapshotsOf(await activeSetOf(m.id))).map((s: any) => s.purchase_id)).toEqual([cart]);
   });
@@ -161,8 +162,8 @@ describe('a Membership Plan checkout (#3251 stage 2)', () => {
     expect(await purchasesOf(m.id)).toEqual([{ id: cart, status: 'completed' }]);
     const after = await eventsOf(m.id);
     // No new checkout charge: the only non-scheduled payment is still the initial one.
-    expect(after.filter((e: any) => e.is_scheduled === 0).map((e: any) => e.id))
-      .toEqual(before.filter((e: any) => e.is_scheduled === 0).map((e: any) => e.id));
+    expect(after.filter((e: any) => e.on_schedule === 0).map((e: any) => e.id))
+      .toEqual(before.filter((e: any) => e.on_schedule === 0).map((e: any) => e.id));
     expect(after.filter((e: any) => e.purchase_id != null).map((e: any) => e.id)).toEqual([initial.id]);
     // The repriced plan still names the checkout that created it.
     expect((await planSnapshotsOf(await activeSetOf(m.id))).map((s: any) => s.purchase_id)).toEqual([cart]);

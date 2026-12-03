@@ -1,6 +1,7 @@
 import { db } from '../infra/db';
 import { productSetAssignmentSql } from '../domain/planAssignments';
 import { AttemptFact, DerivedBilling, EventFact, deriveBilling } from '../domain/derivedBilling';
+import { onScheduleSql } from '../domain/billingEventPersistedStatus';
 
 /**
  * #1325 PR 3c — the four billing values of an assignment are derived from the
@@ -41,7 +42,7 @@ export async function loadDerivedBilling(gymId: string, assignmentIds: number[])
   const rootToUm = new Map<number, number>(sets.map((s) => [Number(s.owner_member_id), Number(s.user_membership_id)]));
   const roots = [...rootToUm.keys()];
   const { rows: events } = await db.query<any>(
-    `SELECT be.id, be.billing_date, be.is_scheduled, be.event_type, ps.owner_member_id AS root
+    `SELECT be.id, be.billing_date, ${onScheduleSql('be')} AS on_schedule, be.event_type, ps.owner_member_id AS root
        FROM billing_events be JOIN product_sets ps ON ps.id = be.product_set_id
       WHERE be.gym_id = ? AND ps.owner_member_id IN (${roots.map(() => '?').join(',')})`,
     [gymId, ...roots]);
@@ -59,7 +60,7 @@ export async function loadDerivedBilling(gymId: string, assignmentIds: number[])
     const list = eventsByRoot.get(root) ?? [];
     list.push({
       id: Number(e.id), billingDate: iso(e.billing_date)?.slice(0, 10) ?? null,
-      isScheduled: Number(e.is_scheduled) === 1, eventType: String(e.event_type),
+      onSchedule: Number(e.on_schedule) === 1, eventType: String(e.event_type),
     });
     eventsByRoot.set(root, list);
   }

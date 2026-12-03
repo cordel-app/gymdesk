@@ -298,7 +298,7 @@ export async function executeDueScheduledEvents(opts: {
         attemptId = insertId;
         await recordPaymentAttempt(tx, insertId, 'billing_run');
         await tx.query(
-          `UPDATE billing_events SET status = 'waived', is_scheduled = 0, event_type = 'waived_billing', payer_member_id = ?, overdue_at = NULL,
+          `UPDATE billing_events SET status = 'waived', event_type = 'waived_billing', payer_member_id = ?, overdue_at = NULL,
                 modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`, [event.payer_member_id, SYSTEM_ACTOR, event.id]);
         }, 'billing_run');
         return 'waived';
@@ -312,7 +312,7 @@ export async function executeDueScheduledEvents(opts: {
         // status fields stay NULL and no pause is counted (#785: only a provider
         // rejection counts). One already Failed is unchanged — skipped.
         await withBillingEventAudit(tx, event.gym_id, [event.id], 'no_payment_token', () => tx.query(
-          `UPDATE billing_events SET status = IF(overdue_at IS NULL, 'failed', 'overdue'), is_scheduled = 0,
+          `UPDATE billing_events SET status = IF(overdue_at IS NULL, 'failed', 'overdue'),
                   event_type = 'failed_billing', payer_member_id = ?, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`,
           [event.payer_member_id, SYSTEM_ACTOR, event.id]), 'billing_run');
         return 'no_token';
@@ -332,7 +332,7 @@ export async function executeDueScheduledEvents(opts: {
       // The event leaves `scheduled` for `pending` the moment an attempt exists.
       // The type and the final status are settled below.
       await tx.query(
-        "UPDATE billing_events SET status = 'pending', is_scheduled = 0, payer_member_id = ?, overdue_at = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?",
+        "UPDATE billing_events SET status = 'pending', payer_member_id = ?, overdue_at = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?",
         [event.payer_member_id, SYSTEM_ACTOR, event.id]);
       // Re-derived here as well as by the wrapper, so the persisted-status gate sees it.
       await syncBillingEventStatuses(tx, [event.id]);

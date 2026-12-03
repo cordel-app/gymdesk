@@ -72,7 +72,7 @@ const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v)).sl
 async function scheduledEvents(setId: number) {
   const { rows } = await db.query<any>(
     `SELECT id, schedule_id, period_start, billing_date, amount FROM billing_events
-      WHERE product_set_id = ? AND is_scheduled = 1 ORDER BY billing_date, id`, [setId]);
+      WHERE product_set_id = ? AND event_type = 'charge_created' ORDER BY billing_date, id`, [setId]);
   return rows.map((r: any) => ({ ...r, period_start: iso(r.period_start), billing_date: iso(r.billing_date) }));
 }
 

@@ -39,10 +39,10 @@ async function event(memberId: number, opts: { scheduled?: boolean; billingDate?
   const psId = await ensureTestProductSet(gymId, memberId);
   const { insertId } = await db.query(
     `INSERT INTO billing_events (gym_id, product_set_id, member_id, event_type, amount, charge_type_id, source,
-                                 billing_date, is_scheduled)
-     VALUES (?, ?, ?, ?, ?, ?, 'system', ?, ?)`,
+                                 billing_date)
+     VALUES (?, ?, ?, ?, ?, ?, 'system', ?)`,
     [gymId, psId, memberId, opts.scheduled ? 'charge_created' : 'payment_recorded', opts.amount ?? '40.00', ctId,
-      opts.billingDate ?? null, opts.scheduled ? 1 : 0]);
+      opts.billingDate ?? null]);
   return insertId as number;
 }
 
@@ -91,6 +91,7 @@ describe('GET /me/billing-events for the Payments tab (#3297)', () => {
     expect(row.payment_type).toBeNull();
     expect(row.refund_type).toBeNull();
     expect(row).not.toHaveProperty('is_scheduled');
+    expect(row).not.toHaveProperty('on_schedule');
   });
 
   it('dates an executed payment by its billing date, and one without by the day it was written', async () => {

@@ -2,9 +2,8 @@
  * #2099 — the Member card's **Payments** tab, decided in one JSX-free place.
  *
  * The rows are `GET /payments/billing-events?member_id=` — the actual ledger,
- * whose `status` the API derives (`deriveBillingEventStatus()`). Nothing is
- * projected there any more (every future obligation is a persisted
- * `is_scheduled` row), so a simulation can never reach this tab; the tab only
+ * whose `status` is the event's persisted one (#3816). Nothing is projected
+ * there any more (every future obligation is a persisted `scheduled` row), so a simulation can never reach this tab; the tab only
  * decides which section a row belongs to and never recomputes a status.
  */
 

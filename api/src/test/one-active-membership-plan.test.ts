@@ -488,7 +488,7 @@ describe('POST /membership-plans/:id/assign — the one-active-plan rule', () =>
     // The superseded version's future charges were regenerated for both plans, not lost.
     const { rows: billed } = await db.query<any>(
       `SELECT DISTINCT bl.item_name FROM billing_events be JOIN billing_event_lines bl ON bl.billing_event_id = be.id
-        WHERE be.product_set_id = ? AND be.is_scheduled = 1 AND bl.kind = 'membership_fee'`, [sets[0].id]);
+        WHERE be.product_set_id = ? AND be.event_type = 'charge_created' AND bl.kind = 'membership_fee'`, [sets[0].id]);
     expect(billed.map((r: any) => String(r.item_name).replace(/-\d+-\w+$/, '')).sort()).toEqual(['Add First', 'Add Second']);
   });
 
@@ -600,7 +600,7 @@ describe('POST /membership-plans/:id/assign — the one-active-plan rule', () =>
     expect(snaps.map((r: any) => Number(r.membership_plan_id))).toEqual([c]);
     const { rows: billed } = await db.query<any>(
       `SELECT DISTINCT bl.item_name FROM billing_events be JOIN billing_event_lines bl ON bl.billing_event_id = be.id
-        WHERE be.product_set_id = ? AND be.is_scheduled = 1 AND bl.kind = 'membership_fee'`, [sets[0].id]);
+        WHERE be.product_set_id = ? AND be.event_type = 'charge_created' AND bl.kind = 'membership_fee'`, [sets[0].id]);
     expect(billed.map((r: any) => String(r.item_name).replace(/-\d+-\w+$/, ''))).toEqual(['Rep C']);
   });
 
@@ -651,7 +651,7 @@ describe('POST /membership-plans/:id/assign — the one-active-plan rule', () =>
     expect(snaps.map((r: any) => Number(r.membership_plan_id)).sort()).toEqual([a, c].sort());
     const { rows: billed } = await db.query<any>(
       `SELECT DISTINCT bl.item_name FROM billing_events be JOIN billing_event_lines bl ON bl.billing_event_id = be.id
-        WHERE be.product_set_id = ? AND be.is_scheduled = 1 AND bl.kind = 'membership_fee'`, [sets[0].id]);
+        WHERE be.product_set_id = ? AND be.event_type = 'charge_created' AND bl.kind = 'membership_fee'`, [sets[0].id]);
     expect(billed.map((r: any) => String(r.item_name).replace(/-\d+-\w+$/, '')).sort()).toEqual(['One A', 'One C']);
   });
 

@@ -88,7 +88,7 @@ describe('persisted Billing Event Lines carry their source (#3254)', () => {
     // The event carrying the fee, the included Locker and the standalone Towel together.
     const { rows } = await db.query<any>(
       `SELECT be.id FROM billing_events be
-        WHERE be.product_set_id = ? AND be.is_scheduled = 1
+        WHERE be.product_set_id = ? AND be.event_type = 'charge_created'
           AND (SELECT COUNT(DISTINCT kind) FROM billing_event_lines bel WHERE bel.billing_event_id = be.id) = 2
           AND EXISTS (SELECT 1 FROM billing_event_lines bel WHERE bel.billing_event_id = be.id AND bel.product_id = ?)
         ORDER BY be.billing_date LIMIT 1`, [setId, towelId]);

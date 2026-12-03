@@ -24,6 +24,7 @@ import { assignmentOfAnchorSql, assignmentOfLegacyIdSql, productSetOfLegacyAssig
 import { removePlanPromotion } from './plan-promotion-writer';
 import { copyProductApplications, removeProductPromotion } from './product-promotion-writer';
 import { syncBillingEventStatuses } from './billing-event-persisted-status';
+import { onScheduleSql } from '../domain/billingEventPersistedStatus';
 
 /**
  * #1325 PR 5 / PR 3 — the bridge between the assignment screens and ProductSets.
@@ -265,7 +266,7 @@ export async function linkInitialPaymentToSet(tx: Tx, gymId: string, userMembers
   if (scheduleId != null) {
     await tx.query(
       `DELETE FROM billing_events
-        WHERE gym_id = ? AND schedule_id = ? AND period_start = ? AND is_scheduled = 1
+        WHERE gym_id = ? AND schedule_id = ? AND period_start = ? AND ${onScheduleSql('billing_events')}
           AND NOT EXISTS (SELECT 1 FROM payment_requests pr WHERE pr.billing_event_id = billing_events.id)`,
       [gymId, scheduleId, startsAt]);
   }

@@ -88,7 +88,7 @@ describe('commit (#3007 stage 2b)', () => {
     expect(['cancelled', 'active_cancel_at_period_end']).toContain(await legacy(umId));
     expect(['cancelled', 'active_cancel_at_period_end']).toContain(await status(umId));
     const { rows: ev } = await db.query<any>(
-      `SELECT COUNT(*) AS n FROM billing_events WHERE gym_id = ? AND member_id = ? AND is_scheduled = 1 AND billing_date > UTC_DATE()`,
+      `SELECT COUNT(*) AS n FROM billing_events WHERE gym_id = ? AND member_id = ? AND event_type = 'charge_created' AND billing_date > UTC_DATE()`,
       [gymId, memberId]);
     expect(Number(ev[0].n)).toBe(0);
   });

@@ -57,16 +57,17 @@ async function events(setId: number) {
   const { rows } = await db.query<any>(
     `SELECT be.id, be.schedule_id, be.billing_date, be.amount,
             (SELECT COUNT(*) FROM payment_requests pr WHERE pr.billing_event_id = be.id) AS attempts
-       FROM billing_events be WHERE be.product_set_id = ? AND be.is_scheduled = 1 ORDER BY be.billing_date, be.id`, [setId]);
+       FROM billing_events be WHERE be.product_set_id = ? AND be.event_type = 'charge_created' ORDER BY be.billing_date, be.id`, [setId]);
   return rows.map((r: any) => ({ ...r, billing_date: iso(r.billing_date), attempts: Number(r.attempts) }));
 }
 
+// #3816 stage 6: a staff attempt, which leaves an obligation on its schedule (a run attempt takes it off).
 async function attempt(eventId: number, memberId: number) {
   await db.query(
     `INSERT INTO payment_requests
        (gym_id, member_id, amount, currency, charge_type_id, billing_event_id, status, provider, provider_order,
         source, created_at, failure_code, failure_message)
-     VALUES (?, ?, '31.00', 'EUR', NULL, ?, 'failed', 'monei', UUID(), 'billing_run', UTC_TIMESTAMP(), 'E999', 'declined')`,
+     VALUES (?, ?, '31.00', 'EUR', NULL, ?, 'failed', 'monei', UUID(), 'admin', UTC_TIMESTAMP(), 'E999', 'declined')`,
     [gymId, memberId, eventId]);
 }
 
@@ -131,8 +132,8 @@ describe('realigning an existing monthly schedule onto the 1st (#2125 M5c)', () 
        SELECT ?, ?, owner_member_id, 's1', ?, 1, 'month' FROM product_sets WHERE id = ?`, [gymId, setId, otherAnchor, setId]);
     const { insertId: orphan } = await db.query(
       `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, schedule_id,
-          period_start, billing_date, is_scheduled, created_by)
-       VALUES (?, ?, 'charge_created', 'system', 10, ?, ?, ?, ?, 1, 'System')`,
+          period_start, billing_date, created_by)
+       VALUES (?, ?, 'charge_created', 'system', 10, ?, ?, ?, ?, 'System')`,
       [gymId, memberId, setId, s1, day(10), day(10)]);
 
     const result = await realign(setId);
@@ -149,8 +150,8 @@ describe('consolidating schedules of one cadence (#2125 M5c-2)', () => {
   async function insertEvent(setId: number, memberId: number, scheduleId: number, date: string, amount = 10) {
     const { insertId } = await db.query(
       `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, schedule_id,
-          period_start, billing_date, is_scheduled, created_by)
-       VALUES (?, ?, 'charge_created', 'system', ?, ?, ?, ?, ?, 1, 'System')`,
+          period_start, billing_date, created_by)
+       VALUES (?, ?, 'charge_created', 'system', ?, ?, ?, ?, ?, 'System')`,
       [gymId, memberId, amount, setId, scheduleId, date, date]);
     return Number(insertId);
   }

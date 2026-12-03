@@ -103,7 +103,7 @@ const activeSetOf = async (m: number) => Number((await db.query<any>(
 /** Scheduled obligations of the owner that still bill the Product after a date. */
 const futureChargesFor = async (m: number, productId: number, after: string) => Number((await db.query<any>(
   `SELECT COUNT(*) AS n FROM billing_events be JOIN billing_event_lines l ON l.billing_event_id = be.id
-    WHERE be.member_id = ? AND be.is_scheduled = 1 AND l.product_id = ? AND be.billing_date > ?`,
+    WHERE be.member_id = ? AND be.event_type = 'charge_created' AND l.product_id = ? AND be.billing_date > ?`,
   [m, productId, after])).rows[0].n);
 
 /** An Active set holding one monthly recurring line (and a plan, when asked), paid today. */

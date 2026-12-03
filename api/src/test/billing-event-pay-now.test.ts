@@ -72,9 +72,9 @@ async function createEvent(kind: Kind, opts: { billingDate?: string; cartStatus?
   const eventType = kind === 'failed' ? 'failed_billing' : kind === 'scheduled' ? 'charge_created' : 'payment_recorded';
   const { insertId: billingEventId } = await db.query(
     `INSERT INTO billing_events
-       (gym_id, product_set_id, member_id, event_type, amount, charge_type_id, source, billing_date, is_scheduled, purchase_id)
-     VALUES (?, ?, ?, ?, '40.00', ?, 'system', ?, ?, ?)`,
-    [gymId, setId, memberId, eventType, ct[0].id, opts.billingDate ?? isoDay(0), kind === 'scheduled' ? 1 : 0, purchaseId]);
+       (gym_id, product_set_id, member_id, event_type, amount, charge_type_id, source, billing_date, purchase_id)
+     VALUES (?, ?, ?, ?, '40.00', ?, 'system', ?, ?)`,
+    [gymId, setId, memberId, eventType, ct[0].id, opts.billingDate ?? isoDay(0), purchaseId]);
 
   const txStatus = kind === 'failed' ? 'failed' : kind === 'pending' ? 'pending' : kind === 'paid' ? 'completed' : null;
   if (txStatus) {
@@ -96,7 +96,7 @@ const get = (id: number, gym = gymId) =>
 const attempts = async (id: number) =>
   (await db.query<any>('SELECT id, status, method, amount, billing_event_id FROM payment_requests WHERE billing_event_id = ? ORDER BY id', [id])).rows;
 const event = async (id: number) =>
-  (await db.query<any>('SELECT event_type, is_scheduled FROM billing_events WHERE id = ?', [id])).rows[0];
+  (await db.query<any>('SELECT event_type, status FROM billing_events WHERE id = ?', [id])).rows[0];
 const eventCount = async (memberId: number) =>
   Number((await db.query<any>('SELECT COUNT(*) AS n FROM billing_events WHERE member_id = ?', [memberId])).rows[0].n);
 const listRow = async (id: number, memberId: number) => {
@@ -192,7 +192,7 @@ describe('Cash / external card terminal', () => {
     const res = await post(f.billingEventId, { method: 'card' });
     expect(res.status).toBe(201);
     expect((await attempts(f.billingEventId)).at(-1)).toMatchObject({ status: 'completed', method: 'card_terminal' });
-    expect(await event(f.billingEventId)).toMatchObject({ is_scheduled: 0, event_type: 'recurring_payment' });
+    expect(await event(f.billingEventId)).toMatchObject({ status: 'paid', event_type: 'recurring_payment' });
     expect(await eventCount(f.memberId)).toBe(1);
     // The nightly run, once the date comes, has nothing left to collect on it.
     const { executeDueScheduledEvents } = await import('../api/scheduled-event-execution');
@@ -270,7 +270,7 @@ describe('Members App', () => {
       orderId: rows[0].provider_order, status: 'completed', providerRef: 'ref-1', providerStatus: 'SUCCEEDED',
       paymentToken: null, sequenceId: null, cardLast4: null, cardBrand: null,
     } as any, { via: 'webhook', log });
-    expect(await event(f.billingEventId)).toMatchObject({ is_scheduled: 0, event_type: 'recurring_payment' });
+    expect(await event(f.billingEventId)).toMatchObject({ status: 'paid', event_type: 'recurring_payment' });
     expect((await post(f.billingEventId, { method: 'cash' })).status).toBe(409);
   });
 });

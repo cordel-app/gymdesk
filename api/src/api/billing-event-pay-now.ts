@@ -50,7 +50,6 @@ interface PayNowContext {
   event_type: string;
   amount: string | null;
   charge_type_id: number | null;
-  is_scheduled: number;
   persisted_status: string | null;
   /** #3566: `billing_events.overdue_at` is set. */
   overdue: number;
@@ -67,7 +66,7 @@ async function loadContext(exec: Pick<Tx, 'query'>, gymId: string, billingEventI
   const { rows } = await exec.query<PayNowContext>(
     `SELECT be.id, be.gym_id, be.member_id, ${eventAssignmentSql()} AS user_membership_id,
             be.product_set_id, ps.status AS set_status, be.event_type, be.amount, be.charge_type_id,
-            be.is_scheduled, be.status AS persisted_status, (be.overdue_at IS NOT NULL) AS overdue, (be.cancelled_at IS NOT NULL) AS cancelled, (be.expired_at IS NOT NULL) AS expired,
+            be.status AS persisted_status, (be.overdue_at IS NOT NULL) AS overdue, (be.cancelled_at IS NOT NULL) AS cancelled, (be.expired_at IS NOT NULL) AS expired,
             (SELECT pr.status FROM payment_requests pr WHERE pr.billing_event_id = be.id
               ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx_status,
             (SELECT COUNT(*) FROM payment_requests pr
@@ -246,16 +245,16 @@ export async function payNowManual(
 
 /**
  * A scheduled obligation (or a failed charge) that has been paid leaves the
- * schedule: the nightly run selects `is_scheduled = 1` / `failed_billing` and
+ * schedule: the nightly run selects a `scheduled` / `failed` obligation and
  * must find nothing left to collect (#1325's `closeScheduledEvent()`, which the
  * webhook now also applies to a paid Pay now checkout).
  */
 export async function closeAsPaid(exec: Pick<Tx, 'query'>, gymId: string, billingEventId: number, actor: string | null): Promise<void> {
   await exec.query(
-    `UPDATE billing_events SET is_scheduled = 0, event_type = 'recurring_payment',
+    `UPDATE billing_events SET event_type = 'recurring_payment',
             modified_at = UTC_TIMESTAMP(), modified_by = ?
       WHERE id = ? AND gym_id = ? AND product_set_id IS NOT NULL
-        AND (is_scheduled = 1 OR event_type IN ('charge_created', 'failed_billing'))`,
+        AND event_type IN ('charge_created', 'failed_billing')`,
     [actor, billingEventId, gymId],
   );
   await syncBillingEventStatuses(exec, [billingEventId]);

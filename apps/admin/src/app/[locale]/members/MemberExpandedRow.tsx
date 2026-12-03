@@ -212,6 +212,8 @@ export function MemberExpandedRow({
   // #1118 §12 — the Products this Member bought from the Members App, each with
   // the Promotion snapshot it was bought under.
   const [purchasedProducts, setPurchasedProducts] = useState<PurchasedProduct[]>([]);
+  // #3847 — the Products the member no longer holds (`past_items`), listed under Past Products.
+  const [pastProducts, setPastProducts] = useState<PurchasedProduct[]>([]);
   // #1537: the Draft is the member's own in-flight version (created on first use).
   // #1613 — the in-flight version (Draft or awaiting payment) whose simulation is shown.
   const inFlightSetId = ['in_cart', 'pending_payment'].includes(configuration.current_product_set?.status ?? '') && !configuration.current_product_set?.expired
@@ -297,12 +299,13 @@ export function MemberExpandedRow({
         apiFetch<{ status: string } & ClerkAccountFields>(`/members/${memberId}/clerk-status`).catch(() => null),
         apiFetch<MemberCenter[]>(`/members/${memberId}/centers`).catch(() => []),
         apiFetch<DefaultPaymentMethodView>(`/members/${memberId}/default-payment-method`).catch(() => null),
-        apiFetch<{ items: PurchasedProduct[] }>(`/members/${memberId}/products`)
-          .catch(() => ({ items: [] })),
+        apiFetch<{ items: PurchasedProduct[]; past_items?: PurchasedProduct[] }>(`/members/${memberId}/products`)
+          .catch(() => ({ items: [], past_items: [] })),
       ]);
 
       setConfiguration(config);
       setPurchasedProducts(purchases.items ?? []);
+      setPastProducts(purchases.past_items ?? []);
       setClerkStatus(clerk);
       setTrainingPlans(memberTrainingPlans);
       setNutritionPlans(nutrition);
@@ -330,8 +333,9 @@ export function MemberExpandedRow({
   /** #1521: a purchase or a version changed — re-read what the Products tab shows. */
   async function reloadProducts() {
     try {
-      const purchases = await apiFetch<{ items: PurchasedProduct[] }>(`/members/${memberId}/products`);
+      const purchases = await apiFetch<{ items: PurchasedProduct[]; past_items?: PurchasedProduct[] }>(`/members/${memberId}/products`);
       setPurchasedProducts(purchases.items ?? []);
+      setPastProducts(purchases.past_items ?? []);
     } catch {
       // Keep the last known list rather than an empty one that reads as "none".
     }
@@ -670,6 +674,7 @@ export function MemberExpandedRow({
               staff attach to an Assigned Plan are that plan's own section. */}
             <MemberPurchasedProducts
               items={purchasedProducts}
+              pastItems={pastProducts}
               memberId={memberId}
               canWrite={canWriteMembers}
               canPay={canManagePackages}

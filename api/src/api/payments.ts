@@ -451,7 +451,7 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
       membership_status: string | null;
       latest_tx_status: string | null;
       collected_amount: string | null;
-      event_billing_date: Date | string | null; is_scheduled: number | boolean; overdue: number | boolean;
+      event_billing_date: Date | string | null; overdue: number | boolean;
       persisted_status: string | null;
       from_product_set: number | boolean;
       latest_provider_status: string | null;
@@ -481,7 +481,7 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
               be.name AS event_name, be.purchase_id,
               be.created_at, be.amount, be.event_type, NULL AS currency,
               be.created_by AS be_created_by, be.modified_at, be.modified_by,
-              be.billing_date AS event_billing_date, be.is_scheduled, (be.overdue_at IS NOT NULL) AS overdue,
+              be.billing_date AS event_billing_date, (be.overdue_at IS NOT NULL) AS overdue,
               be.status AS persisted_status,
               (be.product_set_id IS NOT NULL) AS from_product_set,
               be.cancelled_at, be.expired_at, be.attempt_count,
@@ -663,7 +663,7 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
     });
 
     // #1325 PR 3c: nothing is projected here any more — a ProductSet's future
-    // obligations are persisted (`is_scheduled = 1`) and listed above.
+    // obligations are persisted (`scheduled`) and listed above.
     const future: BillingEventRow[] = [];
 
     // #3638: sorted by the requested column (billing date unless one was
@@ -836,7 +836,7 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
               be.receipt_number, be.receipt_issued_at,
               be.modified_at, be.modified_by,
               be.cancelled_at, be.cancelled_by, be.expired_at, be.attempt_count,
-              be.is_scheduled, be.billing_date, be.status AS persisted_status,
+              be.billing_date, be.status AS persisted_status,
               (SELECT pr.payment_method_name FROM payment_requests pr
                 WHERE pr.billing_event_id = be.id AND pr.payment_method_name IS NOT NULL
                 ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS payment_method_name,

@@ -526,6 +526,8 @@ function ExerciseRow({ workoutKey, blocksUrl, block, exercise, canWrite, exercis
             options={exercises}
             placeholder={t('block_exercises.search_placeholder')}
             onChange={handleSelectExercise}
+            selectedLabel={exerciseId === exercise.exercise_id ? exercise.exercise_name : null}
+            unresolvedLabel={t('block_exercises.exercise_unavailable')}
           />
         ) : (
           <button

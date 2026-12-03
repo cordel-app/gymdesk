@@ -57,9 +57,10 @@ async function event(
   opts: { scheduled?: boolean; dueInDays?: number; tx?: string | null; amount?: string } = {},
 ) {
   const e = await db.query(
-    `INSERT INTO billing_events (gym_id, product_set_id, member_id, event_type, amount, source, billing_date, is_scheduled)
-     VALUES (?, ?, ?, 'charge_created', '10.00', 'system', DATE_ADD(UTC_DATE(), INTERVAL ? DAY), ?)`,
-    [gym, setId, memberId, opts.dueInDays ?? 0, opts.scheduled === false ? 0 : 1]);
+    `INSERT INTO billing_events (gym_id, product_set_id, member_id, event_type, amount, source, billing_date)
+     VALUES (?, ?, ?, ?, '10.00', 'system', DATE_ADD(UTC_DATE(), INTERVAL ? DAY))`,
+    // #3816 stage 6: an obligation off its schedule is one the run already failed to collect.
+    [gym, setId, memberId, opts.scheduled === false ? 'failed_billing' : 'charge_created', opts.dueInDays ?? 0]);
   const eventId = Number(e.insertId);
   await db.query(
     `INSERT INTO billing_event_lines (gym_id, billing_event_id, kind, product_id, item_name, quantity, amount)
