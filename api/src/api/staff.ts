@@ -1,4 +1,5 @@
 import { resolveRequestActor } from '../domain/auditActor';
+import { staffSearchParams, staffSearchSql } from '../domain/staffSearch';
 import { Router, Request, Response, NextFunction } from 'express';
 import {
   gymStorageFolderPrefix, isMemberImageRefusal, memberImageBodyParser, memberImageUploadRateLimit,
@@ -207,9 +208,8 @@ staffRouter.get('/', async (req, res) => {
     params.push(Number(req.query.center_id));
   }
   if (req.query.q) {
-    const q = `%${req.query.q}%`;
-    where.push('(s.first_name LIKE ? OR s.last_name LIKE ? OR s.email LIKE ? OR s.employee_number LIKE ?)');
-    params.push(q, q, q, q);
+    where.push(staffSearchSql('s'));
+    params.push(...staffSearchParams(String(req.query.q)));
   }
   if (req.query.profile) { where.push('s.profile = ?'); params.push(req.query.profile); }
   if (req.query.employment_status) { where.push('s.employment_status = ?'); params.push(req.query.employment_status); }
@@ -247,14 +247,16 @@ staffRouter.get('/:id/clerk-status', async (req, res, next) => {
   if (!gym_membership_id) return res.json({ status: 'not_enrolled', userId: null });
 
   const { rows: memberships } = await db.query<any>(
-    'SELECT user_id, status FROM gym_memberships WHERE id = ?',
+    'SELECT user_id, status, email FROM gym_memberships WHERE id = ?',
     [gym_membership_id],
   );
   if (!memberships[0]) return res.json({ status: 'not_enrolled', userId: null });
 
-  const { user_id, status } = memberships[0];
+  const { user_id, status, email: invitedEmail } = memberships[0];
   if (status === 'invited' || String(user_id).startsWith('invited_')) {
-    return res.json({ status: 'invited', userId: null });
+    // #3858: the address the pending invitation went to, so Resend Invite can say
+    // when it differs from the record's current email.
+    return res.json({ status: 'invited', userId: null, invited_email: invitedEmail ?? null });
   }
 
   try {
@@ -302,8 +304,8 @@ staffRouter.post('/', requireRole('admin'), async (req, res, next) => {
 
   try {
     // #594: refuse before saving anything — a staff login must not share an
-    // email with a member of this gym. Also resolves the Clerk user once.
-    const clerkUser = await assertNotMemberEmail(gymId, email);
+    // email with a member of this gym.
+    await assertNotMemberEmail(gymId, email);
 
     const insertId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
@@ -350,11 +352,10 @@ staffRouter.post('/', requireRole('admin'), async (req, res, next) => {
       return insertId;
     });
 
-    // Access is granted only for employees who are active today; an inactive
-    // hire gets a login when they are (re)activated / invited from the form.
-    const access = (employment_status ?? 'active') === 'active'
-      ? await grantForStaff(req, { id: insertId, gym_id: gymId, email, first_name, last_name, profile }, clerkUser)
-      : { status: 'not_enrolled' as const };
+    // #3858: creating the HR record sends nothing. App access is granted only
+    // through the explicit, confirmed Invite of the App Access section
+    // (POST /staff/:id/access). The #594 email check above still ran.
+    const access = { status: 'not_enrolled' as const };
 
     const { rows } = await db.query(
       `SELECT ${STAFF_SELECT} ${STAFF_FROM} WHERE s.id = ?`,
@@ -403,20 +404,18 @@ staffRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
 
   // A linked login follows the HR record: profile change → role change (guarded
   // like the old Team role edit), name change → gm.name, and a changed email on
-  // a still-pending invite re-issues the invitation to the new address.
+  // a still-pending invite cancels that invitation (#3858: nothing is re-sent on
+  // save; the admin invites the new address from App Access).
   const membership = await linkedMembership(prev);
   if (membership && nextRole && nextRole !== membership.role) {
     const blocked = await assertMembershipChange(req, membership, { role: nextRole });
     if (blocked) return res.status(400).json({ error: blocked });
   }
 
-  // Saving is what keeps login and HR record in step, in both directions: an
-  // active record with no login gets one here exactly as on create — records that
-  // predate #592 heal on their next save, and re-activating someone restores the
-  // login a deactivation removed — and a record saved as inactive loses its login,
-  // same as PATCH /deactivate.
+  // A record saved as inactive loses its login, same as PATCH /deactivate. Since
+  // #3858 a save never grants one: an active record with no login is invited
+  // explicitly from App Access (POST /staff/:id/access), after a confirmation.
   const nextStatus = employment_status ?? prev.employment_status;
-  const willGrant = !membership && nextStatus === 'active' && !!nextRole;
   const willRevoke = !!membership && nextStatus === 'inactive';
   if (membership && willRevoke) {
     const blocked = await assertMembershipChange(req, membership, { remove: true });
@@ -427,7 +426,7 @@ staffRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
     // #594: an email that is about to become (or change) a staff login must not
     // collide with a member of this gym — checked before anything is written.
     const emailWasChanged = nextEmail !== String(prev.email).trim().toLowerCase();
-    const clerkUser = (emailWasChanged || willGrant) ? await assertNotMemberEmail(gymId, nextEmail) : undefined;
+    if (emailWasChanged) await assertNotMemberEmail(gymId, nextEmail);
 
     await db.query(
       `UPDATE staff SET
@@ -456,19 +455,18 @@ staffRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
       ],
     );
 
-    const nextStaff = { id: prev.id, gym_id: gymId, email: nextEmail, first_name: first_name ?? prev.first_name, last_name: last_name ?? prev.last_name, profile: nextProfile };
     let access: { status: string; error?: string } | undefined;
     if (membership && willRevoke) {
       await revokeAccess(req, membership, { deleteClerkUser: false });
       await db.query('UPDATE staff SET gym_membership_id = NULL WHERE id = ?', [prev.id]);
       access = { status: 'not_enrolled' };
-    } else if (willGrant) {
-      access = await grantForStaff(req, nextStaff, clerkUser);
     } else if (membership) {
-      const emailChanged = isPendingInvite(membership) && emailWasChanged;
-      if (emailChanged) {
+      if (isPendingInvite(membership) && emailWasChanged) {
+        // #3858: the invitation went to an address the record no longer holds.
+        // Cancel it and send nothing; App Access offers Invite to the new one.
         await revokeAccess(req, membership, { deleteClerkUser: false });
-        await grantForStaff(req, { ...prev, id: prev.id, email: nextEmail, first_name: first_name ?? prev.first_name, last_name: last_name ?? prev.last_name, profile: nextProfile });
+        await db.query('UPDATE staff SET gym_membership_id = NULL WHERE id = ?', [prev.id]);
+        access = { status: 'not_enrolled' };
       } else if (nextRole !== membership.role || nextName !== membership.name) {
         await db.query('UPDATE gym_memberships SET role = ?, name = ? WHERE id = ?', [nextRole, nextName, membership.id]);
         if (nextRole !== membership.role) {
@@ -712,9 +710,16 @@ staffRouter.delete('/:id', requireRole('admin'), async (req, res, next) => {
 });
 
 /**
- * POST /staff/:id/access — grant, or re-send, app access for a staff member.
- * Idempotent: not enrolled → grant/invite; pending invite → resend; active → no-op.
- * This is the retry path when the automatic grant on creation failed.
+ * POST /staff/:id/access — the explicit Invite / Resend Invite of App Access (#3858).
+ * Idempotent: not enrolled → grant (an existing Clerk account) or invite;
+ * pending invite → resend; active → no-op. Since #3858 this is the only way a
+ * staff member gets a login: creating or saving the HR record sends nothing.
+ *
+ * `email` is the destination the admin confirmed in the dialog. When it is no
+ * longer the record's saved email the request is refused (`409 email_changed`)
+ * and nothing is sent, so a stale dialog can never invite an address the admin
+ * did not see. A pending invitation to an address the record no longer holds is
+ * cancelled and the current address invited instead of re-sending the old one.
  */
 staffRouter.post('/:id/access', requireRole('admin'), async (req, res, next) => {
   const { gymId } = getTenantContext(req);
@@ -723,10 +728,30 @@ staffRouter.post('/:id/access', requireRole('admin'), async (req, res, next) => 
   if (!roleForProfile(staffRow.profile)) {
     return res.status(400).json({ error: `profile must be one of: ${STAFF_PROFILES.join(', ')}` });
   }
+  const currentEmail = String(staffRow.email ?? '').trim().toLowerCase();
+  const confirmed = req.body?.email;
+  if (confirmed !== undefined && confirmed !== null) {
+    if (typeof confirmed !== 'string') return res.status(400).json({ error: 'email must be a string' });
+    if (confirmed.trim().toLowerCase() !== currentEmail) {
+      return res.status(409).json({
+        code: 'email_changed',
+        error: "The staff member's email has changed. Review the destination address and try again.",
+        email: currentEmail,
+      });
+    }
+  }
 
   try {
     const membership = await linkedMembership(staffRow);
     if (membership && isPendingInvite(membership)) {
+      const invitedEmail = String(membership.email ?? '').trim().toLowerCase();
+      if (invitedEmail && invitedEmail !== currentEmail) {
+        await revokeAccess(req, membership, { deleteClerkUser: false });
+        await db.query('UPDATE staff SET gym_membership_id = NULL WHERE id = ?', [staffRow.id]);
+        const access = await grantForStaff(req, staffRow);
+        if (access.status === 'error') return res.status(502).json({ error: access.error });
+        return res.status(201).json(access);
+      }
       await resendInvitation(req, membership);
       return res.json({ status: 'reinvited' });
     }

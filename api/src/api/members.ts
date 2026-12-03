@@ -9,6 +9,7 @@ import { Router } from 'express';
 import { createClerkClient } from '@clerk/backend';
 import { db } from '../infra/db';
 import { soleActiveCenterId } from '../infra/centerContext';
+import { parseMemberCreationLocation } from '../domain/memberLocation';
 import { getTenantContext, requireRole, requireModuleWrite, requireFeatureWrite } from '../infra/tenantContext';
 import { requireFeatureEnabled } from '../infra/featureFlags';
 import { recordNotifications } from '../infra/notifications';
@@ -24,7 +25,7 @@ import { classifyAccount, loadAccountLinksFor } from '../infra/clerk-account-lin
 import { memberPaymentStatusSql } from '../domain/memberPaymentStatus';
 import { latestEnrollmentStatusSql } from '../domain/memberEnrollment';
 import { isNewMemberStatus, newMemberStatusByMember } from './new-member-eligibility';
-import { loadMemberPurchases, withProductConfiguration } from './member-product-promotions';
+import { loadMemberProductLists, withProductConfiguration } from './member-product-promotions';
 import { expireCarts } from './cart-expiry';
 import { loadMemberTabCounts } from './member-tab-counts';
 // A Member's profile image (#1374): the key and the bytes are
@@ -310,7 +311,12 @@ membersRouter.get('/:id/products', async (req, res, next) => {
     if (!rows[0]) return res.status(404).json({ error: 'Member not found' });
     // #3274: a cart past its two hours is expired (as a whole) before its items can be listed.
     await expireCarts({ gymId, ownerMemberId: memberId });
-    res.json({ items: await withProductConfiguration(gymId, await loadMemberPurchases(gymId, memberId)) });
+    // #3847: the current list and the Past Products, each row in exactly one of them.
+    const lists = await loadMemberProductLists(gymId, memberId);
+    res.json({
+      items: await withProductConfiguration(gymId, lists.items),
+      past_items: await withProductConfiguration(gymId, lists.past_items),
+    });
   } catch (err) {
     next(err);
   }
@@ -382,7 +388,12 @@ membersRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =>
   const { name, email, phone, center_ids, default_center_id, nif_nie_passport } = req.body;
   if (!name || !email) return res.status(400).json({ error: 'name and email are required' });
 
-  const centers = await resolveMemberCenters(gymId, center_ids, default_center_id);
+  // #3832: an Online Member is created with no center at all.
+  const location = parseMemberCreationLocation(req.body ?? {});
+  if ('error' in location) return res.status(400).json({ error: location.error });
+  const centers = location.value === 'online'
+    ? { ids: [] as number[], defaultId: null as number | null }
+    : await resolveMemberCenters(gymId, center_ids, default_center_id);
   if ('error' in centers) return res.status(400).json({ error: centers.error });
 
   const docCheck = validateDocumentId(nif_nie_passport);
@@ -394,8 +405,8 @@ membersRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =>
   try {
     const insertId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
-        'INSERT INTO members (name, email, phone, gym_id, created_by, nif_nie_passport) VALUES (?, ?, ?, ?, ?, ?)',
-        [name, email, phone ?? null, gymId, resolveRequestActor(tenantCtx), docCheck.normalized],
+        'INSERT INTO members (name, email, phone, gym_id, created_by, nif_nie_passport, location_type) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [name, email, phone ?? null, gymId, resolveRequestActor(tenantCtx), docCheck.normalized, location.value],
       );
       // #2670: every Member belongs to a Family — a new one owns a family of their own.
       await createSoloFamily(tx, gymId, insertId, String(name), resolveRequestActor(tenantCtx));

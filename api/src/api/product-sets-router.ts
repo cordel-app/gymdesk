@@ -83,8 +83,10 @@ import { syncBillingEventStatusesForRequests } from './billing-event-persisted-s
  *   DELETE /product-sets/:id              cancel an in-flight version
  *
  * Every transition is the server's: the lifecycle lives in `api/product-sets.ts`
- * and the editing lock is evaluated here, server-side, on creating a Draft and
- * again on committing it — the UI's pre-check is a courtesy.
+ * and the cart's own state decides whether it can be reviewed and committed:
+ * since #3846 the member's other unresolved Billing Events block neither (they
+ * stay in the ledger to be resolved on their own). `GET /edit-check` still
+ * reports them.
  */
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -165,7 +167,7 @@ productSetsRouter.get('/:id', async (req, res) => {
   if (!set) return res.status(404).json({ error: 'ProductSet not found' });
   const assignment = await loadProductSetSimulationAssignment(gymId, Number(set.id));
   const { rows: events } = await db.query<any>(
-    `SELECT id, event_type, amount, billing_date, period_start, period_end, is_scheduled, schedule_id, purchase_id
+    `SELECT id, event_type, amount, billing_date, period_start, period_end, status, schedule_id, purchase_id
        FROM billing_events WHERE gym_id = ? AND product_set_id = ? ORDER BY billing_date, id`,
     [gymId, Number(set.id)]);
   // #3307 — the purchase (#3251's cart) the version belongs to, with its own status, so the Admin
@@ -229,7 +231,7 @@ productSetsRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, res) => 
   }
 
   // #3599: opening a cart is an edit; a member's unresolved Billing Events never block it.
-  // Committing it (Save & Pay, activation) still asks the editing lock.
+  // #3846: nor do they block committing it (Save & Pay, activation).
 
   const out = await db.transaction(async (tx) => {
     const draft = await createDraft(tx, { gymId, ownerMemberId: memberId, membershipPlanId: planId, startsAt: starts_at, actor: actorOf(req) });
@@ -294,8 +296,6 @@ async function saveAndPayHandler(req: any, res: any, opts: { member?: boolean } 
   if (set.status !== 'in_cart' && (opts.member || set.status !== 'pending_payment')) {
     return res.status(409).json({ error: 'not_committable', status: set.status });
   }
-  const blocking = await loadEditLock(gymId, Number(set.owner_member_id), todayUtc());
-  if (blocking.length > 0) return res.status(409).json({ error: 'edit_locked', blocking });
 
   // #2833: a Draft's Promotions hold no snapshot, so the charge is priced from
   // the live Promotion — the very data the confirmation below snapshots.
@@ -377,8 +377,6 @@ async function activateHandler(req: any, res: any, opts: { member?: boolean } = 
   if (charge && charge.amount > 0) {
     return res.status(409).json({ error: 'payment_required', amount: charge.amount, message: 'An initial payment is owed; use save-and-pay.' });
   }
-  const blocking = await loadEditLock(gymId, Number(set.owner_member_id), todayUtc());
-  if (blocking.length > 0) return res.status(409).json({ error: 'edit_locked', blocking });
 
   // #3284 stage 4: a cart staff waived down to €0.00 is not a free one — its waived first period is
   // recorded as the initial event (with a `waive` attempt) before activation, so it is never charged.
@@ -435,8 +433,6 @@ productSetsRouter.post('/:id/pay', requireModuleWrite('PAYMENTS'), async (req, r
     if (set.status === 'in_cart' && Number(set.stale) === 1) return res.status(410).json({ error: 'draft_expired' });
     if (set.status !== 'in_cart') return res.status(409).json({ error: 'not_committable', status: set.status });
     const memberId = Number(set.owner_member_id);
-    const blocking = await loadEditLock(gymId, memberId, todayUtc());
-    if (blocking.length > 0) return res.status(409).json({ error: 'edit_locked', blocking });
 
     const { startsAt, charge } = await commitCharge(gymId, set);
     if (!charge || charge.amount <= 0) return res.status(409).json({ error: 'nothing_to_pay' });
@@ -647,7 +643,7 @@ productSetsRouter.delete('/:id', requireModuleWrite('PAYMENTS'), async (req, res
  * #1537 — the member's recurring-configuration Draft, created on the first
  * edit and the same row on every later one. Idempotent: no "create draft" step
  * exists, a Pending Payment version answers `409 in_flight` (never a second
- * Draft, never a second charge) and the editing lock is the server's.
+ * Draft, never a second charge); unresolved Billing Events never block it (#3599, #3846).
  */
 productSetsRouter.post('/draft', requireModuleWrite('PAYMENTS'), async (req, res, next) => {
   const { gymId } = getTenantContext(req);
@@ -739,15 +735,11 @@ async function reviewHandler(req: any, res: any, next: any) {
       amountDue = persisted.amount;
       lines = persisted.lines;
     } else try {
-      const blocking = await loadEditLock(gymId, Number(set.owner_member_id), todayUtc());
-      if (blocking.length > 0) {
-        error = 'edit_locked';
-      } else {
-        const { charge } = await commitCharge(gymId, set);
-        amountDue = charge ? Math.round(charge.amount * 100) / 100 : 0;
-        lines = (charge?.lines ?? []).map(chargeLineView);
-        if (!Number.isFinite(amountDue) || amountDue < 0) { amountDue = null; error = 'amount_unavailable'; }
-      }
+      // #3846: the member's other unresolved Billing Events neither block nor un-price the cart.
+      const { charge } = await commitCharge(gymId, set);
+      amountDue = charge ? Math.round(charge.amount * 100) / 100 : 0;
+      lines = (charge?.lines ?? []).map(chargeLineView);
+      if (!Number.isFinite(amountDue) || amountDue < 0) { amountDue = null; error = 'amount_unavailable'; }
     } catch {
       amountDue = null;
       error = 'amount_unavailable';

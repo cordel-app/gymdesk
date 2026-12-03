@@ -29,9 +29,9 @@ const asMember = (path: string) => {
 async function event(type: string, opts: { scheduled?: boolean; billingDate?: string } = {}): Promise<number> {
   const psId = await ensureTestProductSet(gymId, memberId);
   const { insertId } = await db.query(
-    `INSERT INTO billing_events (gym_id, product_set_id, member_id, event_type, amount, source, billing_date, is_scheduled)
-     VALUES (?, ?, ?, ?, '20.00', 'system', ?, ?)`,
-    [gymId, psId, memberId, type, opts.billingDate ?? today, opts.scheduled ? 1 : 0]);
+    `INSERT INTO billing_events (gym_id, product_set_id, member_id, event_type, amount, source, billing_date)
+     VALUES (?, ?, ?, ?, '20.00', 'system', ?)`,
+    [gymId, psId, memberId, opts.scheduled ? 'charge_created' : type, opts.billingDate ?? today]);
   return Number(insertId);
 }
 

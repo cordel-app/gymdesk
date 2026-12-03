@@ -3,6 +3,7 @@ import { assignmentCoversMemberSql, entitlingAssignmentSql, isCurrentAssignmentS
 import { PENDING_IMMEDIATE_CANCELLATION_STATUS } from '../domain/assignmentStatus';
 import { registerBookingAccessHook } from './bookings';
 import { soleActiveCenterId } from '../infra/centerContext';
+import { isOnlineMember } from '../domain/memberLocation';
 import {
   allCentersScope, centerAllowed, isPlanCenterAccessMode, lostCenterIds, resolveCenterAccess, type PlanCenterAccessInput, type PlanCenterAccessMode,
 } from '../domain/planCenterAccess';
@@ -78,7 +79,7 @@ export async function loadMemberCenterAccessInputs(
 
 /**
  * A Member's default center: their `is_default` row, else the gym's sole active center
- * when they hold no center at all, else none.
+ * when they hold no center at all and are not an Online Member (#3832), else none.
  */
 export async function memberDefaultCenterId(
   tx: Queryable, gymId: string, memberId: string | number,
@@ -93,7 +94,13 @@ export async function memberDefaultCenterId(
     'SELECT 1 FROM member_centers WHERE gym_id = ? AND member_id = ? AND deleted_at IS NULL LIMIT 1',
     [gymId, memberId],
   );
-  return any.length === 0 ? soleActiveCenterId(gymId) : null;
+  if (any.length > 0) return null;
+  // #3832: an Online Member has no Default Center, implied or not.
+  const { rows: member } = await tx.query(
+    'SELECT location_type FROM members WHERE gym_id = ? AND id = ? LIMIT 1',
+    [gymId, memberId],
+  );
+  return isOnlineMember(member[0]) ? null : soleActiveCenterId(gymId);
 }
 
 /**

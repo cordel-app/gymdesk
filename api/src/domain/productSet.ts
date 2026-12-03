@@ -1,3 +1,4 @@
+import { CHECKOUT_EXPIRY_HOURS } from './checkoutExpiry';
 /**
  * #1325 — ProductSet: the versioned commercial configuration of a member.
  *
@@ -32,22 +33,27 @@ export type ProductSetStatus = (typeof PRODUCT_SET_STATUSES)[number];
 
 /**
  * #3307 stage 3 (replacing #1991's two-hour return to Draft): a Pending Payment
- * not paid within 24 hours of being saved for payment expires
- * (`expirePendingPayments()` in `api/product-set-cancellation.ts`).
+ * not paid within 24 hours expires. #3865: the deadline is its initial Billing
+ * Event's `expires_at` (`expireDueCheckouts()` in `api/checkout-expiry.ts`).
  */
-export const PENDING_EXPIRY_HOURS = 24;
+export const PENDING_EXPIRY_HOURS = CHECKOUT_EXPIRY_HOURS;
 
 /** #3307 stage 4 — the instant a Pending Payment set's 24 hours started (the expiry pass's clock). */
 export const pendingClockSql = (ps: string): string => `COALESCE(${ps}.pending_at, ${ps}.last_activity_at)`;
 
 /**
- * #3307 stage 4 — seconds left before a Pending Payment set expires, by the database clock (the
- * same instant `expirePendingPayments()` compares against); NULL for any other status. Shown in the
- * Products Summary; a value at or below zero means the next pass expires it.
+ * #3307 stage 4 — seconds left before a Pending Payment set expires, by the database clock; NULL for
+ * any other status. Shown in the Products Summary; a value at or below zero means the next pass
+ * expires it. #3865: the instant is its open initial Billing Event's `expires_at` (the one the
+ * cleanup compares against), the set's own clock only for a set with no such event.
  */
 export const pendingPaymentExpiresInSecondsSql = (ps: string): string =>
   `(CASE WHEN ${ps}.status = 'pending_payment'
-         THEN TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), ${pendingClockSql(ps)} + INTERVAL ${PENDING_EXPIRY_HOURS} HOUR) END)`;
+         THEN TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), COALESCE(
+           (SELECT MIN(be_x.expires_at) FROM billing_events be_x
+             WHERE be_x.product_set_id = ${ps}.id AND be_x.gym_id = ${ps}.gym_id
+               AND be_x.cancelled_at IS NULL AND be_x.expires_at IS NOT NULL),
+           ${pendingClockSql(ps)} + INTERVAL ${PENDING_EXPIRY_HOURS} HOUR)) END)`;
 
 const TRANSITIONS: Readonly<Record<ProductSetStatus, readonly ProductSetStatus[]>> = {
   in_cart: ['pending_payment', 'active'],
@@ -85,7 +91,8 @@ export interface PendingAttempt {
 
 const TERMINAL_UNSUCCESSFUL = new Set(['FAILED', 'EXPIRED', 'CANCELED']);
 // #3309: `cancelled` is an attempt the member cancelled (nothing was captured).
-const LEGACY_TERMINAL_UNSUCCESSFUL = new Set(['failed', 'expired', 'cancelled']);
+// #3864: `expired_24h` is an attempt the 24-hour checkout expiry closed.
+const LEGACY_TERMINAL_UNSUCCESSFUL = new Set(['failed', 'expired', 'expired_24h', 'cancelled']);
 
 /**
  * May a Pending Payment set be hard-deleted with these attempts (#1325 §6)?

@@ -19,7 +19,7 @@ export const paymentRequestsRouter = Router();
 
 // Module-level read gate (requireModuleAccess('PAYMENTS')) applied in app.ts
 
-const PR_STATUSES = ['pending', 'completed', 'failed', 'expired', 'cancelled'] as const;
+const PR_STATUSES = ['pending', 'completed', 'failed', 'expired', 'expired_24h', 'cancelled'] as const;
 
 paymentRequestsRouter.get('/', async (req: Request, res: Response, next: NextFunction) => {
   const { gymId } = getTenantContext(req);

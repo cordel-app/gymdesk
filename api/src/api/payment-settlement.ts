@@ -187,7 +187,8 @@ async function settleInTransaction(
       pr.status === 'pending'
       // #3309: a member-cancelled attempt is recorded too if the money was captured after all; its
       // event is `cancelled_at`, so the payment activates nothing (#2533 stage 2) and is refundable.
-      || ((pr.status === 'expired' || pr.status === 'cancelled') && payload.status === 'completed');
+      // #3864: an attempt the 24-hour checkout expiry closed (`expired_24h`) is recorded the same way.
+      || ((pr.status === 'expired' || pr.status === 'expired_24h' || pr.status === 'cancelled') && payload.status === 'completed');
 
     if (!settleable) {
       log.info({ ...ctx, status: pr.status }, 'Payment settlement: already processed, skipping');
@@ -283,7 +284,7 @@ async function settleInTransaction(
     }
 
     if (payload.status === 'completed') {
-      if (pr.status === 'expired' || pr.status === 'cancelled') {
+      if (pr.status === 'expired' || pr.status === 'expired_24h' || pr.status === 'cancelled') {
         log.warn({ ...ctx, paymentRequestId: pr.id }, 'Payment settlement: completing a request cleanup had already expired');
       }
 
@@ -457,21 +458,42 @@ export interface ReconcileResult {
  * could not be asked about is in neither list and stays `pending` for the next
  * run, as does anything past the batch.
  */
-export async function reconcileAbandonedRequests(
-  abandonedAfterHours: number,
-  log: Log,
-): Promise<ReconcileResult> {
-  const { rows } = await db.query<{ id: number; provider_ref: string; provider_order: string }>(
-    `SELECT id, provider_ref, provider_order
+/** #3808 stage 7: one opened request the reconcile step considers. */
+export interface AbandonedRequestRow { id: number; gym_id: string; member_id: number | null; amount: string | number | null; provider_ref: string; provider_order: string }
+
+/**
+ * The opened requests past the abandonment window that the provider can be asked about — the
+ * reconcile step's own selection, also read by the Sandbox (#3808 stage 7), optionally limited to
+ * one gym (the gym scope narrows the selection, never the report).
+ */
+export async function selectAbandonedForReconcile(abandonedAfterHours: number, gymId: string | null = null): Promise<AbandonedRequestRow[]> {
+  const { rows } = await db.query<AbandonedRequestRow>(
+    `SELECT id, gym_id, member_id, amount, provider_ref, provider_order
        FROM payment_requests
       WHERE status = 'pending'
         AND page_token IS NULL
         AND provider_ref IS NOT NULL
-        AND page_token_expires < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? HOUR)
+        AND page_token_expires < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? HOUR)${gymId ? ' AND gym_id = ?' : ''}
       ORDER BY id
       LIMIT ${RECONCILE_BATCH_SIZE}`,
-    [abandonedAfterHours],
+    gymId ? [abandonedAfterHours, gymId] : [abandonedAfterHours],
   );
+  return rows;
+}
+
+/** #3808 stage 7: what the reconcile step did with one request, for a Debug report. */
+export type AbandonedRequestOutcome =
+  | { result: 'settled'; providerStatus: string | null }
+  | { result: 'write_off'; providerStatus: string | null; reason: 'no_outcome' | 'order_mismatch' }
+  | { result: 'kept'; providerStatus: string | null; error?: string };
+
+export async function reconcileAbandonedRequests(
+  abandonedAfterHours: number,
+  log: Log,
+  opts: { gymId?: string | null; onOutcome?: (row: AbandonedRequestRow, outcome: AbandonedRequestOutcome) => void | Promise<void> } = {},
+): Promise<ReconcileResult> {
+  const rows = await selectAbandonedForReconcile(abandonedAfterHours, opts.gymId ?? null);
+  const note = async (row: AbandonedRequestRow, outcome: AbandonedRequestOutcome) => { if (opts.onOutcome) await opts.onOutcome(row, outcome); };
 
   const result: ReconcileResult = { reconciled: 0, writeOff: [] };
   if (rows.length === 0) return result;
@@ -481,6 +503,7 @@ export async function reconcileAbandonedRequests(
     provider = getPaymentProvider();
   } catch (err) {
     log.error({ err: (err as Error).message }, 'Payment reconcile: no payment provider configured');
+    for (const row of rows) await note(row, { result: 'kept', providerStatus: null, error: 'No payment provider configured' });
     return result;
   }
 
@@ -490,16 +513,26 @@ export async function reconcileAbandonedRequests(
       payload = await provider.getPaymentStatus(row.provider_ref);
     } catch (err) {
       log.warn({ paymentRequestId: row.id, err: (err as Error).message }, 'Payment reconcile: provider lookup failed, retried next run');
+      await note(row, { result: 'kept', providerStatus: null, error: (err as Error).message });
       continue;
     }
+    const providerStatus = payload.providerStatus ?? null;
     if (payload.orderId !== row.provider_order) {
       log.error({ paymentRequestId: row.id }, 'Payment reconcile: provider order id does not match the payment request');
       result.writeOff.push(row.id);
+      await note(row, { result: 'write_off', providerStatus, reason: 'order_mismatch' });
       continue;
     }
     const outcome = await settleFromProviderLookup(payload, { via: 'cleanup', log });
-    if (outcome.kind === 'settled') result.reconciled += 1;
-    else if (outcome.kind === 'intermediate') result.writeOff.push(row.id);
+    if (outcome.kind === 'settled') {
+      result.reconciled += 1;
+      await note(row, { result: 'settled', providerStatus });
+    } else if (outcome.kind === 'intermediate') {
+      result.writeOff.push(row.id);
+      await note(row, { result: 'write_off', providerStatus, reason: 'no_outcome' });
+    } else {
+      await note(row, { result: 'kept', providerStatus });
+    }
   }
   return result;
 }

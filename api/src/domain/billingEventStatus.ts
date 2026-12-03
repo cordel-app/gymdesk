@@ -19,7 +19,8 @@
 
 /** `payment_requests.status` — the transaction-level vocabulary. */
 /** `cancelled` (#3309): an attempt the member cancelled from the Members App; its event is `cancelled_at`. */
-export type TransactionStatus = 'pending' | 'completed' | 'failed' | 'expired' | 'cancelled';
+/** `expired_24h` (#3864): an attempt the 24-hour checkout expiry closed; a page-token or provider expiry stays `expired`. */
+export type TransactionStatus = 'pending' | 'completed' | 'failed' | 'expired' | 'expired_24h' | 'cancelled';
 
 /** The status vocabulary the Billing Events view filters and badges on. */
 /**
@@ -58,12 +59,9 @@ export const BILLING_EVENT_STATUSES = [
 export function displayBillingEventStatus(
   status: BillingEventStatus | null,
   refundState: string | null | undefined,
-  expired: boolean = false,
 ): BillingEventStatus | null {
-  // #3307 stage 3: a checkout's initial event the 24-hour expiry closed (`billing_events.expired_at`,
-  // stamped with `cancelled_at`) reads **24h expired** rather than Cancelled. Display only, like the
-  // refund states: every other reader sees the event cancelled.
-  if (expired && status === 'cancelled') return 'expired_24h';
+  // #3864: a checkout the 24-hour expiry closed is no longer a display translation of
+  // `cancelled`: it is persisted as `expired_24h` (`billing_events.status`) and passes through.
   if (status !== 'paid') return status;
   if (refundState === 'full') return 'refunded';
   if (refundState === 'partial') return 'partially_refunded';
@@ -79,7 +77,9 @@ export function statusFromTransaction(txStatus: string | null | undefined): Bill
   switch (txStatus) {
     case 'completed': return 'paid';
     case 'failed':
-    case 'expired':   return 'failed';
+    case 'expired':
+    // #3864: its event is closed (`cancelled_at` + `expired_at`), which decides the event's status.
+    case 'expired_24h': return 'failed';
     case 'pending':   return 'pending';
     // #3309: a member-cancelled attempt; its event is stamped `cancelled_at` too.
     case 'cancelled': return 'cancelled';
@@ -153,9 +153,14 @@ export function canCancelBillingEvent(status: BillingEventStatus | null): status
  * Retry Payment and Manual payment are offered only for a failed/rejected
  * event (issue §1: "Do not show payment actions for events where they are not
  * applicable"). A paid, pending or purely informational event offers neither.
+ *
+ * #3816 stage 5: `status` is the persisted one (`billing_events.status`), where an
+ * obligation the run marked Overdue reads `overdue` — a due obligation nothing
+ * collected, actionable exactly as a failed one (before, the derived status of
+ * such an event was `failed`, or the obligation was scheduled and due).
  */
 export function isPaymentActionable(status: BillingEventStatus | null): boolean {
-  return status === 'failed';
+  return status === 'failed' || status === 'overdue';
 }
 
 /**
@@ -177,9 +182,10 @@ export function isPaymentActionable(status: BillingEventStatus | null): boolean 
  * "cancel" — an unresolved obligation simply stays unresolved.
  */
 export interface PaymentActionInput {
+  /** #3816 stage 5: the event's persisted status (`persistedStatusOf(billing_events.status)`). */
   status: BillingEventStatus | null;
   eventType: string;
-  /** A persisted obligation that is due today or earlier and nothing has collected. */
+  /** A `scheduled` obligation that is due today or earlier (`isDueScheduledObligation()`). */
   scheduledAndDue: boolean;
   /** The event hangs off a membership or a ProductSet (a transaction needs one). */
   linked: boolean;

@@ -99,7 +99,7 @@ describe('/product-sets — Save & Pay to Active (#1325 PR 2d)', () => {
     // Nothing is active and no future event exists until the money is confirmed.
     const before = await auth(request.get(`/product-sets/${id}`));
     expect(before.body.status).toBe('pending_payment');
-    expect(before.body.billing_events.filter((e: any) => Number(e.is_scheduled) === 1).length).toBe(0);
+    expect(before.body.billing_events.filter((e: any) => e.status === 'scheduled').length).toBe(0);
 
     const { rows: pr } = await db.query<any>('SELECT provider_order FROM payment_requests WHERE id = ?', [pay.body.payment_request_id]);
     const chargeId = crypto.randomBytes(12).toString('hex');
@@ -111,7 +111,7 @@ describe('/product-sets — Save & Pay to Active (#1325 PR 2d)', () => {
 
     const after = await auth(request.get(`/product-sets/${id}`));
     expect(after.body.status).toBe('active');
-    expect(after.body.billing_events.some((e: any) => Number(e.is_scheduled) === 1)).toBe(true);
+    expect(after.body.billing_events.some((e: any) => e.status === 'scheduled')).toBe(true);
     const { rows: req } = await db.query<any>('SELECT provider_status, status FROM payment_requests WHERE id = ?', [pay.body.payment_request_id]);
     expect(req[0]).toMatchObject({ status: 'completed', provider_status: 'SUCCEEDED' });
 
@@ -139,14 +139,14 @@ describe('/product-sets — Save & Pay to Active (#1325 PR 2d)', () => {
     expect(act.body.status).toBe('active');
   });
 
-  it('a past unresolved obligation never blocks opening a cart, only committing it (#3599), and says which', async () => {
+  it('a past unresolved obligation blocks neither opening nor committing a cart (#3599, #3846), and edit-check says which', async () => {
     const memberId = await member();
     const free = await plan(0);
     const c = await auth(request.post('/product-sets')).send({ member_id: memberId, membership_plan_id: free, starts_at: TODAY });
     await auth(request.post(`/product-sets/${c.body.id}/activate`)).send({});
     const ev = await db.query(
-      `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date, is_scheduled)
-       VALUES (?, ?, 'failed_billing', 'system', 10, ?, ?, 0)`, [gymId, memberId, c.body.id, day(-3)]);
+      `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date)
+       VALUES (?, ?, 'failed_billing', 'system', 10, ?, ?)`, [gymId, memberId, c.body.id, day(-3)]);
     await db.query(
       `INSERT INTO payment_requests (gym_id, member_id, amount, status, source, billing_event_id, attempt, provider_status)
        VALUES (?, ?, 10, 'failed', 'billing_run', ?, 1, 'FAILED')`, [gymId, memberId, ev.insertId]);
@@ -159,14 +159,14 @@ describe('/product-sets — Save & Pay to Active (#1325 PR 2d)', () => {
     const cart = await auth(request.post('/product-sets')).send({ member_id: memberId, membership_plan_id: free, starts_at: TODAY });
     expect(cart.status).toBe(201);
     expect(cart.body.status).toBe('in_cart');
-    // …nor is the event touched by it; committing the cart still waits for it.
+    // #3846: …nor committed, and the event is left exactly as it was.
+    const commit = await auth(request.post(`/product-sets/${cart.body.id}/activate`)).send({});
+    expect(commit.status).toBe(200);
+    expect(commit.body.status).toBe('active');
     const { rows: evRows } = await db.query<any>('SELECT cancelled_at FROM billing_events WHERE id = ?', [ev.insertId]);
     expect(evRows[0].cancelled_at).toBeNull();
     const { rows: prRows } = await db.query<any>('SELECT status, provider_status FROM payment_requests WHERE billing_event_id = ?', [ev.insertId]);
     expect(prRows).toEqual([{ status: 'failed', provider_status: 'FAILED' }]);
-    const commit = await auth(request.post(`/product-sets/${cart.body.id}/activate`)).send({});
-    expect(commit.status).toBe(409);
-    expect(commit.body.error).toBe('edit_locked');
 
     // A refund is not a failure: the same event, refunded, no longer blocks.
     await db.query(`UPDATE payment_requests SET provider_status = 'REFUNDED', status = 'completed' WHERE billing_event_id = ?`, [ev.insertId]);

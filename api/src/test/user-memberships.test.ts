@@ -2182,7 +2182,7 @@ describe('POST /user-memberships/:id/close', () => {
 
     const { rows: scheduled } = await db.query<{ n: number }>(
       `SELECT COUNT(*) AS n FROM billing_events be JOIN product_sets ps ON ps.id = be.product_set_id
-        WHERE ps.owner_member_id = ? AND be.is_scheduled = 1 AND be.billing_date > CURDATE()`, [memberId]);
+        WHERE ps.owner_member_id = ? AND be.event_type = 'charge_created' AND be.billing_date > CURDATE()`, [memberId]);
     expect(Number(scheduled[0].n)).toBe(0);
   });
 });

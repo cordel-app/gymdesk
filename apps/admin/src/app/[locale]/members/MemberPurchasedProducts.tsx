@@ -49,7 +49,7 @@ import { formatGymDate, formatGymDateOnly, type GymFormatSettings } from '@/lib/
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { billingFrequencyLabel } from '@/lib/billingFrequency';
 import { benefitTreatmentLabel } from '@/components/ProductBenefits';
-import { cardMutedTextStyle, formErrorStyle } from '@/components/formChrome';
+import { cardMutedTextStyle, cardSubLabelStyle, formErrorStyle } from '@/components/formChrome';
 import { addPurchaseAction, PENDING_PURCHASE_BLOCKED_KEY } from './pendingPurchaseBlock';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useModuleAccess } from '@/lib/useModuleAccess';
@@ -83,14 +83,17 @@ import {
   purchasePriceCell,
   purchaseCancelMessageKey,
   pendingPurchaseCancelId,
+  pastProductsShown,
 } from './purchasedProductsView';
 
 export type { PurchasedProduct, PurchasedProductPromotion };
 
 export function MemberPurchasedProducts({
-  items, memberId, canWrite, canPay, isAdmin, onChanged, committedKey, purchasePending = false,
+  items, pastItems = [], memberId, canWrite, canPay, isAdmin, onChanged, committedKey, purchasePending = false,
 }: {
   items: PurchasedProduct[];
+  /** #3847 — the API's `past_items`: Products the member no longer holds, newest end first. */
+  pastItems?: PurchasedProduct[];
   memberId: number;
   /** Members write access: `+ Add Product` is absent without it. */
   canWrite: boolean;
@@ -130,6 +133,8 @@ export function MemberPurchasedProducts({
   const draftBusy = draft.busy;
   const draftError = draft.error;
   const discardDraft = async (item: PurchasedProduct) => { if (await draft.discard(item.id)) setDiscarding(null); };
+  // #3847: Past Products is a collapsible card, collapsed whenever the section mounts (as Past plans, #1107).
+  const [pastOpen, setPastOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>(PURCHASE_STATUS_FILTER_DEFAULT);
   const [detail, setDetail] = useState<PurchasedProduct | null>(null);
   const cancelRequest = usePurchaseCancel(memberId, onChanged);
@@ -465,6 +470,32 @@ export function MemberPurchasedProducts({
     },
   ];
 
+  // #3847 — a past Product is history: the same columns, and a menu that only reads it.
+  const pastActionsColumn: Column<PurchasedProduct> = {
+      header: '',
+      width: 48,
+      mobile: 'actions',
+      render: (item) => {
+        const billingPath = billingEventPath(locale, item);
+        return (
+          <ContextMenu
+            ariaLabel={t('purchase_actions_for', { product: item.product_name })}
+            items={[
+              { kind: 'details' as const, label: t('action_details'), onClick: () => setDetail(item) },
+              {
+                label: t('action_view_billing_event'),
+                onClick: () => { if (billingPath) router.push(billingPath); },
+                disabled: !hasBillingEvent(item),
+                title: hasBillingEvent(item) ? undefined : t('billing_event_unavailable'),
+              },
+            ]}
+          />
+        );
+      },
+  };
+  // The Products table's own columns, with the read-only menu in place of its actions column.
+  const pastColumns = [...baseColumns.slice(0, -1), pastActionsColumn];
+
   // #3020 — the edited row draws the form's cells in the columns' own places; every other row reads as before.
   const editCells: Record<string, React.ReactNode> | null = editing ? (() => {
     const c = addProductDraftCells(editForm, null, { frequencyInCell: false });
@@ -605,6 +636,39 @@ export function MemberPurchasedProducts({
         )}
       </div>
 
+      {/* #3847 — PAST PRODUCTS: the same table, collapsed, below the list. Absent rather than empty. */}
+      {pastProductsShown(pastItems) && (
+        <div style={{ marginTop: 16 }} data-past-products>
+          <button
+            type="button"
+            onClick={() => setPastOpen((o) => !o)}
+            aria-expanded={pastOpen}
+            style={{
+              ...cardSubLabelStyle, display: 'flex', alignItems: 'center', gap: 8, width: '100%',
+              background: 'none', border: 'none', padding: 0, margin: 0, cursor: 'pointer', textAlign: 'left',
+            }}
+          >
+            <span>{t('purchased_products_past')}</span>
+            <span>({pastItems.length})</span>
+            <span aria-hidden="true" style={{ marginLeft: 'auto' }}>{pastOpen ? '▾' : '▸'}</span>
+          </button>
+          {pastOpen && (
+            <DataTable
+              columns={pastColumns}
+              rows={pastItems}
+              rowKey={(item) => item.id}
+              loadingText=""
+              emptyText={t('purchased_products_none')}
+              expandedRowKeys={expandedIds}
+              onToggleExpand={toggleExpand}
+              clickRowToExpand
+              alignTop={PRODUCT_SELECT_THUMBNAIL_SIZE}
+              renderExpanded={(item) => (expandedIds.has(item.id) ? <ExpandedProductFacts item={item} gymFmt={gymFmt} /> : null)}
+            />
+          )}
+        </div>
+      )}
+
       <ConfirmDialog
         open={discarding !== null}
         message={t('purchase_discard_draft_confirm')}
@@ -699,7 +763,7 @@ function ExpandedProductFacts({ item, gymFmt }: { item: PurchasedProduct; gymFmt
       <div>
         <div style={sectionTitle}>{t('purchase_exp_assignment')}</div>
         <CardDetailRow label={t('purchase_exp_start')} value={date(purchaseDate(item), gymFmt)} />
-        <CardDetailRow label={t('purchase_exp_end')} value={formatGymDateOnly(item.valid_until, gymFmt)} />
+        <CardDetailRow label={t('purchase_exp_end')} value={formatGymDateOnly(item.valid_until ?? item.ends_at ?? null, gymFmt)} />
         <CardDetailRow label={t('purchase_exp_quantity')} value={item.quantity ?? 1} />
         <CardDetailRow label={t('purchase_exp_description')} value={item.product_description || dash} />
       </div>

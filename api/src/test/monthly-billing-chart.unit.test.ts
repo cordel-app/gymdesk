@@ -9,7 +9,7 @@ const months = chartMonths(TODAY);
 function event(over: Partial<ChartEventInput>): ChartEventInput {
   return {
     event_type: 'payment_recorded', amount: 10, billing_date: '2026-12-01', created_at: '2026-11-01 10:00:00',
-    is_scheduled: true, cancelled: false, latest_tx_status: null, paid_at: null, ...over,
+    status: 'scheduled', cancelled: false, latest_tx_status: null, paid_at: null, ...over,
   };
 }
 
@@ -29,22 +29,25 @@ describe('persistedEventMonth', () => {
   });
 
   it('counts a payment made this month for a future due date in the current month only', () => {
-    expect(persistedEventMonth(event({ is_scheduled: false, latest_tx_status: 'completed', paid_at: '2026-11-05 08:00:00', billing_date: '2027-03-01' }), months))
+    expect(persistedEventMonth(event({ status: 'paid', latest_tx_status: 'completed', paid_at: '2026-11-05 08:00:00', billing_date: '2027-03-01' }), months))
       .toEqual({ month: '2026-11', bucket: 'paid' });
   });
 
   it('does not count a payment for a past due date, or one paid before this month', () => {
-    expect(persistedEventMonth(event({ is_scheduled: false, latest_tx_status: 'completed', paid_at: '2026-11-05', billing_date: '2026-10-01' }), months)).toBeNull();
-    expect(persistedEventMonth(event({ is_scheduled: false, latest_tx_status: 'completed', paid_at: '2026-10-28', billing_date: '2026-12-01' }), months)).toBeNull();
+    expect(persistedEventMonth(event({ status: 'paid', latest_tx_status: 'completed', paid_at: '2026-11-05', billing_date: '2026-10-01' }), months)).toBeNull();
+    expect(persistedEventMonth(event({ status: 'paid', latest_tx_status: 'completed', paid_at: '2026-10-28', billing_date: '2026-12-01' }), months)).toBeNull();
   });
 
-  it('keeps a pending or failed event in its due month and drops waived and cancelled ones', () => {
-    expect(persistedEventMonth(event({ is_scheduled: false, latest_tx_status: 'pending' }), months)?.month).toBe('2026-12');
-    expect(persistedEventMonth(event({ is_scheduled: false, latest_tx_status: 'failed' }), months)?.month).toBe('2026-12');
-    expect(persistedEventMonth(event({ is_scheduled: false, event_type: 'waived_billing' }), months)).toBeNull();
-    expect(persistedEventMonth(event({ cancelled: true }), months)).toBeNull();
-    // An expired attempt leaves the event failed (still owed), as the Billing Events page reads it.
-    expect(persistedEventMonth(event({ is_scheduled: false, latest_tx_status: 'expired' }), months)?.month).toBe('2026-12');
+  it('keeps a pending, failed or overdue event in its due month and drops waived and cancelled ones (#3816 stage 4)', () => {
+    expect(persistedEventMonth(event({ status: 'pending', latest_tx_status: 'pending' }), months)?.month).toBe('2026-12');
+    expect(persistedEventMonth(event({ status: 'failed', latest_tx_status: 'failed' }), months)?.month).toBe('2026-12');
+    expect(persistedEventMonth(event({ status: 'overdue', event_type: 'failed_billing' }), months)?.month).toBe('2026-12');
+    expect(persistedEventMonth(event({ status: 'waived', event_type: 'waived_billing' }), months)).toBeNull();
+    expect(persistedEventMonth(event({ status: 'cancelled', cancelled: true }), months)).toBeNull();
+    // The status is the persisted one, never the latest attempt: an expired attempt on a
+    // still-scheduled obligation leaves it owed, and a stored `waived` is not owed whatever the attempt says.
+    expect(persistedEventMonth(event({ status: 'scheduled', latest_tx_status: 'expired' }), months)?.month).toBe('2026-12');
+    expect(persistedEventMonth(event({ status: 'waived', latest_tx_status: 'failed' }), months)).toBeNull();
   });
 
   it('ignores events outside the horizon and non-billing rows', () => {
@@ -61,7 +64,7 @@ describe('buildMonthlyBillingChart', () => {
       events: [
         event({ amount: 10.1 }),
         event({ amount: 0.2 }),
-        event({ is_scheduled: false, latest_tx_status: 'completed', paid_at: '2026-11-02', billing_date: '2027-01-01', amount: 5 }),
+        event({ status: 'paid', latest_tx_status: 'completed', paid_at: '2026-11-02', billing_date: '2027-01-01', amount: 5 }),
       ],
       forecast: [{ date: '2027-01-01', amount: 20 }, { date: '2027-02-01', amount: 0 }, { date: '2030-01-01', amount: 7 }],
     });

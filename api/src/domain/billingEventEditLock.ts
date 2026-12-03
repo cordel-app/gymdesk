@@ -37,7 +37,7 @@ export interface LockEvent {
   cancelled?: boolean;
   /** `YYYY-MM-DD`. */
   billingDate: string | null;
-  isScheduled: boolean;
+  onSchedule: boolean;
   /** The most recent attempt by `(created_at, id)`, or `null` when none exists. */
   latestAttempt: LatestAttempt | null;
 }
@@ -59,7 +59,7 @@ function reasonFor(event: LockEvent): BlockReason | null {
   const attempt = event.latestAttempt;
   if (attempt === null) {
     // A scheduled obligation past its date that nothing has tried to collect.
-    return event.isScheduled ? 'not_attempted' : null;
+    return event.onSchedule ? 'not_attempted' : null;
   }
   // Waive and cash are settled by the method itself: no provider attempt exists.
   if (attempt.method === 'waive') return attempt.status === 'completed' ? null : 'in_flight';

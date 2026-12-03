@@ -173,7 +173,7 @@ describe('a recurring Product added beside a plan that starts later (#3167)', ()
     // No scheduled obligation charges today's stretch or the plan's first cycle again.
     const { rows: scheduled } = await db.query<any>(
       `SELECT DATE_FORMAT(be.billing_date, '%Y-%m-%d') AS d, be.amount FROM billing_events be
-        WHERE be.product_set_id = ? AND be.is_scheduled = 1 ORDER BY be.billing_date`, [draftId]);
+        WHERE be.product_set_id = ? AND be.event_type = 'charge_created' ORDER BY be.billing_date`, [draftId]);
     expect(scheduled.map((e: any) => e.d)).not.toContain(TODAY);
     expect(scheduled.map((e: any) => e.d)).not.toContain(nextMonth15);
     if (!TODAY.endsWith('-01')) {
@@ -196,7 +196,7 @@ describe('a recurring Product added beside a plan that starts later (#3167)', ()
     const { rows: scheduled } = await db.query<any>(
       `SELECT DATE_FORMAT(be.billing_date, '%Y-%m-%d') AS d FROM billing_events be
          JOIN billing_event_lines bl ON bl.billing_event_id = be.id
-        WHERE be.product_set_id = ? AND be.is_scheduled = 1 AND bl.product_id = ?`, [draftId, locker]);
+        WHERE be.product_set_id = ? AND be.event_type = 'charge_created' AND bl.product_id = ?`, [draftId, locker]);
     // Not charged again today; its next charge is the anniversary, beyond the covered cycles.
     expect(scheduled.map((e: any) => e.d)).not.toContain(TODAY);
   });

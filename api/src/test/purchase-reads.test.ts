@@ -115,7 +115,7 @@ describe('Product Set and Billing Event reads report the cart (#3251 stage 3)', 
 
     // A scheduled obligation is not a checkout: its reads say so.
     const { rows: scheduled } = await db.query<any>(
-      'SELECT id FROM billing_events WHERE gym_id = ? AND member_id = ? AND is_scheduled = 1 LIMIT 1', [gymId, m.id]);
+      "SELECT id FROM billing_events WHERE gym_id = ? AND member_id = ? AND event_type = 'charge_created' LIMIT 1", [gymId, m.id]);
     if (scheduled[0]) {
       const sched = must(await staff('get', `/payments/billing-events/${scheduled[0].id}`), 'scheduled');
       expect(sched.body.purchase_id).toBeNull();

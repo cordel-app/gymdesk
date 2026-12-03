@@ -5,7 +5,7 @@
 //
 //  - the member's persisted Billing Events (the ledger the Payments tab lists),
 //    each one point: a persisted obligation not yet executed
-//    (`is_scheduled = 1`, not cancelled) is `scheduled` at its billing date, and
+//    (on its schedule, `onScheduleSql()`, not cancelled) is `scheduled` at its billing date, and
 //    every other event is a `payment` at the day its payment completed, else the
 //    day it is (or was) executed on (`scheduledExecutionDate()`, #3297's rule);
 //  - the forecast of the member's Active Product Set: the engine's obligations
@@ -30,7 +30,8 @@
 // Event, and a past payment keeps its own date whatever the configuration
 // becomes, since it is read from the ledger rather than from the engine.
 
-import { ledgerEventStatus, scheduledExecutionDate } from './memberPaymentView';
+import { scheduledExecutionDate } from './memberPaymentView';
+import { shownBillingEventStatus } from './billingEventPersistedStatus';
 import { isHiddenFromMemberPayments, paymentAlert, type PaymentAlert } from './memberPaymentsVisibility';
 
 export type TimelinePointKind = 'payment' | 'scheduled' | 'forecast' | 'no_charge';
@@ -68,7 +69,9 @@ export interface TimelineEventInput {
   name: string | null;
   billing_date: Date | string | null;
   created_at: Date | string;
-  is_scheduled: boolean;
+  on_schedule: boolean;
+  /** #3816 stage 4: the event's persisted status (`billing_events.status`). */
+  status: string | null;
   /** The key of the billing schedule the event belongs to; `null` when it has none. */
   schedule_key: string | null;
   /** The schedule period the event covers (`period_start`); `null` when it has none. */
@@ -126,7 +129,8 @@ export function commonForecastHorizon(obligations: { schedule_key: string | null
 
 /** #3311 stage 3 — an event whose latest attempt expired and that collected nothing: not a point. */
 export function isExpiredUncollected(e: { latest_tx_status: string | null; paid_at: Date | string | null }): boolean {
-  return e.latest_tx_status === 'expired' && e.paid_at == null;
+  // #3864: a checkout the 24-hour expiry closed leaves its attempt `expired_24h`.
+  return (e.latest_tx_status === 'expired' || e.latest_tx_status === 'expired_24h') && e.paid_at == null;
 }
 
 /** Events the member's ledger never shows as a payment: a card check, a retired status row. */
@@ -148,7 +152,7 @@ export function buildPaymentsTimeline(input: {
     if (!isPlotted(e.event_type)) continue;
     // #3435: a cancelled attempt that collected nothing is not a payment.
     if (isHiddenFromMemberPayments({ cancelled: e.cancelled, latestTxStatus: e.latest_tx_status, collected: e.paid_at != null })) continue;
-    const scheduled = e.is_scheduled && !e.cancelled;
+    const scheduled = e.on_schedule && !e.cancelled;
     const billingDay = scheduledExecutionDate(e.billing_date, e.created_at);
     if (!e.cancelled && e.schedule_key != null) {
       persistedObligations.add(obligationKey(e.schedule_key, day(e.period_start ?? e.billing_date ?? e.created_at)));
@@ -158,12 +162,13 @@ export function buildPaymentsTimeline(input: {
     }
     // #3311 stage 3: an expired attempt that collected nothing is not a point.
     if (isExpiredUncollected(e)) continue;
-    if (!e.cancelled && !e.is_scheduled && e.billing_date != null) {
+    if (!e.cancelled && !e.on_schedule && e.billing_date != null) {
       const set = productsPaidOn.get(billingDay) ?? new Set<number>();
       for (const id of e.product_ids ?? []) set.add(id);
       productsPaidOn.set(billingDay, set);
     }
-    const status = ledgerEventStatus(e.event_type, e.latest_tx_status, e.cancelled, scheduled);
+    // #3816 stage 4: the point's status is the event's persisted one, as the ledger shows it.
+    const status = shownBillingEventStatus(e.status, null);
     points.push({
       kind: scheduled ? 'scheduled' : 'payment',
       date: !scheduled && e.paid_at != null ? day(e.paid_at) : billingDay,

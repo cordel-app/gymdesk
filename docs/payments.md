@@ -303,15 +303,53 @@ replaces #1991 stage 4's two-hour return to Draft (and its "the latest attempt i
 trigger): `POST /billing/cleanup` runs `expirePendingPayments()` (same module) over every set
 pending for `PENDING_EXPIRY_HOURS` (24) since `product_sets.pending_at`. Each one goes through
 steps 1 and 2 above and then step 3 with `{ expire: true }`, which differs only in what it writes:
-the events also take `billing_events.expired_at` (so they are shown as **`expired_24h`**, *24h
-expired*, by `displayBillingEventStatus()`, while every reader of money, actions and queues sees
-the cancelled event it already handles), and the one-time purchases still `pending_payment` —
+the events also take `billing_events.expired_at`, and since #3864 (migration 532) the outcome is
+**persisted** on both entities: the event's `billing_events.status` is **`expired_24h`**
+(`persistedBillingEventStatus()`'s first branch; it keeps `cancelled_at`, so every reader of money,
+actions and queues still sees a closed event) and the open attempts it closes are
+`payment_requests.status = 'expired_24h'` rather than `expired`. Both read **Expired 24h**
+everywhere. A page-token expiry (10 minutes, unopened link) and a provider expiry stay `expired`,
+a staff cancellation leaves the event `cancelled` and its attempts `expired`, a member's
+cancellation its attempts `cancelled`. A late `completed` webhook on an `expired_24h` attempt is
+recorded (the attempt becomes `completed`) and activates nothing; the event stays `expired_24h`.
+Migration 532 backfills every event with `expired_at` and only the attempts the Billing Event
+audit trail (#3571, `system_source` `pending_expiry`) shows the expiry closed; older ones stay
+`expired`. The one-time purchases still `pending_payment` —
 linked to the set or joined from the cart — become **`cancelled`**, as with any cancelled checkout
-(#3307 stage 7, migration 489: `expired_24h` is the Billing Event's display status only; the set and
+(#3307 stage 7, migration 489: `expired_24h` is never a purchase status; the set and
 its plan stay `cancelled` too, and products in any other status are untouched). The
 actor is `System`. A captured payment activates the set; an in-flight or unknown one leaves it
 pending for the next run; a second run finds no pending set and changes nothing. The response
 reports `pending_payments_expired`.
+
+**Since #3865 (migration 533) the 24 hours are the Billing Event's, not the Product Set's.**
+`billing_events.expires_at` is the one persisted checkout deadline (there is no
+`payment_requests.expires_at`, and `page_token_expires` keeps its 10-minute meaning). Its two
+writers are `api/checkout-deadline.ts`: `startCheckoutDeadline()` gives a checkout event
+`created_at + 24 h` when it is created — a Product Set's initial event (`ensureInitialEvent()`,
+also when staff send it to the Members App with no attempt), a standalone one-time purchase's
+hosted checkout (`startProductPurchase()`) and a Members App cart checkout (`startCartCheckout()`,
+`members_app` flow only) — and `resetCheckoutDeadline()`, called by `recordPaymentAttempt()` in the
+transaction that inserted the attempt, moves it to that attempt's `created_at + 24 h` on an open
+event that already has one. A scheduled obligation, a staff ledger row, a staff cash/card/token
+charge never get a deadline, so Pay now or Retry on a recurring obligation never enters this flow.
+The cleanup step is `expireDueCheckouts()` (`api/checkout-expiry.ts`): it selects the due events
+(`dueCheckoutEventSql()`: `expires_at <= now`, not cancelled, `payment_recorded` /
+`product_purchase`, persisted `pending` or `failed`), asks the provider about each one's submitted
+pending attempts first (#2087's read-back), then closes it under its locks — a Product Set's event
+through `cancelPendingProductSet(…, { expire: true })` (which now re-checks the event's deadline and
+answers `not_due` when a new attempt moved it), a standalone event through
+`expireStandaloneCheckout()`: its pending attempts `expired_24h`, `cancelled_at` + `expired_at`, and
+only the purchases linked to that event (`billing_event_{oneoff,session}_snapshots`) `cancelled`, the
+cart re-derived from what remains. A settled payment completes instead, an in-flight or unknown one
+leaves the event due for the next run without moving the deadline. **A failed or link-expired attempt
+on a checkout with a deadline no longer cancels its purchases** (`cancelProductPurchase()` and
+`cancelAbandonedPurchases()` skip an event with `expires_at`): the member may pay again until the
+event expires. A staff stored-token charge has no deadline and its failure still cancels at once.
+Migration 533 backfills the deadline for open checkouts: a pending set's initial event takes the
+later of the set's old clock and its latest attempt, + 24 h (never earlier than the old rule), a
+standalone `product_purchase` event with a pending purchase its latest attempt (else its creation)
++ 24 h; every other row keeps NULL. The Products Summary's countdown reads the event's deadline.
 
 **A member cancelling their own pending payment (#3309).** `POST /me/product-sets/:id/cancel`
 ends the **payment attempt**, not the purchase: `returnCancelledCheckoutToCart()` (same module)
@@ -744,17 +782,21 @@ ProductSet version whose obligations were persisted as Billing Events when it wa
 ```sql
 SELECT be.id, be.gym_id, be.product_set_id, be.member_id, be.amount, pm.payment_token, pm.sequence_id, pm.provider
   FROM billing_events be
-  JOIN product_sets ps ON ps.id = be.product_set_id AND ps.status = 'active'
   LEFT JOIN payment_methods pm ON pm.member_id = be.member_id AND pm.gym_id = be.gym_id
- WHERE be.billing_date <= <today>
-   AND (be.is_scheduled = 1 OR be.event_type = 'failed_billing')
+ WHERE be.status IN ('scheduled', 'failed', 'overdue')
+   AND be.event_type IN ('charge_created', 'failed_billing')
+   AND be.billing_date <= <today>
 ```
+
+(#3816 stage 2 replaced the active-set join and the `is_scheduled` test with the persisted
+status; stage 6, migration 531, dropped `is_scheduled`. Whether an obligation is still on its
+schedule is now `onScheduleSql()`: a `charge_created` row with a billing date and no `billing_run` attempt.)
 
 Only an **Active** set's events are executed (a Draft or a Pending Payment version bills
 nothing), and a `failed_billing` event is selected again for its retry. The stored card is a
 LEFT JOIN: an event with no card is not skipped silently — since #3597 it is marked Failed
-(`failed_billing`, no payment row), which blocks committing the next ProductSet version (the
-editing lock: Save & Pay and activation, never editing the cart, #3599) and puts it in the
+(`failed_billing`, no payment row), which no longer blocks the member's cart (#3846: neither
+editing, reviewing nor committing it) and puts it in the
 failed-payments queue until a card or a manual payment resolves it.
 
 Before the loop the run resolves `charge_types.code = 'membership_fee'` and **fails the
@@ -914,10 +956,10 @@ Per due event, under the event's row lock, exactly one of these:
 |---|---|---|---|
 | **Refused by the charge guard** (an earlier attempt settled, is in flight, has an unknown outcome or was refunded) | no | untouched | untouched; logged for reconciliation |
 | **Already attempted today**, or `MAX_FAILED_DAYS` (2) failed days reached | no | untouched | untouched |
-| **Waived** (`amount = 0`) | no | `is_scheduled = 0`, `event_type = 'waived_billing'` | one `completed` row, `method 'waive'` |
-| **No stored card** (payer on Automated) | no | **Failed** (#3597): `is_scheduled = 0`, `event_type = 'failed_billing'`; one already Failed is left untouched (skipped). It never counts towards a pause (#785) and is charged by a later run once a card is stored | nothing written — both payment status fields stay NULL |
-| **Payer's Default Payment Method is not Automated** (#3497: `members.default_payment_method` is `members_app`, `cash` or `card`; a non-zero amount) | no | **Overdue** (#3566): `overdue_at` set once (the event stays `is_scheduled` or `failed_billing`, and reads `overdue` through `ledgerEventStatus()`), for staff or a payment link to collect. Decided after the charge guard, so an event with a pending or unknown attempt is left alone, and before the per-day cadence, since marking is not an attempt | nothing written — both payment status fields stay NULL |
-| **Success** | yes | `is_scheduled = 0`, `event_type = 'recurring_payment'` | the attempt row, written **before** the call, closed `completed` with the raw `provider_status` (NULL when the answer named none, #3289) |
+| **Waived** (`amount = 0`) | no | `status = 'waived'`, `event_type = 'waived_billing'` | one `completed` row, `method 'waive'` |
+| **No stored card** (payer on Automated) | no | **Failed** (#3597): `status = 'failed'`, `event_type = 'failed_billing'`; one already Failed is left untouched (skipped). It never counts towards a pause (#785) and is charged by a later run once a card is stored | nothing written — both payment status fields stay NULL |
+| **Payer's Default Payment Method is not Automated** (#3497: `members.default_payment_method` is `members_app`, `cash` or `card`; a non-zero amount) | no | **Overdue** (#3566): `overdue_at` set once (the event keeps its type, `charge_created` or `failed_billing`, and its persisted status reads `overdue`), for staff or a payment link to collect. Decided after the charge guard, so an event with a pending or unknown attempt is left alone, and before the per-day cadence, since marking is not an attempt | nothing written — both payment status fields stay NULL |
+| **Success** | yes | `status = 'paid'`, `event_type = 'recurring_payment'` | the attempt row, written **before** the call, closed `completed` with the raw `provider_status` (NULL when the answer named none, #3289) |
 | **Rejected** | yes, declined | `event_type = 'failed_billing'` | the attempt closed `failed`, with `failure_code`/`failure_message` and the raw status |
 | **In flight** (`PENDING_PROCESSING`, …) | yes | unchanged | the attempt stays `pending` with the raw status — the webhook settles it |
 | **Provider error** (threw / never answered) | attempted | unchanged | the attempt stays `pending` with **no** provider status: an unknown outcome, never a failure |
@@ -946,14 +988,21 @@ Overdue event — its payer moved back to Automated — it clears `overdue_at`.
 (migration 524): an attempt taken → `pending`, Success → `paid`, Rejected → `failed`, Provider
 error and In flight → `pending`, Waived → `waived`, Overdue → `overdue`, No stored card →
 `failed`. The rule is `domain/billingEventPersistedStatus.ts` (cancelled, then a completed waive or
-`waived_billing`, a completed attempt, a pending attempt, `is_scheduled` (Overdue when marked), a
+`waived_billing`, a completed attempt, a pending attempt, on its schedule (`onScheduleSql()`, which replaced `is_scheduled` in stage 6; Overdue when marked), a
 failed/expired/cancelled attempt or `failed_billing` (Overdue when marked), an attempt-less initial
 event of a Pending Payment set, an attempt-less payment-recording type, else NULL), re-derived by
 `syncBillingEventStatuses()` from every writer. Stage 1 adds no reader; since stage 2 the run's selection reads it (above), and since stage 3 the
 displays do (`shownBillingEventStatus()`: the staff Billing Events list, its filter and detail, the
-Members App ledger and Past Payments, a purchase's events), while the payment actions, Home, the
-dashboards, the member Payment Status and the audit keep `deriveBillingEventStatus()` /
-`ledgerEventStatus()` until the next stage. Where the two differ the column follows #3816: a staff waiver is `waived`
+Members App ledger and Past Payments, a purchase's events), and since stage 4 the reporting readers
+(the failed-payments badge, the Payments dashboard, Home's outstanding payments and pending-payment
+members, the Payments timeline, the monthly billing chart, the Mandatory Products register), and since
+stage 5 the action readers (`paymentActionsFor()` on the list and the Details view, the staff
+settlement guard, Pay now, Cancel, the Billing Event audit entries, the member Payment Status). An
+`overdue` obligation is actionable like a `failed` one, a `scheduled` one once it is due; the member
+Payment Status counts `paid`, `pending`, `failed` and an attempted `overdue` event. Whether an event's
+money was collected (receipts, refunds, an invoice's paid representation) stays `isPaymentCollected()`,
+a question about the attempts that ignores cancellation (#2533). Where the column and the old
+derivation differ it follows #3816: a staff waiver is `waived`
 (the display says paid), a Pay now link raised on a scheduled obligation is `pending` (the display
 says scheduled), and Save & Pay's attempt-less initial event is `pending` (the derivation says
 paid). `npm run billing-events:sync-status` reports, and with `--execute` repairs, a drift.
@@ -1481,7 +1530,13 @@ created). `startCartCheckout()` (`api/src/api/cart-checkout.ts`) pays all of the
 `403 family_owner_pays`) or `POST /members/:id/product-purchases/checkout` (staff):
 
 1. The cart is read after the cart expiry (#2962, since #3274 the purchase's one clock, `expireCarts()`); empty → `409 cart_empty`, a named id not
-   in it → `404 purchase_not_in_cart`, a zero total → `409 nothing_to_pay`.
+   in it → `404 purchase_not_in_cart`, a zero total → `409 nothing_to_pay` on the member's route.
+   **Since #3845 the staff route completes a zero total instead** (`completeWhenFree`): no method,
+   no provider call and no `payment_requests` row; one €0.00 `product_purchase` Billing Event with
+   its lines (read `paid` with no transaction, #3082's waived purchase), each purchase moved through
+   `pending_payment` to `active` by `completeUnpaidPurchases()` (the confirmed payment's own
+   completion), answered `outcome: 'completed'`. No receipt or invoice for €0.00 (#3511). The
+   Members App keeps the refusal, since its flow expects a hosted page to redirect to.
 2. The provider payment is created for the **sum of the frozen amounts** (each priced when it
    entered the cart; nothing is re-priced — the conservative default, as a cart Product Set's
    linked purchases are), converted once by `toMinorUnits()`.
@@ -2165,7 +2220,7 @@ usable, the stored-card Monei charge stays **Retry Payment**) and writes nothing
 sends `POST …/pay-now` `{ method }`. *Members App* raises a hosted checkout as an attempt on the
 **same** event — a still-valid link nobody opened is reused, a lapsed unopened one is expired —
 and the webhook settles it; a scheduled obligation or failed charge paid this way leaves the
-schedule (`is_scheduled = 0`, `recurring_payment`). *Cash* / *Card* record a completed
+schedule (retyped `recurring_payment`). *Cash* / *Card* record a completed
 `cash` / `card_terminal` attempt with no provider call: an unopened link is expired first, a
 scheduled obligation leaves the schedule (the nightly run finds nothing to collect on its date),
 and the initial event of a Pending Payment Product Set activates it in the same transaction, as

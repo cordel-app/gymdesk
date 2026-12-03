@@ -30,8 +30,8 @@ async function scheduledEvent(beneficiary: number) {
   const s = await db.query(
     `INSERT INTO product_sets (gym_id, owner_member_id, status, starts_at) VALUES (?, ?, 'active', ?)`, [gymId, beneficiary, TODAY]);
   const e = await db.query(
-    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date, is_scheduled)
-     VALUES (?, ?, 'charge_created', 'system', 25, ?, '2999-01-01', 1)`, [gymId, beneficiary, s.insertId]);
+    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date)
+     VALUES (?, ?, 'charge_created', 'system', 25, ?, '2999-01-01')`, [gymId, beneficiary, s.insertId]);
   return e.insertId as number;
 }
 

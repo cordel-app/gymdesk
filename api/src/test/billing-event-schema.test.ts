@@ -9,8 +9,8 @@ let scheduleId: number;
 
 async function newEvent(over: { type?: string; productSet?: number | null; schedule?: number | null; period?: string | null } = {}) {
   const { insertId } = await db.query(
-    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, schedule_id, period_start, billing_date, is_scheduled)
-     VALUES (?, ?, ?, 'system', 10, ?, ?, ?, ?, 1)`,
+    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, schedule_id, period_start, billing_date)
+     VALUES (?, ?, ?, 'system', 10, ?, ?, ?, ?)`,
     [gymId, memberId, over.type ?? 'charge_created',
       over.productSet === undefined ? setId : over.productSet,
       over.schedule === undefined ? scheduleId : over.schedule,

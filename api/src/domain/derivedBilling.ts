@@ -25,7 +25,7 @@ export interface EventFact {
   id: number;
   /** `YYYY-MM-DD`. */
   billingDate: string | null;
-  isScheduled: boolean;
+  onSchedule: boolean;
   eventType: string;
 }
 
@@ -54,7 +54,7 @@ export function deriveBilling(events: readonly EventFact[], attempts: readonly A
   // Next: scheduled, or failed-and-unsettled, earliest first.
   const open = events.filter((e) =>
     e.billingDate != null && !settledEventIds.has(e.id)
-    && (e.isScheduled || e.eventType === 'failed_billing'));
+    && (e.onSchedule || e.eventType === 'failed_billing'));
   const next = open.map((e) => e.billingDate as string).sort()[0] ?? null;
 
   // Last billed: money actually moved.

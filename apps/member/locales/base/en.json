@@ -756,7 +756,7 @@
       "scheduled": "Scheduled",
       "waived": "Waived",
       "cancelled": "Cancelled",
-      "expired_24h": "24h expired",
+      "expired_24h": "Expired 24h",
       "overdue": "Overdue"
     },
     "prepaid_payment_month": "{count, plural, one {# month} other {# months}} pre-payment",
@@ -799,7 +799,7 @@
       "scheduled": "Scheduled",
       "waived": "Waived",
       "cancelled": "Cancelled",
-      "expired_24h": "24h expired",
+      "expired_24h": "Expired 24h",
       "overdue": "Overdue",
       "refunded": "Refunded",
       "partially_refunded": "Partially refunded"

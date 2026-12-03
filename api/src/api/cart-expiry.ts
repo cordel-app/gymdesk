@@ -16,7 +16,7 @@ import { syncPurchase } from './purchases';
  * set, or other purchase. The emptied, unconfirmed purchase row is then deleted (`syncPurchase()`).
  *
  * A Pending Payment, completed or cancelled purchase is never selected: #1991's Pending Payment
- * timeout (`expirePendingPayments()`) and the payment-request expiry stay separate.
+ * timeout (`expireDueCheckouts()`, #3865) and the payment-request expiry stay separate.
  */
 
 /** #2962 — one one-time line the expiry deleted. */
@@ -66,6 +66,22 @@ export async function expireCartInTx(tx: Tx, gymId: string, purchaseId: number):
 }
 
 export interface ExpiredCarts { carts: number; productSets: number; lines: ExpiredPurchaseDraft[] }
+
+/** #3808 stage 7: one cart past its time. */
+export interface ExpiredCartRow { id: number; gym_id: string; owner_member_id: number | null; name: string | null }
+
+/**
+ * The carts `expireCarts()` expires — the deployment's, or one gym's for a diagnostic run's scope
+ * (#3808 stage 7, also read by the Sandbox) — in the order the sweep takes them.
+ */
+export async function selectExpiredCarts(gymId: string | null = null): Promise<ExpiredCartRow[]> {
+  const { rows } = await db.query<ExpiredCartRow>(
+    `SELECT p.id, p.gym_id, p.owner_member_id, p.name FROM purchases p
+      WHERE ${purchaseCartExpiredSql('p')}${gymId ? ' AND p.gym_id = ?' : ''}
+      ORDER BY p.id`,
+    gymId ? [gymId] : []);
+  return rows;
+}
 
 /**
  * Expires every cart past its time — the deployment's (`POST /billing/cleanup`, the 15-minute

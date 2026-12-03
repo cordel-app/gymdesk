@@ -57,6 +57,7 @@ import {
   type MemberProfile,
 } from './memberProfile';
 import { MemberCenterAccess } from './MemberCenterAccess';
+import { isOnlineMember } from './memberLocation';
 import { MemberProfileLayout, NewMemberValue, WelcomedValue, profileValueStyle } from './MemberProfileLayout';
 import { PaymentMethodValue } from './MemberDefaultPaymentMethod';
 import { defaultPaymentMethodLabel, optionFor, type DefaultPaymentMethodView } from './defaultPaymentMethod';
@@ -125,7 +126,7 @@ export function MemberExpandedRow({
    * PROFILE section renders it read-only; it is deliberately the same row the
    * `⋮ → Edit` form is seeded from, so the two can never show different data.
    */
-  member: MemberProfile & { email?: string | null };
+  member: MemberProfile & { email?: string | null; location_type?: string | null };
   /**
    * #961: the work area on screen. Only this tab's sections are rendered —
    * which ones those are is `MEMBER_TABS` in `memberTabs.ts`, so a section is
@@ -211,6 +212,8 @@ export function MemberExpandedRow({
   // #1118 §12 — the Products this Member bought from the Members App, each with
   // the Promotion snapshot it was bought under.
   const [purchasedProducts, setPurchasedProducts] = useState<PurchasedProduct[]>([]);
+  // #3847 — the Products the member no longer holds (`past_items`), listed under Past Products.
+  const [pastProducts, setPastProducts] = useState<PurchasedProduct[]>([]);
   // #1537: the Draft is the member's own in-flight version (created on first use).
   // #1613 — the in-flight version (Draft or awaiting payment) whose simulation is shown.
   const inFlightSetId = ['in_cart', 'pending_payment'].includes(configuration.current_product_set?.status ?? '') && !configuration.current_product_set?.expired
@@ -296,12 +299,13 @@ export function MemberExpandedRow({
         apiFetch<{ status: string } & ClerkAccountFields>(`/members/${memberId}/clerk-status`).catch(() => null),
         apiFetch<MemberCenter[]>(`/members/${memberId}/centers`).catch(() => []),
         apiFetch<DefaultPaymentMethodView>(`/members/${memberId}/default-payment-method`).catch(() => null),
-        apiFetch<{ items: PurchasedProduct[] }>(`/members/${memberId}/products`)
-          .catch(() => ({ items: [] })),
+        apiFetch<{ items: PurchasedProduct[]; past_items?: PurchasedProduct[] }>(`/members/${memberId}/products`)
+          .catch(() => ({ items: [], past_items: [] })),
       ]);
 
       setConfiguration(config);
       setPurchasedProducts(purchases.items ?? []);
+      setPastProducts(purchases.past_items ?? []);
       setClerkStatus(clerk);
       setTrainingPlans(memberTrainingPlans);
       setNutritionPlans(nutrition);
@@ -329,8 +333,9 @@ export function MemberExpandedRow({
   /** #1521: a purchase or a version changed — re-read what the Products tab shows. */
   async function reloadProducts() {
     try {
-      const purchases = await apiFetch<{ items: PurchasedProduct[] }>(`/members/${memberId}/products`);
+      const purchases = await apiFetch<{ items: PurchasedProduct[]; past_items?: PurchasedProduct[] }>(`/members/${memberId}/products`);
       setPurchasedProducts(purchases.items ?? []);
+      setPastProducts(purchases.past_items ?? []);
     } catch {
       // Keep the last known list rather than an empty one that reads as "none".
     }
@@ -496,7 +501,7 @@ export function MemberExpandedRow({
                   )}
                   centers={{
                     defaultLabel: t('members.default_center'),
-                    default: <p style={profileValueStyle}>{defaultCenter?.name ?? EMPTY_VALUE}</p>,
+                    default: <p style={profileValueStyle}>{isOnlineMember(member) ? t('common.location_online') : defaultCenter?.name ?? EMPTY_VALUE}</p>,
                   }}
                   paymentMethod={paymentMethod ? {
                     label: t('members.default_payment_method'),
@@ -669,6 +674,7 @@ export function MemberExpandedRow({
               staff attach to an Assigned Plan are that plan's own section. */}
             <MemberPurchasedProducts
               items={purchasedProducts}
+              pastItems={pastProducts}
               memberId={memberId}
               canWrite={canWriteMembers}
               canPay={canManagePackages}

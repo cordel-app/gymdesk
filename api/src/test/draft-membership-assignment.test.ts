@@ -357,7 +357,7 @@ describe('#1108 stage 1 — a Draft is editable, projected, and not billable', (
     const { rows } = await db.query<{ n: number }>(
       `SELECT COUNT(*) AS n FROM billing_events be
          JOIN product_sets ps ON ps.id = be.product_set_id
-        WHERE ${productSetOfLegacyAssignmentSql('?', 'ps')} AND be.is_scheduled = 1`,
+        WHERE ${productSetOfLegacyAssignmentSql('?', 'ps')} AND be.event_type = 'charge_created'`,
       [draft.id],
     );
     expect(Number(rows[0].n)).toBe(0);

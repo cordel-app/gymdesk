@@ -29,11 +29,22 @@ const leadingNameStyle: React.CSSProperties = { overflow: 'hidden', textOverflow
  * follows its trigger on scroll/resize, opens upwards when there is no room
  * below and is kept inside the viewport horizontally.
  */
-export function ExerciseCombobox<T extends ExerciseComboOption>({ value, options, placeholder, onChange, renderLeading }: {
+export function ExerciseCombobox<T extends ExerciseComboOption>({
+  value, options, placeholder, onChange, renderLeading, selectedLabel, unresolvedLabel,
+}: {
   value: number | null;
   options: T[];
   placeholder: string;
   onChange: (opt: T) => void;
+  /**
+   * #3837: the name of the selected item as the caller already knows it (an
+   * assigned plan's `exercise_name`), shown when `value` is not among the
+   * loaded `options` — a System exercise the gym's list does not carry, say.
+   * Without it a selected exercise read as the empty search placeholder.
+   */
+  selectedLabel?: string | null;
+  /** #3837: shown when `value` is set but neither an option nor `selectedLabel` names it. */
+  unresolvedLabel?: string;
   /**
    * #3328 stage 4: what an option carries left of its name (a Base Meal's
    * thumbnail), in the trigger and in the list alike. Presentational only: it
@@ -49,6 +60,9 @@ export function ExerciseCombobox<T extends ExerciseComboOption>({ value, options
   const inputRef = useRef<HTMLInputElement>(null);
 
   const selected = options.find((o) => o.id === value);
+  const fallbackLabel = value != null && !selected
+    ? (selectedLabel?.trim() || unresolvedLabel || null)
+    : null;
   // #967 §7: the same three things the API's `?q=` matches — the displayed
   // name, the base name and every stored translation.
   const filtered = query ? options.filter((o) => exerciseMatchesQuery(o, query)) : options;
@@ -114,7 +128,9 @@ export function ExerciseCombobox<T extends ExerciseComboOption>({ value, options
           ? (renderLeading
             ? <span style={leadingRowStyle}>{renderLeading(selected)}<span style={leadingNameStyle}>{exerciseName(selected)}</span></span>
             : exerciseName(selected))
-          : <span style={treeComboPlaceholderStyle}>{placeholder}</span>}
+          : fallbackLabel
+            ? <span style={leadingNameStyle}>{fallbackLabel}</span>
+            : <span style={treeComboPlaceholderStyle}>{placeholder}</span>}
         <span style={treeComboCaretStyle}>▾</span>
       </button>
       {open && pos && typeof document !== 'undefined' && createPortal(

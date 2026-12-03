@@ -57,9 +57,10 @@ async function event(
   opts: { scheduled?: boolean; dueInDays?: number; tx?: string | null; amount?: string } = {},
 ) {
   const e = await db.query(
-    `INSERT INTO billing_events (gym_id, product_set_id, member_id, event_type, amount, source, billing_date, is_scheduled)
-     VALUES (?, ?, ?, 'charge_created', '10.00', 'system', DATE_ADD(UTC_DATE(), INTERVAL ? DAY), ?)`,
-    [gym, setId, memberId, opts.dueInDays ?? 0, opts.scheduled === false ? 0 : 1]);
+    `INSERT INTO billing_events (gym_id, product_set_id, member_id, event_type, amount, source, billing_date)
+     VALUES (?, ?, ?, ?, '10.00', 'system', DATE_ADD(UTC_DATE(), INTERVAL ? DAY))`,
+    // #3816 stage 6: an obligation off its schedule is one the run already failed to collect.
+    [gym, setId, memberId, opts.scheduled === false ? 'failed_billing' : 'charge_created', opts.dueInDays ?? 0]);
   const eventId = Number(e.insertId);
   await db.query(
     `INSERT INTO billing_event_lines (gym_id, billing_event_id, kind, product_id, item_name, quantity, amount)
@@ -105,8 +106,10 @@ const registerOf = (g: string, memberId: number) =>
 
 describe('GET /dashboard/home — members without mandatory product (#3186, #3681 stage 2)', () => {
   it('lists exactly the members the Mandatory Products register reports Missing or Expired', async () => {
+    // #3816 stage 4: a rejected attempt the run took leaves the obligation unscheduled and `failed`
+    // (a still-scheduled obligation reads `scheduled` whatever an earlier attempt did).
     const failed = await memberWithPlan('Failed Fiona');
-    await event(failed.setId, failed.memberId, insuranceId, { dueInDays: -5, tx: 'failed' });
+    await event(failed.setId, failed.memberId, insuranceId, { dueInDays: -5, tx: 'failed', scheduled: false });
 
     const pending = await memberWithPlan('Pending Pablo');
     await event(pending.setId, pending.memberId, insuranceId, { dueInDays: -1, tx: 'pending' });
@@ -122,12 +125,12 @@ describe('GET /dashboard/home — members without mandatory product (#3186, #368
 
     // Towel is not Mandatory: its failed payment does not make the member out of date.
     const optional = await memberWithPlan('Optional Olga');
-    await event(optional.setId, optional.memberId, towelId, { dueInDays: -2, tx: 'failed' });
+    await event(optional.setId, optional.memberId, towelId, { dueInDays: -2, tx: 'failed', scheduled: false });
 
     // Locker Rental: unpaid and due, the plan line says Mandatory and a Promotion requires it,
     // but the Product itself is not Mandatory — never listed (#3568).
     const locker = await memberWithPlan('Locker Lena');
-    await event(locker.setId, locker.memberId, lockerId, { dueInDays: -4, tx: 'failed' });
+    await event(locker.setId, locker.memberId, lockerId, { dueInDays: -4, tx: 'failed', scheduled: false });
     await event(locker.setId, locker.memberId, lockerId, { dueInDays: 0 });
 
     const waived = await memberWithPlan('Zero Zack');

@@ -20,6 +20,7 @@ import {
   isNonObligationEvent,
 } from './billingEventStatus';
 import { syncBillingEventStatuses } from '../api/billing-event-persisted-status';
+import { isDueScheduledObligation, persistedStatusOf } from './billingEventPersistedStatus';
 
 /**
  * #640: the two audited payment actions available on a failed/rejected Billing
@@ -80,7 +81,6 @@ interface EventContext {
   user_membership_id: number | null;
   /** #1325: the ProductSet version that owns the obligation, when one does. */
   product_set_id: number | null;
-  is_scheduled: number;
   billing_date: Date | string | null;
   event_type: string;
   amount: string | null;
@@ -93,6 +93,8 @@ interface EventContext {
   last_attempt: number | null;
   /** #2480: the event was cancelled. */
   cancelled: number;
+  /** #3816 stage 5: `billing_events.status`, what the guards and the reported previous status read. */
+  persisted_status: string | null;
 }
 
 /**
@@ -107,8 +109,9 @@ async function loadEventContext(
 ): Promise<EventContext | null> {
   const { rows } = await exec.query<EventContext>(
     `SELECT be.id, be.gym_id, be.member_id, ${eventAssignmentSql()} AS user_membership_id, be.event_type,
-            be.product_set_id, be.is_scheduled, be.billing_date,
+            be.product_set_id, be.billing_date,
             be.amount, be.name, be.charge_type_id, (be.cancelled_at IS NOT NULL) AS cancelled,
+            be.status AS persisted_status,
             (SELECT pr.status FROM payment_requests pr
               WHERE pr.billing_event_id = be.id
               ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx_status,
@@ -143,14 +146,11 @@ function guardActionable(ev: EventContext | null): ActionFailure | null {
   if (Number(ev.cancelled) === 1) {
     return { status: 409, error: 'This billing event has been cancelled.' };
   }
-  const status = deriveBillingEventStatus(ev.event_type, ev.latest_tx_status, Number(ev.cancelled) === 1);
-  // #1325: a ProductSet's persisted obligation that is due and nothing has
-  // collected — a member with no stored card is the usual case — is payable by
-  // staff exactly like a failed one.
-  const today = new Date().toISOString().slice(0, 10);
-  const dueDate = ev.billing_date == null ? null
-    : (ev.billing_date instanceof Date ? ev.billing_date.toISOString() : String(ev.billing_date)).slice(0, 10);
-  const scheduledAndDue = Number(ev.is_scheduled) === 1 && dueDate != null && dueDate <= today;
+  // #3816 stage 5: the persisted status decides. #1325: a ProductSet's obligation
+  // that is due and nothing has collected — a member with no stored card is the
+  // usual case — is payable by staff exactly like a failed one.
+  const status = persistedStatusOf(ev.persisted_status);
+  const scheduledAndDue = isDueScheduledObligation(ev.persisted_status, ev.billing_date);
   if (!isPaymentActionable(status) && !scheduledAndDue) {
     return { status: 400, error: `Payment actions are only available for failed billing events (this one is '${status}').` };
   }
@@ -167,14 +167,15 @@ function guardActionable(ev: EventContext | null): ActionFailure | null {
 /**
  * #1325: the event of a ProductSet leaves the scheduled state once somebody has
  * dealt with it, and its type says how it ended. Idempotent and a no-op for a
- * legacy event (`is_scheduled` is 0 and the type is already settled).
+ * legacy event (the type is already settled). #3816 stage 6: retyping is what
+ * takes it off its schedule (`onScheduleSql()`); there is no flag to clear.
  */
 async function closeScheduledEvent(tx: Tx, ev: EventContext, outcome: 'paid' | 'failed', actor: string | null): Promise<void> {
   if (!ev.product_set_id) return;
   await tx.query(
-    `UPDATE billing_events SET is_scheduled = 0, event_type = ?,
+    `UPDATE billing_events SET event_type = ?,
             modified_at = UTC_TIMESTAMP(), modified_by = ?
-      WHERE id = ? AND gym_id = ? AND (is_scheduled = 1 OR event_type IN ('charge_created', 'failed_billing'))`,
+      WHERE id = ? AND gym_id = ? AND event_type IN ('charge_created', 'failed_billing')`,
     [outcome === 'paid' ? 'recurring_payment' : 'failed_billing', actor, ev.id, ev.gym_id],
   );
   await syncBillingEventStatuses(tx, [ev.id]);
@@ -306,7 +307,7 @@ export async function retryBillingEventPayment(
     };
   }
 
-  const previousStatus = deriveBillingEventStatus(event.event_type, event.latest_tx_status);
+  const previousStatus = persistedStatusOf(event.persisted_status);
   const amount = parseFloat(event.amount!);
   const attempts: PaymentAttempt[] = [];
   let succeeded = false;
@@ -457,7 +458,7 @@ export async function recordManualPayment(
       ? input.notes.trim().slice(0, 500)
       : null;
 
-    const previousStatus = deriveBillingEventStatus(event.event_type, event.latest_tx_status);
+    const previousStatus = persistedStatusOf(event.persisted_status);
 
     const paymentRequestId = await insertTransaction({
       ev: event, chargeTypeId, amount, status: 'completed', source: 'manual', method,
@@ -531,7 +532,7 @@ export async function waiveBillingEvent(
     const chargeTypeId = await resolveChargeTypeId(event);
     if (!chargeTypeId) return { failure: { status: 500, error: 'charge_type membership_fee not configured' } };
 
-    const previousStatus = deriveBillingEventStatus(event.event_type, event.latest_tx_status);
+    const previousStatus = persistedStatusOf(event.persisted_status);
     const waived = parseFloat(event.amount!);
 
     const paymentRequestId = await insertTransaction({
@@ -541,7 +542,7 @@ export async function waiveBillingEvent(
       failureCode: null, failureMessage: null, notes: reason, actor, exec: tx,
     });
     await tx.query(
-      `UPDATE billing_events SET is_scheduled = 0, event_type = 'waived_billing',
+      `UPDATE billing_events SET event_type = 'waived_billing',
               modified_at = UTC_TIMESTAMP(), modified_by = ?
         WHERE id = ? AND gym_id = ?`,
       [actor, event.id, gymId],

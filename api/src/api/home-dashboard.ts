@@ -3,8 +3,8 @@
  * the six conditional tasks, Today's Classes and Latest Members.
  *
  * Nothing here writes and nothing re-decides a business rule: active members is
- * `latestEnrollmentStatusSql()` (#809), a failed payment is `isAwaitingAction()`
- * (#779), a professional-service balance is `resolveMemberProfessionalServices()`
+ * `latestEnrollmentStatusSql()` (#809), a failed payment is a persisted `failed` status
+ * (#779, #3816), a professional-service balance is `resolveMemberProfessionalServices()`
  * (#1189). Each section is gated by the module its own management screen is
  * behind (`homeAccess()`), so Home never shows data a role cannot open.
  *
@@ -20,7 +20,6 @@ import { Router } from 'express';
 import { db } from '../infra/db';
 import { getTenantContext } from '../infra/tenantContext';
 import { latestEnrollmentStatusSql } from '../domain/memberEnrollment';
-import { isAwaitingAction, deriveBillingEventStatus } from '../domain/billingEventStatus';
 import { resolveMemberProfessionalServices } from '../domain/memberProfessionalServices';
 import {
   dayWindow, weekWindow, nowSql, todayInZone, resolveTimeZone, completedWeekWindows,
@@ -128,38 +127,28 @@ const LIVE_SESSION = `ce.gym_id = ? AND ce.deleted_at IS NULL AND ce.status <> '
                       AND ce.activity_type_id IS NOT NULL`;
 
 async function loadPayments(gymId: string, day: UtcWindow) {
+  // #3816 stage 4: read from the persisted status. Outstanding is a `failed`
+  // obligation (the attention badge's population, `loadFailedPaymentsAttention()`),
+  // paid today a `paid` event written today.
   const { rows } = await db.query<{
-    event_type: string; latest_tx_status: string | null; amount: number | string | null; created_at: Date | string;
-    member_id: number | string | null;
+    status: string; amount: number | string | null; created_at: Date | string;
   }>(
-    `SELECT e.event_type, e.latest_tx_status, e.amount, e.created_at, e.member_id
-       FROM (
-         SELECT be.event_type, be.amount, be.created_at, be.member_id,
-                (SELECT pr.status FROM payment_requests pr
-                  WHERE pr.billing_event_id = be.id
-                  ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx_status
-           FROM billing_events be
-          WHERE be.gym_id = ?
-            AND be.event_type NOT IN ('product_purchase', 'card_verification')
-            AND be.is_scheduled = 0
-            AND be.cancelled_at IS NULL
-            AND (be.event_type = 'failed_billing'
-                 OR EXISTS (SELECT 1 FROM payment_requests pf
-                             WHERE pf.billing_event_id = be.id AND pf.status IN ('failed', 'expired'))
-                 OR (be.created_at >= ? AND be.created_at < ?))
-       ) e`,
+    `SELECT be.status, be.amount, be.created_at
+       FROM billing_events be
+      WHERE be.gym_id = ?
+        AND be.event_type NOT IN ('product_purchase', 'card_verification')
+        AND (be.status = 'failed'
+             OR (be.status = 'paid' AND be.created_at >= ? AND be.created_at < ?))`,
     [gymId, day.from, day.to],
   );
   let outstandingCount = 0;
   let outstandingAmount = 0;
   let paidOnDay = 0;
   for (const r of rows) {
-    if (isAwaitingAction(r.event_type, r.latest_tx_status)) {
+    if (r.status === 'failed') {
       outstandingCount += 1;
       outstandingAmount += Number(r.amount ?? 0);
-    }
-    const t = new Date(r.created_at).toISOString().replace('T', ' ').slice(0, 19);
-    if (t >= day.from && t < day.to && deriveBillingEventStatus(r.event_type, r.latest_tx_status) === 'paid') {
+    } else {
       paidOnDay += 1;
     }
   }
@@ -176,23 +165,14 @@ async function loadPayments(gymId: string, day: UtcWindow) {
  */
 async function loadPendingPaymentMembers(gymId: string) {
   const { rows: candidates } = await db.query<PendingPaymentEventRow>(
-    `SELECT be.id AS billing_event_id, be.member_id, be.event_type, be.is_scheduled,
-            (be.overdue_at IS NOT NULL) AS overdue, (be.cancelled_at IS NOT NULL) AS cancelled,
-            be.billing_date, be.created_at, be.attempt_count, be.amount,
-            (SELECT pr.status FROM payment_requests pr
-              WHERE pr.billing_event_id = be.id
-              ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx_status
+    `SELECT be.id AS billing_event_id, be.member_id, be.event_type, be.status,
+            be.billing_date, be.created_at, be.attempt_count, be.amount
        FROM billing_events be
       WHERE be.gym_id = ?
         AND be.member_id IS NOT NULL
-        AND be.cancelled_at IS NULL
-        AND be.event_type NOT IN ('product_purchase', 'card_verification', 'waived_billing')
+        AND be.event_type NOT IN ('product_purchase', 'card_verification')
         AND COALESCE(be.billing_date, DATE(be.created_at)) <= UTC_DATE()
-        AND (be.is_scheduled = 1
-             OR be.overdue_at IS NOT NULL
-             OR be.event_type = 'failed_billing'
-             OR EXISTS (SELECT 1 FROM payment_requests pq
-                         WHERE pq.billing_event_id = be.id AND pq.status IN ('pending', 'failed', 'expired')))`,
+        AND be.status IN ('scheduled', 'pending', 'failed', 'overdue')`,
     [gymId],
   );
   const today = new Date().toISOString().slice(0, 10);

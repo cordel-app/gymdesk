@@ -1,20 +1,16 @@
 import { SYSTEM_ACTOR } from '../domain/auditActor';
 import { Router, Request, Response } from 'express';
 import { db } from '../infra/db';
-import { billingAuditState, recordPaymentOutcomeAudit } from './billing-event-audit';
-import { abandonedRequestHours } from '../domain/paymentRequestExpiry';
-import { cancelAbandonedPurchases } from './me-products';
-import { expireCarts } from './cart-expiry';
 import { ClaimResult, RunLogTable, claimRun, finishRun } from '../infra/run-log';
-import { finishJobRun, startJobRun } from '../infra/job-run-log';
+import { JobReport, finishJobRun, startJobRun } from '../infra/job-run-log';
+import { jobRunOptionsFromHeaders } from '../domain/jobDiagnostics';
 import { buildJobMetrics } from '../domain/jobRuns';
 import { executeDueScheduledEvents } from './scheduled-event-execution';
+import { diagnoseBillingRun } from './billing-run-diagnostics';
 import { issueDueSimplifiedInvoices } from './billing-invoices';
 import { paidDocumentsSince, reconcilePaidEventDocuments } from './paid-event-documents';
-import { expirePendingPayments } from './product-set-cancellation';
-import { reconcileAbandonedRequests } from './payment-settlement';
-import { reconcilePendingProviderRefunds } from './billing-event-refunds';
-import { maintainBillingWindow } from './billing-window-maintenance';
+import { diagnoseBillingWindow, maintainBillingWindow } from './billing-window-maintenance';
+import { cleanupChangedCount, diagnoseBillingCleanup, runBillingCleanup } from './billing-cleanup';
 import { MANUAL_RUN_HEADER, MANUAL_RUN_HEADER_VALUE } from '../domain/systemJobs';
 
 // The date arithmetic itself lives in `domain/billingDate.ts` since #635
@@ -65,6 +61,37 @@ function checkInternalSecret(req: Request, res: Response): boolean {
  */
 billingRouter.post('/run', async (req: Request, res: Response) => {
   if (!checkInternalSecret(req, res)) return;
+
+  // #3808 stage 9: a Debug / Sandbox start from Cordel → Jobs (headers the admin relay never
+  // forwards, so the scheduled run never takes this path). It claims no `billing_run_log`
+  // slot: a gym-scoped run must not mark the day's run completed for every other gym, and the
+  // charge guard plus the one-attempt-per-day rule, both under the event's row lock, are what
+  // keep it from charging an event twice. The run and its report live in `job_run_log`.
+  const options = jobRunOptionsFromHeaders(req.headers as Record<string, unknown>);
+  if (options.mode) {
+    const diagRunId = await startJobRun('billing_run', options);
+    const report = new JobReport(diagRunId);
+    try {
+      const { rows: ctRows } = await db.query<{ id: number }>(
+        "SELECT id FROM charge_types WHERE code = 'membership_fee' LIMIT 1");
+      if (ctRows[0]?.id == null) throw new Error('charge_type membership_fee not configured');
+      const today = new Date().toISOString().slice(0, 10);
+      const result = await diagnoseBillingRun(today, options, report);
+      await report.flush();
+      const updated = result.processed - result.skipped;
+      await finishJobRun(diagRunId, 'completed', {
+        httpStatus: 200, details: { run_date: today, ...result, metrics: buildJobMetrics(updated, result.skipped) },
+      });
+      req.log.info({ ...result, mode: options.mode, gym: options.gymId }, 'billing/run diagnostic run');
+      res.json({ run_date: today, ...result, mode: options.mode });
+    } catch (err) {
+      await report.flush();
+      await finishJobRun(diagRunId, 'failed', { httpStatus: 500, error: err });
+      req.log.error({ err: (err as Error).message }, 'billing/run diagnostic run failed');
+      res.status(500).json({ error: 'Internal server error' });
+    }
+    return;
+  }
 
   let processed = 0;
   let succeeded = 0;
@@ -205,32 +232,6 @@ billingRouter.post('/run', async (req: Request, res: Response) => {
 });
 
 /**
- * #3571: expires the pending payment requests a `WHERE` names and audits each
- * one's outcome (`payment_outcome_changed`, system source `cleanup`) in the same
- * transaction. The rows are locked and re-checked (`status = 'pending'`), so a
- * webhook that settled one in between wins and the write-off records nothing
- * for it. Returns how many were expired.
- */
-async function expireRequestsAudited(where: string, params: unknown[]): Promise<number> {
-  return db.transaction(async (tx) => {
-    const { rows } = await tx.query<{ id: number }>(
-      `SELECT id FROM payment_requests WHERE ${where} FOR UPDATE`, params);
-    const ids = rows.map((r) => Number(r.id));
-    if (ids.length === 0) return 0;
-    const before = await Promise.all(ids.map((id) => billingAuditState(tx, id)));
-    const { rowCount } = await tx.query(
-      `UPDATE payment_requests
-          SET status = 'expired', page_token = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ?
-        WHERE status = 'pending' AND id IN (${ids.map(() => '?').join(',')})`,
-      [SYSTEM_ACTOR, ...ids]);
-    for (let k = 0; k < ids.length; k += 1) {
-      await recordPaymentOutcomeAudit(tx, ids[k], before[k], 'cleanup');
-    }
-    return Number(rowCount ?? 0);
-  });
-}
-
-/**
  * POST /billing/cleanup
  * Expires stale pending payment_requests.
  * Auth: X-Internal-Secret header (INTERNAL_JOBS_SECRET env var).
@@ -263,82 +264,36 @@ async function expireRequestsAudited(where: string, params: unknown[]): Promise<
 billingRouter.post('/cleanup', async (req: Request, res: Response) => {
   if (!checkInternalSecret(req, res)) return;
 
+  // #3808 stage 7: a Debug / Sandbox start from Cordel → Jobs (headers the admin relay never forwards).
+  const options = jobRunOptionsFromHeaders(req.headers as Record<string, unknown>);
+  if (options.mode) {
+    const diagRunId = await startJobRun('billing_cleanup', options);
+    const report = new JobReport(diagRunId);
+    try {
+      const result = await diagnoseBillingCleanup(options, report, req.log);
+      await report.flush();
+      const metrics = buildJobMetrics(result.updated, result.examined - result.updated);
+      await finishJobRun(diagRunId, 'completed', { httpStatus: 200, details: { ...result, metrics } });
+      req.log.info({ ...result, gym: options.gymId }, 'billing cleanup diagnostic run');
+      res.json(result);
+    } catch (err) {
+      await report.flush();
+      await finishJobRun(diagRunId, 'failed', { httpStatus: 500, error: err });
+      req.log.error({ err: (err as Error).message }, 'billing cleanup diagnostic run failed');
+      res.status(500).json({ error: 'Internal server error' });
+    }
+    return;
+  }
+
   const jobRunId = await startJobRun('billing_cleanup');
   try {
-    const unopened = await expireRequestsAudited(
-      `status = 'pending'
-         AND page_token IS NOT NULL
-         AND page_token_expires < UTC_TIMESTAMP()`,
-      [],
-    );
-
-    // The grace period is added in SQL so the comparison stays in the database's
-    // UTC clock, the same one `page_token_expires` was written against.
-    const hours = abandonedRequestHours();
-    // #2087: the provider is asked first. A request it reports as settled is
-    // settled from its answer instead of being written off; one it still
-    // reports pending is in `writeOff` and expires below as before; one it
-    // could not be asked about stays pending for the next run. A request with
-    // no provider payment id has nothing to ask and expires as before.
-    const { reconciled, writeOff } = await reconcileAbandonedRequests(hours, req.log);
-    const writeOffClause = writeOff.length > 0
-      ? `(provider_ref IS NULL OR id IN (${writeOff.map(() => '?').join(',')}))`
-      : 'provider_ref IS NULL';
-    const abandoned = await expireRequestsAudited(
-      `status = 'pending'
-         AND page_token IS NULL
-         AND page_token_expires < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? HOUR)
-         AND ${writeOffClause}`,
-      [hours, ...writeOff],
-    );
-
-    // #1121 stage 2: a product purchase whose payment is over has to stop being
-    // `pending_payment`, or its UNIQUE pending key blocks the member from ever
-    // buying that Product again. Keyed on the request's status — including the
-    // rows just expired above — so there is no second definition of when an
-    // attempt is finished, and it is reported beside the totals rather than
-    // folded into `expired`, which `.github/workflows/billing-run.yml` parses.
-    const purchasesCancelled = await cancelAbandonedPurchases();
-
-    // #3274: a cart (purchase) past its two hours is expired as a whole — its Product Set Draft and
-    // its one-time lines together — re-checked under its locks, so one changed or paid in between
-    // survives. Reported beside the totals (Draft sets and one-time lines, as before, plus carts),
-    // never folded into `expired`.
-    const cartsExpired = await expireCarts();
-    const draftsExpired = cartsExpired.productSets;
-    const purchaseDraftsExpired = cartsExpired.lines.length;
-    // #3307 stage 3: a Pending Payment not paid within 24 hours expires (replacing #1991's
-    // two-hour return to Draft), its initial Billing Event reading *24h expired*.
-    const pendingExpired = await expirePendingPayments(req.log);
-    // #2480 follow-up: a provider refund left pending is settled from the provider's own record.
-    const refunds = await reconcilePendingProviderRefunds(req.log);
-
-    const expired = unopened + abandoned;
-    req.log.info(
-      { expired, unopened, abandoned, reconciled, abandonedAfterHours: hours, purchasesCancelled },
-      'payment_requests cleanup: expired rows',
-    );
-    const cleanupBody = {
-      expired,
-      expired_unopened: unopened,
-      expired_abandoned: abandoned,
-      // #2087: opened requests the provider's answer settled instead of being expired.
-      reconciled,
-      purchases_cancelled: purchasesCancelled,
-      carts_expired: cartsExpired.carts,
-      drafts_expired: draftsExpired,
-      purchase_drafts_expired: purchaseDraftsExpired,
-      pending_payments_expired: pendingExpired,
-      refunds_completed: refunds.completed,
-      refunds_failed: refunds.failed,
-    };
+    // `expired` stays the total, because `.github/workflows/billing-run.yml` parses it (#778);
+    // every other count is reported beside it, never folded into it.
+    const cleanupBody = await runBillingCleanup(req.log);
     // #3009: every step selects the records it changes (its own WHERE or lookup), so the
     // records it reports are the ones it considered; a refund the provider did not confirm
     // was considered and left pending, which is not counted anywhere.
-    const metrics = buildJobMetrics(
-      expired + reconciled + purchasesCancelled + draftsExpired + purchaseDraftsExpired
-        + pendingExpired + refunds.completed + refunds.failed,
-    );
+    const metrics = buildJobMetrics(cleanupChangedCount(cleanupBody));
     await finishJobRun(jobRunId, 'completed', { httpStatus: 200, details: { ...cleanupBody, metrics } });
     res.json(cleanupBody);
   } catch (err) {
@@ -366,6 +321,31 @@ billingRouter.post('/cleanup', async (req: Request, res: Response) => {
  */
 billingRouter.post('/maintain-window', async (req: Request, res: Response) => {
   if (!checkInternalSecret(req, res)) return;
+
+  // #3808 stage 3: a Debug / Sandbox start from Cordel → Jobs (headers the admin relay never forwards).
+  const options = jobRunOptionsFromHeaders(req.headers as Record<string, unknown>);
+  if (options.mode) {
+    const diagRunId = await startJobRun('billing_window_maintenance', options);
+    const report = new JobReport(diagRunId);
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      const result = await diagnoseBillingWindow(today, options, report);
+      await report.flush();
+      const failed = result.failures > 0 || result.product_sets_incomplete > 0;
+      const metrics = buildJobMetrics(result.product_sets_updated, result.product_sets_examined - result.product_sets_updated);
+      await finishJobRun(diagRunId, failed ? 'failed' : 'completed', {
+        httpStatus: failed ? 500 : 200, details: { run_date: today, ...result, metrics },
+      });
+      req.log.info({ ...result, mode: options.mode, gym: options.gymId }, 'billing/maintain-window diagnostic run');
+      res.status(failed ? 500 : 200).json({ run_date: today, ...result, mode: options.mode });
+    } catch (err) {
+      await report.flush();
+      await finishJobRun(diagRunId, 'failed', { httpStatus: 500, error: err });
+      req.log.error({ err: (err as Error).message }, 'billing/maintain-window diagnostic run failed');
+      res.status(500).json({ error: 'Internal server error' });
+    }
+    return;
+  }
 
   const jobRunId = await startJobRun('billing_window_maintenance');
   try {

@@ -9,8 +9,11 @@ import {
   MEMBERS_APP_HORIZONTAL_ALIGNMENTS,
   MEMBERS_APP_SECTIONS,
   MEMBERS_APP_VERTICAL_ALIGNMENTS,
+  MEMBERS_APP_TRANSPARENT,
   effectiveMembersAppValue,
+  inheritedMembersAppValue,
   isMembersAppOverridden,
+  isTransparentCardFill,
   membersAppSettingsFor,
   withMembersAppInherited,
   withMembersAppOverride,
@@ -173,6 +176,34 @@ export function ThemeMembersAppEditor({ tokens, onChange, t, readOnly, images }:
           onChange={(e) => set(e.target.value)}
           style={{ width: 110, padding: '4px 8px', border: '1px solid #ddd', borderRadius: 4, fontSize: 13 }}
         />
+      );
+    }
+    // #3835 — Section Cards Background: a colour, or a fully transparent card.
+    // Transparent stores the word; unticking it stores the inherited colour, and
+    // "Restore inherited value" (the row's own action) removes the override.
+    if (setting.type === 'card-fill') {
+      const transparent = isTransparentCardFill(value);
+      const colour = transparent ? String(inheritedMembersAppValue(tokens, setting)) : String(value);
+      return (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+          <input
+            type="color"
+            aria-label={t(setting.labelKey)}
+            disabled={readOnly || transparent}
+            value={colour}
+            onChange={(e) => set(e.target.value)}
+            style={{ width: 48, height: 36, border: '1px solid #ccc', borderRadius: 4, cursor: readOnly || transparent ? 'default' : 'pointer', padding: 2, opacity: transparent ? 0.4 : 1 }}
+          />
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
+            <input
+              type="checkbox"
+              disabled={readOnly}
+              checked={transparent}
+              onChange={(e) => set(e.target.checked ? MEMBERS_APP_TRANSPARENT : colour)}
+            />
+            {t('members_card_fill_transparent')}
+          </label>
+        </span>
       );
     }
     return (

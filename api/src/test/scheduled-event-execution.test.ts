@@ -20,6 +20,7 @@ vi.mock('../payments', async (importOriginal) => ({
 }));
 
 import { executeDueScheduledEvents } from '../api/scheduled-event-execution';
+import { onScheduleSql } from '../domain/billingEventPersistedStatus';
 
 let gymId: string;
 const TODAY = new Date().toISOString().slice(0, 10);
@@ -37,13 +38,13 @@ async function setup(opts: { card?: boolean; amount?: number; setStatus?: string
       [gymId, m.insertId]);
   }
   const e = await db.query(
-    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date, is_scheduled)
-     VALUES (?, ?, 'charge_created', 'system', ?, ?, ?, 1)`,
+    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date)
+     VALUES (?, ?, 'charge_created', 'system', ?, ?, ?)`,
     [gymId, m.insertId, opts.amount ?? 25, s.insertId, opts.date ?? TODAY]);
   return { memberId: m.insertId, eventId: e.insertId };
 }
 async function event(id: number) {
-  const { rows } = await db.query<any>('SELECT event_type, is_scheduled FROM billing_events WHERE id = ?', [id]);
+  const { rows } = await db.query<any>(`SELECT event_type, status, ${onScheduleSql('billing_events')} AS on_schedule FROM billing_events WHERE id = ?`, [id]);
   return rows[0];
 }
 async function attempts(id: number) {
@@ -71,7 +72,7 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
     expect(s.succeeded).toBeGreaterThanOrEqual(1);
     expect(provider.calls.some((c) => c.amount === 2500)).toBe(true);
     expect(await event(eventId)).toMatchObject({ event_type: 'recurring_payment' });
-    expect(Number((await event(eventId)).is_scheduled)).toBe(0);
+    expect(Number((await event(eventId)).on_schedule)).toBe(0);
     expect(await attempts(eventId)).toEqual([expect.objectContaining({ attempt: 1, status: 'completed', provider_status: 'SUCCEEDED', method: 'provider' })]);
   });
 
@@ -106,7 +107,7 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
     expect(provider.calls.length).toBe(0);
     const row = await event(eventId);
     expect(row.event_type).toBe('failed_billing');
-    expect(Number(row.is_scheduled)).toBe(0);
+    expect(Number(row.on_schedule)).toBe(0);
     expect((await attempts(eventId)).length).toBe(0);
   });
 
@@ -171,7 +172,7 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
     await db.query("UPDATE members SET default_payment_method = 'cash' WHERE id = ?", [memberId]);
     await executeDueScheduledEvents({ today: TODAY });
     expect(provider.calls.length).toBe(0);
-    expect(Number((await event(eventId)).is_scheduled)).toBe(1);
+    expect(Number((await event(eventId)).on_schedule)).toBe(1);
     expect((await attempts(eventId)).length).toBe(0);
 
     await db.query("UPDATE members SET default_payment_method = 'automated' WHERE id = ?", [memberId]);
@@ -182,7 +183,7 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
   describe('#3566: a due event whose payer is not on Automated is marked Overdue', () => {
     async function overdueRow(id: number) {
       const { rows } = await db.query<any>(
-        `SELECT be.overdue_at, be.is_scheduled, be.event_type,
+        `SELECT be.overdue_at, ${onScheduleSql('be')} AS on_schedule, be.event_type,
                 (SELECT pr.status FROM payment_requests pr WHERE pr.billing_event_id = be.id ORDER BY pr.id DESC LIMIT 1) AS tx_status,
                 (SELECT pr.provider_status FROM payment_requests pr WHERE pr.billing_event_id = be.id ORDER BY pr.id DESC LIMIT 1) AS provider_status
            FROM billing_events be WHERE be.id = ?`, [id]);
@@ -198,7 +199,7 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
       expect(await attempts(eventId)).toEqual([]);
       const row = await overdueRow(eventId);
       expect(row.overdue_at).not.toBeNull();
-      expect(Number(row.is_scheduled)).toBe(1);
+      expect(Number(row.on_schedule)).toBe(1);
       expect(row.tx_status).toBeNull();
       expect(row.provider_status).toBeNull();
       // A second run keeps it Overdue and writes nothing either.
@@ -245,7 +246,6 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
         `INSERT INTO payment_requests (gym_id, member_id, amount, currency, billing_event_id, status, provider, provider_order, source, attempt, method, created_at)
          VALUES (?, ?, 25, 'EUR', ?, 'pending', 'monei', UUID(), 'admin', 1, 'provider', DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 DAY))`,
         [gymId, memberId, eventId]);
-      await db.query('UPDATE billing_events SET is_scheduled = 0 WHERE id = ?', [eventId]);
       await db.query("UPDATE billing_events SET event_type = 'failed_billing' WHERE id = ?", [eventId]);
       for (const method of ['cash', null]) {
         await db.query('UPDATE members SET default_payment_method = ? WHERE id = ?', [method, memberId]);
@@ -390,7 +390,7 @@ describe('#3816 stage 2: the run selects by persisted Billing Event status', () 
                                      source, attempt, method, created_at)
        VALUES (?, ?, 25, 'EUR', ?, 'expired', 'monei', ?, 'admin', 1, 'provider', UTC_TIMESTAMP() - INTERVAL 2 DAY)`,
       [gymId, memberId, eventId, `ORD-${eventId}`]);
-    await db.query("UPDATE billing_events SET is_scheduled = 0, event_type = 'failed_billing' WHERE id = ?", [eventId]);
+    await db.query("UPDATE billing_events SET event_type = 'failed_billing' WHERE id = ?", [eventId]);
     provider.next = { success: false, providerRef: 'r', providerStatus: 'FAILED' };
     await executeDueScheduledEvents({ today: TODAY });
     expect(await statusOf(eventId)).toBe('failed');
@@ -418,7 +418,7 @@ describe('#3816 stage 2: the run selects by persisted Billing Event status', () 
     const cancelled = await setup({ date: YESTERDAY });
     await db.query('UPDATE billing_events SET cancelled_at = UTC_TIMESTAMP() WHERE id = ?', [cancelled.eventId]);
     const waived = await setup({ date: YESTERDAY });
-    await db.query("UPDATE billing_events SET is_scheduled = 0, event_type = 'waived_billing' WHERE id = ?", [waived.eventId]);
+    await db.query("UPDATE billing_events SET event_type = 'waived_billing' WHERE id = ?", [waived.eventId]);
 
     await executeDueScheduledEvents({ today: TODAY });
     expect(provider.calls.length).toBe(0);
@@ -440,7 +440,7 @@ describe('#3816 stage 2: the run selects by persisted Billing Event status', () 
 
   it('does not charge a failed initial checkout event (not an obligation of the run)', async () => {
     const { eventId, memberId } = await setup({ date: YESTERDAY });
-    await db.query("UPDATE billing_events SET is_scheduled = 0, event_type = 'payment_recorded' WHERE id = ?", [eventId]);
+    await db.query("UPDATE billing_events SET event_type = 'payment_recorded' WHERE id = ?", [eventId]);
     await db.query(
       `INSERT INTO payment_requests (gym_id, member_id, amount, currency, billing_event_id, status, provider, provider_order,
                                      source, attempt, method, created_at)

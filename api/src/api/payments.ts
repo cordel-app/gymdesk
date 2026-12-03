@@ -30,9 +30,7 @@ import { PURCHASE_LIST_STATUSES, type PurchaseListFilter } from '../domain/purch
 import { cancelPendingPurchase, cancelPurchaseResponse, linkedPendingCartOf, reconcilePurchasePayments } from './purchase-cancellation';
 import {
   BILLING_EVENT_STATUSES,
-  deriveBillingEventStatus,
   displayBillingEventStatus,
-  isAwaitingAction,
   isPaymentCollected,
   isPaymentActionable,
   isReceiptableEvent,
@@ -46,8 +44,8 @@ import { payNowFlags, payNowManual, payNowMembersApp, payNowState } from './bill
 import { payNowFlowFor, payNowMethodAvailability } from '../domain/billingEventPayNow';
 import { purchaseCartExpiredSql } from '../domain/cartExpiry';
 import { getRequestLocale } from '../infra/locale';
-import { shownBillingEventStatus } from '../domain/billingEventPersistedStatus';
-import { ledgerEventStatus, paymentCoverage, refundCoverage, type PaymentCoverage } from '../domain/memberPaymentView';
+import { isDueScheduledObligation, persistedStatusOf, shownBillingEventStatus } from '../domain/billingEventPersistedStatus';
+import { paymentCoverage, refundCoverage, type PaymentCoverage } from '../domain/memberPaymentView';
 import { parseManualPaymentMethod } from '../domain/paymentAttemptMethod';
 import { PENDING_PAYMENT_STATUS, commitAssignment } from './assignment-commit';
 import { activeProductSetIdForMember, productSetIdForAssignment } from './product-set-bridge';
@@ -453,12 +451,13 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
       membership_status: string | null;
       latest_tx_status: string | null;
       collected_amount: string | null;
-      event_billing_date: Date | string | null; is_scheduled: number | boolean; overdue: number | boolean;
+      event_billing_date: Date | string | null; overdue: number | boolean;
       persisted_status: string | null;
       from_product_set: number | boolean;
       latest_provider_status: string | null;
       cancelled_at: Date | null;
       expired_at: Date | null;
+      expires_at: Date | null;
       attempt_count: number | string | null;
       payment_method_name: string | null;
       receipt_number: string | null;
@@ -483,10 +482,10 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
               be.name AS event_name, be.purchase_id,
               be.created_at, be.amount, be.event_type, NULL AS currency,
               be.created_by AS be_created_by, be.modified_at, be.modified_by,
-              be.billing_date AS event_billing_date, be.is_scheduled, (be.overdue_at IS NOT NULL) AS overdue,
+              be.billing_date AS event_billing_date, (be.overdue_at IS NOT NULL) AS overdue,
               be.status AS persisted_status,
               (be.product_set_id IS NOT NULL) AS from_product_set,
-              be.cancelled_at, be.expired_at, be.attempt_count,
+              be.cancelled_at, be.expired_at, be.expires_at, be.attempt_count,
               (SELECT pr.payment_method_name FROM payment_requests pr
                 WHERE pr.billing_event_id = be.id AND pr.payment_method_name IS NOT NULL
                 ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS payment_method_name,
@@ -589,9 +588,9 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
       modified_at: r.modified_at, modified_by: r.modified_by,
     })));
     const past: BillingEventRow[] = realRows.map((r) => {
-      const scheduledEvent = Number(r.is_scheduled) === 1;
       const cancelled = r.cancelled_at != null;
-      const status = ledgerEventStatus(r.event_type, r.latest_tx_status, cancelled, scheduledEvent, Number(r.overdue) === 1);
+      // #3816 stage 5: the payment actions, Cancel and Pay now read the persisted status.
+      const status = persistedStatusOf(r.persisted_status);
       const refund = refundsByEvent.get(Number(r.id));
       return {
         id: r.id,
@@ -611,13 +610,14 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
         normalized_payment_status: normalizePaymentStatus(r.latest_provider_status),
         amount: r.amount,
         event_type: r.event_type,
-        // #3816 stage 3: the status shown is the persisted one (`billing_events.status`);
-        // the payment actions below still read the derived `status` until stage 4.
-        status: shownBillingEventStatus(r.persisted_status, refund?.refund_state, r.expired_at != null),
+        // #3816 stage 3: the status shown is the persisted one (`billing_events.status`).
+        status: shownBillingEventStatus(r.persisted_status, refund?.refund_state),
         currency: r.currency,
         payment_method_name: r.payment_method_name ?? null,
         attempt_count: Number(r.attempt_count ?? 0),
         cancelled_at: r.cancelled_at ? new Date(r.cancelled_at).toISOString() : null,
+        // #3865: the checkout's 24-hour deadline (NULL: an event that never expires this way).
+        expires_at: r.expires_at ? new Date(r.expires_at).toISOString() : null,
         can_cancel: canCancelBillingEvent(status),
         can_refund: mayRefund && isPaymentCollected(r.event_type, r.latest_tx_status) && refund != null && Number(refund.refundable_amount) > 0,
         refunded_amount: refund?.refunded_amount ?? null,
@@ -641,10 +641,9 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
         // amount — an event missing either offers no payment action.
         ...(() => {
           const a = paymentActionsFor({
-            status: deriveBillingEventStatus(r.event_type, r.latest_tx_status, cancelled),
+            status,
             eventType: r.event_type,
-            scheduledAndDue: scheduledEvent
-              && (toDateOnly(r.event_billing_date) as string) <= new Date().toISOString().slice(0, 10),
+            scheduledAndDue: isDueScheduledObligation(r.persisted_status, toDateOnly(r.event_billing_date)),
             linked: r.user_membership_id != null || Number(r.from_product_set) === 1,
             membershipStatus: r.membership_status,
             hasMembership: r.user_membership_id != null,
@@ -667,7 +666,7 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
     });
 
     // #1325 PR 3c: nothing is projected here any more — a ProductSet's future
-    // obligations are persisted (`is_scheduled = 1`) and listed above.
+    // obligations are persisted (`scheduled`) and listed above.
     const future: BillingEventRow[] = [];
 
     // #3638: sorted by the requested column (billing date unless one was
@@ -684,7 +683,7 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
 });
 
 export interface FailedPaymentsAttention {
-  /** Billing Events whose derived status is `failed` (`isAwaitingAction`). */
+  /** Billing Events whose persisted status is `failed` (#3816). */
   count: number;
   /** Creation instant of the oldest of them (ISO, UTC), or null when count is 0. */
   oldest_created_at: string | null;
@@ -693,12 +692,8 @@ export interface FailedPaymentsAttention {
 /**
  * #779: the failed payments awaiting a staff decision, for one gym.
  *
- * The same population the Billing Events list returns for `status=failed`, and
- * the status is still derived by the shared pure function rather than spelled
- * as SQL. The WHERE only narrows the candidates to rows that *can* derive to
- * `failed` — a `failed_billing` row, or one with at least one failed/expired
- * transaction — so a gym's growing history of settled charges is never scanned
- * through the latest-transaction subquery.
+ * The same population the Billing Events list returns for `status=failed`:
+ * since #3816 stage 4 both read the persisted `billing_events.status`.
  *
  * Events, not memberships: the badge must agree with the row count of the list
  * it links to, and since #785 one assignment contributes at most two before the
@@ -706,37 +701,18 @@ export interface FailedPaymentsAttention {
  * webhook inserts `payment_recorded` only on `completed`), so it is not counted.
  */
 export async function loadFailedPaymentsAttention(gymId: string, memberId?: number): Promise<FailedPaymentsAttention> {
-  const { rows } = await db.query<{
-    event_type: string; latest_tx_status: string | null; cnt: number | string; oldest: Date | string;
-  }>(
-    `SELECT e.event_type, e.latest_tx_status, COUNT(*) AS cnt, MIN(e.created_at) AS oldest
-       FROM (
-         SELECT be.event_type, be.created_at,
-                (SELECT pr.status FROM payment_requests pr
-                  WHERE pr.billing_event_id = be.id
-                  ORDER BY pr.created_at DESC, pr.id DESC
-                  LIMIT 1) AS latest_tx_status
-           FROM billing_events be
-          WHERE be.gym_id = ?${memberId === undefined ? '' : ' AND be.member_id = ?'}
-            AND be.event_type NOT IN ('product_purchase', 'card_verification')
-            AND be.cancelled_at IS NULL
-            AND (be.event_type = 'failed_billing'
-                 OR EXISTS (SELECT 1 FROM payment_requests pf
-                             WHERE pf.billing_event_id = be.id
-                               AND pf.status IN ('failed', 'expired')))
-       ) e
-      GROUP BY e.event_type, e.latest_tx_status`,
+  // #3816 stage 4: the persisted status, so the badge counts exactly the rows the
+  // list's `status=failed` filter shows (that filter reads `billing_events.status`).
+  const { rows } = await db.query<{ cnt: number | string; oldest: Date | string | null }>(
+    `SELECT COUNT(*) AS cnt, MIN(be.created_at) AS oldest
+       FROM billing_events be
+      WHERE be.gym_id = ?${memberId === undefined ? '' : ' AND be.member_id = ?'}
+        AND be.event_type NOT IN ('product_purchase', 'card_verification')
+        AND be.status = 'failed'`,
     memberId === undefined ? [gymId] : [gymId, memberId],
   );
-
-  let count = 0;
-  let oldest: Date | null = null;
-  for (const r of rows) {
-    if (!isAwaitingAction(r.event_type, r.latest_tx_status)) continue;
-    count += Number(r.cnt);
-    const at = new Date(r.oldest);
-    if (!oldest || at < oldest) oldest = at;
-  }
+  const count = Number(rows[0]?.cnt ?? 0);
+  const oldest = count > 0 && rows[0]?.oldest != null ? new Date(rows[0].oldest) : null;
   return { count, oldest_created_at: oldest ? oldest.toISOString() : null };
 }
 
@@ -862,8 +838,8 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
               be.previous_status, be.new_status,
               be.receipt_number, be.receipt_issued_at,
               be.modified_at, be.modified_by,
-              be.cancelled_at, be.cancelled_by, be.expired_at, be.attempt_count,
-              be.is_scheduled, be.status AS persisted_status,
+              be.cancelled_at, be.cancelled_by, be.expired_at, be.expires_at, be.attempt_count,
+              be.billing_date, be.status AS persisted_status,
               (SELECT pr.payment_method_name FROM payment_requests pr
                 WHERE pr.billing_event_id = be.id AND pr.payment_method_name IS NOT NULL
                 ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS payment_method_name,
@@ -893,15 +869,13 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
     if (rows.length === 0) return res.status(404).json({ error: 'Billing event not found' });
     const ev = rows[0];
 
-    const status = deriveBillingEventStatus(ev.event_type, ev.latest_tx_status, ev.cancelled_at != null);
-    // #3570: the status shown is the list's (`ledgerEventStatus()`), so a persisted
-    // obligation reads `scheduled` here too rather than no status at all.
-    const ledgerStatus = ledgerEventStatus(
-      ev.event_type, ev.latest_tx_status, ev.cancelled_at != null, Number(ev.is_scheduled) === 1);
+    // #3816 stage 5: the actions read the persisted status, as the list's do.
+    const status = persistedStatusOf(ev.persisted_status);
     const refund = (await loadRefundSummaries(gymId, [billingEventId])).get(billingEventId);
     const mayRefund = await callerMayRefund(req);
     const actions = paymentActionsFor({
-      status, eventType: ev.event_type, scheduledAndDue: false,
+      status, eventType: ev.event_type,
+      scheduledAndDue: isDueScheduledObligation(ev.persisted_status, toDateOnly(ev.billing_date)),
       linked: ev.product_set_id != null, membershipStatus: ev.membership_status,
       hasMembership: ev.user_membership_id != null, amount: parseFloat(ev.amount ?? '0'),
     });
@@ -948,14 +922,15 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
       amount: ev.amount,
       currency: 'EUR',
       // #3816 stage 3: the persisted status (`billing_events.status`), as on the list.
-      status: shownBillingEventStatus(ev.persisted_status, refund?.refund_state, ev.expired_at != null),
+      status: shownBillingEventStatus(ev.persisted_status, refund?.refund_state),
       payment_status: ev.latest_provider_status ?? null,
       normalized_payment_status: normalizePaymentStatus(ev.latest_provider_status),
       payment_method_name: ev.payment_method_name ?? null,
       attempt_count: Number(ev.attempt_count ?? 0),
       cancelled_at: ev.cancelled_at ? new Date(ev.cancelled_at).toISOString() : null,
+      expires_at: ev.expires_at ? new Date(ev.expires_at).toISOString() : null,
       cancelled_by: auditActorField(ev.cancelled_by),
-      can_cancel: canCancelBillingEvent(ledgerStatus),
+      can_cancel: canCancelBillingEvent(status),
       can_refund: mayRefund && isPaymentCollected(ev.event_type, ev.latest_tx_status) && refund != null && Number(refund.refundable_amount) > 0,
       refunded_amount: refund?.refunded_amount ?? null,
       refundable_amount: refund?.refundable_amount ?? null,

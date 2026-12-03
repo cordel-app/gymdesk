@@ -44,8 +44,8 @@ async function activeMember(): Promise<{ memberId: number; setId: number }> {
 /** A past event of the set whose latest attempt failed at the provider. */
 async function failedEvent(memberId: number, setId: number, opts: { eventType?: string; cancelled?: boolean } = {}) {
   const ev = await db.query(
-    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date, is_scheduled, cancelled_at)
-     VALUES (?, ?, ?, 'system', 10, ?, ?, 0, ?)`,
+    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date, cancelled_at)
+     VALUES (?, ?, ?, 'system', 10, ?, ?, ?)`,
     [gymId, memberId, opts.eventType ?? 'failed_billing', setId, day(-3), opts.cancelled ? new Date() : null]);
   await db.query(
     `INSERT INTO payment_requests (gym_id, member_id, amount, status, source, billing_event_id, attempt, provider_status)
@@ -94,20 +94,21 @@ describe('editing lock agrees with the Payments tab (#2811)', () => {
     expect((await unresolvedOnPaymentsTab(memberId)).map((e: any) => e.id)).toContain(evId);
     const res = await auth(request.post('/product-sets/draft')).send({ member_id: memberId });
     expect(res.status).toBe(201);
-    // Committing it is still the editing lock's.
+    // #3846: nor does it block committing it, and the event is left to be resolved on its own.
     const commit = await auth(request.post(`/product-sets/${res.body.id}/activate`)).send({});
-    expect(commit.status).toBe(409);
-    expect(commit.body.error).toBe('edit_locked');
+    expect(commit.status).toBe(200);
+    expect(commit.body.status).toBe('active');
+    expect((await unresolvedOnPaymentsTab(memberId)).map((e: any) => e.id)).toContain(evId);
   });
 });
 
 describe('a Draft the member holds stays editable (#2811)', () => {
-  it('reopens the existing Draft and adds a Product to it after an obligation failed, but Save & Pay is still refused', async () => {
+  it('reopens the existing Draft, adds a Product to it after an obligation failed, and reviews and pays it (#3846)', async () => {
     const { memberId, setId } = await activeMember();
     const draft = await auth(request.post('/product-sets/draft')).send({ member_id: memberId });
     expect(draft.status).toBe(201);
 
-    await failedEvent(memberId, setId);
+    const evId = await failedEvent(memberId, setId);
 
     const again = await auth(request.post('/product-sets/draft')).send({ member_id: memberId });
     expect(again.status).toBe(200);
@@ -120,9 +121,20 @@ describe('a Draft the member holds stays editable (#2811)', () => {
     expect(add.status).toBe(201);
     expect(add.body.product_set_id).toBe(draft.body.id);
 
-    // Committing still waits for the debt to be resolved.
-    const commit = await auth(request.post(`/product-sets/${draft.body.id}/save-and-pay`)).send({});
-    expect(commit.status).toBe(409);
-    expect(commit.body.error).toBe('edit_locked');
+    // #3846: the review prices the cart despite the unrelated debt…
+    const review = await auth(request.get(`/product-sets/${draft.body.id}/review`));
+    expect(review.status).toBe(200);
+    expect(review.body.error).toBeNull();
+    expect(Number(review.body.amount_due)).toBeGreaterThan(0);
+
+    // …and Save & Pay commits it, leaving the failed event exactly as it was.
+    const commit = await auth(request.post(`/product-sets/${draft.body.id}/save-and-pay`))
+      .send({ expected_amount: review.body.amount_due });
+    expect(commit.status).toBe(201);
+    expect(commit.body.status).toBe('pending_payment');
+    const { rows: ev } = await db.query<any>('SELECT cancelled_at FROM billing_events WHERE id = ?', [evId]);
+    expect(ev[0].cancelled_at).toBeNull();
+    const { rows: pr } = await db.query<any>('SELECT status, provider_status FROM payment_requests WHERE billing_event_id = ?', [evId]);
+    expect(pr).toEqual([{ status: 'failed', provider_status: 'FAILED' }]);
   });
 });

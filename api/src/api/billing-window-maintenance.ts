@@ -22,6 +22,8 @@ import { db, type Tx } from '../infra/db';
 import { MAX_COVERED_CYCLES, materialiseScheduledEvents } from './product-set-configuration';
 import { scheduleOwnerOfSetSql } from '../domain/scheduleOwner';
 import { windowTargetStatus, type WindowTargetStatus } from '../domain/billingWindowStatus';
+import type { JobRunOptions } from '../domain/jobDiagnostics';
+import type { JobReport } from '../infra/job-run-log';
 
 /** #3444 — one Product Set's outcome, so the run is auditable per set. */
 export interface ProductSetWindowReport {
@@ -139,6 +141,108 @@ export async function maintainBillingWindow(
         future_events: 0, planned_events: 0, events_created: 0, reason: 'error',
       });
       log?.error({ err: (err as Error).message, productSetId: row.id }, 'billing window maintenance: set failed');
+    }
+  }
+  return result;
+}
+
+/** #3808 stage 3 — what a Debug / Sandbox pass did, for the run log's counters. */
+export interface WindowDiagnosticResult {
+  product_sets_examined: number;
+  product_sets_updated: number;
+  events_created: number;
+  failures: number;
+  product_sets_incomplete: number;
+}
+
+/**
+ * #3808 stage 3 — the Billing Window Maintenance Debug / Sandbox pass. It evaluates every Active
+ * Product Set of the gym scope (the scope is applied in the selection, never to the report) and
+ * writes one report row per set: Gym, Member (the set's owner), Entity (the Product Set), Amount
+ * (euros of the Billing Events created, or that would be), and the set's target status as the
+ * internal message.
+ *
+ * - Debug is the ordinary pass, set by set: the row lock, `materialiseScheduledEvents()` and the
+ *   read-back of the covered window dates, each set in its own transaction.
+ * - Sandbox takes the same writer's `simulate` path over the pool: the same planning and the same
+ *   decisions, no lock and no write. A Sandbox cannot see a write fail, so every planned date counts
+ *   as covered and a set is never `incomplete` there.
+ *
+ * A set processed is one that gains (or would gain) an event; at target or a legitimate shortfall
+ * is Skipped; an error or an incomplete window is Failed.
+ */
+export async function diagnoseBillingWindow(
+  today: string, options: JobRunOptions, report: JobReport,
+): Promise<WindowDiagnosticResult> {
+  const sandbox = options.mode === 'sandbox';
+  const { rows } = await db.query<{
+    id: number; gym_id: string; gym_name: string | null; member_id: number | null; member_name: string | null;
+  }>(
+    `SELECT ps.id, ps.gym_id, g.name AS gym_name, ps.owner_member_id AS member_id, m.name AS member_name
+       FROM product_sets ps
+       JOIN gyms g ON g.id = ps.gym_id
+       LEFT JOIN members m ON m.id = ps.owner_member_id
+      WHERE ps.status = 'active' ${options.gymId ? 'AND ps.gym_id = ?' : ''}
+      ORDER BY g.name, ps.id`,
+    options.gymId ? [options.gymId] : [],
+  );
+  const result: WindowDiagnosticResult = {
+    product_sets_examined: 0, product_sets_updated: 0, events_created: 0, failures: 0, product_sets_incomplete: 0,
+  };
+  for (const row of rows) {
+    result.product_sets_examined += 1;
+    const base = {
+      gym_id: row.gym_id, gym_name: row.gym_name, member_id: row.member_id, member_name: row.member_name,
+      entity_name: `Product Set #${row.id}`, entity_id: row.id,
+      related_entity_name: null, related_entity_id: null, provider_status: null, provider_message: null,
+    };
+    try {
+      const out = sandbox
+        ? await (async () => {
+          const m = await materialiseScheduledEvents(db, {
+            gymId: String(row.gym_id), productSetId: Number(row.id), today, simulate: true,
+          });
+          return m ? { ...m, persisted: m.window_dates.length } : null;
+        })()
+        : await db.transaction(async (tx) => {
+          const { rows: locked } = await tx.query<{ status: string }>(
+            'SELECT status FROM product_sets WHERE id = ? AND gym_id = ? FOR UPDATE', [row.id, row.gym_id]);
+          if (locked[0]?.status !== 'active') return null;
+          const m = await materialiseScheduledEvents(tx, { gymId: String(row.gym_id), productSetId: Number(row.id), today });
+          return { ...m, persisted: await coveredWindowDates(tx, String(row.gym_id), Number(row.id), m.window_dates) };
+        });
+      if (!out) {
+        await report.add({ ...base, process_status: 'skipped', amount: null,
+          internal_message: 'Skipped: the Product Set is no longer active' });
+        continue;
+      }
+      result.events_created += out.created;
+      if (out.created > 0) result.product_sets_updated += 1;
+      const status = windowTargetStatus({
+        target: MAX_COVERED_CYCLES, persistedDates: out.persisted,
+        plannedDates: out.window_dates.length, created: out.created,
+      });
+      if (status === 'incomplete') result.product_sets_incomplete += 1;
+      const dates = out.window_dates.length > 0 ? ` (window: ${out.window_dates.join(', ')})` : '';
+      const events = `${out.created} Billing Event${out.created === 1 ? '' : 's'}`;
+      const message = status === 'replenished'
+        ? `${sandbox ? 'Would create' : 'Created'} ${events}${dates}`
+        : status === 'at_target'
+          ? `At target: ${MAX_COVERED_CYCLES} future billing dates already persisted${dates}`
+          : status === 'shortfall'
+            ? `${out.created > 0 ? `${sandbox ? 'Would create' : 'Created'} ${events}; ` : ''}`
+              + `the contract owes ${out.window_dates.length} of ${MAX_COVERED_CYCLES} future billing dates${dates}`
+            : `Incomplete: ${out.persisted} of ${out.window_dates.length} planned dates hold a Billing Event${dates}`;
+      await report.add({
+        ...base,
+        process_status: status === 'incomplete' ? 'failed' : out.created > 0 ? 'processed' : 'skipped',
+        amount: out.created > 0 ? out.created_amount : null,
+        internal_message: message,
+      });
+    } catch (err) {
+      result.failures += 1;
+      await report.add({ ...base, process_status: 'failed', amount: null,
+        internal_message: `Error: ${(err as Error).message}` });
     }
   }
   return result;
