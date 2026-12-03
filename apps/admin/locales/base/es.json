@@ -2487,7 +2487,7 @@
     "sharing_none": "—",
     "col_center": "Centro",
     "label_location": "Ubicación",
-    "location_placeholder": "Selecciona un centro u Online",
+    "location_placeholder": "Selecciona Centro físico u Online",
     "location_help": "Un plan Online sigue siendo Online. Un plan en un centro físico puede pasar después a otros centros físicos, nunca a Online.",
     "error_location_required": "Elige la ubicación del plan.",
     "location_online_locked": "La ubicación de un plan Online no se puede cambiar.",
@@ -2497,7 +2497,9 @@
     "filter_clear": "Borrar filtros",
     "no_matches": "Ningún plan coincide con estos filtros.",
     "products_location_online_hint": "Plan online: solo se pueden añadir productos online, y se incluyen todos los productos obligatorios online.",
-    "products_location_physical_hint": "Plan en un centro físico: no se pueden añadir productos online, y se incluyen todos los productos obligatorios."
+    "products_location_physical_hint": "Plan en un centro físico: no se pueden añadir productos online, y se incluyen todos los productos obligatorios.",
+    "location_physical": "Centro físico",
+    "error_specific_centers_required": "Selecciona al menos un centro o elige otra opción de centros."
   },
   "prices": {
     "title": "Precios",

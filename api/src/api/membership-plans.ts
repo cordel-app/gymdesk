@@ -83,7 +83,7 @@ import {
 import { GYM_ASSIGNMENT_ROWS_SQL, isCurrentAssignmentSnapshotSql } from '../domain/planAssignments';
 import { DEFAULT_MEMBERSHIP_FEE_SCOPE, parseMembershipFeeScopeInput, toMembershipFeeScope } from '../domain/membershipFeeScope';
 import { parseListSort } from '../domain/listSort';
-import { parsePlanLocationFilter, parsePlanLocationInput, planLocationChangeError, planLocationFilterSql } from '../domain/planLocation';
+import { emptySpecificCentersRefused, parsePlanCreationLocation, parsePlanLocationFilter, planLocationChangeError, planLocationFilterSql } from '../domain/planLocation';
 import { isOnePerMemberFlag, planBenefitQuantity, ONE_PER_MEMBER_PLAN_QUANTITY } from '../domain/planBenefitOnePerMember';
 
 interface PlanRow {
@@ -653,19 +653,24 @@ membershipPlansRouter.post('/', requireRole('admin'), async (req, res, next) => 
   // #2834 — the Membership Fee scope; a new plan defaults to one fee per assignment.
   const feeScope = parseMembershipFeeScopeInput(req.body);
   if (feeScope.kind === 'error') return res.status(400).json({ error: feeScope.error });
-  // #3744: the plan's location — a physical Center of this gym, or Online —
-  // is its center access, written with the plan. Absent keeps the default
-  // (specific centers, none named).
-  const location = parsePlanLocationInput(req.body.location);
-  if (location.kind === 'error') return res.status(400).json({ error: location.error });
-  if (location.kind === 'center') {
-    const { rows: center } = await db.query(
-      'SELECT id FROM centers WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
-      [location.centerId, gymId],
-    );
-    if (!center[0]) return res.status(400).json({ error: 'location center not found' });
+  // #3744/#3884: the plan's location type — Online, or physical with its
+  // center applicability (All centers, Member default center, Specific
+  // centers) — is its center access, written with the plan. Absent keeps the
+  // default (specific centers, none named).
+  const location = parsePlanCreationLocation(req.body ?? {});
+  if (location.kind === 'error') {
+    return res.status(400).json({ error: location.error, ...(location.code ? { code: location.code } : {}) });
   }
-  const centerAccessMode = location.kind === 'online' ? 'online' : 'specific_centers';
+  const centerIds = location.kind === 'physical' ? location.centerIds : [];
+  if (centerIds.length > 0) {
+    const { rows: found } = await db.query<{ id: number }>(
+      `SELECT id FROM centers WHERE gym_id = ? AND deleted_at IS NULL AND id IN (${centerIds.map(() => '?').join(', ')})`,
+      [gymId, ...centerIds],
+    );
+    if (found.length !== centerIds.length) return res.status(400).json({ error: 'location center not found' });
+  }
+  const centerAccessMode = location.kind === 'online' ? 'online'
+    : location.kind === 'physical' ? location.mode : 'specific_centers';
 
   const callerActor = resolveRequestActor(getTenantContext(req));
   try {
@@ -680,10 +685,10 @@ membershipPlansRouter.post('/', requireRole('admin'), async (req, res, next) => 
          resolvedTaxRateId, tax_behavior || 'inclusive',
          feeScope.kind === 'value' ? feeScope.value : DEFAULT_MEMBERSHIP_FEE_SCOPE, centerAccessMode, callerActor],
       );
-      if (location.kind === 'center') {
+      for (const centerId of centerIds) {
         await tx.query(
           'INSERT INTO membership_plan_centers (gym_id, membership_plan_id, center_id) VALUES (?, ?, ?)',
-          [gymId, insertId, location.centerId],
+          [gymId, insertId, centerId],
         );
       }
       return insertId;
@@ -1409,10 +1414,22 @@ membershipPlansRouter.put('/:id/centers', requireRole('admin'), async (req, res,
   // #2406: the legacy On-line flag (plans that combined it with physical
   // centers) is kept as stored unless the request names it; every other mode
   // clears it (#2420: On-line is the `online` mode now).
+  const { rows: curState } = await db.query<{ online_access: number; n: number }>(
+    `SELECT mp.online_access,
+            (SELECT COUNT(*) FROM membership_plan_centers c WHERE c.membership_plan_id = mp.id AND c.gym_id = mp.gym_id) AS n
+       FROM membership_plans mp WHERE mp.id = ? AND mp.gym_id = ?`,
+    [req.params.id, gymId],
+  );
+  const currentOnline = Number(curState[0]?.online_access) === 1;
   let online = mode === 'specific_centers' ? parsed.online : false;
-  if (online === null) {
-    const { rows: cur } = await db.query('SELECT online_access FROM membership_plans WHERE id = ? AND gym_id = ?', [req.params.id, gymId]);
-    online = Number(cur[0]?.online_access) === 1;
+  if (online === null) online = currentOnline;
+  // #3884: Specific centers with no center checked is refused, never saved —
+  // unless the plan already holds that legacy configuration unchanged.
+  if (emptySpecificCentersRefused({
+    nextMode: mode, nextCenterCount: center_ids.length, nextOnline: online,
+    currentMode, currentCenterCount: Number(curState[0]?.n ?? 0), currentOnline,
+  })) {
+    return res.status(400).json({ code: 'specific_centers_required', error: 'Select at least one center for a plan at specific centers' });
   }
   try {
     await db.query('UPDATE membership_plans SET center_access_mode = ?, online_access = ? WHERE id = ? AND gym_id = ?', [mode, online ? 1 : 0, req.params.id, gymId]);

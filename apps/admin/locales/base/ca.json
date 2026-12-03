@@ -2487,7 +2487,7 @@
     "sharing_none": "—",
     "col_center": "Centre",
     "label_location": "Ubicació",
-    "location_placeholder": "Selecciona un centre o Online",
+    "location_placeholder": "Selecciona Centre físic o Online",
     "location_help": "Un pla Online continua sent Online. Un pla en un centre físic pot passar després a altres centres físics, mai a Online.",
     "error_location_required": "Tria la ubicació del pla.",
     "location_online_locked": "La ubicació d’un pla Online no es pot canviar.",
@@ -2497,7 +2497,9 @@
     "filter_clear": "Esborra els filtres",
     "no_matches": "Cap pla coincideix amb aquests filtres.",
     "products_location_online_hint": "Pla en línia: només es poden afegir productes en línia, i s’hi inclouen tots els productes obligatoris en línia.",
-    "products_location_physical_hint": "Pla en un centre físic: no s’hi poden afegir productes en línia, i s’hi inclouen tots els productes obligatoris."
+    "products_location_physical_hint": "Pla en un centre físic: no s’hi poden afegir productes en línia, i s’hi inclouen tots els productes obligatoris.",
+    "location_physical": "Centre físic",
+    "error_specific_centers_required": "Selecciona almenys un centre o tria una altra opció de centres."
   },
   "prices": {
     "title": "Preus",
