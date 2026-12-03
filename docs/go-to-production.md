@@ -1,12 +1,53 @@
 # Go-to-production requirements
 
-**Status: there is no production environment yet.** Everything deployed today
-(`api.vdicube.com`, `admin.vdicube.com`) is the GitHub `dev` environment, backed by a
-Clerk **Development** instance. It is internet-reachable but holds no real customer data.
+**Status (2026-12-03): `pro` is being stood up and nothing is deployed to it yet.** The
+GitHub `pro` environment holds its variables and secrets, the two self-hosted runners
+(`corback01-pro`, `corfront01-pro`) are online and the hosts are
+`fitness.cordel.tech` (admin), `members.fitness.cordel.tech` and `pay.fitness.cordel.tech`.
+Everything running today (`admin.vdicube.com`, `members.vdicube.com`) is the `dev`
+environment, backed by a Clerk **Development** instance, with no real customer data.
 
 This file is the single checklist of what must be true before the first real gym is
 onboarded. Add an item here whenever a ticket defers something "until production".
 Tick items off in the PR that completes them.
+
+## 0. First PRO deployment
+
+`pro` starts with an **empty database**, so every item below that is about a migration's
+order, a backfill, a settle run or a one-time sweep of existing rows or objects does not
+apply to this first deployment: all migrations run from the first to the latest on empty
+tables. Those items matter again only for a database that already holds data. What the
+first deployment needs, in order:
+
+- [ ] **Runner labels.** The deploy jobs ask for `[self-hosted, corback, pro]` and
+      `[self-hosted, corfront, pro]`; the `pro` runners are labelled `corback01` and
+      `corfront01`, so a deploy job would wait for a runner for ever. Add the labels
+      `corback` / `corfront` to them.
+- [ ] **TLS on the two-level hosts.** `members.fitness.cordel.tech` and
+      `pay.fitness.cordel.tech` fail the TLS handshake (2026-12-03) while
+      `fitness.cordel.tech` answers. A certificate for `*.cordel.tech` does not cover them.
+- [ ] **Clerk Production** (§2): instance, DNS records, `pk_live_…` / `sk_live_…` in the
+      `pro` environment, webhook endpoint `https://fitness.cordel.tech/api/webhooks/clerk`.
+- [ ] **The four quadlet units exist on the `pro` hosts and name the `:pro` image tag**
+      (`Image=ghcr.io/<owner>/fitness-{api,admin,members,pay}:pro`). `dev` builds and
+      pulls `:latest`, `pro` builds and pulls `:pro`; a `pro` deploy refuses a unit that
+      names another tag.
+- [ ] **Protect the `pro` GitHub environment**: required reviewers and deployments limited
+      to `main` (it has no protection rule today).
+- [ ] **Variables still missing in `pro`**: `APP_BRAND_NAME` (and no `APP_ENV_LABEL`),
+      `VERIFACTU_ENVIRONMENT=production` with the `VERIFACTU_SOFTWARE_*` set,
+      the secret `COMPLIANCE_CREDENTIALS_ENCRYPTION_KEY`, `TZ`, and the hop counts
+      (`TRUST_PROXY_HOPS`, `PAYMENT_WEBHOOK_RELAY_HOPS`, `INTERNAL_RUN_RELAY_HOPS`,
+      `PUBLIC_REGISTRATION_RELAY_HOPS`) for the proxies in front of `pro`.
+- [ ] **Runner smoke test on `pro`** for both hosts (`runner-smoke.yml`, with the DDL
+      check on corback), then deploy in this order: API (runs the migrations), payment,
+      admin, members.
+- [ ] **Initial data**: two superadmins (§3), the Base catalogues moved from `dev` with
+      Cordel → Export / Import, the `cordel/` tree in the `pro` bucket, the first gym.
+- [ ] **Scheduled jobs against `pro`**: the six scheduled workflows run against `dev`
+      only on their schedule; add `pro` once the first deployment is healthy.
+- [ ] **A real payment on the live Monei account** (§5): charge, webhook, refund, card
+      verification and the receipt.
 
 ## 1. Environment and secrets
 
