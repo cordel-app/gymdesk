@@ -204,14 +204,21 @@ jobs:
               echo "--- proxy variables ---"; p=$(env | grep -i -E '^(http|https|no|all)_proxy=' | sed -E 's#(://)[^@/]*@#\1***@#' || true); echo "${p:-none set}"
               echo "--- from inside the container ---"
               podman exec fitness-admin node -e "fetch('http://127.0.0.1:8081/en').then(r=>console.log('HTTP',r.status)).catch(e=>console.log('error',e.cause?.code||e.message))" 2>&1 || true
-              # The app's own last lines: a 500 on the sign-in page is the app's error (a
-              # Clerk key that does not match its instance, an unreachable API), and only
-              # its output says which.
-              echo "--- last container log lines ---"
-              podman logs --tail 40 fitness-admin 2>&1 || true
-              journalctl --user -u fitness-admin.service --no-pager -n 40 -o cat 2>&1 || true
-              echo "--- response headers (Clerk states its reason in x-clerk-auth-*) ---"
-              curl -sS -D - -o /dev/null --max-time 5 http://127.0.0.1:8081/en 2>&1 | grep -i -E '^(HTTP|x-clerk|x-middleware|location)' || true
+              # The app's own error. The unit logs to journald, which this user cannot read
+              # back, so a second copy of the same image runs for a moment with a file log
+              # driver and the unit's environment (`-e NAME` copies it from this shell, so
+              # no value is on a command line), is asked for the same page and its output
+              # is printed. Keys are reported by kind and length, never by value.
+              echo "--- key shapes ---"
+              podman exec fitness-admin node -e "const s=process.env.CLERK_SECRET_KEY||'';console.log('CLERK_SECRET_KEY kind',s.slice(0,8),'length',s.length,'whitespace',/\\s/.test(s))" 2>&1 || true
+              podman exec fitness-admin sh -c 'grep -rhoE "pk_(test|live)_[A-Za-z0-9]+" /app/apps/admin/.next 2>/dev/null | sort -u | head -3' 2>&1 || true
+              echo "--- the app's own output for the same request ---"
+              podman rm -f fitness-admin-diag >/dev/null 2>&1 || true
+              podman run -d --rm --name fitness-admin-diag --log-driver k8s-file -e CORDEL_FITNESS_API_URL -e CLERK_SECRET_KEY -p 127.0.0.1:18081:8081 ghcr.io/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }} >/dev/null 2>&1 || true
+              sleep 6
+              curl -sS -o /dev/null --max-time 10 -w 'HTTP %{http_code}\n' http://127.0.0.1:18081/en 2>&1 || true
+              podman logs --tail 60 fitness-admin-diag 2>&1 | sed -E 's/(sk|whsec)_[A-Za-z0-9_]+/\1_REDACTED/g' || true
+              podman rm -f fitness-admin-diag >/dev/null 2>&1 || true
             }
 
             # 127.0.0.1, never `localhost`: on corfront `localhost` resolves to ::1 first,
