@@ -75,45 +75,42 @@ describe('route wiring', () => {
   });
 });
 
-describe('pendingPaymentEventStatus (#3569)', () => {
+describe('pendingPaymentEventStatus (#3569, #3816 stage 4)', () => {
   const today = '2026-11-29';
   const base = {
-    billing_event_id: 1, member_id: 1, event_type: 'recurring_payment', latest_tx_status: null as string | null,
-    is_scheduled: 0, overdue: 0, cancelled: 0, billing_date: '2026-11-20', created_at: '2026-11-01T00:00:00Z',
-    attempt_count: 1, amount: '10.00',
+    billing_event_id: 1, member_id: 1, event_type: 'recurring_payment', status: 'failed' as string | null,
+    billing_date: '2026-11-20', created_at: '2026-11-01T00:00:00Z', attempt_count: 1, amount: '10.00',
   };
-  it('lists a due failed, pending or overdue event', () => {
-    expect(pendingPaymentEventStatus({ ...base, latest_tx_status: 'failed' }, today)).toBe('failed');
-    expect(pendingPaymentEventStatus({ ...base, latest_tx_status: 'expired' }, today)).toBe('failed');
-    expect(pendingPaymentEventStatus({ ...base, latest_tx_status: 'pending' }, today)).toBe('pending');
-    expect(pendingPaymentEventStatus({ ...base, latest_tx_status: 'failed', overdue: 1 }, today)).toBe('overdue');
-    expect(pendingPaymentEventStatus({ ...base, event_type: 'failed_billing' }, today)).toBe('failed');
-    // A due persisted obligation nobody attempted is overdue, marked or not.
-    expect(pendingPaymentEventStatus({ ...base, is_scheduled: 1, attempt_count: 0 }, today)).toBe('overdue');
-    expect(pendingPaymentEventStatus({ ...base, is_scheduled: 1, billing_date: today }, today)).toBe('overdue');
+  it('lists a due failed, pending or overdue event from its persisted status', () => {
+    expect(pendingPaymentEventStatus({ ...base, status: 'failed' }, today)).toBe('failed');
+    expect(pendingPaymentEventStatus({ ...base, status: 'pending' }, today)).toBe('pending');
+    expect(pendingPaymentEventStatus({ ...base, status: 'overdue' }, today)).toBe('overdue');
+    // A due scheduled obligation is overdue, attempted before or not.
+    expect(pendingPaymentEventStatus({ ...base, status: 'scheduled', attempt_count: 0 }, today)).toBe('overdue');
+    expect(pendingPaymentEventStatus({ ...base, status: 'scheduled', billing_date: today }, today)).toBe('overdue');
   });
-  it('excludes paid, cancelled, waived, non-obligation and future-due events', () => {
-    expect(pendingPaymentEventStatus({ ...base, latest_tx_status: 'completed' }, today)).toBeNull();
-    expect(pendingPaymentEventStatus({ ...base, latest_tx_status: 'failed', cancelled: 1 }, today)).toBeNull();
-    expect(pendingPaymentEventStatus({ ...base, event_type: 'waived_billing' }, today)).toBeNull();
-    expect(pendingPaymentEventStatus({ ...base, event_type: 'product_purchase', latest_tx_status: 'failed' }, today)).toBeNull();
-    expect(pendingPaymentEventStatus({ ...base, is_scheduled: 1, billing_date: '2026-12-01' }, today)).toBeNull();
-    expect(pendingPaymentEventStatus({ ...base, latest_tx_status: 'pending', billing_date: '2026-12-01' }, today)).toBeNull();
-    expect(pendingPaymentEventStatus({ ...base, latest_tx_status: 'completed', overdue: 1 }, today)).toBeNull();
+  it('excludes paid, cancelled, waived, status-less, non-obligation and future-due events', () => {
+    expect(pendingPaymentEventStatus({ ...base, status: 'paid' }, today)).toBeNull();
+    expect(pendingPaymentEventStatus({ ...base, status: 'cancelled' }, today)).toBeNull();
+    expect(pendingPaymentEventStatus({ ...base, status: 'waived' }, today)).toBeNull();
+    expect(pendingPaymentEventStatus({ ...base, status: null }, today)).toBeNull();
+    expect(pendingPaymentEventStatus({ ...base, event_type: 'product_purchase' }, today)).toBeNull();
+    expect(pendingPaymentEventStatus({ ...base, status: 'scheduled', billing_date: '2026-12-01' }, today)).toBeNull();
+    expect(pendingPaymentEventStatus({ ...base, status: 'pending', billing_date: '2026-12-01' }, today)).toBeNull();
   });
 });
 
 describe('groupPendingPaymentEvents (#1466, #3569)', () => {
   it('counts a member once, keeps each event, sums their amounts and leads with the most overdue', () => {
     const row = (id: number, member: number | null, amount: string | number, due: string, status: string | null = 'failed') => ({
-      billing_event_id: id, member_id: member, event_type: 'recurring_payment', latest_tx_status: status,
-      is_scheduled: 0, overdue: 0, cancelled: 0, billing_date: due, created_at: due, attempt_count: 2, amount,
+      billing_event_id: id, member_id: member, event_type: 'recurring_payment', status,
+      billing_date: due, created_at: due, attempt_count: 2, amount,
     });
     const g = groupPendingPaymentEvents([
       row(10, 2, '10.10', '2026-10-05'),
       row(11, 1, 20, '2026-10-01', 'pending'),
       row(12, 2, 5.2, '2026-09-20'),
-      row(13, 2, 99, '2026-09-10', 'completed'),
+      row(13, 2, 99, '2026-09-10', 'paid'),
       row(14, null, 99, '2026-09-01'),
     ], '2026-11-29');
     expect(g.map((x) => x.member_id)).toEqual([2, 1]);
@@ -161,27 +158,27 @@ describe('attendanceKpis (#1754)', () => {
   });
 });
 
-describe('unpaidMandatoryStatus (#3186)', () => {
+describe('unpaidMandatoryStatus (#3186, #3816 stage 4)', () => {
   const today = '2026-11-22';
   const row = (over: Partial<Parameters<typeof unpaidMandatoryStatus>[0]> = {}) => ({
-    event_type: 'charge_created', latest_tx_status: null, is_scheduled: 1, billing_date: today, cancelled: false, ...over,
+    event_type: 'charge_created', status: 'scheduled' as string | null, billing_date: today, ...over,
   });
-  it('reads a rejected or expired attempt as failed and one in flight as pending', () => {
-    expect(unpaidMandatoryStatus(row({ latest_tx_status: 'failed' }), today)).toBe('failed');
-    expect(unpaidMandatoryStatus(row({ latest_tx_status: 'expired' }), today)).toBe('failed');
-    expect(unpaidMandatoryStatus(row({ latest_tx_status: 'pending' }), today)).toBe('pending');
-    expect(unpaidMandatoryStatus(row({ event_type: 'failed_billing', is_scheduled: 0 }), today)).toBe('failed');
+  it('reads the persisted failed, pending and overdue statuses as themselves', () => {
+    expect(unpaidMandatoryStatus(row({ status: 'failed' }), today)).toBe('failed');
+    expect(unpaidMandatoryStatus(row({ status: 'pending' }), today)).toBe('pending');
+    expect(unpaidMandatoryStatus(row({ status: 'overdue' }), today)).toBe('overdue');
   });
-  it('flags a due obligation with no attempt, never a future one', () => {
+  it('flags a due scheduled obligation, never a future one', () => {
     expect(unpaidMandatoryStatus(row({ billing_date: '2026-11-01' }), today)).toBe('overdue');
     expect(unpaidMandatoryStatus(row({ billing_date: today }), today)).toBe('overdue');
     expect(unpaidMandatoryStatus(row({ billing_date: '2026-11-23' }), today)).toBeNull();
     expect(unpaidMandatoryStatus(row({ billing_date: null }), today)).toBeNull();
   });
-  it('ignores paid, cancelled, waived and non-obligation events', () => {
-    expect(unpaidMandatoryStatus(row({ latest_tx_status: 'completed' }), today)).toBeNull();
-    expect(unpaidMandatoryStatus(row({ latest_tx_status: 'failed', cancelled: true }), today)).toBeNull();
-    expect(unpaidMandatoryStatus(row({ event_type: 'waived_billing', is_scheduled: 0 }), today)).toBeNull();
-    expect(unpaidMandatoryStatus(row({ event_type: 'product_purchase', latest_tx_status: 'failed' }), today)).toBeNull();
+  it('ignores paid, cancelled, waived, status-less and non-obligation events', () => {
+    expect(unpaidMandatoryStatus(row({ status: 'paid' }), today)).toBeNull();
+    expect(unpaidMandatoryStatus(row({ status: 'cancelled' }), today)).toBeNull();
+    expect(unpaidMandatoryStatus(row({ status: 'waived' }), today)).toBeNull();
+    expect(unpaidMandatoryStatus(row({ status: null }), today)).toBeNull();
+    expect(unpaidMandatoryStatus(row({ event_type: 'product_purchase', status: 'failed' }), today)).toBeNull();
   });
 });

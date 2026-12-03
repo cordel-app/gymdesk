@@ -12,7 +12,6 @@ import { PLAN_LINE_TABLE } from './plan-snapshot-lines';
 import { entitledAssignmentSql, isCancelledAssignmentStatus } from '../domain/assignmentStatus';
 import { isCurrentAssignmentSnapshotSql } from '../domain/planAssignments';
 import { unpaidMandatoryStatus } from '../domain/homeDashboard';
-import { deriveBillingEventStatus } from '../domain/billingEventStatus';
 import { purchaseValidityState } from '../domain/productValidity';
 import {
   buildRegister, planLineCoverage, type CoverageKind, type CoverageSource, type RegisterRow,
@@ -34,19 +33,16 @@ const dateOnly = (v: unknown): string | null => {
 
 /** One Billing Event line of a Mandatory Product, as the source queries return it. */
 interface EventLineRow {
-  event_id: number; event_type: string; is_scheduled: number; billing_date: unknown; created_at: unknown;
-  cancelled: number; latest_tx_status: string | null; amount: unknown;
+  event_id: number; event_type: string; status: string | null; billing_date: unknown; created_at: unknown;
+  cancelled: number; amount: unknown;
   period_start: unknown; period_end: unknown; event_purchase_id: number | null;
 }
 
 /** The common Billing Event columns of a source query (`be` the event, `bel` its line of the Product). */
 const EVENT_COLUMNS = `
-  be.id AS event_id, be.event_type, be.is_scheduled, be.billing_date, be.created_at,
+  be.id AS event_id, be.event_type, be.status, be.billing_date, be.created_at,
   (be.cancelled_at IS NOT NULL) AS cancelled, be.purchase_id AS event_purchase_id,
-  bel.amount, bel.period_start, bel.period_end,
-  (SELECT pr.status FROM payment_requests pr
-    WHERE pr.billing_event_id = be.id AND pr.gym_id = be.gym_id
-    ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx_status`;
+  bel.amount, bel.period_start, bel.period_end`;
 
 /**
  * Folds a source's Billing Event lines into what the register needs: whether a due obligation
@@ -71,15 +67,12 @@ function foldEvents(lines: readonly EventLineRow[], today: string) {
     if (cancelled) continue;
     if (Number(l.amount) > 0) {
       const u = unpaidMandatoryStatus({
-        event_type: l.event_type, latest_tx_status: l.latest_tx_status, is_scheduled: l.is_scheduled,
-        billing_date: l.billing_date as any, cancelled: false,
+        event_type: l.event_type, status: l.status, billing_date: l.billing_date as any,
       }, today);
       if (u) { unpaid = u; continue; }
     }
-    // A scheduled obligation with no attempt has not been paid, whatever its type implies.
-    if (Number(l.is_scheduled) === 1 && l.latest_tx_status == null) continue;
-    const status = deriveBillingEventStatus(l.event_type, l.latest_tx_status);
-    if (status !== 'paid' && status !== 'waived') continue;
+    // #3816 stage 4: covered by a paid or waived event, read from its persisted status.
+    if (l.status !== 'paid' && l.status !== 'waived') continue;
     const renewed = dateOnly(l.period_start) ?? date;
     if (!lastRenewal || renewed > lastRenewal) lastRenewal = renewed;
     const end = dateOnly(l.period_end);
