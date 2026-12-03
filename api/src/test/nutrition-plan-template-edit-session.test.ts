@@ -1,7 +1,7 @@
 // #3482: Cancel discards every change of a Nutrition Plan Template's edit session.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
-import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
+import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request, baseMealId } from './helpers';
 
 let gymId: string;
 let foodId: number;
@@ -28,7 +28,7 @@ async function content(tplId: number) {
     days: res.body.days.map((d: any) => ({
       weekday: d.weekday,
       meals: d.meals.map((m: any) => ({
-        meal_type: m.meal_type,
+        base_meal_id: m.base_meal_id,
         notes: m.notes ?? null,
         items: m.items.map((i: any) => ({ component_type: i.component_type, quantity: Number(i.quantity), unit: i.unit })),
       })),
@@ -54,7 +54,7 @@ describe('edit session', () => {
   it('Cancel restores the content exactly as it was when Edit mode was entered', async () => {
     const tplId = await createTemplate('Edit Session Cancel');
     const day = await api.post(`/nutrition-plan-templates/${tplId}/days`).send({ weekday: 1 });
-    const meal = await api.post(`/nutrition-plan-templates/${tplId}/days/${day.body.id}/meals`).send({ meal_type: 'breakfast' });
+    const meal = await api.post(`/nutrition-plan-templates/${tplId}/days/${day.body.id}/meals`).send({ base_meal_id: await baseMealId('breakfast') });
     const mealBase = `/nutrition-plan-templates/${tplId}/days/${day.body.id}/meals/${meal.body.id}`;
     await api.put(mealBase).send({ notes: 'Original notes' });
     await api.post(`${mealBase}/items`).send({ nutrition_library_item_id: foodId, component_type: 'main_dish', quantity: 200, unit: 'g' });

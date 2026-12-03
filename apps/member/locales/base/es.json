@@ -936,18 +936,6 @@
       "fat": "Grasa",
       "fiber": "Fibra"
     },
-    "meal_type": {
-      "recien_levantado": "Recién levantado",
-      "breakfast": "Desayuno",
-      "media_manana": "Media mañana",
-      "lunch": "Comida",
-      "snack": "Merienda",
-      "dinner": "Cena",
-      "antes_de_dormir": "Antes de dormir",
-      "two_three_hours_before_training": "2-3 horas antes del entrenamiento",
-      "immediately_before_training": "Inmediatamente antes del entrenamiento",
-      "immediately_after_training": "Inmediatamente después del entrenamiento"
-    },
     "goal_name": {
       "protein": "Proteínas",
       "water": "Agua",

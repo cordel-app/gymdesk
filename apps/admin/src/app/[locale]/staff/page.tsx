@@ -26,8 +26,10 @@ import { btnSmall, cardSurfaceStyle, readOnlyStyle, primaryBtnStyle, primaryBtnS
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { PROFILE_ROLE_MAP } from '@/config/permissions';
 import {
+  CONTRACT_OPEN_ENDED_KEY,
   EMPTY_VALUE,
   STAFF_PROFILE_SECTIONS,
+  contractExpiry,
   StaffProfile,
   formatStaffField,
   toStaffEditFormValues,
@@ -129,23 +131,31 @@ const emptyForm = (): Partial<StaffMember> => ({
   notes: null,
 });
 
-function contractBadge(days: number | null): React.ReactNode {
-  if (days === null) return null;
-  if (days < 0) {
+/**
+ * #3830 — the contract's end beside its date, from `contractExpiry()`: a contract
+ * with no end date reads as open-ended (never "Expires in 0 days").
+ */
+function contractBadge(
+  member: Pick<StaffMember, 'contract_end_date' | 'contract_days_remaining'>,
+  t: (key: string, values?: Record<string, string | number>) => string,
+): React.ReactNode {
+  const expiry = contractExpiry(member.contract_end_date, member.contract_days_remaining);
+  if (!expiry) return null;
+  if (expiry.kind === 'open_ended') {
+    return <span style={{ color: '#888', whiteSpace: 'nowrap' }}>{t(CONTRACT_OPEN_ENDED_KEY)}</span>;
+  }
+  if (expiry.kind === 'expired') {
     return (
       <span style={{ background: '#fdeaea', color: '#c0392b', borderRadius: 999, padding: '2px 8px', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>
-        Expired
+        {t('contract_expired')}
       </span>
     );
   }
-  if (days <= 30) {
-    return (
-      <span style={{ background: '#fff4e0', color: '#b26a00', borderRadius: 999, padding: '2px 8px', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>
-        Expires in {days} day{days !== 1 ? 's' : ''}
-      </span>
-    );
-  }
-  return null;
+  return (
+    <span style={{ background: '#fff4e0', color: '#b26a00', borderRadius: 999, padding: '2px 8px', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>
+      {t('contract_expires_in', { days: expiry.days })}
+    </span>
+  );
 }
 
 function avatar(member: StaffMember) {
@@ -1062,7 +1072,7 @@ export default function StaffPage() {
               <div style={{ fontSize: 13, color: '#555' }}>{member.profile}</div>
               <div style={{ fontSize: 13, color: '#555', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <span>{member.hire_date ? formatGymDateOnly(String(member.hire_date), gymFmt) : '—'}</span>
-                {contractBadge(member.contract_days_remaining !== undefined ? Number(member.contract_days_remaining) : null)}
+                {contractBadge(member, t)}
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <StatusBadge status={member.employment_status} label={t(`employment_status_${member.employment_status}`)} />
@@ -1096,10 +1106,8 @@ export default function StaffPage() {
 
           {/* Contract end */}
           <div className={CELL_CLASS.contract_end} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, minWidth: 0 }}>
-            {member.contract_end_date
-              ? formatGymDateOnly(String(member.contract_end_date), gymFmt)
-              : <span style={{ color: '#aaa' }}>—</span>}
-            {contractBadge(member.contract_days_remaining !== undefined ? Number(member.contract_days_remaining) : null)}
+            {member.contract_end_date && formatGymDateOnly(String(member.contract_end_date), gymFmt)}
+            {contractBadge(member, t)}
           </div>
 
           {/* Profile badge */}
@@ -1165,7 +1173,7 @@ export default function StaffPage() {
           {field(t('label_employment_status'), t(`employment_status_${member.employment_status}`))}
           {field(t('label_current_status'), t(`current_status_${member.current_status}`))}
           {field(t('label_hire_date'), member.hire_date)}
-          {field(t('label_contract_end_date'), member.contract_end_date)}
+          {field(t('label_contract_end_date'), member.contract_end_date || t(CONTRACT_OPEN_ENDED_KEY))}
           {field(t('label_termination_date'), member.termination_date)}
           {field(t('label_centers'), locationText(member, detailsCenters.map((c) => (
             c.is_default ? { name: `${c.name} (${t('default_center_badge')})` } : c))))}

@@ -138,11 +138,9 @@ export interface MealItem {
 
 export interface HierMeal {
   id: number;
-  display_name: string;
-  meal_type: string | null;
-  /** #3328 stage 2: the Base Meal this meal is, with its localized name, description and image. */
-  base_meal_id?: number | null;
-  meal_name?: string | null;
+  /** #3328 stage 2 / #3841: the Base Meal this meal is — its only identity — with its localized name, description and image. */
+  base_meal_id: number;
+  meal_name: string;
   meal_description?: string | null;
   meal_image_url?: string | null;
   meal_image_thumbnail_url?: string | null;
@@ -221,11 +219,9 @@ function mealImageTarget(meal: HierMeal, label: string): MealImageTarget {
   };
 }
 
-/** A meal's title: its Base Meal's name, else the legacy type's label, else its own display name. */
-function mealLabel(meal: HierMeal, t: (k: string) => string): string {
-  if (meal.meal_name) return meal.meal_name;
-  if (meal.meal_type) return t(`nutrition_plan_templates.tree_meal_type_${meal.meal_type}`);
-  return meal.display_name;
+/** A meal's title: its Base Meal's name, localized by the API (#3841: there is no other). */
+function mealLabel(meal: HierMeal): string {
+  return meal.meal_name;
 }
 
 const NUTRITION_GOALS = [
@@ -658,14 +654,14 @@ function MealRow({
   const [expanded, setExpanded] = useState(false);
   const baseMeals = React.useContext(BaseMealsContext);
   // #3328 stage 2: the meal is chosen by its Base Meal id.
-  const [mealTypeVal, setMealTypeVal] = useState(meal.base_meal_id ? String(meal.base_meal_id) : '');
+  const [mealTypeVal, setMealTypeVal] = useState(String(meal.base_meal_id));
   const [notesVal, setNotesVal] = useState(meal.notes ?? '');
   const base = `${apiBase}/${templateId}/days/${dayId}/meals/${meal.id}`;
 
-  const save = useAutosave<{ meal_type: string; notes: string }>(
+  const save = useAutosave<{ base_meal_id: string; notes: string }>(
     (v) => apiFetch(base, {
       method: 'PUT',
-      body: JSON.stringify({ base_meal_id: v.meal_type ? Number(v.meal_type) : undefined, notes: v.notes.trim() || null }),
+      body: JSON.stringify({ base_meal_id: v.base_meal_id ? Number(v.base_meal_id) : undefined, notes: v.notes.trim() || null }),
     }),
     onChanged,
     (err) => toast(err?.message ?? t('nutrition_plan_templates.error_generic')),
@@ -673,18 +669,18 @@ function MealRow({
 
   useEffect(() => {
     if (save.dirty) return; // never overwrite an edit the server has not acknowledged
-    setMealTypeVal(meal.base_meal_id ? String(meal.base_meal_id) : '');
+    setMealTypeVal(String(meal.base_meal_id));
     setNotesVal(meal.notes ?? '');
   }, [meal]);
 
   function changeMealType(value: string) {
     setMealTypeVal(value);
-    save.persist({ meal_type: value, notes: notesVal });
+    save.persist({ base_meal_id: value, notes: notesVal });
   }
 
   function commitNotes() {
     if (notesVal === (meal.notes ?? '') && !save.dirty) return;
-    save.persist({ meal_type: mealTypeVal, notes: notesVal });
+    save.persist({ base_meal_id: mealTypeVal, notes: notesVal });
   }
 
   const compactSummary = meal.items.length > 0
@@ -717,15 +713,11 @@ function MealRow({
           >⠿</span>
         )}
         <span style={{ color: '#9ca3af', fontSize: 11, flexShrink: 0 }}>{expanded ? '▼' : '▶'}</span>
-        {/* #3328 stage 2: a meal's avatar is its Base Meal's image, opening the one shared
-            meal modal; a legacy meal with no Base Meal keeps #1625's first-food avatar. */}
-        {meal.base_meal_id
-          ? <MealThumbnail meal={mealImageTarget(meal, mealLabel(meal, t))} size={TREE_AVATAR_SIZE} />
-          : <FoodThumbnail imageUrl={meal.items.find((i) => i.item_image_url)?.item_image_url ?? null} size={TREE_AVATAR_SIZE} />}
+        {/* #3328 stage 2: a meal's avatar is its Base Meal's image, opening the one shared meal modal. */}
+        <MealThumbnail meal={mealImageTarget(meal, mealLabel(meal))} size={TREE_AVATAR_SIZE} />
         <span style={{ fontWeight: 600, fontSize: 14, flexShrink: 0 }}>
-          {/* #1785: the meal identifies the section; display_name is only
-              the fallback for a legacy meal that has no type. */}
-          {mealLabel(meal, t)}
+          {/* #1785 / #3841: the meal's Base Meal identifies the section; there is no other name. */}
+          {mealLabel(meal)}
         </span>
         {!expanded && compactSummary && (
           <span style={{ fontSize: 12.5, color: '#6b7280', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -766,7 +758,7 @@ function MealRow({
                 value={mealTypeVal ? Number(mealTypeVal) : null}
                 meals={baseMeals}
                 // A meal whose Base Meal Cordel has since deactivated or deleted still reads.
-                current={meal.base_meal_id ? { id: meal.base_meal_id, ...mealImageTarget(meal, mealLabel(meal, t)) } : null}
+                current={{ id: meal.base_meal_id, ...mealImageTarget(meal, mealLabel(meal)) }}
                 placeholder={t('nutrition_plan_templates.tree_select_meal_type')}
                 onChange={(id) => changeMealType(String(id))}
               />

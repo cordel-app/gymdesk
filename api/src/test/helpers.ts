@@ -1236,3 +1236,10 @@ export async function openMemberCart(gymId: string, clerk: string): Promise<numb
   if (res.status !== 201 && res.status !== 200) throw new Error(`openMemberCart: ${res.status} ${JSON.stringify(res.body)}`);
   return Number(res.body.id);
 }
+
+/** #3841: a seeded Base Meal's id by its slug — a nutrition plan's meal is written by `base_meal_id` alone. */
+export async function baseMealId(slug: string): Promise<number> {
+  const { rows } = await db.query<{ id: number }>('SELECT id FROM base_meals WHERE slug = ?', [slug]);
+  if (!rows[0]) throw new Error(`no Base Meal with slug ${slug}`);
+  return Number(rows[0].id);
+}

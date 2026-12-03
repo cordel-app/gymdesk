@@ -49,7 +49,7 @@ export const SYSTEM_JOBS: readonly SystemJob[] = [
   { job: 'promotion_lifecycle', path: '/promotion-lifecycle/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'], diagnostics: { amount: null } },
   { job: 'plan_allowance_renewals', path: '/plan-allowance-renewals/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['37 4 * * *', '37 10 * * *'], diagnostics: null },
   { job: 'booking_reminders', path: '/booking-reminders/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['*/15 * * * *'], diagnostics: null },
-  { job: 'assignment_lifecycle', path: '/assignment-lifecycle/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'], diagnostics: null },
+  { job: 'assignment_lifecycle', path: '/assignment-lifecycle/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'], diagnostics: { amount: null } },
   { job: 'billing_window_maintenance', path: '/billing/maintain-window', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['23 5 * * *'], diagnostics: null },
   // #3804: deletes members' alerts older than 30 days, daily.
   { job: 'alerts_retention_cleanup', path: '/alerts-retention/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['17 2 * * *'], diagnostics: null },

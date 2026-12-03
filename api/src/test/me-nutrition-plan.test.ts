@@ -75,8 +75,8 @@ async function insertActivePlan(gid: string, mid: number, weekday: number) {
     [gid, planId, weekday],
   );
   const { insertId: mealId } = await db.query(
-    `INSERT INTO member_nutrition_plan_meals (gym_id, member_nutrition_plan_day_id, meal_type, display_name, position)
-     VALUES (?, ?, 'lunch', 'Lunch', 1)`,
+    `INSERT INTO member_nutrition_plan_meals (gym_id, member_nutrition_plan_day_id, base_meal_id, position)
+     VALUES (?, ?, (SELECT id FROM base_meals WHERE slug = 'lunch'), 1)`,
     [gid, dayId],
   );
   await db.query(
@@ -156,7 +156,10 @@ describe('GET /me/nutrition-plan', () => {
     const day = res.body.plan.days.find((d: any) => d.weekday === 2);
     expect(day).toBeDefined();
     expect(day.meals.length).toBe(1);
-    expect(day.meals[0].display_name).toBe('Lunch');
+    expect(day.meals[0].meal_name).toBe('Lunch');
+    // #3841: no slug or stored label rides beside the Base Meal's name.
+    expect(day.meals[0]).not.toHaveProperty('meal_type');
+    expect(day.meals[0]).not.toHaveProperty('display_name');
     expect(day.meals[0].items[0].item_name).toBe('Grilled Chicken');
     // #1913 — the food's description rides with the item (base value when untranslated).
     expect(day.meals[0].items[0].description).toBe('Lean grilled chicken breast');

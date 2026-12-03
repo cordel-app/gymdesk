@@ -20,7 +20,7 @@ import {
 
 /** A plan meal with the Base Meal it is grouped under. */
 export interface ComplianceMeal extends PlanMeal {
-  /** The grouping key: the Base Meal's id, else the legacy `meal_type` slug. */
+  /** The grouping key: the Base Meal's id (#3841: every meal references one). */
   key: string;
   name: string;
   /** Cordel's order of the Base Meal, so the series read Breakfast → Dinner. */
