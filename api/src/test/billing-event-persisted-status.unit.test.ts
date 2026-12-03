@@ -50,6 +50,16 @@ describe('persisted Billing Event status rule (#3816 stage 1)', () => {
     expect(st({ cancelled: true, isScheduled: true })).toBe('cancelled');
   });
 
+  it('#3864: the 24-hour checkout expiry is expired_24h, never cancelled', () => {
+    expect(st({ cancelled: true, expired: true, latestAttemptStatus: 'expired_24h', latestAttemptMethod: 'provider' })).toBe('expired_24h');
+    // A late payment recorded on the expired attempt does not move it.
+    expect(st({ cancelled: true, expired: true, latestAttemptStatus: 'completed', latestAttemptMethod: 'provider' })).toBe('expired_24h');
+    // A cancellation without the expiry stamp stays cancelled.
+    expect(st({ cancelled: true, latestAttemptStatus: 'expired', latestAttemptMethod: 'provider' })).toBe('cancelled');
+    // A page-token expiry on an open event is a failed attempt, not a 24-hour expiry.
+    expect(st({ latestAttemptStatus: 'expired', latestAttemptMethod: 'provider' })).toBe('failed');
+  });
+
   it('an initial event with no attempt awaits payment while its set is pending payment', () => {
     expect(st({ eventType: 'payment_recorded', productSetStatus: 'pending_payment' })).toBe('pending');
     expect(st({ eventType: 'payment_recorded', productSetStatus: 'active' })).toBe('paid');
@@ -64,14 +74,21 @@ describe('persisted Billing Event status rule (#3816 stage 1)', () => {
 
   it('answers only statuses the CHECK admits', () => {
     expect(PERSISTED_BILLING_EVENT_STATUSES).toEqual(
-      ['scheduled', 'pending', 'failed', 'paid', 'waived', 'cancelled', 'overdue']);
-    const migrationText = fs.readFileSync(path.resolve(__dirname, '../infra/migrations/524_billing_events_status.js'), 'utf8');
-    for (const s of PERSISTED_BILLING_EVENT_STATUSES) expect(migrationText).toContain(`'${s}'`);
+      ['scheduled', 'pending', 'failed', 'paid', 'waived', 'cancelled', 'overdue', 'expired_24h']);
+    // #3864: migration 532 widened the CHECK with `expired_24h`.
+    const migrationText = fs.readFileSync(path.resolve(__dirname, '../infra/migrations/532_expired_24h_status.js'), 'utf8');
+    const beNew = /const BE_NEW = "([^"]+)"/.exec(migrationText)?.[1] ?? '';
+    for (const s of PERSISTED_BILLING_EVENT_STATUSES) expect(beNew).toContain(`'${s}'`);
   });
 
-  it("migration 524's backfill expression is the module's rule", () => {
+  it("migration 524's backfill expression is the module's rule (before #3864's expired branch)", () => {
     const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
-    expect(norm(migration.STATUS_SQL)).toBe(norm(persistedBillingEventStatusSql('be')));
+    // #3864 added one first branch (`expired_at` → `expired_24h`), which migration 532 backfills on its
+    // own, and the `expired_24h` attempt status, which no row held when migration 524 ran.
+    const withoutExpired = persistedBillingEventStatusSql('be')
+      .replace("WHEN be.expired_at IS NOT NULL THEN 'expired_24h'", '')
+      .replace("'expired', 'expired_24h', 'cancelled'", "'expired', 'cancelled'");
+    expect(norm(migration.STATUS_SQL)).toBe(norm(withoutExpired));
   });
 });
 

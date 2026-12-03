@@ -1,10 +1,10 @@
 // #3307 stage 3 — a Pending Payment checkout not paid within 24 hours expires
 // (`expirePendingPayments()`, run by `POST /billing/cleanup`), replacing #1991's
 // two-hour return to the cart. Integration against the real stack: the set and
-// its assignment close, the initial Billing Event reads `expired_24h` (cancelled
-// for every other reader), its open attempt closes as `expired`, the one-time
-// Products still `pending_payment` become `cancelled` (#3307 stage 7: `expired_24h`
-// is the Billing Event's display status only), nothing is deleted, a
+// its assignment close, the initial Billing Event is persisted `expired_24h`
+// (#3864; still `cancelled_at` for every reader asking whether it is closed), its
+// open attempt closes as `expired_24h` (#3864), the one-time Products still
+// `pending_payment` become `cancelled` (#3307 stage 7), nothing is deleted, a
 // second run changes nothing, and a checkout younger than 24 hours, one whose
 // payment outcome is unknown and one the provider reports paid are left alone.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -104,10 +104,12 @@ describe('a Pending Payment checkout expires after 24 hours', () => {
     expect(await expirePendingPayments()).toBeGreaterThanOrEqual(1);
 
     expect(await setStatus(c.id)).toBe('cancelled');
-    const ev = await one('SELECT cancelled_at, expired_at FROM billing_events WHERE id = ?', [c.eventId]);
+    const ev = await one('SELECT cancelled_at, expired_at, status FROM billing_events WHERE id = ?', [c.eventId]);
     expect(ev.cancelled_at).not.toBeNull();
     expect(ev.expired_at).not.toBeNull();
-    expect((await one('SELECT status FROM payment_requests WHERE id = ?', [c.attemptId])).status).toBe('expired');
+    // #3864: both entities persist the outcome as `expired_24h`.
+    expect(ev.status).toBe('expired_24h');
+    expect((await one('SELECT status FROM payment_requests WHERE id = ?', [c.attemptId])).status).toBe('expired_24h');
     expect(await purchaseStatus(c.purchaseId)).toBe('cancelled');
 
     // The staff ledger shows it as 24h expired and offers no payment action on it.
@@ -134,6 +136,42 @@ describe('a Pending Payment checkout expires after 24 hours', () => {
     expect(await setStatus(young.id)).toBe('pending_payment');
     expect(await purchaseStatus(young.purchaseId)).toBe('pending_payment');
     expect((await one('SELECT expired_at FROM billing_events WHERE id = ?', [young.eventId])).expired_at).toBeNull();
+    // #3864: a short-lived link that expired is `expired`, never `expired_24h`, on either entity.
+    expect((await one('SELECT status FROM payment_requests WHERE id = ?', [young.attemptId])).status).toBe('expired');
+    expect((await one('SELECT status FROM billing_events WHERE id = ?', [young.eventId])).status).not.toBe('expired_24h');
+  });
+
+  it('#3864: a staff cancellation stays cancelled on both entities, never expired_24h', async () => {
+    const c = await checkout(3);
+    if (c.providerRef) lookups.set(c.providerRef, 'PENDING');
+    const res = await auth(request.post(`/product-sets/${c.id}/cancel`));
+    expect(res.status).toBeLessThan(300);
+    const ev = await one('SELECT expired_at, status FROM billing_events WHERE id = ?', [c.eventId]);
+    expect(ev).toEqual({ expired_at: null, status: 'cancelled' });
+    expect((await one('SELECT status FROM payment_requests WHERE id = ?', [c.attemptId])).status).toBe('expired');
+    const detail = await auth(request.get(`/payments/billing-events/${c.eventId}`));
+    expect(detail.body.status).toBe('cancelled');
+  });
+
+  it('#3864: a late successful payment on an expired checkout is recorded and activates nothing', async () => {
+    const c = await checkout(26);
+    const ref = `late-${c.attemptId}`;
+    await db.query('UPDATE payment_requests SET provider_ref = ? WHERE id = ?', [ref, c.attemptId]);
+    lookups.set(ref, 'PENDING');
+    await expirePendingPayments();
+    expect((await one('SELECT status FROM payment_requests WHERE id = ?', [c.attemptId])).status).toBe('expired_24h');
+
+    const { settlePaymentRequest } = await import('../api/payment-settlement');
+    const order = (await one('SELECT provider_order FROM payment_requests WHERE id = ?', [c.attemptId])).provider_order;
+    const log = { info: () => {}, warn: () => {}, error: () => {} } as any;
+    await settlePaymentRequest({
+      orderId: order, status: 'completed', providerRef: ref, providerStatus: 'SUCCEEDED',
+      paymentToken: null, sequenceId: null, cardLast4: null, cardBrand: null,
+    } as any, { via: 'webhook', log });
+
+    expect((await one('SELECT status FROM payment_requests WHERE id = ?', [c.attemptId])).status).toBe('completed');
+    expect(await setStatus(c.id)).toBe('cancelled');
+    expect((await one('SELECT status FROM billing_events WHERE id = ?', [c.eventId])).status).toBe('expired_24h');
   });
 
   it('reports the time left on the 24 hours to the Products Summary, by the expiry pass\'s clock (#3307 stage 4)', async () => {

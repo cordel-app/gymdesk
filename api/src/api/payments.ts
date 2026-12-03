@@ -610,7 +610,7 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
         amount: r.amount,
         event_type: r.event_type,
         // #3816 stage 3: the status shown is the persisted one (`billing_events.status`).
-        status: shownBillingEventStatus(r.persisted_status, refund?.refund_state, r.expired_at != null),
+        status: shownBillingEventStatus(r.persisted_status, refund?.refund_state),
         currency: r.currency,
         payment_method_name: r.payment_method_name ?? null,
         attempt_count: Number(r.attempt_count ?? 0),
@@ -919,7 +919,7 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
       amount: ev.amount,
       currency: 'EUR',
       // #3816 stage 3: the persisted status (`billing_events.status`), as on the list.
-      status: shownBillingEventStatus(ev.persisted_status, refund?.refund_state, ev.expired_at != null),
+      status: shownBillingEventStatus(ev.persisted_status, refund?.refund_state),
       payment_status: ev.latest_provider_status ?? null,
       normalized_payment_status: normalizePaymentStatus(ev.latest_provider_status),
       payment_method_name: ev.payment_method_name ?? null,

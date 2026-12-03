@@ -108,7 +108,7 @@ export function sharingTypeKey(value: string | null | undefined): 'individual' |
 }
 
 /** The statuses `payment_requests.status` can hold (chk_payment_requests_status). */
-export const PURCHASE_PAYMENT_STATUSES = ['pending', 'completed', 'failed', 'expired'] as const;
+export const PURCHASE_PAYMENT_STATUSES = ['pending', 'completed', 'failed', 'expired', 'expired_24h', 'cancelled'] as const;
 
 /** The date a purchase is listed under: when it was bought, else created. */
 export function purchaseDate(item: Pick<PurchasedProduct, 'purchased_at' | 'created_at'>): string | null {

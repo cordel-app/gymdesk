@@ -19,7 +19,8 @@
 
 /** `payment_requests.status` — the transaction-level vocabulary. */
 /** `cancelled` (#3309): an attempt the member cancelled from the Members App; its event is `cancelled_at`. */
-export type TransactionStatus = 'pending' | 'completed' | 'failed' | 'expired' | 'cancelled';
+/** `expired_24h` (#3864): an attempt the 24-hour checkout expiry closed; a page-token or provider expiry stays `expired`. */
+export type TransactionStatus = 'pending' | 'completed' | 'failed' | 'expired' | 'expired_24h' | 'cancelled';
 
 /** The status vocabulary the Billing Events view filters and badges on. */
 /**
@@ -58,12 +59,9 @@ export const BILLING_EVENT_STATUSES = [
 export function displayBillingEventStatus(
   status: BillingEventStatus | null,
   refundState: string | null | undefined,
-  expired: boolean = false,
 ): BillingEventStatus | null {
-  // #3307 stage 3: a checkout's initial event the 24-hour expiry closed (`billing_events.expired_at`,
-  // stamped with `cancelled_at`) reads **24h expired** rather than Cancelled. Display only, like the
-  // refund states: every other reader sees the event cancelled.
-  if (expired && status === 'cancelled') return 'expired_24h';
+  // #3864: a checkout the 24-hour expiry closed is no longer a display translation of
+  // `cancelled`: it is persisted as `expired_24h` (`billing_events.status`) and passes through.
   if (status !== 'paid') return status;
   if (refundState === 'full') return 'refunded';
   if (refundState === 'partial') return 'partially_refunded';
@@ -79,7 +77,9 @@ export function statusFromTransaction(txStatus: string | null | undefined): Bill
   switch (txStatus) {
     case 'completed': return 'paid';
     case 'failed':
-    case 'expired':   return 'failed';
+    case 'expired':
+    // #3864: its event is closed (`cancelled_at` + `expired_at`), which decides the event's status.
+    case 'expired_24h': return 'failed';
     case 'pending':   return 'pending';
     // #3309: a member-cancelled attempt; its event is stamped `cancelled_at` too.
     case 'cancelled': return 'cancelled';

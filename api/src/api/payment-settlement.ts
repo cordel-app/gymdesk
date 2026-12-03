@@ -187,7 +187,8 @@ async function settleInTransaction(
       pr.status === 'pending'
       // #3309: a member-cancelled attempt is recorded too if the money was captured after all; its
       // event is `cancelled_at`, so the payment activates nothing (#2533 stage 2) and is refundable.
-      || ((pr.status === 'expired' || pr.status === 'cancelled') && payload.status === 'completed');
+      // #3864: an attempt the 24-hour checkout expiry closed (`expired_24h`) is recorded the same way.
+      || ((pr.status === 'expired' || pr.status === 'expired_24h' || pr.status === 'cancelled') && payload.status === 'completed');
 
     if (!settleable) {
       log.info({ ...ctx, status: pr.status }, 'Payment settlement: already processed, skipping');
@@ -283,7 +284,7 @@ async function settleInTransaction(
     }
 
     if (payload.status === 'completed') {
-      if (pr.status === 'expired' || pr.status === 'cancelled') {
+      if (pr.status === 'expired' || pr.status === 'expired_24h' || pr.status === 'cancelled') {
         log.warn({ ...ctx, paymentRequestId: pr.id }, 'Payment settlement: completing a request cleanup had already expired');
       }
 

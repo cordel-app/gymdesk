@@ -290,13 +290,15 @@ describe('cart cancelled or expired', () => {
     expect(createPaymentRequest).not.toHaveBeenCalled();
   });
 
-  it('blocks a Pending payment event whose checkout expired', async () => {
+  it('offers no Pay now on an event the 24-hour checkout expiry closed (#3864: persisted expired_24h)', async () => {
     const f = await createEvent('pending', { cartStatus: 'pending_payment' });
-    await db.query('UPDATE billing_events SET expired_at = UTC_TIMESTAMP() WHERE id = ?', [f.billingEventId]);
-    expect((await listRow(f.billingEventId, f.memberId))?.pay_now_block).toBe('cart_expired');
+    await db.query('UPDATE billing_events SET cancelled_at = UTC_TIMESTAMP(), expired_at = UTC_TIMESTAMP() WHERE id = ?', [f.billingEventId]);
+    const row = await listRow(f.billingEventId, f.memberId);
+    expect(row?.status).toBe('expired_24h');
+    expect(row?.can_pay_now).toBe(false);
     const res = await post(f.billingEventId, { method: 'card' });
     expect(res.status).toBe(409);
-    expect(res.body.error).toBe('cart_expired');
+    expect(res.body.error).toBe('pay_now_not_available');
     expect(await attempts(f.billingEventId)).toHaveLength(1);
   });
 });

@@ -15,7 +15,7 @@ import { formatGymDate, formatGymDateTime, formatGymDateOnly, type GymFormatSett
 import { ReceiptsInvoicesSection } from './InvoicesSection';
 import { receiptPending } from './receiptsInvoicesView';
 import { useBillingEventDocumentsChanged } from './documentsChanged';
-import { billingEventStatusLabelKey } from './billingEventStatusLabel';
+import { billingEventStatusLabelKey, transactionStatusLabelKey } from './billingEventStatusLabel';
 import { paymentActorLabel } from './paymentActorLabel';
 
 export interface Transaction {
@@ -398,7 +398,7 @@ export function ExpandedRow({
                         {t('billing_events_page.tx_refund_receipt', { number: tx.refund_receipt_number })}
                       </span>
                     )}
-                    {tx.status}
+                    {(() => { const k = transactionStatusLabelKey(tx.status); return k ? t(k) : tx.status; })()}
                   </td>
                   <td style={{ padding: '6px 10px' }}>
                     {tx.provider_status ?? '—'}{tx.normalized_payment_status ? ` (${tx.normalized_payment_status})` : ''}

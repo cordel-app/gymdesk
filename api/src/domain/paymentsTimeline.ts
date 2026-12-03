@@ -129,7 +129,8 @@ export function commonForecastHorizon(obligations: { schedule_key: string | null
 
 /** #3311 stage 3 — an event whose latest attempt expired and that collected nothing: not a point. */
 export function isExpiredUncollected(e: { latest_tx_status: string | null; paid_at: Date | string | null }): boolean {
-  return e.latest_tx_status === 'expired' && e.paid_at == null;
+  // #3864: a checkout the 24-hour expiry closed leaves its attempt `expired_24h`.
+  return (e.latest_tx_status === 'expired' || e.latest_tx_status === 'expired_24h') && e.paid_at == null;
 }
 
 /** Events the member's ledger never shows as a payment: a card check, a retired status row. */
