@@ -36,7 +36,12 @@ export default async function LocaleLayout({
   const localization = clerkLocalizations[params.locale as keyof typeof clerkLocalizations] ?? enUS;
 
   return (
-    <ClerkProvider localization={localization}>
+    <ClerkProvider
+      localization={localization}
+      // Hides the "Development mode" badge Clerk draws on its components while
+      // the instance uses development keys. It changes nothing else.
+      appearance={{ options: { unsafe_disableDevelopmentModeWarnings: true } }}
+    >
       <html lang={params.locale} suppressHydrationWarning>
         <head>
           {/* #1299 — replays the last applied theme before first paint. */}

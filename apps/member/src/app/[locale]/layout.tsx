@@ -77,7 +77,12 @@ export default async function LocaleLayout({
     clerkLocalizations[params.locale as keyof typeof clerkLocalizations] ?? enUS;
 
   return (
-    <ClerkProvider localization={localization}>
+    <ClerkProvider
+      localization={localization}
+      // Hides the "Development mode" badge Clerk draws on its components while
+      // the instance uses development keys. It changes nothing else.
+      appearance={{ options: { unsafe_disableDevelopmentModeWarnings: true } }}
+    >
       <html lang={params.locale}>
         <head>
           <meta name="apple-mobile-web-app-capable" content="yes" />
