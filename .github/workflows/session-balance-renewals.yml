@@ -43,7 +43,14 @@ jobs:
     runs-on: ubuntu-latest
     # #784: a manual run uses the environment it was dispatched with; a
     # scheduled run has no inputs and falls back to the literal below.
-    environment: ${{ inputs.environment || 'dev' }}
+    # On its schedule the job runs once per environment; a manual run uses the one
+    # it was dispatched with. `fail-fast: false`: a failure in one environment must
+    # not cancel the other's run.
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: ${{ fromJSON(github.event_name == 'schedule' && '["dev","pro"]' || format('["{0}"]', inputs.environment || 'dev')) }}
+    environment: ${{ matrix.environment }}
     env:
       # #1086: the admin app's relay prefix (https://admin.<host>/api/internal).
       API_BASE_URL: ${{ vars.API_BASE_URL }}
