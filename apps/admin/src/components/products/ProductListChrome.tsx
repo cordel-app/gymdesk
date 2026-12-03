@@ -88,8 +88,9 @@ const LIST_COLUMNS: ListColumn[] = [
   { key: 'price', labelKey: 'col_price', width: 200, mobile: 'secondary' },
   { key: 'tax_rate', labelKey: 'col_tax_rate', width: 80, mobile: 'secondary' },
   { key: 'frequency', labelKey: 'col_frequency', width: 110, mobile: 'secondary' },
-  // #3743: Sharing Type, and Online product where the row carries it.
-  { key: 'sharing_online', labelKey: 'col_sharing_online', width: 110, mobile: 'secondary' },
+  // #3882: Sharing Type and Online are two columns; Online reads as a chip.
+  { key: 'sharing_type', labelKey: 'col_sharing_type', width: 100, mobile: 'secondary' },
+  { key: 'online', labelKey: 'col_online', width: 80, mobile: 'secondary' },
   { key: 'created_by', labelKey: 'col_created_by', width: 100, mobile: 'secondary' },
   { key: 'created_at', labelKey: 'col_created_at', width: 90, mobile: 'secondary' },
   { key: 'status', labelKey: 'col_status', width: 90, mobile: 'keep' },
@@ -255,13 +256,14 @@ export function ProductListRow({
       <div className={CELL_CLASS.frequency} style={{ ...cellStyle, fontSize: 13, color: '#666' }}>
         {billingFrequencyLabel(item.billing_frequency as any, tFreq as any) ?? '—'}
       </div>
-      <div className={CELL_CLASS.sharing_online} style={{ ...cellStyle, fontSize: 13, color: '#666' }}>
-        <div>{item.sharing_type ? t(item.sharing_type === 'shared' ? 'sharing_shared' : 'sharing_individual') : '—'}</div>
-        {item.online_product !== undefined && (
-          <div style={{ fontSize: 12 }}>
-            {t('online_product_cell', { value: t(item.online_product ? 'yes' : 'no') })}
-          </div>
-        )}
+      <div className={CELL_CLASS.sharing_type} style={{ ...cellStyle, fontSize: 13, color: '#666' }}>
+        {item.sharing_type ? t(item.sharing_type === 'shared' ? 'sharing_shared' : 'sharing_individual') : '—'}
+      </div>
+      <div className={CELL_CLASS.online} style={badgeCellStyle}>
+        {/* #3882: a Base Product carries no Online flag, so its cell reads `—`. */}
+        {item.online_product !== undefined
+          ? <OnlineChip online={Boolean(item.online_product)} t={t} />
+          : <span style={{ fontSize: 13, color: '#666' }}>—</span>}
       </div>
       <div className={CELL_CLASS.created_by} style={{ ...cellStyle, fontSize: 13, color: '#888' }}>
         {item.created_by ?? '—'}
@@ -285,6 +287,16 @@ export function ProductListRow({
         </div>
       </div>
     </div>
+  );
+}
+
+/** #3882: the Online value as a chip (Online / Offline), reusing StatusBadge's tones. */
+function OnlineChip({ online, t }: { online: boolean; t: ProductListText['t'] }) {
+  return (
+    <StatusBadge
+      status={online ? 'active' : 'inactive'}
+      label={t(online ? 'online_chip_online' : 'online_chip_offline')}
+    />
   );
 }
 
@@ -315,8 +327,10 @@ export function ProductCardHeader({
         <div style={{ fontSize: 13, color: 'var(--gd-text-secondary, #666)' }}>
           {t(`type_${item.type}`)} · {priceText(item, t)} · {billingFrequencyLabel(item.billing_frequency as any, tFreq as any) ?? '—'}
         </div>
-        <div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           <StatusBadge status={item.status} label={tStatus(item.status)} />
+          {/* #3882: Online as its own chip, never folded into Sharing Type. */}
+          {item.online_product !== undefined && <OnlineChip online={Boolean(item.online_product)} t={t} />}
         </div>
       </div>
       <button

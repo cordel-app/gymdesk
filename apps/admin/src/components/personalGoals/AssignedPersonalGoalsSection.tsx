@@ -76,7 +76,9 @@ export function AssignedPersonalGoalsSection({
 
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'' | AssignedGoalStatus>('');
+  // #3868: an assigned goal has no Draft and no Active status, so the list opens on
+  // its live status, In progress — the goals' counterpart of Active + Draft.
+  const [statusFilter, setStatusFilter] = useState<'' | AssignedGoalStatus>('in_progress');
   const [memberFilter, setMemberFilter] = useState('');
 
   const [members, setMembers] = useState<MemberOption[]>([]);
