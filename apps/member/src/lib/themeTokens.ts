@@ -80,6 +80,8 @@ export interface ThemeTokens {
    * toggle's own default (#3728); see lib/membersAppFeatures.ts.
    */
   membersAppFeatures?: Record<string, boolean>;
+  /** #3836 — section slots whose image is also their page's background; absent is off. */
+  membersSectionBackgrounds?: Record<string, boolean>;
 }
 
 // Mirrors apps/admin/src/lib/themeTokens.ts — the calendar `advanced` defaults
