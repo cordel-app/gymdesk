@@ -15,9 +15,19 @@ describe('invitationMenu', () => {
   });
 
   it('never offers Invite where an invitation may already exist', () => {
-    for (const s of ['account_exists', 'unknown', 'checking'] as const) {
+    for (const s of ['unknown', 'checking'] as const) {
       expect(invitationMenu(s).actions).toEqual([]);
       expect(invitationMenu(s).noticeKey).not.toBeNull();
+    }
+  });
+
+  // #3859: an existing unlinked Clerk account gets the account link, never an invitation.
+  it('offers the Clerk account link for an existing account, and names a second one differently', () => {
+    expect(invitationMenu('account_exists')).toEqual({ actions: ['account_link'], noticeKey: 'invitation_account_exists' });
+    expect(invitationMenu('account_exists', { accountLinkCreated: true }).actions).toEqual(['account_link_again']);
+    for (const opts of [{}, { accountLinkCreated: true }]) {
+      expect(invitationMenu('not_invited', opts).actions).toEqual(['invite']);
+      expect(invitationMenu('invitation_pending', opts).actions).toEqual(['resend', 'cancel']);
     }
   });
 
@@ -25,6 +35,7 @@ describe('invitationMenu', () => {
     const m = (en as any).members;
     expect(Object.values(INVITATION_ACTION_LABEL_KEYS).map((k) => m[k.split('.')[1]])).toEqual([
       'Invite to Members App', 'Resend Members App Invitation', 'Cancel Members App Invitation',
+      'Create Clerk Account Link', 'Create New Clerk Account Link',
     ]);
     for (const s of ['account_exists', 'unknown', 'checking'] as const) {
       expect(typeof m[invitationMenu(s).noticeKey!]).toBe('string');
