@@ -19,7 +19,6 @@
 // Months are UTC calendar months, the clock `payments-dashboard.ts` already uses
 // for its month windows. Nothing is stored and nothing is written.
 
-import { deriveBillingEventStatus } from './billingEventStatus';
 import { scheduledExecutionDate } from './memberPaymentView';
 
 export const MONTHLY_BILLING_CHART_MONTHS = 18;
@@ -55,6 +54,8 @@ export interface ChartEventInput {
   billing_date: Date | string | null;
   created_at: Date | string;
   is_scheduled: boolean;
+  /** #3816 stage 4: the event's persisted status (`billing_events.status`). */
+  status: string | null;
   cancelled: boolean;
   latest_tx_status: string | null;
   /** When the latest completed payment attempt completed; `null` when none did. */
@@ -65,6 +66,9 @@ export interface ChartEventInput {
 const NOT_BILLED = new Set(['card_verification', 'status_changed', 'adjustment']);
 
 export type ChartBucket = 'paid' | 'scheduled';
+
+/** The persisted statuses of an event still owed: due, in flight, rejected or marked Overdue. */
+const STILL_OWED = ['scheduled', 'pending', 'failed', 'overdue'] as const;
 
 /**
  * Which month (`YYYY-MM`) a persisted event counts in, and as what — `null`
@@ -87,8 +91,8 @@ export function persistedEventMonth(
     return { month: first.month, bucket: 'paid' };
   }
 
-  const status = e.is_scheduled ? 'scheduled' : deriveBillingEventStatus(e.event_type, e.latest_tx_status, e.cancelled);
-  if (status !== 'scheduled' && status !== 'pending' && status !== 'failed') return null;
+  // #3816 stage 4: still owed is read from the persisted status, never the latest attempt.
+  if (!(STILL_OWED as readonly (string | null)[]).includes(e.status)) return null;
   if (due < first.start || due > last.end) return null;
   return { month: due.slice(0, 7), bucket: 'scheduled' };
 }

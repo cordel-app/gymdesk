@@ -30,7 +30,8 @@
 // Event, and a past payment keeps its own date whatever the configuration
 // becomes, since it is read from the ledger rather than from the engine.
 
-import { ledgerEventStatus, scheduledExecutionDate } from './memberPaymentView';
+import { scheduledExecutionDate } from './memberPaymentView';
+import { shownBillingEventStatus } from './billingEventPersistedStatus';
 import { isHiddenFromMemberPayments, paymentAlert, type PaymentAlert } from './memberPaymentsVisibility';
 
 export type TimelinePointKind = 'payment' | 'scheduled' | 'forecast' | 'no_charge';
@@ -69,6 +70,8 @@ export interface TimelineEventInput {
   billing_date: Date | string | null;
   created_at: Date | string;
   is_scheduled: boolean;
+  /** #3816 stage 4: the event's persisted status (`billing_events.status`). */
+  status: string | null;
   /** The key of the billing schedule the event belongs to; `null` when it has none. */
   schedule_key: string | null;
   /** The schedule period the event covers (`period_start`); `null` when it has none. */
@@ -163,7 +166,8 @@ export function buildPaymentsTimeline(input: {
       for (const id of e.product_ids ?? []) set.add(id);
       productsPaidOn.set(billingDay, set);
     }
-    const status = ledgerEventStatus(e.event_type, e.latest_tx_status, e.cancelled, scheduled);
+    // #3816 stage 4: the point's status is the event's persisted one, as the ledger shows it.
+    const status = shownBillingEventStatus(e.status, null);
     points.push({
       kind: scheduled ? 'scheduled' : 'payment',
       date: !scheduled && e.paid_at != null ? day(e.paid_at) : billingDay,
