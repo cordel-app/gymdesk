@@ -404,6 +404,7 @@
     "purchase_filter_pending_payment": "Pago pendiente",
     "purchase_filter_cancelled": "Cancelado",
     "purchased_products_none": "Este miembro no ha comprado ningún producto.",
+    "purchased_products_past": "Productos anteriores",
     "periodic_services_label": "Servicios periódicos adicionales",
     "purchase_col_product": "Producto",
     "purchase_col_frequency": "Frecuencia",

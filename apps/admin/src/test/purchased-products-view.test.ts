@@ -17,6 +17,7 @@ import {
   yesNoKey,
   productTypeLabelKey,
   purchaseEndDisplay,
+  pastProductsShown,
 } from '@/app/[locale]/members/purchasedProductsView';
 
 // #1521 — the Products card's pure rules: stored values only, `null` where the
@@ -192,6 +193,18 @@ describe('purchaseEndDisplay', () => {
     expect(purchaseEndDisplay({ product_type: 'fee', valid_until: null, cancelled_on: null })).toEqual({ kind: 'open_ended' });
     expect(purchaseEndDisplay({ product_type: 'sessions', valid_until: '2026-12-01', cancelled_on: null })).toEqual({ kind: 'date', value: '2026-12-01' });
     expect(purchaseEndDisplay({ product_type: 'other', valid_until: null, cancelled_on: '2026-11-02' })).toEqual({ kind: 'date', value: '2026-11-02' });
+  });
+  it('reads a recurring line\'s own End Date (#3847)', () => {
+    expect(purchaseEndDisplay({ product_type: 'other', valid_until: undefined as any, cancelled_on: undefined as any, ends_at: '2026-06-30' }))
+      .toEqual({ kind: 'date', value: '2026-06-30' });
+  });
+});
+
+describe('pastProductsShown (#3847)', () => {
+  it('is absent with nothing past, shown otherwise', () => {
+    expect(pastProductsShown(undefined)).toBe(false);
+    expect(pastProductsShown([])).toBe(false);
+    expect(pastProductsShown([{}])).toBe(true);
   });
 });
 
