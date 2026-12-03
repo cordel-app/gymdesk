@@ -6,6 +6,7 @@ import { JobReport, finishJobRun, startJobRun } from '../infra/job-run-log';
 import { jobRunOptionsFromHeaders } from '../domain/jobDiagnostics';
 import { buildJobMetrics } from '../domain/jobRuns';
 import { executeDueScheduledEvents } from './scheduled-event-execution';
+import { diagnoseBillingRun } from './billing-run-diagnostics';
 import { issueDueSimplifiedInvoices } from './billing-invoices';
 import { paidDocumentsSince, reconcilePaidEventDocuments } from './paid-event-documents';
 import { diagnoseBillingWindow, maintainBillingWindow } from './billing-window-maintenance';
@@ -60,6 +61,37 @@ function checkInternalSecret(req: Request, res: Response): boolean {
  */
 billingRouter.post('/run', async (req: Request, res: Response) => {
   if (!checkInternalSecret(req, res)) return;
+
+  // #3808 stage 9: a Debug / Sandbox start from Cordel → Jobs (headers the admin relay never
+  // forwards, so the scheduled run never takes this path). It claims no `billing_run_log`
+  // slot: a gym-scoped run must not mark the day's run completed for every other gym, and the
+  // charge guard plus the one-attempt-per-day rule, both under the event's row lock, are what
+  // keep it from charging an event twice. The run and its report live in `job_run_log`.
+  const options = jobRunOptionsFromHeaders(req.headers as Record<string, unknown>);
+  if (options.mode) {
+    const diagRunId = await startJobRun('billing_run', options);
+    const report = new JobReport(diagRunId);
+    try {
+      const { rows: ctRows } = await db.query<{ id: number }>(
+        "SELECT id FROM charge_types WHERE code = 'membership_fee' LIMIT 1");
+      if (ctRows[0]?.id == null) throw new Error('charge_type membership_fee not configured');
+      const today = new Date().toISOString().slice(0, 10);
+      const result = await diagnoseBillingRun(today, options, report);
+      await report.flush();
+      const updated = result.processed - result.skipped;
+      await finishJobRun(diagRunId, 'completed', {
+        httpStatus: 200, details: { run_date: today, ...result, metrics: buildJobMetrics(updated, result.skipped) },
+      });
+      req.log.info({ ...result, mode: options.mode, gym: options.gymId }, 'billing/run diagnostic run');
+      res.json({ run_date: today, ...result, mode: options.mode });
+    } catch (err) {
+      await report.flush();
+      await finishJobRun(diagRunId, 'failed', { httpStatus: 500, error: err });
+      req.log.error({ err: (err as Error).message }, 'billing/run diagnostic run failed');
+      res.status(500).json({ error: 'Internal server error' });
+    }
+    return;
+  }
 
   let processed = 0;
   let succeeded = 0;

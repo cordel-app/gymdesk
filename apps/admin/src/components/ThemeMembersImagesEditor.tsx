@@ -3,6 +3,8 @@
 import { useRef } from 'react';
 import { btnSmall, readOnlyStyle } from '@/components/ui';
 import type { GymStorageBlock } from '@/lib/gymStorageReadiness';
+import type { ThemeTokens } from '@/lib/themeTokens';
+import { isSectionBackgroundEnabled, isSectionBackgroundSlot, withSectionBackground } from '@/lib/membersSectionBackgrounds';
 
 // #725: the Members App background images of one Custom Theme — one fixed slot
 // per Members section, edited inside the existing Theme editor. Since #1038 it
@@ -74,9 +76,17 @@ interface ThemeMembersImagesEditorProps {
    * saved, so the admin has to be able to tell which one is still pending.
    */
   slotErrors?: Record<MemberImageSlot, boolean>;
+  /**
+   * #3836: the Theme's token draft and its setter, for each section slot's
+   * **Use as background in section** checkbox. The choice is a token, so it is
+   * persisted by the Theme's own Save and discarded by its Cancel like every
+   * other setting. Absent, no checkbox is drawn.
+   */
+  tokens?: ThemeTokens;
+  onTokensChange?: (next: ThemeTokens) => void;
 }
 
-export function ThemeMembersImagesEditor({ previews, onPick, onRemove, t, readOnly = false, storageBlock = null, slotErrors }: ThemeMembersImagesEditorProps) {
+export function ThemeMembersImagesEditor({ previews, onPick, onRemove, t, readOnly = false, storageBlock = null, slotErrors, tokens, onTokensChange }: ThemeMembersImagesEditorProps) {
   return (
     <div>
       <p style={{ margin: '0 0 12px', fontSize: 12, color: '#888' }}>{t('members_images_hint')}</p>
@@ -97,6 +107,10 @@ export function ThemeMembersImagesEditor({ previews, onPick, onRemove, t, readOn
             readOnly={readOnly}
             storageBlock={storageBlock}
             failed={slotErrors?.[slot] ?? false}
+            useAsBackground={tokens && isSectionBackgroundSlot(slot) ? isSectionBackgroundEnabled(tokens, slot) : null}
+            onUseAsBackgroundChange={tokens && onTokensChange && isSectionBackgroundSlot(slot)
+              ? (on) => onTokensChange(withSectionBackground(tokens, slot, on))
+              : undefined}
           />
         ))}
       </div>
@@ -113,6 +127,8 @@ function MemberImageSlotField({
   readOnly,
   storageBlock,
   failed,
+  useAsBackground,
+  onUseAsBackgroundChange,
 }: {
   slot: MemberImageSlot;
   preview: string | null;
@@ -122,6 +138,9 @@ function MemberImageSlotField({
   readOnly: boolean;
   storageBlock: GymStorageBlock;
   failed: boolean;
+  /** #3836: `null` for a slot with no checkbox (the General background, a card-only slot). */
+  useAsBackground: boolean | null;
+  onUseAsBackgroundChange?: (on: boolean) => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -147,6 +166,20 @@ function MemberImageSlotField({
       </div>
       {failed && (
         <p style={{ margin: '0 0 6px', fontSize: 12, color: '#c0392b' }}>{t('asset_save_failed')}</p>
+      )}
+      {useAsBackground !== null && (
+        // #3836: disabled with no image, so the box can never point a page at
+        // an empty background; a stored `true` with no image has no effect,
+        // since the Members App falls back to the General background.
+        <label style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '0 0 8px', fontSize: 12, cursor: readOnly || !preview ? 'default' : 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={useAsBackground}
+            disabled={readOnly || !preview || !onUseAsBackgroundChange}
+            onChange={(e) => onUseAsBackgroundChange?.(e.target.checked)}
+          />
+          {t('members_image_use_as_background')}
+        </label>
       )}
       {!readOnly && (
         <>
