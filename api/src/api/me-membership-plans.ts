@@ -16,7 +16,7 @@ import { attachPlanItemAccess } from './member-plan-item-access';
 import { getRequestLocale } from '../infra/locale';
 import { selectPlanTaxRates } from '../domain/planTaxRate';
 import {
-  effectivePrice, planAssignabilityError,
+  currentPlanPrice, effectivePrice, planAssignabilityError,
 } from './user-memberships';
 import { resolveDeclinedBenefits, loadNamedPlanBenefitLines } from './declined-plan-benefits';
 import { validatePromotionSelection } from './membership-promotions';
@@ -145,7 +145,7 @@ meMembershipPlansRouter.get('/', async (req, res, next) => {
       const overview = await attachPlanItemAccess(fullPlan[0]
         ? buildMemberPlanOverview(await enrichPlan(fullPlan[0], gymId), today)
         : null, gymId, getRequestLocale(req));
-      const eff = await effectivePrice(Number(plan.id), gymId, today);
+      const eff = await currentPlanPrice(Number(plan.id), gymId, today);
       const { effective: taxRate } = selectPlanTaxRates(taxRateRows, plan.tax_rate_id);
       const priceFields = computePriceFields({
         amount: eff ? eff.price : null,
@@ -231,7 +231,7 @@ export async function judgeMemberPlanChoice(
   const planError = await planAssignabilityError(gymId, planId, 'member');
   if (planError) return fail(planError.status, { error: planError.error });
   const startsAt = new Date().toISOString().slice(0, 10);
-  const eff = await effectivePrice(planId, gymId, startsAt);
+  const eff = await currentPlanPrice(planId, gymId);
   if (!eff) return fail(404, { error: 'Plan not found' });
 
   // §4/§5: only a Promotion compatible with this plan, for this member, may

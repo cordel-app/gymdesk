@@ -29,7 +29,19 @@
 // or periods the grant covers, and at the regular price after that — which is
 // the ticket's own "No applicable promotion → Final Price = Regular Price" case.
 //
-// There is **no Membership Fee line**. A Promotion carries no fee of its own:
+// #3880 narrows the next paragraph: where the Promotion's own Membership Fee
+// Promotion **names the price** without a Plan — `fixed_price` (that price) or
+// `waive` (nothing) — its promotional fee periods are lines too, so the chart
+// shows the same periods the Membership Fee Simulation does. They come from the
+// engine (`resolveMembershipFee()` over the Promotion's own timeline, on a
+// monthly cadence, as the Promotion screen's other preview counts one period as
+// one month), and only the dates the Promotion governs are kept: a period at
+// the regular price is the Plan's, which this card does not know, and neither
+// does it know a regular price, so a kept fee line reports what it charges as
+// both its regular and its final amount. A percentage or fixed discount names
+// no price without a Plan, so such a Promotion still shows no fee line.
+//
+// Before #3880 there was **no Membership Fee line**. A Promotion carries no fee of its own:
 // the fee belongs to whichever Membership Plan the Promotion is later applied
 // alongside, and its amount, its billing frequency and its Billing & Duration
 // are that Plan's. Inventing one here would advertise a price no member is
@@ -54,8 +66,10 @@ import {
   computeBillingSimulation,
 } from './billingSimulation';
 import {
+  BillingEventDate,
   BillingEventSimulationResult,
   SIMULATED_CYCLES,
+  round2,
   emptyBillingEventSimulation,
   groupBillingEventsByDate,
   todayUtc,
@@ -64,6 +78,7 @@ import { NO_PLAN_DURATION } from './planDuration';
 import { NO_PERSONAL_FEE_BENEFIT } from './personalFeeBenefit';
 import { ProductBenefit } from './productBenefitActions';
 import { ProductBenefitCategory } from './productClassification';
+import { PromotionBenefitAction } from './promotionBenefits';
 
 /**
  * One Product the Promotion grants, as this projection needs it: the
@@ -103,10 +118,40 @@ export interface PromotionBillingEventSimulationInput {
   payBeforehandMonths?: number | null;
   bonusMonths?: number | null;
   grants: PromotionSimulationGrant[];
+  /**
+   * #3880 — the Promotion's own Membership Fee Promotion (the stored singleton), or `null`.
+   * It adds fee lines only when enabled and its action names a price (`fixed_price`, `waive`).
+   */
+  membershipFeeBenefit?: PromotionSimulationFeeBenefit | null;
   /** Hypothetical enrollment date, `YYYY-MM-DD`. Defaults to today (UTC). */
   anchorDate?: string;
   /** Passed through to the engine's safety cap — tests only. */
   maxMonths?: number;
+}
+
+/** #3880 — the Membership Fee Promotion as stored (`promotion_membership_fee_benefits`). */
+export interface PromotionSimulationFeeBenefit {
+  action: PromotionBenefitAction | null;
+  value: number | null;
+  enabled: boolean;
+  /** The catalogue Duration, counted in billing periods (#3777); `null` = the whole Promotion. */
+  durationMonths: number | null;
+}
+
+/** #3880 — the fee actions that state an absolute price with no Plan behind them. */
+const PRICED_FEE_ACTIONS: ReadonlySet<PromotionBenefitAction> = new Set(['fixed_price', 'waive']);
+
+/**
+ * #3880 — the fee benefit the projection may price, or `null` when it names no price of its own.
+ * Exported for the unit test.
+ */
+export function pricedFeeBenefit(
+  benefit: PromotionSimulationFeeBenefit | null | undefined,
+): PromotionSimulationFeeBenefit | null {
+  if (!benefit || !benefit.enabled || !benefit.action) return null;
+  if (!PRICED_FEE_ACTIONS.has(benefit.action)) return null;
+  if (benefit.action === 'fixed_price' && !(Number(benefit.value) >= 0)) return null;
+  return benefit;
 }
 
 export type PromotionBillingEventSimulationResult = BillingEventSimulationResult;
@@ -137,7 +182,8 @@ export function computePromotionBillingEventSimulation(
     quantity: grant.quantity,
     benefit: grant.benefit,
   }));
-  if (grants.length === 0) return emptyBillingEventSimulation(NOTHING_GRANTED_REASON);
+  const feeBenefit = pricedFeeBenefit(input.membershipFeeBenefit);
+  if (grants.length === 0 && !feeBenefit) return emptyBillingEventSimulation(NOTHING_GRANTED_REASON);
 
   // A Promotion that starts in the future is simulated from its start date: an
   // application dated before `starts_at` is one no apply path would ever write.
@@ -151,10 +197,13 @@ export function computePromotionBillingEventSimulation(
     planName: null,
     startsAt: anchor,
     endsAt: null,
-    // No Plan behind the hypothetical, so no Membership Fee stream (see header).
-    membershipFeePrice: null,
-    recurringInterval: null,
-    recurringUnit: null,
+    // No Plan behind the hypothetical, so no Membership Fee stream (see header) — unless
+    // #3880's fee benefit names the price, when the stream exists only for the periods the
+    // Promotion governs. Its regular price is a placeholder nothing reports: every kept line
+    // is priced by the benefit, and every line it does not govern is dropped below.
+    membershipFeePrice: feeBenefit ? FEE_PLACEHOLDER_PRICE : null,
+    recurringInterval: feeBenefit ? 1 : null,
+    recurringUnit: feeBenefit ? 'month' : null,
     promotions: [{
       name: input.promotionName,
       appliedAt: anchor,
@@ -163,9 +212,16 @@ export function computePromotionBillingEventSimulation(
       paidMonths: Math.max(0, Math.trunc(Number(input.paidMonths ?? 0)) || 0),
       payBeforehandMonths: Math.max(0, Math.trunc(Number(input.payBeforehandMonths ?? 0)) || 0),
       bonusMonths: Math.max(0, Math.trunc(Number(input.bonusMonths ?? 0)) || 0),
-      // The Membership Fee Benefit is not read here: with no fee to price there
-      // is nothing for it to discount, and passing it would imply otherwise.
-      membershipFeeBenefits: [],
+      // #3880 — only a benefit that names its own price (see `pricedFeeBenefit()`).
+      membershipFeeBenefits: feeBenefit
+        ? [{
+          action: feeBenefit.action,
+          value: feeBenefit.value,
+          enabled: true,
+          durationMonths: feeBenefit.durationMonths,
+          durationUnit: 'billing_periods',
+        }]
+        : [],
       grants,
     }],
     services: [],
@@ -201,6 +257,32 @@ export function computePromotionBillingEventSimulation(
     contract_end: null,
     // Mandatory is a Membership Plan's question (#893): a Promotion grants what
     // it grants, so no line here is flagged.
-    ...groupBillingEventsByDate(simulation, new Map()),
+    ...promotionalFeeOnly(groupBillingEventsByDate(simulation, new Map())),
   };
+}
+
+/** Any positive number: the kept fee lines are priced by the benefit alone (see the call site). */
+const FEE_PLACEHOLDER_PRICE = 100;
+
+/**
+ * #3880 — drops every Membership Fee line the Promotion does not govern (no benefit on it: the
+ * Plan's regular price, unknown here) and reports a kept one at what it charges, since the card
+ * knows no regular price to compare it with. Dates left with no line are dropped too.
+ */
+function promotionalFeeOnly(grouped: { dates: BillingEventDate[]; total: number }): {
+  dates: BillingEventDate[];
+  total: number;
+} {
+  const dates: BillingEventDate[] = [];
+  for (const group of grouped.dates) {
+    const lines = group.lines.flatMap((line) => {
+      if (line.kind !== 'membership_fee') return [line];
+      if (line.benefits.length === 0) return [];
+      const perUnit = line.quantity > 0 ? round2(line.actual_charge / line.quantity) : line.actual_charge;
+      return [{ ...line, unit_price: perUnit, regular_price: line.actual_charge }];
+    });
+    if (lines.length === 0) continue;
+    dates.push({ ...group, lines, total: round2(lines.reduce((sum, l) => sum + l.actual_charge, 0)) });
+  }
+  return { dates, total: round2(dates.reduce((sum, g) => sum + g.total, 0)) };
 }
