@@ -4,6 +4,7 @@
 // nothing; the gym scope narrows what the job selects; an ordinary run is unchanged.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
+import { SYSTEM_JOBS } from '../domain/systemJobs';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, request } from './helpers';
 
 const role = vi.hoisted(() => ({ value: 'superadmin' as string | undefined }));
@@ -94,7 +95,7 @@ describe('Job run diagnostics (#3808)', () => {
     expect(ids).toEqual(expect.arrayContaining([gymA, gymB]));
     const byJob = Object.fromEntries(res.body.items.map((i: any) => [i.job, i.diagnostics]));
     expect(byJob.promotion_lifecycle).toBe(true);
-    expect(byJob.billing_run).toBe(false);
+    expect(byJob.billing_run).toBe(true);
   });
 
   it('Sandbox changes no Promotion and reports what would happen, scoped to the gym', async () => {
@@ -159,9 +160,13 @@ describe('Job run diagnostics (#3808)', () => {
     expect((await run({ mode: 'dry' })).body.error).toBe('invalid_mode');
     expect((await run({ mode: 'debug', gym_id: '00000000-0000-0000-0000-000000000000' })).body.error).toBe('invalid_gym');
     expect((await run({ gym_id: gymA })).status).toBe(400);
-    const billing = await auth(request.post('/platform/job-runs/jobs/billing_run/run')).send({ mode: 'sandbox' });
-    expect(billing.status).toBe(409);
-    expect(billing.body.error).toBe('diagnostics_not_supported');
+    // #3808 stage 9: a job with no diagnostics, while one is left.
+    const plain = SYSTEM_JOBS.find((j) => !j.diagnostics);
+    if (plain) {
+      const refused = await auth(request.post(`/platform/job-runs/jobs/${plain.job}/run`)).send({ mode: 'sandbox' });
+      expect(refused.status).toBe(409);
+      expect(refused.body.error).toBe('diagnostics_not_supported');
+    }
     expect(await statusOf(pastA)).toBe('active');
   });
 

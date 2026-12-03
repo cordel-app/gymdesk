@@ -3,8 +3,8 @@
 // Pure, and deliberately thin: the Members App consumes *resolved URLs only*.
 // It knows nothing about gym storage paths, theme ids, R2 object keys, uploads,
 // removals or folder initialization, and it implements no fallback to another
-// theme or asset source — a slot that is `null` means the theme background
-// colour, and that is the end of the rule.
+// theme or asset source. A page falls back from its section image to the
+// General background image, then to the theme background colour (#3836).
 
 /**
  * The slots the API sends, one per Members section. Mirrors
@@ -26,28 +26,56 @@ export type MembersImages = Partial<Record<`${MemberBackgroundSlot}_url`, string
  * does not name (home, profile, notifications, packages, payment…) takes the
  * general `background` slot, which is what "General Members background" is for.
  *
- * `calendar` is deliberately **absent** (#984): the Calendar tile's artwork is
- * the dashboard tile's alone, and the Calendar page falls through to the
- * general `background` slot like any other unnamed route. A 512×512 tile image
- * stretched to `cover` behind a dense time grid is not a page background — it
- * reads as the tile leaking onto the page — and the Calendar's own theme
- * settings (header, buttons, time column, modal) stay what paint that screen.
- * So changing the tile image cannot move the page, and changing the general
- * Members App background moves it along with every other page. The slot itself
- * stays one of the six: `MembersSectionCard` still paints the tile with it.
+ * Which slot a page *belongs to* is not which image paints it (#3836): a page
+ * takes its section image only when the Theme opts that section in, and the
+ * General background otherwise — `pageBackgroundUrl()` below. That is what
+ * made `calendar` safe to name here again (#984 had left it out so the tile's
+ * 512×512 artwork never stretched behind the time grid unasked): it now
+ * paints the Calendar page only when an administrator ticks its box.
  */
 const SECTION_SLOTS: Record<string, MemberBackgroundSlot> = {
   training: 'training',
   nutrition: 'nutrition',
+  calendar: 'calendar',
   // "My Bookings" is the member app's `/schedule` route.
   schedule: 'bookings',
   membership: 'membership',
-  // "My Goals" is the member app's `/goals` route (#1036), and #1038's seventh
-  // slot is what it paints with: the page exists now, so it is named here
-  // rather than read by the page itself — one map, as `calendar`'s deliberate
-  // absence (#984) is also decided here and nowhere else.
+  // "My Goals" is the member app's `/goals` route (#1036).
   goals: 'personal_goals',
 };
+
+/**
+ * #3836 — the section slots an administrator may opt into painting their own
+ * page (`tokens.membersSectionBackgrounds`). Mirrors
+ * `SECTION_BACKGROUND_SLOTS` in api/src/domain/membersSectionBackgrounds.ts and
+ * apps/admin/src/lib/membersSectionBackgrounds.ts.
+ */
+export const SECTION_BACKGROUND_SLOTS = ['training', 'nutrition', 'calendar', 'bookings', 'membership', 'personal_goals'] as const;
+
+/** Whether the Theme opts this slot's image in as its page background; off unless stored `true`. */
+export function usesSectionBackground(tokens: unknown, slot: MemberBackgroundSlot): boolean {
+  if (!(SECTION_BACKGROUND_SLOTS as readonly string[]).includes(slot)) return false;
+  const map = (tokens as { membersSectionBackgrounds?: unknown } | null | undefined)?.membersSectionBackgrounds;
+  return !!map && typeof map === 'object' && (map as Record<string, unknown>)[slot] === true;
+}
+
+/**
+ * #3836 — the image that paints a page, or null for the Members App
+ * Background Color: the page's section image when it exists and the Theme
+ * opts it in, else the General background image, else nothing.
+ */
+export function pageBackgroundUrl(
+  images: MembersImages | null | undefined,
+  tokens: unknown,
+  pathname: string | null | undefined,
+): string | null {
+  const slot = slotForPathname(pathname);
+  if (slot !== 'background' && usesSectionBackground(tokens, slot)) {
+    const own = backgroundUrlForSlot(images, slot);
+    if (own) return own;
+  }
+  return backgroundUrlForSlot(images, 'background');
+}
 
 export function slotForPathname(pathname: string | null | undefined): MemberBackgroundSlot {
   if (!pathname) return 'background';

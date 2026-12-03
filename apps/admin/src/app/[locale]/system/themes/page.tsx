@@ -790,6 +790,8 @@ export default function ThemesPage() {
                   onRemove={queueMembersImageRemove}
                   t={t}
                   slotErrors={failedMembersImageSlots(assetFailures)}
+                  tokens={editForm.tokens}
+                  onTokensChange={updateTokens}
                 />
               )}
             />

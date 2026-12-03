@@ -5,6 +5,7 @@
 
 import { validateMembersApp } from './membersAppTokens';
 import { validateMembersAppFeatures } from './membersAppFeatures';
+import { validateMembersSectionBackgrounds } from './membersSectionBackgrounds';
 
 // Re-exported from `themeTokenFormats.ts`, which both this module and
 // `membersAppTokens.ts` read (#833) — the two cannot import each other.
@@ -107,6 +108,9 @@ export function validateTokens(tokens: any): string | null {
   // #3565 — the Members App's feature toggles; absent means every toggle is off.
   const featuresError = validateMembersAppFeatures(tokens.membersAppFeatures);
   if (featuresError) return featuresError;
+  // #3836 — which section images are also their page's background; absent is off.
+  const sectionBackgroundsError = validateMembersSectionBackgrounds(tokens.membersSectionBackgrounds);
+  if (sectionBackgroundsError) return sectionBackgroundsError;
   // #1755 — optional free text; empty is stored as an absent key by the editor.
   if (tokens.motivationalSentence !== undefined) {
     if (typeof tokens.motivationalSentence !== 'string') return 'motivationalSentence must be a string';

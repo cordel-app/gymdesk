@@ -4,6 +4,7 @@ import { soleActiveCenterId } from '../infra/centerContext';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
+import { isOnlineMember, ONLINE_MEMBER_CENTERS_LOCKED } from '../domain/memberLocation';
 import { centersAvailableToMember, memberEffectiveCenterAccess } from './plan-center-access';
 
 /** Mounted at /members/:memberId/centers (mergeParams: true), like training-plans.ts. */
@@ -55,7 +56,7 @@ memberCentersRouter.get('/', async (req, res) => {
   // Checked before the fallback: without it an id from another gym (or none at
   // all) would read back the sole center of a single-center gym.
   const { rows: memberRows } = await db.query(
-    'SELECT id FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
+    'SELECT id, location_type FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
     [memberId, gymId],
   );
   if (memberRows.length === 0) return res.status(404).json({ error: 'Member not found' });
@@ -69,6 +70,8 @@ memberCentersRouter.get('/', async (req, res) => {
     [memberId, gymId],
   );
   if (rows.length > 0) return res.json(rows);
+  // #3832: an Online Member's empty list really is empty — no implied center.
+  if (isOnlineMember(memberRows[0])) return res.json([]);
 
   const soleId = await soleActiveCenterId(gymId);
   if (soleId == null) return res.json([]);
@@ -101,10 +104,17 @@ memberCentersRouter.put('/', requireModuleWrite('MEMBERS'), async (req, res, nex
   }
 
   const { rows: memberRows } = await db.query(
-    'SELECT id FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
+    'SELECT id, location_type FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
     [memberId, gymId],
   );
   if (memberRows.length === 0) return res.status(404).json({ error: 'Member not found' });
+  // #3832: a Member's location is chosen at creation; an Online Member holds no center.
+  if (isOnlineMember(memberRows[0])) {
+    return res.status(409).json({
+      code: ONLINE_MEMBER_CENTERS_LOCKED,
+      error: 'An online member has no center assignment',
+    });
+  }
 
   const { rows: validCenters } = await db.query(
     `SELECT id FROM centers WHERE gym_id = ? AND deleted_at IS NULL AND id IN (${ids.map(() => '?').join(',')})`,
