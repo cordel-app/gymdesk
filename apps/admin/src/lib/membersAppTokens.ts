@@ -46,7 +46,25 @@ import {
  * (#1152 §3), kept as two types rather than one so a horizontal value can never
  * be stored on the vertical axis.
  */
-export type MembersAppSettingType = 'color' | 'font' | 'length' | 'pixels' | 'font-size' | 'align-v' | 'align-h' | CardEffectType;
+export type MembersAppSettingType = 'color' | 'font' | 'length' | 'pixels' | 'font-size' | 'align-v' | 'align-h' | CardEffectType | 'card-fill';
+
+/**
+ * #3835 — Section Cards Background Color is a `card-fill`: a hex colour, or
+ * this one word, which paints the Section Card with no fill so the page
+ * background or the card's own artwork shows through. Mirrors
+ * api/src/domain/membersAppTokens.ts.
+ *
+ * The setting keeps writing `--gd-card-bg` (every dialog, menu and pill reads
+ * that surface), and a transparent choice leaves that variable on its
+ * inherited colour: only `SECTION_CARD_FILL_VAR`, which Section Cards alone
+ * read, becomes `transparent`, so no dialog loses its background.
+ */
+export const MEMBERS_APP_TRANSPARENT = 'transparent';
+export const SECTION_CARD_FILL_VAR = '--gd-members-card-fill';
+
+export function isTransparentCardFill(value: unknown): boolean {
+  return value === MEMBERS_APP_TRANSPARENT;
+}
 
 /** The bounds of a `font-size` setting, in CSS pixels. Mirrors the API validator. */
 export const MEMBERS_APP_FONT_SIZE = { min: 8, max: 48 } as const;
@@ -282,7 +300,7 @@ export const MEMBERS_APP_SETTINGS: MembersAppSetting[] = [
     key: 'sectionCardsBackgroundColor',
     section: 'group_members_background',
     labelKey: 'label_members_card_bg_color',
-    type: 'color',
+    type: 'card-fill',
     source: { kind: 'color', key: 'cardBackground', labelKey: 'label_card_bg' },
     cssVar: '--gd-card-bg',
   },
@@ -773,6 +791,8 @@ export function membersAppVarValue(tokens: ThemeTokens, setting: MembersAppSetti
   const inherited = inheritedMembersAppValue(tokens, setting);
   switch (setting.type) {
     case 'color':
+    case 'card-fill':
+      // A transparent card fill leaves the shared surface variable inherited (#3835).
       return isHexColor(value) ? value : String(inherited);
     case 'font':
       return typeof value === 'string' && FONT_STACK_VALUES.includes(value) ? value : String(inherited);
@@ -808,6 +828,11 @@ export function membersAppCssVars(tokens: ThemeTokens): Record<string, string> {
       const flags = cardEdgeFlags(out[setting.cssVar]);
       for (const edge of ['top', 'right', 'bottom', 'left'] as const) out[`${setting.cssVar}-${edge}`] = String(flags[edge]);
     }
+  }
+  // #3835 — the Section Card's own fill: `transparent` when chosen, else the card surface.
+  const fill = MEMBERS_APP_SETTINGS.find((s) => s.type === 'card-fill');
+  if (fill) {
+    out[SECTION_CARD_FILL_VAR] = isTransparentCardFill(effectiveMembersAppValue(tokens, fill)) ? MEMBERS_APP_TRANSPARENT : out[fill.cssVar];
   }
   out['--gd-members-card-effects'] = cardBoxShadow(
     out['--gd-members-card-shadow'],
