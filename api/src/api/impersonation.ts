@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireSuperadmin } from '../infra/tenantContext';
 import { db } from '../infra/db';
+import { staffSearchParams, staffSearchSql } from '../domain/staffSearch';
 
 export const impersonationRouter = Router();
 
@@ -14,12 +15,13 @@ export const impersonationRouter = Router();
  * omitted, preserves the original combined behavior for backward compatibility.
  * Members are eligible regardless of whether they have a Clerk account.
  *
- * #592: staff targets are the gym's active logins enriched with the Staff
- * record linked to them (`staff.gym_membership_id`), so the dialog shows the
- * Staff Members page's names and profiles. A login with no Staff record (the
- * gym owner's admin membership created at gym creation) is still listed under
- * its membership name; a Staff record with no login is not — there is no
- * identity to impersonate.
+ * #3831 (reversing #592's listing of a login with no Staff record): staff
+ * targets are the gym's non-deleted Staff records, each joined to the login it
+ * owns through `staff.gym_membership_id` for the identity, auth role and
+ * invitation status. A gym membership with no Staff record (the gym owner's
+ * admin login created at gym creation) is not listed, and neither is a Staff
+ * record with no login — there is no identity to impersonate. Name, email,
+ * profile and the search are the Staff page's own (`staffSearchSql()`).
  */
 impersonationRouter.get('/targets', requireSuperadmin, async (req, res, next) => {
   const adminId = req.auth!.userId;
@@ -35,28 +37,25 @@ impersonationRouter.get('/targets', requireSuperadmin, async (req, res, next) =>
   try {
     const like = `%${q}%`;
 
-    // Staff: all gym_memberships rows with non-member roles (no status filter — status is informational only),
-    // LEFT JOINed to the Staff record that owns the login (#592). Display name prefers the Staff
-    // record's first/last name; gym_memberships.name is nullable (legacy grants had none), so fall
-    // back to it, then email, then user_id for both matching and display — `NULL LIKE ?` is NULL,
-    // not true, so a plain `name LIKE ?` would silently drop those rows (#364).
+    // Staff: the gym's non-deleted Staff records with the login each one owns (#3831).
+    // No status filter — a pending invitation is listed (disabled in the dialog).
     const staffRows = type === 'member' ? [] : (await db.query<{
       user_id: string; name: string; email: string | null; role: string; gym_id: string; status: string;
-      profile: string | null; staff_id: number | null;
+      profile: string | null; staff_id: number;
     }>(
       `SELECT gm.user_id,
-              COALESCE(CONCAT(s.first_name, ' ', s.last_name), gm.name, gm.email, gm.user_id) AS name,
-              COALESCE(s.email, gm.email) AS email,
-              gm.role, gm.gym_id, gm.status, s.profile, s.id AS staff_id
-       FROM gym_memberships gm
-       LEFT JOIN staff s ON s.gym_membership_id = gm.id AND s.deleted_at IS NULL
-       WHERE gm.gym_id = ?
+              CONCAT(s.first_name, ' ', s.last_name) AS name,
+              s.email, gm.role, gm.gym_id, gm.status, s.profile, s.id AS staff_id
+       FROM staff s
+       JOIN gym_memberships gm ON gm.id = s.gym_membership_id AND gm.gym_id = s.gym_id
+       WHERE s.gym_id = ?
+         AND s.deleted_at IS NULL
          AND gm.user_id != ?
          AND gm.role != 'member'
-         AND COALESCE(CONCAT(s.first_name, ' ', s.last_name), gm.name, gm.email, gm.user_id) LIKE ?
-       ORDER BY name ASC
+         ${q ? `AND ${staffSearchSql('s')}` : ''}
+       ORDER BY s.last_name ASC, s.first_name ASC
        LIMIT 50`,
-      [gymId, adminId, like],
+      [gymId, adminId, ...(q ? staffSearchParams(q) : [])],
     )).rows;
 
     // Members: all active (non-deleted) members in this gym regardless of Clerk account
@@ -73,7 +72,7 @@ impersonationRouter.get('/targets', requireSuperadmin, async (req, res, next) =>
       [gymId, like],
     )).rows;
 
-    // Staff targets come straight from gym_memberships — no Clerk lookup. Superadmins
+    // Staff targets come straight from the database — no Clerk lookup. Superadmins
     // are excluded because they carry no gym_memberships row (see tenantContext.ts:
     // "gymMembershipId: null for superadmins with no membership row").
     const staffFiltered = staffRows.map((s) => (
@@ -118,15 +117,18 @@ impersonationRouter.post('/stop', requireSuperadmin, async (req, res, next) => {
 /**
  * POST /platform/impersonation/:targetId
  * Superadmin-only. Validates the target and returns the effective identity.
- * Body: { targetType: 'member' | 'staff' }
+ * Body: { targetType: 'member' | 'staff', staffId?: number }
  * For members: targetId is members.id; returns id as "member:<id>".
- * For staff: targetId is gym_memberships.user_id (Clerk user ID).
+ * For staff: targetId is gym_memberships.user_id (Clerk user ID). #3831: the
+ * login must belong to a non-deleted Staff record of this gym (and, when the
+ * body names `staffId`, to that one) — the relationship is re-read here, never
+ * taken from the browser.
  */
 impersonationRouter.post('/:targetId', requireSuperadmin, async (req, res, next) => {
   const adminId = req.auth!.userId;
   const targetId = String(req.params.targetId);
   const gymId = req.headers['x-gym-id'] as string | undefined;
-  const { targetType } = req.body as { targetType?: string };
+  const { targetType, staffId } = req.body as { targetType?: string; staffId?: unknown };
 
   if (!gymId) return res.status(400).json({ error: 'x-gym-id header required' });
   if (!targetType || !['member', 'staff'].includes(targetType)) {
@@ -167,19 +169,30 @@ impersonationRouter.post('/:targetId', requireSuperadmin, async (req, res, next)
     // Staff impersonation
     if (targetId === adminId) return res.status(400).json({ error: 'Cannot impersonate yourself' });
 
-    // No Clerk lookup: gym_memberships is the sole source of truth. Superadmins carry
-    // no gym_memberships row, so a superadmin target simply fails the lookup below with
-    // "no membership in this gym" rather than needing an explicit superadmin check.
+    let staffIdFilter: number | null = null;
+    if (staffId !== undefined && staffId !== null) {
+      staffIdFilter = Number(staffId);
+      if (!Number.isInteger(staffIdFilter) || staffIdFilter <= 0) {
+        return res.status(400).json({ error: 'Invalid staffId' });
+      }
+    }
+
+    // No Clerk lookup. Superadmins carry no gym_memberships row, so a superadmin
+    // target simply fails the lookup below. #3831: the login must be owned by a
+    // non-deleted Staff record of this gym — a standalone membership is refused.
     const { rows } = await db.query<{ id: number; role: string; name: string; status: string }>(
       `SELECT gm.id, gm.role, gm.status,
-              COALESCE(CONCAT(s.first_name, ' ', s.last_name), gm.name, gm.email, gm.user_id) AS name
-       FROM gym_memberships gm
-       LEFT JOIN staff s ON s.gym_membership_id = gm.id AND s.deleted_at IS NULL
-       WHERE gm.user_id = ? AND gm.gym_id = ?`,
-      [targetId, gymId],
+              CONCAT(s.first_name, ' ', s.last_name) AS name
+       FROM staff s
+       JOIN gym_memberships gm ON gm.id = s.gym_membership_id AND gm.gym_id = s.gym_id
+       WHERE gm.user_id = ? AND s.gym_id = ? AND s.deleted_at IS NULL AND gm.role != 'member'
+         ${staffIdFilter !== null ? 'AND s.id = ?' : ''}`,
+      staffIdFilter !== null ? [targetId, gymId, staffIdFilter] : [targetId, gymId],
     );
 
-    if (!rows[0]) return res.status(400).json({ error: 'Target user has no membership in this gym' });
+    if (!rows[0]) {
+      return res.status(400).json({ error: 'Target user has no Staff record with a membership in this gym' });
+    }
     // A pending invitation is a placeholder row (`invited_<ts>`), not a Clerk user:
     // tenantContext could never resolve it, so every request of the session would
     // fail with "Impersonation target not found". Refuse up front instead.

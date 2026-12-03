@@ -1,4 +1,5 @@
 import { resolveRequestActor } from '../domain/auditActor';
+import { staffSearchParams, staffSearchSql } from '../domain/staffSearch';
 import { Router, Request, Response, NextFunction } from 'express';
 import {
   gymStorageFolderPrefix, isMemberImageRefusal, memberImageBodyParser, memberImageUploadRateLimit,
@@ -207,9 +208,8 @@ staffRouter.get('/', async (req, res) => {
     params.push(Number(req.query.center_id));
   }
   if (req.query.q) {
-    const q = `%${req.query.q}%`;
-    where.push('(s.first_name LIKE ? OR s.last_name LIKE ? OR s.email LIKE ? OR s.employee_number LIKE ?)');
-    params.push(q, q, q, q);
+    where.push(staffSearchSql('s'));
+    params.push(...staffSearchParams(String(req.query.q)));
   }
   if (req.query.profile) { where.push('s.profile = ?'); params.push(req.query.profile); }
   if (req.query.employment_status) { where.push('s.employment_status = ?'); params.push(req.query.employment_status); }
