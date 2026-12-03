@@ -34,6 +34,8 @@ export const SESSION_AUDITED_FIELDS = [
   'starts_at',
   'ends_at',
   'capacity',
+  // #3833 — the occurrence's own intensity (copied from its Activity).
+  'intensity_level',
   'allows_shared_booking',
   'professional_service_id',
   // #980 stage 2 — the occurrence's own Waitlist setting. `NULL` is a value
