@@ -1,5 +1,5 @@
 // #3307 stage 3 — a Pending Payment checkout not paid within 24 hours expires
-// (`expirePendingPayments()`, run by `POST /billing/cleanup`), replacing #1991's
+// (#3865: `expireDueCheckouts()` from its Billing Event's `expires_at`, run by `POST /billing/cleanup`), replacing #1991's
 // two-hour return to the cart. Integration against the real stack: the set and
 // its assignment close, the initial Billing Event is persisted `expired_24h`
 // (#3864; still `cancelled_at` for every reader asking whether it is closed), its
@@ -35,7 +35,7 @@ vi.mock('../payments', async (importOriginal) => {
 
 import { verifyToken } from '@clerk/backend';
 import { db } from '../infra/db';
-import { expirePendingPayments } from '../api/product-set-cancellation';
+import { expireDueCheckouts as expirePendingPayments } from '../api/checkout-expiry';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
 import { TEST_PURCHASES } from './productSnapshotReads';
 
@@ -69,6 +69,8 @@ async function checkout(hours: number) {
   expect(oneOff.status).toBe(200);
   expect((await as(clerk, 'post', `/${id}/save-and-pay`).send({})).status).toBe(201);
   await db.query(`UPDATE product_sets SET pending_at = UTC_TIMESTAMP() - INTERVAL ? HOUR WHERE id = ?`, [hours, id]);
+  // #3865: the deadline is the initial Billing Event's (24 hours after its latest attempt).
+  await db.query(`UPDATE billing_events SET expires_at = UTC_TIMESTAMP() + INTERVAL ? HOUR WHERE product_set_id = ?`, [24 - hours, id]);
   const event = await one(`SELECT id FROM billing_events WHERE product_set_id = ? AND event_type = 'payment_recorded'`, [id]);
   const attempt = await one('SELECT id, provider_ref FROM payment_requests WHERE billing_event_id = ?', [event.id]);
   return {
@@ -188,7 +190,7 @@ describe('a Pending Payment checkout expires after 24 hours', () => {
     expect(res.body.product_sets.filter((p: any) => p.status === 'in_cart').every((p: any) => p.payment_expires_in_seconds == null)).toBe(true);
 
     // Past its 24 hours and not yet swept, it reads zero, never a negative count.
-    await db.query('UPDATE product_sets SET pending_at = UTC_TIMESTAMP() - INTERVAL 25 HOUR WHERE id = ?', [c.id]);
+    await db.query('UPDATE billing_events SET expires_at = UTC_TIMESTAMP() - INTERVAL 1 HOUR WHERE product_set_id = ?', [c.id]);
     const late = (await auth(request.get(`/user-memberships/member/${owner}/configuration`))).body.product_sets
       .find((p: any) => p.id === c.id);
     expect(late.payment_expires_in_seconds).toBe(0);

@@ -190,15 +190,25 @@ describe('POST /me/cart/checkout (#2949 stage 4)', () => {
     expect(await purchaseStatus(two.body.purchase_id)).toBe('active');
   });
 
-  it('cancels every purchase of the checkout when the payment fails', async () => {
+  // #3865: a failed attempt is not the checkout's end — the member may pay again until the Billing
+  // Event's 24-hour deadline, whose expiry then closes every purchase of the checkout.
+  it('keeps every purchase pending when one attempt fails, and expires them all at the deadline', async () => {
     const m = await member();
     const one = await asMember(m.clerk, 'post', '/purchases').send({ product_id: await product('4.00') });
     const two = await asMember(m.clerk, 'post', '/purchases').send({ product_id: await product('6.00') });
     const res = await asMember(m.clerk, 'post', '/checkout').send({});
     const pr = await orderOfEvent(res.body.billingEventId);
     expect((await webhook(pr.provider_order, 'FAILED')).status).toBe(200);
+    expect(await purchaseStatus(one.body.purchase_id)).toBe('pending_payment');
+    expect(await purchaseStatus(two.body.purchase_id)).toBe('pending_payment');
+
+    await db.query('UPDATE billing_events SET expires_at = UTC_TIMESTAMP() - INTERVAL 1 MINUTE WHERE id = ?', [res.body.billingEventId]);
+    const { expireDueCheckouts } = await import('../api/checkout-expiry');
+    await expireDueCheckouts();
     expect(await purchaseStatus(one.body.purchase_id)).toBe('cancelled');
     expect(await purchaseStatus(two.body.purchase_id)).toBe('cancelled');
+    expect((await db.query<any>('SELECT status FROM billing_events WHERE id = ?', [res.body.billingEventId])).rows[0].status)
+      .toBe('expired_24h');
   });
 
   // #3312 stage 2 — the total the member was shown is compared, never charged.
