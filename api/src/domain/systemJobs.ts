@@ -45,7 +45,7 @@ export interface SystemJob {
 export const SYSTEM_JOBS: readonly SystemJob[] = [
   { job: 'billing_run', path: '/billing/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'], diagnostics: null },
   { job: 'recurring_bookings', path: '/recurring-bookings/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 3 * * *'], diagnostics: { amount: 'count' } },
-  { job: 'billing_cleanup', path: '/billing/cleanup', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'], diagnostics: null },
+  { job: 'billing_cleanup', path: '/billing/cleanup', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'], diagnostics: { amount: 'eur' } },
   { job: 'promotion_lifecycle', path: '/promotion-lifecycle/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['0 6 * * *', '0 10 * * *'], diagnostics: { amount: null } },
   { job: 'plan_allowance_renewals', path: '/plan-allowance-renewals/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['37 4 * * *', '37 10 * * *'], diagnostics: { amount: 'count' } },
   { job: 'booking_reminders', path: '/booking-reminders/run', secretEnv: 'INTERNAL_JOBS_SECRET', manual: true, schedule: ['*/15 * * * *'], diagnostics: { amount: null } },
