@@ -192,12 +192,14 @@ describe('Staff: read-only expanded card (#798)', () => {
 
     it('never renders null, undefined or an empty string', () => {
       for (const f of STAFF_PROFILE_FIELDS) {
+        // #3830: a field with its own empty reading (an open-ended contract) says that instead of `—`.
+        const empty = f.emptyKey ? translate(f.emptyKey) : EMPTY_VALUE;
         for (const value of [null, undefined, '']) {
           const out = formatStaffField({ [f.key]: value } as any, f, translate);
-          expect(out).toBe(EMPTY_VALUE);
+          expect(out).toBe(empty);
         }
         const missing = formatStaffField({}, f, translate);
-        expect(missing).toBe(EMPTY_VALUE);
+        expect(missing).toBe(empty);
         expect(missing).not.toMatch(/null|undefined|NaN|Invalid/);
       }
     });

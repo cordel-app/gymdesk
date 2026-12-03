@@ -72,7 +72,7 @@ describe('base_nutrition_library_item_id (#1849 stage F5)', () => {
 
   it('a meal item references exactly one food: both and neither are refused by the database', async () => {
     const day = await db.query('INSERT INTO nutrition_plan_template_days (gym_id, nutrition_plan_template_id, weekday, position) VALUES (?, ?, 1, 0)', [gymId, templateId]);
-    const meal = await db.query("INSERT INTO nutrition_plan_template_meals (gym_id, nutrition_plan_template_day_id, display_name, position) VALUES (?, ?, 'M', 1)", [gymId, day.insertId]);
+    const meal = await db.query("INSERT INTO nutrition_plan_template_meals (gym_id, nutrition_plan_template_day_id, base_meal_id, position) VALUES (?, ?, (SELECT id FROM base_meals WHERE slug = 'lunch'), 1)", [gymId, day.insertId]);
     const insert = (old: number | null, base: number | null) => db.query(
       "INSERT INTO nutrition_plan_template_meal_items (gym_id, meal_id, nutrition_library_item_id, base_nutrition_library_item_id, component_type, position) VALUES (?, ?, ?, ?, 'main_dish', 1)",
       [gymId, meal.insertId, old, base],

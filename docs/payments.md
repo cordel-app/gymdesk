@@ -949,8 +949,11 @@ error and In flight → `pending`, Waived → `waived`, Overdue → `overdue`, N
 `waived_billing`, a completed attempt, a pending attempt, `is_scheduled` (Overdue when marked), a
 failed/expired/cancelled attempt or `failed_billing` (Overdue when marked), an attempt-less initial
 event of a Pending Payment set, an attempt-less payment-recording type, else NULL), re-derived by
-`syncBillingEventStatuses()` from every writer. Stage 1 adds no reader; since stage 2 the run's selection reads it (above), and the displays keep `deriveBillingEventStatus()` /
-`ledgerEventStatus()`. Where the two differ the column follows #3816: a staff waiver is `waived`
+`syncBillingEventStatuses()` from every writer. Stage 1 adds no reader; since stage 2 the run's selection reads it (above), and since stage 3 the
+displays do (`shownBillingEventStatus()`: the staff Billing Events list, its filter and detail, the
+Members App ledger and Past Payments, a purchase's events), while the payment actions, Home, the
+dashboards, the member Payment Status and the audit keep `deriveBillingEventStatus()` /
+`ledgerEventStatus()` until the next stage. Where the two differ the column follows #3816: a staff waiver is `waived`
 (the display says paid), a Pay now link raised on a scheduled obligation is `pending` (the display
 says scheduled), and Save & Pay's attempt-less initial event is `pending` (the derivation says
 paid). `npm run billing-events:sync-status` reports, and with `--execute` repairs, a drift.

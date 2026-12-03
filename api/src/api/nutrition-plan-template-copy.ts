@@ -12,9 +12,7 @@ export interface TemplateContent {
     weekday: number;
     position: number;
     meals: Array<{
-      meal_type: string | null;
-      base_meal_id: number | null;
-      display_name: string | null;
+      base_meal_id: number;
       notes: string | null;
       position: number;
       items: Array<{
@@ -61,9 +59,7 @@ export async function readTemplateContentTx(tx: Tx, templateId: number | string)
         [meal.id],
       );
       outMeals.push({
-        meal_type: meal.meal_type ?? null,
-        base_meal_id: meal.base_meal_id ?? null,
-        display_name: meal.display_name ?? null,
+        base_meal_id: meal.base_meal_id,
         notes: meal.notes ?? null,
         position: meal.position,
         items: items.map((item: any) => ({
@@ -115,8 +111,8 @@ export async function writeTemplateContentTx(tx: Tx, content: TemplateContent, t
     );
     for (const meal of day.meals) {
       const { insertId: mealId } = await tx.query(
-        'INSERT INTO nutrition_plan_template_meals (gym_id, nutrition_plan_template_day_id, meal_type, base_meal_id, display_name, notes, position) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [gymId, dayId, meal.meal_type, meal.base_meal_id, meal.display_name, meal.notes, meal.position],
+        'INSERT INTO nutrition_plan_template_meals (gym_id, nutrition_plan_template_day_id, base_meal_id, notes, position) VALUES (?, ?, ?, ?, ?)',
+        [gymId, dayId, meal.base_meal_id, meal.notes, meal.position],
       );
       for (const item of meal.items) {
         await tx.query(

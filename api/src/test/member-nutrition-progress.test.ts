@@ -24,9 +24,9 @@ async function addMeal(planId: number, weekday: number, mealSlug: string): Promi
   const { insertId: dayId } = await db.query(
     'INSERT INTO member_nutrition_plan_days (gym_id, member_nutrition_plan_id, weekday) VALUES (?, ?, ?)', [gymId, planId, weekday]);
   const { insertId } = await db.query(
-    `INSERT INTO member_nutrition_plan_meals (gym_id, member_nutrition_plan_day_id, display_name, meal_type, base_meal_id)
-     VALUES (?, ?, 'Meal', ?, ?)`,
-    [gymId, dayId, mealSlug, await baseMealId(mealSlug)],
+    `INSERT INTO member_nutrition_plan_meals (gym_id, member_nutrition_plan_day_id, base_meal_id)
+     VALUES (?, ?, ?)`,
+    [gymId, dayId, await baseMealId(mealSlug)],
   );
   return insertId;
 }
