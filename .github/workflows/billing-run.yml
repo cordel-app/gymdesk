@@ -53,7 +53,7 @@ jobs:
       #
       # #1086: that variable is the **admin app's** relay prefix now —
       # `https://admin.vdicube.com/api/internal` on dev,
-      # `https://admin.cordel.tech/api/internal` on pro — so the API itself does
+      # `https://fitness.cordel.tech/api/internal` on pro — so the API itself does
       # not have to be reachable from GitHub's runners. Nothing below changes:
       # the relay forwards `X-Internal-Secret` and the body, and hands back the
       # API's own status code and body byte for byte, so every check in this
