@@ -2128,6 +2128,7 @@
   },
   "status": {
     "all": "Tots els estats",
+    "active_draft": "Actiu + Esborrany",
     "active": "Actiu",
     "inactive": "Inactiu",
     "paused": "Pausat",

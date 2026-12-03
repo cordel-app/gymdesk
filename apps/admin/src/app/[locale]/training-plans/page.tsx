@@ -12,6 +12,7 @@ import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { StatusBadge } from '@/components/StatusBadge';
 import { StatusFilter } from '@/components/StatusFilter';
+import { ACTIVE_DRAFT_STATUS_FILTER } from '@/lib/assignedStatusFilter';
 import { ContextMenu } from '@/components/ContextMenu';
 import { CrudModal, FormLabel } from '@/components/CrudModal';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
@@ -138,7 +139,8 @@ export default function TrainingPlansPage() {
   const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
 
-  const [statusFilter, setStatusFilter] = useState('');
+  // #3868: Active + Draft is the default, shown as the control's selected value.
+  const [statusFilter, setStatusFilter] = useState(ACTIVE_DRAFT_STATUS_FILTER);
   const [nameInput, setNameInput] = useState('');
   const [nameQuery, setNameQuery] = useState('');
   const [memberFilter, setMemberFilter] = useState(searchParams.get('member_id') ?? '');
@@ -535,7 +537,7 @@ export default function TrainingPlansPage() {
         </FilterField>
         <FilterField label={t('training_plans.filter_label_status')} htmlFor="tp-filter-status">
           <StatusFilter id="tp-filter-status" value={statusFilter} onChange={setStatusFilter}
-            options={STATUSES.map((s) => ({ value: s, label: t(`status.${s}`) }))} allLabel={t('status.all')}
+            options={[{ value: ACTIVE_DRAFT_STATUS_FILTER, label: t('status.active_draft') }, ...STATUSES.map((s) => ({ value: s, label: t(`status.${s}`) }))]} allLabel={t('status.all')}
             style={filterControlStyle} />
         </FilterField>
       </FilterBar>
