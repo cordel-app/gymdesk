@@ -34,3 +34,17 @@ export const ALERT_RETENTION_CUTOFF_SQL =
 /** One batch: the oldest expired alerts first. The cutoff is bound, the limit is the declared integer. */
 export const DELETE_EXPIRED_ALERTS_SQL =
   `DELETE FROM member_notifications WHERE created_at < ? ORDER BY id LIMIT ${ALERT_RETENTION_BATCH_SIZE}`;
+
+/**
+ * #3808: the name an alert carries in a diagnostic report — its own `title` when the payload
+ * has one (a staff communication's, a reminder's), else its type. Read from the stored payload,
+ * which may arrive as a JSON string or an already-parsed object.
+ */
+export function alertReportTitle(type: string, payload: unknown): string {
+  let p: unknown = payload;
+  if (typeof p === 'string') {
+    try { p = JSON.parse(p); } catch { p = null; }
+  }
+  const title = p && typeof p === 'object' ? (p as Record<string, unknown>).title : null;
+  return typeof title === 'string' && title.trim() !== '' ? title.trim() : type;
+}
