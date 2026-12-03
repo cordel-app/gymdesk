@@ -3,7 +3,7 @@
  *
  * The one writer of `member_account_links`: `createAccountLink()` (staff, from
  * `POST /members/:id/account-link`) supersedes the Member's open links and stores a new
- * one, and `redeemAccountLink()` (the signed-in account, from `POST /me/link`) links the
+ * one, and `redeemAccountLink()` (the signed-in account, from `POST /me/link/account-link`) links the
  * Member and stamps the link used, in one transaction under the link's row lock.
  */
 import { db, type Tx } from '../infra/db';

@@ -2,7 +2,7 @@
 //
 // Staff create the link for a Member whose email already has a Clerk account; the page
 // reads its secret from the URL, takes the person through Clerk sign-in, and posts it to
-// `POST /me/link`, which decides everything. This module only says where the secret is,
+// `POST /me/link/account-link`, which decides everything. This module only says where the secret is,
 // where sign-in sends the person back to, and which `link.*` locale key words the API's
 // refusal. Pure: no React, no `t()`.
 

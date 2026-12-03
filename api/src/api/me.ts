@@ -545,6 +545,20 @@ async function linkThroughAccountLink(
   return res.json({ ...linked[0], already_linked: result.already_linked });
 }
 
+// #3859: redeeming a Clerk account link is a route of its own, so no request field
+// decides which checks a sign-in is held to.
+meLinkRouter.post('/account-link', async (req: Request, res: Response, next: NextFunction) => {
+  const userId = req.auth?.userId;
+  const gymId = req.headers['x-gym-id'] as string | undefined;
+  if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+  if (!gymId) return res.status(400).json({ error: 'x-gym-id header is required' });
+
+  try {
+    const clerkUser = await clerkClient.users.getUser(userId);
+    return await linkThroughAccountLink(res, gymId, userId, req.body?.[ACCOUNT_LINK_PARAM], verifiedEmailsOf(clerkUser));
+  } catch (err) { next(err); }
+});
+
 meLinkRouter.post('/', async (req: Request, res: Response, next: NextFunction) => {
   const userId = req.auth?.userId;
   const gymId = req.headers['x-gym-id'] as string | undefined;
@@ -553,11 +567,6 @@ meLinkRouter.post('/', async (req: Request, res: Response, next: NextFunction) =
 
   try {
     const clerkUser = await clerkClient.users.getUser(userId);
-
-    // #3859: a request naming a Clerk account link is that flow and nothing else.
-    if (req.body?.[ACCOUNT_LINK_PARAM] !== undefined) {
-      return await linkThroughAccountLink(res, gymId, userId, req.body[ACCOUNT_LINK_PARAM], verifiedEmailsOf(clerkUser));
-    }
 
     const email = clerkUser.emailAddresses[0]?.emailAddress;
     if (!email) return res.status(400).json({ error: 'No email on Clerk account' });

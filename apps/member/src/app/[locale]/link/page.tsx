@@ -47,7 +47,7 @@ export default function LinkPage() {
       return;
     }
     try {
-      await apiFetch('/me/link', {
+      await apiFetch(accountLink ? '/me/link/account-link' : '/me/link', {
         method: 'POST',
         headers: { 'x-gym-id': gymId },
         ...(accountLink ? { body: JSON.stringify({ account_link: accountLink }) } : {}),

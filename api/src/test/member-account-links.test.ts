@@ -1,5 +1,5 @@
 // #3859 — the Clerk account link: POST /members/:id/account-link (staff create it, Gymdesk
-// sends nothing) and POST /me/link with `account_link` (the account holder redeems it).
+// sends nothing) and POST /me/link/account-link (the account holder redeems it).
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
@@ -65,7 +65,7 @@ const tokenOf = (url: string) => new URL(url).searchParams.get('account_link')!;
 const create = (gymId: string, memberId: number) =>
   request.post(`/members/${memberId}/account-link`).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
 const redeem = (gymId: string, token: unknown) =>
-  request.post('/me/link').set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId).send({ account_link: token });
+  request.post('/me/link/account-link').set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId).send({ account_link: token });
 
 let staffGym: string;
 let otherGym: string;
@@ -162,7 +162,7 @@ describe('POST /members/:id/account-link', () => {
   });
 });
 
-describe('POST /me/link with an account link', () => {
+describe('POST /me/link/account-link', () => {
   async function linkFor(gymId: string, email: string) {
     const memberId = await insertMember(gymId, email);
     const created = await createAccountLink(gymId, { id: memberId, email }, 'Staff');

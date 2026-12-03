@@ -898,7 +898,7 @@ membersRouter.post('/:id/revoke-invite', requireModuleWrite('MEMBERS'), async (r
  * (`invitation_state` `account_exists`), where an invitation cannot be created.
  * Gymdesk sends no email: the response carries the URL, once, for staff to copy and
  * send. Creating one supersedes the Member's earlier links. Linking happens only when
- * the account holder opens it, signs in and `POST /me/link` verifies the account.
+ * the account holder opens it, signs in and `POST /me/link/account-link` verifies the account.
  */
 membersRouter.post('/:id/account-link', requireModuleWrite('MEMBERS'), async (req, res, next) => {
   const ctx = getTenantContext(req);

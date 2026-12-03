@@ -4,7 +4,7 @@
  *
  * Gymdesk sends no email (the ticket's option 2): staff create the link from the
  * Member's ⋮ menu, copy it and send it themselves. Opening it takes the recipient
- * through Clerk sign-in and then `POST /me/link` with the secret, where this module
+ * through Clerk sign-in and then `POST /me/link/account-link` with the secret, where this module
  * decides whether the signed-in account may be linked. Possession of the URL is never
  * enough: the account must hold the Member's current email as a **verified** address.
  *
