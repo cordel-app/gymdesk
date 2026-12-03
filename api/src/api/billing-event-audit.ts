@@ -1,14 +1,13 @@
 import { type Tx } from '../infra/db';
 import { currentRequestActor } from '../infra/requestChannel';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
-import { deriveBillingEventStatus } from '../domain/billingEventStatus';
+import { persistedStatusOf } from '../domain/billingEventPersistedStatus';
 import { normalizePaymentStatus } from '../domain/providerPaymentStatus';
 import {
   billingAuditEntry, billingEventAuditEntry, billingEventStateChanged,
   type BillingAuditAction, type BillingAuditState, type BillingAuditSystemSource,
   type BillingEventAuditAction, type BillingEventAuditState, type BillingEventChangeReason, type BillingEventFacts,
 } from '../domain/billingEventAudit';
-import { ledgerEventStatus } from '../domain/memberPaymentView';
 import { syncBillingEventStatuses, syncBillingEventStatusesForRequests } from './billing-event-persisted-status';
 
 /**
@@ -77,16 +76,15 @@ async function eventIdOf(tx: Exec, pr: RequestRow): Promise<number | null> {
 }
 
 async function eventStatus(tx: Exec, gymId: string, eventId: number): Promise<{ status: string | null; productSetId: number | null; eventType: string | null }> {
-  const { rows } = await tx.query<{ event_type: string; cancelled: number; product_set_id: number | null; latest: string | null }>(
-    `SELECT be.event_type, (be.cancelled_at IS NOT NULL) AS cancelled, be.product_set_id,
-            (SELECT pr.status FROM payment_requests pr
-              WHERE pr.billing_event_id = be.id ORDER BY pr.id DESC LIMIT 1) AS latest
+  // #3816 stage 5: the Billing Event status an entry records is the persisted one.
+  const { rows } = await tx.query<{ event_type: string; status: string | null; product_set_id: number | null }>(
+    `SELECT be.event_type, be.status, be.product_set_id
        FROM billing_events be WHERE be.id = ? AND be.gym_id = ?`,
     [eventId, gymId]);
   const ev = rows[0];
   if (!ev) return { status: null, productSetId: null, eventType: null };
   return {
-    status: deriveBillingEventStatus(ev.event_type, ev.latest, Number(ev.cancelled) === 1),
+    status: persistedStatusOf(ev.status),
     productSetId: ev.product_set_id != null ? Number(ev.product_set_id) : null,
     eventType: ev.event_type,
   };
@@ -213,7 +211,7 @@ interface EventRow {
   payer_member_id: number | null; event_type: string; name: string | null; amount: string;
   source: string | null; billing_date: Date | string | null; period_start: Date | string | null;
   period_end: Date | string | null; schedule_id: number | null; purchase_id: number | null;
-  is_scheduled: number; cancelled: number; overdue: number; latest: string | null;
+  is_scheduled: number; overdue: number; status: string | null;
 }
 
 function day(v: Date | string | null): string | null {
@@ -227,10 +225,7 @@ async function loadEvents(tx: Exec, gymId: string, ids: number[]): Promise<Map<n
   const { rows } = await tx.query<EventRow>(
     `SELECT be.id, be.gym_id, be.product_set_id, be.member_id, be.payer_member_id, be.event_type, be.name,
             be.amount, be.source, be.billing_date, be.period_start, be.period_end, be.schedule_id, be.purchase_id,
-            be.is_scheduled, (be.cancelled_at IS NOT NULL) AS cancelled, (be.overdue_at IS NOT NULL) AS overdue,
-            (SELECT pr.status FROM payment_requests pr
-              WHERE pr.billing_event_id = be.id AND pr.transaction_type = 'payment'
-              ORDER BY pr.id DESC LIMIT 1) AS latest
+            be.is_scheduled, (be.overdue_at IS NOT NULL) AS overdue, be.status
        FROM billing_events be WHERE be.gym_id = ? AND be.id IN (${ids.map(() => '?').join(',')})`,
     [gymId, ...ids]);
   for (const r of rows) out.set(Number(r.id), r);
@@ -238,10 +233,10 @@ async function loadEvents(tx: Exec, gymId: string, ids: number[]): Promise<Map<n
 }
 
 function stateOf(r: EventRow): BillingEventAuditState {
-  const cancelled = Number(r.cancelled) === 1;
   const scheduled = Number(r.is_scheduled) === 1;
   return {
-    billing_event_status: ledgerEventStatus(r.event_type, r.latest, cancelled, scheduled, Number(r.overdue) === 1),
+    // #3816 stage 5: the persisted status, never re-derived from the latest attempt.
+    billing_event_status: persistedStatusOf(r.status),
     overdue: Number(r.overdue) === 1,
     event_type: r.event_type,
     is_scheduled: scheduled,

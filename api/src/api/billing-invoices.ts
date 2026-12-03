@@ -8,7 +8,7 @@ import { db, Tx } from '../infra/db';
 import { getTenantContext, requireModuleWrite, requireModuleAccess, requireRole } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
-import { deriveBillingEventStatus, RECEIPTABLE_EVENT_TYPES } from '../domain/billingEventStatus';
+import { isPaymentCollected, RECEIPTABLE_EVENT_TYPES } from '../domain/billingEventStatus';
 import {
   buildInvoiceKey, invoiceKeyColumn, INVOICE_TYPES, type InvoiceType, type InvoicePaymentState,
 } from '../domain/billingDocumentKeys';
@@ -47,7 +47,9 @@ async function loadEvent(gymId: string, eventId: number): Promise<EventCtx | nul
   const r = rows[0];
   return {
     id: r.id, gym_id: r.gym_id, amount: parseFloat(r.amount),
-    paid: deriveBillingEventStatus(r.event_type, r.latest_tx_status) === 'paid',
+    // #3816 stage 5: a money question (was it collected?), never the event's status:
+    // a cancelled event whose payment completed is still invoiced as paid (#2533).
+    paid: isPaymentCollected(r.event_type, r.latest_tx_status),
     memberName: r.member_name, locale: r.preferred_locale,
     eventType: r.event_type, cancelled: r.cancelled_at != null,
   };

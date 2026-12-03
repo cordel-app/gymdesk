@@ -9,6 +9,7 @@ import { Router } from 'express';
 import { createClerkClient } from '@clerk/backend';
 import { db } from '../infra/db';
 import { soleActiveCenterId } from '../infra/centerContext';
+import { parseMemberCreationLocation } from '../domain/memberLocation';
 import { getTenantContext, requireRole, requireModuleWrite, requireFeatureWrite } from '../infra/tenantContext';
 import { requireFeatureEnabled } from '../infra/featureFlags';
 import { recordNotifications } from '../infra/notifications';
@@ -382,7 +383,12 @@ membersRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =>
   const { name, email, phone, center_ids, default_center_id, nif_nie_passport } = req.body;
   if (!name || !email) return res.status(400).json({ error: 'name and email are required' });
 
-  const centers = await resolveMemberCenters(gymId, center_ids, default_center_id);
+  // #3832: an Online Member is created with no center at all.
+  const location = parseMemberCreationLocation(req.body ?? {});
+  if ('error' in location) return res.status(400).json({ error: location.error });
+  const centers = location.value === 'online'
+    ? { ids: [] as number[], defaultId: null as number | null }
+    : await resolveMemberCenters(gymId, center_ids, default_center_id);
   if ('error' in centers) return res.status(400).json({ error: centers.error });
 
   const docCheck = validateDocumentId(nif_nie_passport);
@@ -394,8 +400,8 @@ membersRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =>
   try {
     const insertId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
-        'INSERT INTO members (name, email, phone, gym_id, created_by, nif_nie_passport) VALUES (?, ?, ?, ?, ?, ?)',
-        [name, email, phone ?? null, gymId, resolveRequestActor(tenantCtx), docCheck.normalized],
+        'INSERT INTO members (name, email, phone, gym_id, created_by, nif_nie_passport, location_type) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [name, email, phone ?? null, gymId, resolveRequestActor(tenantCtx), docCheck.normalized, location.value],
       );
       // #2670: every Member belongs to a Family — a new one owns a family of their own.
       await createSoloFamily(tx, gymId, insertId, String(name), resolveRequestActor(tenantCtx));

@@ -57,6 +57,7 @@ import {
   type MemberProfile,
 } from './memberProfile';
 import { MemberCenterAccess } from './MemberCenterAccess';
+import { isOnlineMember } from './memberLocation';
 import { MemberProfileLayout, NewMemberValue, WelcomedValue, profileValueStyle } from './MemberProfileLayout';
 import { PaymentMethodValue } from './MemberDefaultPaymentMethod';
 import { defaultPaymentMethodLabel, optionFor, type DefaultPaymentMethodView } from './defaultPaymentMethod';
@@ -125,7 +126,7 @@ export function MemberExpandedRow({
    * PROFILE section renders it read-only; it is deliberately the same row the
    * `⋮ → Edit` form is seeded from, so the two can never show different data.
    */
-  member: MemberProfile & { email?: string | null };
+  member: MemberProfile & { email?: string | null; location_type?: string | null };
   /**
    * #961: the work area on screen. Only this tab's sections are rendered —
    * which ones those are is `MEMBER_TABS` in `memberTabs.ts`, so a section is
@@ -496,7 +497,7 @@ export function MemberExpandedRow({
                   )}
                   centers={{
                     defaultLabel: t('members.default_center'),
-                    default: <p style={profileValueStyle}>{defaultCenter?.name ?? EMPTY_VALUE}</p>,
+                    default: <p style={profileValueStyle}>{isOnlineMember(member) ? t('common.location_online') : defaultCenter?.name ?? EMPTY_VALUE}</p>,
                   }}
                   paymentMethod={paymentMethod ? {
                     label: t('members.default_payment_method'),

@@ -938,27 +938,51 @@ export async function cancelProductPurchase(
  */
 export async function cancelAbandonedPurchases(
   conn: Pick<typeof db, 'query'> = db,
+  opts: { gymId?: string | null; onCancelled?: (p: AbandonedPurchaseRow) => void | Promise<void> } = {},
 ): Promise<number> {
-  // #2126 stage 3p / 5b: the abandoned purchases are listed from the Product snapshot tables,
-  // their payment reached through the Billing Event junction (stage 5a), and each one is moved
-  // on the record and the snapshot together, in a transaction of its own.
-  const { rows: abandoned } = await conn.query<{ id: number; gym_id: string }>(
-    // #2746: a purchase in a member's cart is paid by its Product Set's checkout and moves with it
-    // (`set-purchases.ts`), so its request expiring returns it to the Draft rather than cancelling it.
-    // #2949 stage 5: so does a standalone one a Product Set's checkout joined (its event is the set's).
-    `SELECT mp.id, mp.gym_id FROM ${purchaseSnapshotsSql('status = ?', { notInProductSet: true })} mp
-       JOIN payment_requests pr ON pr.id = mp.payment_request_id AND pr.gym_id = mp.gym_id
-       LEFT JOIN billing_events be ON be.id = pr.billing_event_id AND be.gym_id = pr.gym_id
-      WHERE pr.status IN ('expired', 'failed') AND be.product_set_id IS NULL`,
-    purchaseSnapshotParams([PENDING_PURCHASE_STATUS]),
-  );
+  const abandoned = await selectAbandonedPurchases(conn, { gymId: opts.gymId ?? null });
   let cancelled = 0;
   for (const a of abandoned) {
     const move = (c: Pick<typeof db, 'query'>) => updatePurchase(
       c, a.gym_id, Number(a.id), { status: 'cancelled' }, SYSTEM_ACTOR, { fromStatus: PENDING_PURCHASE_STATUS });
-    cancelled += conn === db ? await db.transaction((tx) => move(tx)) : await move(conn);
+    const n = conn === db ? await db.transaction((tx) => move(tx)) : await move(conn);
+    cancelled += n;
+    if (n > 0 && opts.onCancelled) await opts.onCancelled(a);
   }
   return cancelled;
+}
+
+/** #3808 stage 7: one pending purchase whose payment is over. */
+export interface AbandonedPurchaseRow { id: number; gym_id: string; member_id: number | null; product_name: string | null; amount: string | number | null; payment_request_id: number }
+
+/**
+ * The purchases `cancelAbandonedPurchases()` cancels — also read by the Sandbox (#3808 stage 7),
+ * optionally limited to one gym. `alsoRequestIds` counts those requests as already over: the
+ * Sandbox passes the ones the earlier cleanup steps would expire but, writing nothing, did not.
+ */
+export async function selectAbandonedPurchases(
+  conn: Pick<typeof db, 'query'>,
+  opts: { gymId: string | null; alsoRequestIds?: number[] },
+): Promise<AbandonedPurchaseRow[]> {
+  // #2126 stage 3p / 5b: the abandoned purchases are listed from the Product snapshot tables,
+  // their payment reached through the Billing Event junction (stage 5a), and each one is moved
+  // on the record and the snapshot together, in a transaction of its own.
+  const also = opts.alsoRequestIds ?? [];
+  const over = also.length > 0
+    ? `(pr.status IN ('expired', 'failed') OR pr.id IN (${also.map(() => '?').join(',')}))`
+    : `pr.status IN ('expired', 'failed')`;
+  const { rows } = await conn.query<AbandonedPurchaseRow>(
+    // #2746: a purchase in a member's cart is paid by its Product Set's checkout and moves with it
+    // (`set-purchases.ts`), so its request expiring returns it to the Draft rather than cancelling it.
+    // #2949 stage 5: so does a standalone one a Product Set's checkout joined (its event is the set's).
+    `SELECT mp.id, mp.gym_id, mp.member_id, mp.product_name, mp.amount, pr.id AS payment_request_id
+       FROM ${purchaseSnapshotsSql('status = ?', { notInProductSet: true })} mp
+       JOIN payment_requests pr ON pr.id = mp.payment_request_id AND pr.gym_id = mp.gym_id
+       LEFT JOIN billing_events be ON be.id = pr.billing_event_id AND be.gym_id = pr.gym_id
+      WHERE ${over} AND be.product_set_id IS NULL${opts.gymId ? ' AND mp.gym_id = ?' : ''}`,
+    [...purchaseSnapshotParams([PENDING_PURCHASE_STATUS]), ...also, ...(opts.gymId ? [opts.gymId] : [])],
+  );
+  return rows;
 }
 
 

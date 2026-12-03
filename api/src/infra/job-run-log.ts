@@ -15,6 +15,9 @@ import {
 } from '../domain/jobDiagnostics';
 
 export const JOB_NAMES = [
+  // #3808 stage 5: only a Debug / Sandbox run is written here; the scheduled run keeps
+  // `recurring_booking_run_log`.
+  'recurring_bookings',
   'billing_cleanup',
   'promotion_lifecycle',
   'plan_allowance_renewals',
