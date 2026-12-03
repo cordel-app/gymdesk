@@ -44,8 +44,8 @@ async function activeMember(): Promise<{ memberId: number; setId: number }> {
 /** A past event of the set whose latest attempt failed at the provider. */
 async function failedEvent(memberId: number, setId: number, opts: { eventType?: string; cancelled?: boolean } = {}) {
   const ev = await db.query(
-    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date, is_scheduled, cancelled_at)
-     VALUES (?, ?, ?, 'system', 10, ?, ?, 0, ?)`,
+    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date, cancelled_at)
+     VALUES (?, ?, ?, 'system', 10, ?, ?, ?)`,
     [gymId, memberId, opts.eventType ?? 'failed_billing', setId, day(-3), opts.cancelled ? new Date() : null]);
   await db.query(
     `INSERT INTO payment_requests (gym_id, member_id, amount, status, source, billing_event_id, attempt, provider_status)

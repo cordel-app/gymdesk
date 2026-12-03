@@ -44,7 +44,7 @@ describe('provider payment status (#1325)', () => {
 describe('ProductSet editing lock (#1325)', () => {
   const today = '2026-10-10';
   const ev = (over: Partial<LockEvent>): LockEvent => ({
-    id: 1, billingDate: '2026-09-01', isScheduled: false, latestAttempt: null, ...over,
+    id: 1, billingDate: '2026-09-01', onSchedule: false, latestAttempt: null, ...over,
   });
   const provider = (providerStatus: string | null, status = 'completed') =>
     ({ method: 'provider' as const, providerStatus, status });
@@ -65,13 +65,13 @@ describe('ProductSet editing lock (#1325)', () => {
     const unknown = blockingEvents([ev({ latestAttempt: provider(null, 'pending') })], today);
     expect(unknown[0].reason).toBe('unknown_outcome');
     // Past due, scheduled, never attempted.
-    expect(blockingEvents([ev({ isScheduled: true })], today)[0].reason).toBe('not_attempted');
+    expect(blockingEvents([ev({ onSchedule: true })], today)[0].reason).toBe('not_attempted');
   });
 
   it('ignores events that are not yet due and unscheduled events with no attempt', () => {
-    expect(isEditLocked([ev({ billingDate: today, isScheduled: true })], today)).toBe(false);
-    expect(isEditLocked([ev({ billingDate: '2026-12-01', isScheduled: true })], today)).toBe(false);
-    expect(isEditLocked([ev({ isScheduled: false })], today)).toBe(false);
+    expect(isEditLocked([ev({ billingDate: today, onSchedule: true })], today)).toBe(false);
+    expect(isEditLocked([ev({ billingDate: '2026-12-01', onSchedule: true })], today)).toBe(false);
+    expect(isEditLocked([ev({ onSchedule: false })], today)).toBe(false);
   });
 
   // #2811: the lock agrees with the Payments tab's unresolved list.

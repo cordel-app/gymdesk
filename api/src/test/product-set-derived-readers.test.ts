@@ -13,22 +13,23 @@ vi.mock('../payments', async (importOriginal) => ({
 }));
 import { deriveBilling } from '../domain/derivedBilling';
 import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER } from './helpers';
+import { onScheduleSql } from '../domain/billingEventPersistedStatus';
 
 describe('derived billing values (#1325)', () => {
-  const ev = (over: any) => ({ id: 1, billingDate: '2026-11-01', isScheduled: true, eventType: 'charge_created', ...over });
+  const ev = (over: any) => ({ id: 1, billingDate: '2026-11-01', onSchedule: true, eventType: 'charge_created', ...over });
   const at = (over: any) => ({ billingEventId: 1, method: 'provider' as const, status: 'completed',
     createdAt: '2026-10-01T10:00:00.000Z', completedAt: '2026-10-01T10:00:05.000Z', ...over });
 
   it('next billing date is the earliest unsettled obligation, an overdue one kept', () => {
     const d = deriveBilling([
       ev({ id: 1, billingDate: '2026-12-01' }), ev({ id: 2, billingDate: '2026-11-01' }),
-      ev({ id: 3, billingDate: '2026-09-01', isScheduled: false, eventType: 'failed_billing' }),
+      ev({ id: 3, billingDate: '2026-09-01', onSchedule: false, eventType: 'failed_billing' }),
     ], []);
     expect(d.next_billing_date).toBe('2026-09-01');
   });
 
   it('a settled event no longer counts; nothing owed is null', () => {
-    const d = deriveBilling([ev({ id: 1, isScheduled: false, eventType: 'failed_billing' })],
+    const d = deriveBilling([ev({ id: 1, onSchedule: false, eventType: 'failed_billing' })],
       [at({ billingEventId: 1 })]);
     expect(d.next_billing_date).toBeNull();
     expect(d.failed_attempts).toBe(0);
@@ -45,7 +46,7 @@ describe('derived billing values (#1325)', () => {
 
   it('failed attempts count distinct UTC days of the event being charged', () => {
     const d = deriveBilling(
-      [ev({ id: 7, isScheduled: false, eventType: 'failed_billing', billingDate: '2026-10-05' })],
+      [ev({ id: 7, onSchedule: false, eventType: 'failed_billing', billingDate: '2026-10-05' })],
       [
         at({ billingEventId: 7, status: 'failed', createdAt: '2026-10-05T03:00:00.000Z', completedAt: null }),
         at({ billingEventId: 7, status: 'failed', createdAt: '2026-10-05T15:00:00.000Z', completedAt: null }),
@@ -124,13 +125,13 @@ describe('readers see a ProductSet-billed assignment (#1325)', () => {
     const { memberId } = await billedAssignment();
     const { rows } = await db.query<any>(
       `SELECT be.id FROM billing_events be JOIN product_sets ps ON ps.id = be.product_set_id
-        WHERE ps.owner_member_id = ? AND be.is_scheduled = 1 ORDER BY be.billing_date LIMIT 1`, [memberId]);
+        WHERE ps.owner_member_id = ? AND be.event_type = 'charge_created' ORDER BY be.billing_date LIMIT 1`, [memberId]);
     const eventId = rows[0].id;
     await db.query('UPDATE billing_events SET billing_date = ? WHERE id = ?', [TODAY, eventId]);
     const pay = await auth(request.post(`/payments/billing-events/${eventId}/manual-payment`)).send({});
     expect([200, 201]).toContain(pay.status);
-    const { rows: after } = await db.query<any>('SELECT is_scheduled, event_type FROM billing_events WHERE id = ?', [eventId]);
-    expect(Number(after[0].is_scheduled)).toBe(0);
+    const { rows: after } = await db.query<any>(`SELECT ${onScheduleSql('billing_events')} AS on_schedule, event_type FROM billing_events WHERE id = ?`, [eventId]);
+    expect(Number(after[0].on_schedule)).toBe(0);
     expect(after[0].event_type).toBe('recurring_payment');
   });
 });

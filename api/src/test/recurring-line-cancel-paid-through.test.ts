@@ -180,7 +180,7 @@ describe('the paid-through period', () => {
     const { m, towel, line } = await activeWithLine('month', false);
     const { rows } = await db.query<any>(
       `SELECT be.id, be.amount FROM billing_events be JOIN billing_event_lines l ON l.billing_event_id = be.id
-        WHERE be.member_id = ? AND be.is_scheduled = 1 AND l.product_id = ? ORDER BY be.billing_date LIMIT 1`,
+        WHERE be.member_id = ? AND be.event_type = 'charge_created' AND l.product_id = ? ORDER BY be.billing_date LIMIT 1`,
       [m, towel]);
     expect(rows[0]).toBeDefined();
     await db.query(

@@ -32,10 +32,8 @@ function asAdmin(gid = gymId) {
 
 async function insertEvent(amount: number, billingDate: string, opts: { cancelled?: boolean } = {}): Promise<number> {
   const { insertId } = await db.query(
-    `INSERT INTO billing_events
-       (gym_id, member_id, product_set_id, event_type, charge_type_id, source, actor_user_id, amount, billing_date,
-        is_scheduled, cancelled_at)
-     VALUES (?, ?, ?, 'payment_recorded', ?, 'system', NULL, ?, ?, 0, ?)`,
+    `INSERT INTO billing_events (gym_id, member_id, product_set_id, event_type, charge_type_id, source, actor_user_id, amount, billing_date, cancelled_at)
+     VALUES (?, ?, ?, 'payment_recorded', ?, 'system', NULL, ?, ?, ?)`,
     [gymId, memberId, setId, chargeTypeId, amount, billingDate, opts.cancelled ? new Date() : null],
   );
   return insertId;

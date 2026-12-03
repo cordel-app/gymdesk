@@ -21,6 +21,7 @@ vi.mock('../payments', async (importOriginal) => {
 });
 
 import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER, getAssignmentConfig } from './helpers';
+import { onScheduleSql } from '../domain/billingEventPersistedStatus';
 
 const SECRET = 'test-bridge-webhook';
 let gymId: string;
@@ -62,7 +63,7 @@ async function um(id: number) {
 }
 async function scheduled(setId: number) {
   const { rows } = await db.query<any>(
-    'SELECT id, billing_date FROM billing_events WHERE product_set_id = ? AND is_scheduled = 1 ORDER BY billing_date', [setId]);
+    "SELECT id, billing_date FROM billing_events WHERE product_set_id = ? AND event_type = 'charge_created' ORDER BY billing_date", [setId]);
   return rows.map((r: any) => ({
     ...r, billing_date: (r.billing_date instanceof Date ? r.billing_date.toISOString() : String(r.billing_date)).slice(0, 10),
   }));
@@ -100,7 +101,7 @@ describe('a committed assignment becomes a ProductSet version (#1325 PR 5)', () 
     // The cash payment covers the first period: it is that period's event and
     // the period is not generated a second time.
     const { rows: ev } = await db.query<any>(
-      `SELECT event_type, period_start, is_scheduled FROM billing_events WHERE product_set_id = ? ORDER BY billing_date, id`, [sets[0].id]);
+      `SELECT event_type, period_start, ${onScheduleSql('billing_events')} AS on_schedule FROM billing_events WHERE product_set_id = ? ORDER BY billing_date, id`, [sets[0].id]);
     const firstPeriod = ev.filter((e: any) => (e.period_start instanceof Date ? e.period_start.toISOString() : String(e.period_start)).slice(0, 10) === TODAY);
     expect(firstPeriod).toHaveLength(1);
     expect(firstPeriod[0].event_type).toBe('payment_recorded');
@@ -149,7 +150,7 @@ describe('a committed assignment becomes a ProductSet version (#1325 PR 5)', () 
     const sets = await setsOf(memberId);
     expect(sets).toHaveLength(1);
     const { rows: events } = await db.query<any>(
-      `SELECT period_start, event_type, is_scheduled FROM billing_events WHERE product_set_id = ?`, [sets[0].id]);
+      `SELECT period_start, event_type, ${onScheduleSql('billing_events')} AS on_schedule FROM billing_events WHERE product_set_id = ?`, [sets[0].id]);
     const periods = events.map((e: any) => (e.period_start instanceof Date ? e.period_start.toISOString() : String(e.period_start)).slice(0, 10));
     expect(new Set(periods).size).toBe(periods.length); // no period twice
   });
@@ -189,8 +190,8 @@ describe('an edit of a projected assignment is a new version (#1325 PR 5)', () =
     const { memberId, umId } = await activePlan(0);
     const [v1] = await setsOf(memberId);
     const ev = await db.query(
-      `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date, is_scheduled)
-       VALUES (?, ?, 'failed_billing', 'system', 10, ?, ?, 0)`, [gymId, memberId, v1.id, day(-3)]);
+      `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date)
+       VALUES (?, ?, 'failed_billing', 'system', 10, ?, ?)`, [gymId, memberId, v1.id, day(-3)]);
     await db.query(
       `INSERT INTO payment_requests (gym_id, member_id, amount, status, source, billing_event_id, attempt, provider_status)
        VALUES (?, ?, 10, 'failed', 'billing_run', ?, 1, 'FAILED')`, [gymId, memberId, ev.insertId]);

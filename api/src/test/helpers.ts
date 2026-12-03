@@ -648,8 +648,8 @@ export async function seedScheduledEvent(
   const setId = await ensureTestProductSet(gymId, memberId, userMembershipId, { takeActive: true });
   const isExpr = /[()]/.test(billingDate);
   const { insertId } = await db.query(
-    `INSERT INTO billing_events (gym_id, member_id, product_set_id, event_type, source, amount, billing_date, is_scheduled)
-     VALUES (?, ?, ?, 'charge_created', 'system', ?, ${isExpr ? billingDate : '?'}, 1)`,
+    `INSERT INTO billing_events (gym_id, member_id, product_set_id, event_type, source, amount, billing_date)
+     VALUES (?, ?, ?, 'charge_created', 'system', ?, ${isExpr ? billingDate : '?'})`,
     isExpr ? [gymId, memberId, setId, amount] : [gymId, memberId, setId, amount, billingDate]);
   return Number(insertId);
 }
@@ -676,7 +676,7 @@ export async function billingEventsOfAssignment<T = any>(gymId: string, umId: nu
 export async function clearScheduledEvents(gymId: string, memberId: number): Promise<void> {
   await db.query(
     `DELETE be FROM billing_events be JOIN product_sets ps ON ps.id = be.product_set_id
-      WHERE be.gym_id = ? AND ps.owner_member_id = ? AND be.is_scheduled = 1`, [gymId, memberId]);
+      WHERE be.gym_id = ? AND ps.owner_member_id = ? AND be.event_type = 'charge_created'`, [gymId, memberId]);
 }
 
 /** Deletes gyms created by this worker and their dependent rows. */

@@ -1,5 +1,5 @@
 // #3570 — the expanded Billing Event Details reports the status the list does: a persisted
-// obligation (`is_scheduled = 1`, no attempt yet) is `scheduled`, never null (which the Admin
+// obligation (`event_type = 'charge_created'`, no attempt yet) is `scheduled`, never null (which the Admin
 // printed as the raw key `billing_events_page.status_null`). The provider statuses stay null.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
@@ -25,8 +25,8 @@ beforeAll(async () => {
     return d.productSet.id;
   });
   const { insertId } = await db.query(
-    `INSERT INTO billing_events (gym_id, member_id, product_set_id, event_type, amount, source, billing_date, is_scheduled, created_by)
-     VALUES (?, ?, ?, 'recurring_payment', 30.00, 'system', ?, 1, 'System')`,
+    `INSERT INTO billing_events (gym_id, member_id, product_set_id, event_type, amount, source, billing_date, created_by)
+     VALUES (?, ?, ?, 'charge_created', 30.00, 'system', ?, 'System')`,
     [gymId, memberId, setId, TOMORROW]);
   eventId = insertId;
 });

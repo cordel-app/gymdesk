@@ -30,7 +30,7 @@
  *     on its schedule (a Pay now link raised on a scheduled obligation), where
  *     today's ledger reads *scheduled*: an attempt in progress is `pending`.
  *  5. The event is still on its schedule (`onScheduleSql()`: a `charge_created`
- *     obligation with a period and no billing-run attempt; this replaced the
+ *     obligation with no billing-run attempt; this replaced the
  *     `is_scheduled` flag in stage 6) → `scheduled` (`overdue` when `overdue_at`
  *     is set). An expired or failed attempt on a still-scheduled obligation (a
  *     member's Pay now link) does not decide its status (the issue's
@@ -64,17 +64,17 @@ export type PersistedBillingEventStatus = typeof PERSISTED_BILLING_EVENT_STATUSE
 /**
  * #3816 stage 6: whether a Billing Event is still on its schedule — the fact the
  * dropped `billing_events.is_scheduled` flag stored. It is a classification of the
- * row, not a status: a scheduled obligation (`charge_created`, written with its
- * period by `materialiseScheduledEvents()`) that the billing run has not attempted
+ * row, not a status: a scheduled obligation (`charge_created`, written by
+ * `materialiseScheduledEvents()`) that the billing run has not attempted
  * yet. Every writer that took an obligation off its schedule also retypes it
  * (`failed_billing`, `recurring_payment`, `waived_billing`) or gives it a
- * `billing_run` attempt, so the flag was this expression stored twice. A legacy
- * `charge_created` row from before the ProductSet ledger has no `period_start`
- * and is never on a schedule. A member's or staff's Pay now attempt does not take
+ * `billing_run` attempt, so the flag was this expression stored twice (a
+ * `charge_created` row always belongs to a Product Set since migration 254, so no
+ * pre-ProductSet ledger row reaches it). A member's or staff's Pay now attempt does not take
  * an obligation off its schedule (it never did): only its completion retypes it.
  */
 export function onScheduleSql(alias = 'be'): string {
-  return `(${alias}.event_type = 'charge_created' AND ${alias}.period_start IS NOT NULL
+  return `(${alias}.event_type = 'charge_created'
     AND NOT EXISTS (SELECT 1 FROM payment_requests pr_o
                      WHERE pr_o.billing_event_id = ${alias}.id AND pr_o.source = 'billing_run'))`;
 }

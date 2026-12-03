@@ -41,11 +41,11 @@ async function event(opts: {
   const { insertId } = await db.query(
     `INSERT INTO billing_events
        (gym_id, member_id, product_set_id, schedule_id, event_type, amount, charge_type_id, source, billing_date,
-        is_scheduled, cancelled_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'system', ?, ?, ?)`,
+        cancelled_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'system', ?, ?)`,
     [gymId, memberId, setId, opts.scheduled === false ? null : scheduleId, opts.type ?? 'charge_created',
       opts.amount ?? '30.00', ct, opts.billingDate === undefined ? today() : opts.billingDate,
-      opts.scheduled === false ? 0 : 1, opts.cancelled ? new Date() : null],
+      opts.cancelled ? new Date() : null],
   );
   return insertId;
 }
@@ -121,7 +121,7 @@ describe('nightly pass: a scheduled obligation is invoiced on its billing date, 
   it('paying the invoiced event later keeps its number and adds the paid representation', async () => {
     const before = (await invoicesOf(dueId))[0];
     // The charge was attempted and rejected; staff then take it in cash.
-    await db.query("UPDATE billing_events SET event_type = 'failed_billing', is_scheduled = 0 WHERE id = ?", [dueId]);
+    await db.query("UPDATE billing_events SET event_type = 'failed_billing' WHERE id = ?", [dueId]);
     const res = await request.post(`/payments/billing-events/${dueId}/manual-payment`).set(auth(gymId)).send({ method: 'cash' });
     expect(res.status).toBe(201);
     await vi.waitFor(async () => {

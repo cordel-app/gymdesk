@@ -12,13 +12,13 @@ const TODAY = '2026-06-15';
 function event(over: Partial<TimelineEventInput>): TimelineEventInput {
   const e = {
     id: 1, event_type: 'payment_recorded', amount: 50, name: null,
-    billing_date: null, created_at: '2026-01-10T08:00:00Z', is_scheduled: false, schedule_key: null, period_start: null,
+    billing_date: null, created_at: '2026-01-10T08:00:00Z', on_schedule: false, schedule_key: null, period_start: null,
     cancelled: false, latest_tx_status: null, paid_at: null, lines: [],
     ...over,
   } as TimelineEventInput;
   if (!('status' in over)) {
     e.status = persistedBillingEventStatus({
-      eventType: e.event_type, cancelled: e.cancelled, isScheduled: e.is_scheduled, overdue: false,
+      eventType: e.event_type, cancelled: e.cancelled, onSchedule: e.on_schedule, overdue: false,
       latestAttemptStatus: e.latest_tx_status, latestAttemptMethod: null, productSetStatus: null,
     });
   }
@@ -55,7 +55,7 @@ describe('buildPaymentsTimeline', () => {
   it('reads a persisted, unexecuted obligation as scheduled and drops the forecast on its date', () => {
     const t = buildPaymentsTimeline({
       today: TODAY,
-      events: [event({ id: 7, billing_date: '2026-07-01', is_scheduled: true, schedule_key: 'plan' })],
+      events: [event({ id: 7, billing_date: '2026-07-01', on_schedule: true, schedule_key: 'plan' })],
       forecast: [forecastDate('2026-07-01'), forecastDate('2026-08-01'), forecastDate('2026-09-01')],
     });
     expect(t.points.map((p) => [p.kind, p.date])).toEqual([
@@ -77,7 +77,7 @@ describe('buildPaymentsTimeline', () => {
   it('#3435: a cancelled scheduled event is not plotted, and the forecast stands on its date', () => {
     const t = buildPaymentsTimeline({
       today: TODAY,
-      events: [event({ billing_date: '2026-07-01', is_scheduled: true, schedule_key: 'plan', cancelled: true })],
+      events: [event({ billing_date: '2026-07-01', on_schedule: true, schedule_key: 'plan', cancelled: true })],
       forecast: [forecastDate('2026-07-01')],
     });
     expect(t.points.map((p) => [p.kind, p.status])).toEqual([['forecast', 'forecasted']]);
@@ -100,7 +100,7 @@ describe('buildPaymentsTimeline', () => {
       today: TODAY,
       events: [
         event({ id: 1, billing_date: '2026-03-01', latest_tx_status: 'expired' }),
-        event({ id: 2, billing_date: '2026-07-01', period_start: '2026-07-01', is_scheduled: true, schedule_key: 'plan', latest_tx_status: 'expired' }),
+        event({ id: 2, billing_date: '2026-07-01', period_start: '2026-07-01', on_schedule: true, schedule_key: 'plan', latest_tx_status: 'expired' }),
         event({ id: 3, billing_date: '2026-04-01', latest_tx_status: 'failed' }),
       ],
       forecast: [forecastDate('2026-07-01'), forecastDate('2026-08-01')],
@@ -149,7 +149,7 @@ describe('buildPaymentsTimeline', () => {
         event({ id: 1, billing_date: '2026-03-01', latest_tx_status: 'failed' }),
         event({ id: 3, billing_date: '2026-05-01', latest_tx_status: 'pending' }),
         event({ id: 4, billing_date: '2026-05-10', latest_tx_status: 'completed', paid_at: '2026-05-10' }),
-        event({ id: 5, billing_date: '2026-07-01', is_scheduled: true, schedule_key: 'plan' }),
+        event({ id: 5, billing_date: '2026-07-01', on_schedule: true, schedule_key: 'plan' }),
       ],
       forecast: [forecastDate('2026-08-01')],
     });
@@ -182,7 +182,7 @@ describe('buildPaymentsTimeline', () => {
     const t = buildPaymentsTimeline({
       today: TODAY,
       events: [
-        event({ id: 2, billing_date: '2026-08-01', is_scheduled: true }),
+        event({ id: 2, billing_date: '2026-08-01', on_schedule: true }),
         event({ id: 1, billing_date: '2026-02-01', latest_tx_status: 'completed', paid_at: '2026-02-01' }),
       ],
       forecast: [forecastDate('2026-07-01')],
@@ -207,7 +207,7 @@ describe('buildPaymentsTimeline', () => {
   it('an unrelated persisted event on the same date hides no other schedule\'s forecast', () => {
     const t = buildPaymentsTimeline({
       today: TODAY,
-      events: [event({ id: 9, billing_date: '2026-07-01', period_start: '2026-07-01', is_scheduled: true, schedule_key: 'plan' })],
+      events: [event({ id: 9, billing_date: '2026-07-01', period_start: '2026-07-01', on_schedule: true, schedule_key: 'plan' })],
       forecast: [forecastDate('2026-07-01'), productForecast('2026-07-01', 'product-4w', 5, 20)],
     });
     expect(t.points.map((p) => [p.kind, p.billing_event_id, p.amount])).toEqual([
@@ -218,7 +218,7 @@ describe('buildPaymentsTimeline', () => {
   it('matches a persisted obligation by its schedule period, not its billing date', () => {
     const t = buildPaymentsTimeline({
       today: TODAY,
-      events: [event({ id: 3, billing_date: '2026-07-03', period_start: '2026-07-01', is_scheduled: true, schedule_key: 'plan' })],
+      events: [event({ id: 3, billing_date: '2026-07-03', period_start: '2026-07-01', on_schedule: true, schedule_key: 'plan' })],
       forecast: [forecastDate('2026-07-01')],
     });
     expect(t.points.map((p) => p.kind)).toEqual(['scheduled']);
@@ -243,8 +243,8 @@ describe('buildPaymentsTimeline', () => {
     const locker: string[] = [];
     for (let d = Date.UTC(2026, 6, 1); d <= Date.UTC(2028, 6, 1); d += 28 * 86_400_000) locker.push(new Date(d).toISOString().slice(0, 10));
     const persisted = [
-      ...yearly.slice(0, 2).map((d, i) => event({ id: 100 + i, billing_date: d, period_start: d, is_scheduled: true, schedule_key: 'product-year' })),
-      ...locker.slice(0, 2).map((d, i) => event({ id: 200 + i, billing_date: d, period_start: d, is_scheduled: true, schedule_key: 'product-4w' })),
+      ...yearly.slice(0, 2).map((d, i) => event({ id: 100 + i, billing_date: d, period_start: d, on_schedule: true, schedule_key: 'product-year' })),
+      ...locker.slice(0, 2).map((d, i) => event({ id: 200 + i, billing_date: d, period_start: d, on_schedule: true, schedule_key: 'product-4w' })),
     ];
     const forecast = [
       ...yearly.map((d) => productForecast(d, 'product-year', 1, 100)),

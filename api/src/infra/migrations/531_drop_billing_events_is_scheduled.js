@@ -4,8 +4,7 @@
  * Stages 1–5 made `billing_events.status` the Billing Event's persisted state and
  * moved every reader onto it. The flag stayed only as one input of the status
  * rule ("a persisted obligation the run has not attempted yet"), and that fact is
- * the row itself: a `charge_created` obligation with a period and no
- * `billing_run` attempt (`onScheduleSql()` in `domain/billingEventPersistedStatus.ts`;
+ * the row itself: a `charge_created` obligation with no `billing_run` attempt (`onScheduleSql()` in `domain/billingEventPersistedStatus.ts`;
  * `ON_SCHEDULE_SQL` below is a copy, which `billing-event-persisted-status.unit.test.ts`
  * keeps in step). Every writer that cleared the flag also retyped the event or
  * gave it a run attempt, so the two are the same fact stored twice.
@@ -20,7 +19,7 @@
  * (product_set_id, is_scheduled, billing_date) by itself; the index stays on the
  * two remaining columns.
  */
-const ON_SCHEDULE_SQL = `(be.event_type = 'charge_created' AND be.period_start IS NOT NULL
+const ON_SCHEDULE_SQL = `(be.event_type = 'charge_created'
     AND NOT EXISTS (SELECT 1 FROM payment_requests pr_o
                      WHERE pr_o.billing_event_id = be.id AND pr_o.source = 'billing_run'))`;
 

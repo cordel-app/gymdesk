@@ -53,7 +53,6 @@ export interface ChartEventInput {
   amount: number;
   billing_date: Date | string | null;
   created_at: Date | string;
-  on_schedule: boolean;
   /** #3816 stage 4: the event's persisted status (`billing_events.status`). */
   status: string | null;
   cancelled: boolean;

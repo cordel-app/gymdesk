@@ -66,7 +66,7 @@ const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v)).sl
 async function scheduledEvents(setId: number) {
   const { rows } = await db.query<any>(
     `SELECT id, schedule_id, period_start, billing_date, amount FROM billing_events
-      WHERE product_set_id = ? AND is_scheduled = 1 ORDER BY billing_date, id`, [setId]);
+      WHERE product_set_id = ? AND event_type = 'charge_created' ORDER BY billing_date, id`, [setId]);
   return rows.map((r: any) => ({ ...r, period_start: iso(r.period_start), billing_date: iso(r.billing_date) }));
 }
 
@@ -171,8 +171,8 @@ describe('activation replaces only obsolete future Scheduled events (#1325 PR 2b
 
     // A past, already-paid obligation of v1 must survive the replacement.
     const paid = await db.query(
-      `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date, is_scheduled)
-       VALUES (?, ?, 'recurring_payment', 'system', 40, ?, ?, 0)`, [gymId, owner, v1.id, day(-30)]);
+      `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date)
+       VALUES (?, ?, 'recurring_payment', 'system', 40, ?, ?)`, [gymId, owner, v1.id, day(-30)]);
 
     const v2 = await newVersion(owner, planId, TODAY, 45);
     const act2 = await db.transaction((tx) => activateWithEvents(tx, { gymId, productSetId: v2.id, today: TODAY }));

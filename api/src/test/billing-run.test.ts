@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
 import { cleanupTestGyms, createTestGym, createTestMembership, request, legacyAssignmentQuery } from './helpers';
+import { onScheduleSql } from '../domain/billingEventPersistedStatus';
 
 const SECRET = 'test-billing-secret';
 
@@ -115,8 +116,8 @@ async function seedScheduledEvent(
   const { rows: ct } = await db.query<{ id: number }>("SELECT id FROM charge_types WHERE code = 'membership_fee' LIMIT 1");
   const { insertId: eventId } = await db.query(
     `INSERT INTO billing_events
-       (gym_id, member_id, product_set_id, event_type, amount, charge_type_id, source, billing_date, is_scheduled)
-     VALUES (?, ?, ?, 'charge_created', ?, ?, 'system', DATE_ADD(UTC_DATE(), INTERVAL ? DAY), 1)`,
+       (gym_id, member_id, product_set_id, event_type, amount, charge_type_id, source, billing_date)
+     VALUES (?, ?, ?, 'charge_created', ?, ?, 'system', DATE_ADD(UTC_DATE(), INTERVAL ? DAY))`,
     [gymId, memberId, setId, opts.amount, ct[0]?.id ?? null, opts.daysFromToday ?? 0],
   );
   return { setId, eventId };
@@ -293,10 +294,10 @@ describe('POST /billing/run', () => {
     expect(call).toMatchObject({ amount: 2999, currency: 'EUR' });
 
     const { rows: events } = await db.query<any>(
-      'SELECT event_type, amount, is_scheduled FROM billing_events WHERE id = ?', [eventId]);
+      `SELECT event_type, amount, ${onScheduleSql('billing_events')} AS on_schedule FROM billing_events WHERE id = ?`, [eventId]);
     expect(events[0].event_type).toBe('recurring_payment');
     expect(Number(events[0].amount)).toBe(29.99);
-    expect(Number(events[0].is_scheduled)).toBe(0);
+    expect(Number(events[0].on_schedule)).toBe(0);
 
     const { rows: txs } = await db.query<any>(
       'SELECT status, provider_ref, method, attempt FROM payment_requests WHERE billing_event_id = ?', [eventId]);
@@ -333,8 +334,8 @@ describe('POST /billing/run', () => {
 
     await request.post('/billing/run').set('x-internal-secret', SECRET);
 
-    const { rows } = await db.query<any>('SELECT is_scheduled, event_type FROM billing_events WHERE id = ?', [eventId]);
-    expect(Number(rows[0].is_scheduled)).toBe(0);
+    const { rows } = await db.query<any>(`SELECT ${onScheduleSql('billing_events')} AS on_schedule, event_type FROM billing_events WHERE id = ?`, [eventId]);
+    expect(Number(rows[0].on_schedule)).toBe(0);
     expect(rows[0].event_type).toBe('failed_billing');
     const { rows: txs } = await db.query('SELECT id FROM payment_requests WHERE billing_event_id = ?', [eventId]);
     expect(txs).toHaveLength(0);
