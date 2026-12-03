@@ -113,7 +113,8 @@ describe('Staff: read-only expanded card (#798)', () => {
 
     it('keeps those App access actions in the Edit form, unchanged', () => {
       const editor = slice('function renderClerk()', 'function ReadRow(');
-      expect(editor).toContain('handleGrantAccess(member)');
+      // #3858: Invite / Resend Invite open a confirmation before handleGrantAccess runs.
+      expect(editor).toContain('setInviting({ member, resend: canResend })');
       expect(editor).toContain('setRevokingAccess(member)');
       expect(editor).toContain("t('access_revoke')");
     });

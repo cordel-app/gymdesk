@@ -3,14 +3,14 @@
  *
  * The issue makes the Billing Event's functional state one stored column rather
  * than something re-derived on every read from `event_type`, the latest Payment
- * Transaction and the `is_scheduled` flag. Stage 1 adds the column, backfills it
+ * Transaction and the retired `is_scheduled` flag. Stage 1 adds the column, backfills it
  * and keeps it in step from every writer (`syncBillingEventStatuses()` in
  * `api/src/api/billing-event-persisted-status.ts`); nothing reads it yet, so the
  * derivations the readers use today (`deriveBillingEventStatus()`,
  * `ledgerEventStatus()`) are untouched and the two may legitimately differ where
  * this rule follows the issue rather than today's display (see below). Later
- * stages move the billing run, then the readers, onto the column and drop
- * `is_scheduled`.
+ * stages moved the billing run, then the readers, onto the column, and stage 6
+ * (migration 531) dropped `is_scheduled`.
  *
  * This module is the one place the rule is decided. `persistedBillingEventStatus()`
  * is the rule; `persistedBillingEventStatusSql()` is the same rule as one SQL
@@ -32,11 +32,14 @@
  *     waiver's completed `waive` attempt as *paid*; the issue says waived.
  *  3. The latest attempt `completed` → `paid`.
  *  4. The latest attempt `pending` → `pending` — even on an event still
- *     `is_scheduled` (a Pay now link raised on a scheduled obligation), where
+ *     on its schedule (a Pay now link raised on a scheduled obligation), where
  *     today's ledger reads *scheduled*: an attempt in progress is `pending`.
- *  5. `is_scheduled = 1` → `scheduled` (`overdue` when `overdue_at` is set). An
- *     expired or failed attempt on a still-scheduled obligation does not decide
- *     its status (the issue's expired-attempt rule).
+ *  5. The event is still on its schedule (`onScheduleSql()`: a `charge_created`
+ *     obligation with a billing date and no billing-run attempt; this replaced the
+ *     `is_scheduled` flag in stage 6) → `scheduled` (`overdue` when `overdue_at`
+ *     is set). An expired or failed attempt on a still-scheduled obligation (a
+ *     member's Pay now link) does not decide its status (the issue's
+ *     expired-attempt rule).
  *  6. The latest attempt `failed` / `expired` / `cancelled`, or the type
  *     `failed_billing` → `failed` (`overdue` when `overdue_at` is set).
  *  7. No attempt, type `payment_recorded`, owned by a Product Set still
@@ -65,12 +68,33 @@ export const PERSISTED_BILLING_EVENT_STATUSES = [
 
 export type PersistedBillingEventStatus = typeof PERSISTED_BILLING_EVENT_STATUSES[number];
 
+/**
+ * #3816 stage 6: whether a Billing Event is still on its schedule — the fact the
+ * dropped `billing_events.is_scheduled` flag stored. It is a classification of the
+ * row, not a status: a scheduled obligation (`charge_created`, written by
+ * `materialiseScheduledEvents()`) that the billing run has not attempted
+ * yet. A `charge_created` row staff append by hand (`POST /payments`,
+ * `POST /billing-events`) carries no `billing_date` and is never on a schedule —
+ * it read as no status under the flag and still does. Every writer that took an obligation off its schedule also retypes it
+ * (`failed_billing`, `recurring_payment`, `waived_billing`) or gives it a
+ * `billing_run` attempt, so the flag was this expression stored twice (a
+ * `charge_created` row always belongs to a Product Set since migration 254, so no
+ * pre-ProductSet ledger row reaches it). A member's or staff's Pay now attempt does not take
+ * an obligation off its schedule (it never did): only its completion retypes it.
+ */
+export function onScheduleSql(alias = 'be'): string {
+  return `(${alias}.event_type = 'charge_created' AND ${alias}.billing_date IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM payment_requests pr_o
+                     WHERE pr_o.billing_event_id = ${alias}.id AND pr_o.source = 'billing_run'))`;
+}
+
 export interface PersistedStatusInput {
   eventType: string;
   cancelled: boolean;
   /** #3864: `billing_events.expired_at` is set (the 24-hour checkout expiry). */
   expired?: boolean;
-  isScheduled: boolean;
+  /** `onScheduleSql()` for the row. */
+  onSchedule: boolean;
   overdue: boolean;
   /** The latest attempt's `payment_requests.status`, `null` with none. */
   latestAttemptStatus: string | null;
@@ -120,7 +144,7 @@ export function persistedBillingEventStatus(i: PersistedStatusInput): PersistedB
   if ((tx === 'completed' && i.latestAttemptMethod === 'waive') || i.eventType === 'waived_billing') return 'waived';
   if (tx === 'completed') return 'paid';
   if (tx === 'pending') return 'pending';
-  if (i.isScheduled) return i.overdue ? 'overdue' : 'scheduled';
+  if (i.onSchedule) return i.overdue ? 'overdue' : 'scheduled';
   if (tx === 'failed' || tx === 'expired' || tx === 'expired_24h' || tx === 'cancelled' || i.eventType === 'failed_billing') {
     return i.overdue ? 'overdue' : 'failed';
   }
@@ -147,7 +171,7 @@ export function persistedBillingEventStatusSql(alias = 'be'): string {
     WHEN (${tx} = 'completed' AND ${method} = 'waive') OR ${alias}.event_type = 'waived_billing' THEN 'waived'
     WHEN ${tx} = 'completed' THEN 'paid'
     WHEN ${tx} = 'pending' THEN 'pending'
-    WHEN ${alias}.is_scheduled = 1 THEN IF(${alias}.overdue_at IS NOT NULL, 'overdue', 'scheduled')
+    WHEN ${onScheduleSql(alias)} THEN IF(${alias}.overdue_at IS NOT NULL, 'overdue', 'scheduled')
     WHEN ${tx} IN ('failed', 'expired', 'expired_24h', 'cancelled') OR ${alias}.event_type = 'failed_billing'
       THEN IF(${alias}.overdue_at IS NOT NULL, 'overdue', 'failed')
     WHEN ${tx} IS NULL AND ${alias}.event_type = 'payment_recorded'

@@ -2,6 +2,7 @@ import type { Tx } from '../infra/db';
 import { calendarAnchorOnOrBefore, calendarGridOf } from '../domain/calendarSchedule';
 import { classifyMergedEvent, consolidationGroups, type ConsolidationEvent } from '../domain/scheduleConsolidation';
 import { materialiseScheduledEvents } from './product-set-configuration';
+import { onScheduleSql } from '../domain/billingEventPersistedStatus';
 
 /**
  * #2125 M5c (Oscar, 2026-11-11, Option B) — moves a chain's existing schedules
@@ -13,7 +14,7 @@ import { materialiseScheduledEvents } from './product-set-configuration';
  * Per schedule whose anchor is not its cadence's grid date (a yearly schedule
  * keeps its anniversary and is never touched):
  *
- *   1. its future obligations (`is_scheduled`, due **after** `today`) that have
+ *   1. its future obligations (on their schedule, `onScheduleSql()`, due **after** `today`) that have
  *      **no** `payment_requests` row of any kind are deleted — the
  *      `replaceFutureScheduledEvents()` rule, lines going with them by the FK;
  *   2. a future obligation that **has** an attempt is kept as it is and reported
@@ -127,13 +128,13 @@ export async function realignOwnerSchedules(tx: Tx, input: {
 
     const { rows: attempted } = await tx.query<{ id: number }>(
       `SELECT be.id FROM billing_events be
-        WHERE be.gym_id = ? AND ${SCHEDULE_EVENT_SQL('be')} AND be.is_scheduled = 1 AND be.billing_date > ?
+        WHERE be.gym_id = ? AND ${SCHEDULE_EVENT_SQL('be')} AND ${onScheduleSql('be')} AND be.billing_date > ?
           AND EXISTS (SELECT 1 FROM payment_requests pr WHERE pr.billing_event_id = be.id)
         ORDER BY be.id`,
       [gymId, s.id, s.id, today]);
     const { rowCount } = await tx.query(
       `DELETE FROM billing_events
-        WHERE gym_id = ? AND ${SCHEDULE_EVENT_SQL('billing_events')} AND is_scheduled = 1 AND billing_date > ?
+        WHERE gym_id = ? AND ${SCHEDULE_EVENT_SQL('billing_events')} AND ${onScheduleSql('billing_events')} AND billing_date > ?
           AND NOT EXISTS (SELECT 1 FROM payment_requests pr WHERE pr.billing_event_id = billing_events.id)`,
       [gymId, s.id, s.id, today]);
     await tx.query('UPDATE product_set_schedules SET anchor_date = ? WHERE id = ?', [to, s.id]);
@@ -193,7 +194,7 @@ export async function consolidateOwnerSchedules(tx: Tx, input: {
 
   const loadEvents = async (scheduleId: number) => {
     const { rows } = await tx.query<any>(
-      `SELECT be.id, be.period_start, be.billing_date, be.is_scheduled,
+      `SELECT be.id, be.period_start, be.billing_date, ${onScheduleSql('be')} AS on_schedule,
               EXISTS (SELECT 1 FROM payment_requests pr WHERE pr.billing_event_id = be.id) AS attempted
          FROM billing_events be WHERE be.gym_id = ? AND be.schedule_id = ? ORDER BY be.id FOR UPDATE`,
       [gymId, scheduleId]);
@@ -202,7 +203,7 @@ export async function consolidateOwnerSchedules(tx: Tx, input: {
       event: {
         periodStart: r.period_start != null ? toDateOnly(r.period_start) : null,
         billingDate: r.billing_date != null ? toDateOnly(r.billing_date) : null,
-        isScheduled: Number(r.is_scheduled) === 1,
+        onSchedule: Number(r.on_schedule) === 1,
         attempted: Number(r.attempted) === 1,
       } as ConsolidationEvent,
     }));

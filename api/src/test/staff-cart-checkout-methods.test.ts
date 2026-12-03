@@ -157,6 +157,51 @@ describe('POST /members/:id/product-purchases/checkout with a method (#3733)', (
     expect(again.body.error).toBe('cart_empty');
   });
 
+  it('#3845: a cart a Promotion took to zero is confirmed with no payment, never refused', async () => {
+    const m = await member();
+    // A 20 € Product a Promotion waives (#3082's waive grant), drafted into the cart with it.
+    const productId = await product('20.00');
+    const { insertId: promotionId } = await db.query(
+      `INSERT INTO promotions
+         (gym_id, name, starts_at, ends_at, lifecycle_status, applies_to, stackable,
+          only_applicable_for_new_members, free_months, paid_months, bonus_months)
+       VALUES (?, ?, '2026-01-01', '2099-12-31', 'active', 'product', 1, 0, 0, 6, 0)`,
+      [gymId, `Free-${uniq()}`]);
+    await db.query(
+      `INSERT INTO promotion_oneoff (gym_id, promotion_id, product_id, quantity, \`action\`, \`value\`)
+       VALUES (?, ?, ?, 1, 'waive', NULL)`, [gymId, promotionId, productId]);
+    const drafted = await staff('post', `/members/${m}/product-purchases`)
+      .send({ product_id: productId, draft: true, promotion_ids: [promotionId] });
+    expect(drafted.status).toBe(201);
+    const ids = [Number(drafted.body.purchaseId)];
+    const summary = await staff('get', `/members/${m}/product-purchases/cart-summary`);
+    expect(summary.body).toMatchObject({ amount_due: 0, payment_required: false });
+    const before = checkoutCalls;
+    const res = await staff('post', `/members/${m}/product-purchases/checkout`).send({ purchase_ids: ids });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ outcome: 'completed', checkoutUrl: null, amount: 0 });
+    expect(checkoutCalls).toBe(before);
+    for (const id of ids) expect(await purchaseStatus(id)).toBe('active');
+    // No payment of any kind, one €0.00 Billing Event carrying the line.
+    expect(await requestsOf(m)).toEqual([]);
+    const events = await eventsOf(m);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ event_type: 'product_purchase', amount: '0.00' });
+    const { rows: lines } = await db.query<any>('SELECT COUNT(*) AS n FROM billing_event_lines WHERE billing_event_id = ?', [events[0].id]);
+    expect(Number(lines[0].n)).toBe(1);
+    // Confirming again finds nothing in the cart.
+    const again = await staff('post', `/members/${m}/product-purchases/checkout`).send({});
+    expect(again.status).toBe(409);
+    expect(again.body.error).toBe('cart_empty');
+  });
+
+  it('#3845: the Members App checkout still refuses a zero total (it has no hosted page to open)', async () => {
+    const { selectCartPurchases } = await import('../api/cart-checkout');
+    const zero = [{ id: 1, amount: 0, currency: 'EUR' }] as any;
+    expect(selectCartPurchases(zero, null)).toMatchObject({ ok: false, code: 'nothing_to_pay' });
+    expect(selectCartPurchases(zero, null, { allowFree: true })).toMatchObject({ ok: true });
+  });
+
   it('card: a completed card-terminal attempt', async () => {
     const m = await member();
     const [id] = await cart(m, ['9.50']);

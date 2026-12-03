@@ -80,14 +80,14 @@ export function findScheduleWithIdentity(
 export interface ConsolidationEvent {
   periodStart: string | null;
   billingDate: string | null;
-  isScheduled: boolean;
+  onSchedule: boolean;
   attempted: boolean;
 }
 
 export type MergedEventAction = 'repoint' | 'regenerate' | 'keep';
 
 const untouchedFutureObligation = (e: ConsolidationEvent, today: string): boolean =>
-  e.isScheduled && !e.attempted && e.billingDate != null && e.billingDate.slice(0, 10) > today;
+  e.onSchedule && !e.attempted && e.billingDate != null && e.billingDate.slice(0, 10) > today;
 
 export function classifyMergedEvent(
   event: ConsolidationEvent, targetEvent: ConsolidationEvent | null, today: string,

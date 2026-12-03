@@ -56,8 +56,11 @@ export function recurringForecastShown(input: {
  * paid, a stored-token charge may also be failed, pending or unknown.
  */
 export function cartCheckoutCommitted(res: { checkoutUrl?: string | null; outcome?: string | null }): {
-  activated: boolean; checkoutUrl: string | null; outcome: 'awaiting' | 'paid' | 'failed' | 'pending' | 'unknown';
+  activated: boolean; checkoutUrl: string | null; outcome: 'awaiting' | 'paid' | 'failed' | 'pending' | 'unknown' | 'activated';
 } {
+  // #3845 — a cart that owed nothing (a Promotion took it to €0.00) is complete: the Products are
+  // the member's, with no payment, exactly as a free Draft's activation.
+  if (res.outcome === 'completed') return { activated: true, checkoutUrl: null, outcome: 'activated' };
   const outcome = res.outcome === 'paid' || res.outcome === 'failed' || res.outcome === 'pending' || res.outcome === 'unknown'
     ? res.outcome : 'awaiting';
   return { activated: outcome === 'paid', checkoutUrl: outcome === 'awaiting' ? res.checkoutUrl ?? null : null, outcome };

@@ -6,8 +6,8 @@
  *
  * Three answers, each the rule rather than the implementation:
  *
- *  - **A persisted, not-yet-executed obligation is `scheduled`** (`is_scheduled
- *    = 1`), whatever its event type says. The staff list has said so since
+ *  - **A persisted, not-yet-executed obligation is `scheduled`** (on its schedule,
+ *    `onScheduleSql()`), whatever its event type says. The staff list has said so since
  *    #1325; the member's ledger used to fall back to the event type and read it
  *    as *Recorded*, which is what #3297 §4 / AC 7 forbid.
  *  - **The scheduled execution date is the event's own `billing_date`**, else
@@ -26,17 +26,17 @@ import { toCents } from './billingEventRefund';
 /**
  * The status the ledger reports for an event: a persisted obligation is
  * `scheduled`, unless it was cancelled — #3435 stage 2: a cancelled event is
- * resolved, so `cancelled` wins over the `is_scheduled` flag (it never reads as
+ * resolved, so `cancelled` wins over being on schedule (it never reads as
  * an obligation still owed, nor sits under *Unresolved*).
  */
 export function ledgerEventStatus(
   eventType: string,
   latestTransactionStatus: string | null | undefined,
   cancelled: boolean,
-  isScheduled: boolean,
+  onSchedule: boolean,
   overdue: boolean = false,
 ): BillingEventStatus | null {
-  const status = isScheduled && !cancelled
+  const status = onSchedule && !cancelled
     ? 'scheduled'
     : deriveBillingEventStatus(eventType, latestTransactionStatus, cancelled);
   // #3566: a due obligation the billing run marked Overdue (`billing_events.overdue_at`)

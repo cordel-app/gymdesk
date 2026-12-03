@@ -16,6 +16,7 @@ vi.mock('../payments', async (importOriginal) => ({
 
 import { executeDueScheduledEvents } from '../api/scheduled-event-execution';
 import { loadCardRemovalBlock } from '../api/card-updates';
+import { onScheduleSql } from '../domain/billingEventPersistedStatus';
 
 let gymId: string;
 const TODAY = new Date().toISOString().slice(0, 10);
@@ -48,8 +49,8 @@ async function dueEvent(beneficiary: number, billingDate = TODAY) {
     setId = s.insertId as number;
   }
   const e = await db.query(
-    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date, is_scheduled)
-     VALUES (?, ?, 'charge_created', 'system', 25, ?, ?, 1)`,
+    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date)
+     VALUES (?, ?, 'charge_created', 'system', 25, ?, ?)`,
     [gymId, beneficiary, setId, billingDate]);
   return e.insertId as number;
 }
@@ -59,7 +60,7 @@ async function attempt(eventId: number) {
   return rows;
 }
 async function eventPayer(eventId: number) {
-  const { rows } = await db.query<any>('SELECT member_id, payer_member_id, is_scheduled FROM billing_events WHERE id = ?', [eventId]);
+  const { rows } = await db.query<any>(`SELECT member_id, payer_member_id, ${onScheduleSql('billing_events')} AS on_schedule FROM billing_events WHERE id = ?`, [eventId]);
   return rows[0];
 }
 
@@ -96,7 +97,7 @@ describe('family payer in the nightly run', () => {
     expect(provider.calls.map((c) => c.paymentToken)).not.toContain('child-token');
     expect(await attempt(eventId)).toEqual([]);
     // #3597: the owner holds no card, so the event is marked Failed with no transaction.
-    expect(Number((await eventPayer(eventId)).is_scheduled)).toBe(0);
+    expect(Number((await eventPayer(eventId)).on_schedule)).toBe(0);
   });
 
   it('a member without a family pays for themselves', async () => {

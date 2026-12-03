@@ -872,6 +872,33 @@ export async function completeProductPurchase(
       WHERE mp.payment_request_id = ?`,
     [...purchaseSnapshotParams([gymId, PENDING_PURCHASE_STATUS]), paymentRequestId],
   );
+  return activatePendingPurchases(tx, gymId, pending);
+}
+
+/**
+ * #3845 — a standalone cart whose total is zero (a Promotion or a direct discount took every line
+ * to €0.00) owes nothing, so its purchases become the member's in the checkout's own transaction,
+ * exactly as #3082's waived purchase does: no payment request, no provider call. The same
+ * completion as a confirmed payment (`activatePendingPurchases()`), selected by purchase id because
+ * there is no request to reach them through.
+ */
+export async function completeUnpaidPurchases(tx: Tx, gymId: string, purchaseIds: number[]): Promise<number> {
+  if (purchaseIds.length === 0) return 0;
+  const { rows: pending } = await tx.query<any>(
+    `SELECT mp.id, mp.validity_days, mp.billing_frequency, g.time_zone
+       FROM ${purchaseSnapshotsSql('gym_id = ? AND status = ?')} mp
+       JOIN gyms g ON g.id = mp.gym_id
+      WHERE mp.id IN (${purchaseIds.map(() => '?').join(', ')})`,
+    [...purchaseSnapshotParams([gymId, PENDING_PURCHASE_STATUS]), ...purchaseIds],
+  );
+  return activatePendingPurchases(tx, gymId, pending);
+}
+
+/** The one completion of pending purchases: the gym's day as the purchase day, the end date once. */
+async function activatePendingPurchases(
+  tx: Tx, gymId: string,
+  pending: Array<{ id: number; validity_days: number | null; billing_frequency: string | null; time_zone: string | null }>,
+): Promise<number> {
   if (!pending[0]) return 0;
   const purchasedOn = DateTime.now().setZone(resolveTimeZone(pending[0].time_zone)).toISODate()!;
   // #2949 stage 4: a cart checkout pays several standalone purchases with one request, so every

@@ -33,8 +33,8 @@ async function scheduledEvent(amount = 25) {
     `INSERT INTO payment_methods (gym_id, member_id, provider, payment_token, sequence_id) VALUES (?, ?, 'monei', 'tok-secret', 'seq-secret')`,
     [gymId, m.insertId]);
   const e = await db.query(
-    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date, is_scheduled)
-     VALUES (?, ?, 'charge_created', 'system', ?, ?, ?, 1)`,
+    `INSERT INTO billing_events (gym_id, member_id, event_type, source, amount, product_set_id, billing_date)
+     VALUES (?, ?, 'charge_created', 'system', ?, ?, ?)`,
     [gymId, m.insertId, amount, s.insertId, TODAY]);
   return { memberId: Number(m.insertId), eventId: Number(e.insertId), setId: Number(s.insertId) };
 }
@@ -208,9 +208,9 @@ describe('Billing Event lifecycle (#3571 stage 2)', () => {
     const changes = await eventRows(eventId);
     expect(changes).toHaveLength(1);
     expect(changes[0]).toMatchObject({ action: 'billing_event_status_changed', actor_name: 'System', source: 'system' });
-    expect(changes[0].previous_values).toMatchObject({ billing_event_status: 'scheduled', is_scheduled: true });
+    expect(changes[0].previous_values).toMatchObject({ billing_event_status: 'scheduled' });
     expect(changes[0].new_values).toMatchObject({
-      billing_event_status: 'pending', is_scheduled: false, reason: 'attempt_started', system_source: 'billing_run',
+      billing_event_status: 'pending', reason: 'attempt_started', system_source: 'billing_run',
     });
   });
 
@@ -229,7 +229,6 @@ describe('Billing Event lifecycle (#3571 stage 2)', () => {
 
   it('a staff cancellation records the status change and the attempt it expired, with the staff actor', async () => {
     const { eventId, memberId } = await scheduledEvent(22);
-    await db.query('UPDATE billing_events SET is_scheduled = 0 WHERE id = ?', [eventId]);
     const pr = await db.query(
       `INSERT INTO payment_requests (gym_id, member_id, billing_event_id, amount, status, source, method, provider_order, page_token)
        VALUES (?, ?, ?, 22, 'pending', 'admin', 'provider', ?, 'tok-page')`,
@@ -255,8 +254,7 @@ describe('Billing Event lifecycle (#3571 stage 2)', () => {
     process.env.INTERNAL_JOBS_SECRET = SECRET;
     try {
       const { eventId, memberId } = await scheduledEvent(9);
-      await db.query('UPDATE billing_events SET is_scheduled = 0 WHERE id = ?', [eventId]);
-      const pr = await db.query(
+        const pr = await db.query(
         `INSERT INTO payment_requests (gym_id, member_id, billing_event_id, amount, status, source, method,
                                        provider_order, page_token, page_token_expires)
          VALUES (?, ?, ?, 9, 'pending', 'admin', 'provider', ?, 'tok-old', DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 HOUR))`,

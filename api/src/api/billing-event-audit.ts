@@ -211,7 +211,7 @@ interface EventRow {
   payer_member_id: number | null; event_type: string; name: string | null; amount: string;
   source: string | null; billing_date: Date | string | null; period_start: Date | string | null;
   period_end: Date | string | null; schedule_id: number | null; purchase_id: number | null;
-  is_scheduled: number; overdue: number; status: string | null;
+  overdue: number; status: string | null;
 }
 
 function day(v: Date | string | null): string | null {
@@ -225,7 +225,7 @@ async function loadEvents(tx: Exec, gymId: string, ids: number[]): Promise<Map<n
   const { rows } = await tx.query<EventRow>(
     `SELECT be.id, be.gym_id, be.product_set_id, be.member_id, be.payer_member_id, be.event_type, be.name,
             be.amount, be.source, be.billing_date, be.period_start, be.period_end, be.schedule_id, be.purchase_id,
-            be.is_scheduled, (be.overdue_at IS NOT NULL) AS overdue, be.status
+            (be.overdue_at IS NOT NULL) AS overdue, be.status
        FROM billing_events be WHERE be.gym_id = ? AND be.id IN (${ids.map(() => '?').join(',')})`,
     [gymId, ...ids]);
   for (const r of rows) out.set(Number(r.id), r);
@@ -233,13 +233,11 @@ async function loadEvents(tx: Exec, gymId: string, ids: number[]): Promise<Map<n
 }
 
 function stateOf(r: EventRow): BillingEventAuditState {
-  const scheduled = Number(r.is_scheduled) === 1;
   return {
     // #3816 stage 5: the persisted status, never re-derived from the latest attempt.
     billing_event_status: persistedStatusOf(r.status),
     overdue: Number(r.overdue) === 1,
     event_type: r.event_type,
-    is_scheduled: scheduled,
   };
 }
 

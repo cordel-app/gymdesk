@@ -53,8 +53,8 @@ async function holdPlan(memberId: number, status = 'active') {
 async function event(setId: number, memberId: number, productId: number,
   opts: { dueInDays: number; tx?: string | null; periodEnd?: string }) {
   const e = await db.query(
-    `INSERT INTO billing_events (gym_id, product_set_id, member_id, event_type, amount, source, billing_date, is_scheduled)
-     VALUES (?, ?, ?, 'charge_created', '10.00', 'system', DATE_ADD(UTC_DATE(), INTERVAL ? DAY), 1)`,
+    `INSERT INTO billing_events (gym_id, product_set_id, member_id, event_type, amount, source, billing_date)
+     VALUES (?, ?, ?, 'charge_created', '10.00', 'system', DATE_ADD(UTC_DATE(), INTERVAL ? DAY))`,
     [gym, setId, memberId, opts.dueInDays]);
   const eventId = Number(e.insertId);
   await db.query(

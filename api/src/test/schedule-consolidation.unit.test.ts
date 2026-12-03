@@ -53,7 +53,7 @@ describe('findScheduleWithIdentity', () => {
 describe('classifyMergedEvent', () => {
   const TODAY = '2026-11-11';
   const ev = (over: Partial<ConsolidationEvent> = {}): ConsolidationEvent =>
-    ({ periodStart: '2026-12-01', billingDate: '2026-12-01', isScheduled: true, attempted: false, ...over });
+    ({ periodStart: '2026-12-01', billingDate: '2026-12-01', onSchedule: true, attempted: false, ...over });
 
   it('moves an event with no counterpart on the target', () => {
     expect(classifyMergedEvent(ev(), null, TODAY)).toBe('repoint');
@@ -70,6 +70,6 @@ describe('classifyMergedEvent', () => {
     expect(classifyMergedEvent(ev({ periodStart: '2026-11-01', billingDate: '2026-11-01' }),
       ev({ periodStart: '2026-11-01', billingDate: '2026-11-01' }), TODAY)).toBe('keep');
     expect(classifyMergedEvent(ev({ billingDate: TODAY }), ev({ billingDate: TODAY }), TODAY)).toBe('keep');
-    expect(classifyMergedEvent(ev({ isScheduled: false }), ev(), TODAY)).toBe('keep');
+    expect(classifyMergedEvent(ev({ onSchedule: false }), ev(), TODAY)).toBe('keep');
   });
 });

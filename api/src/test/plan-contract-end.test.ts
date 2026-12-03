@@ -168,7 +168,7 @@ describe('#3726 — non-renewing Plans end after one complete cycle', () => {
     const end = dayBefore(monthsFromToday(1));
     const { rows } = await db.query<any>(
       `SELECT DATE_FORMAT(billing_date, '%Y-%m-%d') AS billing_date FROM billing_events
-        WHERE gym_id = ? AND member_id = ? AND is_scheduled = 1`, [gymId, memberId]);
+        WHERE gym_id = ? AND member_id = ? AND event_type = 'charge_created'`, [gymId, memberId]);
     expect(rows.filter((r: any) => r.billing_date > end)).toEqual([]);
   });
 

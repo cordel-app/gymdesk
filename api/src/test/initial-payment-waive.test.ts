@@ -341,7 +341,7 @@ describe('Initial Payment waived down to zero (#3284 stage 4)', () => {
 
     const { rows: ev } = await db.query<any>(
       `SELECT id, amount, billing_date FROM billing_events
-        WHERE product_set_id = ? AND event_type = 'payment_recorded' AND is_scheduled = 0`, [setId]);
+        WHERE product_set_id = ? AND event_type = 'payment_recorded' AND event_type <> 'charge_created'`, [setId]);
     expect(ev).toHaveLength(1);
     expect(ev[0].id).toBe(act.body.billing_event_id);
     expect(Number(ev[0].amount)).toBe(0);
@@ -356,7 +356,7 @@ describe('Initial Payment waived down to zero (#3284 stage 4)', () => {
     // The waived first period is not an obligation; later periods still are.
     const firstPeriod = String(ev[0].billing_date instanceof Date ? ev[0].billing_date.toISOString() : ev[0].billing_date).slice(0, 10);
     const { rows: sched } = await db.query<any>(
-      `SELECT billing_date FROM billing_events WHERE product_set_id = ? AND is_scheduled = 1`, [setId]);
+      `SELECT billing_date FROM billing_events WHERE product_set_id = ? AND event_type = 'charge_created'`, [setId]);
     const dates = sched.map((r: any) => String(r.billing_date instanceof Date ? r.billing_date.toISOString() : r.billing_date).slice(0, 10));
     expect(dates).not.toContain(firstPeriod);
     expect(dates.length).toBeGreaterThan(0);

@@ -93,9 +93,17 @@ const CURRENT_STATUSES = [
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 
+/** #3858: a pending invitation sent to an address the record no longer holds. */
+function invitedElsewhere(invitedEmail: string | null | undefined, currentEmail: string | null | undefined): boolean {
+  if (!invitedEmail || !currentEmail) return false;
+  return invitedEmail.trim().toLowerCase() !== currentEmail.trim().toLowerCase();
+}
+
 interface ClerkStatus {
   status: 'not_enrolled' | 'invited' | 'active' | 'suspended' | 'error';
   userId: string | null;
+  /** #3858: where a pending invitation went, so Resend Invite can say when it differs. */
+  invited_email?: string | null;
 }
 
 interface StaffCenterAssignment {
@@ -320,6 +328,8 @@ export default function StaffPage() {
   const [deactivating, setDeactivating] = useState<StaffMember | null>(null);
   const [revokingAccess, setRevokingAccess] = useState<StaffMember | null>(null);
   const [accessBusy, setAccessBusy] = useState(false);
+  // #3858: Invite / Resend Invite open a confirmation naming the destination first.
+  const [inviting, setInviting] = useState<{ member: StaffMember; resend: boolean } | null>(null);
 
   const firstNameRef = useRef<HTMLInputElement>(null);
   // #613: read-only roles see every control, disabled — the API rejects their writes.
@@ -447,34 +457,19 @@ export default function StaffPage() {
       if (editingId === 'new') {
         const body: Record<string, unknown> = { ...form };
         if (showCenters) Object.assign(body, toStaffLocationPayload(locationSel, defaultCenterId));
-        const created = await apiFetch<StaffMember & { access?: { status: string; error?: string } }>(
-          '/staff', { method: 'POST', body: JSON.stringify(body) },
-        );
-        // The HR record is saved even when the login could not be set up — say so,
-        // the admin can retry from the App access section of the row.
-        if (created.access?.status === 'error') {
-          toast(t('created_access_error', { error: created.access.error ?? '' }));
-        } else {
-          toast(t('created'), 'success');
-        }
+        // #3858: creating the record sends no invitation; App Access does, on confirmation.
+        await apiFetch('/staff', { method: 'POST', body: JSON.stringify(body) });
+        toast(t('created'), 'success');
       } else {
-        const updated = await apiFetch<StaffMember & { access?: { status: string; error?: string } }>(
-          `/staff/${editingId}`, { method: 'PUT', body: JSON.stringify(form) },
-        );
+        await apiFetch(`/staff/${editingId}`, { method: 'PUT', body: JSON.stringify(form) });
         if (showCenters) {
           await apiFetch(`/staff/${editingId}/centers`, {
             method: 'PUT',
             body: JSON.stringify(toStaffLocationPayload(locationSel, defaultCenterId)),
           });
         }
-        // Saving an active record with no login creates one (and may email an invitation).
-        if (updated.access?.status === 'error') {
-          toast(t('saved_access_error', { error: updated.access.error ?? '' }));
-        } else if (updated.access?.status === 'invited') {
-          toast(t('saved_invited', { email: form.email ?? '' }), 'success');
-        } else {
-          toast(t('saved'), 'success');
-        }
+        // #3858: saving never sends an invitation (a changed email cancels a pending one).
+        toast(t('saved'), 'success');
       }
       setEditingId(null);
       load();
@@ -496,17 +491,28 @@ export default function StaffPage() {
     setDeactivating(null);
   }
 
+  /**
+   * #3858: the confirmed Invite / Resend Invite. The body names the address the
+   * dialog showed, so the API refuses (409 `email_changed`) rather than send to
+   * one the admin did not see.
+   */
   async function handleGrantAccess(member: StaffMember) {
     setAccessBusy(true);
     try {
-      const res = await apiFetch<{ status: string }>(`/staff/${member.id}/access`, { method: 'POST' });
-      toast(t(res.status === 'granted' || res.status === 'already_granted' ? 'access_granted_toast' : 'access_invited_toast'), 'success');
-      loadClerkStatus(member.id);
-      load();
+      const res = await apiFetch<{ status: string }>(`/staff/${member.id}/access`, {
+        method: 'POST',
+        body: JSON.stringify({ email: member.email }),
+      });
+      toast(t(res.status === 'granted' || res.status === 'already_granted' ? 'access_granted_toast' : 'access_invited_toast', { email: member.email }), 'success');
     } catch (err: any) {
-      toast(err.message ?? t('access_error'));
+      toast(err?.body?.code === 'email_changed'
+        ? t('access_email_changed', { email: err.body.email ?? '' })
+        : (err.message ?? t('access_error')));
     } finally {
       setAccessBusy(false);
+      setInviting(null);
+      loadClerkStatus(member.id);
+      load();
     }
   }
 
@@ -818,10 +824,13 @@ export default function StaffPage() {
         {role && field(t('access_role_label'), t(`role_${role}` as any))}
         {clerkStatus.userId && field(t('clerk_user_id_label'), <span style={{ fontFamily: 'monospace', fontSize: 13 }}>{clerkStatus.userId}</span>)}
         <p style={{ fontSize: 12, color: '#888', margin: '0 0 12px 0' }}>{t('access_note')}</p>
+        {member && (canInvite || canResend) && invitedElsewhere(form.email, member.email) && (
+          <p style={{ fontSize: 12, color: alertTextColor, margin: '0 0 12px 0' }}>{t('access_unsaved_email')}</p>
+        )}
         {member && (
           <div style={{ display: 'flex', gap: 8 }}>
             {(canInvite || canResend) && (
-              <button type="button" onClick={() => handleGrantAccess(member)} disabled={!canWrite || accessBusy} title={readOnlyTitle} style={readOnlyStyle(primaryBtnSmall(), !canWrite)}>
+              <button type="button" onClick={() => setInviting({ member, resend: canResend })} disabled={!canWrite || accessBusy} title={readOnlyTitle} style={readOnlyStyle(primaryBtnSmall(), !canWrite)}>
                 {canResend ? t('access_resend') : t('access_invite')}
               </button>
             )}
@@ -1014,9 +1023,6 @@ export default function StaffPage() {
         </div>
 
         {/* Error + actions */}
-        {editingId !== 'new' && clerkStatus?.status === 'not_enrolled' && form.employment_status === 'active' && (
-          <p style={{ color: '#888', fontSize: 13, marginTop: 16 }}>{t('save_will_invite', { email: form.email ?? '' })}</p>
-        )}
         {formError && <p style={{ color: '#c0392b', fontSize: 13, marginTop: 16 }}>{formError}</p>}
         {/*
           * #1028: the shared left-aligned form row, in the app's own
@@ -1287,6 +1293,30 @@ export default function StaffPage() {
         cancelLabel={t('cancel')}
         onConfirm={() => deactivating && handleDeactivate(deactivating)}
         onCancel={() => setDeactivating(null)}
+      />
+
+      {/* #3858: Invite / Resend Invite confirmation, naming the exact destination */}
+      <ConfirmDialog
+        open={!!inviting}
+        tone="primary"
+        title={inviting ? t(inviting.resend ? 'access_resend' : 'access_invite') : undefined}
+        message={inviting ? t(inviting.resend ? 'access_resend_confirm' : 'access_invite_confirm', { name: `${inviting.member.first_name} ${inviting.member.last_name}` }) : ''}
+        details={inviting ? (
+          <div>
+            <div style={{ fontSize: 12, color: '#888', marginBottom: 2 }}>{t('access_destination_label')}</div>
+            <div style={{ fontSize: 15, fontWeight: 600, wordBreak: 'break-all' }}>{inviting.member.email}</div>
+            {inviting.resend && invitedElsewhere(clerkStatus?.invited_email, inviting.member.email) && (
+              <p style={{ fontSize: 13, color: alertTextColor, margin: '8px 0 0' }}>
+                {t('access_resend_email_changed', { previous: clerkStatus?.invited_email ?? '' })}
+              </p>
+            )}
+          </div>
+        ) : undefined}
+        confirmLabel={inviting ? t(inviting.resend ? 'access_resend' : 'access_invite') : undefined}
+        cancelLabel={t('cancel')}
+        busy={accessBusy}
+        onConfirm={() => inviting && handleGrantAccess(inviting.member)}
+        onCancel={() => setInviting(null)}
       />
 
       {/* Revoke app access confirm */}

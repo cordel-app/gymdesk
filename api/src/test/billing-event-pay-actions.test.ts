@@ -7,6 +7,7 @@ import {
   TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request,
   ensureTestProductSet, legacyAssignmentQuery, legacyChildQuery,
 } from './helpers';
+import { onScheduleSql } from '../domain/billingEventPersistedStatus';
 
 const executeRecurring = vi.fn();
 const createPaymentRequest = vi.fn();
@@ -117,7 +118,7 @@ describe('Waive', () => {
     expect(res.status).toBe(201);
     expect(res.body.waived_amount).toBe('40.00');
     expect((await attempts(f.billingEventId)).at(-1)).toMatchObject({ status: 'completed', method: 'waive', amount: '0.00' });
-    const { rows } = await db.query<any>('SELECT event_type, amount, is_scheduled FROM billing_events WHERE id = ?', [f.billingEventId]);
+    const { rows } = await db.query<any>(`SELECT event_type, amount, ${onScheduleSql('billing_events')} AS on_schedule FROM billing_events WHERE id = ?`, [f.billingEventId]);
     expect(rows[0].event_type).toBe('waived_billing');
     expect(executeRecurring).not.toHaveBeenCalled();
 

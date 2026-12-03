@@ -157,9 +157,12 @@ describe('member/staff email collision (#594)', () => {
     });
 
     it('still grants access when the email is not a member of the gym', async () => {
-      const res = await auth(request.post('/staff'), gymId).send({ ...STAFF_BASE, email: uniqueEmail('clean') });
+      const created = await auth(request.post('/staff'), gymId).send({ ...STAFF_BASE, email: uniqueEmail('clean') });
+      expect(created.status).toBe(201);
+      // #3858: creating the record sends nothing; App Access's Invite does.
+      const res = await auth(request.post(`/staff/${created.body.id}/access`), gymId);
       expect(res.status).toBe(201);
-      expect(res.body.access).toEqual({ status: 'invited' });
+      expect(res.body).toEqual({ status: 'invited' });
     });
   });
 
