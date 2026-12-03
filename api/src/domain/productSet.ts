@@ -85,7 +85,8 @@ export interface PendingAttempt {
 
 const TERMINAL_UNSUCCESSFUL = new Set(['FAILED', 'EXPIRED', 'CANCELED']);
 // #3309: `cancelled` is an attempt the member cancelled (nothing was captured).
-const LEGACY_TERMINAL_UNSUCCESSFUL = new Set(['failed', 'expired', 'cancelled']);
+// #3864: `expired_24h` is an attempt the 24-hour checkout expiry closed.
+const LEGACY_TERMINAL_UNSUCCESSFUL = new Set(['failed', 'expired', 'expired_24h', 'cancelled']);
 
 /**
  * May a Pending Payment set be hard-deleted with these attempts (#1325 §6)?

@@ -140,7 +140,7 @@ export async function moveSetPurchases(
 ): Promise<void> {
   const from = purchaseStatusForSet(fromSet);
   // #3307 stage 7: a checkout that expired after 24 hours cancels its pending purchases like any
-  // other cancelled checkout; `expired_24h` is the Billing Event's display status only.
+  // other cancelled checkout; `expired_24h` is a Billing Event and Payment Transaction status only (#3864).
   const to = purchaseStatusForSet(toSet);
   for (const p of await loadSetPurchases(tx, gymId, productSetId)) {
     if (p.status !== from) continue;

@@ -20,3 +20,13 @@ describe('billingEventStatusLabelKey (#3570)', () => {
     for (const s of BILLING_EVENT_STATUS_VALUES) expect(typeof page[`status_${s}`]).toBe('string');
   });
 });
+
+describe('#3864 — a Payment Transaction status label', () => {
+  it('reads expired_24h as the Billing Event’s Expired 24h label and leaves the rest as stored', async () => {
+    const { transactionStatusLabelKey } = await import('../app/[locale]/payments/billing-events/billingEventStatusLabel');
+    expect(transactionStatusLabelKey('expired_24h')).toBe('billing_events_page.status_expired_24h');
+    expect(transactionStatusLabelKey('expired')).toBeNull();
+    expect(transactionStatusLabelKey('cancelled')).toBeNull();
+    expect(transactionStatusLabelKey(null)).toBeNull();
+  });
+});

@@ -303,11 +303,20 @@ replaces #1991 stage 4's two-hour return to Draft (and its "the latest attempt i
 trigger): `POST /billing/cleanup` runs `expirePendingPayments()` (same module) over every set
 pending for `PENDING_EXPIRY_HOURS` (24) since `product_sets.pending_at`. Each one goes through
 steps 1 and 2 above and then step 3 with `{ expire: true }`, which differs only in what it writes:
-the events also take `billing_events.expired_at` (so they are shown as **`expired_24h`**, *24h
-expired*, by `displayBillingEventStatus()`, while every reader of money, actions and queues sees
-the cancelled event it already handles), and the one-time purchases still `pending_payment` —
+the events also take `billing_events.expired_at`, and since #3864 (migration 532) the outcome is
+**persisted** on both entities: the event's `billing_events.status` is **`expired_24h`**
+(`persistedBillingEventStatus()`'s first branch; it keeps `cancelled_at`, so every reader of money,
+actions and queues still sees a closed event) and the open attempts it closes are
+`payment_requests.status = 'expired_24h'` rather than `expired`. Both read **Expired 24h**
+everywhere. A page-token expiry (10 minutes, unopened link) and a provider expiry stay `expired`,
+a staff cancellation leaves the event `cancelled` and its attempts `expired`, a member's
+cancellation its attempts `cancelled`. A late `completed` webhook on an `expired_24h` attempt is
+recorded (the attempt becomes `completed`) and activates nothing; the event stays `expired_24h`.
+Migration 532 backfills every event with `expired_at` and only the attempts the Billing Event
+audit trail (#3571, `system_source` `pending_expiry`) shows the expiry closed; older ones stay
+`expired`. The one-time purchases still `pending_payment` —
 linked to the set or joined from the cart — become **`cancelled`**, as with any cancelled checkout
-(#3307 stage 7, migration 489: `expired_24h` is the Billing Event's display status only; the set and
+(#3307 stage 7, migration 489: `expired_24h` is never a purchase status; the set and
 its plan stay `cancelled` too, and products in any other status are untouched). The
 actor is `System`. A captured payment activates the set; an in-flight or unknown one leaves it
 pending for the next run; a second run finds no pending set and changes nothing. The response

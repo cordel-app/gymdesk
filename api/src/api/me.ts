@@ -3275,8 +3275,8 @@ async function loadMemberLedgerItems(
     // #3816 stage 3: the persisted status (`billing_events.status`), as on the
     // staff list, and every event carries the day it is (or was) executed on,
     // which is what the Payments view groups by.
-    // #3307 stage 3: a checkout's event the 24-hour expiry closed reads `expired_24h`.
-    status: shownBillingEventStatus(persisted_status, null, expired_at != null),
+    // #3864: a checkout's event the 24-hour expiry closed is persisted `expired_24h`.
+    status: shownBillingEventStatus(persisted_status, null),
     scheduled_date: scheduledExecutionDate(billing_date, row.created_at),
     payment_type: paymentCoverage(collected_amount, row.amount),
     refund_type: refundCoverage(refundsByEvent.get(Number(row.id))?.refund_state),
