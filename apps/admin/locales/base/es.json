@@ -3449,7 +3449,8 @@
     "save_and_activate": "Guardar y activar",
     "save_draft_title": "Guardar el borrador",
     "save_draft_question": "¿Guardar los cambios como borrador, o guardarlos y activar el plan?",
-    "draft_saved": "Borrador guardado."
+    "draft_saved": "Borrador guardado.",
+    "updated_in_place": "Cambios guardados. Solo han cambiado los datos del plan, así que no se ha creado una nueva versión."
   },
   "template_workouts": {
     "title": "Rutinas",
@@ -6238,7 +6239,8 @@
     "activate_confirm_none": "Este plan pasará a ser el plan de nutrición activo del miembro.",
     "keep_as_draft": "Mantener como borrador",
     "activated": "Plan de nutrición activado.",
-    "convert_to_template": "Convertir en plantilla"
+    "convert_to_template": "Convertir en plantilla",
+    "updated_in_place": "Cambios guardados. Solo han cambiado los datos del plan, así que no se ha creado una nueva versión."
   },
   "operating_hours": {
     "title": "Horario y Festivos",

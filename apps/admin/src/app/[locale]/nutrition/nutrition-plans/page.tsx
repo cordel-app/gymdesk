@@ -324,10 +324,13 @@ export default function NutritionPlansPage() {
       if (fromSave) {
         await apiFetch(`/member-nutrition-plans/${plan.id}`, { method: 'PUT', body: JSON.stringify(editBody(plan)) });
       }
-      if (activate) await apiFetch(`/member-nutrition-plans/${plan.id}/activate`, { method: 'POST' });
+      const result = activate
+        ? await apiFetch(`/member-nutrition-plans/${plan.id}/activate`, { method: 'POST' }) as { updated_in_place?: boolean } | null
+        : null;
       setActivation(null);
       if (fromSave) { setEditingId(null); setEditForm(emptyEditForm); }
-      if (activate) toast(t('nutrition_plans.activated'), 'success');
+      // #3870: a version Draft that changed only metadata updated the plan in place and was discarded.
+      if (activate) toast(t(result?.updated_in_place ? 'nutrition_plans.updated_in_place' : 'nutrition_plans.activated'), 'success');
       load();
     } catch (err: any) {
       setActivation(null);

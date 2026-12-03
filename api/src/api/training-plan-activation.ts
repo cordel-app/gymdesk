@@ -1,7 +1,9 @@
 import { db, Tx } from '../infra/db';
 import { gymToday } from '../domain/workoutProgress';
-import { previousDay, versionedTrainingPlanName } from '../domain/trainingPlanVersioning';
+import { baseTrainingPlanName, previousDay, versionedTrainingPlanName } from '../domain/trainingPlanVersioning';
 import { supersedeActivePlansTx } from './training-plan-creation';
+import { sameAssignedPlanContent } from '../domain/assignedPlanContent';
+import { loadTrainingPlanContent } from './assigned-plan-content';
 
 /**
  * #3477: the one way a Draft Assigned Training Plan becomes Active. Both kinds of Draft go
@@ -27,6 +29,12 @@ export type ActivationResult = {
   previousIds: number[];
   previousName: string | null;
   startDate: string;
+  /**
+   * #3870: set when a version Draft changed only the plan's metadata. The source plan took the
+   * Draft's name and description in place (its own date suffix kept), the Draft was discarded
+   * (soft-deleted) and no version was created: this is the id of the plan that stays active.
+   */
+  updatedInPlaceId?: number;
 };
 
 function isoDay(value: string | Date | null | undefined): string | null {
@@ -72,6 +80,26 @@ export async function activateDraftTrainingPlanTx(
     const yesterday = previousDay(today);
     if (!orig || orig.status !== 'active') fail(409, 'The plan this draft was created from is no longer active');
     const origStart = isoDay(orig.start_date) as string;
+    // #3870: a version Draft whose content is its source's changed only metadata — no new version.
+    if (sameAssignedPlanContent(await loadTrainingPlanContent(tx, draft.id), await loadTrainingPlanContent(tx, orig.id))) {
+      const sourceName = baseTrainingPlanName(orig.name) !== orig.name && origStart
+        ? versionedTrainingPlanName(draft.name, origStart, null)
+        : baseTrainingPlanName(draft.name);
+      await tx.query(
+        `UPDATE training_plans SET name = ?, description = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
+         WHERE id = ? AND gym_id = ?`,
+        [sourceName, draft.description ?? null, actor, orig.id, gymId],
+      );
+      await tx.query(
+        "UPDATE member_training_plans SET name = ?, description = ? WHERE training_plan_id = ? AND gym_id = ? AND status = 'active'",
+        [sourceName, draft.description ?? null, orig.id, gymId],
+      );
+      await tx.query(
+        "UPDATE training_plans SET status = 'deleted', deleted_at = UTC_TIMESTAMP(), deleted_by = ? WHERE id = ? AND gym_id = ?",
+        [actor, draft.id, gymId],
+      );
+      return { previousIds: [], previousName: null, startDate: origStart, updatedInPlaceId: Number(orig.id) };
+    }
     const previousName = versionedTrainingPlanName(orig.name, origStart, yesterday);
     await tx.query(
       `UPDATE training_plans SET status = 'completed', end_date = ?, name = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
