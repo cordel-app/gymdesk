@@ -196,3 +196,20 @@ describe('Section Card glow and visual style (#1321 stage 2)', () => {
     expect(validateMembersApp({ sectionCardsGlowColor: 'red' })).toMatch(/hex/);
   });
 });
+
+describe('Section Cards Background may be transparent (#3835)', () => {
+  it('accepts a hex colour or the word "transparent" for the Section Cards background', () => {
+    expect(MEMBERS_APP_SETTING_TYPES.sectionCardsBackgroundColor).toBe('card-fill');
+    expect(validateMembersApp({ sectionCardsBackgroundColor: '#123456' })).toBeNull();
+    expect(validateMembersApp({ sectionCardsBackgroundColor: 'transparent' })).toBeNull();
+    expect(validateMembersApp({ sectionCardsBackgroundColor: null })).toBeNull();
+  });
+
+  it('refuses any other word, and never lets another colour setting be transparent', () => {
+    for (const bad of ['Transparent', 'rgba(0,0,0,0)', '', 'none', 12]) {
+      expect(validateMembersApp({ sectionCardsBackgroundColor: bad })).toMatch(/sectionCardsBackgroundColor/);
+    }
+    expect(validateMembersApp({ backgroundColor: 'transparent' })).toMatch(/hex color/);
+    expect(validateMembersApp({ sectionCardsBorderColor: 'transparent' })).toMatch(/hex color/);
+  });
+});

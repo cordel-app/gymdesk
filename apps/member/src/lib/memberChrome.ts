@@ -42,6 +42,9 @@ export const memberTheme = {
   // Application surfaces (§2).
   pageBackground: 'var(--gd-app-bg, #f5f5f5)',
   surface: 'var(--gd-card-bg, #ffffff)',
+  // #3835 — a Section Card's own fill: the surface, or `transparent` when the
+  // Theme chose a transparent Section Cards Background. Dialogs keep `surface`.
+  sectionCardFill: 'var(--gd-members-card-fill, var(--gd-card-bg, #ffffff))',
   // Text.
   text: 'var(--gd-text, #111827)',
   textSecondary: 'var(--gd-text-secondary, #374151)',
@@ -165,7 +168,7 @@ export const sectionCardText: CSSProperties = {
 
 /** The surface a section's contents sit in: the card background plus that border. */
 export const sectionCardStyle: CSSProperties = {
-  background: memberTheme.surface,
+  background: memberTheme.sectionCardFill,
   ...sectionCardShape,
   ...sectionCardBorder,
 };
