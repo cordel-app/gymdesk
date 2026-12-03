@@ -14,8 +14,8 @@ import { createTrainingPlanTx } from './training-plan-creation';
  * (template_id given) or creates a blank ad-hoc TrainingPlan (template_id
  * omitted) to be built out afterward via training-plans.ts. Per ticket
  * clarification a member can have several active plans at once, so there is
- * no conflict/409 handling here on assign. ValidFrom/ValidTo are system-
- * managed on status transitions, never client-supplied.
+ * no conflict/409 handling here on assign. start_date/end_date (valid_from/
+ * valid_to until #3827) are system-managed on status transitions.
  */
 
 export const memberTrainingPlansRouter = Router({ mergeParams: true });
@@ -53,7 +53,9 @@ memberTrainingPlansRouter.post('/', requireModuleWrite('TRAINING'), async (req, 
   const { gymId, gymMembershipId } = ctx;
   const actor = resolveRequestActor(ctx);
   const { memberId } = req.params as { memberId: string };
-  const { template_id, name, description, valid_to, confirm } = req.body;
+  const { template_id, name, description, confirm } = req.body;
+  // #3827: the column is end_date; `valid_to` is still read from an older client.
+  const endDate = req.body.end_date ?? req.body.valid_to ?? null;
 
   if (!(await memberExists(memberId, gymId))) return res.status(404).json({ error: 'Member not found' });
 
@@ -69,7 +71,7 @@ memberTrainingPlansRouter.post('/', requireModuleWrite('TRAINING'), async (req, 
         name: name?.trim() || null,
         description,
         startDate: null,
-        validTo: valid_to ?? null,
+        validTo: endDate,
         confirmReplace: confirm === true,
       }),
     );
@@ -115,8 +117,8 @@ memberTrainingPlansRouter.patch('/:id', requireModuleWrite('TRAINING'), async (r
     await db.query(
       `UPDATE member_training_plans SET
         status = ?,
-        valid_from = ${becomingActive ? 'CURRENT_DATE()' : 'valid_from'},
-        valid_to = ${leavingActive ? 'CURRENT_DATE()' : 'valid_to'}
+        start_date = ${becomingActive ? 'CURRENT_DATE()' : 'start_date'},
+        end_date = ${leavingActive ? 'CURRENT_DATE()' : 'end_date'}
        WHERE id = ? AND member_id = ? AND gym_id = ?`,
       [status, id, memberId, gymId],
     );

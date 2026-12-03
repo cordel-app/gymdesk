@@ -26,7 +26,6 @@ import {
 } from '@/components/listChrome';
 import { NutritionPlanTree, Hierarchy } from '../nutrition-plan-templates/NutritionPlanTree';
 import { NewNutritionPlanDialog } from '../NewNutritionPlanDialog';
-import { displayNutritionPlanName } from '@/lib/nutritionPlanName';
 import { appendListSortParams, nextSort, type ListSort } from '@/lib/listSort';
 import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
 import {
@@ -293,7 +292,7 @@ export default function NutritionPlansPage() {
   async function promptActivation(plan: MemberNutritionPlan, fromSave: boolean) {
     try {
       const info = await apiFetch<{ current_plan: { id: number; name: string } | null }>(`/member-nutrition-plans/${plan.id}/activation`);
-      setActivation({ plan, currentPlanName: info.current_plan ? displayNutritionPlanName(info.current_plan.name) : null, fromSave });
+      setActivation({ plan, currentPlanName: info.current_plan ? info.current_plan.name : null, fromSave });
     } catch (err: any) {
       if (fromSave) setEditError(err.message ?? t('nutrition_plans.error_generic'));
       else toast(err.message ?? t('nutrition_plans.error_generic'));
@@ -655,7 +654,7 @@ function PlanCard({
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onToggleExpand(); }}
         >
           <span className={CELL_CLASS.expand} style={{ fontSize: 12, color: '#aaa', userSelect: 'none' }}>{expanded ? '▼' : '▶'}</span>
-          <span className={CELL_CLASS.name} title={`${displayNutritionPlanName(plan.name)} · ${plan.member_name}`} style={nameCellStyle}>{displayNutritionPlanName(plan.name)}</span>
+          <span className={CELL_CLASS.name} title={`${plan.name} · ${plan.member_name}`} style={nameCellStyle}>{plan.name}</span>
           {/* #810: the assigned member reads at the plan name's own size and weight. */}
           <span className={CELL_CLASS.member} title={plan.member_name} style={memberCellStyle}>{plan.member_name}</span>
           <span className={CELL_CLASS.days} style={metaCellStyle}>
@@ -741,7 +740,7 @@ function DetailsDialog({
       hideSave
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <DetailRow label={t('nutrition_plans.label_name')} value={displayNutritionPlanName(plan.name)} />
+        <DetailRow label={t('nutrition_plans.label_name')} value={plan.name} />
         <DetailRow label={t('nutrition_plans.label_description')} value={plan.description ?? '—'} />
         <DetailRow label={t('nutrition_plans.label_member_notes')} value={plan.member_notes ?? '—'} />
         <DetailRow label={t('nutrition_plans.label_member')} value={plan.member_name} />

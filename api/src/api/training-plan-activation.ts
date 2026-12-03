@@ -79,7 +79,7 @@ export async function activateDraftTrainingPlanTx(
       [yesterday, previousName, actor, orig.id, gymId],
     );
     await tx.query(
-      "UPDATE member_training_plans SET status = 'completed', valid_to = ? WHERE training_plan_id = ? AND gym_id = ? AND status = 'active'",
+      "UPDATE member_training_plans SET status = 'completed', end_date = ? WHERE training_plan_id = ? AND gym_id = ? AND status = 'active'",
       [yesterday, orig.id, gymId],
     );
     const newName = versionedTrainingPlanName(draft.name, today, null);
@@ -118,7 +118,7 @@ async function insertAssignmentTx(
 ): Promise<void> {
   const { insertId: mtpId } = await tx.query(
     `INSERT INTO member_training_plans
-      (gym_id, member_id, training_plan_id, template_id, name, description, status, valid_from, valid_to, created_by)
+      (gym_id, member_id, training_plan_id, template_id, name, description, status, start_date, end_date, created_by)
      VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
     [gymId, memberId, planId, templateId ?? null, name, description, validFrom, validTo, actor],
   );
