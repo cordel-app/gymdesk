@@ -17,7 +17,10 @@ export type MembersAppInvitationState =
 /** `checking` is the menu's own state while the read is in flight. */
 export type InvitationMenuState = MembersAppInvitationState | 'checking';
 
-export type InvitationActionId = 'invite' | 'resend' | 'cancel';
+// #3859: `account_link` creates a Clerk account link for a Member whose email already
+// has a Clerk account (Gymdesk sends nothing: staff copy the link); `account_link_again`
+// is the same action once a link exists.
+export type InvitationActionId = 'invite' | 'resend' | 'cancel' | 'account_link' | 'account_link_again';
 
 export interface InvitationMenu {
   actions: InvitationActionId[];
@@ -29,15 +32,22 @@ export const INVITATION_ACTION_LABEL_KEYS: Record<InvitationActionId, string> = 
   invite: 'members.action_invite',
   resend: 'members.action_reinvite',
   cancel: 'members.action_revoke',
+  account_link: 'members.action_account_link',
+  account_link_again: 'members.action_account_link_again',
 };
 
-export function invitationMenu(state: InvitationMenuState): InvitationMenu {
+export function invitationMenu(
+  state: InvitationMenuState,
+  opts: { accountLinkCreated?: boolean } = {},
+): InvitationMenu {
   switch (state) {
     case 'not_invited': return { actions: ['invite'], noticeKey: null };
     case 'invitation_pending': return { actions: ['resend', 'cancel'], noticeKey: null };
     case 'linked': return { actions: [], noticeKey: null };
-    // Never invite on top of an account that exists, nor link it from here: /me/link does that.
-    case 'account_exists': return { actions: [], noticeKey: 'invitation_account_exists' };
+    // Never invite on top of an account that exists, nor link it from here: the account
+    // holder links it through the account link (#3859), on their own sign-in.
+    case 'account_exists':
+      return { actions: [opts.accountLinkCreated ? 'account_link_again' : 'account_link'], noticeKey: 'invitation_account_exists' };
     // A failed Clerk read must not offer Invite (it may be pending) nor claim one is.
     case 'unknown': return { actions: [], noticeKey: 'invitation_status_unavailable' };
     case 'checking': return { actions: [], noticeKey: 'invitation_status_checking' };

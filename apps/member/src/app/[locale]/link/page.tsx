@@ -9,6 +9,7 @@ import { unregisterPushToken } from '@/lib/nativePush';
 import { memberTheme, primaryButtonStyle, secondaryButtonStyle } from '@/lib/memberChrome';
 import { isNative } from '@/lib/native';
 import { openInAppScheme, openInAppUrl } from '@/lib/openInApp';
+import { accountLinkFailure, accountLinkSignInPath, accountLinkToken, type AccountLinkFailure } from '@/lib/accountLink';
 
 const ACTIVE_GYM_KEY = 'activeGymId';
 
@@ -33,6 +34,10 @@ export default function LinkPage() {
   const [submitting, setSubmitting] = useState(false);
   const ranRef = useRef(false);
   const gymId = searchParams.get('gym_id');
+  // #3859: a Clerk account link staff created — it names its Member, so it is redeemed
+  // only by the API, after sign-in, and a refusal stays on screen (no auto-redirect).
+  const accountLink = accountLinkToken(searchParams);
+  const [linkFailure, setLinkFailure] = useState<AccountLinkFailure | null>(null);
 
   async function finishLink() {
     if (!gymId) {
@@ -45,6 +50,7 @@ export default function LinkPage() {
       await apiFetch('/me/link', {
         method: 'POST',
         headers: { 'x-gym-id': gymId },
+        ...(accountLink ? { body: JSON.stringify({ account_link: accountLink }) } : {}),
       });
       localStorage.setItem(ACTIVE_GYM_KEY, gymId);
       // Full navigation, not router.replace: AppContext loaded /me/gyms and
@@ -52,6 +58,12 @@ export default function LinkPage() {
       window.location.replace(`/${locale}`);
     } catch (err: any) {
       setPhase('error');
+      if (accountLink) {
+        const failure = accountLinkFailure(err.code);
+        setLinkFailure(failure);
+        setError(t(failure.messageKey));
+        return;
+      }
       setError(err.message?.includes('404') ? t('error_no_invitation') : t('error_generic'));
       setTimeout(() => router.replace(`/${locale}`), 2000);
     }
@@ -101,6 +113,16 @@ export default function LinkPage() {
         setPhase('error');
         setError(t('error_no_invitation'));
         setTimeout(() => router.replace(`/${locale}`), 2000);
+        return;
+      }
+
+      if (accountLink) {
+        if (isSignedIn) {
+          await finishLink();
+          return;
+        }
+        setError(t('account_link_signing_in'));
+        router.replace(accountLinkSignInPath(locale, window.location.href));
         return;
       }
 
@@ -262,9 +284,33 @@ export default function LinkPage() {
     );
   }
 
+  // #3859: a refused account link says why and offers what could change the answer.
+  async function signInWithAnotherAccount() {
+    await unregisterPushToken(apiFetch);
+    await signOut(() => window.location.replace(window.location.href));
+  }
+
   return (
     <div style={{ textAlign: 'center', padding: '60px 20px' }}>
       <p>{error ?? t('linking')}</p>
+      {linkFailure && (
+        <div style={{ maxWidth: 360, margin: '16px auto 0', display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {linkFailure.offerAnotherAccount && (
+            <button type="button" onClick={signInWithAnotherAccount} style={{ ...primaryButtonStyle, width: '100%', padding: 12 }}>
+              {t('account_link_use_another_account')}
+            </button>
+          )}
+          {linkFailure.offerRetry && (
+            <button
+              type="button"
+              onClick={() => { setLinkFailure(null); setError(null); setPhase('linking'); void finishLink(); }}
+              style={{ ...secondaryButtonStyle, width: '100%', padding: 12 }}
+            >
+              {t('account_link_retry')}
+            </button>
+          )}
+        </div>
+      )}
       {/* Required mount point for Clerk's bot-protection CAPTCHA — sign-up
           (including ticket-based) fails with a captcha_invalid error without it. */}
       <div id="clerk-captcha" />

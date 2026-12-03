@@ -29,6 +29,11 @@ import {
   pastPaymentsConditions,
 } from '../domain/pastPaymentsQuery';
 import { Router, Request, Response, NextFunction } from 'express';
+import {
+  ACCOUNT_LINK_PARAM, ACCOUNT_LINK_REFUSAL_STATUS, parseAccountLinkToken, verifiedEmailsOf,
+  type AccountLinkRefusal,
+} from '../domain/memberAccountLink';
+import { redeemAccountLink } from './member-account-links';
 import rateLimit from 'express-rate-limit';
 import { DateTime } from 'luxon';
 import { createClerkClient } from '@clerk/backend';
@@ -248,6 +253,18 @@ export function computeOccupancyStatus(
 // #3728 — the My Products Payments section's own global flag (a child of
 // `member_web.my_membership`, so the page flag still applies through it).
 const MY_PRODUCTS_PAYMENTS_FLAG = 'member_web.my_membership.payments';
+
+// #3859: what each refusal of a Clerk account link tells the person opening it.
+const ACCOUNT_LINK_REFUSAL_MESSAGES: Record<AccountLinkRefusal | 'clerk_account_linked_elsewhere', string> = {
+  account_link_invalid: 'This account link is not valid.',
+  account_link_expired: 'This account link has expired. Ask the gym for a new one.',
+  account_link_superseded: 'A newer account link was created. Use the latest link the gym sent you.',
+  account_link_used: 'This account link has already been used.',
+  account_link_email_changed: 'The member email changed after this link was created. Ask the gym for a new one.',
+  account_link_member_unavailable: 'This member is already linked to another account.',
+  account_link_mismatch: 'The account you are signed in with does not have this member email verified.',
+  clerk_account_linked_elsewhere: 'The account you are signed in with is already linked to another member.',
+};
 
 export const meRouter = Router();
 
@@ -506,6 +523,30 @@ meLinkRouter.post('/', async (req: Request, res: Response, next: NextFunction) =
 
   try {
     const clerkUser = await clerkClient.users.getUser(userId);
+
+    // #3859: a Clerk account link staff created for a Member whose email already has a
+    // Clerk account. It names its Member, and links only when this signed-in account
+    // holds the Member's current email as a verified address (never by email match
+    // alone, never by possession of the URL).
+    if (req.body?.[ACCOUNT_LINK_PARAM] !== undefined) {
+      const token = parseAccountLinkToken(req.body[ACCOUNT_LINK_PARAM]);
+      if (!token) return res.status(404).json({ code: 'account_link_invalid', error: 'This account link is not valid.' });
+      const { rows: grants } = await db.query<{ role: string }>(
+        'SELECT role FROM gym_memberships WHERE user_id = ? AND gym_id = ?',
+        [userId, gymId],
+      );
+      if (grants[0] && grants[0].role !== 'member') {
+        return res.status(409).json({ code: 'staff_login', error: STAFF_EMAIL_CONFLICT });
+      }
+      const result = await redeemAccountLink(gymId, token, userId, verifiedEmailsOf(clerkUser));
+      if (!result.ok) {
+        const status = result.refusal === 'clerk_account_linked_elsewhere' ? 409 : ACCOUNT_LINK_REFUSAL_STATUS[result.refusal];
+        return res.status(status).json({ code: result.refusal, error: ACCOUNT_LINK_REFUSAL_MESSAGES[result.refusal] });
+      }
+      const { rows: linked } = await db.query('SELECT * FROM members WHERE id = ? AND gym_id = ?', [result.memberId, gymId]);
+      return res.json({ ...linked[0], already_linked: result.already_linked });
+    }
+
     const email = clerkUser.emailAddresses[0]?.emailAddress;
     if (!email) return res.status(400).json({ error: 'No email on Clerk account' });
 

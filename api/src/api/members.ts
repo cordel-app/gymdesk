@@ -28,6 +28,7 @@ import { isNewMemberStatus, newMemberStatusByMember } from './new-member-eligibi
 import { loadMemberProductLists, withProductConfiguration } from './member-product-promotions';
 import { expireCarts } from './cart-expiry';
 import { loadMemberTabCounts } from './member-tab-counts';
+import { createAccountLink, loadAccountLinkHistory } from './member-account-links';
 // A Member's profile image (#1374): the key and the bytes are
 // `domain/memberImages.ts`'s, the upload, the clear, the sweep and the rename
 // migration are `member-image-storage.ts`'s, shared with the Member's own
@@ -366,6 +367,8 @@ membersRouter.get('/:id/clerk-status', async (req, res, next) => {
     enrolled: !!clerk_user_id,
     account_exists: accountExists,
     invitation_state: reconciled.state,
+    // #3859: the Clerk account links staff created, as history (never the secret).
+    ...(await loadAccountLinkHistory(gymId, String(req.params.id))),
   };
 
   if (!clerk_user_id) {
@@ -887,6 +890,48 @@ membersRouter.post('/:id/revoke-invite', requireModuleWrite('MEMBERS'), async (r
     );
     recordAudit(req, { action: 'revoke_invite', entityType: 'member', entityId: req.params.id });
     res.status(204).send();
+  } catch (err) { next(err); }
+});
+
+/**
+ * #3859: a Clerk account link for a Member whose email already has a Clerk account
+ * (`invitation_state` `account_exists`), where an invitation cannot be created.
+ * Gymdesk sends no email: the response carries the URL, once, for staff to copy and
+ * send. Creating one supersedes the Member's earlier links. Linking happens only when
+ * the account holder opens it, signs in and `POST /me/link` verifies the account.
+ */
+membersRouter.post('/:id/account-link', requireModuleWrite('MEMBERS'), async (req, res, next) => {
+  const ctx = getTenantContext(req);
+  const { gymId } = ctx;
+  try {
+    const { rows } = await db.query<any>(
+      'SELECT id, email, clerk_user_id, preferred_locale FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
+      [req.params.id, gymId],
+    );
+    const member = rows[0];
+    if (!member) return res.status(404).json({ error: 'Member not found' });
+    if (member.clerk_user_id) {
+      return res.status(409).json({ code: 'already_linked', error: 'This member has already linked their account.' });
+    }
+    if (!member.email) return res.status(400).json({ code: 'no_email', error: 'This member has no email address.' });
+    if (await isStaffLoginEmail(gymId, member.email)) return res.status(409).json({ error: STAFF_EMAIL_CONFLICT });
+
+    const lookup = await safeInvitationLookup(member.email);
+    if (!lookup) return res.status(502).json({ code: 'clerk_unavailable', error: CLERK_LOOKUP_FAILED });
+    if (!lookup.accountExists) {
+      return res.status(409).json({
+        code: 'no_clerk_account',
+        error: 'No Clerk account exists for this email. Invite the member instead.',
+      });
+    }
+
+    const link = await createAccountLink(gymId, member, resolveRequestActor(ctx));
+    // The URL carries the secret, so it is never audited; the email and expiry are.
+    recordAudit(req, {
+      action: 'create_account_link', entityType: 'member', entityId: String(member.id),
+      next: { email: link.email, expires_at: link.expires_at },
+    });
+    res.status(201).json(link);
   } catch (err) { next(err); }
 });
 

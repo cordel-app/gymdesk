@@ -51,6 +51,7 @@ import { defaultCenterForLocation, isOnlineMember, memberCreationLocationBody, m
 import { innerCardStyle, inlineActionsRowStyle, formControlStyle, cardMutedTextStyle } from '@/components/formChrome';
 import { profileGridStyle, profileFieldLabelStyle, PROFILE_ROW_GAP } from './MemberProfileLayout';
 import { INVITATION_ACTION_LABEL_KEYS, initialInvitationState, invitationMenu, type InvitationActionId } from './membersAppInvitation';
+import { MemberAccountLinkDialog } from './MemberAccountLinkDialog';
 import { API_MUTATION_EVENT, affectsMemberProducts, type ApiMutationDetail } from '@/lib/apiMutations';
 
 interface Plan {
@@ -259,12 +260,14 @@ export default function MembersPage() {
   // #2680: each Member's Members App invitation state as Clerk reports it, read when the
   // ⋮ menu opens (`null` = the read failed). The menu offers invitation actions from it,
   // never from the row's stored invitation_id alone.
-  const [invitationReads, setInvitationReads] = useState<Record<number, { invitation_state?: string } | null>>({});
+  const [invitationReads, setInvitationReads] = useState<Record<number, { invitation_state?: string; account_link_created_at?: string | null } | null>>({});
+  // #3859: the Member a Clerk account link is being created for (current email re-read).
+  const [accountLinkFor, setAccountLinkFor] = useState<{ id: number; name: string; email: string; again: boolean } | null>(null);
 
   function readInvitationState(m: Member) {
     if (m.clerk_user_id) return;
     setInvitationReads((prev) => { const next = { ...prev }; delete next[m.id]; return next; });
-    apiFetch<{ invitation_state?: string }>(`/members/${m.id}/clerk-status`)
+    apiFetch<{ invitation_state?: string; account_link_created_at?: string | null }>(`/members/${m.id}/clerk-status`)
       .then((r) => setInvitationReads((prev) => ({ ...prev, [m.id]: r })))
       .catch(() => setInvitationReads((prev) => ({ ...prev, [m.id]: null })));
   }
@@ -703,6 +706,16 @@ export default function MembersPage() {
     setConfirming({ kind: 'revoke', id });
   }
 
+  // #3859: the confirmation names the email saved on the Member now, never a stale row's.
+  async function handleAccountLink(m: Member, again: boolean) {
+    try {
+      const current = await apiFetch<{ id: number; name: string; email: string }>(`/members/${m.id}`);
+      setAccountLinkFor({ id: m.id, name: current.name, email: current.email, again });
+    } catch (err: any) {
+      toast(err.message ?? t('members.error_generic'), 'error');
+    }
+  }
+
   function toggleExpand(m: Member) {
     const collapsing = expandedMemberIds.has(m.id);
     setExpandedMemberIds((prev) => {
@@ -729,11 +742,15 @@ export default function MembersPage() {
 
   function buildActions(m: Member): ContextMenuItem[] {
     const items: ContextMenuItem[] = [];
-    const menu = invitationMenu(initialInvitationState(m, invitationReads[m.id]));
+    const menu = invitationMenu(initialInvitationState(m, invitationReads[m.id]), {
+      accountLinkCreated: !!invitationReads[m.id]?.account_link_created_at,
+    });
     const handlers: Record<InvitationActionId, () => void> = {
       invite: () => handleInvite(m.id),
       resend: () => handleReinvite(m.id),
       cancel: () => handleRevokeInvite(m.id),
+      account_link: () => handleAccountLink(m, false),
+      account_link_again: () => handleAccountLink(m, true),
     };
     for (const action of menu.actions) {
       items.push({ label: t(INVITATION_ACTION_LABEL_KEYS[action]), onClick: () => guardUnsaved(handlers[action]) });
@@ -1145,6 +1162,13 @@ export default function MembersPage() {
         onConfirm={runConfirmed}
         onCancel={() => setConfirming(null)}
         busy={confirmBusy}
+      />
+
+      <MemberAccountLinkDialog
+        member={accountLinkFor}
+        again={!!accountLinkFor?.again}
+        onClose={() => setAccountLinkFor(null)}
+        onCreated={() => { setAccountVersion((v) => v + 1); load(); }}
       />
 
       <ConfirmDialog
