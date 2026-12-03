@@ -46,6 +46,8 @@ import {
 import { useImpersonation } from '@/context/ImpersonationContext';
 import { Tabs } from '@/components/Tabs';
 import { validateDocumentId } from '@/lib/documentId';
+import { EventLocationRadios } from '@/components/EventLocationRadios';
+import { defaultCenterForLocation, isOnlineMember, memberCreationLocationBody, missingDefaultCenter, type MemberLocationType } from './memberLocation';
 import { innerCardStyle, inlineActionsRowStyle, formControlStyle, cardMutedTextStyle } from '@/components/formChrome';
 import { profileGridStyle, profileFieldLabelStyle, PROFILE_ROW_GAP } from './MemberProfileLayout';
 import { INVITATION_ACTION_LABEL_KEYS, initialInvitationState, invitationMenu, type InvitationActionId } from './membersAppInvitation';
@@ -61,6 +63,8 @@ interface Plan {
 // read-only PROFILE section and the Edit form both build on.
 interface Member extends MemberProfile {
   id: number;
+  /** #3832: `physical` or `online`; an Online Member holds no center. */
+  location_type?: string | null;
   email: string;
   clerk_user_id: string | null;
   invitation_id: string | null;
@@ -228,6 +232,8 @@ export default function MembersPage() {
 
   const showCenters = centers.length > 1;
   const [defaultCenterId, setDefaultCenterId] = useState<number | null>(null);
+  // #3832: the Add Member form's Physical center / Online choice.
+  const [addLocation, setAddLocation] = useState<MemberLocationType>('physical');
 
   // Inline editing (Member is edited on the expanded row, not in a modal — #365)
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -415,6 +421,7 @@ export default function MembersPage() {
     setAddImage(null);
     setError(null);
     setDefaultCenterId(centers.length === 1 ? centers[0].id : null);
+    setAddLocation('physical');
     setModalOpen(true);
   }
 
@@ -448,8 +455,8 @@ export default function MembersPage() {
       setError(t('members.error_required'));
       return;
     }
-    if (showCenters) {
-      if (defaultCenterId == null) { setError(t('members.error_no_default_center')); return; }
+    if (missingDefaultCenter(addLocation, showCenters, defaultCenterId)) {
+      setError(t('members.error_no_default_center')); return;
     }
     if (!validateDocumentId(form.nif_nie_passport).valid) {
       setError(t('members.error_document_invalid'));
@@ -464,10 +471,8 @@ export default function MembersPage() {
         email: form.email.trim(),
         phone: form.phone.trim() || null,
         nif_nie_passport: form.nif_nie_passport.trim() || null,
+        ...memberCreationLocationBody(addLocation, showCenters, defaultCenterId),
       };
-      if (showCenters) {
-        body.default_center_id = defaultCenterId;
-      }
       const created = await apiFetch<{ id: number }>('/members', { method: 'POST', body: JSON.stringify(body) });
       const stagedImage = addImage;
       closeModal();
@@ -523,7 +528,7 @@ export default function MembersPage() {
     apiFetch<DefaultPaymentMethodView>(`/members/${m.id}/default-payment-method`)
       .then((v) => { setEditPaymentMethodView(v); setEditPaymentMethod(v.default_payment_method); })
       .catch(() => {});
-    if (showCenters) {
+    if (showCenters && !isOnlineMember(m)) {
       try {
         const [rows, options] = await Promise.all([
           apiFetch<{ center_id: number; is_default: boolean }[]>(`/members/${m.id}/centers`),
@@ -562,7 +567,8 @@ export default function MembersPage() {
    */
   async function saveEdit(confirmed = false) {
     if (!editForm.name.trim()) { setEditError(t('members.error_required')); return; }
-    if (showCenters) {
+    const editedIsOnline = isOnlineMember(members.find((x) => x.id === editingId));
+    if (showCenters && !editedIsOnline) {
       if (editDefaultCenterId == null) { setEditError(t('members.error_no_default_center')); return; }
     }
     if (!validateDocumentId(editForm.nif_nie_passport).valid) {
@@ -587,7 +593,8 @@ export default function MembersPage() {
         nif_nie_passport: editForm.nif_nie_passport.trim() || null,
       };
       await apiFetch(`/members/${editedId}`, { method: 'PUT', body: JSON.stringify(body) });
-      if (showCenters) {
+      // #3832: an Online Member holds no center, so nothing is sent for one.
+      if (showCenters && !editedIsOnline) {
         await apiFetch(`/members/${editedId}/centers`, {
           method: 'PUT',
           body: JSON.stringify({ default_center_id: editDefaultCenterId }),
@@ -869,6 +876,7 @@ export default function MembersPage() {
                   onRetryConsumed: () => setImageRetry(null),
                 }}
                 showCenters={showCenters}
+                onlineMember={isOnlineMember(m)}
                 centerOptions={editCenterOptions}
                 defaultCenterId={editDefaultCenterId}
                 onChange={setEditForm}
@@ -1035,10 +1043,26 @@ export default function MembersPage() {
                 <input style={formControlStyle} value={form.nif_nie_passport} onChange={(e) => setForm({ ...form, nif_nie_passport: e.target.value })} placeholder={t('members.placeholder_document')} />
                 <p style={helpTextStyle}>{t('members.help_document')}</p>
               </div>
+              <div>
+                <label style={profileFieldLabelStyle}>{t('common.location_label')}</label>
+                <EventLocationRadios
+                  name="member-add-location"
+                  value={addLocation}
+                  onChange={(next) => {
+                    setAddLocation(next);
+                    setDefaultCenterId((c) => defaultCenterForLocation(next, c));
+                  }}
+                />
+              </div>
               {showCenters && (
                 <div>
                   <label style={profileFieldLabelStyle}>{t('members.default_center')}</label>
-                  <select style={formControlStyle} value={defaultCenterId ?? ''} onChange={(e) => setDefaultCenterId(e.target.value ? Number(e.target.value) : null)}>
+                  <select
+                    style={formControlStyle}
+                    value={defaultCenterId ?? ''}
+                    disabled={addLocation === 'online'}
+                    onChange={(e) => setDefaultCenterId(e.target.value ? Number(e.target.value) : null)}
+                  >
                     <option value="">{t('members.default_center_none')}</option>
                     {centers.map((c) => (
                       <option key={c.id} value={c.id}>{c.name}</option>

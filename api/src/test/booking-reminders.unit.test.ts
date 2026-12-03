@@ -152,6 +152,12 @@ describe('the candidate query (#1113 §3)', () => {
     expect(reminderCandidatesParams()).toEqual([BOOKING_REMINDER_LEAD_MINUTES]);
   });
 
+  it('narrows to one gym only for a scoped diagnostic run (#3808 stage 6)', () => {
+    expect(sql).not.toContain('AND ce.gym_id = ?');
+    expect(reminderCandidatesSql(undefined, { gymScoped: true })).toContain('AND ce.gym_id = ?');
+    expect(reminderCandidatesParams(BOOKING_REMINDER_LEAD_MINUTES, 'g1')).toEqual([BOOKING_REMINDER_LEAD_MINUTES, 'g1']);
+  });
+
   it('asks for events starting WITHIN the lead time, not exactly at it', () => {
     // A late pass must cost punctuality, never the alert: a window of
     // "115 to 120 minutes" would drop every member whose event fell between two

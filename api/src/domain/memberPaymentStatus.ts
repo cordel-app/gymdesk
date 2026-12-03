@@ -15,9 +15,8 @@
  * Which events count: the ledger's own obligations. A card verification moves
  * no money, a status change is not an event, a waiver forgives the amount, an
  * adjustment records no payment and a persisted obligation not yet attempted
- * (`is_scheduled`) has no payment status yet — none of those is either paid or
- * unsettled. The event's own status is `deriveBillingEventStatus()`'s rule,
- * spelled in SQL here for the same reason the list spells it.
+ * has no payment status yet — none of those is either paid or unsettled. Since
+ * #3816 stage 5 the event's own status is its persisted `billing_events.status`.
  */
 
 import { eventAssignmentSql } from './billingEventOwnership';
@@ -33,19 +32,15 @@ const LATEST_ATTEMPT = (column: string) => `(SELECT pr.${column} FROM payment_re
                 WHERE pr.billing_event_id = be.id
                 ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1)`;
 
-/** `deriveBillingEventStatus()` in SQL: paid | failed | pending | waived, NULL = no payment status (#3332). */
-const EVENT_STATUS_SQL = `CASE ${LATEST_ATTEMPT('status')}
-      WHEN 'completed' THEN 'paid'
-      WHEN 'failed' THEN 'failed'
-      WHEN 'expired' THEN 'failed'
-      WHEN 'pending' THEN 'pending'
-      ELSE CASE be.event_type
-        WHEN 'recurring_payment' THEN 'paid'
-        WHEN 'payment_recorded' THEN 'paid'
-        WHEN 'failed_billing' THEN 'failed'
-        WHEN 'waived_billing' THEN 'waived'
-        ELSE NULL END
-    END`;
+/**
+ * #3816 stage 5: the event's own status is its persisted `billing_events.status`.
+ * An event counts when it is paid (settled) or unsettled: `pending`, `failed`, or
+ * `overdue` once an attempt was made. A `scheduled` obligation — and an `overdue`
+ * one nothing has attempted yet — has no payment status yet; a `waived` or
+ * `cancelled` one is neither paid nor owed.
+ */
+const COUNTED_EVENT_SQL = `(be.status IN ('paid', 'pending', 'failed')
+      OR (be.status = 'overdue' AND ${LATEST_ATTEMPT('id')} IS NOT NULL))`;
 
 /** `normalizePaymentStatus()` in SQL over the latest attempt's raw provider status. */
 const NORMALIZED_SQL = `CASE UPPER(TRIM(${LATEST_ATTEMPT('provider_status')}))
@@ -64,8 +59,9 @@ const NORMALIZED_SQL = `CASE UPPER(TRIM(${LATEST_ATTEMPT('provider_status')}))
  */
 export function memberPaymentStatusSql(memberAlias: string): string {
   const excluded = PAYMENT_STATUS_EXCLUDED_EVENT_TYPES.map((t) => `'${t}'`).join(', ');
-  return `(SELECT CASE WHEN ${EVENT_STATUS_SQL} = 'paid' THEN 'completed'
-                       ELSE COALESCE(${NORMALIZED_SQL}, ${LATEST_ATTEMPT('status')}, 'failed') END
+  return `(SELECT CASE WHEN be.status = 'paid' THEN 'completed'
+                       ELSE COALESCE(${NORMALIZED_SQL}, ${LATEST_ATTEMPT('status')},
+                                     IF(be.status = 'pending', 'pending', 'failed')) END
            FROM billing_events be
            WHERE be.gym_id = ${memberAlias}.gym_id
              AND (be.member_id = ${memberAlias}.id
@@ -73,10 +69,8 @@ export function memberPaymentStatusSql(memberAlias: string): string {
                   OR ${eventAssignmentSql('be')} IN (
                        SELECT umm.user_membership_id FROM ${ASSIGNMENT_BENEFICIARIES} umm
                        WHERE umm.member_id = ${memberAlias}.id AND umm.gym_id = ${memberAlias}.gym_id))
-             AND be.is_scheduled = 0
-             AND be.cancelled_at IS NULL
              AND be.event_type NOT IN (${excluded})
-             AND ${EVENT_STATUS_SQL} IS NOT NULL
-           ORDER BY (${EVENT_STATUS_SQL} = 'paid'), be.created_at DESC, be.id DESC
+             AND ${COUNTED_EVENT_SQL}
+           ORDER BY (be.status = 'paid'), be.created_at DESC, be.id DESC
            LIMIT 1)`;
 }

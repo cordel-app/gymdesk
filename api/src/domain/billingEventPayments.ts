@@ -20,6 +20,7 @@ import {
   isNonObligationEvent,
 } from './billingEventStatus';
 import { syncBillingEventStatuses } from '../api/billing-event-persisted-status';
+import { isDueScheduledObligation, persistedStatusOf } from './billingEventPersistedStatus';
 
 /**
  * #640: the two audited payment actions available on a failed/rejected Billing
@@ -93,6 +94,8 @@ interface EventContext {
   last_attempt: number | null;
   /** #2480: the event was cancelled. */
   cancelled: number;
+  /** #3816 stage 5: `billing_events.status`, what the guards and the reported previous status read. */
+  persisted_status: string | null;
 }
 
 /**
@@ -109,6 +112,7 @@ async function loadEventContext(
     `SELECT be.id, be.gym_id, be.member_id, ${eventAssignmentSql()} AS user_membership_id, be.event_type,
             be.product_set_id, be.is_scheduled, be.billing_date,
             be.amount, be.name, be.charge_type_id, (be.cancelled_at IS NOT NULL) AS cancelled,
+            be.status AS persisted_status,
             (SELECT pr.status FROM payment_requests pr
               WHERE pr.billing_event_id = be.id
               ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx_status,
@@ -143,14 +147,11 @@ function guardActionable(ev: EventContext | null): ActionFailure | null {
   if (Number(ev.cancelled) === 1) {
     return { status: 409, error: 'This billing event has been cancelled.' };
   }
-  const status = deriveBillingEventStatus(ev.event_type, ev.latest_tx_status, Number(ev.cancelled) === 1);
-  // #1325: a ProductSet's persisted obligation that is due and nothing has
-  // collected — a member with no stored card is the usual case — is payable by
-  // staff exactly like a failed one.
-  const today = new Date().toISOString().slice(0, 10);
-  const dueDate = ev.billing_date == null ? null
-    : (ev.billing_date instanceof Date ? ev.billing_date.toISOString() : String(ev.billing_date)).slice(0, 10);
-  const scheduledAndDue = Number(ev.is_scheduled) === 1 && dueDate != null && dueDate <= today;
+  // #3816 stage 5: the persisted status decides. #1325: a ProductSet's obligation
+  // that is due and nothing has collected — a member with no stored card is the
+  // usual case — is payable by staff exactly like a failed one.
+  const status = persistedStatusOf(ev.persisted_status);
+  const scheduledAndDue = isDueScheduledObligation(ev.persisted_status, ev.billing_date);
   if (!isPaymentActionable(status) && !scheduledAndDue) {
     return { status: 400, error: `Payment actions are only available for failed billing events (this one is '${status}').` };
   }
@@ -306,7 +307,7 @@ export async function retryBillingEventPayment(
     };
   }
 
-  const previousStatus = deriveBillingEventStatus(event.event_type, event.latest_tx_status);
+  const previousStatus = persistedStatusOf(event.persisted_status);
   const amount = parseFloat(event.amount!);
   const attempts: PaymentAttempt[] = [];
   let succeeded = false;
@@ -457,7 +458,7 @@ export async function recordManualPayment(
       ? input.notes.trim().slice(0, 500)
       : null;
 
-    const previousStatus = deriveBillingEventStatus(event.event_type, event.latest_tx_status);
+    const previousStatus = persistedStatusOf(event.persisted_status);
 
     const paymentRequestId = await insertTransaction({
       ev: event, chargeTypeId, amount, status: 'completed', source: 'manual', method,
@@ -531,7 +532,7 @@ export async function waiveBillingEvent(
     const chargeTypeId = await resolveChargeTypeId(event);
     if (!chargeTypeId) return { failure: { status: 500, error: 'charge_type membership_fee not configured' } };
 
-    const previousStatus = deriveBillingEventStatus(event.event_type, event.latest_tx_status);
+    const previousStatus = persistedStatusOf(event.persisted_status);
     const waived = parseFloat(event.amount!);
 
     const paymentRequestId = await insertTransaction({
