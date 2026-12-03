@@ -9,9 +9,8 @@ import { MEMBERS_APP_SETTINGS, membersAppVarValue } from '@/lib/membersAppTokens
 import {
   BACKGROUND_SCRIM_ALPHA,
   backgroundStyleValue,
-  backgroundUrlForSlot,
   hexToRgba,
-  slotForPathname,
+  pageBackgroundUrl,
 } from '@/lib/membersBackground';
 
 /**
@@ -35,7 +34,9 @@ export function MembersBackground() {
   const { theme } = useApp();
   const pathname = usePathname();
   const images = theme?.members_images ?? null;
-  const url = backgroundUrlForSlot(images, slotForPathname(pathname));
+  // #3836 — the section image only when the Theme opts it in, else the
+  // General background, else the colour.
+  const url = pageBackgroundUrl(images, theme?.tokens ?? null, pathname);
   // #983 §2/§6 — the scrim is the *Members App*'s background colour, which is
   // its own setting and only follows the Admin page background while the Theme
   // leaves it inherited. Reading `colors.pageBackground` directly (as this did

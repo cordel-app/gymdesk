@@ -935,6 +935,8 @@ export default function GymThemesPage() {
                   readOnly={isBase}
                   storageBlock={storageBlock}
                   slotErrors={failedMembersImageSlots(assetFailures)}
+                  tokens={editForm.tokens}
+                  onTokensChange={updateTokens}
                 />
               )}
             />
