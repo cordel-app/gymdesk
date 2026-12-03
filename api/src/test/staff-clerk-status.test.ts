@@ -103,7 +103,8 @@ describe('GET /staff/:id/clerk-status', () => {
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId);
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ status: 'invited', userId: null });
+    expect(res.body).toMatchObject({ status: 'invited', userId: null });
+    expect(res.body).toHaveProperty('invited_email');
   });
 
   it('returns 404 for a soft-deleted staff member', async () => {
