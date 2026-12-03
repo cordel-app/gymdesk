@@ -13,6 +13,7 @@ import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUT
 let gymId: string;
 let otherGymId: string;
 let activityId: number;
+let centerId: number;
 
 const headers = (gid = gymId) => ({ Authorization: TEST_AUTH_HEADER, 'x-gym-id': gid });
 
@@ -34,9 +35,9 @@ async function activityIntensity(): Promise<number | null> {
 
 async function insertEvent(start: string, intensity: number | null): Promise<number> {
   const { insertId } = await db.query(
-    `INSERT INTO calendar_events (gym_id, title, activity_type_id, intensity_level, starts_at, ends_at)
-     VALUES (?, 'Intensity Activity', ?, ?, ?, DATE_ADD(?, INTERVAL 1 HOUR))`,
-    [gymId, activityId, intensity, start, start],
+    `INSERT INTO calendar_events (gym_id, center_id, title, activity_type_id, intensity_level, starts_at, ends_at)
+     VALUES (?, ?, 'Intensity Activity', ?, ?, ?, DATE_ADD(?, INTERVAL 1 HOUR))`,
+    [gymId, centerId, activityId, intensity, start, start],
   );
   return insertId;
 }
@@ -49,7 +50,7 @@ beforeAll(async () => {
   otherGymId = await createTestGym('Event Intensity Other Gym');
   await createTestMembership(gymId, 'admin');
   await createTestMembership(otherGymId, 'admin');
-  await db.query('INSERT INTO centers (gym_id, name) VALUES (?, ?)', [gymId, 'Main Center']);
+  ({ insertId: centerId } = await db.query('INSERT INTO centers (gym_id, name) VALUES (?, ?)', [gymId, 'Main Center']));
   const res = await request.post('/activity-types').set(headers())
     .send({ name: 'Intensity Activity', duration_minutes: 60, max_capacity: 10, status: 'active', intensity_level: 3 });
   expect(res.status).toBe(201);

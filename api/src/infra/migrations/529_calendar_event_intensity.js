@@ -8,7 +8,10 @@
  *
  * Existing occurrences of an Activity take the Activity's current intensity once,
  * so every event reads what its Activity says today; a standalone event (no
- * Activity) stays NULL. No CHECK: `ADD CONSTRAINT` would rebuild this large
+ * Activity) stays NULL, as does an occurrence whose Activity holds a value
+ * outside 1..5 (that column carries no CHECK since migration 059). The backfill
+ * only fills NULLs, so a re-run cannot undo a value staff set; it would refill
+ * one staff cleared, which is acceptable for a one-time step. No CHECK: `ADD CONSTRAINT` would rebuild this large
  * table under ALGORITHM=COPY, and `parseEventIntensityInput()`
  * (`domain/eventIntensity.ts`) is the one place a value is judged, as
  * `activity_types.intensity_level` has always been judged by its router.
@@ -16,14 +19,14 @@
 exports.up = async (knex) => {
   if (!(await knex.schema.hasColumn('calendar_events', 'intensity_level'))) {
     await knex.raw(
-      'ALTER TABLE calendar_events ADD COLUMN intensity_level TINYINT UNSIGNED NULL AFTER capacity',
+      'ALTER TABLE calendar_events ADD COLUMN intensity_level TINYINT UNSIGNED NULL',
     );
   }
   await knex.raw(
     `UPDATE calendar_events ce
        JOIN activity_types at ON at.id = ce.activity_type_id
         SET ce.intensity_level = at.intensity_level
-      WHERE ce.intensity_level IS NULL AND at.intensity_level IS NOT NULL`,
+      WHERE ce.intensity_level IS NULL AND at.intensity_level BETWEEN 1 AND 5`,
   );
 };
 
