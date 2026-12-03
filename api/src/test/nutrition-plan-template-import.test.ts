@@ -40,8 +40,8 @@ beforeAll(async () => {
   );
   const { rows: meal } = await db.query<{ id: number; slug: string }>('SELECT id, slug FROM base_meals ORDER BY id LIMIT 1');
   await db.query(
-    'INSERT INTO nutrition_plan_template_meals (gym_id, nutrition_plan_template_day_id, meal_type, base_meal_id, display_name, position) VALUES (NULL, ?, ?, ?, ?, 1)',
-    [dayId, meal[0].slug, meal[0].id, 'Breakfast'],
+    'INSERT INTO nutrition_plan_template_meals (gym_id, nutrition_plan_template_day_id, base_meal_id, position) VALUES (NULL, ?, ?, 1)',
+    [dayId, meal[0].id],
   );
   await db.query(
     "INSERT INTO nutrition_plan_template_goals (gym_id, nutrition_plan_template_id, item_name, quantity, unit, frequency, applies_all_days, position) VALUES (NULL, ?, 'water', 2, 'l', 'daily', 1, 1)",

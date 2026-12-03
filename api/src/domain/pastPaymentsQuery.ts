@@ -8,7 +8,8 @@
  *  - **"Past" is #3297's rule, in SQL.** An event is past when its scheduled
  *    execution date (`billing_date`, else the UTC day it was written —
  *    `scheduledExecutionDate()`) is before today, or is today and the event is
- *    not a persisted obligation still awaiting execution (`is_scheduled = 0`),
+ *    not a persisted obligation still awaiting execution (its persisted status is
+ *    not `scheduled`, #3816 stage 3),
  *    exactly as `isPlannedPayment()` in the Members App splits the ledger.
  *  - **The order is stable and unique**: execution date, newest first, then the
  *    event id, so the cursor (`<date>:<id>`) names one position and no event is
@@ -29,7 +30,7 @@ export const EXECUTION_DATE_SQL = 'COALESCE(be.billing_date, DATE(be.created_at)
 
 /** Past: executed before today, or today and no longer awaiting execution. */
 export const PAST_EVENT_SQL =
-  `(${EXECUTION_DATE_SQL} < UTC_DATE() OR (${EXECUTION_DATE_SQL} = UTC_DATE() AND be.is_scheduled = 0))`;
+  `(${EXECUTION_DATE_SQL} < UTC_DATE() OR (${EXECUTION_DATE_SQL} = UTC_DATE() AND COALESCE(be.status, '') <> 'scheduled'))`;
 
 export interface PastPaymentsCursor {
   date: string;

@@ -132,7 +132,7 @@ describe('GET /nutrition/dashboard/summary — top foods (#2265)', () => {
     const { insertId: dayId } = await db.query(
       'INSERT INTO member_nutrition_plan_days (gym_id, member_nutrition_plan_id, weekday, position) VALUES (?, ?, 1, 1)', [gym, planId]);
     const { insertId: mealId } = await db.query(
-      "INSERT INTO member_nutrition_plan_meals (gym_id, member_nutrition_plan_day_id, meal_type, display_name, position) VALUES (?, ?, 'lunch', 'Lunch', 1)", [gym, dayId]);
+      "INSERT INTO member_nutrition_plan_meals (gym_id, member_nutrition_plan_day_id, base_meal_id, position) VALUES (?, ?, (SELECT id FROM base_meals WHERE slug = 'lunch'), 1)", [gym, dayId]);
     let pos = 1;
     for (const f of foodIds) {
       await db.query(

@@ -112,7 +112,7 @@ async function reorder(tx: Tx, table: string, parentColumn: string, parentId: st
 // #3328 stage 2: a meal reports its Base Meal (name, description, image) beside its own fields.
 const mealSelect = (locale: SupportedLocale) => `
   SELECT m.id, m.gym_id, m.member_nutrition_plan_day_id,
-         m.meal_type, m.display_name, m.notes, m.position,
+         m.notes, m.position,
          ${baseMealColumnsSql(locale)}
   FROM member_nutrition_plan_meals m
   ${BASE_MEAL_JOIN_SQL}
@@ -335,8 +335,8 @@ async function copyNutritionPlanContentsTx(tx: Tx, gymId: string, fromId: string
     );
     for (const meal of meals) {
       const { insertId: newMealId } = await tx.query(
-        'INSERT INTO member_nutrition_plan_meals (gym_id, member_nutrition_plan_day_id, meal_type, base_meal_id, display_name, notes, position) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [gymId, newDayId, meal.meal_type ?? null, meal.base_meal_id ?? null, meal.display_name, meal.notes ?? null, meal.position],
+        'INSERT INTO member_nutrition_plan_meals (gym_id, member_nutrition_plan_day_id, base_meal_id, notes, position) VALUES (?, ?, ?, ?, ?)',
+        [gymId, newDayId, meal.base_meal_id, meal.notes ?? null, meal.position],
       );
       const { rows: items } = await tx.query(
         'SELECT * FROM member_nutrition_plan_meal_items WHERE meal_id = ? ORDER BY position ASC',
@@ -666,13 +666,11 @@ memberNutritionPlansRouter.delete('/:id/days/:dayId', requireModuleWrite('NUTRIT
 memberNutritionPlansRouter.post('/:id/days/:dayId/meals', requireModuleWrite('NUTRITION'), async (req, res, next) => {
   const { gymId } = getTenantContext(req);
   const { id, dayId } = req.params as { id: string; dayId: string };
-  const { display_name, notes } = req.body;
-  // #3328 stage 2: the meal is a Base Meal (`base_meal_id`, or its slug as the legacy `meal_type`).
+  const { notes } = req.body;
+  // #3841: the meal is its Base Meal (`base_meal_id`); no name or slug is stored beside it.
   const baseMeal = await resolveBaseMealInput(req.body);
   if (baseMeal.kind === 'error') return res.status(400).json({ error: baseMeal.message });
   if (baseMeal.kind === 'absent') return res.status(400).json({ error: 'base_meal_id is required' });
-  const meal_type = baseMeal.slug;
-  const resolvedDisplayName = display_name?.trim() || meal_type;
   try {
     const plan = await loadActivePlan(res, id, gymId);
     if (!plan) return;
@@ -682,8 +680,8 @@ memberNutritionPlansRouter.post('/:id/days/:dayId/meals', requireModuleWrite('NU
       [dayId],
     );
     const { insertId } = await db.query(
-      'INSERT INTO member_nutrition_plan_meals (gym_id, member_nutrition_plan_day_id, meal_type, base_meal_id, display_name, notes, position) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [gymId, dayId, meal_type, baseMeal.id, resolvedDisplayName, notes ?? null, posRows[0].next_position],
+      'INSERT INTO member_nutrition_plan_meals (gym_id, member_nutrition_plan_day_id, base_meal_id, notes, position) VALUES (?, ?, ?, ?, ?)',
+      [gymId, dayId, baseMeal.id, notes ?? null, posRows[0].next_position],
     );
     const meal = await fetchMealWithItems(insertId, getRequestLocale(req));
     res.status(201).json(meal);
@@ -726,15 +724,11 @@ memberNutritionPlansRouter.put('/:id/days/:dayId/meals/:mealId', requireModuleWr
   const updates: string[] = [];
   const params: any[] = [];
 
-  const { display_name, notes } = req.body;
+  const { notes } = req.body;
   const baseMeal = await resolveBaseMealInput(req.body, db, { table: 'member_nutrition_plan_meals', mealId });
   if (baseMeal.kind === 'error') return res.status(400).json({ error: baseMeal.message });
   if (baseMeal.kind === 'ok') {
-    updates.push('meal_type = ?', 'base_meal_id = ?'); params.push(baseMeal.slug, baseMeal.id);
-  }
-  if (display_name !== undefined) {
-    if (!display_name?.trim()) return res.status(400).json({ error: 'display_name cannot be empty' });
-    updates.push('display_name = ?'); params.push(display_name.trim());
+    updates.push('base_meal_id = ?'); params.push(baseMeal.id);
   }
   if ('notes' in req.body) {
     updates.push('notes = ?'); params.push(notes ?? null);

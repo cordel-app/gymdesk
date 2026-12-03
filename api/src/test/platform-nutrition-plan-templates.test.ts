@@ -3,7 +3,7 @@
 
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
-import { TEST_AUTH_HEADER, cleanupTestGyms, request, syncLegacySystemFoodsToBase } from './helpers';
+import { TEST_AUTH_HEADER, cleanupTestGyms, request, syncLegacySystemFoodsToBase, baseMealId } from './helpers';
 
 // Override the default @clerk/backend mock: make test-user-id a superadmin.
 const mockGetUser = vi.hoisted(() =>
@@ -229,7 +229,7 @@ describe('GET /platform/nutrition-plan-templates/:id/hierarchy — food images',
     const day = await request.post(`/platform/nutrition-plan-templates/${tplId}/days`).set(auth).send({ weekday: 1 });
     expect(day.status).toBe(201);
     const meal = await request.post(`/platform/nutrition-plan-templates/${tplId}/days/${day.body.id}/meals`).set(auth)
-      .send({ meal_type: 'breakfast' });
+      .send({ base_meal_id: await baseMealId('breakfast') });
     expect(meal.status).toBe(201);
     const item = await request.post(`/platform/nutrition-plan-templates/${tplId}/days/${day.body.id}/meals/${meal.body.id}/items`)
       .set(auth).send({ nutrition_library_item_id: foodId, component_type: 'main_dish', quantity: 1, unit: 'g' });

@@ -1,7 +1,7 @@
 // #3328 stage 2: the nutrition plans' meals reference a Base Meal.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
-import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, request } from './helpers';
+import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, request, baseMealId } from './helpers';
 
 // A superadmin is an admin of every gym (tenantContext) and may write Cordel's Base Meals.
 vi.mock('@clerk/backend', async (importOriginal) => {
@@ -76,22 +76,30 @@ describe('nutrition plan meals reference Base Meals (#3328 stage 2)', () => {
     expect(res.body.base_meal_id).toBe(mealId);
     expect(res.body.meal_name).toBe(`${MEAL_NAME} ES`);
     expect(res.body.meal_description).toBe('Bol previo');
-    expect(typeof res.body.meal_type).toBe('string'); // the slug, kept for older readers
+    // #3841: no slug or display label is stored or reported beside the reference.
+    expect(res.body).not.toHaveProperty('meal_type');
+    expect(res.body).not.toHaveProperty('display_name');
   });
 
-  it('still accepts the legacy meal_type slug, resolved to its Base Meal', async () => {
+  it('no longer reads the legacy meal_type slug: a meal is identified by base_meal_id alone (#3841)', async () => {
     const res = await request.post(`/nutrition-plan-templates/${tplId}/days/${dayId}/meals`)
-      .set(gym()).send({ meal_type: 'breakfast' });
+      .set(gym()).send({ meal_type: 'breakfast', display_name: 'My breakfast' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('base_meal_id is required');
+  });
+
+  it('ignores a display_name sent beside the reference and reports the Base Meal name (#3841)', async () => {
+    const res = await request.post(`/nutrition-plan-templates/${tplId}/days/${dayId}/meals`)
+      .set(gym()).send({ base_meal_id: await baseMealId('breakfast'), display_name: 'breakfast' });
     expect(res.status).toBe(201);
-    const { rows } = await db.query<any>("SELECT id FROM base_meals WHERE slug = 'breakfast'");
-    expect(res.body.base_meal_id).toBe(rows[0].id);
     expect(res.body.meal_name).toBe('Breakfast');
+    expect(res.body).not.toHaveProperty('display_name');
   });
 
   it('refuses an unknown meal, a missing one and a soft-deleted one', async () => {
     const url = `/nutrition-plan-templates/${tplId}/days/${dayId}/meals`;
     expect((await request.post(url).set(gym()).send({ base_meal_id: 99999999 })).status).toBe(400);
-    expect((await request.post(url).set(gym()).send({ meal_type: 'brunch' })).status).toBe(400);
+    expect((await request.post(url).set(gym()).send({ base_meal_id: 'brunch' })).status).toBe(400);
     expect((await request.post(url).set(gym()).send({})).status).toBe(400);
     const gone = await request.post('/platform/base-meals').set(H).send({ name: `${MEAL_NAME} gone` });
     expect((await request.delete(`/platform/base-meals/${gone.body.id}`).set(H)).status).toBe(204);
@@ -100,7 +108,7 @@ describe('nutrition plan meals reference Base Meals (#3328 stage 2)', () => {
 
   it('changes a meal’s Base Meal through PUT', async () => {
     const created = await request.post(`/nutrition-plan-templates/${tplId}/days/${dayId}/meals`)
-      .set(gym()).send({ meal_type: 'lunch' });
+      .set(gym()).send({ base_meal_id: await baseMealId('lunch') });
     const res = await request.put(`/nutrition-plan-templates/${tplId}/days/${dayId}/meals/${created.body.id}`)
       .set(gym()).send({ base_meal_id: mealId });
     expect(res.status).toBe(200);

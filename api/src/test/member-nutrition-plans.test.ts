@@ -7,8 +7,7 @@ import {
   cleanupTestGyms,
   createTestGym,
   createTestMembership,
-  request,
-} from './helpers';
+  request, baseMealId } from './helpers';
 
 let gymId: string;
 let memberId: number;
@@ -88,7 +87,7 @@ async function createTestTemplateWithHierarchy(): Promise<any> {
     .post(`/nutrition-plan-templates/${tpl.id}/days/${dayId}/meals`)
     .set('Authorization', TEST_AUTH_HEADER)
     .set('x-gym-id', gymId)
-    .send({ meal_type: 'breakfast', display_name: 'Morning Meal' });
+    .send({ base_meal_id: await baseMealId('breakfast') });
   expect(mealRes.status).toBe(201);
   const mealId = mealRes.body.id;
 
@@ -520,8 +519,8 @@ describe('create plan — from a template (template_id set)', () => {
     expect(hierRes.body.days).toHaveLength(1);
 
     const meal = hierRes.body.days[0].meals[0];
-    expect(meal.display_name).toBe('Morning Meal');
-    expect(meal.meal_type).toBe('breakfast');
+    expect(meal.meal_name).toBe('Breakfast');
+    expect(meal.base_meal_id).toBe(await baseMealId('breakfast'));
     expect(Array.isArray(meal.items)).toBe(true);
     expect(meal.items).toHaveLength(1);
     expect(meal.items[0].nutrition_library_item_id).toBe(libraryItemId);
@@ -708,7 +707,7 @@ describe('duplicate plan', () => {
       .post(`/member-nutrition-plans/${plan.id}/days/${dayId}/meals`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
-      .send({ meal_type: 'lunch' });
+      .send({ base_meal_id: await baseMealId('lunch') });
     expect(mealRes.status).toBe(201);
     const mealId = mealRes.body.id;
 
@@ -972,18 +971,18 @@ describe('meals', () => {
       .post(`/member-nutrition-plans/${plan.id}/days/${dayId}/meals`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
-      .send({ meal_type: 'breakfast' });
+      .send({ base_meal_id: await baseMealId('breakfast') });
     expect(res.status).toBe(201);
-    expect(res.body.meal_type).toBe('breakfast');
+    expect(res.body.base_meal_id).toBe(await baseMealId('breakfast'));
     expect(Array.isArray(res.body.items)).toBe(true);
   });
 
-  it('returns 400 for an invalid meal_type', async () => {
+  it('returns 400 for an invalid base_meal_id', async () => {
     const res = await request
       .post(`/member-nutrition-plans/${plan.id}/days/${dayId}/meals`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
-      .send({ meal_type: 'brunch' });
+      .send({ base_meal_id: 'brunch' });
     expect(res.status).toBe(400);
   });
 
@@ -991,14 +990,14 @@ describe('meals', () => {
     'two_three_hours_before_training',
     'immediately_before_training',
     'immediately_after_training',
-  ])('accepts the training-related meal_type %s', async (mealType) => {
+  ])('accepts the training-related Base Meal %s', async (mealType) => {
     const res = await request
       .post(`/member-nutrition-plans/${plan.id}/days/${dayId}/meals`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
-      .send({ meal_type: mealType });
+      .send({ base_meal_id: await baseMealId(mealType) });
     expect(res.status).toBe(201);
-    expect(res.body.meal_type).toBe(mealType);
+    expect(res.body.base_meal_id).toBe(await baseMealId(mealType));
   });
 
   it('updates a meal', async () => {
@@ -1006,18 +1005,18 @@ describe('meals', () => {
       .post(`/member-nutrition-plans/${plan.id}/days/${dayId}/meals`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
-      .send({ meal_type: 'snack' });
+      .send({ base_meal_id: await baseMealId('snack') });
     expect(addRes.status).toBe(201);
 
     const res = await request
       .put(`/member-nutrition-plans/${plan.id}/days/${dayId}/meals/${addRes.body.id}`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
-      .send({ display_name: 'Afternoon Snack', notes: 'Low sugar', meal_type: 'media_manana' });
+      .send({ notes: 'Low sugar', base_meal_id: await baseMealId('media_manana') });
     expect(res.status).toBe(200);
-    expect(res.body.display_name).toBe('Afternoon Snack');
+    expect(res.body.meal_name).toBe('Mid-Morning Snack');
     expect(res.body.notes).toBe('Low sugar');
-    expect(res.body.meal_type).toBe('media_manana');
+    expect(res.body.base_meal_id).toBe(await baseMealId('media_manana'));
   });
 
   it('reorders meals', async () => {
@@ -1025,12 +1024,12 @@ describe('meals', () => {
       .post(`/member-nutrition-plans/${plan.id}/days/${dayId}/meals`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
-      .send({ meal_type: 'recien_levantado' });
+      .send({ base_meal_id: await baseMealId('recien_levantado') });
     const m2 = await request
       .post(`/member-nutrition-plans/${plan.id}/days/${dayId}/meals`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
-      .send({ meal_type: 'antes_de_dormir' });
+      .send({ base_meal_id: await baseMealId('antes_de_dormir') });
 
     const res = await request
       .put(`/member-nutrition-plans/${plan.id}/days/${dayId}/meals/reorder`)
@@ -1046,7 +1045,7 @@ describe('meals', () => {
       .post(`/member-nutrition-plans/${plan.id}/days/${dayId}/meals`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
-      .send({ meal_type: 'dinner' });
+      .send({ base_meal_id: await baseMealId('dinner') });
     expect(addRes.status).toBe(201);
 
     const res = await request
@@ -1064,7 +1063,7 @@ describe('meals', () => {
       .post(`/member-nutrition-plans/${plan.id}/days/${dayId}/meals`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymB)
-      .send({ meal_type: 'lunch' });
+      .send({ base_meal_id: await baseMealId('lunch') });
     expect(res.status).toBe(404);
   });
 });
@@ -1091,7 +1090,7 @@ describe('meal items', () => {
       .post(`/member-nutrition-plans/${plan.id}/days/${dayId}/meals`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
-      .send({ meal_type: 'lunch' });
+      .send({ base_meal_id: await baseMealId('lunch') });
     mealId = mealRes.body.id;
   });
 
@@ -1168,7 +1167,7 @@ describe('meal items', () => {
       .post(`/member-nutrition-plans/${plan.id}/days/${dayId}/meals`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
-      .send({ meal_type: 'dinner' });
+      .send({ base_meal_id: await baseMealId('dinner') });
     const base = `/member-nutrition-plans/${plan.id}/days/${dayId}/meals/${mealRes.body.id}/items`;
     const ids: number[] = [];
     for (const component_type of ['main_dish', 'side', 'sauce']) {
@@ -1347,7 +1346,7 @@ describe('GET /member-nutrition-plans/component-types', () => {
       .post(`/member-nutrition-plans/${plan.id}/days/${dayRes.body.id}/meals`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
-      .send({ display_name: 'Meal', meal_type: 'lunch' });
+      .send({ base_meal_id: await baseMealId('lunch') });
     expect(mealRes.status).toBe(201);
 
     const itemsUrl = `/member-nutrition-plans/${plan.id}/days/${dayRes.body.id}/meals/${mealRes.body.id}/items`;

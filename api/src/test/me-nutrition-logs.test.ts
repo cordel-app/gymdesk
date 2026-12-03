@@ -41,7 +41,7 @@ async function createPlan(gid: string, mid: number, days: { weekday: number }[])
     const { insertId: dayId } = await db.query(
       `INSERT INTO member_nutrition_plan_days (gym_id, member_nutrition_plan_id, weekday) VALUES (?, ?, ?)`, [gid, planId, d.weekday]);
     const { insertId } = await db.query(
-      `INSERT INTO member_nutrition_plan_meals (gym_id, member_nutrition_plan_day_id, display_name) VALUES (?, ?, 'Meal')`, [gid, dayId]);
+      `INSERT INTO member_nutrition_plan_meals (gym_id, member_nutrition_plan_day_id, base_meal_id) VALUES (?, ?, (SELECT id FROM base_meals WHERE slug = 'lunch'))`, [gid, dayId]);
     ids.push(insertId);
   }
   return ids;

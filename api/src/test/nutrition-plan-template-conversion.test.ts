@@ -29,7 +29,7 @@ async function createPlan(name: string, status: 'active' | 'draft' | 'completed'
     [gymId, planId],
   ) as any;
   const { insertId: mealId } = await db.query(
-    "INSERT INTO member_nutrition_plan_meals (gym_id, member_nutrition_plan_day_id, meal_type, base_meal_id, display_name, notes, position) VALUES (?, ?, 'breakfast', (SELECT id FROM base_meals WHERE slug = 'breakfast'), 'Breakfast', 'Slowly', 1)",
+    "INSERT INTO member_nutrition_plan_meals (gym_id, member_nutrition_plan_day_id, base_meal_id, notes, position) VALUES (?, ?, (SELECT id FROM base_meals WHERE slug = 'breakfast'), 'Slowly', 1)",
     [gymId, dayId],
   ) as any;
   await db.query(
@@ -91,7 +91,7 @@ describe('convert to template', () => {
     expect(tree.status).toBe(200);
     expect(tree.body.days).toHaveLength(1);
     expect(tree.body.days[0].weekday).toBe(1);
-    expect(tree.body.days[0].meals[0]).toMatchObject({ meal_type: 'breakfast', notes: 'Slowly' });
+    expect(tree.body.days[0].meals[0]).toMatchObject({ meal_name: 'Breakfast', notes: 'Slowly' });
     expect(tree.body.days[0].meals[0].items[0]).toMatchObject({ nutrition_library_item_id: foodId, component_type: 'main_dish', unit: 'g' });
     expect(tree.body.restrictions).toHaveLength(1);
     expect(tree.body.goals[0]).toMatchObject({ item_name: 'water', unit: 'l', frequency: 'daily' });

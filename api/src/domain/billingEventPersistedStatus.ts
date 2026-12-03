@@ -49,6 +49,8 @@
  * event is `paid` here, as its money was collected.
  */
 
+import { displayBillingEventStatus, type BillingEventStatus } from './billingEventStatus';
+
 /** The persisted Billing Event statuses (mirrored by `chk_billing_events_status`, migration 524). */
 export const PERSISTED_BILLING_EVENT_STATUSES = [
   'scheduled', 'pending', 'failed', 'paid', 'waived', 'cancelled', 'overdue',
@@ -143,4 +145,22 @@ export function persistedBillingEventStatusSql(alias = 'be'): string {
     WHEN ${tx} IS NULL AND ${alias}.event_type IN ('payment_recorded', 'recurring_payment', 'product_purchase') THEN 'paid'
     ELSE NULL
   END)`;
+}
+
+/**
+ * #3816 stage 3: the status a Billing Event is **shown** with, read from its
+ * persisted `billing_events.status` and never re-derived from the event type or
+ * the latest attempt. The display-only states stay display (`displayBillingEventStatus()`:
+ * a refunded `paid` event, a checkout the 24-hour expiry closed). A stored value
+ * outside the persisted vocabulary reads as no status rather than being passed on.
+ */
+export function shownBillingEventStatus(
+  persisted: string | null | undefined,
+  refundState: string | null | undefined,
+  expired: boolean = false,
+): BillingEventStatus | null {
+  const status = persisted != null && (PERSISTED_BILLING_EVENT_STATUSES as readonly string[]).includes(persisted)
+    ? persisted as PersistedBillingEventStatus
+    : null;
+  return displayBillingEventStatus(status, refundState, expired);
 }

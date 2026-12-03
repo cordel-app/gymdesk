@@ -12,9 +12,9 @@ describe('meal sections have no Display Name field (#1785)', () => {
     expect(tree).not.toMatch(/tree_label_display_name/);
     expect(tree).not.toMatch(/displayNameVal/);
   });
-  it('titles a meal by its Base Meal, then its legacy Meal Type (#3328 stage 2)', () => {
-    expect(tree).toMatch(/if \(meal\.meal_name\) return meal\.meal_name;/);
-    expect(tree).toMatch(/if \(meal\.meal_type\) return t\(`nutrition_plan_templates\.tree_meal_type_/);
-    expect(tree).toContain('{mealLabel(meal, t)}');
+  it('titles a meal by its Base Meal alone, with no legacy fallback (#3841)', () => {
+    expect(tree).toMatch(/function mealLabel\(meal: HierMeal\): string \{\s*return meal\.meal_name;\s*\}/);
+    expect(tree).not.toMatch(/meal\.meal_type|meal\.display_name/);
+    expect(tree).toContain('{mealLabel(meal)}');
   });
 });

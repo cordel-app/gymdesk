@@ -94,7 +94,7 @@ describe('the reported case: monthly, Bonus 3, Auto Renew = No, enrolled 2 Decem
   });
 
   it('the Billing Event Simulation agrees', () => {
-    const sim = computeAssignmentBillingEventSimulation({ assignment: a, today: '2026-12-02' } as any);
+    const sim = computeAssignmentBillingEventSimulation({ assignment: a, from: '2026-12-02' } as any);
     expect(sim.contract_end).toBe('2027-02-28');
     expect(sim.dates.map((g) => g.date)).toEqual(['2026-12-02', '2027-01-01', '2027-02-01']);
   });

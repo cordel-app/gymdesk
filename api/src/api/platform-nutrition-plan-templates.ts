@@ -68,7 +68,7 @@ async function reorder(tx: Tx, table: string, parentColumn: string, parentId: st
 // #3328 stage 2: a meal reports its Base Meal (name, description, image) beside its own fields.
 const mealSelect = (locale: SupportedLocale) => `
   SELECT m.id, m.gym_id, m.nutrition_plan_template_day_id,
-         m.meal_type, m.display_name, m.notes, m.position,
+         m.notes, m.position,
          ${baseMealColumnsSql(locale)}
   FROM nutrition_plan_template_meals m
   ${BASE_MEAL_JOIN_SQL}
@@ -404,21 +404,19 @@ platformNutritionPlanTemplatesRouter.get('/:id/days/:dayId/meals', requireSupera
 platformNutritionPlanTemplatesRouter.post('/:id/days/:dayId/meals', requireSuperadmin, async (req, res, next) => {
   const { id, dayId } = req.params as { id: string; dayId: string };
   if (!(await baseDayExists(id, dayId))) return res.status(404).json({ error: 'Day not found' });
-  const { display_name, notes } = req.body;
-  // #3328 stage 2: the meal is a Base Meal (`base_meal_id`, or its slug as the legacy `meal_type`).
+  const { notes } = req.body;
+  // #3841: the meal is its Base Meal (`base_meal_id`); no name or slug is stored beside it.
   const baseMeal = await resolveBaseMealInput(req.body);
   if (baseMeal.kind === 'error') return res.status(400).json({ error: baseMeal.message });
   if (baseMeal.kind === 'absent') return res.status(400).json({ error: 'base_meal_id is required' });
-  const meal_type = baseMeal.slug;
-  const resolvedDisplayName = display_name?.trim() || meal_type;
   try {
     const { rows: posRows } = await db.query(
       'SELECT COALESCE(MAX(position), 0) + 1 AS next_position FROM nutrition_plan_template_meals WHERE nutrition_plan_template_day_id = ?',
       [dayId],
     );
     const { insertId } = await db.query(
-      'INSERT INTO nutrition_plan_template_meals (gym_id, nutrition_plan_template_day_id, meal_type, base_meal_id, display_name, notes, position) VALUES (NULL, ?, ?, ?, ?, ?, ?)',
-      [dayId, meal_type, baseMeal.id, resolvedDisplayName, notes ?? null, posRows[0].next_position],
+      'INSERT INTO nutrition_plan_template_meals (gym_id, nutrition_plan_template_day_id, base_meal_id, notes, position) VALUES (NULL, ?, ?, ?, ?)',
+      [dayId, baseMeal.id, notes ?? null, posRows[0].next_position],
     );
     const meal = await fetchMealWithItems(insertId, getRequestLocale(req));
     res.status(201).json(meal);
@@ -458,15 +456,11 @@ platformNutritionPlanTemplatesRouter.put('/:id/days/:dayId/meals/:mealId', requi
   if (!(await baseMealExists(dayId, mealId))) return res.status(404).json({ error: 'Meal not found' });
   const updates: string[] = [];
   const params: any[] = [];
-  const { display_name, notes } = req.body;
+  const { notes } = req.body;
   const baseMeal = await resolveBaseMealInput(req.body, db, { table: 'nutrition_plan_template_meals', mealId });
   if (baseMeal.kind === 'error') return res.status(400).json({ error: baseMeal.message });
   if (baseMeal.kind === 'ok') {
-    updates.push('meal_type = ?', 'base_meal_id = ?'); params.push(baseMeal.slug, baseMeal.id);
-  }
-  if (display_name !== undefined) {
-    if (!display_name?.trim()) return res.status(400).json({ error: 'display_name cannot be empty' });
-    updates.push('display_name = ?'); params.push(display_name.trim());
+    updates.push('base_meal_id = ?'); params.push(baseMeal.id);
   }
   if ('notes' in req.body) { updates.push('notes = ?'); params.push(notes ?? null); }
   if (updates.length === 0) return res.status(400).json({ error: 'No fields to update' });

@@ -1,30 +1,22 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { mealTitle } from '../lib/nutritionFood';
 
-// A meal saved with no name stores its type's slug as `display_name`
-// (`recien_levantado`). That is an identifier, so My Nutrition and Home show
-// the translated meal type instead of "recien_levantado · Recién levantado".
+// #3841: a nutrition plan's meal stores no `display_name` or `meal_type` any
+// more. Its title is its Base Meal's name, localized by the API, so My
+// Nutrition and Home can no longer show "breakfast · Just Woken Up".
 
 describe('mealTitle', () => {
-  it('shows the translated type alone when the name is the type\'s slug', () => {
-    expect(mealTitle('recien_levantado', 'recien_levantado', 'Recién levantado'))
-      .toEqual({ title: 'Recién levantado', suffix: null });
-    expect(mealTitle('breakfast', 'breakfast', 'Desayuno')).toEqual({ title: 'Desayuno', suffix: null });
+  it('is the Base Meal name the API resolved, and nothing else', () => {
+    expect(mealTitle({ meal_name: 'Recién levantado' })).toBe('Recién levantado');
   });
 
-  it('treats an empty name as no name', () => {
-    expect(mealTitle('  ', 'breakfast', 'Desayuno')).toEqual({ title: 'Desayuno', suffix: null });
-  });
-
-  it('keeps a name staff chose, with the type beside it', () => {
-    expect(mealTitle('Mi desayuno', 'breakfast', 'Desayuno')).toEqual({ title: 'Mi desayuno', suffix: 'Desayuno' });
-  });
-
-  it('does not repeat the type when the name already is its label', () => {
-    expect(mealTitle('Desayuno', 'breakfast', 'Desayuno')).toEqual({ title: 'Desayuno', suffix: null });
-  });
-
-  it('falls back to the stored name when there is no type', () => {
-    expect(mealTitle('Snack', null, null)).toEqual({ title: 'Snack', suffix: null });
+  it('no Members App surface reads a meal slug or a stored display name', () => {
+    for (const page of ['app/[locale]/page.tsx', 'app/[locale]/nutrition/page.tsx']) {
+      const src = readFileSync(join(__dirname, '..', page), 'utf8');
+      expect(src).not.toMatch(/meal\.meal_type|meal\.display_name|nutrition\.meal_type\./);
+      expect(src).toContain('mealTitle(meal)');
+    }
   });
 });
