@@ -51,6 +51,35 @@ export interface StaffProfile {
 
 export type StaffProfileKey = keyof StaffProfile;
 
+/** #3830 — the `staff` key a contract with no end date reads as (the app's shared open-ended wording). */
+export const CONTRACT_OPEN_ENDED_KEY = 'contract_open_ended';
+
+/** #3830 — what a Staff member's contract says about its end, beside the end date. */
+export type ContractExpiry =
+  | { kind: 'open_ended' }
+  | { kind: 'expired' }
+  | { kind: 'expires_in'; days: number }
+  | null;
+
+/**
+ * #3830 — the one reading of a contract's end. No end date is open-ended, and
+ * never "Expires in 0 days" (the API answers `contract_days_remaining: null`
+ * for it, which `Number()` used to read as 0). A past end date is expired, one
+ * within 30 days says how many days are left, and any later one says nothing.
+ */
+export function contractExpiry(
+  endDate: string | null | undefined,
+  daysRemaining: number | string | null | undefined,
+): ContractExpiry {
+  if (endDate === null || endDate === undefined || endDate === '') return { kind: 'open_ended' };
+  if (daysRemaining === null || daysRemaining === undefined || daysRemaining === '') return null;
+  const days = Number(daysRemaining);
+  if (!Number.isFinite(days)) return null;
+  if (days < 0) return { kind: 'expired' };
+  if (days <= 30) return { kind: 'expires_in', days };
+  return null;
+}
+
 /** How a value is rendered read-only. The Edit form's input type is its own concern. */
 export type StaffFieldFormat =
   | 'text'
@@ -67,6 +96,12 @@ export interface StaffProfileField {
   /** Key in the admin `staff` translation namespace. */
   labelKey: string;
   format: StaffFieldFormat;
+  /**
+   * #3830 — what an empty value reads as, when that is not the generic `—`: a
+   * key in the `staff` namespace. A contract with no end date is open-ended,
+   * not missing.
+   */
+  emptyKey?: string;
 }
 
 export interface StaffProfileSection {
@@ -110,7 +145,7 @@ export const STAFF_PROFILE_SECTIONS: StaffProfileSection[] = [
       { key: 'employment_status', labelKey: 'label_employment_status', format: 'employment_status' },
       { key: 'current_status', labelKey: 'label_current_status', format: 'current_status' },
       { key: 'hire_date', labelKey: 'label_hire_date', format: 'date' },
-      { key: 'contract_end_date', labelKey: 'label_contract_end_date', format: 'date' },
+      { key: 'contract_end_date', labelKey: 'label_contract_end_date', format: 'date', emptyKey: CONTRACT_OPEN_ENDED_KEY },
       { key: 'termination_date', labelKey: 'label_termination_date', format: 'date' },
       { key: 'employee_number', labelKey: 'label_employee_number', format: 'text' },
     ],
@@ -186,7 +221,7 @@ export function formatStaffField(
   settings: GymFormatSettings = DEFAULT_GYM_FORMAT,
 ): string {
   const raw = row[field.key];
-  if (raw === null || raw === undefined || raw === '') return EMPTY_VALUE;
+  if (raw === null || raw === undefined || raw === '') return field.emptyKey ? translate(field.emptyKey) : EMPTY_VALUE;
   switch (field.format) {
     case 'date':
       return formatProfileDate(raw as string, settings) ?? EMPTY_VALUE;
