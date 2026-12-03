@@ -84,7 +84,7 @@ interface NotificationItem {
 }
 
 interface MealItem { id: number; item_name: string; component_type: string; quantity: number | null; unit: string | null }
-interface Meal extends MealImageFields { id: number; meal_type: string | null; display_name: string; items: MealItem[]; meal_name?: string | null }
+interface Meal extends MealImageFields { id: number; items: MealItem[]; meal_name: string }
 interface NutritionDay { id: number; weekday: number; meals: Meal[] }
 type NutritionGoal = NutritionGoalItem;
 interface NutritionPlan { id: number; name: string; days: NutritionDay[]; goals: NutritionGoal[]; restrictions?: NutritionRestrictionItem[] }
@@ -463,7 +463,7 @@ export default function HomePage() {
               <span style={statusPillStyle(mealsStatusTone(mealsStatus))}>{t(`nutrition.${mealsStatusKey(mealsStatus)}` as any)}</span>
             </div>
             {todayMeals.map((meal) => {
-              const title = mealTitle(meal.display_name, meal.meal_type, meal.meal_name ?? (meal.meal_type ? t(`nutrition.meal_type.${meal.meal_type}` as any) : null)).title;
+              const title = mealTitle(meal);
               return (
                 <div key={meal.id} style={styles.mealRow}>
                   <MealThumbnail meal={meal} title={title} size={HOME_THUMBNAIL_SIZE} />

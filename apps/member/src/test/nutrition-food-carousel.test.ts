@@ -123,13 +123,13 @@ describe('My Nutrition page (#722 §15, §16)', () => {
 
   it('renders the meal\'s foods through the shared carousel', () => {
     expect(src).toContain("import { NutritionFoodCarousel } from '@/components/NutritionFoodCarousel';");
-    expect(src).toContain('<NutritionFoodCarousel items={meal.items} label={title.title} />');
+    expect(src).toContain('<NutritionFoodCarousel items={meal.items} label={title} />');
   });
 
   it('keeps the existing plan structure (goals, days, meals, notes) around it', () => {
     expect(src).toContain("t('nutrition.goals')");
     expect(src).toContain('weekdayLabel(day.weekday)');
-    expect(src).toContain('mealTypeLabel(meal.meal_type)');
+    expect(src).toContain('const title = mealTitle(meal);');
     expect(src).toContain('<ExpandableNotes notes={meal.notes}');
   });
 

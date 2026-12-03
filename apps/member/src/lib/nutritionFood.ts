@@ -137,22 +137,11 @@ export function goalDetail(
 }
 
 /**
- * How a meal is titled: its own name when staff gave it one, with the meal
- * type's translated label beside it.
- *
- * A meal saved with no name stores its type's slug as `display_name`
- * (`recien_levantado`), which is an identifier and not something to read, so a
- * name that is empty or equal to the slug is not a name: the title is then the
- * translated type alone, and there is no suffix repeating it.
+ * How a meal is titled (#3841): its Base Meal's name, which the API resolves in
+ * the request locale. A meal stores no name or slug of its own any more, so
+ * there is no type label, no suffix and no fallback — My Nutrition and Home
+ * read the same value the Admin's tree does.
  */
-export function mealTitle(
-  displayName: string | null | undefined,
-  mealType: string | null | undefined,
-  typeLabel: string | null | undefined,
-): { title: string; suffix: string | null } {
-  const name = displayName?.trim() ?? '';
-  const label = typeLabel?.trim() || null;
-  const isSlug = name === '' || (mealType != null && name === mealType);
-  if (isSlug) return { title: label ?? name, suffix: null };
-  return { title: name, suffix: label && label !== name ? label : null };
+export function mealTitle(meal: { meal_name: string }): string {
+  return meal.meal_name;
 }

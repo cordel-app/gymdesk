@@ -17,12 +17,12 @@ describe('nutrition-plan meals come from Base Meals (#3328 stage 2)', () => {
 
   it('writes the meal by base_meal_id', () => {
     expect(tree).toContain('JSON.stringify({ base_meal_id: Number(addMealType) })');
-    expect(tree).toMatch(/base_meal_id: v\.meal_type \? Number\(v\.meal_type\) : undefined/);
+    expect(tree).toMatch(/base_meal_id: v\.base_meal_id \? Number\(v\.base_meal_id\) : undefined/);
   });
 
   it('draws a meal with the shared MealThumbnail, which opens the one meal modal', () => {
     expect(tree).toContain("import { MealPicker, MealThumbnail, type MealImageTarget } from '@/components/meals/MealImage';");
-    expect(tree).toContain('<MealThumbnail meal={mealImageTarget(meal, mealLabel(meal, t))}');
+    expect(tree).toContain('<MealThumbnail meal={mealImageTarget(meal, mealLabel(meal))}');
     expect(tree).not.toMatch(/MealImageModal|ProfessionalServiceImageModal/);
   });
 });

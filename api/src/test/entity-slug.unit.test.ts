@@ -64,6 +64,26 @@ describe('migration 435 spells the same rule', () => {
   });
 });
 
+describe('migration 528 spells the same rule', () => {
+  // #3841: a legacy meal label with no Base Meal becomes one, slugged by #2951's rule.
+  const source = readFileSync(join(__dirname, '../infra/migrations/528_nutrition_meals_require_base_meal.js'), 'utf8');
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval
+  const load = new Function(`${source.split('const TABLES')[0]}; return { generateSlug, nextAvailableSlug, SLUG_MAX };`);
+  const migration = load() as {
+    generateSlug: (n: string, f: string) => string;
+    nextAvailableSlug: (b: string, used: Set<string>) => string;
+    SLUG_MAX: number;
+  };
+
+  it('agrees with the domain module', () => {
+    expect(migration.SLUG_MAX).toBe(ENTITY_SLUG_MAX);
+    for (const name of ['Pre-workout Shake', 'Recién levantado', '', 'c'.repeat(200)]) {
+      expect(migration.generateSlug(name, 'meal')).toBe(generateSlug(name, 'meal'));
+    }
+    expect(migration.nextAvailableSlug('meal', new Set(['meal']))).toBe('meal-2');
+  });
+});
+
 describe('migration 437 spells the same rule', () => {
   const source = readFileSync(join(__dirname, '../infra/migrations/437_exercise_slugs.js'), 'utf8');
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
