@@ -27,6 +27,8 @@ import { eventPanelSurfaceStyle } from './EventPanelChrome';
 import { CalendarEventHeader, CalendarEventInfoCard, DetailRow } from './CalendarEventDetails';
 import { sessionEventView } from './calendarEventView';
 import { EventLocationRadios } from '../../../components/EventLocationRadios';
+import { IntensitySlider } from '../activity-types/IntensitySlider';
+import { intensityText } from '../activity-types/activityProfile';
 import { centerForLocation, spaceForLocation, toEventLocationType, type EventLocationType } from '../../../lib/eventLocation';
 
 interface ClassSession {
@@ -41,6 +43,11 @@ interface ClassSession {
   effective_trainer_name: string | null;
   space_id: number | null;
   space_name: string | null;
+  /**
+   * #3833: the occurrence's own intensity (1–5, null = not set), copied from
+   * its Activity when created and edited here without touching the Activity.
+   */
+  intensity_level?: number | null;
   /** #3742: physical (default) or online. */
   location_type?: string | null;
   center_id: number | null;
@@ -286,6 +293,7 @@ export function ClassSessionDetailPanel({
   const [editingDetails, setEditingDetails] = useState(false);
   const [draftTrainerId, setDraftTrainerId] = useState('');
   const [draftSpaceId, setDraftSpaceId] = useState('');
+  const [draftIntensity, setDraftIntensity] = useState('');
   const [draftLocation, setDraftLocation] = useState<EventLocationType>('physical');
   const [draftCenterId, setDraftCenterId] = useState('');
   // #3742 stage 2: the Trainers linked to the draft's Center (#3738's
@@ -530,6 +538,7 @@ export function ClassSessionDetailPanel({
     if (!session) return;
     setDraftTrainerId(session.trainer_membership_id ? String(session.trainer_membership_id) : '');
     setDraftSpaceId(session.space_id ? String(session.space_id) : '');
+    setDraftIntensity(session.intensity_level ? String(session.intensity_level) : '');
     setDraftLocation(toEventLocationType(session.location_type));
     setDraftCenterId(session.center_id ? String(session.center_id) : '');
     // Seeded from the *effective* mode, which is what the read-only card above
@@ -584,6 +593,9 @@ export function ClassSessionDetailPanel({
     }
     if (nextTrainer !== (current.trainer_membership_id ?? null)) body.trainer_membership_id = nextTrainer;
     if (nextSpace   !== (current.space_id ?? null))              body.space_id              = nextSpace;
+    // #3833: only a changed intensity is sent; the Activity's stays as it is.
+    const nextIntensity = draftIntensity ? Number(draftIntensity) : null;
+    if (nextIntensity !== (current.intensity_level ?? null))     body.intensity_level       = nextIntensity;
     if (draftWaitlistMode !== current.effective_waitlist_mode)   body.waitlist_mode         = draftWaitlistMode;
     // #980 stage 3 — only a changed set is sent, as an array of ids; the
     // occurrence then owns that list (an empty one means any member may book).
@@ -870,6 +882,11 @@ export function ClassSessionDetailPanel({
         showRows={!editingDetails}
         extraRows={(
           <>
+            {/* #3833 — the occurrence's own intensity, as a value. */}
+            <DetailRow
+              label={tAt('label_intensity')}
+              value={intensityText(session.intensity_level, tAt('intensity_na'))}
+            />
             {/* §3 — the Waitlist state, visible in the read-only card rather
                 than only inside the form. `(inherited)` is a note on the
                 value, not a fourth state: the occurrence's own column is NULL
@@ -1011,6 +1028,18 @@ export function ClassSessionDetailPanel({
                   </option>
                 ))}
               </select>
+            </div>
+            {/* #3833 — this occurrence's intensity; the Activity's own value
+                is never written from here. */}
+            <div>
+              <label style={formFieldLabelStyle} htmlFor="session-intensity">{tAt('label_intensity')}</label>
+              <IntensitySlider
+                id="session-intensity"
+                value={draftIntensity}
+                onChange={setDraftIntensity}
+                naLabel={tAt('intensity_na')}
+                ariaLabel={tAt('label_intensity')}
+              />
             </div>
             {/* §3 — the Waitlist setting, as the three states the column
                 actually has. Writing one overrides the Activity Type's
