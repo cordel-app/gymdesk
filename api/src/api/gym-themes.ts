@@ -150,6 +150,13 @@ gymThemesRouter.get('/', async (req, res, next) => {
         statusClause = 'AND status = ?';
         params.push(status);
       }
+      // #3932: the Name filter. A Theme's name is not translated, so the base
+      // column is its name in every language.
+      const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      if (q) {
+        statusClause += ' AND name LIKE ?';
+        params.push(`%${q}%`);
+      }
       const { rows } = await db.query(
         `SELECT ${SELECT_COLS} FROM themes
          WHERE (gym_id IS NULL OR gym_id = ?) ${statusClause}

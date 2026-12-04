@@ -4368,7 +4368,12 @@
     "members_feature_show_professional_services": "Mostrar serveis professionals",
     "members_feature_yes": "Sí",
     "members_feature_no": "No",
-    "members_feature_disabled_by_system": "Desactivat per l'administrador del sistema"
+    "members_feature_disabled_by_system": "Desactivat per l'administrador del sistema",
+    "filter_search": "Cerca",
+    "filter_name_placeholder": "Nom…",
+    "col_logo": "Logotip",
+    "col_name": "Nom",
+    "col_colors": "Colors"
   },
   "weekday": {
     "0": "Diumenge",
@@ -5548,7 +5553,8 @@
     "confirm_recover": "Recuperar",
     "cancel": "Cancel·lar",
     "error_generic": "Alguna cosa ha anat malament.",
-    "recover_success": "Element recuperat correctament."
+    "recover_success": "Element recuperat correctament.",
+    "filter_search_label": "Cerca"
   },
   "billing_frequency": {
     "frequency_once": "Un cop",

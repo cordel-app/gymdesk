@@ -7,6 +7,9 @@ import { useApiClient } from '@/lib/apiClient';
 import { useGym } from '@/context/GymContext';
 import { useToast } from '@/components/Toast';
 import { btnStyle } from '@/components/ui';
+import { FilterBar, FilterField, filterButtonStyle, filterControlStyle } from '@/components/FilterBar';
+import { sortableHeaderTextStyle } from '@/components/SortableHeader';
+import { LIST_DIVIDER_COLOR, listHeaderCellStyle, listSurfaceStyle } from '@/components/listChrome';
 
 interface AuditRow {
   id: number;
@@ -114,67 +117,61 @@ export default function AuditLogView({ scope }: { scope: 'gym' | 'all' }) {
     <div>
       <h1 style={{ margin: '0 0 16px' }}>{platformScope ? t('audit.title_platform') : t('audit.title')}</h1>
 
-      <div style={{ display: 'flex', gap: 10, marginBottom: 20, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-        <label style={labelSt}>
-          {t('audit.filter_entity_type')}
-          <select value={entityType} onChange={(e) => { setEntityType(e.target.value); setOffset(0); }} style={selectSt}>
+      {/* #3932: the Nutrition Plan Templates filter bar — labelled filters in
+          FilterBar, the controls wearing filterControlStyle. */}
+      <FilterBar>
+        <FilterField label={t('audit.filter_entity_type')} htmlFor="audit-entity-type">
+          <select id="audit-entity-type" value={entityType} onChange={(e) => { setEntityType(e.target.value); setOffset(0); }} style={filterControlStyle}>
             <option value="">{t('audit.filter_all')}</option>
             {meta.entityTypes.map((et) => (
               <option key={et.value} value={et.value}>{et.label}</option>
             ))}
           </select>
-        </label>
-        <label style={labelSt}>
-          {t('audit.filter_entity_id')}
-          <input value={entityId} onChange={(e) => { setEntityId(e.target.value); setOffset(0); }}
-                 style={{ ...inputSt, width: 120 }} placeholder={t('audit.filter_entity_id_placeholder')} />
-        </label>
-        <label style={labelSt}>
-          {t('audit.filter_entity_name')}
-          <input value={entityName} onChange={(e) => { setEntityName(e.target.value); setOffset(0); }}
-                 style={inputSt} placeholder={t('audit.filter_entity_name_placeholder')} />
-        </label>
-        <label style={labelSt}>
-          {t('audit.filter_actor')}
-          <input value={actor} onChange={(e) => { setActor(e.target.value); setOffset(0); }}
-                 style={inputSt} placeholder={t('audit.filter_actor_placeholder')} />
-        </label>
-        <label style={labelSt}>
-          {t('audit.filter_action')}
-          <select value={action} onChange={(e) => { setAction(e.target.value); setOffset(0); }} style={selectSt}>
+        </FilterField>
+        <FilterField label={t('audit.filter_entity_id')} htmlFor="audit-entity-id">
+          <input id="audit-entity-id" value={entityId} onChange={(e) => { setEntityId(e.target.value); setOffset(0); }}
+                 style={{ ...filterControlStyle, width: 120 }} placeholder={t('audit.filter_entity_id_placeholder')} />
+        </FilterField>
+        <FilterField label={t('audit.filter_entity_name')} htmlFor="audit-entity-name">
+          <input id="audit-entity-name" value={entityName} onChange={(e) => { setEntityName(e.target.value); setOffset(0); }}
+                 style={filterControlStyle} placeholder={t('audit.filter_entity_name_placeholder')} />
+        </FilterField>
+        <FilterField label={t('audit.filter_actor')} htmlFor="audit-actor">
+          <input id="audit-actor" value={actor} onChange={(e) => { setActor(e.target.value); setOffset(0); }}
+                 style={filterControlStyle} placeholder={t('audit.filter_actor_placeholder')} />
+        </FilterField>
+        <FilterField label={t('audit.filter_action')} htmlFor="audit-action">
+          <select id="audit-action" value={action} onChange={(e) => { setAction(e.target.value); setOffset(0); }} style={filterControlStyle}>
             <option value="">{t('audit.filter_all')}</option>
             {meta.actions.map((a) => (
               <option key={a} value={a}>{t(`audit.action.${a}`, { fallback: a })}</option>
             ))}
           </select>
-        </label>
-        <label style={labelSt}>
-          {t('audit.filter_source')}
-          <select value={source} onChange={(e) => { setSource(e.target.value); setOffset(0); }} style={selectSt}>
+        </FilterField>
+        <FilterField label={t('audit.filter_source')} htmlFor="audit-source">
+          <select id="audit-source" value={source} onChange={(e) => { setSource(e.target.value); setOffset(0); }} style={filterControlStyle}>
             <option value="">{t('audit.filter_all')}</option>
             {SOURCES.map((s) => (
               <option key={s} value={s}>{t(`audit.source.${s}`, { fallback: s })}</option>
             ))}
           </select>
-        </label>
-        <label style={labelSt}>
-          {t('audit.filter_from')}
-          <input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setOffset(0); }} style={inputSt} />
-        </label>
-        <label style={labelSt}>
-          {t('audit.filter_to')}
-          <input type="date" value={to} onChange={(e) => { setTo(e.target.value); setOffset(0); }} style={inputSt} />
-        </label>
-        <button onClick={resetFilters} style={{ ...btnStyle('#888'), alignSelf: 'flex-end' }}>
+        </FilterField>
+        <FilterField label={t('audit.filter_from')} htmlFor="audit-from">
+          <input id="audit-from" type="date" value={from} onChange={(e) => { setFrom(e.target.value); setOffset(0); }} style={filterControlStyle} />
+        </FilterField>
+        <FilterField label={t('audit.filter_to')} htmlFor="audit-to">
+          <input id="audit-to" type="date" value={to} onChange={(e) => { setTo(e.target.value); setOffset(0); }} style={filterControlStyle} />
+        </FilterField>
+        <button type="button" onClick={resetFilters} style={filterButtonStyle}>
           {t('audit.filter_reset')}
         </button>
-      </div>
+      </FilterBar>
 
       {loading ? <p>{t('audit.loading')}</p> : rows.length === 0 ? <p>{t('audit.empty')}</p> : (
-        <div style={{ background: '#fff', borderRadius: 8, overflow: 'hidden', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+        <div style={listSurfaceStyle}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
-              <tr style={{ background: '#f0f0f0', textAlign: 'left' }}>
+              <tr style={{ textAlign: 'left', borderBottom: `1px solid ${LIST_DIVIDER_COLOR}` }}>
                 <th style={th}>{t('audit.col_when')}</th>
                 {platformScope && <th style={th}>{t('audit.col_gym')}</th>}
                 <th style={th}>{t('audit.col_actor')}</th>
@@ -187,7 +184,7 @@ export default function AuditLogView({ scope }: { scope: 'gym' | 'all' }) {
             <tbody>
               {rows.map((r) => (
                 <>
-                  <tr key={r.id} style={{ borderTop: '1px solid #eee' }}>
+                  <tr key={r.id} style={{ borderTop: `1px solid ${LIST_DIVIDER_COLOR}` }}>
                     <td style={td}>{r.created_at.slice(0, 19).replace('T', ' ')}</td>
                     {platformScope && <td style={td}>{r.gym_name ?? '—'}</td>}
                     <td style={td}>{r.actor_name ?? t('audit.unknown_user')}</td>
@@ -249,10 +246,9 @@ export default function AuditLogView({ scope }: { scope: 'gym' | 'all' }) {
   );
 }
 
-const labelSt: React.CSSProperties  = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#555' };
-const inputSt: React.CSSProperties  = { padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc', fontSize: 14 };
-const selectSt: React.CSSProperties = { padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc', fontSize: 14, background: '#fff' };
-const th: React.CSSProperties = { padding: '12px 16px', fontSize: 14, fontWeight: 600 };
+// #3932: the Nutrition Plan Templates header — a list header cell's padding
+// with the reference type (14px bold, not uppercased) under one hairline.
+const th: React.CSSProperties = { ...listHeaderCellStyle, ...sortableHeaderTextStyle };
 const td: React.CSSProperties = { padding: '10px 16px', fontSize: 13, fontVariantNumeric: 'tabular-nums' };
 const diffHead: React.CSSProperties = { fontSize: 11, fontWeight: 600, color: '#666', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 };
 const diffCode: React.CSSProperties = { background: '#fff', padding: 8, borderRadius: 4, fontSize: 11, overflow: 'auto', maxHeight: 300, margin: 0 };

@@ -376,6 +376,36 @@ describe('GET /system/themes', () => {
       expect(typeof theme.logo_contains_gym_name).toBe('boolean');
     }
   });
+
+  // #3932: the Name filter, matched by the API and combined with Status.
+  it('narrows the list by name with q, combined with status', async () => {
+    await db.query(
+      `INSERT INTO themes (id, gym_id, name, status, tokens, created_at)
+       VALUES (UUID(), ?, 'Zebra Filter Theme', 'draft', '{}', UTC_TIMESTAMP())`,
+      [gymId],
+    );
+
+    const byName = await request
+      .get('/system/themes?q=zebra%20filter')
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId);
+    expect(byName.status).toBe(200);
+    expect(byName.body.map((th: any) => th.name)).toEqual(['Zebra Filter Theme']);
+
+    const byNameAndStatus = await request
+      .get('/system/themes?q=zebra&status=active')
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId);
+    expect(byNameAndStatus.status).toBe(200);
+    expect(byNameAndStatus.body).toEqual([]);
+
+    const otherGym = await request
+      .get('/system/themes?q=zebra')
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', otherGymId);
+    expect(otherGym.status).toBe(200);
+    expect(otherGym.body.map((th: any) => th.name)).not.toContain('Zebra Filter Theme');
+  });
 });
 
 // ─── Header metadata: creator, creation date, gym theme (#712) ────────────────
