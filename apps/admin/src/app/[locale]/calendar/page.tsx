@@ -26,6 +26,7 @@ import { calendarEventPaint } from '@/lib/calendarEventPaint';
 import { calendarEventMeta, calendarEventMetaLines, joinMetaParts } from '@/lib/calendarEventMeta';
 import { calendarEventServiceNames } from '@/lib/calendarEventServices';
 import { CalendarCenterFilter } from './CalendarCenterFilter';
+import { locationFilterParams } from './calendarLocationFilter';
 import { filterControlStyle } from '@/components/FilterBar';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymTime, type GymFormatSettings } from '@/lib/gymFormat';
@@ -126,6 +127,8 @@ function CalendarPageContent() {
   const [holidays, setHolidays] = useState<HolidayDTO[]>([]);
 
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
+  // #3893 — the location filter's Online choice; never a center id.
+  const [onlineOnly, setOnlineOnly] = useState(false);
   const [filterId, setFilterId] = useState('');
 
   const [panelOpen, setPanelOpen] = useState(false);
@@ -186,7 +189,7 @@ function CalendarPageContent() {
     (info: any, successCb: (events: any[]) => void, failureCb: (err: Error) => void) => {
       if (!activeGymId) return;
       const params = new URLSearchParams({ from: info.startStr, to: info.endStr });
-      if (activeCenterId) params.set('center_id', String(activeCenterId));
+      for (const [k, v] of Object.entries(locationFilterParams(onlineOnly, activeCenterId))) params.set(k, v);
       if (filterMode === 'space'         && filterId) params.set('space_id', filterId);
       if (filterMode === 'activity_type' && filterId) params.set('activity_type_id', filterId);
       if (filterMode === 'trainer'       && filterId) params.set('trainer_membership_id', filterId);
@@ -230,7 +233,7 @@ function CalendarPageContent() {
         })
         .catch(failureCb);
     },
-    [activeGymId, activeCenterId, filterMode, filterId, apiFetch, holidays],
+    [activeGymId, activeCenterId, onlineOnly, filterMode, filterId, apiFetch, holidays],
   );
 
   function refetch() {
@@ -544,7 +547,7 @@ function CalendarPageContent() {
           background: 'var(--gd-card-bg, #ffffff)',
         }}
       >
-        <CalendarCenterFilter />
+        <CalendarCenterFilter onlineOnly={onlineOnly} onOnlineOnlyChange={setOnlineOnly} />
         {(['all', 'space', 'activity_type', 'trainer'] as FilterMode[]).map((mode) => (
           <button
             key={mode}
