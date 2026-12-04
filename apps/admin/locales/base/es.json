@@ -3948,7 +3948,9 @@
     "translations_open": "Abrir las traducciones de {field}",
     "translations_save": "Aplicar",
     "translations_close": "Cerrar",
-    "image_open": "Abrir la imagen de {name}"
+    "image_open": "Abrir la imagen de {name}",
+    "filter_search": "Buscar",
+    "filter_name": "Buscar por nombre…"
   },
   "gym_themes": {
     "details_slug": "Slug",
@@ -4660,7 +4662,8 @@
     "access_destination_label": "Correo de destino",
     "access_resend_email_changed": "La invitación pendiente se envió a {previous}. Se cancelará y se invitará a la dirección indicada arriba.",
     "access_email_changed": "El correo de este empleado ha cambiado a {email}. Revisa la dirección y vuelve a invitar.",
-    "access_unsaved_email": "El correo del formulario aún no está guardado. Las invitaciones van al correo guardado; guarda primero para invitar a la nueva dirección."
+    "access_unsaved_email": "El correo del formulario aún no está guardado. Las invitaciones van al correo guardado; guarda primero para invitar a la nueva dirección.",
+    "filter_search": "Buscar"
   },
   "spaces": {
     "title": "Espacios",
@@ -4736,7 +4739,8 @@
     "image_error_unreadable": "No se pudo leer la imagen.",
     "image_error_too_large": "La imagen es demasiado grande.",
     "image_error_upload_failed": "No se pudo subir la imagen.",
-    "image_error_remove_failed": "No se pudo quitar la imagen."
+    "image_error_remove_failed": "No se pudo quitar la imagen.",
+    "filter_search": "Buscar"
   },
   "meals_catalog": {
     "title": "Comidas",
