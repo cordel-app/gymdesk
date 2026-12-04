@@ -207,7 +207,7 @@ async function carryClosedAssignments(tx: Tx, gymId: string, productSetId: numbe
  * the copy is where the assignment lives from here on; left behind, a paused and resumed plan would
  * read as never renewed and never spent.
  */
-async function moveSessionLedger(tx: Tx, gymId: string, original: number, copy: number): Promise<void> {
+export async function moveSessionLedger(tx: Tx, gymId: string, original: number, copy: number): Promise<void> {
   const LINES = `
     JOIN plan_session_snapshots o ON o.id = %REF% AND o.plan_snapshot_id = ? AND o.gym_id = l.gym_id
     JOIN plan_session_snapshots c ON c.plan_snapshot_id = ? AND c.gym_id = o.gym_id
