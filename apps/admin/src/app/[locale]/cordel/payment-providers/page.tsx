@@ -13,6 +13,8 @@ import { CrudModal } from '@/components/CrudModal';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { StatusBadge } from '@/components/StatusBadge';
 import { StatusFilter } from '@/components/StatusFilter';
+import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
+import { sortableHeaderBandStyle } from '@/components/SortableHeader';
 import { btnSmall, cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle } from '@/components/ui';
 import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, type ListGridColumn,
@@ -523,20 +525,27 @@ export default function CordelPaymentProvidersPage() {
     <div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
         <h1 style={{ margin: 0 }}>{t('title')}</h1>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <button onClick={openInlineNew} style={primaryBtnStyle()} disabled={inlineNew !== null}>
+          {t('add')}
+        </button>
+      </div>
+
+      {renderDeployment()}
+
+      {/* #3932: the Nutrition Plan Templates filter bar, right above the list
+          it filters — the Status filter as a labelled FilterField. */}
+      <FilterBar>
+        <FilterField label={t('col_status')} htmlFor="payment-providers-status">
           <StatusFilter
+            id="payment-providers-status"
             value={statusFilter}
             onChange={setStatusFilter}
             options={STATUSES.map((s) => ({ value: s, label: tStatus(s) }))}
             allLabel={tStatus('all')}
+            style={filterControlStyle}
           />
-          <button onClick={openInlineNew} style={primaryBtnStyle()} disabled={inlineNew !== null}>
-            {t('add')}
-          </button>
-        </div>
-      </div>
-
-      {renderDeployment()}
+        </FilterField>
+      </FilterBar>
 
       {loading ? (
         <p style={{ color: '#888' }}>{t('loading')}</p>
@@ -687,11 +696,12 @@ const rowStyle: React.CSSProperties = {
   cursor: 'pointer', userSelect: 'none',
 };
 
+// #3932: the Nutrition Plan Templates header band — its type and hairline
+// (`sortableHeaderBandStyle`) over this list's own grid geometry.
 const colHeaderStyle: React.CSSProperties = {
   display: 'grid', gridTemplateColumns: LIST_GRID_COLUMNS,
-  alignItems: 'center', padding: `6px ${ROW_PADDING_X}px`, gap: LIST_COLUMN_GAP,
-  fontSize: 12, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.04em',
-  marginBottom: 4,
+  alignItems: 'center', padding: `8px ${ROW_PADDING_X}px`, gap: LIST_COLUMN_GAP,
+  ...sortableHeaderBandStyle,
 };
 
 const inlineLabelStyle: React.CSSProperties = {

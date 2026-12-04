@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { createClerkClient } from '@clerk/backend';
 import { getTenantContext, requireSuperadmin } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
+import { matchesSuperadminQuery, parseSuperadminQuery } from '../domain/superadminSearch';
 
 /**
  * #51: manage the platform_role='superadmin' Clerk metadata from within the
@@ -36,7 +37,9 @@ function shapeUser(u: any) {
   };
 }
 
-superadminsRouter.get('/', requireSuperadmin, async (_req, res, next) => {
+superadminsRouter.get('/', requireSuperadmin, async (req, res, next) => {
+  // #3932: the list's Name filter (`?q=`), matched on name and email.
+  const query = parseSuperadminQuery(req.query.q);
   try {
     // Clerk's SDK doesn't support metadata filters; small N (superadmins are
     // a handful platform-wide), so fetch a page and filter in memory. Bump
@@ -44,7 +47,8 @@ superadminsRouter.get('/', requireSuperadmin, async (_req, res, next) => {
     const { data: users } = await clerkClient.users.getUserList({ limit: 500 });
     const rows = users
       .filter((u: any) => (u.publicMetadata as any)?.platform_role === 'superadmin')
-      .map(shapeUser);
+      .map(shapeUser)
+      .filter((row) => matchesSuperadminQuery(row, query));
     res.json(rows);
   } catch (err) { next(err); }
 });

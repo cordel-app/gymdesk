@@ -2191,7 +2191,9 @@
     "error_generic": "Something went wrong.",
     "cancel": "Cancel",
     "saving": "Saving…",
-    "grant": "Grant"
+    "grant": "Grant",
+    "filter_search": "Search",
+    "filter_name": "Search by name or email…"
   },
   "status": {
     "all": "All statuses",
@@ -6747,7 +6749,8 @@
     "translations_empty": "No translation (falls back to English)",
     "label_name": "Name",
     "label_description": "Description",
-    "details_slug": "Slug"
+    "details_slug": "Slug",
+    "filter_search": "Search"
   },
   "base_professional_services": {
     "title": "Base Professional Services",
