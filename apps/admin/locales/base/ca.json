@@ -6431,6 +6431,8 @@
     "slug": "Identificador",
     "exercises": "Exercicis",
     "search": "Cerca músculs…",
+    "filter_search": "Cerca",
+    "col_images": "Imatges",
     "empty": "No s'han trobat músculs.",
     "edit": "Edita",
     "delete": "Elimina",

@@ -6404,6 +6404,8 @@
     "slug": "Identificador",
     "exercises": "Ejercicios",
     "search": "Buscar músculos…",
+    "filter_search": "Buscar",
+    "col_images": "Imágenes",
     "empty": "No se han encontrado músculos.",
     "edit": "Editar",
     "delete": "Eliminar",

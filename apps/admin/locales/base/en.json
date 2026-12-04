@@ -6418,6 +6418,8 @@
     "slug": "Slug",
     "exercises": "Exercises",
     "search": "Search muscles…",
+    "filter_search": "Search",
+    "col_images": "Images",
     "empty": "No muscles found.",
     "edit": "Edit",
     "delete": "Delete",

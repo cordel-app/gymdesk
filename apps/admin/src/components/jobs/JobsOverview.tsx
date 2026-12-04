@@ -7,6 +7,7 @@ import { formatGymDateTime } from '@/lib/gymFormat';
 import { primaryBtnSmall } from '@/components/ui';
 import { secondaryBtnSmall } from '@/components/formChrome';
 import { FilterField, filterControlStyle } from '@/components/FilterBar';
+import { sortableHeaderBandStyle } from '@/components/SortableHeader';
 import type { JobRunMode } from '@/lib/jobReport';
 import {
   type JobRun, type SystemJobOverview, jobDescriptionKey, jobLabelKey, manualRunErrorKey, scheduleLabel,
@@ -110,8 +111,9 @@ export function JobsOverview({ t }: { t: (k: string, v?: any) => string }) {
       </div>
       <div style={{ minWidth: 980 }}>
         <div role="row" style={{
+          // #3932: the Nutrition Plan Templates header band over this list's grid.
           display: 'grid', gridTemplateColumns: GRID, gap: 10, padding: '8px 14px',
-          fontSize: 12, fontWeight: 600, color: '#666', borderBottom: '1px solid #ddd',
+          ...sortableHeaderBandStyle,
         }}>
           <span>{t('col_name')}</span>
           <span>{t('col_description')}</span>
