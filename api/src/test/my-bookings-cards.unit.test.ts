@@ -22,9 +22,12 @@ describe('My Bookings cards (#1880)', () => {
   it('has the new keys in every locale', () => {
     for (const l of ['en', 'es', 'ca']) {
       const ms = JSON.parse(readFileSync(join(root, `../locales/base/${l}.json`), 'utf8')).member_schedule;
-      for (const k of ['filter_activity', 'filter_center', 'filter_trainer', 'professional_service_required', 'image_alt']) {
+      for (const k of ['filter_activity', 'filter_trainer', 'professional_service_required', 'image_alt']) {
         expect(ms[k], `${l}.${k}`).toBeTruthy();
       }
+      // #3926: the location filter's label is the shared `member_locations` namespace.
+      const loc = JSON.parse(readFileSync(join(root, `../locales/base/${l}.json`), 'utf8')).member_locations;
+      expect(loc?.label, `${l}.member_locations.label`).toBeTruthy();
     }
   });
 });

@@ -1,5 +1,7 @@
 'use client';
 
+import { ALL_LOCATIONS, chosenLocationLabel, locationQueryValue, locationSelectOptions } from '@/lib/memberLocationFilter';
+import { useMemberLocations } from '@/lib/useMemberLocations';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
 import { useRouter } from 'next/navigation';
@@ -86,15 +88,13 @@ interface PastBooking {
 
 interface FilterOption { id: number; name: string }
 
-/** #2953: the `center_id` the API reads as "every center this member may use". */
-const ALL_CENTERS = 'all';
 
 export default function MemberSchedulePage() {
   const t = useTranslations();
   const locale = useLocale();
   const router = useRouter();
   const { apiFetch } = useApiClient();
-  const { isLinked, loading: appLoading, isSuperadmin, centers } = useApp();
+  const { isLinked, loading: appLoading, isSuperadmin } = useApp();
   const { isImpersonating } = useImpersonation();
   const { flags: featureFlags } = useFeatureFlags();
   // The API sends UTC instants. Slicing the ISO string showed UTC wall-clock time
@@ -175,6 +175,18 @@ export default function MemberSchedulePage() {
   const [trainers, setTrainers] = useState<FilterOption[]>([]);
   const [filterAtId, setFilterAtId] = useState('');
   const [filterCenterId, setFilterCenterId] = useState('');
+  // #3926: the location filter offers the member's entitled locations only and
+  // starts on their own one (`GET /me/locations`); the read bounds every answer.
+  const locations = useMemberLocations(!appLoading && isLinked);
+  const [locationDefaultApplied, setLocationDefaultApplied] = useState(false);
+  useEffect(() => {
+    if (locationDefaultApplied || !locations) return;
+    setLocationDefaultApplied(true);
+    if (locations.default_value && locations.default_value !== filterCenterId) {
+      setFiltersTouched(true);
+      setFilterCenterId(locations.default_value);
+    }
+  }, [locations, locationDefaultApplied]);
   const [filterTrainerId, setFilterTrainerId] = useState('');
 
   async function load() {
@@ -186,9 +198,9 @@ export default function MemberSchedulePage() {
     try {
       const params = new URLSearchParams({ to: toStr });
       if (filterAtId) params.set('activity_type_id', filterAtId);
-      // #2953: "All centers" is named explicitly, so the API spans every center the
-      // member's plans give access to rather than the app's active center.
-      params.set('center_id', filterCenterId || ALL_CENTERS);
+      // #2953/#3926: "every location" is named explicitly, so the API spans the
+      // member's entitled locations rather than the app's active center.
+      params.set('center_id', locationQueryValue(filterCenterId));
       if (filterTrainerId) params.set('trainer_membership_id', filterTrainerId);
       const sessionData = await apiFetch<Session[]>(`/me/schedule?${params.toString()}`);
       setSessions(sessionData);
@@ -201,7 +213,7 @@ export default function MemberSchedulePage() {
     setPastLoading(true);
     setPastError(null);
     try {
-      const result = await apiFetch<{ items: PastBooking[] }>(`/me/activity-history?limit=20&center_id=${ALL_CENTERS}`);
+      const result = await apiFetch<{ items: PastBooking[] }>(`/me/activity-history?limit=20&center_id=${ALL_LOCATIONS}`);
       setPastBookings(result.items);
     } catch (err: any) { setPastError(err.message ?? t('common.error')); }
     finally { setPastLoading(false); }
@@ -333,7 +345,6 @@ export default function MemberSchedulePage() {
       <div style={styles.filters}>
         {([
           ['filter_activity', 'filter_all_activities', filterAtId, setFilterAtId, activityTypes],
-          ['filter_center', 'filter_all_centers', filterCenterId, setFilterCenterId, centers],
           ['filter_trainer', 'filter_all_trainers', filterTrainerId, setFilterTrainerId, trainers],
         ] as const).map(([label, all, value, setValue, options]) => (
           <select
@@ -349,7 +360,27 @@ export default function MemberSchedulePage() {
             ))}
           </select>
         ))}
+        {locationSelectOptions(locations).length > 0 && (
+          <select
+            aria-label={t('member_locations.label')}
+            value={filterCenterId || ALL_LOCATIONS}
+            onChange={(e) => { setFiltersTouched(true); setFilterCenterId(e.target.value); }}
+            style={styles.filterSelect}
+          >
+            {locationSelectOptions(locations).map((o) => (
+              <option key={o.value} value={o.value}>{t(`member_locations.${o.label.key}`, o.label.values)}</option>
+            ))}
+          </select>
+        )}
       </div>
+      {(() => {
+        const chosen = chosenLocationLabel(locations, filterCenterId || ALL_LOCATIONS);
+        return chosen ? (
+          <p style={{ ...styles.hint, margin: '4px 0 8px', textAlign: 'left' }}>
+            {t('member_locations.showing', { location: t(`member_locations.${chosen.key}`, chosen.values) })}
+          </p>
+        ) : null;
+      })()}
       {loading ? (
         <p style={styles.hint}>{t('member_schedule.loading')}</p>
       ) : loadError ? (

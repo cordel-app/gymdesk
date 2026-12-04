@@ -235,10 +235,8 @@
   },
   "member_schedule": {
     "filter_activity": "Actividad",
-    "filter_center": "Centro",
     "filter_trainer": "Entrenador",
     "filter_all_activities": "Todas las actividades",
-    "filter_all_centers": "Todos los centros",
     "filter_all_trainers": "Todos los entrenadores",
     "professional_service_required": "Requiere servicio profesional",
     "image_alt": "Imagen de {name}",
@@ -292,10 +290,8 @@
     "filter_all": "Todos",
     "filter_activity_label": "Actividad",
     "filter_button": "Filtrar",
-    "filter_center_label": "Centro",
     "filter_trainer_label": "Entrenador",
     "detail_space_label": "Espacio",
-    "filter_all_centers": "Todos los centros",
     "filter_all_trainers": "Todos los entrenadores",
     "filter_apply": "Aplicar",
     "filter_clear": "Borrar",
@@ -1223,5 +1219,14 @@
     "title": "Sistema en mantenimiento",
     "message": "El sistema está en mantenimiento. Vuelve a intentarlo después del {until}.",
     "message_no_end": "El sistema está en mantenimiento. Vuelve a intentarlo más tarde."
+  },
+  "member_locations": {
+    "label": "Ubicación",
+    "all": "Todas mis ubicaciones",
+    "online": "Online",
+    "online_default": "Online (mi ubicación)",
+    "center": "{name}",
+    "center_default": "{name} (mi ubicación)",
+    "showing": "Mostrando: {location}"
   }
 }

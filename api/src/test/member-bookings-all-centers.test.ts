@@ -142,9 +142,9 @@ describe('GET /me/schedule?center_id=all (#2953)', () => {
     expect(ids).toEqual(sorted(evA, evNone, evAY));
   });
 
-  it('an On-line-only member sees only events tied to no center', async () => {
+  it('an On-line-only member sees no physical event, not even one tied to no center (#3926)', async () => {
     const m = await memberWith(['online', []]);
-    expect(await schedule(m, 'center_id=all', centerA)).toEqual([evNone]);
+    expect(await schedule(m, 'center_id=all', centerA)).toEqual([]);
   });
 
   it('All Centers plan, or no plan at all: no center restriction', async () => {

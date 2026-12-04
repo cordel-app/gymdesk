@@ -5,8 +5,11 @@ import { registerBookingAccessHook } from './bookings';
 import { soleActiveCenterId } from '../infra/centerContext';
 import { isOnlineMember } from '../domain/memberLocation';
 import {
-  allCentersScope, centerAllowed, isPlanCenterAccessMode, lostCenterIds, resolveCenterAccess, type PlanCenterAccessInput, type PlanCenterAccessMode,
+  centerAllowed, isPlanCenterAccessMode, lostCenterIds, resolveCenterAccess, type PlanCenterAccessInput, type PlanCenterAccessMode,
 } from '../domain/planCenterAccess';
+import {
+  buildLocationOptions, locationScopeFromAccess, type LocationOptions, type LocationScope,
+} from '../domain/memberLocationScope';
 import { describePlanAccess, type PlanAccessBeneficiary, type PlanAccessEntry } from '../domain/planAccessBenefit';
 
 /**
@@ -144,24 +147,46 @@ export async function loadPlanAccessEntries(
 }
 
 /**
- * #2953: the SQL condition behind the Members App's "All centers" filter on the
- * calendar-event alias `alias` — the Member's accessible centers (`allCentersScope()`)
- * plus any event tied to no center (#478). `null` when nothing is restricted.
+ * #3926: the locations a Member's Calendar and My Bookings may show — what their current
+ * plans grant (`locationScopeFromAccess()`), `null` with no current plan (no restriction).
  */
-export async function allCentersScopeSql(
+export async function memberLocationScope(
   tx: Queryable,
   gymId: string,
   memberId: string | number,
-  alias = 'ce',
-): Promise<{ sql: string; params: number[] } | null> {
+): Promise<LocationScope> {
   const { plans, defaultCenterId } = await loadMemberCenterAccessInputs(tx, gymId, memberId);
-  const ids = allCentersScope(plans, defaultCenterId);
-  if (ids == null) return null;
-  if (ids.length === 0) return { sql: `${alias}.center_id IS NULL`, params: [] };
-  return {
-    sql: `(${alias}.center_id IS NULL OR ${alias}.center_id IN (${ids.map(() => '?').join(',')}))`,
-    params: ids,
-  };
+  return locationScopeFromAccess(plans.length > 0, resolveCenterAccess(plans, defaultCenterId));
+}
+
+/** #3926: the location filter's options and its starting value, for `GET /me/locations`. */
+export async function memberLocationOptions(
+  gymId: string,
+  memberId: string | number,
+): Promise<LocationOptions> {
+  const scope = await memberLocationScope(db, gymId, memberId);
+  const { rows: centers } = await db.query<{ id: number; name: string }>(
+    "SELECT id, name FROM centers WHERE gym_id = ? AND deleted_at IS NULL AND status = 'active'",
+    [gymId],
+  );
+  const { rows: member } = await db.query(
+    'SELECT location_type FROM members WHERE gym_id = ? AND id = ? LIMIT 1', [gymId, memberId],
+  );
+  const memberIsOnline = isOnlineMember(member[0]);
+  // The Member's own Default Center (their `is_default` row, else the gym's sole active center).
+  const defaultCenterId = memberIsOnline ? null : await memberDefaultCenterId(db, gymId, memberId);
+  // An unrestricted Member is offered Online only where the gym runs Online events at all.
+  let onlineOffered = false;
+  if (scope == null) {
+    const { rows } = await db.query(
+      `SELECT 1 FROM calendar_events WHERE gym_id = ? AND deleted_at IS NULL AND location_type = 'online' LIMIT 1`,
+      [gymId],
+    );
+    onlineOffered = rows.length > 0;
+  }
+  return buildLocationOptions({
+    scope, activeCenters: centers, onlineOffered, memberIsOnline, memberDefaultCenterId: defaultCenterId,
+  });
 }
 
 export interface MemberEffectiveCenterAccess {

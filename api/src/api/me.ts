@@ -139,10 +139,8 @@ import {
 } from './card-updates';
 import type { ProductBenefitCategory } from '../domain/productClassification';
 import { NUTRITION_GOAL_IMAGE_JOIN_SQL } from './nutrition-goal-illustration';
-import { allCentersScopeSql } from './plan-center-access';
-
-/** #2953: the `center_id` value the Members App sends for its "All centers" option. */
-const ALL_CENTERS_FILTER = 'all';
+import { memberLocationOptions, memberLocationScope } from './plan-center-access';
+import { locationFilterSql } from '../domain/memberLocationScope';
 
 const clerkClient = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY! });
 
@@ -756,6 +754,20 @@ meRouter.patch('/profile', requireRole('member'), async (req: Request, res: Resp
 
 // #59: the centers this member is assigned to, so the member app can
 // resolve a default and (if there's more than one) offer a switcher.
+// #3926: the Calendar's and My Bookings' location filter — the locations the Member's
+// current plans entitle them to, their own one marked, and the value it starts on.
+meRouter.get('/locations', requireRole('member'), async (req: Request, res: Response, next: NextFunction) => {
+  const ctx = getTenantContext(req);
+  const { gymId } = ctx;
+  try {
+    const memberId = await resolveMemberId(gymId, ctx);
+    res.json(await memberLocationOptions(gymId, memberId));
+  } catch (err: any) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    next(err);
+  }
+});
+
 meRouter.get('/centers', requireRole('member'), async (req: Request, res: Response, next: NextFunction) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
@@ -892,26 +904,13 @@ meRouter.get('/schedule', requireRole('member'), requireFeatureEnabled('calendar
     // CenterSwitcher). It narrows within — never widens past — the header's
     // own authorization scoping below, so a member can't request a center
     // they aren't assigned to by passing this query param.
+    // #3926: the Member's entitled locations bound every read; `center_id` is the
+    // filter's choice inside them ('all', 'online', a center id), and with none the
+    // app's active center keeps #478's behaviour within the scope.
     const filterCenterId = req.query.center_id as string | undefined;
-    if (filterCenterId === ALL_CENTERS_FILTER) {
-      // #2953: "All centers" spans every center the member's plans let them use
-      // (plus events tied to no center), never just the app's active center.
-      const scope = await allCentersScopeSql(db, gymId, memberId);
-      if (scope) { where.push(scope.sql); params.push(...scope.params); }
-    } else if (filterCenterId) {
-      const requested = Number(filterCenterId);
-      where.push('(ce.center_id IS NULL OR ce.center_id = ?)');
-      params.push(requested);
-    } else if ((centerId ?? defaultCenterId) != null) {
-      // A NULL center_id means the occurrence (or its activity type) was never
-      // assigned to a specific center — e.g. a schedule-rule-materialized
-      // session whose activity type has no default_center_id set. Such an
-      // occurrence isn't tied to any one center, so it must stay visible
-      // regardless of which center is selected/assigned, instead of silently
-      // vanishing from every member's calendar (#478).
-      where.push('(ce.center_id IS NULL OR ce.center_id = ?)');
-      params.push(centerId ?? defaultCenterId);
-    }
+    const locationScope = await memberLocationScope(db, gymId, memberId);
+    const locationCond = locationFilterSql(locationScope, filterCenterId, centerId ?? defaultCenterId ?? null);
+    if (locationCond) { where.push(locationCond.sql); params.push(...locationCond.params); }
 
     const { rows } = await db.query(
       // #503 stage 7: center_id/center_name are additive display fields for the
@@ -3206,16 +3205,10 @@ meRouter.get('/activity-history', requireRole('member'), requireFeatureEnabled('
     const { centerId } = getCenterContext(req);
     const where: string[] = ['ceb.gym_id = ?', 'ceb.member_id = ?', 'ce.starts_at < ?'];
     const params: any[] = [gymId, memberId, cutoff];
-    if (req.query.center_id === ALL_CENTERS_FILTER) {
-      // #2953: My Bookings' Past tab applies the same "All centers" scope as Upcoming.
-      const scope = await allCentersScopeSql(db, gymId, memberId);
-      if (scope) { where.push(scope.sql); params.push(...scope.params); }
-    } else if (centerId != null) {
-      // See the matching comment in GET /me/schedule (#478): a NULL center_id
-      // occurrence isn't tied to a specific center and must stay visible.
-      where.push('(ce.center_id IS NULL OR ce.center_id = ?)');
-      params.push(centerId);
-    }
+    // #3926: the Past tab applies the same entitled-location rule as Upcoming.
+    const locationScope = await memberLocationScope(db, gymId, memberId);
+    const locationCond = locationFilterSql(locationScope, req.query.center_id as string | undefined, centerId ?? null);
+    if (locationCond) { where.push(locationCond.sql); params.push(...locationCond.params); }
 
     const { rows: sessionRows } = await db.query(
       `SELECT ceb.id AS booking_id,
