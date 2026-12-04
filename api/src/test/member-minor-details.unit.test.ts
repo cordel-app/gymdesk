@@ -36,11 +36,16 @@ describe('Cancelling a booking asks first', () => {
     });
   }
 
-  it('the Home card cancels only through the shared booking dialog (#2476, supersedes #1764)', () => {
+  it('the Home card is the My Bookings card and offers Cancel only once expanded (#3946, supersedes #2476)', () => {
     const src = read('src/app/[locale]/page.tsx');
+    expect(src).toContain("from '@/components/BookingCard'");
     expect(src).toContain('BookingDetailDialog');
     expect(src).toContain('CancelBookingConfirmDialog');
-    expect(src).not.toContain('BOOKED_ON_KEY');
+    // Cancel sits inside the expanded branch and only opens the confirmation.
+    const expanded = src.slice(src.indexOf('{nextBookingExpanded && ('));
+    expect(expanded.indexOf('btnCancel')).toBeGreaterThan(0);
+    expect(src.match(/bookingCardStyles\.btnCancel/g)).toHaveLength(1);
+    expect(src).toMatch(/onClick=\{\(\) => setConfirmCancelOpen\(true\)\}/);
   });
 
   it('has its words in the three locales', () => {

@@ -29,10 +29,10 @@ import { requiredServiceIds, productsPathForServices } from '@/lib/serviceRequir
 import { BOOKINGS_TABS, UPCOMING_WINDOW_DAYS, bookingsTabAfter, type BookingsTab } from '@/lib/bookingsTabs';
 import { MY_BOOKINGS_TAB_FLAGS, resolveFlaggedTab, visibleFlaggedTabs } from '@/lib/memberWebTabs';
 import { CancelBookingConfirmDialog } from '@/components/CancelBookingConfirmDialog';
-import { ActivityMetaIcon } from '@/components/ActivityMetaIcon';
 import { ImagePreviewButton } from '@/components/ImagePreview';
 import { EventServicesList, type EventService } from '@/components/EventServicesList';
 import { BookingDetailDialog } from '@/components/BookingDetailDialog';
+import { BookingCardImage, BookingCardSummary, bookingCardStyles } from '@/components/BookingCard';
 import { bookingControlsCollapsible, showBookingControls } from '@/lib/bookingCardControls';
 
 interface Session {
@@ -421,39 +421,36 @@ export default function MemberSchedulePage() {
                   <div style={styles.cardTop}>
                   {/* #1880 §4/§5 — the image fills the summary's height on the left and
                       opens the enlarged preview with the description; with no image
-                      the content takes the whole width. */}
-                  {s.class_type_image_url && s.class_type_image_url.trim() && (
-                    <div style={styles.imageCol}>
-                      <ImagePreviewButton
-                        src={s.class_type_image_url}
-                        alt={t('member_schedule.image_alt', { name: s.class_type_name })}
-                        title={s.class_type_name}
-                        description={s.class_type_description?.trim() || null}
-                        renderDialog={(close) => (
-                          <BookingDetailDialog
-                            booking={{
-                              ...s,
-                              title: s.class_type_name,
-                              whenLabel: `${dayLabel(s.starts_at)} · ${timeOnly(s.starts_at)} – ${timeOnly(s.ends_at)}`,
-                              description: s.class_type_description,
-                              imageUrl: s.class_type_image_url,
-                            }}
-                            busy={pendingSession === s.id}
-                            onClose={close}
-                            onCancel={(bookingId) => { close(); setConfirmCancel({ bookingId, sessionId: s.id, family: isFamilyOnlyBooking(s.professional_services, s.my_professional_service_id) }); }}
-                          />
-                        )}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={s.class_type_image_url} alt="" style={styles.cardImage} />
-                      </ImagePreviewButton>
-                    </div>
-                  )}
-                  <div style={styles.sessionBody}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                    <span style={styles.time}>{timeOnly(s.starts_at)} – {timeOnly(s.ends_at)}</span>
-                    <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-                    {s.access_locked ? (
+                      the content takes the whole width. #3946: shared with Home's
+                      My Next Booking through `components/BookingCard.tsx`. */}
+                  <BookingCardImage
+                    src={s.class_type_image_url}
+                    alt={t('member_schedule.image_alt', { name: s.class_type_name })}
+                    title={s.class_type_name}
+                    description={s.class_type_description?.trim() || null}
+                    renderDialog={(close) => (
+                      <BookingDetailDialog
+                        booking={{
+                          ...s,
+                          title: s.class_type_name,
+                          whenLabel: `${dayLabel(s.starts_at)} · ${timeOnly(s.starts_at)} – ${timeOnly(s.ends_at)}`,
+                          description: s.class_type_description,
+                          imageUrl: s.class_type_image_url,
+                        }}
+                        busy={pendingSession === s.id}
+                        onClose={close}
+                        onCancel={(bookingId) => { close(); setConfirmCancel({ bookingId, sessionId: s.id, family: isFamilyOnlyBooking(s.professional_services, s.my_professional_service_id) }); }}
+                      />
+                    )}
+                  />
+                  <BookingCardSummary
+                    timeLabel={`${timeOnly(s.starts_at)} – ${timeOnly(s.ends_at)}`}
+                    expanded={isExpanded}
+                    name={s.class_type_name}
+                    professionalService={!!s.professional_service}
+                    // #3742: an Online event names no Space; it says where it is held instead.
+                    meta={{ center: s.center_name, space: s.location_type === 'online' ? t('member_schedule.location_online') : s.space_name, trainer: s.trainer_name }}
+                    status={s.access_locked ? (
                       <span style={styles.pillLocked}>🔒 {t('member_schedule.plan_only')}</span>
                     ) : myStatus === 'booked' ? (
                       <span style={styles.pillBooked}>{t('member_schedule.status_booked')}</span>
@@ -468,37 +465,11 @@ export default function MemberSchedulePage() {
                     ) : (
                       <span style={styles.pillFull}>{t('member_schedule.full')}</span>
                     )}
-                    <span style={styles.chevron} aria-hidden="true">{isExpanded ? '▾' : '▸'}</span>
-                    </span>
-                  </div>
-                  <div style={{ ...styles.name, display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span>{s.class_type_name}</span>
-                    {s.professional_service && (
-                      <span
-                        title={t('member_schedule.professional_service_required')}
-                        aria-label={t('member_schedule.professional_service_required')}
-                        role="img"
-                        style={{ color: memberTheme.textMuted, display: 'inline-flex' }}
-                      >
-                        <ActivityMetaIcon name="service" size={15} />
-                      </span>
-                    )}
-                  </div>
-                  {([
-                    ['center', s.center_name],
-                    // #3742: an Online event names no Space; it says where it is held instead.
-              ['space', s.location_type === 'online' ? t('member_schedule.location_online') : s.space_name],
-                    ['trainer', s.trainer_name],
-                  ] as const).map(([icon, value]) => (value && value.trim() ? (
-                    <div key={icon} style={{ ...styles.sub, display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <ActivityMetaIcon name={icon} />
-                      <span>{value.trim()}</span>
-                    </div>
-                  ) : null))}
+                  >
                   {foldsControls && !isExpanded && (
                     <EventServicesList collapsed services={s.professional_services} />
                   )}
-                  </div>
+                  </BookingCardSummary>
                   </div>
                   <div style={styles.cardOptions}>
                   {!(foldsControls && !isExpanded) && (
@@ -684,7 +655,7 @@ export default function MemberSchedulePage() {
 const styles: Record<string, React.CSSProperties> = {
   container: { padding: 16, maxWidth: 720, margin: '0 auto' },
   message: { ...noticeStyle('success'), marginBottom: 16 },
-  cancelNotice: { ...noticeStyle('warning'), fontSize: 13, flex: 1 },
+  cancelNotice: bookingCardStyles.cancelNotice,
   tabs: { display: 'flex', gap: 4, borderBottom: `1px solid ${memberTheme.separator}`, marginBottom: 12 },
   tab: { flex: 1, minHeight: 44, padding: '8px 12px', background: 'transparent', border: 'none', borderBottom: '3px solid transparent', color: memberTheme.textMuted, fontSize: 15, fontWeight: 600, cursor: 'pointer' },
   tabActive: { color: memberTheme.text, borderBottomColor: memberTheme.primaryButton },
@@ -693,26 +664,25 @@ const styles: Record<string, React.CSSProperties> = {
   card: { ...sectionCardStyle, padding: 14, marginBottom: 10, cursor: 'pointer' },
   filters: { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 4 },
   filterSelect: { flex: '1 1 140px', minWidth: 0, minHeight: 40, padding: '6px 10px', borderRadius: 8, border: `1px solid ${memberTheme.separator}`, background: memberTheme.inputBackground, color: memberTheme.text, fontSize: 14 },
-  sessionCard: { ...sectionCardStyle, padding: 0, marginBottom: 10, cursor: 'pointer', display: 'flex', flexDirection: 'column', overflow: 'hidden' },
-  cardTop: { display: 'flex' },
-  cardOptions: { padding: '0 14px 14px', minWidth: 0 },
-  imageCol: { flex: '0 0 112px', alignSelf: 'stretch', position: 'relative' },
-  cardImage: { width: '100%', height: '100%', objectFit: 'cover', display: 'block' },
+  sessionCard: bookingCardStyles.card,
+  cardTop: bookingCardStyles.cardTop,
+  cardOptions: bookingCardStyles.cardOptions,
+  imageCol: bookingCardStyles.imageCol,
+  cardImage: bookingCardStyles.cardImage,
   cardBody: { flex: 1, minWidth: 0, padding: 14 },
-  sessionBody: { flex: 1, minWidth: 0, padding: '14px 14px 4px' },
-  details: { marginTop: 8, paddingTop: 8, borderTop: `1px solid ${memberTheme.separator}` },
-  chevron: { marginLeft: 8, fontSize: 14, color: memberTheme.textMuted, flex: '0 0 auto' },
-  time: { fontVariantNumeric: 'tabular-nums', fontSize: 14, fontWeight: 600, color: memberTheme.text },
+  details: bookingCardStyles.details,
+  chevron: bookingCardStyles.chevron,
+  time: bookingCardStyles.time,
   name: { fontSize: 16, fontWeight: 600, color: memberTheme.text },
-  sub: { fontSize: 13, color: memberTheme.textMuted, marginTop: 2 },
-  spots: { fontSize: 12, color: memberTheme.textMuted },
-  pillBooked: statusPillStyle('success'),
-  pillWait: statusPillStyle('warning'),
-  pillFull: statusPillStyle('error'),
-  pillLocked: statusPillStyle('info'),
-  btnBook: { ...primaryButtonStyle, flex: 1, padding: '10px 0', fontSize: 15, fontWeight: 600 },
-  btnCancel: { ...secondaryButtonStyle, flex: 1, padding: '10px 0', fontSize: 15, fontWeight: 600 },
-  btnWait: { ...primaryButtonStyle, flex: 1, padding: '10px 0', background: memberTheme.statusWarning, fontSize: 15, fontWeight: 600 },
+  sub: bookingCardStyles.sub,
+  spots: bookingCardStyles.spots,
+  pillBooked: bookingCardStyles.pillBooked,
+  pillWait: bookingCardStyles.pillWait,
+  pillFull: bookingCardStyles.pillFull,
+  pillLocked: bookingCardStyles.pillLocked,
+  btnBook: bookingCardStyles.btnBook,
+  btnCancel: bookingCardStyles.btnCancel,
+  btnWait: bookingCardStyles.btnWait,
   hint: { color: memberTheme.textMuted, fontSize: 14, textAlign: 'center', margin: '20px 0' },
   errorHint: { color: memberTheme.statusError, fontSize: 14, textAlign: 'center', margin: '20px 0' },
 };

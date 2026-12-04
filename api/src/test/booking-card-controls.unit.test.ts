@@ -47,7 +47,10 @@ describe('My Bookings page', () => {
   it('gates the booking controls on the rule and shows the expand chevron', () => {
     expect(page).toContain('showBookingControls(s, isExpanded)');
     expect(page).toContain('{controlsShown && (');
-    expect(page).toContain("isExpanded ? '▾' : '▸'");
+    // #3946 — the chevron is drawn by the shared booking card from `expanded`.
+    expect(page).toContain('expanded={isExpanded}');
+    const card = readFileSync(resolve(__dirname, '../../../apps/member/src/components/BookingCard.tsx'), 'utf8');
+    expect(card).toContain("expanded ? '▾' : '▸'");
   });
   it('the toggle only changes the expanded card, never books', () => {
     expect(page).toMatch(/const toggle = \(\) => setExpandedSession\(isExpanded \? null : s\.id\);/);
