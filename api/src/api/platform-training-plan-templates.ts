@@ -7,6 +7,8 @@ import { insertAndFetch } from '../infra/db-helpers';
 import { parseNumDaysInput } from '../domain/trainingPlanTemplateDays';
 import { parseListSort } from '../domain/listSort';
 import { BASE_TRAINING_PLAN_TEMPLATE_SORT } from '../domain/trainingPlanTemplateSort';
+import { getRequestLocale } from '../infra/locale';
+import { BASE_HIERARCHY_SCOPE, loadTemplateHierarchy } from './training-plan-template-hierarchy';
 
 export const platformTrainingPlanTemplatesRouter = Router();
 
@@ -139,6 +141,20 @@ platformTrainingPlanTemplatesRouter.delete('/:id', requireSuperadmin, async (req
     if ((rowCount ?? 0) === 0) return res.status(404).json({ error: 'Training plan template not found' });
     recordAudit(req, { action: 'delete', entityType: 'training_plan_template', entityId: id });
     res.status(204).send();
+  } catch (err) { next(err); }
+});
+
+/**
+ * #3933: the workout tree of a Base Training Plan Template — the gym router's
+ * own read (`loadTemplateHierarchy()`), scoped to the System rows, so Cordel's
+ * page renders the same `TrainingPlanTree`.
+ */
+platformTrainingPlanTemplatesRouter.get('/:id/hierarchy', requireSuperadmin, async (req, res, next) => {
+  const { id } = req.params as { id: string };
+  try {
+    const hierarchy = await loadTemplateHierarchy(id, BASE_HIERARCHY_SCOPE, getRequestLocale(req));
+    if (!hierarchy) return res.status(404).json({ error: 'Training plan template not found' });
+    res.json(hierarchy);
   } catch (err) { next(err); }
 });
 

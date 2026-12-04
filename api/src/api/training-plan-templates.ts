@@ -1,17 +1,16 @@
 import { Router } from 'express';
-import { effectiveImageUrlSql, effectiveImageThumbnailUrlSql, exerciseGenderImagePairsSql, exerciseGenderImageColumnsSql, effectiveVideoPosterSql, effectiveVideoUrlSql } from '../domain/effectiveExerciseImage';
 import { db, Tx } from '../infra/db';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { handleDupEntry, insertAndFetch } from '../infra/db-helpers';
 import { createTrainingPlanTx } from './training-plan-creation';
-import { localizedExerciseNameSql } from '../domain/exerciseTranslations';
 import { getRequestLocale } from '../infra/locale';
 import { resolveRequestActor } from '../domain/auditActor';
 import { parseNumDaysInput, templateResyncChanges, templateSource } from '../domain/trainingPlanTemplateDays';
 import { CascadeImportError, cascadeImportTrainingPlanTemplates, copyTemplateWorkoutsTx, planCascadingImport } from './training-plan-template-cascade';
 import { parseListSort } from '../domain/listSort';
 import { TRAINING_PLAN_TEMPLATE_SORT } from '../domain/trainingPlanTemplateSort';
+import { GYM_HIERARCHY_SCOPE, loadTemplateHierarchy } from './training-plan-template-hierarchy';
 
 /**
  * #55: TrainingPlanTemplate (reusable multi-day program) + the ordered
@@ -252,48 +251,9 @@ trainingPlanTemplatesRouter.get('/:id/hierarchy', async (req, res, next) => {
   const { gymId } = getTenantContext(req);
   const { id } = req.params as { id: string };
   try {
-    const { rows } = await db.query(
-      `SELECT tpt.id, tpt.name, tpt.status,
-        (SELECT JSON_ARRAYAGG(item) FROM (
-          SELECT JSON_OBJECT(
-              'id', j.id, 'position', j.position, 'scheduled_weekday', j.scheduled_weekday,
-              'workout_template_id', j.workout_template_id, 'workout_template_name', wt.name,
-              'blocks', (SELECT JSON_ARRAYAGG(item) FROM (
-                SELECT JSON_OBJECT(
-                    'id', b.id, 'position', b.position, 'name', b.name, 'description', b.description,
-                    'type', b.type, 'rounds', b.rounds,
-                    'duration_seconds', b.duration_seconds, 'work_seconds', b.work_seconds, 'rest_seconds', b.rest_seconds,
-                    'is_optional', b.is_optional, 'notes', b.notes, 'result_unit', b.result_unit,
-                    'exercises', (SELECT JSON_ARRAYAGG(item) FROM (
-                      SELECT JSON_OBJECT(
-                          'id', wte.id, 'position', wte.position, 'exercise_id', COALESCE(wte.base_exercise_id, wte.exercise_id),
-                          'exercise_name', ${localizedExerciseNameSql('e', getRequestLocale(req))},
-                          'exercise_image_url', ${effectiveImageUrlSql('e')}, 'exercise_image_thumbnail_url', ${effectiveImageThumbnailUrlSql('e')}, ${exerciseGenderImagePairsSql('e')}, 'exercise_video_url', ${effectiveVideoUrlSql('e')}, 'exercise_video_thumbnail_url', ${effectiveVideoPosterSql('e')},
-                          'min_reps', wte.min_reps, 'max_reps', wte.max_reps,
-                          'sets', wte.sets, 'rest_seconds', wte.rest_seconds, 'tempo', wte.tempo,
-                          'result_type_id', wte.result_type_id, 'result_type_slug', rt.slug, 'result_type_name', rt.name,
-                          'target_value', wte.target_value, 'min_value', wte.min_value, 'max_value', wte.max_value,
-                          'unit', wte.unit) AS item
-                      FROM workout_template_exercises wte
-                      JOIN exercise_catalogue e ON e.id = COALESCE(wte.base_exercise_id, wte.exercise_id)
-                      LEFT JOIN result_types rt ON rt.id = wte.result_type_id
-                      WHERE wte.workout_template_block_id = b.id AND wte.deleted_at IS NULL
-                      ORDER BY wte.position
-                    ) t3)
-                  ) AS item
-                FROM workout_template_blocks b WHERE b.workout_template_id = wt.id AND b.deleted_at IS NULL
-                ORDER BY b.position
-              ) t2)
-            ) AS item
-          FROM training_plan_template_workouts j JOIN workout_templates wt ON wt.id = j.workout_template_id
-          WHERE j.training_plan_template_id = tpt.id
-          ORDER BY j.position
-        ) t1) AS workouts
-       FROM training_plan_templates tpt WHERE tpt.id = ? AND (tpt.gym_id = ? OR tpt.gym_id IS NULL) AND tpt.status != 'deleted'`,
-      [id, gymId],
-    );
-    if (rows.length === 0) return res.status(404).json({ error: 'Training plan template not found' });
-    res.json(rows[0]);
+    const hierarchy = await loadTemplateHierarchy(id, GYM_HIERARCHY_SCOPE(gymId), getRequestLocale(req));
+    if (!hierarchy) return res.status(404).json({ error: 'Training plan template not found' });
+    res.json(hierarchy);
   } catch (err) {
     next(err);
   }

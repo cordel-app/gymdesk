@@ -18,19 +18,19 @@ import { type ContextMenuItem } from '@/components/ContextMenu';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import { CardGrid } from '@/components/CardGrid';
 import { ExerciseViewToggle, useExerciseViewMode } from '@/components/exercises/ExerciseViewToggle';
-import { btnSmall, cardSurfaceStyle, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
+import { primaryBtnStyle, readOnlyStyle } from '@/components/ui';
 import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS,
   listScrollerClass,
 } from '@/components/listChrome';
-import { inlineActionsRowStyle, secondaryBtnSmall } from '@/components/formChrome';
-import { TrainingPlanTree, Hierarchy } from './TrainingPlanTree';
+import { type Hierarchy } from './TrainingPlanTree';
+import { InlineNewTemplateCard, TemplateCard } from './TemplateEditorRow';
 import { NewTrainingPlanDialog } from '../training-plans/NewTrainingPlanDialog';
 import { ImportTrainingPlanTemplatesModal, type ImportTemplatesResult } from './ImportTrainingPlanTemplatesModal';
 import { cascadeResultParts } from './cascadeImportPreview';
 import { TrainingPlanTemplateCard } from './TrainingPlanTemplateCard';
 import {
-  EMPTY_TEMPLATE_FORM, NUM_DAYS_OPTIONS, canResyncWithSystem, templateFormFromRow, templatePayload,
+  EMPTY_TEMPLATE_FORM, canResyncWithSystem, templateFormFromRow, templatePayload,
   templateSource, toNumDays, type TemplateForm,
 } from './trainingPlanTemplateList';
 import {
@@ -39,7 +39,7 @@ import {
 import { appendListSortParams, nextSort, type ListSort } from '@/lib/listSort';
 import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
 import {
-  CELL_CLASS, LIST_COLUMNS, LIST_COLUMN_GAP, LIST_GRID_COLUMNS, LIST_MIN_WIDTH, ROW_PADDING_X, TemplateRowCells,
+  CELL_CLASS, LIST_COLUMNS, LIST_COLUMN_GAP, LIST_GRID_COLUMNS, LIST_MIN_WIDTH, ROW_PADDING_X,
 } from './TemplateRowCells';
 
 export interface TrainingPlanTemplate {
@@ -463,43 +463,16 @@ export default function TrainingPlanTemplatesPage() {
 
       {/* Inline new row */}
       {inlineNew !== null && (
-        <div style={{ ...cardStyle(false), marginBottom: 8 }}>
-          <div style={{ padding: '16px 20px' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
-              <div>
-                <label style={inlineLabelStyle}>{t('label_name')} *</label>
-                <input
-                  ref={newNameRef}
-                  value={inlineNew.form.name}
-                  onChange={(e) => setInlineNew({ ...inlineNew, form: { ...inlineNew.form, name: e.target.value } })}
-                  onKeyDown={(e) => { if (e.key === 'Enter') saveInlineNew(); if (e.key === 'Escape') cancelInlineNew(); }}
-                  placeholder={t('placeholder_name')}
-                  style={inlineInputStyle}
-                />
-              </div>
-              <div>
-                <label style={inlineLabelStyle}>{t('label_description')}</label>
-                <input
-                  value={inlineNew.form.description}
-                  onChange={(e) => setInlineNew({ ...inlineNew, form: { ...inlineNew.form, description: e.target.value } })}
-                  style={inlineInputStyle}
-                />
-              </div>
-              <NumDaysField
-                value={inlineNew.form.num_days}
-                label={t('label_num_days')}
-                onChange={(n) => setInlineNew({ ...inlineNew, form: { ...inlineNew.form, num_days: n } })}
-              />
-            </div>
-            {inlineNew.error && <p style={errorStyle}>{inlineNew.error}</p>}
-            <div style={inlineActionsRowStyle}>
-              <button onClick={cancelInlineNew} style={btnSmall('#888')}>{t('cancel')}</button>
-              <button onClick={saveInlineNew} disabled={inlineNew.saving} style={btnSmall()}>
-                {inlineNew.saving ? t('saving') : t('save_changes')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <InlineNewTemplateCard
+          form={inlineNew.form}
+          saving={inlineNew.saving}
+          error={inlineNew.error}
+          nameRef={newNameRef}
+          t={t}
+          onChange={(form) => setInlineNew({ ...inlineNew, form })}
+          onSave={saveInlineNew}
+          onCancel={cancelInlineNew}
+        />
       )}
 
       {/* Template list */}
@@ -577,129 +550,6 @@ export default function TrainingPlanTemplatesPage() {
   );
 }
 
-/* ---- TemplateCard ---- */
-
-function TemplateCard({
-  template, expanded, editing, editForm, editError, editSaving,
-  hierarchy, hierLoading, hierError, canWrite, locale, t, tStatus, fmtDate, menuItems,
-  onToggleExpand,
-  onEditFormChange, onSave, onCancel, onChanged, onRetryHierarchy,
-}: {
-  template: TrainingPlanTemplate;
-  expanded: boolean;
-  editing: boolean;
-  editForm: EditForm;
-  editError: string | null;
-  editSaving: boolean;
-  hierarchy: Hierarchy | null;
-  hierLoading: boolean;
-  hierError: string | null;
-  canWrite: boolean;
-  locale: string;
-  t: ReturnType<typeof useTranslations>;
-  tStatus: ReturnType<typeof useTranslations>;
-  fmtDate: (iso: string) => string;
-  menuItems: ContextMenuItem[];
-  onToggleExpand: () => void;
-  onEditFormChange: (f: EditForm) => void;
-  onSave: () => void;
-  onCancel: () => void;
-  onChanged: () => void;
-  onRetryHierarchy: () => void;
-}) {
-  return (
-    <div style={cardStyle(editing)}>
-      {/* Collapsed header — always visible */}
-      <div
-        className={LIST_GRID_ROW_CLASS}
-        style={headerRowStyle}
-        onClick={onToggleExpand}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onToggleExpand(); }}
-      >
-        <TemplateRowCells template={template} expanded={expanded} menuItems={menuItems} fmtDate={fmtDate} />
-      </div>
-
-      {/* Inline edit form — shown when editing */}
-      {editing && (
-        <div style={{ padding: '0 20px 4px', borderTop: '1px solid var(--gd-card-border, #ececf0)' }}>
-          <SectionHeader title={t('section_general')} />
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            <div>
-              <label style={inlineLabelStyle}>{t('label_name')} *</label>
-              <input
-                value={editForm.name}
-                onChange={(e) => onEditFormChange({ ...editForm, name: e.target.value })}
-                autoFocus
-                style={inlineInputStyle}
-              />
-            </div>
-            <div>
-              <label style={inlineLabelStyle}>{t('label_status')}</label>
-              <select
-                value={editForm.status}
-                onChange={(e) => onEditFormChange({ ...editForm, status: e.target.value as EditForm['status'] })}
-                style={inlineSelectStyle}
-              >
-                {(['active', 'inactive', 'draft'] as const).map((s) => (
-                  <option key={s} value={s}>{tStatus(s)}</option>
-                ))}
-              </select>
-            </div>
-            <NumDaysField
-              value={editForm.num_days}
-              label={t('label_num_days')}
-              onChange={(n) => onEditFormChange({ ...editForm, num_days: n })}
-            />
-            <div style={{ gridColumn: '1 / -1' }}>
-              <label style={inlineLabelStyle}>{t('label_description')}</label>
-              <textarea
-                value={editForm.description}
-                onChange={(e) => onEditFormChange({ ...editForm, description: e.target.value })}
-                rows={2}
-                style={{ ...inlineInputStyle, resize: 'vertical' }}
-              />
-            </div>
-          </div>
-          {editError && <p style={errorStyle}>{editError}</p>}
-          <div style={{ ...inlineActionsRowStyle, marginTop: 12, marginBottom: 12 }}>
-            <button onClick={onCancel} style={btnSmall('#888')}>{t('cancel')}</button>
-            <button onClick={onSave} disabled={editSaving} style={btnSmall()}>
-              {editSaving ? t('saving') : t('save_changes')}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Expanded workout tree — shown when expanded (editing or read-only) */}
-      {expanded && (
-        <div style={{ borderTop: '1px solid var(--gd-card-border, #ececf0)' }}>
-          {hierarchy ? (
-            <TrainingPlanTree
-              templateId={template.id}
-              hierarchy={hierarchy}
-              canWrite={canWrite}
-              onChanged={onChanged}
-            />
-          ) : hierLoading || !hierError ? (
-            <p style={{ color: '#888', fontSize: 14, padding: '12px 20px 12px 44px', margin: 0 }}>
-              {t('loading')}
-            </p>
-          ) : (
-            /* #966: an application-level failure with a way out, instead of a
-               row stuck on `Loading…` for ever. */
-            <div style={{ padding: '12px 20px 12px 44px', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-              <p style={{ ...errorStyle, margin: 0 }}>{t('hierarchy_error')}</p>
-              <button onClick={onRetryHierarchy} style={secondaryBtnSmall}>{t('retry')}</button>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
 /* ---- DetailsDialog ---- */
 
 function DetailsDialog({
@@ -757,26 +607,6 @@ function DetailsDialog({
 
 /* ---- Shared sub-components ---- */
 
-function SectionHeader({ title }: { title: string }) {
-  return (
-    <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: '#888', margin: '16px 0 10px' }}>
-      {title}
-    </div>
-  );
-}
-
-/** #3334: the template's number of days — a choice of 0..7, so an out-of-range value cannot be entered. */
-function NumDaysField({ value, label, onChange }: { value: number; label: string; onChange: (n: number) => void }) {
-  return (
-    <div>
-      <label style={inlineLabelStyle}>{label}</label>
-      <select value={value} onChange={(e) => onChange(Number(e.target.value))} style={{ ...inlineSelectStyle, width: 'auto' }}>
-        {NUM_DAYS_OPTIONS.map((n) => <option key={n} value={n}>{n}</option>)}
-      </select>
-    </div>
-  );
-}
-
 function DetailRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div style={{ display: 'flex', gap: 12 }}>
@@ -798,27 +628,4 @@ const colHeaderStyle: React.CSSProperties = {
   // #3697: the Billing Events header's type and hairline.
   ...sortableHeaderBandStyle,
 };
-const cardStyle = (editing: boolean): React.CSSProperties => ({
-  ...cardSurfaceStyle,
-  ...(editing ? { border: '1.5px solid #4b45c6' } : {}),
-  overflow: 'hidden',
-});
-const headerRowStyle: React.CSSProperties = {
-  display: 'grid', gridTemplateColumns: LIST_GRID_COLUMNS,
-  alignItems: 'center', gap: LIST_COLUMN_GAP, padding: `12px ${ROW_PADDING_X}px`,
-  cursor: 'pointer', userSelect: 'none',
-};
-const inlineLabelStyle: React.CSSProperties = {
-  display: 'block', fontSize: 12.5, fontWeight: 600, color: '#555', marginBottom: 4,
-};
-const inlineInputStyle: React.CSSProperties = {
-  width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc',
-  fontSize: 14, boxSizing: 'border-box', background: '#fff',
-};
-const inlineSelectStyle: React.CSSProperties = {
-  width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc',
-  fontSize: 14, boxSizing: 'border-box', background: '#fff',
-};
-const errorStyle: React.CSSProperties = {
-  color: '#c00', fontSize: 13, margin: '4px 0 0',
-};
+

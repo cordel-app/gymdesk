@@ -1,29 +1,30 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
-import { useTranslations } from 'next-intl';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { formatGymDate } from '@/lib/gymFormat';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { CrudModal, FormLabel } from '@/components/CrudModal';
 import { type ContextMenuItem } from '@/components/ContextMenu';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import { CardGrid } from '@/components/CardGrid';
 import { ExerciseViewToggle, useExerciseViewMode } from '@/components/exercises/ExerciseViewToggle';
-import { cardSurfaceStyle, primaryBtnStyle } from '@/components/ui';
+import { primaryBtnStyle } from '@/components/ui';
 import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS,
   listScrollerClass,
 } from '@/components/listChrome';
 import { TrainingPlanTemplateCard } from '../../training-plan-templates/TrainingPlanTemplateCard';
 import {
-  CELL_CLASS, LIST_COLUMNS, LIST_COLUMN_GAP, LIST_GRID_COLUMNS, LIST_MIN_WIDTH, ROW_PADDING_X, TemplateRowCells,
+  CELL_CLASS, LIST_COLUMNS, LIST_COLUMN_GAP, LIST_GRID_COLUMNS, LIST_MIN_WIDTH, ROW_PADDING_X,
 } from '../../training-plan-templates/TemplateRowCells';
+import { InlineNewTemplateCard, TemplateCard } from '../../training-plan-templates/TemplateEditorRow';
+import { BASE_TREE_ENDPOINTS, type Hierarchy } from '../../training-plan-templates/TrainingPlanTree';
 import {
-  EMPTY_TEMPLATE_FORM, NUM_DAYS_OPTIONS, templateFormFromRow, templatePayload,
-  type TemplateForm, type TemplateStatus,
+  EMPTY_TEMPLATE_FORM, templateFormFromRow, templatePayload,
+  type TemplateForm,
   DEFAULT_TEMPLATE_SORT, templateColumnSortKey, type TrainingPlanTemplateSortKey,
 } from '../../training-plan-templates/trainingPlanTemplateList';
 import { appendListSortParams, nextSort, type ListSort } from '@/lib/listSort';
@@ -52,12 +53,17 @@ interface PaginatedResponse {
  * #3334 stage 2: the Base list wears the Exercises listing — title + action, a
  * search bar, the Cards/List toggle and the gym list's own column declaration
  * (Days in place of Primary Muscles). Every row here is a System template, so
- * the Source column always reads System sourced. Base rows have no workout tree
- * on this screen, so the chevron cell stays empty.
+ * the Source column always reads System sourced.
+ *
+ * #3933: creation, editing and the workout tree are the gym page's own
+ * components (`TemplateEditorRow`, `TrainingPlanTree`): `+ New Template` opens
+ * the inline card, `⋮ → Edit` the inline form, and an expanded row manages its
+ * workouts against the platform routes (`BASE_TREE_ENDPOINTS`).
  */
 export default function CordelTrainingPlanTemplatesPage() {
   const t = useTranslations('training_plan_templates');
   const tStatus = useTranslations('status');
+  const locale = useLocale();
   const gymFmt = useGymFormatSettings();
   const { apiFetch } = useApiClient();
   const { toast } = useToast();
@@ -71,13 +77,20 @@ export default function CordelTrainingPlanTemplatesPage() {
   const [sort, setSort] = useState<ListSort<TrainingPlanTemplateSortKey>>(DEFAULT_TEMPLATE_SORT);
   const toggleSort = (key: TrainingPlanTemplateSortKey) => setSort((current) => nextSort(current, key));
 
-  const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState<TemplateForm>(EMPTY_TEMPLATE_FORM);
-  const [saving, setSaving] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
+  type InlineNew = { form: TemplateForm; saving: boolean; error: string | null };
+  const [inlineNew, setInlineNew] = useState<InlineNew | null>(null);
+  const newNameRef = useRef<HTMLInputElement>(null);
 
-  const [editing, setEditing] = useState<BaseTemplate | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [editForm, setEditForm] = useState<TemplateForm>(EMPTY_TEMPLATE_FORM);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editSaving, setEditSaving] = useState(false);
+
+  // Row expansion + per-template lazy-loaded workout tree (the gym page's).
+  const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  const [hierarchies, setHierarchies] = useState<Record<number, Hierarchy>>({});
+  const [hierLoading, setHierLoading] = useState<Set<number>>(new Set());
+  const [hierError, setHierError] = useState<Record<number, string>>({});
 
   const [deleting, setDeleting] = useState<BaseTemplate | null>(null);
 
@@ -98,39 +111,96 @@ export default function CordelTrainingPlanTemplatesPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  async function handleCreate() {
-    const payload = templatePayload(form);
-    if (!payload.ok) { setFormError(t(payload.errorKey)); return; }
-    setSaving(true); setFormError(null);
+  function openInlineNew() {
+    if (viewMode !== 'list') setViewMode('list');
+    setInlineNew({ form: EMPTY_TEMPLATE_FORM, saving: false, error: null });
+    setTimeout(() => newNameRef.current?.focus(), 50);
+  }
+
+  async function saveInlineNew() {
+    if (!inlineNew) return;
+    const payload = templatePayload(inlineNew.form);
+    if (!payload.ok) { setInlineNew({ ...inlineNew, error: t(payload.errorKey) }); return; }
+    setInlineNew({ ...inlineNew, saving: true, error: null });
     try {
       await apiFetch(API_BASE, { method: 'POST', body: JSON.stringify(payload.body) });
-      setCreating(false); setForm(EMPTY_TEMPLATE_FORM);
+      setInlineNew(null);
       toast(t('created'), 'success');
       load();
     } catch (e: any) {
-      setFormError(e.message ?? t('error_generic'));
-    } finally { setSaving(false); }
+      setInlineNew({ ...inlineNew, saving: false, error: e.message ?? t('error_generic') });
+    }
   }
 
-  async function handleEdit() {
-    if (!editing) return;
+  function startEdit(tpl: BaseTemplate) {
+    // The editor and the workout tree live in the List view.
+    if (viewMode !== 'list') setViewMode('list');
+    setEditingId(tpl.id);
+    setEditForm(templateFormFromRow(tpl));
+    setEditError(null);
+    setExpanded((prev) => new Set([...prev, tpl.id]));
+    loadHierarchy(tpl.id);
+  }
+
+  async function saveEdit() {
     const payload = templatePayload(editForm);
-    if (!payload.ok) { setFormError(t(payload.errorKey)); return; }
-    setSaving(true); setFormError(null);
+    if (!payload.ok) { setEditError(t(payload.errorKey)); return; }
+    setEditSaving(true); setEditError(null);
     try {
-      await apiFetch(`${API_BASE}/${editing.id}`, { method: 'PUT', body: JSON.stringify(payload.body) });
-      setEditing(null);
+      await apiFetch(`${API_BASE}/${editingId}`, { method: 'PUT', body: JSON.stringify(payload.body) });
+      setEditingId(null);
       toast(t('updated'), 'success');
       load();
     } catch (e: any) {
-      setFormError(e.message ?? t('error_generic'));
-    } finally { setSaving(false); }
+      setEditError(e.message ?? t('error_generic'));
+    } finally { setEditSaving(false); }
+  }
+
+  async function loadHierarchy(id: number, opts: { retry?: boolean } = {}) {
+    if (hierLoading.has(id)) return;
+    if (hierarchies[id] && !opts.retry) return;
+    setHierError((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev }; delete next[id]; return next;
+    });
+    setHierLoading((prev) => new Set(prev).add(id));
+    try {
+      const h = await apiFetch<Hierarchy>(`${API_BASE}/${id}/hierarchy`);
+      setHierarchies((prev) => ({ ...prev, [id]: h }));
+    } catch (e: any) {
+      setHierError((prev) => ({ ...prev, [id]: e.message ?? t('hierarchy_error') }));
+      toast(e.message ?? t('hierarchy_error'));
+    } finally {
+      setHierLoading((prev) => { const next = new Set(prev); next.delete(id); return next; });
+    }
+  }
+
+  async function refetchBranch(id: number) {
+    try {
+      const h = await apiFetch<Hierarchy>(`${API_BASE}/${id}/hierarchy`);
+      setHierarchies((prev) => ({ ...prev, [id]: h }));
+      load();
+    } catch (e: any) {
+      toast(e.message ?? t('error_generic'));
+    }
+  }
+
+  function toggleExpand(tpl: BaseTemplate) {
+    if (editingId === tpl.id) return;
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(tpl.id)) next.delete(tpl.id); else next.add(tpl.id);
+      return next;
+    });
+    if (!expanded.has(tpl.id)) loadHierarchy(tpl.id);
   }
 
   async function handleDelete() {
     if (!deleting) return;
     try {
       await apiFetch(`${API_BASE}/${deleting.id}`, { method: 'DELETE' });
+      if (editingId === deleting.id) setEditingId(null);
+      setExpanded((prev) => { const next = new Set(prev); next.delete(deleting.id); return next; });
       setDeleting(null);
       toast(t('deleted'), 'success');
       load();
@@ -144,11 +214,7 @@ export default function CordelTrainingPlanTemplatesPage() {
       {
         kind: 'edit' as const,
         label: t('edit'),
-        onClick: () => {
-          setEditing(tpl);
-          setEditForm(templateFormFromRow(tpl));
-          setFormError(null);
-        },
+        onClick: () => startEdit(tpl),
       },
       { kind: 'delete' as const, label: t('delete'), danger: true, onClick: () => setDeleting(tpl) },
     ];
@@ -156,32 +222,31 @@ export default function CordelTrainingPlanTemplatesPage() {
 
   function renderRow(tpl: BaseTemplate) {
     return (
-      <div key={tpl.id} style={rowCardStyle}>
-        <div className={LIST_GRID_ROW_CLASS} style={rowStyle}>
-          <TemplateRowCells template={tpl} expanded={null} menuItems={menuItems(tpl)} fmtDate={(iso) => formatGymDate(iso, gymFmt)} />
-        </div>
-      </div>
-    );
-  }
-
-  function formFields(value: TemplateForm, onChange: (f: TemplateForm) => void) {
-    return (
-      <>
-        <FormLabel>{t('label_name')} *</FormLabel>
-        <input className="form-input" value={value.name} onChange={e => onChange({ ...value, name: e.target.value })} placeholder={t('placeholder_name')} autoFocus />
-        <FormLabel>{t('label_description')}</FormLabel>
-        <textarea className="form-input" value={value.description} onChange={e => onChange({ ...value, description: e.target.value })} rows={2} />
-        <FormLabel>{t('label_num_days')}</FormLabel>
-        <select className="form-input" value={value.num_days} onChange={e => onChange({ ...value, num_days: Number(e.target.value) })}>
-          {NUM_DAYS_OPTIONS.map((n) => <option key={n} value={n}>{n}</option>)}
-        </select>
-        <FormLabel>{t('label_status')}</FormLabel>
-        <select className="form-input" value={value.status} onChange={e => onChange({ ...value, status: e.target.value as TemplateStatus })}>
-          <option value="active">{tStatus('active')}</option>
-          <option value="inactive">{tStatus('inactive')}</option>
-          <option value="draft">{tStatus('draft')}</option>
-        </select>
-      </>
+      <TemplateCard
+        key={tpl.id}
+        template={tpl}
+        expanded={expanded.has(tpl.id)}
+        editing={editingId === tpl.id}
+        editForm={editForm}
+        editError={editError}
+        editSaving={editSaving}
+        hierarchy={hierarchies[tpl.id] ?? null}
+        hierLoading={hierLoading.has(tpl.id)}
+        hierError={hierError[tpl.id] ?? null}
+        onRetryHierarchy={() => loadHierarchy(tpl.id, { retry: true })}
+        canWrite
+        locale={locale}
+        t={t}
+        tStatus={tStatus}
+        fmtDate={(iso) => formatGymDate(iso, gymFmt)}
+        onToggleExpand={() => toggleExpand(tpl)}
+        menuItems={menuItems(tpl)}
+        onEditFormChange={setEditForm}
+        onSave={saveEdit}
+        onCancel={() => { setEditingId(null); setEditError(null); }}
+        onChanged={() => refetchBranch(tpl.id)}
+        treeEndpoints={BASE_TREE_ENDPOINTS}
+      />
     );
   }
 
@@ -189,7 +254,7 @@ export default function CordelTrainingPlanTemplatesPage() {
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, gap: 12, flexWrap: 'wrap' }}>
         <h1 style={{ margin: 0 }}>{t('base_title')}</h1>
-        <button style={primaryBtnStyle()} onClick={() => { setForm(EMPTY_TEMPLATE_FORM); setFormError(null); setCreating(true); }}>{t('base_add')}</button>
+        <button style={primaryBtnStyle()} onClick={openInlineNew} disabled={inlineNew !== null}>{t('base_add')}</button>
       </div>
 
       <FilterBar>
@@ -210,9 +275,9 @@ export default function CordelTrainingPlanTemplatesPage() {
 
       {loading ? (
         <p style={{ color: '#888' }}>{t('loading')}</p>
-      ) : data.items.length === 0 ? (
+      ) : data.items.length === 0 && inlineNew === null ? (
         <p style={{ color: '#9ca3af' }}>{t('base_empty')}</p>
-      ) : viewMode === 'cards' ? (
+      ) : viewMode === 'cards' && inlineNew === null ? (
         <CardGrid>
           {data.items.map((tpl) => (
             <TrainingPlanTemplateCard key={tpl.id} template={tpl} menuItems={menuItems(tpl)} />
@@ -233,36 +298,24 @@ export default function CordelTrainingPlanTemplatesPage() {
                 );
               })}
             </div>
-            {data.items.map(renderRow)}
+            {inlineNew !== null && (
+              <InlineNewTemplateCard
+                form={inlineNew.form}
+                saving={inlineNew.saving}
+                error={inlineNew.error}
+                nameRef={newNameRef}
+                t={t}
+                onChange={(form) => setInlineNew({ ...inlineNew, form })}
+                onSave={saveInlineNew}
+                onCancel={() => setInlineNew(null)}
+              />
+            )}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {data.items.map(renderRow)}
+            </div>
           </div>
         </div>
       )}
-
-      <CrudModal
-        open={creating}
-        title={t('base_modal_add')}
-        onCancel={() => setCreating(false)}
-        onSave={handleCreate}
-        saving={saving}
-        error={formError}
-        cancelLabel={t('cancel')}
-        saveLabel={t('create')}
-      >
-        {formFields(form, setForm)}
-      </CrudModal>
-
-      <CrudModal
-        open={editing !== null}
-        title={t('base_modal_edit')}
-        onCancel={() => setEditing(null)}
-        onSave={handleEdit}
-        saving={saving}
-        error={formError}
-        cancelLabel={t('cancel')}
-        saveLabel={t('save')}
-      >
-        {formFields(editForm, setEditForm)}
-      </CrudModal>
 
       <ConfirmDialog
         open={deleting !== null}
@@ -276,11 +329,6 @@ export default function CordelTrainingPlanTemplatesPage() {
   );
 }
 
-const rowCardStyle: React.CSSProperties = { ...cardSurfaceStyle, marginBottom: 8, overflow: 'hidden' };
-const rowStyle: React.CSSProperties = {
-  display: 'grid', gridTemplateColumns: LIST_GRID_COLUMNS, alignItems: 'center',
-  padding: `12px ${ROW_PADDING_X}px`, gap: LIST_COLUMN_GAP,
-};
 const headerBandStyle: React.CSSProperties = {
   display: 'grid', gridTemplateColumns: LIST_GRID_COLUMNS, alignItems: 'center',
   padding: `8px ${ROW_PADDING_X}px`, gap: LIST_COLUMN_GAP,

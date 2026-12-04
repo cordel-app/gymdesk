@@ -2,7 +2,7 @@
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
-import { TEST_AUTH_HEADER, cleanupTestGyms, request } from './helpers';
+import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, request } from './helpers';
 
 // Override the default @clerk/backend mock: make test-user-id a superadmin.
 const mockGetUser = vi.hoisted(() =>
@@ -658,5 +658,80 @@ describe('POST /platform/workout-templates/:id/blocks/:blockId/exercises (#3622)
       'SELECT COUNT(*) AS n FROM workout_template_exercises WHERE workout_template_block_id = ?', [blockId],
     );
     expect(Number(after.rows[0].n)).toBe(Number(before.rows[0].n));
+  });
+});
+
+// #3933: Cordel's Base Training Plan Templates page renders the gym page's
+// TrainingPlanTree, which reads the template's workout tree. The platform
+// router serves it for a System template and never for a gym's own.
+describe('GET /platform/training-plan-templates/:id/hierarchy (#3933)', () => {
+  const suffix = `${Date.now()}-h`;
+  let planId: number;
+  let workoutId: number;
+  let gymTemplateId: number;
+
+  beforeAll(async () => {
+    const wt = await request
+      .post('/platform/workout-templates')
+      .set('Authorization', TEST_AUTH_HEADER)
+      .send({ name: `Hierarchy Workout ${suffix}` });
+    expect(wt.status).toBe(201);
+    workoutId = wt.body.id;
+    createdWorkoutTemplateIds.push(workoutId);
+
+    const plan = await request
+      .post('/platform/training-plan-templates')
+      .set('Authorization', TEST_AUTH_HEADER)
+      .send({ name: `Hierarchy Plan ${suffix}` });
+    expect(plan.status).toBe(201);
+    planId = plan.body.id;
+    createdTrainingPlanTemplateIds.push(planId);
+
+    const link = await request
+      .post(`/platform/training-plan-templates/${planId}/workouts`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .send({ workout_template_id: workoutId, scheduled_weekday: 2 });
+    expect(link.status).toBe(201);
+
+    const gymId = await createTestGym('Hierarchy Gym');
+    const { insertId } = await db.query(
+      "INSERT INTO training_plan_templates (gym_id, name, num_days, status, created_by) VALUES (?, ?, 0, 'active', 'Test')",
+      [gymId, `Gym Plan ${suffix}`],
+    );
+    gymTemplateId = Number(insertId);
+  });
+
+  it('returns 401 without auth', async () => {
+    const res = await request.get(`/platform/training-plan-templates/${planId}/hierarchy`);
+    expect(res.status).toBe(401);
+  });
+
+  it('returns 403 for a user who is not a superadmin', async () => {
+    mockGetUser.mockResolvedValueOnce({ publicMetadata: {}, fullName: 'Regular', firstName: 'Regular', lastName: 'User' });
+    const res = await request
+      .get(`/platform/training-plan-templates/${planId}/hierarchy`)
+      .set('Authorization', TEST_AUTH_HEADER);
+    expect(res.status).toBe(403);
+  });
+
+  it('returns the Base template with its linked workouts', async () => {
+    const res = await request
+      .get(`/platform/training-plan-templates/${planId}/hierarchy`)
+      .set('Authorization', TEST_AUTH_HEADER);
+    expect(res.status).toBe(200);
+    expect(res.body.id).toBe(planId);
+    expect(res.body.workouts).toHaveLength(1);
+    expect(res.body.workouts[0]).toMatchObject({
+      workout_template_id: workoutId,
+      workout_template_name: `Hierarchy Workout ${suffix}`,
+      scheduled_weekday: 2,
+    });
+  });
+
+  it("answers 404 for a gym's own template", async () => {
+    const res = await request
+      .get(`/platform/training-plan-templates/${gymTemplateId}/hierarchy`)
+      .set('Authorization', TEST_AUTH_HEADER);
+    expect(res.status).toBe(404);
   });
 });
