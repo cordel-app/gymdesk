@@ -16,8 +16,7 @@ import {
   cleanupTestGyms,
   createTestGym,
   createTestMembership,
-  request,
-} from './helpers';
+  request, GYM_REGISTRATION_FIELDS } from './helpers';
 
 // Every provider name this file creates carries this suffix, so a parallel
 // worker's rows can never collide with ours on `active_name_key`.
@@ -198,7 +197,7 @@ async function platformCreateGym(body: Record<string, unknown>) {
   const res = await request
     .post('/platform/gyms')
     .set('Authorization', TEST_AUTH_HEADER)
-    .send(body);
+    .send({ ...GYM_REGISTRATION_FIELDS, ...body });
   if (res.status === 201 && res.body?.id) extraGymIds.push(res.body.id);
   return res;
 }
@@ -563,7 +562,7 @@ describe('Gym payment_provider_id (platform gyms router)', () => {
     const res = await request
       .post('/platform/gyms')
       .set('Authorization', TEST_AUTH_HEADER)
-      .send({ name: `PP Bad Provider Gym ${SUFFIX}`, payment_provider_id: UNKNOWN_PROVIDER_ID });
+      .send({ ...GYM_REGISTRATION_FIELDS, name: `PP Bad Provider Gym ${SUFFIX}`, payment_provider_id: UNKNOWN_PROVIDER_ID });
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/payment_provider_id/);
   });

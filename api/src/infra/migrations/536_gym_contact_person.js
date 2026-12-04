@@ -23,12 +23,13 @@ const GYM_COLUMNS = [
   ['contact_country_code', 'CHAR(2) NULL'],
 ];
 
+// One ALTER for the columns still missing: one INSTANT row version, rerun-safe.
 exports.up = async (knex) => {
+  const missing = [];
   for (const [col, def] of GYM_COLUMNS) {
-    if (!(await knex.schema.hasColumn('gyms', col))) {
-      await knex.raw(`ALTER TABLE gyms ADD COLUMN ${col} ${def}`);
-    }
+    if (!(await knex.schema.hasColumn('gyms', col))) missing.push(`ADD COLUMN ${col} ${def}`);
   }
+  if (missing.length > 0) await knex.raw(`ALTER TABLE gyms ${missing.join(', ')}`);
 };
 
 exports.down = async (knex) => {
