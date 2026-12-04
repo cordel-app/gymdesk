@@ -217,7 +217,9 @@ export default function RecycleBinPage() {
   const currentPage = Math.floor(offset / LIMIT) + 1;
 
   return (
-    <div style={{ padding: 28, maxWidth: 1100 }}>
+    // #3924: the page fills the content area beside the sidebar; AppShell's <main> already
+    // carries the app's page padding, so the page adds neither a padding nor a max width.
+    <div>
       <h1 style={{ fontSize: 22, fontWeight: 700, marginBottom: 20 }}>{t('title')}</h1>
 
       {/* ─── Filters ───────────────────────────────────────────────────────── */}
@@ -309,7 +311,12 @@ export default function RecycleBinPage() {
                     {t('details_created_by')}: {item.created_by ?? '—'} · {fmtDate(item.created_at)}
                   </div>
                 </td>
-                <td style={{ ...tdStyle, color: '#888', maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {/* #3924: the description takes the width the other columns leave (width 100% +
+                    maxWidth 0 makes an auto-layout cell absorb the spare width and truncate). */}
+                <td
+                  style={{ ...tdStyle, color: '#888', width: '100%', maxWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                  title={item.description ?? undefined}
+                >
                   {item.description ?? '—'}
                 </td>
                 <td style={{ ...tdStyle, color: '#666' }}>{item.deleted_by ?? '—'}</td>
