@@ -1222,7 +1222,12 @@
     "pt_rule_confirm_message": "Es reservaran aquestes franges setmanals durant els propers {months, plural, one {mes} other {# mesos}}:",
     "pt_rule_confirm_per_week": "{count, plural, one {# classe} other {# classes}} per setmana",
     "pt_rule_confirm": "Reserva",
-    "pt_rule_saved": "Regla d'horari desada: {created} classes reservades, {prebooked} d'elles prereservades."
+    "pt_rule_saved": "Regla d'horari desada: {created} classes reservades, {prebooked} d'elles prereservades.",
+    "pt_balance_warning_title": "Saldo insuficient per als propers set dies",
+    "pt_balance_warning_message": "Les reserves dels propers set dies necessiten més unitats de les que aquests membres tenen disponibles. Les dates posteriors queden prereservades en qualsevol cas.",
+    "pt_balance_warning_line": "{member} · {service}: necessita {needed}, {available} disponibles, en falten {shortfall}",
+    "pt_balance_warning_question": "Voleu desar-ho igualment? Les dates sense unitat disponible només es reserven on les regles de reserva ho permeten.",
+    "pt_balance_warning_accept": "Acceptar"
   },
   "member_payments": {
     "title": "Pagaments del membre",
