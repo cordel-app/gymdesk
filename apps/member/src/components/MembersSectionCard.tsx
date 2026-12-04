@@ -1,6 +1,6 @@
 'use client';
 
-import { createElement, type CSSProperties, type AnimationEvent, type PointerEvent, type ReactNode } from 'react';
+import { createElement, type CSSProperties, type AnimationEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { useApp } from '@/context/AppContext';
 import { sectionCardBorder, sectionCardShape, sectionCardText } from '@/lib/memberChrome';
 import { CARD_INTERACTIVE_CLASS, isInteractiveCard, ripplePoint } from '@/lib/cardTouch';
@@ -50,9 +50,11 @@ interface MembersSectionCardProps {
   as?: 'div' | 'button';
   style?: CSSProperties;
   onClick?: () => void;
+  onKeyDown?: (e: KeyboardEvent<HTMLElement>) => void;
   role?: string;
   tabIndex?: number;
   'aria-label'?: string;
+  'aria-expanded'?: boolean;
   children: ReactNode;
 }
 
