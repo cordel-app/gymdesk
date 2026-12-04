@@ -8,9 +8,11 @@ import { useGym } from '@/context/GymContext';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ContextMenu } from '@/components/ContextMenu';
-import { CrudModal, FormInput } from '@/components/CrudModal';
+import { CrudModal } from '@/components/CrudModal';
 import { StatusBadge } from '@/components/StatusBadge';
 import { StatusFilter } from '@/components/StatusFilter';
+import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
+import { sortableHeaderBandStyle } from '@/components/SortableHeader';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { cardSurfaceStyle, primaryBtnStyle, primaryBtnSmall } from '@/components/ui';
 import {
@@ -418,21 +420,30 @@ export default function BasePaymentMethodsPage() {
         <button style={primaryBtnStyle()} disabled={form?.id === null} onClick={() => openForm(null)}>{t('add')}</button>
       </div>
 
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-        <FormInput
-          style={{ width: 220 }}
-          placeholder={t('search')}
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          aria-label={t('search')}
-        />
-        <StatusFilter
-          value={status}
-          onChange={setStatus}
-          allLabel={t('all_statuses')}
-          options={[{ value: 'active', label: t('active') }, { value: 'inactive', label: t('inactive') }]}
-        />
-      </div>
+      {/* #3932: the Nutrition Plan Templates filter bar — labelled Search and
+          Status filters with the shared control chrome. */}
+      <FilterBar>
+        <FilterField label={t('filter_search')} htmlFor="base-payment-methods-search">
+          <input
+            id="base-payment-methods-search"
+            type="search"
+            placeholder={t('search')}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            style={filterControlStyle}
+          />
+        </FilterField>
+        <FilterField label={t('col_status')} htmlFor="base-payment-methods-status">
+          <StatusFilter
+            id="base-payment-methods-status"
+            value={status}
+            onChange={setStatus}
+            allLabel={t('all_statuses')}
+            options={[{ value: 'active', label: t('active') }, { value: 'inactive', label: t('inactive') }]}
+            style={filterControlStyle}
+          />
+        </FilterField>
+      </FilterBar>
 
       {form?.id === null && editor}
 
@@ -561,10 +572,11 @@ const rowStyle: React.CSSProperties = {
   ...listGridStyle, padding: `12px ${LIST_ROW_PADDING_X}px`, cursor: 'pointer', userSelect: 'none',
 };
 
-// The Products list's header band (ProductListChrome): same type, same transparent border.
+// #3932: the Nutrition Plan Templates header band — its type and hairline
+// (`sortableHeaderBandStyle`) over this list's own grid geometry.
 const colHeaderStyle: React.CSSProperties = {
-  ...listGridStyle, padding: `6px ${LIST_ROW_PADDING_X}px`, border: '1px solid transparent',
-  fontSize: 12, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 4,
+  ...listGridStyle, padding: `8px ${LIST_ROW_PADDING_X}px`,
+  ...sortableHeaderBandStyle,
 };
 
 const cellStyle: React.CSSProperties = {

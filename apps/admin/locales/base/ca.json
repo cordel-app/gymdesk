@@ -2168,7 +2168,9 @@
     "error_generic": "Alguna cosa ha anat malament.",
     "cancel": "Cancel·lar",
     "saving": "Desant…",
-    "grant": "Concedir"
+    "grant": "Concedir",
+    "filter_search": "Cerca",
+    "filter_name": "Cerca per nom o correu…"
   },
   "status": {
     "all": "Tots els estats",
@@ -6760,7 +6762,8 @@
     "translations_empty": "Sense traducció (s'usa l'anglès)",
     "label_name": "Nom",
     "label_description": "Descripció",
-    "details_slug": "Slug"
+    "details_slug": "Slug",
+    "filter_search": "Cerca"
   },
   "base_professional_services": {
     "title": "Serveis professionals base",
