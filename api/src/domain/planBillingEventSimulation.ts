@@ -192,6 +192,8 @@ export function computePlanBillingEventSimulation(
   const simulation = computeBillingSimulation({
     assignments: [assignment],
     minimumCycles: SIMULATED_CYCLES,
+    // #3925 — a display projection: a covered Pre-paid period reads *Prepaid (€0.00)*.
+    showPrepaidCovered: true,
     horizonUntil: timelineCycleHorizon(anchor, duration.cadence, cycle) ?? undefined,
     maxMonths: input.maxMonths,
   });

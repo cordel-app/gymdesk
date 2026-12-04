@@ -662,7 +662,7 @@ userMembershipsRouter.get('/:id', async (req, res) => {
   // still has ahead of it, grouped by the date it falls on. Read through the
   // very loader the Member-level Billing Simulation uses, so it cannot price a
   // date differently from the nightly run.
-  const billingEventSimulation = await assignedPlanBillingForecast(gymId, Number(um.id));
+  const billingEventSimulation = await assignedPlanBillingForecast(gymId, Number(um.id), { showPrepaidCovered: true });
   // #1240 — Effective Price is the contract's regular fee, quoted gross and net
   // the way the Membership Plan card quotes its Current price: the Plan's tax
   // rate (else the gym's system rate, `selectPlanTaxRates()`) and behaviour
@@ -745,7 +745,7 @@ userMembershipsRouter.get('/:id/billing-event-simulation', async (req, res, next
       `SELECT um.id FROM ${GYM_ASSIGNMENT_ROWS_SQL} um WHERE um.id = ?`, [gymId, req.params.id],
     );
     if (rows.length === 0) return res.status(404).json({ error: 'Membership not found' });
-    res.json(await assignedPlanBillingForecast(gymId, Number(req.params.id)));
+    res.json(await assignedPlanBillingForecast(gymId, Number(req.params.id), { showPrepaidCovered: true }));
   } catch (err) { next(err); }
 });
 

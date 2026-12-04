@@ -43,6 +43,16 @@ export interface BillingEventSimulationLine {
   prepaid_periods: number | null;
   /** #2883 — the cadence `prepaid_periods` is counted in; `null` (or absent) on every other line. */
   prepaid_cadence?: { interval: number; unit: string } | null;
+  /**
+   * #3925 — a Pre-paid period the first charge already collected: read as *Prepaid (€0.00)*,
+   * never as its nominal fee. Absent on every other line.
+   */
+  prepaid_covered?: boolean;
+  /**
+   * #3925 — on a Promotion-only preview, the prepaid periods charged at the Plan's regular fee,
+   * which the Promotion card does not know; the line's amount is only what the Promotion prices.
+   */
+  plan_priced_periods?: number;
   /** #1867 stage 4 — the partial first period of a Product that joined an existing schedule. */
   proration?: { prorated_days: number; period_days: number } | null;
   /**

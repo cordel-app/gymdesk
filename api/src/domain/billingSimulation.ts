@@ -408,6 +408,13 @@ export interface BillingSimulationInput {
    */
   horizonFrom?: string;
   /**
+   * #3925 — also emit a €0.00 Membership Fee line on each Pre-paid period the first one already
+   * collected (`prepaid_covered`), so a **display** projection can read *Prepaid* there instead of
+   * leaving the date blank. Never set by a path that persists or charges events: such a line is not
+   * a billing event, and `materialiseScheduledEvents()` must not write it. Default false.
+   */
+  showPrepaidCovered?: boolean;
+  /**
    * #1130 stage 3 — the last billing date the projection runs to, for a
    * contract whose Free -> Pre-paid -> Paid -> Bonus stretch **repeats**.
    *
@@ -536,6 +543,11 @@ export interface SimulationLine {
    * Set exactly when `prepaid_periods` is; absent or `null` everywhere else.
    */
   prepaid_cadence?: { interval: number; unit: string } | null;
+  /**
+   * #3925 — a €0.00 Membership Fee line on a Pre-paid period the first one already collected.
+   * Emitted only for a display projection (`showPrepaidCovered`); absent everywhere else.
+   */
+  prepaid_covered?: boolean;
   /**
    * #1867 stage 4 — set on the first, partial charge of a recurring Product that
    * joined an existing schedule mid-period: the days charged out of the period's
@@ -833,6 +845,7 @@ function resolvePrepaidMembershipFee(
   return {
     amount: 0,
     quantity: 0,
+    prepaidCovered: true,
     benefits: [{
       source: 'membership_plan', name: null, action: 'waive', value: null, period_status: 'prepaid_plan',
     }],
@@ -992,7 +1005,7 @@ function resolvePromotionMembershipFee(regular: number, date: string, a: Members
   const pending = promotions.some((p) => date < p.appliedAt && hasPromotionalEffect(p));
   if (prepaid === 'covered') {
     // A prepaid period the first one already paid for: no Membership Fee event (#946's `quantity: 0`).
-    return { amount: 0, quantity: 0, benefits, promotional, pending, periodStatus };
+    return { amount: 0, quantity: 0, prepaidCovered: true, benefits, promotional, pending, periodStatus };
   }
   if (prepaid) {
     return { amount: round2(amount), benefits, promotional, pending, periodStatus, prepaidPeriods: prepaid.periods };
@@ -1147,6 +1160,12 @@ export interface ResolvedCharge {
    * not, since the amount is already resolved.
    */
   prepaidPeriods?: number;
+  /**
+   * #3925 — a Pre-paid period (a Plan's or a Promotion's Pay Beforehand) the first one already
+   * collected. Set beside `quantity: 0`; it is not a billing event, and only a display projection
+   * that asks for it (`showPrepaidCovered`) draws it, as a €0.00 *Prepaid* line.
+   */
+  prepaidCovered?: boolean;
 }
 
 /**
@@ -1390,7 +1409,7 @@ export function makeAlignedFeeResolver(
       // period's price — so it is still charged.)
       if (date === joinDate && (resolved.prepaidPeriods ?? 0) > 0 && resolved.periodStatus !== 'prepaid_promotion') {
         return {
-          amount: 0, quantity: 0, promotional: true, pending: resolved.pending, periodStatus: 'prepaid_plan',
+          amount: 0, quantity: 0, prepaidCovered: true, promotional: true, pending: resolved.pending, periodStatus: 'prepaid_plan',
           benefits: [{ source: 'membership_plan', name: null, action: 'waive', value: null, period_status: 'prepaid_plan' }],
         };
       }
@@ -1497,6 +1516,7 @@ function buildMembershipFeeStream(a: SimulationAssignment): Stream | null {
           : round2(resolved.amount * units),
         price_may_change: date >= advanceBillingDate(a.startsAt, 1, 'year'),
         prepaid_periods: resolved.prepaidPeriods ?? null,
+        ...(resolved.prepaidCovered ? { prepaid_covered: true } : {}),
         prepaid_cadence: prepaid ? { interval: a.recurringInterval as number, unit: a.recurringUnit as string } : null,
         proration: proration && date === a.startsAt
           ? { prorated_days: proration.proratedDays, period_days: proration.periodDays } : null,
@@ -2265,6 +2285,7 @@ function walkStream(
   stream: Stream,
   cap: string,
   stopAt: (date: string, resolved: ResolvedCharge) => boolean,
+  showPrepaidCovered = false,
 ): { events: GeneratedEvent[]; capped: boolean } {
   const events: GeneratedEvent[] = [];
   let cursor = stream.start;
@@ -2276,7 +2297,8 @@ function walkStream(
     // #918: a renewing session allowance whose cycle contains no renewal has
     // nothing to show — a line reading "0 sessions, €0.00" is not a billing
     // event. Every other stream leaves `quantity` unset and always emits.
-    if (resolved.quantity == null || resolved.quantity > 0) {
+    // #3925 — a covered Pre-paid period is drawn only by a display projection that asks for it.
+    if (resolved.quantity == null || resolved.quantity > 0 || (showPrepaidCovered && resolved.prepaidCovered)) {
       events.push({
         section: stream.section,
         date: cursor,
@@ -2394,7 +2416,7 @@ export function computeBillingSimulation(input: BillingSimulationInput): Billing
   const generated: GeneratedEvent[] = [];
   for (const stream of streams) {
     const stop = stream.end != null ? minDate(horizon, stream.end) : horizon;
-    const { events } = walkStream(stream, minDate(stop, cap), (d) => d >= stop);
+    const { events } = walkStream(stream, minDate(stop, cap), (d) => d >= stop, input.showPrepaidCovered === true);
     generated.push(...events.filter((e) => e.date <= stop));
   }
   for (const single of singles) {

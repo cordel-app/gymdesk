@@ -1188,6 +1188,9 @@ export default function PromotionsPage() {
             <>
               <p style={{ margin: '8px 0 0', fontSize: 11, color: '#aaa', fontStyle: 'italic' }}>{t('timeline_disclaimer')}</p>
               <p style={{ margin: '4px 0 0', fontSize: 11, color: '#aaa', fontStyle: 'italic' }}>{t('timeline_monthly_billing_disclaimer')}</p>
+              {/* #3925 — this table is each period's price; what is charged on each date (a Pay
+                  Beforehand lump, then Prepaid €0.00) is the Billing Event Simulation's. */}
+              <p style={{ margin: '4px 0 0', fontSize: 11, color: '#aaa', fontStyle: 'italic' }}>{t('timeline_pricing_note')}</p>
             </>
           }
         />
