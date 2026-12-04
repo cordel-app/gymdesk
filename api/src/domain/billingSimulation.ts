@@ -98,6 +98,7 @@ import {
 import {
   PromotionTimelineStatus,
   computePromotionTimeline,
+  promotionPrepaidLumpPeriods,
   PromotionTimelinePeriod,
 } from './promotionTimeline';
 import { ProductBenefitCategory } from './productClassification';
@@ -1024,8 +1025,8 @@ function promotionPrepaidLump(
   promo: AppliedPromotionForBilling, date: string,
 ): { first: boolean; periods: PromotionTimelinePeriod[] } | null {
   const { periods } = timelineCache.get(promo) ?? cachePromotionTimeline(promo);
-  const prepaid = periods.filter((p) => p.status === 'prepaid_promotion');
-  if (prepaid.length < 2) return null;
+  const prepaid = promotionPrepaidLumpPeriods(periods);
+  if (!prepaid) return null;
   const first = prepaid[0];
   const inFirst = date >= first.startsOn && (first.endsOn == null || date <= first.endsOn);
   return { first: inFirst, periods: prepaid };

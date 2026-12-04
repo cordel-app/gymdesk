@@ -12,7 +12,7 @@ import {
 } from './promotion-image-storage';
 import { insertAndFetch } from '../infra/db-helpers';
 import { isNewMember, isNewMemberForNewAssignment } from './new-member-eligibility';
-import { computePromotionTimeline, validatePayBeforehandMonths } from '../domain/promotionTimeline';
+import { computePromotionTimeline, promotionCashFlow, validatePayBeforehandMonths } from '../domain/promotionTimeline';
 import { PromotionBenefitAction } from '../domain/promotionBenefits';
 import {
   PROMOTION_LIFECYCLE_STATUSES,
@@ -236,7 +236,8 @@ promotionsRouter.get('/timeline', async (req, res) => {
     },
     anchorDate,
   );
-  res.json(result);
+  // #3934 — the card shows the cash flow: the Pay Beforehand lump on its first period.
+  res.json(promotionCashFlow(result));
 });
 
 promotionsRouter.get('/:id', async (req, res, next) => {
