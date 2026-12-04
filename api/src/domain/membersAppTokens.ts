@@ -70,6 +70,9 @@ export const MEMBERS_APP_SETTING_TYPES: Record<string, MembersAppSettingType> = 
   headerSeparatorWidth:              'pixels',
   backgroundColor:                   'color',
   sectionCardsBackgroundColor:       'card-fill',
+  // #3948 — the content surfaces may be transparent; a modal never is.
+  contentSurfaceBackgroundColor:     'card-fill',
+  modalBackgroundColor:              'color',
   sectionCardsBorderColor:           'color',
   sectionCardsBorderWidth:           'length',
   sectionCardsShape:                 'card-shape',

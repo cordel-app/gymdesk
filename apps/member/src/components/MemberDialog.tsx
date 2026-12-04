@@ -75,7 +75,7 @@ const styles: Record<string, CSSProperties> = {
   },
   sheet: {
     width: '100%', maxWidth: 480, maxHeight: '85vh', overflowY: 'auto',
-    background: memberTheme.surface,
+    background: memberTheme.modalSurface,
     // The sheet's own text colour: without it the title's siblings fall back to
     // whatever the page inherits, which is not the theme's text setting.
     color: memberTheme.text,
