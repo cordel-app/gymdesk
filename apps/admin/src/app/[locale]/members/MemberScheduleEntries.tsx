@@ -55,11 +55,11 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { cardSectionHeaderStyle } from '@/components/CardSectionHeader';
 import type { FamilyMember } from './slotFamilyBooking';
 import {
-  availabilityBadgeStatus, availabilityTone, createEntriesBody, deleteEntryBody, entryErrorKey,
+  availabilityBadgeStatus, availabilityTone, balanceShortfallsOf, createEntriesBody, deleteEntryBody, entryErrorKey,
   entryServiceOptions, entrySlotKey, entrySlotOptionsForService, scheduleRuleConfirmation,
   scheduleServiceRows, scheduleSummarySlots, slotAvailabilityPercent, toggleEntryMember, toggleRuleSlot,
   RULE_SLOT_MIN_AVAILABILITY_PERCENT, initialRuleMembers, ruleSearchBody, ruleSearchColumns, ruleSearchEnabled, updateEntryBody,
-  type AvailabilitySlot, type OfferedSlot, type ParticipantRequirement, type RuleSearchResult, type ScheduleEntry,
+  type AvailabilitySlot, type BalanceShortfall, type OfferedSlot, type ParticipantRequirement, type RuleSearchResult, type ScheduleEntry,
   type ScheduleServiceSource,
 } from './scheduleEntriesView';
 import { ProfessionalServiceRow } from './ProfessionalServiceRow';
@@ -113,6 +113,9 @@ export function MemberScheduleEntries({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ScheduleEntry | null>(null);
+  // #3895 stage 4: the API's per-member shortfall, waiting for Accept / Cancel,
+  // and which save it interrupted (the new rule or an edited entry).
+  const [shortfall, setShortfall] = useState<{ list: BalanceShortfall[]; save: 'rule' | 'edit' } | null>(null);
   // #3090 stage 8: the services as the Balance section lists them (image, order),
   // which rows are open, and whose image is shown full size.
   const [walletServices, setWalletServices] = useState<ScheduleServiceSource[]>([]);
@@ -201,7 +204,7 @@ export function MemberScheduleEntries({
     setRule({ ...rule, confirming: true });
   }
 
-  async function saveRule() {
+  async function saveRule(confirmShortfall = false) {
     if (!rule || saving) return;
     const slots = ruleSlots(rule);
     setSaving(true);
@@ -209,14 +212,18 @@ export function MemberScheduleEntries({
     try {
       const res = await apiFetch<{ entries: ScheduleEntry[]; created: number; prebooked?: number }>(path, {
         method: 'POST',
-        body: JSON.stringify(createEntriesBody(slots, rule.memberIds)),
+        body: JSON.stringify(createEntriesBody(slots, rule.memberIds, confirmShortfall)),
       });
       setEntries(res.entries);
       setRule(null);
+      setShortfall(null);
       toast(t('pt_rule_saved', { created: res.created, prebooked: res.prebooked ?? 0 }), 'success');
       await onChanged();
     } catch (err) {
       setRule((r) => (r ? { ...r, confirming: false } : r));
+      const list = balanceShortfallsOf(err);
+      if (list) { setShortfall({ list, save: 'rule' }); return; }
+      setShortfall(null);
       setError(refusal(err));
     } finally {
       setSaving(false);
@@ -247,7 +254,7 @@ export function MemberScheduleEntries({
     return key ? t(key) : (e.message || t('pt_entries_error'));
   }
 
-  async function save() {
+  async function save(confirmShortfall = false) {
     if (!draft || saving) return;
     if (draft.serviceId === null) { setError(t('pt_entries_error_pick_service')); return; }
     const options = entrySlotOptionsForService(days, draft.serviceId, draft.entry);
@@ -259,13 +266,17 @@ export function MemberScheduleEntries({
     try {
       const res = await apiFetch<{ entries: ScheduleEntry[]; created: number }>(path, {
         method: 'PUT',
-        body: JSON.stringify(updateEntryBody(draft.entry, slot, draft.memberIds)),
+        body: JSON.stringify(updateEntryBody(draft.entry, slot, draft.memberIds, confirmShortfall)),
       });
       setEntries(res.entries);
       setDraft(null);
+      setShortfall(null);
       toast(t('pt_entries_saved', { created: res.created }), 'success');
       await onChanged();
     } catch (err) {
+      const list = balanceShortfallsOf(err);
+      if (list) { setShortfall({ list, save: 'edit' }); return; }
+      setShortfall(null);
       setError(refusal(err));
     } finally {
       setSaving(false);
@@ -339,7 +350,7 @@ export function MemberScheduleEntries({
       <p style={dim}>{t('pt_entries_bookings_kept', { months: windowMonths })}</p>
       {error && <p style={formErrorStyle}>{error}</p>}
       <div style={inlineActionsRowStyle}>
-        <button type="button" style={primaryBtnSmall()} onClick={save} disabled={saving || slotOptions.length === 0}>
+        <button type="button" style={primaryBtnSmall()} onClick={() => void save()} disabled={saving || slotOptions.length === 0}>
           {saving ? t('pt_slots_booking') : t('pt_entries_save')}
         </button>
         <button type="button" style={secondaryBtnSmall} onClick={() => setDraft(null)} disabled={saving}>
@@ -554,6 +565,33 @@ export function MemberScheduleEntries({
         busy={saving}
         onConfirm={() => void saveRule()}
         onCancel={() => setRule((r) => (r ? { ...r, confirming: false } : r))}
+      />
+      <ConfirmDialog
+        open={shortfall !== null}
+        tone="primary"
+        title={t('pt_balance_warning_title')}
+        message={t('pt_balance_warning_message')}
+        details={shortfall ? (
+          <ul style={confirmList}>
+            {shortfall.list.map((s) => (
+              <li key={`${s.member_id}:${s.professional_service_id}`}>
+                {t('pt_balance_warning_line', {
+                  member: s.member_name ?? `#${s.member_id}`,
+                  service: s.professional_service_name ?? '',
+                  needed: s.needed,
+                  available: s.available,
+                  shortfall: s.shortfall,
+                })}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        question={t('pt_balance_warning_question')}
+        confirmLabel={t('pt_balance_warning_accept')}
+        cancelLabel={t('pt_slots_cancel')}
+        busy={saving}
+        onConfirm={() => { if (shortfall?.save === 'edit') void save(true); else void saveRule(true); }}
+        onCancel={() => setShortfall(null)}
       />
       <ConfirmDialog
         open={deleting !== null}
