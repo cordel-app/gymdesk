@@ -4355,7 +4355,12 @@
     "members_feature_show_professional_services": "Show professional services",
     "members_feature_yes": "Yes",
     "members_feature_no": "No",
-    "members_feature_disabled_by_system": "Disabled by system administrator"
+    "members_feature_disabled_by_system": "Disabled by system administrator",
+    "filter_search": "Search",
+    "filter_name_placeholder": "Name…",
+    "col_logo": "Logo",
+    "col_name": "Name",
+    "col_colors": "Colors"
   },
   "activity_types": {
     "title": "Activities",
@@ -5535,7 +5540,8 @@
     "confirm_recover": "Recover",
     "cancel": "Cancel",
     "error_generic": "Something went wrong.",
-    "recover_success": "Item recovered successfully."
+    "recover_success": "Item recovered successfully.",
+    "filter_search_label": "Search"
   },
   "billing_frequency": {
     "frequency_once": "Once",

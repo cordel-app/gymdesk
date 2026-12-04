@@ -12,7 +12,10 @@ import { canWriteModule } from '@/config/permissions';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime } from '@/lib/gymFormat';
 import { primaryBtnSmall, primaryBtnStyle } from '@/components/ui';
-import { listNameBadgeStyle } from '@/components/listChrome';
+import { LIST_DIVIDER_COLOR, listNameBadgeStyle } from '@/components/listChrome';
+import { FilterBar, FilterField, filterButtonStyle, filterControlStyle } from '@/components/FilterBar';
+import { SortableHeaderLabel, headerAriaSort, sortableHeaderTextStyle } from '@/components/SortableHeader';
+import type { ListSort } from '@/lib/listSort';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -222,65 +225,81 @@ export default function RecycleBinPage() {
     <div>
       <h1 style={{ fontSize: 22, fontWeight: 700, marginBottom: 20 }}>{t('title')}</h1>
 
-      {/* ─── Filters ───────────────────────────────────────────────────────── */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 18 }}>
-        <select
-          value={entityTypeFilter}
-          onChange={(e) => setEntityTypeFilter(e.target.value as EntityType | '')}
-          style={filterSelectStyle}
-        >
-          <option value="">{t('filter_all_types')}</option>
-          {ENTITY_TYPES.map((et) => (
-            <option key={et} value={et}>{t(`entity_${et}`)}</option>
-          ))}
-        </select>
+      {/* ─── Filters ─────────────────────────────────────────────────────────
+          #3932: the Nutrition Plan Templates filter bar — every filter is a
+          labelled FilterField, the controls wear filterControlStyle. */}
+      <FilterBar>
+        <FilterField label={t('col_entity_type')} htmlFor="recycle-type">
+          <select
+            id="recycle-type"
+            value={entityTypeFilter}
+            onChange={(e) => setEntityTypeFilter(e.target.value as EntityType | '')}
+            style={filterControlStyle}
+          >
+            <option value="">{t('filter_all_types')}</option>
+            {ENTITY_TYPES.map((et) => (
+              <option key={et} value={et}>{t(`entity_${et}`)}</option>
+            ))}
+          </select>
+        </FilterField>
 
-        <input
-          type="text"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder={t('filter_search')}
-          style={filterInputStyle}
-        />
+        <FilterField label={t('filter_search_label')} htmlFor="recycle-search">
+          <input
+            id="recycle-search"
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={t('filter_search')}
+            style={{ ...filterControlStyle, minWidth: 200 }}
+          />
+        </FilterField>
 
-        <input
-          type="text"
-          value={deletedByFilter}
-          onChange={(e) => setDeletedByFilter(e.target.value)}
-          placeholder={t('filter_deleted_by')}
-          style={{ ...filterInputStyle, width: 160 }}
-        />
+        <FilterField label={t('col_deleted_by')} htmlFor="recycle-deleted-by">
+          <input
+            id="recycle-deleted-by"
+            type="text"
+            value={deletedByFilter}
+            onChange={(e) => setDeletedByFilter(e.target.value)}
+            placeholder={t('filter_deleted_by')}
+            style={{ ...filterControlStyle, width: 160 }}
+          />
+        </FilterField>
 
-        <input
-          type="date"
-          value={fromFilter}
-          onChange={(e) => setFromFilter(e.target.value)}
-          style={{ ...filterInputStyle, width: 140 }}
-          title={t('filter_from')}
-        />
-        <input
-          type="date"
-          value={toFilter}
-          onChange={(e) => setToFilter(e.target.value)}
-          style={{ ...filterInputStyle, width: 140 }}
-          title={t('filter_to')}
-        />
+        <FilterField label={t('filter_from')} htmlFor="recycle-from">
+          <input
+            id="recycle-from"
+            type="date"
+            value={fromFilter}
+            onChange={(e) => setFromFilter(e.target.value)}
+            style={filterControlStyle}
+          />
+        </FilterField>
+        <FilterField label={t('filter_to')} htmlFor="recycle-to">
+          <input
+            id="recycle-to"
+            type="date"
+            value={toFilter}
+            onChange={(e) => setToFilter(e.target.value)}
+            style={filterControlStyle}
+          />
+        </FilterField>
 
         {(entityTypeFilter || q || deletedByFilter || fromFilter || toFilter) && (
           <button
+            type="button"
             onClick={() => { setEntityTypeFilter(''); setQ(''); setDeletedByFilter(''); setFromFilter(''); setToFilter(''); }}
-            style={{ padding: '8px 14px', border: '1px solid #ccc', borderRadius: 6, background: '#fff', cursor: 'pointer', fontSize: 13, color: '#666' }}
+            style={filterButtonStyle}
           >
             {t('filter_clear')}
           </button>
         )}
-      </div>
+      </FilterBar>
 
       {/* ─── Table ─────────────────────────────────────────────────────────── */}
       <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
           <thead>
-            <tr style={{ borderBottom: '2px solid var(--gd-card-border, #eee)' }}>
+            <tr style={{ borderBottom: `1px solid ${LIST_DIVIDER_COLOR}` }}>
               <SortHeader label={t('col_entity_type')} sortKey="entity_type" current={sortKey} dir={sortDir} onToggle={toggleSort} />
               <SortHeader label={t('col_name')} sortKey="name" current={sortKey} dir={sortDir} onToggle={toggleSort} />
               <th style={thStyle}>{t('col_description')}</th>
@@ -516,15 +535,12 @@ function SortHeader({
   dir: 'asc' | 'desc';
   onToggle: (k: SortKey) => void;
 }) {
-  const active = current === key;
+  // #3932: the Nutrition Plan Templates header — the shared sortable label
+  // (▲/▼ on the active column, aria-sort); the click keeps this page's order.
+  const sort: ListSort<SortKey> = { key: current, direction: dir };
   return (
-    <th style={thStyle}>
-      <button
-        onClick={() => onToggle(key)}
-        style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, fontSize: 11, fontWeight: 700, color: active ? 'var(--gd-link, var(--gd-primary-btn, #6c63ff))' : '#aaa', letterSpacing: '0.05em', textTransform: 'uppercase' }}
-      >
-        {label} {active ? (dir === 'asc' ? '↑' : '↓') : ''}
-      </button>
+    <th style={thStyle} aria-sort={headerAriaSort(sort, key)}>
+      <SortableHeaderLabel label={label} sortKey={key} sort={sort} onSort={onToggle} />
     </th>
   );
 }
@@ -551,14 +567,9 @@ function DetailRow({ label, value }: { label: string; value: React.ReactNode }) 
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
-const filterInputStyle: React.CSSProperties = {
-  padding: '8px 11px', border: '1px solid #ccc', borderRadius: 6, fontSize: 14, background: '#fff', minWidth: 200,
-};
-const filterSelectStyle: React.CSSProperties = {
-  padding: '8px 11px', border: '1px solid #ccc', borderRadius: 6, fontSize: 14, background: '#fff',
-};
+// #3932: the Nutrition Plan Templates header type (14px bold, not uppercased).
 const thStyle: React.CSSProperties = {
-  padding: '8px 12px', textAlign: 'left', fontSize: 11, fontWeight: 700, color: '#aaa', letterSpacing: '0.05em', textTransform: 'uppercase', whiteSpace: 'nowrap',
+  padding: '8px 12px', textAlign: 'left', whiteSpace: 'nowrap', ...sortableHeaderTextStyle,
 };
 const tdStyle: React.CSSProperties = {
   padding: '10px 12px', verticalAlign: 'middle',

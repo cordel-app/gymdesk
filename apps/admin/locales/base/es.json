@@ -4341,7 +4341,12 @@
     "members_feature_show_professional_services": "Mostrar servicios profesionales",
     "members_feature_yes": "Sí",
     "members_feature_no": "No",
-    "members_feature_disabled_by_system": "Desactivado por el administrador del sistema"
+    "members_feature_disabled_by_system": "Desactivado por el administrador del sistema",
+    "filter_search": "Buscar",
+    "filter_name_placeholder": "Nombre…",
+    "col_logo": "Logo",
+    "col_name": "Nombre",
+    "col_colors": "Colores"
   },
   "weekday": {
     "0": "Domingo",
@@ -5521,7 +5526,8 @@
     "confirm_recover": "Recuperar",
     "cancel": "Cancelar",
     "error_generic": "Algo salió mal.",
-    "recover_success": "Elemento recuperado correctamente."
+    "recover_success": "Elemento recuperado correctamente.",
+    "filter_search_label": "Buscar"
   },
   "billing_frequency": {
     "frequency_once": "Una vez",

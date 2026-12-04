@@ -15,6 +15,8 @@ import { CrudModal, FormLabel, FormInput } from '@/components/CrudModal';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { StatusBadge } from '@/components/StatusBadge';
 import { StatusFilter } from '@/components/StatusFilter';
+import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
+import { sortableHeaderBandStyle } from '@/components/SortableHeader';
 import { ThemeColorsEditor, ThemeTypographyEditor } from '@/components/ThemeTokensEditor';
 import { ThemeMembersAppEditor } from '@/components/ThemeMembersAppEditor';
 import { ThemeSection, ThemeBrandingEditor } from '@/components/ThemeSectionEditor';
@@ -174,6 +176,15 @@ const themeRowStyle: React.CSSProperties = {
   alignItems: 'center', gap: LIST_COLUMN_GAP, padding: `12px ${ROW_PADDING_X}px`,
 };
 
+// #3932: the Nutrition Plan Templates header band — its type and hairline
+// (`sortableHeaderBandStyle`) over this list's own grid geometry, so the
+// titles line up with the cells of the cards under them.
+const colHeaderStyle: React.CSSProperties = {
+  display: 'grid', gridTemplateColumns: LIST_GRID_COLUMNS,
+  alignItems: 'center', gap: LIST_COLUMN_GAP, padding: `8px ${ROW_PADDING_X}px`,
+  ...sortableHeaderBandStyle,
+};
+
 export default function GymThemesPage() {
   const t = useTranslations('gym_themes');
   const tStatus = useTranslations('status');
@@ -196,6 +207,13 @@ export default function GymThemesPage() {
   const [themes, setThemes] = useState<Theme[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('');
+  // #3932: the Name filter, debounced into the query the list reads.
+  const [nameInput, setNameInput] = useState('');
+  const [nameQuery, setNameQuery] = useState('');
+  useEffect(() => {
+    const id = setTimeout(() => setNameQuery(nameInput.trim()), 300);
+    return () => clearTimeout(id);
+  }, [nameInput]);
 
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
@@ -254,13 +272,22 @@ export default function GymThemesPage() {
     load();
   }, [gymLoading, isAdmin]);
 
-  useEffect(() => { if (!gymLoading && isAdmin) load(); }, [statusFilter]);
+  useEffect(() => { if (!gymLoading && isAdmin) load(); }, [statusFilter, nameQuery]);
 
   // #2157: the logo symbol saves on its own; refresh the list quietly so the
   // preview follows without collapsing the card or touching the edit draft.
+  /** The list read, with the Status and Name filters (#3932). */
+  function themesListPath(): string {
+    const params = new URLSearchParams();
+    if (statusFilter) params.set('status', statusFilter);
+    if (nameQuery) params.set('q', nameQuery);
+    const qs = params.toString();
+    return `/system/themes${qs ? `?${qs}` : ''}`;
+  }
+
   async function refreshThemes() {
     try {
-      setThemes(await apiFetch<Theme[]>(`/system/themes${statusFilter ? `?status=${statusFilter}` : ''}`));
+      setThemes(await apiFetch<Theme[]>(themesListPath()));
     } catch (err: any) {
       toast(err.message ?? t('error_generic'));
     }
@@ -269,7 +296,7 @@ export default function GymThemesPage() {
   async function load() {
     setLoading(true);
     try {
-      const data = await apiFetch<Theme[]>(`/system/themes${statusFilter ? `?status=${statusFilter}` : ''}`);
+      const data = await apiFetch<Theme[]>(themesListPath());
       setThemes(data);
     } catch (err: any) {
       toast(err.message ?? t('error_generic'));
@@ -959,6 +986,20 @@ export default function GymThemesPage() {
     );
   }
 
+  /** The column titles over a section's cards (#3932), one cell per track. */
+  function renderColumnHeader() {
+    return (
+      <div className={LIST_GRID_ROW_CLASS} style={colHeaderStyle}>
+        <span className={CELL_CLASS.logo}>{t('col_logo')}</span>
+        <span className={CELL_CLASS.name}>{t('col_name')}</span>
+        <span className={CELL_CLASS.swatches}>{t('col_colors')}</span>
+        <span className={CELL_CLASS.status}>{t('col_status')}</span>
+        <span className={CELL_CLASS.expand} />
+        <span className={CELL_CLASS.actions} />
+      </div>
+    );
+  }
+
   function renderThemeRow(theme: Theme) {
     const isExpanded = expandedId === theme.id;
     const isDeleted = theme.status === 'deleted';
@@ -1073,10 +1114,32 @@ export default function GymThemesPage() {
 
   return (
     <div>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 }}>
-        <h1 style={{ margin: 0 }}>{t('title')}</h1>
-        <StatusFilter value={statusFilter} onChange={setStatusFilter} options={STATUSES.map((s) => ({ value: s, label: tStatus(s) }))} allLabel={tStatus('all')} />
-      </div>
+      <h1 style={{ margin: '0 0 24px' }}>{t('title')}</h1>
+
+      {/* #3932: the Nutrition Plan Templates filter bar — labelled Name and
+          Status filters. */}
+      <FilterBar>
+        <FilterField label={t('filter_search')} htmlFor="themes-search">
+          <input
+            id="themes-search"
+            type="search"
+            value={nameInput}
+            onChange={(e) => setNameInput(e.target.value)}
+            placeholder={t('filter_name_placeholder')}
+            style={filterControlStyle}
+          />
+        </FilterField>
+        <FilterField label={t('col_status')} htmlFor="themes-status">
+          <StatusFilter
+            id="themes-status"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={STATUSES.map((s) => ({ value: s, label: tStatus(s) }))}
+            allLabel={tStatus('all')}
+            style={filterControlStyle}
+          />
+        </FilterField>
+      </FilterBar>
 
       {loading ? (
         <p style={{ color: '#888' }}>{t('loading')}</p>
@@ -1089,6 +1152,7 @@ export default function GymThemesPage() {
               <p style={{ margin: '0 0 10px', fontSize: 12, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('section_system')}</p>
               <div className={listScrollerClass('collapse')} style={{ overflowX: 'auto' }}>
                 <div className={LIST_MIN_WIDTH_CLASS} style={{ minWidth: LIST_MIN_WIDTH }}>
+                  {renderColumnHeader()}
                   {basethemes.map(renderThemeRow)}
                 </div>
               </div>
@@ -1099,6 +1163,7 @@ export default function GymThemesPage() {
               <p style={{ margin: '0 0 10px', fontSize: 12, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('section_mine')}</p>
               <div className={listScrollerClass('collapse')} style={{ overflowX: 'auto' }}>
                 <div className={LIST_MIN_WIDTH_CLASS} style={{ minWidth: LIST_MIN_WIDTH }}>
+                  {renderColumnHeader()}
                   {myThemes.map(renderThemeRow)}
                 </div>
               </div>
