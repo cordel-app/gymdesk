@@ -1221,7 +1221,12 @@
     "pt_rule_confirm_message": "Se reservarán estos huecos semanales durante los próximos {months, plural, one {mes} other {# meses}}:",
     "pt_rule_confirm_per_week": "{count, plural, one {# clase} other {# clases}} por semana",
     "pt_rule_confirm": "Reservar",
-    "pt_rule_saved": "Regla de horario guardada: {created} clases reservadas, {prebooked} de ellas prerreservadas."
+    "pt_rule_saved": "Regla de horario guardada: {created} clases reservadas, {prebooked} de ellas prerreservadas.",
+    "pt_balance_warning_title": "Saldo insuficiente para los próximos siete días",
+    "pt_balance_warning_message": "Las reservas de los próximos siete días necesitan más unidades de las que estos miembros tienen disponibles. Las fechas posteriores quedan prerreservadas en cualquier caso.",
+    "pt_balance_warning_line": "{member} · {service}: necesita {needed}, {available} disponibles, faltan {shortfall}",
+    "pt_balance_warning_question": "¿Guardar de todos modos? Las fechas sin unidad disponible solo se reservan donde las reglas de reserva lo permiten.",
+    "pt_balance_warning_accept": "Aceptar"
   },
   "member_payments": {
     "title": "Pagos del miembro",
@@ -1718,7 +1723,24 @@
     "btn_dismiss": "Descartar",
     "label_maintenance_until": "Fin previsto del mantenimiento",
     "maintenance_until_help": "Se muestra al personal y a los miembros. Alcanzarlo no termina el mantenimiento: vuelve a poner el estado en Activo cuando el trabajo esté hecho.",
-    "error_maintenance_until_required": "Indica el fin previsto del mantenimiento."
+    "error_maintenance_until_required": "Indica el fin previsto del mantenimiento.",
+    "section_contact": "Persona de contacto",
+    "label_contact_first_name": "Nombre",
+    "label_contact_last_name": "Apellidos",
+    "label_contact_tax_id": "NIF",
+    "label_contact_phone": "Teléfono",
+    "label_contact_address": "Dirección",
+    "label_contact_address_line2": "Dirección (línea 2)",
+    "label_contact_postal_code": "Código postal",
+    "label_contact_city": "Ciudad",
+    "label_contact_country_code": "País",
+    "label_region": "Estado / Provincia / Región",
+    "label_region_province": "Provincia",
+    "label_region_canton": "Cantón",
+    "label_region_state": "Estado",
+    "copy_contact_information": "Copiar información de contacto",
+    "error_field_required": "Obligatorio",
+    "error_form_incomplete": "Completa los campos obligatorios marcados con *."
   },
   "themes": {
     "details_slug": "Slug",
@@ -2358,6 +2380,12 @@
     "confirm_apply_price_yes": "Sí, aplicar",
     "apply_price_done": "Nuevo precio aplicado a {updated} plan(es) asignado(s).",
     "apply_price_done_with_discounts": "Nuevo precio aplicado a {updated} plan(es) asignado(s). {kept} plan(es) con descuento mantienen su precio acordado.",
+    "apply_price_refused": "Nuevo precio aplicado a {updated} plan(es) asignado(s), pero no a {count}: {list}. Resuélvelos y vuelve a aplicarlo.",
+    "apply_price_blocker_pending_payment": "pendiente de pago",
+    "apply_price_blocker_in_flight": "otro cambio en curso",
+    "apply_price_blocker_edit_locked": "un pago sin resolver",
+    "apply_price_blocker_draft_expired": "borrador caducado",
+    "apply_price_blocker_not_applicable": "no se puede versionar",
     "price_status_active": "Activo",
     "price_status_applied": "Aplicado a planes asignados",
     "price_status_inactive": "Inactivo",
@@ -2434,6 +2462,8 @@
     "simulation_regular_was": "Precio regular {amount}",
     "simulation_price_regular": "Precio regular",
     "simulation_price_waived": "Exento",
+    "simulation_price_prepaid_covered": "Prepagado (0,00 €)",
+    "simulation_plan_priced_periods": "{count, plural, one {+ # periodo a la cuota regular del Plan} other {+ # periodos a la cuota regular del Plan}}",
     "simulation_prepaid_periods": "{count, plural, one {# periodo prepagado} other {# periodos prepagados}}",
     "simulation_prorated": "Prorrateado: {days} de {period} días",
     "simulation_price_percentage": "{value}% de descuento",
@@ -2688,6 +2718,7 @@
     "timeline_example_note": "Ejemplo: un cliente que empieza el {date}",
     "timeline_disclaimer": "Solo es un ejemplo. Las fechas mostradas son ilustrativas y se recalcularán a partir de la fecha real de inscripción de cada cliente.",
     "timeline_monthly_billing_disclaimer": "Esta es una simulación que asume que el Plan de Membresía tiene un período de facturación mensual. Las fechas y períodos de facturación reales pueden variar según el plan seleccionado.",
+    "timeline_pricing_note": "Esta tabla es el precio de cada periodo, no lo que se cobra en cada fecha: los periodos de Pago anticipado se cobran juntos en el primero de ellos, como muestra la Simulación de eventos de facturación.",
     "col_dates": "Fechas",
     "col_billing": "Facturación",
     "timeline_free": "Gratuito (promoción)",
@@ -2760,6 +2791,8 @@
     "simulation_regular_was": "Precio habitual {amount}",
     "simulation_price_regular": "Precio habitual",
     "simulation_price_waived": "Exento",
+    "simulation_price_prepaid_covered": "Prepagado (0,00 €)",
+    "simulation_plan_priced_periods": "{count, plural, one {+ # periodo a la cuota regular del Plan} other {+ # periodos a la cuota regular del Plan}}",
     "simulation_prepaid_periods": "{count, plural, one {# periodo prepagado} other {# periodos prepagados}}",
     "simulation_prorated": "Prorrateado: {days} de {period} días",
     "simulation_price_percentage": "{value}% de descuento",
@@ -3915,7 +3948,9 @@
     "translations_open": "Abrir las traducciones de {field}",
     "translations_save": "Aplicar",
     "translations_close": "Cerrar",
-    "image_open": "Abrir la imagen de {name}"
+    "image_open": "Abrir la imagen de {name}",
+    "filter_search": "Buscar",
+    "filter_name": "Buscar por nombre…"
   },
   "gym_themes": {
     "details_slug": "Slug",
@@ -4627,7 +4662,8 @@
     "access_destination_label": "Correo de destino",
     "access_resend_email_changed": "La invitación pendiente se envió a {previous}. Se cancelará y se invitará a la dirección indicada arriba.",
     "access_email_changed": "El correo de este empleado ha cambiado a {email}. Revisa la dirección y vuelve a invitar.",
-    "access_unsaved_email": "El correo del formulario aún no está guardado. Las invitaciones van al correo guardado; guarda primero para invitar a la nueva dirección."
+    "access_unsaved_email": "El correo del formulario aún no está guardado. Las invitaciones van al correo guardado; guarda primero para invitar a la nueva dirección.",
+    "filter_search": "Buscar"
   },
   "spaces": {
     "title": "Espacios",
@@ -4703,7 +4739,8 @@
     "image_error_unreadable": "No se pudo leer la imagen.",
     "image_error_too_large": "La imagen es demasiado grande.",
     "image_error_upload_failed": "No se pudo subir la imagen.",
-    "image_error_remove_failed": "No se pudo quitar la imagen."
+    "image_error_remove_failed": "No se pudo quitar la imagen.",
+    "filter_search": "Buscar"
   },
   "meals_catalog": {
     "title": "Comidas",
@@ -5253,8 +5290,9 @@
     "filter_activity_type": "Actividad",
     "filter_trainer": "Entrenador",
     "filter_select_placeholder": "Seleccionar…",
-    "filter_center": "Centro",
+    "filter_center": "Ubicación",
     "filter_center_all": "Todos los centros",
+    "filter_location_online": "En línea",
     "today": "Hoy",
     "view_day": "Día",
     "view_week": "Semana",
@@ -5914,6 +5952,8 @@
     "simulation_regular_was": "Precio regular {amount}",
     "simulation_price_regular": "Precio regular",
     "simulation_price_waived": "Exento",
+    "simulation_price_prepaid_covered": "Prepagado (0,00 €)",
+    "simulation_plan_priced_periods": "{count, plural, one {+ # periodo a la cuota regular del Plan} other {+ # periodos a la cuota regular del Plan}}",
     "simulation_price_percentage": "{value}% de descuento",
     "simulation_price_fixed_discount": "{amount} de descuento",
     "simulation_price_fixed_price": "Precio fijo {amount}",
@@ -6124,6 +6164,7 @@
     "import_services": "Importar servicios profesionales",
     "import_modal_title": "Importar servicios profesionales",
     "search_placeholder": "Buscar por nombre…",
+    "filter_search": "Buscar",
     "import_select_all_matching": "Seleccionar todos los resultados",
     "import_clear_all_matching": "Quitar todos los resultados",
     "import_available_count": "{n} servicios disponibles",

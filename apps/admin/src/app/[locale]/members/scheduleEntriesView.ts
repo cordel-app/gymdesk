@@ -148,8 +148,13 @@ export function createEntryBody(slot: EntrySlotIdentity, memberIds: number[]) {
   return { slot: entryIdentity(slot), member_ids: memberIds };
 }
 
-export function updateEntryBody(previous: EntrySlotIdentity, slot: EntrySlotIdentity, memberIds: number[]) {
-  return { previous_slot: entryIdentity(previous), slot: entryIdentity(slot), member_ids: memberIds };
+export function updateEntryBody(
+  previous: EntrySlotIdentity, slot: EntrySlotIdentity, memberIds: number[], confirmShortfall = false,
+) {
+  return {
+    previous_slot: entryIdentity(previous), slot: entryIdentity(slot), member_ids: memberIds,
+    ...(confirmShortfall ? { confirm_balance_shortfall: true } : {}),
+  };
 }
 
 export function deleteEntryBody(slot: EntrySlotIdentity) {
@@ -366,8 +371,40 @@ export function toggleRuleSlot(selected: string[], slot: EntrySlotIdentity): str
 }
 
 /** The body of `POST …/entries` for several slots at once. */
-export function createEntriesBody(slots: EntrySlotIdentity[], memberIds: number[]) {
-  return { slots: slots.map(entryIdentity), member_ids: memberIds };
+export function createEntriesBody(slots: EntrySlotIdentity[], memberIds: number[], confirmShortfall = false) {
+  return {
+    slots: slots.map(entryIdentity), member_ids: memberIds,
+    ...(confirmShortfall ? { confirm_balance_shortfall: true } : {}),
+  };
+}
+
+/* ── #3895 stage 4: the save-time balance warning ─────────────────────────── */
+
+/** One member the API says lacks balance for the next seven days' bookings. */
+export interface BalanceShortfall {
+  member_id: number;
+  member_name: string | null;
+  professional_service_id: number;
+  professional_service_name: string | null;
+  needed: number;
+  available: number;
+  shortfall: number;
+}
+
+/**
+ * The shortfalls of a `409 balance_shortfall`, recognised by shape (status, code
+ * and a usable list), or null for any other failure — which stays an error line.
+ * The API decides the shortfall; this only reads it.
+ */
+export function balanceShortfallsOf(err: unknown): BalanceShortfall[] | null {
+  const e = err as { status?: number; body?: { code?: string; shortfalls?: unknown } } | null;
+  if (!e || e.status !== 409 || e.body?.code !== 'balance_shortfall') return null;
+  const list = e.body.shortfalls;
+  if (!Array.isArray(list) || list.length === 0) return null;
+  const rows = list.filter((r): r is BalanceShortfall =>
+    !!r && typeof r === 'object' && Number.isInteger((r as BalanceShortfall).member_id)
+    && typeof (r as BalanceShortfall).shortfall === 'number');
+  return rows.length > 0 ? rows : null;
 }
 
 /* ── #3090 stage 11 ───────────────────────────────────────────────────────── */

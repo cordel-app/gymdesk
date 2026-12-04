@@ -134,6 +134,18 @@ catalogue preview). `effectivePrice(date)` remains the window lookup, read only 
 an existing assignment that froze no fee (`regularMembershipFee()`, `snapshotFeeForAssignment()`).
 Promotions discount that frozen fee as before; an existing assignment's snapshot is never repriced.
 
+**Applying a new Plan price is a new version, never a rewrite (#3890).** *Apply new price to
+assigned plans* (`POST /membership-plans/:id/pricing/apply-to-assigned-plans`) gives each running,
+non-negotiated assignment a successor Product Set holding a successor plan snapshot at the new fee
+(`repriceOnVersion()`, `api/src/api/assignment-reprice.ts`, through `reconfigureProjected()`): the
+previous set and snapshot become `superseded` history, the copy reuses the history snapshot's applied
+Promotions and keeps every line and Direct Discount, and the activation replaces the untouched future
+scheduled obligations at the new price (an attempted, paid or past event is never touched). A Pending
+Payment version, an owner with another version in flight, an unresolved-payment lock or an expired
+Draft is answered in `refused` (with `domain/planRepriceBlocker.ts`' reason) and rolled back, and the
+price row is marked `applied` only when nothing was refused, so the administrator retries once the
+blocker is resolved.
+
 **A Promotion covering the alignment stretch prices it (#3506).** A plan that joins the billing
 calendar mid-period bills a prorated first stretch at the fee of the period it leads into (M5c),
 with its Billing & Duration counted from the first schedule date. A Promotion's timeline is its own
@@ -157,6 +169,22 @@ stretch is priced at one prepaid period, prorated, and collects the rest when th
 date is already a covered period (joined before the 15th), else the whole lump falls on the first
 schedule date (#3764). Existing persisted obligations are not regenerated: the rule reaches an
 assignment the next time its obligations are generated.
+
+**A prepaid lump that outlasts the Promotion's priced periods, and how a preview shows it (#3925).**
+With a fixed €10 Membership Fee Promotion for 3 periods and 4 Pay Beforehand periods, the first
+charge is €10 × 3 plus the Plan's regular fee for period 4 (the engine already resolved each period
+at its own price, #3881), and the covered periods bill nothing. Two display changes, no pricing
+change: (1) a display projection (the Plan card, the Promotion card and the Assigned Plan card ask
+`computeBillingSimulation({ showPrepaidCovered: true })`) draws each covered period as a €0.00
+Membership Fee line flagged `prepaid_covered`, read *Prepaid (€0.00)*; the persisted obligations,
+Save & Pay, the Draft forecast and the member's own forecast never ask for it, so no €0 obligation is
+written. (2) The Promotion-only preview has no Plan, so it reports a lump only at what the Promotion
+prices and counts the periods charged at the Plan's regular fee in `plan_priced_periods` (*+ 1 period
+at the Plan's regular fee*): the count is the engine's own, the difference between the projection at
+its placeholder price and one euro dearer, so the placeholder never reaches an amount. Decisions
+taken: the member's forecast keeps omitting covered periods (no wording for them in the Members App
+yet); the Promotion's Membership Fee Simulation gains a note that it is each period's price, not the
+amount charged on each date.
 
 **A Membership Fee Promotion's Duration counts the plan's billing periods (#3777).** A Promotion
 applied from now on freezes `duration_unit: 'billing_periods'` beside its `duration_months` in its

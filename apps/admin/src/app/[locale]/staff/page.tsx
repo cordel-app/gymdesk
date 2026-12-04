@@ -23,6 +23,9 @@ import {
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { StatusBadge } from '@/components/StatusBadge';
 import { btnSmall, cardSurfaceStyle, readOnlyStyle, primaryBtnStyle, primaryBtnSmall } from '@/components/ui';
+import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
+import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
+import type { ListSort } from '@/lib/listSort';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { PROFILE_ROLE_MAP } from '@/config/permissions';
 import {
@@ -277,10 +280,12 @@ const listRowStyle = (editing: boolean): React.CSSProperties => ({
   cursor: editing ? 'default' : 'pointer',
 });
 
+// #3932: the Nutrition Plan Templates header band — its type and hairline
+// (`sortableHeaderBandStyle`) over this list's own grid geometry.
 const colHeaderStyle: React.CSSProperties = {
   display: 'grid', gridTemplateColumns: LIST_GRID_COLUMNS,
-  alignItems: 'center', gap: LIST_COLUMN_GAP, padding: `6px ${ROW_PADDING_X}px`,
-  fontSize: 12, color: '#888', fontWeight: 500,
+  alignItems: 'center', gap: LIST_COLUMN_GAP, padding: `8px ${ROW_PADDING_X}px`,
+  ...sortableHeaderBandStyle,
 };
 
 export default function StaffPage() {
@@ -559,10 +564,8 @@ export default function StaffPage() {
     else { setSortKey(key); setSortDir('asc'); }
   }
 
-  function sortArrow(key: string) {
-    if (sortKey !== key) return <span style={{ color: '#ccc' }}> ↕</span>;
-    return <span> {sortDir === 'asc' ? '↑' : '↓'}</span>;
-  }
+  // #3932: the shared sortable header (#3697) reads the page's own sort state.
+  const listSort: ListSort<string> = { key: sortKey, direction: sortDir };
 
   function patchForm(patch: Partial<StaffMember>) {
     setForm((f) => ({ ...f, ...patch }));
@@ -1208,31 +1211,42 @@ export default function StaffPage() {
         <button onClick={openNew} disabled={!canWrite} title={readOnlyTitle} style={readOnlyStyle(primaryBtnStyle(), !canWrite)}>{t('add')}</button>
       </div>
 
-      {/* Filters */}
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 20, alignItems: 'center' }}>
-        <input
-          style={{ ...inputStyle, width: 220 }}
-          placeholder={t('search_placeholder')}
-          value={searchInput}
-          onChange={(e) => setSearchInput(e.target.value)}
-        />
-        <select style={{ ...selectStyle, width: 160 }} value={profileFilter} onChange={(e) => setProfileFilter(e.target.value)}>
-          <option value="">{t('filter_profile_all')}</option>
-          {PROFILES.map((p) => <option key={p} value={p}>{p}</option>)}
-        </select>
-        <select style={{ ...selectStyle, width: 160 }} value={empStatusFilter} onChange={(e) => setEmpStatusFilter(e.target.value)}>
-          <option value="">{t('filter_emp_status_all')}</option>
-          {EMPLOYMENT_STATUSES.map((s) => <option key={s} value={s}>{t(`employment_status_${s}`)}</option>)}
-        </select>
-        <select style={{ ...selectStyle, width: 160 }} value={currentStatusFilter} onChange={(e) => setCurrentStatusFilter(e.target.value)}>
-          <option value="">{t('filter_cur_status_all')}</option>
-          {CURRENT_STATUSES.map((s) => <option key={s} value={s}>{t(`current_status_${s}`)}</option>)}
-        </select>
+      {/* #3932: the Nutrition Plan Templates filter bar — the same four
+          filters, labelled, in the shared filter controls. */}
+      <FilterBar>
+        <FilterField label={t('filter_search')} htmlFor="staff-search">
+          <input
+            id="staff-search"
+            type="search"
+            style={{ ...filterControlStyle, minWidth: 220 }}
+            placeholder={t('search_placeholder')}
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+          />
+        </FilterField>
+        <FilterField label={t('col_profile')} htmlFor="staff-profile">
+          <select id="staff-profile" style={filterControlStyle} value={profileFilter} onChange={(e) => setProfileFilter(e.target.value)}>
+            <option value="">{t('filter_profile_all')}</option>
+            {PROFILES.map((p) => <option key={p} value={p}>{p}</option>)}
+          </select>
+        </FilterField>
+        <FilterField label={t('col_employment')} htmlFor="staff-employment">
+          <select id="staff-employment" style={filterControlStyle} value={empStatusFilter} onChange={(e) => setEmpStatusFilter(e.target.value)}>
+            <option value="">{t('filter_emp_status_all')}</option>
+            {EMPLOYMENT_STATUSES.map((s) => <option key={s} value={s}>{t(`employment_status_${s}`)}</option>)}
+          </select>
+        </FilterField>
+        <FilterField label={t('col_current_status')} htmlFor="staff-current-status">
+          <select id="staff-current-status" style={filterControlStyle} value={currentStatusFilter} onChange={(e) => setCurrentStatusFilter(e.target.value)}>
+            <option value="">{t('filter_cur_status_all')}</option>
+            {CURRENT_STATUSES.map((s) => <option key={s} value={s}>{t(`current_status_${s}`)}</option>)}
+          </select>
+        </FilterField>
         {/* #2262: the Cards | List toggle, aligned to the right of the toolbar. */}
         <div style={{ marginLeft: 'auto' }}>
           <ExerciseViewToggle value={view} onChange={setView} />
         </div>
-      </div>
+      </FilterBar>
 
       {view === 'cards' ? (
         <>
@@ -1258,10 +1272,12 @@ export default function StaffPage() {
               <div
                 key={col.key}
                 className={CELL_CLASS[col.key]}
-                style={col.sortKey ? { cursor: 'pointer' } : undefined}
-                onClick={col.sortKey ? () => toggleSort(col.sortKey!) : undefined}
+                role="columnheader"
+                aria-sort={headerAriaSort(listSort, col.sortKey)}
               >
-                {col.labelKey ? <>{t(col.labelKey)}{col.sortKey ? sortArrow(col.sortKey) : null}</> : null}
+                {col.labelKey
+                  ? <SortableHeaderLabel label={t(col.labelKey)} sortKey={col.sortKey} sort={listSort} onSort={toggleSort} />
+                  : null}
               </div>
             ))}
           </div>

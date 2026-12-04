@@ -1221,7 +1221,12 @@
     "pt_rule_confirm_message": "These weekly slots will be reserved for the next {months, plural, one {month} other {# months}}:",
     "pt_rule_confirm_per_week": "{count, plural, one {# class} other {# classes}} per week",
     "pt_rule_confirm": "Reserve",
-    "pt_rule_saved": "Schedule rule saved: {created} classes reserved, {prebooked} of them pre-booked."
+    "pt_rule_saved": "Schedule rule saved: {created} classes reserved, {prebooked} of them pre-booked.",
+    "pt_balance_warning_title": "Not enough balance for the next seven days",
+    "pt_balance_warning_message": "Bookings for the next seven days need more units than these members have available. Later dates stay pre-booked either way.",
+    "pt_balance_warning_line": "{member} · {service}: needs {needed}, {available} available, {shortfall} short",
+    "pt_balance_warning_question": "Save anyway? Dates without an available unit are booked only where the booking rules allow it.",
+    "pt_balance_warning_accept": "Accept"
   },
   "member_payments": {
     "title": "Member Payments",
@@ -1718,7 +1723,24 @@
     "btn_dismiss": "Dismiss",
     "label_maintenance_until": "Expected end of maintenance",
     "maintenance_until_help": "Shown to staff and members. Reaching it does not end the maintenance: change the status back to Active when the work is done.",
-    "error_maintenance_until_required": "Enter the expected end of the maintenance."
+    "error_maintenance_until_required": "Enter the expected end of the maintenance.",
+    "section_contact": "Contact person",
+    "label_contact_first_name": "First name",
+    "label_contact_last_name": "Last name",
+    "label_contact_tax_id": "NIF",
+    "label_contact_phone": "Phone number",
+    "label_contact_address": "Address",
+    "label_contact_address_line2": "Address (line 2)",
+    "label_contact_postal_code": "Postal code",
+    "label_contact_city": "City",
+    "label_contact_country_code": "Country",
+    "label_region": "State / Province / Region",
+    "label_region_province": "Province",
+    "label_region_canton": "Canton",
+    "label_region_state": "State",
+    "copy_contact_information": "Copy contact information",
+    "error_field_required": "Required",
+    "error_form_incomplete": "Complete the required fields marked with *."
   },
   "themes": {
     "details_slug": "Slug",
@@ -2372,6 +2394,12 @@
     "confirm_apply_price_yes": "Yes, apply",
     "apply_price_done": "New price applied to {updated} assigned plan(s).",
     "apply_price_done_with_discounts": "New price applied to {updated} assigned plan(s). {kept} discounted plan(s) kept their agreed price.",
+    "apply_price_refused": "New price applied to {updated} assigned plan(s), but not to {count}: {list}. Resolve these and apply again.",
+    "apply_price_blocker_pending_payment": "awaiting payment",
+    "apply_price_blocker_in_flight": "another change in progress",
+    "apply_price_blocker_edit_locked": "an unresolved payment",
+    "apply_price_blocker_draft_expired": "draft expired",
+    "apply_price_blocker_not_applicable": "cannot be versioned",
     "price_status_active": "Active",
     "price_status_applied": "Applied to assigned plans",
     "price_status_inactive": "Inactive",
@@ -2448,6 +2476,8 @@
     "simulation_regular_was": "Regular price {amount}",
     "simulation_price_regular": "Regular price",
     "simulation_price_waived": "Waived",
+    "simulation_price_prepaid_covered": "Prepaid (€0.00)",
+    "simulation_plan_priced_periods": "{count, plural, one {+ # period at the Plan's regular fee} other {+ # periods at the Plan's regular fee}}",
     "simulation_prepaid_periods": "{count, plural, one {# period prepaid} other {# periods prepaid}}",
     "simulation_prorated": "Prorated: {days} of {period} days",
     "simulation_price_percentage": "{value}% off",
@@ -2702,6 +2732,7 @@
     "timeline_example_note": "Example: a customer starting on {date}",
     "timeline_disclaimer": "Example only. Dates shown are illustrative and will be recalculated from each customer's actual enrollment date.",
     "timeline_monthly_billing_disclaimer": "This is a simulation assuming that the Membership Plan has a monthly billing period. Actual dates and billing periods may vary depending on the selected plan.",
+    "timeline_pricing_note": "This table is the price of each period, not what is charged on each date: Pay Beforehand periods are collected together in the first of them, as the Billing Event Simulation shows.",
     "col_dates": "Dates",
     "col_billing": "Billing",
     "timeline_free": "Free (promotion)",
@@ -2774,6 +2805,8 @@
     "simulation_regular_was": "Regular price {amount}",
     "simulation_price_regular": "Regular price",
     "simulation_price_waived": "Waived",
+    "simulation_price_prepaid_covered": "Prepaid (€0.00)",
+    "simulation_plan_priced_periods": "{count, plural, one {+ # period at the Plan's regular fee} other {+ # periods at the Plan's regular fee}}",
     "simulation_prepaid_periods": "{count, plural, one {# period prepaid} other {# periods prepaid}}",
     "simulation_prorated": "Prorated: {days} of {period} days",
     "simulation_price_percentage": "{value}% off",
@@ -3929,7 +3962,9 @@
     "translations_open": "Open translations for {field}",
     "translations_save": "Apply",
     "translations_close": "Close",
-    "image_open": "Open the image of {name}"
+    "image_open": "Open the image of {name}",
+    "filter_search": "Search",
+    "filter_name": "Search by name…"
   },
   "gym_themes": {
     "details_slug": "Slug",
@@ -4641,7 +4676,8 @@
     "access_destination_label": "Destination email",
     "access_resend_email_changed": "The pending invitation was sent to {previous}. It will be cancelled and the address above invited instead.",
     "access_email_changed": "This staff member's email has changed to {email}. Review the address and invite again.",
-    "access_unsaved_email": "The email in the form is not saved yet. Invitations go to the saved email; save first to invite the new address."
+    "access_unsaved_email": "The email in the form is not saved yet. Invitations go to the saved email; save first to invite the new address.",
+    "filter_search": "Search"
   },
   "spaces": {
     "title": "Spaces",
@@ -4717,7 +4753,8 @@
     "image_error_unreadable": "The image could not be read.",
     "image_error_too_large": "The image is too large.",
     "image_error_upload_failed": "Failed to upload the image.",
-    "image_error_remove_failed": "Failed to remove the image."
+    "image_error_remove_failed": "Failed to remove the image.",
+    "filter_search": "Search"
   },
   "meals_catalog": {
     "title": "Meals",
@@ -5267,8 +5304,9 @@
     "filter_activity_type": "Activity",
     "filter_trainer": "Trainer",
     "filter_select_placeholder": "Select…",
-    "filter_center": "Center",
+    "filter_center": "Location",
     "filter_center_all": "All centers",
+    "filter_location_online": "Online",
     "today": "Today",
     "view_day": "Day",
     "view_week": "Week",
@@ -5928,6 +5966,8 @@
     "simulation_regular_was": "Regular price {amount}",
     "simulation_price_regular": "Regular price",
     "simulation_price_waived": "Waived",
+    "simulation_price_prepaid_covered": "Prepaid (€0.00)",
+    "simulation_plan_priced_periods": "{count, plural, one {+ # period at the Plan's regular fee} other {+ # periods at the Plan's regular fee}}",
     "simulation_price_percentage": "{value}% off",
     "simulation_price_fixed_discount": "{amount} off",
     "simulation_price_fixed_price": "Fixed price {amount}",
@@ -6138,6 +6178,7 @@
     "import_services": "Import Professional Services",
     "import_modal_title": "Import Professional Services",
     "search_placeholder": "Search by name…",
+    "filter_search": "Search",
     "import_select_all_matching": "Select all matching",
     "import_clear_all_matching": "Clear all matching",
     "import_available_count": "{n} services available",

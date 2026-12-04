@@ -210,6 +210,28 @@ describe('GET /centers', () => {
     expect(ids).not.toContain(activeId);
   });
 
+  // #3932: the Name filter the list's new filter bar sends.
+  it('filters by name with q, combined with status', async () => {
+    const north = await createCenter(gymId, { name: 'Northside Studio', status: 'active' });
+    const northInactive = await createCenter(gymId, { name: 'Northgate Annex', status: 'inactive' });
+    const south = await createCenter(gymId, { name: 'Southside Studio', status: 'active' });
+
+    const res = await request
+      .get('/centers?q=north')
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId);
+    expect(res.status).toBe(200);
+    const ids = res.body.map((c: any) => c.id);
+    expect(ids).toEqual(expect.arrayContaining([north, northInactive]));
+    expect(ids).not.toContain(south);
+
+    const both = await request
+      .get('/centers?q=north&status=active')
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId);
+    expect(both.body.map((c: any) => c.id)).toEqual([north]);
+  });
+
   it('does not include soft-deleted centers', async () => {
     const centerId = await createCenter(gymId);
     await db.query('UPDATE centers SET deleted_at = UTC_TIMESTAMP() WHERE id = ?', [centerId]);

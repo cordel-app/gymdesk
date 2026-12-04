@@ -107,6 +107,8 @@ export function fmtMoney(amount: number): string {
  * named rather than dropped.
  */
 function priceLabel(line: BillingEventSimulationLine, t: Translate): string {
+  // #3925 — a period the first charge already paid for: neither its nominal fee nor "Waived".
+  if (line.prepaid_covered) return t('simulation_price_prepaid_covered');
   if (line.benefits.length === 0) return t('simulation_price_regular');
   return line.benefits
     .map((b) => t(simulationPriceLabelKey(b), {
@@ -132,6 +134,11 @@ function statusCell(
     <>
       {priceLabel(line, t)}
       {prepaid && <span> · {prepaid}</span>}
+      {/* #3925 — a Promotion-only preview cannot price the periods the Plan's regular fee pays
+          for, so it counts them rather than inventing an amount. */}
+      {line.plan_priced_periods != null && line.plan_priced_periods > 0 && (
+        <span> · {t('simulation_plan_priced_periods', { count: line.plan_priced_periods })}</span>
+      )}
       {/* #1867 stage 4 — a Product joining an existing schedule mid-period is
           charged the days up to the schedule's next date, and says so. */}
       {line.proration != null && (
@@ -139,7 +146,7 @@ function statusCell(
       )}
       {/* A discounted or waived line still shows what it would otherwise have
           cost, which is what makes the benefit legible. */}
-      {line.actual_charge !== line.regular_price && (
+      {!line.prepaid_covered && line.actual_charge !== line.regular_price && (
         <span> · {t('simulation_regular_was', { amount: fmtMoney(line.regular_price) })}</span>
       )}
     </>

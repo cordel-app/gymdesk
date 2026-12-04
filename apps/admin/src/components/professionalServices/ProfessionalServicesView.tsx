@@ -12,9 +12,11 @@ import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, type ListGridColumn,
   listCellClasses, listScrollerClass, listNameBadgeStyle,
 } from '@/components/listChrome';
-import { CrudModal, FormInput } from '@/components/CrudModal';
+import { CrudModal } from '@/components/CrudModal';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { StatusBadge } from '@/components/StatusBadge';
+import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
+import { sortableHeaderBandStyle } from '@/components/SortableHeader';
 import { cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
 import {
   cardSectionLabelStyle, formControlStyle, formErrorStyle, formFieldLabelStyle, formHelpTextStyle,
@@ -95,10 +97,11 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
     display: 'grid', gridTemplateColumns: columnsCss, alignItems: 'center', gap: LIST_COLUMN_GAP,
     padding: `12px ${ROW_PADDING_X}px`, cursor: 'pointer', userSelect: 'none',
   };
+  // #3932: the Nutrition Plan Templates header band — its type and hairline
+  // (`sortableHeaderBandStyle`) over this list's own grid geometry.
   const colHeaderStyle: React.CSSProperties = {
     display: 'grid', gridTemplateColumns: columnsCss, alignItems: 'center', gap: LIST_COLUMN_GAP,
-    padding: `6px ${ROW_PADDING_X}px`, fontSize: 12, fontWeight: 600, color: '#888',
-    textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 4,
+    padding: `8px ${ROW_PADDING_X}px`, ...sortableHeaderBandStyle,
   };
 
   const [view, setView] = useExerciseViewMode();
@@ -457,13 +460,23 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
         </div>
       </div>
 
-      {/* Search on the left, the Cards | List toggle on the right (the Exercises layout). */}
-      <div style={{ marginBottom: 12, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-        <FormInput style={{ width: 220 }} placeholder={t('search_placeholder')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('search_placeholder')} />
+      {/* #3932: the Nutrition Plan Templates filter bar — the same search,
+          labelled, and the Cards | List toggle on the right. */}
+      <FilterBar>
+        <FilterField label={t('filter_search')} htmlFor="ps-search">
+          <input
+            id="ps-search"
+            type="search"
+            style={{ ...filterControlStyle, minWidth: 220 }}
+            placeholder={t('search_placeholder')}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+        </FilterField>
         <div style={{ marginLeft: 'auto' }}>
           <ExerciseViewToggle value={view} onChange={setView} />
         </div>
-      </div>
+      </FilterBar>
 
       {newEditor}
 

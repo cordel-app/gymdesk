@@ -231,8 +231,9 @@ describe('computePromotionBillingEventSimulation', () => {
         anchorDate: '2026-10-01',
       });
     }
+    // The fee *charges*: #3925's €0.00 Prepaid lines on covered periods are asserted on their own.
     const feeLines = (r: Result) => r.dates.flatMap((g) => g.lines
-      .filter((l) => l.kind === 'membership_fee')
+      .filter((l) => l.kind === 'membership_fee' && !l.prepaid_covered)
       .map((l) => ({ date: g.date, charge: l.actual_charge, regular: l.regular_price })));
 
     it('shows three monthly fee lines at the fixed price, and no regular-price period after them', () => {
@@ -249,6 +250,32 @@ describe('computePromotionBillingEventSimulation', () => {
     it('bounds the fee lines by the Paid Duration when the benefit names no Duration', () => {
       const result = simulateFee({ action: 'fixed_price', value: 10 }, { paid: 2 });
       expect(feeLines(result).map((l) => l.charge)).toEqual([10, 10]);
+    });
+
+    // #3925 — a prepaid lump keeps only the periods the Promotion prices; the Plan's regular fee
+    // for the rest is unknown here and is reported as a count, never as an invented amount.
+    it('collects the priced prepaid periods up front, counts the Plan-priced one, and shows covered periods as Prepaid', () => {
+      const result = simulateFee({ action: 'fixed_price', value: 10, durationMonths: 3 }, { paid: 4, prepaid: 4 });
+      const lines = result.dates.flatMap((g) => g.lines
+        .filter((l) => l.kind === 'membership_fee')
+        .map((l) => ({
+          date: g.date, charge: l.actual_charge, regular: l.regular_price,
+          planPriced: l.plan_priced_periods ?? 0, covered: l.prepaid_covered === true,
+        })));
+      expect(lines).toEqual([
+        { date: '2026-10-01', charge: 30, regular: 30, planPriced: 1, covered: false },
+        { date: '2026-11-01', charge: 0, regular: 0, planPriced: 0, covered: true },
+        { date: '2026-12-01', charge: 0, regular: 0, planPriced: 0, covered: true },
+        { date: '2027-01-01', charge: 0, regular: 0, planPriced: 0, covered: true },
+      ]);
+      expect(result.total).toBe(30);
+    });
+
+    it('a lump the Promotion prices in full counts no Plan-priced period', () => {
+      const result = simulateFee({ action: 'fixed_price', value: 10, durationMonths: 3 }, { paid: 3, prepaid: 3 });
+      const first = result.dates[0].lines.find((l) => l.kind === 'membership_fee');
+      expect(first?.actual_charge).toBe(30);
+      expect(first?.plan_priced_periods).toBeUndefined();
     });
 
     it('shows a waived fee as €0 lines, and the free T-shirt beside the first one', () => {

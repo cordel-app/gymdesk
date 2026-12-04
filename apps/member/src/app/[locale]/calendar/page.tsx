@@ -1,5 +1,7 @@
 'use client';
 
+import { ALL_LOCATIONS, chosenLocationLabel, locationQueryValue, locationSelectOptions } from '@/lib/memberLocationFilter';
+import { useMemberLocations } from '@/lib/useMemberLocations';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
 import { useRouter } from 'next/navigation';
@@ -121,7 +123,7 @@ export default function MemberCalendarPage() {
   const gymFormat = useGymFormatSettings();
   const router = useRouter();
   const { apiFetch } = useApiClient();
-  const { isLinked, loading: appLoading, centers, activeCenterId } = useApp();
+  const { isLinked, loading: appLoading } = useApp();
 
   const calendarRef = useRef<InstanceType<typeof FullCalendar>>(null);
   const dblClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -196,25 +198,28 @@ export default function MemberCalendarPage() {
       .catch(() => {});
   }, [appLoading, isLinked, locale]);
 
-  // Apply the global center selection as this filter's default exactly once,
-  // as soon as it becomes known — never again afterward, so a later change to
-  // the Profile default center doesn't silently override a member's own choice.
+  // #3926: the location filter offers the member's entitled locations only and
+  // starts, once, on their own one (`GET /me/locations`) — never again
+  // afterward, so a later change doesn't override the member's own choice.
+  const locations = useMemberLocations(!appLoading && isLinked);
+  const locationDefault = locations?.default_value ?? '';
   useEffect(() => {
-    if (!centerDefaultApplied && activeCenterId != null) {
-      setFilterCenterId(String(activeCenterId));
+    if (!centerDefaultApplied && locations) {
+      setFilterCenterId(locationDefault);
       setCenterDefaultApplied(true);
     }
-  }, [activeCenterId, centerDefaultApplied]);
+  }, [locations, centerDefaultApplied]);
 
   const businessHours = weeklyToBusinessHours(weeklyHours);
   const closedDays = closedWeekdays(weeklyHours);
-  const filtersActive = !!filterCenterId || !!filterTrainerId || !!filterAtId;
+  const filtersActive = (filterCenterId || ALL_LOCATIONS) !== (locationDefault || ALL_LOCATIONS) || !!filterTrainerId || !!filterAtId;
 
   const fetchEvents = useCallback(
     (info: any, successCb: (events: any[]) => void, failureCb: (err: Error) => void) => {
       const params = new URLSearchParams({ from: info.startStr, to: info.endStr });
       if (filterAtId) params.set('activity_type_id', filterAtId);
-      if (filterCenterId) params.set('center_id', filterCenterId);
+      // #3926: always named, so the API bounds the read by the entitled locations.
+      params.set('center_id', locationQueryValue(filterCenterId));
       if (filterTrainerId) params.set('trainer_membership_id', filterTrainerId);
       apiFetch<ScheduleSession[]>(`/me/schedule?${params}`)
         .then((sessions) =>
@@ -269,10 +274,10 @@ export default function MemberCalendarPage() {
   }
 
   function clearFilters() {
-    setPendingCenterId('');
+    setPendingCenterId(locationDefault);
     setPendingTrainerId('');
     setPendingAtId('');
-    setFilterCenterId('');
+    setFilterCenterId(locationDefault);
     setFilterTrainerId('');
     setFilterAtId('');
     setShowFilterPanel(false);
@@ -454,16 +459,15 @@ export default function MemberCalendarPage() {
             >
               <div>
                 <div style={{ fontSize: 11, fontWeight: 700, color: memberTheme.textMuted, textTransform: 'uppercase', marginBottom: 4 }}>
-                  {t('filter_center_label')}
+                  {tRoot('member_locations.label')}
                 </div>
                 <select
-                  value={pendingCenterId}
+                  value={pendingCenterId || ALL_LOCATIONS}
                   onChange={(e) => setPendingCenterId(e.target.value)}
                   style={{ ...modalInputStyle }}
                 >
-                  <option value="">{t('filter_all_centers')}</option>
-                  {centers.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
+                  {locationSelectOptions(locations).map((o) => (
+                    <option key={o.value} value={o.value}>{tRoot(`member_locations.${o.label.key}`, o.label.values)}</option>
                   ))}
                 </select>
               </div>
@@ -519,6 +523,15 @@ export default function MemberCalendarPage() {
             </div>
           )}
         </div>
+        {(() => {
+          // #3926: the chosen location is always named — a center, Online or every location.
+          const chosen = chosenLocationLabel(locations, filterCenterId || ALL_LOCATIONS);
+          return chosen ? (
+            <span style={{ alignSelf: 'center', fontSize: 12, color: memberTheme.textMuted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+              {tRoot('member_locations.showing', { location: tRoot(`member_locations.${chosen.key}`, chosen.values) })}
+            </span>
+          ) : null;
+        })()}
       </div>
 
       {/* Calendar — `gd-calendar` scopes the theme's Calendar tokens to

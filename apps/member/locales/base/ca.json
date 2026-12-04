@@ -235,10 +235,8 @@
   },
   "member_schedule": {
     "filter_activity": "Activitat",
-    "filter_center": "Centre",
     "filter_trainer": "Entrenador",
     "filter_all_activities": "Totes les activitats",
-    "filter_all_centers": "Tots els centres",
     "filter_all_trainers": "Tots els entrenadors",
     "professional_service_required": "Requereix servei professional",
     "image_alt": "Imatge de {name}",
@@ -292,10 +290,8 @@
     "filter_all": "Tots",
     "filter_activity_label": "Activitat",
     "filter_button": "Filtrar",
-    "filter_center_label": "Centre",
     "filter_trainer_label": "Entrenador",
     "detail_space_label": "Espai",
-    "filter_all_centers": "Tots els centres",
     "filter_all_trainers": "Tots els entrenadors",
     "filter_apply": "Aplicar",
     "filter_clear": "Esborrar",
@@ -1223,5 +1219,14 @@
     "title": "Sistema en manteniment",
     "message": "El sistema està en manteniment. Torna-ho a provar després del {until}.",
     "message_no_end": "El sistema està en manteniment. Torna-ho a provar més tard."
+  },
+  "member_locations": {
+    "label": "Ubicació",
+    "all": "Totes les meves ubicacions",
+    "online": "Online",
+    "online_default": "Online (la meva ubicació)",
+    "center": "{name}",
+    "center_default": "{name} (la meva ubicació)",
+    "showing": "Mostrant: {location}"
   }
 }

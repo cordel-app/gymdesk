@@ -1222,7 +1222,12 @@
     "pt_rule_confirm_message": "Es reservaran aquestes franges setmanals durant els propers {months, plural, one {mes} other {# mesos}}:",
     "pt_rule_confirm_per_week": "{count, plural, one {# classe} other {# classes}} per setmana",
     "pt_rule_confirm": "Reserva",
-    "pt_rule_saved": "Regla d'horari desada: {created} classes reservades, {prebooked} d'elles prereservades."
+    "pt_rule_saved": "Regla d'horari desada: {created} classes reservades, {prebooked} d'elles prereservades.",
+    "pt_balance_warning_title": "Saldo insuficient per als propers set dies",
+    "pt_balance_warning_message": "Les reserves dels propers set dies necessiten més unitats de les que aquests membres tenen disponibles. Les dates posteriors queden prereservades en qualsevol cas.",
+    "pt_balance_warning_line": "{member} · {service}: necessita {needed}, {available} disponibles, en falten {shortfall}",
+    "pt_balance_warning_question": "Voleu desar-ho igualment? Les dates sense unitat disponible només es reserven on les regles de reserva ho permeten.",
+    "pt_balance_warning_accept": "Acceptar"
   },
   "member_payments": {
     "title": "Pagaments del membre",
@@ -1719,7 +1724,24 @@
     "btn_dismiss": "Descarta",
     "label_maintenance_until": "Final previst del manteniment",
     "maintenance_until_help": "Es mostra al personal i als membres. Arribar-hi no acaba el manteniment: torna a posar l’estat en Actiu quan la feina estigui feta.",
-    "error_maintenance_until_required": "Indica el final previst del manteniment."
+    "error_maintenance_until_required": "Indica el final previst del manteniment.",
+    "section_contact": "Persona de contacte",
+    "label_contact_first_name": "Nom",
+    "label_contact_last_name": "Cognoms",
+    "label_contact_tax_id": "NIF",
+    "label_contact_phone": "Telèfon",
+    "label_contact_address": "Adreça",
+    "label_contact_address_line2": "Adreça (línia 2)",
+    "label_contact_postal_code": "Codi postal",
+    "label_contact_city": "Ciutat",
+    "label_contact_country_code": "País",
+    "label_region": "Estat / Província / Regió",
+    "label_region_province": "Província",
+    "label_region_canton": "Cantó",
+    "label_region_state": "Estat",
+    "copy_contact_information": "Copia la informació de contacte",
+    "error_field_required": "Obligatori",
+    "error_form_incomplete": "Completa els camps obligatoris marcats amb *."
   },
   "themes": {
     "details_slug": "Slug",
@@ -2358,6 +2380,12 @@
     "confirm_apply_price_yes": "Sí, aplicar",
     "apply_price_done": "Nou preu aplicat a {updated} pla(ns) assignat(s).",
     "apply_price_done_with_discounts": "Nou preu aplicat a {updated} pla(ns) assignat(s). {kept} pla(ns) amb descompte mantenen el seu preu acordat.",
+    "apply_price_refused": "Nou preu aplicat a {updated} pla(ns) assignat(s), però no a {count}: {list}. Resol-los i torna'l a aplicar.",
+    "apply_price_blocker_pending_payment": "pendent de pagament",
+    "apply_price_blocker_in_flight": "un altre canvi en curs",
+    "apply_price_blocker_edit_locked": "un pagament sense resoldre",
+    "apply_price_blocker_draft_expired": "esborrany caducat",
+    "apply_price_blocker_not_applicable": "no es pot versionar",
     "price_status_active": "Actiu",
     "price_status_applied": "Aplicat als plans assignats",
     "price_status_inactive": "Inactiu",
@@ -2434,6 +2462,8 @@
     "simulation_regular_was": "Preu regular {amount}",
     "simulation_price_regular": "Preu regular",
     "simulation_price_waived": "Exempt",
+    "simulation_price_prepaid_covered": "Prepagat (0,00 €)",
+    "simulation_plan_priced_periods": "{count, plural, one {+ # període a la quota regular del Pla} other {+ # períodes a la quota regular del Pla}}",
     "simulation_prepaid_periods": "{count, plural, one {# període prepagat} other {# períodes prepagats}}",
     "simulation_prorated": "Prorratejat: {days} de {period} dies",
     "simulation_price_percentage": "{value}% de descompte",
@@ -2688,6 +2718,7 @@
     "timeline_example_note": "Exemple: un client que comença el {date}",
     "timeline_disclaimer": "Només és un exemple. Les dates mostrades són il·lustratives i es recalcularan a partir de la data real d'inscripció de cada client.",
     "timeline_monthly_billing_disclaimer": "Això és una simulació que assumeix que el Pla de Membresia té un període de facturació mensual. Les dates i períodes de facturació reals poden variar segons el pla seleccionat.",
+    "timeline_pricing_note": "Aquesta taula és el preu de cada període, no el que es cobra a cada data: els períodes de Pagament anticipat es cobren junts en el primer d'ells, com mostra la Simulació d'esdeveniments de facturació.",
     "col_dates": "Dates",
     "col_billing": "Facturació",
     "timeline_free": "Gratuït (promoció)",
@@ -2760,6 +2791,8 @@
     "simulation_regular_was": "Preu habitual {amount}",
     "simulation_price_regular": "Preu habitual",
     "simulation_price_waived": "Exempt",
+    "simulation_price_prepaid_covered": "Prepagat (0,00 €)",
+    "simulation_plan_priced_periods": "{count, plural, one {+ # període a la quota regular del Pla} other {+ # períodes a la quota regular del Pla}}",
     "simulation_prepaid_periods": "{count, plural, one {# període prepagat} other {# períodes prepagats}}",
     "simulation_prorated": "Prorratejat: {days} de {period} dies",
     "simulation_price_percentage": "{value}% de descompte",
@@ -3942,7 +3975,9 @@
     "translations_open": "Obre les traduccions de {field}",
     "translations_save": "Aplica",
     "translations_close": "Tanca",
-    "image_open": "Obre la imatge de {name}"
+    "image_open": "Obre la imatge de {name}",
+    "filter_search": "Cerca",
+    "filter_name": "Cerca per nom…"
   },
   "gym_themes": {
     "details_slug": "Slug",
@@ -4654,7 +4689,8 @@
     "access_destination_label": "Correu de destinació",
     "access_resend_email_changed": "La invitació pendent es va enviar a {previous}. Es cancel·larà i es convidarà l'adreça indicada a dalt.",
     "access_email_changed": "El correu d'aquest empleat ha canviat a {email}. Revisa l'adreça i torna a convidar.",
-    "access_unsaved_email": "El correu del formulari encara no està desat. Les invitacions van al correu desat; desa primer per convidar la nova adreça."
+    "access_unsaved_email": "El correu del formulari encara no està desat. Les invitacions van al correu desat; desa primer per convidar la nova adreça.",
+    "filter_search": "Cerca"
   },
   "spaces": {
     "title": "Espais",
@@ -4730,7 +4766,8 @@
     "image_error_unreadable": "No s'ha pogut llegir la imatge.",
     "image_error_too_large": "La imatge és massa gran.",
     "image_error_upload_failed": "No s'ha pogut pujar la imatge.",
-    "image_error_remove_failed": "No s'ha pogut treure la imatge."
+    "image_error_remove_failed": "No s'ha pogut treure la imatge.",
+    "filter_search": "Cerca"
   },
   "meals_catalog": {
     "title": "Àpats",
@@ -5280,8 +5317,9 @@
     "filter_activity_type": "Activitat",
     "filter_trainer": "Entrenador",
     "filter_select_placeholder": "Seleccionar…",
-    "filter_center": "Centre",
+    "filter_center": "Ubicació",
     "filter_center_all": "Tots els centres",
+    "filter_location_online": "En línia",
     "today": "Avui",
     "view_day": "Dia",
     "view_week": "Setmana",
@@ -5941,6 +5979,8 @@
     "simulation_regular_was": "Preu regular {amount}",
     "simulation_price_regular": "Preu regular",
     "simulation_price_waived": "Exempt",
+    "simulation_price_prepaid_covered": "Prepagat (0,00 €)",
+    "simulation_plan_priced_periods": "{count, plural, one {+ # període a la quota regular del Pla} other {+ # períodes a la quota regular del Pla}}",
     "simulation_price_percentage": "{value}% de descompte",
     "simulation_price_fixed_discount": "{amount} de descompte",
     "simulation_price_fixed_price": "Preu fix {amount}",
@@ -6151,6 +6191,7 @@
     "import_services": "Importa serveis professionals",
     "import_modal_title": "Importa serveis professionals",
     "search_placeholder": "Cerca per nom…",
+    "filter_search": "Cerca",
     "import_select_all_matching": "Selecciona tots els resultats",
     "import_clear_all_matching": "Treu tots els resultats",
     "import_available_count": "{n} serveis disponibles",

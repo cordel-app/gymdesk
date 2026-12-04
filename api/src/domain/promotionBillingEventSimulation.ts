@@ -234,12 +234,22 @@ export function computePromotionBillingEventSimulation(
     membershipFeeUnits: 1,
   };
 
-  const simulation = computeBillingSimulation({
-    assignments: [assignment],
+  const simulate = (a: SimulationAssignment) => computeBillingSimulation({
+    assignments: [a],
     minimumCycles: SIMULATED_CYCLES,
+    // #3925 — a display projection: a covered Pay Beforehand period reads *Prepaid (€0.00)*.
+    showPrepaidCovered: true,
     maxMonths: input.maxMonths,
   });
+  const simulation = simulate(assignment);
   if (!simulation.available) return emptyBillingEventSimulation(NOTHING_GRANTED_REASON);
+  // #3925 — the same projection one euro dearer: a prepaid lump that also collects periods the
+  // Promotion does not price (they are the Plan's regular fee) moves by exactly that many euros, so
+  // the engine itself says how many there are and what the priced part costs. No price is computed
+  // here; the placeholder never reaches a reported amount.
+  const shifted = feeBenefit
+    ? groupBillingEventsByDate(simulate({ ...assignment, membershipFeePrice: FEE_PLACEHOLDER_PRICE + 1 }), new Map())
+    : null;
 
   return {
     available: true,
@@ -257,7 +267,7 @@ export function computePromotionBillingEventSimulation(
     contract_end: null,
     // Mandatory is a Membership Plan's question (#893): a Promotion grants what
     // it grants, so no line here is flagged.
-    ...promotionalFeeOnly(groupBillingEventsByDate(simulation, new Map())),
+    ...promotionalFeeOnly(groupBillingEventsByDate(simulation, new Map()), shifted),
   };
 }
 
@@ -269,7 +279,10 @@ const FEE_PLACEHOLDER_PRICE = 100;
  * Plan's regular price, unknown here) and reports a kept one at what it charges, since the card
  * knows no regular price to compare it with. Dates left with no line are dropped too.
  */
-function promotionalFeeOnly(grouped: { dates: BillingEventDate[]; total: number }): {
+function promotionalFeeOnly(
+  grouped: { dates: BillingEventDate[]; total: number },
+  shifted: { dates: BillingEventDate[] } | null,
+): {
   dates: BillingEventDate[];
   total: number;
 } {
@@ -278,11 +291,37 @@ function promotionalFeeOnly(grouped: { dates: BillingEventDate[]; total: number 
     const lines = group.lines.flatMap((line) => {
       if (line.kind !== 'membership_fee') return [line];
       if (line.benefits.length === 0) return [];
-      const perUnit = line.quantity > 0 ? round2(line.actual_charge / line.quantity) : line.actual_charge;
-      return [{ ...line, unit_price: perUnit, regular_price: line.actual_charge }];
+      // #3925 — a prepaid lump keeps only the periods the Promotion prices; the rest are counted.
+      const planPriced = planPricedPeriods(line, group.date, shifted);
+      const charge = planPriced > 0
+        ? round2(line.actual_charge - FEE_PLACEHOLDER_PRICE * planPriced)
+        : line.actual_charge;
+      const perUnit = line.quantity > 0 ? round2(charge / line.quantity) : charge;
+      return [{
+        ...line,
+        actual_charge: charge,
+        unit_price: perUnit,
+        regular_price: charge,
+        ...(planPriced > 0 ? { plan_priced_periods: planPriced } : {}),
+      }];
     });
     if (lines.length === 0) continue;
     dates.push({ ...group, lines, total: round2(lines.reduce((sum, l) => sum + l.actual_charge, 0)) });
   }
   return { dates, total: round2(dates.reduce((sum, g) => sum + g.total, 0)) };
+}
+
+/**
+ * #3925 — how many periods of a prepaid lump are priced at the Plan's regular fee (unknown here):
+ * the difference between the projection at the placeholder price and the one a euro dearer, on the
+ * same date. 0 for every other line.
+ */
+function planPricedPeriods(
+  line: BillingEventDate['lines'][number], date: string, shifted: { dates: BillingEventDate[] } | null,
+): number {
+  if (!shifted || line.prepaid_periods == null || line.prepaid_periods <= 0) return 0;
+  const twin = shifted.dates.find((g) => g.date === date)?.lines.find((l) => l.kind === 'membership_fee');
+  if (!twin) return 0;
+  const units = line.quantity > 0 ? line.quantity : 1;
+  return Math.max(0, Math.round((twin.actual_charge - line.actual_charge) / units));
 }

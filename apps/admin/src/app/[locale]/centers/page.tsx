@@ -19,6 +19,8 @@ import {
 } from '@/components/listChrome';
 import { StatusBadge } from '@/components/StatusBadge';
 import { StatusFilter } from '@/components/StatusFilter';
+import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
+import { sortableHeaderBandStyle } from '@/components/SortableHeader';
 import { CrudModal } from '@/components/CrudModal';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { btnSmall, btnStyle, cardSurfaceStyle, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
@@ -169,11 +171,12 @@ const listRowStyle = (editing: boolean): React.CSSProperties => ({
   cursor: editing ? 'default' : 'pointer',
 });
 
+// #3932: the Nutrition Plan Templates header band — its type and hairline
+// (`sortableHeaderBandStyle`) over this list's own grid geometry.
 const colHeaderStyle: React.CSSProperties = {
   display: 'grid', gridTemplateColumns: LIST_GRID_COLUMNS,
-  alignItems: 'center', gap: LIST_COLUMN_GAP, padding: `6px ${ROW_PADDING_X}px`,
-  fontSize: 11, fontWeight: 700, color: '#aaa', textTransform: 'uppercase', letterSpacing: '0.05em',
-  marginBottom: 4,
+  alignItems: 'center', gap: LIST_COLUMN_GAP, padding: `8px ${ROW_PADDING_X}px`,
+  ...sortableHeaderBandStyle,
 };
 
 export default function CentersPage() {
@@ -194,6 +197,13 @@ export default function CentersPage() {
   const [centers, setCenters] = useState<Center[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('');
+  // #3932: the Name filter, debounced into the query the list reads.
+  const [nameInput, setNameInput] = useState('');
+  const [nameQuery, setNameQuery] = useState('');
+  useEffect(() => {
+    const id = setTimeout(() => setNameQuery(nameInput.trim()), 300);
+    return () => clearTimeout(id);
+  }, [nameInput]);
   const [themes, setThemes] = useState<Theme[]>([]);
 
   // #800: expanding a card and editing it are two separate interactions.
@@ -221,7 +231,11 @@ export default function CentersPage() {
     if (!activeGymId) { setLoading(false); return; }
     setLoading(true);
     try {
-      setCenters(await apiFetch<Center[]>(`/centers${statusFilter ? `?status=${statusFilter}` : ''}`));
+      const params = new URLSearchParams();
+      if (statusFilter) params.set('status', statusFilter);
+      if (nameQuery) params.set('q', nameQuery);
+      const qs = params.toString();
+      setCenters(await apiFetch<Center[]>(`/centers${qs ? `?${qs}` : ''}`));
     } catch (err: any) {
       setCenters([]);
       toast(err.message ?? t('error_generic'));
@@ -238,7 +252,7 @@ export default function CentersPage() {
 
   useEffect(() => {
     if (!gymLoading && canRead) { load(); loadThemes(); }
-  }, [activeGymId, gymLoading, statusFilter]);
+  }, [activeGymId, gymLoading, statusFilter, nameQuery]);
 
   async function handleAdd() {
     try {
@@ -657,18 +671,33 @@ export default function CentersPage() {
         </div>
       </div>
 
-      {/* Status filter on the left, the Cards | List toggle on the right (#2261). */}
-      <div style={{ marginBottom: 12, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-        <StatusFilter
-          value={statusFilter}
-          onChange={setStatusFilter}
-          options={CENTER_STATUSES.map((s) => ({ value: s, label: tStatus(s) }))}
-          allLabel={tStatus('all')}
-        />
+      {/* #3932: the Nutrition Plan Templates filter bar — labelled Name and
+          Status filters, the Cards | List toggle on the right (#2261). */}
+      <FilterBar>
+        <FilterField label={t('filter_search')} htmlFor="centers-search">
+          <input
+            id="centers-search"
+            type="search"
+            value={nameInput}
+            onChange={(e) => setNameInput(e.target.value)}
+            placeholder={t('filter_name')}
+            style={filterControlStyle}
+          />
+        </FilterField>
+        <FilterField label={t('label_status')} htmlFor="centers-status">
+          <StatusFilter
+            id="centers-status"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={CENTER_STATUSES.map((s) => ({ value: s, label: tStatus(s) }))}
+            allLabel={tStatus('all')}
+            style={filterControlStyle}
+          />
+        </FilterField>
         <div style={{ marginLeft: 'auto' }}>
           <ExerciseViewToggle value={view} onChange={setView} />
         </div>
-      </div>
+      </FilterBar>
 
       {loading ? (
         <p style={{ color: '#aaa', padding: 16 }}>{t('loading')}</p>

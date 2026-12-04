@@ -92,6 +92,7 @@ import {
   toPlanGeneralFormValues,
   toPlanGeneralUpdatePayload,
 } from './planProfile';
+import { ApplyPriceResult, applyPriceRefusedList } from './applyPriceResult';
 import { formActionsRowStyle, formErrorStyle, inlineActionsRowStyle } from '@/components/formChrome';
 import {
   MEMBERSHIP_FEE_SCOPES, membershipFeeScopeLabelKey, toMembershipFeeScope,
@@ -730,11 +731,22 @@ export default function PlansPage() {
     if (!applyPricingFor) return;
     setApplyingPricing(true);
     try {
-      const result = await apiFetch<{ price: number; updated: number; kept_discounted: number }>(
+      const result = await apiFetch<ApplyPriceResult>(
         `/membership-plans/${applyPricingFor.id}/pricing/apply-to-assigned-plans`,
         { method: 'POST' },
       );
       setApplyPricingFor(null);
+      // #3890: a refused assignment is never reported as applied; name each one and its blocker.
+      const refused = result.refused ?? [];
+      if (refused.length > 0) {
+        toast(t('plans.apply_price_refused', {
+          updated: result.updated,
+          count: refused.length,
+          list: applyPriceRefusedList(refused, (key) => t(`plans.${key}`)),
+        }));
+        load();
+        return;
+      }
       toast(
         result.kept_discounted > 0
           ? t('plans.apply_price_done_with_discounts', { updated: result.updated, kept: result.kept_discounted })

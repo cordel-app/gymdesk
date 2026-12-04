@@ -17,6 +17,22 @@ export const TEST_USER_ID = 'test-user-id';
 // Any non-empty string is accepted by the mocked verifyToken
 export const TEST_AUTH_HEADER = 'Bearer test-token';
 
+/**
+ * #3931: what `POST /platform/gyms` requires besides the name — the Contact
+ * Person and a complete Tax Profile. Spread into a creation body.
+ */
+export const GYM_REGISTRATION_FIELDS = {
+  contact_first_name: 'Ana',
+  contact_last_name: 'García',
+  contact_tax_id: '12345678Z',
+  contact_phone: '+34 600 000 000',
+  legal_name: 'Test Gym SL',
+  country_code: 'ES',
+  tax_id_type: 'nif',
+  cif: 'B12345678',
+  fiscal_address: 'Carrer Major 1',
+} as const;
+
 // Track gym IDs per worker so concurrent test files don't cross-contaminate cleanup.
 const _createdGymIds: string[] = [];
 

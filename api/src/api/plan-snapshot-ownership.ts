@@ -22,12 +22,19 @@ import { productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 
 export async function ownPlanSnapshot(
   tx: Tx, gymId: string, productSetId: number, planSnapshotId: number,
+  /**
+   * #3890: `reusePromotions` makes the copy point at the source's Promotion snapshots
+   * (`promotions_plan_snapshot_id`) instead of duplicating them — a price-only successor keeps the
+   * applied Promotions the history snapshot holds.
+   */
+  opts: { reusePromotions?: boolean } = {},
 ): Promise<number> {
   if (!(await isPlanSnapshotShared(tx, productSetId, planSnapshotId))) return planSnapshotId;
 
   // The set stops using the shared snapshot and takes a copy of it (kept as the same assignment's
   // contract), in the place the shared one held: the link is re-pointed, never re-created.
-  const copyId = await copyPlanSnapshotToVersion(tx, gymId, planSnapshotId, productSetId, { keepAssignment: true, link: false });
+  const copyId = await copyPlanSnapshotToVersion(tx, gymId, planSnapshotId, productSetId,
+    { keepAssignment: true, link: false, reusePromotions: opts.reusePromotions === true });
   await tx.query('UPDATE product_set_plan_snapshots SET plan_snapshot_id = ? WHERE product_set_id = ? AND plan_snapshot_id = ?',
     [copyId, productSetId, planSnapshotId]);
   return copyId;

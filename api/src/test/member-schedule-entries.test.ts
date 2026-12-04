@@ -20,21 +20,23 @@ async function member(gymId: string): Promise<number> {
   return insertId;
 }
 
-async function grantSessions(gymId: string, memberId: number, serviceId: number) {
+// #3895 stage 4: enough sessions that the entries below never trip the save-time
+// balance warning (the family's two members book the whole window on one wallet).
+async function grantSessions(gymId: string, memberId: number, serviceId: number, sessions = 60) {
   const name = `Pkg-${uniq()}`;
   const { insertId: cp } = await db.query(
-    `INSERT INTO class_packages (gym_id, name, number_of_sessions, price, validity_days, status) VALUES (?, ?, 10, 100.00, 365, 'active')`,
-    [gymId, name],
+    `INSERT INTO class_packages (gym_id, name, number_of_sessions, price, validity_days, status) VALUES (?, ?, ?, 100.00, 365, 'active')`,
+    [gymId, name, sessions],
   );
   const { insertId: pid } = await db.query(
     `INSERT INTO products (gym_id, name, type, units, amount, currency, billing_frequency, status, availability, is_system, class_package_id)
-     VALUES (?, ?, 'sessions', 10, 100.00, 'EUR', NULL, 'active', 'available', 0, ?)`,
-    [gymId, name, cp],
+     VALUES (?, ?, 'sessions', ?, 100.00, 'EUR', NULL, 'active', 'available', 0, ?)`,
+    [gymId, name, sessions, cp],
   );
   await db.query('INSERT INTO product_professional_services (gym_id, product_id, professional_service_id) VALUES (?, ?, ?)', [gymId, pid, serviceId]);
   await db.query(
-    `INSERT INTO user_class_packages (gym_id, member_id, class_package_id, expires_at, sessions_remaining, status) VALUES (?, ?, ?, ?, 10, 'active')`,
-    [gymId, memberId, cp, DateTime.utc().plus({ days: 90 }).toFormat('yyyy-MM-dd')],
+    `INSERT INTO user_class_packages (gym_id, member_id, class_package_id, expires_at, sessions_remaining, status) VALUES (?, ?, ?, ?, ?, 'active')`,
+    [gymId, memberId, cp, DateTime.utc().plus({ days: 90 }).toFormat('yyyy-MM-dd'), sessions],
   );
 }
 
@@ -196,7 +198,7 @@ describe('Professional Services Schedule entries', () => {
   it('#3090 stage 9: adds several slots in one request and spends the balance on the earliest classes', async () => {
     // A member of their own with a 10-session package and no booking yet.
     const c = await member(gymId);
-    await grantSessions(gymId, c, slot10.professional_service_id);
+    await grantSessions(gymId, c, slot10.professional_service_id, 10);
 
     // One invalid slot in the list refuses the whole request and writes nothing.
     const refused = await api('post', gymId, c, {

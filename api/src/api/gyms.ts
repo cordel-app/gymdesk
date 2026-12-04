@@ -23,6 +23,20 @@ import { seedDefaultGymProducts } from './gym-default-products';
 import { seedDefaultGymPersonalGoals } from './gym-default-personal-goals';
 import { logger } from '../lib/logger';
 import { isGymWritableStatus, parseGymStatusChange } from '../domain/gymMaintenance';
+import {
+  EMPTY_GYM_CONTACT,
+  GYM_CONTACT_FIELDS,
+  mentionsGymContact,
+  parseGymContactInput,
+  type GymContact,
+} from '../domain/gymContact';
+import {
+  parseTaxProfileInput,
+  taxProfileOptions,
+  TAX_PROFILE_FIELDS,
+  type TaxProfile,
+} from '../domain/taxProfile';
+import { recordComplianceEvent } from './compliance-audit-events';
 
 export const gymsRouter = Router();
 export const platformRouter = Router();
@@ -54,8 +68,18 @@ const PLATFORM_GYM_SELECT = `
   ${THEME_SELECT}
   , pp.id AS payment_provider_id_val, pp.name AS payment_provider_name,
     pp.provider_key AS payment_provider_key, pp.status AS payment_provider_status,
-    pp.is_default AS payment_provider_is_default
+    pp.is_default AS payment_provider_is_default,
+    DATE_FORMAT(g.tax_registration_date, '%Y-%m-%d') AS tax_registration_date
 `;
+
+// #3931: a new gym's Tax Profile is judged against an empty one, so the
+// domain's own completeness rule is what a creation must meet.
+const EMPTY_TAX_PROFILE = Object.fromEntries(TAX_PROFILE_FIELDS.map((k) => [k, null])) as unknown as TaxProfile;
+
+/** Whether the body mentions any Tax Profile field. */
+function mentionsTaxProfile(body: Record<string, unknown>): boolean {
+  return TAX_PROFILE_FIELDS.some((k) => body[k] !== undefined);
+}
 
 // #599: gym rows are read with `g.*`, so the website API key hash must be
 // dropped before a row is serialised — into a response or an audit payload.
@@ -216,6 +240,12 @@ platformRouter.get('/gyms', requireSuperadmin, async (req, res) => {
   res.json(rows.map(attachTheme));
 });
 
+// #3931: the countries and identifier types the Add gym form offers, before the
+// gym (and so a tenant to ask `/system/tax-compliance/profile/options`) exists.
+platformRouter.get('/gyms/tax-profile-options', requireSuperadmin, (_req, res) => {
+  res.json(taxProfileOptions());
+});
+
 platformRouter.get('/gyms/:id', requireSuperadmin, async (req, res) => {
   const { rows } = await db.query(
     `SELECT g.* ${PLATFORM_GYM_SELECT} FROM gyms g ${PLATFORM_GYM_JOIN} WHERE g.id = ?`,
@@ -252,10 +282,26 @@ export async function loadPlatformGym(id: string): Promise<any | null> {
 export async function createGym(
   req: GymWriteRequest,
   input: Record<string, any>,
-  opts: { slug?: string } = {},
+  opts: { slug?: string; requireRegistration?: boolean } = {},
 ): Promise<GymWriteResult> {
   const { name, slug: rawSlug, plan, theme_id, description, payment_provider_id } = input ?? {};
   if (!name) return refuseGym(400, { error: 'name is required' });
+
+  // #3931: Cordel's Add gym form collects the Contact Person and the Tax
+  // Profile with the gym, and both are required there (`requireRegistration`).
+  // The transfer import carries neither, so for it they stay optional.
+  const contact = parseGymContactInput(input, EMPTY_GYM_CONTACT, { requireComplete: !!opts.requireRegistration });
+  if (!contact.ok) return refuseGym(400, { error: contact.error });
+  let fiscal: Partial<TaxProfile> = {};
+  if (opts.requireRegistration || mentionsTaxProfile(input ?? {})) {
+    const parsed = parseTaxProfileInput(input, EMPTY_TAX_PROFILE);
+    if (!parsed.ok) return refuseGym(400, { error: parsed.error });
+    fiscal = parsed.changes;
+  }
+  const extra = [
+    ...GYM_CONTACT_FIELDS.filter((k) => contact.changes[k] != null).map((k) => [k, contact.changes[k]] as const),
+    ...TAX_PROFILE_FIELDS.filter((k) => fiscal[k] != null).map((k) => [k, fiscal[k]] as const),
+  ];
 
   // #636: pre-populated with the default provider when the caller sends none,
   // so the Cordel "Add gym" form does not have to.
@@ -289,9 +335,9 @@ export async function createGym(
 
   try {
     await db.query(
-      `INSERT INTO gyms (id, name, slug, plan, theme_id, payment_provider_id, description, status, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, name, slug, plan ?? 'free', theme_id ?? null, providerId, description?.trim() || null, 'active', actorName],
+      `INSERT INTO gyms (id, name, slug, plan, theme_id, payment_provider_id, description, status, created_by${extra.map(([k]) => `, ${k}`).join('')})
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?${extra.map(() => ', ?').join('')})`,
+      [id, name, slug, plan ?? 'free', theme_id ?? null, providerId, description?.trim() || null, 'active', actorName, ...extra.map(([, v]) => v)],
     );
   } catch (err: any) {
     if (err.code === 'ER_DUP_ENTRY') return refuseGym(409, { error: 'Slug already taken' });
@@ -331,13 +377,23 @@ export async function createGym(
   await seedDefaultGymProducts(id);
   // #1850: every live Base Personal Goal becomes a gym-owned goal of the new gym.
   await seedDefaultGymPersonalGoals(id, actorName);
+  const fiscalFields = TAX_PROFILE_FIELDS.filter((k) => fiscal[k] != null);
+  if (fiscalFields.length > 0) {
+    await db.transaction((tx) => recordComplianceEvent(tx, {
+      gymId: id,
+      eventType: 'tax_profile_updated',
+      description: `Tax profile set at gym creation: ${fiscalFields.join(', ')}`,
+      actor: actorName,
+      metadata: { fields: fiscalFields },
+    }));
+  }
   const row = await loadPlatformGym(id);
   recordAudit(req, { action: 'create', entityType: 'gym', entityId: id, next: row });
   return { ok: true, id, row };
 }
 
 platformRouter.post('/gyms', requireSuperadmin, async (req, res) => {
-  const result = await createGym(req, req.body ?? {});
+  const result = await createGym(req, req.body ?? {}, { requireRegistration: true });
   if (!result.ok) return res.status(result.status).json(result.body);
   res.status(201).json(result.row);
 });
@@ -354,9 +410,12 @@ export async function updateGym(
 ): Promise<GymWriteResult> {
   const body = input ?? {};
   const { name, theme_id, description, status, payment_provider_id, maintenance_until } = body;
+  const hasContact = mentionsGymContact(body);
+  const hasFiscal = mentionsTaxProfile(body);
   if (
     name === undefined && theme_id === undefined && description === undefined
     && status === undefined && payment_provider_id === undefined && maintenance_until === undefined
+    && !hasContact && !hasFiscal
   ) {
     return refuseGym(400, { error: 'At least one field must be provided' });
   }
@@ -385,17 +444,47 @@ export async function updateGym(
   const statusChange = parseGymStatusChange({ status, maintenance_until }, existing[0]);
   if (!statusChange.ok) return refuseGym(400, { error: statusChange.error });
 
+  // #3931: Cordel's one Edit form also carries the Contact Person and the Tax
+  // Profile. A body naming its contact must leave it complete, and one naming
+  // any fiscal field is judged by the Tax Profile's own rule (complete, a tax
+  // number valid for its country) — the same rule Settings → Tax & Compliance asks.
+  const storedContact = Object.fromEntries(GYM_CONTACT_FIELDS.map((k) => [k, existing[0][k] ?? null])) as unknown as GymContact;
+  const contact = parseGymContactInput(body, storedContact, { requireComplete: hasContact });
+  if (!contact.ok) return refuseGym(400, { error: contact.error });
+  const contactChanged = (Object.keys(contact.changes) as (keyof GymContact)[])
+    .filter((k) => (contact.changes[k] ?? null) !== (storedContact[k] ?? null));
+
   const themeIdValue = 'theme_id' in body ? (theme_id ?? null) : undefined;
   const actorName = resolvePlatformActor(req.superadminName ?? null);
 
-  await db.query(
+  const fiscalOutcome = await db.transaction(async (tx) => {
+    let fiscalChanged: (keyof TaxProfile)[] = [];
+    let fiscalChanges: Partial<TaxProfile> = {};
+    if (hasFiscal) {
+      const { rows: profileRows } = await tx.query<TaxProfile>(
+        `SELECT ${TAX_PROFILE_FIELDS.map((f) => (f === 'tax_registration_date' ? `DATE_FORMAT(${f}, '%Y-%m-%d') AS ${f}` : f)).join(', ')}
+         FROM gyms WHERE id = ? FOR UPDATE`,
+        [gymId],
+      );
+      const before = profileRows[0];
+      const parsed = parseTaxProfileInput(body, before);
+      if (!parsed.ok) return { error: parsed.error } as const;
+      fiscalChanges = parsed.changes;
+      fiscalChanged = (Object.keys(parsed.changes) as (keyof TaxProfile)[])
+        .filter((k) => (parsed.changes[k] ?? null) !== (before[k] ?? null));
+    }
+    const ownSets = [
+      ...contactChanged.map((k) => [k, contact.changes[k] ?? null] as const),
+      ...fiscalChanged.map((k) => [k, fiscalChanges[k] ?? null] as const),
+    ];
+    await tx.query(
     `UPDATE gyms SET
        name                = COALESCE(?, name),
        description         = IF(? IS NOT NULL, ?, description),
        status              = COALESCE(?, status),
        theme_id            = IF(?, ?, theme_id),
        payment_provider_id = COALESCE(?, payment_provider_id),
-       maintenance_until   = IF(?, ?, maintenance_until),
+       maintenance_until   = IF(?, ?, maintenance_until),${ownSets.map(([k]) => `\n       ${k} = ?,`).join('')}
        modified_at         = UTC_TIMESTAMP(),
        modified_by         = ?
      WHERE id = ? AND deleted_at IS NULL`,
@@ -409,10 +498,23 @@ export async function updateGym(
       providerId ?? null,
       statusChange.maintenanceUntil !== undefined ? 1 : 0,
       statusChange.maintenanceUntil ?? null,
+      ...ownSets.map(([, v]) => v),
       actorName,
       gymId,
     ],
   );
+    if (fiscalChanged.length > 0) {
+      await recordComplianceEvent(tx, {
+        gymId,
+        eventType: 'tax_profile_updated',
+        description: `Tax profile updated: ${fiscalChanged.join(', ')}`,
+        actor: actorName,
+        metadata: { fields: fiscalChanged },
+      });
+    }
+    return { ok: true } as const;
+  });
+  if ('error' in fiscalOutcome) return refuseGym(400, { error: fiscalOutcome.error as string });
 
   const row = await loadPlatformGym(gymId);
   recordAudit(req, { action: 'update', entityType: 'gym', entityId: gymId, previous: stripGymSecrets(existing[0]), next: row });

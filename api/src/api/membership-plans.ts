@@ -10,6 +10,7 @@ import { addCoverage } from './product-sets';
 import { primaryPlanSnapshotId, setOwnerIsBeneficiary } from './plan-snapshot-lines';
 import { beneficiarySelectionError, parseBeneficiaryIds, requiredBeneficiaryCount } from '../domain/planBeneficiaries';
 import { refreshPlanPriceReference, repriceOnVersion } from './assignment-reprice';
+import type { PlanRepriceBlocker } from '../domain/planRepriceBlocker';
 import { createDraftSetForAssignment } from './assignment-draft-set';
 import { syncMandatoryQuantities } from './product-set-draft';
 import { ensurePlanPromotionRequiredLines } from './plan-promotion-required-lines';
@@ -1600,7 +1601,9 @@ membershipPlansRouter.delete('/:id/prices/:priceId', requireRole('admin'), async
 // price stays in the history exactly as it was (req. 15 — historical rows are
 // never recomputed, only closed).
 
-const ASSIGNABLE_STATUSES = ['active', 'to_be_canceled', 'paused'];
+// #3890: `pending_payment` is a candidate so a version locked by Save & Pay is reported as
+// refused (the price is not applied to it) rather than silently left at the old price.
+const ASSIGNABLE_STATUSES = ['active', 'to_be_canceled', 'paused', 'pending_payment'];
 
 function round2(value: number): number {
   return parseFloat(value.toFixed(2));
@@ -1733,19 +1736,25 @@ membershipPlansRouter.post('/:id/pricing/apply-to-assigned-plans', requireRole('
     // per-row reprice names.
     const actorText = resolveRequestActor(getTenantContext(req));
     const { rows: candidates } = await db.query(
-      `SELECT um.id, um.starts_at, ${assignmentConfig('discount_reason')} AS discount_reason
+      `SELECT um.id, um.starts_at, um.member_id, mem.name AS member_name,
+              ${assignmentConfig('discount_reason')} AS discount_reason
          FROM ${GYM_ASSIGNMENT_ROWS_SQL} um${ASSIGNMENT_CONFIG_JOIN()}
+         LEFT JOIN members mem ON mem.id = um.member_id AND mem.gym_id = um.gym_id
         WHERE um.membership_plan_id = ? AND um.gym_id = ? AND um.status IN (${statusMarks})
         ORDER BY um.id`,
       [gymId, req.params.id, gymId, ...ASSIGNABLE_STATUSES],
     );
     let updated = 0;
     let keptDiscounted = 0;
+    // #3890: an assignment the reprice could not version is reported with its blocker, never
+    // counted, and keeps the price row from reading as applied until it is resolved and retried.
+    const refused: Array<{ user_membership_id: number; member_id: number | null; member_name: string | null; reason: PlanRepriceBlocker }> = [];
+    const REFUSED = Symbol('refused');
     for (const row of candidates) {
       const negotiated = row.discount_reason != null && String(row.discount_reason) !== '';
+      const umId = Number(row.id);
       try {
         await db.transaction(async (tx) => {
-          const umId = Number(row.id);
           if (negotiated) {
             await refreshPlanPriceReference(tx, { gymId, userMembershipId: umId, price, planPriceId: current.id });
             keptDiscounted += 1;
@@ -1754,17 +1763,30 @@ membershipPlansRouter.post('/:id/pricing/apply-to-assigned-plans', requireRole('
           const outcome = await repriceOnVersion(tx, {
             gymId, userMembershipId: umId, price, planPriceId: current.id, actor: { name: actorText },
           });
-          if (outcome === 'updated') updated += 1;
+          if (outcome.outcome === 'updated') updated += 1;
+          if (outcome.outcome === 'refused') {
+            refused.push({
+              user_membership_id: umId,
+              member_id: row.member_id != null ? Number(row.member_id) : null,
+              member_name: row.member_name ?? null,
+              reason: outcome.reason,
+            });
+            // Roll back whatever the refused reconfiguration had already written for this assignment.
+            throw REFUSED;
+          }
         });
       } catch (err: any) {
-        if (!err?.skipped) throw err;
+        if (err !== REFUSED) throw err;
       }
     }
-    await db.query(
-      `UPDATE membership_plan_prices SET status = 'applied', applied_at = UTC_TIMESTAMP() WHERE id = ? AND gym_id = ?`,
-      [current.id, gymId],
-    );
-    const result = { updated, kept_discounted: keptDiscounted };
+    const applied = refused.length === 0;
+    if (applied) {
+      await db.query(
+        `UPDATE membership_plan_prices SET status = 'applied', applied_at = UTC_TIMESTAMP() WHERE id = ? AND gym_id = ?`,
+        [current.id, gymId],
+      );
+    }
+    const result = { updated, kept_discounted: keptDiscounted, applied, refused };
 
     recordAudit(req, {
       action: 'update',

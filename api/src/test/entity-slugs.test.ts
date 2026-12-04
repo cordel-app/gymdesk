@@ -3,7 +3,7 @@
 // an edit.
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
-import { TEST_AUTH_HEADER, cleanupTestGyms, request } from './helpers';
+import { TEST_AUTH_HEADER, cleanupTestGyms, request, GYM_REGISTRATION_FIELDS } from './helpers';
 
 vi.mock('@clerk/backend', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@clerk/backend')>();
@@ -93,12 +93,12 @@ describe('Base Payment Methods', () => {
 describe('Gyms', () => {
   it('generates a slug by the shared rule, suffixes a duplicate and keeps it on rename', async () => {
     const name = `Gimnàs Slug ${RUN}`;
-    const first = await post('/platform/gyms', { name });
+    const first = await post('/platform/gyms', { ...GYM_REGISTRATION_FIELDS, name });
     expect(first.status).toBe(201);
     gymIds.push(first.body.id);
     expect(first.body.slug).toBe(`gimnas-slug-${RUN}`);
 
-    const second = await post('/platform/gyms', { name: `Gimnas  Slug ${RUN}` });
+    const second = await post('/platform/gyms', { ...GYM_REGISTRATION_FIELDS, name: `Gimnas  Slug ${RUN}` });
     expect(second.status).toBe(201);
     gymIds.push(second.body.id);
     expect(second.body.slug).toBe(`gimnas-slug-${RUN}-2`);
