@@ -14,6 +14,15 @@ import {
 } from '../domain/scheduleEntries';
 import { participantRequirementMet, searchRuleSlots } from '../domain/scheduleRuleSearch';
 import { ownerFamilyMemberIds } from './owner-family';
+import { familyWalletOf } from './family-wallet';
+import { loadServiceBalanceViews } from './service-reservation';
+import { bookingHorizonEndDate } from '../domain/prebooking';
+import {
+  MemberBalanceNeed,
+  balanceShortfalls,
+  balanceWarningAccepted,
+  horizonBookingCount,
+} from '../domain/scheduleBalanceWarning';
 import {
   bookSelectedSlots,
   describeSlotRun,
@@ -27,7 +36,7 @@ import {
  * Schedule entries.
  *
  *   GET    /members/:memberId/personal-training-slots/entries   the family's entries
- *   POST   …/entries   { slot | slots, member_ids? }           add the slot(s) to each member's pattern and book them
+ *   POST   …/entries   { slot | slots, member_ids?, confirm_balance_shortfall? }  add the slot(s) to each member's pattern and book them
  *   PUT    …/entries   { previous_slot, slot, member_ids? }    move an entry to another slot and/or other members
  *   DELETE …/entries   { slot }                                remove the slot from every family member holding it
  *   POST   …/entries/search { professional_service_id, member_ids }  #3895 stage 3: the slots the members could take together (read only)
@@ -44,6 +53,13 @@ import {
  * Every write is validated for every member before anything is written (family
  * membership, the `family_only` minimum, the slot being offered to that member),
  * so a refused request changes nothing.
+ *
+ * #3895 stage 4: POST and PUT then compare each member's bookings inside the
+ * rolling booking horizon with the available balance of the slot's service
+ * (`domain/scheduleBalanceWarning.ts`). A shortfall answers
+ * `409 balance_shortfall` naming the members and writes nothing, until the
+ * request is resent with `confirm_balance_shortfall: true`; the confirmed save is
+ * the ordinary one — it grants no unit and bypasses no booking rule.
  */
 export const memberScheduleEntriesRouter = Router({ mergeParams: true });
 
@@ -130,6 +146,68 @@ async function judgeMembers(
     }
   }
   return null;
+}
+
+/**
+ * #3895 stage 4: the save-time balance warning, evaluated against the live
+ * balance — `available` already excludes the units earlier rules' bookings
+ * reserved. `null` when every member is covered.
+ */
+async function balanceShortfallRefusal(
+  gymId: string, memberIds: number[], slots: SlotIdentity[],
+): Promise<Refusal | null> {
+  const serviceIds = [...new Set(slots.map((s) => Number(s.professional_service_id)))];
+  const members = new Map<number, { days: Awaited<ReturnType<typeof loadProjection>>['days']; horizonEnd: string; wallet: string; balances: Map<number, { available: number }> }>();
+  for (const id of memberIds) {
+    const projection = await loadProjection(gymId, id, await loadSelections(gymId, id));
+    const wallet = await familyWalletOf(db, gymId, id);
+    members.set(id, {
+      days: projection.days,
+      horizonEnd: bookingHorizonEndDate(projection.timezone),
+      wallet: wallet.familyId != null ? `f${wallet.familyId}` : `m${id}`,
+      balances: await loadServiceBalanceViews(gymId, id),
+    });
+  }
+
+  const shortfalls: Array<Record<string, unknown>> = [];
+  for (const serviceId of serviceIds) {
+    const serviceSlots = slots.filter((s) => Number(s.professional_service_id) === serviceId);
+    const needs: MemberBalanceNeed[] = memberIds.map((id) => {
+      const m = members.get(id)!;
+      return {
+        member_id: id,
+        wallet_key: m.wallet,
+        needed: horizonBookingCount(m.days, serviceSlots, m.horizonEnd),
+        available: m.balances.get(serviceId)?.available ?? 0,
+      };
+    });
+    for (const s of balanceShortfalls(needs)) shortfalls.push({ ...s, professional_service_id: serviceId });
+  }
+  if (shortfalls.length === 0) return null;
+
+  const { rows: names } = await db.query<{ id: number; name: string }>(
+    `SELECT id, name FROM members WHERE gym_id = ? AND id IN (${memberIds.map(() => '?').join(',')})`,
+    [gymId, ...memberIds],
+  );
+  const { rows: services } = await db.query<{ id: number; name: string }>(
+    `SELECT id, name FROM professional_services
+      WHERE (gym_id IS NULL OR gym_id = ?) AND id IN (${serviceIds.map(() => '?').join(',')})`,
+    [gymId, ...serviceIds],
+  );
+  const memberName = new Map(names.map((r) => [Number(r.id), r.name]));
+  const serviceName = new Map(services.map((r) => [Number(r.id), r.name]));
+  return {
+    status: 409,
+    body: {
+      error: 'Some members do not have enough balance for the bookings of the next seven days',
+      code: 'balance_shortfall',
+      shortfalls: shortfalls.map((s) => ({
+        ...s,
+        member_name: memberName.get(Number(s.member_id)) ?? null,
+        professional_service_name: serviceName.get(Number(s.professional_service_id)) ?? null,
+      })),
+    },
+  };
 }
 
 /** Removes `slot` from each member's stored pattern; bookings are not touched. */
@@ -239,7 +317,7 @@ memberScheduleEntriesRouter.post('/', requireModuleWrite('MEMBERS'), async (req,
   const { gymId } = getTenantContext(req);
   const memberId = parseMemberId(req);
   if (memberId === null) return res.status(400).json({ error: 'memberId must be a positive integer' });
-  const body = (req.body ?? {}) as { slot?: unknown; slots?: unknown; member_ids?: unknown };
+  const body = (req.body ?? {}) as { slot?: unknown; slots?: unknown; member_ids?: unknown; confirm_balance_shortfall?: unknown };
   // #3090 stage 9: several weekly slots in one request (`slots`), or one (`slot`).
   const parsed = parseEntrySlots(body.slot, body.slots);
   if ('error' in parsed) return res.status(400).json({ error: parsed.error });
@@ -253,6 +331,10 @@ memberScheduleEntriesRouter.post('/', requireModuleWrite('MEMBERS'), async (req,
     for (const slot of parsed.slots) {
       const refusal = await judgeMembers(gymId, familyIds, ids.ids, slot);
       if (refusal) return res.status(refusal.status).json(refusal.body);
+    }
+    if (!balanceWarningAccepted(body.confirm_balance_shortfall)) {
+      const warning = await balanceShortfallRefusal(gymId, ids.ids, parsed.slots);
+      if (warning) return res.status(warning.status).json(warning.body);
     }
 
     const run = await addAndBook(gymId, ids.ids, parsed.slots, resolveRequestActor(getTenantContext(req)));
@@ -275,7 +357,7 @@ memberScheduleEntriesRouter.put('/', requireModuleWrite('MEMBERS'), async (req, 
   const { gymId } = getTenantContext(req);
   const memberId = parseMemberId(req);
   if (memberId === null) return res.status(400).json({ error: 'memberId must be a positive integer' });
-  const body = (req.body ?? {}) as { previous_slot?: unknown; slot?: unknown; member_ids?: unknown };
+  const body = (req.body ?? {}) as { previous_slot?: unknown; slot?: unknown; member_ids?: unknown; confirm_balance_shortfall?: unknown };
   const previous = parseOneSlot(body.previous_slot, 'previous_slot');
   if ('error' in previous) return res.status(400).json({ error: previous.error });
   const slot = parseOneSlot(body.slot, 'slot');
@@ -293,6 +375,10 @@ memberScheduleEntriesRouter.put('/', requireModuleWrite('MEMBERS'), async (req, 
 
     const refusal = await judgeMembers(gymId, familyIds, ids.ids, slot.slot);
     if (refusal) return res.status(refusal.status).json(refusal.body);
+    if (!balanceWarningAccepted(body.confirm_balance_shortfall)) {
+      const warning = await balanceShortfallRefusal(gymId, ids.ids, [slot.slot]);
+      if (warning) return res.status(warning.status).json(warning.body);
+    }
 
     const actor = resolveRequestActor(getTenantContext(req));
     const sameSlot = prevKey === slotIdentityKey(slot.slot);
