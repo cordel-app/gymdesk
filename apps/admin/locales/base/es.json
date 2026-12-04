@@ -2646,6 +2646,7 @@
     "saving": "Guardando…",
     "save_changes": "Guardar cambios",
     "save": "Guardar",
+    "filter_search": "Buscar",
     "search_placeholder": "Buscar por nombre o descripción…",
     "detail_title": "Detalles de promoción",
     "detail_created_by": "Creado por",
@@ -5989,6 +5990,8 @@
     "fee_member_family": "Familia"
   },
   "taxes": {
+    "filter_name": "Nombre",
+    "filter_name_placeholder": "Buscar por nombre…",
     "title": "Impuestos",
     "loading": "Cargando…",
     "empty": "No hay tipos impositivos configurados.",

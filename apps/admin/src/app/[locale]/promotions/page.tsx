@@ -24,6 +24,8 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { MemberImageField, MemberImagePreview, memberImagePreviewSrc } from '@/components/MemberImageField';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import { StatusFilter } from '@/components/StatusFilter';
+import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
+import { sortableHeaderBandStyle } from '@/components/SortableHeader';
 import { btnSmall, cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
 import { SectionEditButton } from '@/components/SectionEditButton';
 import { CardSectionHeader } from '@/components/CardSectionHeader';
@@ -2082,24 +2084,36 @@ export default function PromotionsPage() {
     <div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20, gap: 12, flexWrap: 'wrap' }}>
         <h1 style={{ margin: 0 }}>{t('title')}</h1>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <button onClick={handleNew} title={readOnlyTitle} style={readOnlyStyle(primaryBtnStyle(), !canWrite)} disabled={!canWrite || hasNewRow}>{t('add')}</button>
+      </div>
+
+      {/* #3932: the Nutrition Plan Templates filter bar — the same two
+          filters, labelled, with the Cards | List toggle on the right. */}
+      <FilterBar>
+        <FilterField label={t('filter_search')} htmlFor="promotions-search">
           <input
-            type="text"
+            id="promotions-search"
+            type="search"
             value={searchInput}
             onChange={(e) => handleSearchChange(e.target.value)}
             placeholder={t('search_placeholder')}
-            style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid #ccc', fontSize: 14, width: 260 }}
+            style={{ ...filterControlStyle, minWidth: 220 }}
           />
+        </FilterField>
+        <FilterField label={t('label_status')} htmlFor="promotions-status">
           <StatusFilter
+            id="promotions-status"
             value={statusFilter}
             onChange={setStatusFilter}
             options={LIFECYCLE_FILTER_STATUSES.map((s) => ({ value: s, label: tStatus(s) }))}
             allLabel={tStatus('all')}
+            style={filterControlStyle}
           />
+        </FilterField>
+        <div style={{ marginLeft: 'auto' }}>
           <ExerciseViewToggle value={view} onChange={setView} />
-          <button onClick={handleNew} title={readOnlyTitle} style={readOnlyStyle(primaryBtnStyle(), !canWrite)} disabled={!canWrite || hasNewRow}>{t('add')}</button>
         </div>
-      </div>
+      </FilterBar>
 
       {loading ? (
         <p style={{ color: '#888' }}>{t('loading')}</p>
@@ -2181,18 +2195,16 @@ const rowSt: React.CSSProperties = {
   gap: LIST_COLUMN_GAP,
   cursor: 'pointer',
 };
+// #3932: the Nutrition Plan Templates header band — its type and hairline
+// (`sortableHeaderBandStyle`) over this list's own grid geometry.
 const headerBandSt: React.CSSProperties = {
   display: 'grid',
   gridTemplateColumns: LIST_GRID_COLUMNS,
   alignItems: 'center',
-  padding: `6px ${ROW_PADDING_X}px`,
+  padding: `8px ${ROW_PADDING_X}px`,
   gap: LIST_COLUMN_GAP,
   marginBottom: 4,
-  color: '#999',
-  fontSize: 11,
-  fontWeight: 600,
-  textTransform: 'uppercase',
-  letterSpacing: '0.04em',
+  ...sortableHeaderBandStyle,
 };
 const inlineLabelSt: React.CSSProperties = { display: 'block', fontSize: 12, fontWeight: 600, color: '#888', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.04em' };
 const inlineInputSt: React.CSSProperties = { width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc', fontSize: 14, boxSizing: 'border-box', marginBottom: 12 };
