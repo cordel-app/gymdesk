@@ -38,7 +38,7 @@
 	-->
 	<key>com.apple.developer.associated-domains</key>
 	<array>
-		<string>applinks:members.vdicube.com</string>
+		<string>applinks:members-fitness.cordel.tech</string>
 	</array>
 </dict>
 </plist>

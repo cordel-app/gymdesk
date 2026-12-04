@@ -2,9 +2,10 @@
   "id": "cordel-fitness",
   "appName": "Cordel Fitness",
   "appId": "com.cordel.fitness",
-  "serverUrl": "https://members.vdicube.com",
+  "serverUrl": "https://members-fitness.cordel.tech",
   "allowNavigation": [
-    "members.vdicube.com"
+    "members-fitness.cordel.tech",
+    "improved-bison-6704.clerk.accounts.dev"
   ],
   "googleIosClientId": null,
   "googleWebClientId": null
