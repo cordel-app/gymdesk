@@ -134,6 +134,18 @@ catalogue preview). `effectivePrice(date)` remains the window lookup, read only 
 an existing assignment that froze no fee (`regularMembershipFee()`, `snapshotFeeForAssignment()`).
 Promotions discount that frozen fee as before; an existing assignment's snapshot is never repriced.
 
+**Applying a new Plan price is a new version, never a rewrite (#3890).** *Apply new price to
+assigned plans* (`POST /membership-plans/:id/pricing/apply-to-assigned-plans`) gives each running,
+non-negotiated assignment a successor Product Set holding a successor plan snapshot at the new fee
+(`repriceOnVersion()`, `api/src/api/assignment-reprice.ts`, through `reconfigureProjected()`): the
+previous set and snapshot become `superseded` history, the copy reuses the history snapshot's applied
+Promotions and keeps every line and Direct Discount, and the activation replaces the untouched future
+scheduled obligations at the new price (an attempted, paid or past event is never touched). A Pending
+Payment version, an owner with another version in flight, an unresolved-payment lock or an expired
+Draft is answered in `refused` (with `domain/planRepriceBlocker.ts`' reason) and rolled back, and the
+price row is marked `applied` only when nothing was refused, so the administrator retries once the
+blocker is resolved.
+
 **A Promotion covering the alignment stretch prices it (#3506).** A plan that joins the billing
 calendar mid-period bills a prorated first stretch at the fee of the period it leads into (M5c),
 with its Billing & Duration counted from the first schedule date. A Promotion's timeline is its own
@@ -540,7 +552,7 @@ request, so every payment stayed `pending` whatever its outcome.
 
 **Since #1083 Monei does not call this route directly.** It posts to the isolated payment
 app — `PAYMENT_NOTIFICATION_URL` is `https://pay.vdicube.com/webhooks/payment` on dev and
-`https://pay.fitness.cordel.tech/webhooks/payment` on pro — and that app's nginx relays the request
+`https://pay-fitness.cordel.tech/webhooks/payment` on pro — and that app's nginx relays the request
 here at the API's **internal** address, so the provider needs no public route to the API.
 The relay is one `location = /webhooks/payment` block in
 `apps/payment/templates/default.conf.template`, and three of its properties are the point

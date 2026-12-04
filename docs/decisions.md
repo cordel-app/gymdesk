@@ -58,7 +58,7 @@ Short record of the settled choices that are not obvious from the code. Don't re
 
 ## 19. Monei's webhook is relayed by the payment app, and nginx is the runtime that relays it (#1083, 2026-10-06)
 
-**Decision**: Monei posts its webhook to the **isolated payment app** — `https://pay.vdicube.com/webhooks/payment` on dev, `https://pay.fitness.cordel.tech/webhooks/payment` on pro (`PAYMENT_NOTIFICATION_URL`) — and that app relays the request to the API's own `/webhooks/payment` at its **internal** address. The relay is **nginx itself**, with one `location = /webhooks/payment` block: no Node process, no dependency and no new secret enters that container.
+**Decision**: Monei posts its webhook to the **isolated payment app** — `https://pay.vdicube.com/webhooks/payment` on dev, `https://pay-fitness.cordel.tech/webhooks/payment` on pro (`PAYMENT_NOTIFICATION_URL`) — and that app relays the request to the API's own `/webhooks/payment` at its **internal** address. The relay is **nginx itself**, with one `location = /webhooks/payment` block: no Node process, no dependency and no new secret enters that container.
 
 **Why**: it is the last thing the provider needed a public API for. nginx is already the payment app's runtime and already proxies two API paths for the browser (`/payment-page/`, `/themes/`), so a relay costs one block of configuration; a small Node server would be a second runtime to patch, and anything that parses and re-serializes the body would break the HMAC the API verifies over the exact bytes Monei signed.
 

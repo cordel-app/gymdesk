@@ -12,7 +12,8 @@ import {
   parseTransferEntityType,
   transferImageRateLimitMax,
   BASE_THEME_IMAGE_SLOTS,
-  isValidThemeTransferId,
+  isValidThemeTransferSlug,
+  LEGACY_THEME_ARCHIVE_ERROR,
   parseBaseThemeTransferRecord,
   themeMembersSlotFromTransferSlot,
 } from '../domain/entityTransfer';
@@ -84,16 +85,19 @@ describe('entity transfer rules', () => {
     expect(parseSlugTransferRecord([], PAYMENT_PROVIDER_TRANSFER_FIELDS)).toHaveProperty('error');
   });
 
-  it('keys a Base Theme by its id and carries only its own configuration (#3860)', () => {
+  it('keys a Base Theme by its slug, never its id, and carries only its own configuration (#3917)', () => {
     const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
-    expect(isValidThemeTransferId(id)).toBe(true);
-    expect(isValidThemeTransferId(id.toUpperCase())).toBe(false);
-    expect(isValidThemeTransferId('ocean')).toBe(false);
-    expect(parseBaseThemeTransferRecord({ slug: id, name: 'Ocean', tokens: {}, is_system_default: true, gym_id: 1 }))
-      .toEqual({ record: { id, input: { name: 'Ocean', tokens: {} } } });
-    expect(parseBaseThemeTransferRecord({ slug: id, tokens: [] })).toHaveProperty('error');
-    expect(parseBaseThemeTransferRecord({ slug: id, tokens: null })).toHaveProperty('error');
-    expect(parseBaseThemeTransferRecord({ slug: 'ocean' })).toHaveProperty('error');
+    expect(isValidThemeTransferSlug('ocean-dark')).toBe(true);
+    expect(isValidThemeTransferSlug('Ocean Dark')).toBe(false);
+    expect(isValidThemeTransferSlug('../ocean')).toBe(false);
+    // A UUID has a slug's shape; it is an id, and an id is never an identity across databases.
+    expect(isValidThemeTransferSlug(id)).toBe(false);
+    expect(parseBaseThemeTransferRecord({ slug: id, name: 'Ocean' })).toEqual({ error: LEGACY_THEME_ARCHIVE_ERROR });
+    expect(parseBaseThemeTransferRecord({ slug: 'ocean', name: 'Ocean', tokens: {}, is_system_default: true, gym_id: 1, id }))
+      .toEqual({ record: { slug: 'ocean', input: { name: 'Ocean', tokens: {} } } });
+    expect(parseBaseThemeTransferRecord({ slug: 'ocean', tokens: [] })).toHaveProperty('error');
+    expect(parseBaseThemeTransferRecord({ slug: 'ocean', tokens: null })).toHaveProperty('error');
+    expect(parseBaseThemeTransferRecord({ name: 'Ocean' })).toHaveProperty('error');
     expect(parseTransferEntityType('base_themes')).toBe('base_themes');
   });
 

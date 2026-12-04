@@ -12,8 +12,8 @@ export const LOGO_SYMBOL_MAX_WIDTH = 512;
 const WEBP_QUALITY = 85;
 
 /** The one key a theme's symbol is stored under; the extension is fixed (always WebP). */
-export function buildThemeLogoSymbolKey(folderPrefix: string, themeId: string, themeName: string): string {
-  return `${buildThemeFolderPrefix(folderPrefix, themeId, themeName)}/${THEME_LOGO_FOLDER}/${LOGO_SYMBOL_FILE}`;
+export function buildThemeLogoSymbolKey(folderPrefix: string, themeId: string, identifier: string): string {
+  return `${buildThemeFolderPrefix(folderPrefix, themeId, identifier)}/${THEME_LOGO_FOLDER}/${LOGO_SYMBOL_FILE}`;
 }
 
 /**

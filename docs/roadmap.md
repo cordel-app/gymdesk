@@ -37,7 +37,6 @@ Every open issue, with what has merged and what is left. An issue appears once, 
 
 **Calendar & Professional Services**
 - [#1227](https://github.com/cordel-app/gymdesk/issues/1227) Professional Services member wallets. Stage 1 (visible balance, transaction history, staff adjustment) has merged; stage 2 (nightly renewal of plan Session Benefit allowances, grant entries in the history) is in review. Nothing is left after it.
-- [#3917](https://github.com/cordel-app/gymdesk/issues/3917) Stable slugs for Themes. Stage 1 merged: `themes.slug` (migration 535), unique per owner scope, allocated once at creation and shown in Details. Left: stage 2, slug-based asset keys (`themes/<theme_id>-<theme_slug>/…`) with the operator script that moves existing objects; stage 3, Base Theme export/import matched by slug with no UUID in the archive, and image removal on import.
 
 
 **Members & Goals**

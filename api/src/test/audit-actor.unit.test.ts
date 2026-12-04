@@ -109,6 +109,7 @@ describe('gate: audited tables', () => {
     { file: 'api/plan-assignment-lifecycle.ts', table: 'plan_allowance_renewals', why: '#2125 M6b-4: moveSessionLedger() re-points a renewal at the matching line of the lifecycle copy of its plan snapshot; an append-only ledger row carries created_by only and nothing about the renewal changes' },
     { file: 'api/me.ts', table: 'members', why: 'POST /me/link: the member linking their own Clerk account (clerk_user_id, invitation_id, enrolled_at), not a content edit' },
     { file: 'api/member-account-links.ts', table: 'members', why: '#3859: POST /me/link/account-link — the member linking their own Clerk account (clerk_user_id, invitation_id, enrolled_at), as above' },
+    { file: 'api/theme-asset-key-migration.ts', table: 'themes', why: '#3917 stage 2: the operator script re-points an asset key at the copy under the slug-based folder; the Theme itself is not edited' },
     { file: 'api/member-image-storage.ts', table: 'members', why: 'image_url re-point after a rename; the PUT that triggered it already recorded modified_by' },
     { file: 'api/product-image-storage.ts', table: 'products', why: 'image_url re-point after a rename; the PUT that triggered it already recorded modified_by' },
     { file: 'api/promotion-image-storage.ts', table: 'promotions', why: 'image_url re-point after a rename; the PUT that triggered it already recorded modified_by' },

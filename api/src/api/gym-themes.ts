@@ -12,7 +12,7 @@ import { themeHomeImageUrl } from '../domain/themeHomeImage';
 import { homeImageBodyParser, removeHomeImage, uploadHomeImage } from './theme-home-image';
 import { logoSymbolBodyParser, removeLogoSymbol, uploadLogoSymbol, type LogoSymbolScope } from './theme-logo-symbol';
 import { allocateThemeSlug } from './entity-slugs';
-import { themeStorageFolderKeys } from '../domain/themeFolders';
+import { themeFolderIdentifier, themeStorageFolderKeys } from '../domain/themeFolders';
 import {
   assignedCenterIds,
   planChangesNothing,
@@ -340,7 +340,10 @@ gymThemesRouter.post('/clone/:sourceId', async (req, res, next) => {
       // zero-byte objects whose keys end in `/`, so re-creating them is
       // idempotent (§8) and can never overwrite a real object.
       const actor = (req as any).auth?.userId ?? null;
-      if (!(await ensureThemeStorage(res, folderPrefix, id, baseName, { gymId, actor, sourceThemeId: src.id }))) return;
+      // #3917: the clone's slug is allocated before its folders, because the folder is named after
+      // it (`themes/<id>-<slug>/`); `themes_scope_slug_unique` is the backstop for a concurrent clone.
+      const slug = await allocateThemeSlug(gymId, baseName);
+      if (!(await ensureThemeStorage(res, folderPrefix, id, slug, { gymId, actor, sourceThemeId: src.id }))) return;
 
       // #1041: every asset the source owns, copied into the clone's own folder
       // *before* the row is written, so a copy failure leaves no theme behind
@@ -352,7 +355,7 @@ gymThemesRouter.post('/clone/:sourceId', async (req, res, next) => {
       const copied = await cloneThemeAssets(
         res,
         src.id,
-        { folderPrefix, themeId: id, themeName: baseName },
+        { folderPrefix, themeId: id, identifier: slug },
         gymId,
         logContext,
       );
@@ -374,8 +377,7 @@ gymThemesRouter.post('/clone/:sourceId', async (req, res, next) => {
                                  logo_object_key, logo_mime, logo_updated_at)
              VALUES (?, ?, ?, ?, 'draft', ?, ?, UTC_TIMESTAMP(), ?, ?, ?, ${logo ? 'UTC_TIMESTAMP()' : 'NULL'})`,
             [
-              // #3917: a clone is a new Theme, slugged once from its own name.
-              id, gymId, baseName, await allocateThemeSlug(gymId, baseName, tx), src.logo_contains_gym_name, tokens, resolveRequestActor(tenantCtx),
+              id, gymId, baseName, slug, src.logo_contains_gym_name, tokens, resolveRequestActor(tenantCtx),
               logo?.objectKey ?? null, logo?.mime ?? null,
             ],
           );
@@ -564,10 +566,10 @@ async function ensureThemeStorage(
   res: express.Response,
   folderPrefix: string,
   themeId: string,
-  themeName: string,
+  identifier: string,
   logContext: Record<string, unknown>,
 ): Promise<string[] | null> {
-  const themeFolderKeys = themeStorageFolderKeys(folderPrefix, themeId, themeName);
+  const themeFolderKeys = themeStorageFolderKeys(folderPrefix, themeId, identifier);
   try {
     await ensureStorageFolders(themeFolderKeys);
     return themeFolderKeys;
@@ -618,8 +620,8 @@ gymThemesRouter.post('/:id/storage/initialize', async (req, res, next) => {
       // A Base Theme is a `gym_id IS NULL` row and so is 404 here, whoever asks:
       // its objects are the platform's (`cordel/…`) and are initialized by
       // `POST /platform/themes/:id/storage/initialize`.
-      const { rows } = await db.query<{ id: string; name: string }>(
-        'SELECT id, name FROM themes WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
+      const { rows } = await db.query<{ id: string; name: string; slug: string | null }>(
+        'SELECT id, name, slug FROM themes WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
         [req.params.id, gymId],
       );
       if (rows.length === 0) return res.status(404).json({ error: 'Theme not found', cause: 'not_found' });
@@ -632,7 +634,7 @@ gymThemesRouter.post('/:id/storage/initialize', async (req, res, next) => {
       );
       if (!folderPrefix) return;
 
-      const folders = await ensureThemeStorage(res, folderPrefix, theme.id, theme.name, { gymId, actor: (req as any).auth?.userId ?? null, themeId: theme.id });
+      const folders = await ensureThemeStorage(res, folderPrefix, theme.id, themeFolderIdentifier(theme), { gymId, actor: (req as any).auth?.userId ?? null, themeId: theme.id });
       if (!folders) return;
 
       recordAudit(req, {
@@ -677,11 +679,11 @@ gymThemesRouter.post(
         if (body.length === 0) return res.status(400).json({ error: 'Request body is empty', cause: 'invalid_file' });
         if (body.length > LOGO_MAX_BYTES) return res.status(413).json({ error: 'Logo exceeds 512 KB limit', cause: 'invalid_file' });
 
-        // The theme's `name` is part of its folder, so it is read here rather
-        // than assumed: a renamed theme writes to its new folder and the key it
-        // held before is cleaned up below, exactly as a type change is.
-        const { rows: existing } = await db.query<{ id: string; name: string; logo_object_key: string | null }>(
-          'SELECT id, name, logo_object_key FROM themes WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
+        // The theme's slug names its folder (#3917), so a rename moves nothing; a
+        // key the row still holds from another layout or file type is cleaned up
+        // below.
+        const { rows: existing } = await db.query<{ id: string; name: string; slug: string | null; logo_object_key: string | null }>(
+          'SELECT id, name, slug, logo_object_key FROM themes WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
           [req.params.id, gymId],
         );
         if (existing.length === 0) return res.status(404).json({ error: 'Theme not found', cause: 'not_found' });
@@ -690,12 +692,12 @@ gymThemesRouter.post(
         const folderPrefix = await resolveGymFolderPrefix(gymId, res);
         if (!folderPrefix) return;
 
-        const key = buildThemeLogoKey(folderPrefix, theme.id, theme.name, mime);
+        const key = buildThemeLogoKey(folderPrefix, theme.id, themeFolderIdentifier(theme), mime);
 
         // `themes/<theme_id>-<name>/` and its `Logo/` leaf, created on demand.
         // Idempotent: every key ends in `/`, so what it overwrites is always
         // another zero-byte marker and never a file.
-        const logoFolderKeys = themeLogoFolderKeys(folderPrefix, theme.id, theme.name);
+        const logoFolderKeys = themeLogoFolderKeys(folderPrefix, theme.id, themeFolderIdentifier(theme));
         try {
           await ensureStorageFolders(logoFolderKeys);
         } catch (err: any) {
@@ -892,9 +894,9 @@ async function resolveWritableTheme(
   themeId: string,
   gymId: string,
   res: express.Response,
-): Promise<{ id: string; name: string } | null> {
-  const { rows } = await db.query<{ id: string; name: string }>(
-    'SELECT id, name FROM themes WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
+): Promise<{ id: string; name: string; slug: string | null } | null> {
+  const { rows } = await db.query<{ id: string; name: string; slug: string | null }>(
+    'SELECT id, name, slug FROM themes WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
     [themeId, gymId],
   );
   if (rows.length === 0) {
@@ -950,7 +952,7 @@ gymThemesRouter.post(
         const folderPrefix = await resolveGymFolderPrefix(gymId, res);
         if (!folderPrefix) return;
 
-        const key = buildThemeMemberImageKey(folderPrefix, theme.id, theme.name, slot);
+        const key = buildThemeMemberImageKey(folderPrefix, theme.id, themeFolderIdentifier(theme), slot);
         // The row before this upload: it is what stays in place if anything
         // below fails, which is how "the existing image remains available if
         // replacement fails" holds — nothing is written until the new object is
@@ -960,7 +962,7 @@ gymThemesRouter.post(
           [gymId, theme.id, slot],
         );
 
-        const memberFolderKeys = themeMemberFolderKeys(folderPrefix, theme.id, theme.name);
+        const memberFolderKeys = themeMemberFolderKeys(folderPrefix, theme.id, themeFolderIdentifier(theme));
         try {
           await ensureStorageFolders(memberFolderKeys);
           await uploadStorageObject(key, mime, body);

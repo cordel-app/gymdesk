@@ -15,6 +15,7 @@ import {
   secondaryBtnStyle,
 } from '@/components/formChrome';
 import {
+  imageSlotsToRemove,
   type ArchiveEntity,
   type CollectedEntity,
   type ExportRecord,
@@ -159,11 +160,12 @@ export default function CordelTransferPage() {
 
   async function importEntity(ctx: TransferJobContext, entity: ArchiveEntity): Promise<string | null> {
     const slots = Object.keys(entity.images);
+    const removals = imageSlotsToRemove(entity);
     try {
       await ctx.guard(apiFetch(`/platform/transfer/${entity.type}`, { method: 'POST', body: JSON.stringify(importPayload(entity)) }));
     } catch (err: any) {
       if (err instanceof TransferCancelled) throw err;
-      ctx.advance(1 + slots.length);
+      ctx.advance(1 + slots.length + removals.length);
       return apiErrorMessage(err) ?? t('unknown_error');
     }
     ctx.advance();
@@ -175,6 +177,20 @@ export default function CordelTransferPage() {
         await ctx.guard(uploadFetch(
           `/platform/transfer/${entity.type}/${encodeURIComponent(entity.slug)}/image/${encodeURIComponent(slot)}`,
           new Blob([image.bytes.slice()], { type: image.mime }),
+        ));
+      } catch (err: any) {
+        if (err instanceof TransferCancelled) throw err;
+        failure = t('image_failed', { slot, message: apiErrorMessage(err) ?? t('unknown_error') });
+      }
+      ctx.advance();
+    }
+    // #3917: an image the archive lists as empty is removed from the destination.
+    for (const slot of removals) {
+      if (failure) { ctx.advance(); continue; }
+      try {
+        await ctx.guard(apiFetch(
+          `/platform/transfer/${entity.type}/${encodeURIComponent(entity.slug)}/image/${encodeURIComponent(slot)}`,
+          { method: 'DELETE' },
         ));
       } catch (err: any) {
         if (err instanceof TransferCancelled) throw err;
