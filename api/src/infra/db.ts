@@ -35,6 +35,38 @@ const pool = mysql.createPool({
   connectionLimit: 10,
 });
 
+/**
+ * #3952 — the UTC session contract. Every `DATETIME` here is a UTC instant (docs/architecture.md),
+ * and a column defaulting to `CURRENT_TIMESTAMP` (`billing_events.created_at`,
+ * `payment_requests.created_at`, from which the 24-hour checkout deadline is derived) is written in
+ * the *session's* time zone. mysql2's `timezone: 'Z'` only says how JS dates are converted; it does
+ * not set the session, which inherits the server's `@@global.time_zone`. So every pooled connection
+ * is put on UTC as the first command it runs, before any statement a caller issues on it, and a
+ * connection that refuses is destroyed rather than handed out on the server's zone.
+ */
+export const UTC_SESSION_SQL = "SET time_zone = '+00:00'";
+
+interface SessionConnection {
+  query(sql: string, cb: (err: Error | null) => void): unknown;
+  destroy(): void;
+}
+
+export function establishUtcSession(
+  conn: SessionConnection,
+  onError: (err: Error) => void = (err) => console.error({ err }, 'could not set the UTC session time zone'),
+): void {
+  conn.query(UTC_SESSION_SQL, (err) => {
+    if (err) {
+      onError(err);
+      conn.destroy();
+    }
+  });
+}
+
+// The core pool emits `connection` once per new connection, before handing it to its first
+// caller, so the SET is queued ahead of that caller's statement.
+pool.pool.on('connection', (conn: SessionConnection) => establishUtcSession(conn));
+
 async function run<T = any>(
   executor: mysql.Pool | mysql.PoolConnection,
   sql: string,
