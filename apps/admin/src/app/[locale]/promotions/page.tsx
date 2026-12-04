@@ -7,7 +7,7 @@ import { useApiClient } from '@/lib/apiClient';
 import { useGym } from '@/context/GymContext';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
-import { formatGymDateOnly } from '@/lib/gymFormat';
+import { formatGymAmount, formatGymDateOnly } from '@/lib/gymFormat';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { StaffOnlyMandatoryConflictDialog } from '@/components/StaffOnlyMandatoryConflictDialog';
@@ -152,6 +152,10 @@ interface PromotionTimelinePeriod {
   endsOn: string | null;
   billingAction: string | null;
   billingValue: number | null;
+  // #3934 — the cash flow: the first Pay Beforehand period's breakdown of every prepaid period it
+  // collects, and the later prepaid periods it already paid for (€0.00). Both are the API's.
+  prepaidLump?: { count: number; billingAction: string | null; billingValue: number | null }[];
+  prepaidCovered?: boolean;
 }
 interface PromotionTimelineResponse { periods: PromotionTimelinePeriod[] }
 
@@ -1062,8 +1066,19 @@ export default function PromotionsPage() {
   function billingLabelFor(row: PromotionTimelinePeriod): string {
     if (row.status === 'free_promotion' || row.status === 'bonus_promotion') return t('timeline_no_charge');
     if (row.status === 'pay_regular') return t('timeline_regular_price');
-    const action = row.billingAction;
-    const value = row.billingValue ?? 0;
+    // #3934 — the first Pay Beforehand period collects every prepaid period up front, each at its
+    // own price; the ones it paid for charge nothing on their own date.
+    if (row.prepaidCovered) return formatGymAmount(0, gymFmt);
+    if (row.prepaidLump && row.prepaidLump.length > 0) {
+      return row.prepaidLump
+        .map((part) => `${part.count} × ${benefitLabel(part.billingAction, part.billingValue)}`)
+        .join(' + ');
+    }
+    return benefitLabel(row.billingAction, row.billingValue);
+  }
+
+  function benefitLabel(action: string | null, rawValue: number | null): string {
+    const value = rawValue ?? 0;
     if (!action || action === 'no_benefit') return t('timeline_regular_price');
     if (action === 'waive') return t('timeline_no_charge');
     const base = t('timeline_promo_price');
@@ -1190,9 +1205,10 @@ export default function PromotionsPage() {
             <>
               <p style={{ margin: '8px 0 0', fontSize: 11, color: '#aaa', fontStyle: 'italic' }}>{t('timeline_disclaimer')}</p>
               <p style={{ margin: '4px 0 0', fontSize: 11, color: '#aaa', fontStyle: 'italic' }}>{t('timeline_monthly_billing_disclaimer')}</p>
-              {/* #3925 — this table is each period's price; what is charged on each date (a Pay
-                  Beforehand lump, then Prepaid €0.00) is the Billing Event Simulation's. */}
-              <p style={{ margin: '4px 0 0', fontSize: 11, color: '#aaa', fontStyle: 'italic' }}>{t('timeline_pricing_note')}</p>
+              {/* #3934 — the table is the cash flow: a Pay Beforehand lump sits on its first period. */}
+              {timeline.periods.some((p) => p.prepaidLump) && (
+                <p style={{ margin: '4px 0 0', fontSize: 11, color: '#aaa', fontStyle: 'italic' }}>{t('timeline_pricing_note')}</p>
+              )}
             </>
           }
         />

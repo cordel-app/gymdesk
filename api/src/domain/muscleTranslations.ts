@@ -2,6 +2,7 @@ import {
   TranslatedNameConfig,
   normalizeTranslationsField,
   replaceTranslationsFor,
+  translatedNameSearchSql,
   translationsAggregateExpr,
   validateTranslationsPayload,
 } from './nameTranslations';
@@ -19,6 +20,11 @@ export const MUSCLE_TRANSLATIONS: TranslatedNameConfig = {
 };
 
 export const muscleTranslationsExpr = (alias: string) => translationsAggregateExpr(MUSCLE_TRANSLATIONS, alias);
+/**
+ * #3932: a muscle search matches the base name or any stored translation (two
+ * placeholders, the same pattern bound to both).
+ */
+export const muscleNameSearchSql = (alias: string) => translatedNameSearchSql(MUSCLE_TRANSLATIONS, alias);
 export const withMuscleTranslations = normalizeTranslationsField;
 export const replaceMuscleTranslations = (
   tx: { query: (sql: string, params?: any[]) => Promise<any> },

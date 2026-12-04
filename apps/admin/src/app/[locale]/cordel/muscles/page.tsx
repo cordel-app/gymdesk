@@ -9,6 +9,8 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { MuscleImageField } from '@/components/MuscleImageField';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
+import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
+import { sortableHeaderBandStyle } from '@/components/SortableHeader';
 import { cardSurfaceStyle, primaryBtnStyle, primaryBtnSmall, overlayStyle, modalStyle, btnStyle } from '@/components/ui';
 import { formControlStyle, formFieldLabelStyle, inlineActionsRowStyle, secondaryBtnSmall, formErrorStyle } from '@/components/formChrome';
 import { formatExerciseTimestamp, exerciseDisplayValue } from '@/components/exercises/exerciseForm';
@@ -180,14 +182,20 @@ export default function CordelMusclesPage() {
         <button type="button" style={primaryBtnStyle()} onClick={() => { setCreating(true); setError(null); }}>{t('add')}</button>
       </div>
 
-      <input
-        type="search"
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        placeholder={t('search')}
-        aria-label={t('search')}
-        style={{ ...formControlStyle, maxWidth: 320, marginBottom: 16 }}
-      />
+      {/* #3932: the Nutrition Plan Templates filter bar — the existing search as a
+          labelled FilterField; the API matches the name in any language. */}
+      <FilterBar>
+        <FilterField label={t('filter_search')} htmlFor="muscles-search">
+          <input
+            id="muscles-search"
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={t('search')}
+            style={{ ...filterControlStyle, minWidth: 220 }}
+          />
+        </FilterField>
+      </FilterBar>
 
       {creating && (
         <div style={{ ...cardSurfaceStyle, padding: 16, marginBottom: 12 }}>
@@ -207,7 +215,17 @@ export default function CordelMusclesPage() {
 
       {loading ? null : rows.length === 0 ? (
         <p style={{ color: '#888' }}>{t('empty')}</p>
-      ) : rows.map((row) => {
+      ) : (
+      <>
+      {/* #3932: the list had no header; it takes the Nutrition Plan Templates
+          band over the row's own columns (images · name · exercises · actions). */}
+      <div style={colHeaderStyle}>
+        <div style={{ width: THUMBS_WIDTH, flex: '0 0 auto' }}>{t('col_images')}</div>
+        <div style={{ flex: 1, minWidth: 0 }}>{t('name')}</div>
+        <div style={{ width: EXERCISES_WIDTH, flex: '0 0 auto' }}>{t('exercises')}</div>
+        <div style={{ width: ACTIONS_WIDTH, flex: '0 0 auto' }} aria-hidden />
+      </div>
+      {rows.map((row) => {
         // #3173 — each thumbnail opens its own full image (the 1080 × 1080 master) in the viewer.
         const thumbs = [
           { sex: 'male' as const, src: row.image_male_url_thumbnail ?? row.image_male_url, full: row.image_male_url },
@@ -227,7 +245,7 @@ export default function CordelMusclesPage() {
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpandedId(expanded ? null : row.id); } }}
                 style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0, cursor: 'pointer' }}
               >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: '0 0 auto' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: '0 0 auto', width: THUMBS_WIDTH }}>
                 {thumbs.map(({ sex, src, full }) => {
                   const label = t(sex === 'male' ? 'image_male' : 'image_female');
                   const shown = !!src && SAFE_IMAGE_SRC.test(src);
@@ -257,11 +275,10 @@ export default function CordelMusclesPage() {
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={row.name}>{row.name}</div>
-                <div style={{ fontSize: 12, color: '#888' }}>
-                  {t('exercises')}: {row.exercise_count}
-                </div>
               </div>
+              <div style={{ width: EXERCISES_WIDTH, flex: '0 0 auto', fontSize: 13, color: '#888' }}>{row.exercise_count}</div>
               </div>
+              <div style={{ width: ACTIONS_WIDTH, flex: '0 0 auto', display: 'flex', justifyContent: 'flex-end' }}>
               <ContextMenu
                 ariaLabel={row.name}
                 items={[
@@ -275,6 +292,7 @@ export default function CordelMusclesPage() {
                   },
                 ]}
               />
+              </div>
             </div>
 
             {expanded && !editing && (
@@ -335,6 +353,8 @@ export default function CordelMusclesPage() {
           </div>
         );
       })}
+      </>
+      )}
 
       {details && (
         <div style={overlayStyle} onClick={() => setDetails(null)}>
@@ -375,3 +395,16 @@ export default function CordelMusclesPage() {
     </div>
   );
 }
+
+// #3932: the row's column widths, shared by the header band so the titles sit
+// over their values. Two 40px thumbnails and their 6px gap make the images column.
+const THUMBS_WIDTH = 86;
+const EXERCISES_WIDTH = 96;
+const ACTIONS_WIDTH = 36;
+
+// The Nutrition Plan Templates header band (`sortableHeaderBandStyle`) over this
+// list's own flex row; the inset is the card's padding plus its 1px border.
+const colHeaderStyle: React.CSSProperties = {
+  display: 'flex', alignItems: 'center', gap: 12, padding: '8px 13px',
+  ...sortableHeaderBandStyle,
+};

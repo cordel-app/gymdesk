@@ -62,6 +62,19 @@ describe('muscle translations (#2402)', () => {
     expect(en.body.muscles.find((m: any) => m.key === slug).display_name).toBe(`${NAME} D`);
   });
 
+  it('searches the name in any language (#3932)', async () => {
+    const created = await request.post('/platform/muscles').set(H)
+      .send({ name: `${NAME} S`, translations: { es: 'Músculo buscable zq' } });
+    expect(created.status).toBe(201);
+
+    const byTranslation = await request.get('/platform/muscles?q=buscable%20zq').set(H);
+    expect(byTranslation.status).toBe(200);
+    expect(byTranslation.body.map((m: any) => m.id)).toEqual([created.body.id]);
+
+    const byBase = await request.get(`/platform/muscles?q=${encodeURIComponent(`${NAME} S`)}`).set(H);
+    expect(byBase.body.map((m: any) => m.id)).toContain(created.body.id);
+  });
+
   it('stores translations on create, reports them, keeps them on a name-only edit and replaces them on request', async () => {
     const created = await request.post('/platform/muscles').set(H)
       .send({ name: NAME, translations: { es: 'Músculo prueba', ca: 'Múscul prova' } });

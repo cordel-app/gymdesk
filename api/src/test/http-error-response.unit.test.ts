@@ -90,7 +90,8 @@ describe('app.ts wiring', () => {
 });
 
 describe('the Training Plan Template hierarchy query', () => {
-  const router = readFileSync(join(API_SRC, 'api', 'training-plan-templates.ts'), 'utf8');
+  // #3933: the query moved to the loader both template routers share.
+  const router = readFileSync(join(API_SRC, 'api', 'training-plan-template-hierarchy.ts'), 'utf8');
   // The defect is named in a comment at the route, so the scan reads code only.
   const code = router.split('\n').filter((line) => !line.trim().startsWith('//')).join('\n');
 

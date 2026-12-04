@@ -24,7 +24,9 @@ function stripComments(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 }
 
-const page = stripComments(readFileSync(PAGE, 'utf8'));
+// #3933: the row (tree, loading, error) moved to TemplateEditorRow, shared with Cordel.
+const ROW = join(SRC, 'app', '[locale]', 'training-plan-templates', 'TemplateEditorRow.tsx');
+const page = stripComments(readFileSync(PAGE, 'utf8') + readFileSync(ROW, 'utf8'));
 
 describe('the expanded row keeps a failed hierarchy load', () => {
   it('holds the failure per template, beside the cached hierarchies', () => {

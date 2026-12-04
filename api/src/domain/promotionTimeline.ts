@@ -58,6 +58,27 @@ export interface PromotionTimelineResult {
 }
 
 /**
+ * #3934 — one run of Pay Beforehand periods that share a Membership Fee Benefit, inside the lump
+ * the first of them collects: `count` periods, each at `billingAction`/`billingValue` (`null` = the
+ * regular price).
+ */
+export interface PromotionPrepaidLumpPart {
+  count: number;
+  billingAction: PromotionBenefitAction | null;
+  billingValue: number | null;
+}
+
+/**
+ * #3934 — a timeline row as the Promotion card's Membership Fee Simulation shows it: the cash flow,
+ * not the price of each period. The first Pay Beforehand period carries `prepaidLump`, the
+ * breakdown of every prepaid period it collects; each later one carries `prepaidCovered`.
+ */
+export interface PromotionCashFlowPeriod extends PromotionTimelinePeriod {
+  prepaidLump?: PromotionPrepaidLumpPart[];
+  prepaidCovered?: boolean;
+}
+
+/**
  * `pay_beforehand_months` must be between 0 and `paid_months` (inclusive) —
  * it selects how many of the paid promotional months are already prepaid.
  */
@@ -152,6 +173,44 @@ export function computePromotionTimeline(config: PromotionTimelineConfig, anchor
   pushPeriod('pay_regular', true);
 
   return { periods };
+}
+
+/**
+ * #3881 — a Promotion's Pay Beforehand periods when they are collected up front: two or more, the
+ * first owing all of them. `null` for none or a single one, which is simply that period's own
+ * charge. The one place the rule is decided: the billing engine (`promotionPrepaidLump()`) and the
+ * Promotion card's cash-flow view (`promotionCashFlow()`) both ask it.
+ */
+export function promotionPrepaidLumpPeriods(periods: PromotionTimelinePeriod[]): PromotionTimelinePeriod[] | null {
+  const prepaid = periods.filter((p) => p.status === 'prepaid_promotion');
+  return prepaid.length < 2 ? null : prepaid;
+}
+
+/**
+ * #3934 — the timeline as cash flow: the first Pay Beforehand period carries the breakdown of every
+ * prepaid period (each at its own Membership Fee Benefit, consecutive equal ones grouped) and the
+ * rest carry `prepaidCovered`. Free, Bonus, Pay and regular periods are returned unchanged, so a
+ * Free period stays *No charge* and is never part of the lump. Prices nothing: the amounts are the
+ * engine's, which collects exactly these periods on that date.
+ */
+export function promotionCashFlow(result: PromotionTimelineResult): { periods: PromotionCashFlowPeriod[] } {
+  const lump = promotionPrepaidLumpPeriods(result.periods);
+  if (!lump) return { periods: result.periods };
+  const parts: PromotionPrepaidLumpPart[] = [];
+  for (const p of lump) {
+    const action = p.billingAction ?? null;
+    const value = action == null || action === 'no_benefit' || action === 'waive' ? null : p.billingValue;
+    const last = parts[parts.length - 1];
+    if (last && last.billingAction === action && last.billingValue === value) last.count += 1;
+    else parts.push({ count: 1, billingAction: action, billingValue: value });
+  }
+  const first = lump[0];
+  return {
+    periods: result.periods.map((p): PromotionCashFlowPeriod => {
+      if (p.status !== 'prepaid_promotion') return p;
+      return p === first ? { ...p, prepaidLump: parts } : { ...p, prepaidCovered: true };
+    }),
+  };
 }
 
 /**

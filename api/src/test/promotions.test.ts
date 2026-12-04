@@ -415,6 +415,29 @@ describe('GET /promotions/timeline', () => {
     ]);
   });
 
+  // #3934 — the cash flow: the Pay Beforehand lump on the first chargeable prepaid period.
+  it('puts the Pay Beforehand lump on the first prepaid period after a Free Period', async () => {
+    const res = await request
+      .get('/promotions/timeline')
+      .query({
+        free_months: 1, paid_months: 6, pay_beforehand_months: 4, bonus_months: 0, anchor_date: '2026-01-01',
+        membership_fee_action: 'percentage_discount', membership_fee_value: 50,
+        membership_fee_enabled: 'true', membership_fee_duration_months: 3,
+      })
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId);
+    expect(res.status).toBe(200);
+    const periods = res.body.periods;
+    expect(periods[0].status).toBe('free_promotion');
+    expect(periods[0].prepaidLump).toBeUndefined();
+    expect(periods[1].prepaidLump).toEqual([
+      { count: 2, billingAction: 'percentage_discount', billingValue: 50 },
+      { count: 2, billingAction: null, billingValue: null },
+    ]);
+    expect(periods.slice(2, 5).map((p: any) => p.prepaidCovered)).toEqual([true, true, true]);
+    expect(periods[5].prepaidCovered).toBeUndefined();
+  });
+
   it('rejects pay_beforehand_months greater than paid_months', async () => {
     const res = await request
       .get('/promotions/timeline')

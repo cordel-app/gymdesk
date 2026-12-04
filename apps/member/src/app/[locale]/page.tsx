@@ -21,12 +21,14 @@ import {
   statusTone,
 } from '@/lib/memberChrome';
 import type { MemberBackgroundSlot } from '@/lib/membersBackground';
-import { EventServicesList, bookedChipStyle, hasBookedService, type EventService } from '@/components/EventServicesList';
+import { EventServicesList, type EventService } from '@/components/EventServicesList';
+import { BookingCardImage, BookingCardSummary, bookingCardStyles } from '@/components/BookingCard';
+import { BOOKED_ON_KEY, CANCELLATION_NOTICE_TITLE_KEY, cancellationNoticeKey } from '@/lib/bookingCancellation';
 import { BookingDetailDialog } from '@/components/BookingDetailDialog';
 import { CancelBookingConfirmDialog } from '@/components/CancelBookingConfirmDialog';
 import { isFamilyOnlyBooking } from '@/lib/familyParticipants';
 import { ActivityMetaIcon } from '@/components/ActivityMetaIcon';
-import { formatGymTime } from '@/lib/gymFormat';
+import { formatGymDate, formatGymTime } from '@/lib/gymFormat';
 import { formatPaymentAmount } from '@/lib/memberPayments';
 import { homePendingPayment } from '@/lib/memberProducts';
 import { MEMBERSHIP_PATH } from '@/lib/membershipPages';
@@ -61,6 +63,10 @@ interface UpcomingBooking {
   waitlist_count?: number;
   can_cancel?: boolean;
   cancellation_block?: 'already_started' | 'window_closed' | null;
+  /** #3946 — read for the expanded card, as My Bookings shows them. */
+  booked_on?: string | null;
+  effective_capacity?: number | null;
+  location_type?: string | null;
   professional_service?: boolean;
   /** #2587 — the booking's own Professional Service, shown with a Booked chip. */
   my_professional_service_id?: number | null;
@@ -93,7 +99,6 @@ const ALL_DAYS_WEEKDAY = 7;
 /** #3490 — the Home summary's circles are small, beside a compact text row. */
 const HOME_THUMBNAIL_SIZE = 36;
 
-function timeOnly(iso: string) { return iso.slice(11, 16); }
 function dateOnly(iso: string) { return iso.slice(0, 10); }
 function todayWeekday() { return (new Date().getDay() + 6) % 7; } // 0=Mon..6=Sun
 
@@ -193,8 +198,7 @@ export default function HomePage() {
     load();
   }, [appLoading, isLinked]);
 
-  const [bookingDetailOpen, setBookingDetailOpen] = useState(false);
-  const [bookingImageFailed, setBookingImageFailed] = useState(false);
+  const [nextBookingExpanded, setNextBookingExpanded] = useState(false);
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
   const [cancelBusy, setCancelBusy] = useState(false);
   // #2476 — the very DELETE My Bookings calls; its eligibility rule is the API's
@@ -205,8 +209,7 @@ export default function HomePage() {
     try {
       await apiFetch(`/me/bookings/${nextBooking.my_booking_id}`, { method: 'DELETE' });
       setConfirmCancelOpen(false);
-      setBookingDetailOpen(false);
-      setBookingImageFailed(false);
+      setNextBookingExpanded(false);
       await load();
     } catch {
       setConfirmCancelOpen(false);
@@ -220,6 +223,13 @@ export default function HomePage() {
   const pendingPayment = cartMounted && cartPendingSetId === undefined
     ? null
     : homePendingPayment(pendingCandidates.pending, pendingCandidates.requests, cartPendingSetId ?? null);
+
+  // #3946 — the date and time in the gym's own convention, as My Bookings shows them.
+  const nextBookingWhen = (b: UpcomingBooking) =>
+    `${formatGymDate(b.starts_at, gymFormat)} · ${formatGymTime(b.starts_at, gymFormat)} – ${formatGymTime(b.ends_at, gymFormat)}`;
+  const nextBookingNotice = nextBooking?.my_booking_id && nextBooking.can_cancel !== undefined
+    ? cancellationNoticeKey({ can_cancel: nextBooking.can_cancel, cancellation_block: nextBooking.cancellation_block ?? null, professional_service: !!nextBooking.professional_service })
+    : null;
 
   function goToBookings() { router.push(`/${locale}/schedule`); }
 
@@ -346,57 +356,93 @@ export default function HomePage() {
           {loading ? (
             <MembersSectionCard slot="next_bookings" style={styles.nextBookingCard}><p style={styles.hint}>{t('home.loading')}</p></MembersSectionCard>
           ) : nextBooking ? (
-            <MembersSectionCard slot="next_bookings" style={{ ...styles.nextBookingCard, cursor: 'pointer' }} onClick={() => setBookingDetailOpen(true)}>
-              {/* #1764 — one structure with or without an image: the image is an
-                  optional square column that stretches to the information's
-                  height; with none there is no empty column. */}
-              <div style={styles.bookingLayout}>
-                {nextBooking.class_type_image_url?.trim() && !bookingImageFailed && (
-                  <div style={styles.bookingImageBox} onClick={(e) => e.stopPropagation()}>
-                    <button type="button" style={styles.bookingImageButton} onClick={() => setBookingDetailOpen(true)} aria-label={nextBooking.class_type_name}>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={nextBooking.class_type_image_url.trim()} alt="" style={styles.bookingImage} onError={() => setBookingImageFailed(true)} />
-                    </button>
-                  </div>
-                )}
-                <div style={styles.bookingInfo}>
-                  <div style={styles.bookingRow}>
-                    <p style={styles.bookingName}>{nextBooking.class_type_name}</p>
-                    {nextBooking.my_booking_status === 'waitlisted' && (
-                      <span style={styles.pillWait}>{t('home.waitlisted')}</span>
-                    )}
-                  </div>
-                  {nextBooking.class_type_description?.trim() && (
-                    <p style={styles.bookingSub}>{nextBooking.class_type_description.trim()}</p>
+            /* #3946 — the My Bookings card (`components/BookingCard.tsx`), over the
+               Admin-configured `next_bookings` artwork: the description sits
+               under the name, and Cancel appears only once the card is expanded. */
+            <MembersSectionCard slot="next_bookings"
+              style={styles.nextBookingCardBody}
+              onClick={() => setNextBookingExpanded((v) => !v)}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setNextBookingExpanded((v) => !v); }
+              }}
+              role="button"
+              tabIndex={0}
+              aria-expanded={nextBookingExpanded}
+            >
+              <div style={bookingCardStyles.cardTop}>
+                <BookingCardImage
+                  src={nextBooking.class_type_image_url}
+                  alt={nextBooking.class_type_name}
+                  title={nextBooking.class_type_name}
+                  description={nextBooking.class_type_description?.trim() || null}
+                  renderDialog={(close) => (
+                    <BookingDetailDialog
+                      booking={{
+                        ...nextBooking,
+                        title: nextBooking.class_type_name,
+                        whenLabel: nextBookingWhen(nextBooking),
+                        description: nextBooking.class_type_description,
+                        imageUrl: nextBooking.class_type_image_url,
+                      }}
+                      busy={cancelBusy}
+                      onClose={close}
+                      onCancel={() => { close(); setConfirmCancelOpen(true); }}
+                    />
                   )}
-                  <p style={styles.bookingSub}>
-                    {dateOnly(nextBooking.starts_at)} · {timeOnly(nextBooking.starts_at)}–{timeOnly(nextBooking.ends_at)}
-                  </p>
-                  {([
-                    ['center', nextBooking.center_name, t('home.booking_center')],
-                    ['space', nextBooking.space_name, t('home.booking_space')],
-                    ['trainer', nextBooking.trainer_name, t('home.booking_trainer')],
-                  ] as const).map(([icon, value, label]) => value?.trim() ? (
-                    <p key={label} style={styles.bookingDetail} title={label}>
-                      <ActivityMetaIcon name={icon} />
-                      <span className="sr-only" style={styles.srOnly}>{label}: </span>
-                      <span>{value.trim()}</span>
-                    </p>
-                  ) : null)}
-                  {nextBooking.my_booking_status === 'booked' && nextBooking.my_professional_service_id != null && (
-                    <EventServicesList services={nextBooking.professional_services} bookedId={nextBooking.my_professional_service_id} showBookedChip={false} />
+                />
+                <BookingCardSummary
+                  timeLabel={nextBookingWhen(nextBooking)}
+                  expanded={nextBookingExpanded}
+                  name={nextBooking.class_type_name}
+                  professionalService={!!nextBooking.professional_service}
+                  description={nextBooking.class_type_description}
+                  meta={{
+                    center: nextBooking.center_name,
+                    space: nextBooking.location_type === 'online' ? t('member_schedule.location_online') : nextBooking.space_name,
+                    trainer: nextBooking.trainer_name,
+                  }}
+                  status={nextBooking.my_booking_status === 'waitlisted' ? (
+                    <span style={bookingCardStyles.pillWait}>{t('member_schedule.waitlist_pos', { pos: nextBooking.my_waitlist_position ?? '?' })}</span>
+                  ) : (
+                    <span style={bookingCardStyles.pillBooked}>{t('member_schedule.status_booked')}</span>
                   )}
+                >
                   {sameDayMore > 0 && (
-                    <p style={styles.bookingSub}>{t('home.more_bookings_that_day', { count: sameDayMore })}</p>
+                    <div style={bookingCardStyles.sub}>{t('home.more_bookings_that_day', { count: sameDayMore })}</div>
                   )}
-                  {/* #3862 — the Booked chip sits at the card's bottom-right, on a
-                      row of its own, so it never covers the service or any detail. */}
-                  {nextBooking.my_booking_status === 'booked' && hasBookedService(nextBooking.professional_services, nextBooking.my_professional_service_id) && (
-                    <div style={styles.bookingFooter}>
-                      <span style={bookedChipStyle}>{t('event_services.booked')}</span>
+                </BookingCardSummary>
+              </div>
+              <div style={bookingCardStyles.cardOptions}>
+                <EventServicesList
+                  services={nextBooking.professional_services}
+                  bookedId={nextBooking.my_booking_id ? (nextBooking.my_professional_service_id ?? null) : null}
+                />
+                {nextBookingExpanded && (
+                  <>
+                    <div style={bookingCardStyles.details}>
+                      {(nextBooking.professional_services?.length ?? 0) === 0 && nextBooking.effective_capacity != null && (
+                        <div style={bookingCardStyles.sub}>
+                          {t('member_schedule.capacity_detail', { booked: nextBooking.booked_count ?? 0, capacity: nextBooking.effective_capacity })}
+                        </div>
+                      )}
+                      {nextBooking.booked_on && (
+                        <div style={bookingCardStyles.sub}>{t(BOOKED_ON_KEY, { date: `${formatGymDate(nextBooking.booked_on, gymFormat)} · ${formatGymTime(nextBooking.booked_on, gymFormat)}` })}</div>
+                      )}
                     </div>
-                  )}
-                </div>
+                    <div style={bookingCardStyles.actions} onClick={(e) => e.stopPropagation()}>
+                      {nextBooking.my_booking_id && nextBooking.can_cancel ? (
+                        <button type="button" style={bookingCardStyles.btnCancel} disabled={cancelBusy} onClick={() => setConfirmCancelOpen(true)}>
+                          {cancelBusy ? '…' : t('member_schedule.cancel_booking')}
+                        </button>
+                      ) : nextBooking.my_booking_id && nextBookingNotice ? (
+                        <div style={bookingCardStyles.cancelNotice}>
+                          <strong>{t(CANCELLATION_NOTICE_TITLE_KEY)}</strong> {t(nextBookingNotice)}
+                        </div>
+                      ) : null}
+                    </div>
+                  </>
+                )}
               </div>
             </MembersSectionCard>
           ) : (
@@ -415,20 +461,6 @@ export default function HomePage() {
       )}
 
 
-      {bookingDetailOpen && nextBooking && (
-        <BookingDetailDialog
-          booking={{
-            ...nextBooking,
-            title: nextBooking.class_type_name,
-            whenLabel: `${dateOnly(nextBooking.starts_at)} · ${timeOnly(nextBooking.starts_at)}–${timeOnly(nextBooking.ends_at)}`,
-            description: nextBooking.class_type_description,
-            imageUrl: bookingImageFailed ? null : nextBooking.class_type_image_url,
-          }}
-          busy={cancelBusy}
-          onClose={() => setBookingDetailOpen(false)}
-          onCancel={() => setConfirmCancelOpen(true)}
-        />
-      )}
       {confirmCancelOpen && nextBooking?.my_booking_id && (
         <CancelBookingConfirmDialog
           busy={cancelBusy}
@@ -616,19 +648,10 @@ const styles: Record<string, React.CSSProperties> = {
   h2:              { margin: '0 0 10px', fontSize: 13, fontWeight: 700, color: memberTheme.title2, fontFamily: memberTheme.title2Font, textTransform: 'uppercase', letterSpacing: '0.05em' },
   card:            { ...sectionCardStyle, padding: '16px 18px', cursor: 'default' },
   nextBookingCard: { ...sectionCardStyle, padding: 0, overflow: 'hidden', cursor: 'default', display: 'block', textAlign: 'left' },
-  bookingLayout:   { display: 'flex', alignItems: 'stretch' },
-  bookingImageButton: { padding: 0, margin: 0, border: 'none', background: 'none', cursor: 'zoom-in', display: 'block', width: '100%', height: '100%' },
-  bookingImageBox: { flex: '0 0 112px', alignSelf: 'stretch', position: 'relative', overflow: 'hidden' },
-  bookingImage:    { width: '100%', height: '100%', objectFit: 'cover', display: 'block' },
-  bookingInfo:     { flex: '1 1 0', minWidth: 0, padding: '16px 18px' },
-  bookingFooter:   { marginTop: 8, display: 'flex', justifyContent: 'flex-end' },
-  bookingRow:      { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 },
-  bookingDetail:   { margin: '4px 0 0', fontSize: 13, color: memberTheme.textMuted, display: 'flex', gap: 6, alignItems: 'center' },
-  srOnly:          { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' },
-  bookingName:     { margin: 0, fontSize: 17, fontWeight: 700, color: memberTheme.text },
+  // #3946: the shared booking card's surface; its body lays itself out from the top.
+  nextBookingCardBody: { ...bookingCardStyles.card, marginBottom: 0, justifyContent: 'flex-start' },
   bookingSub:      { margin: '4px 0 0', fontSize: 13, color: memberTheme.textMuted },
   planName:        { margin: 0, fontSize: 17, fontWeight: 700, color: memberTheme.text },
-  pillWait:        statusPillStyle('warning'),
   hint:            { color: memberTheme.textMuted, fontSize: 14, margin: '4px 0 12px' },
   emptyBookingRow:    { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12, padding: '16px 20px' },
   emptyBookingIcon:   { display: 'inline-flex', color: memberTheme.textMuted, flexShrink: 0 },
