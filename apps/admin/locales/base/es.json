@@ -2167,7 +2167,9 @@
     "error_generic": "Algo ha ido mal.",
     "cancel": "Cancelar",
     "saving": "Guardando…",
-    "grant": "Conceder"
+    "grant": "Conceder",
+    "filter_search": "Buscar",
+    "filter_name": "Buscar por nombre o email…"
   },
   "status": {
     "all": "Todos los estados",
@@ -6733,7 +6735,8 @@
     "translations_empty": "Sin traducción (se usa el inglés)",
     "label_name": "Nombre",
     "label_description": "Descripción",
-    "details_slug": "Slug"
+    "details_slug": "Slug",
+    "filter_search": "Buscar"
   },
   "base_professional_services": {
     "title": "Servicios profesionales base",

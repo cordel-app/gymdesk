@@ -10,6 +10,7 @@ import { DataTable, Column } from '@/components/DataTable';
 import { CrudModal, FormLabel, FormInput } from '@/components/CrudModal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { btnStyle, btnSmall } from '@/components/ui';
+import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDate } from '@/lib/gymFormat';
 
@@ -43,6 +44,13 @@ export default function SystemUsersPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<Superadmin | null>(null);
+  // #3932: the Name filter, debounced into the query the list reads.
+  const [nameInput, setNameInput] = useState('');
+  const [nameQuery, setNameQuery] = useState('');
+  useEffect(() => {
+    const id = setTimeout(() => setNameQuery(nameInput.trim()), 300);
+    return () => clearTimeout(id);
+  }, [nameInput]);
 
   useEffect(() => {
     if (!gymLoading && !isSuperadmin) {
@@ -53,7 +61,8 @@ export default function SystemUsersPage() {
   async function load() {
     setLoading(true);
     try {
-      setRows(await apiFetch<Superadmin[]>('/platform/superadmins'));
+      const qs = nameQuery ? `?${new URLSearchParams({ q: nameQuery })}` : '';
+      setRows(await apiFetch<Superadmin[]>(`/platform/superadmins${qs}`));
     } catch (err: any) {
       setRows([]);
       toast(err.message ?? t('error_generic'));
@@ -61,7 +70,7 @@ export default function SystemUsersPage() {
       setLoading(false);
     }
   }
-  useEffect(() => { if (!gymLoading && isSuperadmin) load(); }, [gymLoading, isSuperadmin]);
+  useEffect(() => { if (!gymLoading && isSuperadmin) load(); }, [gymLoading, isSuperadmin, nameQuery]);
 
   async function grant() {
     if (!email.trim()) { setError(t('error_email_required')); return; }
@@ -133,7 +142,23 @@ export default function SystemUsersPage() {
         </button>
       </div>
 
+      {/* #3932: the Nutrition Plan Templates filter bar. Users had no filters,
+          so it gains a Name search, matched by the API on name and email. */}
+      <FilterBar>
+        <FilterField label={t('filter_search')} htmlFor="users-search">
+          <input
+            id="users-search"
+            type="search"
+            value={nameInput}
+            onChange={(e) => setNameInput(e.target.value)}
+            placeholder={t('filter_name')}
+            style={filterControlStyle}
+          />
+        </FilterField>
+      </FilterBar>
+
       <DataTable
+        referenceHeader
         columns={columns}
         rows={rows}
         rowKey={(r) => r.id}
