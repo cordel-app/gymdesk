@@ -31,17 +31,54 @@ export interface Hierarchy {
   id: number; name: string; status: string; workouts: HierWorkout[] | null;
 }
 
-interface WorkoutTemplateOption { id: number; name: string }
+interface WorkoutTemplateOption { id: number; name: string; display_name?: string | null }
+
+/**
+ * #3933: the routes the tree reads and writes. A gym's template edits its own
+ * routes and offers the gym's Workout Templates; a Base template (Cordel) edits
+ * the platform's and offers the Base Workout Templates. Everything else is one
+ * tree for both pages.
+ */
+export interface TrainingPlanTreeEndpoints {
+  /** The template router root: `${templatesRoot}/:id/workouts…`. */
+  templatesRoot: string;
+  /** The active Workout Templates the add picker offers (an array, or a paginated `{ items }`). */
+  workoutOptionsUrl: string;
+  /** The Workout Template router root the read-only blocks name. */
+  workoutTemplatesRoot: string;
+  /** The page `⋮ → Open workout template` navigates to, without the locale. */
+  workoutTemplatesPage: string;
+}
+
+export const GYM_TREE_ENDPOINTS: TrainingPlanTreeEndpoints = {
+  templatesRoot: '/training-plan-templates',
+  workoutOptionsUrl: '/workout-templates?status=active',
+  workoutTemplatesRoot: '/workout-templates',
+  workoutTemplatesPage: '/workout-templates',
+};
+
+export const BASE_TREE_ENDPOINTS: TrainingPlanTreeEndpoints = {
+  templatesRoot: '/platform/training-plan-templates',
+  workoutOptionsUrl: '/platform/workout-templates?status=active&limit=100',
+  workoutTemplatesRoot: '/platform/workout-templates',
+  workoutTemplatesPage: '/cordel/workout-templates',
+};
+
+/** A list route answers an array (gym, unpaginated) or `{ items }` (platform). */
+export function workoutOptionsFrom(res: WorkoutTemplateOption[] | { items: WorkoutTemplateOption[] }): WorkoutTemplateOption[] {
+  return Array.isArray(res) ? res : res.items ?? [];
+}
 
 const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
 
 export function TrainingPlanTree({
-  templateId, hierarchy, canWrite, onChanged,
+  templateId, hierarchy, canWrite, onChanged, endpoints = GYM_TREE_ENDPOINTS,
 }: {
   templateId: number;
   hierarchy: Hierarchy;
   canWrite: boolean;
   onChanged: () => Promise<void> | void;
+  endpoints?: TrainingPlanTreeEndpoints;
 }) {
   const t = useTranslations();
   const locale = useLocale();
@@ -49,7 +86,7 @@ export function TrainingPlanTree({
   const { apiFetch } = useApiClient();
   const { toast } = useToast();
 
-  const base = `/training-plan-templates/${templateId}/workouts`;
+  const base = `${endpoints.templatesRoot}/${templateId}/workouts`;
 
   // Local copy for smooth optimistic drag reordering; resynced whenever the
   // cached hierarchy prop changes (after a branch refetch).
@@ -64,10 +101,10 @@ export function TrainingPlanTree({
 
   useEffect(() => {
     if (!canWrite) return;
-    apiFetch<WorkoutTemplateOption[]>('/workout-templates?status=active')
-      .then(setOptions)
+    apiFetch<WorkoutTemplateOption[] | { items: WorkoutTemplateOption[] }>(endpoints.workoutOptionsUrl)
+      .then((res) => setOptions(workoutOptionsFrom(res)))
       .catch((err: any) => toast(err.message ?? t('training_plan_templates.error_generic')));
-  }, [canWrite]);
+  }, [canWrite, endpoints.workoutOptionsUrl]);
 
   const sensors = useSensors(
     useSensor(PointerSensor),
@@ -141,7 +178,7 @@ export function TrainingPlanTree({
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 14, flexWrap: 'wrap' }}>
           <select value={addWorkoutId} onChange={(e) => setAddWorkoutId(e.target.value)} style={selectStyle}>
             <option value="">{t('training_plan_templates.tree_select_workout')}</option>
-            {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+            {options.map((o) => <option key={o.id} value={o.id}>{o.display_name ?? o.name}</option>)}
           </select>
           <select value={addWeekday} onChange={(e) => setAddWeekday(e.target.value)} style={selectStyle}>
             <option value="">{t('training_plan_templates.tree_no_weekday')}</option>
@@ -164,7 +201,8 @@ export function TrainingPlanTree({
                 workout={w}
                 canWrite={canWrite}
                 onChangeWeekday={(v) => changeWeekday(w, v)}
-                onOpenTemplate={() => router.push(`/${locale}/workout-templates`)}
+                onOpenTemplate={() => router.push(`/${locale}${endpoints.workoutTemplatesPage}`)}
+                workoutTemplatesRoot={endpoints.workoutTemplatesRoot}
                 onRemove={() => setRemoving(w)}
               />
             ))}
@@ -185,9 +223,10 @@ export function TrainingPlanTree({
 }
 
 function WorkoutRow({
-  workout, canWrite, onChangeWeekday, onOpenTemplate, onRemove,
+  workout, canWrite, onChangeWeekday, onOpenTemplate, onRemove, workoutTemplatesRoot,
 }: {
   workout: HierWorkout;
+  workoutTemplatesRoot: string;
   canWrite: boolean;
   onChangeWeekday: (value: string) => void;
   onOpenTemplate: () => void;
@@ -262,7 +301,7 @@ function WorkoutRow({
            * the Workout Template this plan links to, edited from its own page. */
           <WorkoutBlockBuilder
             workoutKey={`tpt-${workout.id}`}
-            blocksUrl={`/workout-templates/${workout.workout_template_id}/blocks`}
+            blocksUrl={`${workoutTemplatesRoot}/${workout.workout_template_id}/blocks`}
             blocks={blocks}
             canWrite={false}
             onChanged={() => {}}

@@ -14,6 +14,7 @@ const APP = join(__dirname, '..', 'app', '[locale]');
 const gymPage = readFileSync(join(APP, 'training-plan-templates', 'page.tsx'), 'utf-8');
 const basePage = readFileSync(join(APP, 'cordel', 'training-plan-templates', 'page.tsx'), 'utf-8');
 const rowCells = readFileSync(join(APP, 'training-plan-templates', 'TemplateRowCells.tsx'), 'utf-8');
+const editorRow = readFileSync(join(APP, 'training-plan-templates', 'TemplateEditorRow.tsx'), 'utf-8');
 const modal = readFileSync(join(APP, 'training-plan-templates', 'ImportTrainingPlanTemplatesModal.tsx'), 'utf-8');
 
 describe('num_days', () => {
@@ -66,8 +67,10 @@ describe('the lists', () => {
     const declaration = rowCells.match(/export const LIST_COLUMNS: ListColumn\[\] = \[[\s\S]*?\n\];/)?.[0] ?? '';
     const keys = [...declaration.matchAll(/\bkey: '([a-z_]+)'/g)].map((m) => m[1]);
     expect(keys).toEqual(['name', 'description', 'days', 'created_at', 'created_by', 'source', 'status', 'expand', 'actions']);
+    // #3933: both lists draw their rows through the shared TemplateCard, which renders the cells.
+    expect(editorRow).toContain('<TemplateRowCells');
     for (const src of [gymPage, basePage]) {
-      expect(src).toContain('<TemplateRowCells');
+      expect(src).toContain('<TemplateCard');
       expect(src).toContain('<ExerciseViewToggle');
     }
   });

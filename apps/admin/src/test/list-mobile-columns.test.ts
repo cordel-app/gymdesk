@@ -329,7 +329,9 @@ describe('the flex-row lists stage 4 converted are on it', () => {
     {
       name: 'Training Plan Templates',
       src: readPage('training-plan-templates')
-        + stripComments(readFileSync(join(APP_DIR, 'training-plan-templates', 'TemplateRowCells.tsx'), 'utf-8')),
+        + stripComments(readFileSync(join(APP_DIR, 'training-plan-templates', 'TemplateRowCells.tsx'), 'utf-8'))
+        // #3933: the row and its inline forms moved to TemplateEditorRow, shared with Cordel.
+        + stripComments(readFileSync(join(APP_DIR, 'training-plan-templates', 'TemplateEditorRow.tsx'), 'utf-8')),
       headerBand: true,
     },
     // #3335 stage 2: its declaration moved beside the page, shared with Cordel's Base list.
