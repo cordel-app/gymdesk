@@ -22,7 +22,7 @@ import {
   validateMuscleImagePair,
 } from '../domain/muscleImages';
 import { logger } from '../lib/logger';
-import { muscleTranslationsExpr, parseMuscleTranslations, replaceMuscleTranslations, withMuscleTranslations } from '../domain/muscleTranslations';
+import { muscleNameSearchSql, muscleTranslationsExpr, parseMuscleTranslations, replaceMuscleTranslations, withMuscleTranslations } from '../domain/muscleTranslations';
 import {
   StorageOperationError,
   buildStorageObjectUrl,
@@ -144,8 +144,9 @@ async function sweepMuscleObjects(stale: (string | null)[], keep: (string | null
 platformMusclesRouter.get('/', requireSuperadmin, async (req, res, next) => {
   try {
     const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
-    const where = q ? 'WHERE m.name LIKE ? OR m.slug LIKE ?' : '';
-    const params = q ? [`%${q}%`, `%${q}%`] : [];
+    // #3932: the name in any language (base or a stored translation), or the slug.
+    const where = q ? `WHERE ${muscleNameSearchSql('m')} OR m.slug LIKE ?` : '';
+    const params = q ? [`%${q}%`, `%${q}%`, `%${q}%`] : [];
     const { rows } = await db.query(`${SELECT_MUSCLE} ${where} ORDER BY m.name ASC, m.id ASC`, params);
     res.json(rows.map((r: any) => withMuscleTranslations(r)));
   } catch (err) { next(err); }

@@ -10,6 +10,7 @@ import { formatGymDateTime } from '@/lib/gymFormat';
 import { secondaryBtnSmall } from '@/components/formChrome';
 import { FilterBar, FilterField, filterControlStyle, filterButtonStyle } from '@/components/FilterBar';
 import { listNameBadgeStyle, listNameBadgeAccentStyle } from '@/components/listChrome';
+import { sortableHeaderBandStyle } from '@/components/SortableHeader';
 import {
   JOB_RUN_JOBS, JOB_RUN_STATUSES, JOB_RUNS_PAGE_SIZE, type JobRun, type JobRunFilters, type JobRunsResponse,
   defaultJobRunFilters, filtersError, formatDuration, jobLabelKey,
@@ -215,8 +216,9 @@ export default function CordelJobsPage() {
        <div style={{ minWidth: jobRunsMinWidth(columns) }}>
         {items.length > 0 && (
           <div role="row" style={{
+            // #3932: the Nutrition Plan Templates header band over this list's grid.
             display: 'grid', gridTemplateColumns: jobRunsGrid(columns), gap: 10, padding: '8px 14px',
-            fontSize: 12, fontWeight: 600, color: '#666', borderBottom: '1px solid #ddd',
+            ...sortableHeaderBandStyle,
           }}>
             <span>{t('col_job')}</span>
             <span>{t('col_description')}</span>
