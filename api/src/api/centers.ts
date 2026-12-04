@@ -64,6 +64,10 @@ centersRouter.get('/', async (req, res) => {
   const where: string[] = ['c.gym_id = ?', 'c.deleted_at IS NULL'];
   const params: any[] = [gymId];
   if (status) { where.push('c.status = ?'); params.push(status); }
+  // #3932: the Name filter. A Center's name is not translated (only its
+  // description is), so the base column is every language's name.
+  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  if (q) { where.push('c.name LIKE ?'); params.push(`%${q}%`); }
   if (allowedCenterIds) {
     if (allowedCenterIds.length === 0) return res.json([]);
     where.push(`c.id IN (${allowedCenterIds.map(() => '?').join(',')})`);

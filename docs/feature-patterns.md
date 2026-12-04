@@ -35,6 +35,7 @@ A list whose headers sort follows the Billing Events pattern, from one place on 
 - A column whose value is the same for every row of that list (Source on a Base list) is **not** sortable there; the page's column → sort-key mapping says which columns sort in which list, and a test keeps it equal to the API's spec.
 - A `DataTable` list sorts by handing the table `sort` + `onSort` and naming each sortable column's `sortKey` (#3697 stage 4); the table then draws the Billing Events header itself, so a page never restyles its `<th>`s.
 - A card view has no header row, so it keeps the same choice as a row of `SortableHeaderLabel`s.
+- **Every card list's header band wears `sortableHeaderBandStyle`, sortable or not** (#3932): Nutrition Plan Templates is the reference for the header and the filter bar, so a band spreads that style over its own grid geometry (`padding: 8px <row inset>`) instead of an uppercase grey title row, and a non-sorting title is just the label. A list with no filters gets a labelled Name search and a Status `StatusFilter` in `FilterBar`, the name matched by the API (`?q=`), never by a `rows.filter()` in the page.
 
 ## One toolbar for a catalogue filtered on several screens (#969)
 

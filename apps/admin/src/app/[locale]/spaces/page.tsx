@@ -20,6 +20,8 @@ import { CrudModal } from '@/components/CrudModal';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { StatusBadge } from '@/components/StatusBadge';
 import { StatusFilter } from '@/components/StatusFilter';
+import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
+import { sortableHeaderBandStyle } from '@/components/SortableHeader';
 import { btnSmall, cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
 import { formCheckboxLabelStyle, inlineActionsRowStyle } from '@/components/formChrome';
 import { spaceCapacityFormValues, spaceCapacityLabel, spaceCapacityPayload } from './spaceCapacity';
@@ -672,38 +674,44 @@ export default function SpacesPage() {
   return (
     <div>
       {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24, flexWrap: 'wrap', gap: 10 }}>
         <h1 style={{ margin: 0 }}>{t('title')}</h1>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <button onClick={openInlineNew} title={readOnlyTitle} style={readOnlyStyle(primaryBtnStyle(), !canWrite)} disabled={!canWrite || inlineNew !== null}>{t('add')}</button>
+      </div>
+
+      {/* #3932: the Nutrition Plan Templates filter bar — the same three
+          filters, labelled, with the Cards | List toggle on the right (#2260). */}
+      <FilterBar>
+        <FilterField label={t('filter_search')} htmlFor="spaces-search">
           <input
-            type="text"
+            id="spaces-search"
+            type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t('search_placeholder')}
-            style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid #ccc', fontSize: 14, minWidth: 220 }}
+            style={{ ...filterControlStyle, minWidth: 220 }}
           />
-          <select
-            value={centerFilter}
-            onChange={(e) => setCenterFilter(e.target.value)}
-            style={{ padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc', fontSize: 14, background: '#fff' }}
-          >
+        </FilterField>
+        <FilterField label={t('col_center')} htmlFor="spaces-center">
+          <select id="spaces-center" value={centerFilter} onChange={(e) => setCenterFilter(e.target.value)} style={filterControlStyle}>
             <option value="">{t('filter_center')}</option>
             {centers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
+        </FilterField>
+        <FilterField label={t('label_status')} htmlFor="spaces-status">
           <StatusFilter
+            id="spaces-status"
             value={statusFilter}
             onChange={setStatusFilter}
             options={STATUSES.map((s) => ({ value: s, label: tStatus(s) }))}
             allLabel={tStatus('all')}
+            style={filterControlStyle}
           />
-          <button onClick={openInlineNew} title={readOnlyTitle} style={readOnlyStyle(primaryBtnStyle(), !canWrite)} disabled={!canWrite || inlineNew !== null}>{t('add')}</button>
+        </FilterField>
+        <div style={{ marginLeft: 'auto' }}>
+          <ExerciseViewToggle value={view} onChange={setView} />
         </div>
-      </div>
-
-      {/* The Cards | List toggle sits on the right of the toolbar (#2260). */}
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
-        <ExerciseViewToggle value={view} onChange={setView} />
-      </div>
+      </FilterBar>
 
       {loading ? (
         <p style={{ color: '#888' }}>{t('loading')}</p>
@@ -872,11 +880,12 @@ const rowStyle: React.CSSProperties = {
   cursor: 'pointer', userSelect: 'none',
 };
 
+// #3932: the Nutrition Plan Templates header band — its type and hairline
+// (`sortableHeaderBandStyle`) over this list's own grid geometry.
 const colHeaderStyle: React.CSSProperties = {
   display: 'grid', gridTemplateColumns: LIST_GRID_COLUMNS,
-  alignItems: 'center', padding: `6px ${ROW_PADDING_X}px`, gap: LIST_COLUMN_GAP,
-  fontSize: 12, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.04em',
-  marginBottom: 4,
+  alignItems: 'center', padding: `8px ${ROW_PADDING_X}px`, gap: LIST_COLUMN_GAP,
+  ...sortableHeaderBandStyle,
 };
 
 const inlineLabelStyle: React.CSSProperties = {
