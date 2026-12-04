@@ -76,19 +76,25 @@ interface DataTableProps<T> {
    */
   sort?: ListSort<string>;
   onSort?: (key: string) => void;
+  /**
+   * #3932: the Nutrition Plan Templates header (the type and hairline a
+   * sortable table already takes) for a table whose columns do not sort.
+   */
+  referenceHeader?: boolean;
 }
 
 export function DataTable<T>({
   columns, rows, rowKey, loading, loadingText, emptyText,
   renderExpanded, expandedRowKeys, onToggleExpand, clickRowToExpand, draftRow, draftRowPosition = 'top', renderNested, alignTop,
-  sort, onSort,
+  sort, onSort, referenceHeader,
 }: DataTableProps<T>) {
   if (loading) return <p style={{ color: 'var(--gd-text-muted, #6b7280)' }}>{loadingText}</p>;
   if (rows.length === 0 && !draftRow) return <p style={{ color: 'var(--gd-text-muted, #6b7280)' }}>{emptyText}</p>;
 
   const expandable = !!renderExpanded;
   const sortable = !!sort && !!onSort;
-  const headTh = sortable ? { ...th, ...sortableHeaderTextStyle } : th;
+  const bandHeader = sortable || !!referenceHeader;
+  const headTh = bandHeader ? { ...th, ...sortableHeaderTextStyle } : th;
   const totalCols = columns.length + (expandable ? 1 : 0);
   // #1011: a row that expands reads its hidden columns one tap below itself, so
   // they are hidden on a phone; a flat row has nowhere to read them, so they
@@ -120,7 +126,7 @@ export function DataTable<T>({
     <div className={scroller}>
       <table style={tableStyle}>
         <thead>
-          <tr style={sortable ? sortableHeaderRowStyle : listHeaderRowStyle}>
+          <tr style={bandHeader ? sortableHeaderRowStyle : listHeaderRowStyle}>
             {expandable && <th style={{ ...headTh, width: 44 }} aria-hidden />}
             {columns.map((col, i) => (
               <th

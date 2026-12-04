@@ -6,8 +6,8 @@ import { innerCardStyle } from '@/components/formChrome';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import {
   LIST_GRID_ROW_CLASS, LIST_NAME_VALUE_CLASS, ListGridColumn, listCellClasses,
-  listHeaderCellStyle, listHeaderRowStyle,
 } from '@/components/listChrome';
+import { sortableHeaderBandStyle } from '@/components/SortableHeader';
 
 /**
  * #2667 — the columns of the gym-wide Assigned Personal Goals list, declared
@@ -49,14 +49,16 @@ export function AssignedGoalListHeader({ label }: { label: (key: string) => stri
   return (
     <div
       style={{
-        ...listHeaderRowStyle, borderRadius: 8, marginBottom: 8,
-        display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px',
+        // #3932: the Nutrition Plan Templates header band — its type and
+        // hairline over the cards' own chevron/grid/`⋮` geometry.
+        display: 'flex', alignItems: 'center', gap: 8, padding: '8px 14px',
+        ...sortableHeaderBandStyle,
       }}
     >
       <span aria-hidden style={{ width: CHEVRON_WIDTH, flexShrink: 0 }} />
       <div className={LIST_GRID_ROW_CLASS} style={gridStyle}>
         {ASSIGNED_GOAL_LIST_COLUMNS.map((c) => (
-          <span key={c.key} className={CELL_CLASS[c.key]} style={{ ...listHeaderCellStyle, padding: 0, ...ellipsisInline }}>
+          <span key={c.key} className={CELL_CLASS[c.key]} style={ellipsisInline}>
             {label(c.labelKey)}
           </span>
         ))}
