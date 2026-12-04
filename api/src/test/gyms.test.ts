@@ -11,8 +11,7 @@ import {
   createTestGym,
   createTestMembership,
   deleteTestSystemPersonalGoals,
-  request,
-} from './helpers';
+  request, GYM_REGISTRATION_FIELDS } from './helpers';
 
 // Gyms created via the platform API (not via createTestGym) are tracked here
 // and hard-deleted in afterAll. centers/products cascade from gyms, so
@@ -90,7 +89,7 @@ async function platformCreateGym(body: Record<string, unknown>) {
   const res = await request
     .post('/platform/gyms')
     .set('Authorization', TEST_AUTH_HEADER)
-    .send(body);
+    .send({ ...GYM_REGISTRATION_FIELDS, ...body });
   if (res.status === 201 && res.body?.id) {
     extraGymIds.push(res.body.id);
   }
@@ -150,7 +149,7 @@ describe('POST /platform/gyms', () => {
     const res = await request
       .post('/platform/gyms')
       .set('Authorization', TEST_AUTH_HEADER)
-      .send({ description: 'a gym without a name' });
+      .send({ ...GYM_REGISTRATION_FIELDS, description: 'a gym without a name' });
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/name/);
   });
@@ -163,7 +162,7 @@ describe('POST /platform/gyms', () => {
     const second = await request
       .post('/platform/gyms')
       .set('Authorization', TEST_AUTH_HEADER)
-      .send({ name: 'Second Dup Gym', slug });
+      .send({ ...GYM_REGISTRATION_FIELDS, name: 'Second Dup Gym', slug });
     expect(second.status).toBe(409);
   });
 

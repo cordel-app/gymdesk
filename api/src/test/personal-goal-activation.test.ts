@@ -5,8 +5,7 @@ import {
   cleanupTestGyms,
   createTestGym,
   createTestMembership,
-  request,
-} from './helpers';
+  request, GYM_REGISTRATION_FIELDS } from './helpers';
 
 // #1181 — Personal Goals: Duplicate (any visible goal into a new gym-owned
 // row), per-gym Activate / Deactivate (`gym_personal_goals`, never the shared
@@ -256,7 +255,7 @@ describe('Duplicate (#1181 §1)', () => {
 describe('gym creation seeds the System goals (#1181 §2)', () => {
   it('writes an active row per System goal for a new gym', async () => {
     const res = await request.post('/platform/gyms').set('Authorization', TEST_AUTH_HEADER)
-      .send({ name: `Seeded Goals Gym ${Date.now()}` });
+      .send({ ...GYM_REGISTRATION_FIELDS, name: `Seeded Goals Gym ${Date.now()}` });
     expect(res.status).toBe(201);
     const { rows } = await db.query<{ n: number }>(
       `SELECT COUNT(*) AS n FROM gym_personal_goals gpg

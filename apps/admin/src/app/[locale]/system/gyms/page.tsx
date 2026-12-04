@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useLocale } from 'next-intl';
 import { useRouter } from 'next/navigation';
@@ -15,6 +15,18 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { StatusFilter } from '@/components/StatusFilter';
 import { GymWebsiteIntegrationSection } from '@/components/gyms/GymWebsiteIntegrationSection';
 import { TaxProfileSection } from '@/app/[locale]/tax-compliance/TaxProfileSection';
+import type { TaxProfileOptions } from '@/app/[locale]/tax-compliance/taxComplianceView';
+import { GymForm } from '@/components/gyms/GymForm';
+import {
+  GYM_CONTACT_LAYOUT,
+  emptyGymForm,
+  gymFormErrors,
+  gymToForm,
+  toGymPayload,
+  type GymFormField,
+  type GymFormValues,
+} from '@/components/gyms/gymForm';
+import { formControlStyle, formFieldLabelStyle } from '@/components/formChrome';
 import { btnSmall, cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle } from '@/components/ui';
 import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, type ListGridColumn,
@@ -76,20 +88,17 @@ interface Gym {
 const STATUSES = ['active', 'inactive', 'maintenance'] as const;
 
 type EditForm = {
-  name: string;
-  description: string;
+  /** #3931: general, contact and fiscal information — the one Gym form. */
+  gym: GymFormValues;
   status: (typeof STATUSES)[number];
   /** #3614: `datetime-local` value (browser zone), only sent while `status` is maintenance. */
   maintenance_until: string;
-  /** #636: mandatory — the select has no empty option. */
-  payment_provider_id: number | null;
 };
 
 type InlineNew = {
-  name: string;
-  description: string;
-  /** #636: pre-populated with the default provider; cannot be left empty. */
-  payment_provider_id: number | null;
+  /** #3931: general, contact and fiscal information; #636: provider pre-populated. */
+  gym: GymFormValues;
+  fieldErrors: Partial<Record<GymFormField, string>>;
   saving: boolean;
   error: string | null;
 };
@@ -204,12 +213,13 @@ export default function SystemGymsPage() {
 
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editForm, setEditForm] = useState<EditForm>({ name: '', description: '', status: 'active', maintenance_until: '', payment_provider_id: null });
+  const [editForm, setEditForm] = useState<EditForm>({ gym: emptyGymForm(null), status: 'active', maintenance_until: '' });
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  const [editFieldErrors, setEditFieldErrors] = useState<Partial<Record<GymFormField, string>>>({});
+  const [taxOptions, setTaxOptions] = useState<TaxProfileOptions | null>(null);
 
   const [inlineNew, setInlineNew] = useState<InlineNew | null>(null);
-  const newNameRef = useRef<HTMLInputElement>(null);
 
   const [details, setDetails] = useState<Gym | null>(null);
   const [deleting, setDeleting] = useState<Gym | null>(null);
@@ -230,12 +240,14 @@ export default function SystemGymsPage() {
     try {
       // #636: only active providers are assignable, so the dropdown is loaded
       // filtered rather than filtered again in the browser.
-      const [gymRows, providers] = await Promise.all([
+      const [gymRows, providers, options] = await Promise.all([
         apiFetch<Gym[]>(`/platform/gyms${statusFilter ? `?status=${statusFilter}` : ''}`),
         apiFetch<PaymentProviderOption[]>('/platform/payment-providers?status=active'),
+        apiFetch<TaxProfileOptions>('/platform/gyms/tax-profile-options'),
       ]);
       setGyms(gymRows);
       setPaymentProviders(providers);
+      setTaxOptions(options);
     } catch (err: any) {
       toast(err.message ?? t('error_load'));
     } finally {
@@ -262,37 +274,31 @@ export default function SystemGymsPage() {
   // ─── Inline new ─────────────────────────────────────────────────────────────
 
   function openInlineNew(prefill?: { name: string; description: string; payment_provider_id?: number | null }) {
+    const gym = emptyGymForm(prefill?.payment_provider_id ?? defaultProviderId());
     setInlineNew({
-      name: prefill?.name ?? '',
-      description: prefill?.description ?? '',
-      payment_provider_id: prefill?.payment_provider_id ?? defaultProviderId(),
+      gym: { ...gym, name: prefill?.name ?? '', description: prefill?.description ?? '' },
+      fieldErrors: {},
       saving: false,
       error: null,
     });
-    setTimeout(() => newNameRef.current?.focus(), 50);
+    setTimeout(() => document.getElementById('gym-new-name')?.focus(), 50);
   }
 
   function cancelInlineNew() { setInlineNew(null); }
 
   async function saveInlineNew() {
     if (!inlineNew) return;
-    if (!inlineNew.name.trim()) {
-      setInlineNew({ ...inlineNew, error: t('error_required') });
+    // #3931: every required field of the three sections, each said beside itself.
+    const fieldErrors = gymFormErrors(inlineNew.gym);
+    if (Object.keys(fieldErrors).length > 0) {
+      setInlineNew({ ...inlineNew, fieldErrors, error: t('error_form_incomplete') });
       return;
     }
-    if (!inlineNew.payment_provider_id) {
-      setInlineNew({ ...inlineNew, error: t('error_payment_provider_required') });
-      return;
-    }
-    setInlineNew({ ...inlineNew, saving: true, error: null });
+    setInlineNew({ ...inlineNew, fieldErrors: {}, saving: true, error: null });
     try {
       await apiFetch<Gym>('/platform/gyms', {
         method: 'POST',
-        body: JSON.stringify({
-          name: inlineNew.name.trim(),
-          description: inlineNew.description.trim() || null,
-          payment_provider_id: inlineNew.payment_provider_id,
-        }),
+        body: JSON.stringify(toGymPayload(inlineNew.gym)),
       });
       setInlineNew(null);
       await load();
@@ -307,33 +313,32 @@ export default function SystemGymsPage() {
   function openEdit(gym: Gym) {
     setEditingId(gym.id);
     setEditForm({
-      name: gym.name,
-      description: gym.description ?? '',
+      gym: gymToForm(gym as any, gym.payment_provider?.id ?? gym.payment_provider_id ?? defaultProviderId()),
       status: gym.status === 'deleted' ? 'active' : gym.status,
       maintenance_until: toDateTimeLocalValue(gym.maintenance_until),
-      payment_provider_id: gym.payment_provider?.id ?? gym.payment_provider_id ?? defaultProviderId(),
     });
     setEditError(null);
+    setEditFieldErrors({});
     setExpanded((prev) => new Set([...prev, gym.id]));
   }
 
-  function cancelEdit() { setEditingId(null); setEditError(null); }
+  function cancelEdit() { setEditingId(null); setEditError(null); setEditFieldErrors({}); }
 
   async function handleSave(gym: Gym) {
-    if (!editForm.name.trim()) { setEditError(t('error_required')); return; }
-    if (!editForm.payment_provider_id) { setEditError(t('error_payment_provider_required')); return; }
+    const fieldErrors = gymFormErrors(editForm.gym);
+    setEditFieldErrors(fieldErrors);
+    if (Object.keys(fieldErrors).length > 0) { setEditError(t('error_form_incomplete')); return; }
     const maintenanceUntil = editForm.status === 'maintenance' ? fromDateTimeLocalValue(editForm.maintenance_until) : null;
     if (editForm.status === 'maintenance' && !maintenanceUntil) { setEditError(t('error_maintenance_until_required')); return; }
     setEditSaving(true); setEditError(null);
     try {
       await apiFetch(`/platform/gyms/${gym.id}`, {
         method: 'PUT',
+        // #3931: one Save for the general, contact and fiscal information.
         body: JSON.stringify({
-          name: editForm.name.trim(),
-          description: editForm.description.trim() || null,
+          ...toGymPayload(editForm.gym),
           status: editForm.status,
           ...(editForm.status === 'maintenance' ? { maintenance_until: maintenanceUntil } : {}),
-          payment_provider_id: editForm.payment_provider_id,
         }),
       });
       setEditingId(null);
@@ -446,38 +451,14 @@ export default function SystemGymsPage() {
     return (
       <div style={cardStyle}>
         <div style={{ padding: '16px 20px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
-            <div>
-              <label style={inlineLabelStyle}>{t('label_name')} *</label>
-              <input
-                ref={newNameRef}
-                value={inlineNew.name}
-                onChange={(e) => setInlineNew({ ...inlineNew, name: e.target.value })}
-                placeholder={t('placeholder_name')}
-                style={inlineInputStyle}
-              />
-            </div>
-            <div>
-              <label style={inlineLabelStyle}>{t('label_description')}</label>
-              <input
-                value={inlineNew.description}
-                onChange={(e) => setInlineNew({ ...inlineNew, description: e.target.value })}
-                style={inlineInputStyle}
-              />
-            </div>
-            <div>
-              <label style={inlineLabelStyle}>{t('label_payment_provider')} *</label>
-              <select
-                value={inlineNew.payment_provider_id ?? ''}
-                onChange={(e) => setInlineNew({ ...inlineNew, payment_provider_id: e.target.value ? Number(e.target.value) : null })}
-                style={inlineSelectStyle}
-              >
-                {paymentProviders.map((p) => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
-                ))}
-              </select>
-            </div>
-          </div>
+          <GymForm
+            idPrefix="gym-new"
+            values={inlineNew.gym}
+            onChange={(gym) => setInlineNew({ ...inlineNew, gym })}
+            errors={inlineNew.fieldErrors}
+            paymentProviders={paymentProviders}
+            options={taxOptions}
+          />
           {inlineNew.error && <p style={errorStyle}>{inlineNew.error}</p>}
           <div style={inlineActionsRowStyle}>
             <button onClick={cancelInlineNew} style={btnSmall('#888')}>{t('cancel')}</button>
@@ -533,70 +514,49 @@ export default function SystemGymsPage() {
         {/* Inline edit */}
         {isEditing && (
           <div style={{ padding: '16px 20px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
-            <SectionHeader title={t('section_general')} />
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-              <div>
-                <label style={inlineLabelStyle}>{t('label_name')} *</label>
-                <input
-                  value={editForm.name}
-                  onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
-                  autoFocus
-                  style={inlineInputStyle}
-                />
-              </div>
-              <div>
-                <label style={inlineLabelStyle}>{t('label_status')}</label>
-                <select
-                  value={editForm.status}
-                  onChange={(e) => setEditForm({ ...editForm, status: e.target.value as EditForm['status'] })}
-                  style={inlineSelectStyle}
-                >
-                  {STATUSES.map((s) => <option key={s} value={s}>{tStatus(s)}</option>)}
-                </select>
-              </div>
-              {editForm.status === 'maintenance' && (
-                <div>
-                  <label style={inlineLabelStyle} htmlFor={`maintenance-until-${gym.id}`}>{t('label_maintenance_until')} *</label>
-                  <input
-                    id={`maintenance-until-${gym.id}`}
-                    type="datetime-local"
-                    value={editForm.maintenance_until}
-                    onChange={(e) => setEditForm({ ...editForm, maintenance_until: e.target.value })}
-                    style={inlineInputStyle}
-                  />
-                  <p style={{ margin: '4px 0 0', fontSize: 12, color: '#888' }}>{t('maintenance_until_help')}</p>
-                </div>
-              )}
-              <div>
-                <label style={inlineLabelStyle}>{t('label_payment_provider')} *</label>
-                <select
-                  value={editForm.payment_provider_id ?? ''}
-                  onChange={(e) => setEditForm({ ...editForm, payment_provider_id: e.target.value ? Number(e.target.value) : null })}
-                  style={inlineSelectStyle}
-                >
-                  {/* #636: mandatory, so no empty option. A provider that has been
-                      deactivated since assignment is still listed for this gym —
-                      otherwise saving any other field would silently move it. */}
-                  {paymentProviders.map((p) => (
-                    <option key={p.id} value={p.id}>{p.name}</option>
-                  ))}
-                  {gym.payment_provider && !paymentProviders.some((p) => p.id === gym.payment_provider!.id) && (
-                    <option value={gym.payment_provider.id}>
-                      {`${gym.payment_provider.name} (${tStatus(gym.payment_provider.status)})`}
-                    </option>
+            <GymForm
+              idPrefix={`gym-${gym.id}`}
+              values={editForm.gym}
+              onChange={(next) => setEditForm({ ...editForm, gym: next })}
+              errors={editFieldErrors}
+              paymentProviders={[
+                ...paymentProviders,
+                // #636: a provider deactivated since assignment is still listed
+                // for this gym — otherwise saving any other field would move it.
+                ...(gym.payment_provider && !paymentProviders.some((p) => p.id === gym.payment_provider!.id)
+                  ? [{ id: gym.payment_provider.id, name: `${gym.payment_provider.name} (${tStatus(gym.payment_provider.status)})` }]
+                  : []),
+              ]}
+              options={taxOptions}
+              generalExtra={(
+                <>
+                  <div>
+                    <label style={formFieldLabelStyle} htmlFor={`gym-status-${gym.id}`}>{t('label_status')}</label>
+                    <select
+                      id={`gym-status-${gym.id}`}
+                      value={editForm.status}
+                      onChange={(e) => setEditForm({ ...editForm, status: e.target.value as EditForm['status'] })}
+                      style={formControlStyle}
+                    >
+                      {STATUSES.map((st) => <option key={st} value={st}>{tStatus(st)}</option>)}
+                    </select>
+                  </div>
+                  {editForm.status === 'maintenance' && (
+                    <div>
+                      <label style={formFieldLabelStyle} htmlFor={`maintenance-until-${gym.id}`}>{t('label_maintenance_until')} *</label>
+                      <input
+                        id={`maintenance-until-${gym.id}`}
+                        type="datetime-local"
+                        value={editForm.maintenance_until}
+                        onChange={(e) => setEditForm({ ...editForm, maintenance_until: e.target.value })}
+                        style={formControlStyle}
+                      />
+                      <p style={{ margin: '4px 0 0', fontSize: 12, color: '#888' }}>{t('maintenance_until_help')}</p>
+                    </div>
                   )}
-                </select>
-              </div>
-              <div style={{ gridColumn: '1 / -1' }}>
-                <label style={inlineLabelStyle}>{t('label_description')}</label>
-                <textarea
-                  value={editForm.description}
-                  onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
-                  rows={2}
-                  style={{ ...inlineInputStyle, resize: 'vertical' }}
-                />
-              </div>
-            </div>
+                </>
+              )}
+            />
 
             {editError && <p style={errorStyle}>{editError}</p>}
             <div style={{ ...inlineActionsRowStyle, marginTop: 16 }}>
@@ -660,8 +620,16 @@ export default function SystemGymsPage() {
                 same Tax Profile editor Settings → Tax & Compliance renders,
                 run against this row's gym. These fields are what every
                 receipt and invoice prints as the issuer. */}
+            {/* #3931: the contact person, read-only; `⋮ → Edit` writes it. */}
+            <SectionHeader title={t('section_contact')} />
+            {GYM_CONTACT_LAYOUT.map(({ key }) => (
+              <DetailRow key={key} label={t(key === 'contact_region' ? 'label_region' : `label_${key}`)} value={(gym as any)[key] || '—'} />
+            ))}
+
             <SectionHeader title={t('section_fiscal')} />
-            <TaxProfileSection gymId={gym.id} canWrite />
+            {/* #3931: read-only here — `⋮ → Edit` is the one entry point that
+                edits the gym's fiscal information. */}
+            <TaxProfileSection gymId={gym.id} canWrite={false} />
 
             {/* #1052: Cordel → Gyms → [Gym] → Website Integration. The section
                 reads this row's gym, not the selected one, and is loaded when
@@ -960,20 +928,6 @@ const colHeaderStyle: React.CSSProperties = {
   alignItems: 'center', padding: `6px ${ROW_PADDING_X}px`, gap: LIST_COLUMN_GAP,
   fontSize: 12, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.04em',
   marginBottom: 4,
-};
-
-const inlineLabelStyle: React.CSSProperties = {
-  display: 'block', fontSize: 12.5, fontWeight: 600, color: '#555', marginBottom: 4,
-};
-
-const inlineInputStyle: React.CSSProperties = {
-  width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc',
-  fontSize: 14, boxSizing: 'border-box', background: '#fff',
-};
-
-const inlineSelectStyle: React.CSSProperties = {
-  width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc',
-  fontSize: 14, boxSizing: 'border-box', background: '#fff',
 };
 
 const detailLabelStyle: React.CSSProperties = {

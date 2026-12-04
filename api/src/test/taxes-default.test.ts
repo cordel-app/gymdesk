@@ -7,8 +7,7 @@ import {
   cleanupTestGyms,
   createTestGym,
   createTestMembership,
-  request,
-} from './helpers';
+  request, GYM_REGISTRATION_FIELDS } from './helpers';
 
 vi.mock('@clerk/backend', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@clerk/backend')>();
@@ -149,7 +148,7 @@ describe('default tax rate', () => {
 describe('new gyms', () => {
   it('a gym created through Cordel has exactly one default: its Standard VAT', async () => {
     const res = await request.post('/platform/gyms').set('Authorization', TEST_AUTH_HEADER)
-      .send({ name: `Test Default Tax ${Date.now()}` });
+      .send({ ...GYM_REGISTRATION_FIELDS, name: `Test Default Tax ${Date.now()}` });
     expect(res.status).toBe(201);
     extraGymIds.push(res.body.id);
     const { rows } = await db.query<any>(
