@@ -54,10 +54,10 @@ permissions:
 env:
   # Which app is built. One app per environment by default (#1077): dev builds its own
   # app id, so it installs beside the pro app instead of over it, and a third
-  # environment adds a profile file. The `app` input overrides it, so the production
-  # app (`com.cordel.fitness`) can be built against the `dev` environment's backend
-  # (members.vdicube.com) until the `pro` environment exists; the environment still
-  # decides every URL, client id and secret the build gets.
+  # environment adds a profile file. The `app` input overrides it, so one app can be
+  # built against another environment's backend (the production app was built on
+  # `dev` until `pro` existed); the environment still decides every URL, client id
+  # and secret the build gets.
   MOBILE_APP_PROFILE: ${{ (inputs.app && inputs.app != 'default') && inputs.app || ((inputs.environment || 'dev') == 'pro' && 'cordel-fitness' || 'cordel-fitness-dev') }}
   # The artifact's file name: `cordel-fitness-<env>` for the environment's own app (as
   # before), `<profile>-on-<env>` when the `app` input picked another one.
