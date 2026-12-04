@@ -2660,6 +2660,7 @@
     "saving": "Saving…",
     "save_changes": "Save Changes",
     "save": "Save",
+    "filter_search": "Search",
     "search_placeholder": "Search by name or description…",
     "detail_title": "Promotion Details",
     "detail_created_by": "Created by",
@@ -6003,6 +6004,8 @@
     "fee_member_family": "Family"
   },
   "taxes": {
+    "filter_name": "Name",
+    "filter_name_placeholder": "Search by name…",
     "title": "Taxes",
     "loading": "Loading…",
     "empty": "No tax rates configured.",

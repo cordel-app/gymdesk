@@ -97,6 +97,8 @@ interface Props<T extends AssignedPlanTableRow> {
   rowActions?: (row: T, helpers: AssignedPlanRowHelpers) => ContextMenuItem[];
   /** #1533: a row to expand on mount and open in Edit mode (a Draft just created). */
   openInEditId?: number | null;
+  /** #3932: the Nutrition Plan Templates header band (Payments → Assigned Plans). */
+  referenceHeader?: boolean;
 }
 
 /** #1725: what a screen's row menu may ask of the table it sits in. */
@@ -107,7 +109,7 @@ export interface AssignedPlanRowHelpers {
 
 export function AssignedPlansTable<T extends AssignedPlanTableRow>({
   rows, loading, loadingText, emptyText, onChanged,
-  scope = 'gym', embedded = false, rowActions, viewAsMemberId, openInEditId = null,
+  scope = 'gym', embedded = false, rowActions, viewAsMemberId, openInEditId = null, referenceHeader = false,
 }: Props<T>) {
   const t = useTranslations('assigned_plans_page');
   const tStatus = useTranslations('status');
@@ -202,6 +204,7 @@ export function AssignedPlansTable<T extends AssignedPlanTableRow>({
   return (
     <DataTable
       columns={scope === 'member' ? memberColumns : gymColumns}
+      referenceHeader={referenceHeader}
       rows={rows}
       rowKey={(row) => row.id}
       loading={loading}

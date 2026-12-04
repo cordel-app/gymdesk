@@ -231,6 +231,7 @@ export default function AssignedPlansPage() {
           loadingText={t('assigned_plans_page.loading')}
           emptyText={hasFilters ? t('assigned_plans_page.no_matches') : t('assigned_plans_page.empty')}
           onChanged={load}
+          referenceHeader
         />
       )}
     </div>

@@ -57,12 +57,14 @@ export function MemberPurchases({ memberId }: { memberId: number | string }) {
  * differs, so a purchase reads the same on both screens. It fetches nothing: `onChanged` is the
  * caller's reload after a cancel.
  */
-export function PurchasesTable({ items, onChanged, emptyText, showPurchaseId = false, showMember = false }: {
+export function PurchasesTable({ items, onChanged, emptyText, showPurchaseId = false, showMember = false, referenceHeader = false }: {
   items: MemberPurchase[] | null;
   onChanged: () => void;
   emptyText: string;
   showPurchaseId?: boolean;
   showMember?: boolean;
+  /** #3932: the Nutrition Plan Templates header band (Payments → Purchases). */
+  referenceHeader?: boolean;
 }) {
   const t = useTranslations();
   const { apiFetch } = useApiClient();
@@ -144,6 +146,7 @@ export function PurchasesTable({ items, onChanged, emptyText, showPurchaseId = f
       {cancelError && <p role="alert" style={formErrorStyle}>{cancelError}</p>}
       <DataTable
         columns={columns}
+        referenceHeader={referenceHeader}
         rows={items ?? []}
         rowKey={(p) => p.id}
         loading={items === null}
