@@ -2646,6 +2646,7 @@
     "saving": "Desant…",
     "save_changes": "Desar canvis",
     "save": "Desar",
+    "filter_search": "Cerca",
     "search_placeholder": "Cerca per nom o descripció…",
     "detail_title": "Detalls de la promoció",
     "detail_created_by": "Creat per",
@@ -6016,6 +6017,8 @@
     "fee_member_family": "Família"
   },
   "taxes": {
+    "filter_name": "Nom",
+    "filter_name_placeholder": "Cerca per nom…",
     "title": "Impostos",
     "loading": "Carregant…",
     "empty": "No hi ha tipus impositius configurats.",

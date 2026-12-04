@@ -202,6 +202,39 @@ describe('Tenant isolation', () => {
   });
 });
 
+// ─── GET /taxes filters (#3932) ───────────────────────────────────────────────
+
+describe('GET /taxes filters', () => {
+  let gymId: string;
+  let cityId: number;
+  let cityOldId: number;
+
+  beforeAll(async () => {
+    gymId = await createTestGym('Taxes Filter Gym');
+    await createTestMembership(gymId, 'admin');
+    cityId = await createTaxRate(gymId, { name: 'Filter City Levy' });
+    cityOldId = await createTaxRate(gymId, { name: 'Filter City Old Levy', status: 'inactive' });
+    await createTaxRate(gymId, { name: 'Filter Tourist Levy' });
+  });
+
+  const list = (qs: string) => request
+    .get(`/taxes${qs}`)
+    .set('Authorization', TEST_AUTH_HEADER)
+    .set('x-gym-id', gymId);
+
+  it('narrows the list by name with q', async () => {
+    const res = await list('?q=city');
+    expect(res.status).toBe(200);
+    expect((res.body as Array<{ id: number }>).map((t) => t.id).sort()).toEqual([cityId, cityOldId].sort());
+  });
+
+  it('combines q with status', async () => {
+    const res = await list('?q=city&status=active');
+    expect(res.status).toBe(200);
+    expect((res.body as Array<{ id: number }>).map((t) => t.id)).toEqual([cityId]);
+  });
+});
+
 // ─── Role guard (requireRole('admin')) ────────────────────────────────────────
 
 describe('Role guard', () => {

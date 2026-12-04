@@ -56,6 +56,10 @@ taxesRouter.get('/', async (req, res, next) => {
     const params: unknown[] = [gymId];
     let sql = `${SELECT} WHERE tr.gym_id = ? AND tr.deleted_at IS NULL`;
     if (status) { sql += ' AND tr.status = ?'; params.push(status); }
+    // #3932: the Name filter. A tax rate's name is not translated, so the base
+    // column is its name in every language.
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    if (q) { sql += ' AND tr.name LIKE ?'; params.push(`%${q}%`); }
     sql += ' ORDER BY tr.is_default DESC, tr.is_system DESC, tr.name ASC';
     const { rows } = await db.query(sql, params);
     res.json(rows);

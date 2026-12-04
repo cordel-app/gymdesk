@@ -215,6 +215,7 @@ export default function PurchasesPage() {
         emptyText={t('purchases_page.empty')}
         showPurchaseId
         showMember
+        referenceHeader
       />
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 16, fontSize: 13, color: '#6b7280' }}>

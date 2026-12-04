@@ -15,6 +15,9 @@ import { ContextMenu, ContextMenuItem } from '@/components/ContextMenu';
 import { CrudModal } from '@/components/CrudModal';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { StatusBadge } from '@/components/StatusBadge';
+import { StatusFilter } from '@/components/StatusFilter';
+import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
+import { sortableHeaderBandStyle } from '@/components/SortableHeader';
 import { btnSmall, cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
 import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, type ListGridColumn,
@@ -146,6 +149,14 @@ export default function TaxesPage() {
   const { canRead, canWrite, readOnlyTitle } = useModuleAccess('FINANCIALS');
 
   const [items, setItems] = useState<TaxRate[]>([]);
+  // #3932: the Name and Status filters (the list had none), matched by the API.
+  const [statusFilter, setStatusFilter] = useState('');
+  const [nameInput, setNameInput] = useState('');
+  const [nameQuery, setNameQuery] = useState('');
+  useEffect(() => {
+    const id = setTimeout(() => setNameQuery(nameInput.trim()), 300);
+    return () => clearTimeout(id);
+  }, [nameInput]);
   const [loading, setLoading] = useState(true);
 
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
@@ -168,13 +179,17 @@ export default function TaxesPage() {
 
   useEffect(() => {
     if (!gymLoading && canRead) load();
-  }, [activeGymId, gymLoading]);
+  }, [activeGymId, gymLoading, statusFilter, nameQuery]);
 
   async function load() {
     if (!activeGymId) { setLoading(false); return; }
     setLoading(true);
     try {
-      setItems(await apiFetch<TaxRate[]>('/taxes'));
+      const params = new URLSearchParams();
+      if (statusFilter) params.set('status', statusFilter);
+      if (nameQuery) params.set('q', nameQuery);
+      const qs = params.toString();
+      setItems(await apiFetch<TaxRate[]>(`/taxes${qs ? `?${qs}` : ''}`));
     } catch (err: any) {
       toast(err.message ?? t('error_generic'));
     } finally {
@@ -538,6 +553,31 @@ export default function TaxesPage() {
         <button onClick={openInlineNew} title={readOnlyTitle} style={readOnlyStyle(primaryBtnStyle(), !canWrite)} disabled={!canWrite || inlineNew !== null}>{t('add')}</button>
       </div>
 
+      {/* #3932: the Nutrition Plan Templates filter bar — a Name search and a
+          Status filter, both matched by GET /taxes. */}
+      <FilterBar>
+        <FilterField label={t('filter_name')} htmlFor="taxes-search">
+          <input
+            id="taxes-search"
+            type="search"
+            value={nameInput}
+            onChange={(e) => setNameInput(e.target.value)}
+            placeholder={t('filter_name_placeholder')}
+            style={{ ...filterControlStyle, minWidth: 220 }}
+          />
+        </FilterField>
+        <FilterField label={t('label_status')} htmlFor="taxes-status">
+          <StatusFilter
+            id="taxes-status"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={STATUSES.map((s) => ({ value: s, label: tStatus(s) }))}
+            allLabel={tStatus('all')}
+            style={filterControlStyle}
+          />
+        </FilterField>
+      </FilterBar>
+
       {loading ? (
         <p style={{ color: '#888' }}>{t('loading')}</p>
       ) : items.length === 0 && !inlineNew ? (
@@ -663,11 +703,13 @@ const rowStyle: React.CSSProperties = {
   cursor: 'pointer', userSelect: 'none',
 };
 
+// #3932: the Nutrition Plan Templates header band — its type and hairline
+// (`sortableHeaderBandStyle`) over this list's own grid geometry.
 const colHeaderStyle: React.CSSProperties = {
   display: 'grid', gridTemplateColumns: LIST_GRID_COLUMNS,
-  alignItems: 'center', padding: `6px ${ROW_PADDING_X}px`, gap: LIST_COLUMN_GAP,
-  fontSize: 12, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.04em',
+  alignItems: 'center', padding: `8px ${ROW_PADDING_X}px`, gap: LIST_COLUMN_GAP,
   marginBottom: 4,
+  ...sortableHeaderBandStyle,
 };
 
 const inlineLabelStyle: React.CSSProperties = {
