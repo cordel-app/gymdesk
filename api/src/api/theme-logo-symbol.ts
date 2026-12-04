@@ -127,8 +127,8 @@ export async function uploadLogoSymbol(scope: LogoSymbolScope, req: express.Requ
   return scope.respond(theme.id);
 }
 
-export async function removeLogoSymbol(scope: LogoSymbolScope, req: express.Request, res: express.Response) {
-  const theme = await findTheme(scope, String(req.params.id));
+export async function removeLogoSymbol(scope: LogoSymbolScope, req: express.Request, res: express.Response, themeId = String(req.params.id)) {
+  const theme = await findTheme(scope, themeId);
   if (!theme) return res.status(404).json({ error: 'Theme not found', cause: 'not_found' });
 
   const key = theme.logo_symbol_object_key;

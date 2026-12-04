@@ -192,14 +192,15 @@ export async function loadBaseTheme(id: string) {
 }
 
 /**
- * Creates a Base Theme. The editor's `POST /` and #3860's import both write
- * through this. `opts.id` is the import's: an archived theme keeps the id it was
- * exported with, which is its identity across databases (a theme has no slug).
+ * Creates a Base Theme. The editor's `POST /` and the Base Theme import both write
+ * through this. `opts.slug` is the import's (#3917): the archive's slug is the theme's
+ * identity across databases, so the new row takes it as it is (the caller has
+ * established that no Base Theme holds it) under an id of this database's own.
  */
 export async function createBaseTheme(
   req: express.Request,
   body: Record<string, any>,
-  opts: { id?: string } = {},
+  opts: { slug?: string } = {},
 ): Promise<BaseThemeWriteResult> {
   const { name, description, tokens, status, logo_contains_gym_name } = body ?? {};
   if (typeof name !== 'string' || !name.trim()) return refuseTheme(400, { error: 'name is required' });
@@ -228,10 +229,10 @@ export async function createBaseTheme(
   const err = validateTokens(mergedTokens);
   if (err) return refuseTheme(400, { error: err });
 
-  const id = opts.id ?? randomUUID();
+  const id = randomUUID();
   await db.query(
     'INSERT INTO themes (id, gym_id, is_system_default, name, slug, description, status, logo_contains_gym_name, tokens, created_at, created_by) VALUES (?, NULL, 0, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)',
-    [id, name.trim(), await allocateThemeSlug(null, name), description?.trim() ?? null, resolvedStatus, logo_contains_gym_name ?? true, JSON.stringify(mergedTokens), resolvePlatformActor(req.superadminName)],
+    [id, name.trim(), opts.slug ?? await allocateThemeSlug(null, name), description?.trim() ?? null, resolvedStatus, logo_contains_gym_name ?? true, JSON.stringify(mergedTokens), resolvePlatformActor(req.superadminName)],
   );
   const { rows } = await db.query(
     `SELECT ${THEME_SELECT_COLS} FROM themes WHERE id = ?`,
@@ -505,10 +506,11 @@ themesRouter.post(
 
 // ─── Logo delete ──────────────────────────────────────────────────────────────
 
-themesRouter.delete('/:id/logo', requireSuperadmin, async (req, res) => {
+/** Removes a Base Theme's logo. The editor's `DELETE` and the import's removal (#3917) share it. */
+export async function removeBaseThemeLogo(req: express.Request, res: express.Response, themeId: string) {
   const { rows: existing } = await db.query<{ id: string; logo_object_key: string | null }>(
     'SELECT id, logo_object_key FROM themes WHERE id = ? AND gym_id IS NULL AND deleted_at IS NULL',
-    [req.params.id],
+    [themeId],
   );
   if (existing.length === 0) return res.status(404).json({ error: 'Theme not found', cause: 'not_found' });
 
@@ -526,7 +528,7 @@ themesRouter.delete('/:id/logo', requireSuperadmin, async (req, res) => {
         ? err.details
         : describeStorageError(err, { operation: 'deleteStorageObject', key });
       logger.error(
-        { err, details, diagnostics: getStorageDiagnostics(), cause: storageCauseFromDetails(details), actor: (req as any).auth?.userId ?? null, themeId: req.params.id },
+        { err, details, diagnostics: getStorageDiagnostics(), cause: storageCauseFromDetails(details), actor: (req as any).auth?.userId ?? null, themeId: themeId },
         'Cloudflare R2 base theme logo delete failed',
       );
       return res.status(502).json({
@@ -541,14 +543,16 @@ themesRouter.delete('/:id/logo', requireSuperadmin, async (req, res) => {
 
   await db.query(
     'UPDATE themes SET logo_bytes = NULL, logo_object_key = NULL, logo_mime = NULL, logo_updated_at = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?',
-    [resolvePlatformActor(req.superadminName), req.params.id],
+    [resolvePlatformActor(req.superadminName), themeId],
   );
   const { rows } = await db.query(
     `SELECT ${THEME_SELECT_COLS} FROM themes WHERE id = ?`,
-    [req.params.id],
+    [themeId],
   );
   res.json(shapeTheme(rows[0], await loadThemeMemberImages(existing[0].id)));
-});
+}
+
+themesRouter.delete('/:id/logo', requireSuperadmin, (req, res) => removeBaseThemeLogo(req, res, String(req.params.id)));
 
 // ─── Members App background images (base themes) ─────────────────────────────
 //
@@ -728,12 +732,12 @@ themesRouter.post(
   (req, res) => uploadBaseThemeMembersImage(req, res, String(req.params.id), String(req.params.slot)),
 );
 
-themesRouter.delete('/:id/members-images/:slot', requireSuperadmin, async (req, res) => {
-  const slot = req.params.slot;
+/** Clears one Members App slot of a Base Theme. The editor's `DELETE` and the import's removal (#3917) share it. */
+export async function removeBaseThemeMembersImage(req: express.Request, res: express.Response, themeId: string, slot: string) {
   if (!isMemberImageSlot(slot)) {
     return res.status(400).json({ error: `Unknown Members image slot. Allowed: ${MEMBER_IMAGE_SLOTS.join(', ')}` });
   }
-  const theme = await resolveWritableBaseTheme(req.params.id as string, res);
+  const theme = await resolveWritableBaseTheme(themeId, res);
   if (!theme) return;
 
   // #732, deliberately unlike the logo: Remove clears the reference and leaves
@@ -751,7 +755,13 @@ themesRouter.delete('/:id/members-images/:slot', requireSuperadmin, async (req, 
     [theme.id],
   );
   res.json(shapeTheme(rows[0], await loadThemeMemberImages(theme.id)));
-});
+}
+
+themesRouter.delete(
+  '/:id/members-images/:slot',
+  requireSuperadmin,
+  (req, res) => removeBaseThemeMembersImage(req, res, String(req.params.id), String(req.params.slot)),
+);
 
 // ─── Initialize a Base Theme's Cloudflare storage structure (#828) ────────────
 
@@ -1023,4 +1033,14 @@ export function uploadBaseThemeLogoSymbol(req: express.Request, res: express.Res
 /** Stores a Base Theme's Home Image through its own writer (#3860's import). */
 export function uploadBaseThemeHomeImage(req: express.Request, res: express.Response, themeId: string) {
   return uploadHomeImage(baseHomeImageScope(req, res), req, res, themeId);
+}
+
+/** Removes a Base Theme's logo symbol through its own writer (#3917's import). */
+export function removeBaseThemeLogoSymbol(req: express.Request, res: express.Response, themeId: string) {
+  return removeLogoSymbol(baseLogoSymbolScope(req, res), req, res, themeId);
+}
+
+/** Removes a Base Theme's Home Image through its own writer (#3917's import). */
+export function removeBaseThemeHomeImage(req: express.Request, res: express.Response, themeId: string) {
+  return removeHomeImage(baseHomeImageScope(req, res), req, res, themeId);
 }

@@ -35,13 +35,17 @@ import {
   transferImageRateLimitMax,
   GYM_TRANSFER_FIELDS,
   BASE_MEAL_TRANSFER_FIELDS,
-  isValidThemeTransferId,
+  isValidThemeTransferSlug,
   parseBaseThemeTransferRecord,
   themeMembersSlotFromTransferSlot,
 } from '../domain/entityTransfer';
 import {
   createBaseTheme,
   loadBaseTheme,
+  removeBaseThemeHomeImage,
+  removeBaseThemeLogo,
+  removeBaseThemeLogoSymbol,
+  removeBaseThemeMembersImage,
   updateBaseTheme,
   uploadBaseThemeHomeImage,
   uploadBaseThemeLogo,
@@ -962,22 +966,32 @@ platformTransferRouter.post(
   },
 );
 
-// ── Base Themes (#3860) ─────────────────────────────────────────────────────
+// ── Base Themes (#3860, #3917) ──────────────────────────────────────────────
 
 /**
- * A Base Theme has no slug, so its archive is keyed by its id (a UUID generated
- * once and never rewritten): an import updates the Base Theme carrying that id
- * and creates one under it otherwise. The images are the stored objects
- * themselves, named without the `?v=` cache-buster the editor's URLs carry, so
- * `GET /object` can read them back. A logo still held as a pre-#829
- * `logo_bytes` blob has no object and is not carried.
+ * A Base Theme's archive is keyed by its persisted slug (#3917): an import updates
+ * the Base Theme holding that slug, keeping its own id, and otherwise creates one
+ * with the archive's slug under an id of this database's own. The id (a UUID) is
+ * each database's and is not part of a record.
+ *
+ * An image is named by the URL of its stored object, without the `?v=`
+ * cache-buster the editor's URLs carry, so `GET /object` can read it back; the
+ * archive the Admin builds holds the bytes under the slug, never that URL. A slot
+ * with no image is `null`, which an import reads as "remove it". A logo still
+ * held as a pre-#829 `logo_bytes` blob has no object to read: its slot is left
+ * out, so an import keeps the destination's logo rather than removing it. A
+ * theme with no slug (none is expected after migration 535) cannot be named in
+ * an archive and is not listed.
  */
 platformTransferRouter.get('/base_themes', requireSuperadmin, async (_req, res, next) => {
   try {
     const { rows } = await db.query<any>(
-      `SELECT id, name, description, status, logo_contains_gym_name, tokens,
-              logo_object_key, logo_symbol_object_key, home_image_object_key
-         FROM themes WHERE gym_id IS NULL AND deleted_at IS NULL ORDER BY created_at ASC, id ASC`,
+      `SELECT id, slug, name, description, status, logo_contains_gym_name, tokens,
+              logo_object_key, logo_bytes IS NOT NULL AS has_logo_bytes,
+              logo_symbol_object_key, home_image_object_key
+         FROM themes
+        WHERE gym_id IS NULL AND deleted_at IS NULL AND slug IS NOT NULL
+        ORDER BY created_at ASC, id ASC`,
     );
     const memberImages = await loadPlatformMemberImagesByTheme(rows.map((r: any) => r.id));
     res.json({
@@ -985,13 +999,13 @@ platformTransferRouter.get('/base_themes', requireSuperadmin, async (_req, res, 
       entities: rows.map((t: any) => {
         const members = new Map((memberImages.get(t.id) ?? []).map((m) => [m.slot, m.object_key]));
         const images: Record<string, string | null> = {
-          logo: buildStorageObjectUrl(t.logo_object_key),
+          ...(!t.logo_object_key && Number(t.has_logo_bytes) ? {} : { logo: buildStorageObjectUrl(t.logo_object_key) }),
           logo_symbol: buildStorageObjectUrl(t.logo_symbol_object_key),
           home_image: buildStorageObjectUrl(t.home_image_object_key),
         };
         for (const slot of MEMBER_IMAGE_SLOTS) images[`members_${slot}`] = buildStorageObjectUrl(members.get(slot));
         return {
-          slug: t.id,
+          slug: t.slug,
           data: {
             name: t.name,
             description: t.description ?? null,
@@ -1006,10 +1020,14 @@ platformTransferRouter.get('/base_themes', requireSuperadmin, async (_req, res, 
   } catch (err) { next(err); }
 });
 
-/** A theme id is global: it may name a Base Theme or a gym's Custom Theme. */
-async function findThemeById(id: string) {
-  const { rows } = await db.query<{ id: string; gym_id: number | null; deleted_at: string | null }>(
-    'SELECT id, gym_id, deleted_at FROM themes WHERE id = ?', [id],
+/**
+ * The Base Theme holding a slug, deleted ones included. Scoped to `gym_id IS NULL`,
+ * so a gym's Custom Theme with the same slug (a different scope) is never found
+ * and never written by an import.
+ */
+async function findBaseThemeBySlug(slug: string) {
+  const { rows } = await db.query<{ id: string; deleted_at: string | null }>(
+    'SELECT id, deleted_at FROM themes WHERE gym_id IS NULL AND slug = ?', [slug],
   );
   return rows[0] ?? null;
 }
@@ -1018,23 +1036,21 @@ platformTransferRouter.post('/base_themes', requireSuperadmin, async (req, res, 
   try {
     const parsed = parseBaseThemeTransferRecord(req.body);
     if ('error' in parsed) return res.status(400).json({ error: parsed.error });
-    const { id, input } = parsed.record;
-    const found = await findThemeById(id);
-    // A Custom Theme is a gym's own: an import never writes one, whatever its id.
-    if (found && found.gym_id !== null) return res.status(409).json({ error: 'This id belongs to a Custom Theme, not a Base Theme' });
+    const { slug, input } = parsed.record;
+    const found = await findBaseThemeBySlug(slug);
     if (found?.deleted_at) return res.status(409).json(DELETED_REFUSAL);
     let action: TransferAction;
     let result;
     if (found) {
       action = 'updated';
-      result = await updateBaseTheme(req, id, input);
+      result = await updateBaseTheme(req, found.id, input);
     } else {
       action = 'created';
       // A Base Theme is created Draft or Active; an archive's `inactive` is then
       // written by the updater, as a Gym's is.
       const { status, ...create } = input;
-      result = await createBaseTheme(req, status === 'inactive' ? create : input, { id });
-      if (result.ok && status === 'inactive') result = await updateBaseTheme(req, id, { status });
+      result = await createBaseTheme(req, status === 'inactive' ? create : input, { slug });
+      if (result.ok && status === 'inactive') result = await updateBaseTheme(req, result.id, { status });
     }
     if (!result.ok) return res.status(result.status).json(result.body);
     res.status(action === 'created' ? 201 : 200).json({ action, entity: await loadBaseTheme(result.id) });
@@ -1046,11 +1062,21 @@ const themeTransferBodyParser = express.raw({
   limit: LOGO_SYMBOL_MAX_BYTES + 64 * 1024,
 });
 
+const THEME_OWN_IMAGE_SLOTS = ['logo', 'logo_symbol', 'home_image'];
+
+/** The live Base Theme an image route names by slug, or null (answered 404). */
+async function resolveThemeForImage(slugParam: unknown) {
+  if (!isValidThemeTransferSlug(slugParam)) return null;
+  const found = await findBaseThemeBySlug(slugParam);
+  return found && !found.deleted_at ? found : null;
+}
+
 /**
  * One archived image of a Base Theme, stored by the theme's own writer for that
  * asset exactly as the editor's upload is (each judges the bytes, its size and
- * type, and answers with the refreshed theme). A Members App image is always
- * stored as `<slot>.png` whatever it holds, so its type is read from the bytes.
+ * type, and answers with the refreshed theme), under the destination theme's own
+ * `<id>-<slug>` folder. A Members App image is always stored as `<slot>.png`
+ * whatever it holds, so its type is read from the bytes.
  */
 platformTransferRouter.post(
   '/base_themes/:slug/image/:slot',
@@ -1061,12 +1087,11 @@ platformTransferRouter.post(
     try {
       const slot = String(req.params.slot);
       const membersSlot = themeMembersSlotFromTransferSlot(slot);
-      if (!membersSlot && !['logo', 'logo_symbol', 'home_image'].includes(slot)) {
+      if (!membersSlot && !THEME_OWN_IMAGE_SLOTS.includes(slot)) {
         return res.status(400).json({ error: 'Unknown Base Theme image slot' });
       }
-      if (!isValidThemeTransferId(req.params.slug)) return res.status(404).json({ error: 'Theme not found' });
-      const found = await findThemeById(req.params.slug);
-      if (!found || found.gym_id !== null || found.deleted_at) return res.status(404).json({ error: 'Theme not found' });
+      const found = await resolveThemeForImage(req.params.slug);
+      if (!found) return res.status(404).json({ error: 'Theme not found' });
       const raw: unknown = req.body;
       if (typeof raw === 'string' || Array.isArray(raw) || !Buffer.isBuffer(raw)) {
         return res.status(400).json({ error: 'Request body must be raw image bytes' });
@@ -1076,6 +1101,34 @@ platformTransferRouter.post(
       if (slot === 'home_image') return await uploadBaseThemeHomeImage(req, res, found.id);
       const mime = MEMBER_IMAGE_MIME_TYPES.find((m) => bytesMatchImageMime(m, raw));
       return await uploadBaseThemeMembersImage(req, res, found.id, membersSlot as string, mime);
+    } catch (err) { next(err); }
+  },
+);
+
+/**
+ * #3917: an image the archive lists as removed (`null`) is cleared on the
+ * destination Base Theme by that asset's own remover, exactly as the editor's
+ * Remove does: a logo, logo symbol or Home Image object is deleted before its
+ * reference is cleared (a failed delete is a 502 and the row keeps it), and a
+ * Members App slot loses its row. A slot that is already empty answers 200.
+ */
+platformTransferRouter.delete(
+  '/base_themes/:slug/image/:slot',
+  requireSuperadmin,
+  transferImageLimiter,
+  async (req, res, next) => {
+    try {
+      const slot = String(req.params.slot);
+      const membersSlot = themeMembersSlotFromTransferSlot(slot);
+      if (!membersSlot && !THEME_OWN_IMAGE_SLOTS.includes(slot)) {
+        return res.status(400).json({ error: 'Unknown Base Theme image slot' });
+      }
+      const found = await resolveThemeForImage(req.params.slug);
+      if (!found) return res.status(404).json({ error: 'Theme not found' });
+      if (slot === 'logo') return await removeBaseThemeLogo(req, res, found.id);
+      if (slot === 'logo_symbol') return await removeBaseThemeLogoSymbol(req, res, found.id);
+      if (slot === 'home_image') return await removeBaseThemeHomeImage(req, res, found.id);
+      return await removeBaseThemeMembersImage(req, res, found.id, membersSlot as string);
     } catch (err) { next(err); }
   },
 );
