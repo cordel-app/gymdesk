@@ -40,10 +40,10 @@ const NOT_SIMULATED_REASON =
  * does).
  */
 export async function assignedPlanBillingForecast(
-  gymId: string, umId: number,
+  gymId: string, umId: number, opts: { showPrepaidCovered?: boolean } = {},
 ): Promise<AssignmentBillingEventSimulationResult> {
   const assignments = await loadSimulationAssignments(gymId, { userMembershipId: umId });
   const assignment = assignments[0];
   if (!assignment) return emptyBillingEventSimulation(NOT_SIMULATED_REASON);
-  return nameSimulatedEvents(db, gymId, computeAssignmentBillingEventSimulation({ assignment }));
+  return nameSimulatedEvents(db, gymId, computeAssignmentBillingEventSimulation({ assignment, showPrepaidCovered: opts.showPrepaidCovered }));
 }

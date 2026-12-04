@@ -68,3 +68,43 @@ describe('a Promotion\'s Pay Beforehand periods (#3881)', () => {
     ]);
   });
 });
+
+// #3925 — a fixed-price Membership Fee Promotion for three periods, with four Paid and four Pay
+// Beforehand periods: the first charge collects €10 × 3 plus the Plan's regular fee for period 4,
+// the covered periods bill nothing, and only a display projection draws them as Prepaid (€0.00).
+describe('a fixed-price Promotion whose Pay Beforehand outlasts its Duration (#3925)', () => {
+  const fixed = (appliedAt: string) => promo(appliedAt, {
+    paidMonths: 4, payBeforehandMonths: 4,
+    membershipFeeBenefits: [{
+      action: 'fixed_price', value: 10, enabled: true, durationMonths: 3, durationUnit: 'billing_periods',
+    }],
+  } as Partial<SimulationPromotion>);
+  const assignment = (): SimulationAssignment => ({
+    userMembershipId: 1, planName: 'Plan', startsAt: '2026-11-01', endsAt: null,
+    membershipFeePrice: 70, recurringInterval: 1, recurringUnit: 'month',
+    promotions: [fixed('2026-11-01')], services: [], planBenefits: [],
+    planDuration: NO_PLAN_DURATION, personalFeeBenefit: NO_PERSONAL_FEE_BENEFIT,
+  } as SimulationAssignment);
+  const fees = (show: boolean) => computeAssignmentBillingEventSimulation({
+    assignment: assignment(), from: '2026-11-01', showPrepaidCovered: show,
+  }).dates.flatMap((g) => g.lines.filter((l) => l.kind === 'membership_fee')
+    .map((l) => ({ date: g.date, charge: l.actual_charge, covered: l.prepaid_covered === true })));
+
+  it('collects €30 plus the regular fee of period 4 up front and charges no covered period again', () => {
+    // The persisted obligations come from this projection without the display flag.
+    expect(fees(false).slice(0, 2)).toEqual([
+      { date: '2026-11-01', charge: 100, covered: false }, // 10 + 10 + 10 + 70
+      { date: '2027-03-01', charge: 70, covered: false },
+    ]);
+  });
+
+  it('a display projection shows each covered period as a €0.00 Prepaid line', () => {
+    expect(fees(true).slice(0, 5)).toEqual([
+      { date: '2026-11-01', charge: 100, covered: false },
+      { date: '2026-12-01', charge: 0, covered: true },
+      { date: '2027-01-01', charge: 0, covered: true },
+      { date: '2027-02-01', charge: 0, covered: true },
+      { date: '2027-03-01', charge: 70, covered: false },
+    ]);
+  });
+});

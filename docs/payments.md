@@ -170,6 +170,22 @@ date is already a covered period (joined before the 15th), else the whole lump f
 schedule date (#3764). Existing persisted obligations are not regenerated: the rule reaches an
 assignment the next time its obligations are generated.
 
+**A prepaid lump that outlasts the Promotion's priced periods, and how a preview shows it (#3925).**
+With a fixed €10 Membership Fee Promotion for 3 periods and 4 Pay Beforehand periods, the first
+charge is €10 × 3 plus the Plan's regular fee for period 4 (the engine already resolved each period
+at its own price, #3881), and the covered periods bill nothing. Two display changes, no pricing
+change: (1) a display projection (the Plan card, the Promotion card and the Assigned Plan card ask
+`computeBillingSimulation({ showPrepaidCovered: true })`) draws each covered period as a €0.00
+Membership Fee line flagged `prepaid_covered`, read *Prepaid (€0.00)*; the persisted obligations,
+Save & Pay, the Draft forecast and the member's own forecast never ask for it, so no €0 obligation is
+written. (2) The Promotion-only preview has no Plan, so it reports a lump only at what the Promotion
+prices and counts the periods charged at the Plan's regular fee in `plan_priced_periods` (*+ 1 period
+at the Plan's regular fee*): the count is the engine's own, the difference between the projection at
+its placeholder price and one euro dearer, so the placeholder never reaches an amount. Decisions
+taken: the member's forecast keeps omitting covered periods (no wording for them in the Members App
+yet); the Promotion's Membership Fee Simulation gains a note that it is each period's price, not the
+amount charged on each date.
+
 **A Membership Fee Promotion's Duration counts the plan's billing periods (#3777).** A Promotion
 applied from now on freezes `duration_unit: 'billing_periods'` beside its `duration_months` in its
 snapshot (a Draft reference reads the same from the catalogue). Its discount runs for that many

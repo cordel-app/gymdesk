@@ -91,6 +91,12 @@ export interface AssignmentBillingEventSimulationInput {
    */
   dynamicHorizon?: boolean;
   /**
+   * #3925 — draw each Pre-paid period the first charge already collected as a €0.00 *Prepaid* line.
+   * Display only: the Assigned Plan card asks for it; the member's own forecast and the Draft's do
+   * not, so nothing they render changes.
+   */
+  showPrepaidCovered?: boolean;
+  /**
    * #3030 — with `dynamicHorizon`, the shared horizon of a Draft: the end of two
    * complete cycles of the longest recurring plan (`sharedCycleHorizon()`).
    * Absent when no plan repeats, which keeps the dynamic fallback. The engine
@@ -148,6 +154,7 @@ export function computeAssignmentBillingEventSimulation(
   const simulation = computeBillingSimulation({
     assignments: [input.assignment],
     minimumCycles: SIMULATED_CYCLES,
+    showPrepaidCovered: input.showPrepaidCovered === true,
     horizonFrom: from,
     horizonUntil: input.dynamicHorizon ? (input.sharedHorizonUntil ?? undefined) : (timelineCycleHorizon(startOn, duration.cadence, cycle) ?? undefined),
     maxMonths: input.maxMonths,

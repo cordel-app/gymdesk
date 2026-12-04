@@ -222,9 +222,12 @@ describe('computePlanBillingEventSimulation — the ticket\'s example', () => {
     });
   });
 
-  it('generates no further Membership Fee event for the periods it covers', () => {
-    expect(feeLine(result, '2026-11-01')).toBeUndefined();
-    expect(feeLine(result, '2026-12-01')).toBeUndefined();
+  it('charges no further Membership Fee for the periods it covers, showing them as Prepaid (€0.00)', () => {
+    // #3925 — the preview draws each covered period as a €0.00 Prepaid line rather than leaving
+    // it blank; it is not a billing event (the persisted obligations never ask for it).
+    for (const date of ['2026-11-01', '2026-12-01']) {
+      expect(feeLine(result, date)).toMatchObject({ actual_charge: 0, prepaid_covered: true, prepaid_periods: null });
+    }
   });
 
   it('resumes the regular fee once the prepaid period has been consumed', () => {
@@ -244,7 +247,7 @@ describe('computePlanBillingEventSimulation — the ticket\'s example', () => {
     // monthly item keeps billing while the fee is covered.
     expect(first.lines.map((l) => l.label)).toContain('Registration Fee');
     const covered = withItems.dates.find((g) => g.date === '2026-11-01')!;
-    expect(covered.lines.map((l) => l.label)).toEqual(['Locker Rental']);
+    expect(covered.lines.filter((l) => !l.prepaid_covered).map((l) => l.label)).toEqual(['Locker Rental']);
     expect(covered.total).toBe(15);
   });
 

@@ -62,6 +62,17 @@ export interface BillingEventLine {
   prepaid_periods: number | null;
   /** #2883 — the cadence `prepaid_periods` is counted in, beside it; `null` on every other line. */
   prepaid_cadence: { interval: number; unit: string } | null;
+  /**
+   * #3925 — a Pre-paid period the first charge already collected: shown as *Prepaid (€0.00)*, never
+   * as its nominal fee. Present only on a display projection that asked the engine for it.
+   */
+  prepaid_covered?: boolean;
+  /**
+   * #3925 — on a Promotion-only preview, how many of a prepaid lump's periods are charged at the
+   * Plan's regular Membership Fee, which the Promotion card does not know: the line's amount is the
+   * periods the Promotion prices, and these are added by the Plan the Promotion is applied with.
+   */
+  plan_priced_periods?: number;
   /** #1867 stage 4 — the partial first period of a Product that joined an existing schedule; `null` otherwise. */
   proration?: { prorated_days: number; period_days: number } | null;
   /** #2970 — a Membership Fee's first charge as a prorated stretch plus full prepaid periods; `null` otherwise. */
@@ -221,6 +232,7 @@ export function groupBillingEventsByDate(
           actual_charge: line.actual_charge,
           prepaid_periods: line.prepaid_periods,
           prepaid_cadence: line.prepaid_cadence ?? null,
+          ...(line.prepaid_covered ? { prepaid_covered: true } : {}),
           proration: line.proration ?? null,
           fee_split: line.fee_split ?? null,
           session_allowance: line.session_allowance ?? null,
