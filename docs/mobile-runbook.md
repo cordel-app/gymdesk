@@ -266,10 +266,24 @@ without a Firebase config. **Not** checked: a Google sign-in (no Google account 
 device), an actual push, or a device. Pro needs the same set of clients, secrets and
 `MOBILE_APP_SCHEME` before its first build.
 
-**Building the production app against the `dev` backend (decided 2026-12-02).** Until the `pro`
-environment exists, `com.cordel.fitness` is published to Google Play loading members.vdicube.com;
-the move to the cordel.tech domain comes later, and what is registered on vdicube in the meantime
-is disposable. The workflow's **app** input picks the profile independently of the environment:
+**The production app loads `pro` (2026-12-04).** The `cordel-fitness` profile names
+`https://members-fitness.cordel.tech`, and its committed app-link host follows it. Its
+`allowNavigation` also lists `improved-bison-6704.clerk.accounts.dev`, because `pro` still runs on
+a Clerk development instance; replace it with the production Frontend API host when Clerk
+Production exists. A build only loads `pro` when it is run with **`environment=pro`**
+(`gh workflow run mobile-build.yml --ref main -f environment=pro -f release=true`): the
+environment's `CORDEL_FITNESS_MEMBERS_URL` overrides the profile, so `environment=dev
+-f app=cordel-fitness` still produces an app that loads members.vdicube.com. Before that run the
+`pro` environment needs what the build reads and `dev` already has: `GOOGLE_SERVICES_JSON_B64`,
+`ANDROID_DEBUG_KEYSTORE_B64`, the four `ANDROID_UPLOAD_*` secrets with `ANDROID_UPLOAD_KEY_SHA256`,
+`GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` and `FCM_SERVICE_ACCOUNTS` (secrets), and the variables
+`MOBILE_APP_ASSOCIATIONS` (with the `com.cordel.fitness` entry) and
+`MOBILE_APP_SCHEME=com.cordel.fitness`, followed by a redeploy of the API and the Members App. Versions already installed keep loading
+vdicube until they update, so the `dev` site keeps serving them.
+
+**Building the production app against the `dev` backend (decided 2026-12-02, superseded above).**
+Until the `pro` environment existed, `com.cordel.fitness` was published to Google Play loading
+members.vdicube.com. The workflow's **app** input picks the profile independently of the environment:
 `gh workflow run mobile-build.yml --ref main -f environment=dev -f app=cordel-fitness -f release=true`.
 The environment still decides everything the build gets (`CORDEL_FITNESS_MEMBERS_URL`,
 `MOBILE_ALLOW_NAVIGATION`, the Google client ids, `GOOGLE_SERVICES_JSON_B64`, the upload key and
