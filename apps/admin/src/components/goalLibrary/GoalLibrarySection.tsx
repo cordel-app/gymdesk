@@ -701,8 +701,10 @@ export function GoalLibrarySection({
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
         <FilterBar>
-          <FilterField label={label('search')}>
+          <FilterField label={label('search')} htmlFor="goal-library-search">
             <input
+              id="goal-library-search"
+              type="search"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder={label('search_placeholder')}
@@ -746,6 +748,7 @@ export function GoalLibrarySection({
         )
       ) : (
       <DataTable
+        referenceHeader
         columns={columns}
         rows={goals}
         rowKey={(goal) => goal.id}

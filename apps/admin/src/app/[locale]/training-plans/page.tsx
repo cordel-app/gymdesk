@@ -19,10 +19,12 @@ import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { AssignedPlanDateFields } from '@/components/AssignedPlanDateFields';
 import { assignedPlanDateTexts } from '@/lib/assignedPlanDates';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
+import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
+import type { ListSort } from '@/lib/listSort';
 import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, LIST_PADDING_X, type ListGridColumn,
   listCellClasses, listCellStyle, listExpandedStyle, listHeaderCellStyle,
-  listHeaderRowStyle, listRowDividerStyle, listScrollerClass, listSurfaceStyle,
+  listRowDividerStyle, listScrollerClass, listSurfaceStyle,
 } from '@/components/listChrome';
 import { primaryBtnStyle, readOnlyStyle } from '@/components/ui';
 import {
@@ -493,12 +495,8 @@ export default function TrainingPlansPage() {
   const pageStart = total === 0 ? 0 : offset + 1;
   const pageEnd = Math.min(offset + LIMIT, total);
 
-  const sortArrow = (key: SortKey) => (sortKey === key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : '');
-  const sortBtn = (key: SortKey, label: string) => (
-    <button onClick={() => toggleSort(key)} style={sortBtnStyle(sortKey === key)}>
-      {label}{sortArrow(key)}
-    </button>
-  );
+  // #3932: the shared sortable header (#3697) reads the page's own sort state.
+  const listSort: ListSort<SortKey> = { key: sortKey, direction: sortDir };
 
   return (
     <div>
@@ -558,9 +556,15 @@ export default function TrainingPlansPage() {
             <div className={LIST_MIN_WIDTH_CLASS} style={{ minWidth: LIST_MIN_WIDTH }}>
               <div className={LIST_GRID_ROW_CLASS} style={colHeaderStyle}>
                 {LIST_COLUMNS.map((col) => (
-                  <div key={col.key} className={CELL_CLASS[col.key]} style={cellStyle}>
-                    {col.labelKey && col.sortKey
-                      ? sortBtn(col.sortKey, t(`training_plans.${col.labelKey}`))
+                  <div
+                    key={col.key}
+                    className={CELL_CLASS[col.key]}
+                    style={cellStyle}
+                    role="columnheader"
+                    aria-sort={headerAriaSort(listSort, col.sortKey)}
+                  >
+                    {col.labelKey
+                      ? <SortableHeaderLabel label={t(`training_plans.${col.labelKey}`)} sortKey={col.sortKey} sort={listSort} onSort={toggleSort} />
                       : null}
                   </div>
                 ))}
@@ -912,19 +916,6 @@ function formatDate(value: string, settings: GymFormatSettings): string {
 }
 
 const modalInputStyle: React.CSSProperties = { ...formControlStyle, padding: '10px 12px', fontSize: 15 };
-/**
- * A column title: the header band's own type, accented while it sorts.
- *
- * #971: that accent is the Theme's link colour rather than a lilac literal — a
- * sorted title is a text link, and `--gd-link` is the token a text link reads
- * (`formChrome`'s `cardTextLinkStyle`). The literal stays as the `var()`
- * fallback for the frames before `applyTokens()` has run.
- */
-const sortBtnStyle = (active: boolean): React.CSSProperties => ({
-  background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left',
-  fontFamily: 'inherit', fontSize: 15, fontWeight: 600,
-  color: active ? 'var(--gd-link, #4b45c6)' : 'inherit',
-});
 const pagerStyle = (disabled: boolean): React.CSSProperties => ({
   background: '#fff', border: '1px solid #ccc', borderRadius: 6, padding: '4px 12px',
   cursor: disabled ? 'default' : 'pointer', color: disabled ? '#bbb' : '#333', fontSize: 16,
@@ -937,8 +928,10 @@ const listGridStyle: React.CSSProperties = {
   alignItems: 'center',
   gap: LIST_COLUMN_GAP,
 };
+// #3932: the Nutrition Plan Templates header band — its type and hairline
+// (`sortableHeaderBandStyle`) over this list's own grid and cell insets.
 const colHeaderStyle: React.CSSProperties = {
-  ...listGridStyle, ...listHeaderRowStyle, ...listHeaderCellStyle,
+  ...listGridStyle, padding: listHeaderCellStyle.padding, ...sortableHeaderBandStyle,
 };
 /** A plan's own band inside the list surface, divided from the one above it. */
 const rowContainerStyle = (editing: boolean): React.CSSProperties => ({

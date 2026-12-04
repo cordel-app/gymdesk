@@ -166,6 +166,9 @@ describe('Training Plans: filters and list header (#724)', () => {
     ]) {
       expect(listChromeSrc, `listChrome does not export ${token}`).toMatch(new RegExp(`export const ${token}`));
       expect(dataTableSrc, `DataTable no longer uses ${token}`).toContain(token);
+      // #3932: the header band is the Nutrition Plan Templates one, so the page
+      // no longer wears the grey band.
+      if (token === 'listHeaderRowStyle') continue;
       expect(pageSrc, `Training Plans no longer uses ${token}`).toContain(token);
     }
     // The header band's colour and the row divider live in one place only —
@@ -179,7 +182,9 @@ describe('Training Plans: filters and list header (#724)', () => {
     expect(pageSrc).not.toMatch(/var\(--gd-border/);
     // Header band and rows are one surface, as in the ticket's diagram.
     expect(pageSrc).toMatch(/<div style=\{listSurfaceStyle\}>/);
-    expect(pageSrc).toMatch(/const colHeaderStyle: React\.CSSProperties = \{\s*\n\s*\.\.\.listGridStyle, \.\.\.listHeaderRowStyle, \.\.\.listHeaderCellStyle,/);
+    // #3932: the Nutrition Plan Templates header band over the list's own grid.
+    expect(pageSrc).toMatch(/const colHeaderStyle: React\.CSSProperties = \{\s*\n\s*\.\.\.listGridStyle, padding: listHeaderCellStyle\.padding, \.\.\.sortableHeaderBandStyle,/);
+    expect(pageSrc).not.toMatch(/listHeaderRowStyle/);
   });
 
   it('gives the collapsed row exactly one cell per column', () => {
