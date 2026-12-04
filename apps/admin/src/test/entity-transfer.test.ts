@@ -9,6 +9,7 @@ import {
   imageExtensionFromUrl,
   mimeForImagePath,
   imageSlotsToCollect,
+  imageSlotsToRemove,
   importPayload,
   progressPercent,
   readArchive,
@@ -127,5 +128,62 @@ describe('entity transfer archive', () => {
     // #3860: a Base Theme logo may be an SVG.
     expect(imageExtensionFromUrl('https://x/themes/t/logo/logo.svg')).toBe('svg');
     expect(mimeForImagePath('images/base_themes/t-logo.svg')).toBe('image/svg+xml');
+  });
+
+  describe('a Base Theme archive (#3917)', () => {
+    const SOURCE_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    // What the API answers: the slug, and each image as the URL of its stored object, which
+    // lives in the source database's `<id>-<slug>` folder.
+    const ocean = {
+      slug: 'ocean-dark',
+      data: { name: 'Ocean Dark', description: null, status: 'active', logo_contains_gym_name: true, tokens: { v: 4 } },
+      images: {
+        logo: `https://cdn.example/cordel/themes/${SOURCE_ID}-ocean-dark/logo/logo.png`,
+        logo_symbol: null,
+        members_training: `https://cdn.example/cordel/themes/${SOURCE_ID}-ocean-dark/members_app/training.png`,
+        members_calendar: null,
+      },
+    };
+    const collected = {
+      type: 'base_themes',
+      record: ocean,
+      images: {
+        logo: { bytes: new Uint8Array([1, 2]), extension: 'png' },
+        members_training: { bytes: new Uint8Array([3, 4]), extension: 'png' },
+      },
+    };
+
+    it('holds no database id: not in a path, an entity file or the manifest', () => {
+      const files = unzipSync(buildArchive(['base_themes'], [collected], NOW));
+      expect(Object.keys(files).sort()).toEqual([
+        'base_themes/ocean-dark.json',
+        'images/base_themes/ocean-dark-logo.png',
+        'images/base_themes/ocean-dark-members_training.png',
+        'manifest.json',
+      ]);
+      for (const [path, bytes] of Object.entries(files)) {
+        expect(path).not.toContain(SOURCE_ID);
+        if (path.endsWith('.json')) expect(new TextDecoder().decode(bytes)).not.toContain(SOURCE_ID);
+      }
+    });
+
+    it('reads an empty slot as a removal, and a slot the archive does not list as nothing to do', () => {
+      const [entity] = readArchive(buildArchive(['base_themes'], [collected], NOW), ['base_themes']).entities;
+      expect(Object.keys(entity.images).sort()).toEqual(['logo', 'members_training']);
+      expect(imageSlotsToRemove(entity).sort()).toEqual(['logo_symbol', 'members_calendar']);
+      // 1 entity + 2 uploads + 2 removals.
+      expect(stepsForEntities([entity])).toBe(5);
+      expect(importPayload(entity)).toMatchObject({ slug: 'ocean-dark', name: 'Ocean Dark' });
+    });
+
+    it('removes nothing for a type that has no removal route', () => {
+      const [entity] = readArchive(
+        buildArchive(['muscles'], [{ type: 'muscles', record: chest, images: { male: { bytes: new Uint8Array([1]), extension: 'webp' } } }], NOW),
+        ['muscles'],
+      ).entities;
+      expect(entity.removedImages).toEqual(['female']);
+      expect(imageSlotsToRemove(entity)).toEqual([]);
+      expect(stepsForEntities([entity])).toBe(2);
+    });
   });
 });

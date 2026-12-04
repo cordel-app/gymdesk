@@ -157,7 +157,7 @@ describe('POST /system/themes/clone/:sourceId — asset copying (#1041)', () => 
     const res = await clone(sourceThemeId, gymId, CLONE_NAME);
     expect(res.status).toBe(201);
 
-    const cloneFolder = themeFolder(folderPrefix, res.body.id, CLONE_NAME);
+    const cloneFolder = themeFolder(folderPrefix, res.body.id, res.body.slug);
     const copies = sentCommands('copy');
     expect(copies.map((c: any) => c.input.Key)).toEqual([
       `${cloneFolder}/logo/logo.png`,
@@ -176,7 +176,7 @@ describe('POST /system/themes/clone/:sourceId — asset copying (#1041)', () => 
 
     const res = await clone(sourceThemeId, gymId, CLONE_NAME);
     expect(res.status).toBe(201);
-    const cloneFolder = themeFolder(folderPrefix, res.body.id, CLONE_NAME);
+    const cloneFolder = themeFolder(folderPrefix, res.body.id, res.body.slug);
 
     const { rows } = await db.query<{ logo_object_key: string; logo_mime: string }>(
       'SELECT logo_object_key, logo_mime FROM themes WHERE id = ?',
@@ -231,7 +231,7 @@ describe('POST /system/themes/clone/:sourceId — asset copying (#1041)', () => 
     await configureSourceAssets(['calendar']);
     const res = await clone(sourceThemeId, gymId, CLONE_NAME);
     expect(res.status).toBe(201);
-    const cloneFolder = themeFolder(folderPrefix, res.body.id, CLONE_NAME);
+    const cloneFolder = themeFolder(folderPrefix, res.body.id, res.body.slug);
     expect(sentCommands('put').map((c: any) => c.input.Key)).toEqual([
       `${cloneFolder}/`,
       `${cloneFolder}/logo/`,
@@ -250,7 +250,7 @@ describe('POST /system/themes/clone/:sourceId — asset copying (#1041)', () => 
 
     const res = await clone(sourceThemeId, gymId, CLONE_NAME);
     expect(res.status).toBe(201);
-    const cloneFolder = themeFolder(folderPrefix, res.body.id, CLONE_NAME);
+    const cloneFolder = themeFolder(folderPrefix, res.body.id, res.body.slug);
     expect(sentCommands('copy')).toHaveLength(0);
     expect(putObjectKeys()).toEqual([`${cloneFolder}/logo/logo.png`]);
 
@@ -338,7 +338,7 @@ describe('POST /system/themes/clone/:sourceId — asset copying (#1041)', () => 
 
     const res = await clone(baseId, gymId, CLONE_NAME);
     expect(res.status).toBe(201);
-    const cloneFolder = themeFolder(folderPrefix, res.body.id, CLONE_NAME);
+    const cloneFolder = themeFolder(folderPrefix, res.body.id, res.body.slug);
     const copies = sentCommands('copy');
     expect(copies.map((c: any) => c.input.CopySource)).toEqual([
       `${R2_BUCKET}/cordel/themes/base-ThemeCloneBase/logo/logo.png`,

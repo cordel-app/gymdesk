@@ -1,11 +1,15 @@
 # Go-to-production requirements
 
-**Status (2026-12-03): `pro` is being stood up and nothing is deployed to it yet.** The
-GitHub `pro` environment holds its variables and secrets, the two self-hosted runners
-(`corback01-pro`, `corfront01-pro`) are online and the hosts are
-`fitness.cordel.tech` (admin), `members.fitness.cordel.tech` and `pay.fitness.cordel.tech`.
-Everything running today (`admin.vdicube.com`, `members.vdicube.com`) is the `dev`
-environment, backed by a Clerk **Development** instance, with no real customer data.
+**Status (2026-12-04): `pro` is deployed and holds no gym yet.** The API, the admin, the
+members app and the payment page run on the `pro` hosts (`corback01`, `corfront01`) and
+answer at `fitness.cordel.tech` (admin), `members-fitness.cordel.tech`,
+`pay-fitness.cordel.tech` and `static-fitness.cordel.tech` (media). The database was
+migrated from zero and holds the Base catalogues moved from `dev` and nothing else: no
+gym, no member. `pro` signs in through a separate Clerk
+**Development** application ("Cordel Fitness Pro", no users shared with `dev`) until the
+Production instance exists (§2), so **no real gym is onboarded yet**: users do not carry
+over from a Development instance. `admin.vdicube.com` / `members.vdicube.com` stay the
+`dev` environment.
 
 This file is the single checklist of what must be true before the first real gym is
 onboarded. Add an item here whenever a ticket defers something "until production".
@@ -22,29 +26,42 @@ first deployment needs, in order:
 - [x] **Runner labels** (2026-12-03). The deploy jobs ask for `[self-hosted, corback, pro]`
       and `[self-hosted, corfront, pro]`; the `pro` runners carry `corback` / `corfront`
       beside their own `corback01` / `corfront01`.
-- [ ] **TLS on the two-level hosts.** `members.fitness.cordel.tech` and
-      `pay.fitness.cordel.tech` fail the TLS handshake (2026-12-03) while
-      `fitness.cordel.tech` answers. A certificate for `*.cordel.tech` does not cover them.
+- [x] **TLS: one-level host names** (2026-12-03). The hosts are proxied by Cloudflare,
+      whose free certificate covers `*.cordel.tech` and not a two-level name, so
+      `members.fitness.` / `pay.fitness.` / `static.fitness.cordel.tech` failed the TLS
+      handshake. They are `members-fitness.cordel.tech`, `pay-fitness.cordel.tech` and
+      `static-fitness.cordel.tech`; the `pro` variables name them.
 - [ ] **Clerk Production** (§2): instance, DNS records, `pk_live_…` / `sk_live_…` in the
       `pro` environment, webhook endpoint `https://fitness.cordel.tech/api/webhooks/clerk`.
-- [ ] **The four quadlet units exist on the `pro` hosts and name the `:pro` image tag**
+      Until then `pro` uses its own Clerk Development application (2026-12-03), configured
+      as `dev`'s: invite-only, the webhook endpoint, the invitation template, the session
+      lifetime.
+- [x] **The four quadlet units exist on the `pro` hosts and name the `:pro` image tag**
       (`Image=ghcr.io/<owner>/fitness-{api,admin,members,pay}:pro`). `dev` builds and
       pulls `:latest`, `pro` builds and pulls `:pro`; a `pro` deploy refuses a unit that
       names another tag.
 - [ ] **Protect the `pro` GitHub environment**: required reviewers and deployments limited
       to `main` (it has no protection rule today).
-- [ ] **Variables still missing in `pro`** (`APP_BRAND_NAME` was set on 2026-12-03; keep `APP_ENV_LABEL` unset):
-      `VERIFACTU_ENVIRONMENT=production` with the `VERIFACTU_SOFTWARE_*` set,
+- [ ] **Variables still missing in `pro`** (`APP_BRAND_NAME` and
+      `VERIFACTU_ENVIRONMENT=production` were set on 2026-12-03; keep `APP_ENV_LABEL` unset):
+      the five `VERIFACTU_SOFTWARE_*`,
       the secret `COMPLIANCE_CREDENTIALS_ENCRYPTION_KEY`, `TZ`, and the hop counts
       (`TRUST_PROXY_HOPS`, `PAYMENT_WEBHOOK_RELAY_HOPS`, `INTERNAL_RUN_RELAY_HOPS`,
       `PUBLIC_REGISTRATION_RELAY_HOPS`) for the proxies in front of `pro`.
-- [ ] **Runner smoke test on `pro`** for both hosts (`runner-smoke.yml`, with the DDL
+- [x] **Runner smoke test on `pro`** for both hosts (`runner-smoke.yml`, with the DDL
       check on corback), then deploy in this order: API (runs the migrations), payment,
-      admin, members.
+      admin, members. Done 2026-12-03: 551 migrations from zero, nothing refused by
+      HeatWave. Still to confirm: the API's logs reach Grafana Cloud Loki from `pro`.
 - [ ] **Initial data**: two superadmins (§3), the Base catalogues moved from `dev` with
       Cordel → Export / Import, the `cordel/` tree in the `pro` bucket, the first gym.
+      Done 2026-12-04: the superadmins and every catalogue but the Base Themes (the import
+      refuses them, `A theme with this name already exists`: `pro` holds the ten seeded
+      themes under other ids). The import needs more than the default
+      `API_RATE_LIMIT_MAX` (500 requests per person per 15 minutes) for the 877 Base
+      Exercises; it was raised for the run and removed afterwards. Left: the first gym.
 - [ ] **Scheduled jobs against `pro`**: the six scheduled workflows run against `dev`
-      only on their schedule; add `pro` once the first deployment is healthy.
+      and `pro` on their schedule (#3901). Left: dispatch each once by hand against `pro`
+      and read its counters, and the Grafana contact point for `pro`.
 - [ ] **A real payment on the live Monei account** (§5): charge, webhook, refund, card
       verification and the receipt.
 
@@ -590,7 +607,7 @@ runbook is how.
 
 - [ ] Live `MONEI_API_KEY`, `MONEI_WEBHOOK_SECRET` and `MONEI_ACCOUNT_ID`; webhook endpoint
       registered on the live Monei account, subscribed to **charge** events — and since
-      #1083 that endpoint is the **payment app's** relay, `https://pay.fitness.cordel.tech/webhooks/payment`,
+      #1083 that endpoint is the **payment app's** relay, `https://pay-fitness.cordel.tech/webhooks/payment`,
       not the API's own route. `PAYMENT_ENV`, `PAYMENT_PAGE_URL`, `PAYMENT_OK_URL`,
       `PAYMENT_KO_URL` and `PAYMENT_NOTIFICATION_URL` set for the live hosts — see the env
       table in `docs/payments.md` § Provider layer for the full list and what reads each.
@@ -944,6 +961,7 @@ settle run, or a one-time sweep of rows or bucket objects that already exist. `p
 with an empty database and an empty bucket, so none of them applies to its first deployment
 (section 0). They are kept, unchanged, for an environment that is migrated with data in it.
 
+- [ ] **After deploying #3917 stage 2, run `npm run themes:migrate-asset-keys` on each environment** (from the VPS, as the compiled `node dist/scripts/migrate-theme-asset-keys.js`): first with no flag (a dry run that lists each move), then with `--execute`. It moves every stored theme asset (logo, logo symbol, Home Image, Members App backgrounds) to `themes/<theme_id>-<theme_slug>/…`: copy, re-point the row, then delete the old object. It is safe to run again, and until it runs the existing assets keep rendering from their stored keys. Before it, `SELECT COUNT(*) FROM themes WHERE slug IS NULL;` should be 0 (a Theme with no slug is skipped).
 - [ ] **After deploying #2125 M6b-51c-4 (migration 453), run `npm run plan-assignments:settle -- --execute` once on each environment** (from the VPS, as the compiled script). The migration fills every assignment anchor's `assignment_*` lifecycle columns, but an assignment changed by the previous release between the migration and the new code going live keeps stale values; the settle run repairs them (`repairAnchorLifecycles()`), and `plan-assignments:validate` must then report no `assignment_lifecycle_mismatch` before the stage that makes those columns the source.
 - [ ] **Before deploying #2125 M6b-51d-7b, run `npm run plan-assignments:settle -- --execute` (the step above) on the release before it, on each environment.** From 51d-7b the anchor snapshot is the only record of an assignment's lifecycle and that release no longer carries the repair from `user_memberships`, so an anchor left out of step by a deploy gap is fixed only by running the step first. `plan-assignments:validate` no longer reports lifecycle drift (its lifecycle checks are retired).
 - [ ] **#2125 M6b-51d-7c-1 (migration 457) drops `payment_requests_user_membership_id_foreign` and stops writing `user_memberships`.** Deploy the migration with the API (the new code creates assignments with no legacy row, which the old key would refuse); rolling back past it needs migration 457's `down`, which refuses once a payment request names an assignment created by the new code.

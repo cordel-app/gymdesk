@@ -20,49 +20,49 @@ const THEME_ID = '456';
 
 describe('themeStorageFolderKeys (#827)', () => {
   it('is the theme folder and its two leaves, outermost first', () => {
-    expect(themeStorageFolderKeys(PREFIX, THEME_ID, 'Crimson Base')).toEqual([
-      'gyms/11111111-QSport/themes/456-CrimsonBase/',
-      'gyms/11111111-QSport/themes/456-CrimsonBase/logo/',
-      'gyms/11111111-QSport/themes/456-CrimsonBase/members_app/',
+    expect(themeStorageFolderKeys(PREFIX, THEME_ID, 'crimson-base')).toEqual([
+      'gyms/11111111-QSport/themes/456-crimson-base/',
+      'gyms/11111111-QSport/themes/456-crimson-base/logo/',
+      'gyms/11111111-QSport/themes/456-crimson-base/members_app/',
     ]);
   });
 
   it('creates neither the gym root nor its themes/ branch — those are Gym Bucket Initialization (#735)', () => {
-    const keys = themeStorageFolderKeys(PREFIX, THEME_ID, 'Crimson Base');
+    const keys = themeStorageFolderKeys(PREFIX, THEME_ID, 'crimson-base');
     expect(keys).not.toContain(`${PREFIX}/`);
     expect(keys).not.toContain(`${PREFIX}/themes/`);
   });
 
   it('every key ends in a slash, which is what makes re-writing one idempotent (§8)', () => {
-    for (const key of themeStorageFolderKeys(PREFIX, THEME_ID, 'Crimson Base')) {
+    for (const key of themeStorageFolderKeys(PREFIX, THEME_ID, 'crimson-base')) {
       expect(key.endsWith('/')).toBe(true);
     }
   });
 
   it('hangs off the same folder the logo and Members uploads write into', () => {
-    const folder = buildThemeFolderPrefix(PREFIX, THEME_ID, 'Crimson Base');
-    const [themeFolder, logoFolder, membersFolder] = themeStorageFolderKeys(PREFIX, THEME_ID, 'Crimson Base');
+    const folder = buildThemeFolderPrefix(PREFIX, THEME_ID, 'crimson-base');
+    const [themeFolder, logoFolder, membersFolder] = themeStorageFolderKeys(PREFIX, THEME_ID, 'crimson-base');
     expect(themeFolder).toBe(`${folder}/`);
 
     // The point of initializing at creation time: the objects the two upload
     // features write later land *inside* these markers.
-    expect(buildThemeLogoKey(PREFIX, THEME_ID, 'Crimson Base', 'image/png')).toBe(`${logoFolder}logo.png`);
-    expect(buildThemeMemberImageKey(PREFIX, THEME_ID, 'Crimson Base', 'training')).toBe(`${membersFolder}training.png`);
+    expect(buildThemeLogoKey(PREFIX, THEME_ID, 'crimson-base', 'image/png')).toBe(`${logoFolder}logo.png`);
+    expect(buildThemeMemberImageKey(PREFIX, THEME_ID, 'crimson-base', 'training')).toBe(`${membersFolder}training.png`);
   });
 
   it('agrees with the folders the two upload routes create on demand', () => {
-    const keys = themeStorageFolderKeys(PREFIX, THEME_ID, 'Crimson Base');
-    for (const key of themeLogoFolderKeys(PREFIX, THEME_ID, 'Crimson Base')) expect(keys).toContain(key);
+    const keys = themeStorageFolderKeys(PREFIX, THEME_ID, 'crimson-base');
+    for (const key of themeLogoFolderKeys(PREFIX, THEME_ID, 'crimson-base')) expect(keys).toContain(key);
     // `themeMemberFolderKeys()` also carries the gym root and its themes/ branch,
     // which #827 deliberately does not create; the theme-scoped half must match.
-    for (const key of themeMemberFolderKeys(PREFIX, THEME_ID, 'Crimson Base').slice(2)) {
+    for (const key of themeMemberFolderKeys(PREFIX, THEME_ID, 'crimson-base').slice(2)) {
       expect(keys).toContain(key);
     }
   });
 
   it('gives a clone its own folder — the source theme\'s path is never reused', () => {
-    const source = themeStorageFolderKeys(PREFIX, '456', 'Crimson Base');
-    const clone = themeStorageFolderKeys(PREFIX, '789', 'Crimson Base (copy)');
+    const source = themeStorageFolderKeys(PREFIX, '456', 'crimson-base');
+    const clone = themeStorageFolderKeys(PREFIX, '789', 'crimson-base-copy');
     for (const key of clone) expect(source).not.toContain(key);
   });
 
@@ -72,10 +72,10 @@ describe('themeStorageFolderKeys (#827)', () => {
   });
 
   it('works for a Base Theme under the platform root, which has no gym prefix', () => {
-    expect(themeStorageFolderKeys('cordel', '3', 'Cordel Light')).toEqual([
-      'cordel/themes/3-CordelLight/',
-      'cordel/themes/3-CordelLight/logo/',
-      'cordel/themes/3-CordelLight/members_app/',
+    expect(themeStorageFolderKeys('cordel', '3', 'cordel-light')).toEqual([
+      'cordel/themes/3-cordel-light/',
+      'cordel/themes/3-cordel-light/logo/',
+      'cordel/themes/3-cordel-light/members_app/',
     ]);
   });
 });

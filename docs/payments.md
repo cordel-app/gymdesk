@@ -552,7 +552,7 @@ request, so every payment stayed `pending` whatever its outcome.
 
 **Since #1083 Monei does not call this route directly.** It posts to the isolated payment
 app — `PAYMENT_NOTIFICATION_URL` is `https://pay.vdicube.com/webhooks/payment` on dev and
-`https://pay.fitness.cordel.tech/webhooks/payment` on pro — and that app's nginx relays the request
+`https://pay-fitness.cordel.tech/webhooks/payment` on pro — and that app's nginx relays the request
 here at the API's **internal** address, so the provider needs no public route to the API.
 The relay is one `location = /webhooks/payment` block in
 `apps/payment/templates/default.conf.template`, and three of its properties are the point

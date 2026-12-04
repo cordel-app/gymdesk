@@ -22,6 +22,7 @@ import {
 import { folderStageForKey } from '../domain/storageFailureStage';
 import { storageCauseFromDetails } from '../domain/storageFailureCause';
 import { MEMBER_IMAGE_REJECTION_MESSAGES } from '../domain/memberImages';
+import { themeFolderIdentifier } from '../domain/themeFolders';
 import { buildThemeLogoSymbolKey, processLogoSymbol } from '../domain/themeLogoSymbol';
 import { logger } from '../lib/logger';
 
@@ -44,11 +45,11 @@ export interface LogoSymbolScope {
   logContext: Record<string, unknown>;
 }
 
-interface ThemeRow { id: string; name: string; logo_symbol_object_key: string | null }
+interface ThemeRow { id: string; name: string; slug: string | null; logo_symbol_object_key: string | null }
 
 async function findTheme(scope: LogoSymbolScope, id: string): Promise<ThemeRow | null> {
   const { rows } = await db.query<ThemeRow>(
-    `SELECT id, name, logo_symbol_object_key FROM themes WHERE id = ? AND deleted_at IS NULL ${scope.themeWhere.sql}`,
+    `SELECT id, name, slug, logo_symbol_object_key FROM themes WHERE id = ? AND deleted_at IS NULL ${scope.themeWhere.sql}`,
     [id, ...scope.themeWhere.params],
   );
   return rows[0] ?? null;
@@ -72,7 +73,7 @@ export async function uploadLogoSymbol(scope: LogoSymbolScope, req: express.Requ
 
   const root = await scope.resolveRoot();
   if (!root) return;
-  const key = buildThemeLogoSymbolKey(root.prefix, theme.id, theme.name);
+  const key = buildThemeLogoSymbolKey(root.prefix, theme.id, themeFolderIdentifier(theme));
   // Outermost first: the root's markers, the theme's own folder, then its `logo/` leaf.
   const markers = [
     ...root.rootFolderKeys,
@@ -126,8 +127,8 @@ export async function uploadLogoSymbol(scope: LogoSymbolScope, req: express.Requ
   return scope.respond(theme.id);
 }
 
-export async function removeLogoSymbol(scope: LogoSymbolScope, req: express.Request, res: express.Response) {
-  const theme = await findTheme(scope, String(req.params.id));
+export async function removeLogoSymbol(scope: LogoSymbolScope, req: express.Request, res: express.Response, themeId = String(req.params.id)) {
+  const theme = await findTheme(scope, themeId);
   if (!theme) return res.status(404).json({ error: 'Theme not found', cause: 'not_found' });
 
   const key = theme.logo_symbol_object_key;

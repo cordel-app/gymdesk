@@ -21,6 +21,7 @@ import {
 import { folderStageForKey } from '../domain/storageFailureStage';
 import { storageCauseFromDetails } from '../domain/storageFailureCause';
 import { MEMBER_IMAGE_REJECTION_MESSAGES } from '../domain/memberImages';
+import { themeFolderIdentifier } from '../domain/themeFolders';
 import { buildThemeHomeImageKey, processHomeImage } from '../domain/themeHomeImage';
 import { logger } from '../lib/logger';
 
@@ -43,11 +44,11 @@ export interface HomeImageScope {
   logContext: Record<string, unknown>;
 }
 
-interface ThemeRow { id: string; name: string; home_image_object_key: string | null }
+interface ThemeRow { id: string; name: string; slug: string | null; home_image_object_key: string | null }
 
 async function findTheme(scope: HomeImageScope, id: string): Promise<ThemeRow | null> {
   const { rows } = await db.query<ThemeRow>(
-    `SELECT id, name, home_image_object_key FROM themes WHERE id = ? AND deleted_at IS NULL ${scope.themeWhere.sql}`,
+    `SELECT id, name, slug, home_image_object_key FROM themes WHERE id = ? AND deleted_at IS NULL ${scope.themeWhere.sql}`,
     [id, ...scope.themeWhere.params],
   );
   return rows[0] ?? null;
@@ -71,7 +72,7 @@ export async function uploadHomeImage(scope: HomeImageScope, req: express.Reques
 
   const root = await scope.resolveRoot();
   if (!root) return;
-  const key = buildThemeHomeImageKey(root.prefix, theme.id, theme.name);
+  const key = buildThemeHomeImageKey(root.prefix, theme.id, themeFolderIdentifier(theme));
   // Outermost first: the root's markers, the theme's own folder, then its `home/` leaf.
   const markers = [
     ...root.rootFolderKeys,
@@ -125,8 +126,8 @@ export async function uploadHomeImage(scope: HomeImageScope, req: express.Reques
   return scope.respond(theme.id);
 }
 
-export async function removeHomeImage(scope: HomeImageScope, req: express.Request, res: express.Response) {
-  const theme = await findTheme(scope, String(req.params.id));
+export async function removeHomeImage(scope: HomeImageScope, req: express.Request, res: express.Response, themeId = String(req.params.id)) {
+  const theme = await findTheme(scope, themeId);
   if (!theme) return res.status(404).json({ error: 'Theme not found', cause: 'not_found' });
 
   const key = theme.home_image_object_key;
