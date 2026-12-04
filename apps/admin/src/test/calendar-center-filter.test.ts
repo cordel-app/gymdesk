@@ -67,7 +67,7 @@ describe('#930 — no Center selector in the application header (AC1)', () => {
 
 describe('#930 — the Calendar owns the Center filter (AC2, AC3)', () => {
   it('the page renders it in its filter bar', () => {
-    expect(calendarPage).toContain('<CalendarCenterFilter />');
+    expect(calendarPage).toContain('<CalendarCenterFilter onlineOnly={onlineOnly} onOnlineOnlyChange={setOnlineOnly} />');
     expect(calendarPage).toContain("from './CalendarCenterFilter'");
   });
 
@@ -79,11 +79,11 @@ describe('#930 — the Calendar owns the Center filter (AC2, AC3)', () => {
 
   it('offers an "all centers" choice and one option per center', () => {
     expect(centerFilter).toContain("t('filter_center_all')");
-    expect(centerFilter).toContain('centers.map(');
+    expect(centerFilter).toContain('listedCenters.map(');
   });
 
-  it('renders nothing for a single-center gym, as the header control did', () => {
-    expect(centerFilter).toContain('centers.length <= 1');
+  it('lists no Center for a single-center gym (#3893: it still offers Online)', () => {
+    expect(centerFilter).toContain('centers.length > 1 ? centers : []');
   });
 
   it('drives the one center context rather than a second copy of it', () => {
@@ -94,9 +94,9 @@ describe('#930 — the Calendar owns the Center filter (AC2, AC3)', () => {
   });
 
   it('narrows the calendar itself, through the list routes own query param', () => {
-    expect(calendarPage).toContain("params.set('center_id', String(activeCenterId))");
+    expect(calendarPage).toContain('locationFilterParams(onlineOnly, activeCenterId)');
     // …and the fetch re-runs when the selection changes.
-    expect(calendarPage).toMatch(/\[activeGymId, activeCenterId, filterMode, filterId, apiFetch, holidays\]/);
+    expect(calendarPage).toMatch(/\[activeGymId, activeCenterId, onlineOnly, filterMode, filterId, apiFetch, holidays\]/);
   });
 
   it('leaves the existing pill filters in place (AC4)', () => {
@@ -126,5 +126,33 @@ describe('#930 — locales', () => {
 
   it.each(LOCALE_CODES)('%s keeps centers.all_centers, which other pages still use', (code) => {
     expect(locales[code].centers.all_centers).toBeTruthy();
+  });
+});
+
+// #3893 — Online beside All centers and the Centers; never a center id.
+import { ONLINE_LOCATION_OPTION, locationFilterChoice, locationFilterParams, locationFilterValue } from '../app/[locale]/calendar/calendarLocationFilter';
+
+describe('#3893 — the Online location option', () => {
+  it('is offered in the filter, labelled in every locale', () => {
+    expect(centerFilter).toContain('value={ONLINE_LOCATION_OPTION}');
+    for (const code of LOCALE_CODES) expect(locales[code].calendar.filter_location_online).toBeTruthy();
+  });
+
+  it('choosing Online clears the center; choosing a center clears Online', () => {
+    expect(locationFilterChoice(ONLINE_LOCATION_OPTION)).toEqual({ onlineOnly: true, centerId: null });
+    expect(locationFilterChoice('7')).toEqual({ onlineOnly: false, centerId: 7 });
+    expect(locationFilterChoice('')).toEqual({ onlineOnly: false, centerId: null });
+  });
+
+  it('round-trips the select value', () => {
+    expect(locationFilterValue(true, 7)).toBe(ONLINE_LOCATION_OPTION);
+    expect(locationFilterValue(false, 7)).toBe('7');
+    expect(locationFilterValue(false, null)).toBe('');
+  });
+
+  it('sends location_type=online and no center for Online, the center otherwise, nothing for All', () => {
+    expect(locationFilterParams(true, 7)).toEqual({ location_type: 'online' });
+    expect(locationFilterParams(false, 7)).toEqual({ center_id: '7' });
+    expect(locationFilterParams(false, null)).toEqual({});
   });
 });
