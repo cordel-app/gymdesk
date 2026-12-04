@@ -126,8 +126,8 @@ export async function uploadHomeImage(scope: HomeImageScope, req: express.Reques
   return scope.respond(theme.id);
 }
 
-export async function removeHomeImage(scope: HomeImageScope, req: express.Request, res: express.Response) {
-  const theme = await findTheme(scope, String(req.params.id));
+export async function removeHomeImage(scope: HomeImageScope, req: express.Request, res: express.Response, themeId = String(req.params.id)) {
+  const theme = await findTheme(scope, themeId);
   if (!theme) return res.status(404).json({ error: 'Theme not found', cause: 'not_found' });
 
   const key = theme.home_image_object_key;

@@ -70,6 +70,20 @@ export interface ArchiveEntity {
   images: Record<string, { bytes: Uint8Array; mime: string }>;
   /** The archived thumbnails, read for completeness and never uploaded. */
   thumbnails: Record<string, { bytes: Uint8Array; mime: string }>;
+  /** The slots the archive lists as empty (`null`): removed on import where the type supports it (#3917). */
+  removedImages: string[];
+}
+
+/**
+ * #3917: the types whose import removes an image the archive lists as empty, through
+ * `DELETE /platform/transfer/<type>/<slug>/image/<slot>`. Every other type leaves the
+ * destination's image alone, as before.
+ */
+const TYPES_REMOVING_IMAGES: ReadonlySet<string> = new Set(['base_themes']);
+
+/** The image slots an import of `entity` must clear on the destination. */
+export function imageSlotsToRemove(entity: Pick<ArchiveEntity, 'type' | 'removedImages'>): string[] {
+  return TYPES_REMOVING_IMAGES.has(entity.type) ? entity.removedImages : [];
 }
 
 export interface ArchiveProblem {
@@ -215,8 +229,9 @@ export function readArchive(
     }
     const images: ArchiveEntity['images'] = {};
     let missing: string | null = null;
+    const removedImages: string[] = [];
     for (const [slot, imagePath] of Object.entries(doc.images ?? {})) {
-      if (imagePath == null) continue;
+      if (imagePath == null) { removedImages.push(slot); continue; }
       const mime = typeof imagePath === 'string' ? mimeForImagePath(imagePath) : null;
       const bytes = typeof imagePath === 'string' ? files[imagePath] : undefined;
       if (!bytes || !mime) { missing = String(imagePath); break; }
@@ -242,6 +257,7 @@ export function readArchive(
       data: doc.data && typeof doc.data === 'object' && !Array.isArray(doc.data) ? doc.data : {},
       images,
       thumbnails,
+      removedImages,
     });
   }
   return { entities, problems };
@@ -284,10 +300,15 @@ export function recordOutcome(summary: TransferSummary, outcome: { type: string;
  * Steps an operation counts its progress in: one per entity plus one per image
  * it moves. An export also reads each thumbnail (`thumbnails` on an
  * `ExportRecord`); an import uploads none, so an archive entity's are not counted.
+ * An image an import removes (#3917) is a step too.
  */
-export function stepsForEntities(entities: { images: Record<string, unknown> }[]): number {
+export function stepsForEntities(
+  entities: { images: Record<string, unknown>; type?: string; removedImages?: string[] }[],
+): number {
   const filled = (m: Record<string, unknown> | undefined) => Object.values(m ?? {}).filter((v) => v != null && v !== '').length;
-  return entities.reduce((n, e) => n + 1 + filled(e.images), 0);
+  const removed = (e: { type?: string; removedImages?: string[] }) =>
+    imageSlotsToRemove({ type: e.type ?? '', removedImages: e.removedImages ?? [] }).length;
+  return entities.reduce((n, e) => n + 1 + filled(e.images) + removed(e), 0);
 }
 
 export function stepsForExport(records: ExportRecord[]): number {

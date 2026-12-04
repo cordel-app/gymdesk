@@ -284,27 +284,32 @@ export const BASE_MEAL_TRANSFER_FIELDS = ['name', 'description', 'status', 'tran
 export const BASE_THEME_TRANSFER_FIELDS = ['name', 'description', 'status', 'logo_contains_gym_name', 'tokens'] as const;
 
 /**
- * A Base Theme has no slug: its identity across databases is its id, a UUID
- * generated once and never rewritten (the archive names it as the record's
- * `slug`, so the transfer's one key keeps one name). Any other shape is refused.
+ * #3917: a Base Theme's identity across databases is its persisted slug, never its id (a UUID
+ * that is each database's own). An archive exported before Base Themes had a slug (#3860) named
+ * the theme by that UUID; it is refused with a message that says so, rather than read as a slug
+ * and imported as a second theme.
  */
 const THEME_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-export function isValidThemeTransferId(value: unknown): value is string {
-  return typeof value === 'string' && THEME_ID_PATTERN.test(value);
+export const LEGACY_THEME_ARCHIVE_ERROR =
+  'This archive names the theme by its database id (exported before Base Themes had a slug); export it again';
+
+export function isValidThemeTransferSlug(value: unknown): value is string {
+  return isValidEntitySlug(value) && !THEME_ID_PATTERN.test(value);
 }
 
-/** Judges one imported Base Theme: its id and only the fields it carries. */
+/** Judges one imported Base Theme: its slug and only the fields it carries. */
 export function parseBaseThemeTransferRecord(
   body: unknown,
-): { record: { id: string; input: Record<string, unknown> } } | { error: string } {
+): { record: { slug: string; input: Record<string, unknown> } } | { error: string } {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { error: 'body must be an object' };
   const b = body as Record<string, unknown>;
-  if (!isValidThemeTransferId(b.slug)) return { error: 'slug must be the theme id (a lowercase UUID)' };
+  if (typeof b.slug === 'string' && THEME_ID_PATTERN.test(b.slug)) return { error: LEGACY_THEME_ARCHIVE_ERROR };
+  if (!isValidThemeTransferSlug(b.slug)) return { error: 'slug must be lowercase letters, digits and hyphens' };
   const input: Record<string, unknown> = {};
   for (const field of BASE_THEME_TRANSFER_FIELDS) if (b[field] !== undefined) input[field] = b[field];
   if (input.tokens !== undefined && (input.tokens === null || typeof input.tokens !== 'object' || Array.isArray(input.tokens))) {
     return { error: 'tokens must be an object' };
   }
-  return { record: { id: b.slug, input } };
+  return { record: { slug: b.slug, input } };
 }
