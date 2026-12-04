@@ -235,10 +235,8 @@
   },
   "member_schedule": {
     "filter_activity": "Activity",
-    "filter_center": "Center",
     "filter_trainer": "Trainer",
     "filter_all_activities": "All activities",
-    "filter_all_centers": "All centers",
     "filter_all_trainers": "All trainers",
     "professional_service_required": "Professional service required",
     "image_alt": "Image of {name}",
@@ -292,10 +290,8 @@
     "filter_all": "All",
     "filter_activity_label": "Activity",
     "filter_button": "Filter",
-    "filter_center_label": "Center",
     "filter_trainer_label": "Trainer",
     "detail_space_label": "Space",
-    "filter_all_centers": "All centers",
     "filter_all_trainers": "All trainers",
     "filter_apply": "Apply",
     "filter_clear": "Clear",
@@ -1223,5 +1219,14 @@
     "title": "System under maintenance",
     "message": "The system is under maintenance. Please try again after {until}.",
     "message_no_end": "The system is under maintenance. Please try again later."
+  },
+  "member_locations": {
+    "label": "Location",
+    "all": "All my locations",
+    "online": "Online",
+    "online_default": "Online (my location)",
+    "center": "{name}",
+    "center_default": "{name} (my location)",
+    "showing": "Showing: {location}"
   }
 }
