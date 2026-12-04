@@ -74,7 +74,7 @@
 │   │       └── {exercise_id}-{exercise_slug}-female.mp4                  — vídeo
 │   │
 │   └── themes/
-│       └── {theme_id}-{theme_name}/
+│       └── {theme_id}-{theme_slug}/
 │           ├── logo/
 │           │   └── logo.{extension}                                       — logo del theme
 │           │
@@ -158,7 +158,7 @@
         │       └── {exercise_id}-{exercise_slug}-female.mp4                  — vídeo
         │
         └── themes/
-            └── {theme_id}-{theme_name}/
+            └── {theme_id}-{theme_slug}/
                 ├── logo/
                 │   └── logo.{extension}                                   — logo del theme
                 │

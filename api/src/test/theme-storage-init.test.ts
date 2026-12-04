@@ -56,8 +56,8 @@ let sourceThemeId: string;
 const SOURCE_THEME_NAME = 'Theme Storage Init Source';
 
 /** The three markers a Theme's initialization writes, outermost first. */
-function expectedMarkers(prefix: string, themeId: string, themeName: string): string[] {
-  const folder = `${prefix}/themes/${themeId}-${themeName.replace(/\s+/g, '')}`;
+function expectedMarkers(prefix: string, themeId: string, slug: string): string[] {
+  const folder = `${prefix}/themes/${themeId}-${slug}`;
   return [`${folder}/`, `${folder}/logo/`, `${folder}/members_app/`];
 }
 
@@ -163,7 +163,7 @@ describe('POST /system/themes/clone/:sourceId — theme storage initialization (
   it('creates the theme folder with its Logo/ and Members/ leaves', async () => {
     const res = await clone(sourceThemeId, gymId, 'Initialized Clone');
     expect(res.status).toBe(201);
-    expect(putKeys()).toEqual(expectedMarkers(folderPrefix, res.body.id, 'Initialized Clone'));
+    expect(putKeys()).toEqual(expectedMarkers(folderPrefix, res.body.id, res.body.slug));
   });
 
   it('never creates the gym root or its themes/ branch — Gym Bucket Initialization owns those (#735)', async () => {
@@ -185,7 +185,7 @@ describe('POST /system/themes/clone/:sourceId — theme storage initialization (
     sendMock.mockClear();
     const again = await clone(sourceThemeId, gymId, 'Idempotent Clone Two');
     expect(again.status).toBe(201);
-    expect(putKeys()).toEqual(expectedMarkers(folderPrefix, again.body.id, 'Idempotent Clone Two'));
+    expect(putKeys()).toEqual(expectedMarkers(folderPrefix, again.body.id, again.body.slug));
   });
 
   it('gives the clone its own storage path — never the source theme\'s', async () => {
@@ -198,10 +198,10 @@ describe('POST /system/themes/clone/:sourceId — theme storage initialization (
     }
   });
 
-  it('sanitizes the theme name in the key, exactly as the upload routes do', async () => {
+  it('names the folder after the clone’s slug, never its display name (#3917)', async () => {
     const res = await clone(sourceThemeId, gymId, 'Spaced Out Clone');
     expect(res.status).toBe(201);
-    expect(putKeys()[0]).toBe(`${folderPrefix}/themes/${res.body.id}-SpacedOutClone/`);
+    expect(putKeys()[0]).toBe(`${folderPrefix}/themes/${res.body.id}-spaced-out-clone/`);
   });
 
   it('returns 502 naming the failing marker and creates no theme when storage fails', async () => {

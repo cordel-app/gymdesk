@@ -19,22 +19,23 @@
 // silently split a theme's assets across two trees rather than rename one.
 
 import { describe, expect, it } from 'vitest';
-import { buildThemeFolderPrefix, THEME_LOGO_FOLDER, THEME_MEMBERS_FOLDER } from '../domain/themeFolders';
+import { buildThemeFolderPrefix, themeFolderIdentifier, THEME_LOGO_FOLDER, THEME_MEMBERS_FOLDER } from '../domain/themeFolders';
 import { buildThemeLogoKey } from '../domain/themeLogo';
 import { buildThemeMemberImageKey, MEMBER_IMAGE_SLOTS } from '../domain/themeMemberImages';
 import { buildGymFolderPrefix, PLATFORM_STORAGE_ROOT, THEMES_FOLDER } from '../infra/storage';
 
 const GYM_ID = 'gym_1';
 const THEME_ID = 'theme_1';
-const THEME_NAME = 'Dark Modern';
+// #3917: the folder is named after the theme's slug, never its display name.
+const THEME_NAME = 'dark-modern';
 
 /** The two roots a theme folder may hang off, as the ticket spells them. */
 const CUSTOM_ROOT = buildGymFolderPrefix(GYM_ID, 'Acme Fitness');
 const BASE_ROOT = PLATFORM_STORAGE_ROOT;
 
 const ROOTS: ReadonlyArray<{ kind: string; prefix: string; themeFolder: string }> = [
-  { kind: 'Custom Theme', prefix: CUSTOM_ROOT, themeFolder: `gyms/${GYM_ID}-AcmeFitness/themes/${THEME_ID}-DarkModern` },
-  { kind: 'Base Theme', prefix: BASE_ROOT, themeFolder: `cordel/themes/${THEME_ID}-DarkModern` },
+  { kind: 'Custom Theme', prefix: CUSTOM_ROOT, themeFolder: `gyms/${GYM_ID}-AcmeFitness/themes/${THEME_ID}-dark-modern` },
+  { kind: 'Base Theme', prefix: BASE_ROOT, themeFolder: `cordel/themes/${THEME_ID}-dark-modern` },
 ];
 
 describe('the folder names (#829 §1–§4)', () => {
@@ -114,5 +115,19 @@ describe('the Members App slots (#829 §3)', () => {
       expect(background.startsWith(`${themeFolder}/`)).toBe(true);
       expect(logo).not.toBe(background);
     }
+  });
+});
+
+describe('the folder identifier (#3917)', () => {
+  it('is the slug, whatever the theme is called now', () => {
+    expect(themeFolderIdentifier({ slug: 'dark-modern', name: 'Renamed Since' })).toBe('dark-modern');
+    expect(buildThemeFolderPrefix(BASE_ROOT, THEME_ID, themeFolderIdentifier({ slug: 'dark-modern', name: 'Renamed Since' })))
+      .toBe(`cordel/themes/${THEME_ID}-dark-modern`);
+  });
+
+  it('falls back to the name, sanitized by the builder, only for a row with no slug', () => {
+    expect(themeFolderIdentifier({ slug: null, name: 'Dark Modern' })).toBe('Dark Modern');
+    expect(buildThemeFolderPrefix(BASE_ROOT, THEME_ID, themeFolderIdentifier({ name: 'Dark Modern' })))
+      .toBe(`cordel/themes/${THEME_ID}-DarkModern`);
   });
 });

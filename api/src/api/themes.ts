@@ -18,7 +18,7 @@ import {
   type MemberImageRow,
 } from '../domain/themeMemberImages';
 import { allocateThemeSlug } from './entity-slugs';
-import { themeRootFolderKeys, themeStorageFolderKeys } from '../domain/themeFolders';
+import { themeRootFolderKeys, themeFolderIdentifier, themeStorageFolderKeys } from '../domain/themeFolders';
 import { buildThemeLogoKey, themeLogoFolderKeys, themeLogoUrl } from '../domain/themeLogo';
 import { themeLogoSymbolUrl } from '../domain/themeLogoSymbol';
 import { themeHomeImageUrl } from '../domain/themeHomeImage';
@@ -404,17 +404,16 @@ export async function uploadBaseThemeLogo(req: express.Request, res: express.Res
     });
   }
 
-  // The theme's `name` is part of its folder, so it is read here rather than
-  // assumed: a renamed theme writes to its new folder, and the key it held
-  // before is swept below exactly as a type change is.
-  const { rows: existing } = await db.query<{ id: string; name: string; logo_object_key: string | null }>(
-    'SELECT id, name, logo_object_key FROM themes WHERE id = ? AND gym_id IS NULL AND deleted_at IS NULL',
+  // The theme's slug names its folder (#3917), so a rename moves nothing; a key
+  // the row still holds from another layout or file type is swept below.
+  const { rows: existing } = await db.query<{ id: string; name: string; slug: string | null; logo_object_key: string | null }>(
+    'SELECT id, name, slug, logo_object_key FROM themes WHERE id = ? AND gym_id IS NULL AND deleted_at IS NULL',
     [themeId],
   );
   if (existing.length === 0) return res.status(404).json({ error: 'Theme not found', cause: 'not_found' });
   const theme = existing[0];
 
-  const key = buildThemeLogoKey(PLATFORM_STORAGE_ROOT, theme.id, theme.name, mime);
+  const key = buildThemeLogoKey(PLATFORM_STORAGE_ROOT, theme.id, themeFolderIdentifier(theme), mime);
 
   // `cordel/`, `cordel/themes/`, the theme's own folder and its `logo/` leaf,
   // created on demand — the same chain the Base Theme Members upload writes
@@ -423,7 +422,7 @@ export async function uploadBaseThemeLogo(req: express.Request, res: express.Res
   // zero-byte marker and never a file.
   const logoFolderKeys = [
     ...themeRootFolderKeys(PLATFORM_STORAGE_ROOT),
-    ...themeLogoFolderKeys(PLATFORM_STORAGE_ROOT, theme.id, theme.name),
+    ...themeLogoFolderKeys(PLATFORM_STORAGE_ROOT, theme.id, themeFolderIdentifier(theme)),
   ];
   try {
     await ensureStorageFolders(logoFolderKeys);
@@ -574,9 +573,9 @@ themesRouter.delete('/:id/logo', requireSuperadmin, async (req, res) => {
 async function resolveWritableBaseTheme(
   themeId: string,
   res: express.Response,
-): Promise<{ id: string; name: string } | null> {
-  const { rows } = await db.query<{ id: string; name: string }>(
-    'SELECT id, name FROM themes WHERE id = ? AND gym_id IS NULL AND deleted_at IS NULL',
+): Promise<{ id: string; name: string; slug: string | null } | null> {
+  const { rows } = await db.query<{ id: string; name: string; slug: string | null }>(
+    'SELECT id, name, slug FROM themes WHERE id = ? AND gym_id IS NULL AND deleted_at IS NULL',
     [themeId],
   );
   if (rows.length === 0) {
@@ -640,7 +639,7 @@ export async function uploadBaseThemeMembersImage(
   const theme = await resolveWritableBaseTheme(themeId, res);
   if (!theme) return;
 
-  const key = buildThemeMemberImageKey(PLATFORM_STORAGE_ROOT, theme.id, theme.name, slot);
+  const key = buildThemeMemberImageKey(PLATFORM_STORAGE_ROOT, theme.id, themeFolderIdentifier(theme), slot);
   // The row before this upload: it is what stays in place if anything below
   // fails, which is how "the existing image remains available if replacement
   // fails" holds — nothing is written until the new object is in the bucket.
@@ -649,7 +648,7 @@ export async function uploadBaseThemeMembersImage(
     [theme.id, slot],
   );
 
-  const memberFolderKeys = themeMemberFolderKeys(PLATFORM_STORAGE_ROOT, theme.id, theme.name);
+  const memberFolderKeys = themeMemberFolderKeys(PLATFORM_STORAGE_ROOT, theme.id, themeFolderIdentifier(theme));
   try {
     await ensureStorageFolders(memberFolderKeys);
     await uploadStorageObject(key, mime, body);
@@ -793,7 +792,7 @@ themesRouter.post('/:id/storage/initialize', requireSuperadmin, async (req, res)
   const theme = await resolveWritableBaseTheme(req.params.id as string, res);
   if (!theme) return;
 
-  const folders = themeStorageFolderKeys(PLATFORM_STORAGE_ROOT, theme.id, theme.name);
+  const folders = themeStorageFolderKeys(PLATFORM_STORAGE_ROOT, theme.id, themeFolderIdentifier(theme));
   try {
     await ensureStorageFolders(folders);
   } catch (err: any) {

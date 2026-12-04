@@ -15,7 +15,7 @@ import {
 import { MEMBER_IMAGE_SLOTS } from '../domain/themeMemberImages';
 import { STORAGE_FAILURE_STAGES } from '../domain/storageFailureStage';
 
-const DEST = { folderPrefix: 'gyms/g1-Acme', themeId: 'new-theme', themeName: 'Black copy' };
+const DEST = { folderPrefix: 'gyms/g1-Acme', themeId: 'new-theme', identifier: 'black-copy' };
 const SOURCE_PREFIX = 'gyms/g1-Acme/themes/src-theme-Black';
 
 function source(overrides: Partial<ThemeAssetSource> = {}): ThemeAssetSource {
@@ -41,8 +41,8 @@ describe('planThemeAssetCopies (#1041 §4–§9)', () => {
     expect(copies).toHaveLength(1);
     expect(copies[0].kind).toBe('logo');
     expect(copies[0].origin).toEqual({ from: 'object', key: `${SOURCE_PREFIX}/logo/logo.png` });
-    // The clone's id and sanitized name — never the source's folder (§6/§12).
-    expect(copies[0].destKey).toBe('gyms/g1-Acme/themes/new-theme-Blackcopy/logo/logo.png');
+    // The clone's id and slug — never the source's folder (§6/§12).
+    expect(copies[0].destKey).toBe('gyms/g1-Acme/themes/new-theme-black-copy/logo/logo.png');
   });
 
   it('takes the extension from the stored MIME, not from the source key', () => {
@@ -52,7 +52,7 @@ describe('planThemeAssetCopies (#1041 §4–§9)', () => {
       source({ logoObjectKey: 'gyms/g1-Acme/Branding/Logo/logo.svg', logoMime: 'image/svg+xml' }),
       DEST,
     );
-    expect(copies[0].destKey).toBe('gyms/g1-Acme/themes/new-theme-Blackcopy/logo/logo.svg');
+    expect(copies[0].destKey).toBe('gyms/g1-Acme/themes/new-theme-black-copy/logo/logo.svg');
   });
 
   it('plans an upload, not a copy, for a legacy `logo_bytes` logo', () => {
@@ -89,8 +89,8 @@ describe('planThemeAssetCopies (#1041 §4–§9)', () => {
     );
     expect(copies.map((c) => c.slot)).toEqual(['training', 'nutrition']); // MEMBER_IMAGE_SLOTS order
     expect(copies.map((c) => c.destKey)).toEqual([
-      'gyms/g1-Acme/themes/new-theme-Blackcopy/members_app/training.png',
-      'gyms/g1-Acme/themes/new-theme-Blackcopy/members_app/nutrition.png',
+      'gyms/g1-Acme/themes/new-theme-black-copy/members_app/training.png',
+      'gyms/g1-Acme/themes/new-theme-black-copy/members_app/nutrition.png',
     ]);
     // §4: an optional asset the source does not have produces no copy at all,
     // rather than an artificial empty file.
@@ -113,7 +113,7 @@ describe('planThemeAssetCopies (#1041 §4–§9)', () => {
     expect(copies).toHaveLength(MEMBER_IMAGE_SLOTS.length);
     expect(copies.map((c) => c.slot)).toEqual([...MEMBER_IMAGE_SLOTS]);
     for (const copy of copies) {
-      expect(copy.destKey).toBe(`gyms/g1-Acme/themes/new-theme-Blackcopy/members_app/${copy.slot}.png`);
+      expect(copy.destKey).toBe(`gyms/g1-Acme/themes/new-theme-black-copy/members_app/${copy.slot}.png`);
     }
   });
 
@@ -141,7 +141,7 @@ describe('planThemeAssetCopies (#1041 §4–§9)', () => {
     );
     for (const copy of copies) {
       expect(copy.destKey).not.toContain('src-theme-Black');
-      expect(copy.destKey.startsWith('gyms/g1-Acme/themes/new-theme-Blackcopy/')).toBe(true);
+      expect(copy.destKey.startsWith('gyms/g1-Acme/themes/new-theme-black-copy/')).toBe(true);
     }
   });
 
@@ -176,7 +176,7 @@ describe('what a successful clone stores', () => {
 
   it('reports the clone’s own logo key and MIME', () => {
     expect(clonedLogo(copies)).toEqual({
-      objectKey: 'gyms/g1-Acme/themes/new-theme-Blackcopy/logo/logo.webp',
+      objectKey: 'gyms/g1-Acme/themes/new-theme-black-copy/logo/logo.webp',
       mime: 'image/webp',
     });
     expect(clonedLogo([])).toBeNull();
@@ -184,7 +184,7 @@ describe('what a successful clone stores', () => {
 
   it('reports one row per copied background, keyed to the new object', () => {
     expect(clonedMemberImageRows(copies)).toEqual([
-      { slot: 'membership', objectKey: 'gyms/g1-Acme/themes/new-theme-Blackcopy/members_app/membership.png' },
+      { slot: 'membership', objectKey: 'gyms/g1-Acme/themes/new-theme-black-copy/members_app/membership.png' },
     ]);
   });
 

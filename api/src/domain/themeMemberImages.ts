@@ -50,7 +50,7 @@ export { buildThemeFolderPrefix, THEME_MEMBERS_FOLDER, THEME_STORAGE_FOLDER };
 
 /**
  * The one key a slot's image is stored under:
- * `<folderPrefix>/themes/<theme_id>-<name>/members_app/<slot>.png`.
+ * `<folderPrefix>/themes/<theme_id>-<theme_slug>/members_app/<slot>.png`.
  *
  * The extension is part of the slot's *fixed name*, not a claim about the
  * bytes: #725 is explicit that `my-training.jpg`, `training-final.png` and
@@ -64,10 +64,10 @@ export { buildThemeFolderPrefix, THEME_MEMBERS_FOLDER, THEME_STORAGE_FOLDER };
 export function buildThemeMemberImageKey(
   folderPrefix: string,
   themeId: string,
-  themeName: string,
+  identifier: string,
   slot: MemberImageSlot,
 ): string {
-  return `${buildThemeFolderPrefix(folderPrefix, themeId, themeName)}/${THEME_MEMBERS_FOLDER}/${slot}.png`;
+  return `${buildThemeFolderPrefix(folderPrefix, themeId, identifier)}/${THEME_MEMBERS_FOLDER}/${slot}.png`;
 }
 
 /**
@@ -77,8 +77,8 @@ export function buildThemeMemberImageKey(
  * `initializeGymBucket()` writes; re-writing one is idempotent and cannot
  * destroy a real object, because a key ending in `/` is never one.
  */
-export function themeMemberFolderKeys(folderPrefix: string, themeId: string, themeName: string): string[] {
-  const themeFolder = buildThemeFolderPrefix(folderPrefix, themeId, themeName);
+export function themeMemberFolderKeys(folderPrefix: string, themeId: string, identifier: string): string[] {
+  const themeFolder = buildThemeFolderPrefix(folderPrefix, themeId, identifier);
   return [
     ...themeRootFolderKeys(folderPrefix),
     `${themeFolder}/`,
