@@ -1221,7 +1221,12 @@
     "pt_rule_confirm_message": "Se reservarán estos huecos semanales durante los próximos {months, plural, one {mes} other {# meses}}:",
     "pt_rule_confirm_per_week": "{count, plural, one {# clase} other {# clases}} por semana",
     "pt_rule_confirm": "Reservar",
-    "pt_rule_saved": "Regla de horario guardada: {created} clases reservadas, {prebooked} de ellas prerreservadas."
+    "pt_rule_saved": "Regla de horario guardada: {created} clases reservadas, {prebooked} de ellas prerreservadas.",
+    "pt_balance_warning_title": "Saldo insuficiente para los próximos siete días",
+    "pt_balance_warning_message": "Las reservas de los próximos siete días necesitan más unidades de las que estos miembros tienen disponibles. Las fechas posteriores quedan prerreservadas en cualquier caso.",
+    "pt_balance_warning_line": "{member} · {service}: necesita {needed}, {available} disponibles, faltan {shortfall}",
+    "pt_balance_warning_question": "¿Guardar de todos modos? Las fechas sin unidad disponible solo se reservan donde las reglas de reserva lo permiten.",
+    "pt_balance_warning_accept": "Aceptar"
   },
   "member_payments": {
     "title": "Pagos del miembro",
@@ -5259,8 +5264,9 @@
     "filter_activity_type": "Actividad",
     "filter_trainer": "Entrenador",
     "filter_select_placeholder": "Seleccionar…",
-    "filter_center": "Centro",
+    "filter_center": "Ubicación",
     "filter_center_all": "Todos los centros",
+    "filter_location_online": "En línea",
     "today": "Hoy",
     "view_day": "Día",
     "view_week": "Semana",

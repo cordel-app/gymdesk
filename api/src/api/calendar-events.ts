@@ -21,7 +21,7 @@
  * Bookings for sessions live in calendar_event_bookings (migration 132).
  */
 import { effectiveEventCapacitySql } from '../domain/eventCapacity';
-import { decideEventLocation, type EventLocationType } from '../domain/eventLocation';
+import { decideEventLocation, parseEventLocationTypeInput, type EventLocationType } from '../domain/eventLocation';
 import { Router, type Request } from 'express';
 import { db, type Tx } from '../infra/db';
 import { getTenantContext, requireFeatureWrite, requireModuleWrite, requireRole } from '../infra/tenantContext';
@@ -461,13 +461,26 @@ function applyEventLocation(
   return { locationType: decision.locationType, changed: 'location_type' in body, online: decision.clearCenter };
 }
 
+/**
+ * #3893 — the Calendar's location filter: `?location_type=online` lists only
+ * Online events (`physical` only physical ones). Absent or empty filters
+ * nothing; any other value is a 400, never ignored. It narrows independently
+ * of `center_id` — the Admin sends one or the other.
+ */
+function parseLocationFilter(raw: unknown) {
+  return parseEventLocationTypeInput(raw === '' ? undefined : raw);
+}
+
 export const classSessionsRouter = Router();
 
 classSessionsRouter.get('/', async (req, res) => {
   const { gymId } = getTenantContext(req);
   const { from, to, status, center_id, activity_type_id, space_id, trainer_membership_id } = req.query as Record<string, string | undefined>;
+  const location = parseLocationFilter(req.query.location_type);
+  if (location.kind === 'error') return res.status(400).json({ error: location.error });
   const where: string[] = ["ce.gym_id = ?", 'ce.deleted_at IS NULL'];
   const params: any[] = [gymId];
+  if (location.kind === 'value') { where.push('ce.location_type = ?'); params.push(location.value); }
   if (from)                 { where.push('ce.starts_at >= ?');              params.push(from); }
   if (to)                   { where.push('ce.starts_at <= ?');              params.push(to); }
   if (status && SESSION_STATUSES.includes(status as any)) { where.push('ce.status = ?'); params.push(status); }
@@ -1573,9 +1586,12 @@ export const calendarEventsRouter = Router();
 calendarEventsRouter.get('/', async (req, res) => {
   const { gymId } = getTenantContext(req);
   const { from, to, center_id, space_id, activity_type_id, trainer_membership_id } = req.query;
+  const location = parseLocationFilter(req.query.location_type);
+  if (location.kind === 'error') return res.status(400).json({ error: location.error });
 
   const params: any[] = [gymId];
   let sql = `${EVENT_SELECT} WHERE ce.gym_id = ? AND ce.activity_type_id IS NULL AND ce.deleted_at IS NULL`;
+  if (location.kind === 'value') { sql += ' AND ce.location_type = ?'; params.push(location.value); }
 
   if (from)                 { sql += ' AND ce.ends_at >= ?';              params.push(from); }
   if (to)                   { sql += ' AND ce.starts_at <= ?';            params.push(to); }

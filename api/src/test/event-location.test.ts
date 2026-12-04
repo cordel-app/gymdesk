@@ -185,3 +185,66 @@ describe('Calendar Event location', () => {
     expect(rows[0].location_type).toBe('physical');
   });
 });
+
+// #3893 — the Calendar's Online filter: `?location_type=online` lists only
+// Online events on both list routes, combined with the other filters.
+describe('Calendar location filter', () => {
+  let activityId: number;
+  let onlineSession: number;
+  let physicalSession: number;
+  let onlineCustom: number;
+  let physicalCustom: number;
+
+  beforeAll(async () => {
+    activityId = (await db.query(
+      "INSERT INTO activity_types (gym_id, name, duration_minutes, max_capacity, status) VALUES (?, 'Loc Filter', 60, 10, 'active')",
+      [gymId],
+    )).insertId;
+    const insert = async (activity: number | null, center: number | null, location: string, title: string) =>
+      (await db.query(
+        `INSERT INTO calendar_events (gym_id, center_id, title, activity_type_id, location_type, capacity, starts_at, ends_at)
+         VALUES (?, ?, ?, ?, ?, 10, '2099-07-01 10:00:00', '2099-07-01 11:00:00')`,
+        [gymId, center, title, activity, location],
+      )).insertId as number;
+    onlineSession = await insert(activityId, null, 'online', 'Loc Filter Online');
+    physicalSession = await insert(activityId, centerId, 'physical', 'Loc Filter Physical');
+    onlineCustom = await insert(null, null, 'online', 'Loc Filter Custom Online');
+    physicalCustom = await insert(null, centerId, 'physical', 'Loc Filter Custom Physical');
+  });
+
+  const range = 'from=2099-07-01T00:00:00&to=2099-07-02T00:00:00';
+  const ids = (body: any[]) => body.map((r) => r.id);
+
+  it('lists every event when no location is chosen', async () => {
+    const sessions = await as(request.get(`/class-sessions?${range}`));
+    expect(ids(sessions.body)).toEqual(expect.arrayContaining([onlineSession, physicalSession]));
+    const custom = await as(request.get(`/calendar-events?${range}`));
+    expect(ids(custom.body)).toEqual(expect.arrayContaining([onlineCustom, physicalCustom]));
+  });
+
+  it('lists only Online events with location_type=online', async () => {
+    const sessions = await as(request.get(`/class-sessions?${range}&location_type=online`));
+    expect(sessions.status).toBe(200);
+    expect(ids(sessions.body)).toContain(onlineSession);
+    expect(ids(sessions.body)).not.toContain(physicalSession);
+    const custom = await as(request.get(`/calendar-events?${range}&location_type=online`));
+    expect(custom.status).toBe(200);
+    expect(ids(custom.body)).toContain(onlineCustom);
+    expect(ids(custom.body)).not.toContain(physicalCustom);
+  });
+
+  it('combines with the Activity filter', async () => {
+    const res = await as(request.get(`/class-sessions?${range}&location_type=online&activity_type_id=${activityId}`));
+    expect(ids(res.body)).toEqual([onlineSession]);
+  });
+
+  it('refuses an unknown location', async () => {
+    expect((await as(request.get(`/class-sessions?${range}&location_type=hybrid`))).status).toBe(400);
+    expect((await as(request.get(`/calendar-events?${range}&location_type=hybrid`))).status).toBe(400);
+  });
+
+  it('is tenant-scoped', async () => {
+    const res = await as(request.get(`/class-sessions?${range}&location_type=online`), otherGymId);
+    expect(ids(res.body)).not.toContain(onlineSession);
+  });
+});
