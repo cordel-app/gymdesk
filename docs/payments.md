@@ -186,6 +186,17 @@ taken: the member's forecast keeps omitting covered periods (no wording for them
 yet); the Promotion's Membership Fee Simulation gains a note that it is each period's price, not the
 amount charged on each date.
 
+**The Promotion card's Membership Fee Simulation shows the cash flow (#3934).** The table reverses
+#3925's "each period's price" note: the first Pay Beforehand period (the first chargeable one, after
+any Free periods) reads the breakdown of every prepaid period it collects, each at its own Membership
+Fee Benefit (*2 × Promotional price (50%) + 2 × Regular price*), and the later prepaid periods read
+€0.00; Free periods stay *No charge* and are never in the lump. `GET /promotions/timeline` reports it
+through `promotionCashFlow()`, over `promotionPrepaidLumpPeriods()` — the rule the engine's
+`promotionPrepaidLump()` collects with — so the breakdown is the amount Save & Pay and the persisted
+obligations charge. No pricing change. Decisions taken: a single Pay Beforehand period stays its own
+charge (as in the engine); the Plan and Assigned Plan cards are unchanged (their prepaid rows already
+follow the engine, the covered ones reading *No charge*).
+
 **A Membership Fee Promotion's Duration counts the plan's billing periods (#3777).** A Promotion
 applied from now on freezes `duration_unit: 'billing_periods'` beside its `duration_months` in its
 snapshot (a Draft reference reads the same from the catalogue). Its discount runs for that many

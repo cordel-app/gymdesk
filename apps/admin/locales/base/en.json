@@ -2735,7 +2735,7 @@
     "timeline_example_note": "Example: a customer starting on {date}",
     "timeline_disclaimer": "Example only. Dates shown are illustrative and will be recalculated from each customer's actual enrollment date.",
     "timeline_monthly_billing_disclaimer": "This is a simulation assuming that the Membership Plan has a monthly billing period. Actual dates and billing periods may vary depending on the selected plan.",
-    "timeline_pricing_note": "This table is the price of each period, not what is charged on each date: Pay Beforehand periods are collected together in the first of them, as the Billing Event Simulation shows.",
+    "timeline_pricing_note": "Pay Beforehand periods are paid together in the first of them, each at its own price; the periods already paid show €0.00.",
     "col_dates": "Dates",
     "col_billing": "Billing",
     "timeline_free": "Free (promotion)",

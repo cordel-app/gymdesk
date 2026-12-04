@@ -2721,7 +2721,7 @@
     "timeline_example_note": "Exemple: un client que comença el {date}",
     "timeline_disclaimer": "Només és un exemple. Les dates mostrades són il·lustratives i es recalcularan a partir de la data real d'inscripció de cada client.",
     "timeline_monthly_billing_disclaimer": "Això és una simulació que assumeix que el Pla de Membresia té un període de facturació mensual. Les dates i períodes de facturació reals poden variar segons el pla seleccionat.",
-    "timeline_pricing_note": "Aquesta taula és el preu de cada període, no el que es cobra a cada data: els períodes de Pagament anticipat es cobren junts en el primer d'ells, com mostra la Simulació d'esdeveniments de facturació.",
+    "timeline_pricing_note": "Els períodes de Pagament anticipat es paguen junts en el primer d'ells, cadascun al seu propi preu; els períodes ja pagats mostren 0,00 €.",
     "col_dates": "Dates",
     "col_billing": "Facturació",
     "timeline_free": "Gratuït (promoció)",
