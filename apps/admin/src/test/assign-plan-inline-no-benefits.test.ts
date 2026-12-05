@@ -10,7 +10,6 @@ const read = (...p: string[]) => strip(readFileSync(join(APP, ...p), 'utf-8'));
 
 const plansEditor = read('plans', 'AssignPlanToMembersEditor.tsx');
 const plansPage = read('plans', 'page.tsx');
-const membersEditor = read('members', 'AssignPlanInlineEditor.tsx');
 
 describe('Assign plan inline, no Benefits checklist (#1460)', () => {
   it('the Plans page has no Assign modal any more', () => {
@@ -22,7 +21,7 @@ describe('Assign plan inline, no Benefits checklist (#1460)', () => {
 
   it('neither editor offers or sends benefits', () => {
     expect(read('members', 'MemberMembershipPlans.tsx')).not.toContain('declined_benefits');
-    for (const src of [plansEditor, membersEditor]) {
+    for (const src of [plansEditor]) {
       expect(src).not.toContain('declined');
       expect(src).not.toContain('-benefits');
       expect(src).not.toContain('assign_new_plan_section_benefits');

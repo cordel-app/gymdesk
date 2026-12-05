@@ -24,7 +24,6 @@ import {
   innerCardStyle,
 } from '@/components/formChrome';
 import { primaryBtnSmall } from '@/components/ui';
-import { AssignPlanInlineEditor } from './AssignPlanInlineEditor';
 import {
   MemberPurchasedProducts,
   type PurchasedProduct,
@@ -189,7 +188,6 @@ export function MemberExpandedRow({
       .then((r) => { if (live) setCancelEndsOn(r.ends_on); }).catch(() => {});
     return () => { live = false; };
   }, [cancelling]);
-  const [assigningFor, setAssigningFor] = useState<MemberPlanRow | null>(null);
   // #629/#634 §12: the simulation must always reflect the current configuration,
   // so remounting it is how a change in either section above re-runs it.
 
@@ -620,25 +618,10 @@ export function MemberExpandedRow({
               productSets={configuration.product_sets}
               canWrite={isAdmin}
               onChanged={reloadConfiguration}
-              onAssignNewPlan={setAssigningFor}
               onCancelPlan={setCancelling}
               onReactivatePlan={handleReactivatePlan}
               onCancelImmediately={handleCancelImmediately}
-              assignBusy={assigningFor !== null}
               purchasePending={configuration.has_pending_payment_purchase === true}
-              renderAssignEditor={(m) => (
-                // #628: Assign New Plan stays an explicit supersede action, edited
-                // inline under the list it acts on — distinct from "+ Add
-                // Membership Plan", which is purely additive.
-                assigningFor?.id === m.id ? (
-                  <AssignPlanInlineEditor
-                    membership={{ id: m.id, plan_name: m.plan_name }}
-                    plans={plans}
-                    onCancel={() => setAssigningFor(null)}
-                    onAssigned={() => { setAssigningFor(null); reloadConfiguration(); }}
-                  />
-                ) : null
-              )}
             />
           </Section>
 

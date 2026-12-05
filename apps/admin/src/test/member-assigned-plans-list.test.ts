@@ -118,8 +118,13 @@ describe('#1051: Active and Past are two instances of that list (§4)', () => {
 });
 
 describe('#958: the actions stay in the ⋮ menu (Q2)', () => {
-  it('offers Assign New Plan, Cancel Plan and Details on a live plan', () => {
-    expect(sectionSrc).toContain("t('action_assign_new_plan')");
+  it('offers Cancel Plan and Details on a live plan, and no Assign New Plan (#3961)', () => {
+    // `+ Add Membership Plan` is the one entry point for assigning a plan.
+    expect(sectionSrc).not.toContain('action_assign_new_plan');
+    expect(sectionSrc).not.toContain('onAssignNewPlan');
+    expect(sectionSrc).toContain("t('add_membership_plan')");
+    expect(sectionSrc).toContain("t('action_edit_plan')");
+    expect(sectionSrc).toContain("t('action_view_billing_events')");
     expect(sectionSrc).toContain("t('action_cancel_live_plan')");
     expect(sectionSrc).toContain("label: t('action_details'), onClick: () => setDetailsPlanId(plan.id)");
     // Cancel is the destructive one, and red comes from the menu's own flag.
