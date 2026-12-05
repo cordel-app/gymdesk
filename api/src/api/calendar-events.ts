@@ -20,6 +20,7 @@
  *
  * Bookings for sessions live in calendar_event_bookings (migration 132).
  */
+import { resolveRequestEventTimes } from './event-times';
 import { effectiveEventCapacitySql } from '../domain/eventCapacity';
 import { decideEventLocation, parseEventLocationTypeInput, type EventLocationType } from '../domain/eventLocation';
 import { Router, type Request } from 'express';
@@ -60,8 +61,8 @@ async function checkConflict(
   gymId: string,
   field: 'space_id' | 'trainer_membership_id',
   resourceId: number,
-  startsAt: string,
-  endsAt: string,
+  startsAt: string | Date,
+  endsAt: string | Date,
   excludeId?: number,
 ): Promise<boolean> {
   const { rows } = await db.query(
@@ -572,12 +573,17 @@ classSessionsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, n
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   const actor = resolveRequestActor(ctx);
-  const { activity_type_id, trainer_membership_id, space_id, starts_at, ends_at, max_capacity_override,
+  const { activity_type_id, trainer_membership_id, space_id, max_capacity_override,
           professional_service_id } = req.body;
-  if (!activity_type_id || !starts_at || !ends_at) {
+  if (!activity_type_id || !req.body.starts_at || !req.body.ends_at) {
     return res.status(400).json({ error: 'activity_type_id, starts_at and ends_at are required' });
   }
-  if (new Date(starts_at) >= new Date(ends_at)) {
+  // #3951: an offset-less time is the gym's local time; a value with an offset is that instant.
+  const times = await resolveRequestEventTimes(gymId, req.body);
+  if (!times.ok) return res.status(400).json({ error: times.error, code: times.code, field: times.field });
+  const starts_at = times.startsAt as Date;
+  const ends_at = times.endsAt as Date;
+  if (starts_at >= ends_at) {
     return res.status(400).json({ error: 'ends_at must be after starts_at' });
   }
 
@@ -635,8 +641,8 @@ classSessionsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, n
 
     const trainerId  = trainer_membership_id ?? null;
     const spaceIdVal = req.body.space_id ?? null;
-    const startsAtDate = new Date(starts_at);
-    const endsAtDate   = new Date(ends_at);
+    const startsAtDate = starts_at;
+    const endsAtDate   = ends_at;
 
     if (trainerId && spaceIdVal) {
       const row = await db.transaction(async (tx) => {
@@ -696,9 +702,14 @@ classSessionsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res,
   const ctx = getTenantContext(req);
   const { gymId, gymMembershipId } = ctx;
   const actor = resolveRequestActor(ctx);
-  const { trainer_membership_id, space_id, starts_at, ends_at, max_capacity_override, activity_type_id, allows_shared_booking,
+  const { trainer_membership_id, space_id, max_capacity_override, activity_type_id, allows_shared_booking,
           professional_service_id, waitlist_mode, eligible_professional_service_ids } = req.body;
-  if (starts_at && ends_at && new Date(starts_at) >= new Date(ends_at)) {
+  // #3951: the same rule as on create; a field the request does not mention stays undefined.
+  const times = await resolveRequestEventTimes(gymId, req.body);
+  if (!times.ok) return res.status(400).json({ error: times.error, code: times.code, field: times.field });
+  const starts_at = times.startsAt;
+  const ends_at = times.endsAt;
+  if (starts_at && ends_at && starts_at >= ends_at) {
     return res.status(400).json({ error: 'ends_at must be after starts_at' });
   }
 
@@ -817,8 +828,8 @@ classSessionsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res,
 
     const effTrainer  = 'trainer_membership_id' in req.body ? (trainer_membership_id ?? null) : cur.cur_trainer;
     const effSpace    = 'space_id'               in req.body ? (req.body.space_id ?? null)      : cur.cur_space;
-    const effStarts   = starts_at ? new Date(starts_at) : cur.cur_starts;
-    const effEnds     = ends_at   ? new Date(ends_at)   : cur.cur_ends;
+    const effStarts   = starts_at ?? cur.cur_starts;
+    const effEnds     = ends_at   ?? cur.cur_ends;
     const effActivity = 'activity_type_id' in req.body ? activity_type_id : cur.cur_activity;
 
     const slotChanged = effTrainer !== cur.cur_trainer || effSpace !== cur.cur_space ||
@@ -861,8 +872,8 @@ classSessionsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res,
             'space_id'              in req.body ? 1 : 0, req.body.space_id ?? null,
             locationValue,
             centerChanged ? 1 : 0, centerId,
-            starts_at ? new Date(starts_at) : null,
-            ends_at   ? new Date(ends_at)   : null,
+            starts_at ?? null,
+            ends_at   ?? null,
             'max_capacity_override' in req.body ? 1 : 0,
             max_capacity_override != null && max_capacity_override !== '' ? parseInt(max_capacity_override, 10) : null,
             intensity !== undefined ? 1 : 0, intensity ?? null,
@@ -912,8 +923,8 @@ classSessionsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res,
           'space_id'              in req.body ? 1 : 0, req.body.space_id ?? null,
           locationValue,
           centerChanged ? 1 : 0, centerId,
-          starts_at ? new Date(starts_at) : null,
-          ends_at   ? new Date(ends_at)   : null,
+          starts_at ?? null,
+          ends_at   ?? null,
           'max_capacity_override' in req.body ? 1 : 0,
           max_capacity_override != null && max_capacity_override !== '' ? parseInt(max_capacity_override, 10) : null,
           intensity !== undefined ? 1 : 0, intensity ?? null,
@@ -1630,13 +1641,18 @@ calendarEventsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, 
   const actor = resolveRequestActor(ctx);
   const {
     title, activity_type_id, space_id, center_id, trainer_membership_id, color,
-    starts_at, ends_at, all_day, description, status, professional_service_id,
+    all_day, description, status, professional_service_id,
   } = req.body;
 
   if (!title?.trim())  return res.status(400).json({ error: 'title is required' });
-  if (!starts_at)      return res.status(400).json({ error: 'starts_at is required' });
-  if (!ends_at)        return res.status(400).json({ error: 'ends_at is required' });
-  if (new Date(ends_at) <= new Date(starts_at)) {
+  if (!req.body.starts_at) return res.status(400).json({ error: 'starts_at is required' });
+  if (!req.body.ends_at)   return res.status(400).json({ error: 'ends_at is required' });
+  // #3951: an offset-less time is the gym's local time; an all-day event stays a date.
+  const times = await resolveRequestEventTimes(gymId, req.body, { allDay: !!all_day });
+  if (!times.ok) return res.status(400).json({ error: times.error, code: times.code, field: times.field });
+  const starts_at = times.startsAt as Date;
+  const ends_at = times.endsAt as Date;
+  if (ends_at <= starts_at) {
     return res.status(400).json({ error: 'ends_at must be after starts_at' });
   }
   if (status && !EVENT_STATUSES.includes(status)) {
@@ -1711,9 +1727,16 @@ calendarEventsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res
 
   const {
     title, activity_type_id, space_id, center_id, trainer_membership_id, color,
-    starts_at, ends_at, all_day, description, status, professional_service_id,
+    all_day, description, status, professional_service_id,
   } = req.body;
 
+  // #3951: the same rule as on create, for the all-day state the event ends up in.
+  const times = await resolveRequestEventTimes(gymId, req.body, {
+    allDay: all_day != null ? !!all_day : !!existing[0].all_day,
+  });
+  if (!times.ok) return res.status(400).json({ error: times.error, code: times.code, field: times.field });
+  const starts_at = times.startsAt;
+  const ends_at = times.endsAt;
   const newStartsAt = starts_at ?? existing[0].starts_at;
   const newEndsAt   = ends_at   ?? existing[0].ends_at;
 
