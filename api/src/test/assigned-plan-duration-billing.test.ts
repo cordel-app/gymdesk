@@ -239,9 +239,9 @@ describe('Billing Simulation — an assignment with no snapshot reads the Plan\'
 
 });
 
-// ─── Q2 — "in case of conflict, prioritize the promotion" ────────────────────
+// ─── Q2, narrowed by #3960 — the lowest applicable fee wins ──────────────────
 
-describe('Billing Simulation — a Promotion outranks the Plan\'s own Billing & Duration', () => {
+describe('Billing Simulation — the Plan\'s Free Period beats a Promotion\'s price (#3960)', () => {
   let gymId: string;
   let memberId: number;
   let planId: number;
@@ -299,22 +299,20 @@ describe('Billing Simulation — a Promotion outranks the Plan\'s own Billing & 
     );
   });
 
-  it('charges the Promotion\'s price inside the Plan\'s Free Period', async () => {
+  // #3960 — the lowest applicable fee wins: the Plan's Free Period waives the
+  // months the Promotion would price at 80.
+  it('waives the Promotion\'s price inside the Plan\'s Free Period (#3960)', async () => {
     const { body } = await getSimulation(gymId, memberId);
     const benefits = feeBenefits(body, 0);
     expect(benefits).toHaveLength(1);
-    expect(benefits[0]).toMatchObject({
-      source: 'promotion', name: promotionName, action: 'fixed_price', value: 80, period_status: 'pay_promotion',
-    });
-    expect(feeEvents(body)[0]).toEqual([MONTHS[0], 80]);
+    expect(benefits[0]).toMatchObject({ source: 'membership_plan', action: 'waive', period_status: 'free_plan' });
+    expect(feeEvents(body)[0]).toEqual([MONTHS[0], 0]);
   });
 
-  it('falls back to the Plan\'s own Free Period once the Promotion\'s window ends', async () => {
+  it('charges nothing for any Plan free month, Promotion or not, then the regular price', async () => {
     const { body } = await getSimulation(gymId, memberId);
-    // Two promotional months at 80, then the Plan's third free month, then the
-    // first regular charge.
     expect(feeEvents(body)).toEqual([
-      [MONTHS[0], 80], [MONTHS[1], 80], [MONTHS[2], 0], [MONTHS[3], 100],
+      [MONTHS[0], 0], [MONTHS[1], 0], [MONTHS[2], 0], [MONTHS[3], 100],
     ]);
     expect(feeBenefits(body, 2)[0]).toMatchObject({ source: 'membership_plan', period_status: 'free_plan' });
   });

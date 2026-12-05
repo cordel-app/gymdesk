@@ -862,9 +862,10 @@ describe('computeBillingSimulation — Billing & Duration (#635 §7)', () => {
     expect(events.map((e) => [e.date, e.total])).toEqual([['2026-09-20', 0], ['2026-10-20', 100]]);
   });
 
-  // The thread's Q2 answer: "in case of conflict, prioritize the promotion".
+  // The thread's Q2 answer ("prioritize the promotion"), narrowed by #3960: a Plan Free / Bonus period still waives.
   describe('a Promotion governing the same date decides the fee alone', () => {
-    it('lets the Promotion charge its paid month even inside the Plan\'s Free Period', () => {
+    // #3960 — the lowest applicable fee wins: the Plan's Free Period waives it.
+    it('waives the Promotion\'s paid month inside the Plan\'s Free Period (#3960)', () => {
       const result = computeBillingSimulation({
         assignments: [assignment({
           planDuration: toPlanDuration(3, 0, 0, 0, MONTHLY_CADENCE, false),
@@ -875,9 +876,9 @@ describe('computeBillingSimulation — Billing & Duration (#635 §7)', () => {
         })],
       });
       const first = section(result, 'month')!.events[0];
-      expect(first.total).toBe(80);
+      expect(first.total).toBe(0);
       expect(first.lines[0].benefits).toHaveLength(1);
-      expect(first.lines[0].benefits[0]).toMatchObject({ source: 'promotion', period_status: 'pay_promotion' });
+      expect(first.lines[0].benefits[0]).toMatchObject({ source: 'membership_plan', period_status: 'free_plan' });
     });
 
     it('does not report the waiver twice when both would waive the fee', () => {
@@ -908,9 +909,10 @@ describe('computeBillingSimulation — Billing & Duration (#635 §7)', () => {
         })],
       });
       const events = section(result, 'month')!.events;
-      expect(events[0].total).toBe(80);
+      // #3960 — the Plan's Free Period waives month 1 while the Promotion governs it too.
+      expect(events[0].total).toBe(0);
       expect(events[1].lines[0].benefits[0]).toMatchObject({ source: 'membership_plan', period_status: 'free_plan' });
-      expect(events.map((e) => e.total)).toEqual([80, 0, 100]);
+      expect(events.map((e) => e.total)).toEqual([0, 0, 100]);
     });
   });
 

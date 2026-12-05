@@ -113,15 +113,15 @@ describe('resolveMembershipFee — an applied Promotion outranks the Plan', () =
     expect(charge.benefits[0]).toMatchObject({ source: 'promotion', period_status: 'free_promotion' });
   });
 
-  // The Q2 answer, in the direction that actually costs money: the Plan's Free
-  // Period must NOT waive a month the Promotion charges for.
-  it('charges the Promotion\'s paid month even where the Plan\'s Free Period covers it', () => {
+  // #3960 reverses the Q2 answer in this one direction: the lowest applicable fee
+  // wins, so the Plan's Free Period waives a month the Promotion would charge for.
+  it('waives the Promotion\'s paid month where the Plan\'s Free Period covers it (#3960)', () => {
     const charge = resolveMembershipFee(REGULAR, '2026-01-15', context({
       planDuration: toPlanDuration(6, 0, 0, 0, MONTHLY_CADENCE, false),
       promotions: [promotion({ paidMonths: 3 })],
     }));
-    expect(charge.amount).toBe(REGULAR);
-    expect(charge.benefits.every((b) => b.source === 'promotion')).toBe(true);
+    expect(charge.amount).toBe(0);
+    expect(charge.benefits).toEqual([expect.objectContaining({ source: 'membership_plan', period_status: 'free_plan' })]);
   });
 
   // A Membership Fee Benefit applies inside the Promotion's *paid* months —
