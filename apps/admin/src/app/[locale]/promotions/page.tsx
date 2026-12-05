@@ -1071,10 +1071,16 @@ export default function PromotionsPage() {
     if (row.prepaidCovered) return formatGymAmount(0, gymFmt);
     if (row.prepaidLump && row.prepaidLump.length > 0) {
       return row.prepaidLump
-        .map((part) => `${part.count} × ${benefitLabel(part.billingAction, part.billingValue)}`)
+        // #3960 stage 2 — the promotional part of the lump is named as prepaid periods.
+        .map((part) => `${isPromotionalPart(part.billingAction) ? t('timeline_prepaid_periods_count', { count: part.count }) : part.count} × ${benefitLabel(part.billingAction, part.billingValue)}`)
         .join(' + ');
     }
     return benefitLabel(row.billingAction, row.billingValue);
+  }
+
+  /** A lump part the Promotion prices (anything but the regular price). */
+  function isPromotionalPart(action: string | null): boolean {
+    return !!action && action !== 'no_benefit';
   }
 
   function benefitLabel(action: string | null, rawValue: number | null): string {

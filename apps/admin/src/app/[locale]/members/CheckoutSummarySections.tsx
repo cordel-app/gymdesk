@@ -23,6 +23,7 @@ import { listHeaderCellStyle, listCellStyle, LIST_DIVIDER_COLOR } from '@/compon
 import { formatGymDateOnly } from '@/lib/gymFormat';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { billingFrequencyLabel, cadenceFrequencyLabel, prepaidPaymentLabel } from '@/lib/billingFrequency';
+import { prepaidBreakdownLabel } from '@/lib/prepaidBreakdown';
 import { lineSourceLabelKey } from '@/lib/billingEventLineSource';
 import type { ContractedItemLike, ImmediateCancellationLike, InitialPaymentLike } from './productsWorkflowView';
 import { LineReasonText } from './LineReasonText';
@@ -121,6 +122,7 @@ export function InitialPaymentSection({ payment, compact = false, waive = null }
             // periods its amount covers, in the plan's cadence; the quantity stays the number of fees.
             const prepaid = prepaidPaymentLabel(l.prepaid_periods, l.prepaid_cadence, tFreq as any);
             const allowance = sessionAllowanceNote(l);
+            const breakdown = prepaidBreakdownLabel(l.prepaid_breakdown, tFreq as never, money);
             return (
               <tr key={i} data-initial-payment-line>
                 <td style={td}>
@@ -150,6 +152,10 @@ export function InitialPaymentSection({ payment, compact = false, waive = null }
                     </span>
                   )}
                   {prepaid && <span data-prepaid-periods style={{ ...cardHintStyle, margin: 0, display: 'block' }}>{prepaid}</span>}
+                  {breakdown && (
+                    // #3960 stage 2 — which periods the prepayment collects and how each was priced.
+                    <span data-prepaid-breakdown style={{ ...cardHintStyle, margin: 0, display: 'block' }}>{breakdown}</span>
+                  )}
                   {allowance && (
                     // #3645 — how a renewing Session Benefit's quantity was reached in this cycle.
                     <span data-session-allowance style={{ ...cardHintStyle, margin: 0, display: 'block' }}>

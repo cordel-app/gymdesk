@@ -550,6 +550,15 @@ export interface SimulationLine {
    */
   prepaid_covered?: boolean;
   /**
+   * #3960 stage 2 — on the Membership Fee line that collects a Promotion's Pay Beforehand lump,
+   * the full prepaid periods that lump pays for, in order and grouped where consecutive periods
+   * resolve alike: how many, at which price each, and what decided it (the Promotion's price, the
+   * regular price, or the Plan's Free / Bonus period). Per fee, like `unit_price`. A prorated
+   * first stretch is not one of them (`fee_split.prorated` states it). Absent or `null` on every
+   * other line, a Plan's own Pre-paid Duration included (`prepaid_periods` × the regular fee).
+   */
+  prepaid_breakdown?: PrepaidBreakdownGroup[] | null;
+  /**
    * #1867 stage 4 — set on the first, partial charge of a recurring Product that
    * joined an existing schedule mid-period: the days charged out of the period's
    * (`domain/proration.ts`). `actual_charge` is already the prorated amount.
@@ -1174,6 +1183,29 @@ export interface PrepaidPeriodPart {
   source: 'promotion' | 'regular' | 'plan_waiver';
 }
 
+/** #3960 stage 2 — consecutive prepaid periods that resolve to the same price for the same reason. */
+export interface PrepaidBreakdownGroup {
+  source: PrepaidPeriodPart['source'];
+  periods: number;
+  /** The Membership Fee of each of these periods. */
+  amount: number;
+}
+
+/**
+ * Groups a lump's periods for a surface to explain: in period order, merging neighbours that
+ * share a source and a price. The one place the grouping is decided; it prices nothing.
+ */
+export function groupPrepaidParts(parts: readonly PrepaidPeriodPart[]): PrepaidBreakdownGroup[] {
+  const groups: PrepaidBreakdownGroup[] = [];
+  for (const part of parts) {
+    const amount = round2(part.amount);
+    const last = groups[groups.length - 1];
+    if (last && last.source === part.source && last.amount === amount) last.periods += 1;
+    else groups.push({ source: part.source, periods: 1, amount });
+  }
+  return groups;
+}
+
 export interface ResolvedCharge {
   amount: number;
   benefits: SimulationBenefit[];
@@ -1243,6 +1275,12 @@ export interface ResolvedCharge {
    * Set only on the charge that collects a Promotion's lump.
    */
   prepaidBreakdown?: PrepaidPeriodPart[];
+  /**
+   * #3960 stage 2 — the full periods this charge's prepaid part collects, when they are not the
+   * whole `prepaidBreakdown`: an aligned first charge prorates the lump's first period and
+   * collects the others (or none of them). Absent, the lump is `prepaidBreakdown` itself.
+   */
+  prepaidLumpParts?: PrepaidPeriodPart[];
   /**
    * #3925 — a Pre-paid period (a Plan's or a Promotion's Pay Beforehand) the first one already
    * collected. Set beside `quantity: 0`; it is not a billing event, and only a display projection
@@ -1480,7 +1518,10 @@ export function makeAlignedFeeResolver(
         ? round2(parts.slice(1).reduce((sum, part) => sum + part.amount, 0))
         : periods > 0 ? round2(perPeriod * (periods - 1)) : 0;
       const basis = own ? { ...own, prepaidPeriods: first.prepaidPeriods } : first;
-      return { ...basis, amount: round2(amount + lump), proratedAmount: amount, prepaidAmount: lump };
+      return {
+        ...basis, amount: round2(amount + lump), proratedAmount: amount, prepaidAmount: lump,
+        ...(parts ? { prepaidLumpParts: parts.slice(1) } : {}),
+      };
     };
   }
   // #2125 M5c (Oscar, 2026-11-11) — an aligned plan's Billing & Duration is counted from its first
@@ -1525,6 +1566,8 @@ export function makeAlignedFeeResolver(
     // date after it is already a covered prepaid period, the stretch collects the rest up front.
     let promoLump = 0;
     let promoPrepaid: number | undefined;
+    // #3960 stage 2 — the full periods the stretch collects up front, for the line's explanation.
+    let lumpParts: PrepaidPeriodPart[] = [];
     if (ownPrepaid > 1) {
       const atJoin = resolveMembershipFee(regular, joinDate, laterContext);
       if (atJoin.quantity === 0 && atJoin.periodStatus === 'prepaid_promotion') {
@@ -1532,10 +1575,15 @@ export function makeAlignedFeeResolver(
           ? round2(ownParts.slice(1).reduce((sum, part) => sum + part.amount, 0))
           : round2(perPeriod * (ownPrepaid - 1));
         promoPrepaid = ownPrepaid - 1;
+        lumpParts = ownParts ? ownParts.slice(1) : [];
       }
     }
     const basis = own ? { ...own, prepaidPeriods: lead.prepaidPeriods ?? promoPrepaid } : lead;
-    return { ...basis, amount: round2(amount + lump + promoLump), proratedAmount: amount, prepaidAmount: round2(lump + promoLump) };
+    return {
+      ...basis, amount: round2(amount + lump + promoLump), proratedAmount: amount, prepaidAmount: round2(lump + promoLump),
+      // The Plan's own Pre-paid lump (`lead`) has no per-period breakdown: it is N × the regular fee.
+      ...(ownParts ? { prepaidLumpParts: lump > 0 ? [] : lumpParts } : {}),
+    };
   };
 }
 
@@ -1612,6 +1660,7 @@ function buildMembershipFeeStream(a: SimulationAssignment): Stream | null {
           : round2(resolved.amount * units),
         price_may_change: date >= advanceBillingDate(a.startsAt, 1, 'year'),
         prepaid_periods: resolved.prepaidPeriods ?? null,
+        prepaid_breakdown: prepaidBreakdownOf(resolved),
         ...(resolved.prepaidCovered ? { prepaid_covered: true } : {}),
         prepaid_cadence: prepaid ? { interval: a.recurringInterval as number, unit: a.recurringUnit as string } : null,
         proration: proration && date === a.startsAt
@@ -1621,6 +1670,18 @@ function buildMembershipFeeStream(a: SimulationAssignment): Stream | null {
       };
     },
   };
+}
+
+/**
+ * #3960 stage 2 — the prepaid periods a Membership Fee line explains, or `null`. Fee units priced
+ * differently (#2945's per-member Direct Discount) have no one per-period price to state, so such
+ * a line reports none rather than the first unit's.
+ */
+function prepaidBreakdownOf(resolved: ResolvedCharge): PrepaidBreakdownGroup[] | null {
+  const parts = resolved.prepaidLumpParts ?? resolved.prepaidBreakdown;
+  if (!parts || parts.length === 0) return null;
+  if (resolved.unitAmounts && resolved.unitAmounts.some((n) => n !== resolved.unitAmounts![0])) return null;
+  return groupPrepaidParts(parts);
 }
 
 /**

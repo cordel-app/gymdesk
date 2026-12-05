@@ -10,7 +10,7 @@
 // purpose — the issue forbids prices, discounts and taxes there, and a shape
 // with no money field cannot leak one.
 
-import type { FeeChargeSplit, LineSource, SessionAllowanceBreakdown } from './billingSimulation';
+import type { FeeChargeSplit, LineSource, PrepaidBreakdownGroup, SessionAllowanceBreakdown } from './billingSimulation';
 import { benefitDuration, type BenefitDuration } from './billingSimulation';
 import { LINE_REASON_SOURCES, LINE_REASON_TYPES, type LineReason } from './billingEventLines';
 
@@ -41,6 +41,8 @@ export interface ChargeLineLike {
   prepaid_cadence?: { interval: number; unit: string } | null;
   /** #2970 — the prorated stretch and the full prepaid periods of a Membership Fee's first charge. */
   fee_split?: FeeChargeSplit | null;
+  /** #3960 stage 2 — the prepaid periods a Promotion's Pay Beforehand lump collects, grouped by price. */
+  prepaid_breakdown?: PrepaidBreakdownGroup[] | null;
   /** #3165 stage 2 — the engine's proration of a partial first period (days charged of the period's days). */
   prorated_days?: number | null;
   period_days?: number | null;
@@ -129,6 +131,7 @@ export function chargeLineView(l: any): ChargeLineLike {
     prepaid_periods: l.prepaid_periods ?? null,
     prepaid_cadence: l.prepaid_cadence ?? null,
     fee_split: l.fee_split ?? null,
+    prepaid_breakdown: l.prepaid_breakdown ?? null,
     prorated_days: l.prorated_days != null ? Number(l.prorated_days) : null,
     period_days: l.period_days != null ? Number(l.period_days) : null,
     session_allowance: sessionAllowanceOf(l.session_allowance),
@@ -240,6 +243,12 @@ export interface InitialPaymentLine {
    * unless the line has a prorated stretch.
    */
   fee_split: FeeChargeSplit | null;
+  /**
+   * #3960 stage 2 — on a Membership Fee line collecting a Promotion's Pay Beforehand lump, the full
+   * prepaid periods it pays for, grouped by price and by what decided it (Promotion price, regular
+   * price, Plan Free / Bonus period). VAT included, per fee. `null` otherwise.
+   */
+  prepaid_breakdown: PrepaidBreakdownGroup[] | null;
   /** #3165 stage 2 — the partial first period this line's charge was prorated to (`lineProration()`). */
   proration: { days: number; period_days: number } | null;
   /**
@@ -385,6 +394,7 @@ export function initialPaymentBreakdown(lines: ChargeLineLike[], amountDue: numb
       prepaid_periods: l.prepaid_periods != null && l.prepaid_periods > 0 ? Number(l.prepaid_periods) : null,
       prepaid_cadence: l.prepaid_periods != null && l.prepaid_periods > 0 ? l.prepaid_cadence ?? null : null,
       fee_split: l.fee_split ?? null,
+      prepaid_breakdown: l.prepaid_breakdown && l.prepaid_breakdown.length > 0 ? l.prepaid_breakdown : null,
       proration,
       session_allowance: l.session_allowance
         && l.session_allowance.per_renewal * l.session_allowance.renewals === quantity ? l.session_allowance : null,

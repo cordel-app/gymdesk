@@ -11,7 +11,7 @@
  * Pure.
  */
 
-import { type BenefitDuration, type FeeChargeSplit, type LineSource, type SessionAllowanceBreakdown, type SimulationBenefit, type SimulationLine } from './billingSimulation';
+import { type BenefitDuration, type FeeChargeSplit, type PrepaidBreakdownGroup, type LineSource, type SessionAllowanceBreakdown, type SimulationBenefit, type SimulationLine } from './billingSimulation';
 
 export interface BillingEventLineRow {
   kind: 'membership_fee' | 'product' | 'service' | 'adjustment';
@@ -43,6 +43,8 @@ export interface BillingEventLineRow {
   prepaid_cadence?: { interval: number; unit: string } | null;
   /** #2970 — a Membership Fee's prorated stretch and prepaid periods kept apart; carried, never persisted. */
   fee_split?: FeeChargeSplit | null;
+  /** #3960 stage 2 — the full prepaid periods a Promotion's Pay Beforehand lump collects; carried, never persisted. */
+  prepaid_breakdown?: PrepaidBreakdownGroup[] | null;
   /** #3645 — a renewing Session Benefit's per-renewal allowance and renewals; carried, never persisted. */
   session_allowance?: SessionAllowanceBreakdown | null;
   /**
@@ -195,6 +197,7 @@ export function lineFromSimulation(line: SimulationLine, ctx: LineContext = {}):
     prepaid_periods: line.prepaid_periods ?? null,
     prepaid_cadence: line.prepaid_cadence ?? null,
     fee_split: line.fee_split ?? null,
+    prepaid_breakdown: line.prepaid_breakdown ?? null,
     session_allowance: line.session_allowance ?? null,
     reasons: lineReasons(line.benefits),
   };
