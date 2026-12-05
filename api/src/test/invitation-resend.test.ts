@@ -334,7 +334,7 @@ describe('one shared resend implementation', () => {
   });
 
   it('the lookup → revoke → create sequence exists once', () => {
-    const order = ['lookupClerkInvitation(email)', 'revokeInvitations(lookup.pendingInvitationIds)', 'clerkClient.invitations.createInvitation('];
+    const order = ['lookupClerkInvitation(email)', 'revokeInvitations(lookup.pendingInvitationIds)', 'clerk().invitations.createInvitation('];
     const body = shared.slice(shared.indexOf('export async function resendClerkInvitation'));
     const at = order.map((step) => body.indexOf(step));
     expect(at.every((i) => i >= 0)).toBe(true);
