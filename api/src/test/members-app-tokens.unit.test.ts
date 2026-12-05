@@ -213,3 +213,19 @@ describe('Section Cards Background may be transparent (#3835)', () => {
     expect(validateMembersApp({ sectionCardsBorderColor: 'transparent' })).toMatch(/hex color/);
   });
 });
+
+describe('Content Surface and Modal backgrounds (#3948)', () => {
+  it('accepts a colour or "transparent" for the content surface', () => {
+    expect(validateMembersApp({ contentSurfaceBackgroundColor: '#123456' })).toBeNull();
+    expect(validateMembersApp({ contentSurfaceBackgroundColor: 'transparent' })).toBeNull();
+    expect(validateMembersApp({ contentSurfaceBackgroundColor: 'none' })).toMatch(/contentSurfaceBackgroundColor/);
+  });
+
+  it('accepts only an opaque hex colour for the modal background', () => {
+    expect(validateMembersApp({ modalBackgroundColor: '#123456' })).toBeNull();
+    expect(validateMembersApp({ modalBackgroundColor: null })).toBeNull();
+    for (const bad of ['transparent', 'rgba(0,0,0,0)', 'white', '']) {
+      expect(validateMembersApp({ modalBackgroundColor: bad })).toMatch(/modalBackgroundColor must be a hex color/);
+    }
+  });
+});

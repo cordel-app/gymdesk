@@ -76,7 +76,7 @@ const dialogPrimary: CSSProperties = { ...primaryButtonStyle, padding: '10px 18p
 const dialogSecondary: CSSProperties = { ...secondaryButtonStyle, padding: '10px 18px', fontSize: 14, fontWeight: 600, flex: 1 };
 const modalBody: CSSProperties = { margin: '0 0 16px', fontSize: 14, color: memberTheme.textSecondary, lineHeight: 1.6 };
 const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 };
-const modal: CSSProperties = { ...sectionCardStyle, background: memberTheme.surface, borderRadius: 16, padding: 24, maxWidth: 480, width: '100%', boxShadow: '0 8px 32px rgba(0,0,0,0.18)' };
+const modal: CSSProperties = { ...sectionCardStyle, background: memberTheme.modalSurface, borderRadius: 16, padding: 24, maxWidth: 480, width: '100%', boxShadow: '0 8px 32px rgba(0,0,0,0.18)' };
 const modalTitle: CSSProperties = { margin: '0 0 12px', fontSize: 18, fontWeight: 700, color: memberTheme.title2, fontFamily: memberTheme.title2Font };
 const checkLabel: CSSProperties = { display: 'flex', alignItems: 'flex-start', fontSize: 13, color: memberTheme.text, cursor: 'pointer', marginBottom: 16 };
 

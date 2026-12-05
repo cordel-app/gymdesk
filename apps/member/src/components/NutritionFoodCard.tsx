@@ -80,7 +80,7 @@ export function NutritionFoodCard({ item, eager = false }: {
 
 /** #1741 — the same frame, image and text metrics as `NutritionItemRow` (Dietary Restrictions, Nutrition Goals). */
 const styles: Record<string, React.CSSProperties> = {
-  card:        { padding: 0, overflow: 'hidden', borderRadius: 12, border: `1px solid ${memberTheme.separator}`, background: memberTheme.surface, height: '100%', display: 'flex', flexDirection: 'column', boxSizing: 'border-box', minWidth: 0 },
+  card:        { padding: 0, overflow: 'hidden', borderRadius: 12, border: `1px solid ${memberTheme.separator}`, background: memberTheme.contentSurface, height: '100%', display: 'flex', flexDirection: 'column', boxSizing: 'border-box', minWidth: 0 },
   imageBox:    { aspectRatio: '1 / 1', width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: memberTheme.pageBackground, overflow: 'hidden' },
   image:       { width: '100%', height: '100%', objectFit: 'cover', display: 'block' },
   placeholder: { color: memberTheme.textMuted, fontSize: 12, textAlign: 'center', padding: '0 12px' },
