@@ -52,7 +52,8 @@ const AD_HOC_ALL = /toLocale(Date|Time)?String\(|Intl\.(DateTime|Number)Format\(
 const ALLOWED_AD_HOC: Record<string, { count: number; why: string }> = {
   'lib/gymFormat.ts': { count: 1, why: 'the formatter itself' },
   'app/[locale]/payments/dashboard/page.tsx': { count: 1, why: 'locale month name of the reported period' },
-  'app/[locale]/calendar/page.tsx': { count: 1, why: 'the browser zone the FullCalendar grid renders in' },
+  // #3951 stage 2: the Calendar grid no longer reads the browser's zone.
+  'lib/gymZoneTime.ts': { count: 1, why: 'an instant read as date-time parts in the gym zone, for the Calendar grid and its forms' },
 };
 
 describe('gym format allowlist (#1246 stage 6)', () => {

@@ -15,6 +15,7 @@ import type { CommunicationIconId } from '@/components/communicationIcons';
 import { useFeatureFlags } from '@/context/FeatureFlagsContext';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
+import { gymInputValue } from '@/lib/gymZoneTime';
 import { formatGymDate, formatGymTime, formatGymDateTime, type GymFormatSettings } from '@/lib/gymFormat';
 import { CalendarStatusBadge } from '@/components/CalendarStatusBadge';
 import { WAITLIST_MODES, waitlistModeClosesQueue, type WaitlistMode } from '@/lib/waitlistModes';
@@ -670,8 +671,9 @@ export function ClassSessionDetailPanel({
   // ── Change time ───────────────────────────────────────────────────────────
   function openChangeTime() {
     if (!session) return;
-    setNewStartsAt(toDateTimeLocal(new Date(session.starts_at)));
-    setNewEndsAt(toDateTimeLocal(new Date(session.ends_at)));
+    // #3951 stage 2: the form shows and sends the gym's local time, whatever the browser's zone.
+    setNewStartsAt(gymInputValue(session.starts_at, gymFormat.time_zone));
+    setNewEndsAt(gymInputValue(session.ends_at, gymFormat.time_zone));
     setShowChangeTime(true);
   }
 
@@ -1660,7 +1662,3 @@ export function ClassSessionDetailPanel({
   );
 }
 
-function toDateTimeLocal(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
