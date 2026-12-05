@@ -7026,7 +7026,7 @@
     "field_legal_name": "Raó social",
     "field_country_code": "País / Jurisdicció",
     "field_tax_id_type": "Tipus d'identificació fiscal",
-    "field_cif": "Número d'identificació fiscal / NIF-IVA",
+    "field_cif": "NIF / NIF-IVA",
     "field_tax_registration_date": "Data d'alta fiscal",
     "field_fiscal_address": "Domicili fiscal",
     "field_fiscal_address_line2": "Adreça (línia 2)",
