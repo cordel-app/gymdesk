@@ -18,6 +18,7 @@ import { nameSimulatedEvents } from './billing-event-name';
 import { db } from '../infra/db';
 import {
   AssignmentBillingEventSimulationResult,
+  assignmentForecastStart,
   computeAssignmentBillingEventSimulation,
 } from '../domain/assignmentBillingEventSimulation';
 import { emptyBillingEventSimulation } from '../domain/billingEventSimulation';
@@ -40,10 +41,23 @@ const NOT_SIMULATED_REASON =
  * does).
  */
 export async function assignedPlanBillingForecast(
-  gymId: string, umId: number, opts: { showPrepaidCovered?: boolean } = {},
+  gymId: string, umId: number,
+  opts: {
+    showPrepaidCovered?: boolean;
+    /**
+     * #3960 stage 4 — the assignment's stored status, from a caller drawing the Assigned Plan
+     * card: an unpaid plan is then projected from its own start (`assignmentForecastStart()`), so
+     * its initial cash flow is on the chart. Left out (the member's own forecast), it runs from today.
+     */
+    status?: string | null;
+  } = {},
 ): Promise<AssignmentBillingEventSimulationResult> {
   const assignments = await loadSimulationAssignments(gymId, { userMembershipId: umId });
   const assignment = assignments[0];
   if (!assignment) return emptyBillingEventSimulation(NOT_SIMULATED_REASON);
-  return nameSimulatedEvents(db, gymId, computeAssignmentBillingEventSimulation({ assignment, showPrepaidCovered: opts.showPrepaidCovered }));
+  return nameSimulatedEvents(db, gymId, computeAssignmentBillingEventSimulation({
+    assignment,
+    showPrepaidCovered: opts.showPrepaidCovered,
+    ...(opts.status !== undefined ? { from: assignmentForecastStart(opts.status, assignment.startsAt) } : {}),
+  }));
 }

@@ -19,6 +19,7 @@ import { loadPromotionApplicationsFor, regularMembershipFee } from './user-membe
 import { toPlanDurationCadence } from '../domain/planDuration';
 import type { PlanDurationCadence } from '../domain/planDuration';
 import { computeAssignmentExampleTimeline } from '../domain/assignmentExampleTimeline';
+import { assignmentForecastStart } from '../domain/assignmentBillingEventSimulation';
 import type { ExampleTimelineResult } from '../domain/exampleTimeline';
 import { db } from '../infra/db';
 import { GYM_ASSIGNMENT_ROWS_SQL } from '../domain/planAssignments';
@@ -63,6 +64,8 @@ function timelineCadence(row: FeeAssignmentRow): PlanDurationCadence | null {
 /** The Membership Fee Simulation of one assignment. */
 export async function assignedPlanFeeTimeline(
   gymId: string, row: FeeAssignmentRow,
+  /** #3960 stage 4 — the assignment's stored status: an unpaid plan is walked from its own start. */
+  opts: { status?: string | null } = {},
 ): Promise<ExampleTimelineResult> {
   const applications = (await loadPromotionApplicationsFor(gymId, [row.id])).get(row.id) ?? [];
   const startsAt = toDateOnly(row.starts_at);
@@ -84,13 +87,15 @@ export async function assignedPlanFeeTimeline(
     cadence: timelineCadence(row),
     regularFeeOn: (date) => (negotiatedFeeLapsed(row, date) ? afterLapse : frozen),
     alignTo: await loadScheduleAlignment(gymId, Number(row.id), startsAt),
+    // The same start the Billing Event Forecast beside this table takes.
+    ...(opts.status !== undefined ? { today: assignmentForecastStart(opts.status, startsAt) } : {}),
   });
 }
 
 /** The same, for a caller that has only the assignment's id. `null` if it is not this gym's. */
 export async function assignedPlanFeeTimelineById(
-  gymId: string, umId: number,
+  gymId: string, umId: number, opts: { status?: string | null } = {},
 ): Promise<ExampleTimelineResult | null> {
   const row = await loadFeeAssignment(gymId, umId);
-  return row ? assignedPlanFeeTimeline(gymId, row) : null;
+  return row ? assignedPlanFeeTimeline(gymId, row, opts) : null;
 }
