@@ -22,13 +22,12 @@ import { pendingInvitationIdsFor, type ClerkInvitationLookup } from '../domain/m
  * that already has a Clerk account.
  */
 
-// Created on first use, never at import: this module is loaded before
-// `tenantContext`, and a client built here at module scope would become the
-// process's first Clerk client — the one the test suite's superadmin fixtures
-// configure (`createClerkClient.mock.results[0]`), which must stay tenantContext's.
-type ClerkClient = ReturnType<typeof createClerkClient>;
-let client: ClerkClient | null = null;
-const clerk = (): ClerkClient => (client ??= createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY! }));
+// Created on first use, not at import: this module is imported before
+// `tenantContext` by `members.ts`, and the client `tenantContext` creates must
+// stay the first one the process builds (the API tests swap that client's
+// `getUser` to act as a superadmin).
+let lazyClient: ReturnType<typeof createClerkClient> | null = null;
+const clerk = () => (lazyClient ??= createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY! }));
 
 export interface ResendInvitationParams {
   email: string;

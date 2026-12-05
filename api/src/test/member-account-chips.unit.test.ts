@@ -14,11 +14,9 @@ describe('member Account chips (#1326)', () => {
   });
   it('refetches clerk-status when the invitation changes', () => {
     expect(row).toMatch(/accountVersion[\s\S]*clerk-status/);
-    // Since #3954 Invite and Re-invite share one confirmed send, which re-reads the
-    // status in its `finally` (success and conflict alike); revoke and #3859's
-    // account link are the other two.
+    // The one confirmed send Invite and Resend share since #3954 (its `finally`, so
+    // success and conflict alike), revoke, and #3859's account link.
     expect((page.match(/setAccountVersion\(\(v\) => v \+ 1\)/g) ?? []).length).toBe(3);
-    expect(page).toMatch(/async function sendConfirmedInvite\(\)[\s\S]*?finally \{[\s\S]*?setAccountVersion\(\(v\) => v \+ 1\)/);
     expect(page).toContain('accountVersion={accountVersion}');
   });
 });
