@@ -29,6 +29,7 @@ import {
   planDurationCycleLength,
 } from './planDuration';
 import { PromotionTimelineStatus } from './promotionTimeline';
+import type { PrepaidBreakdownGroup } from './billingSimulation';
 
 /**
  * What a row's Status column names. A Plan's own Billing & Duration
@@ -54,6 +55,12 @@ export interface ExampleTimelinePeriod {
    * #946 — how many Pre-paid periods `amount` covers, on the one row that
    * collects them; `null` on every other row.
    */
+  /**
+   * #3960 stage 3 — on the row that collects a Promotion's Pay Beforehand lump, the periods it
+   * prepays as the engine resolved them (`prepaidBreakdownOf()`): grouped by price and by
+   * Promotion / regular / Plan waiver. Absent on every other row; a table words it, never derives it.
+   */
+  prepaidBreakdown?: PrepaidBreakdownGroup[];
   prepaidPeriods: number | null;
   /**
    * #3764 — set on the one row that is a prorated first stretch: an assigned plan joining its
@@ -87,6 +94,13 @@ export interface ExampleTimelineResult {
    * rows stop on it. `null` for a contract that does not end.
    */
   contractEnd: string | null;
+  /**
+   * #3960 stage 3 — an assignment's Promotion Pay Beforehand lump as the contract's own first
+   * collecting period resolves it, whether or not that period is still among the rows (they start
+   * at the period containing today). Set by the assignment adapter only; absent when no applied
+   * Promotion prepays.
+   */
+  prepaidLump?: { startsOn: string; breakdown: PrepaidBreakdownGroup[] } | null;
 }
 
 /** What an adapter answers for one period, given the date it starts on. */
@@ -95,6 +109,8 @@ export interface ExampleTimelinePricedPeriod {
   amount: number | null;
   waived: boolean;
   prepaidPeriods: number | null;
+  /** #3960 stage 3 — see `ExampleTimelinePeriod.prepaidBreakdown`. */
+  prepaidBreakdown?: PrepaidBreakdownGroup[] | null;
   /**
    * This period is the contract's plain recurring charge — no Free Period, no
    * Pre-paid or Bonus Duration, no Promotion still governing it. It is what
@@ -375,6 +391,7 @@ export function walkExampleTimeline(input: ExampleTimelineWalkInput): ExampleTim
       amount: priced.waived ? null : priced.amount,
       waived: priced.waived,
       prepaidPeriods: priced.prepaidPeriods,
+      ...(priced.prepaidBreakdown?.length ? { prepaidBreakdown: priced.prepaidBreakdown } : {}),
     });
     cursor = next;
   }

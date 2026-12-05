@@ -39,6 +39,7 @@ import {
   alignedFeeStretch,
   durationCountStart,
   makeAlignedFeeResolver,
+  prepaidBreakdownOf,
 } from './billingSimulation';
 import { advanceBillingDate } from './billingDate';
 import { PlanDurationCadence, planDurationContractEnd, withDurationCadence } from './planDuration';
@@ -98,9 +99,25 @@ export interface AssignmentExampleTimelineInput {
 export function computeAssignmentExampleTimeline(
   input: AssignmentExampleTimelineInput,
 ): ExampleTimelineResult {
-  const { cadence } = input;
   const startsAt = input.context.startsAt.slice(0, 10);
   const today = (input.today ?? new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const result = projectAssignmentTimeline(input, today);
+  if (!result.available) return result;
+  // #3960 stage 3 — the Pay Beforehand lump an applied Promotion collects, for the card's
+  // Membership Fee Benefit table: the first collecting row of the contract walked from its own
+  // start, so the explanation is there after that period has gone by too. The same walk, the same
+  // resolver; nothing is priced here.
+  const fromStart = today <= startsAt ? result : projectAssignmentTimeline(input, startsAt);
+  const lump = fromStart.periods.find((row) => row.prepaidBreakdown?.length);
+  result.prepaidLump = lump ? { startsOn: lump.startsOn, breakdown: lump.prepaidBreakdown! } : null;
+  return result;
+}
+
+function projectAssignmentTimeline(
+  input: AssignmentExampleTimelineInput, today: string,
+): ExampleTimelineResult {
+  const { cadence } = input;
+  const startsAt = input.context.startsAt.slice(0, 10);
   // #892 — the counts are periods of the cadence the rows step by, so the two
   // halves of a row can never be stepped differently.
   const context: MembershipFeeContext = cadence
@@ -120,7 +137,7 @@ export function computeAssignmentExampleTimeline(
     // claim the member is charged nothing.
     if (regular == null) {
       return {
-        status: 'pay_regular' as const, amount: null, waived: false, prepaidPeriods: null, regular: true,
+        status: 'pay_regular' as const, amount: null, waived: false, prepaidPeriods: null, prepaidBreakdown: null, regular: true,
       };
     }
     const resolved = resolverFor(regular)(periodStartsOn, occurrence);
@@ -136,6 +153,8 @@ export function computeAssignmentExampleTimeline(
       // it at zero. A Pre-paid lump is never waived — it charges.
       waived: amount === 0,
       prepaidPeriods: resolved.prepaidPeriods ?? null,
+      // #3960 stage 3 — the engine's own grouping; only the collecting row has any.
+      prepaidBreakdown: prepaidBreakdownOf(resolved),
       // The horizon: a cycle still inside a configured window (a Promotion's
       // timeline, the assignment's own durations) is not the contract's
       // regular charge, and neither is one whose Promotion has yet to start.
@@ -177,6 +196,7 @@ export function computeAssignmentExampleTimeline(
       amount: priced.waived ? null : priced.amount,
       waived: priced.waived,
       prepaidPeriods: priced.prepaidPeriods,
+      ...(priced.prepaidBreakdown?.length ? { prepaidBreakdown: priced.prepaidBreakdown } : {}),
       proration: { proratedDays: stretch.proratedDays, periodDays: stretch.periodDays },
     });
     result.anchorDate = startsAt;

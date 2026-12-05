@@ -386,6 +386,11 @@ export function productBenefitColumns(opts: {
  * what each does to it) draws one per line, each truncated with its full text in
  * `title`, rather than joining them into one comma-separated string. `—` for none.
  */
+/** #3960 stage 3 — the explanation under a Promotion Benefit: smaller, muted, wrapping. */
+const promotionBenefitNoteSt: React.CSSProperties = {
+  display: 'block', marginTop: 2, fontSize: 11, lineHeight: 1.3, opacity: 0.75, whiteSpace: 'normal',
+};
+
 function StackedCellValues({ values }: { values: string[] | null | undefined }) {
   if (!values || values.length === 0) return <>—</>;
   return (
@@ -1157,7 +1162,17 @@ export function ProductBenefitView({
       case 'promotion':
         return <StackedCellValues values={row.applied_promotions} />;
       case 'promotion_benefit':
-        return <StackedCellValues values={row.applied_promotion_benefits} />;
+        return (
+          <>
+            <StackedCellValues values={row.applied_promotion_benefits} />
+            {/* #3960 stage 3 — the Pay Beforehand lump, explained under the configured benefit. */}
+            {row.promotion_benefit_note && (
+              <span data-promotion-benefit-note title={row.promotion_benefit_note} style={promotionBenefitNoteSt}>
+                {row.promotion_benefit_note}
+              </span>
+            )}
+          </>
+        );
       case 'final_price':
         return (
           <BenefitPriceCell

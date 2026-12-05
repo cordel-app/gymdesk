@@ -30,6 +30,7 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { BILLING_FREQUENCY_NAMESPACE, cadenceFrequencyLabel, planBillingFrequencyOf } from '@/lib/billingFrequency';
+import { prepaidBreakdownLabel, type PrepaidBreakdownGroup } from '@/lib/prepaidBreakdown';
 import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
 import { CardSection } from '@/components/CardSection';
@@ -167,6 +168,12 @@ interface Props {
   /** #3753 — the Promotions the engine applied to the current cycle's fee (`membership_fee_promotions`). */
   engineFeePromotions?: MembershipFeePromotion[] | null;
   /**
+   * #3960 stage 3 — the Pay Beforehand lump an applied Promotion collects, as the Membership Fee
+   * Simulation's engine resolved it (`example_timeline.prepaidLump.breakdown`). Worded under the
+   * fee's Promotion Benefit; `null` when no applied Promotion prepays.
+   */
+  feePrepaidBreakdown?: PrepaidBreakdownGroup[] | null;
+  /**
    * Whether the card is in Edit mode (#797/#897). Outside it every section is
    * read-only and carries no `Edit` button at all — absent, not disabled.
    */
@@ -292,7 +299,7 @@ function toAllocationRows(
 }
 
 export function AssignedPlanConfiguration({
-  assignedPlanId, planStatus, snapshot, promotions = [], feeInclTax = null, feeTaxPercent = null, currentFee = null, planAccess = [], feeScope = null, beneficiaries = [], currentFeeByMember = null, engineFeePromotions = null, cardEditing, canWrite, readOnlyTitle,
+  assignedPlanId, planStatus, snapshot, promotions = [], feeInclTax = null, feeTaxPercent = null, currentFee = null, planAccess = [], feeScope = null, beneficiaries = [], currentFeeByMember = null, engineFeePromotions = null, feePrepaidBreakdown = null, cardEditing, canWrite, readOnlyTitle,
   promotionsSelectable = false, membershipPlanId = null, ownerMemberId = null, onChanged, cartPlan = null,
 }: Props) {
   const endpoints = configurationEndpoints(cartPlan
@@ -362,6 +369,9 @@ export function AssignedPlanConfiguration({
     applied_tax_percent: feeTaxPercent,
     applied_promotions: feePromotionColumns.names,
     applied_promotion_benefits: feePromotionColumns.benefits.map(feePromotionText),
+    // #3960 stage 3 — the lump's periods under the configured benefit; the server's groups, only worded here.
+    promotion_benefit_note: feePromotionColumns.benefits.length > 0
+      ? prepaidBreakdownLabel(feePrepaidBreakdown, tFreq as never, (amount) => fmtMoney(amount)) : null,
     direct_discount_line_incl_tax: null,
     original_price_incl_tax: feeInclTax ?? (snapshot.membership_fee_price != null ? Number(snapshot.membership_fee_price) : null),
     final_price_incl_tax: currentFee,
