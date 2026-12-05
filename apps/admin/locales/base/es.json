@@ -6999,7 +6999,7 @@
     "field_legal_name": "Razón social",
     "field_country_code": "País / Jurisdicción",
     "field_tax_id_type": "Tipo de identificación fiscal",
-    "field_cif": "Número de identificación fiscal / NIF-IVA",
+    "field_cif": "NIF / NIF-IVA",
     "field_tax_registration_date": "Fecha de alta fiscal",
     "field_fiscal_address": "Domicilio fiscal",
     "field_fiscal_address_line2": "Dirección (línea 2)",

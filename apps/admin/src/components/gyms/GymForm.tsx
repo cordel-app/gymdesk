@@ -20,6 +20,7 @@ import {
 import {
   GYM_CONTACT_LAYOUT,
   copyContactToFiscal,
+  orderCountryOptions,
   regionLabelKey,
   type GymContactField,
   type GymFormField,
@@ -35,6 +36,15 @@ const gridStyle: React.CSSProperties = {
   display: 'grid',
   gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
   gap: 12,
+};
+
+// #3949 §1: an address's last row — Postal code | City | Region | Country —
+// four narrower columns that still wrap at phone width.
+const addressRowStyle: React.CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
+  gap: 12,
+  marginTop: 12,
 };
 
 const sectionStyle: React.CSSProperties = { ...cardSectionLabelStyle, display: 'block', margin: '16px 0 8px' };
@@ -82,12 +92,28 @@ export function GymForm({
     <label style={formFieldLabelStyle} htmlFor={id}>{text}{required ? ' *' : ''}</label>
   );
 
+  const orderedCountries = useMemo(() => orderCountryOptions(countries), [countries]);
+
   function countrySelect(id: string, value: string, onPick: (v: string) => void) {
+    const { first, rest } = orderedCountries;
     return (
       <select id={id} style={formControlStyle} value={value} onChange={(e) => onPick(e.target.value)}>
         <option value="">—</option>
-        {countries.map(({ c, label: l }) => <option key={c} value={c}>{l}</option>)}
+        {first && <option value={first.c}>{first.label}</option>}
+        {first && rest.length > 0 && <option disabled value="__separator">──────────</option>}
+        {rest.map(({ c, label: l }) => <option key={c} value={c}>{l}</option>)}
       </select>
+    );
+  }
+
+  // One field cell: its label, its control, its error.
+  function cell(key: GymFormField, id: string, text: string, required: boolean, control: ReactNode, full?: boolean) {
+    return (
+      <div key={key} style={full ? { gridColumn: '1 / -1' } : undefined}>
+        {label(id, text, required)}
+        {control}
+        {fieldError(key)}
+      </div>
     );
   }
 
@@ -122,10 +148,15 @@ export function GymForm({
       return countrySelect(id, f.country_code, (v) => onChange({ ...values, fiscal: withCountry(f, v, options) }));
     }
     if (key === 'tax_id_type') {
+      const types = taxIdTypeOptions(options, f.country_code);
+      // A new gym starts on NIF before a country is chosen (#3949 §4): the value
+      // is shown rather than read as "—"; choosing a country that does not
+      // offer it clears it (`withCountry()`).
+      const shown = f.tax_id_type && !types.includes(f.tax_id_type) ? [f.tax_id_type, ...types] : types;
       return (
         <select id={id} style={formControlStyle} value={f.tax_id_type} disabled={!f.country_code} onChange={(e) => set(e.target.value)}>
           <option value="">—</option>
-          {taxIdTypeOptions(options, f.country_code).map((ty) => <option key={ty} value={ty}>{tTax(`tax_id_type_${ty}`)}</option>)}
+          {shown.map((ty) => <option key={ty} value={ty}>{tTax(`tax_id_type_${ty}`)}</option>)}
         </select>
       );
     }
@@ -177,16 +208,12 @@ export function GymForm({
 
       <span style={sectionStyle}>{t('section_contact')}</span>
       <div style={gridStyle}>
-        {GYM_CONTACT_LAYOUT.map(({ key, required, full }) => {
-          const id = `${idPrefix}-${key}`;
-          return (
-            <div key={key} style={full ? { gridColumn: '1 / -1' } : undefined}>
-              {label(id, contactLabel(key), required)}
-              {contactControl(key, id)}
-              {fieldError(key)}
-            </div>
-          );
-        })}
+        {GYM_CONTACT_LAYOUT.filter((l) => !l.addressRow).map(({ key, required, full }) =>
+          cell(key, `${idPrefix}-${key}`, contactLabel(key), required, contactControl(key, `${idPrefix}-${key}`), full))}
+      </div>
+      <div style={addressRowStyle}>
+        {GYM_CONTACT_LAYOUT.filter((l) => l.addressRow).map(({ key, required }) =>
+          cell(key, `${idPrefix}-${key}`, contactLabel(key), required, contactControl(key, `${idPrefix}-${key}`)))}
       </div>
 
       <span style={sectionStyle}>{t('section_fiscal')}</span>
@@ -196,16 +223,12 @@ export function GymForm({
         </button>
       </div>
       <div style={gridStyle}>
-        {TAX_PROFILE_LAYOUT.map(({ key, required, full }) => {
-          const id = `${idPrefix}-${key}`;
-          return (
-            <div key={key} style={full ? { gridColumn: '1 / -1' } : undefined}>
-              {label(id, fiscalLabel(key), required)}
-              {fiscalControl(key, id)}
-              {fieldError(key)}
-            </div>
-          );
-        })}
+        {TAX_PROFILE_LAYOUT.filter((l) => !l.addressRow).map(({ key, required, full }) =>
+          cell(key, `${idPrefix}-${key}`, fiscalLabel(key), required, fiscalControl(key, `${idPrefix}-${key}`), full))}
+      </div>
+      <div style={addressRowStyle}>
+        {TAX_PROFILE_LAYOUT.filter((l) => l.addressRow).map(({ key, required }) =>
+          cell(key, `${idPrefix}-${key}`, fiscalLabel(key), required, fiscalControl(key, `${idPrefix}-${key}`)))}
       </div>
     </div>
   );
