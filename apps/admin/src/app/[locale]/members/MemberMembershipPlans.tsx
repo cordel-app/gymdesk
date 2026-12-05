@@ -80,21 +80,17 @@ interface Props {
   canWrite: boolean;
   /** Re-reads the Member's configuration and re-runs the Billing Simulation (§12). */
   onChanged: () => void;
-  onAssignNewPlan: (plan: MemberPlanRow) => void;
   onCancelPlan: (plan: MemberPlanRow) => void;
   /** #3114: mark a cancelling plan for reactivation in the open In Cart, or un-mark it. */
   onReactivatePlan: (plan: MemberPlanRow, action: 'mark' | 'unmark') => void;
   /** #3358: Cancel Immediately (mark) on a plan cancelling at its period end, or its undo (unmark). */
   onCancelImmediately: (plan: MemberPlanRow, action: 'mark' | 'unmark') => void;
-  /** The inline "Assign New Plan" editor for a plan, rendered under the list (#628). */
-  renderAssignEditor: (plan: MemberPlanRow) => React.ReactNode;
-  assignBusy: boolean;
   /** #3355 stage 1 — the member owns a Purchase awaiting payment: `+ Add Membership Plan` opens nothing. */
   purchasePending?: boolean;
 }
 
 export function MemberMembershipPlans({
-  memberId, memberName, memberEmail, plans, productSets = [], canWrite, onChanged, onAssignNewPlan, onCancelPlan, onReactivatePlan, onCancelImmediately, renderAssignEditor, assignBusy, purchasePending = false,
+  memberId, memberName, memberEmail, plans, productSets = [], canWrite, onChanged, onCancelPlan, onReactivatePlan, onCancelImmediately, purchasePending = false,
 }: Props) {
   const t = useTranslations('members');
   const locale = useLocale();
@@ -196,7 +192,7 @@ export function MemberMembershipPlans({
   }
 
   /**
-   * The Member card's own actions on one of its plans. `Assign New Plan` and
+   * The Member card's own actions on one of its plans. `Edit` and
    * `Delete` (a Draft) / `Cancel` (any other status) are the live plan's lifecycle actions, so a historical row
    * carries neither — "the exact available actions should follow the plan's
    * status". `Details` is every row's: reading what a past assignment was
@@ -204,7 +200,7 @@ export function MemberMembershipPlans({
    */
   function rowActions(plan: MemberPlanRow, helpers: AssignedPlanRowHelpers): ContextMenuItem[] {
     // #1191: a Linked plan is the owner's contract seen from another Member —
-    // it offers no Assign New Plan or Cancel Plan, only Details.
+    // it offers no Edit or Cancel Plan, only Details.
     const lifecycleItems: ContextMenuItem[] = canWrite && plan.is_live && plan.assignment_relationship !== 'linked'
       ? [
         // #1725: a Draft is configured in place — the row's own Edit opens it.
@@ -212,16 +208,10 @@ export function MemberMembershipPlans({
           ? [{ label: t('action_edit_plan'), onClick: () => helpers.startEdit(plan.id) }]
           : []),
         ...(canEditLivePlan(plan)
-          ? [{ label: t('action_edit_plan'), onClick: () => void editPlan(plan), disabled: creating || assignBusy }]
+          ? [{ label: t('action_edit_plan'), onClick: () => void editPlan(plan), disabled: creating }]
           : []),
-        {
-          label: t('action_assign_new_plan'),
-          onClick: () => onAssignNewPlan(plan),
-          // #628: only one inline assignment editor at a time — they share a
-          // single draft state.
-          disabled: assignBusy,
-          title: assignBusy ? t('assign_new_plan_busy_hint') : undefined,
-        },
+        // #3961: no `Assign New Plan` here — `+ Add Membership Plan` under the
+        // list is the one entry point for assigning a plan.
         // #2971: a Draft is still in the cart, so it is deleted (`DELETE
         // /:id/draft`, the host's discard confirmation); every other status is
         // cancelled through the existing cancellation workflow.
@@ -294,11 +284,6 @@ export function MemberMembershipPlans({
       )}
 
       {createError && !adding && <p style={{ ...formErrorStyle, margin: '8px 0' }}>{createError}</p>}
-
-      {/* #628: the inline Assign New Plan editor for whichever plan raised it —
-          under the list it acts on, since a table row is not a card to nest it
-          in. Only the plan being superseded renders anything. */}
-      {live.map((m) => <React.Fragment key={m.id}>{renderAssignEditor(m)}</React.Fragment>)}
 
       {/* #2125: adding is always possible — a Member may hold several plans. When one is already
           live, the assignment answers the Add-or-Replace dialog instead of refusing. */}

@@ -35,3 +35,28 @@ describe('My Bookings cards (#1880)', () => {
     }
   });
 });
+
+// #3965 — Home's My Next Booking showed `Booked` twice: the status pill in the
+// card header and the service row's chip. Only the header pill remains there;
+// My Bookings keeps the chip beside the booked service.
+describe('My Next Booking shows one Booked chip (#3965)', () => {
+  const home = readFileSync(join(root, 'app/[locale]/page.tsx'), 'utf8');
+  const servicesList = readFileSync(join(root, 'components/EventServicesList.tsx'), 'utf8');
+  const callOf = (src: string) => {
+    const start = src.indexOf('<EventServicesList\n');
+    return src.slice(start, src.indexOf('/>', start));
+  };
+
+  it('Home keeps the header status pill and switches the service row chip off', () => {
+    expect(home).toContain("<span style={bookingCardStyles.pillBooked}>{t('member_schedule.status_booked')}</span>");
+    expect(callOf(home)).toContain('showBookedChip={false}');
+    // The service itself (image, name, places) is still listed.
+    expect(callOf(home)).toContain('services={nextBooking.professional_services}');
+  });
+
+  it('the chip is drawn only when the caller leaves it on, and My Bookings does', () => {
+    expect(servicesList).toContain('bookedId != null && showBookedChip &&');
+    expect(servicesList).toContain('showBookedChip = true');
+    expect(callOf(page)).not.toContain('showBookedChip');
+  });
+});

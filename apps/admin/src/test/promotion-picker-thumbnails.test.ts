@@ -12,7 +12,6 @@ const read = (p: string) => readFileSync(join(SRC, p), 'utf-8');
 const picker = read('components/PromotionPicker.tsx');
 const callers = [
   'app/[locale]/plans/AssignPlanToMembersEditor.tsx',
-  'app/[locale]/members/AssignPlanInlineEditor.tsx',
   // #2853: the Draft assigned plan's available-Promotions picker.
   'components/assignedPlan/AssignedPlanPromotions.tsx',
 ];

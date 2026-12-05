@@ -46,7 +46,6 @@ const CARD_FILES = [
   'AddProductPurchase.tsx',
   'MemberProfessionalServices.tsx',
   'MemberPersonalTrainingSlots.tsx',
-  'AssignPlanInlineEditor.tsx',
 ] as const;
 
 const sources = new Map(CARD_FILES.map((f) => [f, read(f)] as const));
