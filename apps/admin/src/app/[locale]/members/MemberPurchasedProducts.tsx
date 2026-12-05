@@ -55,8 +55,6 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { purchaseCancelErrorKey } from './purchasesTabView';
 import { usePurchaseDraftActions } from './usePurchaseDraftActions';
-import { StatusFilter } from '@/components/StatusFilter';
-import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
 import { PRODUCT_SELECT_THUMBNAIL_SIZE, AddProductActions, AddProductDetails, AddProductFeedback, EditQuantityField, addProductDraftCells, useAddProductForm, type DraftLineEdit } from './AddProductPurchase';
@@ -64,10 +62,7 @@ import { PromotionPicker } from '@/components/PromotionPicker';
 import { useDraftLineDelete } from './useDraftLineDelete';
 import {
   billingEventPath,
-  filterPurchasesByStatus,
   orderPurchasesForTable,
-  PURCHASE_STATUS_FILTER_DEFAULT,
-  PURCHASE_STATUS_FILTER_VALUES,
   formatAppliedTax,
   formatDirectDiscount,
   productTypeLabelKey,
@@ -135,7 +130,6 @@ export function MemberPurchasedProducts({
   const discardDraft = async (item: PurchasedProduct) => { if (await draft.discard(item.id)) setDiscarding(null); };
   // #3847: Past Products is a collapsible card, collapsed whenever the section mounts (as Past plans, #1107).
   const [pastOpen, setPastOpen] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<string>(PURCHASE_STATUS_FILTER_DEFAULT);
   const [detail, setDetail] = useState<PurchasedProduct | null>(null);
   const cancelRequest = usePurchaseCancel(memberId, onChanged);
   // The Cancel action asks first, in the app's own dialog (#1806).
@@ -565,24 +559,15 @@ export function MemberPurchasedProducts({
       {cancelNowError && <p role="alert" style={formErrorStyle}>{cancelNowError}</p>}
       {cancelPendingError && <p role="alert" style={formErrorStyle}>{cancelPendingError}</p>}
       {deleteError && <p role="alert" style={formErrorStyle}>{deleteError}</p>}
-      <FilterBar style={{ marginBottom: 8 }}>
-        <FilterField label={t('purchase_col_status')} htmlFor="purchase-status-filter">
-          <StatusFilter
-            id="purchase-status-filter"
-            value={statusFilter}
-            onChange={setStatusFilter}
-            allLabel={t('purchase_filter_all')}
-            options={PURCHASE_STATUS_FILTER_VALUES.map((v) => ({ value: v, label: t(`purchase_filter_${v}` as any) }))}
-            style={filterControlStyle}
-          />
-        </FilterField>
-      </FilterBar>
+      {/* #3847 (reopened): no Status filter — the section is the ACTIVE PRODUCTS (every current row,
+          the API's `items`); the ended ones are PAST PRODUCTS below. */}
+      <div style={cardSubLabelStyle} data-active-products>{t('purchased_products_active')}</div>
       <DataTable
           columns={columns}
-          rows={orderPurchasesForTable(filterPurchasesByStatus(items, statusFilter))}
+          rows={orderPurchasesForTable(items)}
           rowKey={(item) => item.id}
           loadingText=""
-          emptyText={t('purchased_products_none')}
+          emptyText={t('purchased_products_none_active')}
           expandedRowKeys={shownExpanded}
           onToggleExpand={toggleExpand}
           clickRowToExpand
