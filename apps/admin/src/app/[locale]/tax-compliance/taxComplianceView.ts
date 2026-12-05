@@ -42,17 +42,19 @@ export interface TaxProfileOptions {
 export type TaxProfileField = keyof TaxProfile;
 
 /** The order both halves (read-only and Edit) render, with which are required. */
-export const TAX_PROFILE_LAYOUT: readonly { key: TaxProfileField; required: boolean; full?: boolean }[] = [
+export const TAX_PROFILE_LAYOUT: readonly { key: TaxProfileField; required: boolean; full?: boolean; addressRow?: boolean }[] = [
   { key: 'legal_name', required: true, full: true },
-  { key: 'country_code', required: true },
   { key: 'tax_id_type', required: false },
   { key: 'cif', required: true },
   { key: 'tax_registration_date', required: false },
   { key: 'fiscal_address', required: true, full: true },
   { key: 'fiscal_address_line2', required: false, full: true },
-  { key: 'fiscal_postal_code', required: false },
-  { key: 'fiscal_city', required: false },
-  { key: 'fiscal_region', required: false },
+  // #3949: the address ends in one row — Postal code | City | Region | Country —
+  // the Contact Person's own shape, so Country / Jurisdiction sits last.
+  { key: 'fiscal_postal_code', required: false, addressRow: true },
+  { key: 'fiscal_city', required: false, addressRow: true },
+  { key: 'fiscal_region', required: false, addressRow: true },
+  { key: 'country_code', required: true, addressRow: true },
 ];
 
 export type TaxProfileForm = Record<TaxProfileField, string>;

@@ -20,19 +20,39 @@ export type GymContactField =
   | 'contact_address' | 'contact_address_line2' | 'contact_postal_code' | 'contact_city'
   | 'contact_region' | 'contact_country_code';
 
-/** The Contact Person section, in display order (#3931 §2). */
-export const GYM_CONTACT_LAYOUT: readonly { key: GymContactField; required: boolean; full?: boolean }[] = [
+/**
+ * The Contact Person section, in display order (#3931 §2). The entries marked
+ * `addressRow` end the section in one row — Postal code | City | Region |
+ * Country — the shape the fiscal address takes too (#3949 §1).
+ */
+export const GYM_CONTACT_LAYOUT: readonly { key: GymContactField; required: boolean; full?: boolean; addressRow?: boolean }[] = [
   { key: 'contact_first_name', required: true },
   { key: 'contact_last_name', required: true },
   { key: 'contact_tax_id', required: true },
   { key: 'contact_phone', required: true },
   { key: 'contact_address', required: false, full: true },
   { key: 'contact_address_line2', required: false, full: true },
-  { key: 'contact_postal_code', required: false },
-  { key: 'contact_city', required: false },
-  { key: 'contact_country_code', required: false },
-  { key: 'contact_region', required: false },
+  { key: 'contact_postal_code', required: false, addressRow: true },
+  { key: 'contact_city', required: false, addressRow: true },
+  { key: 'contact_region', required: false, addressRow: true },
+  { key: 'contact_country_code', required: false, addressRow: true },
 ];
+
+/** The identification type a new gym's fiscal profile starts with (#3949 §4). */
+export const DEFAULT_NEW_GYM_TAX_ID_TYPE = 'nif';
+
+/** The country every country selector of the Gym form offers first (#3949 §4). */
+export const PREFERRED_COUNTRY = 'ES';
+
+/**
+ * A country selector's options: the preferred country first, then a separator,
+ * then the others in the order they arrive (#3949 §4). With no preferred
+ * country among them, the list is returned as it came and has no separator.
+ */
+export function orderCountryOptions<T extends { c: string }>(countries: readonly T[]): { first: T | null; rest: T[] } {
+  const first = countries.find((x) => x.c === PREFERRED_COUNTRY) ?? null;
+  return { first, rest: countries.filter((x) => x !== first) };
+}
 
 export type GymContactValues = Record<GymContactField, string>;
 
@@ -59,8 +79,10 @@ type GymRowLike = Partial<Record<GymContactField, string | null>> & Partial<TaxP
   payment_provider_id?: number | null;
 };
 
+/** A new gym's form: blank, but its fiscal profile names NIF (#3949 §4). */
 export function emptyGymForm(paymentProviderId: number | null): GymFormValues {
-  return gymToForm({}, paymentProviderId);
+  const f = gymToForm({}, paymentProviderId);
+  return { ...f, fiscal: { ...f.fiscal, tax_id_type: DEFAULT_NEW_GYM_TAX_ID_TYPE } };
 }
 
 /** Seeds the form from a gym row (Edit) or from nothing (Add). */
@@ -97,14 +119,17 @@ export function gymFormErrors(f: GymFormValues): Partial<Record<GymFormField, 'e
 
 /**
  * "Copy contact information": the contact address becomes the fiscal address,
- * a copy rather than a link, so editing the fiscal address afterwards leaves the
- * contact untouched (#3931 §5.4–5.5). A contact country the fiscal list does not
- * offer is not copied.
+ * the contact's NIF the fiscal Tax ID and their full name the Legal name — a
+ * copy rather than a link, so editing either side afterwards leaves the other
+ * untouched (#3931 §5.4–5.5, #3949 §3). A contact country the fiscal list does
+ * not offer is not copied.
  */
 export function copyContactToFiscal(f: GymFormValues, options: TaxProfileOptions | null): GymFormValues {
   const c = f.contact;
   let fiscal: TaxProfileForm = {
     ...f.fiscal,
+    legal_name: [c.contact_first_name.trim(), c.contact_last_name.trim()].filter(Boolean).join(' '),
+    cif: c.contact_tax_id,
     fiscal_address: c.contact_address,
     fiscal_address_line2: c.contact_address_line2,
     fiscal_postal_code: c.contact_postal_code,
