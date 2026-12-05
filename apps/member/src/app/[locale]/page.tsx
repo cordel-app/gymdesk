@@ -417,6 +417,8 @@ export default function HomePage() {
                 <EventServicesList
                   services={nextBooking.professional_services}
                   bookedId={nextBooking.my_booking_id ? (nextBooking.my_professional_service_id ?? null) : null}
+                  // #3965: the card's header already carries the booking's status pill.
+                  showBookedChip={false}
                 />
                 {nextBookingExpanded && (
                   <>
