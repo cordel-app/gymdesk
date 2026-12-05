@@ -39,6 +39,10 @@ import {
   formatStaffField,
   toStaffEditFormValues,
 } from './staffProfile';
+import {
+  STAFF_ACCESS_ACTION_LABEL_KEYS, afterStaffInviteAttempt, initialStaffAccessState, showFirstInvite, staffAccessMenu,
+  type CreatedStaff,
+} from './staffAccessActions';
 import { inlineActionsRowStyle, secondaryBtnSmall, secondaryBtnStyle, alertTextColor } from '@/components/formChrome';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import { MemberImageField } from '@/components/MemberImageField';
@@ -330,8 +334,12 @@ export default function StaffPage() {
   const [deactivating, setDeactivating] = useState<StaffMember | null>(null);
   const [revokingAccess, setRevokingAccess] = useState<StaffMember | null>(null);
   const [accessBusy, setAccessBusy] = useState(false);
+  // #3953: each record's login state as the API reports it, read when its ⋮ menu opens
+  // (`null` = the read failed), and the record the open creation form already saved.
+  const [accessReads, setAccessReads] = useState<Record<number, ClerkStatus | null>>({});
+  const [created, setCreated] = useState<CreatedStaff | null>(null);
   // #3858: Invite / Resend Invite open a confirmation naming the destination first.
-  const [inviting, setInviting] = useState<{ member: StaffMember; resend: boolean } | null>(null);
+  const [inviting, setInviting] = useState<{ member: Pick<StaffMember, 'id' | 'first_name' | 'last_name' | 'email'>; resend: boolean; invitedEmail?: string | null } | null>(null);
 
   const firstNameRef = useRef<HTMLInputElement>(null);
   // #613: read-only roles see every control, disabled — the API rejects their writes.
@@ -382,6 +390,7 @@ export default function StaffPage() {
     setForm(emptyForm());
     setExpandedId(null);
     setEditingId('new');
+    setCreated(null);
     setFormError(null);
     setLocationSel(staffSelectionFrom(false, false, centers.length === 1 ? [centers[0].id] : []));
     setDefaultCenterId(centers.length === 1 ? centers[0].id : null);
@@ -431,6 +440,8 @@ export default function StaffPage() {
 
   function cancelEdit() {
     setEditingId(null);
+    // #3953: leaving the creation flow after its first Save deletes nothing — the record is saved.
+    setCreated(null);
     setFormError(null);
     setClerkStatus(null);
     setLocationSel(EMPTY_MASS_SELECTION);
@@ -456,22 +467,41 @@ export default function StaffPage() {
     setSaving(true);
     setFormError(null);
     try {
-      if (editingId === 'new') {
+      // #3953: after its first Save the creation form stays open on the record it created,
+      // so a second Save updates that record instead of creating another.
+      const savedId = editingId === 'new' ? created?.id ?? null : editingId;
+      if (savedId === null) {
         const body: Record<string, unknown> = { ...form };
         if (showCenters) Object.assign(body, toStaffLocationPayload(locationSel, defaultCenterId));
-        // #3858: creating the record sends no invitation; App Access does, on confirmation.
-        await apiFetch('/staff', { method: 'POST', body: JSON.stringify(body) });
+        // #3858: creating the record sends no invitation. #3953: the form stays open and
+        // offers Send Invite as the next step, for the email as saved.
+        const row = await apiFetch<{ id: number; first_name?: string; last_name?: string; email?: string }>('/staff', { method: 'POST', body: JSON.stringify(body) });
         toast(t('created'), 'success');
+        setCreated({
+          id: row.id,
+          first_name: row.first_name ?? form.first_name ?? '',
+          last_name: row.last_name ?? form.last_name ?? '',
+          email: row.email ?? form.email ?? '',
+          inviteSent: false,
+        });
+        load();
+        return;
       } else {
-        await apiFetch(`/staff/${editingId}`, { method: 'PUT', body: JSON.stringify(form) });
+        await apiFetch(`/staff/${savedId}`, { method: 'PUT', body: JSON.stringify(form) });
         if (showCenters) {
-          await apiFetch(`/staff/${editingId}/centers`, {
+          await apiFetch(`/staff/${savedId}/centers`, {
             method: 'PUT',
             body: JSON.stringify(toStaffLocationPayload(locationSel, defaultCenterId)),
           });
         }
         // #3858: saving never sends an invitation (a changed email cancels a pending one).
         toast(t('saved'), 'success');
+        if (editingId === 'new' && created) {
+          // Still the creation flow: the saved values are what a later Send Invite names.
+          setCreated({ ...created, first_name: form.first_name ?? '', last_name: form.last_name ?? '', email: form.email ?? '' });
+          load();
+          return;
+        }
       }
       setEditingId(null);
       load();
@@ -498,13 +528,15 @@ export default function StaffPage() {
    * dialog showed, so the API refuses (409 `email_changed`) rather than send to
    * one the admin did not see.
    */
-  async function handleGrantAccess(member: StaffMember) {
+  async function handleGrantAccess(member: Pick<StaffMember, 'id' | 'email'>) {
     setAccessBusy(true);
+    let sent = false;
     try {
       const res = await apiFetch<{ status: string }>(`/staff/${member.id}/access`, {
         method: 'POST',
         body: JSON.stringify({ email: member.email }),
       });
+      sent = true;
       toast(t(res.status === 'granted' || res.status === 'already_granted' ? 'access_granted_toast' : 'access_invited_toast', { email: member.email }), 'success');
     } catch (err: any) {
       toast(err?.body?.code === 'email_changed'
@@ -513,9 +545,28 @@ export default function StaffPage() {
     } finally {
       setAccessBusy(false);
       setInviting(null);
-      loadClerkStatus(member.id);
+      // #3953: a success hides the creation flow's Send Invite for good; a failure leaves it.
+      setCreated((c) => afterStaffInviteAttempt(c, member.id, sent));
+      forgetAccessRead(member.id);
+      if (expandedId === member.id || editingId === member.id) loadClerkStatus(member.id);
       load();
     }
+  }
+
+  /** #3953: the record's login state, read when its ⋮ menu opens. */
+  function readAccess(member: StaffMember) {
+    apiFetch<ClerkStatus>(`/staff/${member.id}/clerk-status`)
+      .then((status) => setAccessReads((prev) => ({ ...prev, [member.id]: status })))
+      .catch(() => setAccessReads((prev) => ({ ...prev, [member.id]: null })));
+  }
+
+  function forgetAccessRead(staffId: number) {
+    setAccessReads((prev) => {
+      if (!(staffId in prev)) return prev;
+      const next = { ...prev };
+      delete next[staffId];
+      return next;
+    });
   }
 
   async function handleRevokeAccess(member: StaffMember) {
@@ -523,7 +574,8 @@ export default function StaffPage() {
     try {
       await apiFetch(`/staff/${member.id}/access`, { method: 'DELETE' });
       toast(t('access_revoked_toast'), 'success');
-      loadClerkStatus(member.id);
+      forgetAccessRead(member.id);
+      if (expandedId === member.id || editingId === member.id) loadClerkStatus(member.id);
       load();
     } catch (err: any) {
       toast(err.message ?? t('access_error'));
@@ -802,10 +854,6 @@ export default function StaffPage() {
       return <p style={{ fontSize: 14, color: '#888' }}>{t('clerk_loading')}</p>;
     }
     const statusText = clerkStatusLabel(clerkStatus.status);
-    const member = typeof editingId === 'number' ? rows.find((r) => r.id === editingId) : undefined;
-    const canInvite = clerkStatus.status === 'not_enrolled' || clerkStatus.status === 'error';
-    const canResend = clerkStatus.status === 'invited';
-    const canRevoke = clerkStatus.status !== 'not_enrolled';
     const dot = (
       <span style={{
         display: 'inline-block',
@@ -817,28 +865,13 @@ export default function StaffPage() {
         verticalAlign: 'middle',
       }} />
     );
+    // #3953: the section states the login; Invite / Resend Invite / Revoke access are the
+    // row's ⋮ menu actions.
     return (
       <div>
         {field(t('clerk_status_label'), <span>{dot}{statusText}</span>)}
         {clerkStatus.userId && field(t('clerk_user_id_label'), <span style={{ fontFamily: 'monospace', fontSize: 13 }}>{clerkStatus.userId}</span>)}
-        <p style={{ fontSize: 12, color: '#888', margin: '0 0 12px 0' }}>{t('access_note')}</p>
-        {member && (canInvite || canResend) && invitedElsewhere(form.email, member.email) && (
-          <p style={{ fontSize: 12, color: alertTextColor, margin: '0 0 12px 0' }}>{t('access_unsaved_email')}</p>
-        )}
-        {member && (
-          <div style={{ display: 'flex', gap: 8 }}>
-            {(canInvite || canResend) && (
-              <button type="button" onClick={() => setInviting({ member, resend: canResend })} disabled={!canWrite || accessBusy} title={readOnlyTitle} style={readOnlyStyle(primaryBtnSmall(), !canWrite)}>
-                {canResend ? t('access_resend') : t('access_invite')}
-              </button>
-            )}
-            {canRevoke && (
-              <button type="button" onClick={() => setRevokingAccess(member)} disabled={!canWrite || accessBusy} title={readOnlyTitle} style={readOnlyStyle(btnSmall(alertTextColor), !canWrite)}>
-                {t('access_revoke')}
-              </button>
-            )}
-          </div>
-        )}
+        <p style={{ fontSize: 12, color: '#888', margin: 0 }}>{t('access_note')}</p>
       </div>
     );
   }
@@ -1030,7 +1063,25 @@ export default function StaffPage() {
           <button onClick={handleSave} disabled={!canWrite || saving} title={readOnlyTitle} style={readOnlyStyle(primaryBtnStyle(), !canWrite)}>
             {saving ? t('saving') : t('save')}
           </button>
+          {/* #3953: the first invitation, offered once the new record is saved and until it is sent. */}
+          {editingId === 'new' && created && showFirstInvite(created) && (
+            <button
+              type="button"
+              onClick={() => setInviting({ member: created, resend: false })}
+              disabled={!canWrite || saving || accessBusy}
+              title={readOnlyTitle}
+              style={readOnlyStyle(primaryBtnStyle(), !canWrite)}
+            >
+              {t('access_send_invite')}
+            </button>
+          )}
         </div>
+        {editingId === 'new' && created && (
+          <p style={{ fontSize: 12, color: '#888', margin: '10px 0 0' }}>
+            {t(created.inviteSent ? 'access_created_invite_sent' : 'access_created_invite_hint', { email: created.email })}
+            {!created.inviteSent && invitedElsewhere(form.email, created.email) && <> {t('access_unsaved_email')}</>}
+          </p>
+        )}
       </div>
     );
   }
@@ -1046,6 +1097,20 @@ export default function StaffPage() {
       { kind: 'details' as const, label: t('action_details'), onClick: () => setDetailsMember(member) },
       { label: t('action_duplicate'), onClick: () => handleDuplicate(member), disabled: !canWrite, title: readOnlyTitle },
     ];
+    // #3953: App Access actions, from the login state read when the menu opens.
+    const access = staffAccessMenu(initialStaffAccessState(member, accessReads[member.id]));
+    for (const action of access.actions) {
+      menuItems.push({
+        label: t(STAFF_ACCESS_ACTION_LABEL_KEYS[action] as any),
+        onClick: action === 'revoke'
+          ? () => setRevokingAccess(member)
+          : () => setInviting({ member, resend: action === 'resend', invitedEmail: accessReads[member.id]?.invited_email ?? null }),
+        disabled: !canWrite || accessBusy,
+        title: readOnlyTitle,
+        ...(action === 'revoke' ? { danger: true } : {}),
+      });
+    }
+    if (access.noticeKey) menuItems.push({ label: t(access.noticeKey as any), onClick: () => {}, disabled: true });
     if (member.employment_status === 'active') {
       menuItems.push({ label: t('action_deactivate'), onClick: () => setDeactivating(member), disabled: !canWrite, title: readOnlyTitle });
     }
@@ -1068,7 +1133,7 @@ export default function StaffPage() {
                   {member.employee_number && <div style={{ fontSize: 12, color: '#888' }}>{member.employee_number}</div>}
                 </div>
                 <div onClick={(e) => e.stopPropagation()}>
-                  <ContextMenu items={menuItems} />
+                  <ContextMenu items={menuItems} onOpen={() => readAccess(member)} />
                 </div>
               </div>
               <div style={{ fontSize: 13, color: '#555' }}>{profileLabel(member.profile)}</div>
@@ -1134,7 +1199,7 @@ export default function StaffPage() {
 
           {/* Context menu */}
           <div className={CELL_CLASS.actions} onClick={(e) => e.stopPropagation()}>
-            <ContextMenu items={menuItems} />
+            <ContextMenu items={menuItems} onOpen={() => readAccess(member)} />
           </div>
         </div>
         )}
@@ -1314,9 +1379,9 @@ export default function StaffPage() {
           <div>
             <div style={{ fontSize: 12, color: '#888', marginBottom: 2 }}>{t('access_destination_label')}</div>
             <div style={{ fontSize: 15, fontWeight: 600, wordBreak: 'break-all' }}>{inviting.member.email}</div>
-            {inviting.resend && invitedElsewhere(clerkStatus?.invited_email, inviting.member.email) && (
+            {inviting.resend && invitedElsewhere(inviting.invitedEmail, inviting.member.email) && (
               <p style={{ fontSize: 13, color: alertTextColor, margin: '8px 0 0' }}>
-                {t('access_resend_email_changed', { previous: clerkStatus?.invited_email ?? '' })}
+                {t('access_resend_email_changed', { previous: inviting.invitedEmail ?? '' })}
               </p>
             )}
           </div>

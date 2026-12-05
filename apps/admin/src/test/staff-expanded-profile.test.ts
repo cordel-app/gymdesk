@@ -111,12 +111,13 @@ describe('Staff: read-only expanded card (#798)', () => {
       expect(readOnlySrc).not.toContain('setRevokingAccess');
     });
 
-    it('keeps those App access actions in the Edit form, unchanged', () => {
+    it('keeps the App access actions out of the Edit form too: they are the row menu\'s (#3953)', () => {
       const editor = slice('function renderClerk()', 'function ReadRow(');
-      // #3858: Invite / Resend Invite open a confirmation before handleGrantAccess runs.
-      expect(editor).toContain('setInviting({ member, resend: canResend })');
-      expect(editor).toContain('setRevokingAccess(member)');
-      expect(editor).toContain("t('access_revoke')");
+      expect(editor).not.toContain('setInviting(');
+      expect(editor).not.toContain('setRevokingAccess(');
+      // #3858: Invite / Resend Invite still open a confirmation before handleGrantAccess runs.
+      expect(pageSrc).toContain("setInviting({ member, resend: action === 'resend'");
+      expect(pageSrc).toContain('() => setRevokingAccess(member)');
     });
 
     it('renders the record from the row, not from the form being edited', () => {
