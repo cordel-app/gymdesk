@@ -87,7 +87,6 @@ describe('Members: Promotions removed (#931)', () => {
     // surface calls them any more. "+ Add Membership Plan" and the Member's own
     // sections write plans and services only.
     for (const { file, src } of memberSources) {
-      if (file === 'AssignPlanInlineEditor.tsx') continue; // see the test below
       expect(src, `${file} still posts to the promotions apply route`).not.toMatch(/\/promotions['`]/);
     }
   });
@@ -96,9 +95,10 @@ describe('Members: Promotions removed (#931)', () => {
     // #628: assigning a plan may apply the Promotions that target it — that is
     // how a Member benefits from one, and it is a property of the plan being
     // assigned rather than of the Member.
-    const assignEditor = memberSources.find((s) => s.file === 'AssignPlanInlineEditor.tsx')!.src;
+    // #3961: the Member card's own Assign New Plan editor is gone; the one
+    // assignment editor is the Plans page's, which `+ Add Membership Plan` shares.
+    const assignEditor = readFileSync(join(__dirname, '..', 'app', '[locale]', 'plans', 'AssignPlanToMembersEditor.tsx'), 'utf-8');
     expect(assignEditor).toContain('promotion_ids');
-    expect(assignEditor).toContain('membership_plan_id=${planId}');
   });
 
   it('keeps the Member-level read free of promotions', () => {
