@@ -96,7 +96,7 @@ describe('#930 — the Calendar owns the Center filter (AC2, AC3)', () => {
   it('narrows the calendar itself, through the list routes own query param', () => {
     expect(calendarPage).toContain('locationFilterParams(onlineOnly, activeCenterId)');
     // …and the fetch re-runs when the selection changes.
-    expect(calendarPage).toMatch(/\[activeGymId, activeCenterId, onlineOnly, filterMode, filterId, apiFetch, holidays\]/);
+    expect(calendarPage).toMatch(/\[activeGymId, activeCenterId, onlineOnly, filterMode, filterId, apiFetch, holidays, gymZone\]/);
   });
 
   it('leaves the existing pill filters in place (AC4)', () => {
