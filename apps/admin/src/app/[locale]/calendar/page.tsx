@@ -15,7 +15,8 @@ import { primaryBtnStyle } from '@/components/ui';
 import { CalendarSectionTabs } from '@/components/CalendarSectionTabs';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { nextHalfHour } from '@/lib/homeDashboard';
-import { toDateTimeLocal, toDateLocal, EMPTY_FORM, type CalendarEventForm } from './CalendarEventModal';
+import { EMPTY_FORM, type CalendarEventForm } from './CalendarEventModal';
+import { allDayDate, gymInputValue, gymWallIso, toWallDate, wallInputValue, wallIso, wallToInstant, wallToLocalDate } from '@/lib/gymZoneTime';
 import { toEventLocationType } from '../../../lib/eventLocation';
 import { EventDetailsPanel, type EventImageInfo, type EventMeta } from './EventDetailsPanel';
 import { ClassSessionDetailPanel } from './ClassSessionDetailPanel';
@@ -50,11 +51,11 @@ interface ProfessionalService { id: number; name: string; status: 'active' | 'in
 
 type FilterMode = 'all' | 'space' | 'activity_type' | 'trainer';
 
-// The grid itself is placed in the browser's zone (FullCalendar's named-zone
-// support needs a plugin this app does not ship), so the text beside it is
-// rendered in that same zone and only takes the gym's 12h/24h choice.
-function formatHM(d: Date, s: GymFormatSettings): string {
-  return formatGymTime(d, { ...s, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+// #3951 stage 2: the grid shows the gym's local time whatever the browser's zone. FullCalendar
+// runs in its UTC mode and is fed wall dates (`lib/gymZoneTime.ts`), so a date it hands back
+// already carries the gym's time in its UTC fields and is formatted as such.
+function formatHM(wall: Date, s: GymFormatSettings): string {
+  return formatGymTime(wall, { ...s, time_zone: 'UTC' });
 }
 
 // Statuses with a `calendar.status_*` translation (#559 stage 3). next-intl
@@ -101,6 +102,7 @@ function CalendarPageContent() {
   const locale = useLocale();
   const { apiFetch, uploadFetch } = useApiClient();
   const gymFormat = useGymFormatSettings();
+  const gymZone = gymFormat.time_zone;
   const { activeGymId, activeGym, loading: gymLoading, isSuperadmin } = useGym();
   // #930 — the Center filter lives in this page's filter bar now, over the same
   // center context the header dropdown used to drive. Reading it here is what
@@ -188,7 +190,11 @@ function CalendarPageContent() {
   const fetchEvents = useCallback(
     (info: any, successCb: (events: any[]) => void, failureCb: (err: Error) => void) => {
       if (!activeGymId) return;
-      const params = new URLSearchParams({ from: info.startStr, to: info.endStr });
+      // The visible range is in gym-local time; the API filters instants.
+      const params = new URLSearchParams({
+        from: wallToInstant(info.start, gymZone).toISOString(),
+        to: wallToInstant(info.end, gymZone).toISOString(),
+      });
       for (const [k, v] of Object.entries(locationFilterParams(onlineOnly, activeCenterId))) params.set(k, v);
       if (filterMode === 'space'         && filterId) params.set('space_id', filterId);
       if (filterMode === 'activity_type' && filterId) params.set('activity_type_id', filterId);
@@ -210,8 +216,9 @@ function CalendarPageContent() {
           const calMapped = calEvents.map((e) => ({
             id: `ce-${e.id}`,
             title: e.title,
-            start: e.starts_at,
-            end: e.ends_at,
+            // An all-day event is a date and is placed as stored; a timed one at the gym's local time.
+            start: e.all_day ? e.starts_at : gymWallIso(e.starts_at, gymZone),
+            end: e.all_day ? e.ends_at : gymWallIso(e.ends_at, gymZone),
             allDay: !!e.all_day,
             editable: true,
             ...(calendarEventPaint(e) ?? {}),
@@ -220,26 +227,27 @@ function CalendarPageContent() {
           const sessionMapped = sessions.map((s) => ({
             id: `cs-${s.id}`,
             title: s.class_type_name,
-            start: s.starts_at,
-            end: s.ends_at,
+            start: gymWallIso(s.starts_at, gymZone),
+            end: gymWallIso(s.ends_at, gymZone),
             allDay: false,
             // Sessions use a different time-change flow; disable FC drag/resize
             editable: false,
             ...(calendarEventPaint(s) ?? {}),
             extendedProps: { ...s, _type: 'session' },
           }));
-          const holidayBg = holidayBackgroundEvents(holidays, info.start, info.end);
+          const holidayBg = holidayBackgroundEvents(holidays, wallToLocalDate(info.start), wallToLocalDate(info.end));
           successCb([...calMapped, ...sessionMapped, ...holidayBg]);
         })
         .catch(failureCb);
     },
-    [activeGymId, activeCenterId, onlineOnly, filterMode, filterId, apiFetch, holidays],
+    [activeGymId, activeCenterId, onlineOnly, filterMode, filterId, apiFetch, holidays, gymZone],
   );
 
   function refetch() {
     calendarRef.current?.getApi().refetchEvents();
   }
 
+  /** `start` / `end` are wall dates: what the grid hands back, or `toWallDate()` of an instant. */
   function openCreate(start: Date, end?: Date) {
     const allDay = !end;
     setSessionPanelId(null);
@@ -247,8 +255,8 @@ function CalendarPageContent() {
     setEditingMeta(null);
     setInitialForm({
       ...EMPTY_FORM,
-      starts_at: allDay ? toDateLocal(start) : toDateTimeLocal(start),
-      ends_at:   allDay ? toDateLocal(start)  : toDateTimeLocal(end ?? new Date(start.getTime() + 60 * 60000)),
+      starts_at: wallInputValue(start, allDay),
+      ends_at:   allDay ? wallInputValue(start, true) : wallInputValue(end ?? new Date(start.getTime() + 60 * 60000)),
       all_day:   allDay,
     });
     setPanelOpen(true);
@@ -273,7 +281,8 @@ function CalendarPageContent() {
       setPanelOpen(false);
       setEditingId(null);
     } else if (intent.create && canWrite) {
-      const start = nextHalfHour(new Date());
+      // The next half hour on the gym's clock.
+      const start = toWallDate(nextHalfHour(new Date()), gymZone);
       openCreate(start, new Date(start.getTime() + 60 * 60000));
     }
     if (intent.session || intent.create) window.history.replaceState(null, '', window.location.pathname);
@@ -327,8 +336,8 @@ function CalendarPageContent() {
             : (e.professional_service_id ? [String(e.professional_service_id)] : []))
         : [],
       color:                 e.color ?? '',
-      starts_at:             allDay ? toDateLocal(new Date(e.starts_at)) : toDateTimeLocal(new Date(e.starts_at)),
-      ends_at:               allDay ? toDateLocal(new Date(e.ends_at))   : toDateTimeLocal(new Date(e.ends_at)),
+      starts_at:             allDay ? allDayDate(e.starts_at) : gymInputValue(e.starts_at, gymZone),
+      ends_at:               allDay ? allDayDate(e.ends_at)   : gymInputValue(e.ends_at, gymZone),
       all_day:               allDay,
       description:           e.description ?? '',
       status:                e.status ?? 'scheduled',
@@ -418,8 +427,12 @@ function CalendarPageContent() {
       await apiFetch(`/calendar-events/${rawId}`, {
         method: 'PUT',
         body: JSON.stringify({
-          starts_at: info.event.startStr,
-          ends_at:   info.event.endStr || info.event.startStr,
+          // A timed event is sent as the gym-local time it was dropped on (no offset): the API
+          // resolves it in the gym's zone. An all-day one is its date.
+          starts_at: info.event.allDay ? info.event.startStr : wallIso(info.event.start),
+          ends_at:   info.event.allDay
+            ? (info.event.endStr || info.event.startStr)
+            : wallIso(info.event.end ?? info.event.start),
           all_day:   info.event.allDay,
         }),
       });
@@ -464,7 +477,7 @@ function CalendarPageContent() {
     try {
       await apiFetch(`/calendar-events/${rawId}`, {
         method: 'PUT',
-        body: JSON.stringify({ ends_at: info.event.endStr }),
+        body: JSON.stringify({ ends_at: info.event.allDay || !info.event.end ? info.event.endStr : wallIso(info.event.end) }),
       });
       refetch();
     } catch (err: any) {
@@ -531,7 +544,7 @@ function CalendarPageContent() {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
         <h1 style={{ margin: 0 }}>{t('title')}</h1>
         {canWrite && (
-          <button onClick={() => openCreate(new Date())} style={primaryBtnStyle()}>
+          <button onClick={() => openCreate(toWallDate(new Date(), gymZone))} style={primaryBtnStyle()}>
             {t('new_event')}
           </button>
         )}
@@ -587,6 +600,9 @@ function CalendarPageContent() {
             ref={calendarRef}
             plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
             initialView="timeGridDay"
+            // #3951 stage 2: the grid is in the gym's local time (see `lib/gymZoneTime.ts`).
+            timeZone="UTC"
+            now={() => gymWallIso(new Date(), gymZone)}
             firstDay={gymFormat.first_day_of_week}
             slotLabelFormat={{ hour: '2-digit', minute: '2-digit', hour12: gymFormat.time_format === '12h' }}
             eventTimeFormat={{ hour: '2-digit', minute: '2-digit', hour12: gymFormat.time_format === '12h' }}
@@ -603,8 +619,8 @@ function CalendarPageContent() {
             }}
             events={fetchEvents}
             businessHours={businessHours}
-            dayHeaderClassNames={(arg: any) => closedDayClassNames(closedDays, arg.date)}
-            dayCellClassNames={(arg: any) => closedDayClassNames(closedDays, arg.date)}
+            dayHeaderClassNames={(arg: any) => closedDayClassNames(closedDays, wallToLocalDate(arg.date))}
+            dayCellClassNames={(arg: any) => closedDayClassNames(closedDays, wallToLocalDate(arg.date))}
             selectable={canWrite}
             editable={canWrite}
             eventResizableFromStart={canWrite}
