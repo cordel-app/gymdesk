@@ -72,6 +72,9 @@ const TICKET_MAPPING: [string, string | null][] = [
   ['label_members_header_sep_width', 'Separator Height (px)'],
   ['label_members_background_color', 'Page Background'],
   ['label_members_card_bg_color', 'Card Background'],
+  // #3948 — both inherit the Section Cards Background setting.
+  ['label_members_content_surface_bg', 'Section Cards Background Color'],
+  ['label_members_modal_bg', 'Section Cards Background Color'],
   ['label_members_card_border_color', 'Card Border'],
   ['label_members_card_border_width', 'Card border width'],
   ['label_members_card_text_color', 'Primary Text Color'],
@@ -171,6 +174,9 @@ describe('#833 Members App settings: the declaration', () => {
           ADVANCED_ATTRIBUTES.some((a) => a.key === source.key),
           `${key} inherits from ${source.key}, which the Admin editor does not expose`,
         ).toBe(true);
+      } else if (source.kind === 'members') {
+        // #3948 — a Members App setting inheriting another one.
+        expect(MEMBERS_APP_SETTINGS.some((s) => s.key === source.key), `${key} inherits a Members App setting that does not exist`).toBe(true);
       } else {
         expect(DEFAULT_TOKENS.typography[source.level][source.field]).toBeDefined();
       }

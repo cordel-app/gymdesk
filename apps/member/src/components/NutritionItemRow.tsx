@@ -85,7 +85,7 @@ export const nutritionItemGridStyle: React.CSSProperties = {
 
 /** #1700 — the My Training exercise card's frame, image, text and action metrics. */
 const styles: Record<string, React.CSSProperties> = {
-  card:        { padding: 0, overflow: 'hidden', borderRadius: 12, border: `1px solid ${memberTheme.separator}`, background: memberTheme.surface, display: 'flex', flexDirection: 'column', boxSizing: 'border-box', minWidth: 0 },
+  card:        { padding: 0, overflow: 'hidden', borderRadius: 12, border: `1px solid ${memberTheme.separator}`, background: memberTheme.contentSurface, display: 'flex', flexDirection: 'column', boxSizing: 'border-box', minWidth: 0 },
   imageBox:    { aspectRatio: '1 / 1', width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: memberTheme.pageBackground, overflow: 'hidden', position: 'relative' },
   cross:       { position: 'absolute', inset: '12%', width: '76%', height: '76%', pointerEvents: 'none' },
   image:       { width: '100%', height: '100%', objectFit: 'cover', display: 'block' },

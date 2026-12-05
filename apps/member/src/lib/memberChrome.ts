@@ -45,6 +45,12 @@ export const memberTheme = {
   // #3835 — a Section Card's own fill: the surface, or `transparent` when the
   // Theme chose a transparent Section Cards Background. Dialogs keep `surface`.
   sectionCardFill: 'var(--gd-members-card-fill, var(--gd-card-bg, #ffffff))',
+  // #3948 — the app's other content surfaces (day selectors, embedded exercise
+  // and food cards, the Payments filter bar): the Content Surface setting, a
+  // colour or `transparent`, following the card surface until overridden.
+  contentSurface: 'var(--gd-members-content-surface, var(--gd-members-content-surface-color, var(--gd-card-bg, #ffffff)))',
+  // #3948 — every modal panel: the Modal Background setting, always opaque.
+  modalSurface: 'var(--gd-members-modal-bg, var(--gd-card-bg, #ffffff))',
   // Text.
   text: 'var(--gd-text, #111827)',
   textSecondary: 'var(--gd-text-secondary, #374151)',

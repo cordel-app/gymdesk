@@ -471,3 +471,53 @@ describe('Section Cards Background may be transparent (#3835)', () => {
     expect(chrome).toMatch(/sectionCardStyle: CSSProperties = \{\s*background: memberTheme\.sectionCardFill/);
   });
 });
+
+describe('Content Surface and Modal backgrounds (#3948)', () => {
+  const vars = (membersApp: Record<string, unknown>) =>
+    membersAppCssVars({ ...DEFAULT_TOKENS, membersApp } as ThemeTokens);
+  const src = (path: string) => readFileSync(join(__dirname, '..', path), 'utf-8');
+
+  it('follows the Section Cards colour while not overridden, so an existing theme keeps its look', () => {
+    const fresh = membersAppCssVars(DEFAULT_TOKENS);
+    expect(fresh['--gd-members-content-surface']).toBe(fresh['--gd-card-bg']);
+    expect(fresh['--gd-members-modal-bg']).toBe(fresh['--gd-card-bg']);
+    const coloured = vars({ sectionCardsBackgroundColor: '#123456' });
+    expect(coloured['--gd-members-content-surface']).toBe('#123456');
+    expect(coloured['--gd-members-modal-bg']).toBe('#123456');
+  });
+
+  it('stays opaque when only the Section Cards are transparent', () => {
+    const v = vars({ sectionCardsBackgroundColor: 'transparent' });
+    expect(v['--gd-members-card-fill']).toBe('transparent');
+    expect(v['--gd-members-content-surface']).toBe(v['--gd-card-bg']);
+    expect(v['--gd-members-modal-bg']).toBe(v['--gd-card-bg']);
+    expect(v['--gd-members-content-surface']).not.toBe('transparent');
+  });
+
+  it('makes the content surfaces transparent without moving the Section Cards or the modals', () => {
+    const v = vars({ contentSurfaceBackgroundColor: 'transparent', sectionCardsBackgroundColor: '#abcdef' });
+    expect(v['--gd-members-content-surface']).toBe('transparent');
+    expect(v['--gd-members-card-fill']).toBe('#abcdef');
+    expect(v['--gd-members-modal-bg']).toBe('#abcdef');
+  });
+
+  it('paints a chosen modal colour, and never a transparent one', () => {
+    expect(vars({ modalBackgroundColor: '#010203' })['--gd-members-modal-bg']).toBe('#010203');
+    expect(vars({ modalBackgroundColor: 'transparent' })['--gd-members-modal-bg']).toBe(membersAppCssVars(DEFAULT_TOKENS)['--gd-card-bg']);
+  });
+
+  it('wires the content surfaces and every modal panel to their own role', () => {
+    expect(src('lib/memberChrome.ts')).toMatch(/contentSurface: 'var\(--gd-members-content-surface, var\(--gd-members-content-surface-color, var\(--gd-card-bg/);
+    expect(src('lib/memberChrome.ts')).toMatch(/modalSurface: 'var\(--gd-members-modal-bg, var\(--gd-card-bg/);
+    for (const f of ['app/[locale]/training/page.tsx', 'app/[locale]/nutrition/page.tsx', 'components/NutritionFoodCard.tsx',
+      'components/NutritionItemRow.tsx', 'components/StandaloneExercises.tsx', 'components/PastPaymentsList.tsx']) {
+      expect(src(f), `${f} does not use the content surface`).toContain('memberTheme.contentSurface');
+    }
+    for (const f of ['components/MemberDialog.tsx', 'components/MemberImpersonationDialog.tsx', 'components/MemberCart.tsx',
+      'app/[locale]/membership/page.tsx', 'components/ExerciseMediaViewer.tsx']) {
+      expect(src(f), `${f} does not use the modal background`).toContain('memberTheme.modalSurface');
+    }
+    // The Support bar is platform chrome and stays outside the gym's theme.
+    expect(src('components/AdminBar.tsx')).not.toMatch(/modalSurface|contentSurface/);
+  });
+});
