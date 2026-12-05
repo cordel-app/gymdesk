@@ -34,6 +34,8 @@ import { homePendingPayment } from '@/lib/memberProducts';
 import { MEMBERSHIP_PATH } from '@/lib/membershipPages';
 import { RETRY_PAYMENT_PARAM } from '@/lib/paymentReturn';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
+import { useEventFormatSettings } from '@/lib/useEventFormatSettings';
+import { eventDayKey } from '@/lib/deviceTimeZone';
 import { goalDetail, goalLabel, mealTitle, type NutritionGoalItem, type NutritionRestrictionItem } from '@/lib/nutritionFood';
 import { MealThumbnail } from '@/components/MealThumbnail';
 import { NutritionItemThumbnail } from '@/components/NutritionItemThumbnail';
@@ -99,7 +101,6 @@ const ALL_DAYS_WEEKDAY = 7;
 /** #3490 — the Home summary's circles are small, beside a compact text row. */
 const HOME_THUMBNAIL_SIZE = 36;
 
-function dateOnly(iso: string) { return iso.slice(0, 10); }
 function todayWeekday() { return (new Date().getDay() + 6) % 7; } // 0=Mon..6=Sun
 
 function greetingKey(): 'greeting_morning' | 'greeting_afternoon' | 'greeting_evening' {
@@ -115,6 +116,8 @@ export default function HomePage() {
   const locale = useLocale();
   const t = useTranslations();
   const gymFormat = useGymFormatSettings();
+  // #3951 stage 3 — a booking's time is read on the member's device clock.
+  const eventFormat = useEventFormatSettings();
   const hasProductsImage = useSectionImageUrl('membership') !== null;
   const { apiFetch } = useApiClient();
   const { isLinked, loading: appLoading, member, isSuperadmin, theme } = useApp();
@@ -172,7 +175,7 @@ export default function HomePage() {
       setNextBooking(booked[0] ?? null);
       setSameDayMore(
         booked[0]
-          ? booked.filter((b) => dateOnly(b.starts_at) === dateOnly(booked[0].starts_at)).length - 1
+          ? booked.filter((b) => eventDayKey(b.starts_at) === eventDayKey(booked[0].starts_at)).length - 1
           : 0,
       );
       setMembership(mship.membership);
@@ -226,7 +229,7 @@ export default function HomePage() {
 
   // #3946 — the date and time in the gym's own convention, as My Bookings shows them.
   const nextBookingWhen = (b: UpcomingBooking) =>
-    `${formatGymDate(b.starts_at, gymFormat)} · ${formatGymTime(b.starts_at, gymFormat)} – ${formatGymTime(b.ends_at, gymFormat)}`;
+    `${formatGymDate(b.starts_at, eventFormat)} · ${formatGymTime(b.starts_at, eventFormat)} – ${formatGymTime(b.ends_at, eventFormat)}`;
   const nextBookingNotice = nextBooking?.my_booking_id && nextBooking.can_cancel !== undefined
     ? cancellationNoticeKey({ can_cancel: nextBooking.can_cancel, cancellation_block: nextBooking.cancellation_block ?? null, professional_service: !!nextBooking.professional_service })
     : null;
@@ -331,7 +334,7 @@ export default function HomePage() {
             {alert.type === 'booking_reminder_2h' && (() => {
               const p = alert.payload;
               const parts = [
-                p?.starts_at ? formatGymTime(p.starts_at, gymFormat) : null,
+                p?.starts_at ? formatGymTime(p.starts_at, eventFormat) : null,
                 p?.center_name,
                 p?.space_name,
                 p?.trainer_name ? t('home.reminder_trainer', { name: p.trainer_name }) : null,
@@ -429,7 +432,7 @@ export default function HomePage() {
                         </div>
                       )}
                       {nextBooking.booked_on && (
-                        <div style={bookingCardStyles.sub}>{t(BOOKED_ON_KEY, { date: `${formatGymDate(nextBooking.booked_on, gymFormat)} · ${formatGymTime(nextBooking.booked_on, gymFormat)}` })}</div>
+                        <div style={bookingCardStyles.sub}>{t(BOOKED_ON_KEY, { date: `${formatGymDate(nextBooking.booked_on, eventFormat)} · ${formatGymTime(nextBooking.booked_on, eventFormat)}` })}</div>
                       )}
                     </div>
                     <div style={bookingCardStyles.actions} onClick={(e) => e.stopPropagation()}>

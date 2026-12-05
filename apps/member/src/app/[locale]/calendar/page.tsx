@@ -14,6 +14,7 @@ import caLocale from '@fullcalendar/core/locales/ca';
 import { useApp } from '@/context/AppContext';
 import { useApiClient } from '@/lib/apiClient';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
+import { useEventFormatSettings } from '@/lib/useEventFormatSettings';
 import { formatGymDateTime } from '@/lib/gymFormat';
 import { serviceChoices, defaultChoice, selectionMissing, bookedService, bookingAction, buyServiceIds, zeroBalanceReason } from '@/lib/serviceSelection';
 import { useServiceBalances } from '@/lib/useServiceBalances';
@@ -121,6 +122,8 @@ export default function MemberCalendarPage() {
   const tRoot = useTranslations();
   const locale = useLocale();
   const gymFormat = useGymFormatSettings();
+  // #3951 stage 3 — the detail sheet says the hour the grid draws: the device's.
+  const eventFormat = useEventFormatSettings();
   const router = useRouter();
   const { apiFetch } = useApiClient();
   const { isLinked, loading: appLoading } = useApp();
@@ -660,7 +663,7 @@ export default function MemberCalendarPage() {
             )}
             <h3 style={{ margin: '0 0 4px', fontSize: 16, color: memberTheme.title3, fontFamily: memberTheme.title3Font }}>{selected.class_type_name}</h3>
             <p style={{ margin: '0 0 6px', fontSize: 13, color: memberTheme.textMuted }}>
-              {formatGymDateTime(selected.starts_at, gymFormat)}
+              {formatGymDateTime(selected.starts_at, eventFormat)}
             </p>
             {([
               ['center', selected.center_name],

@@ -19,7 +19,7 @@ import {
 } from '@/lib/memberChrome';
 import { BOOKED_ON_KEY, CANCELLATION_NOTICE_TITLE_KEY, cancellationNoticeKey, type CancellationBlock } from '@/lib/bookingCancellation';
 import { formatGymDate, formatGymTime } from '@/lib/gymFormat';
-import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
+import { useEventFormatSettings } from '@/lib/useEventFormatSettings';
 import { serviceChoices, defaultChoice, selectionMissing, bookingAction, buyServiceIds, zeroBalanceReason } from '@/lib/serviceSelection';
 import { useServiceBalances } from '@/lib/useServiceBalances';
 import { useFamilyMembers } from '@/lib/useFamilyMembers';
@@ -98,9 +98,10 @@ export default function MemberSchedulePage() {
   const { isImpersonating } = useImpersonation();
   const { flags: featureFlags } = useFeatureFlags();
   // The API sends UTC instants. Slicing the ISO string showed UTC wall-clock time
-  // under a raw `2026-10-13`; the gym's own zone and date format (#1246) are what
-  // the Calendar and Alerts already use, so this screen says the same hour.
-  const gymFormat = useGymFormatSettings();
+  // under a raw `2026-10-13`. Since #3951 stage 3 a booking is read on the
+  // member's own device clock (the hour the Calendar grid draws), written in the
+  // gym's date and 12h/24h formats (#1246).
+  const gymFormat = useEventFormatSettings();
   const dayKey = (iso: string) => formatGymDate(iso, { ...gymFormat, date_format: 'YYYY-MM-DD' });
   const dayLabel = (iso: string) => formatGymDate(iso, gymFormat);
   const timeOnly = (iso: string) => formatGymTime(iso, gymFormat);
