@@ -22,7 +22,13 @@ import { pendingInvitationIdsFor, type ClerkInvitationLookup } from '../domain/m
  * that already has a Clerk account.
  */
 
-const clerkClient = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY! });
+// Created on first use, never at import: this module is loaded before
+// `tenantContext`, and a client built here at module scope would become the
+// process's first Clerk client — the one the test suite's superadmin fixtures
+// configure (`createClerkClient.mock.results[0]`), which must stay tenantContext's.
+type ClerkClient = ReturnType<typeof createClerkClient>;
+let client: ClerkClient | null = null;
+const clerk = (): ClerkClient => (client ??= createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY! }));
 
 export interface ResendInvitationParams {
   email: string;
@@ -65,7 +71,7 @@ export async function listPendingInvitations(email: string) {
   const limit = 500;
   for (let offset = 0; offset < 5000; offset += limit) {
     const page = listItems<any>(
-      await clerkClient.invitations.getInvitationList({ status: 'pending', query: email, limit, offset } as any),
+      await clerk().invitations.getInvitationList({ status: 'pending', query: email, limit, offset } as any),
     );
     out.push(...page);
     if (page.length < limit) break;
@@ -80,7 +86,7 @@ export async function listPendingInvitations(email: string) {
 export async function lookupClerkInvitation(email: string): Promise<ClerkInvitationLookup> {
   const [invitations, users] = await Promise.all([
     listPendingInvitations(email),
-    clerkClient.users.getUserList({ emailAddress: [email] }),
+    clerk().users.getUserList({ emailAddress: [email] }),
   ]);
   return {
     pendingInvitationIds: pendingInvitationIdsFor(email, invitations),
@@ -92,7 +98,7 @@ export async function lookupClerkInvitation(email: string): Promise<ClerkInvitat
 export async function revokeInvitations(ids: string[]): Promise<void> {
   for (const id of ids) {
     try {
-      await clerkClient.invitations.revokeInvitation(id);
+      await clerk().invitations.revokeInvitation(id);
     } catch (err: any) {
       if (err?.status !== 404) throw err;
     }
@@ -127,7 +133,7 @@ export async function resendClerkInvitation(params: ResendInvitationParams): Pro
   }
 
   try {
-    const invitation = await clerkClient.invitations.createInvitation({
+    const invitation = await clerk().invitations.createInvitation({
       emailAddress: email,
       publicMetadata: params.publicMetadata,
       ...(params.redirectUrl ? { redirectUrl: params.redirectUrl } : {}),
