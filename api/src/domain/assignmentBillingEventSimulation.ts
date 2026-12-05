@@ -105,6 +105,25 @@ export interface AssignmentBillingEventSimulationInput {
   sharedHorizonUntil?: string | null;
 }
 
+/** The statuses of an assignment whose first payment has not been committed yet. */
+const UNPAID_FIRST_PAYMENT_STATUSES: readonly string[] = ['in_cart', 'pending_payment'];
+
+/**
+ * #3960 stage 4 — where an Assigned Plan's projections start. A running plan forecasts from today:
+ * what is behind it was charged and is the ledger's. A plan still In Cart or awaiting its first
+ * payment has charged nothing, so a start date already behind today is **not** history: its
+ * initial cash flow (a prorated stretch, a Pay Beforehand lump, the first fee) is still owed, and
+ * the projection starts at the contract's own start so the chart and the tables plot it on its
+ * charge date instead of opening on the periods it covers. Pure; the one place this is decided.
+ */
+export function assignmentForecastStart(
+  status: string | null | undefined, startsAt: string, today: string = todayUtc(),
+): string {
+  const day = today.slice(0, 10);
+  const start = startsAt.slice(0, 10);
+  return status != null && UNPAID_FIRST_PAYMENT_STATUSES.includes(status) && start < day ? start : day;
+}
+
 /**
  * #3030 — one horizon for every plan of a Draft: the latest of each repeating
  * plan's own two-cycle horizon (`timelineCycleHorizon()` from the period

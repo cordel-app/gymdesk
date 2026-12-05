@@ -657,12 +657,13 @@ userMembershipsRouter.get('/:id', async (req, res) => {
       membershipFeeByMember[String(m.member_id)] = priced.amount;
     }
   }
-  const exampleTimeline = feeRow ? await assignedPlanFeeTimeline(gymId, feeRow) : null;
+  // #3960 stage 4 — an unpaid plan's two projections start at its own start (its initial cash flow).
+  const exampleTimeline = feeRow ? await assignedPlanFeeTimeline(gymId, feeRow, { status: um.status }) : null;
   // #924 stage 4 (§8) — the Billing Event Forecast: every line this assignment
   // still has ahead of it, grouped by the date it falls on. Read through the
   // very loader the Member-level Billing Simulation uses, so it cannot price a
   // date differently from the nightly run.
-  const billingEventSimulation = await assignedPlanBillingForecast(gymId, Number(um.id), { showPrepaidCovered: true });
+  const billingEventSimulation = await assignedPlanBillingForecast(gymId, Number(um.id), { showPrepaidCovered: true, status: um.status });
   // #1240 — Effective Price is the contract's regular fee, quoted gross and net
   // the way the Membership Plan card quotes its Current price: the Plan's tax
   // rate (else the gym's system rate, `selectPlanTaxRates()`) and behaviour
@@ -727,7 +728,10 @@ userMembershipsRouter.get('/:id', async (req, res) => {
 userMembershipsRouter.get('/:id/example-timeline', async (req, res, next) => {
   const { gymId } = getTenantContext(req);
   try {
-    const timeline = await assignedPlanFeeTimelineById(gymId, Number(req.params.id));
+    const { rows: statusRows } = await db.query<{ status: string }>(
+      `SELECT um.status FROM ${GYM_ASSIGNMENT_ROWS_SQL} um WHERE um.id = ?`, [gymId, req.params.id],
+    );
+    const timeline = await assignedPlanFeeTimelineById(gymId, Number(req.params.id), { status: statusRows[0]?.status ?? null });
     if (!timeline) return res.status(404).json({ error: 'Membership not found' });
     res.json(timeline);
   } catch (err) { next(err); }
@@ -742,10 +746,10 @@ userMembershipsRouter.get('/:id/billing-event-simulation', async (req, res, next
   try {
     // #2125 M6b-23: the assignment's current plan snapshot.
     const { rows } = await db.query(
-      `SELECT um.id FROM ${GYM_ASSIGNMENT_ROWS_SQL} um WHERE um.id = ?`, [gymId, req.params.id],
+      `SELECT um.id, um.status FROM ${GYM_ASSIGNMENT_ROWS_SQL} um WHERE um.id = ?`, [gymId, req.params.id],
     );
     if (rows.length === 0) return res.status(404).json({ error: 'Membership not found' });
-    res.json(await assignedPlanBillingForecast(gymId, Number(req.params.id), { showPrepaidCovered: true }));
+    res.json(await assignedPlanBillingForecast(gymId, Number(req.params.id), { showPrepaidCovered: true, status: (rows[0] as any).status ?? null }));
   } catch (err) { next(err); }
 });
 
