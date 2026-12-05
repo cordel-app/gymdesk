@@ -61,6 +61,19 @@ export type MembersAppSettingType = 'color' | 'font' | 'length' | 'pixels' | 'fo
  */
 export const MEMBERS_APP_TRANSPARENT = 'transparent';
 export const SECTION_CARD_FILL_VAR = '--gd-members-card-fill';
+export const CONTENT_SURFACE_FILL_VAR = '--gd-members-content-surface';
+
+/**
+ * #3948 — each `card-fill` setting's fill variable: the one variable that
+ * carries `transparent` when the Theme chose it, while the setting's own
+ * `cssVar` keeps an opaque colour. Section Cards keep #3835's variable; the
+ * Content Surface (day selectors, embedded cards, the Payments filter bar) has
+ * its own, so neither moves the other.
+ */
+export const CARD_FILL_VARS: Record<string, string> = {
+  sectionCardsBackgroundColor: SECTION_CARD_FILL_VAR,
+  contentSurfaceBackgroundColor: CONTENT_SURFACE_FILL_VAR,
+};
 
 export function isTransparentCardFill(value: unknown): boolean {
   return value === MEMBERS_APP_TRANSPARENT;
@@ -180,7 +193,11 @@ export type MembersAppSource =
   // A typography level carries a colour and a font family, and since #1152
   // either half may be a source — `field` says which, so the same level
   // answers both a Title's Color and its Font Family.
-  | { kind: 'typography'; level: 'h1' | 'h2' | 'h3' | 'body'; field: 'color' | 'fontFamily'; labelKey: string };
+  | { kind: 'typography'; level: 'h1' | 'h2' | 'h3' | 'body'; field: 'color' | 'fontFamily'; labelKey: string }
+  // #3948 — a Members App setting that inherits another Members App setting:
+  // the content and modal surfaces follow the Section Cards Background colour
+  // until overridden, so a Theme saved before them keeps its appearance.
+  | { kind: 'members'; key: string; labelKey: string };
 
 interface MembersAppSettingBase {
   /** The key inside `tokens.membersApp` an override is stored under. */
@@ -303,6 +320,27 @@ export const MEMBERS_APP_SETTINGS: MembersAppSetting[] = [
     type: 'card-fill',
     source: { kind: 'color', key: 'cardBackground', labelKey: 'label_card_bg' },
     cssVar: '--gd-card-bg',
+  },
+  {
+    // #3948 — the app's other content surfaces (day selectors, embedded
+    // exercise and food cards, the Payments filter bar). A colour or
+    // `transparent`; inherits the Section Cards Background colour.
+    key: 'contentSurfaceBackgroundColor',
+    section: 'group_members_background',
+    labelKey: 'label_members_content_surface_bg',
+    type: 'card-fill',
+    source: { kind: 'members', key: 'sectionCardsBackgroundColor', labelKey: 'label_members_card_bg_color' },
+    cssVar: '--gd-members-content-surface-color',
+  },
+  {
+    // #3948 — every Members App modal panel. An opaque colour only (a `color`
+    // setting, so the editor offers no Transparent and the API refuses one).
+    key: 'modalBackgroundColor',
+    section: 'group_members_background',
+    labelKey: 'label_members_modal_bg',
+    type: 'color',
+    source: { kind: 'members', key: 'sectionCardsBackgroundColor', labelKey: 'label_members_card_bg_color' },
+    cssVar: '--gd-members-modal-bg',
   },
   {
     key: 'sectionCardsBorderColor',
@@ -683,7 +721,7 @@ export function isMembersAppOverridden(tokens: ThemeTokens, key: string): boolea
 }
 
 /** The current value of the Admin setting a Members App setting inherits from. */
-export function adminSourceValue(tokens: ThemeTokens, source: MembersAppSource): string | number {
+export function adminSourceValue(tokens: ThemeTokens, source: Exclude<MembersAppSource, { kind: 'members' }>): string | number {
   if (source.kind === 'color') {
     const colors = (tokens.colors ?? {}) as Record<string, string | number | undefined>;
     return colors[source.key as string] ?? (DEFAULT_TOKENS.colors as Record<string, string | number>)[source.key as string];
@@ -701,7 +739,14 @@ export function adminSourceValue(tokens: ThemeTokens, source: MembersAppSource):
  * its declared default.
  */
 export function inheritedMembersAppValue(tokens: ThemeTokens, setting: MembersAppSetting): string | number {
-  return setting.source ? adminSourceValue(tokens, setting.source) : setting.default;
+  if (!setting.source) return setting.default;
+  if (setting.source.kind === 'members') {
+    // #3948 — the opaque colour the source setting paints with: its own hex,
+    // or its inherited colour when it is transparent.
+    const source = MEMBERS_APP_SETTINGS.find((s) => s.key === (setting.source as { key: string }).key);
+    return source ? membersAppVarValue(tokens, source) : '#ffffff';
+  }
+  return adminSourceValue(tokens, setting.source);
 }
 
 /**
@@ -829,10 +874,11 @@ export function membersAppCssVars(tokens: ThemeTokens): Record<string, string> {
       for (const edge of ['top', 'right', 'bottom', 'left'] as const) out[`${setting.cssVar}-${edge}`] = String(flags[edge]);
     }
   }
-  // #3835 — the Section Card's own fill: `transparent` when chosen, else the card surface.
-  const fill = MEMBERS_APP_SETTINGS.find((s) => s.type === 'card-fill');
-  if (fill) {
-    out[SECTION_CARD_FILL_VAR] = isTransparentCardFill(effectiveMembersAppValue(tokens, fill)) ? MEMBERS_APP_TRANSPARENT : out[fill.cssVar];
+  // #3835 / #3948 — each fill variable: `transparent` when chosen, else the setting's colour.
+  for (const setting of MEMBERS_APP_SETTINGS) {
+    const fillVar = CARD_FILL_VARS[setting.key];
+    if (setting.type !== 'card-fill' || !fillVar) continue;
+    out[fillVar] = isTransparentCardFill(effectiveMembersAppValue(tokens, setting)) ? MEMBERS_APP_TRANSPARENT : out[setting.cssVar];
   }
   out['--gd-members-card-effects'] = cardBoxShadow(
     out['--gd-members-card-shadow'],

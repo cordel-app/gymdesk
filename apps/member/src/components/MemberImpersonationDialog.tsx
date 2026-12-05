@@ -116,7 +116,7 @@ export function MemberImpersonationDialog({ onClose }: Props) {
       }}
     >
       <div style={{
-        background: memberTheme.surface, borderRadius: 8,
+        background: memberTheme.modalSurface, borderRadius: 8,
         width: 'calc(100% - 32px)', maxWidth: 480,
         boxShadow: '0 8px 32px rgba(0,0,0,0.2)', overflow: 'hidden',
       }}>

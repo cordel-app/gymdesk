@@ -181,7 +181,7 @@ const styles: Record<string, React.CSSProperties> = {
   title: { margin: 0, fontSize: 17, fontWeight: 700, color: memberTheme.title2, fontFamily: memberTheme.title2Font },
   hint: { color: memberTheme.textMuted, fontSize: 13, margin: '4px 0 12px' },
   message: { ...noticeStyle('error'), marginBottom: 12 },
-  card: { marginTop: 8, padding: 0, overflow: 'hidden', borderRadius: 12, border: `1px solid ${memberTheme.separator}`, background: memberTheme.surface },
+  card: { marginTop: 8, padding: 0, overflow: 'hidden', borderRadius: 12, border: `1px solid ${memberTheme.separator}`, background: memberTheme.contentSurface },
   exerciseMedia: { display: 'block', width: '100%' },
   info: { display: 'flex', flexDirection: 'column', gap: 2, padding: '8px 12px 0' },
   rowTop: { display: 'flex', alignItems: 'center', gap: 8 },

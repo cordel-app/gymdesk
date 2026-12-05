@@ -165,7 +165,7 @@ const styles: Record<string, CSSProperties> = {
   wrap: { display: 'flex', flexDirection: 'column', gap: 8 },
   // Kept in view while the member scrolls the results (§2).
   filters: {
-    position: 'sticky', top: 0, zIndex: 1, background: memberTheme.surface,
+    position: 'sticky', top: 0, zIndex: 1, background: memberTheme.contentSurface,
     display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 8, padding: '4px 0 8px',
     borderBottom: `1px solid ${memberTheme.separator}`,
   },
