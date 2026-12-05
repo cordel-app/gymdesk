@@ -69,7 +69,7 @@ describe('Promotions: "Only applicable for new members" flag (#633)', () => {
 
   it('adds no eligibility logic to the Assign Plan flow (#633 §5)', () => {
     const assignPlan = readFileSync(
-      join(__dirname, '..', 'app', '[locale]', 'members', 'AssignPlanInlineEditor.tsx'), 'utf-8',
+      join(__dirname, '..', 'app', '[locale]', 'plans', 'AssignPlanToMembersEditor.tsx'), 'utf-8',
     );
     expect(assignPlan).not.toContain('only_applicable_for_new_members');
   });
