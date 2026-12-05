@@ -171,7 +171,6 @@ describe('Staff: read-only expanded card (#798)', () => {
         'label_default_center',
         'section_clerk',
         'clerk_status_label',
-        'access_role_label',
         'clerk_user_id_label',
       ];
       for (const code of LOCALE_CODES) {
@@ -297,9 +296,10 @@ describe('Staff: read-only expanded card (#798)', () => {
       expect(readOnlySrc).toContain("defaultCenter?.name ?? EMPTY_VALUE");
     });
 
-    it('shows the login state and its role, read-only', () => {
+    it('shows the login state read-only, and no separate Role (#3956)', () => {
       expect(readOnlySrc).toContain("t('clerk_status_label')");
-      expect(readOnlySrc).toContain('PROFILE_ROLE_MAP[member.profile]');
+      expect(readOnlySrc).not.toContain('access_role_label');
+      expect(readOnlySrc).not.toContain('PROFILE_ROLE_MAP');
       expect(readOnlySrc).toContain("t('clerk_user_id_label')");
     });
 

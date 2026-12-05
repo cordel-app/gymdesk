@@ -89,7 +89,8 @@ export type StaffFieldFormat =
   | 'number'
   | 'working_days'
   | 'employment_status'
-  | 'current_status';
+  | 'current_status'
+  | 'profile';
 
 export interface StaffProfileField {
   key: StaffProfileKey;
@@ -141,7 +142,7 @@ export const STAFF_PROFILE_SECTIONS: StaffProfileSection[] = [
     titleKey: 'section_employment',
     layout: 'grid',
     fields: [
-      { key: 'profile', labelKey: 'label_profile', format: 'text' },
+      { key: 'profile', labelKey: 'label_profile', format: 'profile' },
       { key: 'employment_status', labelKey: 'label_employment_status', format: 'employment_status' },
       { key: 'current_status', labelKey: 'label_current_status', format: 'current_status' },
       { key: 'hire_date', labelKey: 'label_hire_date', format: 'date' },
@@ -171,6 +172,49 @@ export const STAFF_PROFILE_FIELDS: StaffProfileField[] = STAFF_PROFILE_SECTIONS.
 
 /** The admin empty-value convention — never `null`, never `undefined`. */
 export const EMPTY_VALUE = '—';
+
+/**
+ * #3956 — the Staff profiles. The values are canonical: they are what the form
+ * submits, the API stores and filters on and `PROFILE_ROLE_MAP` keys by, and
+ * they are never shown. What staff read is `staffProfileLabel()`.
+ */
+export const STAFF_PROFILES = [
+  'Gym Manager',
+  'Personal Trainer',
+  'Personal Trainer & Nutritionist',
+  'Front Desk',
+  'Accountant',
+  'Nutritionist',
+] as const;
+
+/** Canonical profile value → its key in the admin `staff` namespace. */
+const STAFF_PROFILE_LABEL_KEYS: Record<string, string> = {
+  'Gym Manager': 'profile_gym_manager',
+  'Personal Trainer': 'profile_personal_trainer',
+  'Personal Trainer & Nutritionist': 'profile_personal_trainer_nutritionist',
+  'Front Desk': 'profile_front_desk',
+  'Accountant': 'profile_accountant',
+  'Nutritionist': 'profile_nutritionist',
+};
+
+/** The locale key of a profile, or `null` for a value outside the declared set. */
+export function staffProfileLabelKey(profile: string | null | undefined): string | null {
+  return profile ? STAFF_PROFILE_LABEL_KEYS[profile] ?? null : null;
+}
+
+/**
+ * The label a profile is shown with. The key is decided before `translate` is
+ * called (next-intl prints a missing key verbatim); a stored value outside the
+ * declared set, which has no label to give, reads as it is stored.
+ */
+export function staffProfileLabel(
+  profile: string | null | undefined,
+  translate: (key: string) => string,
+): string {
+  if (!profile) return EMPTY_VALUE;
+  const key = staffProfileLabelKey(profile);
+  return key ? translate(key) : profile;
+}
 
 /** `YYYY-MM-DD`, from either a date string or an ISO timestamp. */
 function dateOnly(value: string | null | undefined): string | null {
@@ -233,6 +277,8 @@ export function formatStaffField(
       return translate(`employment_status_${raw}`);
     case 'current_status':
       return translate(`current_status_${raw}`);
+    case 'profile':
+      return staffProfileLabel(raw as string, translate);
     case 'number':
       return String(raw);
     default:
