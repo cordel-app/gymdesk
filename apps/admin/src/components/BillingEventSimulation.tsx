@@ -33,6 +33,7 @@
 import React, { ReactNode, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { BILLING_FREQUENCY_NAMESPACE, prepaidPaymentLabel } from '@/lib/billingFrequency';
+import { prepaidBreakdownLabel } from '@/lib/prepaidBreakdown';
 
 import {
   TIMELINE_CYCLE_LINE,
@@ -130,10 +131,13 @@ function statusCell(
   const prepaid = line.prepaid_periods != null
     ? prepaidPaymentLabel(line.prepaid_periods, line.prepaid_cadence ?? null, tFreq)
     : null;
+  const breakdown = prepaidBreakdownLabel(line.prepaid_breakdown, tFreq as never, fmtMoney);
   return (
     <>
       {priceLabel(line, t)}
       {prepaid && <span> · {prepaid}</span>}
+      {/* #3960 stage 2 — which periods a Promotion's Pay Beforehand lump collects, and at what price each. */}
+      {breakdown && <span data-prepaid-breakdown> · {breakdown}</span>}
       {/* #3925 — a Promotion-only preview cannot price the periods the Plan's regular fee pays
           for, so it counts them rather than inventing an amount. */}
       {line.plan_priced_periods != null && line.plan_priced_periods > 0 && (

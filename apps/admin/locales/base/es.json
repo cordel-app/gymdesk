@@ -2728,6 +2728,7 @@
     "timeline_bonus": "Bonus (promoción)",
     "timeline_pay_regular": "Pago (regular)",
     "timeline_no_charge": "Sin cargo",
+    "timeline_prepaid_periods_count": "{count} (periodos prepagados)",
     "timeline_promo_price": "Precio promocional",
     "timeline_regular_price": "Precio regular",
     "section_session_benefits": "Promoción de sesión",
@@ -5546,6 +5547,9 @@
     "prepaid_week": "Prepago de {count, plural, one {# semana} other {# semanas}}",
     "prepaid_year": "Prepago de {count, plural, one {# año} other {# años}}",
     "prepaid_four_weeks": "Prepago de {count} × 4 semanas",
+    "breakdown_plan_waiver": "{count, plural, one {# periodo gratuito del Plan} other {# periodos gratuitos del Plan}}",
+    "breakdown_promotion": "{count, plural, one {# periodo prepagado} other {# periodos prepagados}} al precio de la promoción ({amount})",
+    "breakdown_regular": "{count, plural, one {# periodo prepagado} other {# periodos prepagados}} al precio habitual ({amount})",
     "prepaid_periods": "Prepago de {count, plural, one {# periodo} other {# periodos}}"
   },
   "products": {
