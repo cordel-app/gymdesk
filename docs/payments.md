@@ -197,6 +197,24 @@ obligations charge. No pricing change. Decisions taken: a single Pay Beforehand 
 charge (as in the engine); the Plan and Assigned Plan cards are unchanged (their prepaid rows already
 follow the engine, the covered ones reading *No charge*).
 
+**The lowest applicable Membership Fee wins, period by period (#3960 stage 1).** Where a
+Promotion governs a date, a period the Plan's own Free or Bonus period waives now resolves to €0.00
+whatever the Promotion charges (`withPlanWaivers()` in `domain/billingSimulation.ts`), narrowing
+#635's "prioritize the promotion". Inside a Promotion's Pay Beforehand lump each prepaid period is
+checked on its own date, and the lump is the sum of the periods' own prices, reported per period as
+`ResolvedCharge.prepaidBreakdown` (`promotion` / `regular` / `plan_waiver`). Regular €100, Plan Free
+Period 1, Promotion fixed €10 for 3 periods with Paid 4 and Pay Beforehand 4: the first charge is
+0 + 10 + 10 + 100 = €120 and the covered periods bill nothing. A plan joining a schedule mid-period
+prices its prorated stretch from the lump's first period and collects the other periods at their own
+prices — it took the lump's average before, so a 10 + 10 + 10 + 100 lump billed 3 × €32.50 = €97.50
+after the stretch. Decisions taken: the Plan's Paid and Pre-paid periods stay the Promotion's (the
+Plan charges the regular fee there, which never undercuts a discount, and the Plan's own Pre-paid
+lump is a different multi-period charge); a Promotion price above the regular fee is left as
+configured (the regular fee is not a competitor, only the Plan's waivers are); the Personal
+Membership Fee Benefit still stacks on the result (#772), scaled into each period of the breakdown;
+existing persisted obligations are not regenerated. The explanations on the Assigned Plan, Promotion
+and Initial Payment surfaces are later stages.
+
 **A Membership Fee Promotion's Duration counts the plan's billing periods (#3777).** A Promotion
 applied from now on freezes `duration_unit: 'billing_periods'` beside its `duration_months` in its
 snapshot (a Draft reference reads the same from the catalogue). Its discount runs for that many
