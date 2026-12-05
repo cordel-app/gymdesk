@@ -34,7 +34,9 @@ gymLocalizationRouter.put('/', requireModuleWrite('SYSTEM'), async (req, res, ne
     const before = await load(gymId);
     if (keys.length > 0) {
       await db.query(
-        `UPDATE gyms SET ${keys.map((k) => `${k} = ?`).join(', ')}, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`,
+        // #3951: `timezone` (the schedule engine's column) follows the configured `time_zone`, so
+        // materialized occurrences and typed event times are read in one zone.
+        `UPDATE gyms SET ${keys.map((k) => `${k} = ?`).join(', ')}${keys.includes('time_zone') ? ', timezone = time_zone' : ''}, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`,
         [...keys.map((k) => parsed.changes[k]), resolveRequestActor(tenantCtx), gymId],
       );
     }
