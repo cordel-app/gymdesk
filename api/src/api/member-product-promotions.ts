@@ -5,7 +5,7 @@ import { MEMBER_PURCHASE_SNAPSHOTS_SQL, memberPurchaseSnapshotParams } from './p
 import { toItemOrigin, type ItemOrigin } from '../domain/itemOrigin';
 import { DateTime } from 'luxon';
 import { purchaseValidityState } from '../domain/productValidity';
-import { pastPurchaseEndDate } from '../domain/pastMemberProducts';
+import { memberProductSection, pastPurchaseEndDate } from '../domain/pastMemberProducts';
 import { resolveTimeZone } from '../domain/homeDashboard';
 // #1118 — the I/O half of a Promotion on a member's Product: which offers a
 // catalogue read carries, what an applied one reads back as, and the write that
@@ -526,7 +526,9 @@ export async function loadMemberPurchases(
  * row `loadMemberPurchases()` answers but the past ones) and its **Past Products** (`past_items`,
  * newest end first): a paid one-time purchase that is no longer held (`pastPurchaseEndDate()`)
  * and a recurring line of the Active Product Set whose End Date has passed. A row is in exactly
- * one of the two lists. Read-only, the same purchase shape; nothing is written.
+ * one of the two lists, and a one-time purchase whose payment never completed (`status =
+ * 'cancelled'`) is in neither (`memberProductSection()`): it is a failed attempt, not a Product
+ * the member held. Read-only, the same purchase shape; nothing is written.
  */
 export async function loadMemberProductLists(
   gymId: string,
@@ -538,9 +540,13 @@ export async function loadMemberProductLists(
   const items: MemberPurchasedProduct[] = [];
   const past: Array<{ item: MemberPurchasedProduct; end: string }> = [];
   for (const item of all) {
-    const end = item.source === 'recurring' ? null : pastPurchaseEndDate(
-      { status: item.status, valid_until: item.valid_until ?? null, cancelled_on: item.cancelled_on ?? null }, today);
-    if (end) past.push({ item, end }); else items.push(item);
+    // A recurring line read here is still entitled (#3539's bound): always current.
+    if (item.source === 'recurring') { items.push(item); continue; }
+    const row = { status: item.status, valid_until: item.valid_until ?? null, cancelled_on: item.cancelled_on ?? null };
+    const section = memberProductSection(row, today);
+    if (section === 'past') past.push({ item, end: pastPurchaseEndDate(row, today)! });
+    else if (section === 'current') items.push(item);
+    // `null`: an unpaid attempt the member never held is listed in neither section.
   }
   for (const item of await loadRecurringPurchases(gymId, memberId, { ended: true })) {
     past.push({ item, end: item.ends_at ?? '' });

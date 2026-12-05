@@ -304,35 +304,6 @@ export function forecastForProduct<
 }
 
 /** #1654 — the Products card's status filter; `''` is "All". */
-export const PURCHASE_STATUS_FILTER_DEFAULT = 'open';
-export const PURCHASE_STATUS_FILTER_VALUES = ['open', 'in_cart', 'active', 'pending_payment', 'cancelled'] as const;
-
-/**
- * #3358 stage 2 — the statuses the default `open` filter shows: In Cart (#1657, #2949), Active,
- * Pending payment, and the two cancellation states that still grant the Product
- * (`to_be_canceled` / `to_be_canceled_immediately` awaiting Save & Pay, `active_cancel_at_period_end`
- * entitled until its End Date). `cancelled` is not open.
- */
-export const OPEN_PURCHASE_STATUSES: string[] = [
-  'in_cart', 'active', 'pending_payment',
-  'to_be_canceled', 'to_be_canceled_immediately', 'active_cancel_at_period_end',
-];
-
-/**
- * Which purchases a filter value shows. The default, `open`, is In Cart (#1657, #2949: a saved
- * one-time purchase stays in the list), Active plus Pending payment (a purchase not yet paid is the pre-active state a Draft is
- * for a recurring Product); `''` shows every status. Presentation only — the
- * status is the purchase's own stored value.
- */
-export function filterPurchasesByStatus<T extends { status: string }>(items: T[], filter: string): T[] {
-  if (filter === '') return items;
-  if (filter === PURCHASE_STATUS_FILTER_DEFAULT) {
-    // #3358 stage 2 — a line the cart cancels and one cancelling at its End Date are still live work.
-    return items.filter((i) => OPEN_PURCHASE_STATUSES.includes(i.status));
-  }
-  return items.filter((i) => i.status === filter);
-}
-
 /**
  * #3161 — the table's row order: oldest first (`created_at`, then id), so a Product added inline
  * (whose draft row is drawn last) is still the last row once it is saved and the list refreshes,
