@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   purchaseCancelMessageKey,
   cartCountdown,
   purchasePriceCell,
   isPurchaseExpiredError,
   billingEventPath,
-  filterPurchasesByStatus,
   formatAppliedTax,
   orderPurchasesForTable,
   hasBillingEvent,
@@ -53,14 +54,18 @@ describe('purchased products view (#1521)', () => {
   });
 });
 
-describe('filterPurchasesByStatus (#1654)', () => {
-  const rows = [{ status: 'in_cart' }, { status: 'active' }, { status: 'pending_payment' }, { status: 'cancelled' }];
-  it('defaults to draft + active + pending payment (#1657)', () => {
-    expect(filterPurchasesByStatus(rows, 'open').map((r) => r.status)).toEqual(['in_cart', 'active', 'pending_payment']);
+describe('Members → Products sections (#3847 reopened)', () => {
+  const src = readFileSync(join(__dirname, '../app/[locale]/members/MemberPurchasedProducts.tsx'), 'utf8');
+  it('has no Status filter: the current table is every row the API lists as current', () => {
+    expect(src).not.toMatch(/StatusFilter|filterPurchasesByStatus|purchase-status-filter/);
+    expect(src).toContain('rows={orderPurchasesForTable(items)}');
   });
-  it('shows everything for all and one status when chosen', () => {
-    expect(filterPurchasesByStatus(rows, '')).toHaveLength(4);
-    expect(filterPurchasesByStatus(rows, 'cancelled')).toEqual([{ status: 'cancelled' }]);
+  it('heads the current table ACTIVE PRODUCTS, above PAST PRODUCTS, as Active/Past plans are', () => {
+    const active = src.indexOf("t('purchased_products_active')");
+    const past = src.indexOf("t('purchased_products_past')");
+    expect(active).toBeGreaterThan(-1);
+    expect(past).toBeGreaterThan(active);
+    expect(src).toContain("emptyText={t('purchased_products_none_active')}");
   });
 });
 
@@ -98,23 +103,6 @@ describe('editableDraftLineId (#2856)', () => {
     // (#3358 stage 2: the API answers `draft_line_id: null` for a line the Draft removed or cancels).
     expect(editableDraftLineId({ source: 'recurring', draft_line_id: null })).toBeNull();
     expect(editableDraftLineId({ source: 'one_off', draft_line_id: 12 })).toBeNull();
-  });
-
-  // #3358 stage 2 — the shared cancellation lifecycle: a Product the cart cancels, and one
-  // cancelling at its End Date, are still open work; only `cancelled` leaves the default filter.
-  it('keeps every live cancellation state in the default open filter', async () => {
-    const { filterPurchasesByStatus, PURCHASE_STATUS_FILTER_DEFAULT } =
-      await import('@/app/[locale]/members/purchasedProductsView');
-    const rows = [
-      { status: 'active' }, { status: 'in_cart' }, { status: 'pending_payment' },
-      { status: 'to_be_canceled' }, { status: 'to_be_canceled_immediately' },
-      { status: 'active_cancel_at_period_end' }, { status: 'cancelled' },
-    ];
-    expect(filterPurchasesByStatus(rows, PURCHASE_STATUS_FILTER_DEFAULT).map((r) => r.status)).toEqual([
-      'active', 'in_cart', 'pending_payment',
-      'to_be_canceled', 'to_be_canceled_immediately', 'active_cancel_at_period_end',
-    ]);
-    expect(filterPurchasesByStatus(rows, 'cancelled').map((r) => r.status)).toEqual(['cancelled']);
   });
 });
 

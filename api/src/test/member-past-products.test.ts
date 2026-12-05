@@ -61,9 +61,22 @@ describe('GET /members/:id/products — Past Products (#3847)', () => {
     const current = (res.body.items as any[]).map((i) => i.product_name).sort();
     const past = (res.body.past_items as any[]).map((i) => i.product_name);
 
-    expect(current).toEqual(['Cancelling pass', 'Current pass', 'Open line', 'Unpaid pass']);
+    // #3847 (reopened): an unpaid attempt ('Unpaid pass') is in neither list.
+    expect(current).toEqual(['Cancelling pass', 'Current pass', 'Open line']);
     // Newest end first: the ended line (2020-06-30), then the cancelled (2020-02-29) and expired (2020-01-31) passes.
     expect(past).toEqual(['Ended line', 'Cancelled pass', 'Expired pass']);
+  });
+
+  it('lists a purchase whose payment never completed in neither section (#3847 reopened)', async () => {
+    const res = await auth(request.get(`/members/${memberId}/products`));
+    const all = [...res.body.items, ...res.body.past_items] as any[];
+    expect(all.find((i) => i.id === ids.unpaid)).toBeUndefined();
+  });
+
+  it('reports a held, cancelled pass under Past Products with its effective end date', async () => {
+    const res = await auth(request.get(`/members/${memberId}/products`));
+    const pass = (res.body.past_items as any[]).find((i) => i.id === ids.cancelledPast);
+    expect(pass).toMatchObject({ valid_until: '2020-02-29', cancelled_on: '2020-02-10' });
   });
 
   it('reports an ended recurring line read-only, with its End Date', async () => {
