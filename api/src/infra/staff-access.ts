@@ -2,6 +2,7 @@ import { createClerkClient } from '@clerk/backend';
 import { db } from './db';
 import { recordAudit } from './audit';
 import { AppRole } from './permissions';
+import { resendClerkInvitation } from './clerk-invitation-resend';
 
 /**
  * #592: App access for Staff records — the Clerk invite / grant / revoke
@@ -125,10 +126,15 @@ function invitationRedirect(): { redirectUrl: string } | Record<string, never> {
   return adminUrl ? { redirectUrl: `${adminUrl}/en/sign-up` } : {};
 }
 
+/** The metadata `linkGymInvite` reads on the invitee's first sign-in. */
+function staffInviteMetadata(gymId: string, role: AppRole) {
+  return { gym_invite: { gym_id: gymId, role } };
+}
+
 async function createInvitation(email: string, gymId: string, role: AppRole) {
   return clerkClient.invitations.createInvitation({
     emailAddress: email,
-    publicMetadata: { gym_invite: { gym_id: gymId, role } },
+    publicMetadata: staffInviteMetadata(gymId, role),
     ...invitationRedirect(),
   });
 }
@@ -215,27 +221,47 @@ export async function grantAccess(
   return { status: 'invited', membershipId: insertId };
 }
 
+export type ResendStatus = 'reinvited' | 'account_exists';
+
 /**
- * Re-issue a pending invitation. Overwrites the stored `invitation_id` — the
- * previous one is superseded and no longer revocable, so a later revoke must
- * target *this* invitation.
+ * Re-issue a pending Admin App invitation (#3964). The lifecycle is the shared
+ * `resendClerkInvitation()` — the one a Member's resend runs too: Clerk's
+ * pending invitations for the email are revoked before the replacement is
+ * created, so resending never fails because an invitation is already pending.
+ * This function supplies the Staff invitation's data and persists the new id
+ * on the placeholder row, which `staff.gym_membership_id` keeps pointing at.
+ *
+ * `account_exists`: the email has a Clerk account now, so nothing was sent or
+ * changed; the caller grants access to that account directly.
  */
-export async function resendInvitation(req: any, membership: MembershipRow): Promise<void> {
+export async function resendInvitation(req: any, membership: MembershipRow): Promise<ResendStatus> {
   if (!isPendingInvite(membership) || !membership.email) {
     throw new AccessError(400, 'Can only resend an invitation that is still pending.');
   }
-  try {
-    const invitation = await createInvitation(membership.email, membership.gym_id, membership.role);
-    await db.query('UPDATE gym_memberships SET invitation_id = ? WHERE id = ?', [invitation.id, membership.id]);
-    recordAudit(req, { action: 'reinvite', entityType: 'gym_user', entityId: String(membership.id), next: { email: membership.email } });
-  } catch (err: any) {
-    if (err instanceof AccessError) throw err;
-    const msg: string = err?.errors?.[0]?.message || err?.message || '';
-    console.error('Clerk invitation error on reinvite:', { message: err.message, status: err.status, email: membership.email });
-    if (err?.status === 422 || /duplicate|pending/.test(msg)) {
-      throw new AccessError(409, 'An invitation is already pending for this email.');
-    }
-    throw mapClerkError(err, 'Failed to send invitation');
+  const result = await resendClerkInvitation({
+    email: membership.email,
+    publicMetadata: staffInviteMetadata(membership.gym_id, membership.role),
+    ...invitationRedirect(),
+    // An invitation Clerk no longer holds (expired, revoked elsewhere) is simply replaced.
+    requirePending: false,
+  });
+  switch (result.outcome) {
+    case 'lookup_failed':
+      throw new AccessError(502, 'Could not check the invitation in Clerk. Try again.');
+    case 'account_exists':
+      return 'account_exists';
+    case 'not_pending': // unreachable with requirePending: false
+    case 'revoke_failed':
+      throw new AccessError(502, 'Failed to replace the invitation in Clerk.');
+    case 'create_failed':
+      // The previous invitation is already revoked: the row must not keep pointing at it.
+      await db.query('UPDATE gym_memberships SET invitation_id = NULL WHERE id = ?', [membership.id]);
+      if (result.conflict) throw new AccessError(409, 'An invitation or account already exists for this email.');
+      throw mapClerkError(result.error, 'Failed to send invitation');
+    case 'sent':
+      await db.query('UPDATE gym_memberships SET invitation_id = ? WHERE id = ?', [result.invitationId, membership.id]);
+      recordAudit(req, { action: 'reinvite', entityType: 'gym_user', entityId: String(membership.id), next: { email: membership.email } });
+      return 'reinvited';
   }
 }
 
