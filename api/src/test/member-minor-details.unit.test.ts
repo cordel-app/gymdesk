@@ -18,7 +18,7 @@ describe('My Bookings dates', () => {
     expect(src).not.toMatch(/\.slice\(11,\s*16\)/);
     expect(src).toContain('formatGymDate');
     expect(src).toContain('formatGymTime');
-    expect(src).toContain('useGymFormatSettings()');
+    expect(src).toContain('useEventFormatSettings()');
   });
 });
 

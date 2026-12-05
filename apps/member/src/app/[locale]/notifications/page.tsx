@@ -5,7 +5,7 @@ import { useTranslations, useLocale } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useApp } from '@/context/AppContext';
 import { useApiClient } from '@/lib/apiClient';
-import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
+import { useEventFormatSettings } from '@/lib/useEventFormatSettings';
 import { formatGymDateTime } from '@/lib/gymFormat';
 import { memberTheme, primaryButtonStyle, secondaryButtonStyle, sectionCardStyle } from '@/lib/memberChrome';
 import { CommunicationIcon, isCommunicationIconId } from '@/components/communicationIcons';
@@ -66,7 +66,8 @@ const DETAIL_TYPES = ['event_reactivated', 'waitlist_closed', 'waitlist_removed'
 export default function NotificationsPage() {
   const t = useTranslations('notifications');
   const locale = useLocale();
-  const gymFormat = useGymFormatSettings();
+  // #3951 stage 3 — an alert's event time is read on the member's device clock.
+  const gymFormat = useEventFormatSettings();
   const router = useRouter();
   const { apiFetch } = useApiClient();
   const { isLinked, loading: appLoading, refreshUnreadCount } = useApp();
