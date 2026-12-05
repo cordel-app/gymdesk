@@ -152,6 +152,8 @@ export interface InitialPaymentLike {
     tax_rate_percent: number | null; tax_amount: number; amount: number;
     /** #2883 — the Pre-paid periods a Membership Fee line covers, and their cadence; `null` elsewhere. */
     prepaid_periods?: number | null; prepaid_cadence?: { interval: number; unit: string } | null;
+    /** #3960 stage 2 — the prepaid periods a Promotion's Pay Beforehand lump collects, grouped by price. */
+    prepaid_breakdown?: { source: 'promotion' | 'regular' | 'plan_waiver'; periods: number; amount: number }[] | null;
     /** #2970 — the prorated stretch and the full prepaid periods of a Membership Fee's first charge. */
     fee_split?: {
       /** `null` on a split fee's prepayment line (#3440 stage 2). */

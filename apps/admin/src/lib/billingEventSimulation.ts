@@ -10,6 +10,7 @@
 // each falls on, which benefit applies and what it costs are billing rules and
 // are never re-derived here.
 
+import type { PrepaidBreakdownGroup } from './prepaidBreakdown';
 import type {
   ExampleTimelineCycleInfo,
   ExampleTimelineRowCycle,
@@ -43,6 +44,8 @@ export interface BillingEventSimulationLine {
   prepaid_periods: number | null;
   /** #2883 — the cadence `prepaid_periods` is counted in; `null` (or absent) on every other line. */
   prepaid_cadence?: { interval: number; unit: string } | null;
+  /** #3960 stage 2 — the prepaid periods a Promotion's Pay Beforehand lump collects on this line; `null` otherwise. */
+  prepaid_breakdown?: PrepaidBreakdownGroup[] | null;
   /**
    * #3925 — a Pre-paid period the first charge already collected: read as *Prepaid (€0.00)*,
    * never as its nominal fee. Absent on every other line.

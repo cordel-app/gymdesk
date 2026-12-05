@@ -142,6 +142,8 @@ export function splitPrepaidMembershipFees(lines: readonly BillingEventLineRow[]
       prepaid_periods: null,
       prepaid_cadence: null,
       fee_split: { prorated: split.prorated, prepaid: null },
+      // #3960 stage 2: the breakdown is of the full prepaid periods, so it goes with the prepayment.
+      prepaid_breakdown: null,
     });
     out.push({
       ...l,
