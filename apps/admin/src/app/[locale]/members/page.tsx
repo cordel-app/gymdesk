@@ -51,6 +51,10 @@ import { defaultCenterForLocation, isOnlineMember, memberCreationLocationBody, m
 import { innerCardStyle, inlineActionsRowStyle, formControlStyle, cardMutedTextStyle } from '@/components/formChrome';
 import { profileGridStyle, profileFieldLabelStyle, PROFILE_ROW_GAP } from './MemberProfileLayout';
 import { INVITATION_ACTION_LABEL_KEYS, initialInvitationState, invitationMenu, type InvitationActionId } from './membersAppInvitation';
+import {
+  afterInviteAttempt, creationSaveMode, inviteConfirmationKeys, inviteRequestPath, showSendInvite,
+  type CreatedMember, type InviteKind, type PendingInvite,
+} from './memberInviteFlow';
 import { MemberAccountLinkDialog } from './MemberAccountLinkDialog';
 import { API_MUTATION_EVENT, affectsMemberProducts, type ApiMutationDetail } from '@/lib/apiMutations';
 
@@ -171,6 +175,11 @@ export default function MembersPage() {
   // #1374 §2: the image picked in the Add modal is held here until the Member
   // exists — the object key needs the id — and uploaded right after the POST.
   const [addImage, setAddImage] = useState<Blob | null>(null);
+  // #3954: the Member the open Add form already created (post-save state), and the
+  // invitation waiting for the admin's confirmation of its recipient.
+  const [created, setCreated] = useState<CreatedMember | null>(null);
+  const [pendingInvite, setPendingInvite] = useState<PendingInvite | null>(null);
+  const [inviteBusy, setInviteBusy] = useState(false);
   // A file whose post-create upload failed: the Member was created, so the
   // modal closes, and the row opens in Edit mode showing the error and a Retry
   // rather than silently dropping either (§2 "do not silently discard").
@@ -425,6 +434,7 @@ export default function MembersPage() {
     setError(null);
     setDefaultCenterId(centers.length === 1 ? centers[0].id : null);
     setAddLocation('physical');
+    setCreated(null);
     setModalOpen(true);
   }
 
@@ -447,6 +457,7 @@ export default function MembersPage() {
 
   function closeModal() {
     setModalOpen(false);
+    setCreated(null);
     setForm(emptyForm);
     setAddImage(null);
     setError(null);
@@ -468,6 +479,29 @@ export default function MembersPage() {
     setSaving(true);
     setError(null);
 
+    // #3954: after the first Save the form stays open on the Member it created, so a
+    // second Save updates that Member instead of creating another one. The email and
+    // the location are fixed at creation (`PUT /members/:id` writes neither).
+    if (creationSaveMode(created) === 'update' && created) {
+      try {
+        const updated = await apiFetch<{ name: string }>(`/members/${created.id}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            name: form.name.trim(),
+            phone: form.phone.trim() || null,
+            nif_nie_passport: form.nif_nie_passport.trim() || null,
+          }),
+        });
+        setCreated({ ...created, name: updated?.name ?? form.name.trim() });
+        await load();
+      } catch (err: any) {
+        setError(err.message ?? t('members.error_generic'));
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
     try {
       const body: Record<string, unknown> = {
         name: form.name.trim(),
@@ -476,9 +510,8 @@ export default function MembersPage() {
         nif_nie_passport: form.nif_nie_passport.trim() || null,
         ...memberCreationLocationBody(addLocation, showCenters, defaultCenterId),
       };
-      const created = await apiFetch<{ id: number }>('/members', { method: 'POST', body: JSON.stringify(body) });
+      const createdRow = await apiFetch<{ id: number; name?: string; email?: string }>('/members', { method: 'POST', body: JSON.stringify(body) });
       const stagedImage = addImage;
-      closeModal();
       // #1374 §2: the Member exists now, so the staged image can be uploaded.
       // A failure here is not a failed creation: the row is kept, the list
       // reloads, and the new Member opens in Edit mode with the error and the
@@ -486,22 +519,33 @@ export default function MembersPage() {
       let uploadFailure: { file: Blob; error: string } | null = null;
       if (stagedImage) {
         try {
-          await uploadFetch(`/members/${created.id}/image`, stagedImage);
+          await uploadFetch(`/members/${createdRow.id}/image`, stagedImage);
         } catch (err: any) {
           uploadFailure = { file: stagedImage, error: err.message ?? t('members.image_error_upload_failed') };
         }
       }
       await load();
       if (uploadFailure) {
+        closeModal();
         toast(t('members.image_created_upload_failed'));
         try {
-          const row = await apiFetch<Member>(`/members/${created.id}`);
+          const row = await apiFetch<Member>(`/members/${createdRow.id}`);
           setImageRetry(uploadFailure);
           await startEdit(row);
         } catch {
           // The row is in the list; the error is already on the toast.
         }
+        return;
       }
+      // #3954: saving sends no invitation. The form stays open on the saved Member and
+      // offers Send Invite as the next step; the recipient is the email as saved.
+      setCreated({
+        id: createdRow.id,
+        name: createdRow.name ?? body.name as string,
+        email: createdRow.email ?? body.email as string,
+        inviteSent: false,
+      });
+      toast(t('members.toast_created'), 'success');
     } catch (err: any) {
       toast(err.message ?? t('members.error_generic'));
     } finally {
@@ -666,28 +710,39 @@ export default function MembersPage() {
     }
   }
 
-  async function handleInvite(id: number) {
+  // #3954: Invite and Resend never send on the click. The confirmation names the Member
+  // and the email saved on them now (read here, never a stale list row's).
+  async function requestInvite(kind: InviteKind, id: number) {
     try {
-      await apiFetch(`/members/${id}/invite`, { method: 'POST' });
-      toast(t('members.toast_invited'), 'success');
-      setAccountVersion((v) => v + 1);
-      load();
+      const current = await apiFetch<{ id: number; name: string; email: string }>(`/members/${id}`);
+      setPendingInvite({ kind, memberId: id, name: current.name, email: current.email });
     } catch (err: any) {
       toast(err.message ?? t('members.error_generic'), 'error');
+    }
+  }
+  const handleInvite = (id: number) => requestInvite('invite', id);
+  const handleReinvite = (id: number) => requestInvite('resend', id);
+
+  /** The confirmed send, through the existing Members App invitation routes. */
+  async function sendConfirmedInvite() {
+    if (!pendingInvite) return;
+    const invite = pendingInvite;
+    setInviteBusy(true);
+    let sent = false;
+    try {
+      await apiFetch(inviteRequestPath(invite), { method: 'POST' });
+      sent = true;
+      toast(t(`members.${inviteConfirmationKeys(invite.kind).toast}`), 'success');
+    } catch (err: any) {
+      toast(err.message ?? t('members.error_generic'), 'error');
+    } finally {
+      // A success hides the creation flow's Send Invite for good; a failure leaves it.
+      setCreated((c) => afterInviteAttempt(c, invite.memberId, sent));
+      setInviteBusy(false);
+      setPendingInvite(null);
       // #2183: a conflict may have reconciled the stored status server-side — refresh it.
       setAccountVersion((v) => v + 1);
       load();
-    }
-  }
-
-  async function handleReinvite(id: number) {
-    try {
-      await apiFetch(`/members/${id}/reinvite`, { method: 'POST' });
-      toast(t('members.toast_reinvited'), 'success');
-      setAccountVersion((v) => v + 1);
-      load();
-    } catch (err: any) {
-      toast(err.message ?? t('members.error_generic'), 'error');
     }
   }
 
@@ -1037,7 +1092,7 @@ export default function MembersPage() {
               {/* #1374 §2: staged, not uploaded — the Member has no id yet. */}
               <MemberImageField
                 target={{ kind: 'staged', file: addImage, onFile: setAddImage }}
-                disabled={saving}
+                disabled={saving || !!created}
                 label={(key) => t(`members.${key}`)}
               />
             </div>
@@ -1049,7 +1104,7 @@ export default function MembersPage() {
               </div>
               <div>
                 <label style={profileFieldLabelStyle}>{t('members.label_email')}</label>
-                <input style={formControlStyle} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder={t('members.placeholder_email')} />
+                <input style={formControlStyle} type="email" value={form.email} disabled={!!created} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder={t('members.placeholder_email')} />
               </div>
               <div>
                 <label style={profileFieldLabelStyle}>{t('members.label_phone')}</label>
@@ -1065,6 +1120,7 @@ export default function MembersPage() {
                 <EventLocationRadios
                   name="member-add-location"
                   value={addLocation}
+                  disabled={!!created}
                   onChange={(next) => {
                     setAddLocation(next);
                     setDefaultCenterId((c) => defaultCenterForLocation(next, c));
@@ -1077,7 +1133,7 @@ export default function MembersPage() {
                   <select
                     style={formControlStyle}
                     value={defaultCenterId ?? ''}
-                    disabled={addLocation === 'online'}
+                    disabled={addLocation === 'online' || !!created}
                     onChange={(e) => setDefaultCenterId(e.target.value ? Number(e.target.value) : null)}
                   >
                     <option value="">{t('members.default_center_none')}</option>
@@ -1092,11 +1148,23 @@ export default function MembersPage() {
             {error && <p style={{ color: '#c0392b', margin: '8px 0 0', fontSize: 14 }}>{error}</p>}
 
             <div style={{ ...inlineActionsRowStyle, marginTop: 20 }}>
+              {/* Cancel after the first Save only leaves the form: the Member is already saved. */}
               <button onClick={closeModal} style={btnStyle('#aaa')} disabled={saving}>{t('members.cancel')}</button>
               <button onClick={handleAdd} style={primaryBtnStyle()} disabled={saving}>
-                {saving ? t('members.saving') : t('members.modal_add')}
+                {saving ? t('members.saving') : t(created ? 'members.save' : 'members.modal_add')}
               </button>
+              {/* #3954: the first invitation, offered once the Member is saved and until it is sent. */}
+              {created && showSendInvite(created) && (
+                <button onClick={() => requestInvite('invite', created.id)} style={primaryBtnStyle()} disabled={saving || inviteBusy}>
+                  {t('members.send_invite')}
+                </button>
+              )}
             </div>
+            {created && (
+              <p style={{ ...helpTextStyle, marginTop: 10 }}>
+                {t(created.inviteSent ? 'members.created_invite_sent' : 'members.created_invite_hint', { email: created.email })}
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -1162,6 +1230,25 @@ export default function MembersPage() {
         onConfirm={runConfirmed}
         onCancel={() => setConfirming(null)}
         busy={confirmBusy}
+      />
+
+      {/* #3954: every invitation send is confirmed against the Member's saved email. */}
+      <ConfirmDialog
+        open={pendingInvite !== null}
+        tone="primary"
+        title={pendingInvite ? t(`members.${inviteConfirmationKeys(pendingInvite.kind).title}`) : undefined}
+        message={pendingInvite ? t(`members.${inviteConfirmationKeys(pendingInvite.kind).message}`, { name: pendingInvite.name }) : ''}
+        details={pendingInvite ? (
+          <div style={{ fontSize: 14 }}>
+            <div style={profileFieldLabelStyle}>{t('members.invite_confirm_recipient')}</div>
+            <strong style={{ overflowWrap: 'anywhere' }}>{pendingInvite.email}</strong>
+          </div>
+        ) : null}
+        confirmLabel={pendingInvite ? t(`members.${inviteConfirmationKeys(pendingInvite.kind).confirm}`) : ''}
+        cancelLabel={t('members.cancel')}
+        busy={inviteBusy}
+        onConfirm={sendConfirmedInvite}
+        onCancel={() => setPendingInvite(null)}
       />
 
       <MemberAccountLinkDialog
