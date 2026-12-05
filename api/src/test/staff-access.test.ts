@@ -23,6 +23,8 @@ const clerk = vi.hoisted(() => ({
   deleteUser: vi.fn().mockResolvedValue({}),
   createInvitation: vi.fn().mockResolvedValue({ id: 'inv-test-id' }),
   revokeInvitation: vi.fn().mockResolvedValue({}),
+  // #3964: a resend asks Clerk for the email's pending invitations first.
+  getInvitationList: vi.fn().mockResolvedValue({ data: [], totalCount: 0 }),
 }));
 
 const REGULAR_USER = { publicMetadata: {}, fullName: 'Test User', firstName: 'Test', lastName: 'User', emailAddresses: [], primaryEmailAddressId: null };
@@ -43,6 +45,7 @@ vi.mock('@clerk/backend', async (importOriginal) => {
       invitations: {
         createInvitation: clerk.createInvitation,
         revokeInvitation: clerk.revokeInvitation,
+        getInvitationList: clerk.getInvitationList,
       },
     })),
   };

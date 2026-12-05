@@ -32,6 +32,8 @@ import {
   CONTRACT_OPEN_ENDED_KEY,
   EMPTY_VALUE,
   STAFF_PROFILE_SECTIONS,
+  STAFF_PROFILES,
+  staffProfileLabel,
   contractExpiry,
   StaffProfile,
   formatStaffField,
@@ -72,14 +74,7 @@ export interface StaffMember extends StaffProfile {
   online_access?: number | boolean;
 }
 
-const PROFILES = [
-  'Gym Manager',
-  'Personal Trainer',
-  'Personal Trainer & Nutritionist',
-  'Front Desk',
-  'Accountant',
-  'Nutritionist',
-] as const;
+const PROFILES = STAFF_PROFILES;
 
 const EMPLOYMENT_STATUSES = ['active', 'inactive'] as const;
 
@@ -290,6 +285,8 @@ const colHeaderStyle: React.CSSProperties = {
 
 export default function StaffPage() {
   const t = useTranslations('staff');
+  // #3956: a profile is shown by its localized label; the canonical value is never rendered.
+  const profileLabel = (profile: string | null | undefined) => staffProfileLabel(profile, (key) => t(key as any));
   const gymFmt = useGymFormatSettings();
   const locale = useLocale();
   const router = useRouter();
@@ -635,7 +632,7 @@ export default function StaffPage() {
         <div>
           <p style={subsectionLabelStyle}>{t('subsection_profile')}</p>
           <div style={{ color: '#555', fontSize: 14 }}>
-            <p style={{ margin: '0 0 8px 0' }}><strong>{t('label_profile')}:</strong> {form.profile}</p>
+            <p style={{ margin: '0 0 8px 0' }}><strong>{t('label_profile')}:</strong> {profileLabel(form.profile)}</p>
             <p style={{ margin: 0, color: '#888', fontSize: 13 }}>{t('permissions_note')}</p>
           </div>
         </div>
@@ -648,7 +645,7 @@ export default function StaffPage() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 16 }}>
         <FormRow label={t('label_profile') + ' *'}>
           <select style={selectStyle} value={form.profile ?? ''} onChange={(e) => patchForm({ profile: e.target.value })}>
-            {PROFILES.map((p) => <option key={p} value={p}>{p}</option>)}
+            {PROFILES.map((p) => <option key={p} value={p}>{profileLabel(p)}</option>)}
           </select>
           {form.profile && PROFILE_ROLE_MAP[form.profile] && (
             <div style={{ fontSize: 12, color: '#888', marginTop: 4 }}>
@@ -806,7 +803,6 @@ export default function StaffPage() {
     }
     const statusText = clerkStatusLabel(clerkStatus.status);
     const member = typeof editingId === 'number' ? rows.find((r) => r.id === editingId) : undefined;
-    const role = form.profile ? PROFILE_ROLE_MAP[form.profile] : undefined;
     const canInvite = clerkStatus.status === 'not_enrolled' || clerkStatus.status === 'error';
     const canResend = clerkStatus.status === 'invited';
     const canRevoke = clerkStatus.status !== 'not_enrolled';
@@ -824,7 +820,6 @@ export default function StaffPage() {
     return (
       <div>
         {field(t('clerk_status_label'), <span>{dot}{statusText}</span>)}
-        {role && field(t('access_role_label'), t(`role_${role}` as any))}
         {clerkStatus.userId && field(t('clerk_user_id_label'), <span style={{ fontFamily: 'monospace', fontSize: 13 }}>{clerkStatus.userId}</span>)}
         <p style={{ fontSize: 12, color: '#888', margin: '0 0 12px 0' }}>{t('access_note')}</p>
         {member && (canInvite || canResend) && invitedElsewhere(form.email, member.email) && (
@@ -900,7 +895,6 @@ export default function StaffPage() {
     if (clerkLoading || !clerkStatus) {
       return <p style={{ fontSize: 14, color: '#888', margin: 0 }}>{t('clerk_loading')}</p>;
     }
-    const role = PROFILE_ROLE_MAP[member.profile];
     const dot = (
       <span style={{
         display: 'inline-block',
@@ -918,7 +912,6 @@ export default function StaffPage() {
           <div style={{ fontSize: 12, color: '#888', fontWeight: 500 }}>{t('clerk_status_label')}</div>
           <div style={{ fontSize: 14 }}>{dot}{clerkStatusLabel(clerkStatus.status)}</div>
         </div>
-        <ReadRow label={t('access_role_label')} value={role ? t(`role_${role}` as any) : EMPTY_VALUE} />
         <ReadRow label={t('clerk_user_id_label')} value={clerkStatus.userId ?? EMPTY_VALUE} />
       </div>
     );
@@ -1078,7 +1071,7 @@ export default function StaffPage() {
                   <ContextMenu items={menuItems} />
                 </div>
               </div>
-              <div style={{ fontSize: 13, color: '#555' }}>{member.profile}</div>
+              <div style={{ fontSize: 13, color: '#555' }}>{profileLabel(member.profile)}</div>
               <div style={{ fontSize: 13, color: '#555', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <span>{member.hire_date ? formatGymDateOnly(String(member.hire_date), gymFmt) : '—'}</span>
                 {contractBadge(member, t)}
@@ -1122,7 +1115,7 @@ export default function StaffPage() {
           {/* Profile badge */}
           <div className={CELL_CLASS.profile} style={{ minWidth: 0 }}>
             <span style={{ background: '#f0f4ff', color: '#4c6ef5', borderRadius: 999, padding: '3px 10px', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>
-              {member.profile}
+              {profileLabel(member.profile)}
             </span>
           </div>
 
@@ -1178,7 +1171,7 @@ export default function StaffPage() {
           <hr style={{ border: 'none', borderTop: '1px solid #e8e8ed', marginBottom: 20 }} />
           {field(t('label_first_name'), member.first_name)}
           {field(t('label_last_name'), member.last_name)}
-          {field(t('label_profile'), member.profile)}
+          {field(t('label_profile'), profileLabel(member.profile))}
           {field(t('label_employment_status'), t(`employment_status_${member.employment_status}`))}
           {field(t('label_current_status'), t(`current_status_${member.current_status}`))}
           {field(t('label_hire_date'), member.hire_date)}
@@ -1227,7 +1220,7 @@ export default function StaffPage() {
         <FilterField label={t('col_profile')} htmlFor="staff-profile">
           <select id="staff-profile" style={filterControlStyle} value={profileFilter} onChange={(e) => setProfileFilter(e.target.value)}>
             <option value="">{t('filter_profile_all')}</option>
-            {PROFILES.map((p) => <option key={p} value={p}>{p}</option>)}
+            {PROFILES.map((p) => <option key={p} value={p}>{profileLabel(p)}</option>)}
           </select>
         </FilterField>
         <FilterField label={t('col_employment')} htmlFor="staff-employment">

@@ -752,8 +752,14 @@ staffRouter.post('/:id/access', requireRole('admin'), async (req, res, next) => 
         if (access.status === 'error') return res.status(502).json({ error: access.error });
         return res.status(201).json(access);
       }
-      await resendInvitation(req, membership);
-      return res.json({ status: 'reinvited' });
+      if ((await resendInvitation(req, membership)) === 'reinvited') return res.json({ status: 'reinvited' });
+      // #3964: the email has a Clerk account now, so there is nobody to invite: drop
+      // the placeholder (and its invitation) and grant access to that account.
+      await revokeAccess(req, membership, { deleteClerkUser: false });
+      await db.query('UPDATE staff SET gym_membership_id = NULL WHERE id = ?', [staffRow.id]);
+      const access = await grantForStaff(req, staffRow);
+      if (access.status === 'error') return res.status(502).json({ error: access.error });
+      return res.status(201).json(access);
     }
     if (membership) return res.json({ status: 'already_granted' });
 

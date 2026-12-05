@@ -1,6 +1,9 @@
 import { memberInviteMetadata } from '../domain/memberInviteTarget';
 import { listItems, resolveInviteConflict } from '../domain/clerkInviteConflict';
 import {
+  listPendingInvitations, lookupClerkInvitation, resendClerkInvitation, revokeInvitations,
+} from '../infra/clerk-invitation-resend';
+import {
   pendingInvitationIdsFor, reconcileMemberInvitation,
   type ClerkInvitationLookup, type ReconciledInvitation,
 } from '../domain/memberInvitationState';
@@ -656,35 +659,6 @@ membersRouter.post(
   },
 );
 
-// #2183 follow-up: Clerk's list is paged (10 by default) and the email filter is not
-// guaranteed, so a tenant with many pending invitations never saw the member's own.
-// Walk the pages; the match on email is made by resolveInviteConflict().
-async function listPendingInvitations(email: string) {
-  const out: any[] = [];
-  const limit = 500;
-  for (let offset = 0; offset < 5000; offset += limit) {
-    const page = listItems<any>(
-      await clerkClient.invitations.getInvitationList({ status: 'pending', query: email, limit, offset } as any),
-    );
-    out.push(...page);
-    if (page.length < limit) break;
-  }
-  return out;
-}
-
-// #2680: what Clerk holds for the member's email — its pending invitations and whether an
-// account exists. Throws when Clerk cannot be asked.
-async function lookupClerkInvitation(email: string): Promise<ClerkInvitationLookup> {
-  const [invitations, users] = await Promise.all([
-    listPendingInvitations(email),
-    clerkClient.users.getUserList({ emailAddress: [email] }),
-  ]);
-  return {
-    pendingInvitationIds: pendingInvitationIdsFor(email, invitations),
-    accountExists: resolveInviteConflict(email, [], listItems(users)).kind === 'account_exists',
-  };
-}
-
 /** `null` when Clerk could not be asked (or there is no email to ask about). */
 async function safeInvitationLookup(email: string | null): Promise<ClerkInvitationLookup | null> {
   if (!email) return null;
@@ -709,17 +683,6 @@ async function applyInvitationReconciliation(
     [next, next, actor, memberId, gymId, storedInvitationId],
   );
   return (rowCount ?? 0) > 0;
-}
-
-/** Revokes each invitation; one Clerk no longer has (404) is already gone. */
-async function revokeInvitations(ids: string[]): Promise<void> {
-  for (const id of ids) {
-    try {
-      await clerkClient.invitations.revokeInvitation(id);
-    } catch (err: any) {
-      if (err?.status !== 404) throw err;
-    }
-  }
 }
 
 const CLERK_LOOKUP_FAILED = 'Could not check the Members App invitation in Clerk. Try again.';
@@ -791,10 +754,10 @@ membersRouter.post('/:id/invite', requireModuleWrite('MEMBERS'), async (req, res
   }
 });
 
-// POST /:id/reinvite — "Resend Members App Invitation" (#2680). Clerk is asked first:
-// every pending invitation for the email is revoked before the replacement is created,
-// so repeating the action never leaves two live invitations. A failed lookup creates
-// nothing.
+// POST /:id/reinvite — "Resend Members App Invitation" (#2680, #3964). The lifecycle is
+// the shared `resendClerkInvitation()` (Clerk is asked first, every pending invitation
+// for the email is revoked, then the replacement is created), the one Staff's resend
+// runs too. This route supplies the Member's invitation data and persists the result.
 membersRouter.post('/:id/reinvite', requireModuleWrite('MEMBERS'), async (req, res, next) => {
   const { gymId } = getTenantContext(req);
   const memberAppUrl = process.env.CORDEL_FITNESS_MEMBERS_URL ?? '';
@@ -807,47 +770,55 @@ membersRouter.post('/:id/reinvite', requireModuleWrite('MEMBERS'), async (req, r
     if (!rows[0]) return res.status(404).json({ error: 'Member not found' });
     if (rows[0].clerk_user_id) return res.status(400).json({ error: 'This member has already linked their account.' });
 
-    let lookup: ClerkInvitationLookup;
-    try { lookup = await lookupClerkInvitation(rows[0].email); } catch {
-      return res.status(502).json({ error: CLERK_LOOKUP_FAILED });
-    }
-    const reconciled = reconcileMemberInvitation({ linked: false, storedInvitationId: rows[0].invitation_id, lookup });
-    if (reconciled.state !== 'invitation_pending') {
-      await applyInvitationReconciliation(gymId, String(req.params.id), rows[0].invitation_id, reconciled, actor);
-      return res.status(409).json({
-        error: 'No pending invitation for this member. Use Invite to Members App instead.',
-        invitation_state: reconciled.state,
-      });
-    }
+    const result = await resendClerkInvitation({
+      email: rows[0].email,
+      redirectUrl: `${memberAppUrl}/en/link?gym_id=${gymId}`,
+      publicMetadata: memberInviteMetadata(gymId, String(req.params.id)),
+      // A Member with no pending invitation is sent to Invite (or, with an account, to the
+      // account link): the stored reference is reconciled below instead of resending.
+      requirePending: true,
+    });
 
-    try {
-      await revokeInvitations(lookup.pendingInvitationIds);
-    } catch (err: any) {
-      console.error('Failed to revoke member invitation before resending:', { memberId: req.params.id, error: err.message });
-      return res.status(502).json({ error: 'Failed to replace the invitation in Clerk.' });
+    switch (result.outcome) {
+      case 'lookup_failed':
+        return res.status(502).json({ error: CLERK_LOOKUP_FAILED });
+      case 'account_exists': {
+        // An existing account is linked through the account link (#3859), never invited.
+        // A stored invitation Clerk no longer holds is cleared; one still pending is kept
+        // for Cancel Invitation.
+        const reconciled = reconcileMemberInvitation({ linked: false, storedInvitationId: rows[0].invitation_id, lookup: result.lookup });
+        await applyInvitationReconciliation(gymId, String(req.params.id), rows[0].invitation_id, reconciled, actor);
+        return res.status(409).json({
+          error: 'A Clerk account already exists for this email. Send an account link instead.',
+          invitation_state: 'account_exists',
+        });
+      }
+      case 'not_pending': {
+        const reconciled = reconcileMemberInvitation({ linked: false, storedInvitationId: rows[0].invitation_id, lookup: result.lookup });
+        await applyInvitationReconciliation(gymId, String(req.params.id), rows[0].invitation_id, reconciled, actor);
+        return res.status(409).json({
+          error: 'No pending invitation for this member. Use Invite to Members App instead.',
+          invitation_state: reconciled.state,
+        });
+      }
+      case 'revoke_failed':
+        return res.status(502).json({ error: 'Failed to replace the invitation in Clerk.' });
+      case 'create_failed':
+        // The previous invitation is already revoked: the row must not keep pointing at it.
+        await db.query(
+          'UPDATE members SET invitation_id = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id = ?',
+          [actor, req.params.id, gymId],
+        );
+        if (result.conflict) return res.status(409).json({ error: 'An invitation or account already exists for this email.' });
+        throw result.error;
+      case 'sent':
+        await db.query(
+          'UPDATE members SET invitation_id = ?, invited_at = UTC_TIMESTAMP(), modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?',
+          [result.invitationId, actor, req.params.id],
+        );
+        recordAudit(req, { action: 'reinvite', entityType: 'member', entityId: req.params.id, next: { email: rows[0].email } });
+        return res.json({ ok: true });
     }
-    let invitation: { id: string };
-    try {
-      invitation = await clerkClient.invitations.createInvitation({
-        emailAddress: rows[0].email,
-        redirectUrl: `${memberAppUrl}/en/link?gym_id=${gymId}`,
-        publicMetadata: memberInviteMetadata(gymId, String(req.params.id)),
-      });
-    } catch (err: any) {
-      // The previous invitation is already revoked: the row must not keep pointing at it.
-      await db.query(
-        'UPDATE members SET invitation_id = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id = ?',
-        [actor, req.params.id, gymId],
-      );
-      if (err.status === 422) return res.status(409).json({ error: 'An invitation or account already exists for this email.' });
-      throw err;
-    }
-    await db.query(
-      'UPDATE members SET invitation_id = ?, invited_at = UTC_TIMESTAMP(), modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?',
-      [invitation.id, actor, req.params.id],
-    );
-    recordAudit(req, { action: 'reinvite', entityType: 'member', entityId: req.params.id, next: { email: rows[0].email } });
-    res.json({ ok: true });
   } catch (err: any) {
     next(err);
   }
