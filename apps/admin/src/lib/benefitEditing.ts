@@ -146,6 +146,12 @@ export interface ProductBenefitRow {
   applied_promotions?: string[];
   /** #2494 — the benefit each of those Promotions gives this line, in the same order. */
   applied_promotion_benefits?: string[];
+  /**
+   * #3960 stage 3 — a smaller line under the Promotion Benefit values: how an applied Promotion's
+   * Pay Beforehand lump is made up, already worded by the caller. The configured benefit above it
+   * is never replaced.
+   */
+  promotion_benefit_note?: string | null;
   direct_discount_line_incl_tax?: number | null;
 }
 

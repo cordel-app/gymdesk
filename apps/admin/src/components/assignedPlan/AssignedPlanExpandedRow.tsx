@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { BILLING_FREQUENCY_NAMESPACE, cadenceFrequencyLabel, prepaidPaymentLabel } from '@/lib/billingFrequency';
+import { prepaidBreakdownLabel } from '@/lib/prepaidBreakdown';
 import { useApiClient } from '@/lib/apiClient';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDate, formatGymDateOnly, type GymFormatSettings } from '@/lib/gymFormat';
@@ -495,6 +496,7 @@ export function AssignedPlanExpandedRow({ assignedPlanId, onChanged, embedded = 
         beneficiaries={detail.members ?? []}
         currentFeeByMember={detail.membership_fee_by_member ?? null}
         engineFeePromotions={detail.membership_fee_promotions ?? null}
+        feePrepaidBreakdown={detail.example_timeline?.prepaidLump?.breakdown ?? null}
         cardEditing={editing}
         canWrite={canWritePayments}
         readOnlyTitle={readOnlyTitle}
@@ -587,6 +589,8 @@ export function AssignedPlanExpandedRow({ assignedPlanId, onChanged, embedded = 
                     } : null,
                     tFreq as any,
                   ),
+                  // #3960 stage 3 — which periods a Promotion's lump collects, and at what price each.
+                  prepaidBreakdownLabel(row.prepaidBreakdown, tFreq as never, (amount) => fmtMoney(amount)),
                 ),
                 tone: exampleTimelineRowTone(row),
               }))}

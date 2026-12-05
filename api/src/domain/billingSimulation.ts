@@ -1677,7 +1677,7 @@ function buildMembershipFeeStream(a: SimulationAssignment): Stream | null {
  * differently (#2945's per-member Direct Discount) have no one per-period price to state, so such
  * a line reports none rather than the first unit's.
  */
-function prepaidBreakdownOf(resolved: ResolvedCharge): PrepaidBreakdownGroup[] | null {
+export function prepaidBreakdownOf(resolved: ResolvedCharge): PrepaidBreakdownGroup[] | null {
   const parts = resolved.prepaidLumpParts ?? resolved.prepaidBreakdown;
   if (!parts || parts.length === 0) return null;
   if (resolved.unitAmounts && resolved.unitAmounts.some((n) => n !== resolved.unitAmounts![0])) return null;

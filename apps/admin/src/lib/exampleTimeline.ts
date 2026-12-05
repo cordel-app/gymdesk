@@ -21,6 +21,8 @@ const EMPTY_VALUE = '—';
  * Promotion's own period. A Membership Plan preview can only ever produce the
  * first five; an Assigned Plan can produce all nine.
  */
+import type { PrepaidBreakdownGroup } from './prepaidBreakdown';
+
 export type ExampleTimelineStatus =
   | 'free_plan' | 'prepaid_plan' | 'pay_plan' | 'bonus_plan'
   | 'free_promotion' | 'pay_promotion' | 'prepaid_promotion' | 'bonus_promotion'
@@ -41,6 +43,12 @@ export interface ExampleTimelinePeriodRow {
    */
   prepaidPeriods: number | null;
   /**
+   * #3960 stage 3 — on the row that collects a Promotion's Pay Beforehand lump, the full periods
+   * it prepays as the engine resolved them; absent on every other row. Worded by
+   * `lib/prepaidBreakdown.ts`, never derived here.
+   */
+  prepaidBreakdown?: PrepaidBreakdownGroup[];
+  /**
    * #3764 — the prorated first stretch of an assigned plan joining its billing schedule
    * mid-period, as the engine reports it. Its `period` is `0` (the periods count from the first
    * schedule date after it). Absent on every other row.
@@ -54,6 +62,12 @@ export interface ExampleTimelineProjection {
   currency: string;
   anchorDate: string | null;
   periods: ExampleTimelinePeriodRow[];
+  /**
+   * #3960 stage 3 — an Assigned Plan's Promotion Pay Beforehand lump, from the contract's own first
+   * collecting period (which may already be behind the rows shown). `null`/absent when no applied
+   * Promotion prepays.
+   */
+  prepaidLump?: { startsOn: string; breakdown: PrepaidBreakdownGroup[] } | null;
   /**
    * #1130 stage 2 — the cycle the periods belong to, as the engine reports it;
    * `null` for a contract with no configured durations and on an unavailable
@@ -82,11 +96,13 @@ export function formatExampleTimelineBilling(
   taxIncludedSuffix: string,
   /** The prepaid note, already pluralised by the page; `null` otherwise. */
   prepaidNote?: string | null,
+  /** #3960 stage 3 — the lump's period-by-period explanation, already worded; `null` otherwise. */
+  breakdownNote?: string | null,
 ): string {
   if (row.waived) return noChargeLabel;
   if (row.amount == null) return EMPTY_VALUE;
   const price = `€${row.amount.toFixed(2)} ${taxIncludedSuffix}`;
-  return prepaidNote ? `${price} · ${prepaidNote}` : price;
+  return [price, prepaidNote, breakdownNote].filter((part) => part != null && part !== '').join(' · ');
 }
 
 /**
