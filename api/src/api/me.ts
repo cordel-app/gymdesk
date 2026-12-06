@@ -12,7 +12,8 @@ import { recordPaymentAttempt } from './payment-attempt';
 import { parseNutritionPlanDate, planEffectiveOnSql } from '../domain/nutritionPlanDates';
 import { resolveRequestActor } from '../domain/auditActor';
 import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, OWNED_ASSIGNMENTS_FROM_SQL, OWNED_ASSIGNMENT_IS_CURRENT_SQL, OWNED_ASSIGNMENT_ROWS_SQL, assignmentOfLegacyIdSql, assignmentCoversMemberSql, entitlingAssignmentSql } from '../domain/planAssignments';
-import { promotionHolderSql } from './plan-snapshot-lines';
+import { primaryPlanSnapshotSql, promotionHolderSql } from './plan-snapshot-lines';
+import { localizeSnapshotPlanNames } from './plan-snapshot-names';
 import { resolveMemberProfessionalServices } from '../domain/memberProfessionalServices';
 import { payerCheckoutUrl } from './checkout-url';
 import { eventPaymentSql } from '../domain/memberEventPayment';
@@ -2411,7 +2412,7 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
   const { gymId } = ctx;
   try {
     const memberId = await resolveMemberId(gymId, ctx);
-    const { rows: mships } = await db.query(
+    const { rows: mshipsRaw } = await db.query(
       `SELECT um.id, um.member_id, um.membership_plan_id,
               ${assignmentConfig('base_price')} AS base_price, ${assignmentConfig('discount_reason')} AS discount_reason, ${assignmentConfig('discount_expires_at')} AS discount_expires_at,
               um.starts_at, um.ends_at, um.status, um.created_at,
@@ -2423,7 +2424,7 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
               p.paid_periods AS plan_paid_periods,
               p.bonus_periods AS plan_bonus_periods,
               p.pay_beforehand_periods AS plan_pay_beforehand_periods,
-              p.name AS plan_name, p.description AS plan_description,
+              p.name AS plan_name, p.description AS plan_description, um.current_plan_snapshot_id,
               ${ASSIGNMENT_CADENCE.interval()} AS billing_interval,
               ${ASSIGNMENT_CADENCE.unit()} AS billing_unit,
               ${ASSIGNMENT_AUTO_RENEW()} AS duration_repeats,
@@ -2442,6 +2443,8 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
        LIMIT ${MEMBER_PLAN_HISTORY_LIMIT}`,
       [gymId, memberId],
     );
+    // #3985: each plan's Name and Description as its snapshot froze them, in the member's language.
+    const mships = await localizeSnapshotPlanNames(mshipsRaw as any[]);
     // #1122 §7 — the member's own plan history, which is the tail of that one
     // ordering rather than a second read with a rule of its own: the row the
     // card above is about can then never also appear in the history under it.
@@ -2451,8 +2454,9 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
     // #2747 stage 2: a plan the member chose and then cancelled while it awaited
     // its first payment never had an assignment, so the history above cannot
     // see it; the kept `cancelled` Product Set is what it reads as instead.
-    const { rows: cancelledSetRows } = await db.query<any>(
-      `SELECT ps.id, ps.membership_plan_id, mp.name AS plan_name, ps.starts_at, ps.cancelled_at
+    const { rows: cancelledSetRowsRaw } = await db.query<any>(
+      `SELECT ps.id, ps.membership_plan_id, mp.name AS plan_name, ps.starts_at, ps.cancelled_at,
+              ${primaryPlanSnapshotSql('ps.id', 'ps.gym_id')} AS current_plan_snapshot_id
          FROM product_sets ps
          LEFT JOIN membership_plans mp ON mp.id = ps.membership_plan_id
         WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ${CANCELLED_PLAN_SET_SQL}
@@ -2460,14 +2464,15 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
         LIMIT ${MEMBER_PLAN_HISTORY_LIMIT}`,
       [gymId, memberId],
     );
+    const cancelledSetRows = await localizeSnapshotPlanNames(cancelledSetRowsRaw as any[]);
     // #2779: each past plan carries the Product lines and Promotions it was agreed
     // with, read from its snapshots only (`attachPastPlanDetails()`).
     const past_memberships = await attachPastPlanDetails(gymId, withCancelledPlanSets(assignmentHistory, cancelledSetRows));
     // #2660: the member's Draft assignments are listed beside their live plans
     // under the Admin's own status (`in_cart`), never as the member's plan — the
     // ordering and filter above still decide `membership` without them.
-    const { rows: draftRows } = await db.query<any>(
-      `SELECT um.id, um.membership_plan_id, p.name AS plan_name, um.status,
+    const { rows: draftRowsRaw } = await db.query<any>(
+      `SELECT um.id, um.membership_plan_id, p.name AS plan_name, um.status, um.current_plan_snapshot_id,
               ${LIFECYCLE_STATUS_SQL} AS lifecycle_status,
               um.starts_at, um.ends_at, um.closed_at
          FROM ${OWNED_ASSIGNMENT_ROWS_SQL} um
@@ -2477,12 +2482,13 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
         LIMIT ${MEMBER_PLAN_HISTORY_LIMIT}`,
       [gymId, memberId],
     );
+    const draftRows = await localizeSnapshotPlanNames(draftRowsRaw as any[]);
     const also_live = [...liveOthers, ...draftRows.map(toMemberPastPlan)];
     // #1108 stage 2 / #1122: a plan awaiting its first payment is not the
     // member's plan (it is filtered out above), but it is what *Pay now* is
     // for, so the page is told about it beside the current one.
-    const { rows: pendingRows } = await db.query<any>(
-      `SELECT um.id, um.starts_at, mp.name AS plan_name,
+    const { rows: pendingRowsRaw } = await db.query<any>(
+      `SELECT um.id, um.starts_at, mp.name AS plan_name, um.current_plan_snapshot_id,
               ${ASSIGNMENT_CADENCE.interval()} AS billing_interval,
               ${ASSIGNMENT_CADENCE.unit()} AS billing_unit
          FROM ${OWNED_ASSIGNMENT_ROWS_SQL} um${ASSIGNMENT_CONFIG_JOIN()}
@@ -2492,6 +2498,7 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
         ORDER BY um.id DESC LIMIT 1`,
       [gymId, memberId],
     );
+    const pendingRows = await localizeSnapshotPlanNames(pendingRowsRaw as any[]);
     let pending_membership = pendingRows[0]
       ? {
           ...pendingRows[0],
@@ -2520,8 +2527,8 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
       // #1325 PR 3a: a Pending Payment ProductSet is the same thing to the
       // member — a plan saved and awaiting its first payment — and its figure is
       // the initial obligation Save & Pay already wrote.
-      const { rows: setRows } = await db.query<any>(
-        `SELECT ps.id, ps.starts_at, mp.name AS plan_name,
+      const { rows: setRowsRaw } = await db.query<any>(
+        `SELECT ps.id, ps.starts_at, mp.name AS plan_name, pss.id AS current_plan_snapshot_id,
                 (SELECT be.amount FROM billing_events be
                   WHERE be.product_set_id = ps.id AND be.event_type = 'payment_recorded' AND be.cancelled_at IS NULL
                   ORDER BY be.id DESC LIMIT 1) AS fee,
@@ -2536,6 +2543,7 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
           ORDER BY ps.id DESC LIMIT 1`,
         [gymId, memberId],
       );
+      const setRows = await localizeSnapshotPlanNames(setRowsRaw as any[]);
       if (setRows[0]) {
         pending_membership = {
           id: Number(setRows[0].id), starts_at: toDateOnly(setRows[0].starts_at),

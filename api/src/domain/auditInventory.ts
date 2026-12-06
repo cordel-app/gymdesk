@@ -110,6 +110,7 @@ export const AUDIT_INVENTORY: Readonly<Record<string, readonly [AuditClass, stri
   "billing_event_oneoff_snapshots": ["parent", "billing_events (junction to one-time Product snapshots, #2126 M1)"],
   "billing_event_session_snapshots": ["parent", "billing_events (junction to bought Sessions package snapshots, #2126 stage 5a)"],
   "plan_snapshot_beneficiaries": ["parent", "plan_snapshots"],
+  "plan_snapshot_translations": ["parent", "plan_snapshots (the frozen Plan Name and Description per locale, #3985)"],
   "plan_session_snapshots": ["parent", "plan_snapshots"],
   "plan_oneoff_snapshots": ["parent", "plan_snapshots"],
   "plan_periodical_snapshots": ["parent", "plan_snapshots"],

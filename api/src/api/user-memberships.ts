@@ -1,4 +1,4 @@
-import { localizePlanNames } from './product-translations';
+import { localizeSnapshotPlanNames } from './plan-snapshot-names';
 import { primaryPlanSnapshotId, promotionHolderSql, setOwnerIsBeneficiary } from './plan-snapshot-lines';
 import { planAssignabilityRefusal, type PlanAssignmentChannel } from '../domain/planAssignability';
 import { purchaseOfSet, stampEventPurchase } from './purchases';
@@ -283,7 +283,8 @@ async function loadAssignmentRow(gymId: string, id: string | string[] | number, 
     ? await db.query(`${LIST_SELECT} WHERE um.id = ? AND um.gym_id = ?`, [gymId, id, gymId])
     : await db.query(`${LIST_SELECT} WHERE um.id = ?`, [gymId, id]);
   if (rows.length === 0) return null;
-  const [row] = await withDerivedBilling(gymId, await withAssignmentConfig(gymId, [rows[0]]));
+  // #3985: the plan name its snapshot froze, in the request's language.
+  const [row] = await localizeSnapshotPlanNames(await withDerivedBilling(gymId, await withAssignmentConfig(gymId, [rows[0]])));
   return { ...row, membership_fee: await currentMembershipFee(gymId, Number(row.id)) };
 }
 
@@ -335,8 +336,8 @@ userMembershipsRouter.get('/', async (req, res) => {
 
   // #1325: an assignment a ProductSet bills reports the four billing values the
   // ledger derives, not the legacy columns (which are NULL / 0 for it).
-  // #3983: `plan_name` in the request's language where the Plan carries one.
-  const rows = await localizePlanNames(await withDerivedBilling(gymId, await withAssignmentConfig(gymId, (await db.query(sql, params)).rows as any[])));
+  // #3983/#3985: `plan_name` as the assignment's snapshot froze it, in the request's language.
+  const rows = await localizeSnapshotPlanNames(await withDerivedBilling(gymId, await withAssignmentConfig(gymId, (await db.query(sql, params)).rows as any[])));
   // #635 stage 15 — `membership_fee` is what each assignment pays for the cycle
   // it is next charged for, resolved through the one rule the nightly run uses.
   // It replaces the stored `final_price` this list used to return: a number with
@@ -606,7 +607,7 @@ userMembershipsRouter.get('/:id', async (req, res) => {
   const { gymId } = getTenantContext(req);
   const { rows: rawRows } = await db.query(`${LIST_SELECT} WHERE um.id = ? AND um.gym_id = ?`, [gymId, req.params.id, gymId]);
   if (rawRows.length === 0) return res.status(404).json({ error: 'Membership not found' });
-  const um = (await localizePlanNames(await withDerivedBilling(gymId, await withAssignmentConfig(gymId, [rawRows[0]]))))[0];
+  const um = (await localizeSnapshotPlanNames(await withDerivedBilling(gymId, await withAssignmentConfig(gymId, [rawRows[0]]))))[0];
 
   const [members, billingPolicy, promotions, additionalServices, snapshot] = await Promise.all([
     db.query(MEMBERS_SELECT, [req.params.id, gymId]).then((r) => r.rows),

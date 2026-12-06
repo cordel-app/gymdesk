@@ -1,3 +1,4 @@
+import { copyPlanSnapshotNames, freezePlanSnapshotNames } from './plan-snapshot-names';
 import { insertImplicitMandatoryPlanLines } from './implicit-mandatory-plan-lines';
 import { stampAssignmentId } from './plan-assignment-sync';
 import { stampSnapshotPurchase } from './purchases';
@@ -86,6 +87,8 @@ export async function addPlanSnapshotToVersion(tx: Tx, input: {
 
   // M6b-1: a plan added to a Product Set is a new logical assignment, anchored on this snapshot.
   await stampAssignmentId(tx, gymId, Number(insertId));
+  // #3985: the Plan's Name and Description, in every language, frozen with it.
+  await freezePlanSnapshotNames(tx, gymId, Number(insertId), membershipPlanId);
   // #3251 stage 2: the plan was added in the set's cart.
   await stampSnapshotPurchase(tx, gymId, 'plan_snapshots', Number(insertId), productSetId);
   await tx.query('INSERT IGNORE INTO product_set_plan_snapshots (product_set_id, plan_snapshot_id) VALUES (?, ?)', [productSetId, insertId]);
@@ -139,7 +142,7 @@ export async function copyPlanSnapshotToVersion(
         personal_fee_benefit_value, auto_renew, ends_after_cycle, recurring_billing_interval, recurring_billing_unit, origin,
         created_by, owner_is_beneficiary, membership_fee_scope, member_limit,
         anchor_plan_snapshot_id, purchased_at, replace_on_activation, replaces_assignment_id, deleted_at, deleted_by,
-        modified_at, modified_by, promotions_plan_snapshot_id)
+        modified_at, modified_by, promotions_plan_snapshot_id, plan_name, plan_description)
      SELECT s.gym_id, s.member_id, s.membership_plan_id, ps.status, s.id, s.starts_at, s.ends_at, NULL,
             s.schedule_id, s.plan_price_id, s.base_price, s.discount_reason, s.discount_expires_at, s.membership_fee_price,
             s.free_periods, s.paid_periods, s.bonus_periods, s.pay_beforehand_periods, s.personal_fee_benefit_action,
@@ -149,12 +152,15 @@ export async function copyPlanSnapshotToVersion(
             ${opts.keepAssignment === false
               ? 'NULL, NULL, 0, NULL, NULL, NULL, NULL, NULL'
               : 's.anchor_plan_snapshot_id, s.purchased_at, s.replace_on_activation, s.replaces_assignment_id, s.deleted_at, s.deleted_by, s.modified_at, s.modified_by'},
-            ${opts.reusePromotions ? 'COALESCE(s.promotions_plan_snapshot_id, s.id)' : 'NULL'}
+            ${opts.reusePromotions ? 'COALESCE(s.promotions_plan_snapshot_id, s.id)' : 'NULL'},
+            s.plan_name, s.plan_description
        FROM plan_snapshots s JOIN product_sets ps ON ps.id = ?
       WHERE s.id = ? AND s.gym_id = ?`, [toSetId, fromSnapshotId, gymId]);
   // M6b-1: the copy is the same logical assignment as its source (same `anchor_plan_snapshot_id`); #2125 N2: a
   // copy that drops the assignment names none (`anchor_plan_snapshot_id` NULL) until one is opened on it.
   await stampAssignmentId(tx, gymId, Number(insertId));
+  // #3985: the copy keeps its source's frozen Name and Description translations.
+  await copyPlanSnapshotNames(tx, fromSnapshotId, Number(insertId));
   // #3251 stage 2: a copy made in a cart is the cart's; any other copy keeps its source's purchase.
   await stampSnapshotPurchase(tx, gymId, 'plan_snapshots', Number(insertId), toSetId, fromSnapshotId);
   if (opts.link !== false) {

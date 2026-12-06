@@ -100,9 +100,12 @@ export const OWNED_ASSIGNMENT_IS_CURRENT_SQL = isCurrentAssignmentSnapshotSql('p
  * snapshot; a snapshot that names no legacy row is left out, as it was when these read the table.
  * Binds two `?`: the gym id, then the member id. Use it as `FROM ${OWNED_ASSIGNMENT_ROWS_SQL} um`.
  */
+// #3985: both row shapes below carry `current_plan_snapshot_id`, the snapshot an assignment's
+// frozen Plan Name and Description are read from (`localizeSnapshotPlanNames()`).
 export const OWNED_ASSIGNMENT_ROWS_SQL = `(
   SELECT pa.anchor_plan_snapshot_id AS id, pa.gym_id, pa.member_id, pa.membership_plan_id,
-         pa.status, pa.starts_at, pa.ends_at, pa.closed_at, anc.created_at
+         pa.status, pa.starts_at, pa.ends_at, pa.closed_at, anc.created_at,
+         pa.id AS current_plan_snapshot_id
     FROM ${OWNED_ASSIGNMENTS_FROM_SQL}
    WHERE pa.gym_id = ? AND pa.member_id = ? AND pa.anchor_plan_snapshot_id IS NOT NULL
      AND ${OWNED_ASSIGNMENT_IS_CURRENT_SQL})`;
@@ -134,6 +137,7 @@ export const assignmentModifierSql = (column: 'modified_at' | 'modified_by', ali
 export const ASSIGNMENT_HISTORY_ROWS_SQL = `(
   SELECT pa.anchor_plan_snapshot_id AS id, pa.gym_id, pa.member_id, pa.membership_plan_id,
          pa.status, pa.starts_at, pa.ends_at, pa.closed_at, anc.created_at, anc.created_by,
+         pa.id AS current_plan_snapshot_id,
          ${assignmentModifierSql('modified_at')} AS modified_at,
          ${assignmentModifierSql('modified_by')} AS modified_by,
          pa.deleted_at, pa.deleted_by,
