@@ -2548,7 +2548,10 @@
     "products_location_online_hint": "Pla en línia: només es poden afegir productes en línia, i s’hi inclouen tots els productes obligatoris en línia.",
     "products_location_physical_hint": "Pla en un centre físic: no s’hi poden afegir productes en línia, i s’hi inclouen tots els productes obligatoris.",
     "location_physical": "Centre físic",
-    "error_specific_centers_required": "Selecciona almenys un centre o tria una altra opció de centres."
+    "error_specific_centers_required": "Selecciona almenys un centre o tria una altra opció de centres.",
+    "translations_open": "Obre les traduccions de {field}",
+    "translations_title": "Traduccions: {field}",
+    "translations_close": "Tanca"
   },
   "prices": {
     "title": "Preus",
