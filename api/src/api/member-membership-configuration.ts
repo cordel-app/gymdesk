@@ -1,3 +1,4 @@
+import { localizePlanNames } from './product-translations';
 import { resolveCurrentProductSet } from '../domain/currentProductSet';
 import { cartExpiresInSeconds, setCartExpiredSql, setCartExpiresInSecondsSql } from '../domain/cartExpiry';
 import { pendingPaymentExpiresInSecondsSql } from '../domain/productSet';
@@ -112,7 +113,8 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
   );
 
   // #1325: the next billing date of a plan a ProductSet bills is its ledger's.
-  const plans = await withDerivedBilling(gymId, rawPlans as any[]);
+  // #3983: `plan_name` in the request's language where the Plan carries one.
+  const plans = await localizePlanNames(await withDerivedBilling(gymId, rawPlans as any[]));
   // #3302: a plan marked `to_be_canceled` in its owner's open Draft reads the end date Save & Pay
   // will give it, from the one helper the commit uses — never its stored (open-ended) `ends_at`.
   const pendingEnds = new Map<number, string>();
@@ -150,7 +152,7 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
   // assignment yet — that is what activation projects — so they are reported
   // beside `plans` for the Member card to show and act on. A Draft idle past two
   // hours is reported `expired` and is never offered an action.
-  const { rows: inFlight } = await db.query<any>(
+  const { rows: inFlightRaw } = await db.query<any>(
     `SELECT ps.id, ps.status, ps.starts_at, ps.created_by, ${productSetLegacyAssignmentIdSql()} AS user_membership_id, ps.membership_plan_id,
             ${setCartExpiredSql('ps')} AS expired,
             ${setCartExpiresInSecondsSql('ps')} AS expires_in_seconds,
@@ -167,6 +169,7 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
       ORDER BY ps.id DESC`,
     [gymId, memberId],
   );
+  const inFlight = await localizePlanNames(inFlightRaw as any[]);
 
   // #2966 stage 4 — the further plans an in-flight version holds only as plan snapshots (staff
   // added them to the cart through `POST /product-sets/:id/plans`): no assignment
@@ -229,7 +232,7 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
   // #2747 stage 2 — a plan chosen and then cancelled while it awaited its first
   // payment: the Product Set is kept as `cancelled` and, having never been linked
   // to an assignment, is not one of `plans`. The Member card lists it under Past.
-  const { rows: cancelledSets } = await db.query<any>(
+  const { rows: cancelledSetsRaw } = await db.query<any>(
     `SELECT ps.id, ps.membership_plan_id, mp.name AS plan_name, ps.starts_at, ps.cancelled_at, ps.cancelled_by,
             (SELECT be.amount FROM billing_events be
               WHERE be.product_set_id = ps.id AND be.event_type = 'payment_recorded'
@@ -240,6 +243,7 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
       ORDER BY ps.id DESC`,
     [gymId, memberId],
   );
+  const cancelledSets = await localizePlanNames(cancelledSetsRaw as any[]);
 
   // #1463 — the Products tab is organised around one ProductSet: the version
   // being configured (or awaiting payment) if there is one, otherwise the Active

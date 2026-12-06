@@ -31,6 +31,13 @@ import { PlanImageDetails } from './PlanImageDetails';
 import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import { PlanCard } from './PlanCard';
+import { FieldTranslationsModal, GlobeButton } from '@/components/exercises/FieldTranslationsModal';
+import { localeLabel } from '@/lib/localeLabels';
+import {
+  MULTILINGUAL_LOCALES, applyTextValues, localizedText, pickTextLocale, rowTextValues, setTextValue,
+  textValues, toMultilingualTexts, toTranslationsPayload,
+  type MultilingualField, type MultilingualLocale, type MultilingualTexts,
+} from '@/lib/multilingualText';
 import { PlanCenterAccessFields } from './PlanCenterAccessFields';
 import { PlanViewToggle, usePlanViewMode } from './PlanViewToggle';
 import { computeVatPreview } from '@/lib/priceVat';
@@ -257,7 +264,7 @@ function savedBenefits(plan: Plan, section: BenefitSection): ProductBenefitRow[]
   return plan.periodical_benefits ?? [];
 }
 
-type InlineNew = {
+type InlineNew = MultilingualTexts & {
   name: string;
   description: string;
   lifecycle_status: Plan['lifecycle_status'];
@@ -272,7 +279,7 @@ type InlineNew = {
 
 function emptyInlineNew(): InlineNew {
   return {
-    name: '', description: '', lifecycle_status: 'draft', enrollment_status: 'staff_only', member_limit: '1',
+    ...toMultilingualTexts('', '', null), lifecycle_status: 'draft', enrollment_status: 'staff_only', member_limit: '1',
     tax_rate_id: '', location: emptyPlanCreationLocation(), saving: false, error: null,
   };
 }
@@ -414,6 +421,20 @@ export default function PlansPage() {
   // Inline create
   const [inlineNew, setInlineNew] = useState<InlineNew | null>(null);
   const newNameRef = useRef<HTMLInputElement>(null);
+
+  // #3983: Name and Description are multilingual. The main control edits the
+  // language `pickTextLocale()` chose when the form opened (the staff member's,
+  // else English, else the first with text); the globe opens every language.
+  const [editTextLocale, setEditTextLocale] = useState<Record<MultilingualField, MultilingualLocale>>({ name: 'en', description: 'en' });
+  const [newTextLocale, setNewTextLocale] = useState<Record<MultilingualField, MultilingualLocale>>({ name: 'en', description: 'en' });
+  const [langModal, setLangModal] = useState<{ field: MultilingualField; target: 'edit' | 'new' } | null>(null);
+  const langLocales = MULTILINGUAL_LOCALES.map((c) => ({ code: c, label: localeLabel(c, (key) => t(key as any)) }));
+  const textFieldLabel = (f: MultilingualField) => t(f === 'name' ? 'plans.col_name' : 'plans.col_description');
+  const planName = (plan: Plan) => localizedText(rowTextValues(plan, 'name'), locale) || plan.name;
+  const textLocalesFor = (texts: MultilingualTexts): Record<MultilingualField, MultilingualLocale> => ({
+    name: pickTextLocale(textValues(texts, 'name'), locale),
+    description: pickTextLocale(textValues(texts, 'description'), locale),
+  });
 
   // Confirm delete
   const [deleting, setDeleting] = useState<Plan | null>(null);
@@ -571,6 +592,7 @@ export default function PlansPage() {
     setEditingId(plan.id);
     setExpanded((prev) => new Set(prev).add(plan.id));
     setEditForm(toPlanGeneralFormValues(plan));
+    setEditTextLocale(textLocalesFor(toPlanGeneralFormValues(plan)));
     setEditError(null);
   }
 
@@ -613,7 +635,9 @@ export default function PlansPage() {
   // ─── Inline create ──────────────────────────────────────────────────────────
 
   function openInlineNew() {
-    setInlineNew(emptyInlineNew());
+    const fresh = emptyInlineNew();
+    setInlineNew(fresh);
+    setNewTextLocale(textLocalesFor(fresh));
     setTimeout(() => newNameRef.current?.focus(), 50);
   }
 
@@ -633,6 +657,7 @@ export default function PlansPage() {
         body: JSON.stringify({
           name: inlineNew.name.trim(),
           description: inlineNew.description.trim() || null,
+          translations: toTranslationsPayload(inlineNew.tr),
           lifecycle_status: inlineNew.lifecycle_status,
           enrollment_status: inlineNew.enrollment_status,
           member_limit: inlineNew.member_limit,
@@ -917,6 +942,7 @@ export default function PlansPage() {
       field,
       (key) => t(`status.${key}`),
       (value) => t(`plans.member_limit_${value}`),
+      locale,
     );
   }
 
@@ -942,28 +968,50 @@ export default function PlansPage() {
     );
   }
 
+  // #3983: one Name / Description control for the create and the edit form —
+  // an input (Name) or a textarea (Description) showing one language, with the
+  // globe that opens all of them in the shared translations modal.
+  function renderTextControl({ id, field, texts, textLocale, onChange, onOpenTranslations, autoFocus, inputRef, placeholder }: {
+    id: string;
+    field: MultilingualField;
+    texts: MultilingualTexts;
+    textLocale: MultilingualLocale;
+    onChange: (next: MultilingualTexts) => void;
+    onOpenTranslations: () => void;
+    autoFocus?: boolean;
+    inputRef?: React.Ref<HTMLInputElement>;
+    placeholder?: string;
+  }) {
+    const value = textValues(texts, field)[textLocale];
+    const set = (v: string) => onChange(setTextValue(texts, field, textLocale, v));
+    return (
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 4 }}>
+        {field === 'name' ? (
+          <input id={id} ref={inputRef} value={value} onChange={(e) => set(e.target.value)} autoFocus={autoFocus}
+            placeholder={placeholder} lang={textLocale} style={inlineInputStyle} />
+        ) : (
+          <textarea id={id} rows={3} value={value} onChange={(e) => set(e.target.value)}
+            placeholder={placeholder} lang={textLocale} style={{ ...inlineInputStyle, resize: 'vertical', fontFamily: 'inherit' }} />
+        )}
+        <GlobeButton label={t('plans.translations_open', { field: textFieldLabel(field) })} onClick={onOpenTranslations} />
+      </div>
+    );
+  }
+
   function renderGeneralControl(plan: Plan, field: PlanGeneralField) {
     const id = `plan-${plan.id}-${field.key}`;
     switch (field.key) {
       case 'name':
-        return (
-          <input
-            id={id}
-            value={editForm.name}
-            onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
-            autoFocus
-            style={inlineInputStyle}
-          />
-        );
       case 'description':
-        return (
-          <input
-            id={id}
-            value={editForm.description}
-            onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
-            style={inlineInputStyle}
-          />
-        );
+        return renderTextControl({
+          id,
+          field: field.key,
+          texts: editForm,
+          textLocale: editTextLocale[field.key],
+          onChange: (next) => setEditForm({ ...editForm, ...next }),
+          onOpenTranslations: () => setLangModal({ field: field.key as MultilingualField, target: 'edit' }),
+          autoFocus: field.key === 'name',
+        });
       case 'lifecycle_status':
         return (
           <select
@@ -1007,26 +1055,35 @@ export default function PlansPage() {
     return (
       <div style={cardStyle(true)}>
         <div style={{ padding: '16px 20px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1.5fr 1fr 1fr', gap: 12, marginBottom: 12 }}>
+          {/* #3983: Description sits directly below Name, both multilingual. */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 12, marginBottom: 12 }}>
             <div>
-              <label style={inlineLabelStyle}>{t('plans.label_name')} *</label>
-              <input
-                ref={newNameRef}
-                value={inlineNew.name}
-                onChange={(e) => setInlineNew({ ...inlineNew, name: e.target.value })}
-                placeholder={t('plans.placeholder_name')}
-                style={inlineInputStyle}
-              />
+              <label htmlFor="new_plan_name" style={inlineLabelStyle}>{t('plans.label_name')} *</label>
+              {renderTextControl({
+                id: 'new_plan_name',
+                field: 'name',
+                texts: inlineNew,
+                textLocale: newTextLocale.name,
+                onChange: (next) => setInlineNew({ ...inlineNew, ...next }),
+                onOpenTranslations: () => setLangModal({ field: 'name', target: 'new' }),
+                inputRef: newNameRef,
+                placeholder: t('plans.placeholder_name'),
+              })}
             </div>
             <div>
-              <label style={inlineLabelStyle}>{t('plans.label_description')}</label>
-              <input
-                value={inlineNew.description}
-                onChange={(e) => setInlineNew({ ...inlineNew, description: e.target.value })}
-                placeholder={t('plans.placeholder_description')}
-                style={inlineInputStyle}
-              />
+              <label htmlFor="new_plan_description" style={inlineLabelStyle}>{t('plans.label_description')}</label>
+              {renderTextControl({
+                id: 'new_plan_description',
+                field: 'description',
+                texts: inlineNew,
+                textLocale: newTextLocale.description,
+                onChange: (next) => setInlineNew({ ...inlineNew, ...next }),
+                onOpenTranslations: () => setLangModal({ field: 'description', target: 'new' }),
+                placeholder: t('plans.placeholder_description'),
+              })}
             </div>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
             <div>
               <label style={inlineLabelStyle}>{t('plans.label_lifecycle_status')}</label>
               <select
@@ -1230,7 +1287,7 @@ export default function PlansPage() {
                   menuItems={planMenuItems(plan)}
                   plan={{
                     id: plan.id,
-                    name: plan.name,
+                    name: planName(plan),
                     lifecycle_status: plan.lifecycle_status,
                     statusLabel: t(`status.${plan.lifecycle_status}`),
                     enrollment_status: plan.enrollment_status,
@@ -1264,8 +1321,11 @@ export default function PlansPage() {
             const isExpanded = isEditing || expanded.has(plan.id);
             // #817 §1: collapsed by default — an id only lands in the set by clicking.
             const isPriceHistoryOpen = priceHistoryOpen.has(plan.id);
-            const descText = plan.description
-              ? plan.description.length > 60 ? plan.description.slice(0, 60) + '…' : plan.description
+            // #3983: Name and Description in the staff member's language (`pickTextLocale()`).
+            const shownName = planName(plan);
+            const shownDescription = localizedText(rowTextValues(plan, 'description'), locale);
+            const descText = shownDescription
+              ? shownDescription.length > 60 ? shownDescription.slice(0, 60) + '…' : shownDescription
               : '—';
 
             const menuItems = planMenuItems(plan);
@@ -1274,7 +1334,7 @@ export default function PlansPage() {
               <div key={plan.id} id={`plan-row-${plan.id}`} style={cardStyle(false)}>
                 {/* Row header */}
                 <div className={LIST_GRID_ROW_CLASS} style={rowStyle} onClick={() => toggleExpand(plan.id)}>
-                  <div className={CELL_CLASS.name} title={plan.name} style={{ fontWeight: 600, fontSize: 15, minWidth: 0, overflow: 'hidden', display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div className={CELL_CLASS.name} title={shownName} style={{ fontWeight: 600, fontSize: 15, minWidth: 0, overflow: 'hidden', display: 'flex', alignItems: 'center', gap: 10 }}>
                     {/* #2408: circular thumbnail left of the name; no image, no container. */}
                     {(plan.image_thumbnail_url ?? plan.image_url) && (
                       <span role="button" tabIndex={0} aria-label={plan.name} style={{ cursor: 'zoom-in', display: 'inline-flex', flexShrink: 0 }}
@@ -1283,7 +1343,7 @@ export default function PlansPage() {
                         <MemberAvatar name={plan.name} imageUrl={plan.image_thumbnail_url ?? plan.image_url ?? null} stamp={plan.modified_at} size={36} />
                       </span>
                     )}
-                    <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{plan.name}</span>
+                    <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownName}</span>
                   </div>
                   <div className={CELL_CLASS.description} style={{ fontSize: 13.5, color: '#888', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {descText}
@@ -1338,7 +1398,7 @@ export default function PlansPage() {
                       <div style={{ margin: '6px 0 10px' }}>
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
                           {PLAN_GENERAL_EDITABLE_FIELDS.map((field) => (
-                            <div key={field.key}>
+                            <div key={field.key} style={field.key === 'name' || field.key === 'description' ? { gridColumn: '1 / -1' } : undefined}>
                               <label htmlFor={`plan-${plan.id}-${field.key}`} style={inlineLabelStyle}>
                                 {t(`plans.${field.labelKey}`)}
                               </label>
@@ -2009,6 +2069,30 @@ export default function PlansPage() {
         busy={applyingPricing}
         onConfirm={handleApplyPricing}
         onCancel={() => setApplyPricingFor(null)}
+      />
+
+      {/* #3983: every language of a Plan's Name or Description, from the create and
+          edit forms (the expanded card stays read-only and shows the staff
+          member's language, #816). */}
+      <FieldTranslationsModal
+        open={langModal !== null}
+        title={langModal ? t('plans.translations_title', { field: textFieldLabel(langModal.field) }) : ''}
+        locales={langLocales}
+        values={langModal
+          ? langModal.target === 'edit' ? textValues(editForm, langModal.field)
+            : (inlineNew ? textValues(inlineNew, langModal.field) : {})
+          : {}}
+        multiline={langModal?.field === 'description'}
+        saveLabel={t('plans.save')}
+        cancelLabel={t('plans.cancel')}
+        closeLabel={t('plans.translations_close')}
+        emptyLabel="—"
+        onClose={() => setLangModal(null)}
+        onSave={(vals) => {
+          if (langModal?.target === 'edit') setEditForm((f) => ({ ...f, ...applyTextValues(f, langModal.field, vals) }));
+          else if (langModal?.target === 'new') setInlineNew((n) => n && { ...n, ...applyTextValues(n, langModal.field, vals) });
+          setLangModal(null);
+        }}
       />
 
       {/* Details modal (#512) — read-only, independent from the row's expand/collapse state */}
