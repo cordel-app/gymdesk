@@ -53,6 +53,16 @@ import {
  */
 
 export const LIFECYCLE_STATUSES = ['draft', 'active', 'paused', 'inactive'] as const;
+
+/**
+ * #3986: the Plans list's Status filter. `ACTIVE_DRAFT_STATUS_FILTER` is the
+ * combined "Active, Draft" option and the filter's default on entering the
+ * section; it is sent to `GET /membership-plans` as one comma-separated
+ * `lifecycle_status`. `''` is "All statuses"; each single status keeps its own
+ * option.
+ */
+export const ACTIVE_DRAFT_STATUS_FILTER = 'active,draft';
+export const DEFAULT_PLAN_STATUS_FILTER = ACTIVE_DRAFT_STATUS_FILTER;
 export const ENROLLMENT_STATUSES = ['public', 'staff_only'] as const;
 export const MEMBER_LIMITS = ['1', '2', 'family'] as const;
 

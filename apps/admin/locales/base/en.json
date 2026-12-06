@@ -2555,6 +2555,7 @@
     "filter_name": "Name",
     "filter_name_placeholder": "Search by name",
     "filter_status": "Status",
+    "filter_status_active_draft": "Active, Draft",
     "filter_center": "Center",
     "filter_all_centers": "All",
     "filter_clear": "Clear filters",

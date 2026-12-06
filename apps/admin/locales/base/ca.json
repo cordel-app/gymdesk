@@ -2541,6 +2541,7 @@
     "filter_name": "Nom",
     "filter_name_placeholder": "Cerca per nom",
     "filter_status": "Estat",
+    "filter_status_active_draft": "Actiu, Esborrany",
     "filter_center": "Centre",
     "filter_all_centers": "Tots",
     "filter_clear": "Esborra els filtres",
