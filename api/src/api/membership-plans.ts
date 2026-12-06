@@ -599,6 +599,17 @@ const PLAN_SORT = {
   tiebreaker: 'mp.id',
 } as const;
 
+/**
+ * #3986: `?lifecycle_status=` takes one status or a comma-separated list of
+ * them (`active,draft`). Blank entries are dropped; values are matched as
+ * given, so an unknown one matches nothing, exactly as a single unknown value
+ * always has.
+ */
+export function parsePlanStatusFilter(raw: unknown): string[] {
+  if (typeof raw !== 'string') return [];
+  return [...new Set(raw.split(',').map((v) => v.trim()).filter(Boolean))];
+}
+
 membershipPlansRouter.get('/', async (req, res) => {
   const { gymId } = getTenantContext(req);
   const status = req.query.lifecycle_status as string | undefined;
@@ -617,7 +628,13 @@ membershipPlansRouter.get('/', async (req, res) => {
              FROM membership_plans mp
              WHERE mp.gym_id = ? AND mp.deleted_at IS NULL`;
   const params: (string | number)[] = [gymId];
-  if (status) { sql += ' AND mp.lifecycle_status = ?'; params.push(status); }
+  // #3986: the Plans page's default Status filter is "Active, Draft", sent as
+  // one comma-separated list; a single value keeps matching exactly as before.
+  const statuses = parsePlanStatusFilter(status);
+  if (statuses.length > 0) {
+    sql += ` AND mp.lifecycle_status IN (${statuses.map(() => '?').join(', ')})`;
+    params.push(...statuses);
+  }
   if (enrollment) { sql += ' AND mp.enrollment_status = ?'; params.push(enrollment); }
   const locationSql = planLocationFilterSql(location);
   if (locationSql) { sql += ` AND ${locationSql.sql}`; params.push(...locationSql.params); }

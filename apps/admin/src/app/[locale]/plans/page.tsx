@@ -67,6 +67,8 @@ import {
   EMPTY_PLAN_GENERAL_FORM,
   ENROLLMENT_STATUSES,
   LIFECYCLE_STATUSES,
+  ACTIVE_DRAFT_STATUS_FILTER,
+  DEFAULT_PLAN_STATUS_FILTER,
   MEMBER_LIMITS,
   PLAN_BILLING_FREQUENCIES,
   PLAN_BILLING_FREQUENCY_OPTIONS,
@@ -391,7 +393,7 @@ export default function PlansPage() {
 
   // Status filter (aligned with the Promotions list header — the list endpoint
   // already supports ?lifecycle_status=, so this is presentation-only wiring)
-  const [statusFilter, setStatusFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string>(DEFAULT_PLAN_STATUS_FILTER);
   // #3744: the Center filter ('' = all, 'online', or a Center id) and the
   // clicked header's sort, both applied by the API.
   const [locationFilter, setLocationFilter] = useState('');
@@ -1228,6 +1230,7 @@ export default function PlansPage() {
         <FilterField label={t('plans.filter_status')}>
           <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={filterControlStyle} aria-label={t('plans.filter_status')}>
             <option value="">{t('status.all')}</option>
+            <option value={ACTIVE_DRAFT_STATUS_FILTER}>{t('plans.filter_status_active_draft')}</option>
             {LIFECYCLE_STATUSES.map((s) => <option key={s} value={s}>{t(`status.${s}`)}</option>)}
           </select>
         </FilterField>
@@ -1238,8 +1241,8 @@ export default function PlansPage() {
             <option value="online">{t('plans.center_mode_online')}</option>
           </select>
         </FilterField>
-        {(nameInput || statusFilter || locationFilter) && (
-          <button onClick={() => { setNameInput(''); setNameFilter(''); setStatusFilter(''); setLocationFilter(''); }} style={filterButtonStyle}>
+        {(nameInput || statusFilter !== DEFAULT_PLAN_STATUS_FILTER || locationFilter) && (
+          <button onClick={() => { setNameInput(''); setNameFilter(''); setStatusFilter(DEFAULT_PLAN_STATUS_FILTER); setLocationFilter(''); }} style={filterButtonStyle}>
             {t('plans.filter_clear')}
           </button>
         )}

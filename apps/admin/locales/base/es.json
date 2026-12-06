@@ -2541,6 +2541,7 @@
     "filter_name": "Nombre",
     "filter_name_placeholder": "Buscar por nombre",
     "filter_status": "Estado",
+    "filter_status_active_draft": "Activo, Borrador",
     "filter_center": "Centro",
     "filter_all_centers": "Todos",
     "filter_clear": "Borrar filtros",
