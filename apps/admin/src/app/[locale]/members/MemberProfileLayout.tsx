@@ -40,6 +40,7 @@ import {
  */
 export function MemberProfileLayout({
   image,
+  email,
   fieldLabel,
   renderField,
   renderCalculated,
@@ -77,6 +78,12 @@ export function MemberProfileLayout({
    * modes. Shown whether or not the gym has several centers.
    */
   paymentMethod?: { label: string; content: React.ReactNode } | null;
+  /**
+   * #3980 — the Member's email, beside the Name in both modes. It is a value the
+   * layout draws itself, never a form field: `PUT /members/:id` does not write the
+   * email, so the Edit form must not offer a control for it.
+   */
+  email?: { label: string; value: string } | null;
 }) {
   return (
     <>
@@ -88,7 +95,8 @@ export function MemberProfileLayout({
       )}
       <div style={profileGridStyle}>
         {MEMBER_PROFILE_FIELDS.map((field) => (
-          <div key={field.key} style={field.kind === 'multiline' ? fullWidthCellStyle : undefined}>
+          <React.Fragment key={field.key}>
+          <div style={field.kind === 'multiline' ? fullWidthCellStyle : undefined}>
             {/* #960 — a calculated field is one word of output, so its label and
                 its value share a row: stacking them cost the Profile the full
                 height of a value box for a boolean. An editable field keeps the
@@ -106,6 +114,13 @@ export function MemberProfileLayout({
               </>
             )}
           </div>
+          {field.key === 'name' && email && (
+            <div data-testid="member-profile-email">
+              <label style={profileFieldLabelStyle}>{email.label}</label>
+              <p style={{ ...profileValueStyle, overflowWrap: 'anywhere' }}>{email.value}</p>
+            </div>
+          )}
+          </React.Fragment>
         ))}
       </div>
 
