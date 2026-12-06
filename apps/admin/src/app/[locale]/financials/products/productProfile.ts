@@ -36,6 +36,8 @@
  */
 export const PRODUCT_TYPES = ['fee', 'service', 'sessions', 'merchandise', 'other'] as const;
 export const PRODUCT_STATUSES = ['active', 'inactive'] as const;
+/** #3987: the Status filter the Products section opens on, every time it is entered. */
+export const DEFAULT_PRODUCT_STATUS_FILTER: (typeof PRODUCT_STATUSES)[number] = 'active';
 export const PRODUCT_ENROLLMENT_STATUSES = ['public', 'staff_only'] as const;
 
 export type ProductType = typeof PRODUCT_TYPES[number];
