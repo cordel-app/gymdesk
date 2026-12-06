@@ -427,7 +427,7 @@ export default function PlansPage() {
   // else English, else the first with text); the globe opens every language.
   const [editTextLocale, setEditTextLocale] = useState<Record<MultilingualField, MultilingualLocale>>({ name: 'en', description: 'en' });
   const [newTextLocale, setNewTextLocale] = useState<Record<MultilingualField, MultilingualLocale>>({ name: 'en', description: 'en' });
-  const [langModal, setLangModal] = useState<{ field: MultilingualField; target: 'edit' | 'new' | Plan } | null>(null);
+  const [langModal, setLangModal] = useState<{ field: MultilingualField; target: 'edit' | 'new' } | null>(null);
   const langLocales = MULTILINGUAL_LOCALES.map((c) => ({ code: c, label: localeLabel(c, (key) => t(key as any)) }));
   const textFieldLabel = (f: MultilingualField) => t(f === 'name' ? 'plans.col_name' : 'plans.col_description');
   const planName = (plan: Plan) => localizedText(rowTextValues(plan, 'name'), locale) || plan.name;
@@ -591,9 +591,8 @@ export default function PlansPage() {
     closeSectionForms();
     setEditingId(plan.id);
     setExpanded((prev) => new Set(prev).add(plan.id));
-    const values = toPlanGeneralFormValues(plan);
-    setEditForm(values);
-    setEditTextLocale(textLocalesFor(values));
+    setEditForm(toPlanGeneralFormValues(plan));
+    setEditTextLocale(textLocalesFor(toPlanGeneralFormValues(plan)));
     setEditError(null);
   }
 
@@ -1420,17 +1419,7 @@ export default function PlansPage() {
                           value={
                             field.format === 'member_limit'
                               ? <span style={memberLimitChipStyle}>{generalValue(plan, field)}</span>
-                              : field.key === 'name' || field.key === 'description'
-                                ? (
-                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'pre-wrap' }}>
-                                    {generalValue(plan, field)}
-                                    <GlobeButton
-                                      label={t('plans.translations_open', { field: textFieldLabel(field.key) })}
-                                      onClick={() => setLangModal({ field: field.key as MultilingualField, target: plan })}
-                                    />
-                                  </span>
-                                )
-                                : generalValue(plan, field)
+                              : generalValue(plan, field)
                           }
                         />
                       ))
@@ -2082,19 +2071,18 @@ export default function PlansPage() {
         onCancel={() => setApplyPricingFor(null)}
       />
 
-      {/* #3983: every language of a Plan's Name or Description — editable from the
-          create and edit forms, read-only from the expanded card. */}
+      {/* #3983: every language of a Plan's Name or Description, from the create and
+          edit forms (the expanded card stays read-only and shows the staff
+          member's language, #816). */}
       <FieldTranslationsModal
         open={langModal !== null}
         title={langModal ? t('plans.translations_title', { field: textFieldLabel(langModal.field) }) : ''}
         locales={langLocales}
         values={langModal
           ? langModal.target === 'edit' ? textValues(editForm, langModal.field)
-            : langModal.target === 'new' ? (inlineNew ? textValues(inlineNew, langModal.field) : {})
-            : rowTextValues(langModal.target, langModal.field)
+            : (inlineNew ? textValues(inlineNew, langModal.field) : {})
           : {}}
         multiline={langModal?.field === 'description'}
-        readOnly={!(langModal && (langModal.target === 'edit' || langModal.target === 'new'))}
         saveLabel={t('plans.save')}
         cancelLabel={t('plans.cancel')}
         closeLabel={t('plans.translations_close')}
