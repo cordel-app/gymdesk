@@ -22,7 +22,8 @@ export type MembersAppFeatureKey =
   | 'showTodaysNutritionPlanHome'
   | 'showPurchases'
   | 'showPayments'
-  | 'showProfessionalServices';
+  | 'showProfessionalServices'
+  | 'showBillingEventSimulation';
 
 export interface MembersAppFeature {
   key: MembersAppFeatureKey;
@@ -40,6 +41,7 @@ export const MEMBERS_APP_FEATURES: MembersAppFeature[] = [
   { key: 'showPurchases', labelKey: 'members_feature_show_purchases', defaultOn: true, flagKey: 'member_web.my_membership.purchases' },
   { key: 'showPayments', labelKey: 'members_feature_show_payments', defaultOn: true, flagKey: 'member_web.my_membership.payments' },
   { key: 'showProfessionalServices', labelKey: 'members_feature_show_professional_services', defaultOn: true, flagKey: 'member_web.my_membership.professional_services' },
+  { key: 'showBillingEventSimulation', labelKey: 'members_feature_show_billing_event_simulation', defaultOn: false, flagKey: null },
 ];
 
 export const MEMBERS_APP_FEATURE_KEYS = MEMBERS_APP_FEATURES.map((f) => f.key);

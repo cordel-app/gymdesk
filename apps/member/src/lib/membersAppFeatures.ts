@@ -11,6 +11,7 @@ export const MEMBERS_APP_FEATURE_KEYS = [
   'showPurchases',
   'showPayments',
   'showProfessionalServices',
+  'showBillingEventSimulation',
 ] as const;
 export type MembersAppFeatureKey = (typeof MEMBERS_APP_FEATURE_KEYS)[number];
 
@@ -19,6 +20,7 @@ export const MEMBERS_APP_FEATURE_DEFAULTS: Record<MembersAppFeatureKey, boolean>
   showPurchases: true,
   showPayments: true,
   showProfessionalServices: true,
+  showBillingEventSimulation: false,
 };
 
 export function isMembersAppFeatureEnabled(tokens: unknown, key: MembersAppFeatureKey): boolean {
@@ -60,4 +62,13 @@ export function myProductsSections(tokens: unknown, flagEnabled: (key: string) =
 /** Whether the home page renders its Today's Nutrition Plan section. */
 export function showsTodaysNutritionPlanHome(tokens: unknown): boolean {
   return isMembersAppFeatureEnabled(tokens, 'showTodaysNutritionPlanHome');
+}
+
+/**
+ * #3982 — whether the Add Plan overview shows its Billing Event Simulation.
+ * Off unless the theme stores `true`; it hides the section and changes no
+ * figure (the Initial Payment and the engine's projection are untouched).
+ */
+export function showsBillingEventSimulation(tokens: unknown): boolean {
+  return isMembersAppFeatureEnabled(tokens, 'showBillingEventSimulation');
 }

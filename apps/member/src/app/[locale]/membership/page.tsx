@@ -12,7 +12,7 @@ import { useApp } from '@/context/AppContext';
 import { useImpersonation } from '@/context/ImpersonationContext';
 import { useApiClient } from '@/lib/apiClient';
 import { useFeatureFlags, isFeatureEnabled } from '@/context/FeatureFlagsContext';
-import { myProductsSections } from '@/lib/membersAppFeatures';
+import { myProductsSections, showsBillingEventSimulation } from '@/lib/membersAppFeatures';
 import {
   cartDividerStyle,
   cartHeadingStyle,
@@ -2062,7 +2062,9 @@ export default function MembershipPage() {
         ? { label: t('membership.plan_ov_initial'), value: money(o.initial_payment) ?? '—' } : null,
       simulationHeading: t('membership.plan_ov_simulation'),
       simulationToggleLabel: t('membership.plan_ov_simulation'),
-      simulation: o.simulation.dates.map((d) => ({
+      // #3982 — the gym's theme decides whether the section is shown at all;
+      // an empty list renders nothing, and no figure above it changes.
+      simulation: !showsBillingEventSimulation(theme?.tokens) ? [] : o.simulation.dates.map((d) => ({
         key: d.date,
         date: formatGymDateOnly(d.date, gymFmt),
         total: money(d.total) ?? '—',
