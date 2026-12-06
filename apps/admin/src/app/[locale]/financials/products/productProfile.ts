@@ -1,3 +1,5 @@
+import { localizedText, rowTextValues, type MultilingualLocale } from '@/lib/multilingualText';
+
 /**
  * #974 — one definition of a Product's own fields, and of the sections
  * they sit in.
@@ -359,6 +361,22 @@ interface ProductTexts {
   name: string;
   description: string;
   tr: Record<ProductTranslationLocale, { name: string; description: string }>;
+}
+
+/** #3988: the language the main Name / Description control edits, per field. */
+export type ProductTextLocales = Record<ProductTextField, MultilingualLocale>;
+
+/**
+ * #3988: the text a read-only surface shows for a Product's Name or Description:
+ * the staff member's language, else English, else the first language with text
+ * (`pickTextLocale()`, the rule Membership Plans use, #3983). '' when none.
+ */
+export function shownProductText(
+  row: Pick<ProductFormRow, 'name' | 'description' | 'translations'>,
+  field: ProductTextField,
+  profileLocale: string,
+): string {
+  return localizedText(rowTextValues(row, field), profileLocale);
 }
 
 /** `{ locale: value }` of one field across every language, for the translations modal. */
