@@ -24,6 +24,7 @@ import {
   innerCardStyle,
 } from '@/components/formChrome';
 import { primaryBtnSmall } from '@/components/ui';
+import { showProfileSendInvite } from './memberInviteFlow';
 import {
   MemberPurchasedProducts,
   type PurchasedProduct,
@@ -113,6 +114,7 @@ export function MemberExpandedRow({
   canManagePersonalGoals,
   canManageNutrition,
   onEditProfile,
+  onSendInvite,
   isAdmin,
   plans,
   statuses,
@@ -156,6 +158,12 @@ export function MemberExpandedRow({
   canManageNutrition: boolean;
   /** #1428: opens the Profile's inline form; `undefined` for a role that cannot write Members. */
   onEditProfile?: () => void;
+  /**
+   * #3980: opens the existing invitation confirmation (#3954) for this Member.
+   * Offered in the Account section in both Profile modes while the Member has not
+   * been invited; `undefined` for a role that cannot write Members.
+   */
+  onSendInvite?: () => void;
   isAdmin: boolean;
   plans: Plan[];
 }) {
@@ -452,6 +460,7 @@ export function MemberExpandedRow({
               )}
               <div style={card}>
                 <MemberProfileLayout
+                  email={member.email ? { label: t('members.label_email_readonly'), value: member.email } : null}
                   /* #1374: the image is a value here — the same frame the Edit
                      form draws its control in, with no upload and no remove. */
                   image={{
@@ -565,6 +574,15 @@ export function MemberExpandedRow({
                   </p>
                 );
               })}
+              {/* #3980: the first invitation, in Read Only and Edit mode alike, from the
+                  API's reconciled state — once sent, the re-read hides it in both. */}
+              {onSendInvite && showProfileSendInvite(clerkStatus?.invitation_state) && (
+                <div style={{ margin: '4px 0 8px' }}>
+                  <button type="button" onClick={onSendInvite} style={primaryBtnSmall()} data-testid="member-profile-send-invite">
+                    {t('members.send_invite')}
+                  </button>
+                </div>
+              )}
               {clerkStatus && (
                 <p style={profileValueStyle} data-testid="member-payment-token">
                   <strong>{t('members.label_payment_token')}:</strong>{' '}

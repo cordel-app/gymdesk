@@ -24,6 +24,8 @@ export interface ClerkAccountFields {
   account_link_created_at?: string | null;
   /** #3859: when a Clerk account link last linked the member. */
   account_link_used_at?: string | null;
+  /** #2680: the reconciled Members App invitation state (`not_invited`, `invitation_pending`, …). */
+  invitation_state?: string | null;
 }
 
 export interface ClerkAccountLine {

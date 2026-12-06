@@ -2,61 +2,77 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
-  afterInviteAttempt,
-  creationSaveMode,
   inviteConfirmationKeys,
   inviteRequestPath,
-  showSendInvite,
-  type CreatedMember,
+  showProfileSendInvite,
 } from '@/app/[locale]/members/memberInviteFlow';
 
-// #3954 — saving a new Member sends no invitation: the Add form stays open and
-// offers Send Invite once, and every invitation send (that button, and the ⋮
-// menu's Invite and Resend) is confirmed against the Member's saved email first.
+// #3954 — saving a new Member sends no invitation, and every invitation send is
+// confirmed against the Member's saved email first. #3980 — Save closes the Add
+// form and opens the new Member alone, on its Profile in Edit mode; Send Invite
+// lives in the Profile's Account section, in both modes, while not yet invited.
 
 const pageSrc = readFileSync(join(__dirname, '..', 'app', '[locale]', 'members', 'page.tsx'), 'utf-8');
 const LOCALES_DIR = join(__dirname, '..', '..', 'locales', 'base');
 const members = (code: string): Record<string, string> =>
   JSON.parse(readFileSync(join(LOCALES_DIR, `${code}.json`), 'utf-8')).members;
 
-const saved: CreatedMember = { id: 7, name: 'Ana', email: 'ana@example.test', inviteSent: false };
+const rowSrc = readFileSync(join(__dirname, '..', 'app', '[locale]', 'members', 'MemberExpandedRow.tsx'), 'utf-8');
+const layoutSrc = readFileSync(join(__dirname, '..', 'app', '[locale]', 'members', 'MemberProfileLayout.tsx'), 'utf-8');
+const editSrc = readFileSync(join(__dirname, '..', 'app', '[locale]', 'members', 'MemberEditForm.tsx'), 'utf-8');
 
-describe('the post-save creation state (#3954)', () => {
-  it('offers Send Invite only after the first Save, and only until it has been sent', () => {
-    expect(showSendInvite(null)).toBe(false);
-    expect(showSendInvite(saved)).toBe(true);
-    expect(showSendInvite({ ...saved, inviteSent: true })).toBe(false);
+describe('after saving a new Member (#3980)', () => {
+  const handleAdd = pageSrc.slice(pageSrc.indexOf('async function handleAdd()'), pageSrc.indexOf('function guardUnsaved('));
+
+  it('closes the Add card and opens the new Member alone, on its Profile in Edit mode', () => {
+    expect(handleAdd).toContain('closeModal();');
+    expect(handleAdd).toContain('await startEdit(row, { only: true });');
+    // `only` collapses every other expanded card; startEdit selects the Profile tab.
+    const startEdit = pageSrc.slice(pageSrc.indexOf('async function startEdit('), pageSrc.indexOf('function cancelEdit()'));
+    expect(startEdit).toContain('new Set(opts.only ? [] : prev)');
+    expect(startEdit).toContain("selectTab(m.id, 'profile')");
+    // No post-save state is left on the Add form.
+    expect(pageSrc).not.toMatch(/setCreated|showSendInvite\(|creationSaveMode/);
   });
 
-  it('a second Save updates the saved Member instead of creating another', () => {
-    expect(creationSaveMode(null)).toBe('create');
-    expect(creationSaveMode(saved)).toBe('update');
-  });
-
-  it('a successful send hides the action for good; a failed one leaves it for a retry', () => {
-    expect(showSendInvite(afterInviteAttempt(saved, 7, true))).toBe(false);
-    expect(showSendInvite(afterInviteAttempt(saved, 7, false))).toBe(true);
-    // An invitation sent for another Member (from the ⋮ menu) does not touch the open form.
-    expect(afterInviteAttempt(saved, 99, true)).toEqual(saved);
-    expect(afterInviteAttempt(null, 7, true)).toBeNull();
-  });
-
-  it('the page keeps the form open after Save and shows the button beside Save and Cancel', () => {
-    // Save no longer closes the form on success; only a failed image upload still does.
-    expect(pageSrc).toContain('setCreated({');
-    expect(pageSrc).toMatch(/created && showSendInvite\(created\) && \(\s*<button onClick=\{\(\) => requestInvite\('invite', created\.id\)\}/);
-    // Saving sends nothing: the creation handler calls no invitation route.
-    const handleAdd = pageSrc.slice(pageSrc.indexOf('async function handleAdd()'), pageSrc.indexOf('function guardUnsaved('));
-    expect(handleAdd).not.toMatch(/\/invite|inviteRequestPath/);
-    // Cancel leaves the form; it deletes nothing.
+  it('saving sends no invitation', () => {
+    expect(handleAdd).not.toMatch(/\/invite|inviteRequestPath|requestInvite/);
     const closeModal = pageSrc.slice(pageSrc.indexOf('function closeModal()'), pageSrc.indexOf('async function handleAdd()'));
     expect(closeModal).not.toContain('DELETE');
-    expect(closeModal).toContain('setCreated(null)');
+  });
+});
+
+describe('the Profile shows the email read-only in both modes (#3980)', () => {
+  it('is drawn by the shared layout as a value, never an input', () => {
+    expect(layoutSrc).toMatch(/field\.key === 'name' && email && \(/);
+    const block = layoutSrc.slice(layoutSrc.indexOf("field.key === 'name' && email"), layoutSrc.indexOf('</React.Fragment>'));
+    expect(block).not.toContain('<input');
+    expect(block).toContain('{email.value}');
   });
 
-  it('the Edit form of an existing Member never offers the first-invite button', () => {
-    expect(pageSrc.match(/showSendInvite\(/g)?.length).toBe(1);
-    expect(pageSrc.match(/t\('members\.send_invite'\)/g)?.length).toBe(1);
+  it('both halves hand it the saved email', () => {
+    expect(rowSrc).toContain("email={member.email ? { label: t('members.label_email_readonly'), value: member.email } : null}");
+    expect(editSrc).toContain("email={email ? { label: t('label_email_readonly'), value: email } : null}");
+    expect(pageSrc).toContain('email={m.email}');
+    for (const code of ['en', 'es', 'ca']) expect(members(code).label_email_readonly).toBeTruthy();
+  });
+});
+
+describe('Send Invite in the Profile (#3980)', () => {
+  it('is offered only while the Member has not been invited', () => {
+    expect(showProfileSendInvite('not_invited')).toBe(true);
+    for (const s of ['invitation_pending', 'linked', 'account_exists', 'unknown', null, undefined]) {
+      expect(showProfileSendInvite(s)).toBe(false);
+    }
+  });
+
+  it('sits in the Account section, which renders in both modes, and goes through the confirmation', () => {
+    const account = rowSrc.slice(rowSrc.indexOf("t('members.section_account')"), rowSrc.indexOf('member-payment-token'));
+    expect(account).toContain('onSendInvite && showProfileSendInvite(clerkStatus?.invitation_state)');
+    expect(account).not.toMatch(/\{!editing &&/);
+    // The click opens #3954's confirmation; nothing is sent on a mode switch.
+    expect(pageSrc).toContain('onSendInvite={canWrite ? () => handleInvite(m.id) : undefined}');
+    expect(rowSrc).not.toMatch(/\/invite/);
   });
 });
 
@@ -89,12 +105,11 @@ describe('the recipient confirmation (#3954)', () => {
     for (const code of ['en', 'es', 'ca']) {
       const m = members(code);
       for (const key of [...Object.values(invite), ...Object.values(resend), 'send_invite', 'save', 'toast_created',
-        'created_invite_hint', 'created_invite_sent', 'invite_confirm_recipient']) {
+        'invite_confirm_recipient']) {
         expect(m[key], `${code}.members.${key}`).toBeTruthy();
       }
       expect(m[invite.message]).toContain('{name}');
       expect(m[resend.message]).toContain('{name}');
-      expect(m.created_invite_hint).toContain('{email}');
     }
     // A resend says the new invitation goes to the currently saved email.
     expect(members('en').invite_confirm_resend_message).toMatch(/currently saved/);

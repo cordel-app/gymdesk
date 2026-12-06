@@ -42,13 +42,15 @@ export type { MemberEditFormValues };
 
 export function MemberEditForm({
   form, isNewMember, welcomed, error, saving,
-  image,
+  image, email = null,
   showCenters, onlineMember = false, centerOptions, defaultCenterId,
   onChange, onDefaultCenterChange,
   paymentMethod = null,
   onSave, onCancel,
 }: {
   form: MemberEditFormValues;
+  /** #3980 — the Member's saved email, shown read-only beside the Name (never submitted). */
+  email?: string | null;
   /**
    * #1374 — the Member's profile image. Not form state: the control uploads
    * and removes through the Member's own image routes the moment staff act,
@@ -160,6 +162,7 @@ export function MemberEditForm({
           modes swaps the controls and moves nothing else (#929 §3). */}
       <div style={innerCardStyle}>
         <MemberProfileLayout
+          email={email ? { label: t('label_email_readonly'), value: email } : null}
           image={{
             label: t('label_image'),
             content: (

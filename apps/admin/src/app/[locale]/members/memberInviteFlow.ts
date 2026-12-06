@@ -1,38 +1,23 @@
 // #3954 — the first Members App invitation of a Member being created, and the
 // recipient confirmation every invitation send goes through.
 //
-// Saving a new Member sends nothing. After the first Save the Add Member form
-// stays open in a post-save state that offers `Send Invite` once; the ⋮ menu's
-// Invite / Resend stay the way to manage the invitation afterwards. Whichever
+// Saving a new Member sends nothing. Since #3980 the Save closes the Add Member
+// form and opens the new Member's Profile in Edit mode, whose Account section
+// offers `Send Invite` while the Member has not been invited (in both modes);
+// the ⋮ menu's Invite / Resend stay the way to manage it afterwards. Whichever
 // entry point is used, nothing is sent before the admin has confirmed the
 // Member and the exact saved email the invitation goes to.
 //
 // Pure — no React, no t(), no fetch.
 
-/** The Member the open Add form has already created, if any. */
-export interface CreatedMember {
-  id: number;
-  name: string;
-  /** The email as saved, which is what an invitation is sent to. */
-  email: string;
-  /** The first invitation was sent from this creation flow. */
-  inviteSent: boolean;
-}
-
-/** `Send Invite` is offered only after the first Save, and only until it has been sent. */
-export function showSendInvite(created: CreatedMember | null): boolean {
-  return !!created && !created.inviteSent;
-}
-
-/** The Add form's primary action: create the Member first, save changes to them afterwards. */
-export function creationSaveMode(created: CreatedMember | null): 'create' | 'update' {
-  return created ? 'update' : 'create';
-}
-
-/** A successful send hides the first-invite action for good; a failed one leaves it for a retry. */
-export function afterInviteAttempt(created: CreatedMember | null, memberId: number, sent: boolean): CreatedMember | null {
-  if (!created || created.id !== memberId) return created;
-  return sent ? { ...created, inviteSent: true } : created;
+/**
+ * #3980 — the Profile's `Send Invite`, offered in both its Read Only and Edit modes
+ * while the Member has not been invited yet. The state is the API's reconciled
+ * `invitation_state` (`GET /members/:id/clerk-status`, #2680); anything else —
+ * pending, linked, an existing account, a failed or unfinished read — offers none.
+ */
+export function showProfileSendInvite(invitationState: string | null | undefined): boolean {
+  return invitationState === 'not_invited';
 }
 
 export type InviteKind = 'invite' | 'resend';
