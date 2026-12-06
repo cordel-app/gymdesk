@@ -2128,6 +2128,7 @@
     "members_feature_show_purchases": "Mostrar compres",
     "members_feature_show_payments": "Mostrar pagaments",
     "members_feature_show_professional_services": "Mostrar serveis professionals",
+    "members_feature_show_billing_event_simulation": "Mostra la simulació d'esdeveniments de facturació",
     "members_feature_yes": "Sí",
     "members_feature_no": "No",
     "members_feature_disabled_by_system": "Desactivat per l'administrador del sistema"
@@ -4380,6 +4381,7 @@
     "members_feature_show_purchases": "Mostrar compres",
     "members_feature_show_payments": "Mostrar pagaments",
     "members_feature_show_professional_services": "Mostrar serveis professionals",
+    "members_feature_show_billing_event_simulation": "Mostra la simulació d'esdeveniments de facturació",
     "members_feature_yes": "Sí",
     "members_feature_no": "No",
     "members_feature_disabled_by_system": "Desactivat per l'administrador del sistema",

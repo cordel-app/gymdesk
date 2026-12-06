@@ -14,6 +14,7 @@ import {
   MEMBERS_APP_FEATURE_KEYS as MEMBER_KEYS,
   MY_PRODUCTS_TAB_FLAGS,
   myProductsSections,
+  showsBillingEventSimulation,
   showsTodaysNutritionPlanHome,
 } from '../../../apps/member/src/lib/membersAppFeatures';
 import { MEMBERS_APP_FEATURE_DEFAULTS } from '../domain/membersAppFeatures';
@@ -96,6 +97,7 @@ describe('the three declarations agree (#3565)', () => {
         for (const key of [
           'members_feature_show_todays_nutrition_plan_home', 'members_feature_show_purchases',
           'members_feature_show_payments', 'members_feature_show_professional_services',
+          'members_feature_show_billing_event_simulation',
           'members_feature_yes', 'members_feature_no', 'members_feature_disabled_by_system',
         ]) expect(json[ns][key], `${loc}.${ns}.${key}`).toBeTruthy();
       }
@@ -156,5 +158,28 @@ describe('a My Products section needs both the theme and the global flag (#3728)
 
   it('keeps the family-owner rule for Payments and Purchases', () => {
     expect(membershipTabs(false, myProductsSections(null, allFlagsOn))).toEqual(['products', 'services']);
+  });
+});
+
+describe('the plan overview\'s Billing Event Simulation is off unless the theme stores true (#3982)', () => {
+  it.each([
+    [null], [undefined], [{}], [defaultTokens()],
+    [{ membersAppFeatures: {} }],
+    [{ membersAppFeatures: { showBillingEventSimulation: false } }],
+    [{ membersAppFeatures: { showBillingEventSimulation: 'true' } }],
+  ])('off for %j', (tokens) => {
+    expect(isMembersAppFeatureEnabled(tokens, 'showBillingEventSimulation')).toBe(false);
+    expect(showsBillingEventSimulation(tokens)).toBe(false);
+  });
+
+  it('on when stored true, and accepted by the theme validation', () => {
+    const tokens = { membersAppFeatures: { showBillingEventSimulation: true } };
+    expect(showsBillingEventSimulation(tokens)).toBe(true);
+    expect(validateTokens(tokens)).toBeNull();
+  });
+
+  it('empties the overview\'s simulation through the toggle and nothing else', () => {
+    const page = read('apps/member/src/app/[locale]/membership/page.tsx');
+    expect(page).toMatch(/simulation: !showsBillingEventSimulation\(theme\?\.tokens\) \? \[\] : o\.simulation\.dates\.map/);
   });
 });
