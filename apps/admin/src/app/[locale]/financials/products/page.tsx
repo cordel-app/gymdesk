@@ -55,6 +55,7 @@ import {
   type ProductEnrollmentStatus,
   type ProductFormValues,
   type ProductStatus,
+  DEFAULT_PRODUCT_STATUS_FILTER,
   type ProductType,
   type VisibleProductField,
   toProductFormValues,
@@ -238,7 +239,9 @@ export default function ProductsPage() {
   const [professionalServicesLoading, setProfessionalServicesLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [typeFilter, setTypeFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
+  // #3987: the section opens on the Active Products; the filter is page state, so
+  // leaving the section and coming back starts from Active again.
+  const [statusFilter, setStatusFilter] = useState<string>(DEFAULT_PRODUCT_STATUS_FILTER);
   const [searchQ, setSearchQ] = useState('');
   // #3697 stage 6: the clicked header's column, sorted by the API.
   const [sort, setSort] = useState<ListSort<ProductSortKey>>(DEFAULT_PRODUCT_SORT.gym);
