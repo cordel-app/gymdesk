@@ -1,3 +1,4 @@
+import { freezePlanSnapshotNames } from './plan-snapshot-names';
 import { productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
 import { writeEventLines } from './billing-event-lines-writer';
 import { commitPendingCancellations } from './plan-pending-cancellation';
@@ -289,6 +290,8 @@ export async function snapshotProductSetFromPlan(tx: Tx, input: {
               recurring_billing_unit = ?, origin = ?, membership_fee_scope = ?, member_limit = ?, membership_plan_id = ?,
               modified_at = UTC_TIMESTAMP()
         WHERE id = ?`, [...values, membershipPlanId, snapshotId]);
+    // #3985: a re-snapshot takes the Plan's Name and Description as they stand now.
+    await freezePlanSnapshotNames(tx, gymId, snapshotId, membershipPlanId);
   } else {
     const { insertId } = await tx.query(
       `INSERT INTO plan_snapshots
@@ -303,6 +306,8 @@ export async function snapshotProductSetFromPlan(tx: Tx, input: {
     snapshotId = Number(insertId);
     await tx.query('INSERT IGNORE INTO product_set_plan_snapshots (product_set_id, plan_snapshot_id) VALUES (?, ?)', [productSetId, snapshotId]);
     await stampAssignmentId(tx, gymId, snapshotId);
+    // #3985: the Plan's Name and Description, in every language, frozen with it.
+    await freezePlanSnapshotNames(tx, gymId, snapshotId, membershipPlanId);
     // #3251 stage 2: the plan is frozen in the set's cart (none for a version that is not a checkout).
     await stampSnapshotPurchase(tx, gymId, 'plan_snapshots', snapshotId, productSetId);
     await tx.query(
