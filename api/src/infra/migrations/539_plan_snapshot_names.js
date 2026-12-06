@@ -36,7 +36,9 @@ exports.up = async (knex) => {
         PRIMARY KEY (plan_snapshot_id, locale),
         KEY plan_snapshot_translations_gym_idx (gym_id),
         CONSTRAINT plan_snapshot_translations_snapshot_fk FOREIGN KEY (plan_snapshot_id)
-          REFERENCES plan_snapshots(id) ON DELETE CASCADE
+          REFERENCES plan_snapshots(id) ON DELETE CASCADE,
+        CONSTRAINT plan_snapshot_translations_gym_fk FOREIGN KEY (gym_id)
+          REFERENCES gyms(id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
     `);
   }
