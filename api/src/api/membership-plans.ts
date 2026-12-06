@@ -1,4 +1,7 @@
 import { PLAN_NAME_SEARCH_SQL, parsePlanNameSearch, planNameLikePattern } from '../domain/planNameSearch';
+import { attachProductTranslations, clearedLocales, copyProductTranslations, parseProductTranslations, writeProductTranslations } from './product-translations';
+import { currentRequestLocale } from '../infra/requestChannel';
+import { BASE_LOCALE } from '../infra/locale';
 import { RUNNING_ASSIGNMENT_STATUSES_SQL } from '../domain/assignmentStatus';
 import { planAssignabilityRefusal } from '../domain/planAssignability';
 import { ownerFamilyMemberIds } from './owner-family';
@@ -522,8 +525,14 @@ export async function enrichPlan(
     ], products),
   }));
 
+  // #3983: the Plan's Name and Description in every language, and the request locale's.
+  const [localized] = await attachProductTranslations('plan', [plan as PlanRow & { description: string | null }], currentRequestLocale() ?? BASE_LOCALE);
+
   return {
     ...plan,
+    translations: localized.translations,
+    display_name: localized.display_name,
+    display_description: localized.display_description,
     declined_benefit_keys: [...(opts.declined ?? [])],
     // #3744 stage 2: the Products this plan's sections may newly select, decided by
     // its location (`productFitsPlanLocation()`); the Admin's pickers offer these only.
@@ -629,7 +638,12 @@ membershipPlansRouter.get('/', async (req, res) => {
   if (enrollment) { sql += ' AND mp.enrollment_status = ?'; params.push(enrollment); }
   const locationSql = planLocationFilterSql(location);
   if (locationSql) { sql += ` AND ${locationSql.sql}`; params.push(...locationSql.params); }
-  if (nameSearch) { sql += ` AND ${PLAN_NAME_SEARCH_SQL}`; params.push(planNameLikePattern(nameSearch)); }
+  if (nameSearch) {
+    // #3983: the base name or any stored translation of it.
+    sql += ` AND (${PLAN_NAME_SEARCH_SQL} OR EXISTS (SELECT 1 FROM membership_plan_translations mpt
+               WHERE mpt.membership_plan_id = mp.id AND mpt.name LIKE ? ESCAPE '\\\\'))`;
+    params.push(planNameLikePattern(nameSearch), planNameLikePattern(nameSearch));
+  }
   // #3744: every column of the Plans table sorts by its header (#3697's parser).
   sql += ` ORDER BY ${parseListSort(req.query as Record<string, unknown>, PLAN_SORT).orderBy}`;
   const { rows } = await db.query<PlanRow>(sql, params);
@@ -672,6 +686,13 @@ membershipPlansRouter.post('/', requireRole('admin'), async (req, res, next) => 
   const taxRateErr = await validateTaxRateId(gymId, tax_rate_id);
   if (taxRateErr) return res.status(400).json({ error: taxRateErr });
   const resolvedTaxRateId = tax_rate_id != null ? Number(tax_rate_id) : await getDefaultTaxRateId(gymId);
+  // #3983: Name and Description in the other languages (Products' `translations` payload).
+  let translations: Record<string, { name: string; description: string | null }> = {};
+  if (req.body.translations !== undefined) {
+    const p = parseProductTranslations(req.body.translations);
+    if ('error' in p) return res.status(400).json({ error: p.error });
+    translations = p.value;
+  }
   // #2834 — the Membership Fee scope; a new plan defaults to one fee per assignment.
   const feeScope = parseMembershipFeeScopeInput(req.body);
   if (feeScope.kind === 'error') return res.status(400).json({ error: feeScope.error });
@@ -713,6 +734,7 @@ membershipPlansRouter.post('/', requireRole('admin'), async (req, res, next) => 
           [gymId, insertId, centerId],
         );
       }
+      await writeProductTranslations('plan', tx, insertId, translations);
       return insertId;
     });
     const { rows: created } = await db.query<PlanRow>('SELECT * FROM membership_plans WHERE id = ?', [planId]);
@@ -741,6 +763,15 @@ membershipPlansRouter.put('/:id', requireRole('admin'), async (req, res, next) =
   }
   const taxRateErr = await validateTaxRateId(gymId, tax_rate_id);
   if (taxRateErr) return res.status(400).json({ error: taxRateErr });
+  // #3983: absent keeps the stored translations; a locale given blank clears it.
+  let translations: Record<string, { name: string; description: string | null }> | null = null;
+  let cleared: string[] = [];
+  if (req.body.translations !== undefined) {
+    const p = parseProductTranslations(req.body.translations);
+    if ('error' in p) return res.status(400).json({ error: p.error });
+    translations = p.value;
+    cleared = clearedLocales(req.body.translations, p.value);
+  }
   if (['public', 'staff_only'].includes(enrollment_status) && lifecycle_status && lifecycle_status !== 'active') {
     return res.status(400).json({ error: 'enrollment can only be public or staff_only when lifecycle_status is active' });
   }
@@ -800,7 +831,8 @@ membershipPlansRouter.put('/:id', requireRole('admin'), async (req, res, next) =
 
   const callerActor = resolveRequestActor(getTenantContext(req));
   try {
-    const { rowCount } = await db.query(
+    const rowCount = await db.transaction(async (tx) => {
+    const { rowCount } = await tx.query(
       `UPDATE membership_plans SET
         name              = COALESCE(?, name),
         description       = IF(?, ?, description),
@@ -835,6 +867,11 @@ membershipPlansRouter.put('/:id', requireRole('admin'), async (req, res, next) =
         req.params.id, gymId,
       ],
     );
+      if (translations && (rowCount ?? 0) > 0) {
+        await writeProductTranslations('plan', tx, Number(req.params.id), translations, cleared);
+      }
+      return rowCount;
+    });
     if (rowCount === 0) return res.status(404).json({ error: 'Plan not found' });
     let { rows } = await db.query('SELECT * FROM membership_plans WHERE id = ?', [req.params.id]);
     // #1514: the image key carries the plan's name, so a rename moves it.
@@ -845,7 +882,7 @@ membershipPlansRouter.put('/:id', requireRole('admin'), async (req, res, next) =
       });
       if (migrated) rows = (await db.query('SELECT * FROM membership_plans WHERE id = ?', [req.params.id])).rows;
     }
-    recordAudit(req, { action: 'update', entityType: 'membership_plan', entityId: req.params.id, next: rows[0] });
+    recordAudit(req, { action: 'update', entityType: 'membership_plan', entityId: req.params.id, next: translations ? { ...rows[0], translations } : rows[0] });
     res.json(await enrichPlan(rows[0], gymId));
   } catch (err: any) {
     handleDupEntry(err, res, next, 'A plan with this name already exists.');
@@ -1162,6 +1199,8 @@ membershipPlansRouter.post('/:id/duplicate', requireRole('admin'), async (req, r
          orig.free_periods ?? null, orig.paid_periods ?? null, orig.bonus_periods ?? null,
          orig.pay_beforehand_periods ?? null, callerActor],
       );
+      // #3983: the copy keeps the source's translations.
+      await copyProductTranslations('plan', 'plan', tx, orig.id, insertId);
 
       // Copy billing policy
       const { rows: bp } = await tx.query(

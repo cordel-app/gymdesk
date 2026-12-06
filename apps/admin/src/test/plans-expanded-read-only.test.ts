@@ -321,6 +321,8 @@ describe('planProfile: the GENERAL field set', () => {
       lifecycle_status: 'active',
       enrollment_status: 'public',
       member_limit: '2',
+      // #3983: the other languages, empty for a row that has none.
+      tr: { es: { name: '', description: '' }, ca: { name: '', description: '' } },
     });
   });
 
@@ -342,6 +344,8 @@ describe('planProfile: the GENERAL field set', () => {
     expect(payload).toEqual({
       name: 'Standard',
       description: 'Full gym access',
+      // #3983: the Name / Description translations travel with the General form.
+      translations: { es: { name: '', description: null }, ca: { name: '', description: null } },
       lifecycle_status: 'paused',
       enrollment_status: 'public',
       member_limit: 'family',

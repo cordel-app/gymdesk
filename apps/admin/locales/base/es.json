@@ -2549,7 +2549,10 @@
     "products_location_online_hint": "Plan online: solo se pueden añadir productos online, y se incluyen todos los productos obligatorios online.",
     "products_location_physical_hint": "Plan en un centro físico: no se pueden añadir productos online, y se incluyen todos los productos obligatorios.",
     "location_physical": "Centro físico",
-    "error_specific_centers_required": "Selecciona al menos un centro o elige otra opción de centros."
+    "error_specific_centers_required": "Selecciona al menos un centro o elige otra opción de centros.",
+    "translations_open": "Abrir traducciones de {field}",
+    "translations_title": "Traducciones: {field}",
+    "translations_close": "Cerrar"
   },
   "prices": {
     "title": "Precios",

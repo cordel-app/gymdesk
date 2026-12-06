@@ -1,3 +1,4 @@
+import { localizedText, rowTextValues, toMultilingualTexts, toTranslationsPayload, type MultilingualTexts, type TextTranslations } from '@/lib/multilingualText';
 import type { CSSProperties } from 'react';
 import {
   BillingEventSimulationBenefit,
@@ -124,6 +125,8 @@ export type PlanPricingSubsectionKey = (typeof PLAN_PRICING_SUBSECTIONS)[number]
 export interface PlanGeneralProfile {
   name: string;
   description: string | null;
+  /** #3983: Name and Description in the other languages (`membership_plan_translations`). */
+  translations?: TextTranslations | null;
   lifecycle_status: PlanLifecycleStatus;
   enrollment_status: PlanEnrollmentStatus;
   member_limit: PlanMemberLimit;
@@ -269,7 +272,13 @@ export function formatPlanGeneralField(
   field: PlanGeneralField,
   translateStatus: (key: string) => string,
   translateMemberLimit: (value: string) => string,
+  /** #3983: the staff member's language; Name and Description read in it (`pickTextLocale()`). */
+  profileLocale?: string,
 ): string {
+  if (profileLocale && (field.key === 'name' || field.key === 'description')) {
+    const text = localizedText(rowTextValues(row, field.key), profileLocale);
+    return text.trim() === '' ? EMPTY_VALUE : text;
+  }
   const raw = row[field.key];
   if (raw === null || raw === undefined || raw === '') return EMPTY_VALUE;
   if (field.format === 'status') return translateStatus(String(raw));
@@ -278,7 +287,7 @@ export function formatPlanGeneralField(
 }
 
 /** The inline form's values. Every control is controlled, so no value is ever null. */
-export interface PlanGeneralFormValues {
+export interface PlanGeneralFormValues extends MultilingualTexts {
   name: string;
   description: string;
   lifecycle_status: PlanLifecycleStatus;
@@ -287,8 +296,7 @@ export interface PlanGeneralFormValues {
 }
 
 export const EMPTY_PLAN_GENERAL_FORM: PlanGeneralFormValues = {
-  name: '',
-  description: '',
+  ...toMultilingualTexts('', '', null),
   lifecycle_status: 'draft',
   enrollment_status: 'staff_only',
   member_limit: '1',
@@ -301,8 +309,7 @@ export const EMPTY_PLAN_GENERAL_FORM: PlanGeneralFormValues = {
  */
 export function toPlanGeneralFormValues(row: PlanGeneralProfile): PlanGeneralFormValues {
   return {
-    name: row.name,
-    description: row.description ?? '',
+    ...toMultilingualTexts(row.name, row.description, row.translations),
     lifecycle_status: row.lifecycle_status,
     enrollment_status: row.enrollment_status,
     member_limit: row.member_limit,
@@ -320,6 +327,8 @@ export function toPlanGeneralUpdatePayload(values: PlanGeneralFormValues) {
   return {
     name: values.name.trim(),
     description: values.description.trim() || null,
+    // #3983: the other languages, the Products `translations` payload.
+    translations: toTranslationsPayload(values.tr),
     lifecycle_status: values.lifecycle_status,
     enrollment_status: values.enrollment_status,
     member_limit: values.member_limit,
