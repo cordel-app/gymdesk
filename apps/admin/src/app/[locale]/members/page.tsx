@@ -16,6 +16,7 @@ import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, LIST_PADDING_X, type ListGridColumn, listCellClasses,
   listCellStyle, listExpandedStyle, listHeaderCellStyle, listHeaderRowStyle,
   listNameBadgeAccentStyle, listRowDividerStyle, listScrollerClass, listSurfaceStyle,
+  listTruncatedCellStyle, listMutedCellTextStyle
 } from '@/components/listChrome';
 import { btnStyle, primaryBtnStyle } from '@/components/ui';
 import { ContextMenu, ContextMenuItem } from '@/components/ContextMenu';
@@ -1248,11 +1249,9 @@ const headerRowStyle: React.CSSProperties = {
   ...listGridStyle, ...listCellStyle, cursor: 'pointer', userSelect: 'none',
 };
 /** Keeps an over-long value inside its track instead of widening the row. */
-const cellStyle: React.CSSProperties = {
-  minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-};
+const cellStyle: React.CSSProperties = listTruncatedCellStyle;
 const nameCellStyle: React.CSSProperties = { ...cellStyle, fontWeight: 600, fontSize: 15 };
-const mutedCellStyle: React.CSSProperties = { ...cellStyle, fontSize: 13, color: '#555' };
+const mutedCellStyle: React.CSSProperties = { ...cellStyle, ...listMutedCellTextStyle };
 /** Badges size themselves, so this cell only needs to not stretch them. */
 const badgeCellStyle: React.CSSProperties = { minWidth: 0, display: 'flex', alignItems: 'center' };
 /** #2803: the plan status badge never spills into the column beside it. */

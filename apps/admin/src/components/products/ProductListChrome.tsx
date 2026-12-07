@@ -10,6 +10,7 @@ import { cardSurfaceStyle } from '@/components/ui';
 import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, type ListGridColumn, listCellClasses,
   listNameBadgeAccentStyle, listNameBadgeStyle, listScrollerClass,
+  listTruncatedCellStyle, listMutedCellTextStyle
 } from '@/components/listChrome';
 import { formHelpTextStyle } from '@/components/formChrome';
 import { billingFrequencyLabel } from '@/lib/billingFrequency';
@@ -237,10 +238,10 @@ export function ProductListRow({
           </span>
         )}
       </div>
-      <div className={CELL_CLASS.type} style={{ ...cellStyle, fontSize: 13, color: '#555' }}>
+      <div className={CELL_CLASS.type} style={{ ...cellStyle, ...listMutedCellTextStyle }}>
         {t(`type_${item.type}`)}
       </div>
-      <div className={CELL_CLASS.units} style={{ ...cellStyle, fontSize: 13, color: '#555', textAlign: 'right' }}>
+      <div className={CELL_CLASS.units} style={{ ...cellStyle, ...listMutedCellTextStyle, textAlign: 'right' }}>
         {item.units != null ? item.units : '—'}
       </div>
       <div className={CELL_CLASS.price} style={{ ...cellStyle, fontSize: 13 }}>
@@ -248,15 +249,15 @@ export function ProductListRow({
         {/* #942: the figure is the whole package, not one session. */}
         {sessionNote && <span style={listHintStyle} title={sessionNote}>{sessionNote}</span>}
       </div>
-      <div className={CELL_CLASS.tax_rate} style={{ ...cellStyle, fontSize: 13, color: '#666' }}>
+      <div className={CELL_CLASS.tax_rate} style={{ ...cellStyle, ...listMutedCellTextStyle }}>
         {item.applied_tax_rate != null
           ? item.applied_tax_rate === 0 ? t('exempt') : `${item.applied_tax_rate}%`
           : '—'}
       </div>
-      <div className={CELL_CLASS.frequency} style={{ ...cellStyle, fontSize: 13, color: '#666' }}>
+      <div className={CELL_CLASS.frequency} style={{ ...cellStyle, ...listMutedCellTextStyle }}>
         {billingFrequencyLabel(item.billing_frequency as any, tFreq as any) ?? '—'}
       </div>
-      <div className={CELL_CLASS.sharing_type} style={{ ...cellStyle, fontSize: 13, color: '#666' }}>
+      <div className={CELL_CLASS.sharing_type} style={{ ...cellStyle, ...listMutedCellTextStyle }}>
         {item.sharing_type ? t(item.sharing_type === 'shared' ? 'sharing_shared' : 'sharing_individual') : '—'}
       </div>
       <div className={CELL_CLASS.online} style={badgeCellStyle}>
@@ -265,10 +266,10 @@ export function ProductListRow({
           ? <OnlineChip online={Boolean(item.online_product)} t={t} />
           : <span style={{ fontSize: 13, color: '#666' }}>—</span>}
       </div>
-      <div className={CELL_CLASS.created_by} style={{ ...cellStyle, fontSize: 13, color: '#888' }}>
+      <div className={CELL_CLASS.created_by} style={{ ...cellStyle, ...listMutedCellTextStyle }}>
         {item.created_by ?? '—'}
       </div>
-      <div className={CELL_CLASS.created_at} style={{ ...cellStyle, fontSize: 13, color: '#888' }}>
+      <div className={CELL_CLASS.created_at} style={{ ...cellStyle, ...listMutedCellTextStyle }}>
         {formatDate(item.created_at)}
       </div>
       <div className={CELL_CLASS.status} style={badgeCellStyle}>
@@ -394,9 +395,7 @@ const colHeaderStyle: React.CSSProperties = {
 };
 
 /** Keeps an over-long value inside its track instead of widening the row. */
-const cellStyle: React.CSSProperties = {
-  minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-};
+const cellStyle: React.CSSProperties = listTruncatedCellStyle;
 
 const badgeCellStyle: React.CSSProperties = {
   minWidth: 0, display: 'flex', alignItems: 'center',

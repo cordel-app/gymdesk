@@ -20,6 +20,7 @@ import { StatusFilter } from '@/components/StatusFilter';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, type ListGridColumn, listCellClasses, listScrollerClass,
+  listTruncatedCellStyle, listMutedCellTextStyle
 } from '@/components/listChrome';
 import { appendListSortParams, nextSort, type ListSort } from '@/lib/listSort';
 import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
@@ -397,11 +398,11 @@ export default function BaseMealsPage() {
             )}
             <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.display_name}</span>
           </div>
-          <div className={CELL_CLASS.description} style={{ ...cellStyle, fontSize: 13, color: '#666' }} title={m.display_description ?? undefined}>
+          <div className={CELL_CLASS.description} style={{ ...cellStyle, ...listMutedCellTextStyle }} title={m.display_description ?? undefined}>
             {m.display_description ?? dash}
           </div>
-          <div className={CELL_CLASS.created_at} style={{ ...cellStyle, fontSize: 13, color: '#888' }}>{when(m.created_at)}</div>
-          <div className={CELL_CLASS.created_by} style={{ ...cellStyle, fontSize: 13, color: '#888' }}>{m.created_by ?? dash}</div>
+          <div className={CELL_CLASS.created_at} style={{ ...cellStyle, ...listMutedCellTextStyle }}>{when(m.created_at)}</div>
+          <div className={CELL_CLASS.created_by} style={{ ...cellStyle, ...listMutedCellTextStyle }}>{m.created_by ?? dash}</div>
           <div className={CELL_CLASS.status} style={{ minWidth: 0, display: 'flex', alignItems: 'center' }}>
             <StatusBadge status={m.status} label={tStatus(m.status)} />
           </div>
@@ -577,6 +578,4 @@ const colHeaderStyle: React.CSSProperties = {
   ...sortableHeaderBandStyle,
 };
 
-const cellStyle: React.CSSProperties = {
-  minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-};
+const cellStyle: React.CSSProperties = listTruncatedCellStyle;

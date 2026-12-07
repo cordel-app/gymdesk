@@ -283,6 +283,7 @@ export function ThemeColorsEditor({ tokens, onChange, namespace, t, readOnly }: 
                   onChange={(next) => onChange({ ...tokens, advanced: next })}
                   namespace={namespace}
                   readOnly={readOnly}
+                  colors={tokens.colors}
                 />
                 {groupKey === 'group_calendar' && <CalendarContrastReport tokens={tokens} t={t} />}
               </div>

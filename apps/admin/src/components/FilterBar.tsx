@@ -10,10 +10,11 @@ import React from 'react';
 /** The control every filter uses: one height, one border, one type size. */
 export const filterControlStyle: React.CSSProperties = {
   padding: '6px 10px',
-  border: '1px solid var(--gd-input-border, #d1d5db)',
-  borderRadius: 6,
+  border: 'var(--gd-input-border-width, 1px) solid var(--gd-input-border, #d1d5db)',
+  borderRadius: 'var(--gd-input-radius, 6px)',
   fontSize: 13,
   background: 'var(--gd-input-bg, #ffffff)',
+  color: 'var(--gd-input-text, #111827)',
 };
 
 /** The label that sits above it. */

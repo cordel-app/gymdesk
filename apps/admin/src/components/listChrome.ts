@@ -48,6 +48,31 @@ export const listCellStyle: React.CSSProperties = {
   fontSize: 15,
 };
 
+/**
+ * #4028 — a cell's text, from the Theme's Tables section: Cell Text Color and
+ * Cell Font Size (unset = the inherited size). The font family is never set
+ * here — it stays Typography's.
+ */
+export const listCellTextStyle: React.CSSProperties = {
+  color: 'var(--gd-cell-text, inherit)',
+  fontSize: 'var(--gd-cell-font-size, 1em)',
+};
+
+/**
+ * #4028 — a secondary ("muted") cell's text: Muted Cell Text Color and Muted
+ * Cell Font Size (13px by default, what every muted cell hardcoded before).
+ */
+export const listMutedCellTextStyle: React.CSSProperties = {
+  color: 'var(--gd-cell-muted-text, #555555)',
+  fontSize: 'var(--gd-cell-muted-font-size, 13px)',
+};
+
+/** A grid list's value cell: one line, truncated, never widening its track. */
+export const listTruncatedCellStyle: React.CSSProperties = {
+  minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+  ...listCellTextStyle,
+};
+
 /** What separates a row from the header band and from the row above it. */
 export const listRowDividerStyle: React.CSSProperties = {
   borderTop: `1px solid ${LIST_DIVIDER_COLOR}`,

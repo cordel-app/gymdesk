@@ -156,11 +156,50 @@ export const formControlStyle: React.CSSProperties = {
   width: '100%',
   boxSizing: 'border-box',
   padding: '8px 10px',
-  borderRadius: 6,
-  border: '1px solid var(--gd-input-border, #d1d5db)',
+  borderRadius: 'var(--gd-input-radius, 6px)',
+  border: 'var(--gd-input-border-width, 1px) solid var(--gd-input-border, #d1d5db)',
   background: 'var(--gd-input-bg, #ffffff)',
+  color: 'var(--gd-input-text, #111827)',
   fontSize: 14,
 };
+
+/**
+ * #4028 — the Theme's Inputs section for every `<input>`, `<select>` and
+ * `<textarea>` in the app, mounted once by `AppShell` (`FormControlThemeStyles`).
+ *
+ * Element selectors on purpose: they give a control the Theme's text colour and
+ * background where its own inline style says nothing (a bare `<select>` used to
+ * keep the browser's white box and black text), while a control that spreads
+ * `formControlStyle` already carries the same values. The options list follows
+ * the input background and text, a focused control shows the Input Focus Border
+ * Color as its ring and a disabled one the Input Disabled Background — those two
+ * are `!important` because they are states, which an inline background cannot
+ * express. Checkboxes, radios, colour pickers, ranges and file inputs are
+ * excluded: they are not text controls.
+ */
+const TEXT_CONTROL_SELECTOR = [
+  'input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]):not([type="file"])',
+  'select',
+  'textarea',
+];
+export const FORM_CONTROL_THEME_CSS = `
+${TEXT_CONTROL_SELECTOR.join(',\n')} {
+  color: var(--gd-input-text, #111827);
+  background-color: var(--gd-input-bg, #ffffff);
+}
+select option, select optgroup {
+  color: var(--gd-input-text, #111827);
+  background-color: var(--gd-input-bg, #ffffff);
+}
+${TEXT_CONTROL_SELECTOR.map((s) => `${s}:focus-visible`).join(',\n')} {
+  outline: var(--gd-focus-ring-width, 2px) solid var(--gd-input-focus-border, #6c63ff);
+  outline-offset: 0;
+}
+${TEXT_CONTROL_SELECTOR.map((s) => `${s}:disabled`).join(',\n')} {
+  background-color: var(--gd-input-disabled-bg, #f9fafb) !important;
+  cursor: not-allowed;
+}
+`;
 
 /**
  * A read-only value in the box its input occupies.
