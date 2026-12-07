@@ -21,6 +21,7 @@ import {
 } from '@/lib/promotionEnrollment';
 import { ContextMenu, ContextMenuItem } from '@/components/ContextMenu';
 import { StatusBadge } from '@/components/StatusBadge';
+import { StatusToggle } from '@/components/StatusToggle';
 import { MemberImageField, MemberImagePreview, memberImagePreviewSrc } from '@/components/MemberImageField';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import { StatusFilter } from '@/components/StatusFilter';
@@ -342,6 +343,8 @@ export default function PromotionsPage() {
   const { toast } = useToast();
 
   const [rows, setRows] = useState<Promo[]>([]);
+  // #4017: the Promotion whose status toggle is being saved.
+  const [statusSaving, setStatusSaving] = useState<number | null>(null);
   // #1711: the image picked in the create form is held until the Promotion has
   // an id (the object key carries it); a failed post-create upload is kept with
   // its error and a Retry in the new Promotion's Edit mode.
@@ -1303,19 +1306,6 @@ export default function PromotionsPage() {
             <input type="date" value={editForm.ends_at} onChange={(e) => setEditForm({ ...editForm, ends_at: e.target.value })} style={inlineInputSt} />
           </div>
           <div>
-            <label style={inlineLabelSt}>{t('label_lifecycle_status')}</label>
-            <select value={editForm.lifecycle_status} onChange={(e) => setEditForm({ ...editForm, lifecycle_status: e.target.value as PromotionLifecycleStatus })} style={inlineSelectSt}>
-              {LIFECYCLE_EDIT_STATUSES.map((s) => <option key={s} value={s}>{tStatus(s)}</option>)}
-              {/* #900: only while the form holds it — selectable never, visible
-                  so that saving an expired Promotion's other fields does not
-                  quietly reactivate it. Choosing Active is how a gym revives
-                  one, and the sweep expires it again unless its End Date moved. */}
-              {!LIFECYCLE_EDIT_STATUSES.includes(editForm.lifecycle_status) && (
-                <option value={editForm.lifecycle_status} disabled>{tStatus(editForm.lifecycle_status)}</option>
-              )}
-            </select>
-          </div>
-          <div>
             <label style={inlineLabelSt}>{t('label_enrollment_status')}</label>
             <select value={editForm.enrollment_status} onChange={(e) => setEditForm({ ...editForm, enrollment_status: e.target.value as PromotionEnrollmentStatus })} style={inlineSelectSt}>
               {PROMOTION_ENROLLMENT_STATUSES.map((s) => <option key={s} value={s}>{tStatus(s)}</option>)}
@@ -1755,10 +1745,50 @@ export default function PromotionsPage() {
   // in edit mode, so the Promotion is never editable as a whole. Expanding the
   // card reads it — every editor in here, the main configuration's included, is
   // behind `⋮ → Edit`.
+  // #4017: the Status control is the two-state toggle in the expanded card's
+  // top-right corner — Active / Inactive, the values the dropdown it replaced
+  // offered. On a saved Promotion choosing one persists it at once through the
+  // existing `PUT /promotions/:id` (a status-only body, so nothing else moves; the
+  // server still re-decides Active vs Expired from the End Date, #3751); on the
+  // create row it only sets the draft the create `POST` sends.
+  function renderStatusToggleRow(value: PromotionLifecycleStatus, onChange: (next: PromotionLifecycleStatus) => void, disabled: boolean) {
+    return (
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
+        <StatusToggle
+          ariaLabel={t('label_lifecycle_status')}
+          options={LIFECYCLE_EDIT_STATUSES.map((s) => ({ value: s, label: tStatus(s) }))}
+          value={value}
+          onChange={(next) => onChange(next as PromotionLifecycleStatus)}
+          disabled={disabled}
+          title={!canWrite ? readOnlyTitle : undefined}
+        />
+      </div>
+    );
+  }
+
+  async function handleStatusChange(promo: Promo, next: PromotionLifecycleStatus) {
+    setStatusSaving(promo.id);
+    try {
+      const updated = await apiFetch<Promo>(`/promotions/${promo.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ lifecycle_status: next }),
+      });
+      setRows((prev) => prev.map((p) => (p.id === promo.id ? { ...p, lifecycle_status: updated.lifecycle_status, modified_at: updated.modified_at } : p)));
+      // An open Edit form keeps sending its own status on Save; keep it in step
+      // so saving the other fields does not put the old status back.
+      if (isEditingCard(promo.id)) setEditForm((f) => ({ ...f, lifecycle_status: updated.lifecycle_status }));
+    } catch (err: any) {
+      toast(err.message ?? t('error_generic'));
+    } finally {
+      setStatusSaving(null);
+    }
+  }
+
   function renderExpandedSection(promo: Promo) {
     const editing = isEditingCard(promo.id);
     return (
       <div style={{ padding: '16px 20px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
+        {renderStatusToggleRow(promo.lifecycle_status, (next) => handleStatusChange(promo, next), !canWrite || statusSaving === promo.id)}
         {editing
           ? renderMainFields()
           : renderMainView(promo)}
@@ -1805,6 +1835,7 @@ export default function PromotionsPage() {
   function renderCreateSection() {
     return (
       <div style={{ padding: '16px 20px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
+        {renderStatusToggleRow(editForm.lifecycle_status, (next) => setEditForm({ ...editForm, lifecycle_status: next }), !canWrite)}
         {renderMainFields()}
         {renderSuitablePlansFields()}
         {renderMediaSection(null)}

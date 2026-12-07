@@ -60,8 +60,17 @@ const COLORS: Record<string, { bg: string; fg: string }> = {
 
 const DEFAULT = { bg: '#f0f0f0', fg: '#666666' };
 
+/**
+ * The chip colours of a status — the one palette a status is drawn in. `StatusToggle`
+ * (#4017) paints its selected option with it, so a toggle and a badge for the same
+ * status cannot read in two colours.
+ */
+export function statusColors(status: string): { bg: string; fg: string } {
+  return COLORS[status] ?? DEFAULT;
+}
+
 export function StatusBadge({ status, label }: { status: string; label: string }) {
-  const c = COLORS[status] ?? DEFAULT;
+  const c = statusColors(status);
   return (
     <span style={{
       background: c.bg,

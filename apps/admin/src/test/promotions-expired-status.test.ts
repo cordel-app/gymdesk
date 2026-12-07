@@ -48,8 +48,8 @@ describe('#900 the filter and the editor offer different status sets', () => {
     expect(pageSrc).toContain('options={LIFECYCLE_FILTER_STATUSES.map(');
   });
 
-  it('the status <select> is built from the editor list', () => {
-    expect(pageSrc).toContain('{LIFECYCLE_EDIT_STATUSES.map(');
+  it('the status toggle (#4017) is built from the editor list', () => {
+    expect(pageSrc).toContain('options={LIFECYCLE_EDIT_STATUSES.map(');
   });
 
   it('neither list is the single LIFECYCLE_STATUSES the page used to have', () => {
@@ -57,10 +57,10 @@ describe('#900 the filter and the editor offer different status sets', () => {
   });
 });
 
-describe('#900 an expired Promotion still shows its status in the form', () => {
-  it('renders the held value as a disabled option when it is not selectable', () => {
-    expect(pageSrc).toContain('!LIFECYCLE_EDIT_STATUSES.includes(editForm.lifecycle_status)');
-    expect(pageSrc).toMatch(/<option value=\{editForm\.lifecycle_status\} disabled>/);
+describe('#900 an expired Promotion still shows its status', () => {
+  it('#4017: the form has no Status dropdown; the read-only card keeps the badge', () => {
+    expect(pageSrc).not.toMatch(/<select value=\{editForm\.lifecycle_status\}/);
+    expect(pageSrc).toContain('<StatusBadge status={promo.lifecycle_status} label={tStatus(promo.lifecycle_status)} />');
   });
 
   it('types the row and the form value as the three-status union', () => {
@@ -74,7 +74,7 @@ describe('#900 an expired Promotion still shows its status in the form', () => {
 
 describe('#900 the status label and badge are the existing shared ones', () => {
   it('every label comes from the shared status namespace, never a literal', () => {
-    expect(pageSrc).toContain('tStatus(editForm.lifecycle_status)');
+    expect(pageSrc).toContain('tStatus(promo.lifecycle_status)');
     expect(pageSrc, 'the page must not hardcode the word').not.toMatch(/['"`]Expired['"`]/);
   });
 
