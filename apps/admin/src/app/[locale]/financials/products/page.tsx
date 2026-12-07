@@ -24,6 +24,7 @@ import { localeLabel } from '@/lib/localeLabels';
 import { pickTextLocale, setTextValue, textValues, type MultilingualLocale } from '@/lib/multilingualText';
 import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
 import { StatusFilter } from '@/components/StatusFilter';
+import { StatusToggle } from '@/components/StatusToggle';
 import { CardGrid } from '@/components/CardGrid';
 import { ExerciseViewToggle, useExerciseViewMode } from '@/components/exercises/ExerciseViewToggle';
 import { SortableItems, SortableItem } from '@/components/SortableItems';
@@ -115,6 +116,8 @@ import {
 // read-only card cannot offer or display different ones.
 const TYPES = PRODUCT_TYPES;
 const STATUSES = PRODUCT_STATUSES;
+/** #4018 — the expanded card's top-right corner the Status toggle sits in. */
+const statusCornerStyle: React.CSSProperties = { display: 'flex', flexDirection: 'row-reverse', marginBottom: 8 };
 const ENROLLMENT_STATUSES = PRODUCT_ENROLLMENT_STATUSES;
 
 type ItemType = ProductType;
@@ -280,6 +283,7 @@ export default function ProductsPage() {
   const [newTextLocale, setNewTextLocale] = useState<ProductTextLocales>({ name: 'en', description: 'en' });
   const globeRowStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 4 };
   const [editSaving, setEditSaving] = useState(false);
+  const [statusSavingId, setStatusSavingId] = useState<number | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   // #3620: a refused enrollment change (the Product is a Mandatory line of a Public Promotion).
   const [enrollmentConflicts, setEnrollmentConflicts] = useState<StaffOnlyMandatoryConflict[] | null>(null);
@@ -581,6 +585,40 @@ export default function ProductsPage() {
     } catch (err: any) { toast(err.message ?? t('error_generic')); }
   }
 
+  // ─── Status toggle (#4018) ───────────────────────────────────────────────────
+  // The expanded card's one Status control, in its top-right corner, in place of
+  // the General section's Status dropdown: Active / Inactive in the Theme's toggle
+  // colours (the green/grey chip palette stays the chips', #4018 clarification).
+  // In Edit mode it sets the draft the card's Save sends; on the read-only card it
+  // persists at once through the existing activate / deactivate routes, so every
+  // rule they apply is unchanged.
+  async function handleStatusChange(item: Product, next: ItemStatus) {
+    if (editingId === item.id) { setEditForm((f) => f && { ...f, status: next }); return; }
+    setStatusSavingId(item.id);
+    try {
+      await apiFetch(`/products/${item.id}/${next === 'active' ? 'activate' : 'deactivate'}`, { method: 'POST' });
+      await load();
+    } catch (err: any) {
+      toast(err.message ?? t('error_generic'));
+    } finally {
+      setStatusSavingId(null);
+    }
+  }
+
+  function renderStatusToggle(value: ItemStatus, onChange: (next: ItemStatus) => void, disabled = false) {
+    return (
+      <StatusToggle
+        tone="theme"
+        ariaLabel={t('label_status')}
+        options={STATUSES.map((st) => ({ value: st, label: tStatus(st) }))}
+        value={value}
+        onChange={(next) => onChange(next as ItemStatus)}
+        disabled={disabled}
+        title={readOnlyTitle}
+      />
+    );
+  }
+
   // ─── Delete ──────────────────────────────────────────────────────────────────
 
   /** #3992: a Product something configures warns first; one nothing configures goes straight to the confirmation. */
@@ -658,7 +696,9 @@ export default function ProductsPage() {
               (textField) => setLangModal({ field: textField, item: null }),
               newTextLocale,
             )}
-            renderValue={() => null}
+            renderValue={(field) => (field.key === 'status'
+              ? renderStatusToggle(inlineNew.status, (next) => patchInlineNew({ status: next }))
+              : null)}
           />
           {/* #1715 — the image sits where it does in the editor; on a new row
               it is staged and uploaded right after the create succeeds. */}
@@ -747,15 +787,8 @@ export default function ProductsPage() {
           />
         );
       case 'status':
-        return (
-          <select
-            value={form.status}
-            onChange={(e) => setForm({ status: e.target.value as ItemStatus })}
-            style={formControlStyle}
-          >
-            {STATUSES.map((st) => <option key={st} value={st}>{tStatus(st)}</option>)}
-          </select>
-        );
+        // #4018: the Status toggle, never a dropdown (the create card's only Status control).
+        return renderStatusToggle(form.status, (next) => setForm({ status: next }));
       case 'enrollment_status':
         return (
           <select
@@ -990,7 +1023,7 @@ export default function ProductsPage() {
             </div>
           );
         case 'status':
-          return <div style={productValueStyle}>{tStatus(item.status)}</div>;
+          return <div style={productValueStyle}>{tStatus(isEditing && editForm ? editForm.status : item.status)}</div>;
         case 'enrollment_status':
           return <div style={productValueStyle}>{tStatus(item.enrollment_status)}</div>;
         case 'mandatory':
@@ -1116,6 +1149,14 @@ export default function ProductsPage() {
             not. */}
         {(isExpanded || isEditing) && (
           <div style={expandedBodyStyle}>
+            {/* #4018: the card's one Status control, top-right, only while expanded. */}
+            <div style={statusCornerStyle}>
+              {renderStatusToggle(
+                isEditing && editForm ? editForm.status : item.status,
+                (next) => handleStatusChange(item, next),
+                !canWrite || statusSavingId === item.id || (isEditing && editSaving),
+              )}
+            </div>
             <ProductLayout
               sections={sections}
               editing={isEditing}

@@ -85,3 +85,24 @@ describe('#4016 Plan Status toggle', () => {
     expect(page).toContain("apiFetch(`/membership-plans/${plan.id}`, { method: 'PUT', body: JSON.stringify({ lifecycle_status: next }) })");
   });
 });
+
+// #4018 — Gym Products and Base Products: the expanded card's Status toggle replaces
+// the Status dropdown on both pages, in the Theme's toggle colours, persisted through
+// the routes each page already used.
+describe('#4018 Products status toggle', () => {
+  const gym = readFileSync(resolve(__dirname, '../app/[locale]/financials/products/page.tsx'), 'utf8');
+  const base = readFileSync(resolve(__dirname, '../app/[locale]/cordel/base-products/page.tsx'), 'utf8');
+
+  it('draws the theme-toned toggle and no Status dropdown on either page', () => {
+    for (const page of [gym, base]) {
+      expect(page).toContain('<StatusToggle');
+      expect(page).toContain('tone="theme"');
+      expect(page).not.toMatch(/value=\{f(orm)?\.status\}\s*onChange/);
+    }
+  });
+
+  it('persists a Gym Product through activate / deactivate and a Base Product through its PUT', () => {
+    expect(gym).toContain("next === 'active' ? 'activate' : 'deactivate'");
+    expect(base).toContain('body: JSON.stringify({ status: next })');
+  });
+});

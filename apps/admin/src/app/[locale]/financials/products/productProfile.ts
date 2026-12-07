@@ -104,6 +104,12 @@ export interface ProductFieldSpec {
    * means nothing for a row seeded from `charge_types`.
    */
   hiddenWhenSystem?: true;
+  /**
+   * #4018 — never a control in the card's form: the value is set by the
+   * expanded card's own Status toggle (top-right corner), so the General
+   * section reports it as a value in both modes.
+   */
+  setByToggle?: true;
 }
 
 export interface ProductSectionSpec {
@@ -134,7 +140,8 @@ export const PRODUCT_SECTIONS: readonly ProductSectionSpec[] = [
       { key: 'type', labelKey: 'label_type', frozenWhenSystem: true },
       { key: 'description', labelKey: 'label_description', fullWidth: true },
       { key: 'units', labelKey: 'label_units', frozenWhenSystem: true },
-      { key: 'status', labelKey: 'label_status' },
+      // #4018: set by the card's Status toggle (top-right of the expanded card), never by a form control.
+      { key: 'status', labelKey: 'label_status', setByToggle: true },
       { key: 'enrollment_status', labelKey: 'label_enrollment_status' },
       // #832: deliberately not frozen — a System item's Mandatory flag is
       // editable, which is why `PUT /:id` writes it outside the `is_system`
@@ -209,7 +216,7 @@ export function visibleProductSections(
       ...section,
       fields: section.fields
         .filter((field) => !(field.hiddenWhenSystem && isSystem))
-        .map((field) => ({ ...field, editable: !(isSystem && field.frozenWhenSystem) })),
+        .map((field) => ({ ...field, editable: !(isSystem && field.frozenWhenSystem) && !field.setByToggle })),
     }))
     .filter((section) => section.fields.length > 0);
 }
