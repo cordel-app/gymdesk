@@ -20,6 +20,7 @@ import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { DetailsModalField as ModalField, DetailsModalSection as ModalSection } from '@/components/DetailsModalFields';
 import { FieldTranslationsModal, GlobeButton } from '@/components/exercises/FieldTranslationsModal';
 import { localeLabel } from '@/lib/localeLabels';
+import { pickTextLocale, setTextValue, textValues, type MultilingualLocale } from '@/lib/multilingualText';
 import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
 import { StatusFilter } from '@/components/StatusFilter';
 import { CardGrid } from '@/components/CardGrid';
@@ -63,6 +64,8 @@ import {
   applyProductTextValues,
   productTextValues,
   type ProductTextField,
+  type ProductTextLocales,
+  shownProductText,
   PRODUCT_TRANSLATION_LOCALES,
   visibleProductSections,
   newProductFormValues,
@@ -257,6 +260,18 @@ export default function ProductsPage() {
   const [langModal, setLangModal] = useState<{ field: ProductTextField; item: Product | null } | null>(null);
   const langLocales = PRODUCT_TEXT_LOCALES.map((c) => ({ code: c, label: localeLabel(c, (key) => tAll(key as any)) }));
   const textFieldLabel = (f: ProductTextField) => t(f === 'name' ? 'label_name' : 'label_description');
+  // #3988: Name and Description read and open in the staff member's language
+  // (`pickTextLocale()`: theirs, else English, else the first with text), as
+  // Membership Plans do (#3983). The main control edits the language chosen when
+  // the form opened; the globe still opens every language.
+  const shownName = (item: Product) => shownProductText(item, 'name', locale) || item.name;
+  const shownDescription = (item: Product) => shownProductText(item, 'description', locale) || null;
+  const textLocalesFor = (form: ProductFormValues): ProductTextLocales => ({
+    name: pickTextLocale(textValues(form, 'name'), locale),
+    description: pickTextLocale(textValues(form, 'description'), locale),
+  });
+  const [editTextLocale, setEditTextLocale] = useState<ProductTextLocales>({ name: 'en', description: 'en' });
+  const [newTextLocale, setNewTextLocale] = useState<ProductTextLocales>({ name: 'en', description: 'en' });
   const globeRowStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 4 };
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
@@ -393,7 +408,9 @@ export default function ProductsPage() {
   // ─── Inline new ─────────────────────────────────────────────────────────────
 
   function openInlineNew() {
-    setInlineNew({ ...newProductFormValues(defaultTaxRateId()), image: null, saving: false, error: null });
+    const fresh = newProductFormValues(defaultTaxRateId());
+    setNewTextLocale(textLocalesFor(fresh));
+    setInlineNew({ ...fresh, image: null, saving: false, error: null });
   }
 
   function cancelInlineNew() { setInlineNew(null); }
@@ -451,7 +468,9 @@ export default function ProductsPage() {
     // to it, expands this product and opens its editor in place.
     setView('list');
     setEditingId(item.id);
-    setEditForm(toProductFormValues(item));
+    const form = toProductFormValues(item);
+    setEditForm(form);
+    setEditTextLocale(textLocalesFor(form));
     setEditError(null);
     setExpanded((prev) => new Set([...prev, item.id]));
     // The row exists in List view by now: bring it into view even when it was
@@ -570,6 +589,7 @@ export default function ProductsPage() {
               inlineNew,
               patchInlineNew,
               (textField) => setLangModal({ field: textField, item: null }),
+              newTextLocale,
             )}
             renderValue={() => null}
           />
@@ -606,6 +626,7 @@ export default function ProductsPage() {
     form: ProductFormValues,
     setForm: (patch: Partial<ProductFormValues>) => void,
     openTranslations: (field: ProductTextField) => void,
+    textLocale: ProductTextLocales,
   ): React.ReactNode {
   // #2948: Session note and retired-frequency notice off the form's own
   // live values, so both forms say the same thing as the user types.
@@ -616,8 +637,9 @@ export default function ProductsPage() {
         return (
           <div style={globeRowStyle}>
             <input
-              value={form.name}
-              onChange={(e) => setForm({ name: e.target.value })}
+              value={textValues(form, 'name')[textLocale.name]}
+              onChange={(e) => setForm(setTextValue(form, 'name', textLocale.name, e.target.value))}
+              lang={textLocale.name}
               autoFocus
               style={{ ...formControlStyle, flex: 1 }}
             />
@@ -638,8 +660,9 @@ export default function ProductsPage() {
         return (
           <div style={globeRowStyle}>
             <textarea
-              value={form.description}
-              onChange={(e) => setForm({ description: e.target.value })}
+              value={textValues(form, 'description')[textLocale.description]}
+              onChange={(e) => setForm(setTextValue(form, 'description', textLocale.description, e.target.value))}
+              lang={textLocale.description}
               rows={2}
               style={{ ...productTextareaStyle, flex: 1 }}
             />
@@ -880,7 +903,7 @@ export default function ProductsPage() {
         case 'name':
           return (
             <div style={globeRowStyle}>
-              <div style={{ ...productValueStyle, flex: 1 }}>{item.name}</div>
+              <div style={{ ...productValueStyle, flex: 1 }}>{shownName(item)}</div>
               <GlobeButton label={t('translations_open', { field: textFieldLabel('name') })} onClick={() => setLangModal({ field: 'name', item })} />
             </div>
           );
@@ -889,7 +912,7 @@ export default function ProductsPage() {
         case 'description':
           return (
             <div style={globeRowStyle}>
-              <div style={{ ...productValueStyle, flex: 1 }}>{item.description ?? EMPTY_VALUE}</div>
+              <div style={{ ...productValueStyle, flex: 1 }}>{shownDescription(item) ?? EMPTY_VALUE}</div>
               <GlobeButton label={t('translations_open', { field: textFieldLabel('description') })} onClick={() => setLangModal({ field: 'description', item })} />
             </div>
           );
@@ -999,7 +1022,7 @@ export default function ProductsPage() {
       <div key={item.id} id={`product-card-${item.id}`} style={cardStyle}>
         {view === 'cards' ? (
           <ProductCardHeader
-            item={item}
+            item={{ ...item, name: shownName(item) }}
             isExpanded={isExpanded}
             menuItems={menuItems}
             text={listText}
@@ -1007,7 +1030,7 @@ export default function ProductsPage() {
           />
         ) : (
         <ProductListRow
-          item={item}
+          item={{ ...item, name: shownName(item) }}
           isExpanded={isExpanded}
           menuItems={menuItems}
           sessionNote={sessionNote}
@@ -1034,6 +1057,7 @@ export default function ProductsPage() {
                 editForm,
                 (patch) => setEditForm((f) => f && { ...f, ...patch }),
                 (textField) => setLangModal({ field: textField, item }),
+                editTextLocale,
               )}
               renderValue={renderReadOnlyValue}
             />
@@ -1203,9 +1227,9 @@ export default function ProductsPage() {
         {details && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <ModalSection title={t('section_general')} />
-            <ModalField label={t('label_name')} value={details.name} />
+            <ModalField label={t('label_name')} value={shownName(details)} />
             <ModalField label={t('label_type')} value={t(`type_${details.type}`)} />
-            <ModalField label={t('label_description')} value={details.description ?? '—'} />
+            <ModalField label={t('label_description')} value={shownDescription(details) ?? '—'} />
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <ModalField label={t('label_units')} value={details.units != null ? String(details.units) : '—'} />
               <ModalField label={t('label_status')} value={tStatus(details.status)} />
@@ -1274,7 +1298,7 @@ export default function ProductsPage() {
 
       {/* Delete confirm */}
       <ProfessionalServiceImageModal
-        target={imageOf ? { name: imageOf.name, imageUrl: imageOf.image_url, description: imageOf.description, version: imageOf.modified_at } : null}
+        target={imageOf ? { name: shownName(imageOf), imageUrl: imageOf.image_url, description: shownDescription(imageOf), version: imageOf.modified_at } : null}
         onClose={() => setImageOf(null)}
         closeLabel={t('close')}
         noImageLabel={t('image_none')}
