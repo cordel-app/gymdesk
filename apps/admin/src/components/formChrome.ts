@@ -216,10 +216,29 @@ export const formValueStyle: React.CSSProperties = {
   border: '1px solid transparent',
   fontSize: 14,
   lineHeight: 1.4,
-  color: '#222',
+  // #4028 — a read-only value is body text, so it wears Typography's body font
+  // and colour rather than a hardcoded grey.
+  fontFamily: 'var(--gd-font-body, inherit)',
+  color: 'var(--gd-color-body, #222)',
   minHeight: 20,
   whiteSpace: 'pre-wrap',
   overflowWrap: 'anywhere',
+};
+
+/**
+ * #4028 — the text roles of an item's expanded details, from Typography and
+ * nowhere else (no per-field colour setting): an item's **Name** is the h3
+ * level, its **Short Description** and **Description** are body text. Spread
+ * over a value's own box (`formValueStyle`, a detail row's value); they set
+ * font family and colour only, never size or weight.
+ */
+export const itemNameTextStyle: React.CSSProperties = {
+  fontFamily: 'var(--gd-font-h3, inherit)',
+  color: 'var(--gd-color-h3, #374151)',
+};
+export const itemDescriptionTextStyle: React.CSSProperties = {
+  fontFamily: 'var(--gd-font-body, inherit)',
+  color: 'var(--gd-color-body, #374151)',
 };
 
 /** A checkbox or radio and its label, on one line. */
