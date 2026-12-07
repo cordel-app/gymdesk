@@ -34,25 +34,40 @@ describe('num_days', () => {
   });
 });
 
+const EMPTY_MAPS = { translations: {}, description_translations: {}, member_notes_translations: {} };
+
 describe('templatePayload', () => {
   it('trims, nulls an empty description and sends num_days', () => {
-    const r = templatePayload({ name: '  Keto ', description: ' ', member_notes: '', status: 'active', num_days: 5 });
-    expect(r).toEqual({ ok: true, body: { name: 'Keto', description: null, member_notes: null, status: 'active', num_days: 5 } });
+    const r = templatePayload({ ...EMPTY_MAPS, name: '  Keto ', description: ' ', member_notes: '', status: 'active', num_days: 5 });
+    expect(r).toEqual({ ok: true, body: { ...EMPTY_MAPS, name: 'Keto', description: null, member_notes: null, status: 'active', num_days: 5 } });
   });
 
   it('sends Member Notes apart from the description (#3474)', () => {
-    const r = templatePayload({ name: 'Keto', description: 'Low carb', member_notes: ' Drink water ', status: 'active', num_days: 0 });
-    expect(r).toEqual({ ok: true, body: { name: 'Keto', description: 'Low carb', member_notes: 'Drink water', status: 'active', num_days: 0 } });
+    const r = templatePayload({ ...EMPTY_MAPS, name: 'Keto', description: 'Low carb', member_notes: ' Drink water ', status: 'active', num_days: 0 });
+    expect(r).toEqual({ ok: true, body: { ...EMPTY_MAPS, name: 'Keto', description: 'Low carb', member_notes: 'Drink water', status: 'active', num_days: 0 } });
+  });
+
+  it('sends every translation map the form was seeded with (#4014)', () => {
+    const form = templateFormFromRow({
+      name: 'Keto', description: 'Low carb', member_notes: 'Water', status: 'active', num_days: 0,
+      translations: { es: 'Ceto' },
+      description_translations: { ca: { description: 'Baix en carbohidrats' } },
+      member_notes_translations: { es: { member_notes: ' Agua ' } },
+    });
+    const r = templatePayload(form);
+    expect(r.ok && r.body.translations).toEqual({ es: 'Ceto' });
+    expect(r.ok && r.body.description_translations).toEqual({ ca: { description: 'Baix en carbohidrats' } });
+    expect(r.ok && r.body.member_notes_translations).toEqual({ es: { member_notes: 'Agua' } });
   });
 
   it('refuses a blank name and an out-of-range day count', () => {
-    expect(templatePayload({ name: ' ', description: '', member_notes: '', status: 'active', num_days: 1 })).toEqual({ ok: false, errorKey: 'error_required' });
-    expect(templatePayload({ name: 'X', description: '', member_notes: '', status: 'active', num_days: 8 })).toEqual({ ok: false, errorKey: 'error_num_days' });
+    expect(templatePayload({ ...EMPTY_MAPS, name: ' ', description: '', member_notes: '', status: 'active', num_days: 1 })).toEqual({ ok: false, errorKey: 'error_required' });
+    expect(templatePayload({ ...EMPTY_MAPS, name: 'X', description: '', member_notes: '', status: 'active', num_days: 8 })).toEqual({ ok: false, errorKey: 'error_num_days' });
   });
 
   it('seeds the edit form from a row', () => {
     expect(templateFormFromRow({ name: 'A', description: null, status: 'draft', num_days: '4' }))
-      .toEqual({ name: 'A', description: '', member_notes: '', status: 'draft', num_days: 4 });
+      .toEqual({ ...EMPTY_MAPS, name: 'A', description: '', member_notes: '', status: 'draft', num_days: 4 });
     expect(templateFormFromRow({ name: 'A', description: null, member_notes: 'Eat slowly', status: 'draft', num_days: 0 }).member_notes)
       .toBe('Eat slowly');
   });

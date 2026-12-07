@@ -8,7 +8,14 @@ import { requireSuperadmin } from '../infra/tenantContext';
 import { resolvePlatformActor } from '../domain/auditActor';
 import { recordAudit } from '../infra/audit';
 import { localizedNameExpr } from '../domain/nutritionLibrary';
-import { getRequestLocale, SupportedLocale } from '../infra/locale';
+import { BASE_LOCALE, SUPPORTED_LOCALES, TRANSLATABLE_LOCALES, getRequestLocale, SupportedLocale } from '../infra/locale';
+import {
+  nutritionPlanTemplateNameSearchSql,
+  nutritionPlanTemplateTextColumns,
+  parseNutritionPlanTemplateTranslations,
+  withNutritionPlanTemplateTranslations,
+  writeNutritionPlanTemplateTranslations,
+} from '../domain/nutritionPlanTemplateTranslations';
 import { parseListSort } from '../domain/listSort';
 import { BASE_NUTRITION_PLAN_TEMPLATE_SORT } from '../domain/nutritionPlanSort';
 import { TEMPLATE_COMPONENT_TYPES, isComponentType } from '../domain/nutritionComponentTypes';
@@ -105,6 +112,21 @@ platformNutritionPlanTemplatesRouter.get('/component-types', requireSuperadmin, 
   res.json({ component_types: COMPONENT_TYPES });
 });
 
+// #4014: the languages the globe editor offers (the gym router's own contract). Before `/:id`.
+platformNutritionPlanTemplatesRouter.get('/locales', requireSuperadmin, (_req, res) => {
+  res.json({ locales: SUPPORTED_LOCALES, base_locale: BASE_LOCALE, translatable: TRANSLATABLE_LOCALES });
+});
+
+/** #4014: a Base template as every write answers it, with its localized texts and translation maps. */
+async function readBaseTemplateRow(id: number | string, locale: SupportedLocale) {
+  const { rows } = await db.query(
+    `SELECT npt.*, ${nutritionPlanTemplateTextColumns('npt', locale)}
+       FROM nutrition_plan_templates npt WHERE npt.id = ?`,
+    [id],
+  );
+  return rows[0] ? withNutritionPlanTemplateTranslations(rows[0]) : undefined;
+}
+
 platformNutritionPlanTemplatesRouter.get('/', requireSuperadmin, async (req, res, next) => {
   // #3697: the clicked header's column, through the one list-sort parser.
   const sort = parseListSort(req.query, BASE_NUTRITION_PLAN_TEMPLATE_SORT);
@@ -119,17 +141,18 @@ platformNutritionPlanTemplatesRouter.get('/', requireSuperadmin, async (req, res
     else        { where.push("npt.status != 'deleted'"); }
     // #3333 stage 2: the Base list's search box, matched on the name as the gym list's is.
     const name = typeof req.query.name === 'string' ? req.query.name.trim() : '';
-    if (name) { where.push('npt.name LIKE ?'); params.push(`%${name}%`); }
+    if (name) { where.push(nutritionPlanTemplateNameSearchSql('npt')); params.push(`%${name}%`, `%${name}%`); }
 
     const { rows } = await db.query(
       `SELECT npt.id, npt.gym_id, npt.name, npt.description, npt.member_notes, npt.num_days, npt.status, npt.created_at, npt.created_by, npt.modified_at, npt.modified_by,
-              (SELECT COUNT(*) FROM nutrition_plan_template_days WHERE nutrition_plan_template_id = npt.id) AS day_count
+              (SELECT COUNT(*) FROM nutrition_plan_template_days WHERE nutrition_plan_template_id = npt.id) AS day_count,
+              ${nutritionPlanTemplateTextColumns('npt', getRequestLocale(req))}
        FROM nutrition_plan_templates npt
        WHERE ${where.join(' AND ')}
        ORDER BY ${sort.orderBy}`,
       params,
     );
-    res.json(rows);
+    res.json(rows.map(withNutritionPlanTemplateTranslations));
   } catch (err) { next(err); }
 });
 
@@ -137,11 +160,12 @@ platformNutritionPlanTemplatesRouter.get('/:id', requireSuperadmin, async (req, 
   const { id } = req.params as { id: string };
   try {
     const { rows } = await db.query(
-      "SELECT * FROM nutrition_plan_templates WHERE id = ? AND gym_id IS NULL AND status != 'deleted'",
+      `SELECT npt.*, ${nutritionPlanTemplateTextColumns('npt', getRequestLocale(req))}
+         FROM nutrition_plan_templates npt WHERE npt.id = ? AND npt.gym_id IS NULL AND npt.status != 'deleted'`,
       [id],
     );
     if (rows.length === 0) return res.status(404).json({ error: 'Template not found' });
-    res.json(rows[0]);
+    res.json(withNutritionPlanTemplateTranslations(rows[0]));
   } catch (err) { next(err); }
 });
 
@@ -205,6 +229,8 @@ platformNutritionPlanTemplatesRouter.post('/', requireSuperadmin, async (req, re
   if (numDays.kind === 'error') return res.status(400).json({ error: numDays.error });
   const memberNotes = parseMemberNotesInput(req.body);
   if (memberNotes.kind === 'error') return res.status(400).json({ error: memberNotes.error });
+  const texts = parseNutritionPlanTemplateTranslations(req.body);
+  if (texts.error) return res.status(400).json({ error: texts.error });
   try {
     const { rows: existing } = await db.query(
       "SELECT id FROM nutrition_plan_templates WHERE gym_id IS NULL AND name = ? AND status != 'deleted'",
@@ -213,13 +239,17 @@ platformNutritionPlanTemplatesRouter.post('/', requireSuperadmin, async (req, re
     if (existing.length > 0) return res.status(409).json({ error: 'A base template with this name already exists' });
 
     const actor = resolvePlatformActor((req as any).superadminName);
-    const { insertId } = await db.query(
-      'INSERT INTO nutrition_plan_templates (gym_id, name, description, member_notes, num_days, status, created_by, modified_at, modified_by) VALUES (NULL, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)',
-      [name.trim(), description ?? null, memberNotes.kind === 'value' ? memberNotes.value : null, numDays.kind === 'value' ? numDays.value : 0, status ?? 'draft', actor, actor],
-    );
-    const { rows } = await db.query('SELECT * FROM nutrition_plan_templates WHERE id = ?', [insertId]);
-    recordAudit(req, { action: 'create', entityType: 'nutrition_plan_template', entityId: insertId, next: rows[0] });
-    res.status(201).json(rows[0]);
+    const insertId = await db.transaction(async (tx) => {
+      const { insertId: newId } = await tx.query(
+        'INSERT INTO nutrition_plan_templates (gym_id, name, description, member_notes, num_days, status, created_by, modified_at, modified_by) VALUES (NULL, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)',
+        [name.trim(), description ?? null, memberNotes.kind === 'value' ? memberNotes.value : null, numDays.kind === 'value' ? numDays.value : 0, status ?? 'draft', actor, actor],
+      );
+      await writeNutritionPlanTemplateTranslations(tx, newId, texts);
+      return newId;
+    });
+    const row = await readBaseTemplateRow(insertId, getRequestLocale(req));
+    recordAudit(req, { action: 'create', entityType: 'nutrition_plan_template', entityId: insertId, next: row });
+    res.status(201).json(row);
   } catch (err) { next(err); }
 });
 
@@ -233,6 +263,8 @@ platformNutritionPlanTemplatesRouter.put('/:id', requireSuperadmin, async (req, 
   if (numDays.kind === 'error') return res.status(400).json({ error: numDays.error });
   const memberNotes = parseMemberNotesInput(req.body);
   if (memberNotes.kind === 'error') return res.status(400).json({ error: memberNotes.error });
+  const texts = parseNutritionPlanTemplateTranslations(req.body);
+  if (texts.error) return res.status(400).json({ error: texts.error });
   try {
     const { rows: existing } = await db.query(
       "SELECT id, name FROM nutrition_plan_templates WHERE id = ? AND gym_id IS NULL AND status != 'deleted'",
@@ -248,7 +280,8 @@ platformNutritionPlanTemplatesRouter.put('/:id', requireSuperadmin, async (req, 
       if (conflict.length > 0) return res.status(409).json({ error: 'A base template with this name already exists' });
     }
 
-    await db.query(
+    await db.transaction(async (tx) => {
+      await tx.query(
       `UPDATE nutrition_plan_templates SET
          name = COALESCE(?, name),
          description = IF(? IS NOT NULL, ?, description),
@@ -261,10 +294,12 @@ platformNutritionPlanTemplatesRouter.put('/:id', requireSuperadmin, async (req, 
       [name?.trim() ?? null, description !== undefined ? description : null, description ?? null, ...memberNotesSetParams(memberNotes), status ?? null,
        numDays.kind === 'value' ? 1 : 0, numDays.kind === 'value' ? numDays.value : 0,
        resolvePlatformActor((req as any).superadminName), id],
-    );
-    const { rows } = await db.query('SELECT * FROM nutrition_plan_templates WHERE id = ?', [id]);
-    recordAudit(req, { action: 'update', entityType: 'nutrition_plan_template', entityId: id, next: rows[0] });
-    res.json(rows[0]);
+      );
+      await writeNutritionPlanTemplateTranslations(tx, id, texts);
+    });
+    const row = await readBaseTemplateRow(id, getRequestLocale(req));
+    recordAudit(req, { action: 'update', entityType: 'nutrition_plan_template', entityId: id, next: row });
+    res.json(row);
   } catch (err) { next(err); }
 });
 

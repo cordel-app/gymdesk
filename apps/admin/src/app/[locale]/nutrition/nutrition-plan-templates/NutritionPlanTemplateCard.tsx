@@ -12,6 +12,9 @@ export interface NutritionPlanTemplateCardRow {
   id: number;
   name: string;
   description: string | null;
+  /** #4014: the name and description in the caller's language. */
+  display_name?: string | null;
+  display_description?: string | null;
   status: string;
   num_days?: unknown;
   source?: string | null;
@@ -40,7 +43,7 @@ export function NutritionPlanTemplateCard({
       <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12, flex: 1 }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
           <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-start' }}>
-            <strong style={{ fontSize: 17, lineHeight: 1.3, overflowWrap: 'anywhere' }}>{template.name}</strong>
+            <strong style={{ fontSize: 17, lineHeight: 1.3, overflowWrap: 'anywhere' }}>{template.display_name ?? template.name}</strong>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
               <StatusBadge status={template.status} label={tStatus(template.status as any)} />
               {showSource && <SourceChip system={system} label={system ? t('source_system') : t('source_custom')} />}
@@ -48,9 +51,9 @@ export function NutritionPlanTemplateCard({
           </div>
           <ContextMenu ariaLabel={t('col_actions')} items={menuItems} />
         </div>
-        {template.description && (
+        {(template.display_description ?? template.description) && (
           <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5, color: '#666', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>
-            {template.description}
+            {template.display_description ?? template.description}
           </p>
         )}
         <p style={{ margin: 0, marginTop: 'auto', fontSize: 13, fontWeight: 600, color: '#444' }}>
