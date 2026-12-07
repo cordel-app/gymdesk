@@ -70,3 +70,38 @@ describe('included item recurrence (#3504)', () => {
     expect(products.every((p) => Array.isArray(p.access) && p.access.length === 0)).toBe(true);
   });
 });
+
+describe('selected optional Products in the totals (#4042)', () => {
+  const line = (id: number) => ({ kind: 'product', product_id: id, label: `P${id}`, actual_charge: 5, regular_price: 5 });
+  const periodical = (id: number, mandatory: number, frequency: string, price: number) => ({
+    product_id: id, product_name: `P${id}`, quantity: 1, mandatory, product_billing_frequency: frequency,
+    final_line_price_incl_tax: price,
+  });
+  const base = (declined: string[]) => ({
+    amount_incl_tax: 40,
+    billing_policy: { recurring_billing_interval: 1, recurring_billing_unit: 'month', auto_renew: 1 },
+    oneoff_benefits: [{ product_id: 9, product_name: 'Towel', mandatory: 0, product_billing_frequency: 'once', final_line_price_incl_tax: 3 }],
+    session_benefits: [],
+    periodical_benefits: [periodical(1, 1, 'month', 10), periodical(2, 0, 'month', 12.5), periodical(3, 0, 'year', 99)],
+    declined_benefit_keys: declined,
+    billing_event_simulation: { available: true, dates: [{ date: '2026-12-07', total: 70, lines: [line(1), line(2), line(9)], cycle: 1 }] },
+  });
+
+  it('keeps the plan price when no optional is selected', () => {
+    const o = buildMemberPlanOverview(base(['periodical:2', 'periodical:3', 'oneoff:9']), '2026-12-07');
+    expect(o.recurring_total_incl_optionals).toBeNull();
+    expect(o.initial_includes_optionals).toBe(false);
+  });
+
+  it('adds only a selected optional billed on the plan cadence to the recurring total', () => {
+    const o = buildMemberPlanOverview(base(['oneoff:9']), '2026-12-07');
+    expect(o.recurring_total_incl_optionals).toBe(52.5);
+    expect(o.initial_includes_optionals).toBe(true);
+  });
+
+  it('flags the initial payment for a selected one-off optional without moving the recurring total', () => {
+    const o = buildMemberPlanOverview(base(['periodical:2', 'periodical:3']), '2026-12-07');
+    expect(o.recurring_total_incl_optionals).toBeNull();
+    expect(o.initial_includes_optionals).toBe(true);
+  });
+});

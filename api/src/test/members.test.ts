@@ -1274,3 +1274,70 @@ describe('GET /members — is_new_member (#927)', () => {
     expect(res.body.find((m: any) => m.id === memberId).is_new_member).toBe(true);
   });
 });
+
+// #4026: the Add Member form carries the whole Profile, so one POST creates it.
+describe('POST /members — full profile in one step (#4026)', () => {
+  let gymId: string;
+
+  beforeAll(async () => {
+    gymId = await createTestGym('Members Full Profile Create Gym');
+    await createTestMembership(gymId, 'admin');
+    await db.query(`INSERT INTO centers (gym_id, name) VALUES (?, 'Main Center')`, [gymId]);
+  });
+
+  it('stores every Profile field and the Welcomed date sent with the creation', async () => {
+    const res = await request
+      .post('/members')
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({
+        name: 'Full Profile Member',
+        email: `full-profile-${Date.now()}@test.com`,
+        phone: '600111222',
+        date_of_birth: '1990-05-04',
+        gender: 'Woman',
+        address: 'Carrer Major 1',
+        emergency_contact: 'Anna 600333444',
+        notes: 'Prefers mornings',
+        welcomed: true,
+      });
+    expect(res.status).toBe(201);
+
+    const got = await request
+      .get(`/members/${res.body.id}`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId);
+    expect(got.status).toBe(200);
+    expect(got.body).toMatchObject({
+      phone: '600111222',
+      gender: 'Woman',
+      address: 'Carrer Major 1',
+      emergency_contact: 'Anna 600333444',
+      notes: 'Prefers mornings',
+    });
+    expect(String(got.body.date_of_birth).slice(0, 10)).toBe('1990-05-04');
+    expect(got.body.welcomed_at).not.toBeNull();
+  });
+
+  it('leaves the optional fields and Welcomed empty when they are not sent', async () => {
+    const res = await request
+      .post('/members')
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({ name: 'Minimal Member', email: `minimal-${Date.now()}@test.com` });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ date_of_birth: null, gender: null, address: null, notes: null, welcomed_at: null });
+  });
+
+  it('refuses a Welcomed value that is not a boolean and creates nothing', async () => {
+    const email = `bad-welcomed-${Date.now()}@test.com`;
+    const res = await request
+      .post('/members')
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({ name: 'Bad Welcomed', email, welcomed: 'yes' });
+    expect(res.status).toBe(400);
+    const { rows } = await db.query('SELECT id FROM members WHERE email = ?', [email]);
+    expect(rows).toHaveLength(0);
+  });
+});

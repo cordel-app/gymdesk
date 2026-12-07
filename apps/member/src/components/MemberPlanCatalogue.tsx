@@ -3,7 +3,7 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { ImagePreviewButton } from './ImagePreview';
 import { memberTheme, sectionCardStyle } from '@/lib/memberChrome';
-import { MemberPlanOverview, type PlanOverviewView } from './MemberPlanOverview';
+import { MemberPlanOverview, OptionalToggleButton, type OptionalToggle, type PlanOverviewView } from './MemberPlanOverview';
 
 /**
  * #1122 §2–§5 — the look of the **Add Plan** catalogue: one card per plan a
@@ -34,6 +34,8 @@ export interface MemberPlanCardItem {
   /** The catalogue price, formatted; `null` renders `—`. */
   price: string | null;
   frequency?: string | null;
+  /** #4042 — *(incl. optionals)* beside a price that carries selected optional Products. */
+  priceNote?: string | null;
   /** #3501 — `false` omits the price and the frequency entirely (a plan that charges nothing more). */
   showCharge?: boolean;
   /** *Final price* — the label and the figure, shown only once a Promotion is applied. */
@@ -47,7 +49,9 @@ export interface MemberPlanCardItem {
   included?: string | null;
   optionalLabel?: string;
   optional?: string | null;
-  initial?: { label: string; value: string } | null;
+  /** #4042 — one row per optional Product, its Add / Remove left of the *Optional* label. */
+  optionalItems?: Array<OptionalToggle & { key: string; text: string }>;
+  initial?: { label: string; value: string; note?: string | null } | null;
   expandLabel?: string;
   collapseLabel?: string;
   promotions?: MemberPlanCardPromotion[];
@@ -150,17 +154,27 @@ export function MemberPlanCard({ item }: { item: MemberPlanCardItem }) {
                 {item.status}
                 {item.showCharge !== false && <span style={styles.price}>{item.price ?? '—'}</span>}
                 {item.showCharge !== false && item.frequency && <span style={styles.frequency}>/ {item.frequency}</span>}
+                {item.showCharge !== false && item.priceNote && <span style={styles.frequency} data-incl-optionals>{item.priceNote}</span>}
               </span>
             </div>
             {item.period && <span style={styles.line} data-plan-period>{item.period}</span>}
           </div>
           {item.notice && <div onClick={(e) => e.stopPropagation()}>{item.notice}</div>}
-          {(item.included || item.optional || item.initial) && (
+          {(item.included || item.optional || item.optionalItems?.length || item.initial) && (
           <div style={styles.summaryButton} onClick={toggle}>
             {item.included && <span style={styles.line}><b>{item.includedLabel}</b> {item.included}</span>}
             {item.optional && <span style={styles.line}><b>{item.optionalLabel}</b> {item.optional}</span>}
+            {(item.optionalItems ?? []).map((o) => (
+              <span key={o.key} style={styles.optionalLine} data-optional-item>
+                <OptionalToggleButton toggle={o} />
+                <span><b>{item.optionalLabel}</b> {o.text}</span>
+              </span>
+            ))}
             {item.initial && (
-              <span style={styles.line}><b>{item.initial.label}</b> {item.initial.value}</span>
+              <span style={styles.line}>
+                <b>{item.initial.label}</b> {item.initial.value}
+                {item.initial.note && <> <span data-incl-optionals>{item.initial.note}</span></>}
+              </span>
             )}
           </div>
           )}
@@ -218,6 +232,7 @@ const styles: Record<string, CSSProperties> = {
   summary: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6, padding: '12px 14px' },
   summaryButton: { display: 'flex', flexDirection: 'column', gap: 4, cursor: 'pointer' },
   line: { fontSize: 12.5, color: memberTheme.textSecondary },
+  optionalLine: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: memberTheme.textSecondary },
   head: { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' },
   name: { fontSize: 14.5, fontWeight: 600, color: memberTheme.text, minWidth: 0 },
   priceGroup: { display: 'flex', alignItems: 'baseline', gap: 4, flexWrap: 'wrap' },

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type CSSProperties } from 'react';
-import { memberTheme } from '@/lib/memberChrome';
+import { memberTheme, primaryButtonStyle, secondaryButtonStyle } from '@/lib/memberChrome';
 import { ImagePreviewButton } from './ImagePreview';
 
 /**
@@ -35,11 +35,28 @@ export interface PlanOverviewProduct {
   /** #2495 — circular thumbnail; `null` draws the placeholder. */
   imageUrl?: string | null;
   imageFullUrl?: string | null;
-  /** #2495 — the optional Product's own checkbox; absent for a mandatory one. */
-  checkbox?: { checked: boolean; label: string; onToggle: () => void } | null;
-  /** #2495 — un-ticked: shown struck through, charged nowhere. */
-  declined?: boolean;
+  /**
+   * #4042 — the optional Product's Add / Remove control (the summary's own, on
+   * the same selection); absent for a mandatory one.
+   */
+  optionalToggle?: OptionalToggle | null;
   placeholder?: string;
+}
+
+/** #4042 — one optional Product's Add / Remove state, already labelled. */
+export interface OptionalToggle { added: boolean; label: string; onToggle: () => void }
+
+/** #4042 — the Add / Remove button, one look for the plan summary and the details. */
+export function OptionalToggleButton({ toggle }: { toggle: OptionalToggle }) {
+  return (
+    <button
+      type="button" aria-pressed={toggle.added} data-optional-toggle={toggle.added ? 'remove' : 'add'}
+      style={{ ...(toggle.added ? secondaryButtonStyle : primaryButtonStyle), padding: '3px 10px', fontSize: 12.5, flexShrink: 0 }}
+      onClick={(e) => { e.stopPropagation(); toggle.onToggle(); }}
+    >
+      {toggle.label}
+    </button>
+  );
 }
 
 export interface PlanOverviewSimulationDate {
@@ -55,7 +72,8 @@ export interface PlanOverviewView {
   productsHeading: string;
   products: PlanOverviewProduct[];
   prepaid?: { label: string; value: string } | null;
-  initial?: { label: string; value: string } | null;
+  /** #4042 — `note` is *(incl. optionals)* while the amount carries a selected optional. */
+  initial?: { label: string; value: string; note?: string | null } | null;
   simulationHeading: string;
   simulationToggleLabel: string;
   simulation: PlanOverviewSimulationDate[];
@@ -85,16 +103,13 @@ export function MemberPlanOverview({ view }: { view: PlanOverviewView }) {
                   </ImagePreviewButton>
                 ) : <span style={styles.thumbPlaceholder} aria-hidden="true" title={p.placeholder} />}
               </span>
-              <div style={{ ...styles.product, flex: 1, minWidth: 0, ...(p.declined ? styles.struck : null) }}>
+              <div style={{ ...styles.product, flex: 1, minWidth: 0 }}>
                 <div style={styles.row}>
                   <span style={styles.strong}>{p.name}</span>
                   <span style={styles.muted}>{p.requirement}</span>
                 </div>
-                {p.checkbox && (
-                  <label style={styles.checkRow} onClick={(e) => e.stopPropagation()}>
-                    <input type="checkbox" checked={p.checkbox.checked} onChange={p.checkbox.onToggle} />
-                    <span style={{ textDecoration: 'none' }}>{p.checkbox.label}</span>
-                  </label>
+                {p.optionalToggle && (
+                  <div style={styles.toggleRow}><OptionalToggleButton toggle={p.optionalToggle} /></div>
                 )}
                 <span style={styles.muted}>{p.detail}</span>
                 {p.provision && (
@@ -119,6 +134,7 @@ export function MemberPlanOverview({ view }: { view: PlanOverviewView }) {
       {view.initial && (
         <div style={styles.block}>
           <div style={styles.row}><span style={styles.heading}>{view.initial.label}</span><span style={styles.strong}>{view.initial.value}</span></div>
+          {view.initial.note && <div style={{ ...styles.row, justifyContent: 'flex-end' }}><span style={styles.muted} data-incl-optionals>{view.initial.note}</span></div>}
         </div>
       )}
       {view.simulation.length > 0 && (
@@ -156,8 +172,7 @@ const styles: Record<string, CSSProperties> = {
   thumb: { width: 40, height: 40, flexShrink: 0, borderRadius: '50%', overflow: 'hidden', display: 'block', marginTop: 6 },
   thumbImg: { width: 40, height: 40, objectFit: 'contain', borderRadius: '50%', display: 'block', background: memberTheme.surface },
   thumbPlaceholder: { display: 'block', width: 40, height: 40, borderRadius: '50%', background: memberTheme.separator },
-  struck: { textDecoration: 'line-through', opacity: 0.6 },
-  checkRow: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: memberTheme.text },
+  toggleRow: { display: 'flex', margin: '2px 0' },
   muted: { color: memberTheme.textSecondary },
   wrapMuted: { color: memberTheme.textSecondary, overflowWrap: 'anywhere' },
   strong: { fontWeight: 600, fontVariantNumeric: 'tabular-nums' },

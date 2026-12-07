@@ -391,8 +391,15 @@ membersRouter.get('/:id/clerk-status', async (req, res, next) => {
 membersRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) => {
   const tenantCtx = getTenantContext(req);
   const { gymId } = tenantCtx;
-  const { name, email, phone, center_ids, default_center_id, nif_nie_passport } = req.body;
+  const {
+    name, email, phone, center_ids, default_center_id, nif_nie_passport,
+    date_of_birth, gender, address, emergency_contact, notes, welcomed,
+  } = req.body;
   if (!name || !email) return res.status(400).json({ error: 'name and email are required' });
+  // #4026: the Add form carries the whole Profile, Welcomed included; absent is not welcomed.
+  if (welcomed !== undefined && typeof welcomed !== 'boolean') {
+    return res.status(400).json({ error: 'welcomed must be a boolean' });
+  }
 
   // #3832: an Online Member is created with no center at all.
   const location = parseMemberCreationLocation(req.body ?? {});
@@ -411,8 +418,13 @@ membersRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =>
   try {
     const insertId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
-        'INSERT INTO members (name, email, phone, gym_id, created_by, nif_nie_passport, location_type) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [name, email, phone ?? null, gymId, resolveRequestActor(tenantCtx), docCheck.normalized, location.value],
+        `INSERT INTO members (name, email, phone, gym_id, created_by, nif_nie_passport, location_type,
+                              date_of_birth, gender, address, emergency_contact, notes, welcomed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${welcomed === true ? 'UTC_TIMESTAMP()' : 'NULL'})`,
+        [
+          name, email, phone ?? null, gymId, resolveRequestActor(tenantCtx), docCheck.normalized, location.value,
+          date_of_birth || null, gender || null, address || null, emergency_contact || null, notes || null,
+        ],
       );
       // #2670: every Member belongs to a Family — a new one owns a family of their own.
       await createSoloFamily(tx, gymId, insertId, String(name), resolveRequestActor(tenantCtx));
