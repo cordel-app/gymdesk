@@ -8,7 +8,13 @@ import { recordAudit } from '../infra/audit';
 import { createNutritionPlanTx } from './nutrition-plan-creation';
 import { handleDupEntry } from '../infra/db-helpers';
 import { localizedNameExpr } from '../domain/nutritionLibrary';
-import { getRequestLocale, SupportedLocale } from '../infra/locale';
+import { BASE_LOCALE, SUPPORTED_LOCALES, TRANSLATABLE_LOCALES, getRequestLocale, SupportedLocale } from '../infra/locale';
+import {
+  copyMemberNutritionPlanTranslations,
+  memberNutritionPlanTextColumns,
+  parseMemberNutritionPlanTranslations,
+  writeMemberNutritionPlanTranslations,
+} from '../domain/memberNutritionPlanTranslations';
 import { resolveRequestActor } from '../domain/auditActor';
 import { gymToday } from '../domain/workoutProgress';
 import { nutritionPlanEditMode } from '../domain/nutritionPlanVersioning';
@@ -36,8 +42,9 @@ const NUTRITION_GOALS = [
 ] as const;
 const VALID_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6, 7];
 
-const PLAN_SELECT = `
-  SELECT mnp.*, m.name AS member_name,
+// #4014 stage 2: every read reports the plan's texts in the request locale and their three maps.
+const planSelect = (locale: SupportedLocale) => `
+  SELECT mnp.*, ${memberNutritionPlanTextColumns('mnp', locale)}, m.name AS member_name,
          (SELECT COUNT(*) FROM member_nutrition_plan_days WHERE member_nutrition_plan_id = mnp.id) AS day_count
   FROM member_nutrition_plans mnp
   JOIN members m ON m.id = mnp.member_id
@@ -150,6 +157,14 @@ async function fetchMealWithItems(mealId: string | number, locale: SupportedLoca
 // #3328 stage 2: the Base Meals a meal may be (the picker's list). Before `/:id`.
 memberNutritionPlansRouter.get('/base-meals', listBaseMealsHandler);
 
+/**
+ * #4014 stage 2: the languages an Assigned Nutrition Plan's texts are entered in,
+ * for the Admin's globe fields. Registered before `/:id`.
+ */
+memberNutritionPlansRouter.get('/locales', (_req, res) => {
+  res.json({ locales: SUPPORTED_LOCALES, base_locale: BASE_LOCALE, translatable: TRANSLATABLE_LOCALES });
+});
+
 memberNutritionPlansRouter.get('/component-types', (_req, res) => {
   res.json({ component_types: COMPONENT_TYPES });
 });
@@ -192,7 +207,7 @@ memberNutritionPlansRouter.post('/', requireModuleWrite('NUTRITION'), async (req
       confirmReplace: confirm === true,
     }));
 
-    const { rows } = await db.query(`${PLAN_SELECT} WHERE mnp.id = ?`, [created.planId]);
+    const { rows } = await db.query(`${planSelect(getRequestLocale(req))} WHERE mnp.id = ?`, [created.planId]);
     recordAudit(req, {
       action: 'create', entityType: 'member_nutrition_plan', entityId: created.planId,
       next: { member_id: memberId, template_id: templateId, name: created.planName, start_date },
@@ -235,7 +250,7 @@ memberNutritionPlansRouter.get('/', async (req, res, next) => {
     }
 
     const { rows } = await db.query(
-      `${PLAN_SELECT} WHERE ${where.join(' AND ')} ORDER BY ${sort.orderBy}`,
+      `${planSelect(getRequestLocale(req))} WHERE ${where.join(' AND ')} ORDER BY ${sort.orderBy}`,
       params,
     );
     res.json(withEditMode(rows, await gymTodayFor(gymId)));
@@ -248,7 +263,7 @@ memberNutritionPlansRouter.get('/:id', async (req, res, next) => {
   const { gymId } = getTenantContext(req);
   try {
     const { rows } = await db.query(
-      `${PLAN_SELECT} WHERE mnp.id = ? AND mnp.gym_id = ? AND mnp.status != 'deleted'`,
+      `${planSelect(getRequestLocale(req))} WHERE mnp.id = ? AND mnp.gym_id = ? AND mnp.status != 'deleted'`,
       [req.params.id, gymId],
     );
     if (rows.length === 0) return res.status(404).json({ error: 'Member nutrition plan not found' });
@@ -271,24 +286,30 @@ memberNutritionPlansRouter.put('/:id', requireModuleWrite('NUTRITION'), async (r
   }
   const memberNotes = parseMemberNotesInput(req.body);
   if (memberNotes.kind === 'error') return res.status(400).json({ error: memberNotes.error });
+  // #4014 stage 2: the three texts in every language.
+  const texts = parseMemberNutritionPlanTranslations(req.body);
+  if (texts.error) return res.status(400).json({ error: texts.error });
   try {
     const plan = await loadActivePlan(res, id, gymId);
     if (!plan) return;
-    await db.query(
-      `UPDATE member_nutrition_plans SET
-        name = COALESCE(?, name), description = IF(?, ?, description), member_notes = IF(?, ?, member_notes),
-        start_date = IF(?, ?, start_date),
-        modified_at = UTC_TIMESTAMP(), modified_by = ?
-       WHERE id = ? AND gym_id = ?`,
-      [
-        name?.trim() ?? null,
-        'description' in req.body ? 1 : 0, description ?? null,
-        ...memberNotesSetParams(memberNotes),
-        'start_date' in req.body ? 1 : 0, start_date ?? null,
-        actor, id, gymId,
-      ],
-    );
-    const { rows } = await db.query(`${PLAN_SELECT} WHERE mnp.id = ? AND mnp.gym_id = ?`, [id, gymId]);
+    await db.transaction(async (tx) => {
+      await tx.query(
+        `UPDATE member_nutrition_plans SET
+          name = COALESCE(?, name), description = IF(?, ?, description), member_notes = IF(?, ?, member_notes),
+          start_date = IF(?, ?, start_date),
+          modified_at = UTC_TIMESTAMP(), modified_by = ?
+         WHERE id = ? AND gym_id = ?`,
+        [
+          name?.trim() ?? null,
+          'description' in req.body ? 1 : 0, description ?? null,
+          ...memberNotesSetParams(memberNotes),
+          'start_date' in req.body ? 1 : 0, start_date ?? null,
+          actor, id, gymId,
+        ],
+      );
+      await writeMemberNutritionPlanTranslations(tx, id, texts);
+    });
+    const { rows } = await db.query(`${planSelect(getRequestLocale(req))} WHERE mnp.id = ? AND mnp.gym_id = ?`, [id, gymId]);
     recordAudit(req, { action: 'update', entityType: 'member_nutrition_plan', entityId: id, next: rows[0] });
     res.json(rows[0]);
   } catch (err) { next(err); }
@@ -313,7 +334,7 @@ memberNutritionPlansRouter.post('/:id/complete', requireModuleWrite('NUTRITION')
       "UPDATE member_nutrition_plans SET status = 'completed', end_date = CURRENT_DATE(), modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id = ?",
       [actor, id, gymId],
     );
-    const { rows } = await db.query(`${PLAN_SELECT} WHERE mnp.id = ? AND mnp.gym_id = ?`, [id, gymId]);
+    const { rows } = await db.query(`${planSelect(getRequestLocale(req))} WHERE mnp.id = ? AND mnp.gym_id = ?`, [id, gymId]);
     recordAudit(req, { action: 'update', entityType: 'member_nutrition_plan', entityId: id, next: rows[0] });
     res.json(rows[0]);
   } catch (err) { next(err); }
@@ -403,12 +424,14 @@ memberNutritionPlansRouter.post('/:id/duplicate', requireModuleWrite('NUTRITION'
         [gymId, src.member_id, src.template_id, copyName, src.description ?? null, src.member_notes ?? null, 'active', actor, actor],
       );
 
+      // #4014 stage 2: the copy carries every language of the plan's texts.
+      await copyMemberNutritionPlanTranslations(tx, id, insertId);
       await copyNutritionPlanContentsTx(tx, gymId, id, insertId);
 
       return insertId;
     });
 
-    const { rows: newRows } = await db.query(`${PLAN_SELECT} WHERE mnp.id = ?`, [newId]);
+    const { rows: newRows } = await db.query(`${planSelect(getRequestLocale(req))} WHERE mnp.id = ?`, [newId]);
     recordAudit(req, { action: 'create', entityType: 'member_nutrition_plan', entityId: newId, next: newRows[0] });
     res.status(201).json(newRows[0]);
   } catch (err: any) {
@@ -451,10 +474,12 @@ memberNutritionPlansRouter.post('/:id/edit-draft', requireModuleWrite('NUTRITION
          VALUES (?, ?, ?, ?, ?, ?, CURRENT_DATE(), 'draft', ?, ?)`,
         [gymId, src.member_id, src.template_id, src.name, src.description ?? null, src.member_notes ?? null, id, actor],
       );
+      // #4014 stage 2: the version's Draft carries every language of the plan's texts.
+      await copyMemberNutritionPlanTranslations(tx, id, insertId);
       await copyNutritionPlanContentsTx(tx, gymId, id, insertId);
       return insertId;
     });
-    const { rows } = await db.query(`${PLAN_SELECT} WHERE mnp.id = ?`, [draftId]);
+    const { rows } = await db.query(`${planSelect(getRequestLocale(req))} WHERE mnp.id = ?`, [draftId]);
     if (created) recordAudit(req, { action: 'create', entityType: 'member_nutrition_plan', entityId: draftId, next: { draft_of: id, member_id: src.member_id } });
     res.status(created ? 201 : 200).json(rows[0]);
   } catch (err: any) {
@@ -486,12 +511,12 @@ async function activateHandler(req: any, res: any, next: any) {
     const result = await db.transaction((tx) => activateDraftNutritionPlanTx(tx, { gymId, draftId: id, actor, today }));
     if (result.updatedInPlaceId != null) {
       // #3870: only metadata changed — the source plan was updated and the Draft discarded.
-      const { rows } = await db.query(`${PLAN_SELECT} WHERE mnp.id = ?`, [result.updatedInPlaceId]);
+      const { rows } = await db.query(`${planSelect(getRequestLocale(req))} WHERE mnp.id = ?`, [result.updatedInPlaceId]);
       recordAudit(req, { action: 'update', entityType: 'member_nutrition_plan', entityId: result.updatedInPlaceId, next: rows[0] });
       recordAudit(req, { action: 'delete', entityType: 'member_nutrition_plan', entityId: id, next: { reason: 'metadata_only_edit', updated_plan_id: result.updatedInPlaceId } });
       return res.json({ ...withEditMode(rows, today)[0], updated_in_place: true, previous_plan_id: null, previous_plan_name: null });
     }
-    const { rows } = await db.query(`${PLAN_SELECT} WHERE mnp.id = ?`, [id]);
+    const { rows } = await db.query(`${planSelect(getRequestLocale(req))} WHERE mnp.id = ?`, [id]);
     const previous = result.previousPlans[0] ?? null;
     recordAudit(req, { action: 'status_change', entityType: 'member_nutrition_plan', entityId: id,
       previous: { status: 'draft' }, next: { status: 'active', replaces: previous?.id ?? null, start_date: result.startDate } });
