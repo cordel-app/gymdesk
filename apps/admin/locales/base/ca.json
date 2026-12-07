@@ -3513,6 +3513,7 @@
     "complete_end_date_label": "Data de fi",
     "complete_confirm_btn": "Completar",
     "completed_read_only": "Aquest pla està completat i és de sol lectura.",
+    "status_toggle_unavailable": "No disponible des de l’estat actual.",
     "unsaved_changes": "Tens canvis sense desar. Descartar-los?",
     "unsaved_discard": "Descartar canvis",
     "error_required": "El nom és obligatori.",

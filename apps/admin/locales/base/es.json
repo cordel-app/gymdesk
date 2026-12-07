@@ -3513,6 +3513,7 @@
     "complete_end_date_label": "Fecha de fin",
     "complete_confirm_btn": "Completar",
     "completed_read_only": "Este plan está completado y es de solo lectura.",
+    "status_toggle_unavailable": "No disponible desde el estado actual.",
     "unsaved_changes": "Tienes cambios sin guardar. ¿Descartarlos?",
     "unsaved_discard": "Descartar cambios",
     "error_required": "El nombre es obligatorio.",
