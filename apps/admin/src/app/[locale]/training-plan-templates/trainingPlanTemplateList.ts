@@ -8,6 +8,7 @@
  * the API, which stays the authority); the form offers exactly those values so
  * an out-of-range number cannot be typed.
  */
+import { EMPTY_TEXTS, textsFromRow, textsPayload, type WorkoutTemplateTexts } from '../workout-templates/workoutTemplateTranslations';
 export const NUM_DAYS_MIN = 0;
 export const NUM_DAYS_MAX = 7;
 export const NUM_DAYS_OPTIONS: readonly number[] = Array.from(
@@ -45,29 +46,39 @@ export function canResyncWithSystem(row: { source?: string | null; gym_id?: unkn
 
 export type TemplateStatus = 'active' | 'inactive' | 'draft';
 
-export interface TemplateForm {
-  name: string;
-  description: string;
+/**
+ * #4011: the Name and Description are the shared multilingual texts
+ * (`workoutTemplateTranslations.ts`'s rules, #3604): the base value plus the
+ * `translations` / `description_translations` maps the globe edits.
+ */
+export interface TemplateForm extends WorkoutTemplateTexts {
   status: TemplateStatus;
   num_days: number;
 }
 
-export const EMPTY_TEMPLATE_FORM: TemplateForm = { name: '', description: '', status: 'active', num_days: 0 };
+export const EMPTY_TEMPLATE_FORM: TemplateForm = { ...EMPTY_TEXTS, status: 'active', num_days: 0 };
 
-export function templateFormFromRow(row: { name: string; description: string | null; status: string; num_days?: unknown }): TemplateForm {
+export function templateFormFromRow(row: {
+  name: string; description: string | null; status: string; num_days?: unknown;
+  translations?: Record<string, string> | null;
+  description_translations?: Record<string, { description?: string | null }> | null;
+}): TemplateForm {
   const status = (['active', 'inactive', 'draft'] as const).includes(row.status as TemplateStatus)
     ? row.status as TemplateStatus : 'active';
-  return { name: row.name, description: row.description ?? '', status, num_days: toNumDays(row.num_days) };
+  return { ...textsFromRow(row), status, num_days: toNumDays(row.num_days) };
 }
 
-/** The POST/PUT body, or the error key when the form cannot be submitted. */
+/**
+ * The POST/PUT body, or the error key when the form cannot be submitted. Both
+ * translation maps are always sent from a form seeded with the stored ones, so
+ * a save never clears a translation it did not show.
+ */
 export function templatePayload(form: TemplateForm):
-  | { ok: true; body: { name: string; description: string | null; status: TemplateStatus; num_days: number } }
+  | { ok: true; body: ReturnType<typeof textsPayload> & { status: TemplateStatus; num_days: number } }
   | { ok: false; errorKey: 'error_required' | 'error_num_days' } {
-  const name = form.name.trim();
-  if (!name) return { ok: false, errorKey: 'error_required' };
+  if (!form.name.trim()) return { ok: false, errorKey: 'error_required' };
   if (!isValidNumDays(form.num_days)) return { ok: false, errorKey: 'error_num_days' };
-  return { ok: true, body: { name, description: form.description.trim() || null, status: form.status, num_days: form.num_days } };
+  return { ok: true, body: { ...textsPayload(form), status: form.status, num_days: form.num_days } };
 }
 
 /**
