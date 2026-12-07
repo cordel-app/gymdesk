@@ -5609,6 +5609,8 @@
     "prepaid_periods": "Prepagament de {count, plural, one {# període} other {# períodes}}"
   },
   "products": {
+    "drag_to_reorder": "Arrossega per reordenar",
+    "custom_order": "Ordre personalitzat",
     "no_description": "Cap descripció disponible.",
     "import_system": "Importa productes del sistema",
     "import_modal_title": "Importa productes del sistema",

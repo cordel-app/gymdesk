@@ -121,12 +121,9 @@ export const PRODUCT_COLUMNS = `
   tr.rate_percent AS tax_rate_percent`;
 
 /**
- * Every Product of the gym a member may be shown, alphabetically, with the
- * state of their own purchases of each and the Promotions on offer for it.
- *
- * Alphabetical rather than the Products page's `is_system DESC, name` order: a
- * member has no idea which items were seeded, so ordering by it would group the
- * list by a fact that is invisible to them.
+ * Every Product of the gym a member may be shown, in the order staff set in the
+ * Admin's Products section (#3990, `products.position`), with the state of their
+ * own purchases of each and the Promotions on offer for it.
  *
  * The purchase states are a second statement rather than a join with an
  * aggregate: a member has at most a handful of live purchases, so one indexed
@@ -149,7 +146,8 @@ export async function memberProductCatalogue(
        LEFT JOIN tax_rates tr ON tr.id = p.tax_rate_id
        WHERE p.gym_id = ? AND ${memberProductCatalogueSql('p')}
        ${professionalServiceFilterSql(professionalServiceIds)}
-       ORDER BY p.name ASC`,
+       -- #3990: the order staff set in the Admin's Products section.
+       ORDER BY p.position ASC, p.id ASC`,
       [gymId, ...memberProductCatalogueParams(), ...professionalServiceIds],
     ),
     loadLivePurchases(gymId, memberId),

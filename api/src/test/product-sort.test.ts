@@ -2,7 +2,8 @@
 // sort by the clicked header, on the server, so the order holds across filters
 // and each value sorts by its own type — Price by the VAT-inclusive figure the
 // row shows, Frequency by the length of its period, Units numerically and
-// Created At chronologically. The gym list still opens System Products first.
+// Created At chronologically. The gym list opens in the custom order staff
+// set by dragging (#3990, `products.position`).
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClerkClient } from '@clerk/backend';
 import { db } from '../infra/db';
@@ -51,6 +52,11 @@ beforeAll(async () => {
   await insert({ name: 'Bravo', amount: 10, behavior: 'exclusive', rate: Number(rate), freq: 'four_weeks', units: 2, createdAt: '2026-01-01', isSystem: 1, status: 'active' });
   await insert({ name: 'Charlie', amount: 11, behavior: 'inclusive', rate: null, freq: 'once', units: null, createdAt: '2026-01-02', isSystem: 0, status: 'inactive' });
 
+  // #3990: the custom order, unlike every column's.
+  for (const [name, position] of [['Charlie', 1], ['Alpha', 2], ['Bravo', 3]] as const) {
+    await db.query('UPDATE products SET position = ? WHERE gym_id = ? AND name = ?', [position, gymId, `${P} ${name}`]);
+  }
+
   for (const [name, amount, freq, createdAt] of [
     ['Alpha', 30, 'year', '2026-02-03'], ['Bravo', 10, 'month', '2026-02-01'], ['Charlie', 20, 'once', '2026-02-02'],
   ] as const) {
@@ -69,8 +75,8 @@ afterAll(async () => {
 });
 
 describe('GET /products sorting (#3697)', () => {
-  it('opens in its own order: System Products first, then by name', async () => {
-    expect(names(await gymList(''))).toEqual(['Bravo', 'Alpha', 'Charlie']);
+  it('opens in the custom order staff set (#3990)', async () => {
+    expect(names(await gymList(''))).toEqual(['Charlie', 'Alpha', 'Bravo']);
   });
 
   it('sorts Name alphabetically once its header is clicked', async () => {
@@ -101,7 +107,7 @@ describe('GET /products sorting (#3697)', () => {
 
   it('keeps reading the older dir parameter and ignores an unknown column', async () => {
     expect(names(await gymList('sort=created_at&dir=desc'))).toEqual(['Alpha', 'Charlie', 'Bravo']);
-    expect(names(await gymList('sort=nope'))).toEqual(['Bravo', 'Alpha', 'Charlie']);
+    expect(names(await gymList('sort=nope'))).toEqual(['Charlie', 'Alpha', 'Bravo']);
   });
 });
 

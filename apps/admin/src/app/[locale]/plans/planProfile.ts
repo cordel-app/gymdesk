@@ -1,3 +1,4 @@
+import { customOrderReorderable } from '@/lib/displayOrder';
 import { localizedText, rowTextValues, toMultilingualTexts, toTranslationsPayload, type MultilingualTexts, type TextTranslations } from '@/lib/multilingualText';
 import type { CSSProperties } from 'react';
 import {
@@ -737,16 +738,5 @@ export const DEFAULT_PLAN_SORT = { key: 'position' as PlanSortKey, direction: 'a
  * can write plans.
  */
 export function plansReorderable(sort: { key: PlanSortKey; direction: 'asc' | 'desc' }, canWrite: boolean): boolean {
-  return canWrite && sort.key === 'position' && sort.direction === 'asc';
-}
-
-/** #3989: the ids after dropping `activeId` on `overId`; `null` when nothing moves. */
-export function movePlanId(ids: readonly number[], activeId: number, overId: number): number[] | null {
-  const from = ids.indexOf(activeId);
-  const to = ids.indexOf(overId);
-  if (from < 0 || to < 0 || from === to) return null;
-  const next = [...ids];
-  next.splice(from, 1);
-  next.splice(to, 0, activeId);
-  return next;
+  return customOrderReorderable(sort, 'position', canWrite);
 }
