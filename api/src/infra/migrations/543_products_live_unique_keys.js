@@ -56,4 +56,6 @@ exports.up = async (knex) => {
   }
 };
 
+// One-way: once a deleted copy may sit beside a live one, the all-rows keys
+// could not be put back without failing on those duplicates.
 exports.down = async () => {};
