@@ -20,6 +20,7 @@ import { ensurePlanPromotionRequiredLines } from './plan-promotion-required-line
 import { syncDraftAssignment } from './product-set-projection';
 import { Router, Request } from 'express';
 import { db, Tx } from '../infra/db';
+import { nextPlanPosition, reorderPlans } from './plan-display-order';
 import { refuseWhilePurchasePending } from './pending-purchase-guard';
 import { getTenantContext, requireRole } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
@@ -581,6 +582,8 @@ async function planExists(planId: string | string[], gymId: string): Promise<boo
 /** #3744: the Plans table's sortable columns. Default: name ascending, as before. */
 const PLAN_SORT = {
   columns: {
+    // #3989: the order staff set by dragging; the list's default.
+    position: 'mp.position',
     name: 'mp.name',
     description: 'mp.description',
     created_by: 'mp.created_by',
@@ -595,7 +598,7 @@ const PLAN_SORT = {
                               JOIN centers sc ON sc.id = smpc.center_id
                               WHERE smpc.membership_plan_id = mp.id AND smpc.gym_id = mp.gym_id), ''))`,
   },
-  defaultKey: 'name',
+  defaultKey: 'position',
   tiebreaker: 'mp.id',
 } as const;
 
@@ -721,12 +724,13 @@ membershipPlansRouter.post('/', requireRole('admin'), async (req, res, next) => 
       const { insertId } = await tx.query(
         `INSERT INTO membership_plans
          (gym_id, name, description, lifecycle_status, enrollment_status, member_limit, tax_rate_id, tax_behavior,
-          membership_fee_scope, center_access_mode, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          membership_fee_scope, center_access_mode, created_by, position)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [gymId, name.trim(), description ?? null,
          lifecycle_status ?? 'draft', enrollment_status ?? 'staff_only', member_limit ?? '1',
          resolvedTaxRateId, tax_behavior || 'inclusive',
-         feeScope.kind === 'value' ? feeScope.value : DEFAULT_MEMBERSHIP_FEE_SCOPE, centerAccessMode, callerActor],
+         feeScope.kind === 'value' ? feeScope.value : DEFAULT_MEMBERSHIP_FEE_SCOPE, centerAccessMode, callerActor,
+         await nextPlanPosition(tx, gymId)],
       );
       for (const centerId of centerIds) {
         await tx.query(
@@ -743,6 +747,31 @@ membershipPlansRouter.post('/', requireRole('admin'), async (req, res, next) => 
     res.status(201).json(await enrichPlan(row, gymId));
   } catch (err: any) {
     handleDupEntry(err, res, next, 'A plan with this name already exists.');
+  }
+});
+
+// ─── Display order (#3989) ───────────────────────────────────────────────────
+
+/**
+ * #3989: staff drag a Plan to a new place in the Plans section. `order` is the
+ * ids of the plans the page shows, in their new order (a filtered view sends
+ * only what it shows); `reorderPositions()` writes that order into the slots
+ * those plans already hold, so a plan the view hides never moves. Registered
+ * before `PUT /:id`, which would read `order` as an id. Answers the gym's
+ * plans' `{ id, position }` in the new order.
+ */
+membershipPlansRouter.put('/order', requireRole('admin'), async (req, res, next) => {
+  const { gymId } = getTenantContext(req);
+  try {
+    const result = await db.transaction((tx) => reorderPlans(tx, gymId, req.body?.order));
+    if (result.kind === 'error') return res.status(400).json({ error: result.error });
+    const { rows } = await db.query<{ id: number; position: number }>(
+      'SELECT id, position FROM membership_plans WHERE gym_id = ? AND deleted_at IS NULL ORDER BY position ASC, id ASC',
+      [gymId],
+    );
+    res.json(rows);
+  } catch (err) {
+    next(err);
   }
 });
 
@@ -1189,15 +1218,15 @@ membershipPlansRouter.post('/:id/duplicate', requireRole('admin'), async (req, r
       const { insertId } = await tx.query(
         `INSERT INTO membership_plans
          (gym_id, name, description, lifecycle_status, enrollment_status, member_limit, tax_rate_id, tax_behavior,
-          membership_fee_scope, free_periods, paid_periods, bonus_periods, pay_beforehand_periods, created_by)
-         VALUES (?, ?, ?, 'draft', 'staff_only', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          membership_fee_scope, free_periods, paid_periods, bonus_periods, pay_beforehand_periods, created_by, position)
+         VALUES (?, ?, ?, 'draft', 'staff_only', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [gymId, `${orig.name} (Copy)`, orig.description ?? null, orig.member_limit, orig.tax_rate_id, orig.tax_behavior,
          // #2834 — the Membership Fee scope is part of the Plan's pricing.
          toMembershipFeeScope(orig.membership_fee_scope),
          // #635: Billing & Duration is part of the plan's commercial config, so
          // a copy that dropped it would quietly differ from its original.
          orig.free_periods ?? null, orig.paid_periods ?? null, orig.bonus_periods ?? null,
-         orig.pay_beforehand_periods ?? null, callerActor],
+         orig.pay_beforehand_periods ?? null, callerActor, await nextPlanPosition(tx, gymId)],
       );
       // #3983: the copy keeps the source's translations.
       await copyProductTranslations('plan', 'plan', tx, orig.id, insertId);

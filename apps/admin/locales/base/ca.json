@@ -2211,6 +2211,8 @@
     "maintenance": "Manteniment"
   },
   "plans": {
+    "drag_to_reorder": "Arrossega per reordenar",
+    "custom_order": "Ordre personalitzat",
     "title": "Plans",
     "viewer_section_pricing": "Preu",
     "viewer_section_billing": "Facturació",

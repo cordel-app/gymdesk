@@ -725,6 +725,28 @@ export function centersEditBlocked(
 }
 
 /** #3744: the Plans table's sortable columns, as `GET /membership-plans?sort=` names them. */
-export type PlanSortKey = 'name' | 'description' | 'created_by' | 'created_at' | 'status' | 'enrollment' | 'center';
+/** `position` is #3989's custom order (no header), the list's default. */
+export type PlanSortKey = 'position' | 'name' | 'description' | 'created_by' | 'created_at' | 'status' | 'enrollment' | 'center';
+/** The keys a column header sorts by. */
 export const PLAN_SORT_KEYS: readonly PlanSortKey[] = ['name', 'description', 'created_by', 'created_at', 'status', 'enrollment', 'center'];
-export const DEFAULT_PLAN_SORT = { key: 'name' as PlanSortKey, direction: 'asc' as const };
+export const DEFAULT_PLAN_SORT = { key: 'position' as PlanSortKey, direction: 'asc' as const };
+
+/**
+ * #3989: a Plan may be dragged only while the list shows the custom order
+ * (a column header sorting it would hide where the plan lands) and the user
+ * can write plans.
+ */
+export function plansReorderable(sort: { key: PlanSortKey; direction: 'asc' | 'desc' }, canWrite: boolean): boolean {
+  return canWrite && sort.key === 'position' && sort.direction === 'asc';
+}
+
+/** #3989: the ids after dropping `activeId` on `overId`; `null` when nothing moves. */
+export function movePlanId(ids: readonly number[], activeId: number, overId: number): number[] | null {
+  const from = ids.indexOf(activeId);
+  const to = ids.indexOf(overId);
+  if (from < 0 || to < 0 || from === to) return null;
+  const next = [...ids];
+  next.splice(from, 1);
+  next.splice(to, 0, activeId);
+  return next;
+}
