@@ -831,13 +831,10 @@ export default function StaffPage() {
     }
   }
 
-  function clerkStatusColor(status: ClerkStatus['status']): string {
-    switch (status) {
-      case 'active': return '#2ecc71';
-      case 'suspended': return '#e74c3c';
-      case 'invited': return '#3498db';
-      default: return '#999';
-    }
+  // #4015: the login state is a status chip like every other status, so it takes the
+  // shared StatusBadge palette (active green, suspended red, invited blue, the rest grey).
+  function clerkStatusBadge(status: ClerkStatus['status']) {
+    return <StatusBadge status={status} label={clerkStatusLabel(status)} />;
   }
 
   function renderClerk() {
@@ -853,23 +850,11 @@ export default function StaffPage() {
     if (!clerkStatus) {
       return <p style={{ fontSize: 14, color: '#888' }}>{t('clerk_loading')}</p>;
     }
-    const statusText = clerkStatusLabel(clerkStatus.status);
-    const dot = (
-      <span style={{
-        display: 'inline-block',
-        width: 8,
-        height: 8,
-        borderRadius: '50%',
-        background: clerkStatusColor(clerkStatus.status),
-        marginRight: 6,
-        verticalAlign: 'middle',
-      }} />
-    );
     // #3953: the section states the login; Invite / Resend Invite / Revoke access are the
     // row's ⋮ menu actions.
     return (
       <div>
-        {field(t('clerk_status_label'), <span>{dot}{statusText}</span>)}
+        {field(t('clerk_status_label'), clerkStatusBadge(clerkStatus.status))}
         {clerkStatus.userId && field(t('clerk_user_id_label'), <span style={{ fontFamily: 'monospace', fontSize: 13 }}>{clerkStatus.userId}</span>)}
         <p style={{ fontSize: 12, color: '#888', margin: 0 }}>{t('access_note')}</p>
       </div>
@@ -928,22 +913,11 @@ export default function StaffPage() {
     if (clerkLoading || !clerkStatus) {
       return <p style={{ fontSize: 14, color: '#888', margin: 0 }}>{t('clerk_loading')}</p>;
     }
-    const dot = (
-      <span style={{
-        display: 'inline-block',
-        width: 8,
-        height: 8,
-        borderRadius: '50%',
-        background: clerkStatusColor(clerkStatus.status),
-        marginRight: 6,
-        verticalAlign: 'middle',
-      }} />
-    );
     return (
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 16 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
           <div style={{ fontSize: 12, color: '#888', fontWeight: 500 }}>{t('clerk_status_label')}</div>
-          <div style={{ fontSize: 14 }}>{dot}{clerkStatusLabel(clerkStatus.status)}</div>
+          <div style={{ fontSize: 14 }}>{clerkStatusBadge(clerkStatus.status)}</div>
         </div>
         <ReadRow label={t('clerk_user_id_label')} value={clerkStatus.userId ?? EMPTY_VALUE} />
       </div>

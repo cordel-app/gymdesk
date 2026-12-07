@@ -7,6 +7,7 @@ import { Sidebar } from './Sidebar';
 import { TopHeader } from './TopHeader';
 import { ImpersonationBanner } from './ImpersonationBanner';
 import { ListResponsiveStyles } from './ListResponsiveStyles';
+import { FormControlThemeStyles } from './FormControlThemeStyles';
 import { SIDEBAR_EXPANDED_WIDTH } from '@/lib/sidebarCollapse';
 import { InlineStyle } from './InlineStyle';
 import { GymMaintenanceScreen } from './GymMaintenanceScreen';
@@ -65,6 +66,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <>
       {/* #1011: the list chrome's mobile rules, mounted once for every screen. */}
       <ListResponsiveStyles />
+      {/* #4028: the Theme's Inputs section for every input, select and textarea. */}
+      <FormControlThemeStyles />
 
       <div ref={topBarRef} style={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 50 }}>
         <ImpersonationBanner />

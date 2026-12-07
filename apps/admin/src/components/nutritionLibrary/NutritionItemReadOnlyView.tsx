@@ -1,5 +1,6 @@
 'use client';
 
+import { itemNameTextStyle, itemDescriptionTextStyle } from '@/components/formChrome';
 import React from 'react';
 import { useTranslations } from 'next-intl';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -62,7 +63,7 @@ export function NutritionItemReadOnlyView({
     <div style={{ padding: '14px 20px', fontSize: 13.5, display: 'flex', flexDirection: 'column', gap: 14 }}>
       <Section label={t('label_name')}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <span style={valueStyle}>{displayValue(item.display_name || item.name)}</span>
+          <span style={{ ...valueStyle, ...itemNameTextStyle }}>{displayValue(item.display_name || item.name)}</span>
           {onOpenTranslations && <GlobeButton label={globeLabel('name')} onClick={() => onOpenTranslations('name')} />}
         </span>
       </Section>
@@ -71,7 +72,7 @@ export function NutritionItemReadOnlyView({
         {/* The author's own line breaks are kept, and a long word wraps instead
             of stretching the card sideways. */}
         <span style={{ display: 'flex', alignItems: 'flex-start', gap: 4 }}>
-          <span style={{ ...valueStyle, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+          <span style={{ ...valueStyle, ...itemDescriptionTextStyle, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
             {displayValue(item.display_description ?? item.description)}
           </span>
           {onOpenTranslations && <GlobeButton label={globeLabel('description')} onClick={() => onOpenTranslations('description')} />}

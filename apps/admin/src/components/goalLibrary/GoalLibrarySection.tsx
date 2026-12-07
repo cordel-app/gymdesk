@@ -13,6 +13,7 @@ import { listNameBadgeStyle } from '@/components/listChrome';
 import {
   cardSectionLabelStyle, formControlStyle, formErrorStyle, formFieldLabelStyle, formHelpTextStyle,
   formValueStyle, inlineActionsRowStyle, secondaryBtnSmall,
+  itemNameTextStyle, itemDescriptionTextStyle,
 } from '@/components/formChrome';
 import { cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
 import { displayValue, formatTimestamp } from '@/components/nutritionLibrary/nutritionItemProfile';
@@ -466,7 +467,7 @@ export function GoalLibrarySection({
   function renderReadOnly(goal: GoalRow) {
     return (
       <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <ReadOnlyField label={label('label_name')} value={nameOf(goal)} extra={globe('name', goal, false)} />
+        <ReadOnlyField role="name" label={label('label_name')} value={nameOf(goal)} extra={globe('name', goal, false)} />
         {measurable && <ReadOnlyField label={label('label_target')} value={formatGoalTarget(goal)} />}
         {hasWebpImage && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -479,6 +480,7 @@ export function GoalLibrarySection({
           </div>
         )}
         <ReadOnlyField
+          role="description"
           label={label('label_description')}
           value={displayValue(translated ? (goal.display_description ?? goal.description) : goal.description)}
           extra={globe('description', goal, false)}
@@ -845,13 +847,13 @@ export function GoalLibrarySection({
   );
 }
 
-function ReadOnlyField({ label, value, wrap, extra }: { label: string; value: string; wrap?: boolean; extra?: React.ReactNode }) {
+function ReadOnlyField({ label, value, wrap, extra, role }: { label: string; value: string; wrap?: boolean; extra?: React.ReactNode; role?: 'name' | 'description' }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       <span style={formFieldLabelStyle}>{label}{extra}</span>
       {/* `formValueStyle` carries the control's padding and border width, so a value
           sits exactly where its input does when `⋮ → Edit` opens (#929). */}
-      <span style={{ ...formValueStyle, ...(wrap ? { whiteSpace: 'pre-wrap' } : {}) }}>{value}</span>
+      <span style={{ ...formValueStyle, ...(role === 'name' ? itemNameTextStyle : role === 'description' ? itemDescriptionTextStyle : {}), ...(wrap ? { whiteSpace: 'pre-wrap' } : {}) }}>{value}</span>
     </div>
   );
 }

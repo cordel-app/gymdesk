@@ -110,6 +110,8 @@ export interface AdvancedAttribute {
   group: string;
   type: 'text' | 'color' | 'select' | 'boolean';
   options?: string[];
+  /** #4028 — a sub-group drawn under its own heading inside the section (Toggles in Buttons & Toggles). */
+  subgroup?: string;
 }
 
 export const DEFAULT_ADVANCED: Record<string, string | number | boolean> = {
@@ -144,7 +146,18 @@ export const DEFAULT_ADVANCED: Record<string, string | number | boolean> = {
   secondaryBtnHoverBg: '#f0f0f0',
   disabledBtnBg: '#e5e7eb',
   disabledBtnText: '#9ca3af',
+  // Toggles (#4028) — the Cards/List view toggles and the Yes/No switches. Each
+  // colour key listed in ADVANCED_COLOR_SOURCES follows its source colour while
+  // unset; the value here is only that source's default-theme value.
+  toggleTrackBackground: '#ffffff',
+  toggleBorderColor: '#d1d5db',
+  toggleActiveTrackBackground: '#6c63ff',
+  toggleInactiveTrackBackground: '#d1d5db',
+  toggleThumbColor: '#ffffff',
+  toggleActiveTextColor: '#6c63ff',
+  toggleInactiveTextColor: '#111827',
   // Component Colors — Forms
+  inputTextColor: '#111827',
   inputFocusBorderColor: '#6c63ff',
   inputErrorBorderColor: '#dc2626',
   inputDisabledBg: '#f9fafb',
@@ -171,6 +184,13 @@ export const DEFAULT_ADVANCED: Record<string, string | number | boolean> = {
   cellPadding: '12px',
   rowHoverBg: '#f9fafb',
   selectedRowBg: '#eff6ff',
+  // #4028 — the text of a table cell (`listCellTextStyle`) and of a muted one
+  // (`listMutedCellTextStyle`). An empty Cell Font Size means inherited; the
+  // muted size and colour are the values every muted cell hardcoded before.
+  cellTextColor: '#111827',
+  mutedCellTextColor: '#555555',
+  cellFontSize: '',
+  mutedCellFontSize: '13px',
   // Buttons
   buttonHeight: '36px',
   buttonHorizontalPadding: '16px',
@@ -237,6 +257,7 @@ export const ADVANCED_ATTRIBUTES: AdvancedAttribute[] = [
   { key: 'cardBorderWidth',         labelKey: 'adv_card_border_width',       group: 'group_cards',           type: 'text' },
   { key: 'cardShadow',              labelKey: 'adv_card_shadow',             group: 'group_cards',           type: 'select', options: ['none', 'small', 'medium', 'large'] },
   // Inputs
+  { key: 'inputTextColor',          labelKey: 'adv_input_text_color',        group: 'group_inputs',          type: 'color' },
   { key: 'inputBorderRadius',       labelKey: 'adv_input_radius',            group: 'group_inputs',          type: 'text' },
   { key: 'inputFocusBorderColor',   labelKey: 'adv_input_focus_border',      group: 'group_inputs',          type: 'color' },
   { key: 'inputErrorBorderColor',   labelKey: 'adv_input_error_border',      group: 'group_inputs',          type: 'color' },
@@ -269,6 +290,14 @@ export const ADVANCED_ATTRIBUTES: AdvancedAttribute[] = [
   { key: 'buttonHorizontalPadding', labelKey: 'adv_button_h_padding',        group: 'group_buttons',         type: 'text' },
   { key: 'buttonFontWeight',        labelKey: 'adv_button_font_weight',      group: 'group_buttons',         type: 'text' },
   { key: 'buttonTextTransform',     labelKey: 'adv_button_text_transform',   group: 'group_buttons',         type: 'select', options: ['none', 'uppercase', 'capitalize'] },
+  // Toggles (#4028) — same section, rendered as their own sub-group (`subgroup`).
+  { key: 'toggleTrackBackground',         labelKey: 'adv_toggle_track_bg',          group: 'group_buttons', subgroup: 'toggles', type: 'color' },
+  { key: 'toggleBorderColor',             labelKey: 'adv_toggle_border',            group: 'group_buttons', subgroup: 'toggles', type: 'color' },
+  { key: 'toggleActiveTrackBackground',   labelKey: 'adv_toggle_active_track_bg',   group: 'group_buttons', subgroup: 'toggles', type: 'color' },
+  { key: 'toggleInactiveTrackBackground', labelKey: 'adv_toggle_inactive_track_bg', group: 'group_buttons', subgroup: 'toggles', type: 'color' },
+  { key: 'toggleThumbColor',              labelKey: 'adv_toggle_thumb',             group: 'group_buttons', subgroup: 'toggles', type: 'color' },
+  { key: 'toggleActiveTextColor',         labelKey: 'adv_toggle_active_text',       group: 'group_buttons', subgroup: 'toggles', type: 'color' },
+  { key: 'toggleInactiveTextColor',       labelKey: 'adv_toggle_inactive_text',     group: 'group_buttons', subgroup: 'toggles', type: 'color' },
   // Status / feedback
   { key: 'successBg',               labelKey: 'adv_success_bg',              group: 'group_status',          type: 'color' },
   { key: 'warningBg',               labelKey: 'adv_warning_bg',              group: 'group_status',          type: 'color' },
@@ -280,6 +309,10 @@ export const ADVANCED_ATTRIBUTES: AdvancedAttribute[] = [
   { key: 'cellPadding',             labelKey: 'adv_cell_padding',            group: 'group_tables',          type: 'text' },
   { key: 'rowHoverBg',              labelKey: 'adv_row_hover_bg',            group: 'group_tables',          type: 'color' },
   { key: 'selectedRowBg',           labelKey: 'adv_selected_row_bg',         group: 'group_tables',          type: 'color' },
+  { key: 'cellTextColor',           labelKey: 'adv_cell_text_color',         group: 'group_tables',          type: 'color' },
+  { key: 'mutedCellTextColor',      labelKey: 'adv_muted_cell_text_color',   group: 'group_tables',          type: 'color' },
+  { key: 'cellFontSize',            labelKey: 'adv_cell_font_size',          group: 'group_tables',          type: 'text' },
+  { key: 'mutedCellFontSize',       labelKey: 'adv_muted_cell_font_size',    group: 'group_tables',          type: 'text' },
   // Calendar (#559 stages 1 & 3)
   { key: 'calendarEventBorderRadius',      labelKey: 'adv_calendar_event_radius',          group: 'group_calendar', type: 'text' },
   { key: 'calendarEventSelectedOverlay',   labelKey: 'adv_calendar_event_selected_overlay', group: 'group_calendar', type: 'color' },
@@ -336,6 +369,71 @@ export const CALENDAR_ADVANCED_VARS: Record<string, string> = {
   calendarNavButtonHoverBackground: '--gd-calendar-nav-btn-hover-bg',
   calendarNavButtonBorderRadius:    '--gd-calendar-nav-btn-radius',
 };
+
+/**
+ * #4028 — a colour attribute that has no value of its own follows an existing
+ * colour of the theme instead of a fixed default, so a theme saved before these
+ * settings existed keeps the look it had: the view toggle's selected label was
+ * the brand colour, a switch's "on" track the primary button, its "off" track
+ * the input border, an input's text and a cell's text the primary text colour.
+ */
+export const ADVANCED_COLOR_SOURCES: Record<string, keyof ThemeTokens['colors']> = {
+  toggleTrackBackground:         'inputBackgroundColor',
+  toggleBorderColor:             'inputBorderColor',
+  toggleActiveTrackBackground:   'primaryButton',
+  toggleInactiveTrackBackground: 'inputBorderColor',
+  toggleActiveTextColor:         'sidebarSelectedItemBackground',
+  toggleInactiveTextColor:       'textColor',
+  inputTextColor:                'textColor',
+  cellTextColor:                 'textColor',
+};
+
+/** #4028 — what an unset Cell Font Size writes: the inherited size. */
+export const CELL_FONT_SIZE_INHERITED = '1em';
+
+/** #4028 — the CSS variable each of these settings writes (applyTokens). */
+export const COMPONENT_ADVANCED_VARS: Record<string, string> = {
+  toggleTrackBackground:         '--gd-toggle-track-bg',
+  toggleBorderColor:             '--gd-toggle-border',
+  toggleActiveTrackBackground:   '--gd-toggle-active-track-bg',
+  toggleInactiveTrackBackground: '--gd-toggle-inactive-track-bg',
+  toggleThumbColor:              '--gd-toggle-thumb',
+  toggleActiveTextColor:         '--gd-toggle-active-text',
+  toggleInactiveTextColor:       '--gd-toggle-inactive-text',
+  inputTextColor:                '--gd-input-text',
+  inputFocusBorderColor:         '--gd-input-focus-border',
+  inputDisabledBg:               '--gd-input-disabled-bg',
+  inputBorderRadius:             '--gd-input-radius',
+  inputBorderWidth:              '--gd-input-border-width',
+  focusRingWidth:                '--gd-focus-ring-width',
+  cellTextColor:                 '--gd-cell-text',
+  mutedCellTextColor:            '--gd-cell-muted-text',
+  cellFontSize:                  '--gd-cell-font-size',
+  mutedCellFontSize:             '--gd-cell-muted-font-size',
+};
+
+/**
+ * #4028 — the value one of these settings resolves to: its own usable value,
+ * else (a colour) its source colour, else its default. An empty Cell Font Size
+ * is written as `1em` — the parent's own size, i.e. inherited — because a
+ * custom property holding the keyword `inherit` inherits the *variable* rather
+ * than substituting the keyword into `font-size`.
+ */
+export function resolveAdvancedValue(tokens: ThemeTokens, key: string): string {
+  const raw = (tokens.advanced ?? {})[key];
+  const attr = ADVANCED_ATTRIBUTES.find((a) => a.key === key);
+  if (attr?.type === 'color') {
+    if (isHexColor(raw)) return raw;
+    const source = ADVANCED_COLOR_SOURCES[key];
+    if (source) {
+      const own = (tokens.colors as Record<string, unknown>)[source];
+      return isHexColor(own) ? own : String(DEFAULT_TOKENS.colors[source]);
+    }
+    return String(DEFAULT_ADVANCED[key]);
+  }
+  const value = cssLengthValue(raw, DEFAULT_ADVANCED[key]);
+  return value === '' ? CELL_FONT_SIZE_INHERITED : value;
+}
 
 // #559 stage 4 — which calendar `advanced` attributes hold a color rather than
 // a CSS length. Derived from ADVANCED_ATTRIBUTES so the two can't drift.
@@ -550,6 +648,10 @@ export function applyTokens(tokens: ThemeTokens) {
   // still gets the variable, holding the default radius.
   for (const [key, cssVar] of Object.entries(CARD_ADVANCED_VARS)) {
     el.style.setProperty(cssVar, cssLengthValue(adv[key], DEFAULT_ADVANCED[key]));
+  }
+  // #4028 — toggles, input text and focus/disabled states, table cell text.
+  for (const [key, cssVar] of Object.entries(COMPONENT_ADVANCED_VARS)) {
+    el.style.setProperty(cssVar, resolveAdvancedValue(tokens, key));
   }
 
   // Typography

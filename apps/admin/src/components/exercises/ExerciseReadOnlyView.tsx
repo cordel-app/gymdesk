@@ -1,5 +1,6 @@
 'use client';
 
+import { itemNameTextStyle, itemDescriptionTextStyle } from '@/components/formChrome';
 import { exerciseFacetValueLabel } from '@/lib/exerciseFilters';
 import { equipmentLabel } from '@/lib/exerciseEquipment';
 import { sortMuscleKeys } from './exerciseForm';
@@ -104,9 +105,9 @@ export function ExerciseReadOnlyView({
       <p style={exerciseSectionLabelStyle}>{t('section_general')}</p>
       <div style={exerciseFieldGridStyle}>
         {/* #2300: the default-language value only; the globe opens every language, read-only. */}
-        <Field wide label={t('label_name')} value={exercise.name} globe={() => setOpenField('name')} globeLabel={t('translations_open', { field: t('label_name') })} />
-        <Field wide label={t('label_short_description')} value={exerciseDisplayValue((exercise.display_short_description ?? exercise.short_description))} globe={() => setOpenField('short_description')} globeLabel={t('translations_open', { field: t('label_short_description') })} />
-        <Field wide label={t('label_description')} value={exerciseDisplayValue((exercise.display_description ?? exercise.description))} globe={() => setOpenField('description')} globeLabel={t('translations_open', { field: t('label_description') })} />
+        <Field wide role="name" label={t('label_name')} value={exercise.name} globe={() => setOpenField('name')} globeLabel={t('translations_open', { field: t('label_name') })} />
+        <Field wide role="description" label={t('label_short_description')} value={exerciseDisplayValue((exercise.display_short_description ?? exercise.short_description))} globe={() => setOpenField('short_description')} globeLabel={t('translations_open', { field: t('label_short_description') })} />
+        <Field wide role="description" label={t('label_description')} value={exerciseDisplayValue((exercise.display_description ?? exercise.description))} globe={() => setOpenField('description')} globeLabel={t('translations_open', { field: t('label_description') })} />
         <FieldTranslationsModal
           open={openField !== null}
           title={openField ? t('translations_title', { field: t(openField === 'name' ? 'label_name' : openField === 'description' ? 'label_description' : 'label_short_description') }) : ''}
@@ -176,12 +177,12 @@ export function ExerciseReadOnlyView({
 }
 
 /** One `LABEL` over its value, in the box the editor's input occupies (#929). */
-function Field({ label, value, wide, globe, globeLabel }: { label: string; value: string; wide?: boolean; globe?: () => void; globeLabel?: string }) {
+function Field({ label, value, wide, globe, globeLabel, role }: { label: string; value: string; wide?: boolean; globe?: () => void; globeLabel?: string; role?: 'name' | 'description' }) {
   return (
     <div style={wide ? exerciseFieldWideStyle : undefined}>
       <p style={exerciseFieldLabelStyle}>{label}</p>
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
-        <p style={{ ...exerciseFieldValueStyle, flex: 1 }}>{value}</p>
+        <p style={{ ...exerciseFieldValueStyle, ...(role === 'name' ? itemNameTextStyle : role === 'description' ? itemDescriptionTextStyle : {}), flex: 1 }}>{value}</p>
         {globe && <GlobeButton label={globeLabel ?? label} onClick={globe} />}
       </div>
     </div>

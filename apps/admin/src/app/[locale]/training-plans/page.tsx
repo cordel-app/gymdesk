@@ -25,6 +25,7 @@ import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, LIST_PADDING_X, type ListGridColumn,
   listCellClasses, listCellStyle, listExpandedStyle, listHeaderCellStyle,
   listRowDividerStyle, listScrollerClass, listSurfaceStyle,
+  listTruncatedCellStyle
 } from '@/components/listChrome';
 import { primaryBtnStyle, readOnlyStyle } from '@/components/ui';
 import {
@@ -970,9 +971,7 @@ const headerRowStyle: React.CSSProperties = {
   ...listGridStyle, ...listCellStyle, cursor: 'pointer', userSelect: 'none',
 };
 /** Keeps an over-long value inside its track instead of widening the row. */
-const cellStyle: React.CSSProperties = {
-  minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-};
+const cellStyle: React.CSSProperties = listTruncatedCellStyle;
 /** Badges size themselves, so this cell only needs to not stretch them. */
 const badgeCellStyle: React.CSSProperties = {
   minWidth: 0, display: 'flex', alignItems: 'center',
