@@ -150,7 +150,9 @@
     "exercise_position": "Exercici {current} de {total}",
     "no_description": "No hi ha descripció disponible.",
     "tab_plan": "El meu pla d'entrenament",
-    "tab_progress": "El meu progrés"
+    "tab_progress": "El meu progrés",
+    "plan_notes_expand": "Mostra totes les notes",
+    "plan_notes_collapse": "Mostra menys notes"
   },
   "profile": {
     "title": "El meu perfil",

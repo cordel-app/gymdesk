@@ -60,6 +60,7 @@ import { CANCELLATION_GRACE_HOURS, CANCELLATION_NOTICE_HOURS } from '../domain/b
 import { validateRequest as validateSharedRequest } from './shared-training-requests';
 import { planTreeSelect } from './training-plans';
 import { localizeWorkoutsForMember } from '../domain/workoutTranslations';
+import { localizeTrainingPlanForMember } from '../domain/trainingPlanTranslations';
 import { imageSexForGender } from '../domain/effectiveExerciseImage';
 import { sendNotification } from '../infra/notifications';
 import { newBookingGroupId, parseParticipantIds } from '../domain/duoBooking';
@@ -1618,7 +1619,7 @@ meRouter.get('/training-plans', requireRole('member'), requireFeatureEnabled('tr
        ORDER BY tp.created_at DESC, tp.id DESC`,
       [gymId, memberId, selected, selected],
     );
-    res.json((rows as any[]).map(localizeWorkoutsForMember));
+    res.json((rows as any[]).map((plan) => localizeTrainingPlanForMember(localizeWorkoutsForMember(plan))));
   } catch (err) { next(err); }
 });
 

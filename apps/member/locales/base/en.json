@@ -150,7 +150,9 @@
     "exercise_position": "Exercise {current} of {total}",
     "no_description": "No description available.",
     "tab_plan": "My Training Plan",
-    "tab_progress": "My Progress"
+    "tab_progress": "My Progress",
+    "plan_notes_expand": "Show all notes",
+    "plan_notes_collapse": "Show fewer notes"
   },
   "profile": {
     "title": "My profile",
