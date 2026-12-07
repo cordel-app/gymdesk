@@ -12,7 +12,16 @@ import { nutritionPlanTemplateConversionRouter } from './nutrition-plan-template
 import { parseNumDaysInput, templateResyncChanges } from '../domain/nutritionPlanTemplateDays';
 import { memberNotesSetParams, parseMemberNotesInput } from '../domain/nutritionPlanMemberNotes';
 import { localizedNameExpr } from '../domain/nutritionLibrary';
-import { getRequestLocale, SupportedLocale } from '../infra/locale';
+import { BASE_LOCALE, SUPPORTED_LOCALES, TRANSLATABLE_LOCALES, getRequestLocale, SupportedLocale } from '../infra/locale';
+import {
+  copyNutritionPlanTemplateTranslations,
+  nutritionPlanTemplateNameSearchSql,
+  nutritionPlanTemplateTextColumns,
+  parseNutritionPlanTemplateTranslations,
+  syncNutritionPlanTemplateTranslationsFromBase,
+  withNutritionPlanTemplateTranslations,
+  writeNutritionPlanTemplateTranslations,
+} from '../domain/nutritionPlanTemplateTranslations';
 import { resolveRequestActor } from '../domain/auditActor';
 import { parseListSort } from '../domain/listSort';
 import { NUTRITION_PLAN_TEMPLATE_SORT } from '../domain/nutritionPlanSort';
@@ -57,6 +66,21 @@ const NUTRITION_GOALS = [
 ] as const;
 
 /* ---- helpers ---- */
+
+/**
+ * #4014: a template row as every read and write answers it — the stored columns
+ * plus the localized name/description/member notes and their translation maps.
+ */
+async function readTemplateRow(id: number | string, locale: SupportedLocale) {
+  const { rows } = await db.query(
+    `SELECT npt.*, IF(npt.gym_id IS NULL, 'base', 'gym') AS owner_type,
+            (SELECT COUNT(*) FROM nutrition_plan_template_days WHERE nutrition_plan_template_id = npt.id) AS day_count,
+            ${SOURCE_COLUMNS_SQL}, ${nutritionPlanTemplateTextColumns('npt', locale)}
+       FROM nutrition_plan_templates npt WHERE npt.id = ?`,
+    [id],
+  );
+  return rows[0] ? withNutritionPlanTemplateTranslations(rows[0]) : undefined;
+}
 
 async function reorder(tx: Tx, table: string, parentColumn: string, parentId: string | number, orderedIds: number[]) {
   await tx.query(`UPDATE ${table} SET position = position + 1000000 WHERE ${parentColumn} = ?`, [parentId]);
@@ -164,7 +188,7 @@ nutritionPlanTemplatesRouter.get('/', async (req, res, next) => {
     const where: string[] = [scopeClause, "npt.status != 'deleted'", 'npt.conversion_pending_at IS NULL'];
     const params: any[] = [...scopeParams];
     if (status) { where.push('npt.status = ?'); params.push(status); }
-    if (name) { where.push('npt.name LIKE ?'); params.push(`%${name}%`); }
+    if (name) { where.push(nutritionPlanTemplateNameSearchSql('npt')); params.push(`%${name}%`, `%${name}%`); }
     if (createdBy !== null) { where.push('npt.created_by = ?'); params.push(createdBy); }
     const whereSql = where.join(' AND ');
 
@@ -176,13 +200,13 @@ nutritionPlanTemplatesRouter.get('/', async (req, res, next) => {
       `SELECT npt.*,
               IF(npt.gym_id IS NULL, 'base', 'gym') AS owner_type,
               (SELECT COUNT(*) FROM nutrition_plan_template_days WHERE nutrition_plan_template_id = npt.id) AS day_count,
-              ${SOURCE_COLUMNS_SQL}
+              ${SOURCE_COLUMNS_SQL}, ${nutritionPlanTemplateTextColumns('npt', getRequestLocale(req))}
        FROM nutrition_plan_templates npt
        WHERE ${whereSql}
        ORDER BY ${sort.orderBy} LIMIT ${limit} OFFSET ${offset}`,
       params,
     );
-    res.json({ items: rows, total: Number(countRows[0].total), limit, offset });
+    res.json({ items: rows.map(withNutritionPlanTemplateTranslations), total: Number(countRows[0].total), limit, offset });
   } catch (err) { next(err); }
 });
 
@@ -213,17 +237,18 @@ nutritionPlanTemplatesRouter.get('/base', async (req, res, next) => {
   try {
     const params: any[] = [gymId];
     let nameSql = '';
-    if (name) { nameSql = ' AND npt.name LIKE ?'; params.push(`%${name}%`); }
+    if (name) { nameSql = ` AND ${nutritionPlanTemplateNameSearchSql('npt')}`; params.push(`%${name}%`, `%${name}%`); }
     const { rows } = await db.query(
-      `SELECT npt.id, npt.name, npt.description, npt.num_days, npt.status, npt.created_at,
+      `SELECT npt.id, npt.name, npt.description, npt.member_notes, npt.num_days, npt.status, npt.created_at,
               (SELECT COUNT(*) FROM nutrition_plan_template_days WHERE nutrition_plan_template_id = npt.id) AS day_count,
-              ${IMPORTED_COPY_SQL} AS imported_template_id
+              ${IMPORTED_COPY_SQL} AS imported_template_id,
+              ${nutritionPlanTemplateTextColumns('npt', getRequestLocale(req))}
          FROM nutrition_plan_templates npt
         WHERE npt.gym_id IS NULL AND npt.status = 'active'${nameSql}
         ORDER BY npt.name ASC`,
       params,
     );
-    res.json(rows);
+    res.json(rows.map(withNutritionPlanTemplateTranslations));
   } catch (err) { next(err); }
 });
 
@@ -288,6 +313,8 @@ nutritionPlanTemplatesRouter.post('/import', requireModuleWrite('NUTRITION'), as
           [gymId, src.name, src.description ?? null, src.member_notes ?? null, src.num_days ?? 0, actor, actor, id],
         );
         await copyTemplateContentTx(tx, id, insertId, gymId);
+        // #4014: every language of the name, description and member notes travels with the import.
+        await copyNutritionPlanTemplateTranslations(tx, id, insertId);
         insertedIds.push(insertId);
       }
       return { insertedIds, skipped };
@@ -298,13 +325,13 @@ nutritionPlanTemplatesRouter.post('/import', requireModuleWrite('NUTRITION'), as
       const { rows } = await db.query(
         `SELECT npt.*, IF(npt.gym_id IS NULL, 'base', 'gym') AS owner_type,
                 (SELECT COUNT(*) FROM nutrition_plan_template_days WHERE nutrition_plan_template_id = npt.id) AS day_count,
-                ${SOURCE_COLUMNS_SQL}
+                ${SOURCE_COLUMNS_SQL}, ${nutritionPlanTemplateTextColumns('npt', getRequestLocale(req))}
            FROM nutrition_plan_templates npt
           WHERE npt.id IN (${insertedIds.map(() => '?').join(',')}) AND npt.gym_id = ?
           ORDER BY npt.name ASC`,
         [...insertedIds, gymId],
       );
-      imported = rows;
+      imported = rows.map(withNutritionPlanTemplateTranslations);
       for (const row of rows) {
         recordAudit(req, { action: 'create', entityType: 'nutrition_plan_template', entityId: row.id, next: row });
       }
@@ -355,40 +382,50 @@ nutritionPlanTemplatesRouter.post('/:id/resync-with-system', requireModuleWrite(
         return res.status(409).json({ code: 'name_taken', error: 'Another template in this gym already uses the System name.' });
       }
     }
-    await db.query(
-      `UPDATE nutrition_plan_templates
-          SET name = ?, description = ?, num_days = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
-        WHERE id = ? AND gym_id = ?`,
-      [base.name, base.description ?? null, base.num_days ?? 0, resolveRequestActor(ctx), copy.id, gymId],
-    );
+    await db.transaction(async (tx) => {
+      await tx.query(
+        `UPDATE nutrition_plan_templates
+            SET name = ?, description = ?, num_days = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
+          WHERE id = ? AND gym_id = ?`,
+        [base.name, base.description ?? null, base.num_days ?? 0, resolveRequestActor(ctx), copy.id, gymId],
+      );
+      // #4014: the System name and description move with their translations.
+      if (changed.includes('name') || changed.includes('description')) {
+        await syncNutritionPlanTemplateTranslationsFromBase(tx, base.id, copy.id);
+      }
+    });
     recordAudit(req, {
       action: 'update',
       entityType: 'nutrition_plan_template',
       entityId: copy.id,
       next: { resync_with_system: changed },
     });
-    const { rows } = await db.query(
-      `SELECT npt.*, IF(npt.gym_id IS NULL, 'base', 'gym') AS owner_type,
-              (SELECT COUNT(*) FROM nutrition_plan_template_days WHERE nutrition_plan_template_id = npt.id) AS day_count,
-              ${SOURCE_COLUMNS_SQL}
-         FROM nutrition_plan_templates npt WHERE npt.id = ? AND npt.gym_id = ?`,
-      [copy.id, gymId],
-    );
-    res.json({ updated: changed, template: rows[0] ?? null });
+    const template = await readTemplateRow(copy.id, getRequestLocale(req));
+    res.json({ updated: changed, template: template ?? null });
   } catch (err) { next(err); }
+});
+
+/**
+ * #4014: the languages a Nutrition Plan Template's name, description and member
+ * notes are entered in, for the Admin's globe editor (`GET /training-plan-templates/locales`'
+ * contract). Registered before `/:id`.
+ */
+nutritionPlanTemplatesRouter.get('/locales', (_req, res) => {
+  res.json({ locales: SUPPORTED_LOCALES, base_locale: BASE_LOCALE, translatable: TRANSLATABLE_LOCALES });
 });
 
 nutritionPlanTemplatesRouter.get('/:id', async (req, res, next) => {
   const { gymId } = getTenantContext(req);
   try {
     const { rows } = await db.query(
-      `SELECT npt.*, IF(npt.gym_id IS NULL, 'base', 'gym') AS owner_type, ${SOURCE_COLUMNS_SQL}
+      `SELECT npt.*, IF(npt.gym_id IS NULL, 'base', 'gym') AS owner_type, ${SOURCE_COLUMNS_SQL},
+              ${nutritionPlanTemplateTextColumns('npt', getRequestLocale(req))}
        FROM nutrition_plan_templates npt
        WHERE npt.id = ? AND (npt.gym_id = ? OR npt.gym_id IS NULL) AND npt.status != 'deleted'`,
       [req.params.id, gymId],
     );
     if (rows.length === 0) return res.status(404).json({ error: 'Nutrition plan template not found' });
-    res.json(rows[0]);
+    res.json(withNutritionPlanTemplateTranslations(rows[0]));
   } catch (err) { next(err); }
 });
 
@@ -469,13 +506,18 @@ nutritionPlanTemplatesRouter.post('/', requireModuleWrite('NUTRITION'), async (r
   if (numDays.kind === 'error') return res.status(400).json({ error: numDays.error });
   const memberNotes = parseMemberNotesInput(req.body);
   if (memberNotes.kind === 'error') return res.status(400).json({ error: memberNotes.error });
+  const texts = parseNutritionPlanTemplateTranslations(req.body);
+  if (texts.error) return res.status(400).json({ error: texts.error });
   try {
-    const row = await insertAndFetch(
-      'INSERT INTO nutrition_plan_templates (gym_id, name, description, member_notes, num_days, status, created_by, modified_at, modified_by) VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)',
-      [gymId, name.trim(), description ?? null, memberNotes.kind === 'value' ? memberNotes.value : null, numDays.kind === 'value' ? numDays.value : 0, status ?? 'active', actor, actor],
-      'SELECT * FROM nutrition_plan_templates WHERE id = ?',
-      (id) => [id],
-    );
+    const newId = await db.transaction(async (tx) => {
+      const { insertId } = await tx.query(
+        'INSERT INTO nutrition_plan_templates (gym_id, name, description, member_notes, num_days, status, created_by, modified_at, modified_by) VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)',
+        [gymId, name.trim(), description ?? null, memberNotes.kind === 'value' ? memberNotes.value : null, numDays.kind === 'value' ? numDays.value : 0, status ?? 'active', actor, actor],
+      );
+      await writeNutritionPlanTemplateTranslations(tx, insertId, texts);
+      return insertId;
+    });
+    const row = await readTemplateRow(newId, getRequestLocale(req));
     recordAudit(req, { action: 'create', entityType: 'nutrition_plan_template', entityId: row.id, next: row });
     res.status(201).json(row);
   } catch (err: any) {
@@ -494,8 +536,11 @@ nutritionPlanTemplatesRouter.put('/:id', requireModuleWrite('NUTRITION'), async 
   if (numDays.kind === 'error') return res.status(400).json({ error: numDays.error });
   const memberNotes = parseMemberNotesInput(req.body);
   if (memberNotes.kind === 'error') return res.status(400).json({ error: memberNotes.error });
+  const texts = parseNutritionPlanTemplateTranslations(req.body);
+  if (texts.error) return res.status(400).json({ error: texts.error });
   try {
-    const { rowCount } = await db.query(
+    const rowCount = await db.transaction(async (tx) => {
+      const { rowCount: n } = await tx.query(
       `UPDATE nutrition_plan_templates SET
         name = COALESCE(?, name), description = IF(?, ?, description), member_notes = IF(?, ?, member_notes),
         status = COALESCE(?, status),
@@ -505,16 +550,14 @@ nutritionPlanTemplatesRouter.put('/:id', requireModuleWrite('NUTRITION'), async 
       [name?.trim() ?? null, 'description' in req.body ? 1 : 0, description ?? null, ...memberNotesSetParams(memberNotes),
        status ?? null,
        numDays.kind === 'value' ? 1 : 0, numDays.kind === 'value' ? numDays.value : 0, actor, id, gymId],
-    );
+      );
+      if ((n ?? 0) > 0) await writeNutritionPlanTemplateTranslations(tx, id, texts);
+      return n ?? 0;
+    });
     if (rowCount === 0) return res.status(404).json({ error: 'Nutrition plan template not found' });
-    const { rows } = await db.query(
-      `SELECT npt.*
-       FROM nutrition_plan_templates npt
-       WHERE npt.id = ? AND npt.gym_id = ?`,
-      [id, gymId],
-    );
-    recordAudit(req, { action: 'update', entityType: 'nutrition_plan_template', entityId: id, next: rows[0] });
-    res.json(rows[0]);
+    const row = await readTemplateRow(id, getRequestLocale(req));
+    recordAudit(req, { action: 'update', entityType: 'nutrition_plan_template', entityId: id, next: row });
+    res.json(row);
   } catch (err: any) {
     handleDupEntry(err, res, next, 'A template with this name already exists.');
   }
@@ -563,19 +606,15 @@ nutritionPlanTemplatesRouter.post('/:id/duplicate', requireModuleWrite('NUTRITIO
       );
 
       await copyTemplateContentTx(tx, id, insertId, gymId);
+      // #4014: the copy carries every language of the name, description and member notes.
+      await copyNutritionPlanTemplateTranslations(tx, id, insertId);
 
       return insertId;
     });
 
-    const { rows: newRows } = await db.query(
-      `SELECT npt.*,
-              (SELECT COUNT(*) FROM nutrition_plan_template_days WHERE nutrition_plan_template_id = npt.id) AS day_count
-       FROM nutrition_plan_templates npt
-       WHERE npt.id = ?`,
-      [newId],
-    );
-    recordAudit(req, { action: 'create', entityType: 'nutrition_plan_template', entityId: newId, next: newRows[0] });
-    res.status(201).json(newRows[0]);
+    const row = await readTemplateRow(newId, getRequestLocale(req));
+    recordAudit(req, { action: 'create', entityType: 'nutrition_plan_template', entityId: newId, next: row });
+    res.status(201).json(row);
   } catch (err: any) {
     handleDupEntry(err, res, next, 'A template with this name already exists.');
   }
@@ -610,18 +649,15 @@ nutritionPlanTemplatesRouter.post('/:id/clone', requireModuleWrite('NUTRITION'),
       );
 
       await copyTemplateContentTx(tx, id, insertId, gymId);
+      // #4014: the copy carries every language of the name, description and member notes.
+      await copyNutritionPlanTemplateTranslations(tx, id, insertId);
 
       return insertId;
     });
 
-    const { rows: newRows } = await db.query(
-      `SELECT npt.*, IF(npt.gym_id IS NULL, 'base', 'gym') AS owner_type
-       FROM nutrition_plan_templates npt
-       WHERE npt.id = ?`,
-      [newId],
-    );
-    recordAudit(req, { action: 'create', entityType: 'nutrition_plan_template', entityId: newId, next: newRows[0] });
-    res.status(201).json(newRows[0]);
+    const row = await readTemplateRow(newId, getRequestLocale(req));
+    recordAudit(req, { action: 'create', entityType: 'nutrition_plan_template', entityId: newId, next: row });
+    res.status(201).json(row);
   } catch (err: any) {
     handleDupEntry(err, res, next, 'A template with this name already exists.');
   }

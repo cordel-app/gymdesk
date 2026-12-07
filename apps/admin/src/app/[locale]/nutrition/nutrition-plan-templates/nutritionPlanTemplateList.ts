@@ -8,6 +8,11 @@
  * the API, which stays the authority); the form offers exactly those values so
  * an out-of-range number cannot be typed.
  */
+import { EMPTY_TEXTS, textsFromRow, textsPayload, type WorkoutTemplateTexts } from '../../workout-templates/workoutTemplateTranslations';
+import {
+  EMPTY_MEMBER_NOTES, memberNotesFromRow, memberNotesPayload,
+  type MemberNotesTexts, type MemberNotesTranslations,
+} from '@/lib/memberNotesTranslations';
 export const NUM_DAYS_MIN = 0;
 export const NUM_DAYS_MAX = 7;
 export const NUM_DAYS_OPTIONS: readonly number[] = Array.from(
@@ -44,35 +49,40 @@ export function canResyncWithSystem(row: { source?: string | null; gym_id?: unkn
   return row.gym_id !== null && row.source === 'system';
 }
 
-export interface TemplateForm {
-  name: string;
-  description: string;
-  /** #3474: the note written for the member, below Description; copied onto a plan assigned from the template. */
-  member_notes: string;
+/**
+ * #4014: the Name, Description and Member Notes are the shared multilingual
+ * texts (`workoutTemplateTranslations.ts` and `memberNotesTranslations.ts`, the
+ * rules #4011 uses for Training Plan Templates): the base value plus the maps
+ * the globe edits. #3474: the Member Notes are copied onto a plan assigned from
+ * the template.
+ */
+export interface TemplateForm extends WorkoutTemplateTexts, MemberNotesTexts {
   status: string;
   num_days: number;
 }
 
-export const EMPTY_TEMPLATE_FORM: TemplateForm = { name: '', description: '', member_notes: '', status: 'active', num_days: 0 };
+export const EMPTY_TEMPLATE_FORM: TemplateForm = { ...EMPTY_TEXTS, ...EMPTY_MEMBER_NOTES, status: 'active', num_days: 0 };
 
-export function templateFormFromRow(row: { name: string; description: string | null; member_notes?: string | null; status: string; num_days?: unknown }): TemplateForm {
-  return { name: row.name, description: row.description ?? '', member_notes: row.member_notes ?? '', status: row.status, num_days: toNumDays(row.num_days) };
+export function templateFormFromRow(row: {
+  name: string; description: string | null; member_notes?: string | null; status: string; num_days?: unknown;
+  translations?: Record<string, string> | null;
+  description_translations?: Record<string, { description?: string | null }> | null;
+  member_notes_translations?: MemberNotesTranslations | null;
+}): TemplateForm {
+  return { ...textsFromRow(row), ...memberNotesFromRow(row), status: row.status, num_days: toNumDays(row.num_days) };
 }
 
-/** The POST/PUT body; `null` with an error key when the form cannot be submitted. */
+/**
+ * The POST/PUT body, or the error key when the form cannot be submitted. Every
+ * translation map is sent from a form seeded with the stored ones, so a save
+ * never clears a translation it did not show.
+ */
 export function templatePayload(form: TemplateForm):
-  | { ok: true; body: { name: string; description: string | null; member_notes: string | null; status: string; num_days: number } }
+  | { ok: true; body: ReturnType<typeof textsPayload> & ReturnType<typeof memberNotesPayload> & { status: string; num_days: number } }
   | { ok: false; errorKey: 'error_required' | 'error_num_days' } {
-  const name = form.name.trim();
-  if (!name) return { ok: false, errorKey: 'error_required' };
+  if (!form.name.trim()) return { ok: false, errorKey: 'error_required' };
   if (!isValidNumDays(form.num_days)) return { ok: false, errorKey: 'error_num_days' };
-  return { ok: true, body: {
-    name,
-    description: form.description.trim() || null,
-    member_notes: form.member_notes.trim() || null,
-    status: form.status,
-    num_days: form.num_days,
-  } };
+  return { ok: true, body: { ...textsPayload(form), ...memberNotesPayload(form), status: form.status, num_days: form.num_days } };
 }
 
 /**
