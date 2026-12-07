@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { filterControlStyle } from '@/components/FilterBar';
+import { viewToggleSegmentStyle } from '@/components/toggleChrome';
 import {
   DEFAULT_PLAN_VIEW_MODE,
   PLAN_VIEW_MODES,
@@ -41,15 +41,7 @@ export function PlanViewToggle({ value, onChange }: { value: PlanViewMode; onCha
             type="button"
             aria-pressed={selected}
             onClick={() => onChange(mode)}
-            style={{
-              ...filterControlStyle,
-              cursor: 'pointer',
-              borderRadius: i === 0 ? '6px 0 0 6px' : '0 6px 6px 0',
-              marginLeft: i === 0 ? 0 : -1,
-              fontWeight: selected ? 700 : 500,
-              borderColor: selected ? 'var(--brand, #6c63ff)' : undefined,
-              color: selected ? 'var(--brand, #6c63ff)' : undefined,
-            }}
+            style={viewToggleSegmentStyle(selected, i, PLAN_VIEW_MODES.length)}
           >
             {t(`view_${mode}`)}
           </button>

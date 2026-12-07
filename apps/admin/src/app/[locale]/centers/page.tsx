@@ -758,18 +758,23 @@ export default function CentersPage() {
         </CrudModal>
       )}
 
-      {/* #3342: the description's translations (the base locale is the form's own textarea). */}
+      {/* #3342/#4013: the description in every language — the base locale is the form's
+          own column, the others its `description_translations`. */}
       <FieldTranslationsModal
         open={translationsOpen && form !== null}
         title={t('translations_title', { field: t('label_description') })}
-        locales={NAMED_LOCALES.filter((c) => c !== BASE_LOCALE).map((c) => ({ code: c, label: localeLabel(c, (key) => tAll(key as any)) }))}
-        values={form?.description_translations ?? {}}
+        locales={NAMED_LOCALES.map((c) => ({ code: c, label: localeLabel(c, (key) => tAll(key as any)) }))}
+        values={form ? { ...form.description_translations, [BASE_LOCALE]: form.description } : {}}
         multiline
         saveLabel={t('translations_save')}
         cancelLabel={t('cancel')}
         closeLabel={t('translations_close')}
         emptyLabel={EMPTY_VALUE}
-        onSave={(values) => { patchForm({ description_translations: values }); setTranslationsOpen(false); }}
+        onSave={(values) => {
+          const { [BASE_LOCALE]: base, ...translations } = values;
+          patchForm({ description: base ?? '', description_translations: translations });
+          setTranslationsOpen(false);
+        }}
         onClose={() => setTranslationsOpen(false)}
       />
 

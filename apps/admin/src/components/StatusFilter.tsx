@@ -26,10 +26,11 @@ export function StatusFilter({ value, onChange, options, allLabel, style, id }: 
       onChange={(e) => onChange(e.target.value)}
       style={{
         padding: '8px 12px',
-        borderRadius: 6,
-        border: '1px solid var(--gd-input-border, #d1d5db)',
+        borderRadius: 'var(--gd-input-radius, 6px)',
+        border: 'var(--gd-input-border-width, 1px) solid var(--gd-input-border, #d1d5db)',
         fontSize: 14,
         background: 'var(--gd-input-bg, #ffffff)',
+        color: 'var(--gd-input-text, #111827)',
         cursor: 'pointer',
         ...style,
       }}

@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { formCheckboxLabelStyle, formValueStyle } from '@/components/formChrome';
+import { switchLabelStyle, switchThumbStyle, switchTrackStyle } from '@/components/toggleChrome';
 
 /** The value box a boolean field's switch sits in (`productCheckboxCellStyle`). */
 const productCheckboxCellStyle: React.CSSProperties = {
@@ -14,20 +15,8 @@ const productCheckboxCellStyle: React.CSSProperties = {
 /** The switch's track and knob, shared by the control and its read-only value. */
 function SwitchTrack({ checked }: { checked: boolean }) {
   return (
-    <span
-      aria-hidden="true"
-      style={{
-        position: 'relative', width: 36, height: 20, borderRadius: 10, flexShrink: 0,
-        background: checked ? 'var(--gd-primary-btn, var(--brand, #6c63ff))' : 'var(--gd-input-border, #ccc)',
-        transition: 'background 120ms',
-      }}
-    >
-      <span
-        style={{
-          position: 'absolute', top: 2, left: checked ? 18 : 2, width: 16, height: 16,
-          borderRadius: '50%', background: '#fff', transition: 'left 120ms',
-        }}
-      />
+    <span aria-hidden="true" style={switchTrackStyle(checked)}>
+      <span style={switchThumbStyle(checked)} />
     </span>
   );
 }
@@ -49,7 +38,7 @@ export function YesNoToggleValue({
       style={{ ...productCheckboxCellStyle, gap: 10, cursor: 'default' }}
     >
       <SwitchTrack checked={checked} />
-      <span aria-hidden="true">{checked ? yesLabel : noLabel}</span>
+      <span aria-hidden="true" style={switchLabelStyle(checked)}>{checked ? yesLabel : noLabel}</span>
     </span>
   );
 }
@@ -82,7 +71,7 @@ export function YesNoToggle({
         style={{ position: 'absolute', opacity: 0, width: 0, height: 0 }}
       />
       <SwitchTrack checked={checked} />
-      {checked ? yesLabel : noLabel}
+      <span style={switchLabelStyle(checked)}>{checked ? yesLabel : noLabel}</span>
     </label>
   );
 }

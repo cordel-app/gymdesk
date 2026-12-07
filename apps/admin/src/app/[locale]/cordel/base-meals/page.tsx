@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
+import { localeLabel } from '@/lib/localeLabels';
+import { MULTILINGUAL_LOCALES, MULTILINGUAL_TRANSLATION_LOCALES } from '@/lib/multilingualText';
 import { useRouter } from 'next/navigation';
 import { useApiClient } from '@/lib/apiClient';
 import { useGym } from '@/context/GymContext';
@@ -20,6 +22,7 @@ import { StatusFilter } from '@/components/StatusFilter';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, type ListGridColumn, listCellClasses, listScrollerClass,
+  listTruncatedCellStyle, listMutedCellTextStyle
 } from '@/components/listChrome';
 import { appendListSortParams, nextSort, type ListSort } from '@/lib/listSort';
 import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
@@ -71,9 +74,10 @@ const LIST_GRID_COLUMNS = LIST_COLUMNS
 const LIST_MIN_WIDTH = LIST_COLUMNS.reduce((sum, c) => sum + c.width, 0)
   + LIST_COLUMN_GAP * (LIST_COLUMNS.length - 1) + LIST_ROW_PADDING_X * 2;
 
-const TRANSLATED = ['es', 'ca'] as const;
+// #4013: the app's one language declaration, never a page-local list.
+const TRANSLATED = MULTILINGUAL_TRANSLATION_LOCALES;
 type TLoc = typeof TRANSLATED[number];
-const LOCALES = ['en', ...TRANSLATED] as const;
+const LOCALES = MULTILINGUAL_LOCALES;
 type Loc = typeof LOCALES[number];
 
 interface Meal {
@@ -120,6 +124,7 @@ function payloadOf(form: Form) {
 
 export default function BaseMealsPage() {
   const t = useTranslations('base_meals');
+  const tRoot = useTranslations();
   const tMembers = useTranslations('members');
   const tStatus = useTranslations('status');
   const { apiFetch, uploadFetch } = useApiClient();
@@ -302,7 +307,7 @@ export default function BaseMealsPage() {
       <FieldTranslationsModal
         open={openField !== null}
         title={t('translations_title', { field: openField ? t(openField === 'name' ? 'label_name' : 'label_description') : '' })}
-        locales={LOCALES.map((l) => ({ code: l, label: l.toUpperCase() }))}
+        locales={LOCALES.map((l) => ({ code: l, label: localeLabel(l, (key) => tRoot(key as any)) }))}
         values={openField ? Object.fromEntries(LOCALES.map((l) => [l, form.texts[l][openField]])) : {}}
         multiline={openField === 'description'}
         saveLabel={t('translations_save')}
@@ -397,11 +402,11 @@ export default function BaseMealsPage() {
             )}
             <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.display_name}</span>
           </div>
-          <div className={CELL_CLASS.description} style={{ ...cellStyle, fontSize: 13, color: '#666' }} title={m.display_description ?? undefined}>
+          <div className={CELL_CLASS.description} style={{ ...cellStyle, ...listMutedCellTextStyle }} title={m.display_description ?? undefined}>
             {m.display_description ?? dash}
           </div>
-          <div className={CELL_CLASS.created_at} style={{ ...cellStyle, fontSize: 13, color: '#888' }}>{when(m.created_at)}</div>
-          <div className={CELL_CLASS.created_by} style={{ ...cellStyle, fontSize: 13, color: '#888' }}>{m.created_by ?? dash}</div>
+          <div className={CELL_CLASS.created_at} style={{ ...cellStyle, ...listMutedCellTextStyle }}>{when(m.created_at)}</div>
+          <div className={CELL_CLASS.created_by} style={{ ...cellStyle, ...listMutedCellTextStyle }}>{m.created_by ?? dash}</div>
           <div className={CELL_CLASS.status} style={{ minWidth: 0, display: 'flex', alignItems: 'center' }}>
             <StatusBadge status={m.status} label={tStatus(m.status)} />
           </div>
@@ -530,7 +535,7 @@ export default function BaseMealsPage() {
       <FieldTranslationsModal
         open={viewTranslations !== null}
         title={t('translations_title', { field: viewTranslations ? t(viewTranslations.field === 'name' ? 'label_name' : 'label_description') : '' })}
-        locales={LOCALES.map((l) => ({ code: l, label: l.toUpperCase() }))}
+        locales={LOCALES.map((l) => ({ code: l, label: localeLabel(l, (key) => tRoot(key as any)) }))}
         values={viewTranslations ? Object.fromEntries(LOCALES.map((l) => [l, formFor(viewTranslations.meal).texts[l][viewTranslations.field]])) : {}}
         multiline={viewTranslations?.field === 'description'}
         readOnly
@@ -577,6 +582,4 @@ const colHeaderStyle: React.CSSProperties = {
   ...sortableHeaderBandStyle,
 };
 
-const cellStyle: React.CSSProperties = {
-  minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-};
+const cellStyle: React.CSSProperties = listTruncatedCellStyle;

@@ -21,6 +21,7 @@ import { cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle, readOnlyStyle } fro
 import {
   cardSectionLabelStyle, formControlStyle, formErrorStyle, formFieldLabelStyle, formHelpTextStyle,
   inlineActionsRowStyle, inlineEditorStyle, secondaryBtnSmall,
+  itemNameTextStyle, itemDescriptionTextStyle,
 } from '@/components/formChrome';
 import { ProfessionalServiceImageModal } from './ProfessionalServiceImageModal';
 import { MemberAvatar } from '@/components/MemberAvatar';
@@ -323,8 +324,8 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
   function renderExpanded(item: PsRow) {
     return (
       <div style={{ padding: '12px 20px 16px', borderTop: '1px solid var(--gd-border, #eee)' }}>
-        <DetailRow label={t('label_name')} value={item.name || dash} globe={() => setLangModal({ field: 'name', row: item })} globeLabel={t('translations_open', { field: fieldLabel('name') })} />
-        <DetailRow label={t('label_description')} value={item.description || t('no_description')} globe={() => setLangModal({ field: 'description', row: item })} globeLabel={t('translations_open', { field: fieldLabel('description') })} />
+        <DetailRow role="name" label={t('label_name')} value={item.name || dash} globe={() => setLangModal({ field: 'name', row: item })} globeLabel={t('translations_open', { field: fieldLabel('name') })} />
+        <DetailRow role="description" label={t('label_description')} value={item.description || t('no_description')} globe={() => setLangModal({ field: 'description', row: item })} globeLabel={t('translations_open', { field: fieldLabel('description') })} />
         <DetailRow label={t('label_max_capacity')} value={capacityText(item)} />
         <DetailRow label={t('label_min_participants')} value={item.min_participants == null ? dash : String(item.min_participants)} />
         <DetailRow label={t('label_booking_type')} value={t(bookingTypeLabelKey(item.booking_type))} />
@@ -584,11 +585,11 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
   );
 }
 
-function DetailRow({ label, value, globe, globeLabel }: { label: string; value: string; globe?: () => void; globeLabel?: string }) {
+function DetailRow({ label, value, globe, globeLabel, role }: { label: string; value: string; globe?: () => void; globeLabel?: string; role?: 'name' | 'description' }) {
   return (
     <div style={{ display: 'flex', gap: 8, padding: '3px 0', fontSize: 13, alignItems: 'center' }}>
       <span style={{ width: 160, flexShrink: 0, color: '#666' }}>{label}</span>
-      <span style={{ color: '#111', flex: 1, whiteSpace: 'pre-wrap' }}>{value}</span>
+      <span style={{ color: '#111', ...(role === 'name' ? itemNameTextStyle : role === 'description' ? itemDescriptionTextStyle : {}), flex: 1, whiteSpace: 'pre-wrap' }}>{value}</span>
       {globe && <GlobeButton label={globeLabel ?? ''} onClick={globe} />}
     </div>
   );

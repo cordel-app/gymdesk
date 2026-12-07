@@ -13,6 +13,7 @@ import { listNameBadgeStyle } from '@/components/listChrome';
 import {
   cardSectionLabelStyle, formControlStyle, formErrorStyle, formFieldLabelStyle, formHelpTextStyle,
   formValueStyle, inlineActionsRowStyle, secondaryBtnSmall,
+  itemNameTextStyle, itemDescriptionTextStyle,
 } from '@/components/formChrome';
 import { cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
 import { displayValue, formatTimestamp } from '@/components/nutritionLibrary/nutritionItemProfile';
@@ -25,13 +26,14 @@ import { ProfessionalServiceImageModal } from '@/components/professionalServices
 import { MemberImageField, MemberImagePreview, memberImagePreviewSrc } from '@/components/MemberImageField';
 import { localeLabel } from '@/lib/localeLabels';
 import { GoalDetailsModal } from './GoalDetailsModal';
-import { GoalTranslationsModal, TranslationsGlobeButton, TranslatedField, TranslationMap, toFormTranslations } from './GoalTranslationsModal';
+import { FieldTranslationsModal, GlobeButton } from '@/components/exercises/FieldTranslationsModal';
 import {
   GOAL_API_ROOTS, GoalFormValues, GoalKind, GoalListResponse, GoalRow, GoalScope,
   emptyGoalForm, formatGoalTarget, goalAvailability, goalFormError,
   goalKindHasWebpImage, goalKindIsTranslated, goalListName,
   goalKindIsGymConfigurable, isMeasurableGoalKind, isSystemGoal, isSystemOriginGoal, toGoalFormValues, toGoalPayload,
-  truncateDescription,
+  truncateDescription, applyGoalFieldTranslations, goalFieldTranslationValues,
+  type GoalTranslatedField, type GoalTranslationSource,
 } from './goalProfile';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 
@@ -129,20 +131,21 @@ export function GoalLibrarySection({
   const nameOf = useCallback((goal: GoalRow) => goalListName(goal, kind, label), [kind, label]);
 
   /**
-   * The translatable locales — the API's answer (`GET <root>/locales`), never a
-   * list in this component — so the editor renders exactly one name and
-   * description pair per locale the deployment supports.
+   * The locales — the API's answer (`GET <root>/locales`), never a list in this
+   * component — so the shared translations modal (#4013) shows the base locale
+   * and every translatable one the deployment supports.
    */
-  const [translatableLocales, setTranslatableLocales] = useState<string[]>([]);
-  // #2332: the one open translations modal (a field, the map it opened on, what Save does).
+  const [goalLocales, setGoalLocales] = useState<{ base: string; translatable: string[] } | null>(null);
+  // #2332/#4013: the one open translations modal (a field, the values it opened on, what Save does).
   const [tModal, setTModal] = useState<{
-    field: TranslatedField; translations: TranslationMap; editable: boolean; onSave: (m: TranslationMap) => void;
+    field: GoalTranslatedField; values: Record<string, string>; editable: boolean;
+    onSave: (values: Record<string, string>) => void;
   } | null>(null);
   useEffect(() => {
     if (!translated || !ready) return;
     let cancelled = false;
-    apiFetch<{ translatable: string[] }>(`${basePath}/locales`)
-      .then((data) => { if (!cancelled) setTranslatableLocales(data.translatable); })
+    apiFetch<{ base_locale: string; translatable: string[] }>(`${basePath}/locales`)
+      .then((data) => { if (!cancelled) setGoalLocales({ base: data.base_locale, translatable: data.translatable }); })
       .catch(() => { /* the editor then offers the base fields alone */ });
     return () => { cancelled = true; };
   }, [apiFetch, basePath, ready, translated]);
@@ -311,18 +314,28 @@ export function GoalLibrarySection({
 
   /** #2332: the globe beside a translatable field — absent for a kind with no translations. */
   function globe(
-    field: TranslatedField, translations: TranslationMap, editable: boolean,
-    onSave: (m: TranslationMap) => void = () => {},
+    field: GoalTranslatedField, source: GoalTranslationSource, editable: boolean,
+    onSave: (values: Record<string, string>) => void = () => {},
   ) {
-    if (!translated || translatableLocales.length === 0) return null;
+    if (!translated || !goalLocales || goalLocales.translatable.length === 0) return null;
+    const { base, translatable } = goalLocales;
     const name = label(field === 'name' ? 'label_name' : 'label_description');
     const title = `${label('label_translations')} — ${name}`;
     return (
-      <TranslationsGlobeButton
-        title={title}
-        onClick={() => setTModal({ field, translations, editable, onSave })}
+      <GlobeButton
+        label={title}
+        onClick={() => setTModal({
+          field, editable, onSave,
+          values: goalFieldTranslationValues(field, base, translatable, source),
+        })}
       />
     );
+  }
+
+  /** #4013: the form after the shared modal's Save for one field. */
+  function formWithTranslations(form: GoalFormValues, field: GoalTranslatedField, values: Record<string, string>) {
+    if (!goalLocales) return form;
+    return applyGoalFieldTranslations(form, field, goalLocales.base, goalLocales.translatable, values);
   }
 
   function renderInlineForm(
@@ -349,7 +362,7 @@ export function GoalLibrarySection({
         <div style={{ marginBottom: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
             <label style={formFieldLabelStyle}>{label('label_name')} *</label>
-            {globe('name', form.translations ?? {}, true, (m) => setForm({ ...form, translations: toFormTranslations(m) }))}
+            {globe('name', form, true, (v) => setForm(formWithTranslations(form, 'name', v)))}
           </div>
           <input
             ref={autoFocusRef}
@@ -431,7 +444,7 @@ export function GoalLibrarySection({
         <div style={{ marginBottom: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
             <label style={formFieldLabelStyle}>{label('label_description')}</label>
-            {globe('description', form.translations ?? {}, true, (m) => setForm({ ...form, translations: toFormTranslations(m) }))}
+            {globe('description', form, true, (v) => setForm(formWithTranslations(form, 'description', v)))}
           </div>
           <textarea
             value={form.description}
@@ -454,7 +467,7 @@ export function GoalLibrarySection({
   function renderReadOnly(goal: GoalRow) {
     return (
       <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <ReadOnlyField label={label('label_name')} value={nameOf(goal)} extra={globe('name', goal.translations ?? {}, false)} />
+        <ReadOnlyField role="name" label={label('label_name')} value={nameOf(goal)} extra={globe('name', goal, false)} />
         {measurable && <ReadOnlyField label={label('label_target')} value={formatGoalTarget(goal)} />}
         {hasWebpImage && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -467,9 +480,10 @@ export function GoalLibrarySection({
           </div>
         )}
         <ReadOnlyField
+          role="description"
           label={label('label_description')}
           value={displayValue(translated ? (goal.display_description ?? goal.description) : goal.description)}
-          extra={globe('description', goal.translations ?? {}, false)}
+          extra={globe('description', goal, false)}
           wrap
         />
         <ReadOnlyField
@@ -791,14 +805,20 @@ export function GoalLibrarySection({
       />
 
     {tModal && (
-      <GoalTranslationsModal
-        field={tModal.field}
+      <FieldTranslationsModal
+        open
         title={`${label('label_translations')} — ${label(tModal.field === 'name' ? 'label_name' : 'label_description')}`}
-        locales={translatableLocales}
-        translations={tModal.translations}
-        editable={tModal.editable}
-        label={label}
-        onSave={(m) => { tModal.onSave(m); setTModal(null); }}
+        locales={goalLocales
+          ? [goalLocales.base, ...goalLocales.translatable].map((code) => ({ code, label: localeLabel(code, (key) => tRoot(key as any)) }))
+          : []}
+        values={tModal.values}
+        multiline={tModal.field === 'description'}
+        readOnly={!tModal.editable}
+        saveLabel={label('save')}
+        cancelLabel={label('cancel')}
+        closeLabel={label('close')}
+        emptyLabel="—"
+        onSave={(v) => { tModal.onSave(v); setTModal(null); }}
         onClose={() => setTModal(null)}
       />
     )}
@@ -827,13 +847,13 @@ export function GoalLibrarySection({
   );
 }
 
-function ReadOnlyField({ label, value, wrap, extra }: { label: string; value: string; wrap?: boolean; extra?: React.ReactNode }) {
+function ReadOnlyField({ label, value, wrap, extra, role }: { label: string; value: string; wrap?: boolean; extra?: React.ReactNode; role?: 'name' | 'description' }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       <span style={formFieldLabelStyle}>{label}{extra}</span>
       {/* `formValueStyle` carries the control's padding and border width, so a value
           sits exactly where its input does when `⋮ → Edit` opens (#929). */}
-      <span style={{ ...formValueStyle, ...(wrap ? { whiteSpace: 'pre-wrap' } : {}) }}>{value}</span>
+      <span style={{ ...formValueStyle, ...(role === 'name' ? itemNameTextStyle : role === 'description' ? itemDescriptionTextStyle : {}), ...(wrap ? { whiteSpace: 'pre-wrap' } : {}) }}>{value}</span>
     </div>
   );
 }

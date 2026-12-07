@@ -1,3 +1,5 @@
+import { MULTILINGUAL_LOCALES } from '@/lib/multilingualText';
+
 /**
  * #1817 / #2110 — the Professional Service form as pure functions, shared by the
  * gym's own page and Cordel's Base page: the row → form mapping, the validation
@@ -21,7 +23,7 @@ export function bookingTypeLabelKey(value: string | null | undefined): `booking_
   return `booking_type_${v}`;
 }
 
-export const PS_LOCALES = ['en', 'es', 'ca'] as const;
+export const PS_LOCALES = MULTILINGUAL_LOCALES;
 export type Loc = typeof PS_LOCALES[number];
 
 export interface PsRow {
