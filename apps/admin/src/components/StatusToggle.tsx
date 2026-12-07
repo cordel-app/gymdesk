@@ -32,6 +32,10 @@ export function statusToggleSegmentColors(value: string, selected: boolean, tone
 export interface StatusToggleOption {
   value: string;
   label: string;
+  /** #4022 — an option the current status cannot move to (a one-way lifecycle). */
+  disabled?: boolean;
+  /** Why the option is disabled, shown as its tooltip. */
+  title?: string;
 }
 
 export function StatusToggle({ options, value, onChange, disabled = false, ariaLabel, title, tone = 'status' }: {
@@ -50,20 +54,22 @@ export function StatusToggle({ options, value, onChange, disabled = false, ariaL
         const first = i === 0;
         const last = i === options.length - 1;
         const c = statusToggleSegmentColors(opt.value, selected, tone);
+        const optDisabled = disabled || (!selected && !!opt.disabled);
         return (
           <button
             key={opt.value}
             type="button"
             aria-pressed={selected}
-            disabled={disabled}
+            disabled={optDisabled}
+            title={opt.title}
             onClick={() => { if (!selected) onChange(opt.value); }}
             style={{
               padding: '4px 12px',
               fontSize: 13,
               fontWeight: selected ? 700 : 500,
               whiteSpace: 'nowrap',
-              cursor: disabled ? 'not-allowed' : selected ? 'default' : 'pointer',
-              opacity: disabled ? 0.6 : 1,
+              cursor: optDisabled ? 'not-allowed' : selected ? 'default' : 'pointer',
+              opacity: optDisabled ? 0.6 : 1,
               background: c.bg,
               color: c.fg,
               border: `1px solid ${c.border}`,
