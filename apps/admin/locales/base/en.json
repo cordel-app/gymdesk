@@ -3440,6 +3440,7 @@
     "label_end_date": "End date",
     "label_status": "Status",
     "label_description": "Description",
+    "label_member_notes": "Member Notes",
     "col_name": "Name",
     "col_member": "Member",
     "col_source": "Source Template",

@@ -4,6 +4,7 @@ import { baseTrainingPlanName, previousDay, versionedTrainingPlanName } from '..
 import { supersedeActivePlansTx } from './training-plan-creation';
 import { sameAssignedPlanContent } from '../domain/assignedPlanContent';
 import { loadTrainingPlanContent } from './assigned-plan-content';
+import { replaceTrainingPlanTranslationsFrom } from '../domain/trainingPlanTranslations';
 
 /**
  * #3477: the one way a Draft Assigned Training Plan becomes Active. Both kinds of Draft go
@@ -57,7 +58,7 @@ export async function activateDraftTrainingPlanTx(
   const { gymId, memberId, planId, actor, today } = args;
   await tx.query('SELECT id FROM members WHERE id = ? AND gym_id = ? FOR UPDATE', [memberId, gymId]);
   const { rows: draftRows } = await tx.query(
-    `SELECT id, name, description, status, draft_of_plan_id, template_id, start_date, end_date
+    `SELECT id, name, description, member_notes, status, draft_of_plan_id, template_id, start_date, end_date
      FROM training_plans WHERE id = ? AND member_id = ? AND gym_id = ? FOR UPDATE`,
     [planId, memberId, gymId],
   );
@@ -86,10 +87,12 @@ export async function activateDraftTrainingPlanTx(
         ? versionedTrainingPlanName(draft.name, origStart, null)
         : baseTrainingPlanName(draft.name);
       await tx.query(
-        `UPDATE training_plans SET name = ?, description = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
+        `UPDATE training_plans SET name = ?, description = ?, member_notes = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
          WHERE id = ? AND gym_id = ?`,
-        [sourceName, draft.description ?? null, actor, orig.id, gymId],
+        [sourceName, draft.description ?? null, draft.member_notes ?? null, actor, orig.id, gymId],
       );
+      // #4011 stage 3: the Draft's texts in every language replace the plan's.
+      await replaceTrainingPlanTranslationsFrom(tx, draft.id, orig.id);
       await tx.query(
         "UPDATE member_training_plans SET name = ?, description = ? WHERE training_plan_id = ? AND gym_id = ? AND status = 'active'",
         [sourceName, draft.description ?? null, orig.id, gymId],

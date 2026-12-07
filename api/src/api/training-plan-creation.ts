@@ -1,5 +1,6 @@
 import { Tx } from '../infra/db';
 import { copyWorkoutTranslationsFromTemplate } from '../domain/workoutTranslations';
+import { copyTrainingPlanTranslationsFromTemplate } from '../domain/trainingPlanTranslations';
 
 /**
  * #67: the create-personalized-plan transaction, extracted from
@@ -88,11 +89,18 @@ export async function createTrainingPlanTx(tx: Tx, args: CreateTrainingPlanArgs)
 
     const { insertId: newPlanId } = await tx.query(
       `INSERT INTO training_plans
-        (gym_id, member_id, template_id, name, description, status, start_date, created_by)
-       VALUES (?, ?, ?, ?, ?, 'active', COALESCE(?, CURRENT_DATE()), ?)`,
-      [gymId, memberId, templateId, planName, planDescription, startDate, actor],
+        (gym_id, member_id, template_id, name, description, member_notes, status, start_date, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, 'active', COALESCE(?, CURRENT_DATE()), ?)`,
+      [gymId, memberId, templateId, planName, planDescription, template.member_notes ?? null, startDate, actor],
     );
     planId = newPlanId;
+    // #4011 stage 3: the plan takes every language of the template's name,
+    // description and Member Notes — except a field the request gave a text of
+    // its own, whose base value no longer matches the template's translations.
+    await copyTrainingPlanTranslationsFromTemplate(tx, templateId, planId, {
+      names: planName === template.name,
+      descriptions: (planDescription ?? null) === (template.description ?? null),
+    });
 
     const { rows: junctionRows } = await tx.query(
       `SELECT j.*, wt.name AS workout_template_name, wt.description AS workout_template_description

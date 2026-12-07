@@ -3426,6 +3426,7 @@
     "label_end_date": "Data final",
     "label_status": "Estat",
     "label_description": "Descripció",
+    "label_member_notes": "Notes per al membre",
     "col_name": "Nom",
     "col_member": "Membre",
     "col_source": "Plantilla d'origen",
