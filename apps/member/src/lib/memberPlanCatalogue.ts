@@ -93,6 +93,16 @@ export interface MemberPlanOffer {
   benefits?: MemberPlanOfferBenefit[];
   /** #2426 — absent from an older API. */
   overview?: MemberPlanOverviewData | null;
+  /** #3991 — the gym recommends this plan; absent from an older API (read as not recommended). */
+  recommended?: boolean;
+}
+
+/**
+ * #3991 — the locale key of the plan's *Recommended* chip, or `null` for a plan
+ * the gym does not recommend. Driven only by the API's persisted flag.
+ */
+export function planRecommendedChipKey(plan: Pick<MemberPlanOffer, 'recommended'>): 'membership.plan_recommended' | null {
+  return plan.recommended === true ? 'membership.plan_recommended' : null;
 }
 
 /** The member's plan awaiting its first payment, as `GET /me/membership` reports it. */

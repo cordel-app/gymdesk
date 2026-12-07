@@ -88,6 +88,7 @@ import {
 } from './product-benefit-pricing';
 import { GYM_ASSIGNMENT_ROWS_SQL, isCurrentAssignmentSnapshotSql } from '../domain/planAssignments';
 import { DEFAULT_MEMBERSHIP_FEE_SCOPE, parseMembershipFeeScopeInput, toMembershipFeeScope } from '../domain/membershipFeeScope';
+import { parsePlanRecommendedInput } from '../domain/planRecommended';
 import { parseListSort } from '../domain/listSort';
 import { emptySpecificCentersRefused, parsePlanCreationLocation, parsePlanLocationFilter, planLocationChangeError, planLocationFilterSql } from '../domain/planLocation';
 import { isOnePerMemberFlag, planBenefitQuantity, ONE_PER_MEMBER_PLAN_QUANTITY } from '../domain/planBenefitOnePerMember';
@@ -699,6 +700,9 @@ membershipPlansRouter.post('/', requireRole('admin'), async (req, res, next) => 
   // #2834 — the Membership Fee scope; a new plan defaults to one fee per assignment.
   const feeScope = parseMembershipFeeScopeInput(req.body);
   if (feeScope.kind === 'error') return res.status(400).json({ error: feeScope.error });
+  // #3991: Recommended is Off unless the request turns it on.
+  const recommended = parsePlanRecommendedInput(req.body);
+  if (recommended.kind === 'error') return res.status(400).json({ error: recommended.error });
   // #3744/#3884: the plan's location type — Online, or physical with its
   // center applicability (All centers, Member default center, Specific
   // centers) — is its center access, written with the plan. Absent keeps the
@@ -724,12 +728,13 @@ membershipPlansRouter.post('/', requireRole('admin'), async (req, res, next) => 
       const { insertId } = await tx.query(
         `INSERT INTO membership_plans
          (gym_id, name, description, lifecycle_status, enrollment_status, member_limit, tax_rate_id, tax_behavior,
-          membership_fee_scope, center_access_mode, created_by, position)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          membership_fee_scope, center_access_mode, recommended, created_by, position)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [gymId, name.trim(), description ?? null,
          lifecycle_status ?? 'draft', enrollment_status ?? 'staff_only', member_limit ?? '1',
          resolvedTaxRateId, tax_behavior || 'inclusive',
-         feeScope.kind === 'value' ? feeScope.value : DEFAULT_MEMBERSHIP_FEE_SCOPE, centerAccessMode, callerActor,
+         feeScope.kind === 'value' ? feeScope.value : DEFAULT_MEMBERSHIP_FEE_SCOPE, centerAccessMode,
+         recommended.kind === 'value' ? recommended.value : 0, callerActor,
          await nextPlanPosition(tx, gymId)],
       );
       for (const centerId of centerIds) {
@@ -792,6 +797,9 @@ membershipPlansRouter.put('/:id', requireRole('admin'), async (req, res, next) =
   }
   const taxRateErr = await validateTaxRateId(gymId, tax_rate_id);
   if (taxRateErr) return res.status(400).json({ error: taxRateErr });
+  // #3991: absent keeps the stored Recommended flag.
+  const recommended = parsePlanRecommendedInput(req.body);
+  if (recommended.kind === 'error') return res.status(400).json({ error: recommended.error });
   // #3983: absent keeps the stored translations; a locale given blank clears it.
   let translations: Record<string, { name: string; description: string | null }> | null = null;
   let cleared: string[] = [];
@@ -874,6 +882,7 @@ membershipPlansRouter.put('/:id', requireRole('admin'), async (req, res, next) =
         paid_periods       = IF(?, ?, paid_periods),
         bonus_periods      = IF(?, ?, bonus_periods),
         pay_beforehand_periods = IF(?, ?, pay_beforehand_periods),
+        recommended       = IF(?, ?, recommended),
         modified_at       = UTC_TIMESTAMP(),
         modified_by       = ?
        WHERE id = ? AND gym_id = ? AND deleted_at IS NULL`,
@@ -892,6 +901,7 @@ membershipPlansRouter.put('/:id', requireRole('admin'), async (req, res, next) =
         'paid_periods' in req.body ? 1 : 0, durations.paid_periods,
         'bonus_periods' in req.body ? 1 : 0, durations.bonus_periods,
         'pay_beforehand_periods' in req.body ? 1 : 0, durations.pay_beforehand_periods,
+        recommended.kind === 'value' ? 1 : 0, recommended.kind === 'value' ? recommended.value : 0,
         callerActor,
         req.params.id, gymId,
       ],

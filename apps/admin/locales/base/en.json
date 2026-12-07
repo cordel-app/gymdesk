@@ -2359,6 +2359,7 @@
     "no": "No",
     "all_centers": "All centers (no restriction)",
     "label_member_limit": "Members per Membership",
+    "label_recommended": "Recommended",
     "member_limit_1": "Individual (1 member)",
     "member_limit_2": "Couple (2 members)",
     "member_limit_family": "Family (unlimited members)",

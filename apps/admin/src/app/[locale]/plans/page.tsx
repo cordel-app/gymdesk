@@ -1,5 +1,6 @@
 'use client';
 
+import { YesNoToggle, YesNoToggleValue } from '@/components/YesNoToggle';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { BILLING_FREQUENCY_NAMESPACE, prepaidPaymentLabel } from '@/lib/billingFrequency';
@@ -1055,6 +1056,16 @@ export default function PlansPage() {
             {ENROLLMENT_STATUSES.map((st) => <option key={st} value={st}>{t(`status.${st}`)}</option>)}
           </select>
         );
+      case 'recommended':
+        return (
+          <YesNoToggle
+            checked={editForm.recommended}
+            onChange={(next) => setEditForm({ ...editForm, recommended: next })}
+            yesLabel={t('plans.yes')}
+            noLabel={t('plans.no')}
+            ariaLabel={t('plans.label_recommended')}
+          />
+        );
       case 'member_limit':
         return (
           <select
@@ -1455,7 +1466,16 @@ export default function PlansPage() {
                           value={
                             field.format === 'member_limit'
                               ? <span style={memberLimitChipStyle}>{generalValue(plan, field)}</span>
-                              : generalValue(plan, field)
+                              : field.format === 'yes_no'
+                                ? (
+                                  <YesNoToggleValue
+                                    checked={generalValue(plan, field) === 'yes'}
+                                    yesLabel={t('plans.yes')}
+                                    noLabel={t('plans.no')}
+                                    ariaLabel={t(`plans.${field.labelKey}`)}
+                                  />
+                                )
+                                : generalValue(plan, field)
                           }
                         />
                       ))

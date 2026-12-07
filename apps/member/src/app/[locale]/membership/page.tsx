@@ -106,6 +106,7 @@ import {
   planPriceText,
   planPromotionBenefitNote,
   planPromotionDurationNote,
+  planRecommendedChipKey,
 } from '@/lib/memberPlanCatalogue';
 import { PastPlansAndProductsCard } from '@/components/PastPlansAndProductsCard';
 import {
@@ -2136,9 +2137,14 @@ export default function MembershipPage() {
     const items: MemberPlanCardItem[] = (planCatalogue ?? []).map((plan) => {
       const applied = appliedPlanPromotions[plan.id] ?? null;
       const frequencyKey = planFrequencyKey(plan);
+      const recommendedKey = planRecommendedChipKey(plan);
       return {
         key: String(plan.id),
         name: plan.name,
+        // #3991: the gym's Recommended flag, as a chip beside the price.
+        status: recommendedKey
+          ? <span style={statusPillStyle('info')} data-plan-recommended>{t(recommendedKey)}</span>
+          : undefined,
         description: plan.description,
         price: planPriceText(plan, gymFmt),
         frequency: frequencyKey

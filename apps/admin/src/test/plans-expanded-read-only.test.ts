@@ -284,6 +284,7 @@ describe('planProfile: the GENERAL field set', () => {
       'lifecycle_status',
       'enrollment_status',
       'member_limit',
+      'recommended',
       'member_count',
     ]);
     expect(PLAN_GENERAL_SECTION.titleKey).toBe('section_general');
@@ -309,6 +310,7 @@ describe('planProfile: the GENERAL field set', () => {
       'lifecycle_status',
       'enrollment_status',
       'member_limit',
+      'recommended',
     ]);
     expect(PLAN_GENERAL_FIELDS.find((f) => f.key === 'member_count')!.editable).toBe(false);
     expect(pageSrc).not.toContain('member_count: ');
@@ -321,6 +323,8 @@ describe('planProfile: the GENERAL field set', () => {
       lifecycle_status: 'active',
       enrollment_status: 'public',
       member_limit: '2',
+      // #3991: a row with no stored flag is Off.
+      recommended: false,
       // #3983: the other languages, empty for a row that has none.
       tr: { es: { name: '', description: '' }, ca: { name: '', description: '' } },
     });
@@ -349,10 +353,20 @@ describe('planProfile: the GENERAL field set', () => {
       lifecycle_status: 'paused',
       enrollment_status: 'public',
       member_limit: 'family',
+      recommended: false,
     });
     // Price and VAT stay out of it: saving them is what opens a new price (#547).
     expect(Object.keys(payload)).not.toContain('price');
     expect(Object.keys(payload)).not.toContain('tax_rate_id');
+  });
+
+  it('#3991: reads the stored Recommended flag as Yes/No and submits it', () => {
+    expect(toPlanGeneralFormValues(row({ recommended: 1 })).recommended).toBe(true);
+    expect(toPlanGeneralFormValues(row({ recommended: 0 })).recommended).toBe(false);
+    expect(toPlanGeneralUpdatePayload({ ...EMPTY_PLAN_GENERAL_FORM, name: 'X', recommended: true }).recommended).toBe(true);
+    const field = PLAN_GENERAL_FIELDS.find((f) => f.key === 'recommended')!;
+    expect(formatPlanGeneralField(row({ recommended: 1 }), field, (k) => k, (v) => v)).toBe('yes');
+    expect(formatPlanGeneralField(row({ recommended: null }), field, (k) => k, (v) => v)).toBe('no');
   });
 
   it('requires a name and nothing else', () => {

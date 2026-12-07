@@ -131,6 +131,8 @@ export interface PlanGeneralProfile {
   lifecycle_status: PlanLifecycleStatus;
   enrollment_status: PlanEnrollmentStatus;
   member_limit: PlanMemberLimit;
+  /** #3991: staff recommend the plan; the Members App shows a Recommended chip. 0/1 as stored. */
+  recommended?: boolean | number | null;
 }
 
 /** Everything the GENERAL section renders — the editable columns plus the derived count. */
@@ -141,7 +143,7 @@ export interface PlanGeneralRow extends PlanGeneralProfile {
 export type PlanGeneralFieldKey = keyof PlanGeneralRow;
 
 /** How a value is rendered read-only. The Edit form's control is its own concern. */
-export type PlanGeneralFieldFormat = 'text' | 'status' | 'member_limit' | 'count';
+export type PlanGeneralFieldFormat = 'text' | 'status' | 'member_limit' | 'count' | 'yes_no';
 
 export interface PlanGeneralField {
   key: PlanGeneralFieldKey;
@@ -174,6 +176,7 @@ export const PLAN_GENERAL_SECTION: PlanGeneralSection = {
     { key: 'lifecycle_status', labelKey: 'label_lifecycle_status', format: 'status', editable: true },
     { key: 'enrollment_status', labelKey: 'label_enrollment_status', format: 'status', editable: true },
     { key: 'member_limit', labelKey: 'label_member_limit', format: 'member_limit', editable: true },
+    { key: 'recommended', labelKey: 'label_recommended', format: 'yes_no', editable: true },
     { key: 'member_count', labelKey: 'members_using_plan', format: 'count', editable: false },
   ],
 };
@@ -281,6 +284,8 @@ export function formatPlanGeneralField(
     return text.trim() === '' ? EMPTY_VALUE : text;
   }
   const raw = row[field.key];
+  // #3991: a Yes/No setting is never empty — an unset flag is No.
+  if (field.format === 'yes_no') return isPlanFlagOn(raw) ? 'yes' : 'no';
   if (raw === null || raw === undefined || raw === '') return EMPTY_VALUE;
   if (field.format === 'status') return translateStatus(String(raw));
   if (field.format === 'member_limit') return translateMemberLimit(String(raw));
@@ -294,6 +299,12 @@ export interface PlanGeneralFormValues extends MultilingualTexts {
   lifecycle_status: PlanLifecycleStatus;
   enrollment_status: PlanEnrollmentStatus;
   member_limit: PlanMemberLimit;
+  recommended: boolean;
+}
+
+/** #3991: a stored 0/1 (or a boolean) read as a Yes/No flag; anything unset is No. */
+export function isPlanFlagOn(raw: unknown): boolean {
+  return raw === true || raw === 1 || raw === '1';
 }
 
 export const EMPTY_PLAN_GENERAL_FORM: PlanGeneralFormValues = {
@@ -301,6 +312,7 @@ export const EMPTY_PLAN_GENERAL_FORM: PlanGeneralFormValues = {
   lifecycle_status: 'draft',
   enrollment_status: 'staff_only',
   member_limit: '1',
+  recommended: false,
 };
 
 /**
@@ -314,6 +326,7 @@ export function toPlanGeneralFormValues(row: PlanGeneralProfile): PlanGeneralFor
     lifecycle_status: row.lifecycle_status,
     enrollment_status: row.enrollment_status,
     member_limit: row.member_limit,
+    recommended: isPlanFlagOn(row.recommended),
   };
 }
 
@@ -333,6 +346,7 @@ export function toPlanGeneralUpdatePayload(values: PlanGeneralFormValues) {
     lifecycle_status: values.lifecycle_status,
     enrollment_status: values.enrollment_status,
     member_limit: values.member_limit,
+    recommended: values.recommended,
   };
 }
 
