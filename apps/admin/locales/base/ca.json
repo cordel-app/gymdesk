@@ -3191,7 +3191,10 @@
     "exercise_edit": "\"{name}\" s'utilitza actualment en {count, plural, one {# plantilla de rutina} other {# plantilles de rutina}}. Qualsevol canvi que facis les afectarà automàticament totes.",
     "exercise_delete": "\"{name}\" s'utilitza actualment en {count, plural, one {# plantilla de rutina} other {# plantilles de rutina}}. Eliminar-lo les afectarà totes.",
     "workout_template_edit": "\"{name}\" s'utilitza actualment en {count, plural, one {# plantilla de pla d'entrenament} other {# plantilles de pla d'entrenament}}. Qualsevol canvi que facis les afectarà automàticament totes.",
-    "workout_template_delete": "\"{name}\" s'utilitza actualment en {count, plural, one {# plantilla de pla d'entrenament} other {# plantilles de pla d'entrenament}}. Eliminar-la les afectarà totes."
+    "workout_template_delete": "\"{name}\" s'utilitza actualment en {count, plural, one {# plantilla de pla d'entrenament} other {# plantilles de pla d'entrenament}}. Eliminar-la les afectarà totes.",
+    "product_delete": "\"{name}\" està configurat actualment en {count, plural, one {# pla de membresia o promoció} other {# plans de membresia i promocions}}. En eliminar-lo es manté on està configurat, però ja no es podrà triar per a res de nou.",
+    "reference_membership_plan": "Pla de membresia: {name}",
+    "reference_promotion": "Promoció: {name}"
   },
   "workout_templates": {
     "translations_title": "Traduccions: {field}",
