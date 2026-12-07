@@ -1,4 +1,5 @@
 import { SupportedLocale } from '../infra/locale';
+import { localizePlanTextsForMember } from './memberFacingPlanTexts';
 import {
   TranslatedNameConfig,
   TranslationQueryRunner,
@@ -82,6 +83,14 @@ export function withMemberNutritionPlanTranslations<T>(row: T): T {
   const named = normalizeDescriptionTranslationsField(normalizeTranslationsField(row as any) as any);
   return normalizeDescriptionTranslationsField(named, MEMBER_NUTRITION_PLAN_MEMBER_NOTES) as T;
 }
+
+/**
+ * An Assigned Nutrition Plan as the Members App reads it (#4014 stage 3): its
+ * `name`, `description` and `member_notes` localized (member's language →
+ * English → first stored translation) under the fields' own names, the maps and
+ * `display_*` fields dropped — the rule Assigned Training Plans use.
+ */
+export const localizeMemberNutritionPlanForMember = localizePlanTextsForMember;
 
 export interface MemberNutritionPlanTranslationsInput {
   translations?: Record<string, string>;
