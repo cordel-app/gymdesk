@@ -31,6 +31,7 @@ import { decideProductOnlineFlags } from '../domain/productOnlineFlags';
 import { nextProductPosition, reorderProducts } from './product-display-order';
 import { isDeletableProduct } from '../domain/productDeletion';
 import { getReferences } from '../domain/references';
+import { deactivateDependentsOfProduct } from './product-dependency-status';
 
 export const productsRouter = Router();
 
@@ -1029,19 +1030,37 @@ productsRouter.delete('/:id', requireRole('admin'), async (req, res, next) => {
     if (existing.length === 0) return res.status(404).json({ error: 'Not found' });
     if (!isDeletableProduct(existing[0])) return res.status(403).json({ error: 'System products cannot be deleted.' });
 
-    await db.query(
-      `UPDATE products
-       SET deleted_at = UTC_TIMESTAMP(), deleted_by = ?,
-           modified_at = UTC_TIMESTAMP(), modified_by = ?
-       WHERE id = ? AND gym_id = ? AND deleted_at IS NULL`,
-      [actor, actor, req.params.id, gymId],
-    );
+    // #4033: the delete and the deactivation of what configures the Product
+    // commit together — the live Plans become Inactive and the Active Promotions
+    // are deactivated, so a cancelled confirmation (no request) changes nothing.
+    const deactivated = await db.transaction(async (tx) => {
+      await tx.query(
+        `UPDATE products
+         SET deleted_at = UTC_TIMESTAMP(), deleted_by = ?,
+             modified_at = UTC_TIMESTAMP(), modified_by = ?
+         WHERE id = ? AND gym_id = ? AND deleted_at IS NULL`,
+        [actor, actor, req.params.id, gymId],
+      );
+      return deactivateDependentsOfProduct(tx, gymId, Number(req.params.id), actor);
+    });
     recordAudit(req, {
       action: 'delete',
       entityType: 'product',
       entityId: String(req.params.id),
       entityName: existing[0].name,
     });
+    for (const plan of deactivated.plans) {
+      recordAudit(req, {
+        action: 'update', entityType: 'membership_plan', entityId: String(plan.id), entityName: plan.name,
+        previous: { lifecycle_status: plan.previous_status }, next: { lifecycle_status: 'inactive', enrollment_status: 'staff_only' },
+      });
+    }
+    for (const promo of deactivated.promotions) {
+      recordAudit(req, {
+        action: 'update', entityType: 'promotion', entityId: String(promo.id), entityName: promo.name,
+        previous: { lifecycle_status: promo.previous_status }, next: { lifecycle_status: 'inactive' },
+      });
+    }
     res.status(204).send();
   } catch (err) { next(err); }
 });

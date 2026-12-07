@@ -3223,9 +3223,15 @@
     "exercise_delete": "\"{name}\" is currently used by {count, plural, one {# workout template} other {# workout templates}}. Deleting it will affect all of them.",
     "workout_template_edit": "\"{name}\" is currently used by {count, plural, one {# training plan template} other {# training plan templates}}. Any changes you make will automatically affect all of them.",
     "workout_template_delete": "\"{name}\" is currently used by {count, plural, one {# training plan template} other {# training plan templates}}. Deleting it will affect all of them.",
-    "product_delete": "\"{name}\" is currently configured in {count, plural, one {# membership plan or promotion} other {# membership plans and promotions}}. Deleting it keeps it where it is configured, but it can no longer be chosen for anything new.",
+    "product_delete": "\"{name}\" is currently configured in {count, plural, one {# membership plan or promotion} other {# membership plans and promotions}}. Deleting it keeps it where it is configured, but it can no longer be chosen for anything new, and it changes the status of what configures it:",
     "reference_membership_plan": "Membership plan: {name}",
-    "reference_promotion": "Promotion: {name}"
+    "reference_promotion": "Promotion: {name}",
+    "reference_membership_plan_inactivated": "Membership plan: {name} — will be marked <b>inactive</b>",
+    "reference_promotion_deactivated": "Promotion: {name} — will be deactivated",
+    "activation_blocked_plan": "This plan cannot be activated because it includes products that are not active: {products}.",
+    "activation_blocked_promotion": "This promotion cannot be activated because it includes products that are not active: {products}.",
+    "blocking_product_inactive": "{name} (inactive)",
+    "blocking_product_deleted": "{name} (deleted)"
   },
   "workout_templates": {
     "translations_title": "Translations: {field}",

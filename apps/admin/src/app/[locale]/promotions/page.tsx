@@ -1,5 +1,6 @@
 'use client';
 
+import { inactiveProductsMessage } from '@/lib/inactiveProducts';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
 import { useRouter } from 'next/navigation';
@@ -334,6 +335,7 @@ type EditForm = ReturnType<typeof emptyEditForm>;
 export default function PromotionsPage() {
   const gymFmt = useGymFormatSettings();
   const t = useTranslations('promotions');
+  const tDeps = useTranslations('dependencies');
   const [simulationOpen, setSimulationOpen] = useState<Record<number, boolean>>({});
   const tStatus = useTranslations('status');
   const locale = useLocale();
@@ -872,7 +874,10 @@ export default function PromotionsPage() {
       load();
     } catch (err: any) {
       const conflicts = staffOnlyMandatoryConflictsOf(err);
+      // #4033: an activation refused for its Products is a red toast naming them.
+      const blocked = inactiveProductsMessage(err, 'promotion', tDeps);
       if (conflicts) setEnrollmentConflicts(conflicts);
+      else if (blocked) { toast(blocked, 'error'); setEditError(blocked); }
       else setEditError(err.message ?? t('error_generic'));
     } finally {
       setEditSaving(false);
@@ -1782,7 +1787,7 @@ export default function PromotionsPage() {
       // so saving the other fields does not put the old status back.
       if (isEditingCard(promo.id)) setEditForm((f) => ({ ...f, lifecycle_status: updated.lifecycle_status }));
     } catch (err: any) {
-      toast(err.message ?? t('error_generic'));
+      toast(inactiveProductsMessage(err, 'promotion', tDeps) ?? err.message ?? t('error_generic'), 'error');
     } finally {
       setStatusSaving(null);
     }

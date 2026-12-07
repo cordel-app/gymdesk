@@ -17,7 +17,7 @@ export interface ReferenceReport {
 }
 
 /** One referencing record; `kind` is set when a report mixes entity types (#3992). */
-export interface DependencyReference { id: number; name: string; kind?: string }
+export interface DependencyReference { id: number; name: string; kind?: string; status?: string }
 
 interface DependencyDialogProps {
   open: boolean;
@@ -25,7 +25,7 @@ interface DependencyDialogProps {
   question: string;
   references: DependencyReference[];
   /** #3992: how a reference reads, when its kind must be named (default: its name) */
-  referenceLabel?: (reference: DependencyReference) => string;
+  referenceLabel?: (reference: DependencyReference) => React.ReactNode;
   /** how many references exist beyond the listed ones */
   moreLabel: string | null;
   /** list page the referenced entities live on (per-item detail routes don't exist yet) */

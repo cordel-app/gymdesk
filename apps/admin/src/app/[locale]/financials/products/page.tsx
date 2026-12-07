@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useLocale } from 'next-intl';
 import { useRouter } from 'next/navigation';
@@ -663,9 +663,23 @@ export default function ProductsPage() {
     }
   }
 
-  function dependencyReferenceLabel(r: DependencyReference): string {
-    if (r.kind === 'membership_plan') return tDeps('reference_membership_plan', { name: r.name });
-    if (r.kind === 'promotion') return tDeps('reference_promotion', { name: r.name });
+  /**
+   * #4033: what the delete does to each reference — a Plan not already Inactive
+   * will be marked **inactive**, an Active Promotion deactivated; any other
+   * reference is only named, since its status does not change.
+   */
+  function dependencyReferenceLabel(r: DependencyReference): React.ReactNode {
+    const bold = (chunks: React.ReactNode) => <strong>{chunks}</strong>;
+    if (r.kind === 'membership_plan') {
+      return r.status !== 'inactive'
+        ? tDeps.rich('reference_membership_plan_inactivated', { name: r.name, b: bold })
+        : tDeps('reference_membership_plan', { name: r.name });
+    }
+    if (r.kind === 'promotion') {
+      return r.status === 'active'
+        ? tDeps.rich('reference_promotion_deactivated', { name: r.name, b: bold })
+        : tDeps('reference_promotion', { name: r.name });
+    }
     return r.name;
   }
 
