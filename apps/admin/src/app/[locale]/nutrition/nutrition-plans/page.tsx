@@ -16,6 +16,8 @@ import { AssignedPlanDateFields } from '@/components/AssignedPlanDateFields';
 import { assignedPlanDateTexts } from '@/lib/assignedPlanDates';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { StatusBadge } from '@/components/StatusBadge';
+import { StatusToggle } from '@/components/StatusToggle';
+import { nutritionPlanStatusOptions, nutritionPlanStatusTransition } from './nutritionPlanStatusToggle';
 import { ContextMenu } from '@/components/ContextMenu';
 import { btnStyle, cardSurfaceStyle, readOnlyStyle } from '@/components/ui';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
@@ -613,17 +615,38 @@ function PlanCard({
   const menuItems = [
     ...(isActive || plan.status === 'draft' ? [{ kind: 'edit' as const, label: t('nutrition_plans.edit'), onClick: onEdit, disabled: !canWrite, title: roTitle }] : []),
     { kind: 'details' as const, label: t('nutrition_plans.details'), onClick: onDetails },
-    // #3474: an assigned plan is not duplicated from this list; a Draft is activated explicitly.
-    ...(plan.status === 'draft' ? [{ label: t('nutrition_plans.activate'), onClick: onActivate, disabled: !canWrite, title: roTitle }] : []),
-    ...(isActive ? [{ label: t('nutrition_plans.complete'), onClick: onComplete, disabled: !canWrite, title: roTitle }] : []),
+    // #3474/#4023: an assigned plan is not duplicated from this list; Activate and Complete are the card's Status toggle.
     // #3484: offered in every status; the plan itself is only read.
     { label: t('nutrition_plans.convert_to_template'), onClick: onConvertToTemplate, disabled: !canWrite, title: roTitle },
     // #2201: a completed plan is read-only — no Edit, no Delete.
     ...(plan.status !== 'completed' ? [{ kind: 'delete' as const, label: t('nutrition_plans.delete'), onClick: onDelete, danger: true, disabled: !canWrite, title: roTitle }] : []),
   ];
 
+  // #4023: the expanded card's one Status control, top-right, in the Theme's toggle colours.
+  // It replaces `⋮ → Activate` / `⋮ → Complete`, offers only the current status and the one
+  // move the one-way lifecycle allows from it, and moves only through those existing flows.
+  const statusOptions = nutritionPlanStatusOptions(plan.status);
+  const statusToggleRow = statusOptions.length > 0 ? (
+    <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '12px 16px 0' }}>
+      <StatusToggle
+        tone="theme"
+        ariaLabel={t('nutrition_plans.label_status')}
+        title={roTitle}
+        disabled={!canWrite}
+        options={statusOptions.map((s) => ({ value: s, label: t(`status.${s}`) }))}
+        value={plan.status}
+        onChange={(next) => {
+          const move = nutritionPlanStatusTransition(plan.status, next);
+          if (move === 'activate') onActivate();
+          else if (move === 'complete') onComplete();
+        }}
+      />
+    </div>
+  ) : null;
+
   return (
     <div style={cardStyle(editing)}>
+      {editing && statusToggleRow}
       {editing ? (
         <div style={{ padding: '16px 16px 0' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -686,6 +709,8 @@ function PlanCard({
           </span>
         </div>
       )}
+
+      {!editing && expanded && statusToggleRow}
 
       {expanded && (
         <>
