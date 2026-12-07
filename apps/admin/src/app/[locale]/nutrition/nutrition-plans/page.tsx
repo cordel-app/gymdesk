@@ -27,6 +27,10 @@ import {
 } from '@/components/listChrome';
 import { NutritionPlanTree, Hierarchy } from '../nutrition-plan-templates/NutritionPlanTree';
 import { NewNutritionPlanDialog } from '../NewNutritionPlanDialog';
+import { WorkoutTemplateTextFields, useWorkoutTemplateLocales } from '../../workout-templates/WorkoutTemplateTextFields';
+import { EMPTY_TEXTS, textsFromRow, textsPayload, type WorkoutTemplateLocales, type WorkoutTemplateTexts } from '../../workout-templates/workoutTemplateTranslations';
+import { MemberNotesField } from '@/components/MemberNotesField';
+import { EMPTY_MEMBER_NOTES, memberNotesFromRow, memberNotesPayload, type MemberNotesTexts } from '@/lib/memberNotesTranslations';
 import { appendListSortParams, nextSort, type ListSort } from '@/lib/listSort';
 import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
 import {
@@ -39,6 +43,13 @@ interface MemberNutritionPlan {
   description: string | null;
   /** #3474: the note written for the member, a copy of the template's when assigned from one. */
   member_notes?: string | null;
+  /** #4014 stage 2: the three texts in the caller's language, and every language's. */
+  display_name?: string | null;
+  display_description?: string | null;
+  display_member_notes?: string | null;
+  translations?: Record<string, string> | null;
+  description_translations?: Record<string, { description?: string | null }> | null;
+  member_notes_translations?: Record<string, { member_notes?: string | null }> | null;
   member_id: number;
   member_name: string;
   template_id: number | null;
@@ -58,8 +69,9 @@ interface MemberNutritionPlan {
 /** The statuses the list may be filtered by (#2661) — the API's listable set. */
 const FILTER_STATUSES = ['active', 'draft', 'completed'] as const;
 
-interface EditForm { name: string; description: string; member_notes: string; start_date: string }
-const emptyEditForm: EditForm = { name: '', description: '', member_notes: '', start_date: '' };
+// #4014 stage 2: the three texts with every language, the Nutrition Plan Template form's shape.
+type EditForm = WorkoutTemplateTexts & MemberNotesTexts & { start_date: string };
+const emptyEditForm: EditForm = { ...EMPTY_TEXTS, ...EMPTY_MEMBER_NOTES, start_date: '' };
 
 /** #3474: the activation confirmation — which Draft, the API's current active plan, and whether Save opened it. */
 interface ActivationPrompt {
@@ -155,6 +167,8 @@ export default function NutritionPlansPage() {
   // Inline editing
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editForm, setEditForm] = useState<EditForm>(emptyEditForm);
+  // #4014 stage 2: the languages the globe fields offer.
+  const textLocales = useWorkoutTemplateLocales('/member-nutrition-plans/locales');
   const [editError, setEditError] = useState<string | null>(null);
   const [editSaving, setEditSaving] = useState(false);
   // #3474: Save on a Draft and ⋮ → Activate both ask before the member's active plan is completed.
@@ -225,7 +239,8 @@ export default function NutritionPlansPage() {
   function startEdit(plan: MemberNutritionPlan) {
     setEditingId(plan.id);
     setEditForm({
-      name: plan.name, description: plan.description ?? '', member_notes: plan.member_notes ?? '',
+      ...textsFromRow(plan),
+      ...memberNotesFromRow(plan),
       start_date: plan.start_date?.slice(0, 10) ?? '',
     });
     setEditError(null);
@@ -282,9 +297,9 @@ export default function NutritionPlansPage() {
   /** The PUT body of the inline form. A version Draft's start date is set by its activation, so it is not sent. */
   function editBody(row: MemberNutritionPlan) {
     return {
-      name: editForm.name.trim(),
-      description: editForm.description.trim() || null,
-      member_notes: editForm.member_notes.trim() || null,
+      // #4014 stage 2: the three texts go with every language, from a form seeded with them.
+      ...textsPayload(editForm),
+      ...memberNotesPayload(editForm),
       // #3403: a plan always keeps a start date — a blank field leaves the stored one.
       ...(editForm.start_date && !row.draft_of_plan_id ? { start_date: editForm.start_date } : {}),
     };
@@ -466,6 +481,7 @@ export default function NutritionPlansPage() {
               expanded={expanded.has(row.id)}
               editing={editingId === row.id}
               editForm={editForm}
+              textLocales={textLocales}
               editError={editError}
               editSaving={editSaving}
               hierarchy={hierarchies[row.id] ?? null}
@@ -557,7 +573,7 @@ export default function NutritionPlansPage() {
 /* ---- PlanCard ---- */
 
 function PlanCard({
-  plan, expanded, editing, editForm, editError, editSaving,
+  plan, expanded, editing, editForm, textLocales, editError, editSaving,
   hierarchy, hierLoading, canWrite, locale, t,
   onToggleExpand, onEdit, onDetails, onActivate, onComplete, onDelete, onConvertToTemplate,
   onEditFormChange, onSave, onCancel, onChanged,
@@ -566,6 +582,8 @@ function PlanCard({
   expanded: boolean;
   editing: boolean;
   editForm: EditForm;
+  /** #4014 stage 2: the languages the globe fields offer; `null` renders no globe. */
+  textLocales: WorkoutTemplateLocales | null;
   editError: string | null;
   editSaving: boolean;
   hierarchy: Hierarchy | null;
@@ -609,34 +627,21 @@ function PlanCard({
       {editing ? (
         <div style={{ padding: '16px 16px 0' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div>
-              <label style={inlineLabelStyle}>{t('nutrition_plans.label_name')} *</label>
-              <input
-                value={editForm.name}
-                onChange={(e) => onEditFormChange({ ...editForm, name: e.target.value })}
-                autoFocus
-                style={inlineInputStyle}
-              />
-              {editError && <p style={{ color: '#c00', fontSize: 13, margin: '4px 0 0' }}>{editError}</p>}
-            </div>
-            <div>
-              <label style={inlineLabelStyle}>{t('nutrition_plans.label_description')}</label>
-              <textarea
-                value={editForm.description}
-                onChange={(e) => onEditFormChange({ ...editForm, description: e.target.value })}
-                rows={2}
-                style={{ ...inlineInputStyle, resize: 'vertical' }}
-              />
-            </div>
-            <div>
-              <label style={inlineLabelStyle}>{t('nutrition_plans.label_member_notes')}</label>
-              <textarea
-                value={editForm.member_notes}
-                onChange={(e) => onEditFormChange({ ...editForm, member_notes: e.target.value })}
-                rows={2}
-                style={{ ...inlineInputStyle, resize: 'vertical' }}
-              />
-            </div>
+            {/* #4014 stage 2: Name, Description and Member Notes with the globe, the template form's fields. */}
+            <WorkoutTemplateTextFields
+              texts={editForm}
+              onChange={(next) => onEditFormChange({ ...editForm, ...next })}
+              locales={textLocales}
+              autoFocus
+              multilineDescription
+            />
+            {editError && <p style={{ color: '#c00', fontSize: 13, margin: 0 }}>{editError}</p>}
+            <MemberNotesField
+              texts={editForm}
+              onChange={(next) => onEditFormChange({ ...editForm, ...next })}
+              locales={textLocales}
+              label={t('nutrition_plans.label_member_notes')}
+            />
             <div>
               <label style={inlineLabelStyle}>{t('nutrition_plans.label_start_date')}</label>
               <input
@@ -659,7 +664,7 @@ function PlanCard({
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onToggleExpand(); }}
         >
           <span className={CELL_CLASS.expand} style={{ fontSize: 12, color: '#aaa', userSelect: 'none' }}>{expanded ? '▼' : '▶'}</span>
-          <span className={CELL_CLASS.name} title={`${plan.name} · ${plan.member_name}`} style={nameCellStyle}>{plan.name}</span>
+          <span className={CELL_CLASS.name} title={`${plan.display_name || plan.name} · ${plan.member_name}`} style={nameCellStyle}>{plan.display_name || plan.name}</span>
           {/* #810: the assigned member reads at the plan name's own size and weight. */}
           <span className={CELL_CLASS.member} title={plan.member_name} style={memberCellStyle}>{plan.member_name}</span>
           <span className={CELL_CLASS.days} style={metaCellStyle}>
@@ -745,9 +750,9 @@ function DetailsDialog({
       hideSave
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <DetailRow label={t('nutrition_plans.label_name')} value={plan.name} />
-        <DetailRow label={t('nutrition_plans.label_description')} value={plan.description ?? '—'} />
-        <DetailRow label={t('nutrition_plans.label_member_notes')} value={plan.member_notes ?? '—'} />
+        <DetailRow label={t('nutrition_plans.label_name')} value={plan.display_name || plan.name} />
+        <DetailRow label={t('nutrition_plans.label_description')} value={plan.display_description ?? plan.description ?? '—'} />
+        <DetailRow label={t('nutrition_plans.label_member_notes')} value={plan.display_member_notes ?? plan.member_notes ?? '—'} />
         <DetailRow label={t('nutrition_plans.label_member')} value={plan.member_name} />
         <DetailRow label={t('nutrition_plans.label_status')} value={<StatusBadge status={plan.status} label={t(`status.${plan.status}`)} />} />
         <DetailRow label={t('nutrition_plans.label_start_date')} value={plan.start_date ? formatGymDateOnly(plan.start_date, gymFmt) : '—'} />

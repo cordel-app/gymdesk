@@ -1,5 +1,6 @@
 import { Tx } from '../infra/db';
 import { DateTime } from 'luxon';
+import { copyMemberNutritionPlanTranslationsFromTemplate } from '../domain/memberNutritionPlanTranslations';
 
 /**
  * #443: the create-personalized-nutrition-plan transaction, extracted from
@@ -103,6 +104,14 @@ export async function createNutritionPlanTx(tx: Tx, args: CreateNutritionPlanArg
       [gymId, memberId, templateId, planName, planDescription, planMemberNotes, startDate, actor, actor],
     );
     planId = newPlanId;
+    // #4014 stage 2: the plan takes every language of the template's name,
+    // description and Member Notes — except a field the request gave a text of
+    // its own, whose base value no longer matches the template's translations.
+    await copyMemberNutritionPlanTranslationsFromTemplate(tx, templateId, planId, {
+      names: planName === template.name,
+      descriptions: (planDescription ?? null) === (template.description ?? null),
+      notes: (planMemberNotes ?? null) === (template.member_notes ?? null),
+    });
 
     const { rows: days } = await tx.query(
       'SELECT * FROM nutrition_plan_template_days WHERE nutrition_plan_template_id = ? ORDER BY position ASC',
