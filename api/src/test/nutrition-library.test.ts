@@ -404,7 +404,7 @@ describe('translated names', () => {
     expect(item.display_name).toBe('NL Pollo de Prueba');
   });
 
-  it('leaves gym-owned items showing their single entered name in every locale', async () => {
+  it('shows a gym-owned item with no translations under its entered name in every locale', async () => {
     const res = await request
       .get('/nutrition-library?limit=200')
       .set('Authorization', TEST_AUTH_HEADER)
@@ -413,6 +413,74 @@ describe('translated names', () => {
     const item = res.body.items.find((i: any) => i.id === gymItemId);
     expect(item.display_name).toBe(item.name);
     expect(item.translations).toEqual({});
+  });
+
+  // #4012: a gym's own food's name is translatable, as a Base food's is.
+  it('stores, shows and searches the name translations of a gym-owned item', async () => {
+    const base = `NL Gym Rice ${Date.now()}`;
+    const created = await request
+      .post('/nutrition-library')
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .set('x-locale', 'ca')
+      .send({ name: base, category_ids: [sideId], translations: { es: `${base} ES`, ca: `${base} CA` } });
+    expect(created.status).toBe(201);
+    expect(created.body.name).toBe(base);
+    expect(created.body.display_name).toBe(`${base} CA`);
+    expect(created.body.translations).toEqual({ es: `${base} ES`, ca: `${base} CA` });
+
+    const list = await request
+      .get(`/nutrition-library?search=${encodeURIComponent(`${base} ES`)}`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .set('x-locale', 'es');
+    const row = list.body.items.find((i: any) => i.id === created.body.id);
+    expect(row.display_name).toBe(`${base} ES`);
+  });
+
+  it('keeps a gym item\'s name translations when an update omits them, and clears them on {}', async () => {
+    const base = `NL Gym Oats ${Date.now()}`;
+    const created = await request
+      .post('/nutrition-library')
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({ name: base, category_ids: [sideId], translations: { es: 'Avena NL' } });
+    const id = created.body.id;
+
+    const kept = await request
+      .put(`/nutrition-library/${id}`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({ name: base, category_ids: [mainDishId] });
+    expect(kept.status).toBe(200);
+    expect(kept.body.translations).toEqual({ es: 'Avena NL' });
+
+    const replaced = await request
+      .put(`/nutrition-library/${id}`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({ translations: { ca: 'Civada NL' } });
+    expect(replaced.status).toBe(200);
+    expect(replaced.body.translations).toEqual({ ca: 'Civada NL' });
+
+    const cleared = await request
+      .put(`/nutrition-library/${id}`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({ translations: {} });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.translations).toEqual({});
+  });
+
+  it('refuses a gym item\'s name translations for an unsupported or the base locale', async () => {
+    for (const translations of [{ xx: 'Nope' }, { en: 'Base' }]) {
+      const res = await request
+        .post('/nutrition-library')
+        .set('Authorization', TEST_AUTH_HEADER)
+        .set('x-gym-id', gymId)
+        .send({ name: `NL Bad Tr ${Date.now()}`, category_ids: [sideId], translations });
+      expect(res.status).toBe(400);
+    }
   });
 
   it('a gym item created while browsing in Catalan stores the name it was given', async () => {

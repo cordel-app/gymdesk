@@ -113,7 +113,7 @@ export default function NutritionLibraryPage() {
   const foodsVisible = !tabsLoading && visibleTabs.some((v) => v.id === 'foods');
 
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
-  // #2336: the Description translations modal, for a form being edited or a read-only row.
+  // #2336 / #4012: the Name or Description translations modal, for a form being edited or a read-only row.
   const [langModal, setLangModal] = useState<
     { field: NutritionTextField; form: EditForm; setForm: (f: EditForm) => void; item?: undefined } |
     { field: NutritionTextField; item: LibraryItem; form?: undefined; setForm?: undefined } | null
@@ -226,6 +226,7 @@ export default function NutritionLibraryPage() {
         body: JSON.stringify({
           name: newForm.name.trim(),
           description: newForm.description.trim(),
+          translations: trimmedDescriptionTranslations(newForm.translations),
           description_translations: trimmedDescriptionTranslations(newForm.descriptionTranslations),
           category_ids: newForm.categoryIds,
           quality_ids: newForm.qualityIds,
@@ -265,6 +266,7 @@ export default function NutritionLibraryPage() {
         body: JSON.stringify({
           name: editForm.name.trim(),
           description: editForm.description.trim(),
+          translations: trimmedDescriptionTranslations(editForm.translations),
           description_translations: trimmedDescriptionTranslations(editForm.descriptionTranslations),
           category_ids: editForm.categoryIds,
           quality_ids: editForm.qualityIds,
@@ -352,13 +354,17 @@ export default function NutritionLibraryPage() {
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 12 }}>
           <div>
             <label style={inlineLabelStyle}>{t('nutrition_library.label_name')} *</label>
-            <input
-              ref={autoFocusRef}
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              style={inlineInputStyle}
-              autoFocus={!autoFocusRef}
-            />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <input
+                ref={autoFocusRef}
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                style={{ ...inlineInputStyle, flex: 1 }}
+                autoFocus={!autoFocusRef}
+              />
+              {/* #4012: a gym's own food's name is translatable, as a Base food's is. */}
+              <GlobeButton label={t('nutrition_library.translations_open', { field: t('nutrition_library.label_name') })} onClick={() => setLangModal({ field: 'name', form, setForm })} />
+            </div>
           </div>
           <div>
             <label style={inlineLabelStyle}>{t('nutrition_library.label_media')}</label>
@@ -553,7 +559,6 @@ export default function NutritionLibraryPage() {
               item={item}
               allCategories={allCategories}
               allQualities={allQualities}
-              nameTranslatable={false}
               onOpenTranslations={(field) => setLangModal({ field, item })}
               extraRows={
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
@@ -587,14 +592,21 @@ export default function NutritionLibraryPage() {
       )}
       <NutritionFieldTranslations
         field={langModal?.field ?? null}
-        baseValue={langModal ? (langModal.item ? langModal.item.description ?? '' : langModal.form!.description) : ''}
-        translations={langModal ? (langModal.item ? langModal.item.description_translations ?? {} : langModal.form!.descriptionTranslations) : {}}
+        baseValue={langModal ? (langModal.item ? (langModal.field === 'name' ? langModal.item.name : langModal.item.description ?? '') : langModal.form![langModal.field]) : ''}
+        translations={langModal ? (langModal.item
+          ? (langModal.field === 'name' ? langModal.item.translations : langModal.item.description_translations) ?? {}
+          : (langModal.field === 'name' ? langModal.form!.translations : langModal.form!.descriptionTranslations)) : {}}
         locales={translatableLocales}
         localeLabel={localeLabel}
         readOnly={langModal?.item !== undefined}
         onClose={() => setLangModal(null)}
         onSave={(base, tr) => {
-          if (langModal?.form) langModal.setForm!({ ...langModal.form, description: base, descriptionTranslations: tr });
+          if (langModal?.form) {
+            const f = langModal.form;
+            langModal.setForm!(langModal.field === 'name'
+              ? { ...f, name: base, translations: tr }
+              : { ...f, description: base, descriptionTranslations: tr });
+          }
           setLangModal(null);
         }}
       />
