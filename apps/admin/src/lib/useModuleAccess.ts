@@ -3,7 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { useGym } from '@/context/GymContext';
 import { useImpersonation } from '@/context/ImpersonationContext';
-import { AppModule, canAccessFeature, canWriteFeature } from '@/config/permissions';
+import { AppModule, canAccessFeature, canWriteFeature, gymRoles } from '@/config/permissions';
 
 /**
  * #613: the one place a page asks "may this user read / write this module?".
@@ -35,8 +35,10 @@ export function useModuleAccess(module: AppModule, featureKey?: string) {
   const { isImpersonating } = useImpersonation();
   const actsAsSuperadmin = isSuperadmin && !isImpersonating;
   const role = activeGym?.role;
-  const canRead = actsAsSuperadmin || (!!role && canAccessFeature(role, module, featureKey));
-  const canWrite = actsAsSuperadmin || (!!role && canWriteFeature(role, module, featureKey));
+  // #4060: every role the user holds; access is their union.
+  const roles = activeGym ? gymRoles(activeGym) : null;
+  const canRead = actsAsSuperadmin || (!!roles && canAccessFeature(roles, module, featureKey));
+  const canWrite = actsAsSuperadmin || (!!roles && canWriteFeature(roles, module, featureKey));
   return {
     loading,
     canRead,

@@ -8,7 +8,7 @@ import { useUser } from '@clerk/nextjs';
 import { useApiClient } from '@/lib/apiClient';
 import { useGym } from '@/context/GymContext';
 import { useFeatureFlags } from '@/context/FeatureFlagsContext';
-import { canWriteFeature, canWriteModule } from '@/config/permissions';
+import { canWriteFeature, canWriteModule, gymRoles } from '@/config/permissions';
 import { MemberCommunicationModal, type CommunicationDraft } from '../members/MemberCommunicationModal';
 import { ClassCommunicationModal } from '../calendar/ClassCommunicationModal';
 import { MassCommunicationModal } from './MassCommunicationModal';
@@ -104,18 +104,18 @@ export default function HomePage() {
   const [cancelFor, setCancelFor] = useState<{ id: number; name: string; hasEnded: boolean } | null>(null);
   const { canWrite: canWriteCalendar } = useModuleAccess('CALENDAR');
   const { canWrite: canMessageClass } = useModuleAccess('CALENDAR', 'calendar.staff_communications');
-  const canWriteMembers = isSuperadmin || (activeGym?.role != null && canWriteModule(activeGym.role, 'MEMBERS'));
+  const canWriteMembers = isSuperadmin || (activeGym?.role != null && canWriteModule(gymRoles(activeGym), 'MEMBERS'));
   const classMessagingOn = canMessageClass && featureFlags['calendar.staff_communications'] !== false && featureFlags['calendar'] !== false;
   // Same gate as Members → ⋮ → Send communication, plus MEMBERS write because a
   // sent welcome also stamps `welcomed_at` (PUT /members/:id/welcomed).
   const canWelcomeHere = (isSuperadmin
     || (activeGym?.role != null
-      && canWriteFeature(activeGym.role, 'MEMBERS', 'membership.staff_communications')
-      && canWriteModule(activeGym.role, 'MEMBERS')))
+      && canWriteFeature(gymRoles(activeGym), 'MEMBERS', 'membership.staff_communications')
+      && canWriteModule(gymRoles(activeGym), 'MEMBERS')))
     && featureFlags['membership.staff_communications'] !== false;
   // #3562: the bulk send is gated exactly as the one-Member send it reuses.
   const canMassMessage = (isSuperadmin
-    || (activeGym?.role != null && canWriteFeature(activeGym.role, 'MEMBERS', 'membership.staff_communications')))
+    || (activeGym?.role != null && canWriteFeature(gymRoles(activeGym), 'MEMBERS', 'membership.staff_communications')))
     && featureFlags['membership.staff_communications'] !== false;
   const [massOpen, setMassOpen] = useState(false);
   const { user } = useUser();

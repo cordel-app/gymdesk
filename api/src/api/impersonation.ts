@@ -1,3 +1,4 @@
+import { ROLES_OF_MEMBERSHIP_SQL, membershipRoles } from '../domain/staffProfiles';
 import { Router } from 'express';
 import { requireSuperadmin } from '../infra/tenantContext';
 import { db } from '../infra/db';
@@ -180,8 +181,8 @@ impersonationRouter.post('/:targetId', requireSuperadmin, async (req, res, next)
     // No Clerk lookup. Superadmins carry no gym_memberships row, so a superadmin
     // target simply fails the lookup below. #3831: the login must be owned by a
     // non-deleted Staff record of this gym — a standalone membership is refused.
-    const { rows } = await db.query<{ id: number; role: string; name: string; status: string }>(
-      `SELECT gm.id, gm.role, gm.status,
+    const { rows } = await db.query<{ id: number; role: string; name: string; status: string; profiles: string | null }>(
+      `SELECT gm.id, gm.role, gm.status, ${ROLES_OF_MEMBERSHIP_SQL} AS profiles,
               CONCAT(s.first_name, ' ', s.last_name) AS name
        FROM staff s
        JOIN gym_memberships gm ON gm.id = s.gym_membership_id AND gm.gym_id = s.gym_id
@@ -209,6 +210,8 @@ impersonationRouter.post('/:targetId', requireSuperadmin, async (req, res, next)
       id: targetId,
       name: rows[0].name,
       role: rows[0].role,
+      // #4060: every role the staff member holds through their profiles.
+      roles: membershipRoles(rows[0].role, rows[0].profiles),
       gym_id: gymId,
       gymIds: gymRows.map((r) => r.gym_id),
     });

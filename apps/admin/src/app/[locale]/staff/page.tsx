@@ -34,6 +34,9 @@ import {
   STAFF_PROFILE_SECTIONS,
   STAFF_PROFILES,
   staffProfileLabel,
+  staffProfilesLabel,
+  staffProfilesOf,
+  toggleStaffProfile,
   contractExpiry,
   StaffProfile,
   formatStaffField,
@@ -122,6 +125,7 @@ const emptyForm = (): Partial<StaffMember> => ({
   date_of_birth: null,
   national_id: null,
   profile: PROFILES[0],
+  profiles: [PROFILES[0]],
   employment_status: 'active',
   current_status: 'available',
   hire_date: new Date().toISOString().slice(0, 10),
@@ -291,6 +295,9 @@ export default function StaffPage() {
   const t = useTranslations('staff');
   // #3956: a profile is shown by its localized label; the canonical value is never rendered.
   const profileLabel = (profile: string | null | undefined) => staffProfileLabel(profile, (key) => t(key as any));
+  // #4060: a record's whole profile selection, each by its localized label.
+  const profilesLabel = (row: { profile?: string | null; profiles?: string[] | null }) =>
+    staffProfilesLabel(staffProfilesOf(row), (key) => t(key as any));
   const gymFmt = useGymFormatSettings();
   const locale = useLocale();
   const router = useRouter();
@@ -456,7 +463,7 @@ export default function StaffPage() {
   }
 
   async function handleSave() {
-    if (!form.first_name || !form.last_name || !form.email || !form.profile || !form.hire_date) {
+    if (!form.first_name || !form.last_name || !form.email || staffProfilesOf(form).length === 0 || !form.hire_date) {
       setFormError(t('error_required'));
       return;
     }
@@ -684,7 +691,7 @@ export default function StaffPage() {
         <div>
           <p style={subsectionLabelStyle}>{t('subsection_profile')}</p>
           <div style={{ color: '#555', fontSize: 14 }}>
-            <p style={{ margin: '0 0 8px 0' }}><strong>{t('label_profile')}:</strong> {profileLabel(form.profile)}</p>
+            <p style={{ margin: '0 0 8px 0' }}><strong>{t('label_profiles')}:</strong> {profilesLabel(form)}</p>
             <p style={{ margin: 0, color: '#888', fontSize: 13 }}>{t('permissions_note')}</p>
           </div>
         </div>
@@ -695,13 +702,33 @@ export default function StaffPage() {
   function renderEmployment() {
     return (
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 16 }}>
-        <FormRow label={t('label_profile') + ' *'}>
-          <select style={selectStyle} value={form.profile ?? ''} onChange={(e) => patchForm({ profile: e.target.value })}>
-            {PROFILES.map((p) => <option key={p} value={p}>{profileLabel(p)}</option>)}
-          </select>
-          {form.profile && PROFILE_ROLE_MAP[form.profile] && (
+        {/* #4060: a staff member holds one or more profiles; their access is the union. */}
+        <FormRow label={t('label_profiles') + ' *'}>
+          <div role="group" aria-label={t('label_profiles')} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {PROFILES.map((p) => {
+              const selected = staffProfilesOf(form);
+              const checked = selected.includes(p);
+              return (
+                <label key={p} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    value={p}
+                    checked={checked}
+                    onChange={(e) => {
+                      const next = toggleStaffProfile(selected, p, e.target.checked);
+                      patchForm({ profiles: next, profile: next[0] ?? '' });
+                    }}
+                  />
+                  {profileLabel(p)}
+                </label>
+              );
+            })}
+          </div>
+          {staffProfilesOf(form).some((p) => PROFILE_ROLE_MAP[p]) && (
             <div style={{ fontSize: 12, color: '#888', marginTop: 4 }}>
-              {t('access_role_hint', { role: t(`role_${PROFILE_ROLE_MAP[form.profile]}` as any) })}
+              {t('access_role_hint', {
+                role: staffProfilesOf(form).filter((p) => PROFILE_ROLE_MAP[p]).map((p) => t(`role_${PROFILE_ROLE_MAP[p]}` as any)).join(', '),
+              })}
             </div>
           )}
         </FormRow>
@@ -1110,7 +1137,7 @@ export default function StaffPage() {
                   <ContextMenu items={menuItems} onOpen={() => readAccess(member)} />
                 </div>
               </div>
-              <div style={{ fontSize: 13, color: '#555' }}>{profileLabel(member.profile)}</div>
+              <div style={{ fontSize: 13, color: '#555' }}>{profilesLabel(member)}</div>
               <div style={{ fontSize: 13, color: '#555', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <span>{member.hire_date ? formatGymDateOnly(String(member.hire_date), gymFmt) : '—'}</span>
                 {contractBadge(member, t)}
@@ -1152,10 +1179,12 @@ export default function StaffPage() {
           </div>
 
           {/* Profile badge */}
-          <div className={CELL_CLASS.profile} style={{ minWidth: 0 }}>
-            <span style={{ background: '#f0f4ff', color: '#4c6ef5', borderRadius: 999, padding: '3px 10px', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>
-              {profileLabel(member.profile)}
-            </span>
+          <div className={CELL_CLASS.profile} style={{ minWidth: 0, display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+            {staffProfilesOf(member).map((p) => (
+              <span key={p} style={{ background: '#f0f4ff', color: '#4c6ef5', borderRadius: 999, padding: '3px 10px', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>
+                {profileLabel(p)}
+              </span>
+            ))}
           </div>
 
           {/* Employment status */}
@@ -1210,7 +1239,7 @@ export default function StaffPage() {
           <hr style={{ border: 'none', borderTop: '1px solid #e8e8ed', marginBottom: 20 }} />
           {field(t('label_first_name'), member.first_name)}
           {field(t('label_last_name'), member.last_name)}
-          {field(t('label_profile'), profileLabel(member.profile))}
+          {field(t('label_profiles'), profilesLabel(member))}
           {field(t('label_employment_status'), t(`employment_status_${member.employment_status}`))}
           {field(t('label_current_status'), t(`current_status_${member.current_status}`))}
           {field(t('label_hire_date'), member.hire_date)}

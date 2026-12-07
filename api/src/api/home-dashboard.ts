@@ -376,7 +376,7 @@ async function loadAttendanceKpis(gymId: string, today: string, zone: string, ac
  * GET /dashboard/home — always today (#1754: no date navigation).
  */
 homeDashboardRouter.get('/home', async (req, res, next) => {
-  const { gymId, role, isSuperadmin } = getTenantContext(req);
+  const { gymId, roles: role, isSuperadmin } = getTenantContext(req);
   try {
     const { zone, firstDay } = await loadGymClock(gymId);
     const today = todayInZone(zone);

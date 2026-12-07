@@ -42,7 +42,7 @@ describe('notificationCategory', () => {
 describe('who may send (feature-level permission)', () => {
   const k = STAFF_COMMUNICATIONS_FEATURE;
   it('allows Admin, Trainers, Front Desk and Nutritionist', () => {
-    for (const r of ['admin', 'trainer_performance', 'trainer_perf_nutrition', 'front_desk', 'nutritionist'] as const) {
+    for (const r of ['admin', 'trainer_performance', 'front_desk', 'nutritionist'] as const) {
       expect(canWriteFeature(r, 'CALENDAR', k), r).toBe(true);
     }
   });

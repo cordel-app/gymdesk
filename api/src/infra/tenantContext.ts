@@ -17,6 +17,7 @@ import { runInRequestChannel } from './requestChannel';
 import { sourceForRole } from './audit';
 import { resolveRequestActor } from '../domain/auditActor';
 import { getRequestLocale } from './locale';
+import { ROLES_OF_MEMBERSHIP_SQL, membershipRoles } from '../domain/staffProfiles';
 
 /** Gym-scoped role stored in gym_memberships.role. */
 export type GymRole = AppRole;
@@ -24,7 +25,15 @@ export type GymRole = AppRole;
 export interface TenantContext {
   userId: string;
   gymId: string;
+  /** The primary role (`gym_memberships.role`): the first of the person's profiles. */
   role: GymRole;
+  /**
+   * #4060: every role the person holds — the primary one plus one per further
+   * staff profile (`staff_profiles` of the Staff record linked to the
+   * membership). Permission guards pass when any of them passes, so access is
+   * the union of the profiles' access.
+   */
+  roles: GymRole[];
   /** gym_memberships.id for this user in this gym, or null for superadmins with no membership row. */
   gymMembershipId: number | null;
   /** Platform superadmin (Clerk publicMetadata.platform_role), distinct from a gym-level admin. */
@@ -120,6 +129,7 @@ async function resolveTenantContext(req: Request, res: Response, next: NextFunct
           userId,
           gymId,
           role: 'member',
+          roles: ['member'],
           gymMembershipId: null,
           isSuperadmin: true,
           actorName,
@@ -132,8 +142,8 @@ async function resolveTenantContext(req: Request, res: Response, next: NextFunct
       }
 
       // Staff impersonation: x-impersonate-as header is a Clerk user ID
-      const { rows: targetRows } = await db.query<{ id: number; role: GymRole }>(
-        `SELECT gm.id, gm.role FROM gym_memberships gm
+      const { rows: targetRows } = await db.query<{ id: number; role: GymRole; profiles: string | null }>(
+        `SELECT gm.id, gm.role, ${ROLES_OF_MEMBERSHIP_SQL} AS profiles FROM gym_memberships gm
          JOIN gyms g ON g.id = gm.gym_id
          WHERE gm.user_id = ? AND gm.gym_id = ?
            AND (g.deleted_at IS NULL OR g.deleted_at > UTC_TIMESTAMP())`,
@@ -161,6 +171,7 @@ async function resolveTenantContext(req: Request, res: Response, next: NextFunct
         userId,
         gymId,
         role: targetRows[0].role,
+        roles: membershipRoles(targetRows[0].role, targetRows[0].profiles),
         gymMembershipId: targetRows[0].id,
         isSuperadmin: true,
         actorName,
@@ -172,12 +183,13 @@ async function resolveTenantContext(req: Request, res: Response, next: NextFunct
       return enforceGymMaintenance(req, res, next);
     }
 
-    req.tenantCtx = { userId, gymId, role: 'admin', gymMembershipId: null, isSuperadmin: true, actorName, effectiveUserId: userId, effectiveType: null };
+    req.tenantCtx = { userId, gymId, role: 'admin', roles: ['admin'], gymMembershipId: null, isSuperadmin: true, actorName, effectiveUserId: userId, effectiveType: null };
     return next();
   }
 
-  const { rows } = await db.query<{ id: number; role: GymRole }>(
-    'SELECT id, role FROM gym_memberships WHERE user_id = ? AND gym_id = ?',
+  const { rows } = await db.query<{ id: number; role: GymRole; profiles: string | null }>(
+    `SELECT gm.id, gm.role, ${ROLES_OF_MEMBERSHIP_SQL} AS profiles
+       FROM gym_memberships gm WHERE gm.user_id = ? AND gm.gym_id = ?`,
     [userId, gymId],
   );
 
@@ -185,7 +197,7 @@ async function resolveTenantContext(req: Request, res: Response, next: NextFunct
     return res.status(403).json({ error: 'Forbidden' });
   }
 
-  req.tenantCtx = { userId, gymId, role: rows[0].role, gymMembershipId: rows[0].id, isSuperadmin: false, actorName, effectiveUserId: userId, effectiveType: null };
+  req.tenantCtx = { userId, gymId, role: rows[0].role, roles: membershipRoles(rows[0].role, rows[0].profiles), gymMembershipId: rows[0].id, isSuperadmin: false, actorName, effectiveUserId: userId, effectiveType: null };
   return enforceGymMaintenance(req, res, next);
 }
 
@@ -263,7 +275,7 @@ export function getTenantContext(req: Request): TenantContext {
  */
 export function requireRole(...roles: GymRole[]) {
   return (req: Request, res: Response, next: NextFunction) => {
-    if (!req.tenantCtx || !roles.includes(req.tenantCtx.role)) {
+    if (!req.tenantCtx || !req.tenantCtx.roles.some((r) => roles.includes(r))) {
       return res.status(403).json({ error: 'Forbidden' });
     }
     next();
@@ -273,7 +285,7 @@ export function requireRole(...roles: GymRole[]) {
 /** Gate a route to roles that have any non-NONE, non-R_OWN access to the module. */
 export function requireModuleAccess(module: AppModule) {
   return (req: Request, res: Response, next: NextFunction) => {
-    if (!req.tenantCtx || !canAccess(req.tenantCtx.role, module)) {
+    if (!req.tenantCtx || !canAccess(req.tenantCtx.roles, module)) {
       return res.status(403).json({ error: 'Forbidden' });
     }
     next();
@@ -283,7 +295,7 @@ export function requireModuleAccess(module: AppModule) {
 /** Gate a route to roles that have RW or RW_ASSIGNED on the module. */
 export function requireModuleWrite(module: AppModule) {
   return (req: Request, res: Response, next: NextFunction) => {
-    if (!req.tenantCtx || !canWrite(req.tenantCtx.role, module)) {
+    if (!req.tenantCtx || !canWrite(req.tenantCtx.roles, module)) {
       return res.status(403).json({ error: 'Forbidden' });
     }
     next();
@@ -303,7 +315,7 @@ export function requireModuleWrite(module: AppModule) {
  */
 export function requireFeatureAccess(featureKey: string, module: AppModule) {
   return (req: Request, res: Response, next: NextFunction) => {
-    if (!req.tenantCtx || !canAccessFeature(req.tenantCtx.role, module, featureKey)) {
+    if (!req.tenantCtx || !canAccessFeature(req.tenantCtx.roles, module, featureKey)) {
       return res.status(403).json({ error: 'Forbidden' });
     }
     next();
@@ -313,7 +325,7 @@ export function requireFeatureAccess(featureKey: string, module: AppModule) {
 /** #1070: `requireModuleWrite` for a single feature of a module. */
 export function requireFeatureWrite(featureKey: string, module: AppModule) {
   return (req: Request, res: Response, next: NextFunction) => {
-    if (!req.tenantCtx || !canWriteFeature(req.tenantCtx.role, module, featureKey)) {
+    if (!req.tenantCtx || !canWriteFeature(req.tenantCtx.roles, module, featureKey)) {
       return res.status(403).json({ error: 'Forbidden' });
     }
     next();

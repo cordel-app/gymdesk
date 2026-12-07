@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { navigationGroups, filterNavGroups } from '@/config/navigationGroups';
 import { canAccessModule, AppRole } from '@/config/permissions';
 
-const ROLES: AppRole[] = ['admin', 'trainer_performance', 'trainer_perf_nutrition', 'front_desk', 'accountant', 'nutritionist'];
+const ROLES: AppRole[] = ['admin', 'trainer_performance', 'front_desk', 'accountant', 'nutritionist'];
 const moduleGroups = navigationGroups.filter((g) => g.module && g.requiredRole !== 'superadmin');
 
 describe('menu groups follow the permission matrix', () => {
@@ -26,3 +26,15 @@ describe('menu groups follow the permission matrix', () => {
     expect(groups('accountant')).not.toContain('nav.groups.membership');
   });
 });
+
+// #4060: a person with several profiles sees the union of their roles' menus.
+describe('several profiles see the union of their roles\' menus', () => {
+  it('a Personal Trainer who is also a Nutritionist sees what either one sees', () => {
+    const both = new Set(filterNavGroups(navigationGroups, ['trainer_performance', 'nutritionist'], {}).map((g) => g.labelKey));
+    for (const g of moduleGroups) {
+      const either = canAccessModule('trainer_performance', g.module!) || canAccessModule('nutritionist', g.module!);
+      expect(both.has(g.labelKey), g.labelKey).toBe(either);
+    }
+  });
+});
+

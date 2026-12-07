@@ -51,7 +51,7 @@ sharedTrainingRequestsRouter.get('/', async (req, res, next) => {
     const where: string[] = ['str.gym_id = ?'];
     const params: any[] = [gymId];
 
-    if (role === 'trainer_performance' || role === 'trainer_perf_nutrition') {
+    if (role === 'trainer_performance') {
       where.push('ce.trainer_membership_id = ?');
       params.push(gymMembershipId);
     }
@@ -112,7 +112,7 @@ sharedTrainingRequestsRouter.post('/', requireModuleWrite('TRAINING'), async (re
 });
 
 sharedTrainingRequestsRouter.post('/:id/approve',
-  requireRole('admin', 'trainer_performance', 'trainer_perf_nutrition'),
+  requireRole('admin', 'trainer_performance'),
   async (req, res, next) => {
     const { gymId, gymMembershipId } = getTenantContext(req);
 

@@ -35,7 +35,10 @@ export interface StaffProfile {
   personal_phone: string | null;
   emergency_contact: string | null;
   emergency_phone: string | null;
+  /** The primary profile (the first of `profiles`), as `staff.profile` stores it. */
   profile: string;
+  /** #4060: every profile the record holds, in the canonical order. */
+  profiles?: string[];
   employment_status: 'active' | 'inactive';
   current_status: string;
   hire_date: string;
@@ -90,7 +93,8 @@ export type StaffFieldFormat =
   | 'working_days'
   | 'employment_status'
   | 'current_status'
-  | 'profile';
+  | 'profile'
+  | 'profiles';
 
 export interface StaffProfileField {
   key: StaffProfileKey;
@@ -142,7 +146,7 @@ export const STAFF_PROFILE_SECTIONS: StaffProfileSection[] = [
     titleKey: 'section_employment',
     layout: 'grid',
     fields: [
-      { key: 'profile', labelKey: 'label_profile', format: 'profile' },
+      { key: 'profiles', labelKey: 'label_profiles', format: 'profiles' },
       { key: 'employment_status', labelKey: 'label_employment_status', format: 'employment_status' },
       { key: 'current_status', labelKey: 'label_current_status', format: 'current_status' },
       { key: 'hire_date', labelKey: 'label_hire_date', format: 'date' },
@@ -181,7 +185,6 @@ export const EMPTY_VALUE = '—';
 export const STAFF_PROFILES = [
   'Gym Manager',
   'Personal Trainer',
-  'Personal Trainer & Nutritionist',
   'Front Desk',
   'Accountant',
   'Nutritionist',
@@ -191,7 +194,6 @@ export const STAFF_PROFILES = [
 const STAFF_PROFILE_LABEL_KEYS: Record<string, string> = {
   'Gym Manager': 'profile_gym_manager',
   'Personal Trainer': 'profile_personal_trainer',
-  'Personal Trainer & Nutritionist': 'profile_personal_trainer_nutritionist',
   'Front Desk': 'profile_front_desk',
   'Accountant': 'profile_accountant',
   'Nutritionist': 'profile_nutritionist',
@@ -214,6 +216,37 @@ export function staffProfileLabel(
   if (!profile) return EMPTY_VALUE;
   const key = staffProfileLabelKey(profile);
   return key ? translate(key) : profile;
+}
+
+/**
+ * #4060 — a record's profiles: the API's `profiles`, else its one stored
+ * `profile` (a row read before the field existed). Canonical order, no blanks.
+ */
+export function staffProfilesOf(row: { profile?: string | null; profiles?: string[] | null }): string[] {
+  const list = row.profiles && row.profiles.length > 0 ? row.profiles : (row.profile ? [row.profile] : []);
+  return orderStaffProfiles(list);
+}
+
+/** The canonical order (`STAFF_PROFILES`), duplicates removed; a value outside the set stays, last. */
+export function orderStaffProfiles(profiles: readonly string[]): string[] {
+  const known = (STAFF_PROFILES as readonly string[]).filter((p) => profiles.includes(p));
+  const unknown = profiles.filter((p, i) => !(STAFF_PROFILES as readonly string[]).includes(p) && profiles.indexOf(p) === i);
+  return [...known, ...unknown];
+}
+
+/** A checkbox toggled: the profile added to or removed from the selection, in the canonical order. */
+export function toggleStaffProfile(selection: readonly string[], profile: string, checked: boolean): string[] {
+  const next = checked ? [...selection, profile] : selection.filter((p) => p !== profile);
+  return orderStaffProfiles(next);
+}
+
+/** Every profile's label, joined — the read-only rendering of a selection. */
+export function staffProfilesLabel(
+  profiles: readonly string[],
+  translate: (key: string) => string,
+): string {
+  if (profiles.length === 0) return EMPTY_VALUE;
+  return profiles.map((p) => staffProfileLabel(p, translate)).join(', ');
 }
 
 /** `YYYY-MM-DD`, from either a date string or an ISO timestamp. */
@@ -264,6 +297,7 @@ export function formatStaffField(
   translate: (key: string) => string,
   settings: GymFormatSettings = DEFAULT_GYM_FORMAT,
 ): string {
+  if (field.format === 'profiles') return staffProfilesLabel(staffProfilesOf(row), translate);
   const raw = row[field.key];
   if (raw === null || raw === undefined || raw === '') return field.emptyKey ? translate(field.emptyKey) : EMPTY_VALUE;
   switch (field.format) {
@@ -295,6 +329,7 @@ export function formatStaffField(
 export function toStaffEditFormValues<T extends StaffProfile>(row: T): T {
   return {
     ...row,
+    profiles: staffProfilesOf(row),
     date_of_birth: dateOnly(row.date_of_birth),
     hire_date: dateOnly(row.hire_date) ?? '',
     contract_end_date: dateOnly(row.contract_end_date),

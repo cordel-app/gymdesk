@@ -81,7 +81,7 @@ export function ImpersonationDialog({ onClose }: Props) {
     setStarting(target.id);
     try {
       const data = await apiFetch<{
-        id: string; name: string; role: string; gym_id: string; gymIds: string[];
+        id: string; name: string; role: string; roles?: string[]; gym_id: string; gymIds: string[];
       }>(`/platform/impersonation/${encodeURIComponent(target.id)}`, {
         method: 'POST',
         body: JSON.stringify({ targetType: target.type, staffId: target.staffId }),
@@ -91,6 +91,7 @@ export function ImpersonationDialog({ onClose }: Props) {
         effectiveUserId: data.id,
         effectiveName: data.name,
         effectiveRole: data.role,
+        effectiveRoles: data.roles,
         gymId: data.gym_id,
         gymIds: data.gymIds,
         authenticatorName: user?.fullName ?? user?.primaryEmailAddress?.emailAddress ?? 'Admin',

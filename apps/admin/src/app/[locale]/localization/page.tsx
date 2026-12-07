@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { useGym } from '@/context/GymContext';
-import { canWriteModule } from '@/config/permissions';
+import { canWriteModule, gymRoles } from '@/config/permissions';
 import { formControlStyle, formFieldLabelStyle, secondaryBtnSmall } from '@/components/formChrome';
 import { primaryBtnSmall } from '@/components/ui';
 import { formatGymAmount, formatGymDateTime, type GymFormatSettings } from '@/lib/gymFormat';
@@ -27,7 +27,7 @@ export default function LocalizationPage() {
   const t = useTranslations('localization');
   const { apiFetch } = useApiClient();
   const { activeGym, isSuperadmin } = useGym();
-  const canWrite = isSuperadmin || (activeGym?.role != null && canWriteModule(activeGym.role, 'SYSTEM'));
+  const canWrite = isSuperadmin || (activeGym?.role != null && canWriteModule(gymRoles(activeGym), 'SYSTEM'));
   const [saved, setSaved] = useState<GymFormatSettings | null>(null);
   const [draft, setDraft] = useState<GymFormatSettings | null>(null);
   const [editing, setEditing] = useState(false);

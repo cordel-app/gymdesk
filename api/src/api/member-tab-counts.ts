@@ -2,7 +2,7 @@ import {
   CANCELS_AT_PERIOD_END_STATUS, PENDING_IMMEDIATE_CANCELLATION_STATUS, PENDING_REACTIVATION_STATUS, RUNNING_ASSIGNMENT_STATUSES,
 } from '../domain/assignmentStatus';
 import { db } from '../infra/db';
-import { canAccess, type AppRole } from '../infra/permissions';
+import { canAccess, type RoleSet } from '../infra/permissions';
 import { assignmentCoversMemberSql, isCurrentAssignmentSnapshotSql } from '../domain/planAssignments';
 import { resolveMemberProfessionalServices } from '../domain/memberProfessionalServices';
 import { loadFailedPaymentsAttention } from './payments';
@@ -35,7 +35,7 @@ export const BADGE_PLAN_STATUSES = [
 const BADGE_PLAN_STATUSES_SQL = BADGE_PLAN_STATUSES.map((s) => `'${s}'`).join(', ');
 
 export async function loadMemberTabCounts(
-  gymId: string, memberId: number, role: AppRole, isSuperadmin: boolean,
+  gymId: string, memberId: number, role: RoleSet, isSuperadmin: boolean,
 ): Promise<MemberTabCounts> {
   const may = (m: Parameters<typeof canAccess>[1]) => isSuperadmin || canAccess(role, m);
   const out: MemberTabCounts = {};

@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { apiErrorMessage, useApiClient } from '@/lib/apiClient';
 import { activePlanConflict, conflictChoiceBody, type ActivePlanConflict, type ConflictChoice } from '@/lib/activePlanConflict';
 import { useGym } from '@/context/GymContext';
-import { canWriteModule } from '@/config/permissions';
+import { canWriteModule, gymRoles } from '@/config/permissions';
 import { useToast } from '@/components/Toast';
 import { DataTable, Column } from '@/components/DataTable';
 import { CrudModal, FormLabel, FormInput } from '@/components/CrudModal';
@@ -101,7 +101,7 @@ export default function MembershipsPage() {
   const [promotionsFor, setPromotionsFor] = useState<Membership | null>(null);
   const [membersFor, setMembersFor] = useState<Membership | null>(null);
 
-  const canWrite = isSuperadmin || (activeGym?.role != null && canWriteModule(activeGym.role, 'PAYMENTS'));
+  const canWrite = isSuperadmin || (activeGym?.role != null && canWriteModule(gymRoles(activeGym), 'PAYMENTS'));
   const isAdmin  = isSuperadmin || activeGym?.role === 'admin';
 
   async function load() {

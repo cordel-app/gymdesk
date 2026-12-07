@@ -542,7 +542,7 @@ bookingsRouter.delete('/:id', requireModuleWrite('MEMBERS'), async (req, res, ne
   }
 });
 
-bookingsRouter.post('/:id/attendance', requireRole('admin', 'front_desk', 'trainer_performance', 'trainer_perf_nutrition'), async (req, res, next) => {
+bookingsRouter.post('/:id/attendance', requireRole('admin', 'front_desk', 'trainer_performance'), async (req, res, next) => {
   const ctx = getTenantContext(req);
   const { gymId, gymMembershipId } = ctx;
   const { status } = req.body;
@@ -598,7 +598,7 @@ bookingsRouter.post('/:id/attendance', requireRole('admin', 'front_desk', 'train
  * explicitly `absent` and hold an unreturned ledger row; a repeated or
  * concurrent call finds nothing to return and answers 409.
  */
-bookingsRouter.post('/:id/refund-balance', requireRole('admin', 'front_desk', 'trainer_performance', 'trainer_perf_nutrition'), async (req, res, next) => {
+bookingsRouter.post('/:id/refund-balance', requireRole('admin', 'front_desk', 'trainer_performance'), async (req, res, next) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   const actor = resolveRequestActor(ctx);
@@ -653,7 +653,7 @@ bookingsRouter.post('/:id/refund-balance', requireRole('admin', 'front_desk', 't
  * same-day cancellation. Only cancelled bookings that still hold a package link
  * are eligible.
  */
-bookingsRouter.post('/:id/refund-credit', requireRole('admin', 'front_desk', 'trainer_performance', 'trainer_perf_nutrition'), async (req, res, next) => {
+bookingsRouter.post('/:id/refund-credit', requireRole('admin', 'front_desk', 'trainer_performance'), async (req, res, next) => {
   const { gymId, gymMembershipId, userId } = getTenantContext(req);
   try {
     const result = await db.transaction(async (tx) => {

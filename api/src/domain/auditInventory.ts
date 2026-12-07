@@ -19,6 +19,7 @@ export type AuditClass = 'parent' | 'ledger' | 'lookup' | 'technical' | 'legacy'
 export const AUDIT_INVENTORY: Readonly<Record<string, readonly [AuditClass, string]>> = {
   "action_types": ["lookup", "global lookup, no runtime writer"],
   "activity_type_eligible_professional_services": ["parent", "activity_types"],
+  "staff_profiles": ["parent", "staff (#4060: a Staff member's profile selection, replaced with the record)"],
   "activity_type_schedule_rule_members": ["parent", "activity_type_schedule_rules, itself a child of activity_types"],
   "activity_type_schedule_rules": ["parent", "activity_types (a rule edit is an edit of the Activity Type)"],
   "invoices": ["ledger", "fiscal invoices (#2567): issued rows are never edited, created_by only"],
