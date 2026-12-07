@@ -49,7 +49,7 @@ import {
 import { btnSmall, cardSurfaceStyle, primaryBtnSmall } from '@/components/ui';
 import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, type ListGridColumn,
-  listCellClasses, listScrollerClass,
+  listCellClasses, listMutedCellTextStyle, listScrollerClass, listTruncatedCellStyle,
 } from '@/components/listChrome';
 import {
   allCentersChecked,
@@ -135,10 +135,11 @@ function bySlot<T>(value: T): Record<MemberImageSlot, T> {
 /**
  * #1011 stage 4 — the row is laid out from one declaration rather than from
  * per-cell `flex`/`flexShrink` guesses (#637's shape, which stage 3's eight card
- * lists already adopted). This list carries no header band, so there is nothing
- * for the tracks to fall out of line *with* — adding one would be a desktop
- * change §4 rules out — but the row still needs each cell to say what it is on
- * a phone.
+ * lists already adopted). Since #3932 a header band sits over each section's
+ * cards, so the header cells and the row cells share these tracks, and each
+ * cell still says what it is on a phone. #4030: the columns are the seven the
+ * Base Themes list shows too — Logo, Name, Description, Created At, Created
+ * By, Colors, Status — plus the chevron and the `⋮`.
  *
  * The theme's name is the row's identity and its status is the one state worth
  * seeing without tapping. The 56px logo box and the three colour swatches are
@@ -156,6 +157,11 @@ interface ListColumn extends ListGridColumn {
 const LIST_COLUMNS: ListColumn[] = [
   { key: 'logo', width: 56, mobile: 'secondary' },
   { key: 'name', width: 160, grow: 1, mobile: 'name' },
+  // #4030: Description, Created At and Created By are columns of their own, in
+  // the order the Base Themes list declares too, rather than lines under the name.
+  { key: 'description', width: 160, grow: 1, mobile: 'secondary' },
+  { key: 'created_at', width: 140, mobile: 'secondary' },
+  { key: 'created_by', width: 120, mobile: 'secondary' },
   { key: 'swatches', width: 62, mobile: 'secondary' },
   { key: 'status', width: 90, mobile: 'keep' },
   // The chevron is the row's own affordance rather than a value, so it stays.
@@ -1025,6 +1031,9 @@ export default function GymThemesPage() {
       <div className={LIST_GRID_ROW_CLASS} style={colHeaderStyle}>
         <span className={CELL_CLASS.logo}>{t('col_logo')}</span>
         <span className={CELL_CLASS.name}>{t('col_name')}</span>
+        <span className={CELL_CLASS.description}>{t('col_description')}</span>
+        <span className={CELL_CLASS.created_at}>{t('col_created_at')}</span>
+        <span className={CELL_CLASS.created_by}>{t('col_created_by')}</span>
         <span className={CELL_CLASS.swatches}>{t('col_colors')}</span>
         <span className={CELL_CLASS.status}>{t('col_status')}</span>
         <span className={CELL_CLASS.expand} />
@@ -1102,19 +1111,22 @@ export default function GymThemesPage() {
                 <span style={{ fontSize: 11, padding: '2px 6px', borderRadius: 10, background: '#e8f0fe', color: '#1a56db', fontWeight: 500 }}>★ {t('badge_gym_theme')}</span>
               )}
             </div>
-            {theme.description && (
-              <div style={{ fontSize: 12, color: '#888', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 360 }}>
-                {theme.description}
-              </div>
-            )}
-            {/* Creator + creation date, visible without expanding the editor (#712).
-                Base Themes are platform-seeded, so they carry no gym-side creator. */}
-            {!theme.is_base && (
-              <div style={{ fontSize: 12, color: '#888', marginTop: 2 }}>
-                {t('meta_created_by')}: {theme.created_by ?? '—'} · {t('meta_created_at')}: {formatDate(theme.created_at, fmt)}
-              </div>
-            )}
           </div>
+
+          {/* #4030: one truncated line, the whole description in the title. */}
+          <span className={CELL_CLASS.description} title={theme.description ?? undefined} style={{ ...listTruncatedCellStyle, ...listMutedCellTextStyle }}>
+            {theme.description || '—'}
+          </span>
+
+          {/* Creator + creation date (#712), as columns since #4030. A Base
+              Theme's creator is the platform's and is masked by the API (null),
+              so it reads `—` rather than a name this gym was never shown. */}
+          <span className={CELL_CLASS.created_at} style={{ ...listTruncatedCellStyle, ...listMutedCellTextStyle }}>
+            {formatDate(theme.created_at, fmt)}
+          </span>
+          <span className={CELL_CLASS.created_by} title={theme.created_by ?? undefined} style={{ ...listTruncatedCellStyle, ...listMutedCellTextStyle }}>
+            {theme.created_by ?? '—'}
+          </span>
 
           <div className={CELL_CLASS.swatches} style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
             {([colors?.sidebarSelectedItemBackground, colors?.headerBackground, colors?.pageBackground] as (string | undefined)[]).map((c, i) => (
