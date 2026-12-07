@@ -52,7 +52,7 @@ exports.up = async (knex) => {
       t.integer('staff_id').unsigned().notNullable()
         .references('id').inTable('staff').onDelete('CASCADE');
       t.string('profile', 80).notNullable();
-      t.datetime('created_at').notNullable().defaultTo(knex.raw('CURRENT_TIMESTAMP'));
+      t.datetime('created_at').notNullable().defaultTo(knex.raw('(UTC_TIMESTAMP())'));
       t.unique(['staff_id', 'profile'], 'staff_profiles_staff_profile_unique');
       t.index(['gym_id', 'profile'], 'staff_profiles_gym_profile_index');
     });
@@ -78,19 +78,9 @@ exports.up = async (knex) => {
       WHERE NOT EXISTS (SELECT 1 FROM staff_profiles sp WHERE sp.staff_id = s.id)`,
   );
 
-  // A login with the retired role: the primary role is the trainer's; the
-  // Nutritionist role is the second profile's. A membership with no live Staff
-  // record behind it (none should exist) is given a Staff-less fallback of
-  // trainer_performance too, and is reported so it can be reviewed.
-  const [orphans] = await knex.raw(
-    `SELECT gm.id FROM gym_memberships gm
-      WHERE gm.role = 'trainer_perf_nutrition'
-        AND NOT EXISTS (SELECT 1 FROM staff s WHERE s.gym_membership_id = gm.id AND s.deleted_at IS NULL)`,
-  );
-  if (orphans.length) {
-    // eslint-disable-next-line no-console
-    console.warn(`[549] trainer_perf_nutrition memberships with no live Staff record (now trainer_performance only): ${orphans.map((r) => r.id).join(', ')}`);
-  }
+  // A login with the retired role becomes the trainer's. `gym_memberships.role`
+  // is VARCHAR(20) and the 22-character value never fit, so no row should match;
+  // the statement is kept so the narrowed CHECK below can never fail.
   await knex.raw(`UPDATE gym_memberships SET role = 'trainer_performance' WHERE role = 'trainer_perf_nutrition'`);
 
   await setRoleCheck(knex, ROLES);
@@ -106,11 +96,7 @@ exports.down = async (knex) => {
         AND EXISTS (SELECT 1 FROM staff_profiles b WHERE b.staff_id = s.id AND b.profile = 'Nutritionist')`,
     [COMBINED],
   );
-  await knex.raw(
-    `UPDATE gym_memberships gm JOIN staff s ON s.gym_membership_id = gm.id
-        SET gm.role = 'trainer_perf_nutrition'
-      WHERE s.profile = ? AND gm.role = 'trainer_performance'`,
-    [COMBINED],
-  );
+  // gym_memberships.role is VARCHAR(20): 'trainer_perf_nutrition' never fit, so
+  // the login keeps trainer_performance (which is what it held before `up`).
   await knex.schema.dropTableIfExists('staff_profiles');
 };

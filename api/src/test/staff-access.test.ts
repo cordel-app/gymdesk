@@ -180,7 +180,7 @@ describe('staff access (#592)', () => {
     it('rejects a profile outside the fixed profile → role map', async () => {
       const res = await postStaff(gymId, { email: uniqueEmail('bad-profile'), profile: 'Trainer' });
       expect(res.status).toBe(400);
-      expect(res.body.error).toMatch(/profile must be one of/);
+      expect(res.body.error).toMatch(/profiles must be a non-empty list of/);
     });
 
     it('does not grant access to an employee created as inactive', async () => {
