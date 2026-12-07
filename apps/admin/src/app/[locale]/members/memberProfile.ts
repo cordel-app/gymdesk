@@ -217,3 +217,25 @@ export function memberGenderLabelKey(value: string | null | undefined): string |
   if (v === 'Other') return 'gender_other';
   return null;
 }
+
+/**
+ * #4026 — the editable Profile as a request body: blank text is `null`. One
+ * builder for `PUT /members/:id` and `POST /members`, so creating a Member
+ * submits exactly what editing one does.
+ */
+export function toMemberProfileBody(form: MemberEditFormValues): Record<MemberEditableFieldKey, string | null> {
+  return {
+    name: form.name.trim(),
+    phone: form.phone.trim() || null,
+    date_of_birth: form.date_of_birth || null,
+    gender: form.gender || null,
+    address: form.address.trim() || null,
+    emergency_contact: form.emergency_contact.trim() || null,
+    notes: form.notes.trim() || null,
+    nif_nie_passport: form.nif_nie_passport.trim() || null,
+  };
+}
+
+/** #4026 — the Add Member form's fields after Name and Email, in the Profile's order. */
+export const MEMBER_ADD_PROFILE_FIELDS: readonly MemberEditableFieldSpec[] =
+  MEMBER_EDITABLE_PROFILE_FIELDS.filter((f) => f.key !== 'name');
