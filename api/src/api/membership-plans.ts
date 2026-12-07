@@ -1,4 +1,6 @@
 import { PLAN_NAME_SEARCH_SQL, parsePlanNameSearch, planNameLikePattern } from '../domain/planNameSearch';
+import { inactiveProductsBody, isActivation } from '../domain/productDependencyStatus';
+import { planBlockingProducts } from './product-dependency-status';
 import { attachProductTranslations, clearedLocales, copyProductTranslations, parseProductTranslations, writeProductTranslations } from './product-translations';
 import { currentRequestLocale } from '../infra/requestChannel';
 import { BASE_LOCALE } from '../infra/locale';
@@ -863,6 +865,19 @@ membershipPlansRouter.put('/:id', requireRole('admin'), async (req, res, next) =
     );
     if (Number(over[0].n) > 0) {
       return res.status(400).json({ error: 'Cannot reduce the member limit below the covered Members of an existing active Membership.' });
+    }
+  }
+
+  // #4033: activating a Plan is refused while a Product it configures is
+  // Inactive or Deleted; the status is left as it was.
+  if (lifecycle_status === 'active') {
+    const { rows: stored } = await db.query(
+      'SELECT lifecycle_status FROM membership_plans WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
+      [req.params.id, gymId],
+    );
+    if (stored[0] && isActivation(stored[0].lifecycle_status, lifecycle_status)) {
+      const blocking = await planBlockingProducts(gymId, Number(req.params.id));
+      if (blocking.length > 0) return res.status(409).json(inactiveProductsBody('membership_plan', blocking));
     }
   }
 

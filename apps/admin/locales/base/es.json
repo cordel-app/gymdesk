@@ -3207,9 +3207,15 @@
     "exercise_delete": "\"{name}\" se usa actualmente en {count, plural, one {# plantilla de rutina} other {# plantillas de rutina}}. Eliminarlo les afectará a todas.",
     "workout_template_edit": "\"{name}\" se usa actualmente en {count, plural, one {# plantilla de plan de entrenamiento} other {# plantillas de plan de entrenamiento}}. Cualquier cambio que hagas les afectará automáticamente a todas.",
     "workout_template_delete": "\"{name}\" se usa actualmente en {count, plural, one {# plantilla de plan de entrenamiento} other {# plantillas de plan de entrenamiento}}. Eliminarla les afectará a todas.",
-    "product_delete": "\"{name}\" está configurado actualmente en {count, plural, one {# plan de membresía o promoción} other {# planes de membresía y promociones}}. Al eliminarlo se mantiene donde está configurado, pero ya no se podrá elegir para nada nuevo.",
+    "product_delete": "\"{name}\" está configurado actualmente en {count, plural, one {# plan de membresía o promoción} other {# planes de membresía y promociones}}. Al eliminarlo se mantiene donde está configurado, pero ya no podrá elegirse para nada nuevo, y cambia el estado de lo que lo configura:",
     "reference_membership_plan": "Plan de membresía: {name}",
-    "reference_promotion": "Promoción: {name}"
+    "reference_promotion": "Promoción: {name}",
+    "reference_membership_plan_inactivated": "Plan de membresía: {name} — se marcará como <b>inactivo</b>",
+    "reference_promotion_deactivated": "Promoción: {name} — se desactivará",
+    "activation_blocked_plan": "Este plan no se puede activar porque incluye productos que no están activos: {products}.",
+    "activation_blocked_promotion": "Esta promoción no se puede activar porque incluye productos que no están activos: {products}.",
+    "blocking_product_inactive": "{name} (inactivo)",
+    "blocking_product_deleted": "{name} (eliminado)"
   },
   "workout_templates": {
     "translations_title": "Traducciones: {field}",

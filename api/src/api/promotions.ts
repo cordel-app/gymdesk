@@ -1,4 +1,6 @@
 import { Request, Router } from 'express';
+import { inactiveProductsBody, isActivation } from '../domain/productDependencyStatus';
+import { promotionBlockingProducts } from './product-dependency-status';
 import { db } from '../infra/db';
 import { getTenantContext, requireRole } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
@@ -335,10 +337,16 @@ promotionsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
           pay_beforehand_months } = req.body;
   try {
     const { rows: existingRows } = await db.query(
-      "SELECT paid_months, pay_beforehand_months FROM promotions WHERE id = ? AND gym_id = ? AND lifecycle_status != 'deleted'",
+      "SELECT paid_months, pay_beforehand_months, lifecycle_status FROM promotions WHERE id = ? AND gym_id = ? AND lifecycle_status != 'deleted'",
       [req.params.id, gymId],
     );
     if (existingRows.length === 0) return res.status(404).json({ error: 'Promotion not found' });
+    // #4033: activating a Promotion is refused while a Product it configures is
+    // Inactive or Deleted; the status is left as it was.
+    if (isActivation(existingRows[0].lifecycle_status, lifecycle_status)) {
+      const blocking = await promotionBlockingProducts(gymId, Number(req.params.id));
+      if (blocking.length > 0) return res.status(409).json(inactiveProductsBody('promotion', blocking));
+    }
     const effectivePaidMonths = 'paid_months' in req.body ? (paid_months ?? 0) : (existingRows[0].paid_months ?? 0);
     const effectivePayBeforehandMonths = 'pay_beforehand_months' in req.body
       ? (pay_beforehand_months ?? 0) : (existingRows[0].pay_beforehand_months ?? 0);

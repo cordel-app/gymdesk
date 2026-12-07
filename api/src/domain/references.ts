@@ -13,6 +13,8 @@ export interface EntityReference {
   name: string;
   /** Set when one report mixes entity types (#3992: a Plan and a Promotion). */
   kind?: string;
+  /** #4033: the referencing record's lifecycle status, where the report states it. */
+  status?: string;
 }
 
 export interface ReferenceReport {
@@ -95,14 +97,14 @@ registerReferenceResolver('exercise', (gymId, entityId, limit) => resolveWithQue
  * purchases are history and are left out: a delete never touches them. Each
  * reference carries its `kind`, because a Plan and a Promotion can share an id. */
 const PRODUCT_REFERENCES_SQL = `
-  SELECT 'membership_plan' AS kind, mp.id, mp.name
+  SELECT 'membership_plan' AS kind, mp.id, mp.name, mp.lifecycle_status AS status
     FROM membership_plans mp
    WHERE mp.gym_id = ? AND mp.deleted_at IS NULL AND (
          EXISTS (SELECT 1 FROM membership_plan_session x WHERE x.membership_plan_id = mp.id AND x.product_id = ?)
       OR EXISTS (SELECT 1 FROM membership_plan_oneoff x WHERE x.membership_plan_id = mp.id AND x.product_id = ?)
       OR EXISTS (SELECT 1 FROM membership_plan_periodical x WHERE x.membership_plan_id = mp.id AND x.product_id = ?))
   UNION ALL
-  SELECT 'promotion' AS kind, p.id, p.name
+  SELECT 'promotion' AS kind, p.id, p.name, p.lifecycle_status AS status
     FROM promotions p
    WHERE p.gym_id = ? AND p.lifecycle_status != 'deleted' AND (
          EXISTS (SELECT 1 FROM promotion_session x WHERE x.promotion_id = p.id AND x.product_id = ?)
@@ -112,6 +114,6 @@ const PRODUCT_REFERENCES_SQL = `
 registerReferenceResolver('product', (gymId, entityId, limit) => resolveWithQueries(
   entityId, limit,
   `SELECT COUNT(*) AS total FROM (${PRODUCT_REFERENCES_SQL}) r`,
-  `SELECT r.kind, r.id, r.name FROM (${PRODUCT_REFERENCES_SQL}) r ORDER BY r.kind ASC, r.name ASC, r.id ASC`,
+  `SELECT r.kind, r.id, r.name, r.status FROM (${PRODUCT_REFERENCES_SQL}) r ORDER BY r.kind ASC, r.name ASC, r.id ASC`,
   [gymId, entityId, entityId, entityId, gymId, entityId, entityId, entityId],
 ));

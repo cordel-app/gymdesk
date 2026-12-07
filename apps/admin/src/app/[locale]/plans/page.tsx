@@ -1,5 +1,6 @@
 'use client';
 
+import { inactiveProductsMessage } from '@/lib/inactiveProducts';
 import { YesNoToggle, YesNoToggleValue } from '@/components/YesNoToggle';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -362,6 +363,7 @@ const LIST_MIN_WIDTH =
 export default function PlansPage() {
   const gymFmt = useGymFormatSettings();
   const t = useTranslations();
+  const tDeps = useTranslations('dependencies');
   const locale = useLocale();
   const router = useRouter();
   const { apiFetch } = useApiClient();
@@ -650,7 +652,10 @@ export default function PlansPage() {
       closeSectionForms();
       load();
     } catch (err: any) {
-      setEditError(err.message ?? t('plans.error_generic'));
+      // #4033: an activation refused for its Products is a red toast naming them.
+      const blocked = inactiveProductsMessage(err, 'membership_plan', tDeps);
+      if (blocked) toast(blocked, 'error');
+      setEditError(blocked ?? err.message ?? t('plans.error_generic'));
     } finally {
       setEditSaving(false);
     }
@@ -671,7 +676,7 @@ export default function PlansPage() {
       await apiFetch(`/membership-plans/${plan.id}`, { method: 'PUT', body: JSON.stringify({ lifecycle_status: next }) });
       await load();
     } catch (err: any) {
-      toast(err.message ?? t('plans.error_generic'));
+      toast(inactiveProductsMessage(err, 'membership_plan', tDeps) ?? err.message ?? t('plans.error_generic'), 'error');
     } finally {
       setStatusSavingId(null);
     }

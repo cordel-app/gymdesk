@@ -100,8 +100,8 @@ describe('Deleting an imported Product (#3992)', () => {
     expect(res.status).toBe(200);
     expect(res.body.usageCount).toBe(2);
     expect(res.body.references).toEqual([
-      { kind: 'membership_plan', id: Number(planId), name: 'Ref Plan' },
-      { kind: 'promotion', id: Number(promoId), name: 'Ref Promo' },
+      { kind: 'membership_plan', id: Number(planId), name: 'Ref Plan', status: 'draft' },
+      { kind: 'promotion', id: Number(promoId), name: 'Ref Promo', status: 'active' },
     ]);
 
     expect((await request.get(`/products/${productId}/references`).set(auth(otherGym))).status).toBe(404);
