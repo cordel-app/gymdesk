@@ -4,6 +4,7 @@ import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
 import { TemplateContent, clearTemplateContentTx, foodId, writeTemplateContentTx } from './nutrition-plan-template-copy';
+import { copyMemberNutritionPlanTranslationsToTemplate } from '../domain/memberNutritionPlanTranslations';
 
 /**
  * #3484 — Convert to Template on an Assigned Nutrition Plan.
@@ -113,6 +114,9 @@ memberNutritionPlanConversionRouter.post('/:id/convert-to-template', requireModu
          VALUES (?, ?, ?, ?, ?, 'draft', ?, UTC_TIMESTAMP(), ?, UTC_TIMESTAMP())`,
         [gymId, name, plan.description ?? null, plan.member_notes ?? null, numDays, actor, actor],
       );
+      // #4014 stage 2: the working copy takes every language of the plan's texts
+      // (the name's only when the conversion kept it unsuffixed).
+      await copyMemberNutritionPlanTranslationsToTemplate(tx, id, insertId, { names: name === plan.name });
       await writeTemplateContentTx(tx, content, insertId, gymId);
       return insertId as number;
     });
