@@ -480,3 +480,40 @@ describe('Theme header metadata (#712)', () => {
     expect(asOwnGym.body.find((th: any) => th.id === baseThemeId).is_gym_theme).toBe(true);
   });
 });
+
+// ─── assigned_center_count (#4000) ─────────────────────────────────────────────
+
+describe('GET /system/themes — assigned_center_count (#4000)', () => {
+  let centerIds: number[] = [];
+
+  afterEach(async () => {
+    if (centerIds.length) await db.query(`DELETE FROM centers WHERE id IN (${centerIds.map(() => '?').join(',')})`, centerIds);
+    centerIds = [];
+  });
+
+  it("counts the caller gym's live Centers that run each theme", async () => {
+    const live = await db.query(`INSERT INTO centers (gym_id, name, status, theme_id) VALUES (?, 'Theme Center A', 'active', ?)`, [gymId, customThemeId]);
+    const deleted = await db.query(
+      `INSERT INTO centers (gym_id, name, status, theme_id, deleted_at) VALUES (?, 'Theme Center B', 'active', ?, UTC_TIMESTAMP())`,
+      [gymId, customThemeId],
+    );
+    centerIds = [live.insertId, deleted.insertId];
+
+    const res = await request.get('/system/themes').set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+    expect(res.status).toBe(200);
+    expect(res.body.find((th: any) => th.id === customThemeId).assigned_center_count).toBe(1);
+    expect(res.body.filter((th: any) => th.id !== customThemeId).every((th: any) => th.assigned_center_count === 0)).toBe(true);
+  });
+
+  it("does not count another gym's Centers running a shared Base Theme (tenant isolation)", async () => {
+    const { rows } = await db.query<{ id: string }>('SELECT id FROM themes WHERE gym_id IS NULL AND deleted_at IS NULL LIMIT 1');
+    const baseThemeId = rows[0].id;
+    const other = await db.query(`INSERT INTO centers (gym_id, name, status, theme_id) VALUES (?, 'Other Gym Center', 'active', ?)`, [otherGymId, baseThemeId]);
+    centerIds = [other.insertId];
+
+    const own = await request.get('/system/themes').set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+    expect(own.body.find((th: any) => th.id === baseThemeId).assigned_center_count).toBe(0);
+    const theirs = await request.get('/system/themes').set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', otherGymId);
+    expect(theirs.body.find((th: any) => th.id === baseThemeId).assigned_center_count).toBe(1);
+  });
+});
