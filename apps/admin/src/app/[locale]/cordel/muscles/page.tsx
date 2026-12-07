@@ -10,7 +10,9 @@ import { MuscleImageField } from '@/components/MuscleImageField';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
-import { sortableHeaderBandStyle } from '@/components/SortableHeader';
+import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
+import { appendListSortParams, nextSort, type ListSort } from '@/lib/listSort';
+import { MuscleExercisesSection } from '@/components/muscles/MuscleExercisesSection';
 import { cardSurfaceStyle, primaryBtnStyle, primaryBtnSmall, overlayStyle, modalStyle, btnStyle } from '@/components/ui';
 import { formControlStyle, formFieldLabelStyle, inlineActionsRowStyle, secondaryBtnSmall, formErrorStyle } from '@/components/formChrome';
 import { formatExerciseTimestamp, exerciseDisplayValue } from '@/components/exercises/exerciseForm';
@@ -31,6 +33,8 @@ interface Muscle {
   id: number;
   slug: string;
   name: string;
+  /** #4040: the name in the signed-in person's language (falls back to the base name). */
+  display_name?: string | null;
   image_male_url: string | null;
   image_male_url_thumbnail: string | null;
   image_female_url: string | null;
@@ -43,6 +47,14 @@ interface Muscle {
   modified_at?: string | null;
 }
 
+/** #4040: the columns `GET /platform/muscles` sorts by (`domain/muscleSort.ts`). */
+type MuscleSortKey = 'name' | 'exercises' | 'created_at' | 'created_by';
+
+/** The name a muscle is shown under: the request locale's, else the stored base name. */
+function shownName(row: Muscle): string {
+  return row.display_name?.trim() ? row.display_name : row.name;
+}
+
 export default function CordelMusclesPage() {
   const gymFmt = useGymFormatSettings();
   const t = useTranslations('muscles_page');
@@ -53,6 +65,7 @@ export default function CordelMusclesPage() {
   const [rows, setRows] = useState<Muscle[]>([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
+  const [sort, setSort] = useState<ListSort<MuscleSortKey>>({ key: 'name', direction: 'asc' });
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -79,14 +92,17 @@ export default function CordelMusclesPage() {
 
   const load = useCallback(async () => {
     try {
-      const data = await apiFetch(`${API_BASE}${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`);
+      const params = new URLSearchParams();
+      if (q.trim()) params.set('q', q.trim());
+      appendListSortParams(params, sort);
+      const data = await apiFetch(`${API_BASE}?${params.toString()}`);
       setRows(Array.isArray(data) ? data : []);
     } catch (err: any) {
       toast(err.message ?? t('load_failed'), 'error');
     } finally {
       setLoading(false);
     }
-  }, [apiFetch, q, toast, t]);
+  }, [apiFetch, q, sort, toast, t]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -219,10 +235,19 @@ export default function CordelMusclesPage() {
       <>
       {/* #3932: the list had no header; it takes the Nutrition Plan Templates
           band over the row's own columns (images · name · exercises · actions). */}
-      <div style={colHeaderStyle}>
+      {/* #4040: Name, Exercises, Created At and Created By sort on the server. */}
+      <div style={colHeaderStyle} role="row">
         <div style={{ width: THUMBS_WIDTH, flex: '0 0 auto' }}>{t('col_images')}</div>
-        <div style={{ flex: 1, minWidth: 0 }}>{t('name')}</div>
-        <div style={{ width: EXERCISES_WIDTH, flex: '0 0 auto' }}>{t('exercises')}</div>
+        {([
+          ['name', t('name'), { flex: 1, minWidth: 0 }],
+          ['exercises', t('exercises'), { width: EXERCISES_WIDTH, flex: '0 0 auto' }],
+          ['created_at', t('col_created_at'), { width: CREATED_AT_WIDTH, flex: '0 0 auto' }],
+          ['created_by', t('created_by'), { width: CREATED_BY_WIDTH, flex: '0 0 auto' }],
+        ] as [MuscleSortKey, string, React.CSSProperties][]).map(([key, label, style]) => (
+          <div key={key} style={style} role="columnheader" aria-sort={headerAriaSort(sort, key)}>
+            <SortableHeaderLabel label={label} sortKey={key} sort={sort} onSort={(k) => setSort((cur) => nextSort(cur, k))} />
+          </div>
+        ))}
         <div style={{ width: ACTIONS_WIDTH, flex: '0 0 auto' }} aria-hidden />
       </div>
       {rows.map((row) => {
@@ -232,6 +257,7 @@ export default function CordelMusclesPage() {
           { sex: 'female' as const, src: row.image_female_url_thumbnail ?? row.image_female_url, full: row.image_female_url },
         ];
         const editing = editingId === row.id;
+        const label = shownName(row);
         const expanded = expandedId === row.id || editing;
         return (
           <div key={row.id} style={{ ...cardSurfaceStyle, padding: 12, marginBottom: 8 }}>
@@ -240,7 +266,7 @@ export default function CordelMusclesPage() {
                 role="button"
                 tabIndex={0}
                 aria-expanded={expanded}
-                aria-label={row.name}
+                aria-label={label}
                 onClick={() => setExpandedId(expanded ? null : row.id)}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpandedId(expanded ? null : row.id); } }}
                 style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0, cursor: 'pointer' }}
@@ -260,9 +286,9 @@ export default function CordelMusclesPage() {
                       type="button"
                       data-muscle-thumbnail={sex}
                       title={label}
-                      aria-label={t('image_open', { image: label.toLowerCase(), muscle: row.name })}
+                      aria-label={t('image_open', { image: label.toLowerCase(), muscle: shownName(row) })}
                       // The row header expands on click; opening the image must not.
-                      onClick={(e) => { e.stopPropagation(); setViewing({ name: `${row.name} — ${label}`, imageUrl: full ?? src, version: row.modified_at ?? null }); }}
+                      onClick={(e) => { e.stopPropagation(); setViewing({ name: `${shownName(row)} — ${label}`, imageUrl: full ?? src, version: row.modified_at ?? null }); }}
                       onKeyDown={(e) => e.stopPropagation()}
                       style={{ ...circle, border: 'none', padding: 0, cursor: 'zoom-in' }}
                     >
@@ -274,13 +300,15 @@ export default function CordelMusclesPage() {
                 })}
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={row.name}>{row.name}</div>
+                <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={label}>{label}</div>
               </div>
               <div style={{ width: EXERCISES_WIDTH, flex: '0 0 auto', fontSize: 13, color: '#888' }}>{row.exercise_count}</div>
+              <div style={{ width: CREATED_AT_WIDTH, flex: '0 0 auto', fontSize: 13, color: '#888' }}>{formatExerciseTimestamp(row.created_at, gymFmt)}</div>
+              <div style={{ width: CREATED_BY_WIDTH, flex: '0 0 auto', fontSize: 13, color: '#888', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={exerciseDisplayValue(row.created_by)}>{exerciseDisplayValue(row.created_by)}</div>
               </div>
               <div style={{ width: ACTIONS_WIDTH, flex: '0 0 auto', display: 'flex', justifyContent: 'flex-end' }}>
               <ContextMenu
-                ariaLabel={row.name}
+                ariaLabel={label}
                 items={[
                   { kind: 'edit' as const, label: t('edit'), onClick: () => { setEditingId(row.id); setExpandedId(row.id); setEditName(row.name); setEditTranslations(row.translations ?? {}); setError(null); } },
                   { kind: 'details' as const, label: t('details'), onClick: () => setDetails(row) },
@@ -298,7 +326,7 @@ export default function CordelMusclesPage() {
             {expanded && !editing && (
               <div style={{ marginTop: 12 }}>
                 <label style={formFieldLabelStyle}>{t('name')}</label>
-                <div style={{ fontSize: 14, display: 'flex', alignItems: 'center', gap: 4 }}>{row.name}{globe('view', row)}</div>
+                <div style={{ fontSize: 14, display: 'flex', alignItems: 'center', gap: 4 }}>{label}{globe('view', row)}</div>
                 <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', marginTop: 12 }}>
                   {(['male', 'female'] as const).map((sex) => {
                     const src = sex === 'male'
@@ -317,6 +345,20 @@ export default function CordelMusclesPage() {
                     );
                   })}
                 </div>
+                <MuscleExercisesSection
+                  muscleId={row.id}
+                  count={row.exercise_count}
+                  labels={{
+                    title: t('exercises'),
+                    loading: t('exercises_loading'),
+                    empty: t('exercises_empty'),
+                    loadFailed: t('exercises_load_failed'),
+                    primary: t('exercises_role_primary'),
+                    secondary: t('exercises_role_secondary'),
+                    system: t('exercises_source_system'),
+                    deleted: t('exercises_deleted'),
+                  }}
+                />
               </div>
             )}
 
@@ -360,9 +402,9 @@ export default function CordelMusclesPage() {
         <div style={overlayStyle} onClick={() => setDetails(null)}>
           <div style={{ ...modalStyle, width: 520, maxHeight: '90vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
             <h2 style={{ margin: '0 0 4px' }}>{t('detail_title')}</h2>
-            <p style={{ margin: '0 0 20px', color: '#666', fontSize: 14 }}>{details.name}</p>
+            <p style={{ margin: '0 0 20px', color: '#666', fontSize: 14 }}>{shownName(details)}</p>
             {([
-              [t('name'), details.name],
+              [t('name'), shownName(details)],
               // #3348: the slug is an internal identifier and is shown here only — never on the row or in Edit.
               [t('slug'), details.slug],
               [t('exercises'), String(details.exercise_count)],
@@ -386,7 +428,7 @@ export default function CordelMusclesPage() {
 
       <ConfirmDialog
         open={deleting != null}
-        message={deleting ? t('confirm_delete', { name: deleting.name }) : ''}
+        message={deleting ? t('confirm_delete', { name: shownName(deleting) }) : ''}
         confirmLabel={t('delete')}
         cancelLabel={t('cancel')}
         onConfirm={confirmDelete}
@@ -400,6 +442,8 @@ export default function CordelMusclesPage() {
 // over their values. Two 40px thumbnails and their 6px gap make the images column.
 const THUMBS_WIDTH = 86;
 const EXERCISES_WIDTH = 96;
+const CREATED_AT_WIDTH = 150;
+const CREATED_BY_WIDTH = 140;
 const ACTIONS_WIDTH = 36;
 
 // The Nutrition Plan Templates header band (`sortableHeaderBandStyle`) over this

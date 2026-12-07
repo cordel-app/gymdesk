@@ -6534,7 +6534,14 @@
     "image_error_upload_failed": "The image could not be uploaded.",
     "image_error_remove_failed": "The image could not be removed.",
     "translations_title": "Translations: {field}",
-    "translations_open": "Open translations for {field}"
+    "translations_open": "Open translations for {field}",
+    "exercises_loading": "Loading exercises…",
+    "exercises_empty": "No exercise uses this muscle.",
+    "exercises_load_failed": "Could not load the exercises",
+    "exercises_role_primary": "Primary",
+    "exercises_role_secondary": "Secondary",
+    "exercises_source_system": "System",
+    "exercises_deleted": "Deleted"
   },
   "mobile_builds": {
     "title": "Mobile builds",

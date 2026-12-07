@@ -6548,7 +6548,14 @@
     "image_error_upload_failed": "No s'ha pogut pujar la imatge.",
     "image_error_remove_failed": "No s'ha pogut treure la imatge.",
     "translations_title": "Traduccions: {field}",
-    "translations_open": "Obre les traduccions de {field}"
+    "translations_open": "Obre les traduccions de {field}",
+    "exercises_loading": "Carregant exercicis…",
+    "exercises_empty": "Cap exercici fa servir aquest múscul.",
+    "exercises_load_failed": "No s'han pogut carregar els exercicis",
+    "exercises_role_primary": "Principal",
+    "exercises_role_secondary": "Secundari",
+    "exercises_source_system": "Sistema",
+    "exercises_deleted": "Eliminat"
   },
   "mobile_builds": {
     "title": "Builds mòbils",

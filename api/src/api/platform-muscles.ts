@@ -22,7 +22,13 @@ import {
   validateMuscleImagePair,
 } from '../domain/muscleImages';
 import { logger } from '../lib/logger';
-import { muscleNameSearchSql, muscleTranslationsExpr, parseMuscleTranslations, replaceMuscleTranslations, withMuscleTranslations } from '../domain/muscleTranslations';
+import { MUSCLE_TRANSLATIONS, muscleNameSearchSql, muscleTranslationsExpr, parseMuscleTranslations, replaceMuscleTranslations, withMuscleTranslations } from '../domain/muscleTranslations';
+import { translatedNameExpr } from '../domain/nameTranslations';
+import { BASE_LOCALE, getRequestLocale, SupportedLocale } from '../infra/locale';
+import { parseListSort } from '../domain/listSort';
+import { MUSCLE_SORT } from '../domain/muscleSort';
+import { localizedExerciseNameSql } from '../domain/exerciseTranslations';
+import { CATALOGUE_EXERCISE_TABLES } from '../domain/exerciseTables';
 import {
   StorageOperationError,
   buildStorageObjectUrl,
@@ -105,10 +111,18 @@ function allImageUrls(m: MuscleRow): (string | null)[] {
   return [m.image_male_url, m.image_male_url_thumbnail, m.image_female_url, m.image_female_url_thumbnail];
 }
 
-const SELECT_MUSCLE = `
+/**
+ * Every read reports `display_name` (#4040): the muscle's name in the request
+ * locale (the signed-in person's language), falling back to `name`, the base
+ * English value. `name` and `translations` stay as stored for the edit form.
+ */
+function selectMuscle(locale: SupportedLocale): string {
+  return `
   SELECT m.*, ${muscleTranslationsExpr('m')},
+    ${translatedNameExpr(MUSCLE_TRANSLATIONS, 'm', locale, 'display_name')},
     (SELECT COUNT(DISTINCT em.exercise_id) FROM exercise_muscle_catalogue em WHERE em.muscle_id = m.id) AS exercise_count
   FROM muscles m`;
+}
 
 function parseName(body: any): { value: string } | { error: string } {
   const raw = body?.name;
@@ -147,14 +161,47 @@ platformMusclesRouter.get('/', requireSuperadmin, async (req, res, next) => {
     // #3932: the name in any language (base or a stored translation), or the slug.
     const where = q ? `WHERE ${muscleNameSearchSql('m')} OR m.slug LIKE ?` : '';
     const params = q ? [`%${q}%`, `%${q}%`, `%${q}%`] : [];
-    const { rows } = await db.query(`${SELECT_MUSCLE} ${where} ORDER BY m.name ASC, m.id ASC`, params);
+    const sort = parseListSort(req.query as Record<string, unknown>, MUSCLE_SORT);
+    const { rows } = await db.query(`${selectMuscle(getRequestLocale(req))} ${where} ORDER BY ${sort.orderBy}`, params);
     res.json(rows.map((r: any) => withMuscleTranslations(r)));
+  } catch (err) { next(err); }
+});
+
+/**
+ * #4040: the exercises that use this muscle as primary or secondary — Base
+ * Exercises and every gym's own — one row per exercise however many links it
+ * holds to the muscle (`is_primary` / `is_secondary` say which). Read-only; the
+ * links themselves are written only by the exercise routers.
+ */
+platformMusclesRouter.get('/:id/exercises', requireSuperadmin, async (req, res, next) => {
+  try {
+    const muscle = await loadMuscle(String(req.params.id));
+    if (!muscle) return res.status(404).json({ error: 'Muscle not found' });
+    const locale = getRequestLocale(req);
+    const { rows } = await db.query(
+      `SELECT e.id, e.name, e.gym_id, e.status, e.deleted_at, g.name AS gym_name,
+              ${localizedExerciseNameSql('e', locale, CATALOGUE_EXERCISE_TABLES)} AS display_name,
+              MAX(em.role = 'principal') AS is_primary,
+              MAX(em.role = 'secondary') AS is_secondary
+         FROM exercise_muscle_catalogue em
+         JOIN exercise_catalogue e ON e.id = em.exercise_id
+         LEFT JOIN gyms g ON g.id = e.gym_id
+        WHERE em.muscle_id = ?
+        GROUP BY e.id, e.name, e.gym_id, e.status, e.deleted_at, g.name
+        ORDER BY display_name ASC, e.id ASC`,
+      [muscle.id],
+    );
+    res.json(rows.map((r: any) => ({
+      ...r,
+      is_primary: Number(r.is_primary) === 1,
+      is_secondary: Number(r.is_secondary) === 1,
+    })));
   } catch (err) { next(err); }
 });
 
 platformMusclesRouter.get('/:id', requireSuperadmin, async (req, res, next) => {
   try {
-    const { rows } = await db.query(`${SELECT_MUSCLE} WHERE m.id = ?`, [req.params.id]);
+    const { rows } = await db.query(`${selectMuscle(getRequestLocale(req))} WHERE m.id = ?`, [req.params.id]);
     if (!rows[0]) return res.status(404).json({ error: 'Muscle not found' });
     res.json(withMuscleTranslations(rows[0]));
   } catch (err) { next(err); }
@@ -289,8 +336,8 @@ export async function storeMuscleImage(
 }
 
 /** One muscle as every read answers it. */
-export async function readMuscle(id: number | string): Promise<any> {
-  const { rows } = await db.query(`${SELECT_MUSCLE} WHERE m.id = ?`, [id]);
+export async function readMuscle(id: number | string, locale: SupportedLocale = BASE_LOCALE): Promise<any> {
+  const { rows } = await db.query(`${selectMuscle(locale)} WHERE m.id = ?`, [id]);
   return rows[0] ? withMuscleTranslations(rows[0]) : null;
 }
 
@@ -305,7 +352,7 @@ platformMusclesRouter.post('/', requireSuperadmin, async (req, res, next) => {
     if (!slug) return res.status(400).json({ error: 'name must contain letters or digits' });
     const result = await createMuscle(req, { slug, name: parsed.value, translations: tr.translations });
     if (!result.ok) return res.status(result.status).json(result.body);
-    res.status(201).json(await readMuscle(result.id));
+    res.status(201).json(await readMuscle(result.id, getRequestLocale(req)));
   } catch (err) { next(err); }
 });
 
@@ -319,7 +366,7 @@ platformMusclesRouter.put('/:id', requireSuperadmin, async (req, res, next) => {
     if (tr.error) return res.status(400).json({ error: tr.error });
     const result = await updateMuscleContent(req, muscle, { name: parsed.value, translations: tr.translations });
     if (!result.ok) return res.status(result.status).json(result.body);
-    res.json(await readMuscle(muscle.id));
+    res.json(await readMuscle(muscle.id, getRequestLocale(req)));
   } catch (err) { next(err); }
 });
 
@@ -367,7 +414,7 @@ platformMusclesRouter.post('/:id/image/:sex', requireSuperadmin, muscleImageUplo
     if (!muscle) return res.status(404).json({ error: 'Muscle not found' });
     const result = await storeMuscleImage(req, muscle, sex, original);
     if (!result.ok) return res.status(result.status).json(result.body);
-    res.json(await readMuscle(muscle.id));
+    res.json(await readMuscle(muscle.id, getRequestLocale(req)));
   } catch (err) { next(err); }
 });
 
@@ -390,7 +437,7 @@ platformMusclesRouter.delete('/:id/image/:sex', requireSuperadmin, async (req, r
       action: 'update', entityType: 'muscle', entityId: muscle.id,
       previous: { [cols.image]: previous[0] }, next: { [cols.image]: null },
     });
-    const { rows } = await db.query(`${SELECT_MUSCLE} WHERE m.id = ?`, [muscle.id]);
+    const { rows } = await db.query(`${selectMuscle(getRequestLocale(req))} WHERE m.id = ?`, [muscle.id]);
     res.json(withMuscleTranslations(rows[0]));
   } catch (err) { next(err); }
 });
