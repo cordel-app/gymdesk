@@ -61,7 +61,15 @@ import {
   type AssignmentCenter,
 } from './centerAssignments';
 import { DEFAULT_TOKENS, applyTokens, getLiveTokens, tokensEqual, type ThemeTokens } from '@/lib/themeTokens';
-import { formActionsRowStyle } from '@/components/formChrome';
+import { cardExpandCaretStyle, cardExpandToggleStyle, formActionsRowStyle } from '@/components/formChrome';
+import {
+  INITIAL_OPEN_THEME_SECTIONS,
+  THEME_SECTION_ORDER,
+  groupThemesBySection,
+  initialExpandedThemeId,
+  openSectionsAfterSave,
+  type ThemeSectionKey,
+} from './themeSections';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime, type GymFormatSettings } from '@/lib/gymFormat';
 
@@ -89,6 +97,8 @@ interface Theme {
   created_by: string | null;
   /** True when this is the theme `gyms.theme_id` currently points at (#712). */
   is_gym_theme: boolean;
+  /** #4000: the gym's live Centers running this theme (list read only). */
+  assigned_center_count?: number;
   modified_at: string | null;
 }
 
@@ -218,6 +228,11 @@ export default function GymThemesPage() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
   const [openSections, setOpenSections] = useState<Set<SectionKey>>(new Set(ALL_SECTIONS));
+  // #4000: the page's three sections (Active Plans · Gym Themes · System
+  // Themes). Active Plans opens on load, and the gym's default theme with it,
+  // once; a Save never closes a section or the editor.
+  const [openThemeSections, setOpenThemeSections] = useState<Set<ThemeSectionKey>>(new Set(INITIAL_OPEN_THEME_SECTIONS));
+  const initialExpandDoneRef = useRef(false);
   const [editForm, setEditForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   // #828: the Theme whose bucket initialization is in flight, so the menu item
@@ -285,11 +300,14 @@ export default function GymThemesPage() {
     return `/system/themes${qs ? `?${qs}` : ''}`;
   }
 
-  async function refreshThemes() {
+  async function refreshThemes(): Promise<Theme[] | null> {
     try {
-      setThemes(await apiFetch<Theme[]>(themesListPath()));
+      const data = await apiFetch<Theme[]>(themesListPath());
+      setThemes(data);
+      return data;
     } catch (err: any) {
       toast(err.message ?? t('error_generic'));
+      return null;
     }
   }
 
@@ -298,6 +316,14 @@ export default function GymThemesPage() {
     try {
       const data = await apiFetch<Theme[]>(themesListPath());
       setThemes(data);
+      // #4000: the gym's default theme opens with Active Plans, on the first
+      // load only — a filter change must not reopen what the admin closed.
+      if (!initialExpandDoneRef.current) {
+        initialExpandDoneRef.current = true;
+        const id = initialExpandedThemeId(data);
+        const theme = id ? data.find((th) => th.id === id) : undefined;
+        if (theme) openExpand(theme);
+      }
     } catch (err: any) {
       toast(err.message ?? t('error_generic'));
     } finally {
@@ -654,8 +680,15 @@ export default function GymThemesPage() {
           .filter(Boolean)
           .join('\n\n') || null,
       );
+      // #4000: a quiet refresh, never `load()` — its loading state unmounts the
+      // list and with it the editor the admin is working in. The section the
+      // theme is listed in now is opened (a first Center assignment moves it
+      // into Active Plans); nothing is closed and the editor stays open.
+      const refreshed = refreshThemes().then((data) => {
+        if (data) setOpenThemeSections((prev) => openSectionsAfterSave(prev, data, theme.id));
+      });
       await Promise.all([
-        load(),
+        refreshed,
         refreshGyms(),
         refreshCenters(),
         // Re-read the Assignments so the inherited/assigned tags match what was
@@ -904,7 +937,7 @@ export default function GymThemesPage() {
                   themeId={theme.id}
                   url={theme.logo_symbol_url}
                   disabledReason={storageBlock ? t(`logo_upload_${storageBlock}`) : null}
-                  onChanged={refreshThemes}
+                  onChanged={async () => { await refreshThemes(); }}
                   t={t}
                 />
               )}
@@ -915,7 +948,7 @@ export default function GymThemesPage() {
                   url={theme.home_image_url}
                   readOnly={isBase}
                   disabledReason={storageBlock ? t(`logo_upload_${storageBlock}`) : null}
-                  onChanged={refreshThemes}
+                  onChanged={async () => { await refreshThemes(); }}
                   t={t}
                 />
               )}
@@ -1109,8 +1142,57 @@ export default function GymThemesPage() {
     );
   }
 
-  const basethemes = themes.filter((th) => th.is_base);
-  const myThemes = themes.filter((th) => !th.is_base);
+  const themeGroups = groupThemesBySection(themes);
+  const sectionTitleKey: Record<ThemeSectionKey, string> = {
+    active: 'section_active',
+    gym: 'section_gym',
+    system: 'section_system',
+  };
+
+  function toggleThemeSection(key: ThemeSectionKey) {
+    setOpenThemeSections((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  }
+
+  /** #4000: one collapsible section of the list, titled with its theme count. */
+  function renderThemeSection(key: ThemeSectionKey) {
+    const rows = themeGroups[key];
+    const open = openThemeSections.has(key);
+    const contentId = `theme-section-${key}`;
+    return (
+      <section key={key} style={{ marginBottom: 24 }}>
+        <button
+          type="button"
+          onClick={() => toggleThemeSection(key)}
+          aria-expanded={open}
+          aria-controls={contentId}
+          style={{ ...cardExpandToggleStyle, margin: '0 0 10px', fontSize: 12, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.05em' }}
+        >
+          <span aria-hidden="true" style={cardExpandCaretStyle}>{open ? '▾' : '▸'}</span>
+          {t('section_heading', { title: t(sectionTitleKey[key]), count: rows.length })}
+        </button>
+        {open && (
+          <div id={contentId}>
+            {rows.length === 0 ? (
+              <p style={{ color: '#888', fontSize: 14, margin: '0 0 0 18px' }}>{t('section_empty')}</p>
+            ) : (
+              // Each section's cards share LIST_GRID_COLUMNS and scroll together,
+              // so a narrow viewport scrolls the list instead of the page (#1011).
+              <div className={listScrollerClass('collapse')} style={{ overflowX: 'auto' }}>
+                <div className={LIST_MIN_WIDTH_CLASS} style={{ minWidth: LIST_MIN_WIDTH }}>
+                  {renderColumnHeader()}
+                  {rows.map(renderThemeRow)}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+    );
+  }
 
   return (
     <div>
@@ -1145,30 +1227,7 @@ export default function GymThemesPage() {
         <p style={{ color: '#888' }}>{t('loading')}</p>
       ) : (
         <>
-          {/* Each section's cards share LIST_GRID_COLUMNS and scroll together,
-              so a narrow viewport scrolls the list instead of the page (#1011). */}
-          {basethemes.length > 0 && (
-            <div style={{ marginBottom: 24 }}>
-              <p style={{ margin: '0 0 10px', fontSize: 12, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('section_system')}</p>
-              <div className={listScrollerClass('collapse')} style={{ overflowX: 'auto' }}>
-                <div className={LIST_MIN_WIDTH_CLASS} style={{ minWidth: LIST_MIN_WIDTH }}>
-                  {renderColumnHeader()}
-                  {basethemes.map(renderThemeRow)}
-                </div>
-              </div>
-            </div>
-          )}
-          {myThemes.length > 0 && (
-            <div>
-              <p style={{ margin: '0 0 10px', fontSize: 12, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('section_mine')}</p>
-              <div className={listScrollerClass('collapse')} style={{ overflowX: 'auto' }}>
-                <div className={LIST_MIN_WIDTH_CLASS} style={{ minWidth: LIST_MIN_WIDTH }}>
-                  {renderColumnHeader()}
-                  {myThemes.map(renderThemeRow)}
-                </div>
-              </div>
-            </div>
-          )}
+          {themes.length > 0 && THEME_SECTION_ORDER.map(renderThemeSection)}
           {themes.length === 0 && <p style={{ color: '#888' }}>{t('empty')}</p>}
         </>
       )}
