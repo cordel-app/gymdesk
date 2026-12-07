@@ -6,18 +6,18 @@ import { appendListSortParams, type ListSort } from '@/lib/listSort';
  * Pure, so a test keeps the two in step.
  *
  * Tax Rate sorts on the gym list only — a Base Product carries no tax rate, so
- * every template reads `—`. The gym list opens in its own order (System
- * Products first, then by name) under the `default` key, which no header
- * offers, so no column reads as active until one is clicked.
+ * every template reads `—`. The gym list opens in the custom order staff set by
+ * dragging (#3990) under the `position` key, which no header offers, so no
+ * column reads as active until one is clicked.
  */
 export type ProductSortKey =
   | 'name' | 'type' | 'units' | 'price' | 'tax_rate' | 'frequency'
-  | 'created_by' | 'created_at' | 'status' | 'enrollment_status' | 'default';
+  | 'created_by' | 'created_at' | 'status' | 'enrollment_status' | 'position';
 
 export type ProductList = 'gym' | 'base';
 
 export const DEFAULT_PRODUCT_SORT: Record<ProductList, ListSort<ProductSortKey>> = {
-  gym: { key: 'default', direction: 'asc' },
+  gym: { key: 'position', direction: 'asc' },
   base: { key: 'name', direction: 'asc' },
 };
 

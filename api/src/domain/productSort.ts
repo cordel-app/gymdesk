@@ -19,9 +19,10 @@ import type { ListSortSpec } from './listSort';
  *   4 Weeks, Month, Year.
  * - Units is the integer, Created At the DATETIME.
  *
- * The gym list opens in its own order — System Products first, then by name —
- * under the `default` key, which no header offers, so the page shows no active
- * column until one is clicked. Each expression is a column of `gc`/`tr`/`bp`,
+ * The gym list opens in the custom order staff set by dragging (#3990,
+ * `products.position`) under the `position` key, which no header offers, so the
+ * page shows no active column until one is clicked (an unknown key, such as the
+ * `default` the page sent before #3990, falls back to it). Each expression is a column of `gc`/`tr`/`bp`,
  * never request input.
  */
 const frequencyRank = (alias: string) => `CASE ${alias}.billing_frequency
@@ -40,7 +41,7 @@ const shared = (alias: string) => ({
 });
 
 export type BaseProductSortKey = keyof ReturnType<typeof shared> | 'price';
-export type ProductSortKey = BaseProductSortKey | 'tax_rate' | 'default';
+export type ProductSortKey = BaseProductSortKey | 'tax_rate' | 'position';
 
 export const PRODUCT_SORT: ListSortSpec<ProductSortKey> = {
   columns: {
@@ -49,10 +50,10 @@ export const PRODUCT_SORT: ListSortSpec<ProductSortKey> = {
       WHEN tr.rate_percent IS NOT NULL AND gc.tax_behavior = 'exclusive' THEN gc.amount * (1 + tr.rate_percent / 100)
       ELSE gc.amount END`,
     tax_rate: 'tr.rate_percent',
-    // The list's own order before #3697: System Products first, then by name.
-    default: 'gc.is_system DESC, gc.name',
+    // #3990: the order staff set by dragging; the list's default.
+    position: 'gc.position',
   },
-  defaultKey: 'default',
+  defaultKey: 'position',
   tiebreaker: 'gc.id',
 };
 

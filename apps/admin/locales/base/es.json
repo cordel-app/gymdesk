@@ -5582,6 +5582,8 @@
     "prepaid_periods": "Prepago de {count, plural, one {# periodo} other {# periodos}}"
   },
   "products": {
+    "drag_to_reorder": "Arrastra para reordenar",
+    "custom_order": "Orden personalizado",
     "no_description": "Sin descripción disponible.",
     "import_system": "Importar productos del sistema",
     "import_modal_title": "Importar productos del sistema",

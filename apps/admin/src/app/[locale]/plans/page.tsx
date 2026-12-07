@@ -31,7 +31,7 @@ import { PlanImageDetails } from './PlanImageDetails';
 import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import { PlanCard } from './PlanCard';
-import { SortablePlans, SortablePlanItem } from './SortablePlans';
+import { SortableItems, SortableItem } from '@/components/SortableItems';
 import { FieldTranslationsModal, GlobeButton } from '@/components/exercises/FieldTranslationsModal';
 import { localeLabel } from '@/lib/localeLabels';
 import {
@@ -1301,12 +1301,12 @@ export default function PlansPage() {
         {renderInlineNewRow()}
 
         {viewMode === 'cards' && (
-          <SortablePlans ids={plans.map((p) => p.id)} layout="grid" onReorder={handleReorder}>
+          <SortableItems ids={plans.map((p) => p.id)} layout="grid" onReorder={handleReorder}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 16, marginBottom: 16 }}>
             {plans.map((plan) => {
               const rows = [...plan.oneoff_benefits, ...plan.session_benefits, ...plan.periodical_benefits];
               return (
-                <SortablePlanItem key={plan.id} id={plan.id} enabled={reorderable} label={t('plans.drag_to_reorder')} style={{ display: 'flex', minWidth: 0 }}>
+                <SortableItem key={plan.id} id={plan.id} enabled={reorderable} label={t('plans.drag_to_reorder')} style={{ display: 'flex', minWidth: 0 }}>
                 {(dragHandle) => (
                 <PlanCard
                   dragHandle={dragHandle}
@@ -1337,14 +1337,14 @@ export default function PlansPage() {
                   }}
                 />
                 )}
-                </SortablePlanItem>
+                </SortableItem>
               );
             })}
           </div>
-          </SortablePlans>
+          </SortableItems>
         )}
 
-        <SortablePlans ids={listedPlans.map((p) => p.id)} layout="list" onReorder={handleReorder}>
+        <SortableItems ids={listedPlans.map((p) => p.id)} layout="list" onReorder={handleReorder}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {/* Cards view: the grid above lists the plans, and only the plan being
               edited opens here, in the very same card body the List uses. */}
@@ -1363,7 +1363,7 @@ export default function PlansPage() {
             const menuItems = planMenuItems(plan);
 
             return (
-              <SortablePlanItem key={plan.id} id={plan.id} enabled={reorderable && viewMode === 'list'} label={t('plans.drag_to_reorder')} style={cardStyle(false)}>
+              <SortableItem key={plan.id} id={plan.id} enabled={reorderable && viewMode === 'list'} label={t('plans.drag_to_reorder')} style={cardStyle(false)}>
               {(dragHandle) => (
               <div id={`plan-row-${plan.id}`}>
                 {/* Row header */}
@@ -2076,11 +2076,11 @@ export default function PlansPage() {
                 )}
               </div>
               )}
-              </SortablePlanItem>
+              </SortableItem>
             );
           })}
         </div>
-        </SortablePlans>
+        </SortableItems>
         </div>
         </div>
       )}

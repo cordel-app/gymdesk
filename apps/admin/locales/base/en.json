@@ -5596,6 +5596,8 @@
     "prepaid_periods": "{count, plural, one {# period} other {# periods}} pre-payment"
   },
   "products": {
+    "drag_to_reorder": "Drag to reorder",
+    "custom_order": "Custom order",
     "no_description": "No description available.",
     "import_system": "Import System Products",
     "import_modal_title": "Import System Products",

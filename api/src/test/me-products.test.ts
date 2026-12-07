@@ -141,12 +141,15 @@ describe('auth and gating', () => {
 });
 
 describe('which Products the member is shown (#1121 Q1)', () => {
-  it('lists the gym’s active, public items alphabetically', async () => {
+  // #3990: in the order staff set in the Admin's Products section, not by name.
+  it('lists the gym’s active, public items in the configured order', async () => {
     const gid = await createTestGym('Products Catalogue Gym');
     await createTestMembership(gid, 'member', 'mep-cat-member');
     await createLinkedMember(gid, 'mep-cat-member');
-    await createItem(gid, { name: 'Locker Rental', frequency: 'month' });
-    await createItem(gid, { name: 'Access Key', frequency: 'once', amount: '5.00' });
+    const locker = await createItem(gid, { name: 'Locker Rental', frequency: 'month' });
+    const key = await createItem(gid, { name: 'Access Key', frequency: 'once', amount: '5.00' });
+    await db.query('UPDATE products SET position = 2 WHERE id = ?', [locker]);
+    await db.query('UPDATE products SET position = 1 WHERE id = ?', [key]);
 
     const res = await asMember(gid, 'mep-cat-member');
     expect(res.status).toBe(200);

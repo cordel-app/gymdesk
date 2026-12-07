@@ -9,14 +9,15 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { treeDragHandleStyle } from '@/components/workoutChrome';
-import { movePlanId } from './planProfile';
+import { moveId } from '@/lib/displayOrder';
 
 /**
- * #3989: drag-and-drop ordering of the Plans section, one context for the
- * card grid and the list alike. Presentation only: it reports the new order of
- * the ids it was handed and the page persists it (`PUT /membership-plans/order`).
+ * #3989 / #3990: drag-and-drop ordering of a section's rows (Plans, Products),
+ * one context for the card grid and the list alike. Presentation only: it
+ * reports the new order of the ids it was handed and the page persists it
+ * (`PUT /membership-plans/order`, `PUT /products/order`).
  */
-export function SortablePlans({ ids, layout, onReorder, children }: {
+export function SortableItems({ ids, layout, onReorder, children }: {
   ids: number[];
   layout: 'grid' | 'list';
   onReorder: (orderedIds: number[]) => void;
@@ -29,7 +30,7 @@ export function SortablePlans({ ids, layout, onReorder, children }: {
   );
   function onDragEnd(e: DragEndEvent) {
     if (!e.over) return;
-    const next = movePlanId(ids, Number(e.active.id), Number(e.over.id));
+    const next = moveId(ids, Number(e.active.id), Number(e.over.id));
     if (next) onReorder(next);
   }
   return (
@@ -42,11 +43,11 @@ export function SortablePlans({ ids, layout, onReorder, children }: {
 }
 
 /**
- * One draggable Plan. `children` receives the dotted grip, or `null` when the
+ * One draggable row. `children` receives the dotted grip, or `null` when the
  * order cannot be changed (another column sorts the list, or the user cannot
- * write), so the page places it beside the plan's thumbnail.
+ * write), so the page places it beside the row's thumbnail.
  */
-export function SortablePlanItem({ id, enabled, label, style, children }: {
+export function SortableItem({ id, enabled, label, style, children }: {
   id: number;
   enabled: boolean;
   label: string;

@@ -25,6 +25,8 @@ import { db } from '../infra/db';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
 import { type DefaultGymProduct } from '../domain/defaultGymProducts';
 import { toDefaultGymProduct, type BaseProductRow } from '../domain/baseProducts';
+// #3990: a seeded or imported Product goes after the gym's last one.
+import { NEXT_PRODUCT_POSITION_SQL } from './product-display-order';
 
 
 /**
@@ -139,11 +141,11 @@ export async function insertProductFromTemplate(
 (gym_id, charge_type_id, base_product_id, name, type, units, amount, currency, billing_frequency,
    status, availability, enrollment_status, is_system, mandatory, validity_days,
    one_time_purchase, sharing_type, one_per_member, description, notes, package_information, image_url, image_thumbnail_url,
-   tax_rate_id, tax_behavior, created_at, modified_at, created_by)
+   tax_rate_id, tax_behavior, created_at, modified_at, created_by, position)
        SELECT ?, ct.id, ?, ct.name, ?, ?, ?, 'EUR', ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SYSTEM_TAX_RATE},
-         ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?
+         ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?, ${NEXT_PRODUCT_POSITION_SQL}
        FROM charge_types ct WHERE ct.code = ?`,
-      [gymId, template.id, declared.type, ...configurationValues(declared), ...templateExtras(template), gymId, taxBehaviorOf(template), actor, declared.chargeTypeCode],
+      [gymId, template.id, declared.type, ...configurationValues(declared), ...templateExtras(template), gymId, taxBehaviorOf(template), actor, gymId, declared.chargeTypeCode],
     );
     if (rowCount > 0) await copyTemplateTranslations(gymId, template.id);
     return rowCount > 0;
@@ -153,15 +155,15 @@ export async function insertProductFromTemplate(
 (gym_id, charge_type_id, base_product_id, name, type, units, amount, currency, billing_frequency,
    status, availability, enrollment_status, is_system, mandatory, validity_days,
    one_time_purchase, sharing_type, one_per_member, description, notes, package_information, image_url, image_thumbnail_url,
-   tax_rate_id, tax_behavior, created_at, modified_at, created_by)
+   tax_rate_id, tax_behavior, created_at, modified_at, created_by, position)
      SELECT ?, NULL, ?, ?, ?, ?, ?, 'EUR', ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SYSTEM_TAX_RATE},
-       ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?
+       ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?, ${NEXT_PRODUCT_POSITION_SQL}
      FROM DUAL
      WHERE NOT EXISTS (
        SELECT 1 FROM products p
        WHERE p.gym_id = ? AND p.is_system = 1 AND p.charge_type_id IS NULL AND p.name = ?
      )`,
-    [gymId, template.id, declared.name, declared.type, ...configurationValues(declared), ...templateExtras(template), gymId, taxBehaviorOf(template), actor, gymId, declared.name],
+    [gymId, template.id, declared.name, declared.type, ...configurationValues(declared), ...templateExtras(template), gymId, taxBehaviorOf(template), actor, gymId, gymId, declared.name],
   );
   if (rowCount > 0) await copyTemplateTranslations(gymId, template.id);
   return rowCount > 0;
@@ -195,11 +197,11 @@ export async function seedDefaultGymProducts(gymId: string, actor: string | null
       `INSERT IGNORE INTO products
 (gym_id, charge_type_id, name, type, units, amount, currency, billing_frequency,
    status, availability, enrollment_status, is_system, mandatory, validity_days,
-   one_time_purchase, tax_rate_id, tax_behavior, created_at, modified_at, created_by)
+   one_time_purchase, tax_rate_id, tax_behavior, created_at, modified_at, created_by, position)
        SELECT ?, ct.id, ct.name, ?, ?, ?, 'EUR', ?, ?, ?, ?, 1, ?, ?, ?, ${SYSTEM_TAX_RATE},
-         'inclusive', UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?
+         'inclusive', UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?, ${NEXT_PRODUCT_POSITION_SQL}
        FROM charge_types ct WHERE ct.id = ?`,
-      [gymId, 'fee', ...UNDECLARED, gymId, actor, chargeType.id],
+      [gymId, 'fee', ...UNDECLARED, gymId, actor, gymId, chargeType.id],
     );
   }
 

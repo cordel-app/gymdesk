@@ -25,6 +25,8 @@ import { ProfessionalServiceImageModal } from '@/components/professionalServices
 import { StatusFilter } from '@/components/StatusFilter';
 import { CardGrid } from '@/components/CardGrid';
 import { ExerciseViewToggle, useExerciseViewMode } from '@/components/exercises/ExerciseViewToggle';
+import { SortableItems, SortableItem } from '@/components/SortableItems';
+import { customOrderReorderable } from '@/lib/displayOrder';
 import { primaryBtnSmall, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
 // #974 §5: the list's own filter control (#724), so the search box and the Type
 // filter follow the Theme's input pair instead of a hardcoded `#ccc`.
@@ -372,6 +374,29 @@ export default function ProductsPage() {
           </label>
         ))}
       </div>
+    );
+  }
+
+  // #3990: the custom order staff set by dragging (#3989's Plans pattern),
+  // persisted by the API and shared by both views and the Members App. The page
+  // shows the new order at once and re-reads the list if the save is refused.
+  const reorderable = customOrderReorderable(sort, 'position', canWrite);
+  async function handleReorder(orderedIds: number[]) {
+    const byId = new Map(items.map((p) => [p.id, p]));
+    setItems(orderedIds.map((id) => byId.get(id)!).filter(Boolean));
+    try {
+      await apiFetch('/products/order', { method: 'PUT', body: JSON.stringify({ order: orderedIds }) });
+    } catch (err: any) {
+      toast(err.message ?? t('error_generic'));
+      await load();
+    }
+  }
+
+  function renderSortableRow(item: Product) {
+    return (
+      <SortableItem key={item.id} id={item.id} enabled={reorderable} label={t('drag_to_reorder')} style={{ minWidth: 0 }}>
+        {(dragHandle) => renderRow(item, dragHandle)}
+      </SortableItem>
     );
   }
 
@@ -872,7 +897,7 @@ export default function ProductsPage() {
     formatDate: (iso) => fmtDate(iso, gymFmt),
   };
 
-  function renderRow(item: Product) {
+  function renderRow(item: Product, dragHandle: React.ReactNode = null) {
     const isExpanded = expanded.has(item.id);
     const isEditing = editingId === item.id;
     const isSystem = Boolean(item.is_system);
@@ -1022,6 +1047,7 @@ export default function ProductsPage() {
       <div key={item.id} id={`product-card-${item.id}`} style={cardStyle}>
         {view === 'cards' ? (
           <ProductCardHeader
+            dragHandle={dragHandle}
             item={{ ...item, name: shownName(item) }}
             isExpanded={isExpanded}
             menuItems={menuItems}
@@ -1030,6 +1056,7 @@ export default function ProductsPage() {
           />
         ) : (
         <ProductListRow
+          dragHandle={dragHandle}
           item={{ ...item, name: shownName(item) }}
           isExpanded={isExpanded}
           menuItems={menuItems}
@@ -1121,6 +1148,9 @@ export default function ProductsPage() {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
         <h1 style={{ margin: 0 }}>{t('title')}</h1>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          {sort.key !== 'position' && (
+            <button type="button" onClick={() => setSort(DEFAULT_PRODUCT_SORT.gym)} style={secondaryBtnSmall}>{t('custom_order')}</button>
+          )}
           <ExerciseViewToggle value={view} onChange={setView} />
           <button onClick={() => setImportOpen(true)} title={readOnlyTitle} style={readOnlyStyle(primaryBtnStyle(), !canWrite)} disabled={!canWrite}>{t('import_system')}</button>
           <button onClick={openInlineNew} title={readOnlyTitle} style={readOnlyStyle(primaryBtnStyle(), !canWrite)} disabled={!canWrite || inlineNew !== null}>{t('add')}</button>
@@ -1164,7 +1194,9 @@ export default function ProductsPage() {
           ) : (
             <>
               <ProductSortLabels t={t as any} list="gym" sort={sort} onSort={toggleSort} />
-              <CardGrid>{items.map(renderRow)}</CardGrid>
+              <SortableItems ids={items.map((p) => p.id)} layout="grid" onReorder={handleReorder}>
+                <CardGrid>{items.map(renderSortableRow)}</CardGrid>
+              </SortableItems>
             </>
           )}
         </>
@@ -1179,9 +1211,11 @@ export default function ProductsPage() {
         ) : items.length === 0 && !inlineNew ? (
           <p style={{ color: '#888' }}>{t('empty')}</p>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {items.map(renderRow)}
-          </div>
+          <SortableItems ids={items.map((p) => p.id)} layout="list" onReorder={handleReorder}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {items.map(renderSortableRow)}
+            </div>
+          </SortableItems>
         )}
       </ProductListFrame>
       )}
