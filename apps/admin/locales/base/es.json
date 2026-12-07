@@ -3116,6 +3116,7 @@
     "saving": "Guardando…",
     "save_changes": "Guardar cambios",
     "new_exercise": "Nuevo ejercicio",
+    "duplicate_exercise": "Duplicar ejercicio",
     "save": "Guardar",
     "translations_title": "Traducciones: {field}",
     "translations_close": "Cerrar",

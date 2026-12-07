@@ -3130,6 +3130,7 @@
     "saving": "Saving…",
     "save_changes": "Save Changes",
     "new_exercise": "New Exercise",
+    "duplicate_exercise": "Duplicate Exercise",
     "save": "Save",
     "translations_title": "Translations: {field}",
     "translations_close": "Close",

@@ -2,6 +2,7 @@ import { Tx } from '../infra/db';
 import { nextDay } from '../domain/nutritionPlanVersioning';
 import { sameAssignedPlanContent } from '../domain/assignedPlanContent';
 import { loadNutritionPlanContent } from './assigned-plan-content';
+import { replaceMemberNutritionPlanTranslationsFrom } from '../domain/memberNutritionPlanTranslations';
 
 /**
  * #3474: activating a Draft assigned Nutrition Plan — the one place it happens, for the
@@ -85,6 +86,8 @@ export async function activateDraftNutritionPlanTx(
        WHERE id = ? AND gym_id = ?`,
       [draft.name, draft.description ?? null, draft.member_notes ?? null, actor, draft.draft_of_plan_id, gymId],
     );
+    // #4014 stage 2: the Draft's texts in every language replace the plan's.
+    await replaceMemberNutritionPlanTranslationsFrom(tx, draft.id, draft.draft_of_plan_id);
     await tx.query(
       "UPDATE member_nutrition_plans SET status = 'deleted', deleted_at = UTC_TIMESTAMP(), deleted_by = ? WHERE id = ? AND gym_id = ?",
       [actor, draft.id, gymId],
