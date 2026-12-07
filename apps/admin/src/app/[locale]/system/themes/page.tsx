@@ -46,6 +46,7 @@ import {
 import { btnSmall, primaryBtnSmall, primaryBtnStyle } from '@/components/ui';
 import { DEFAULT_TOKENS, applyTokens, getLiveTokens, tokensEqual, type ThemeTokens } from '@/lib/themeTokens';
 import { formActionsRowStyle } from '@/components/formChrome';
+import { listMutedCellTextStyle, listTruncatedCellStyle } from '@/components/listChrome';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime, type GymFormatSettings } from '@/lib/gymFormat';
 
@@ -69,6 +70,8 @@ interface Theme {
   members_images: MembersImages;
   tokens: ThemeTokens;
   created_at: string;
+  /** #4030: shown in the list's Created By column. */
+  created_by: string | null;
   modified_at: string | null;
   deleted_at: string | null;
   usage_count: number;
@@ -76,7 +79,6 @@ interface Theme {
 }
 
 interface ThemeDetail extends Theme {
-  created_by: string | null;
   modified_by: string | null;
   deleted_by: string | null;
 }
@@ -839,6 +841,7 @@ export default function ThemesPage() {
     members_images: emptyMembersImages(),
     tokens: DEFAULT_TOKENS,
     created_at: '',
+    created_by: null,
     modified_at: null,
     deleted_at: null,
     usage_count: 0,
@@ -847,7 +850,63 @@ export default function ThemesPage() {
 
   const tableRows: Theme[] = hasNewRow ? [newRowTheme, ...themes] : themes;
 
+  // #4030: the seven columns the Custom Themes list shows too, in its order —
+  // Logo, Name, Description, Created At, Created By, Colors, Status — then the
+  // `⋮`. Type and Usage are read in Details.
+  const mutedTruncated: React.CSSProperties = { ...listTruncatedCellStyle, ...listMutedCellTextStyle, display: 'block' };
   const columns: Column<Theme>[] = [
+    {
+      header: t('col_logo'),
+      width: 56,
+      mobile: 'secondary',
+      render: (th) => {
+        if (th.id === NEW_ID) return null;
+        return (
+          <div style={{ height: 28, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            {th.has_logo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={logoUrl(th)} alt={th.name} style={{ maxWidth: '100%', maxHeight: '100%', width: 'auto', height: 'auto', borderRadius: 4, objectFit: 'contain' }} />
+            ) : (
+              <div style={{ width: 36, height: 28, background: th.tokens?.colors?.headerBackground ?? '#1a1a2e', borderRadius: 4 }} />
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      header: t('col_name'),
+      mobile: 'name',
+      title: (th) => (th.id === NEW_ID ? undefined : th.name),
+      render: (th) => (
+        <div>
+          <span style={{ fontWeight: 600 }}>{th.name}</span>
+          {th.is_system_default && (
+            <span style={{ ...badgeStyle('#059669'), marginLeft: 8 }}>{t('badge_default')}</span>
+          )}
+        </div>
+      ),
+    },
+    {
+      header: t('col_description'),
+      mobile: 'secondary',
+      render: (th) => (th.id !== NEW_ID
+        ? <span title={th.description ?? undefined} style={mutedTruncated}>{th.description || '—'}</span>
+        : null),
+    },
+    {
+      header: t('col_created_at'),
+      width: 140,
+      mobile: 'secondary',
+      render: (th) => (th.id !== NEW_ID ? <span style={mutedTruncated}>{formatDate(th.created_at, fmt)}</span> : null),
+    },
+    {
+      header: t('col_created_by'),
+      width: 120,
+      mobile: 'secondary',
+      render: (th) => (th.id !== NEW_ID
+        ? <span title={th.created_by ?? undefined} style={mutedTruncated}>{th.created_by ?? '—'}</span>
+        : null),
+    },
     {
       header: t('col_color_preview'),
       width: 80,
@@ -865,43 +924,14 @@ export default function ThemesPage() {
       },
     },
     {
-      header: t('col_name'),
-      mobile: 'name',
-      title: (th) => (th.id === NEW_ID ? undefined : th.name),
-      render: (th) => (
-        <div>
-          <span style={{ fontWeight: 600 }}>{th.name}</span>
-          {th.is_system_default && (
-            <span style={{ ...badgeStyle('#059669'), marginLeft: 8 }}>{t('badge_default')}</span>
-          )}
-          {th.description && (
-            <div style={{ fontSize: 12, color: '#888', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 280 }}>
-              {th.description}
-            </div>
-          )}
-        </div>
-      ),
-    },
-    {
-      header: t('col_type'),
-      width: 100,
-      mobile: 'secondary',
-      render: (th) => (th.id !== NEW_ID ? <span style={badgeStyle('#4b45c6')}>{t('badge_system')}</span> : null),
-    },
-    {
-      header: t('col_usage'),
-      width: 140,
-      mobile: 'secondary',
-      render: (th) => (th.id !== NEW_ID ? <span style={{ color: '#555', fontSize: 13.5 }}>{usageLabel(th)}</span> : null),
-    },
-    {
       header: t('col_status'),
       width: 110,
       mobile: 'keep',
       render: (th) => (th.id !== NEW_ID ? <StatusBadge status={th.status} label={tStatus(th.status)} /> : null),
     },
     {
-      header: t('col_actions'),
+      // The `⋮` column carries no title, as on the Custom Themes list (#4030).
+      header: '',
       width: 60,
       mobile: 'actions',
       render: (th) => {
