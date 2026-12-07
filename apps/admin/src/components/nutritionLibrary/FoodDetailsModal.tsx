@@ -4,6 +4,7 @@ import React from 'react';
 import { useTranslations } from 'next-intl';
 import { overlayStyle, modalStyle, btnStyle } from '@/components/ui';
 import { NutritionLibraryItemRow, displayValue } from './nutritionItemProfile';
+import { StatusBadge } from '@/components/StatusBadge';
 
 /**
  * #2204: the food details opened from an Assigned Nutrition Plan (the Member card's
@@ -65,7 +66,7 @@ export function FoodDetailsModal({ item, onClose }: { item: FoodDetailsRow; onCl
         </Row>
         {item.status && (
           <Row icon={<IconCheck />} label={t('col_status')}>
-            {t(`status_${item.status}` as any)}
+            <StatusBadge status={item.status} label={t(`status_${item.status}` as any)} />
           </Row>
         )}
 

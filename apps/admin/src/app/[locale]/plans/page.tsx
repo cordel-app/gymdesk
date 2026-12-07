@@ -1643,9 +1643,7 @@ export default function PlansPage() {
                                 €{parseFloat(row.price).toFixed(2)}
                                 {row.tax_rate_percent != null && ` (${t('plans.price_hint_inclusive', { rate: parseFloat(row.tax_rate_percent) })})`}
                               </span>
-                              <span style={{ fontSize: 11, fontWeight: 600, color: row.status === 'inactive' ? '#888' : '#1e7e34' }}>
-                                {t(`plans.price_status_${row.status}`)}
-                              </span>
+                              <StatusBadge status={row.status} label={t(`plans.price_status_${row.status}`)} />
                             </div>
                           ))
                       )}

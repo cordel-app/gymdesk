@@ -5,6 +5,14 @@ import React from 'react';
 const COLORS: Record<string, { bg: string; fg: string }> = {
   active:       { bg: '#e6f6ec', fg: '#1e7e40' },
   inactive:     { bg: '#f0f0f0', fg: '#666666' },
+  // #4015: every other "on / in force" value wears Active's green and every "off" value
+  // Inactive's grey, so the same meaning reads the same in every module.
+  enabled:      { bg: '#e6f6ec', fg: '#1e7e40' },
+  disabled:     { bg: '#f0f0f0', fg: '#666666' },
+  available:    { bg: '#e6f6ec', fg: '#1e7e40' },
+  published:    { bg: '#e6f6ec', fg: '#1e7e40' },
+  // A price row applied to the assigned plans is the price in force (Plans' Price History).
+  applied:      { bg: '#e6f6ec', fg: '#1e7e40' },
   paused:       { bg: '#fff4e0', fg: '#b26a00' },
   // #3614: a gym in Maintenance wears the waiting tone.
   maintenance:  { bg: '#fff4e0', fg: '#b26a00' },
