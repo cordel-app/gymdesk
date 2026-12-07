@@ -13,14 +13,19 @@ import { overlayStyle, modalStyle, btnStyle } from './ui';
 export interface ReferenceReport {
   entityId: number;
   usageCount: number;
-  references: { id: number; name: string }[];
+  references: DependencyReference[];
 }
+
+/** One referencing record; `kind` is set when a report mixes entity types (#3992). */
+export interface DependencyReference { id: number; name: string; kind?: string }
 
 interface DependencyDialogProps {
   open: boolean;
   message: string;
   question: string;
-  references: { id: number; name: string }[];
+  references: DependencyReference[];
+  /** #3992: how a reference reads, when its kind must be named (default: its name) */
+  referenceLabel?: (reference: DependencyReference) => string;
   /** how many references exist beyond the listed ones */
   moreLabel: string | null;
   /** list page the referenced entities live on (per-item detail routes don't exist yet) */
@@ -33,7 +38,7 @@ interface DependencyDialogProps {
 }
 
 export function DependencyDialog({
-  open, message, question, references, moreLabel, referenceHref,
+  open, message, question, references, referenceLabel, moreLabel, referenceHref,
   confirmLabel, cancelLabel, onConfirm, onCancel, busy,
 }: DependencyDialogProps) {
   if (!open) return null;
@@ -49,10 +54,10 @@ export function DependencyDialog({
           border: '1px solid #ececf0', borderRadius: 8,
         }}>
           {references.map((r) => (
-            <li key={r.id} style={{ padding: '3px 0', fontSize: 14 }}>
+            <li key={`${r.kind ?? ''}-${r.id}`} style={{ padding: '3px 0', fontSize: 14 }}>
               {referenceHref ? (
-                <Link href={referenceHref} style={{ color: '#4b45c6', textDecoration: 'none' }}>{r.name}</Link>
-              ) : r.name}
+                <Link href={referenceHref} style={{ color: '#4b45c6', textDecoration: 'none' }}>{referenceLabel ? referenceLabel(r) : r.name}</Link>
+              ) : (referenceLabel ? referenceLabel(r) : r.name)}
             </li>
           ))}
           {moreLabel && <li style={{ padding: '3px 0', fontSize: 13, color: '#888' }}>{moreLabel}</li>}

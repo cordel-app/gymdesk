@@ -12,6 +12,7 @@ import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDate, type GymFormatSettings } from '@/lib/gymFormat';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { DependencyDialog, type DependencyReference, type ReferenceReport } from '@/components/DependencyDialog';
 import { StaffOnlyMandatoryConflictDialog } from '@/components/StaffOnlyMandatoryConflictDialog';
 import { staffOnlyMandatoryConflictsOf, type StaffOnlyMandatoryConflict } from '@/lib/promotionEnrollment';
 import { ContextMenu, ContextMenuItem } from '@/components/ContextMenu';
@@ -138,6 +139,8 @@ interface Product {
   charge_type_id: number | null;
   /** #2253: set when the Product was imported from a System Base Product. */
   base_product_id?: number | null;
+  /** #3992: the API's answer to whether `⋮ → Delete` is offered (custom or imported). */
+  deletable?: boolean;
   charge_type_code: string | null;
   charge_type_name: string | null;
   name: string;
@@ -223,6 +226,7 @@ function fmtDate(iso: string | null, s: GymFormatSettings) {
 export default function ProductsPage() {
   const gymFmt = useGymFormatSettings();
   const t = useTranslations('products');
+  const tDeps = useTranslations('dependencies');
   // #1128: a Product's Billing Frequency is labelled from the one namespace that
   // labels every billing frequency, so this page, a Membership Plan's benefit
   // row and an Assigned Plan card cannot name the same frequency three ways.
@@ -284,6 +288,10 @@ export default function ProductsPage() {
 
   const [details, setDetails] = useState<Product | null>(null);
   const [deleting, setDeleting] = useState<Product | null>(null);
+  // #3992: the Exercises page's dependency warning — the live Plans and
+  // Promotions configuring the Product, shown before a delete, never blocking it.
+  const [depDialog, setDepDialog] = useState<{ entity: Product; refs: ReferenceReport } | null>(null);
+  const [depBusy, setDepBusy] = useState(false);
   const [imageOf, setImageOf] = useState<Product | null>(null);
 
   useEffect(() => {
@@ -575,18 +583,52 @@ export default function ProductsPage() {
 
   // ─── Delete ──────────────────────────────────────────────────────────────────
 
-  async function handleDelete() {
-    if (!deleting) return;
+  /** #3992: a Product something configures warns first; one nothing configures goes straight to the confirmation. */
+  async function requestDelete(item: Product) {
     try {
-      await apiFetch(`/products/${deleting.id}`, { method: 'DELETE' });
-      setDeleting(null);
-      if (editingId === deleting.id) { setEditingId(null); setEditForm(null); }
-      setExpanded((prev) => { const next = new Set(prev); next.delete(deleting.id); return next; });
-      load();
+      const refs = await apiFetch<ReferenceReport>(`/products/${item.id}/references`);
+      if (refs.usageCount > 0) setDepDialog({ entity: item, refs });
+      else setDeleting(item);
     } catch (err: any) {
-      setDeleting(null);
       toast(err.message ?? t('error_generic'));
     }
+  }
+
+  async function deleteProduct(item: Product) {
+    await apiFetch(`/products/${item.id}`, { method: 'DELETE' });
+    if (editingId === item.id) { setEditingId(null); setEditForm(null); }
+    setExpanded((prev) => { const next = new Set(prev); next.delete(item.id); return next; });
+    load();
+  }
+
+  async function handleDelete() {
+    if (!deleting) return;
+    const item = deleting;
+    setDeleting(null);
+    try {
+      await deleteProduct(item);
+    } catch (err: any) {
+      toast(err.message ?? t('error_generic'));
+    }
+  }
+
+  async function depContinue() {
+    if (!depDialog) return;
+    setDepBusy(true);
+    try {
+      await deleteProduct(depDialog.entity);
+    } catch (err: any) {
+      toast(err.message ?? t('error_generic'));
+    } finally {
+      setDepDialog(null);
+      setDepBusy(false);
+    }
+  }
+
+  function dependencyReferenceLabel(r: DependencyReference): string {
+    if (r.kind === 'membership_plan') return tDeps('reference_membership_plan', { name: r.name });
+    if (r.kind === 'promotion') return tDeps('reference_promotion', { name: r.name });
+    return r.name;
   }
 
   // ─── Render helpers ──────────────────────────────────────────────────────────
@@ -1039,7 +1081,7 @@ export default function ProductsPage() {
       item.status === 'active'
         ? { label: t('deactivate'), onClick: () => handleDeactivate(item), disabled: !canWrite, title: readOnlyTitle }
         : { label: t('activate'), onClick: () => handleActivate(item), disabled: !canWrite, title: readOnlyTitle },
-      ...(!isSystem ? [{ kind: 'delete' as const, label: t('delete'), onClick: () => setDeleting(item), danger: true, disabled: !canWrite, title: readOnlyTitle }] : []),
+      ...((item.deletable ?? !isSystem) ? [{ kind: 'delete' as const, label: t('delete'), onClick: () => requestDelete(item), danger: true, disabled: !canWrite, title: readOnlyTitle }] : []),
       { kind: 'details' as const, label: t('details'), onClick: () => setDetails(item) },
     ];
 
@@ -1348,6 +1390,21 @@ export default function ProductsPage() {
         cancelLabel={t('cancel')}
         onConfirm={handleDelete}
         onCancel={() => setDeleting(null)}
+      />
+
+      <DependencyDialog
+        open={depDialog !== null}
+        message={depDialog ? tDeps('product_delete', { name: shownName(depDialog.entity), count: depDialog.refs.usageCount }) : ''}
+        question={tDeps('question')}
+        references={depDialog?.refs.references ?? []}
+        referenceLabel={dependencyReferenceLabel}
+        moreLabel={depDialog && depDialog.refs.usageCount > depDialog.refs.references.length
+          ? tDeps('more', { n: depDialog.refs.usageCount - depDialog.refs.references.length }) : null}
+        confirmLabel={tDeps('continue')}
+        cancelLabel={tDeps('cancel')}
+        onConfirm={depContinue}
+        onCancel={() => setDepDialog(null)}
+        busy={depBusy}
       />
 
       {/* #1851: Import System Products */}
