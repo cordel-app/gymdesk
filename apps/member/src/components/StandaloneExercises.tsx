@@ -5,7 +5,10 @@ import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { useMuscleName } from '@/lib/useMuscleNames';
 import { MemberDialog } from '@/components/MemberDialog';
-import { ExerciseMedia } from '@/components/ExerciseMedia';
+import { ExerciseCardSummary } from '@/components/ExerciseCardSummary';
+import { ExerciseDetailsDialog } from '@/components/ExerciseDetailsDialog';
+import { ExerciseVideoViewer } from '@/components/ExerciseMediaViewer';
+import { exerciseVideoPosterUrl } from '@/lib/exerciseMedia';
 import { BlockExerciseCarousel } from '@/components/BlockExerciseCarousel';
 import {
   inputStyle, memberTheme, noticeStyle, primaryButtonStyle, secondaryButtonStyle,
@@ -17,6 +20,10 @@ interface CatalogueExercise {
 interface LoggedSet { id: number; set_number: number; weight: number | string | null; reps: number | null }
 interface StandaloneExercise {
   id: number; exercise_id: number; exercise_name: string; image_url?: string | null; image_thumbnail_url: string | null; primary_muscle: string | null;
+  exercise_video_url?: string | null; exercise_video_thumbnail_url?: string | null;
+  exercise_description?: string | null; exercise_short_description?: string | null;
+  exercise_category?: string | null; exercise_equipment?: string | null;
+  exercise_muscles?: string[] | null; exercise_primary_muscles?: string[] | null;
   logs: { id: number; sets: LoggedSet[] | null }[];
 }
 
@@ -40,6 +47,8 @@ export function StandaloneExercises({ date }: { date: string }) {
   const [open, setOpen] = useState<number | null>(null);
   const [draft, setDraft] = useState({ weight: '', reps: '' });
   const [saving, setSaving] = useState(false);
+  const [detailsItem, setDetailsItem] = useState<StandaloneExercise | null>(null);
+  const [videoItem, setVideoItem] = useState<StandaloneExercise | null>(null);
 
   async function load() {
     try { setItems(await apiFetch<StandaloneExercise[]>(`/me/standalone-exercises?date=${date}`)); }
@@ -88,6 +97,14 @@ export function StandaloneExercises({ date }: { date: string }) {
     finally { setSaving(false); }
   }
 
+  // #3998: the card's media fields, named as a Training Plan exercise names
+  // them, so the shared card, details modal and video viewer read them as is.
+  const asExercise = (item: StandaloneExercise) => ({
+    ...item,
+    exercise_image_url: item.image_url ?? null,
+    exercise_image_thumbnail_url: item.image_thumbnail_url,
+  });
+
   const thumb = (url: string | null, name: string) => url
     ? <img src={url} alt="" style={styles.thumb} />
     : <span aria-hidden="true" style={{ ...styles.thumb, ...styles.thumbFallback }}>{name.charAt(0).toUpperCase()}</span>;
@@ -106,19 +123,9 @@ export function StandaloneExercises({ date }: { date: string }) {
         prevLabel={t('exercise_prev')} nextLabel={t('exercise_next')}
         positionLabel={(i, n) => t('exercise_position', { current: i, total: n })}
         cards={items.map((item) => (
-        <div key={item.id} style={styles.card}>
-          <div style={styles.exerciseMedia}>
-            <ExerciseMedia fill exercise={{
-              exercise_name: item.exercise_name,
-              exercise_image_url: item.image_url ?? null,
-              exercise_image_thumbnail_url: item.image_thumbnail_url,
-            }} />
-          </div>
-          <div style={styles.info}>
-            <div style={styles.rowTop}>
-              <span style={styles.name}>{item.exercise_name}</span>
-              <span style={styles.chip}>{t('standalone_chip')}</span>
-            </div>
+        <div key={item.id} style={{ ...styles.card, cursor: 'pointer' }} onClick={() => setDetailsItem(item)}>
+          <ExerciseCardSummary exercise={asExercise(item)} onOpen={() => setDetailsItem(item)} onPlay={() => setVideoItem(item)}
+                               badge={<span style={styles.chip}>{t('standalone_chip')}</span>}>
             {muscleLabel(item.primary_muscle) && <div style={styles.meta}>{muscleLabel(item.primary_muscle)}</div>}
             {item.logs.flatMap((l) => l.sets ?? []).length > 0 && (
               <div style={styles.meta}>
@@ -126,16 +133,16 @@ export function StandaloneExercises({ date }: { date: string }) {
               </div>
             )}
             {item.logs.length === 0 && (
-              <button type="button" onClick={() => remove(item)} style={styles.linkBtn}>{t('standalone_remove')}</button>
+              <button type="button" onClick={(e) => { e.stopPropagation(); remove(item); }} style={styles.linkBtn}>{t('standalone_remove')}</button>
             )}
-          </div>
+          </ExerciseCardSummary>
           <button type="button" aria-expanded={open === item.id}
-                  onClick={() => { setOpen(open === item.id ? null : item.id); setDraft({ weight: '', reps: '' }); }}
+                  onClick={(e) => { e.stopPropagation(); setOpen(open === item.id ? null : item.id); setDraft({ weight: '', reps: '' }); }}
                   style={styles.registerBtn}>
             {t('register')}
           </button>
           {open === item.id && (
-            <div style={styles.entry}>
+            <div style={styles.entry} onClick={(e) => e.stopPropagation()}>
               <input type="number" min="0" step="0.5" aria-label={t('weight')} placeholder={t('weight')} value={draft.weight}
                      onChange={(e) => setDraft({ ...draft, weight: e.target.value })} style={styles.miniInput} />
               <input type="number" min="0" aria-label={t('reps')} placeholder={t('reps')} value={draft.reps}
@@ -153,6 +160,13 @@ export function StandaloneExercises({ date }: { date: string }) {
       <button type="button" onClick={() => { setPicking(true); setMessage(null); }} style={styles.addExerciseBtn}>
         {t('standalone_add')}
       </button>
+
+      {detailsItem && (
+        <ExerciseDetailsDialog exercise={asExercise(detailsItem)} description={detailsItem.exercise_description ?? null} onClose={() => setDetailsItem(null)} />
+      )}
+      {videoItem?.exercise_video_url && (
+        <ExerciseVideoViewer url={videoItem.exercise_video_url} poster={exerciseVideoPosterUrl(asExercise(videoItem))} name={videoItem.exercise_name} onClose={() => setVideoItem(null)} />
+      )}
 
       {picking && (
         <MemberDialog title={t('standalone_add')} onClose={() => setPicking(false)} labelledBy="standalone-picker-title"
@@ -182,9 +196,6 @@ const styles: Record<string, React.CSSProperties> = {
   hint: { color: memberTheme.textMuted, fontSize: 13, margin: '4px 0 12px' },
   message: { ...noticeStyle('error'), marginBottom: 12 },
   card: { marginTop: 8, padding: 0, overflow: 'hidden', borderRadius: 12, border: `1px solid ${memberTheme.separator}`, background: memberTheme.contentSurface },
-  exerciseMedia: { display: 'block', width: '100%' },
-  info: { display: 'flex', flexDirection: 'column', gap: 2, padding: '8px 12px 0' },
-  rowTop: { display: 'flex', alignItems: 'center', gap: 8 },
   thumb: { width: 48, height: 48, borderRadius: 8, objectFit: 'cover', flex: '0 0 auto', background: memberTheme.pageBackground },
   thumbFallback: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: memberTheme.textMuted, fontWeight: 700 },
   name: { fontSize: 15, fontWeight: 600, color: memberTheme.text },
