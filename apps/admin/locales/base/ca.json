@@ -1758,7 +1758,7 @@
     "empty": "Encara no hi ha temes.",
     "col_name": "Nom",
     "col_status": "Estat",
-    "col_logo": "Logo",
+    "col_logo": "Logotip",
     "col_actions": "Accions",
     "edit": "Editar",
     "delete": "Eliminar",
@@ -2145,7 +2145,10 @@
     "adv_muted_cell_text_color": "Color de text de cel·la atenuada",
     "adv_cell_font_size": "Mida de lletra de cel·la",
     "adv_muted_cell_font_size": "Mida de lletra de cel·la atenuada",
-    "adv_value_inherited": "Heretat"
+    "adv_value_inherited": "Heretat",
+    "col_description": "Descripció",
+    "col_created_at": "Creat el",
+    "col_created_by": "Creat per"
   },
   "orphaned_accounts": {
     "title": "Comptes orfes",
@@ -4158,8 +4161,6 @@
     "badge_system": "System",
     "badge_mine": "Meu",
     "badge_gym_theme": "Tema del gimnàs",
-    "meta_created_by": "Creat per",
-    "meta_created_at": "Creat el",
     "tab_assignments": "Assignacions",
     "details": "Detalls",
     "details_title": "Detalls del Tema",
@@ -4440,7 +4441,10 @@
     "adv_muted_cell_text_color": "Color de text de cel·la atenuada",
     "adv_cell_font_size": "Mida de lletra de cel·la",
     "adv_muted_cell_font_size": "Mida de lletra de cel·la atenuada",
-    "adv_value_inherited": "Heretat"
+    "adv_value_inherited": "Heretat",
+    "col_description": "Descripció",
+    "col_created_at": "Creat el",
+    "col_created_by": "Creat per"
   },
   "weekday": {
     "0": "Diumenge",

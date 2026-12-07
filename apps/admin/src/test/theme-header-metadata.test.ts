@@ -43,10 +43,11 @@ describe('Custom Themes header metadata (#712)', () => {
     expect(page).not.toMatch(/audit-logs\?[^'"`]*action=/);
   });
 
-  it('renders creator and creation date in the header, not only in the Details modal', () => {
+  it('renders creator and creation date in the row, not only in the Details modal', () => {
+    // #4030: as columns of their own, under the list's column header.
     const header = headerSource();
-    expect(header).toContain("t('meta_created_by')");
-    expect(header).toContain("t('meta_created_at')");
+    expect(header).toContain('CELL_CLASS.created_at');
+    expect(header).toContain('CELL_CLASS.created_by');
     expect(header).toContain('formatDate(theme.created_at, fmt)');
   });
 
@@ -63,8 +64,10 @@ describe('Custom Themes header metadata (#712)', () => {
     expect(header).not.toMatch(/is_gym_theme\s*\|\|/);
   });
 
-  it('leaves the Base Theme rows without gym-side creator metadata', () => {
-    expect(headerSource()).toContain('!theme.is_base && (');
+  it('shows a Base Theme row the masked creator the API sends, never a name of its own (#4030)', () => {
+    // The API nulls a platform row's creator for a gym, so the column reads `—`.
+    expect(headerSource()).not.toContain('!theme.is_base && (');
+    expect(headerSource()).not.toMatch(/is_base[^\n]*created_by/);
   });
 
   it('adds the creator to the Details modal alongside the existing dates', () => {
@@ -77,7 +80,7 @@ describe('Custom Themes header metadata (#712)', () => {
     // from one namespace renders as its raw dotted path.
     for (const code of LOCALE_CODES) {
       const ns = locales[code].gym_themes as Record<string, string>;
-      for (const key of ['badge_gym_theme', 'meta_created_by', 'meta_created_at', 'details_created_by']) {
+      for (const key of ['badge_gym_theme', 'col_created_by', 'col_created_at', 'details_created_by']) {
         expect(ns[key], `gym_themes.${key} missing from ${code}.json`).toBeTruthy();
       }
     }
