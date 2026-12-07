@@ -66,6 +66,19 @@ export interface MemberPlanOverview {
   prepaid_end_date: string | null;
   /** The first billing event's total, or `null` when nothing can be simulated. */
   initial_payment: number | null;
+  /**
+   * #4042 — whether `initial_payment` carries a selected optional Product: the
+   * first simulated date holds a line of an optional, non-declined Product.
+   */
+  initial_includes_optionals: boolean;
+  /**
+   * #4042 — the plan's recurring charge with the selected optional Products
+   * billed on the plan's own cadence (`optionalFrequencyMatchesPlan()`): the
+   * plan's VAT-inclusive fee plus each such line's engine-priced final line
+   * price. `null` when no selected optional matches the cadence, or the plan
+   * has no fee, so the card keeps the plan's own price.
+   */
+  recurring_total_incl_optionals: number | null;
   simulation: {
     available: boolean;
     tax_included: boolean;
@@ -97,6 +110,29 @@ export function prepaidEndDate(
   d.setUTCDate(d.getUTCDate() - 1);
   return d.toISOString().slice(0, 10);
 }
+
+/**
+ * #4042 — the Product frequency a plan cadence bills on, or `null` for a
+ * cadence no Product frequency names (the four `domain/productFrequency.ts`
+ * periods plus the retired `week`).
+ */
+export function planCadenceFrequency(interval: number | null, unit: string | null): string | null {
+  if (interval === 1 && unit === 'month') return 'month';
+  if (interval === 4 && unit === 'week') return 'four_weeks';
+  if (interval === 1 && unit === 'year') return 'year';
+  if (interval === 1 && unit === 'week') return 'week';
+  return null;
+}
+
+/** #4042 — an optional line is added to the plan's recurring total only on the plan's own cadence. */
+export function optionalFrequencyMatchesPlan(
+  p: Pick<MemberPlanOverviewProduct, 'section' | 'frequency'>, interval: number | null, unit: string | null,
+): boolean {
+  const cadence = planCadenceFrequency(interval, unit);
+  return cadence != null && p.section !== 'oneoff' && p.frequency === cadence;
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export function buildMemberPlanOverview(enriched: any, startsAt: string): MemberPlanOverview {
   const policy = enriched.billing_policy ?? null;
@@ -141,6 +177,18 @@ export function buildMemberPlanOverview(enriched: any, startsAt: string): Member
 
   const sim = enriched.billing_event_simulation ?? { available: false, tax_included: false, dates: [] };
   const dates: BillingEventDate[] = Array.isArray(sim.dates) ? sim.dates : [];
+
+  const selectedOptionals = products.filter((p) => !p.mandatory && !p.declined);
+  const selectedIds = new Set(selectedOptionals.map((p) => p.product_id));
+  const firstLines = sim.available && dates[0] && Array.isArray(dates[0].lines) ? dates[0].lines : [];
+  const initialIncludesOptionals = firstLines.some(
+    (l) => l.kind === 'product' && l.product_id != null && selectedIds.has(Number(l.product_id)));
+  const matching = selectedOptionals.filter((p) => optionalFrequencyMatchesPlan(p, interval, unit)
+    && p.final_line_price_incl_tax != null);
+  const fee = numOrNull(enriched.amount_incl_tax) ?? numOrNull(enriched.current_price);
+  const recurringTotal = matching.length > 0 && fee != null
+    ? round2(matching.reduce((sum, p) => sum + (p.final_line_price_incl_tax as number), fee))
+    : null;
   return {
     billing_duration: {
       free_periods: free,
@@ -157,6 +205,8 @@ export function buildMemberPlanOverview(enriched: any, startsAt: string): Member
       interval != null && unit ? { interval, unit: unit as BillingDateUnit } : null,
     ),
     initial_payment: sim.available && dates[0] ? num(dates[0].total) : null,
+    initial_includes_optionals: initialIncludesOptionals,
+    recurring_total_incl_optionals: recurringTotal,
     simulation: { available: Boolean(sim.available), tax_included: Boolean(sim.tax_included), dates },
   };
 }

@@ -47,6 +47,23 @@ export function declinedBenefitsPayload(
     .map((b) => ({ section: b.section, product_id: b.product_id }));
 }
 
+/**
+ * #4042 — an optional benefit is unselected until the member adds it, so the
+ * declined set is every optional line of the plan the member has not added.
+ */
+export function declinedOptionalKeys(
+  benefits: MemberPlanOfferBenefit[] | undefined, selectedKeys: ReadonlySet<string>,
+): string[] {
+  return (benefits ?? [])
+    .filter((b) => !b.mandatory && !selectedKeys.has(planBenefitKey(b)))
+    .map((b) => planBenefitKey(b));
+}
+
+/** #4042 — Add / Remove one optional Product: the one selection both controls read. */
+export function toggleOptionalKey(selected: readonly string[], key: string): string[] {
+  return selected.includes(key) ? selected.filter((k) => k !== key) : [...selected, key];
+}
+
 /** #2426 — the server's overview of a plan (`memberPlanOverview.ts` on the API). */
 export interface MemberPlanOverviewData {
   billing_duration: {
@@ -66,6 +83,10 @@ export interface MemberPlanOverviewData {
   }>;
   prepaid_end_date: string | null;
   initial_payment: number | null;
+  /** #4042 — the Initial Payment carries a selected optional Product; absent on an older API. */
+  initial_includes_optionals?: boolean;
+  /** #4042 — the recurring charge with the selected optionals on the plan's cadence, or `null`. */
+  recurring_total_incl_optionals?: number | null;
   simulation: {
     available: boolean; tax_included: boolean;
     dates: Array<{ date: string; total: number; lines: Array<{
