@@ -15,7 +15,8 @@ import { ExerciseViewToggle, useExerciseViewMode } from '@/components/exercises/
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { FieldTranslationsModal, GlobeButton } from '@/components/exercises/FieldTranslationsModal';
 import { localeLabel } from '@/lib/localeLabels';
-import { PRODUCT_TEXT_LOCALES, applyProductTextValues, productTextValues, type ProductTextField } from '../../financials/products/productProfile';
+import { PRODUCT_TEXT_LOCALES, applyProductTextValues, productTextValues, shownProductText, type ProductTextField, type ProductTextLocales } from '../../financials/products/productProfile';
+import { pickTextLocale, setTextValue, textValues } from '@/lib/multilingualText';
 import { MemberImageField, MemberImagePreview, memberImagePreviewSrc } from '@/components/MemberImageField';
 import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
 import { primaryBtnStyle, primaryBtnSmall } from '@/components/ui';
@@ -194,6 +195,23 @@ export default function BaseProductsPage() {
   const langLocales = PRODUCT_TEXT_LOCALES.map((c) => ({ code: c, label: localeLabel(c, (key) => tAll(key as any)) }));
   const textFieldLabel = (f: ProductTextField) => tp(f === 'name' ? 'label_name' : 'label_description');
   const globeRowStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 4 };
+  // #4032: a Base Product's Name and Description read and open in the staff
+  // member's language, else English, else the first language with text — the
+  // Products rule (#3988, `shownProductText()` over `pickTextLocale()`). The
+  // main control edits the language chosen when the form opened; the globe
+  // still opens every language.
+  const shownName = (p: BaseProduct) => shownProductText(p, 'name', locale) || p.name;
+  const shownDescription = (p: BaseProduct) => shownProductText(p, 'description', locale) || null;
+  const [textLocale, setTextLocale] = useState<ProductTextLocales>({ name: 'en', description: 'en' });
+  function openForm(p: BaseProduct | null) {
+    const next = formFor(p);
+    setTextLocale({
+      name: pickTextLocale(textValues(next, 'name'), locale),
+      description: pickTextLocale(textValues(next, 'description'), locale),
+    });
+    setForm(next);
+    setError(null);
+  }
 
   useEffect(() => {
     if (!gymLoading && !isSuperadmin) router.replace(`/${locale}`);
@@ -304,9 +322,9 @@ export default function BaseProductsPage() {
       </div>
     );
     switch (field.key) {
-      case 'name': return globeValue(p, 'name', p.name);
+      case 'name': return globeValue(p, 'name', shownName(p));
       case 'type': return v(t(`type_${p.type}`));
-      case 'description': return globeValue(p, 'description', p.description ?? EMPTY_VALUE);
+      case 'description': return globeValue(p, 'description', shownDescription(p) ?? EMPTY_VALUE);
       case 'units': return v(p.units ?? EMPTY_VALUE);
       case 'status': return v(tStatus(p.status));
       case 'enrollment_status': return v(tStatus(p.enrollment_status));
@@ -326,7 +344,14 @@ export default function BaseProductsPage() {
       case 'name':
         return (
           <div style={globeRowStyle}>
-            <input style={{ ...formControlStyle, flex: 1 }} value={f.name} maxLength={150} autoFocus onChange={(e) => set('name', e.target.value)} />
+            <input
+              style={{ ...formControlStyle, flex: 1 }}
+              value={textValues(f, 'name')[textLocale.name]}
+              lang={textLocale.name}
+              maxLength={150}
+              autoFocus
+              onChange={(e) => setForm((cur) => cur && ({ ...cur, ...setTextValue(cur, 'name', textLocale.name, e.target.value) }))}
+            />
             <GlobeButton label={tp('translations_open', { field: textFieldLabel('name') })} onClick={() => setLangModal({ field: 'name', product: null })} />
           </div>
         );
@@ -339,7 +364,13 @@ export default function BaseProductsPage() {
       case 'description':
         return (
           <div style={globeRowStyle}>
-            <textarea style={{ ...productTextareaStyle, flex: 1 }} rows={2} value={f.description} onChange={(e) => set('description', e.target.value)} />
+            <textarea
+              style={{ ...productTextareaStyle, flex: 1 }}
+              rows={2}
+              value={textValues(f, 'description')[textLocale.description]}
+              lang={textLocale.description}
+              onChange={(e) => setForm((cur) => cur && ({ ...cur, ...setTextValue(cur, 'description', textLocale.description, e.target.value) }))}
+            />
             <GlobeButton label={tp('translations_open', { field: textFieldLabel('description') })} onClick={() => setLangModal({ field: 'description', product: null })} />
           </div>
         );
@@ -544,7 +575,7 @@ export default function BaseProductsPage() {
         <h1 style={{ margin: 0, fontSize: 22 }}>{t('title')}</h1>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <ExerciseViewToggle value={view} onChange={setView} />
-        <button style={primaryBtnStyle()} disabled={form?.id === null} onClick={() => { setForm(formFor(null)); setError(null); }}>{t('add')}</button>
+        <button style={primaryBtnStyle()} disabled={form?.id === null} onClick={() => openForm(null)}>{t('add')}</button>
         </div>
       </div>
       <p style={{ margin: '0 0 16px', fontSize: 13, color: '#666' }}>{t('subtitle')}</p>
@@ -568,12 +599,12 @@ export default function BaseProductsPage() {
           {rows.map((p) => (
             <div key={p.id} style={productCardStyle}>
               <ProductCardHeader
-                item={rowData(p)}
+                item={{ ...rowData(p), name: shownName(p) }}
                 isExpanded={expanded.has(p.id)}
                 text={listText}
                 onToggle={() => toggleExpand(p.id)}
                 menuItems={[
-                  { kind: 'edit' as const, label: t('edit'), onClick: () => { setView('list'); setExpanded((prev) => new Set(prev).add(p.id)); setForm(formFor(p)); setError(null); } },
+                  { kind: 'edit' as const, label: t('edit'), onClick: () => { setView('list'); setExpanded((prev) => new Set(prev).add(p.id)); openForm(p); } },
                   { kind: 'details' as const, label: t('details'), onClick: () => setDetails(p) },
                   { kind: 'delete' as const, label: t('delete'), onClick: () => setDeleting(p), danger: true },
                 ]}
@@ -596,14 +627,14 @@ export default function BaseProductsPage() {
             {rows.map((p) => (
               <div key={p.id} style={productCardStyle}>
                 <ProductListRow
-                  item={rowData(p)}
+                  item={{ ...rowData(p), name: shownName(p) }}
                   isExpanded={expanded.has(p.id) || form?.id === p.id}
                   sessionNote={null}
                   text={listText}
                   onToggle={() => toggleExpand(p.id)}
                   onImageClick={() => setImageOf(p)}
                   menuItems={[
-                    { kind: 'edit' as const, label: t('edit'), onClick: () => { setExpanded((prev) => new Set(prev).add(p.id)); setForm(formFor(p)); setError(null); } },
+                    { kind: 'edit' as const, label: t('edit'), onClick: () => { setExpanded((prev) => new Set(prev).add(p.id)); openForm(p); } },
                     { kind: 'details' as const, label: t('details'), onClick: () => setDetails(p) },
                     { kind: 'delete' as const, label: t('delete'), onClick: () => setDeleting(p), danger: true },
                   ]}
@@ -652,7 +683,7 @@ export default function BaseProductsPage() {
       />
       <CrudModal
         open={!!details}
-        title={details?.name ?? ''}
+        title={details ? shownName(details) : ''}
         hideSave
         cancelLabel={t('close')}
         saveLabel=""
@@ -669,7 +700,7 @@ export default function BaseProductsPage() {
             <p><strong>{t('status')}:</strong> {t(details.status)}</p>
             <p><strong>{t('enrollment_status')}:</strong> {t(details.enrollment_status === 'public' ? 'enrollment_public' : 'enrollment_staff_only')}</p>
             <p><strong>{t('tax_behavior')}:</strong> {t(`tax_behavior_${details.tax_behavior}`)}</p>
-            <p><strong>{t('description')}:</strong> {details.description ?? dash}</p>
+            <p><strong>{t('description')}:</strong> {shownDescription(details) ?? dash}</p>
             <p><strong>{t('package_information')}:</strong> {details.package_information ?? dash}</p>
             <p><strong>{t('notes')}:</strong> {details.notes ?? dash}</p>
             <p><strong>{t('validity_days')}:</strong> {details.validity_days ?? dash}</p>
@@ -687,7 +718,7 @@ export default function BaseProductsPage() {
       </CrudModal>
 
       <ProfessionalServiceImageModal
-        target={imageOf ? { name: imageOf.name, imageUrl: imageOf.image_url, description: imageOf.description, version: imageOf.modified_at } : null}
+        target={imageOf ? { name: shownName(imageOf), imageUrl: imageOf.image_url, description: shownDescription(imageOf), version: imageOf.modified_at } : null}
         onClose={() => setImageOf(null)}
         closeLabel={t('close')}
         noImageLabel={t('image_none')}
@@ -696,7 +727,7 @@ export default function BaseProductsPage() {
 
       <ConfirmDialog
         open={!!deleting}
-        message={t('delete_confirm', { name: deleting?.name ?? '' })}
+        message={t('delete_confirm', { name: deleting ? shownName(deleting) : '' })}
         confirmLabel={t('delete')}
         cancelLabel={t('cancel')}
         onConfirm={remove}
