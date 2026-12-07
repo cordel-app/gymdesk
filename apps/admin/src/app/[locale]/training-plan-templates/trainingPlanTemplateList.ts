@@ -9,6 +9,10 @@
  * an out-of-range number cannot be typed.
  */
 import { EMPTY_TEXTS, textsFromRow, textsPayload, type WorkoutTemplateTexts } from '../workout-templates/workoutTemplateTranslations';
+import {
+  EMPTY_MEMBER_NOTES, memberNotesFromRow, memberNotesPayload,
+  type MemberNotesTexts, type MemberNotesTranslations,
+} from '@/lib/memberNotesTranslations';
 export const NUM_DAYS_MIN = 0;
 export const NUM_DAYS_MAX = 7;
 export const NUM_DAYS_OPTIONS: readonly number[] = Array.from(
@@ -51,21 +55,24 @@ export type TemplateStatus = 'active' | 'inactive' | 'draft';
  * (`workoutTemplateTranslations.ts`'s rules, #3604): the base value plus the
  * `translations` / `description_translations` maps the globe edits.
  */
-export interface TemplateForm extends WorkoutTemplateTexts {
+export interface TemplateForm extends WorkoutTemplateTexts, MemberNotesTexts {
   status: TemplateStatus;
   num_days: number;
 }
 
-export const EMPTY_TEMPLATE_FORM: TemplateForm = { ...EMPTY_TEXTS, status: 'active', num_days: 0 };
+export const EMPTY_TEMPLATE_FORM: TemplateForm = { ...EMPTY_TEXTS, ...EMPTY_MEMBER_NOTES, status: 'active', num_days: 0 };
 
 export function templateFormFromRow(row: {
   name: string; description: string | null; status: string; num_days?: unknown;
   translations?: Record<string, string> | null;
   description_translations?: Record<string, { description?: string | null }> | null;
+  /** #4011 stage 2. */
+  member_notes?: string | null;
+  member_notes_translations?: MemberNotesTranslations | null;
 }): TemplateForm {
   const status = (['active', 'inactive', 'draft'] as const).includes(row.status as TemplateStatus)
     ? row.status as TemplateStatus : 'active';
-  return { ...textsFromRow(row), status, num_days: toNumDays(row.num_days) };
+  return { ...textsFromRow(row), ...memberNotesFromRow(row), status, num_days: toNumDays(row.num_days) };
 }
 
 /**
@@ -74,11 +81,11 @@ export function templateFormFromRow(row: {
  * a save never clears a translation it did not show.
  */
 export function templatePayload(form: TemplateForm):
-  | { ok: true; body: ReturnType<typeof textsPayload> & { status: TemplateStatus; num_days: number } }
+  | { ok: true; body: ReturnType<typeof textsPayload> & ReturnType<typeof memberNotesPayload> & { status: TemplateStatus; num_days: number } }
   | { ok: false; errorKey: 'error_required' | 'error_num_days' } {
   if (!form.name.trim()) return { ok: false, errorKey: 'error_required' };
   if (!isValidNumDays(form.num_days)) return { ok: false, errorKey: 'error_num_days' };
-  return { ok: true, body: { ...textsPayload(form), status: form.status, num_days: form.num_days } };
+  return { ok: true, body: { ...textsPayload(form), ...memberNotesPayload(form), status: form.status, num_days: form.num_days } };
 }
 
 /**

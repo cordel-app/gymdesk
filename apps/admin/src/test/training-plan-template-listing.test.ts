@@ -32,10 +32,13 @@ describe('num_days', () => {
 });
 
 describe('templatePayload', () => {
-  const T = { translations: {}, description_translations: {} };
+  const T = { translations: {}, description_translations: {}, member_notes: '', member_notes_translations: {} };
   it('trims, nulls an empty description and sends num_days and both translation maps', () => {
     expect(templatePayload({ ...T, name: '  Strength ', description: ' ', status: 'active', num_days: 4 }))
-      .toEqual({ ok: true, body: { name: 'Strength', description: null, translations: {}, description_translations: {}, status: 'active', num_days: 4 } });
+      .toEqual({ ok: true, body: {
+        name: 'Strength', description: null, translations: {}, description_translations: {},
+        member_notes: null, member_notes_translations: {}, status: 'active', num_days: 4,
+      } });
   });
 
   it('refuses a blank name and an out-of-range day count', () => {
@@ -52,8 +55,20 @@ describe('templatePayload', () => {
     });
     expect(templatePayload(form)).toEqual({ ok: true, body: {
       name: 'A', description: 'd', translations: { es: 'A es' },
-      description_translations: { ca: { description: 'd ca' } }, status: 'active', num_days: 1,
+      description_translations: { ca: { description: 'd ca' } },
+      member_notes: null, member_notes_translations: {}, status: 'active', num_days: 1,
     } });
+  });
+
+  it('carries the member notes and their translations (#4011 stage 2)', () => {
+    const form = templateFormFromRow({
+      name: 'A', description: null, status: 'active', num_days: 0,
+      member_notes: ' Warm up ', member_notes_translations: { es: { member_notes: ' Calienta ' } },
+    });
+    expect(form.member_notes).toBe(' Warm up ');
+    const out = templatePayload(form);
+    expect(out.ok && out.body.member_notes).toBe('Warm up');
+    expect(out.ok && out.body.member_notes_translations).toEqual({ es: { member_notes: 'Calienta' } });
   });
 });
 

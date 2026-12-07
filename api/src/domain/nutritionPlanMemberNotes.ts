@@ -1,5 +1,6 @@
 /**
- * #3474: Member Notes on a Nutrition Plan (template, Base template or assigned plan).
+ * #3474: Member Notes on a Nutrition Plan (template, Base template or assigned plan),
+ * and since #4011 stage 2 on a Training Plan Template (gym or Base) — one rule for both.
  *
  * A free-text note for the member, distinct from the plan's `description`. Judged here
  * once for every write route, with the three answers of every partial write: a request

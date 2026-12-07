@@ -3328,6 +3328,7 @@
     "modal_edit": "Edit Template",
     "label_name": "Name",
     "label_description": "Description",
+    "label_member_notes": "Member Notes",
     "label_status": "Status",
     "confirm_delete": "Remove this template?",
     "error_required": "Name is required.",

@@ -52,6 +52,10 @@ export interface TrainingPlanTemplate {
   display_description?: string | null;
   translations?: Record<string, string> | null;
   description_translations?: Record<string, { description?: string | null }> | null;
+  /** #4011 stage 2: the notes for the member, in the caller's language and every language's. */
+  member_notes?: string | null;
+  display_member_notes?: string | null;
+  member_notes_translations?: Record<string, { member_notes?: string | null }> | null;
   status: 'active' | 'inactive' | 'draft';
   workout_count: number;
   /** #3334: the number of days the plan covers, 0..7. */
@@ -592,6 +596,7 @@ function DetailsDialog({
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <DetailRow label={t('label_name')} value={template.name} />
         <DetailRow label={t('label_description')} value={template.description ?? '—'} />
+        <DetailRow label={t('label_member_notes')} value={(template.display_member_notes ?? template.member_notes) || '—'} />
         <DetailRow label={t('label_status')} value={<StatusBadge status={template.status} label={tStatus(template.status)} />} />
         <DetailRow label={t('label_num_days')} value={toNumDays(template.num_days)} />
         <DetailRow label={t('col_source')} value={templateSource(template) === 'system' ? t('source_system') : t('source_custom')} />

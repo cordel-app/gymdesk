@@ -15,6 +15,7 @@ import {
   writeTrainingPlanTemplateTranslations,
 } from '../domain/trainingPlanTemplateTranslations';
 import { resolveRequestActor } from '../domain/auditActor';
+import { memberNotesSetParams, parseMemberNotesInput } from '../domain/nutritionPlanMemberNotes';
 import { parseNumDaysInput, templateResyncChanges, templateSource } from '../domain/trainingPlanTemplateDays';
 import { CascadeImportError, cascadeImportTrainingPlanTemplates, copyTemplateWorkoutsTx, planCascadingImport } from './training-plan-template-cascade';
 import { parseListSort } from '../domain/listSort';
@@ -294,11 +295,14 @@ trainingPlanTemplatesRouter.post('/', requireModuleWrite('TRAINING'), async (req
   if (numDays.kind === 'error') return res.status(400).json({ error: numDays.error });
   const texts = parseTrainingPlanTemplateTranslations(req.body);
   if (texts.error) return res.status(400).json({ error: texts.error });
+  const memberNotes = parseMemberNotesInput(req.body);
+  if (memberNotes.kind === 'error') return res.status(400).json({ error: memberNotes.error });
   try {
     const newId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
-        'INSERT INTO training_plan_templates (gym_id, name, description, num_days, status, created_by, modified_at, modified_by) VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)',
-        [gymId, name.trim(), description ?? null, numDays.kind === 'value' ? numDays.value : 0, status ?? 'active', actor, actor],
+        'INSERT INTO training_plan_templates (gym_id, name, description, member_notes, num_days, status, created_by, modified_at, modified_by) VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)',
+        [gymId, name.trim(), description ?? null, memberNotes.kind === 'value' ? memberNotes.value : null,
+          numDays.kind === 'value' ? numDays.value : 0, status ?? 'active', actor, actor],
       );
       await writeTrainingPlanTemplateTranslations(tx, insertId, texts);
       return insertId;
@@ -326,15 +330,19 @@ trainingPlanTemplatesRouter.put('/:id', requireModuleWrite('TRAINING'), async (r
   if (numDays.kind === 'error') return res.status(400).json({ error: numDays.error });
   const texts = parseTrainingPlanTemplateTranslations(req.body);
   if (texts.error) return res.status(400).json({ error: texts.error });
+  const memberNotes = parseMemberNotesInput(req.body);
+  if (memberNotes.kind === 'error') return res.status(400).json({ error: memberNotes.error });
   try {
     const rowCount = await db.transaction(async (tx) => {
       const { rowCount: n } = await tx.query(
       `UPDATE training_plan_templates SET
         name = COALESCE(?, name), description = IF(?, ?, description), status = COALESCE(?, status),
+        member_notes = IF(?, ?, member_notes),
         num_days = IF(?, ?, num_days),
         modified_at = UTC_TIMESTAMP(), modified_by = ?
        WHERE id = ? AND gym_id = ? AND status != 'deleted'`,
       [name?.trim() ?? null, 'description' in req.body ? 1 : 0, description ?? null, status ?? null,
+        ...memberNotesSetParams(memberNotes),
         numDays.kind === 'value' ? 1 : 0, numDays.kind === 'value' ? numDays.value : 0, actor, id, gymId],
       );
       if ((n ?? 0) > 0) await writeTrainingPlanTemplateTranslations(tx, id, texts);
@@ -392,8 +400,8 @@ trainingPlanTemplatesRouter.post('/:id/duplicate', requireModuleWrite('TRAINING'
 
     const newId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
-        'INSERT INTO training_plan_templates (gym_id, name, description, num_days, status, created_by, modified_at, modified_by, cloned_from_id) VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?, ?)',
-        [gymId, copyName, src.description ?? null, src.num_days ?? 0, 'draft', actor, actor, null],
+        'INSERT INTO training_plan_templates (gym_id, name, description, member_notes, num_days, status, created_by, modified_at, modified_by, cloned_from_id) VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?, ?)',
+        [gymId, copyName, src.description ?? null, src.member_notes ?? null, src.num_days ?? 0, 'draft', actor, actor, null],
       );
       await copyTemplateWorkoutsTx(tx, gymId, id, insertId);
       await copyTrainingPlanTemplateTranslations(tx, id, insertId);
@@ -426,8 +434,8 @@ trainingPlanTemplatesRouter.post('/:id/clone', requireModuleWrite('TRAINING'), a
 
     const newId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
-        'INSERT INTO training_plan_templates (gym_id, name, description, num_days, status, created_by, modified_at, modified_by, cloned_from_id) VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?, ?)',
-        [gymId, copyName, src.description ?? null, src.num_days ?? 0, 'draft', actor, actor, id],
+        'INSERT INTO training_plan_templates (gym_id, name, description, member_notes, num_days, status, created_by, modified_at, modified_by, cloned_from_id) VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?, ?)',
+        [gymId, copyName, src.description ?? null, src.member_notes ?? null, src.num_days ?? 0, 'draft', actor, actor, id],
       );
       await copyTemplateWorkoutsTx(tx, gymId, id, insertId);
       await copyTrainingPlanTemplateTranslations(tx, id, insertId);

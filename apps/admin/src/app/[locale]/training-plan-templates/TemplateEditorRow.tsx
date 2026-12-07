@@ -9,6 +9,7 @@ import { inlineActionsRowStyle, secondaryBtnSmall } from '@/components/formChrom
 import { TrainingPlanTree, type Hierarchy, type TrainingPlanTreeEndpoints } from './TrainingPlanTree';
 import { NUM_DAYS_OPTIONS, type TemplateForm } from './trainingPlanTemplateList';
 import { WorkoutTemplateTextFields } from '../workout-templates/WorkoutTemplateTextFields';
+import { MemberNotesField } from '@/components/MemberNotesField';
 import type { WorkoutTemplateLocales } from '../workout-templates/workoutTemplateTranslations';
 import { LIST_COLUMN_GAP, LIST_GRID_COLUMNS, ROW_PADDING_X, TemplateRowCells } from './TemplateRowCells';
 
@@ -38,6 +39,10 @@ export interface TemplateRowData {
   display_description?: string | null;
   translations?: Record<string, string> | null;
   description_translations?: Record<string, { description?: string | null }> | null;
+  /** #4011 stage 2: the notes for the member, in the caller's language and every language's. */
+  member_notes?: string | null;
+  display_member_notes?: string | null;
+  member_notes_translations?: Record<string, { member_notes?: string | null }> | null;
 }
 
 /* ---- TemplateCard ---- */
@@ -117,6 +122,13 @@ export function TemplateCard({
               value={editForm.num_days}
               label={t('label_num_days')}
               onChange={(n) => onEditFormChange({ ...editForm, num_days: n })}
+            />
+            <MemberNotesField
+              texts={editForm}
+              onChange={(next) => onEditFormChange({ ...editForm, ...next })}
+              locales={textLocales}
+              label={t('label_member_notes')}
+              wide
             />
           </div>
           {editError && <p style={errorStyle}>{editError}</p>}

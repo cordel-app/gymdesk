@@ -3314,6 +3314,7 @@
     "modal_edit": "Editar plantilla",
     "label_name": "Nombre",
     "label_description": "Descripción",
+    "label_member_notes": "Notas para el miembro",
     "label_status": "Estado",
     "confirm_delete": "¿Eliminar esta plantilla?",
     "error_required": "El nombre es obligatorio.",

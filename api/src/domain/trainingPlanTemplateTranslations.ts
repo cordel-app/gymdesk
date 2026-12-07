@@ -47,8 +47,22 @@ export const TRAINING_PLAN_TEMPLATE_DESCRIPTIONS: DescriptionTranslationConfig =
 };
 
 /**
+ * #4011 stage 2 (migration 545): the Member Notes, the description module again
+ * over its own column. The wire map is `member_notes_translations`, keyed by
+ * locale, each `{ member_notes }`.
+ */
+export const TRAINING_PLAN_TEMPLATE_MEMBER_NOTES: DescriptionTranslationConfig = {
+  table: 'training_plan_template_member_notes_translations',
+  entityColumn: 'training_plan_template_id',
+  subqueryAlias: 'tptmn',
+  column: 'member_notes',
+  field: 'member_notes_translations',
+};
+
+/**
  * Every translation projection for a SELECT list: `display_name`,
- * `translations`, `display_description` and `description_translations`.
+ * `translations`, `display_description` and `description_translations`, and
+ * since stage 2 `display_member_notes` and `member_notes_translations`.
  */
 export function trainingPlanTemplateTextColumns(alias: string, locale: SupportedLocale): string {
   return [
@@ -56,6 +70,8 @@ export function trainingPlanTemplateTextColumns(alias: string, locale: Supported
     translationsAggregateExpr(TRAINING_PLAN_TEMPLATE_TRANSLATIONS, alias, 'translations'),
     `${translatedDescriptionSql(TRAINING_PLAN_TEMPLATE_DESCRIPTIONS, alias, locale)} AS display_description`,
     `${descriptionTranslationsAggregateSql(TRAINING_PLAN_TEMPLATE_DESCRIPTIONS, alias)} AS description_translations`,
+    `${translatedDescriptionSql(TRAINING_PLAN_TEMPLATE_MEMBER_NOTES, alias, locale)} AS display_member_notes`,
+    `${descriptionTranslationsAggregateSql(TRAINING_PLAN_TEMPLATE_MEMBER_NOTES, alias)} AS member_notes_translations`,
   ].join(', ');
 }
 
@@ -64,15 +80,18 @@ export function trainingPlanTemplateNameSearchSql(alias: string): string {
   return translatedNameSearchSql(TRAINING_PLAN_TEMPLATE_TRANSLATIONS, alias);
 }
 
-/** `{}` rather than `NULL` for a template with no translations, for both maps. */
+/** `{}` rather than `NULL` for a template with no translations, for every map. */
 export function withTrainingPlanTemplateTranslations<T>(row: T): T {
   if (!row) return row;
-  return normalizeDescriptionTranslationsField(normalizeTranslationsField(row as any) as any) as T;
+  const named = normalizeDescriptionTranslationsField(normalizeTranslationsField(row as any) as any);
+  return normalizeDescriptionTranslationsField(named, TRAINING_PLAN_TEMPLATE_MEMBER_NOTES) as T;
 }
 
 export interface TrainingPlanTemplateTranslationsInput {
   translations?: Record<string, string>;
   descriptionTranslations?: Record<string, Partial<DescriptionTranslation>>;
+  /** Keyed by locale, each `{ member_notes }`. */
+  memberNotesTranslations?: Record<string, Partial<DescriptionTranslation>>;
 }
 
 /**
@@ -91,6 +110,9 @@ export function parseTrainingPlanTemplateTranslations(
   const desc = parseDescriptionTranslationsField(body ?? {});
   if (desc.error) return { error: desc.error };
   if (desc.descriptionTranslations) out.descriptionTranslations = desc.descriptionTranslations;
+  const notes = parseDescriptionTranslationsField(body ?? {}, TRAINING_PLAN_TEMPLATE_MEMBER_NOTES);
+  if (notes.error) return { error: notes.error };
+  if (notes.descriptionTranslations) out.memberNotesTranslations = notes.descriptionTranslations;
   return out;
 }
 
@@ -106,9 +128,12 @@ export async function writeTrainingPlanTemplateTranslations(
   if (input.descriptionTranslations) {
     await replaceDescriptionTranslationsFor(TRAINING_PLAN_TEMPLATE_DESCRIPTIONS, runner, templateId, input.descriptionTranslations);
   }
+  if (input.memberNotesTranslations) {
+    await replaceDescriptionTranslationsFor(TRAINING_PLAN_TEMPLATE_MEMBER_NOTES, runner, templateId, input.memberNotesTranslations);
+  }
 }
 
-/** A copy (Duplicate, Clone, System import) carries every language of both fields. */
+/** A copy (Duplicate, Clone, System import) carries every language of every field. */
 export async function copyTrainingPlanTemplateTranslations(
   runner: TranslationQueryRunner,
   sourceId: number | string,
@@ -117,6 +142,9 @@ export async function copyTrainingPlanTemplateTranslations(
   await copyTranslationsFor(TRAINING_PLAN_TEMPLATE_TRANSLATIONS, runner, sourceId, targetId);
   await copyDescriptionTranslationsBetween(
     TRAINING_PLAN_TEMPLATE_DESCRIPTIONS, TRAINING_PLAN_TEMPLATE_DESCRIPTIONS, runner, sourceId, targetId,
+  );
+  await copyDescriptionTranslationsBetween(
+    TRAINING_PLAN_TEMPLATE_MEMBER_NOTES, TRAINING_PLAN_TEMPLATE_MEMBER_NOTES, runner, sourceId, targetId,
   );
 }
 
@@ -131,5 +159,9 @@ export async function syncTrainingPlanTemplateTranslationsFromBase(
 ): Promise<void> {
   await runner.query(`DELETE FROM ${TRAINING_PLAN_TEMPLATE_TRANSLATIONS.table} WHERE training_plan_template_id = ?`, [copyId]);
   await runner.query(`DELETE FROM ${TRAINING_PLAN_TEMPLATE_DESCRIPTIONS.table} WHERE training_plan_template_id = ?`, [copyId]);
-  await copyTrainingPlanTemplateTranslations(runner, baseId, copyId);
+  // #4011 stage 2: the Member Notes are not a resync field (#3333's rule), so the copy keeps its own.
+  await copyTranslationsFor(TRAINING_PLAN_TEMPLATE_TRANSLATIONS, runner, baseId, copyId);
+  await copyDescriptionTranslationsBetween(
+    TRAINING_PLAN_TEMPLATE_DESCRIPTIONS, TRAINING_PLAN_TEMPLATE_DESCRIPTIONS, runner, baseId, copyId,
+  );
 }
