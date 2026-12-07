@@ -8,7 +8,7 @@ import { useImpersonation } from '@/context/ImpersonationContext';
 import { useApiClient } from '@/lib/apiClient';
 import { useFeatureFlags, isFeatureEnabled } from '@/context/FeatureFlagsContext';
 import { MemberProgress } from '@/components/MemberProgress';
-import { ExerciseMedia } from '@/components/ExerciseMedia';
+import { ExerciseCardSummary } from '@/components/ExerciseCardSummary';
 import { TrainingSummaryCards } from '@/components/TrainingSummaryCards';
 import { TrainingStatusLegend, DAY_STATUS_COLOR } from '@/components/TrainingStatusLegend';
 import { BlockExerciseCarousel } from '@/components/BlockExerciseCarousel';
@@ -17,7 +17,7 @@ import { WorkoutThumbnail } from '@/components/WorkoutThumbnail';
 import { groupWorkoutsByPlan, workoutBlockCounter, workoutNotes } from '@/lib/trainingWorkoutHeading';
 import { ExerciseDetailsDialog } from '@/components/ExerciseDetailsDialog';
 import { ExerciseVideoViewer } from '@/components/ExerciseMediaViewer';
-import { exerciseVideoKind, exerciseVideoPosterUrl } from '@/lib/exerciseMedia';
+import { exerciseVideoPosterUrl } from '@/lib/exerciseMedia';
 import { DAY_STATUSES, blockCredits, blockLevelOn, dayCompletion, dayStatus, dayStatusKey, withBlockLevel, type BlockLevel, type DayBlockLog } from '@/lib/trainingDayStatus';
 import { dayIndicatorBackground } from '@/lib/nutritionDayIndicator';
 import { plansOnDate } from '@/lib/trainingPlanDates';
@@ -383,28 +383,12 @@ export default function TrainingPage() {
                   positionLabel={(i, n) => t('training.exercise_position', { current: i, total: n })}
                   cards={(block.exercises ?? []).map((we) => (
                   <div key={we.id} style={{ ...styles.exerciseCard, cursor: 'pointer' }} onClick={() => setDetailsExercise(we)}>
-                    <div style={styles.exerciseSquare}
-                         role="button" tabIndex={0} aria-label={we.exercise_name}
-                         onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setDetailsExercise(we); } }}>
-                      <div style={styles.exerciseMedia}><ExerciseMedia exercise={we} fill /></div>
-                      <div style={{ ...styles.exerciseInfo, padding: '0 12px' }}>
-                        <span style={styles.exerciseNameRow}>
-                          <span style={styles.exerciseName}>{we.exercise_name}</span>
-                          {we.exercise_video_url && exerciseVideoKind(we.exercise_video_url) === 'external' && (
-                            <a href={we.exercise_video_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}
-                               aria-label={t('exercise_media.play_video_of', { name: we.exercise_name })} style={styles.playBtn}>▶</a>
-                          )}
-                          {we.exercise_video_url && exerciseVideoKind(we.exercise_video_url) !== null && exerciseVideoKind(we.exercise_video_url) !== 'external' && (
-                            <button type="button" onClick={(e) => { e.stopPropagation(); setVideoExercise(we); }}
-                                    aria-label={t('exercise_media.play_video_of', { name: we.exercise_name })} style={styles.playBtn}>▶</button>
-                          )}
-                        </span>
-                        <span style={styles.exerciseMeta}>
-                          {we.min_reps ?? '—'}{we.max_reps && we.max_reps !== we.min_reps ? `-${we.max_reps}` : ''} reps
-                          {we.sets ? ` × ${we.sets} sets` : ''} · {we.rest_seconds ?? '—'}s
-                        </span>
-                      </div>
-                    </div>
+                    <ExerciseCardSummary exercise={we} onOpen={() => setDetailsExercise(we)} onPlay={() => setVideoExercise(we)}>
+                      <span style={styles.exerciseMeta}>
+                        {we.min_reps ?? '—'}{we.max_reps && we.max_reps !== we.min_reps ? `-${we.max_reps}` : ''} reps
+                        {we.sets ? ` × ${we.sets} sets` : ''} · {we.rest_seconds ?? '—'}s
+                      </span>
+                    </ExerciseCardSummary>
                     <button type="button" onClick={(e) => { e.stopPropagation(); openExercise(we); }} aria-expanded={expandedExercise === we.id} style={{ ...styles.registerBtn, width: 'calc(100% - 24px)', margin: '8px 12px 12px' }}>
                       {t('training.register')}
                     </button>
@@ -553,13 +537,7 @@ const styles: Record<string, React.CSSProperties> = {
     background: `color-mix(in srgb, ${memberTheme.title2} 12%, ${memberTheme.surface})`,
   },
   exerciseCard: { marginTop: 8, padding: 0, overflow: 'hidden', borderRadius: 12, border: `1px solid ${memberTheme.separator}`, background: memberTheme.contentSurface },
-  exerciseSquare: { width: '100%', display: 'flex', flexDirection: 'column', gap: 8, boxSizing: 'border-box' },
-  exerciseMedia: { display: 'block', width: '100%' },
-  exerciseInfo: { display: 'flex', flexDirection: 'column', gap: 2, width: '100%' },
   registerBtn: { ...primaryButtonStyle, display: 'block', boxSizing: 'border-box', maxWidth: '100%', width: '100%', margin: '8px 0 0', padding: '10px 14px', borderRadius: 8, fontSize: 14, fontWeight: 600 },
-  exerciseNameRow: { display: 'flex', alignItems: 'center', gap: 8 },
-  playBtn: { flex: '0 0 auto', width: 28, height: 28, borderRadius: '50%', padding: 0, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, lineHeight: 1, textDecoration: 'none', background: memberTheme.primaryButton, color: memberTheme.primaryButtonText },
-  exerciseName: { fontSize: 15, fontWeight: 600, color: memberTheme.text },
   doneChip: { fontSize: 11, fontWeight: 600, borderRadius: 999, padding: '2px 8px', color: memberTheme.statusSuccess, background: `color-mix(in srgb, ${memberTheme.statusSuccess} 12%, ${memberTheme.surface})` },
   newChip: { marginLeft: 6, fontSize: 10, fontWeight: 600, borderRadius: 999, padding: '1px 6px', color: memberTheme.title2, background: `color-mix(in srgb, ${memberTheme.title2} 12%, ${memberTheme.surface})` },
   logTable: { width: '100%', borderCollapse: 'collapse', fontSize: 13, color: memberTheme.text },

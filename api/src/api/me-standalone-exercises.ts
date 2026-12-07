@@ -4,7 +4,9 @@ import { getTenantContext, requireRole } from '../infra/tenantContext';
 import { requireFeatureEnabled } from '../infra/featureFlags';
 import { getRequestLocale } from '../infra/locale';
 import { localizedExerciseNameExpr, exerciseNameSearchSql } from '../domain/exerciseTranslations';
-import { effectiveImageThumbnailUrlSql, effectiveImageUrlSql, imageSexForGender } from '../domain/effectiveExerciseImage';
+import { effectiveImageThumbnailUrlSql, effectiveImageUrlSql, effectiveVideoPosterSql, effectiveVideoUrlSql, imageSexForGender } from '../domain/effectiveExerciseImage';
+import { localizedDescriptionExpr, localizedShortDescriptionExpr } from '../domain/exerciseDescriptionTranslations';
+import { exerciseFactSql } from '../domain/exerciseFactSql';
 import { MUSCLE_SLUG_SQL } from './exercise-muscles';
 import { resolveMemberId } from './me';
 
@@ -80,10 +82,19 @@ meStandaloneExercisesRouter.get('/', async (req: Request, res: Response, next: N
   try {
     const memberId = await resolveMemberId(gymId, getTenantContext(req));
     const sex = await memberSex(gymId, memberId);
+    const locale = getRequestLocale(req);
     const { rows } = await db.query(
-      `SELECT s.id, COALESCE(s.base_exercise_id, s.exercise_id) AS exercise_id, s.exercise_date, ${localizedExerciseNameExpr('e', getRequestLocale(req), 'exercise_name')},
+      `SELECT s.id, COALESCE(s.base_exercise_id, s.exercise_id) AS exercise_id, s.exercise_date, ${localizedExerciseNameExpr('e', locale, 'exercise_name')},
               ${effectiveImageThumbnailUrlSql('e', sex)} AS image_thumbnail_url,
               ${effectiveImageUrlSql('e', sex)} AS image_url,
+              ${effectiveVideoUrlSql('e', sex)} AS exercise_video_url,
+              ${effectiveVideoPosterSql('e', sex)} AS exercise_video_thumbnail_url,
+              ${localizedDescriptionExpr('e', locale)} AS exercise_description,
+              ${localizedShortDescriptionExpr('e', locale)} AS exercise_short_description,
+              ${exerciseFactSql('e', 'category')} AS exercise_category,
+              ${exerciseFactSql('e', 'equipment')} AS exercise_equipment,
+              (SELECT JSON_ARRAYAGG(mm.slug) FROM (SELECT DISTINCT em.exercise_id, m.slug FROM exercise_muscles em JOIN muscles m ON m.id = em.muscle_id) mm WHERE mm.exercise_id = e.id) AS exercise_muscles,
+              (SELECT JSON_ARRAYAGG(mm.slug) FROM (SELECT DISTINCT em.exercise_id, m.slug FROM exercise_muscles em JOIN muscles m ON m.id = em.muscle_id WHERE em.role = 'principal') mm WHERE mm.exercise_id = e.id) AS exercise_primary_muscles,
               (SELECT ${MUSCLE_SLUG_SQL} FROM exercise_muscles em WHERE em.exercise_id = e.id AND em.role = 'principal' ORDER BY em.id LIMIT 1) AS primary_muscle,
               (SELECT JSON_ARRAYAGG(item) FROM (
                  SELECT JSON_OBJECT('id', l.id, 'sets', (
@@ -95,7 +106,12 @@ meStandaloneExercisesRouter.get('/', async (req: Request, res: Response, next: N
        WHERE s.gym_id = ? AND s.member_id = ? AND s.exercise_date = ? ORDER BY s.id`,
       [gymId, memberId, date],
     );
-    res.json(rows.map((r: any) => ({ ...r, logs: json(r.logs) ?? [] })));
+    res.json(rows.map((r: any) => ({
+      ...r,
+      exercise_muscles: json(r.exercise_muscles) ?? [],
+      exercise_primary_muscles: json(r.exercise_primary_muscles) ?? [],
+      logs: json(r.logs) ?? [],
+    })));
   } catch (err: any) {
     if (err.status) return res.status(err.status).json({ error: err.message });
     next(err);

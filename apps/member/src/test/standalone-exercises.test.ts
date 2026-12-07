@@ -19,10 +19,20 @@ describe('My Training — Add Exercise (#1916)', () => {
     expect(section).toContain('standalone_exercise_id');
     expect(section).toContain('/me/exercise-logs');
   });
-  it('draws the same card as a plan exercise (#1955): shared ExerciseMedia, full-width Register', () => {
-    expect(section).toContain('<ExerciseMedia fill');
+  it('draws the same card as a plan exercise (#1955, #3998): shared card, full-width Register', () => {
+    expect(section).toContain('<ExerciseCardSummary exercise={asExercise(item)}');
+    expect(page).toContain('<ExerciseCardSummary exercise={we}');
     expect(section).toContain('exercise_image_url');
     expect(section).toContain("calc(100% - 24px)");
+  });
+  it('opens the same details modal and video viewer as a plan exercise (#3998)', () => {
+    expect(section).toContain('onClick={() => setDetailsItem(item)}');
+    expect(section).toContain('<ExerciseDetailsDialog exercise={asExercise(detailsItem)}');
+    expect(section).toContain('onPlay={() => setVideoItem(item)}');
+    expect(section).toContain('<ExerciseVideoViewer');
+    // Register, Remove and the log entry never open the details.
+    expect(section).toContain('e.stopPropagation(); setOpen(');
+    expect(section).toContain('e.stopPropagation(); remove(item);');
   });
   it('titles the section Other Exercises Trained and keeps a left-aligned, content-width Add Exercise button (#3475)', () => {
     const en = JSON.parse(readFileSync(join(SRC, '..', 'locales', 'base', 'en.json'), 'utf8')).training;
