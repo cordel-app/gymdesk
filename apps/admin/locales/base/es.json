@@ -2211,6 +2211,8 @@
     "maintenance": "Mantenimiento"
   },
   "plans": {
+    "drag_to_reorder": "Arrastra para reordenar",
+    "custom_order": "Orden personalizado",
     "title": "Planes",
     "viewer_section_pricing": "Precio",
     "viewer_section_billing": "Facturación",

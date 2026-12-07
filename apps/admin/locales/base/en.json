@@ -2235,6 +2235,8 @@
     "maintenance": "Maintenance"
   },
   "plans": {
+    "drag_to_reorder": "Drag to reorder",
+    "custom_order": "Custom order",
     "title": "Plans",
     "viewer_section_pricing": "Pricing",
     "viewer_section_billing": "Billing",

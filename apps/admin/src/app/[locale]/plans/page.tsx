@@ -31,6 +31,7 @@ import { PlanImageDetails } from './PlanImageDetails';
 import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import { PlanCard } from './PlanCard';
+import { SortablePlans, SortablePlanItem } from './SortablePlans';
 import { FieldTranslationsModal, GlobeButton } from '@/components/exercises/FieldTranslationsModal';
 import { localeLabel } from '@/lib/localeLabels';
 import {
@@ -56,6 +57,7 @@ import {
 import {
   DEFAULT_PLAN_SORT,
   PLAN_SORT_KEYS,
+  plansReorderable,
   isOnlinePlan,
   planCreationLocationPayload,
   emptyPlanCreationLocation,
@@ -102,7 +104,7 @@ import {
   toPlanGeneralUpdatePayload,
 } from './planProfile';
 import { ApplyPriceResult, applyPriceRefusedList } from './applyPriceResult';
-import { formActionsRowStyle, formErrorStyle, inlineActionsRowStyle } from '@/components/formChrome';
+import { formActionsRowStyle, formErrorStyle, inlineActionsRowStyle, secondaryBtnSmall } from '@/components/formChrome';
 import {
   MEMBERSHIP_FEE_SCOPES, membershipFeeScopeLabelKey, toMembershipFeeScope,
 } from '@/lib/membershipFeeScope';
@@ -556,6 +558,23 @@ export default function PlansPage() {
   }
 
   useEffect(() => { if (!gymLoading) load(); }, [activeGymId, gymLoading, nameFilter, statusFilter, locationFilter, sort]);
+
+  // #3989: the custom order staff set by dragging, persisted by the API and
+  // shared by both views (and the Members App). The page shows the new order at
+  // once and re-reads the list if the save is refused.
+  const reorderable = plansReorderable(sort, canWrite);
+  // The List's rows; in Cards view only the plan being edited opens below the grid.
+  const listedPlans = viewMode === 'cards' ? plans.filter((p) => p.id === editingId) : plans;
+  async function handleReorder(orderedIds: number[]) {
+    const byId = new Map(plans.map((p) => [p.id, p]));
+    setPlans(orderedIds.map((id) => byId.get(id)!).filter(Boolean));
+    try {
+      await apiFetch('/membership-plans/order', { method: 'PUT', body: JSON.stringify({ order: orderedIds }) });
+    } catch (err: any) {
+      toast(err.message ?? t('plans.error_generic'));
+      await load();
+    }
+  }
 
   // ─── Accordion toggle ───────────────────────────────────────────────────────
 
@@ -1210,6 +1229,9 @@ export default function PlansPage() {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20, gap: 12, flexWrap: 'wrap' }}>
         <h1 style={{ margin: 0 }}>{t('plans.title')}</h1>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          {sort.key !== 'position' && (
+            <button type="button" onClick={() => setSort(DEFAULT_PLAN_SORT)} style={secondaryBtnSmall}>{t('plans.custom_order')}</button>
+          )}
           <PlanViewToggle value={viewMode} onChange={setViewMode} />
           <button onClick={openInlineNew} title={readOnlyTitle} style={readOnlyStyle(btnStyle(), !canWrite)} disabled={!canWrite || inlineNew !== null}>{t('plans.add')}</button>
         </div>
@@ -1279,12 +1301,15 @@ export default function PlansPage() {
         {renderInlineNewRow()}
 
         {viewMode === 'cards' && (
+          <SortablePlans ids={plans.map((p) => p.id)} layout="grid" onReorder={handleReorder}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 16, marginBottom: 16 }}>
             {plans.map((plan) => {
               const rows = [...plan.oneoff_benefits, ...plan.session_benefits, ...plan.periodical_benefits];
               return (
+                <SortablePlanItem key={plan.id} id={plan.id} enabled={reorderable} label={t('plans.drag_to_reorder')} style={{ display: 'flex', minWidth: 0 }}>
+                {(dragHandle) => (
                 <PlanCard
-                  key={plan.id}
+                  dragHandle={dragHandle}
                   active={editingId === plan.id}
                   onImageClick={() => setImageOf(plan)}
                   menuItems={planMenuItems(plan)}
@@ -1311,15 +1336,19 @@ export default function PlansPage() {
                     })),
                   }}
                 />
+                )}
+                </SortablePlanItem>
               );
             })}
           </div>
+          </SortablePlans>
         )}
 
+        <SortablePlans ids={listedPlans.map((p) => p.id)} layout="list" onReorder={handleReorder}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {/* Cards view: the grid above lists the plans, and only the plan being
               edited opens here, in the very same card body the List uses. */}
-          {(viewMode === 'cards' ? plans.filter((p) => p.id === editingId) : plans).map((plan) => {
+          {listedPlans.map((plan) => {
             const isEditing = editingId === plan.id;
             const isExpanded = isEditing || expanded.has(plan.id);
             // #817 §1: collapsed by default — an id only lands in the set by clicking.
@@ -1334,10 +1363,14 @@ export default function PlansPage() {
             const menuItems = planMenuItems(plan);
 
             return (
-              <div key={plan.id} id={`plan-row-${plan.id}`} style={cardStyle(false)}>
+              <SortablePlanItem key={plan.id} id={plan.id} enabled={reorderable && viewMode === 'list'} label={t('plans.drag_to_reorder')} style={cardStyle(false)}>
+              {(dragHandle) => (
+              <div id={`plan-row-${plan.id}`}>
                 {/* Row header */}
                 <div className={LIST_GRID_ROW_CLASS} style={rowStyle} onClick={() => toggleExpand(plan.id)}>
                   <div className={CELL_CLASS.name} title={shownName} style={{ fontWeight: 600, fontSize: 15, minWidth: 0, overflow: 'hidden', display: 'flex', alignItems: 'center', gap: 10 }}>
+                    {/* #3989: the dotted grip, left of the thumbnail. */}
+                    {dragHandle}
                     {/* #2408: circular thumbnail left of the name; no image, no container. */}
                     {(plan.image_thumbnail_url ?? plan.image_url) && (
                       <span role="button" tabIndex={0} aria-label={plan.name} style={{ cursor: 'zoom-in', display: 'inline-flex', flexShrink: 0 }}
@@ -2042,9 +2075,12 @@ export default function PlansPage() {
                   </div>
                 )}
               </div>
+              )}
+              </SortablePlanItem>
             );
           })}
         </div>
+        </SortablePlans>
         </div>
         </div>
       )}

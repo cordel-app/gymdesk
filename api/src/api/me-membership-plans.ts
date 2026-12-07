@@ -125,7 +125,8 @@ meMembershipPlansRouter.get('/', async (req, res, next) => {
          LEFT JOIN billing_policies bp ON bp.membership_plan_id = mp.id AND bp.gym_id = mp.gym_id
         WHERE mp.gym_id = ? AND mp.deleted_at IS NULL
           AND mp.lifecycle_status = 'active' AND mp.enrollment_status = 'public'
-        ORDER BY mp.name ASC`,
+        -- #3989: the order staff set in the Admin's Plans section.
+        ORDER BY mp.position ASC, mp.id ASC`,
       [gymId],
     );
     const { rows: taxRateRows } = await db.query<any>(

@@ -31,8 +31,10 @@ export interface PlanCardData {
 }
 
 /** One Membership Plan in the card grid (#1369). Presentation only. */
-export function PlanCard({ plan, menuItems, active, onImageClick }: {
+export function PlanCard({ plan, menuItems, active, onImageClick, dragHandle }: {
   plan: PlanCardData;
+  /** #3989: the dotted grip that reorders the plan; `null` when it cannot be moved. */
+  dragHandle?: React.ReactNode;
   menuItems: ContextMenuItem[];
   active: boolean;
   /** #2408: opens the plan image viewer. */
@@ -42,7 +44,7 @@ export function PlanCard({ plan, menuItems, active, onImageClick }: {
   const shown = plan.benefits.slice(0, MAX_BENEFITS);
   const extra = plan.benefits.length - shown.length;
   return (
-    <div style={{ ...cardSurfaceStyle, overflow: 'hidden', display: 'flex', flexDirection: 'column', minWidth: 0, outline: active ? '2px solid var(--brand, #6c63ff)' : undefined }}>
+    <div style={{ ...cardSurfaceStyle, overflow: 'hidden', display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1, outline: active ? '2px solid var(--brand, #6c63ff)' : undefined }}>
       {/* Same square image the Exercise cards use; absent → no empty container. */}
       {plan.imageUrl && (
         <div role="button" tabIndex={0} aria-label={plan.name} style={{ cursor: 'zoom-in' }}
@@ -53,7 +55,10 @@ export function PlanCard({ plan, menuItems, active, onImageClick }: {
       )}
       <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10, flex: 1 }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
-        <div style={{ fontWeight: 700, fontSize: 16, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }} title={plan.name}>{plan.name}</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          {dragHandle}
+          <div style={{ fontWeight: 700, fontSize: 16, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }} title={plan.name}>{plan.name}</div>
+        </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
           <StatusBadge status={plan.enrollment_status === 'public' ? 'active' : plan.enrollment_status === 'staff_only' ? 'paused' : 'inactive'} label={plan.enrollmentStatusLabel} />
           <StatusBadge status={plan.lifecycle_status} label={plan.statusLabel} />
