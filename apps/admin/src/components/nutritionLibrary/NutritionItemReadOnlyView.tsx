@@ -32,7 +32,6 @@ export function NutritionItemReadOnlyView({
   allQualities,
   extraRows,
   onOpenTranslations,
-  nameTranslatable = true,
 }: {
   item: NutritionLibraryItemRow;
   allCategories: NutritionItemTaxonomy[];
@@ -45,8 +44,6 @@ export function NutritionItemReadOnlyView({
   extraRows?: React.ReactNode;
   /** #2336: opens the translations modal of Name or Description (read-only). */
   onOpenTranslations?: (field: 'name' | 'description') => void;
-  /** A gym's own foods carry a single name, so only Cordel's library offers Name translations. */
-  nameTranslatable?: boolean;
 }) {
   const t = useTranslations('nutrition_library');
   const assignedCategoryIds = new Set(item.categories.map((c) => c.id));
@@ -66,7 +63,7 @@ export function NutritionItemReadOnlyView({
       <Section label={t('label_name')}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
           <span style={valueStyle}>{displayValue(item.display_name || item.name)}</span>
-          {onOpenTranslations && nameTranslatable && <GlobeButton label={globeLabel('name')} onClick={() => onOpenTranslations('name')} />}
+          {onOpenTranslations && <GlobeButton label={globeLabel('name')} onClick={() => onOpenTranslations('name')} />}
         </span>
       </Section>
 

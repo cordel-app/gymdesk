@@ -6,7 +6,7 @@ import { recordAudit } from '../infra/audit';
 import {
   loadCategoriesMap, replaceCategories, validateCategoryIds,
   loadQualitiesMap, replaceQualities, validateQualityIds,
-  loadTranslationsMap, localizedNameSql,
+  loadTranslationsMap, localizedNameSql, replaceTranslations, validateTranslations,
   buildListWhere, pagingClause,
   itemDetailColumnsSql, normalizeDescription,
 } from '../domain/nutritionLibrary';
@@ -155,6 +155,13 @@ nutritionLibraryRouter.post('/', requireModuleWrite('NUTRITION'), async (req, re
   if ('error' in description) return res.status(400).json({ error: description.error });
   const descTr = parseDescriptionTranslations(req.body);
   if (descTr.error) return res.status(400).json({ error: descTr.error });
+  // #4012: a gym's own food's name is translatable as a Base food's is. Absent
+  // keeps (nothing on a create), `{}` clears, anything else is validated.
+  const { translations } = req.body;
+  if (translations !== undefined) {
+    const err = validateTranslations(translations);
+    if (err) return res.status(400).json(err);
+  }
   const actor = resolveRequestActor(ctx);
   try {
     const { rows: existing } = await db.query(
@@ -178,20 +185,21 @@ nutritionLibraryRouter.post('/', requireModuleWrite('NUTRITION'), async (req, re
     if (descTr.value !== undefined) {
       await db.transaction((conn) => replaceDescriptionTranslations(conn, insertId, descTr.value!));
     }
+    if (translations !== undefined) {
+      await replaceTranslations(insertId, translations);
+    }
 
     const { rows } = await db.query(
       `SELECT ${ITEM_COLUMNS}, ${localizedNameSql('nli', getRequestLocale(req))} AS display_name, ${localizedDescriptionSql('nli', getRequestLocale(req))} AS display_description
        FROM nutrition_library_item_catalogue nli WHERE nli.id = ?`,
       [insertId],
     );
-    const [categoriesMap, qualitiesMap, descMap] = await Promise.all([
-      loadCategoriesMap([insertId]), loadQualitiesMap([insertId]), loadDescriptionTranslationsMap([insertId]),
+    const [categoriesMap, qualitiesMap, translationsMap, descMap] = await Promise.all([
+      loadCategoriesMap([insertId]), loadQualitiesMap([insertId]), loadTranslationsMap([insertId]), loadDescriptionTranslationsMap([insertId]),
     ]);
-    // Gym-owned items carry a single entered name shown in every locale (#643),
-    // so a freshly created one never has name translation rows; descriptions
-    // are translated per locale (#1720).
     const item = {
-      ...rows[0], categories: categoriesMap[insertId] ?? [], qualities: qualitiesMap[insertId] ?? [], translations: {},
+      ...rows[0], categories: categoriesMap[insertId] ?? [], qualities: qualitiesMap[insertId] ?? [],
+      translations: translationsMap[insertId] ?? {},
       description_translations: descMap[insertId] ?? {},
     };
     recordAudit(req, { action: 'create', entityType: 'nutrition_library_item', entityId: insertId, next: item });
@@ -324,6 +332,11 @@ nutritionLibraryRouter.put('/:id', requireModuleWrite('NUTRITION'), async (req, 
   if ('error' in description) return res.status(400).json({ error: description.error });
   const descTr = parseDescriptionTranslations(req.body);
   if (descTr.error) return res.status(400).json({ error: descTr.error });
+  const { translations } = req.body;
+  if (translations !== undefined) {
+    const err = validateTranslations(translations);
+    if (err) return res.status(400).json(err);
+  }
   const actor = resolveRequestActor(ctx);
   try {
     const { rows: existing } = await db.query(
@@ -363,6 +376,9 @@ nutritionLibraryRouter.put('/:id', requireModuleWrite('NUTRITION'), async (req, 
     }
     if (descTr.value !== undefined) {
       await db.transaction((conn) => replaceDescriptionTranslations(conn, Number(id), descTr.value!));
+    }
+    if (translations !== undefined) {
+      await replaceTranslations(Number(id), translations);
     }
 
     const { rows } = await db.query(
