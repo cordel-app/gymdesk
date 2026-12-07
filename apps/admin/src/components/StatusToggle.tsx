@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { statusColors } from '@/components/StatusBadge';
-import { TOGGLE_BORDER, TOGGLE_INACTIVE_TEXT, TOGGLE_TRACK_BG } from '@/components/toggleChrome';
+import { TOGGLE_ACTIVE_TEXT, TOGGLE_BORDER, TOGGLE_INACTIVE_TEXT, TOGGLE_TRACK_BG } from '@/components/toggleChrome';
 
 /**
  * #4017 — the status control an expanded card carries in its top-right corner, in
@@ -14,19 +14,34 @@ import { TOGGLE_BORDER, TOGGLE_INACTIVE_TEXT, TOGGLE_TRACK_BG } from '@/componen
  * (persisting it through the entity's existing save) are the caller's. A current
  * value no option names (an Expired Promotion) selects no segment, so choosing one
  * is still an explicit act.
+ *
+ * #4021 — `tone="theme"` draws the selected segment in the Theme's toggle colours
+ * (`--gd-toggle-*`, #4028) instead of the status's chip colours, for a status
+ * control whose ticket keeps the chip palette to chips (the Gym's three states).
  */
+export type StatusToggleTone = 'status' | 'theme';
+
+/** The selected / unselected colours of one segment. */
+export function statusToggleSegmentColors(value: string, selected: boolean, tone: StatusToggleTone): { bg: string; fg: string; border: string } {
+  if (!selected) return { bg: TOGGLE_TRACK_BG, fg: TOGGLE_INACTIVE_TEXT, border: TOGGLE_BORDER };
+  if (tone === 'theme') return { bg: TOGGLE_TRACK_BG, fg: TOGGLE_ACTIVE_TEXT, border: TOGGLE_ACTIVE_TEXT };
+  const c = statusColors(value);
+  return { bg: c.bg, fg: c.fg, border: c.fg };
+}
+
 export interface StatusToggleOption {
   value: string;
   label: string;
 }
 
-export function StatusToggle({ options, value, onChange, disabled = false, ariaLabel, title }: {
+export function StatusToggle({ options, value, onChange, disabled = false, ariaLabel, title, tone = 'status' }: {
   options: readonly StatusToggleOption[];
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
   ariaLabel: string;
   title?: string;
+  tone?: StatusToggleTone;
 }) {
   return (
     <div role="group" aria-label={ariaLabel} title={title} style={{ display: 'inline-flex', gap: 0 }}>
@@ -34,7 +49,7 @@ export function StatusToggle({ options, value, onChange, disabled = false, ariaL
         const selected = opt.value === value;
         const first = i === 0;
         const last = i === options.length - 1;
-        const c = statusColors(opt.value);
+        const c = statusToggleSegmentColors(opt.value, selected, tone);
         return (
           <button
             key={opt.value}
@@ -49,9 +64,9 @@ export function StatusToggle({ options, value, onChange, disabled = false, ariaL
               whiteSpace: 'nowrap',
               cursor: disabled ? 'not-allowed' : selected ? 'default' : 'pointer',
               opacity: disabled ? 0.6 : 1,
-              background: selected ? c.bg : TOGGLE_TRACK_BG,
-              color: selected ? c.fg : TOGGLE_INACTIVE_TEXT,
-              border: `1px solid ${selected ? c.fg : TOGGLE_BORDER}`,
+              background: c.bg,
+              color: c.fg,
+              border: `1px solid ${c.border}`,
               borderRadius: `${first ? 999 : 0}px ${last ? 999 : 0}px ${last ? 999 : 0}px ${first ? 999 : 0}px`,
               marginLeft: first ? 0 : -1,
               position: 'relative',
