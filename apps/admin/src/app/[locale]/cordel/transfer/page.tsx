@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { apiErrorMessage, useApiClient } from '@/lib/apiClient';
@@ -9,17 +9,16 @@ import { cardSurfaceStyle, primaryActionColors, primaryBtnStyle } from '@/compon
 import {
   alertTextColor,
   cardHintStyle,
-  cardSectionLabelStyle,
-  formCheckboxLabelStyle,
   formErrorStyle,
   secondaryBtnStyle,
 } from '@/components/formChrome';
 import {
   imageSlotsToRemove,
   type ArchiveEntity,
+  type ArchiveProblem,
   type CollectedEntity,
   type ExportRecord,
-  type TransferSummary,
+  type TransferItem,
   archiveFileName,
   buildArchive,
   imageExtensionFromUrl,
@@ -29,9 +28,13 @@ import {
   readArchive,
   stepsForEntities,
   stepsForExport,
+  pruneSelection,
   thumbnailSlotsToCollect,
+  transferItems,
   transferTypeLabelKey,
 } from '@/lib/entityTransfer';
+import { TransferItemSelection } from '@/components/transfer/TransferItemSelection';
+import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import {
   TransferCancelled,
   type TransferJobContext,
@@ -43,12 +46,19 @@ import {
 } from '@/lib/transferJob';
 
 /**
- * #2952 — Cordel → Export / Import. The selected entity types are exported into a
- * ZIP (one JSON per entity plus its images) or imported from one: each entity is
- * created or updated by its slug through `/platform/transfer`, one at a time, so
- * the progress bar moves as they are processed and a failed entity never stops
- * the rest. What the archive holds and how it is read is `lib/entityTransfer.ts`.
+ * #2952 — Cordel → Export / Import. The selected items of one entity type are
+ * exported into a ZIP (one JSON per entity plus its images) or imported from one:
+ * each entity is created or updated by its slug through `/platform/transfer`, one
+ * at a time, so the progress bar moves as they are processed and a failed entity
+ * never stops the rest. What the archive holds and how it is read is
+ * `lib/entityTransfer.ts`.
+ *
+ * #4029: one type at a time (a dropdown), and the items are chosen inline — the
+ * export lists the type's export records (for Exercises, the Base Exercises
+ * only), the import lists the chosen archive's entities of that type — through
+ * `TransferItemSelection`. Exporting every type in one operation is gone.
  */
+type TransferMode = 'export' | 'import';
 export default function CordelTransferPage() {
   const t = useTranslations('transfer');
   const locale = useLocale();
@@ -58,10 +68,20 @@ export default function CordelTransferPage() {
 
   const [types, setTypes] = useState<string[] | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const [type, setType] = useState('');
+  const [mode, setMode] = useState<TransferMode>('export');
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Export: the chosen type's items, read from the API.
+  const [exportItems, setExportItems] = useState<TransferItem[]>([]);
+  const [exportLoading, setExportLoading] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  // Import: the chosen archive, read for the chosen type.
   const [file, setFile] = useState<File | null>(null);
+  const [archive, setArchive] = useState<{ entities: ArchiveEntity[]; problems: ArchiveProblem[] } | null>(null);
+  const [archiveLoading, setArchiveLoading] = useState(false);
   const job = useSyncExternalStore(subscribeTransferJob, getTransferJob, () => null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const loadSeq = useRef(0);
 
   useEffect(() => {
     if (!gymLoading && !isSuperadmin) router.replace(`/${locale}`);
@@ -79,33 +99,74 @@ export default function CordelTransferPage() {
     })();
   }, [gymLoading, isSuperadmin]);
 
+  // Switching the type or the operation starts from an empty selection.
+  useEffect(() => { setSelected(new Set()); }, [type, mode]);
+
+  // Export: the type's items, re-read whenever the type is chosen.
+  useEffect(() => {
+    if (mode !== 'export' || !type) { setExportItems([]); setExportError(null); return; }
+    const seq = ++loadSeq.current;
+    setExportLoading(true);
+    setExportError(null);
+    (async () => {
+      try {
+        const res = (await apiFetch(`/platform/transfer/${type}`)) as { entities: ExportRecord[] };
+        if (seq !== loadSeq.current) return;
+        setExportItems(transferItems(res.entities));
+      } catch (err: any) {
+        if (seq !== loadSeq.current) return;
+        setExportItems([]);
+        setExportError(apiErrorMessage(err) ?? t('unknown_error'));
+      } finally {
+        if (seq === loadSeq.current) setExportLoading(false);
+      }
+    })();
+  }, [mode, type]);
+
+  // Import: the archive's entities of the chosen type.
+  useEffect(() => {
+    if (mode !== 'import' || !type || !file) { setArchive(null); return; }
+    let cancelled = false;
+    setArchiveLoading(true);
+    (async () => {
+      const read = readArchive(new Uint8Array(await file.arrayBuffer()), [type]);
+      if (cancelled) return;
+      setArchive(read);
+      setArchiveLoading(false);
+    })().catch(() => {
+      if (cancelled) return;
+      setArchive({ entities: [], problems: [{ path: file.name, message: 'not_a_zip' }] });
+      setArchiveLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [mode, type, file]);
+
+  const importItems = useMemo(() => transferItems(archive?.entities ?? []), [archive]);
+  const items = mode === 'export' ? exportItems : importItems;
+
+  // A reloaded list or another archive keeps only the selection it still holds.
+  useEffect(() => {
+    setSelected((prev) => (prev.size ? pruneSelection(items, prev) : prev));
+  }, [items]);
+
   if (gymLoading || !isSuperadmin) return null;
 
   const busy = job !== null && !job.finished;
-  const chosen = (types ?? []).filter((type) => selected.has(type));
 
-  function typeLabel(type: string): string {
-    const key = transferTypeLabelKey(type);
-    return key ? t(key) : type;
-  }
-
-  function toggle(type: string) {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(type)) next.delete(type); else next.add(type);
-      return next;
-    });
+  function typeLabel(value: string): string {
+    const key = transferTypeLabelKey(value);
+    return key ? t(key) : value;
   }
 
   // The runners below only report through `ctx`; they are held by the job store,
   // not by this component, so they keep going after the page is left (#2952).
-  async function runExport(ctx: TransferJobContext, chosenTypes: string[]) {
+  async function runExport(ctx: TransferJobContext, exportType: string, slugs: Set<string>) {
+    const chosenTypes = [exportType];
     try {
-      const lists: { type: string; records: ExportRecord[] }[] = [];
-      for (const type of chosenTypes) {
-        const res = (await ctx.guard(apiFetch(`/platform/transfer/${type}`))) as { entities: ExportRecord[] };
-        lists.push({ type, records: res.entities });
-      }
+      // Re-read at export time so the archive carries the current content; only
+      // the selected items are kept.
+      const res = (await ctx.guard(apiFetch(`/platform/transfer/${exportType}`))) as { entities: ExportRecord[] };
+      const lists = [{ type: exportType, records: res.entities.filter((r) => slugs.has(r.slug)) }];
       ctx.setTotal(lists.reduce((n, l) => n + stepsForExport(l.records), 0));
 
       const collected: CollectedEntity[] = [];
@@ -201,9 +262,8 @@ export default function CordelTransferPage() {
     return failure;
   }
 
-  async function runImport(ctx: TransferJobContext, chosenTypes: string[], archive: File) {
+  async function runImport(ctx: TransferJobContext, entities: ArchiveEntity[], problems: ArchiveProblem[]) {
     try {
-      const { entities, problems } = readArchive(new Uint8Array(await ctx.guard(archive.arrayBuffer())), chosenTypes);
       ctx.setTotal(stepsForEntities(entities));
       for (const problem of problems) {
         ctx.record({ type: '', slug: problem.path, error: t(`archive_${problem.message}`) });
@@ -219,16 +279,17 @@ export default function CordelTransferPage() {
   }
 
   function startExport() {
-    if (!chosen.length) return;
-    const chosenTypes = [...chosen];
-    startTransferJob('export', (ctx) => runExport(ctx, chosenTypes));
+    if (!type || !selected.size) return;
+    const slugs = new Set(selected);
+    const exportType = type;
+    startTransferJob('export', (ctx) => runExport(ctx, exportType, slugs));
   }
 
   function startImport() {
-    if (!chosen.length || !file) return;
-    const chosenTypes = [...chosen];
-    const archive = file;
-    startTransferJob('import', (ctx) => runImport(ctx, chosenTypes, archive));
+    if (!type || !archive || !selected.size) return;
+    const entities = archive.entities.filter((e) => selected.has(e.slug));
+    const problems = archive.problems;
+    startTransferJob('import', (ctx) => runImport(ctx, entities, problems));
   }
 
   const progress = job;
@@ -302,49 +363,96 @@ export default function CordelTransferPage() {
       )}
 
       <div style={{ ...cardSurfaceStyle, padding: 16 }}>
-        <div style={cardSectionLabelStyle}>{t('entity_types')}</div>
         {loadError && <div style={formErrorStyle}>{t('load_failed')}</div>}
-        {types && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, margin: '8px 0 16px' }}>
-            {types.map((type) => (
-              <label key={type} style={formCheckboxLabelStyle}>
-                <input type="checkbox" checked={selected.has(type)} disabled={busy} onChange={() => toggle(type)} />
-                {typeLabel(type)}
-              </label>
-            ))}
+        <FilterBar>
+          <FilterField label={t('entity_type')} htmlFor="transfer-entity-type">
+            <select
+              id="transfer-entity-type"
+              value={type}
+              disabled={busy || !types}
+              onChange={(e) => setType(e.target.value)}
+              style={{ ...filterControlStyle, minWidth: 220 }}
+            >
+              <option value="">{t('choose_entity_type')}</option>
+              {(types ?? []).map((value) => (
+                <option key={value} value={value}>{typeLabel(value)}</option>
+              ))}
+            </select>
+          </FilterField>
+          <FilterField label={t('operation')} htmlFor="transfer-operation">
+            <select
+              id="transfer-operation"
+              value={mode}
+              disabled={busy}
+              onChange={(e) => setMode(e.target.value as TransferMode)}
+              style={filterControlStyle}
+            >
+              <option value="export">{t('export')}</option>
+              <option value="import">{t('import')}</option>
+            </select>
+          </FilterField>
+        </FilterBar>
+
+        {!type && <p style={{ ...cardHintStyle, margin: 0 }}>{t('choose_entity_type_hint')}</p>}
+
+        {type && mode === 'import' && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginBottom: 12 }}>
+            <input
+              ref={fileInput}
+              type="file"
+              accept=".zip,application/zip"
+              style={{ display: 'none' }}
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            />
+            <button type="button" style={secondaryBtnStyle} disabled={busy} onClick={() => fileInput.current?.click()}>
+              {t('choose_file')}
+            </button>
+            <span style={{ fontSize: 13, color: '#666' }}>{file ? file.name : t('no_file')}</span>
           </div>
         )}
-        <p style={{ ...cardHintStyle, margin: '0 0 16px' }}>{t('import_hint')}</p>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
-          <button
-            type="button"
-            style={{ ...primaryBtnStyle(), opacity: busy || !chosen.length ? 0.5 : 1 }}
-            disabled={busy || !chosen.length}
-            onClick={startExport}
-          >
-            {t('export')}
-          </button>
-          <input
-            ref={fileInput}
-            type="file"
-            accept=".zip,application/zip"
-            style={{ display: 'none' }}
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+        {type && mode === 'export' && exportError && <div style={formErrorStyle}>{exportError}</div>}
+        {type && mode === 'import' && archive && archive.problems.length > 0 && (
+          <p style={{ ...cardHintStyle, margin: '0 0 12px', color: alertTextColor }}>
+            {t('archive_problems', { count: archive.problems.length })}
+          </p>
+        )}
+
+        {type && (mode === 'export' || file) && (
+          <TransferItemSelection
+            key={`${mode}-${type}`}
+            items={items}
+            selected={selected}
+            onChange={setSelected}
+            disabled={busy}
+            loading={mode === 'export' ? exportLoading : archiveLoading}
+            emptyText={t(mode === 'export' ? 'no_items_export' : 'no_items_import')}
           />
-          <button type="button" style={secondaryBtnStyle} disabled={busy} onClick={() => fileInput.current?.click()}>
-            {t('choose_file')}
-          </button>
-          <span style={{ fontSize: 13, color: '#666' }}>{file ? file.name : t('no_file')}</span>
-          <button
-            type="button"
-            style={{ ...primaryBtnStyle(), opacity: busy || !chosen.length || !file ? 0.5 : 1 }}
-            disabled={busy || !chosen.length || !file}
-            onClick={startImport}
-          >
-            {t('import')}
-          </button>
-        </div>
+        )}
+
+        {type && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginTop: 16 }}>
+            {mode === 'export' ? (
+              <button
+                type="button"
+                style={{ ...primaryBtnStyle(), opacity: busy || !selected.size ? 0.5 : 1 }}
+                disabled={busy || !selected.size}
+                onClick={startExport}
+              >
+                {t('export_selected', { count: selected.size })}
+              </button>
+            ) : (
+              <button
+                type="button"
+                style={{ ...primaryBtnStyle(), opacity: busy || !archive || !selected.size ? 0.5 : 1 }}
+                disabled={busy || !archive || !selected.size}
+                onClick={startImport}
+              >
+                {t('import_selected', { count: selected.size })}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
