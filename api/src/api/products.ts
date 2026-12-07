@@ -29,6 +29,8 @@ import { parseListSort } from '../domain/listSort';
 import { PRODUCT_SORT } from '../domain/productSort';
 import { decideProductOnlineFlags } from '../domain/productOnlineFlags';
 import { nextProductPosition, reorderProducts } from './product-display-order';
+import { isDeletableProduct } from '../domain/productDeletion';
+import { getReferences } from '../domain/references';
 
 export const productsRouter = Router();
 
@@ -162,7 +164,11 @@ function attachProfessionalServices(row: any, map: Record<number, { id: number; 
 
 /** Shapes product rows for a response, with translations and the request locale's display values (#2254). */
 async function shapeRows(req: Request, rows: any[], psMap: Record<number, { id: number; name: string; is_system: number }[]>) {
-  const shaped = rows.map((r) => attachBenefitCategory(attachProfessionalServices(attachPriceFields(r), psMap)));
+  // #3992: whether `⋮ → Delete` is offered is the API's answer, not the page's.
+  const shaped = rows.map((r) => ({
+    ...attachBenefitCategory(attachProfessionalServices(attachPriceFields(r), psMap)),
+    deletable: isDeletableProduct(r),
+  }));
   return attachProductTranslations('product', shaped, getRequestLocale(req));
 }
 
@@ -365,6 +371,23 @@ productsRouter.post('/:id/resync', requireRole('admin'), async (req, res, next) 
       next: Object.fromEntries(Object.entries(changed).map(([k, v]) => [k, v.next])),
     });
     res.json({ updated: true, changed: Object.keys(changed) });
+  } catch (err) { next(err); }
+});
+
+// ─── GET /:id/references — what configures this Product (#3992) ───────────────
+// The live Membership Plans and Promotions whose benefit sections name it, for
+// the dependency warning shown before a delete. Reads only; a delete never
+// rewrites them (a soft-deleted Product stays where it is configured).
+
+productsRouter.get('/:id/references', async (req, res, next) => {
+  const { gymId } = getTenantContext(req);
+  try {
+    const { rows } = await db.query(
+      'SELECT id FROM products WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
+      [req.params.id, gymId],
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Not found' });
+    res.json(await getReferences('product', gymId, Number(req.params.id)));
   } catch (err) { next(err); }
 });
 
@@ -992,7 +1015,7 @@ productsRouter.delete('/:id/image', requireRole('admin'), async (req, res, next)
   } catch (err) { next(err); }
 });
 
-// ─── DELETE /:id — soft-delete custom items only ──────────────────────────────
+// ─── DELETE /:id — soft delete (#3992: custom and imported Products) ─────────
 
 productsRouter.delete('/:id', requireRole('admin'), async (req, res, next) => {
   const ctx = getTenantContext(req);
@@ -1000,11 +1023,11 @@ productsRouter.delete('/:id', requireRole('admin'), async (req, res, next) => {
   const actor = resolveRequestActor(ctx);
   try {
     const { rows: existing } = await db.query(
-      'SELECT id, is_system, name FROM products WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
+      'SELECT id, is_system, base_product_id, name FROM products WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
       [req.params.id, gymId],
     );
     if (existing.length === 0) return res.status(404).json({ error: 'Not found' });
-    if (existing[0].is_system) return res.status(403).json({ error: 'System products cannot be deleted.' });
+    if (!isDeletableProduct(existing[0])) return res.status(403).json({ error: 'System products cannot be deleted.' });
 
     await db.query(
       `UPDATE products
