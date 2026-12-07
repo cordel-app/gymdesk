@@ -420,6 +420,7 @@
     "other_plans_count": "{count, plural, one {# plan} other {# planes}}",
     "add_plan": "+ Añadir plan",
     "add_plan_title": "Mi nuevo plan",
+    "plan_recommended": "Recomendado",
     "plan_ov_duration": "Facturación y duración",
     "plan_ov_free": "Periodo gratuito (periodos)",
     "plan_ov_paid": "Duración de pago (periodos)",

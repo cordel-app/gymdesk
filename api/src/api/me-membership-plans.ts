@@ -67,6 +67,7 @@ meMembershipPlansRouter.use(requireRole('member'), requireFeatureEnabled('member
 interface PlanRow {
   id: number; name: string; description: string | null; member_limit?: string | null;
   image_url: string | null; image_thumbnail_url: string | null;
+  recommended: number | null;
   tax_rate_id: number | null; tax_behavior: string | null;
   billing_interval: number | null; billing_unit: string | null;
 }
@@ -118,7 +119,7 @@ meMembershipPlansRouter.get('/', async (req, res, next) => {
     const memberId = await resolveMemberId(gymId, ctx);
     const today = new Date().toISOString().slice(0, 10);
     const { rows: plans } = await db.query<PlanRow>(
-      `SELECT mp.id, mp.name, mp.description, mp.member_limit, mp.image_url, mp.image_thumbnail_url, mp.tax_rate_id, mp.tax_behavior,
+      `SELECT mp.id, mp.name, mp.description, mp.member_limit, mp.image_url, mp.image_thumbnail_url, mp.recommended, mp.tax_rate_id, mp.tax_behavior,
               bp.recurring_billing_interval AS billing_interval,
               bp.recurring_billing_unit AS billing_unit
          FROM membership_plans mp
@@ -163,6 +164,8 @@ meMembershipPlansRouter.get('/', async (req, res, next) => {
         member_limit: toPlanMemberLimit(plan.member_limit),
         image_url: plan.image_thumbnail_url ?? plan.image_url ?? null,
         image_full_url: plan.image_url ?? null,
+        // #3991: the staff toggle the Members App draws its Recommended chip from.
+        recommended: Number(plan.recommended) === 1,
         price_incl_tax: priceInclTax,
         tax_included: priceFields.amount_incl_tax != null,
         billing_interval: plan.billing_interval != null ? Number(plan.billing_interval) : null,

@@ -420,6 +420,7 @@
     "other_plans_count": "{count, plural, one {# pla} other {# plans}}",
     "add_plan": "+ Afegir pla",
     "add_plan_title": "El meu nou pla",
+    "plan_recommended": "Recomanat",
     "plan_ov_duration": "Facturació i durada",
     "plan_ov_free": "Període gratuït (períodes)",
     "plan_ov_paid": "Durada de pagament (períodes)",
