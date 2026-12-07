@@ -7,6 +7,7 @@ import { sortMuscleKeys } from './exerciseForm';
 import { exerciseCategoryLabel } from '@/lib/exerciseCategories';
 import React from 'react';
 import { RecordedMetrics } from './RecordedMetrics';
+import { exerciseStatusCornerStyle } from './ExerciseStatusToggle';
 import { useTranslations } from 'next-intl';
 import { StatusBadge } from '@/components/StatusBadge';
 import { FieldTranslationsModal, GlobeButton, translationValues, type TranslatedField } from './FieldTranslationsModal';
@@ -67,6 +68,7 @@ export function ExerciseReadOnlyView({
   resultTypes,
   media,
   nameLocales,
+  statusControl,
 }: {
   exercise: ExerciseReadOnlyRow;
   /** The muscle catalogue, as the context's lookup endpoint returned it. */
@@ -79,6 +81,11 @@ export function ExerciseReadOnlyView({
   media: React.ReactNode;
   /** The supported languages (the page's locales read); absent = base plus stored ones. */
   nameLocales?: { base: string; translatable: string[] } | null;
+  /**
+   * #4037: the card's one Status control (`<ExerciseStatusToggle>`, wired by the
+   * page), drawn in the top-right corner in place of the Status field.
+   */
+  statusControl?: React.ReactNode;
 }) {
   const t = useTranslations('exercises');
   const tStatus = useTranslations('status');
@@ -102,6 +109,7 @@ export function ExerciseReadOnlyView({
 
   return (
     <>
+      {statusControl && <div style={exerciseStatusCornerStyle}>{statusControl}</div>}
       <p style={exerciseSectionLabelStyle}>{t('section_general')}</p>
       <div style={exerciseFieldGridStyle}>
         {/* #2300: the default-language value only; the globe opens every language, read-only. */}
@@ -130,12 +138,14 @@ export function ExerciseReadOnlyView({
           label={t('label_category')}
           value={exerciseDisplayValue(exerciseCategoryLabel(exercise.category, (key) => t(key as any), (v) => v))}
         />
-        <div>
-          <p style={exerciseFieldLabelStyle}>{t('label_status')}</p>
-          <div style={{ ...exerciseFieldValueStyle, marginBottom: 8 }}>
-            <StatusBadge status={exercise.status} label={tStatus(exercise.status as any)} />
+        {!statusControl && (
+          <div>
+            <p style={exerciseFieldLabelStyle}>{t('label_status')}</p>
+            <div style={{ ...exerciseFieldValueStyle, marginBottom: 8 }}>
+              <StatusBadge status={exercise.status} label={tStatus(exercise.status as any)} />
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       <div style={exerciseSubSectionStyle}>

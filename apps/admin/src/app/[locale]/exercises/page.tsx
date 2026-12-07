@@ -39,6 +39,7 @@ import {
 // carries the technical metadata — both shared with the Base Exercises page, for
 // the reason the editor itself is (#806).
 import { ExerciseReadOnlyView } from '@/components/exercises/ExerciseReadOnlyView';
+import { ExerciseStatusToggle } from '@/components/exercises/ExerciseStatusToggle';
 import { ExerciseMediaPreview } from '@/components/exercises/ExerciseMediaPreview';
 import { ExerciseDetailModal } from '@/components/exercises/ExerciseDetailModal';
 // #969 stage 2: the gym's own Exercises list is the third of the ticket's three
@@ -430,8 +431,8 @@ export default function ExercisesPage() {
 
   // #673: quick status toggle from the context menu. Reuses PUT /exercises/:id,
   // which applies `status` on its own and leaves every other column untouched.
-  async function handleToggleStatus(ex: Exercise) {
-    const next = ex.status === 'active' ? 'inactive' : 'active';
+  async function handleToggleStatus(ex: Exercise, to?: 'active' | 'inactive') {
+    const next = to ?? (ex.status === 'active' ? 'inactive' : 'active');
     try {
       await apiFetch(`/exercises/${ex.id}`, {
         method: 'PUT',
@@ -607,6 +608,16 @@ export default function ExercisesPage() {
           muscleKeys={muscleKeys}
           muscleLabel={muscleLabel}
           resultTypes={resultTypes}
+          // #4037: the card's Status toggle, top-right; it persists at once
+          // through the same status-only PUT the ⋮ Activate / Deactivate uses.
+          statusControl={ex.gym_id === null ? undefined : (
+            <ExerciseStatusToggle
+              value={ex.status}
+              onChange={(next) => handleToggleStatus(ex, next)}
+              disabled={!canWrite}
+              title={readOnlyTitle}
+            />
+          )}
           media={
             <ExerciseMediaPreview
               exercise={ex}
