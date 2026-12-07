@@ -320,3 +320,92 @@ export function progressPercent(done: number, total: number): number {
   if (total <= 0) return 0;
   return Math.min(100, Math.floor((done / total) * 100));
 }
+
+/**
+ * #4029 — the inline item selection of one entity type. An operation moves the
+ * items staff tick, never a whole type: the export lists the type's export
+ * records (`GET /platform/transfer/<type>`, which for Exercises is the Base
+ * Exercises only), the import lists the archive's entities of that type. The
+ * page only draws these; what an item is called, what a search matches and what
+ * Select all ticks is decided here.
+ */
+export interface TransferItem {
+  slug: string;
+  label: string;
+  /** The lower-cased, accent-folded texts a search is matched against. */
+  search: string[];
+}
+
+function foldText(value: string): string {
+  return value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+}
+
+/** The texts an entity's translations carry: a locale map of strings or of `{ name }` objects. */
+function translationTexts(translations: unknown): string[] {
+  if (!translations || typeof translations !== 'object' || Array.isArray(translations)) return [];
+  const out: string[] = [];
+  for (const value of Object.values(translations as Record<string, unknown>)) {
+    if (typeof value === 'string') out.push(value);
+    else if (value && typeof value === 'object' && typeof (value as { name?: unknown }).name === 'string') {
+      out.push((value as { name: string }).name);
+    }
+  }
+  return out;
+}
+
+/** What an item is called on screen: its name, else its code (a Payment Method), else its slug. */
+export function transferItemLabel(slug: string, data: Record<string, unknown> | undefined): string {
+  for (const key of ['name', 'code'] as const) {
+    const value = data?.[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return slug;
+}
+
+export function transferItem(slug: string, data: Record<string, unknown> | undefined): TransferItem {
+  const texts = [slug, transferItemLabel(slug, data), ...translationTexts(data?.translations)];
+  return {
+    slug,
+    label: transferItemLabel(slug, data),
+    search: Array.from(new Set(texts.map(foldText).filter(Boolean))),
+  };
+}
+
+/** The selectable items of one type, ordered by label (then slug) so the list reads alphabetically. */
+export function transferItems(entries: { slug: string; data?: Record<string, unknown> }[]): TransferItem[] {
+  return entries
+    .map((e) => transferItem(e.slug, e.data))
+    .sort((a, b) => a.label.localeCompare(b.label) || a.slug.localeCompare(b.slug));
+}
+
+/** The items a search matches: every word of the query must appear in one of the item's texts. */
+export function filterTransferItems(items: TransferItem[], query: string): TransferItem[] {
+  const words = foldText(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return items;
+  return items.filter((item) => words.every((w) => item.search.some((text) => text.includes(w))));
+}
+
+/** True when every item the filter matches is selected (and it matches at least one). */
+export function allMatchingSelected(matching: TransferItem[], selected: ReadonlySet<string>): boolean {
+  return matching.length > 0 && matching.every((item) => selected.has(item.slug));
+}
+
+/**
+ * Select all: ticks every item the active filter matches, and nothing it hides;
+ * when they are all ticked already, the same control unticks them. A selection
+ * outside the filter is kept either way.
+ */
+export function toggleAllMatching(matching: TransferItem[], selected: ReadonlySet<string>): Set<string> {
+  const next = new Set(selected);
+  const clear = allMatchingSelected(matching, selected);
+  for (const item of matching) {
+    if (clear) next.delete(item.slug); else next.add(item.slug);
+  }
+  return next;
+}
+
+/** The selection kept to the items that still exist (a reloaded list or another archive). */
+export function pruneSelection(items: TransferItem[], selected: ReadonlySet<string>): Set<string> {
+  const present = new Set(items.map((i) => i.slug));
+  return new Set(Array.from(selected).filter((slug) => present.has(slug)));
+}
