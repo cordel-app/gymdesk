@@ -106,3 +106,19 @@ describe('#4018 Products status toggle', () => {
     expect(base).toContain('body: JSON.stringify({ status: next })');
   });
 });
+
+// #4019 — the Promotion's toggle follows the Theme's toggle colours (the green/grey
+// convention is the status chip's alone), and its Description is a multiline field.
+describe('#4019 Promotion Status toggle and Description', () => {
+  const page = readFileSync(resolve(__dirname, '../app/[locale]/promotions/page.tsx'), 'utf8');
+
+  it('draws the Promotion Status toggle in the Theme tone', () => {
+    expect(page).toMatch(/<StatusToggle\s+tone="theme"/);
+    expect(page).not.toMatch(/<StatusToggle(?![^>]*tone="theme")\s+ariaLabel/);
+  });
+
+  it('edits the Description in a textarea, never a single-line input', () => {
+    expect(page).toMatch(/<textarea\s+value=\{editForm\.description\}/);
+    expect(page).not.toMatch(/<input\s+value=\{editForm\.description\}/);
+  });
+});
