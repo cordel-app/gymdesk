@@ -4,7 +4,16 @@ import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { handleDupEntry, insertAndFetch } from '../infra/db-helpers';
 import { createTrainingPlanTx } from './training-plan-creation';
-import { getRequestLocale } from '../infra/locale';
+import { BASE_LOCALE, SUPPORTED_LOCALES, SupportedLocale, TRANSLATABLE_LOCALES, getRequestLocale } from '../infra/locale';
+import {
+  copyTrainingPlanTemplateTranslations,
+  parseTrainingPlanTemplateTranslations,
+  syncTrainingPlanTemplateTranslationsFromBase,
+  trainingPlanTemplateNameSearchSql,
+  trainingPlanTemplateTextColumns,
+  withTrainingPlanTemplateTranslations,
+  writeTrainingPlanTemplateTranslations,
+} from '../domain/trainingPlanTemplateTranslations';
 import { resolveRequestActor } from '../domain/auditActor';
 import { parseNumDaysInput, templateResyncChanges, templateSource } from '../domain/trainingPlanTemplateDays';
 import { CascadeImportError, cascadeImportTrainingPlanTemplates, copyTemplateWorkoutsTx, planCascadingImport } from './training-plan-template-cascade';
@@ -32,12 +41,19 @@ async function reorder(tx: Tx, table: string, parentColumn: string, parentId: st
   }
 }
 
-const LIST_COLUMNS = `tpt.*,
-              (SELECT COUNT(*) FROM training_plan_template_workouts WHERE training_plan_template_id = tpt.id) AS workout_count`;
+/** #4011: every read also carries the localized name/description and both translation maps. */
+const listColumns = (locale: SupportedLocale) => `tpt.*,
+              (SELECT COUNT(*) FROM training_plan_template_workouts WHERE training_plan_template_id = tpt.id) AS workout_count,
+              ${trainingPlanTemplateTextColumns('tpt', locale)}`;
 
 /** #3334: every gym row reports a derived `source`, never stored. */
 function withSource<T extends { cloned_from_id?: number | null }>(row: T): T & { source: string } {
-  return { ...row, source: templateSource(row.cloned_from_id) };
+  return { ...withTrainingPlanTemplateTranslations(row), source: templateSource(row.cloned_from_id) };
+}
+
+async function readListRow(id: number | string, locale: SupportedLocale) {
+  const { rows } = await db.query(`SELECT ${listColumns(locale)} FROM training_plan_templates tpt WHERE tpt.id = ?`, [id]);
+  return rows[0] ? withSource(rows[0]) : undefined;
 }
 
 async function templateExists(id: string, gymId: string): Promise<boolean> {
@@ -72,7 +88,7 @@ trainingPlanTemplatesRouter.get('/', async (req, res, next) => {
     const where: string[] = ['tpt.gym_id = ?', "tpt.status != 'deleted'"];
     const params: any[] = [gymId];
     if (status) { where.push('tpt.status = ?'); params.push(status); }
-    if (name) { where.push('tpt.name LIKE ?'); params.push(`%${name}%`); }
+    if (name) { where.push(trainingPlanTemplateNameSearchSql('tpt')); params.push(`%${name}%`, `%${name}%`); }
     if (createdBy !== null) { where.push('tpt.created_by = ?'); params.push(createdBy); }
     const whereSql = where.join(' AND ');
 
@@ -81,8 +97,7 @@ trainingPlanTemplatesRouter.get('/', async (req, res, next) => {
       params,
     );
     const { rows } = await db.query(
-      `SELECT tpt.*,
-              (SELECT COUNT(*) FROM training_plan_template_workouts WHERE training_plan_template_id = tpt.id) AS workout_count
+      `SELECT ${listColumns(getRequestLocale(req))}
        FROM training_plan_templates tpt
        WHERE ${whereSql}
        ORDER BY ${sort.orderBy} LIMIT ${limit} OFFSET ${offset}`,
@@ -106,17 +121,17 @@ trainingPlanTemplatesRouter.get('/base', async (req, res, next) => {
   const name = typeof req.query.name === 'string' ? req.query.name.trim() : '';
   try {
     const { rows } = await db.query(
-      `SELECT ${LIST_COLUMNS},
+      `SELECT ${listColumns(getRequestLocale(req))},
               (SELECT g.id FROM training_plan_templates g
                 WHERE g.gym_id = ? AND g.status != 'deleted'
                   AND (g.cloned_from_id = tpt.id OR g.name = tpt.name)
                 ORDER BY (g.cloned_from_id = tpt.id) DESC, g.id ASC LIMIT 1) AS imported_template_id
          FROM training_plan_templates tpt
-        WHERE tpt.gym_id IS NULL AND tpt.status = 'active'${name ? ' AND tpt.name LIKE ?' : ''}
+        WHERE tpt.gym_id IS NULL AND tpt.status = 'active'${name ? ` AND ${trainingPlanTemplateNameSearchSql('tpt')}` : ''}
         ORDER BY tpt.name ASC`,
-      name ? [gymId, `%${name}%`] : [gymId],
+      name ? [gymId, `%${name}%`, `%${name}%`] : [gymId],
     );
-    res.json(rows);
+    res.json(rows.map(withTrainingPlanTemplateTranslations));
   } catch (err) {
     next(err);
   }
@@ -190,6 +205,15 @@ trainingPlanTemplatesRouter.post('/import', requireModuleWrite('TRAINING'), asyn
   }
 });
 
+/**
+ * #4011: the languages a Training Plan Template's name and description are
+ * entered in, for the Admin's globe editor (`GET /workout-templates/locales`'
+ * contract). Registered before `/:id`.
+ */
+trainingPlanTemplatesRouter.get('/locales', (_req, res) => {
+  res.json({ locales: SUPPORTED_LOCALES, base_locale: BASE_LOCALE, translatable: TRANSLATABLE_LOCALES });
+});
+
 // Distinct authors of this gym's non-deleted templates — populates the Created By filter.
 trainingPlanTemplatesRouter.get('/created-by-options', async (req, res, next) => {
   const { gymId } = getTenantContext(req);
@@ -214,7 +238,7 @@ trainingPlanTemplatesRouter.get('/:id', async (req, res, next) => {
     // MySQL's JSON_ARRAYAGG has no ORDER BY of its own — aggregate over a
     // derived table pre-sorted by position instead.
     const { rows } = await db.query(
-      `SELECT tpt.*,
+      `SELECT tpt.*, ${trainingPlanTemplateTextColumns('tpt', getRequestLocale(req))},
         (SELECT JSON_ARRAYAGG(item) FROM (
           SELECT JSON_OBJECT(
               'id', j.id, 'position', j.position, 'scheduled_weekday', j.scheduled_weekday,
@@ -228,7 +252,7 @@ trainingPlanTemplatesRouter.get('/:id', async (req, res, next) => {
       [id, gymId],
     );
     if (rows.length === 0) return res.status(404).json({ error: 'Training plan template not found' });
-    res.json(rows[0]);
+    res.json(withTrainingPlanTemplateTranslations(rows[0]));
   } catch (err) {
     next(err);
   }
@@ -268,13 +292,18 @@ trainingPlanTemplatesRouter.post('/', requireModuleWrite('TRAINING'), async (req
   if (status && !STATUSES.includes(status)) return res.status(400).json({ error: `status must be one of: ${STATUSES.join(', ')}` });
   const numDays = parseNumDaysInput(req.body);
   if (numDays.kind === 'error') return res.status(400).json({ error: numDays.error });
+  const texts = parseTrainingPlanTemplateTranslations(req.body);
+  if (texts.error) return res.status(400).json({ error: texts.error });
   try {
-    const row = await insertAndFetch(
-      'INSERT INTO training_plan_templates (gym_id, name, description, num_days, status, created_by, modified_at, modified_by) VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)',
-      [gymId, name.trim(), description ?? null, numDays.kind === 'value' ? numDays.value : 0, status ?? 'active', actor, actor],
-      'SELECT * FROM training_plan_templates WHERE id = ?',
-      (id) => [id],
-    );
+    const newId = await db.transaction(async (tx) => {
+      const { insertId } = await tx.query(
+        'INSERT INTO training_plan_templates (gym_id, name, description, num_days, status, created_by, modified_at, modified_by) VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)',
+        [gymId, name.trim(), description ?? null, numDays.kind === 'value' ? numDays.value : 0, status ?? 'active', actor, actor],
+      );
+      await writeTrainingPlanTemplateTranslations(tx, insertId, texts);
+      return insertId;
+    });
+    const row = await readListRow(newId, getRequestLocale(req));
     recordAudit(req, { action: 'create', entityType: 'training_plan_template', entityId: row.id, next: row });
     res.status(201).json(row);
   } catch (err: any) {
@@ -295,8 +324,11 @@ trainingPlanTemplatesRouter.put('/:id', requireModuleWrite('TRAINING'), async (r
   if (status && !STATUSES.includes(status)) return res.status(400).json({ error: `status must be one of: ${STATUSES.join(', ')}` });
   const numDays = parseNumDaysInput(req.body);
   if (numDays.kind === 'error') return res.status(400).json({ error: numDays.error });
+  const texts = parseTrainingPlanTemplateTranslations(req.body);
+  if (texts.error) return res.status(400).json({ error: texts.error });
   try {
-    const { rowCount } = await db.query(
+    const rowCount = await db.transaction(async (tx) => {
+      const { rowCount: n } = await tx.query(
       `UPDATE training_plan_templates SET
         name = COALESCE(?, name), description = IF(?, ?, description), status = COALESCE(?, status),
         num_days = IF(?, ?, num_days),
@@ -304,11 +336,14 @@ trainingPlanTemplatesRouter.put('/:id', requireModuleWrite('TRAINING'), async (r
        WHERE id = ? AND gym_id = ? AND status != 'deleted'`,
       [name?.trim() ?? null, 'description' in req.body ? 1 : 0, description ?? null, status ?? null,
         numDays.kind === 'value' ? 1 : 0, numDays.kind === 'value' ? numDays.value : 0, actor, id, gymId],
-    );
+      );
+      if ((n ?? 0) > 0) await writeTrainingPlanTemplateTranslations(tx, id, texts);
+      return n ?? 0;
+    });
     if (rowCount === 0) return res.status(404).json({ error: 'Training plan template not found' });
-    const { rows } = await db.query('SELECT * FROM training_plan_templates WHERE id = ? AND gym_id = ?', [id, gymId]);
-    recordAudit(req, { action: 'update', entityType: 'training_plan_template', entityId: id, next: rows[0] });
-    res.json(withSource(rows[0]));
+    const row = await readListRow(id, getRequestLocale(req));
+    recordAudit(req, { action: 'update', entityType: 'training_plan_template', entityId: id, next: row });
+    res.json(row);
   } catch (err: any) {
     handleDupEntry(err, res, next, 'A template with this name already exists.');
   }
@@ -361,18 +396,13 @@ trainingPlanTemplatesRouter.post('/:id/duplicate', requireModuleWrite('TRAINING'
         [gymId, copyName, src.description ?? null, src.num_days ?? 0, 'draft', actor, actor, null],
       );
       await copyTemplateWorkoutsTx(tx, gymId, id, insertId);
+      await copyTrainingPlanTemplateTranslations(tx, id, insertId);
       return insertId;
     });
 
-    const { rows: newRows } = await db.query(
-      `SELECT tpt.*,
-              (SELECT COUNT(*) FROM training_plan_template_workouts WHERE training_plan_template_id = tpt.id) AS workout_count
-       FROM training_plan_templates tpt
-       WHERE tpt.id = ?`,
-      [newId],
-    );
-    recordAudit(req, { action: 'create', entityType: 'training_plan_template', entityId: newId, next: newRows[0] });
-    res.status(201).json(withSource(newRows[0]));
+    const row = await readListRow(newId, getRequestLocale(req));
+    recordAudit(req, { action: 'create', entityType: 'training_plan_template', entityId: newId, next: row });
+    res.status(201).json(row);
   } catch (err: any) {
     handleDupEntry(err, res, next, 'A template with this name already exists.');
   }
@@ -400,18 +430,13 @@ trainingPlanTemplatesRouter.post('/:id/clone', requireModuleWrite('TRAINING'), a
         [gymId, copyName, src.description ?? null, src.num_days ?? 0, 'draft', actor, actor, id],
       );
       await copyTemplateWorkoutsTx(tx, gymId, id, insertId);
+      await copyTrainingPlanTemplateTranslations(tx, id, insertId);
       return insertId;
     });
 
-    const { rows: newRows } = await db.query(
-      `SELECT tpt.*,
-              (SELECT COUNT(*) FROM training_plan_template_workouts WHERE training_plan_template_id = tpt.id) AS workout_count
-       FROM training_plan_templates tpt
-       WHERE tpt.id = ?`,
-      [newId],
-    );
-    recordAudit(req, { action: 'create', entityType: 'training_plan_template', entityId: newId, next: newRows[0] });
-    res.status(201).json(withSource(newRows[0]));
+    const row = await readListRow(newId, getRequestLocale(req));
+    recordAudit(req, { action: 'create', entityType: 'training_plan_template', entityId: newId, next: row });
+    res.status(201).json(row);
   } catch (err) { next(err); }
 });
 
@@ -454,15 +479,21 @@ trainingPlanTemplatesRouter.post('/:id/resync-with-system', requireModuleWrite('
       }
     }
     const actor = resolveRequestActor(ctx);
-    await db.query(
-      `UPDATE training_plan_templates SET name = ?, description = ?, num_days = ?,
-              modified_at = UTC_TIMESTAMP(), modified_by = ?
-        WHERE id = ? AND gym_id = ?`,
-      [base.name, base.description ?? null, base.num_days, actor, copy.id, gymId],
-    );
-    const { rows } = await db.query(`SELECT ${LIST_COLUMNS} FROM training_plan_templates tpt WHERE tpt.id = ?`, [copy.id]);
-    recordAudit(req, { action: 'update', entityType: 'training_plan_template', entityId: copy.id, previous: copy, next: rows[0] });
-    res.json({ updated: changed, template: withSource(rows[0]) });
+    await db.transaction(async (tx) => {
+      await tx.query(
+        `UPDATE training_plan_templates SET name = ?, description = ?, num_days = ?,
+                modified_at = UTC_TIMESTAMP(), modified_by = ?
+          WHERE id = ? AND gym_id = ?`,
+        [base.name, base.description ?? null, base.num_days, actor, copy.id, gymId],
+      );
+      // #4011: the System name and description move with their translations.
+      if (changed.includes('name') || changed.includes('description')) {
+        await syncTrainingPlanTemplateTranslationsFromBase(tx, base.id, copy.id);
+      }
+    });
+    const row = await readListRow(copy.id, getRequestLocale(req));
+    recordAudit(req, { action: 'update', entityType: 'training_plan_template', entityId: copy.id, previous: copy, next: row });
+    res.json({ updated: changed, template: row });
   } catch (err) {
     next(err);
   }

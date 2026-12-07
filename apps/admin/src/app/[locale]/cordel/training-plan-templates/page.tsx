@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
+import { useWorkoutTemplateLocales } from '../../workout-templates/WorkoutTemplateTextFields';
 import { formatGymDate } from '@/lib/gymFormat';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { useToast } from '@/components/Toast';
@@ -66,6 +67,8 @@ export default function CordelTrainingPlanTemplatesPage() {
   const locale = useLocale();
   const gymFmt = useGymFormatSettings();
   const { apiFetch } = useApiClient();
+  // #4011: the languages the Name and Description globes offer.
+  const textLocales = useWorkoutTemplateLocales('/platform/training-plan-templates/locales');
   const { toast } = useToast();
 
   const [data, setData] = useState<PaginatedResponse>({ items: [], total: 0 });
@@ -223,6 +226,7 @@ export default function CordelTrainingPlanTemplatesPage() {
   function renderRow(tpl: BaseTemplate) {
     return (
       <TemplateCard
+        textLocales={textLocales}
         key={tpl.id}
         template={tpl}
         expanded={expanded.has(tpl.id)}
@@ -300,6 +304,7 @@ export default function CordelTrainingPlanTemplatesPage() {
             </div>
             {inlineNew !== null && (
               <InlineNewTemplateCard
+                textLocales={textLocales}
                 form={inlineNew.form}
                 saving={inlineNew.saving}
                 error={inlineNew.error}

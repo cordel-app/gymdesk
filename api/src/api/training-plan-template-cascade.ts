@@ -1,4 +1,5 @@
 import { Tx } from '../infra/db';
+import { copyTrainingPlanTemplateTranslations } from '../domain/trainingPlanTemplateTranslations';
 import type { SupportedLocale as Locale } from '../infra/locale';
 import { CascadeImportError, executeWorkoutPlan, planWorkoutTemplates, uniqueInOrder, type WorkoutPlan } from './workout-template-cascade';
 
@@ -155,6 +156,8 @@ export async function cascadeImportTrainingPlanTemplates(
       );
       gymTptId = Number(insertId);
       await copyTemplateWorkoutsTx(tx, gymId, tpt.id, gymTptId);
+      // #4011: every language of the name and description travels with the import.
+      await copyTrainingPlanTemplateTranslations(tx, tpt.id, gymTptId);
       result.imported.push(gymTptId);
     } else {
       gymTptId = tpt.gym_template_id as number;

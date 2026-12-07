@@ -8,6 +8,8 @@ import { LIST_GRID_ROW_CLASS } from '@/components/listChrome';
 import { inlineActionsRowStyle, secondaryBtnSmall } from '@/components/formChrome';
 import { TrainingPlanTree, type Hierarchy, type TrainingPlanTreeEndpoints } from './TrainingPlanTree';
 import { NUM_DAYS_OPTIONS, type TemplateForm } from './trainingPlanTemplateList';
+import { WorkoutTemplateTextFields } from '../workout-templates/WorkoutTemplateTextFields';
+import type { WorkoutTemplateLocales } from '../workout-templates/workoutTemplateTranslations';
 import { LIST_COLUMN_GAP, LIST_GRID_COLUMNS, ROW_PADDING_X, TemplateRowCells } from './TemplateRowCells';
 
 /**
@@ -31,6 +33,11 @@ export interface TemplateRowData {
   source?: 'system' | 'custom';
   cloned_from_id?: number | null;
   gym_id?: string | null;
+  /** #4011: the name and description in the caller's language, and every language's. */
+  display_name?: string | null;
+  display_description?: string | null;
+  translations?: Record<string, string> | null;
+  description_translations?: Record<string, { description?: string | null }> | null;
 }
 
 /* ---- TemplateCard ---- */
@@ -39,7 +46,7 @@ export function TemplateCard({
   template, expanded, editing, editForm, editError, editSaving,
   hierarchy, hierLoading, hierError, canWrite, locale, t, tStatus, fmtDate, menuItems,
   onToggleExpand,
-  onEditFormChange, onSave, onCancel, onChanged, onRetryHierarchy, treeEndpoints,
+  onEditFormChange, onSave, onCancel, onChanged, onRetryHierarchy, treeEndpoints, textLocales,
 }: {
   template: TemplateRowData;
   expanded: boolean;
@@ -64,6 +71,8 @@ export function TemplateCard({
   onRetryHierarchy: () => void;
   /** #3933: where the workout tree reads and writes; the gym routes when omitted. */
   treeEndpoints?: TrainingPlanTreeEndpoints;
+  /** #4011: the languages the globe offers, from the page's router; `null` renders no globe. */
+  textLocales: WorkoutTemplateLocales | null;
 }) {
   return (
     <div style={cardStyle(editing)}>
@@ -84,15 +93,14 @@ export function TemplateCard({
         <div style={{ padding: '0 20px 4px', borderTop: '1px solid var(--gd-card-border, #ececf0)' }}>
           <SectionHeader title={t('section_general')} />
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            <div>
-              <label style={inlineLabelStyle}>{t('label_name')} *</label>
-              <input
-                value={editForm.name}
-                onChange={(e) => onEditFormChange({ ...editForm, name: e.target.value })}
-                autoFocus
-                style={inlineInputStyle}
-              />
-            </div>
+            <WorkoutTemplateTextFields
+              texts={editForm}
+              onChange={(next) => onEditFormChange({ ...editForm, ...next })}
+              locales={textLocales}
+              autoFocus
+              multilineDescription
+              wideDescription
+            />
             <div>
               <label style={inlineLabelStyle}>{t('label_status')}</label>
               <select
@@ -110,15 +118,6 @@ export function TemplateCard({
               label={t('label_num_days')}
               onChange={(n) => onEditFormChange({ ...editForm, num_days: n })}
             />
-            <div style={{ gridColumn: '1 / -1' }}>
-              <label style={inlineLabelStyle}>{t('label_description')}</label>
-              <textarea
-                value={editForm.description}
-                onChange={(e) => onEditFormChange({ ...editForm, description: e.target.value })}
-                rows={2}
-                style={{ ...inlineInputStyle, resize: 'vertical' }}
-              />
-            </div>
           </div>
           {editError && <p style={errorStyle}>{editError}</p>}
           <div style={{ ...inlineActionsRowStyle, marginTop: 12, marginBottom: 12 }}>
@@ -164,7 +163,7 @@ export function TemplateCard({
 
 /** The `+ Add` inline card at the top of the list — one form for both pages. */
 export function InlineNewTemplateCard({
-  form, saving, error, nameRef, t, onChange, onSave, onCancel,
+  form, saving, error, nameRef, t, onChange, onSave, onCancel, textLocales,
 }: {
   form: TemplateForm;
   saving: boolean;
@@ -174,30 +173,20 @@ export function InlineNewTemplateCard({
   onChange: (f: TemplateForm) => void;
   onSave: () => void;
   onCancel: () => void;
+  /** #4011: the languages the globe offers; `null` renders no globe. */
+  textLocales: WorkoutTemplateLocales | null;
 }) {
   return (
     <div style={{ ...cardStyle(false), marginBottom: 8 }}>
       <div style={{ padding: '16px 20px' }}>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
-          <div>
-            <label style={inlineLabelStyle}>{t('label_name')} *</label>
-            <input
-              ref={nameRef}
-              value={form.name}
-              onChange={(e) => onChange({ ...form, name: e.target.value })}
-              onKeyDown={(e) => { if (e.key === 'Enter') onSave(); if (e.key === 'Escape') onCancel(); }}
-              placeholder={t('placeholder_name')}
-              style={inlineInputStyle}
-            />
-          </div>
-          <div>
-            <label style={inlineLabelStyle}>{t('label_description')}</label>
-            <input
-              value={form.description}
-              onChange={(e) => onChange({ ...form, description: e.target.value })}
-              style={inlineInputStyle}
-            />
-          </div>
+          <WorkoutTemplateTextFields
+            texts={form}
+            onChange={(next) => onChange({ ...form, ...next })}
+            locales={textLocales}
+            nameRef={nameRef}
+            onKeyDown={(e) => { if (e.key === 'Enter') onSave(); if (e.key === 'Escape') onCancel(); }}
+          />
           <NumDaysField
             value={form.num_days}
             label={t('label_num_days')}
