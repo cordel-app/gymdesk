@@ -103,15 +103,17 @@ describe('Exercises: inline creation (#805)', () => {
       expect([...EXERCISE_GENERAL_FIELDS]).toEqual(['name', 'description', 'status']);
     });
 
-    it('the form body renders them in that order', () => {
-      const positions = ["t('label_name')", "t('label_description')", "t('label_status')"]
+    it('the form body renders Name before Description', () => {
+      const positions = ["t('label_name')", "t('label_description')"]
         .map((label) => formSrc.indexOf(label));
       expect(positions.every((p) => p > -1)).toBe(true);
       expect(positions).toEqual([...positions].sort((a, b) => a - b));
     });
 
-    it('Status sits in General, before the Configuration heading', () => {
-      expect(formSrc.indexOf("t('label_status')")).toBeLessThan(formSrc.indexOf("t('section_configuration')"));
+    it('#4037: Status is the two-state toggle in the top-right corner, never a dropdown', () => {
+      expect(formSrc).toContain('<ExerciseStatusToggle');
+      expect(formSrc).not.toContain("id('status')");
+      expect(formSrc.indexOf('<ExerciseStatusToggle')).toBeLessThan(formSrc.indexOf("t('section_general')"));
     });
   });
 

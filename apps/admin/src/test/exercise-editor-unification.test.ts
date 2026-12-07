@@ -95,7 +95,9 @@ describe('AC2/AC3 — the same sections, fields and labels on both screens', () 
   });
 
   it('renders every General and Configuration field', () => {
-    for (const field of EXERCISE_GENERAL_FIELDS) expect(editor, field).toContain(`t('label_${field}')`);
+    // #4037: Status is drawn by the shared toggle, not a labelled field.
+    expect(editor).toContain('<ExerciseStatusToggle');
+    for (const field of EXERCISE_GENERAL_FIELDS.filter((f) => f !== 'status')) expect(editor, field).toContain(`t('label_${field}')`);
     for (const field of EXERCISE_CONFIGURATION_FIELDS) expect(editor, field).toContain(`t('label_${field}')`);
   });
 
@@ -245,7 +247,11 @@ describe('AC8/§9 — inline, never a modal', () => {
     const columnsStart = basePage.indexOf('const columns: Column<Exercise>[]');
     expect(readOnlyStart, 'renderReadOnly could not be located').toBeGreaterThan(-1);
     expect(columnsStart, 'the columns array could not be located').toBeGreaterThan(readOnlyStart);
-    const readOnly = basePage.slice(readOnlyStart, columnsStart);
+    // #4037: the one exception is the Status toggle in the card's top-right
+    // corner, which persists the status at once (the Products' #4018 rule).
+    const readOnly = basePage.slice(readOnlyStart, columnsStart)
+      .replace(/<ExerciseStatusToggle[\s\S]*?\/>}/, '');
+    expect(basePage.slice(readOnlyStart, columnsStart)).toContain('<ExerciseStatusToggle');
     expect(readOnly).not.toContain('<input');
     expect(readOnly).not.toContain('<select');
     expect(readOnly).not.toContain('onChange');

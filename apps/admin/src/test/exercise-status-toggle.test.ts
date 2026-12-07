@@ -96,7 +96,8 @@ describe('Exercises: Activate/Deactivate in the context menu (#673)', () => {
     const start = source.indexOf('async function handleToggleStatus');
     expect(start).toBeGreaterThan(-1);
     const fn = source.slice(start, source.indexOf('\n  }', start));
-    expect(fn).toContain("const next = ex.status === 'active' ? 'inactive' : 'active'");
+    // #4037: the card's toggle names the status it chose; the ⋮ item flips it.
+    expect(fn).toContain("const next = to ?? (ex.status === 'active' ? 'inactive' : 'active')");
     expect(fn).toContain('method: \'PUT\'');
     expect(fn).toContain('JSON.stringify({ status: next })');
     // The list must re-render from the server so the status badge follows.

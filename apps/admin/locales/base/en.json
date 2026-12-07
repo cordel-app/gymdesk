@@ -2168,7 +2168,9 @@
     "adv_muted_cell_text_color": "Muted cell text color",
     "adv_cell_font_size": "Cell font size",
     "adv_muted_cell_font_size": "Muted cell font size",
-    "adv_value_inherited": "Inherited"
+    "adv_value_inherited": "Inherited",
+    "col_created_at": "Created At",
+    "col_created_by": "Created By"
   },
   "orphaned_accounts": {
     "title": "Orphaned accounts",
@@ -4139,8 +4141,6 @@
     "badge_system": "System",
     "badge_mine": "Mine",
     "badge_gym_theme": "Gym theme",
-    "meta_created_by": "Created by",
-    "meta_created_at": "Created at",
     "tab_assignments": "Assignments",
     "details": "Details",
     "details_title": "Theme Details",
@@ -4421,7 +4421,10 @@
     "adv_muted_cell_text_color": "Muted cell text color",
     "adv_cell_font_size": "Cell font size",
     "adv_muted_cell_font_size": "Muted cell font size",
-    "adv_value_inherited": "Inherited"
+    "adv_value_inherited": "Inherited",
+    "col_description": "Description",
+    "col_created_at": "Created At",
+    "col_created_by": "Created By"
   },
   "activity_types": {
     "title": "Activities",
