@@ -55,7 +55,7 @@ export default function ProfessionalServicesPage() {
         onCancel={() => setImportOpen(false)}
         onImported={(result) => {
           setImportOpen(false);
-          toast(t('import_done', { n: result.imported.length }) + (result.skipped.length > 0 ? ` ${t('import_skipped', { n: result.skipped.length })}` : ''));
+          toast(t('import_done', { n: result.imported.length }) + (result.skipped.length > 0 ? ` ${t('import_skipped', { n: result.skipped.length })}` : ''), 'success');
           setReloadToken((n) => n + 1);
         }}
       />
