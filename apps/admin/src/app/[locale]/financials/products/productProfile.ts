@@ -1,4 +1,4 @@
-import { localizedText, rowTextValues, type MultilingualLocale } from '@/lib/multilingualText';
+import { MULTILINGUAL_LOCALES, MULTILINGUAL_TRANSLATION_LOCALES, localizedText, rowTextValues, type MultilingualLocale } from '@/lib/multilingualText';
 
 /**
  * #974 — one definition of a Product's own fields, and of the sections
@@ -215,7 +215,7 @@ export function visibleProductSections(
 }
 
 /** #2254: the non-base languages a Product's name and description are translated into. */
-export const PRODUCT_TRANSLATION_LOCALES = ['es', 'ca'] as const;
+export const PRODUCT_TRANSLATION_LOCALES = MULTILINGUAL_TRANSLATION_LOCALES;
 export type ProductTranslationLocale = typeof PRODUCT_TRANSLATION_LOCALES[number];
 
 /** The `translations` payload of a save: a blank name clears that language. */
@@ -354,7 +354,7 @@ export function effectiveSharingType(
 }
 
 /** #2334: the languages a Product's name and description exist in; English is the base text. */
-export const PRODUCT_TEXT_LOCALES = ['en', 'es', 'ca'] as const;
+export const PRODUCT_TEXT_LOCALES = MULTILINGUAL_LOCALES;
 export type ProductTextField = 'name' | 'description';
 
 interface ProductTexts {

@@ -1989,6 +1989,8 @@ Reference implementation: `api/src/api/recurring-bookings.ts` + `api/src/infra/m
 
 ## Translated Catalog Content (#643)
 
+> Since #4013 every multilingual field in the Admin is edited through the one `FieldTranslationsModal` + `GlobeButton` (`components/exercises/FieldTranslationsModal.tsx`): the modal lists the base language first and every translatable one after it, each labelled by `localeLabel()`. A screen never keeps a language list of its own: the locales come from the API's `/locales` read or, for the typed Name/Description forms, from `lib/multilingualText.ts` (gated against the locale files). Do not add a second translations modal or globe button.
+
 UI labels belong in `locales/base/{en,es,ca}.json`. When the *data* itself needs
 translating — a catalog row's name shown to members and staff in their own
 language — it belongs in the database, and the shape is the same junction
