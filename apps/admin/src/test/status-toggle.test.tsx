@@ -62,3 +62,26 @@ describe('#4021 StatusToggle theme tone', () => {
     expect(page).toContain("body: JSON.stringify({ status: next })");
   });
 });
+
+// #4016 — the expanded Plan card's Status toggle replaces both Plan Status
+// dropdowns, offers every lifecycle status, uses the Theme's toggle colours and
+// persists through the existing PUT.
+describe('#4016 Plan Status toggle', () => {
+  const page = readFileSync(resolve(__dirname, '../app/[locale]/plans/page.tsx'), 'utf8');
+
+  it('has no Status dropdown left in the Plan editing experience', () => {
+    expect(page).not.toMatch(/value=\{editForm\.lifecycle_status\}\s*onChange=\{\(e\)/);
+    expect(page).not.toMatch(/<select\s+value=\{inlineNew\.lifecycle_status\}/);
+    expect(page).not.toContain("case 'lifecycle_status':");
+  });
+
+  it('draws the toggle in the Theme tone over every lifecycle status, on the expanded card', () => {
+    expect(page).toMatch(/\{isExpanded && \(\s*<div[^>]*>\s*\{renderPlanStatusToggle\(plan\)\}/);
+    expect(page).toContain("options={LIFECYCLE_STATUSES.map((s) => ({ value: s, label: t(`status.${s}`) }))}");
+    expect(page.match(/<StatusToggle\s+tone="theme"/g)).toHaveLength(2);
+  });
+
+  it('persists a read-only change through the existing PUT with a status-only body', () => {
+    expect(page).toContain("apiFetch(`/membership-plans/${plan.id}`, { method: 'PUT', body: JSON.stringify({ lifecycle_status: next }) })");
+  });
+});

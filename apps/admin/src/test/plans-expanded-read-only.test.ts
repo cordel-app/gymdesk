@@ -307,7 +307,6 @@ describe('planProfile: the GENERAL field set', () => {
     expect(PLAN_GENERAL_EDITABLE_FIELDS.map((f) => f.key)).toEqual([
       'name',
       'description',
-      'lifecycle_status',
       'enrollment_status',
       'member_limit',
       'recommended',
