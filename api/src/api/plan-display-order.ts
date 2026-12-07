@@ -10,6 +10,8 @@ import { reorderPositions, type ReorderResult } from '../domain/displayOrder';
 
 /** A new plan (created or duplicated) goes after the gym's last one. */
 export async function nextPlanPosition(tx: Tx, gymId: string): Promise<number> {
+  // The gym row serialises two concurrent creates, so they never share a slot.
+  await tx.query('SELECT id FROM gyms WHERE id = ? FOR UPDATE', [gymId]);
   const { rows } = await tx.query<{ next: number }>(
     'SELECT COALESCE(MAX(position), 0) + 1 AS next FROM membership_plans WHERE gym_id = ?',
     [gymId],
