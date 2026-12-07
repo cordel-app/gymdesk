@@ -38,6 +38,7 @@ interface Meal extends MealImageFields { id: number; notes: string | null; items
 interface NutritionDay { id: number; weekday: number; meals: Meal[] }
 interface NutritionPlan {
   id: number;
+  /** #4014 stage 3: name, description and Member Notes arrive localized (member's language → English → first stored). */
   name: string;
   description: string | null;
   // #3491: the plan header's text under the name; older API builds omit it.

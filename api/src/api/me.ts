@@ -61,6 +61,7 @@ import { validateRequest as validateSharedRequest } from './shared-training-requ
 import { planTreeSelect } from './training-plans';
 import { localizeWorkoutsForMember } from '../domain/workoutTranslations';
 import { localizeTrainingPlanForMember } from '../domain/trainingPlanTranslations';
+import { localizeMemberNutritionPlanForMember, memberNutritionPlanTextColumns } from '../domain/memberNutritionPlanTranslations';
 import { imageSexForGender } from '../domain/effectiveExerciseImage';
 import { sendNotification } from '../infra/notifications';
 import { newBookingGroupId, parseParticipantIds } from '../domain/duoBooking';
@@ -1698,7 +1699,9 @@ meRouter.get('/nutrition-plan', requireRole('member'), requireFeatureEnabled('nu
 
     const { rows: planRows } = await db.query(
       // #3491: `member_notes` is the plan header's text under the name on My Nutrition.
-      `SELECT id, name, description, member_notes, start_date, end_date
+      // #4014 stage 3: the three texts' translations, localized below for the member.
+      `SELECT id, name, description, member_notes, start_date, end_date,
+              ${memberNutritionPlanTextColumns('mnp', getRequestLocale(req))}
        FROM member_nutrition_plans mnp
        WHERE gym_id = ? AND member_id = ? AND ${planEffectiveOnSql('mnp')}
        ORDER BY created_at DESC
@@ -1706,7 +1709,7 @@ meRouter.get('/nutrition-plan', requireRole('member'), requireFeatureEnabled('nu
       [gymId, memberId, onDate, onDate],
     );
     if (planRows.length === 0) return res.json({ plan: null });
-    const plan = planRows[0];
+    const plan = localizeMemberNutritionPlanForMember(planRows[0]);
 
     const { rows: dayRows } = await db.query(
       'SELECT id, weekday, position FROM member_nutrition_plan_days WHERE member_nutrition_plan_id = ? AND gym_id = ? ORDER BY position ASC',
