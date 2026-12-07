@@ -15,6 +15,7 @@ import { formatGymDate, formatGymDateOnly, type GymFormatSettings } from '@/lib/
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { StatusBadge } from '@/components/StatusBadge';
+import { StatusToggle } from '@/components/StatusToggle';
 import { FilterBar, FilterField, filterButtonStyle, filterControlStyle } from '@/components/FilterBar';
 import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
 import { appendListSortParams, nextSort, type ListSort } from '@/lib/listSort';
@@ -421,6 +422,7 @@ export default function PlansPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editForm, setEditForm] = useState<PlanGeneralFormValues>(EMPTY_PLAN_GENERAL_FORM);
   const [editSaving, setEditSaving] = useState(false);
+  const [statusSavingId, setStatusSavingId] = useState<number | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
 
   // Inline create
@@ -652,6 +654,44 @@ export default function PlansPage() {
     } finally {
       setEditSaving(false);
     }
+  }
+
+  // ─── Status toggle (#4016) ──────────────────────────────────────────────────
+  // The expanded card's one Status control, in its top-right corner, in place of
+  // the GENERAL form's Status dropdown: every lifecycle status that dropdown
+  // offered, drawn in the Theme's toggle colours (the chip palette stays the
+  // chips'). In Edit mode it sets the draft the card's Save sends; on the
+  // read-only card it persists at once through the existing
+  // `PUT /membership-plans/:id` with a status-only body, so every rule that PUT
+  // applies is unchanged.
+  async function handlePlanStatusChange(plan: Plan, next: Plan['lifecycle_status']) {
+    if (editingId === plan.id) { setEditForm((f) => ({ ...f, lifecycle_status: next })); return; }
+    setStatusSavingId(plan.id);
+    try {
+      await apiFetch(`/membership-plans/${plan.id}`, { method: 'PUT', body: JSON.stringify({ lifecycle_status: next }) });
+      await load();
+    } catch (err: any) {
+      toast(err.message ?? t('plans.error_generic'));
+    } finally {
+      setStatusSavingId(null);
+    }
+  }
+
+  function renderPlanStatusToggle(plan: Plan) {
+    const isEditing = editingId === plan.id;
+    return (
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
+        <StatusToggle
+          tone="theme"
+          ariaLabel={t('plans.label_lifecycle_status')}
+          options={LIFECYCLE_STATUSES.map((s) => ({ value: s, label: t(`status.${s}`) }))}
+          value={isEditing ? editForm.lifecycle_status : plan.lifecycle_status}
+          onChange={(next) => handlePlanStatusChange(plan, next as Plan['lifecycle_status'])}
+          disabled={!canWrite || statusSavingId === plan.id || (isEditing && editSaving)}
+          title={readOnlyTitle}
+        />
+      </div>
+    );
   }
 
   // ─── Inline create ──────────────────────────────────────────────────────────
@@ -1034,17 +1074,6 @@ export default function PlansPage() {
           onOpenTranslations: () => setLangModal({ field: field.key as MultilingualField, target: 'edit' }),
           autoFocus: field.key === 'name',
         });
-      case 'lifecycle_status':
-        return (
-          <select
-            id={id}
-            value={editForm.lifecycle_status}
-            onChange={(e) => setEditForm({ ...editForm, lifecycle_status: e.target.value as PlanGeneralFormValues['lifecycle_status'] })}
-            style={inlineSelectStyle}
-          >
-            {LIFECYCLE_STATUSES.map((st) => <option key={st} value={st}>{t(`status.${st}`)}</option>)}
-          </select>
-        );
       case 'enrollment_status':
         return (
           <select
@@ -1118,13 +1147,16 @@ export default function PlansPage() {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
             <div>
               <label style={inlineLabelStyle}>{t('plans.label_lifecycle_status')}</label>
-              <select
-                value={inlineNew.lifecycle_status}
-                onChange={(e) => setInlineNew({ ...inlineNew, lifecycle_status: e.target.value as Plan['lifecycle_status'] })}
-                style={inlineSelectStyle}
-              >
-                {LIFECYCLE_STATUSES.map((s) => <option key={s} value={s}>{t(`status.${s}`)}</option>)}
-              </select>
+              {/* #4016: the same Status toggle the expanded card carries, never a dropdown. */}
+              <div>
+                <StatusToggle
+                  tone="theme"
+                  ariaLabel={t('plans.label_lifecycle_status')}
+                  options={LIFECYCLE_STATUSES.map((s) => ({ value: s, label: t(`status.${s}`) }))}
+                  value={inlineNew.lifecycle_status}
+                  onChange={(next) => setInlineNew({ ...inlineNew, lifecycle_status: next as Plan['lifecycle_status'] })}
+                />
+              </div>
             </div>
             <div>
               <label style={inlineLabelStyle}>{t('plans.label_enrollment_status')}</label>
@@ -1439,6 +1471,7 @@ export default function PlansPage() {
                     section's `Edit` button is rendered only while `isEditing`. */}
                 {isExpanded && (
                   <div style={{ padding: '16px 20px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
+                    {renderPlanStatusToggle(plan)}
                     {/* GENERAL (§3) — the plan's own columns, declared once in planProfile.ts */}
                     <SectionHeader title={t('plans.section_general')} />
                     {isEditing ? (

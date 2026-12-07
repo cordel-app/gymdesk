@@ -173,7 +173,8 @@ export const PLAN_GENERAL_SECTION: PlanGeneralSection = {
   fields: [
     { key: 'name', labelKey: 'col_name', format: 'text', editable: true },
     { key: 'description', labelKey: 'col_description', format: 'text', editable: true },
-    { key: 'lifecycle_status', labelKey: 'label_lifecycle_status', format: 'status', editable: true },
+    // #4016: set by the card's Status toggle (top-right of the expanded card), never by a GENERAL form control.
+    { key: 'lifecycle_status', labelKey: 'label_lifecycle_status', format: 'status', editable: false },
     { key: 'enrollment_status', labelKey: 'label_enrollment_status', format: 'status', editable: true },
     { key: 'member_limit', labelKey: 'label_member_limit', format: 'member_limit', editable: true },
     { key: 'recommended', labelKey: 'label_recommended', format: 'yes_no', editable: true },

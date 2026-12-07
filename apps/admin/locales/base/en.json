@@ -3528,6 +3528,7 @@
     "complete_end_date_label": "End Date",
     "complete_confirm_btn": "Complete",
     "completed_read_only": "This plan is completed and read-only.",
+    "status_toggle_unavailable": "Not available from the current status.",
     "unsaved_changes": "You have unsaved changes. Discard them?",
     "unsaved_discard": "Discard changes",
     "error_required": "Name is required.",

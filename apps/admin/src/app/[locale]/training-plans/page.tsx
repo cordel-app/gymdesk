@@ -11,6 +11,8 @@ import { useModuleAccess, useReadOnlyTitle } from '@/lib/useModuleAccess';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { StatusBadge } from '@/components/StatusBadge';
+import { StatusToggle } from '@/components/StatusToggle';
+import { PLAN_STATUS_TOGGLE_VALUES, planStatusTransition } from './planStatusToggle';
 import { StatusFilter } from '@/components/StatusFilter';
 import { ACTIVE_DRAFT_STATUS_FILTER } from '@/lib/assignedStatusFilter';
 import { ContextMenu } from '@/components/ContextMenu';
@@ -316,7 +318,7 @@ export default function TrainingPlansPage() {
     setEditForm({
       ...textsFromRow(row),
       ...memberNotesFromRow(row),
-      status: row.status, // #3477: read-only in the form; changed only through ⋮ actions
+      status: row.status, // #3477/#4022: never sent; changed only through the card's Status toggle
       start_date: (row.start_date ?? '').slice(0, 10),
       end_date: row.end_date ? row.end_date.slice(0, 10) : '',
     });
@@ -748,13 +750,37 @@ function PlanCard({
     { kind: 'edit' as const, label: t('training_plan_templates.edit'), onClick: onEdit, disabled: !canWrite, title: roTitle },
     { kind: 'details' as const, label: t('training_plans.details'), onClick: onDetails },
     { label: t('training_plans.duplicate'), onClick: onDuplicate, disabled: !canWrite, title: roTitle },
-    ...(row.status === 'draft' ? [{ label: t('training_plans.activate'), onClick: onActivate, disabled: !canWrite, title: roTitle }] : []),
-    ...(row.status === 'active' ? [{ label: t('training_plans.complete'), onClick: onComplete, disabled: !canWrite, title: roTitle }] : []),
     { kind: 'delete' as const, label: t('training_plans.delete'), onClick: onDelete, danger: true, disabled: !canWrite, title: roTitle },
   ];
 
+  // #4022: the expanded card's one Status control, top-right — Draft · Active · Completed in
+  // the Theme's toggle colours. It replaces `⋮ → Activate` / `⋮ → Complete` and moves only
+  // through those two existing flows (their confirmations unchanged); every other option is
+  // disabled, since the lifecycle is one-way.
+  const statusToggleRow = (
+    <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '12px 16px 0' }}>
+      <StatusToggle
+        tone="theme"
+        ariaLabel={t('training_plans.label_status')}
+        title={roTitle}
+        disabled={!canWrite}
+        options={PLAN_STATUS_TOGGLE_VALUES.map((s) => {
+          const reachable = s === row.status || planStatusTransition(row.status, s) !== null;
+          return { value: s, label: t(`status.${s}`), disabled: !reachable, title: reachable ? undefined : t('training_plans.status_toggle_unavailable') };
+        })}
+        value={row.status}
+        onChange={(next) => {
+          const move = planStatusTransition(row.status, next);
+          if (move === 'activate') onActivate();
+          else if (move === 'complete') onComplete();
+        }}
+      />
+    </div>
+  );
+
   return (
     <div data-plan-id={row.id} style={rowContainerStyle(editing)}>
+      {editing && statusToggleRow}
       {/* Editing mode header */}
       {editing ? (
         <div style={{ padding: '16px 16px 0' }}>
@@ -776,11 +802,6 @@ function PlanCard({
               label={t('training_plans.label_member_notes')}
               wide
             />
-            {/* #3477: the status is shown, never edited — it changes through ⋮ → Activate / Complete. */}
-            <div>
-              <span style={formFieldLabelStyle}>{t('training_plans.label_status')}</span>
-              <div style={{ padding: '8px 0' }}><StatusBadge status={row.status} label={t(`status.${row.status}`)} /></div>
-            </div>
             {!row.draft_of_plan_id && (<>
             <div>
               <label style={formFieldLabelStyle}>{t('training_plans.label_start_date')}</label>
@@ -824,6 +845,8 @@ function PlanCard({
           </div>
         </div>
       )}
+
+      {!editing && expanded && statusToggleRow}
 
       {/* Expanded content — recessed, like an expanded DataTable row */}
       {expanded && (
