@@ -16,12 +16,12 @@ import { formErrorStyle, inlineActionsRowStyle, secondaryBtnSmall } from '@/comp
 import { FieldTranslationsModal, GlobeButton, translationValues, type TranslatedField } from './FieldTranslationsModal';
 import { localeLabel } from '@/lib/localeLabels';
 import {
-  EXERCISE_STATUSES,
   resultTypeLabel,
   type MuscleRole,
   type ResultTypeRow,
 } from './exerciseForm';
 import type { ExerciseEditorState } from './useExerciseEditorState';
+import { ExerciseStatusToggle, exerciseStatusCornerStyle } from './ExerciseStatusToggle';
 // #965: the field chrome is shared with `ExerciseReadOnlyView`, so the Edit view
 // and the read-only expanded view cannot be laid out differently.
 import {
@@ -115,7 +115,6 @@ export function ExerciseEditor({
   mode, idPrefix, state, nameLocales, muscleKeys, muscleLabel, equipmentOptions = [], resultTypes, media, nameRef, saveLabel, onCancel, onSave,
 }: ExerciseEditorProps) {
   const t = useTranslations('exercises');
-  const tStatus = useTranslations('status');
   const tCommon = useTranslations();
   const { form, setForm } = state;
   const id = (field: string) => `${idPrefix}-${field}`;
@@ -147,6 +146,11 @@ export function ExerciseEditor({
 
   return (
     <>
+      {/* #4037: the form's one Status control, the shared two-state toggle in the
+          card's top-right corner (no dropdown); it sets the draft Save sends. */}
+      <div style={exerciseStatusCornerStyle}>
+        <ExerciseStatusToggle value={form.status} onChange={(next) => setForm({ ...form, status: next })} disabled={state.saving} />
+      </div>
       <p style={sectionLabelSt}>{t('section_general')}</p>
       <div style={exerciseFieldGridStyle}>
         {/* #2300: only the base-locale value is shown; the globe opens that field's
@@ -216,12 +220,6 @@ export function ExerciseEditor({
             {/* A stored value no longer in the catalogue's facets is shown, disabled, so it still reads correctly. */}
             {form.equipment && !equipmentChoices.includes(form.equipment) && <option value={form.equipment} disabled>{equipmentText(form.equipment)}</option>}
             {equipmentChoices.map((v) => <option key={v} value={v}>{equipmentText(v)}</option>)}
-          </select>
-        </div>
-        <div>
-          <label htmlFor={id('status')} style={inlineLabelSt}>{t('label_status')}</label>
-          <select id={id('status')} value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} style={inlineSelectSt}>
-            {EXERCISE_STATUSES.map((st) => <option key={st} value={st}>{tStatus(st)}</option>)}
           </select>
         </div>
       </div>
