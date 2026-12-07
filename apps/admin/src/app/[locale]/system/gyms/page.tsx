@@ -12,6 +12,7 @@ import { ContextMenu, ContextMenuItem } from '@/components/ContextMenu';
 import { CrudModal } from '@/components/CrudModal';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { StatusBadge } from '@/components/StatusBadge';
+import { StatusToggle } from '@/components/StatusToggle';
 import { StatusFilter } from '@/components/StatusFilter';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import { sortableHeaderBandStyle } from '@/components/SortableHeader';
@@ -215,6 +216,7 @@ export default function SystemGymsPage() {
 
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [statusSavingId, setStatusSavingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<EditForm>({ gym: emptyGymForm(null), status: 'active', maintenance_until: '' });
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
@@ -473,6 +475,50 @@ export default function SystemGymsPage() {
     );
   }
 
+  // ─── Status toggle (#4021) ──────────────────────────────────────────────────
+  // The expanded card's one Status control, in its top-right corner: Active /
+  // Inactive / Maintenance, the values the dropdown it replaced offered, drawn in
+  // the Theme's toggle colours. In Edit mode it sets the draft the card's Save
+  // sends; on the read-only card Active and Inactive persist at once through the
+  // existing `PUT /platform/gyms/:id` (a status-only body), while Maintenance opens
+  // Edit mode with it chosen, because the server requires its expected end
+  // (`maintenance_until`) and that field lives in the form.
+  async function handleStatusChange(gym: Gym, next: EditForm['status']) {
+    if (editingId === gym.id) { setEditForm((f) => ({ ...f, status: next })); return; }
+    if (next === 'maintenance') {
+      openEdit(gym);
+      setEditForm((f) => ({ ...f, status: 'maintenance' }));
+      return;
+    }
+    setStatusSavingId(gym.id);
+    try {
+      await apiFetch(`/platform/gyms/${gym.id}`, { method: 'PUT', body: JSON.stringify({ status: next }) });
+      await load();
+      await refreshGyms();
+    } catch (err: any) {
+      toast(err.message ?? t('error_generic'));
+    } finally {
+      setStatusSavingId(null);
+    }
+  }
+
+  function renderStatusToggleRow(gym: Gym) {
+    const isEditing = editingId === gym.id;
+    const value = isEditing ? editForm.status : gym.status;
+    return (
+      <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '12px 20px 0', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
+        <StatusToggle
+          tone="theme"
+          ariaLabel={t('label_status')}
+          options={STATUSES.map((s) => ({ value: s, label: tStatus(s) }))}
+          value={value}
+          onChange={(next) => handleStatusChange(gym, next as EditForm['status'])}
+          disabled={statusSavingId === gym.id || (isEditing && editSaving)}
+        />
+      </div>
+    );
+  }
+
   function renderGymRow(gym: Gym) {
     const isExpanded = expanded.has(gym.id);
     const isEditing = editingId === gym.id;
@@ -513,9 +559,11 @@ export default function SystemGymsPage() {
           </div>
         </div>
 
+        {(isExpanded || isEditing) && renderStatusToggleRow(gym)}
+
         {/* Inline edit */}
         {isEditing && (
-          <div style={{ padding: '16px 20px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
+          <div style={{ padding: '8px 20px 16px' }}>
             <GymForm
               idPrefix={`gym-${gym.id}`}
               values={editForm.gym}
@@ -532,17 +580,6 @@ export default function SystemGymsPage() {
               options={taxOptions}
               generalExtra={(
                 <>
-                  <div>
-                    <label style={formFieldLabelStyle} htmlFor={`gym-status-${gym.id}`}>{t('label_status')}</label>
-                    <select
-                      id={`gym-status-${gym.id}`}
-                      value={editForm.status}
-                      onChange={(e) => setEditForm({ ...editForm, status: e.target.value as EditForm['status'] })}
-                      style={formControlStyle}
-                    >
-                      {STATUSES.map((st) => <option key={st} value={st}>{tStatus(st)}</option>)}
-                    </select>
-                  </div>
                   {editForm.status === 'maintenance' && (
                     <div>
                       <label style={formFieldLabelStyle} htmlFor={`maintenance-until-${gym.id}`}>{t('label_maintenance_until')} *</label>
@@ -572,7 +609,7 @@ export default function SystemGymsPage() {
 
         {/* Read-only expanded sections */}
         {isExpanded && !isEditing && (
-          <div style={{ padding: '0 20px 16px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
+          <div style={{ padding: '0 20px 16px' }}>
             <SectionHeader title={t('section_general')} />
             <DetailRow label={t('label_description')} value={gym.description ?? '—'} />
             <DetailRow label={t('label_status')} value={tStatus(gym.status)} />

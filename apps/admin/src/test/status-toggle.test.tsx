@@ -34,3 +34,31 @@ describe('#4017 StatusToggle', () => {
     expect(page).toContain("body: JSON.stringify({ lifecycle_status: next })");
   });
 });
+
+// #4021 — the Gym's three-state toggle follows the Theme's toggle colours, never a
+// status chip colour, and replaces the Gym's Status dropdown.
+describe('#4021 StatusToggle theme tone', () => {
+  const GYM = [
+    { value: 'active', label: 'Active' },
+    { value: 'inactive', label: 'Inactive' },
+    { value: 'maintenance', label: 'Maintenance' },
+  ];
+  const renderGym = (value: string) =>
+    renderToStaticMarkup(createElement(StatusToggle, { options: GYM, value, onChange: () => {}, ariaLabel: 'Status', tone: 'theme' }));
+
+  it('paints the selected segment with the --gd-toggle-* tokens, whatever the status', () => {
+    for (const v of ['active', 'inactive', 'maintenance']) {
+      const html = renderGym(v);
+      expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
+      expect(html).toContain('var(--gd-toggle-active-text');
+      expect(html).not.toContain(statusColors(v).bg);
+    }
+  });
+
+  it('replaces the Gym Status dropdown and persists a status-only PUT', () => {
+    const page = readFileSync(resolve(__dirname, '../app/[locale]/system/gyms/page.tsx'), 'utf8');
+    expect(page).not.toContain('id={`gym-status-${gym.id}`}');
+    expect(page).toContain('tone="theme"');
+    expect(page).toContain("body: JSON.stringify({ status: next })");
+  });
+});
