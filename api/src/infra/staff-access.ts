@@ -315,7 +315,10 @@ export async function linkGymInvite(userId: string): Promise<any | null> {
   const gymInvite = meta.gym_invite;
   if (!gymInvite) return null;
 
-  const { gym_id: gymId, role } = gymInvite;
+  const { gym_id: gymId } = gymInvite;
+  // #4060: an invitation sent before migration 549 may still carry the retired
+  // combined role; its placeholder row now holds the trainer's role.
+  const role = gymInvite.role === 'trainer_perf_nutrition' ? 'trainer_performance' : gymInvite.role;
   // Placeholder rows store the email lowercased at invite time.
   const userEmail = clerkUser.emailAddresses?.[0]?.emailAddress ?? (clerkUser as any).email;
 

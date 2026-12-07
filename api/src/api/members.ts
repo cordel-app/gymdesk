@@ -237,7 +237,7 @@ async function loadMemberDetail(gymId: string, id: number | string): Promise<Rec
 
 // GET /:id/tab-counts — #2182: the badges beside the Member card's tabs.
 membersRouter.get('/:id/tab-counts', async (req, res, next) => {
-  const { gymId, role, isSuperadmin } = getTenantContext(req);
+  const { gymId, roles: role, isSuperadmin } = getTenantContext(req);
   try {
     const { rows } = await db.query('SELECT id FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL', [req.params.id, gymId]);
     if (rows.length === 0) return res.status(404).json({ error: 'Member not found' });

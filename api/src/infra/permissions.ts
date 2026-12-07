@@ -10,7 +10,6 @@
 export type AppRole =
   | 'admin'
   | 'trainer_performance'
-  | 'trainer_perf_nutrition'
   | 'front_desk'
   | 'accountant'
   | 'nutritionist'
@@ -20,7 +19,6 @@ export type AppRole =
 export const ASSIGNABLE_ROLES: AppRole[] = [
   'admin',
   'trainer_performance',
-  'trainer_perf_nutrition',
   'front_desk',
   'accountant',
   'nutritionist',
@@ -31,11 +29,18 @@ export const ASSIGNABLE_ROLES: AppRole[] = [
  * form) determines the RBAC role of the gym_memberships row linked to it.
  * The two lists are 1:1 by design — there is no separate role picker.
  * Mirrored in apps/admin/src/config/permissions.ts for the form hint.
+ *
+ * #4060: a staff member may hold several profiles (`staff_profiles`), and their
+ * access is the union of those profiles' roles (`RoleSet` below). The key order
+ * is the canonical order: the first selected profile is the primary one, whose
+ * role is stored on `gym_memberships.role`. The combined *Personal Trainer &
+ * Nutritionist* profile (`trainer_perf_nutrition`) is retired — migration 549
+ * moved its holders onto Personal Trainer + Nutritionist, whose union is
+ * exactly its access.
  */
 export const PROFILE_ROLE_MAP: Record<string, AppRole> = {
   'Gym Manager': 'admin',
   'Personal Trainer': 'trainer_performance',
-  'Personal Trainer & Nutritionist': 'trainer_perf_nutrition',
   'Front Desk': 'front_desk',
   'Accountant': 'accountant',
   'Nutritionist': 'nutritionist',
@@ -70,7 +75,6 @@ export const PERMISSION_MATRIX: Record<AppModule, Record<AppRole, PermissionLeve
   MEMBERS: {
     admin:                   'RW',
     trainer_performance:     'R_ASSIGNED',
-    trainer_perf_nutrition:  'R_ASSIGNED',
     front_desk:              'RW',
     accountant:              'NONE',
     nutritionist:            'R_ASSIGNED',
@@ -83,7 +87,6 @@ export const PERMISSION_MATRIX: Record<AppModule, Record<AppRole, PermissionLeve
   CALENDAR: {
     admin:                   'RW',
     trainer_performance:     'RW',
-    trainer_perf_nutrition:  'RW',
     front_desk:              'RW',
     accountant:              'NONE',
     nutritionist:            'R',
@@ -92,7 +95,6 @@ export const PERMISSION_MATRIX: Record<AppModule, Record<AppRole, PermissionLeve
   ORGANIZATION: {
     admin:                   'RW',
     trainer_performance:     'R',
-    trainer_perf_nutrition:  'R',
     front_desk:              'R',
     accountant:              'NONE',
     nutritionist:            'R',
@@ -101,7 +103,6 @@ export const PERMISSION_MATRIX: Record<AppModule, Record<AppRole, PermissionLeve
   TRAINING: {
     admin:                   'RW',
     trainer_performance:     'RW',
-    trainer_perf_nutrition:  'RW',
     front_desk:              'R',
     accountant:              'NONE',
     nutritionist:            'R_ASSIGNED',
@@ -110,7 +111,6 @@ export const PERMISSION_MATRIX: Record<AppModule, Record<AppRole, PermissionLeve
   NUTRITION: {
     admin:                   'RW',
     trainer_performance:     'R_ASSIGNED',
-    trainer_perf_nutrition:  'RW_ASSIGNED',
     front_desk:              'R',
     accountant:              'NONE',
     nutritionist:            'RW_ASSIGNED',
@@ -119,7 +119,6 @@ export const PERMISSION_MATRIX: Record<AppModule, Record<AppRole, PermissionLeve
   FINANCIALS: {
     admin:                   'RW',
     trainer_performance:     'NONE',
-    trainer_perf_nutrition:  'NONE',
     front_desk:              'R',
     accountant:              'R',
     nutritionist:            'NONE',
@@ -128,7 +127,6 @@ export const PERMISSION_MATRIX: Record<AppModule, Record<AppRole, PermissionLeve
   PAYMENTS: {
     admin:                   'RW',
     trainer_performance:     'NONE',
-    trainer_perf_nutrition:  'NONE',
     front_desk:              'RW',
     accountant:              'R',
     nutritionist:            'NONE',
@@ -137,7 +135,6 @@ export const PERMISSION_MATRIX: Record<AppModule, Record<AppRole, PermissionLeve
   SYSTEM: {
     admin:                   'RW',
     trainer_performance:     'NONE',
-    trainer_perf_nutrition:  'NONE',
     front_desk:              'NONE',
     accountant:              'NONE',
     nutritionist:            'NONE',
@@ -146,7 +143,6 @@ export const PERMISSION_MATRIX: Record<AppModule, Record<AppRole, PermissionLeve
   CORDEL: {
     admin:                   'NONE',
     trainer_performance:     'NONE',
-    trainer_perf_nutrition:  'NONE',
     front_desk:              'NONE',
     accountant:              'NONE',
     nutritionist:            'NONE',
@@ -159,18 +155,33 @@ export function getPermission(role: AppRole, module: AppModule): PermissionLevel
 }
 
 /**
+ * #4060: one role, or every role a person holds through their staff profiles.
+ * A check on a set passes when **any** role in it passes, so a person's access is
+ * the union of their profiles' access — module cells and feature overrides alike.
+ */
+export type RoleSet = AppRole | readonly AppRole[];
+
+function rolesOf(roles: RoleSet): readonly AppRole[] {
+  return typeof roles === 'string' ? [roles] : roles;
+}
+
+/**
  * Returns true when the role has any access to the module via admin routes.
  * R_OWN is excluded — those users access their data via /me/* not admin routes.
  */
-export function canAccess(role: AppRole, module: AppModule): boolean {
-  const p = getPermission(role, module);
-  return p !== 'NONE' && p !== 'R_OWN';
+export function canAccess(roles: RoleSet, module: AppModule): boolean {
+  return rolesOf(roles).some((role) => {
+    const p = getPermission(role, module);
+    return p !== 'NONE' && p !== 'R_OWN';
+  });
 }
 
 /** Returns true when the role can perform writes on the module. */
-export function canWrite(role: AppRole, module: AppModule): boolean {
-  const p = getPermission(role, module);
-  return p === 'RW' || p === 'RW_ASSIGNED';
+export function canWrite(roles: RoleSet, module: AppModule): boolean {
+  return rolesOf(roles).some((role) => {
+    const p = getPermission(role, module);
+    return p === 'RW' || p === 'RW_ASSIGNED';
+  });
 }
 
 /**
@@ -209,7 +220,7 @@ export const FEATURE_PERMISSION_OVERRIDES: Record<string, Partial<Record<AppRole
   'calendar.staff_communications': { nutritionist: 'RW' },
   // #1390: Send Communication to one Member. Admin and Front Desk already write
   // Members; Trainers and the Nutritionist are R_ASSIGNED/read there and may still send.
-  'membership.staff_communications': { trainer_performance: 'RW', trainer_perf_nutrition: 'RW', nutritionist: 'RW' },
+  'membership.staff_communications': { trainer_performance: 'RW', nutritionist: 'RW' },
 };
 
 /** The level a feature key overrides for a role, or `null` when it inherits. */
@@ -231,13 +242,17 @@ export function getFeaturePermission(
 }
 
 /** `canAccess` for a single feature of a module (#1070). */
-export function canAccessFeature(role: AppRole, module: AppModule, featureKey?: string): boolean {
-  const p = getFeaturePermission(role, module, featureKey);
-  return p !== 'NONE' && p !== 'R_OWN';
+export function canAccessFeature(roles: RoleSet, module: AppModule, featureKey?: string): boolean {
+  return rolesOf(roles).some((role) => {
+    const p = getFeaturePermission(role, module, featureKey);
+    return p !== 'NONE' && p !== 'R_OWN';
+  });
 }
 
 /** `canWrite` for a single feature of a module (#1070). */
-export function canWriteFeature(role: AppRole, module: AppModule, featureKey?: string): boolean {
-  const p = getFeaturePermission(role, module, featureKey);
-  return p === 'RW' || p === 'RW_ASSIGNED';
+export function canWriteFeature(roles: RoleSet, module: AppModule, featureKey?: string): boolean {
+  return rolesOf(roles).some((role) => {
+    const p = getFeaturePermission(role, module, featureKey);
+    return p === 'RW' || p === 'RW_ASSIGNED';
+  });
 }

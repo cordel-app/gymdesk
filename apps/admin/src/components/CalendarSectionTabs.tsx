@@ -1,5 +1,6 @@
 'use client';
 
+import { gymRoles } from '@/config/permissions';
 import React from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
@@ -38,7 +39,7 @@ export function CalendarSectionTabs({ active }: { active: CalendarSectionTab }) 
   const { flags } = useFeatureFlags();
   const { isSuperadmin, activeGym } = useGym();
   const { isImpersonating } = useImpersonation();
-  const userRole = (isSuperadmin && !isImpersonating) ? 'superadmin' : (activeGym?.role ?? 'member');
+  const userRole = (isSuperadmin && !isImpersonating) ? 'superadmin' : (activeGym ? gymRoles(activeGym) : 'member');
 
   const visible = visibleNavTabs(CALENDAR_SECTION_TABS, userRole, flags);
   if (visible.length < 2) return null;

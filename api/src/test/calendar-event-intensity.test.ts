@@ -6,7 +6,7 @@
 // every future occurrence (an occurrence's own value included) while a plain
 // edit of the Activity's intensity, and past events, are left alone.
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
 import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER } from './helpers';
 
@@ -97,11 +97,16 @@ describe('editing an occurrence', () => {
     expect(await intensityOf(b)).toBe(3);
     expect(await activityIntensity()).toBe(3);
 
-    const { rows } = await db.query(
-      `SELECT previous_values, new_values FROM audit_logs
-       WHERE gym_id = ? AND entity_type = 'class_session' AND entity_id = ? ORDER BY id DESC LIMIT 1`,
-      [gymId, String(a)],
-    );
+    // recordAudit() is fire-and-forget, so the row may land after the response.
+    const rows = await vi.waitFor(async () => {
+      const { rows: found } = await db.query<any>(
+        `SELECT previous_values, new_values FROM audit_logs
+         WHERE gym_id = ? AND entity_type = 'class_session' AND entity_id = ? ORDER BY id DESC LIMIT 1`,
+        [gymId, String(a)],
+      );
+      expect(found).toHaveLength(1);
+      return found;
+    });
     const asObject = (v: any) => (typeof v === 'string' ? JSON.parse(v) : v);
     expect(asObject(rows[0].previous_values)).toEqual({ intensity_level: 3 });
     expect(asObject(rows[0].new_values)).toEqual({ intensity_level: 5 });

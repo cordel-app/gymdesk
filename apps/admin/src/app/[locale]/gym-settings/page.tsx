@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { useGym } from '@/context/GymContext';
-import { canWriteModule } from '@/config/permissions';
+import { canWriteModule, gymRoles } from '@/config/permissions';
 import { primaryBtnSmall } from '@/components/ui';
 import {
   formControlStyle, formErrorStyle, formFieldLabelStyle, formValueStyle, inlineActionsRowStyle, innerCardStyle,
@@ -40,7 +40,7 @@ export default function GymSettingsPage() {
   const tAll = useTranslations();
   const { apiFetch } = useApiClient();
   const { activeGym, isSuperadmin } = useGym();
-  const canWrite = isSuperadmin || (activeGym?.role != null && canWriteModule(activeGym.role, 'SYSTEM'));
+  const canWrite = isSuperadmin || (activeGym?.role != null && canWriteModule(gymRoles(activeGym), 'SYSTEM'));
   const [saved, setSaved] = useState<GymWelcomeMessage | null>(null);
   const [form, setForm] = useState<WelcomeMessageForm | null>(null);
   const [saving, setSaving] = useState(false);

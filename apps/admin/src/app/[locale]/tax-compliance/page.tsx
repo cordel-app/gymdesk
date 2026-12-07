@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { useGym } from '@/context/GymContext';
-import { canWriteModule } from '@/config/permissions';
+import { canWriteModule, gymRoles } from '@/config/permissions';
 import { Tabs } from '@/components/Tabs';
 import { useFlaggedTabs } from '@/lib/useFlaggedTabs';
 import { resolveFlaggedTab } from '@/lib/featureFlagAccess';
@@ -50,7 +50,7 @@ export default function TaxCompliancePage() {
   const { apiFetch } = useApiClient();
   const { activeGym, isSuperadmin } = useGym();
   const fmt = useGymFormatSettings();
-  const canWrite = isSuperadmin || (activeGym?.role != null && canWriteModule(activeGym.role, 'SYSTEM'));
+  const canWrite = isSuperadmin || (activeGym?.role != null && canWriteModule(gymRoles(activeGym), 'SYSTEM'));
 
   const [selectedTab, setTab] = useState<TaxComplianceTab>('profile');
   // #3731 stage 3 — each tab is a child flag of `system.tax_compliance`; a

@@ -1,4 +1,4 @@
-import { AppRole, AppModule, canAccessModule } from './permissions';
+import { AppRole, AppModule, RoleSet, canAccessModule } from './permissions';
 import type { NavIconName } from '@/components/icons/navIconNames';
 import { MEMBER_TABS } from '@/app/[locale]/members/memberTabs';
 import { LIBRARY_TABS } from '@/components/goalLibrary/goalProfile';
@@ -530,7 +530,7 @@ export const navigationGroups: NavGroup[] = [
 
 export function filterNavGroups(
   groups: NavGroup[],
-  userRole: AppRole | 'superadmin',
+  userRole: RoleSet | 'superadmin',
   flags: Record<string, boolean> = {},
 ): NavGroup[] {
   const isSuperadmin = userRole === 'superadmin';
@@ -572,12 +572,12 @@ export function filterNavGroups(
  */
 export function visibleNavTabs(
   tabs: NavTab[],
-  userRole: AppRole | 'superadmin',
+  userRole: RoleSet | 'superadmin',
   flags: Record<string, boolean> = {},
 ): NavTab[] {
   if (userRole === 'superadmin') return tabs;
   return tabs.filter((tab) => {
-    if (tab.module && !canAccessModule(userRole as AppRole, tab.module)) return false;
+    if (tab.module && !canAccessModule(userRole as RoleSet, tab.module)) return false;
     return flags[tab.featureKey] !== false;
   });
 }

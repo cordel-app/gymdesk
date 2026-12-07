@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { MEMBER_PLAN_STATUS_FILTER_VALUES, memberPlanStatusLabelKey } from '@/lib/memberPlanStatus';
 import { useApiClient } from '@/lib/apiClient';
 import { useGym } from '@/context/GymContext';
-import { canAccessModule, canWriteFeature, canWriteModule } from '@/config/permissions';
+import { canAccessModule, canWriteFeature, canWriteModule, gymRoles } from '@/config/permissions';
 import { useCenter, type CenterOption } from '@/context/CenterContext';
 import { useToast } from '@/components/Toast';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -291,13 +291,13 @@ export default function MembersPage() {
   // hiding the item is convenience and not security.
   const { flags: featureFlags } = useFeatureFlags();
   const canSendCommunication = (isSuperadmin
-    || (activeGym?.role != null && canWriteFeature(activeGym.role, 'MEMBERS', 'membership.staff_communications')))
+    || (activeGym?.role != null && canWriteFeature(gymRoles(activeGym), 'MEMBERS', 'membership.staff_communications')))
     && featureFlags['membership.staff_communications'] !== false;
-  const canWrite = isSuperadmin || (activeGym?.role != null && canWriteModule(activeGym.role, 'MEMBERS'));
-  const canManageTraining = isSuperadmin || (activeGym?.role != null && canWriteModule(activeGym.role, 'TRAINING'));
-  const canManageNutrition = isSuperadmin || (activeGym?.role != null && canWriteModule(activeGym.role, 'NUTRITION'));
-  const canReadPayments = isSuperadmin || (activeGym?.role != null && canAccessModule(activeGym.role, 'PAYMENTS'));
-  const canManagePackages = isSuperadmin || (activeGym?.role != null && canWriteModule(activeGym.role, 'PAYMENTS'));
+  const canWrite = isSuperadmin || (activeGym?.role != null && canWriteModule(gymRoles(activeGym), 'MEMBERS'));
+  const canManageTraining = isSuperadmin || (activeGym?.role != null && canWriteModule(gymRoles(activeGym), 'TRAINING'));
+  const canManageNutrition = isSuperadmin || (activeGym?.role != null && canWriteModule(gymRoles(activeGym), 'NUTRITION'));
+  const canReadPayments = isSuperadmin || (activeGym?.role != null && canAccessModule(gymRoles(activeGym), 'PAYMENTS'));
+  const canManagePackages = isSuperadmin || (activeGym?.role != null && canWriteModule(gymRoles(activeGym), 'PAYMENTS'));
   // #3731 stage 2 — every Member card tab is its own child flag of
   // `membership.members`; a tab whose flag (or an ancestor) is off is neither
   // listed nor mounted, so it requests nothing. A superadmin acting as
@@ -313,7 +313,7 @@ export default function MembersPage() {
   // behind `nutrition.personal_goals`, whose own override decides this, so the
   // section offers exactly what that route accepts.
   const canManagePersonalGoals = isSuperadmin
-    || (activeGym?.role != null && canWriteFeature(activeGym.role, 'NUTRITION', 'nutrition.personal_goals'));
+    || (activeGym?.role != null && canWriteFeature(gymRoles(activeGym), 'NUTRITION', 'nutrition.personal_goals'));
   const isAdmin = isSuperadmin || activeGym?.role === 'admin';
 
   const buildParams = useCallback(() => {

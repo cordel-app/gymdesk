@@ -8,7 +8,7 @@
 
 **Auth**: `requireAuth()` verifies the Clerk Bearer token → `userId` on `req.auth`. `tenantContext` then resolves the gym role from `gym_memberships`. Use `requireModuleAccess(module)` / `requireModuleWrite(module)` to gate at the router-mount and write-route level respectively. Use `requireRole('admin')` only for explicit last-admin guards or superadmin operations. Never use `getAuth()` — use `req.auth`.
 
-**Roles**: `guest` (public) · `member` · `nutritionist` · `accountant` · `front_desk` · `trainer_performance` · `trainer_perf_nutrition` · `admin` (gym-scoped) · `superadmin` (platform, Clerk metadata).
+**Roles**: `guest` (public) · `member` · `nutritionist` · `accountant` · `front_desk` · `trainer_performance` · `admin` (gym-scoped) · `superadmin` (platform, Clerk metadata).
 
 **DB conventions**: auto-increment `INT UNSIGNED` PKs, `CHAR(36)` UUID for `gyms`, `UTC_TIMESTAMP()` not `NOW()`, `VARCHAR` not `TEXT` for indexed columns, soft-delete via `deleted_at DATETIME`, named CHECK constraints for statuses, no `RETURNING` (insert then SELECT by `insertId`), `db.transaction()` for multi-statement writes.
 
@@ -121,21 +121,20 @@ gymdesk/
 
 ### Tenant context (`infra/tenantContext.ts`)
 - Reads the `x-gym-id` header, looks up `gym_memberships` to get the user's `role` in that gym.
-- Attaches `req.tenantCtx = { userId, gymId, role, gymMembershipId, isSuperadmin, actorName }`. `actorName` is derived from the Clerk user object already fetched in this middleware and stored for use by `recordAudit` (no extra query).
+- Attaches `req.tenantCtx = { userId, gymId, role, roles, gymMembershipId, isSuperadmin, actorName }`. Since #4060 `role` is the **primary** role and `roles` every role the person holds: the primary one plus one per further profile of the live Staff record linked to the membership (`staff_profiles`, read by `ROLES_OF_MEMBERSHIP_SQL` / `membershipRoles()` in `domain/staffProfiles.ts`). `requireRole`, `requireModuleAccess/Write` and `requireFeatureAccess/Write` pass when any role passes (`RoleSet`, `infra/permissions.ts`), so access is the union of the profiles'. `GET /gyms` reports `roles` beside `role`, and the Admin checks it through `gymRoles()`. `actorName` is derived from the Clerk user object already fetched in this middleware and stored for use by `recordAudit` (no extra query).
 - Helper `getTenantContext(req)` retrieves it safely inside route handlers.
 - Superadmins (Clerk metadata) are granted a synthetic `admin` role for any gym without a membership row.
 - **Gym Maintenance (#3614)**: after the context is resolved, `enforceGymMaintenance()` reads the gym's `status` and answers `503 { code: 'gym_maintenance', gym_name, maintenance_until, time_zone, date_format, time_format }` for a gym in `maintenance`, except for a superadmin acting as themselves and `DELETE /me/devices/:token`; then the member access check (#2681) runs. Rules in `domain/gymMaintenance.ts`.
 
 ### Roles
 
-`AppRole` (the DB-backed role type, from `api/src/infra/permissions.ts`) is `admin | trainer_performance | trainer_perf_nutrition | front_desk | accountant | nutritionist | member`. `superadmin` is a **platform** role stored in Clerk, not a `gym_memberships` value. `guest` is anonymous (public routes only). Migration 075 renamed `coach → trainer_performance` and `staff → front_desk` and added 3 new roles.
+`AppRole` (the DB-backed role type, from `api/src/infra/permissions.ts`) is `admin | trainer_performance | front_desk | accountant | nutritionist | member` (`trainer_perf_nutrition` was retired by migration 549, #4060: a Staff member holds several profiles instead). `superadmin` is a **platform** role stored in Clerk, not a `gym_memberships` value. `guest` is anonymous (public routes only). Migration 075 renamed `coach → trainer_performance` and `staff → front_desk` and added 3 new roles.
 
 | Role | Scope | Who | How identified |
 |------|-------|-----|----------------|
 | `superadmin` | Platform | Cordel internal | Clerk `publicMetadata.platform_role === 'superadmin'` |
 | `admin` | Gym | Gym/studio owner | `gym_memberships.role` |
 | `trainer_performance` | Gym | Performance trainer | `gym_memberships.role` |
-| `trainer_perf_nutrition` | Gym | Trainer + nutrition | `gym_memberships.role` |
 | `front_desk` | Gym | Receptionist | `gym_memberships.role` |
 | `accountant` | Gym | Accountant | `gym_memberships.role` |
 | `nutritionist` | Gym | Nutritionist | `gym_memberships.role` |

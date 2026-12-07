@@ -8,6 +8,8 @@ export interface ImpersonationSession {
   effectiveUserId: string;
   effectiveName: string;
   effectiveRole: string;
+  /** #4060: every role the impersonated staff member holds (primary first). */
+  effectiveRoles?: string[];
   gymId: string;
   gymIds: string[];
   authenticatorName: string;

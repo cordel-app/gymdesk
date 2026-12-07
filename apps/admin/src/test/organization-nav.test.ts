@@ -9,7 +9,7 @@ import { canAccessModule, AppRole } from '@/config/permissions';
 // key, so permissions and flags are decided exactly as before.
 
 const ORG_CATEGORIES = ['general', 'training', 'nutrition', 'payments', 'financials', 'system'];
-const ROLES: AppRole[] = ['admin', 'trainer_performance', 'trainer_perf_nutrition', 'front_desk', 'accountant', 'nutritionist'];
+const ROLES: AppRole[] = ['admin', 'trainer_performance', 'front_desk', 'accountant', 'nutritionist'];
 
 describe('the Organization hierarchy', () => {
   it('keeps Home, Members and Calendar outside Organization', () => {
