@@ -1291,10 +1291,12 @@ export default function PromotionsPage() {
           </div>
           <div style={{ gridColumn: '1 / -1' }}>
             <label style={inlineLabelSt}>{t('label_description')}</label>
-            <input
+            {/* #4019 — a Description takes several lines, as the read-only card shows them. */}
+            <textarea
               value={editForm.description}
               onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
-              style={inlineInputSt}
+              rows={4}
+              style={{ ...inlineInputSt, resize: 'vertical', fontFamily: 'inherit' }}
             />
           </div>
           <div>
@@ -1747,7 +1749,8 @@ export default function PromotionsPage() {
   // behind `⋮ → Edit`.
   // #4017: the Status control is the two-state toggle in the expanded card's
   // top-right corner — Active / Inactive, the values the dropdown it replaced
-  // offered. On a saved Promotion choosing one persists it at once through the
+  // offered, drawn in the Theme's toggle colours (#4019: the green/grey convention
+  // is the status chip's, never the toggle's). On a saved Promotion choosing one persists it at once through the
   // existing `PUT /promotions/:id` (a status-only body, so nothing else moves; the
   // server still re-decides Active vs Expired from the End Date, #3751); on the
   // create row it only sets the draft the create `POST` sends.
@@ -1755,6 +1758,7 @@ export default function PromotionsPage() {
     return (
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
         <StatusToggle
+          tone="theme"
           ariaLabel={t('label_lifecycle_status')}
           options={LIFECYCLE_EDIT_STATUSES.map((s) => ({ value: s, label: tStatus(s) }))}
           value={value}
