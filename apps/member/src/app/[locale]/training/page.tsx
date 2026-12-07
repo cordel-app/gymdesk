@@ -14,6 +14,7 @@ import { TrainingStatusLegend, DAY_STATUS_COLOR } from '@/components/TrainingSta
 import { BlockExerciseCarousel } from '@/components/BlockExerciseCarousel';
 import { StandaloneExercises } from '@/components/StandaloneExercises';
 import { WorkoutThumbnail } from '@/components/WorkoutThumbnail';
+import { ExpandableNotes } from '@/components/ExpandableNotes';
 import { groupWorkoutsByPlan, workoutBlockCounter, workoutNotes } from '@/lib/trainingWorkoutHeading';
 import { ExerciseDetailsDialog } from '@/components/ExerciseDetailsDialog';
 import { ExerciseVideoViewer } from '@/components/ExerciseMediaViewer';
@@ -77,7 +78,8 @@ interface Workout {
 }
 
 interface TrainingPlan {
-  id: number; name: string; description: string | null;
+  /** #4011 stage 4: name, description and Member Notes arrive localized (member's language → English → first stored). */
+  id: number; name: string; description: string | null; member_notes?: string | null;
   start_date?: string | null; end_date?: string | null;
   workouts: Workout[] | null;
 }
@@ -344,7 +346,12 @@ export default function TrainingPage() {
         // heading outside its panel (thumbnail, name, notes, done/total blocks).
         groupWorkoutsByPlan(workoutsForWeekday).map(({ plan, workouts }) => (
           <div key={plan.id} style={styles.planGroup}>
-          <h2 style={styles.planHeading}>{plan.name}</h2>
+          <div>
+            <h2 style={styles.planHeading}>{plan.name}</h2>
+            {/* #4011 stage 4: the plan's Member Notes, in the member's language, as My Nutrition shows its plan's (#3491). */}
+            <ExpandableNotes notes={plan.member_notes} style={styles.planNotes}
+              expandLabel={t('training.plan_notes_expand')} collapseLabel={t('training.plan_notes_collapse')} />
+          </div>
           {workouts.map((workout) => {
             const notes = workoutNotes(workout);
             const counter = workoutBlockCounter(workout, doneBlocks);
@@ -520,6 +527,7 @@ const styles: Record<string, React.CSSProperties> = {
   srOnly: { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' },
   planCard: { ...sectionCardStyle, padding: 16, margin: 0 },
   planGroup: { display: 'flex', flexDirection: 'column', gap: 14, marginBottom: 16 },
+  planNotes: { margin: '6px 0 0', fontSize: 14, lineHeight: 1.45, color: memberTheme.textSecondary },
   planHeading: { margin: 0, fontSize: 13, fontWeight: 700, color: memberTheme.title2, fontFamily: memberTheme.title2Font, textTransform: 'uppercase', letterSpacing: '0.05em', overflowWrap: 'anywhere' },
   workoutBlock: { display: 'flex', flexDirection: 'column', gap: 14, marginBottom: 14 },
   workoutHead: { display: 'flex', alignItems: 'center', gap: 14 },
