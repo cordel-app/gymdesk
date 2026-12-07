@@ -26,7 +26,13 @@ export interface GymOption {
   id: string;
   name: string;
   slug: string;
+  /** The primary role (`gym_memberships.role`). */
   role: AppRole;
+  /**
+   * #4060: every role the user holds in this gym through their staff profiles
+   * (primary first). Permission checks take it through `gymRoles()`.
+   */
+  roles?: AppRole[];
   theme: GymTheme | null;
   // #417: platform-wide R2 config + per-gym init state, used to gate image uploads.
   storage_configured: boolean;
@@ -115,7 +121,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
 
       // Platform endpoint returns gyms without role — add synthetic 'admin' for superadmin
       const gymsWithRole: GymOption[] = isSuperadmin
-        ? data.map((g: Omit<GymOption, 'role'>) => ({ ...g, role: 'admin' as const }))
+        ? data.map((g: Omit<GymOption, 'role'>) => ({ ...g, role: 'admin' as const, roles: ['admin' as const] }))
         : data;
 
       setGyms(gymsWithRole);
@@ -165,7 +171,11 @@ export function GymProvider({ children }: { children: ReactNode }) {
       const filtered = gyms.filter((g) => session.gymIds.includes(g.id));
       const raw = filtered.find((g) => g.id === activeGymId) ?? filtered[0] ?? null;
       const effective = raw && session.effectiveRole
-        ? { ...raw, role: session.effectiveRole as GymOption['role'] }
+        ? {
+            ...raw,
+            role: session.effectiveRole as GymOption['role'],
+            roles: (session.effectiveRoles?.length ? session.effectiveRoles : [session.effectiveRole]) as AppRole[],
+          }
         : raw;
       return { visibleGyms: filtered, rawActiveGym: raw, activeGym: effective };
     }

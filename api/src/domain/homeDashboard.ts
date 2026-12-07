@@ -7,7 +7,7 @@
  * reminder and cancellation windows already follow).
  */
 import { DateTime } from 'luxon';
-import { canAccess, type AppModule, type AppRole } from '../infra/permissions';
+import { canAccess, type AppModule, type AppRole, type RoleSet } from '../infra/permissions';
 import { DEFAULT_GYM_LOCALIZATION, isValidTimeZone } from './gymLocalization';
 import { isNonObligationEvent } from './billingEventStatus';
 
@@ -79,7 +79,7 @@ const SECTION_MODULE: Record<HomeSection, AppModule> = {
  * the same module access its own management screen does — a Front Desk user
  * sees payments, an Accountant sees no member data, and so on.
  */
-export function homeAccess(role: AppRole, isSuperadmin: boolean): Record<HomeSection, boolean> {
+export function homeAccess(role: RoleSet, isSuperadmin: boolean): Record<HomeSection, boolean> {
   const out = {} as Record<HomeSection, boolean>;
   for (const section of Object.keys(SECTION_MODULE) as HomeSection[]) {
     out[section] = isSuperadmin || canAccess(role, SECTION_MODULE[section]);

@@ -1260,7 +1260,7 @@ classSessionsRouter.post('/:id/reactivate', requireModuleWrite('CALENDAR'), asyn
 // The override is the event's alone: the Activity's image and every other
 // event's object are never written or deleted (`calendar-event-image-storage.ts`).
 
-const EVENT_IMAGE_ROLES = ['admin', 'front_desk', 'trainer_performance', 'trainer_perf_nutrition'] as const;
+const EVENT_IMAGE_ROLES = ['admin', 'front_desk', 'trainer_performance'] as const;
 
 async function loadEventForImage(req: Request, res: any, requirePrefix: boolean, manual = false) {
   const { gymId } = getTenantContext(req);
@@ -1327,7 +1327,7 @@ classSessionsRouter.delete('/:id/image', requireRole(...EVENT_IMAGE_ROLES), asyn
 });
 
 classSessionsRouter.post('/:id/bulk-present',
-  requireRole('admin', 'front_desk', 'trainer_performance', 'trainer_perf_nutrition'),
+  requireRole('admin', 'front_desk', 'trainer_performance'),
   async (req, res) => {
     const ctx = getTenantContext(req);
     const { gymId, gymMembershipId } = ctx;
@@ -1363,7 +1363,7 @@ classSessionsRouter.post('/:id/bulk-present',
 );
 
 classSessionsRouter.post('/:id/walk-in',
-  requireRole('admin', 'front_desk', 'trainer_performance', 'trainer_perf_nutrition'),
+  requireRole('admin', 'front_desk', 'trainer_performance'),
   async (req, res, next) => {
     const ctx = getTenantContext(req);
     const { gymId, gymMembershipId } = ctx;

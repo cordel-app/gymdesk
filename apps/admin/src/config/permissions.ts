@@ -1,7 +1,6 @@
 export type AppRole =
   | 'admin'
   | 'trainer_performance'
-  | 'trainer_perf_nutrition'
   | 'front_desk'
   | 'accountant'
   | 'nutritionist'
@@ -24,15 +23,15 @@ export type PermissionLevel = 'RW' | 'R' | 'R_ASSIGNED' | 'RW_ASSIGNED' | 'R_OWN
 // #247/#614). The API enforces access; this copy only drives menus and page controls.
 // src/test/permission-matrix-parity.test.ts fails on any drift.
 export const PERMISSION_MATRIX: Record<AppModule, Record<AppRole, PermissionLevel>> = {
-  MEMBERS:      { admin: 'RW', trainer_performance: 'R_ASSIGNED', trainer_perf_nutrition: 'R_ASSIGNED', front_desk: 'RW',   accountant: 'NONE', nutritionist: 'R_ASSIGNED', member: 'R_OWN' },
-  CALENDAR:     { admin: 'RW', trainer_performance: 'RW',         trainer_perf_nutrition: 'RW',         front_desk: 'RW',   accountant: 'NONE', nutritionist: 'R',          member: 'NONE'  },
-  ORGANIZATION: { admin: 'RW', trainer_performance: 'R',          trainer_perf_nutrition: 'R',          front_desk: 'R',    accountant: 'NONE', nutritionist: 'R',          member: 'NONE'  },
-  TRAINING:     { admin: 'RW', trainer_performance: 'RW',         trainer_perf_nutrition: 'RW',         front_desk: 'R',    accountant: 'NONE', nutritionist: 'R_ASSIGNED', member: 'R_OWN' },
-  NUTRITION:    { admin: 'RW', trainer_performance: 'R_ASSIGNED', trainer_perf_nutrition: 'RW_ASSIGNED',front_desk: 'R',    accountant: 'NONE', nutritionist: 'RW_ASSIGNED', member: 'R_OWN' },
-  FINANCIALS:   { admin: 'RW', trainer_performance: 'NONE',       trainer_perf_nutrition: 'NONE',       front_desk: 'R',    accountant: 'R',    nutritionist: 'NONE',       member: 'NONE'  },
-  PAYMENTS:     { admin: 'RW', trainer_performance: 'NONE',       trainer_perf_nutrition: 'NONE',       front_desk: 'RW',   accountant: 'R',    nutritionist: 'NONE',       member: 'R_OWN' },
-  SYSTEM:       { admin: 'RW', trainer_performance: 'NONE',       trainer_perf_nutrition: 'NONE',       front_desk: 'NONE', accountant: 'NONE', nutritionist: 'NONE',       member: 'NONE'  },
-  CORDEL:       { admin: 'NONE',trainer_performance: 'NONE',      trainer_perf_nutrition: 'NONE',       front_desk: 'NONE', accountant: 'NONE', nutritionist: 'NONE',       member: 'NONE'  },
+  MEMBERS:      { admin: 'RW', trainer_performance: 'R_ASSIGNED',  front_desk: 'RW',   accountant: 'NONE', nutritionist: 'R_ASSIGNED', member: 'R_OWN' },
+  CALENDAR:     { admin: 'RW', trainer_performance: 'RW',          front_desk: 'RW',   accountant: 'NONE', nutritionist: 'R',          member: 'NONE'  },
+  ORGANIZATION: { admin: 'RW', trainer_performance: 'R',           front_desk: 'R',    accountant: 'NONE', nutritionist: 'R',          member: 'NONE'  },
+  TRAINING:     { admin: 'RW', trainer_performance: 'RW',          front_desk: 'R',    accountant: 'NONE', nutritionist: 'R_ASSIGNED', member: 'R_OWN' },
+  NUTRITION:    { admin: 'RW', trainer_performance: 'R_ASSIGNED',  front_desk: 'R',    accountant: 'NONE', nutritionist: 'RW_ASSIGNED', member: 'R_OWN' },
+  FINANCIALS:   { admin: 'RW', trainer_performance: 'NONE',        front_desk: 'R',    accountant: 'R',    nutritionist: 'NONE',       member: 'NONE'  },
+  PAYMENTS:     { admin: 'RW', trainer_performance: 'NONE',        front_desk: 'RW',   accountant: 'R',    nutritionist: 'NONE',       member: 'R_OWN' },
+  SYSTEM:       { admin: 'RW', trainer_performance: 'NONE',        front_desk: 'NONE', accountant: 'NONE', nutritionist: 'NONE',       member: 'NONE'  },
+  CORDEL:       { admin: 'NONE',trainer_performance: 'NONE',       front_desk: 'NONE', accountant: 'NONE', nutritionist: 'NONE',       member: 'NONE'  },
 };
 
 /**
@@ -51,8 +50,22 @@ export const FEATURE_PERMISSION_OVERRIDES: Record<string, Partial<Record<AppRole
   'calendar.staff_communications': { nutritionist: 'RW' },
   // #1390: Send Communication to one Member. Admin and Front Desk already write
   // Members; Trainers and the Nutritionist are R_ASSIGNED/read there and may still send.
-  'membership.staff_communications': { trainer_performance: 'RW', trainer_perf_nutrition: 'RW', nutritionist: 'RW' },
+  'membership.staff_communications': { trainer_performance: 'RW',  nutritionist: 'RW' },
 };
+
+/**
+ * #4060: one role, or every role a person holds through their staff profiles
+ * (`GymOption.roles`). A check on a set passes when any role in it passes — the
+ * API's `RoleSet` rule, so a page offers exactly what the guards allow.
+ */
+export type RoleSet = AppRole | readonly AppRole[];
+
+/** Every role of a gym option (`GymOption.roles`, else its one `role`). */
+export function gymRoles(gym: { role: AppRole; roles?: readonly AppRole[] | null }): readonly AppRole[] {
+  return gym.roles && gym.roles.length > 0 ? gym.roles : [gym.role];
+}
+
+const rolesOf = (roles: RoleSet): readonly AppRole[] => (typeof roles === 'string' ? [roles] : roles);
 
 /** The level a feature key overrides for a role, or `null` when it inherits. */
 export function featurePermissionOverride(
@@ -72,30 +85,37 @@ export function getFeaturePermission(
   return featurePermissionOverride(featureKey, role) ?? PERMISSION_MATRIX[module][role];
 }
 
-export function canAccessFeature(role: AppRole, module: AppModule, featureKey?: string): boolean {
-  const level = getFeaturePermission(role, module, featureKey);
-  return level !== 'NONE' && level !== 'R_OWN';
+export function canAccessFeature(roles: RoleSet, module: AppModule, featureKey?: string): boolean {
+  return rolesOf(roles).some((role) => {
+    const level = getFeaturePermission(role, module, featureKey);
+    return level !== 'NONE' && level !== 'R_OWN';
+  });
 }
 
-export function canWriteFeature(role: AppRole, module: AppModule, featureKey?: string): boolean {
-  const level = getFeaturePermission(role, module, featureKey);
-  return level === 'RW' || level === 'RW_ASSIGNED';
+export function canWriteFeature(roles: RoleSet, module: AppModule, featureKey?: string): boolean {
+  return rolesOf(roles).some((role) => {
+    const level = getFeaturePermission(role, module, featureKey);
+    return level === 'RW' || level === 'RW_ASSIGNED';
+  });
 }
 
-export function canAccessModule(role: AppRole, module: AppModule): boolean {
-  const level = PERMISSION_MATRIX[module][role];
-  return level !== 'NONE' && level !== 'R_OWN';
+export function canAccessModule(roles: RoleSet, module: AppModule): boolean {
+  return rolesOf(roles).some((role) => {
+    const level = PERMISSION_MATRIX[module][role];
+    return level !== 'NONE' && level !== 'R_OWN';
+  });
 }
 
-export function canWriteModule(role: AppRole, module: AppModule): boolean {
-  const level = PERMISSION_MATRIX[module][role];
-  return level === 'RW' || level === 'RW_ASSIGNED';
+export function canWriteModule(roles: RoleSet, module: AppModule): boolean {
+  return rolesOf(roles).some((role) => {
+    const level = PERMISSION_MATRIX[module][role];
+    return level === 'RW' || level === 'RW_ASSIGNED';
+  });
 }
 
 export const ASSIGNABLE_ROLES: AppRole[] = [
   'admin',
   'trainer_performance',
-  'trainer_perf_nutrition',
   'front_desk',
   'accountant',
   'nutritionist',
@@ -109,7 +129,6 @@ export const ASSIGNABLE_ROLES: AppRole[] = [
 export const PROFILE_ROLE_MAP: Record<string, AppRole> = {
   'Gym Manager': 'admin',
   'Personal Trainer': 'trainer_performance',
-  'Personal Trainer & Nutritionist': 'trainer_perf_nutrition',
   'Front Desk': 'front_desk',
   'Accountant': 'accountant',
   'Nutritionist': 'nutritionist',

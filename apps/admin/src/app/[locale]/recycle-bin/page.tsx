@@ -8,7 +8,7 @@ import { useToast } from '@/components/Toast';
 import { CrudModal } from '@/components/CrudModal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { StatusBadge } from '@/components/StatusBadge';
-import { canWriteModule } from '@/config/permissions';
+import { canWriteModule, gymRoles } from '@/config/permissions';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime } from '@/lib/gymFormat';
 import { primaryBtnSmall, primaryBtnStyle } from '@/components/ui';
@@ -111,7 +111,7 @@ export default function RecycleBinPage() {
   const { toast } = useToast();
 
   const activeGymId = activeGym?.id;
-  const canWrite = isSuperadmin || (activeGym?.role != null && canWriteModule(activeGym.role, 'SYSTEM'));
+  const canWrite = isSuperadmin || (activeGym?.role != null && canWriteModule(gymRoles(activeGym), 'SYSTEM'));
 
   // ─── Filter / sort state ───────────────────────────────────────────────────
   const [entityTypeFilter, setEntityTypeFilter] = useState<EntityType | ''>('');

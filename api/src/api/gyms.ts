@@ -1,3 +1,4 @@
+import { ROLES_OF_MEMBERSHIP_SQL, membershipRoles } from '../domain/staffProfiles';
 import { resolvePlatformActor } from '../domain/auditActor';
 import { generateSlug } from '../domain/entitySlug';
 import { allocateGlobalSlug } from './entity-slugs';
@@ -171,7 +172,7 @@ gymsRouter.get('/', async (req, res) => {
   // the admin-app self-heal for freshly-invited non-superadmin users.
   const userId = req.auth?.userId;
   const { rows } = await db.query(
-    `SELECT g.* ${THEME_SELECT}, gm.role
+    `SELECT g.* ${THEME_SELECT}, gm.role, ${ROLES_OF_MEMBERSHIP_SQL} AS staff_profiles
      FROM gyms g
      ${THEME_JOIN}
      JOIN gym_memberships gm ON gm.gym_id = g.id
@@ -179,7 +180,12 @@ gymsRouter.get('/', async (req, res) => {
      ORDER BY g.created_at ASC`,
     [userId],
   );
-  res.json(rows.map(attachTheme));
+  // #4060: `roles` is every role the user holds in that gym (the primary `role`
+  // plus one per further staff profile); the Admin's permission checks take it.
+  res.json(rows.map((r: any) => {
+    const { staff_profiles, ...gym } = r;
+    return attachTheme({ ...gym, roles: membershipRoles(gym.role, staff_profiles) });
+  }));
 });
 
 // ─── Gym membership management (admin only within a gym) ─────────────────────

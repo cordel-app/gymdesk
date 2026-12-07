@@ -1,5 +1,6 @@
 'use client';
 
+import { gymRoles } from '@/config/permissions';
 import { useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
@@ -39,7 +40,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   // Determine user role for filtering. The superadmin bypass only applies in
   // native capacity — while impersonating, nav/feature-key gating must reflect
   // the impersonated user's own role and flags (#439).
-  const userRole = (isSuperadmin && !isImpersonating) ? 'superadmin' : (activeGym?.role ?? 'member');
+  const userRole = (isSuperadmin && !isImpersonating) ? 'superadmin' : (activeGym ? gymRoles(activeGym) : 'member');
 
   // Load expanded state from sessionStorage on mount
   useEffect(() => {
@@ -103,7 +104,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
     if (missing.length > 0) {
       setExpandedGroups(prev => new Set([...prev, ...missing]));
     }
-  }, [pathname, userRole]);
+  }, [pathname, String(userRole)]);
 
   // Replace {{locale}} placeholder in hrefs
   const replaceLocale = (href: string) => href.replace(/\{\{locale\}\}/g, locale);

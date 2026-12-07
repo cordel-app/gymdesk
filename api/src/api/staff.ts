@@ -15,6 +15,8 @@ import { getTenantContext, requireRole } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { parseStaffLocationFlags, staffLocationConflict, STAFF_AT_CENTER_SQL } from '../domain/staffLocations';
 import { AppRole, STAFF_PROFILES, roleForProfile } from '../infra/permissions';
+import { parseStaffProfilesInput, primaryProfile } from '../domain/staffProfiles';
+import { STAFF_PROFILES_SQL, writeStaffProfiles } from './staff-profiles';
 import {
   AccessError, MembershipRow, GrantStatus,
   getMembership, grantAccess, resendInvitation, revokeAccess, linkGymInvite, isPendingInvite,
@@ -148,6 +150,7 @@ const STAFF_SELECT = `
   s.date_of_birth,
   s.national_id,
   s.profile,
+  ${STAFF_PROFILES_SQL('s')} AS profiles,
   s.employment_status,
   s.current_status,
   s.hire_date,
@@ -211,7 +214,11 @@ staffRouter.get('/', async (req, res) => {
     where.push(staffSearchSql('s'));
     params.push(...staffSearchParams(String(req.query.q)));
   }
-  if (req.query.profile) { where.push('s.profile = ?'); params.push(req.query.profile); }
+  // #4060: a profile filter matches any profile the record holds, not only its primary one.
+  if (req.query.profile) {
+    where.push('(s.profile = ? OR EXISTS (SELECT 1 FROM staff_profiles sp WHERE sp.staff_id = s.id AND sp.profile = ?))');
+    params.push(req.query.profile, req.query.profile);
+  }
   if (req.query.employment_status) { where.push('s.employment_status = ?'); params.push(req.query.employment_status); }
   if (req.query.current_status) { where.push('s.current_status = ?'); params.push(req.query.current_status); }
 
@@ -282,12 +289,12 @@ staffRouter.post('/', requireRole('admin'), async (req, res, next) => {
     working_days, work_start_time, work_end_time, break_duration_minutes, notes,
   } = req.body;
 
-  if (!first_name || !last_name || !email || !profile || !hire_date) {
-    return res.status(400).json({ error: 'first_name, last_name, email, profile, and hire_date are required' });
+  if (!first_name || !last_name || !email || (!profile && !req.body.profiles) || !hire_date) {
+    return res.status(400).json({ error: 'first_name, last_name, email, profiles, and hire_date are required' });
   }
-  if (!roleForProfile(profile)) {
-    return res.status(400).json({ error: `profile must be one of: ${STAFF_PROFILES.join(', ')}` });
-  }
+  const parsedProfiles = parseStaffProfilesInput(req.body);
+  if ('error' in parsedProfiles) return res.status(400).json({ error: parsedProfiles.error });
+  const profiles = parsedProfiles.profiles!;
 
   // #3739: All centers and Online beside the specific centers.
   const locationFlags = parseStaffLocationFlags(req.body);
@@ -330,7 +337,7 @@ staffRouter.post('/', requireRole('admin'), async (req, res, next) => {
         )`,
         [
           gymId, first_name, last_name, email, mobile_phone ?? null, profile_photo_url ?? null,
-          date_of_birth ?? null, national_id ?? null, profile,
+          date_of_birth ?? null, national_id ?? null, primaryProfile(profiles),
           employment_status ?? 'active', current_status ?? 'available',
           hire_date, contract_end_date ?? null, termination_date ?? null,
           direct_manager_id ?? null, employee_number ?? null,
@@ -342,6 +349,7 @@ staffRouter.post('/', requireRole('admin'), async (req, res, next) => {
           actor, actor,
         ],
       );
+      await writeStaffProfiles(tx, gymId, insertId, profiles);
       for (const centerId of centers.ids) {
         await tx.query(
           `INSERT INTO staff_centers (gym_id, staff_id, center_id, is_default, assigned_at, created_by)
@@ -393,11 +401,11 @@ staffRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
     working_days, work_start_time, work_end_time, break_duration_minutes, notes,
   } = req.body;
 
-  if (profile !== undefined && !roleForProfile(profile)) {
-    return res.status(400).json({ error: `profile must be one of: ${STAFF_PROFILES.join(', ')}` });
-  }
+  const parsedProfiles = parseStaffProfilesInput(req.body);
+  if ('error' in parsedProfiles) return res.status(400).json({ error: parsedProfiles.error });
+  const nextProfiles = parsedProfiles.profiles;
 
-  const nextProfile = profile ?? prev.profile;
+  const nextProfile = nextProfiles ? primaryProfile(nextProfiles) : prev.profile;
   const nextRole = roleForProfile(nextProfile);
   const nextName = `${first_name ?? prev.first_name} ${last_name ?? prev.last_name}`;
   const nextEmail = String(email ?? prev.email).trim().toLowerCase();
@@ -428,7 +436,8 @@ staffRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
     const emailWasChanged = nextEmail !== String(prev.email).trim().toLowerCase();
     if (emailWasChanged) await assertNotMemberEmail(gymId, nextEmail);
 
-    await db.query(
+    await db.transaction(async (tx) => {
+    await tx.query(
       `UPDATE staff SET
         first_name = ?, last_name = ?, email = ?, mobile_phone = ?, profile_photo_url = ?,
         date_of_birth = ?, national_id = ?, profile = ?, employment_status = ?, current_status = ?,
@@ -454,6 +463,8 @@ staffRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
         req.params.id, gymId,
       ],
     );
+    if (nextProfiles) await writeStaffProfiles(tx, gymId, Number(req.params.id), nextProfiles);
+    });
 
     let access: { status: string; error?: string } | undefined;
     if (membership && willRevoke) {
@@ -589,6 +600,13 @@ staffRouter.post('/:id/duplicate', requireRole('admin'), async (req, res, next) 
           src.all_centers ? 1 : 0, src.online_access ? 1 : 0,
           actor, actor,
         ],
+      );
+
+      // #4060: the copy holds the same profiles.
+      await tx.query(
+        `INSERT INTO staff_profiles (gym_id, staff_id, profile)
+         SELECT gym_id, ?, profile FROM staff_profiles WHERE staff_id = ? AND gym_id = ? ORDER BY id`,
+        [insertId, req.params.id, gymId],
       );
 
       const { rows: srcCenters } = await tx.query<{ center_id: number; is_default: boolean }>(
