@@ -197,12 +197,14 @@ describe('both halves see the same sections (#974 §1/§3)', () => {
       'name', 'type', 'description', 'units', 'status', 'enrollment_status', 'mandatory',
     ]);
     const frozen = general.fields.filter((f) => !f.editable).map((f) => f.key);
-    expect(frozen).toEqual(['name', 'type', 'units']);
+    // #4018: Status is set by the card's toggle, so it is a value in both modes too.
+    expect(frozen).toEqual(['name', 'type', 'units', 'status']);
   });
 
-  it('leaves a custom item every field editable', () => {
+  it('leaves a custom item every field editable but the toggle-set Status (#4018)', () => {
     const sections = visibleProductSections({ isSystem: false, isSessionType: true });
-    expect(sections.flatMap((s) => s.fields).every((f) => f.editable)).toBe(true);
+    const fields = sections.flatMap((s) => s.fields);
+    expect(fields.filter((f) => !f.editable).map((f) => f.key)).toEqual(['status']);
   });
 
   it('keeps a System item\'s Mandatory flag editable (#832)', () => {

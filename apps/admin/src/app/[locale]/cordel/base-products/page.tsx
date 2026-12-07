@@ -9,6 +9,7 @@ import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { CrudModal, FormInput } from '@/components/CrudModal';
 import { StatusFilter } from '@/components/StatusFilter';
+import { StatusToggle } from '@/components/StatusToggle';
 import { CardGrid } from '@/components/CardGrid';
 import { ExerciseViewToggle, useExerciseViewMode } from '@/components/exercises/ExerciseViewToggle';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
@@ -179,6 +180,7 @@ export default function BaseProductsPage() {
   const toggleSort = (key: ProductSortKey) => setSort((current) => nextSort(current, key));
   const [form, setForm] = useState<Form | null>(null);
   const [saving, setSaving] = useState(false);
+  const [statusSavingId, setStatusSavingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [details, setDetails] = useState<BaseProduct | null>(null);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
@@ -226,6 +228,25 @@ export default function BaseProductsPage() {
       setError(err.message ?? t('error_generic'));
     } finally {
       setSaving(false);
+    }
+  }
+
+  // #4018: the expanded card's one Status control (top-right), in place of the
+  // General section's Status dropdown. While that row is in Edit mode it sets the
+  // draft the card's Save sends; otherwise it persists at once through the
+  // existing `PUT /platform/base-products/:id` with a status-only body (the
+  // route merges a partial body onto the stored template), so every rule it
+  // applies is unchanged.
+  async function changeStatus(p: BaseProduct, next: BaseProduct['status']) {
+    if (form?.id === p.id) { setForm((f) => f && ({ ...f, status: next })); return; }
+    setStatusSavingId(p.id);
+    try {
+      await apiFetch(`/platform/base-products/${p.id}`, { method: 'PUT', body: JSON.stringify({ status: next }) });
+      await load();
+    } catch (err: any) {
+      toast(err.message ?? t('error_generic'));
+    } finally {
+      setStatusSavingId(null);
     }
   }
 
@@ -324,13 +345,6 @@ export default function BaseProductsPage() {
         );
       case 'units':
         return <input style={formControlStyle} type="number" min={1} step={1} value={f.units} onChange={(e) => set('units', e.target.value)} />;
-      case 'status':
-        return (
-          <select style={formControlStyle} value={f.status} onChange={(e) => set('status', e.target.value as Form['status'])}>
-            <option value="active">{t('active')}</option>
-            <option value="inactive">{t('inactive')}</option>
-          </select>
-        );
       case 'enrollment_status':
         return (
           <select style={formControlStyle} value={f.enrollment_status} onChange={(e) => set('enrollment_status', e.target.value as Form['enrollment_status'])}>
@@ -470,6 +484,35 @@ export default function BaseProductsPage() {
     </>
   );
 
+  const statusToggle = (value: BaseProduct['status'], onChange: (next: BaseProduct['status']) => void, disabled = false) => (
+    <StatusToggle
+      tone="theme"
+      ariaLabel={tp('label_status')}
+      options={[{ value: 'active', label: t('active') }, { value: 'inactive', label: t('inactive') }]}
+      value={value}
+      onChange={(next) => onChange(next as BaseProduct['status'])}
+      disabled={disabled}
+    />
+  );
+
+  // #4018: the toggle in the expanded card's top-right corner, only while expanded.
+  const statusCorner = (p: BaseProduct) => (
+    <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
+      {statusToggle(
+        form?.id === p.id ? form.status : p.status,
+        (next) => changeStatus(p, next),
+        statusSavingId === p.id || (form?.id === p.id && saving),
+      )}
+    </div>
+  );
+
+  // Status is set by the toggle (`setByToggle`), so it is never a form control:
+  // the create card draws the toggle in its cell, an edited row shows its draft.
+  const statusCell = (f: Form | null, p: BaseProduct | null) => {
+    if (f && f.id == null) return statusToggle(f.status, (next) => set('status', next));
+    return <div style={productValueStyle}>{tStatus(f ? f.status : p!.status)}</div>;
+  };
+
   const layoutFor = (f: Form | null, p: BaseProduct | null) => (
     <ProductLayout
       sections={sectionsFor(f?.type ?? p!.type)}
@@ -477,7 +520,9 @@ export default function BaseProductsPage() {
       sectionTitle={(sec) => tp(sec.titleKey as any)}
       fieldLabel={(field) => tp(field.labelKey as any)}
       renderField={(field) => renderControl(f!, field)}
-      renderValue={(field) => renderValue(f ? ({ ...p } as BaseProduct) : p!, field)}
+      renderValue={(field) => (field.key === 'status'
+        ? statusCell(f, p)
+        : renderValue(f ? ({ ...p } as BaseProduct) : p!, field))}
     />
   );
 
@@ -535,6 +580,7 @@ export default function BaseProductsPage() {
               />
               {expanded.has(p.id) && (
                 <div style={productExpandedBodyStyle}>
+                  {statusCorner(p)}
                   {layoutFor(null, p)}
                   {extras(null, p)}
                 </div>
@@ -564,6 +610,7 @@ export default function BaseProductsPage() {
                 />
                 {(expanded.has(p.id) || form?.id === p.id) && (
                   <div style={productExpandedBodyStyle}>
+                    {statusCorner(p)}
                     {form?.id === p.id ? layoutFor(form, p) : layoutFor(null, p)}
                     {extras(form?.id === p.id ? form : null, p)}
                     {form?.id === p.id ? (
