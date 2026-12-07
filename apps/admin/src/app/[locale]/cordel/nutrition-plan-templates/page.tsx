@@ -28,6 +28,8 @@ import {
   DEFAULT_NUTRITION_PLAN_TEMPLATE_SORT, nutritionPlanTemplateColumnSortKey, type NutritionPlanTemplateSortKey,
 } from '../../nutrition/nutrition-plan-templates/nutritionPlanTemplateList';
 import { appendListSortParams, nextSort, type ListSort } from '@/lib/listSort';
+import { WorkoutTemplateTextFields, useWorkoutTemplateLocales } from '../../workout-templates/WorkoutTemplateTextFields';
+import { MemberNotesField } from '@/components/MemberNotesField';
 import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
 
 const API_BASE = '/platform/nutrition-plan-templates';
@@ -38,6 +40,13 @@ interface BaseTemplate {
   name: string;
   description: string | null;
   member_notes?: string | null;
+  /** #4014: the name and description in the caller's language, and every language's. */
+  display_name?: string | null;
+  display_description?: string | null;
+  display_member_notes?: string | null;
+  translations?: Record<string, string> | null;
+  description_translations?: Record<string, { description?: string | null }> | null;
+  member_notes_translations?: Record<string, { member_notes?: string | null }> | null;
   num_days: number;
   status: 'active' | 'inactive' | 'draft' | 'deleted';
   day_count: number;
@@ -87,6 +96,8 @@ export default function CordelNutritionPlanTemplatesPage() {
   const t = useTranslations('nutrition_plan_templates');
   const tStatus = useTranslations('status');
   const { apiFetch } = useApiClient();
+  // #4014: the languages the Name, Description and Member Notes globes offer.
+  const textLocales = useWorkoutTemplateLocales('/platform/nutrition-plan-templates/locales');
   const { toast } = useToast();
 
   const [templates, setTemplates] = useState<BaseTemplate[]>([]);
@@ -203,8 +214,8 @@ export default function CordelNutritionPlanTemplatesPage() {
     return (
       <div key={tpl.id} style={rowCardStyle}>
         <div className={LIST_GRID_ROW_CLASS} style={rowStyle} onClick={() => expand(tpl.id)}>
-          <span className={CELL_CLASS.name} title={tpl.name} style={{ fontWeight: 600, fontSize: 15, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tpl.name}</span>
-          <span className={CELL_CLASS.description} style={{ fontSize: 13, color: '#666', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tpl.description ?? '—'}</span>
+          <span className={CELL_CLASS.name} title={tpl.display_name ?? tpl.name} style={{ fontWeight: 600, fontSize: 15, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tpl.display_name ?? tpl.name}</span>
+          <span className={CELL_CLASS.description} style={{ fontSize: 13, color: '#666', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{(tpl.display_description ?? tpl.description) || '—'}</span>
           <span className={CELL_CLASS.days} style={{ fontSize: 13, color: '#555' }}>{toNumDays(tpl.num_days)}</span>
           <span className={CELL_CLASS.created_at} style={{ fontSize: 13, color: '#888' }}>{tpl.created_at?.slice(0, 10) ?? '—'}</span>
           <span className={CELL_CLASS.created_by} style={{ fontSize: 13, color: '#555', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tpl.created_by ?? '—'}</span>
@@ -239,12 +250,20 @@ export default function CordelNutritionPlanTemplatesPage() {
   function formFields(value: TemplateForm, onChange: (f: TemplateForm) => void) {
     return (
       <>
-        <FormLabel>{t('label_name')}</FormLabel>
-        <input className="form-input" value={value.name} onChange={e => onChange({ ...value, name: e.target.value })} autoFocus />
-        <FormLabel>{t('label_description')}</FormLabel>
-        <textarea className="form-input" value={value.description} onChange={e => onChange({ ...value, description: e.target.value })} rows={2} />
-        <FormLabel>{t('label_member_notes')}</FormLabel>
-        <textarea className="form-input" value={value.member_notes} onChange={e => onChange({ ...value, member_notes: e.target.value })} rows={2} />
+        {/* #4014: the Name, Description and Member Notes carry the shared globe editor. */}
+        <WorkoutTemplateTextFields
+          texts={value}
+          onChange={(next) => onChange({ ...value, ...next })}
+          locales={textLocales}
+          autoFocus
+          multilineDescription
+        />
+        <MemberNotesField
+          texts={value}
+          onChange={(next) => onChange({ ...value, ...next })}
+          locales={textLocales}
+          label={t('label_member_notes')}
+        />
         <FormLabel>{t('label_num_days')}</FormLabel>
         <select className="form-input" value={value.num_days} onChange={e => onChange({ ...value, num_days: Number(e.target.value) })}>
           {NUM_DAYS_OPTIONS.map((n) => <option key={n} value={n}>{n}</option>)}

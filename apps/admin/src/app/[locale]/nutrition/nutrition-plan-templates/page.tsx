@@ -26,6 +26,9 @@ import {
   listCellClasses, listScrollerClass,
 } from '@/components/listChrome';
 import { NutritionPlanTree, Hierarchy } from './NutritionPlanTree';
+import { WorkoutTemplateTextFields, useWorkoutTemplateLocales } from '../../workout-templates/WorkoutTemplateTextFields';
+import type { WorkoutTemplateLocales } from '../../workout-templates/workoutTemplateTranslations';
+import { MemberNotesField } from '@/components/MemberNotesField';
 import { AssignNutritionPlanDialog, AssignedNutritionPlan } from '../AssignNutritionPlanDialog';
 import { ImportNutritionPlanTemplatesModal, type ImportTemplatesResult } from './ImportNutritionPlanTemplatesModal';
 import { NutritionPlanTemplateCard } from './NutritionPlanTemplateCard';
@@ -42,6 +45,13 @@ export interface NutritionPlanTemplate {
   name: string;
   description: string | null;
   member_notes?: string | null;
+  /** #4014: the name, description and member notes in the caller's language, and every language's. */
+  display_name?: string | null;
+  display_description?: string | null;
+  display_member_notes?: string | null;
+  translations?: Record<string, string> | null;
+  description_translations?: Record<string, { description?: string | null }> | null;
+  member_notes_translations?: Record<string, { member_notes?: string | null }> | null;
   status: 'active' | 'inactive' | 'draft';
   day_count: number;
   /** #3333: the number of days the plan covers, 0..7. */
@@ -138,6 +148,8 @@ export default function NutritionPlanTemplatesPage() {
   const { apiFetch } = useApiClient();
   const { activeGymId, activeGym, loading: gymLoading } = useGym();
   const { toast } = useToast();
+  // #4014: the languages the Name, Description and Member Notes globes offer.
+  const textLocales = useWorkoutTemplateLocales('/nutrition-plan-templates/locales');
 
   const [rows, setRows] = useState<NutritionPlanTemplate[]>([]);
   const [total, setTotal] = useState(0);
@@ -575,6 +587,7 @@ export default function NutritionPlanTemplatesPage() {
           {pendingNew && (
             <PendingNewCard
               form={pendingNewForm}
+              textLocales={textLocales}
               error={pendingNewError}
               saving={pendingNewSaving}
               t={t}
@@ -590,6 +603,7 @@ export default function NutritionPlanTemplatesPage() {
               expanded={expanded.has(row.id)}
               editing={editingId === row.id}
               editForm={editForm}
+              textLocales={textLocales}
               editError={editError}
               editSaving={editSaving}
               hierarchy={hierarchies[row.id] ?? null}
@@ -672,9 +686,11 @@ function TemplateCard({
   template, expanded, editing, editForm, editError, editSaving,
   hierarchy, hierLoading, canWrite, t, menuItems,
   onToggleExpand,
-  onEditFormChange, onSave, onCancel, onChanged,
+  onEditFormChange, onSave, onCancel, onChanged, textLocales,
 }: {
   template: NutritionPlanTemplate;
+  /** #4014: the languages the globes offer; `null` renders no globe. */
+  textLocales: WorkoutTemplateLocales | null;
   expanded: boolean;
   editing: boolean;
   editForm: EditForm;
@@ -700,34 +716,20 @@ function TemplateCard({
       {editing ? (
         <div style={{ padding: '16px 16px 0' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div>
-              <label style={inlineLabelStyle}>{t('nutrition_plan_templates.label_name')} *</label>
-              <input
-                value={editForm.name}
-                onChange={(e) => onEditFormChange({ ...editForm, name: e.target.value })}
-                autoFocus
-                style={inlineInputStyle}
-              />
-              {editError && <p style={{ color: '#c00', fontSize: 13, margin: '4px 0 0' }}>{editError}</p>}
-            </div>
-            <div>
-              <label style={inlineLabelStyle}>{t('nutrition_plan_templates.label_description')}</label>
-              <textarea
-                value={editForm.description}
-                onChange={(e) => onEditFormChange({ ...editForm, description: e.target.value })}
-                rows={2}
-                style={{ ...inlineInputStyle, resize: 'vertical' }}
-              />
-            </div>
-            <div>
-              <label style={inlineLabelStyle}>{t('nutrition_plan_templates.label_member_notes')}</label>
-              <textarea
-                value={editForm.member_notes}
-                onChange={(e) => onEditFormChange({ ...editForm, member_notes: e.target.value })}
-                rows={2}
-                style={{ ...inlineInputStyle, resize: 'vertical' }}
-              />
-            </div>
+            <WorkoutTemplateTextFields
+              texts={editForm}
+              onChange={(next) => onEditFormChange({ ...editForm, ...next })}
+              locales={textLocales}
+              autoFocus
+              multilineDescription
+            />
+            {editError && <p style={{ color: '#c00', fontSize: 13, margin: 0 }}>{editError}</p>}
+            <MemberNotesField
+              texts={editForm}
+              onChange={(next) => onEditFormChange({ ...editForm, ...next })}
+              locales={textLocales}
+              label={t('nutrition_plan_templates.label_member_notes')}
+            />
             <div>
               <label style={inlineLabelStyle}>{t('nutrition_plan_templates.label_status')}</label>
               <select
@@ -752,8 +754,8 @@ function TemplateCard({
           tabIndex={0}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onToggleExpand(); }}
         >
-          <span className={CELL_CLASS.name} title={template.name} style={nameCellStyle}>{template.name}</span>
-          <span className={CELL_CLASS.description} style={descCellStyle}>{template.description ?? '—'}</span>
+          <span className={CELL_CLASS.name} title={template.display_name ?? template.name} style={nameCellStyle}>{template.display_name ?? template.name}</span>
+          <span className={CELL_CLASS.description} style={descCellStyle}>{(template.display_description ?? template.description) || '—'}</span>
           <span className={CELL_CLASS.days} style={{ fontSize: 13, color: '#555' }}>{toNumDays(template.num_days)}</span>
           <span className={CELL_CLASS.created_at} style={{ fontSize: 13, color: '#666', whiteSpace: 'nowrap' }}>
             {formatDate(template.created_at, gymFmt)}
@@ -810,9 +812,11 @@ function TemplateCard({
 /* ---- PendingNewCard ---- */
 
 function PendingNewCard({
-  form, error, saving, t, onFormChange, onSave, onCancel,
+  form, error, saving, t, onFormChange, onSave, onCancel, textLocales,
 }: {
   form: TemplateForm;
+  /** #4014: the languages the globes offer; `null` renders no globe. */
+  textLocales: WorkoutTemplateLocales | null;
   error: string | null;
   saving: boolean;
   t: ReturnType<typeof useTranslations>;
@@ -824,35 +828,21 @@ function PendingNewCard({
     <div style={{ ...cardSurfaceStyle, border: '1.5px solid #4b45c6', overflow: 'hidden' }}>
       <div style={{ padding: '16px 16px 0' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div>
-            <label style={inlineLabelStyle}>{t('nutrition_plan_templates.label_name')} *</label>
-            <input
-              autoFocus
-              value={form.name}
-              onChange={(e) => onFormChange({ ...form, name: e.target.value })}
-              onKeyDown={(e) => { if (e.key === 'Enter') onSave(); if (e.key === 'Escape') onCancel(); }}
-              style={inlineInputStyle}
-            />
-            {error && <p style={{ color: '#c00', fontSize: 13, margin: '4px 0 0' }}>{error}</p>}
-          </div>
-          <div>
-            <label style={inlineLabelStyle}>{t('nutrition_plan_templates.label_description')}</label>
-            <textarea
-              value={form.description}
-              onChange={(e) => onFormChange({ ...form, description: e.target.value })}
-              rows={2}
-              style={{ ...inlineInputStyle, resize: 'vertical' }}
-            />
-          </div>
-          <div>
-            <label style={inlineLabelStyle}>{t('nutrition_plan_templates.label_member_notes')}</label>
-            <textarea
-              value={form.member_notes}
-              onChange={(e) => onFormChange({ ...form, member_notes: e.target.value })}
-              rows={2}
-              style={{ ...inlineInputStyle, resize: 'vertical' }}
-            />
-          </div>
+          <WorkoutTemplateTextFields
+            texts={form}
+            onChange={(next) => onFormChange({ ...form, ...next })}
+            locales={textLocales}
+            autoFocus
+            multilineDescription
+            onKeyDown={(e) => { if (e.key === 'Enter') onSave(); if (e.key === 'Escape') onCancel(); }}
+          />
+          {error && <p style={{ color: '#c00', fontSize: 13, margin: 0 }}>{error}</p>}
+          <MemberNotesField
+            texts={form}
+            onChange={(next) => onFormChange({ ...form, ...next })}
+            locales={textLocales}
+            label={t('nutrition_plan_templates.label_member_notes')}
+          />
           <div>
             <label style={inlineLabelStyle}>{t('nutrition_plan_templates.label_status')}</label>
             <select
@@ -904,9 +894,9 @@ function DetailsDialog({
       hideSave
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <DetailRow label={t('nutrition_plan_templates.label_name')} value={template.name} />
-        <DetailRow label={t('nutrition_plan_templates.label_description')} value={template.description ?? '—'} />
-        <DetailRow label={t('nutrition_plan_templates.label_member_notes')} value={template.member_notes ?? '—'} />
+        <DetailRow label={t('nutrition_plan_templates.label_name')} value={template.display_name ?? template.name} />
+        <DetailRow label={t('nutrition_plan_templates.label_description')} value={(template.display_description ?? template.description) || '—'} />
+        <DetailRow label={t('nutrition_plan_templates.label_member_notes')} value={(template.display_member_notes ?? template.member_notes) || '—'} />
         <DetailRow label={t('nutrition_plan_templates.label_status')} value={<StatusBadge status={template.status} label={t(`status.${template.status}`)} />} />
         <DetailRow label={t('nutrition_plan_templates.label_num_days')} value={toNumDays(template.num_days)} />
         <DetailRow label={t('nutrition_plan_templates.col_source')} value={templateSource(template) === 'system' ? t('nutrition_plan_templates.source_system') : t('nutrition_plan_templates.source_custom')} />
