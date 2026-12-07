@@ -24,6 +24,13 @@ import {
   workoutTranslationColumns,
   writeWorkoutTranslations,
 } from '../domain/workoutTranslations';
+import {
+  copyTrainingPlanTranslations,
+  parseTrainingPlanTranslations,
+  trainingPlanTextColumns,
+  writeTrainingPlanTranslations,
+} from '../domain/trainingPlanTranslations';
+import { memberNotesSetParams, parseMemberNotesInput } from '../domain/nutritionPlanMemberNotes';
 
 /**
  * #55: the clone/assigned-plan hierarchy — TrainingPlan -> Workout ->
@@ -149,7 +156,7 @@ function parseExerciseItemBody(body: Record<string, unknown>):
 // MySQL's JSON_ARRAYAGG has no ORDER BY clause of its own — each level aggregates
 // over a derived table that is pre-sorted by position, not the aggregate itself.
 export const planTreeSelect = (locale: SupportedLocale, sex: ImageSex = 'male') => `
-  SELECT tp.*,
+  SELECT tp.*, ${trainingPlanTextColumns('tp', locale)},
     (SELECT JSON_ARRAYAGG(item) FROM (
       SELECT JSON_OBJECT(
           'id', w.id, 'position', w.position, 'name', w.name, 'description', w.description,
@@ -276,6 +283,11 @@ trainingPlansRouter.put('/:planId', requireModuleWrite('TRAINING'), async (req, 
   if (end_date != null && !(typeof end_date === 'string' && DATE_RE.test(end_date))) {
     return res.status(400).json({ error: 'end_date must be YYYY-MM-DD' });
   }
+  // #4011 stage 3: the three texts in every language, and the Member Notes.
+  const texts = parseTrainingPlanTranslations(req.body);
+  if (texts.error) return res.status(400).json({ error: texts.error });
+  const memberNotes = parseMemberNotesInput(req.body);
+  if (memberNotes.kind === 'error') return res.status(400).json({ error: memberNotes.error });
   try {
     const { rows: planRows } = await db.query(
       "SELECT status, end_date, draft_of_plan_id FROM training_plans WHERE id = ? AND member_id = ? AND gym_id = ? AND status != 'deleted'",
@@ -293,16 +305,22 @@ trainingPlansRouter.put('/:planId', requireModuleWrite('TRAINING'), async (req, 
         code: 'status_not_editable',
       });
     }
-    const { rowCount } = await db.query(
-      `UPDATE training_plans SET
-        name = COALESCE(?, name), description = IF(?, ?, description),
-        start_date = COALESCE(?, start_date), end_date = IF(?, ?, end_date),
-        modified_at = UTC_TIMESTAMP(), modified_by = ?
-       WHERE id = ? AND member_id = ? AND gym_id = ? AND status != 'deleted'`,
-      [name?.trim() ?? null, 'description' in req.body ? 1 : 0, description ?? null,
-       start_date ?? null, 'end_date' in req.body ? 1 : 0, end_date ?? null, actor,
-       planId, memberId, gymId],
-    );
+    const rowCount = await db.transaction(async (tx) => {
+      const { rowCount: n } = await tx.query(
+        `UPDATE training_plans SET
+          name = COALESCE(?, name), description = IF(?, ?, description),
+          member_notes = IF(?, ?, member_notes),
+          start_date = COALESCE(?, start_date), end_date = IF(?, ?, end_date),
+          modified_at = UTC_TIMESTAMP(), modified_by = ?
+         WHERE id = ? AND member_id = ? AND gym_id = ? AND status != 'deleted'`,
+        [name?.trim() ?? null, 'description' in req.body ? 1 : 0, description ?? null,
+         ...memberNotesSetParams(memberNotes),
+         start_date ?? null, 'end_date' in req.body ? 1 : 0, end_date ?? null, actor,
+         planId, memberId, gymId],
+      );
+      if ((n ?? 0) > 0) await writeTrainingPlanTranslations(tx, planId, texts);
+      return n ?? 0;
+    });
     if (rowCount === 0) return res.status(404).json({ error: 'Training plan not found' });
     const { rows } = await db.query(`${planTreeSelect(getRequestLocale(req))} WHERE tp.id = ?`, [planId]);
     recordAudit(req, { action: 'update', entityType: 'training_plan', entityId: planId, next: rows[0] });
@@ -908,10 +926,12 @@ trainingPlansRouter.post('/:planId/duplicate', requireModuleWrite('TRAINING'), a
 
     const newPlanId = await db.transaction(async (tx) => {
       const { insertId: newId } = await tx.query(
-        `INSERT INTO training_plans (gym_id, member_id, template_id, name, description, status, start_date, created_by)
-         VALUES (?, ?, ?, ?, ?, 'draft', CURRENT_DATE(), ?)`,
-        [gymId, memberId, src.template_id, `${src.name} (copy)`, src.description, actor],
+        `INSERT INTO training_plans (gym_id, member_id, template_id, name, description, member_notes, status, start_date, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, 'draft', CURRENT_DATE(), ?)`,
+        [gymId, memberId, src.template_id, `${src.name} (copy)`, src.description, src.member_notes ?? null, actor],
       );
+      // #4011 stage 3: the copy carries every language of the plan's texts.
+      await copyTrainingPlanTranslations(tx, planId, newId);
       await copyPlanContentsTx(tx, gymId, gymMembershipId, newId, src);
       return newId;
     });
@@ -1000,10 +1020,12 @@ trainingPlansRouter.post('/:planId/edit-draft', requireModuleWrite('TRAINING'), 
         if (again[0]) return again[0].id as number;
         created = true;
         const { insertId } = await tx.query(
-          `INSERT INTO training_plans (gym_id, member_id, template_id, name, description, status, start_date, draft_of_plan_id, created_by)
-           VALUES (?, ?, ?, ?, ?, 'draft', CURRENT_DATE(), ?, ?)`,
-          [gymId, memberId, src.template_id, baseTrainingPlanName(src.name), src.description, planId, actor],
+          `INSERT INTO training_plans (gym_id, member_id, template_id, name, description, member_notes, status, start_date, draft_of_plan_id, created_by)
+           VALUES (?, ?, ?, ?, ?, ?, 'draft', CURRENT_DATE(), ?, ?)`,
+          [gymId, memberId, src.template_id, baseTrainingPlanName(src.name), src.description, src.member_notes ?? null, planId, actor],
         );
+        // #4011 stage 3: the version's Draft carries every language of the plan's texts.
+        await copyTrainingPlanTranslations(tx, planId, insertId);
         await copyPlanContentsTx(tx, gymId, gymMembershipId, insertId, src);
         return insertId;
       });

@@ -6,7 +6,8 @@ import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
 import { createTrainingPlanTx } from './training-plan-creation';
 import { planTreeSelect } from './training-plans';
-import { getRequestLocale } from '../infra/locale';
+import { BASE_LOCALE, SUPPORTED_LOCALES, TRANSLATABLE_LOCALES, getRequestLocale } from '../infra/locale';
+import { trainingPlanTextColumns } from '../domain/trainingPlanTranslations';
 
 /**
  * #67: gym-level Training Plans module — the cross-member listing behind the
@@ -100,7 +101,8 @@ gymTrainingPlansRouter.get('/', async (req, res, next) => {
 
     const { rows: countRows } = await db.query(`SELECT COUNT(*) AS total ${fromSql} WHERE ${whereSql}`, params);
     const { rows } = await db.query(
-      `SELECT tp.id, tp.name, tp.description, tp.status, tp.start_date, tp.end_date,
+      `SELECT tp.id, tp.name, tp.description, tp.member_notes, tp.status, tp.start_date, tp.end_date,
+              ${trainingPlanTextColumns('tp', getRequestLocale(req))},
               tp.member_id, m.name AS member_name, tp.draft_of_plan_id,
               tp.template_id, tpt.name AS template_name,
               tp.created_by, tp.created_at, tp.modified_at, tp.modified_by,
@@ -136,6 +138,14 @@ gymTrainingPlansRouter.get('/created-by-options', async (req, res, next) => {
 
 // Full plan tree plus the display names the editor header needs. Content
 // mutations then go through /members/:memberId/training-plans/:planId/…
+/**
+ * #4011 stage 3: the languages an Assigned Training Plan's texts are entered in,
+ * for the Admin's globe fields. Registered before `/:id`.
+ */
+gymTrainingPlansRouter.get('/locales', (_req, res) => {
+  res.json({ locales: SUPPORTED_LOCALES, base_locale: BASE_LOCALE, translatable: TRANSLATABLE_LOCALES });
+});
+
 gymTrainingPlansRouter.get('/:id', async (req, res, next) => {
   const { gymId } = getTenantContext(req);
   const { id } = req.params as { id: string };
@@ -209,7 +219,7 @@ gymTrainingPlansRouter.post('/', requireModuleWrite('TRAINING'), async (req, res
       });
     }
     const { rows } = await db.query(
-      `SELECT tp.*, m.name AS member_name, tpt.name AS template_name
+      `SELECT tp.*, ${trainingPlanTextColumns('tp', getRequestLocale(req))}, m.name AS member_name, tpt.name AS template_name
        FROM training_plans tp
        JOIN members m ON m.id = tp.member_id
        LEFT JOIN training_plan_templates tpt ON tpt.id = tp.template_id
