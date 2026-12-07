@@ -141,9 +141,10 @@ export const DEFAULT_ADVANCED: Record<string, string | number | boolean> = {
   dropdownShadow: 'small',
   popoverShadow: 'small',
   // Component Colors — Buttons
-  primaryBtnHoverBg: '#5a52d5',
-  primaryBtnActiveBg: '#4a42c0',
-  secondaryBtnHoverBg: '#f0f0f0',
+  // #4054 — no per-state button background: Primary Button and Secondary
+  // Button are each one colour. The retired `primaryBtnHoverBg`,
+  // `primaryBtnActiveBg` and `secondaryBtnHoverBg` were never wired to a CSS
+  // variable; a value a stored theme still carries is ignored.
   disabledBtnBg: '#e5e7eb',
   disabledBtnText: '#9ca3af',
   // Toggles (#4028) — the Cards/List view toggles and the Yes/No switches. Each
@@ -281,9 +282,6 @@ export const ADVANCED_ATTRIBUTES: AdvancedAttribute[] = [
   { key: 'dropdownShadow',          labelKey: 'adv_dropdown_shadow',         group: 'group_navigation',      type: 'select', options: ['none', 'small', 'medium', 'large'] },
   // Buttons
   { key: 'buttonBorderRadius',      labelKey: 'adv_btn_radius',              group: 'group_buttons',         type: 'text' },
-  { key: 'primaryBtnHoverBg',       labelKey: 'adv_primary_btn_hover_bg',    group: 'group_buttons',         type: 'color' },
-  { key: 'primaryBtnActiveBg',      labelKey: 'adv_primary_btn_active_bg',   group: 'group_buttons',         type: 'color' },
-  { key: 'secondaryBtnHoverBg',     labelKey: 'adv_secondary_btn_hover_bg',  group: 'group_buttons',         type: 'color' },
   { key: 'disabledBtnBg',           labelKey: 'adv_disabled_btn_bg',         group: 'group_buttons',         type: 'color' },
   { key: 'disabledBtnText',         labelKey: 'adv_disabled_btn_text',       group: 'group_buttons',         type: 'color' },
   { key: 'buttonHeight',            labelKey: 'adv_button_height',           group: 'group_buttons',         type: 'text' },
