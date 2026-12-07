@@ -158,6 +158,108 @@ describe('gym Training Plan Templates', () => {
   });
 });
 
+// #4011 stage 2 — the Member Notes (migration 545): the base column plus a
+// junction per locale, judged by #3474's rule and copied with the template.
+describe('Training Plan Template member notes', () => {
+  it('stores the notes and their translations, resolving them per locale with the base text as fallback', async () => {
+    const res = await gym('post', '/training-plan-templates')
+      .send({
+        name: `${PREFIX}Notes Strength`,
+        member_notes: '  Warm up first  ',
+        member_notes_translations: { es: { member_notes: 'Calienta primero' } },
+      })
+      .expect(201);
+    expect(res.body.member_notes).toBe('Warm up first');
+    expect(res.body.member_notes_translations).toEqual({ es: { member_notes: 'Calienta primero' } });
+
+    const es = await gym('get', `/training-plan-templates/${res.body.id}`, 'es').expect(200);
+    expect(es.body.display_member_notes).toBe('Calienta primero');
+    const ca = await gym('get', `/training-plan-templates/${res.body.id}`, 'ca').expect(200);
+    expect(ca.body.display_member_notes).toBe('Warm up first');
+  });
+
+  it('omitting the fields keeps them, null and {} clear them, and invalid values are a 400', async () => {
+    const created = await gym('post', '/training-plan-templates')
+      .send({
+        name: `${PREFIX}Notes Keep`,
+        member_notes: 'Hydrate',
+        member_notes_translations: { ca: { member_notes: 'Hidrata\'t' } },
+      })
+      .expect(201);
+    const id = created.body.id;
+
+    const kept = await gym('put', `/training-plan-templates/${id}`).send({ status: 'inactive' }).expect(200);
+    expect(kept.body.member_notes).toBe('Hydrate');
+    expect(kept.body.member_notes_translations).toEqual({ ca: { member_notes: "Hidrata't" } });
+
+    await gym('put', `/training-plan-templates/${id}`).send({ member_notes: 42 }).expect(400);
+    await gym('put', `/training-plan-templates/${id}`).send({ member_notes_translations: { fr: { member_notes: 'x' } } }).expect(400);
+    await gym('put', `/training-plan-templates/${id}`).send({ member_notes_translations: { en: { member_notes: 'x' } } }).expect(400);
+
+    const cleared = await gym('put', `/training-plan-templates/${id}`)
+      .send({ member_notes: null, member_notes_translations: {} })
+      .expect(200);
+    expect(cleared.body.member_notes).toBeNull();
+    expect(cleared.body.member_notes_translations).toEqual({});
+  });
+
+  it('Duplicate copies the notes in every language', async () => {
+    const created = await gym('post', '/training-plan-templates')
+      .send({
+        name: `${PREFIX}Notes Dup`, member_notes: 'Rest on Sundays',
+        member_notes_translations: { es: { member_notes: 'Descansa el domingo' } },
+      })
+      .expect(201);
+    const dup = await gym('post', `/training-plan-templates/${created.body.id}/duplicate`).expect(201);
+    expect(dup.body.member_notes).toBe('Rest on Sundays');
+    expect(dup.body.member_notes_translations).toEqual({ es: { member_notes: 'Descansa el domingo' } });
+  });
+
+  it('importing a System template copies the notes and every translation; a resync leaves the copy\'s notes alone', async () => {
+    const baseId = await createBaseTemplate(`${PREFIX}System Notes`, 'Base', {}, {});
+    await db.query('UPDATE training_plan_templates SET member_notes = ? WHERE id = ?', ['Sleep 8 hours', baseId]);
+    await db.query(
+      'INSERT INTO training_plan_template_member_notes_translations (training_plan_template_id, locale, member_notes) VALUES (?, ?, ?), (?, ?, ?)',
+      [baseId, 'es', 'Duerme 8 horas', baseId, 'ca', 'Dorm 8 hores'],
+    );
+    const imported = await gym('post', '/training-plan-templates/import').send({ baseTemplateIds: [baseId] }).expect(201);
+    const copyId = imported.body.imported[0];
+
+    const copy = await gym('get', `/training-plan-templates/${copyId}`, 'ca').expect(200);
+    expect(copy.body.member_notes).toBe('Sleep 8 hours');
+    expect(copy.body.display_member_notes).toBe('Dorm 8 hores');
+    expect(copy.body.member_notes_translations).toEqual({
+      es: { member_notes: 'Duerme 8 horas' }, ca: { member_notes: 'Dorm 8 hores' },
+    });
+
+    // The gym edits its notes; a resync of a changed System name keeps them.
+    await gym('put', `/training-plan-templates/${copyId}`)
+      .send({ member_notes: 'Gym notes', member_notes_translations: { es: { member_notes: 'Notas del gimnasio' } } })
+      .expect(200);
+    await db.query('UPDATE training_plan_templates SET name = ? WHERE id = ?', [`${PREFIX}System Notes v2`, baseId]);
+    await gym('post', `/training-plan-templates/${copyId}/resync-with-system`).expect(200);
+    const after = await gym('get', `/training-plan-templates/${copyId}`, 'es').expect(200);
+    expect(after.body.name).toBe(`${PREFIX}System Notes v2`);
+    expect(after.body.member_notes).toBe('Gym notes');
+    expect(after.body.display_member_notes).toBe('Notas del gimnasio');
+  });
+
+  it('superadmin writes a Base template\'s notes in every language', async () => {
+    mockUser(superadminUser);
+    const created = await gym('post', '/platform/training-plan-templates')
+      .send({ name: `${PREFIX}Base Notes`, member_notes: 'Stretch daily', member_notes_translations: { es: { member_notes: 'Estira cada día' } } })
+      .expect(201);
+    baseIds.push(created.body.id);
+    expect(created.body.member_notes).toBe('Stretch daily');
+
+    const updated = await gym('put', `/platform/training-plan-templates/${created.body.id}`, 'es')
+      .send({ member_notes_translations: { ca: { member_notes: 'Estira cada dia' } } })
+      .expect(200);
+    expect(updated.body.member_notes_translations).toEqual({ ca: { member_notes: 'Estira cada dia' } });
+    expect(updated.body.display_member_notes).toBe('Stretch daily');
+  });
+});
+
 describe('Base Training Plan Templates (platform)', () => {
   it('superadmin writes both maps; the gym-facing /base read reports them', async () => {
     mockUser(superadminUser);

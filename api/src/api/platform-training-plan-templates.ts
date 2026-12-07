@@ -5,6 +5,7 @@ import { resolvePlatformActor } from '../domain/auditActor';
 import { recordAudit } from '../infra/audit';
 import { insertAndFetch } from '../infra/db-helpers';
 import { parseNumDaysInput } from '../domain/trainingPlanTemplateDays';
+import { memberNotesSetParams, parseMemberNotesInput } from '../domain/nutritionPlanMemberNotes';
 import { parseListSort } from '../domain/listSort';
 import { BASE_TRAINING_PLAN_TEMPLATE_SORT } from '../domain/trainingPlanTemplateSort';
 import { BASE_LOCALE, SUPPORTED_LOCALES, SupportedLocale, TRANSLATABLE_LOCALES, getRequestLocale } from '../infra/locale';
@@ -121,11 +122,14 @@ platformTrainingPlanTemplatesRouter.post('/', requireSuperadmin, async (req, res
   if (numDays.kind === 'error') return res.status(400).json({ error: numDays.error });
   const texts = parseTrainingPlanTemplateTranslations(req.body);
   if (texts.error) return res.status(400).json({ error: texts.error });
+  const memberNotes = parseMemberNotesInput(req.body);
+  if (memberNotes.kind === 'error') return res.status(400).json({ error: memberNotes.error });
   try {
     const newId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
-        'INSERT INTO training_plan_templates (gym_id, name, description, num_days, status, created_by, modified_at, modified_by) VALUES (NULL, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)',
-        [name.trim(), description ?? null, numDays.kind === 'value' ? numDays.value : 0, status ?? 'active', actor, actor],
+        'INSERT INTO training_plan_templates (gym_id, name, description, member_notes, num_days, status, created_by, modified_at, modified_by) VALUES (NULL, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)',
+        [name.trim(), description ?? null, memberNotes.kind === 'value' ? memberNotes.value : null,
+          numDays.kind === 'value' ? numDays.value : 0, status ?? 'active', actor, actor],
       );
       await writeTrainingPlanTemplateTranslations(tx, insertId, texts);
       return insertId;
@@ -145,15 +149,19 @@ platformTrainingPlanTemplatesRouter.put('/:id', requireSuperadmin, async (req, r
   if (numDays.kind === 'error') return res.status(400).json({ error: numDays.error });
   const texts = parseTrainingPlanTemplateTranslations(req.body);
   if (texts.error) return res.status(400).json({ error: texts.error });
+  const memberNotes = parseMemberNotesInput(req.body);
+  if (memberNotes.kind === 'error') return res.status(400).json({ error: memberNotes.error });
   try {
     const rowCount = await db.transaction(async (tx) => {
       const { rowCount: n } = await tx.query(
       `UPDATE training_plan_templates SET
         name = COALESCE(?, name), description = IF(?, ?, description), status = COALESCE(?, status),
+        member_notes = IF(?, ?, member_notes),
         num_days = IF(?, ?, num_days),
         modified_at = UTC_TIMESTAMP(), modified_by = ?
        WHERE id = ? AND gym_id IS NULL AND status != 'deleted'`,
       [name?.trim() ?? null, 'description' in req.body ? 1 : 0, description ?? null, status ?? null,
+        ...memberNotesSetParams(memberNotes),
         numDays.kind === 'value' ? 1 : 0, numDays.kind === 'value' ? numDays.value : 0, actor, id],
       );
       if ((n ?? 0) > 0) await writeTrainingPlanTemplateTranslations(tx, id, texts);
