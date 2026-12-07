@@ -29,6 +29,7 @@ import { useExerciseEditorState, useMuscleLabel } from '@/components/exercises/u
 // is the one place the technical metadata lives. Both are shared with the gym
 // Exercises page for the reason the editor is (#806).
 import { ExerciseReadOnlyView } from '@/components/exercises/ExerciseReadOnlyView';
+import { ExerciseStatusToggle } from '@/components/exercises/ExerciseStatusToggle';
 import { ExerciseMediaPreview } from '@/components/exercises/ExerciseMediaPreview';
 import { ExerciseDetailModal } from '@/components/exercises/ExerciseDetailModal';
 // #969: the one exercise filter toolbar, over the one filter-state declaration.
@@ -327,6 +328,20 @@ export default function CordelExercisesPage() {
     loadFacets();
   }
 
+  // #4037: the read-only card's Status toggle persists at once through the same
+  // PUT with a status-only body (every other column untouched); an open editor
+  // keeps the new value so its Save does not revert it.
+  async function handleStatusChange(exercise: Exercise, next: 'active' | 'inactive') {
+    try {
+      await apiFetch(`${API_BASE}/${exercise.id}`, { method: 'PUT', body: JSON.stringify({ status: next }) });
+      if (editingId === exercise.id) editState.setForm((prev) => ({ ...prev, status: next }));
+      load();
+      loadFacets();
+    } catch (e: any) {
+      toast(e.message ?? 'Error');
+    }
+  }
+
   async function handleDelete() {
     if (!deleting) return;
     try {
@@ -394,6 +409,7 @@ export default function CordelExercisesPage() {
           muscleKeys={muscleKeys}
           muscleLabel={muscleLabel}
           resultTypes={resultTypes}
+          statusControl={<ExerciseStatusToggle value={exercise.status} onChange={(next) => handleStatusChange(exercise, next)} />}
           media={
             <ExerciseMediaPreview
               exercise={exercise}

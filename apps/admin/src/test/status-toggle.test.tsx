@@ -106,3 +106,52 @@ describe('#4018 Products status toggle', () => {
     expect(base).toContain('body: JSON.stringify({ status: next })');
   });
 });
+
+// #4037 — Gym and Base Exercises: the shared two-state toggle in the expanded card's
+// top-right corner replaces the editor's Status dropdown, in the Theme's toggle
+// colours, and a read-only change persists through each page's status-only PUT.
+describe('#4037 Exercises status toggle', () => {
+  const read = (p: string) => readFileSync(resolve(__dirname, p), 'utf8');
+  const toggle = read('../components/exercises/ExerciseStatusToggle.tsx');
+  const editor = read('../components/exercises/ExerciseEditor.tsx');
+  const readOnly = read('../components/exercises/ExerciseReadOnlyView.tsx');
+  const gym = read('../app/[locale]/exercises/page.tsx');
+  const base = read('../app/[locale]/cordel/exercises/page.tsx');
+
+  it('is the shared StatusToggle in the Theme tone over the two exercise statuses', () => {
+    expect(toggle).toContain('<StatusToggle');
+    expect(toggle).toContain('tone="theme"');
+    expect(toggle).toContain('EXERCISE_STATUSES.map');
+  });
+
+  it('replaces the editor dropdown and sits in the corner of both halves of the card', () => {
+    expect(editor).not.toContain("id('status')");
+    expect(editor).toContain('<ExerciseStatusToggle');
+    expect(editor).toContain('exerciseStatusCornerStyle');
+    expect(readOnly).toContain('exerciseStatusCornerStyle');
+  });
+
+  it('persists a read-only change through each page’s status-only PUT', () => {
+    expect(gym).toContain('statusControl={');
+    expect(gym).toContain('handleToggleStatus(ex, next)');
+    expect(gym).toContain('JSON.stringify({ status: next })');
+    expect(base).toContain('statusControl={<ExerciseStatusToggle');
+    expect(base).toContain("apiFetch(`${API_BASE}/${exercise.id}`, { method: 'PUT', body: JSON.stringify({ status: next }) })");
+  });
+});
+
+// #4019 — the Promotion's toggle follows the Theme's toggle colours (the green/grey
+// convention is the status chip's alone), and its Description is a multiline field.
+describe('#4019 Promotion Status toggle and Description', () => {
+  const page = readFileSync(resolve(__dirname, '../app/[locale]/promotions/page.tsx'), 'utf8');
+
+  it('draws the Promotion Status toggle in the Theme tone', () => {
+    expect(page).toMatch(/<StatusToggle\s+tone="theme"/);
+    expect(page).not.toMatch(/<StatusToggle(?![^>]*tone="theme")\s+ariaLabel/);
+  });
+
+  it('edits the Description in a textarea, never a single-line input', () => {
+    expect(page).toMatch(/<textarea\s+value=\{editForm\.description\}/);
+    expect(page).not.toMatch(/<input\s+value=\{editForm\.description\}/);
+  });
+});
