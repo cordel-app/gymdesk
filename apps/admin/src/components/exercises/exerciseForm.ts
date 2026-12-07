@@ -165,6 +165,28 @@ export function exerciseFormFromRow(e: ExerciseRowValues): ExerciseFormValues {
   };
 }
 
+/** #4036: what a Duplicate appends to the copied name. */
+export const DUPLICATE_NAME_SUFFIX = ' - Copy';
+
+/**
+ * #4036: the seed a Duplicate opens the create editor with — every field of the
+ * original, the base name followed by ` - Copy`. It is a value in memory and
+ * nothing else: the copy reaches the API only through the create editor's own
+ * Save (`POST`), so cancelling it leaves no row. The original is never written.
+ * Media is not part of the seed, because the creation payload carries none
+ * (#1420) — the copy's media is uploaded through the create card's controls.
+ */
+export function duplicateExerciseSeed<T extends ExerciseRowValues>(row: T): T {
+  return {
+    ...row,
+    name: `${row.name}${DUPLICATE_NAME_SUFFIX}`,
+    translations: row.translations ? { ...row.translations } : row.translations,
+    description_translations: row.description_translations
+      ? Object.fromEntries(Object.entries(row.description_translations).map(([loc, v]) => [loc, { ...v }]))
+      : row.description_translations,
+  };
+}
+
 export function isExerciseFormValid(form: ExerciseFormValues): boolean {
   return form.name.trim().length > 0;
 }
