@@ -144,8 +144,12 @@ meMembershipPlansRouter.get('/', async (req, res, next) => {
       // output) re-shaped for the member — nothing is priced here.
       const { rows: fullPlan } = await db.query<any>(
         'SELECT * FROM membership_plans WHERE id = ? AND gym_id = ?', [plan.id, gymId]);
+      // #4042: an optional Product is unselected until the member adds it, so the
+      // first quote declines every optional line of the plan.
+      const optionalKeys = new Set((benefitsByPlan.get(Number(plan.id)) ?? [])
+        .filter((b) => !b.mandatory).map((b) => `${b.section}:${b.product_id}`));
       const overview = await attachPlanItemAccess(fullPlan[0]
-        ? buildMemberPlanOverview(await enrichPlan(fullPlan[0], gymId), today)
+        ? buildMemberPlanOverview(await enrichPlan(fullPlan[0], gymId, { declined: optionalKeys }), today)
         : null, gymId, getRequestLocale(req));
       const eff = await currentPlanPrice(Number(plan.id), gymId, today);
       const { effective: taxRate } = selectPlanTaxRates(taxRateRows, plan.tax_rate_id);
