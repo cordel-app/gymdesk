@@ -45,6 +45,7 @@ import { SortableHeaderLabel } from '@/components/SortableHeader';
 import {
   formatExerciseDate,
   exerciseDisplayValue,
+  duplicateExerciseSeed,
   toExerciseCreatePayload,
   toExerciseUpdatePayload,
   type MuscleRole,
@@ -136,6 +137,9 @@ export default function CordelExercisesPage() {
 
   // Inline create / edit (#716 Q4, #806 §9: the card edits in place — no modal).
   const [creating, setCreating] = useState(false);
+  // #4036: the create card is also where a Duplicate opens — same editor, same
+  // `POST` on Save, only the heading and the seed differ.
+  const [duplicating, setDuplicating] = useState(false);
   const createState = useExerciseEditorState();
   const newNameRef = useRef<HTMLInputElement>(null);
   // #1420: there is no exercise to upload to until the creation call has
@@ -234,13 +238,33 @@ export default function CordelExercisesPage() {
   function openInlineNew() {
     createState.reset(null);
     setStagedMedia({});
+    setDuplicating(false);
     setCreating(true);
     setTimeout(() => newNameRef.current?.focus(), 60);
+  }
+
+  /**
+   * #4036: Duplicate opens the create editor seeded with an in-memory copy of
+   * the row (`<name> - Copy`). Nothing is persisted until Save, which is the
+   * create card's own `POST`; Cancel discards the copy. The original row is
+   * only read.
+   */
+  function openDuplicate(exercise: Exercise) {
+    setEditingId(null);
+    createState.reset(duplicateExerciseSeed(exercise));
+    setStagedMedia({});
+    setDuplicating(true);
+    setCreating(true);
+    setTimeout(() => {
+      newNameRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      newNameRef.current?.focus({ preventScroll: true });
+    }, 60);
   }
 
   /** Cancel discards the unsaved form state and calls no API. */
   function closeInlineNew() {
     setCreating(false);
+    setDuplicating(false);
     createState.reset(null);
     setStagedMedia({});
   }
@@ -429,6 +453,7 @@ export default function CordelExercisesPage() {
           // chevron is what reads the configuration.
           { kind: 'details' as const, label: t('details'), onClick: () => setDetailFor(row) },
           { kind: 'edit' as const, label: t('edit'), onClick: () => openInlineEdit(row) },
+          { label: t('duplicate'), onClick: () => openDuplicate(row), disabled: creating },
           { kind: 'delete' as const, label: t('delete'), danger: true, onClick: () => setDeleting(row) },
         ]} />
       ),
@@ -466,7 +491,7 @@ export default function CordelExercisesPage() {
       {creating && (
         <div style={cardStyle}>
           <div style={{ padding: '16px 20px' }}>
-            <p style={{ margin: '0 0 12px', fontSize: 15, fontWeight: 600 }}>{t('new_exercise')}</p>
+            <p style={{ margin: '0 0 12px', fontSize: 15, fontWeight: 600 }}>{duplicating ? t('duplicate_exercise') : t('new_exercise')}</p>
             <ExerciseEditor
               mode="create"
               idPrefix="base-exercise-new"
@@ -525,6 +550,7 @@ export default function CordelExercisesPage() {
                 menuItems={[
                   { kind: 'details' as const, label: t('details'), onClick: () => setDetailFor(row) },
                   { kind: 'edit' as const, label: t('edit'), onClick: () => openInlineEdit(row) },
+                  { label: t('duplicate'), onClick: () => openDuplicate(row), disabled: creating },
                   { kind: 'delete' as const, label: t('delete'), danger: true, onClick: () => setDeleting(row) },
                 ]}
                 attributes={renderReadOnly(row)}
