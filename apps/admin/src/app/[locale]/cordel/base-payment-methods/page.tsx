@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
+import { localeLabel } from '@/lib/localeLabels';
+import { MULTILINGUAL_LOCALES } from '@/lib/multilingualText';
 import { useRouter } from 'next/navigation';
 import { useApiClient } from '@/lib/apiClient';
 import { useGym } from '@/context/GymContext';
@@ -73,7 +75,8 @@ const NAME_FIELD_MAX_WIDTH = 480;
 const DESCRIPTION_FIELD_MAX_WIDTH = 640;
 const STATUS_FIELD_MAX_WIDTH = 220;
 
-const LOCALES = ['en', 'es', 'ca'] as const;
+// #4013: the app's one language declaration, never a page-local list.
+const LOCALES = MULTILINGUAL_LOCALES;
 type Loc = typeof LOCALES[number];
 type Translations = Record<Loc, { name: string; description: string }>;
 
@@ -111,6 +114,7 @@ function formFor(m: Method | null): Form {
 
 export default function BasePaymentMethodsPage() {
   const t = useTranslations('base_payment_methods');
+  const tRoot = useTranslations();
   const tMembers = useTranslations('members');
   const { apiFetch, uploadFetch } = useApiClient();
   const fmt = useGymFormatSettings();
@@ -307,7 +311,7 @@ export default function BasePaymentMethodsPage() {
       <FieldTranslationsModal
         open={openField !== null}
         title={t('translations_title', { field: openField ? t(openField === 'name' ? 'label_name' : 'label_description') : '' })}
-        locales={LOCALES.map((l) => ({ code: l, label: l.toUpperCase() }))}
+        locales={LOCALES.map((l) => ({ code: l, label: localeLabel(l, (key) => tRoot(key as any)) }))}
         values={openField ? Object.fromEntries(LOCALES.map((l) => [l, form.translations[l][openField]])) : {}}
         multiline={openField === 'description'}
         saveLabel={t('translations_save')}

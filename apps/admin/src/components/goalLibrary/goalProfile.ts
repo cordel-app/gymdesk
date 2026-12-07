@@ -457,3 +457,43 @@ export function goalDisplayName(
   const known = goal.slug !== null && SYSTEM_GOAL_SLUGS[kind].includes(goal.slug);
   return known ? translate(`${kind}_goal_${goal.slug}`) : goal.name;
 }
+
+/** #4013 — the two multilingual fields of a goal. */
+export type GoalTranslatedField = 'name' | 'description';
+
+/** What a goal's translations are read from: a persisted row or an open form. */
+export interface GoalTranslationSource {
+  name: string;
+  description: string | null;
+  translations?: Record<string, { name?: string | null; description?: string | null } | null | undefined>;
+}
+
+/**
+ * #4013 — `{ locale: value }` for one field, as the shared `FieldTranslationsModal`
+ * shows it: the base locale's value is the goal's own column, every other locale
+ * its row in `translations` (`''` = not translated).
+ */
+export function goalFieldTranslationValues(
+  field: GoalTranslatedField, baseLocale: string, translatable: string[], src: GoalTranslationSource,
+): Record<string, string> {
+  const out: Record<string, string> = { [baseLocale]: (field === 'name' ? src.name : src.description) ?? '' };
+  for (const loc of translatable) out[loc] = src.translations?.[loc]?.[field] ?? '';
+  return out;
+}
+
+/**
+ * #4013 — the form after the shared modal's Save for one field: the base locale
+ * writes the goal's own column, every other locale its translation row, and the
+ * other field of each row is kept as it was.
+ */
+export function applyGoalFieldTranslations(
+  form: GoalFormValues, field: GoalTranslatedField, baseLocale: string, translatable: string[],
+  values: Record<string, string>,
+): GoalFormValues {
+  const translations: Record<string, GoalTranslationForm> = { ...(form.translations ?? {}) };
+  for (const loc of translatable) {
+    const prev = translations[loc] ?? { name: '', description: '' };
+    translations[loc] = { ...prev, [field]: values[loc] ?? '' };
+  }
+  return { ...form, [field]: values[baseLocale] ?? '', translations };
+}
