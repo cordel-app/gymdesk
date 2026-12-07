@@ -188,8 +188,9 @@ describe('GET /membership-plans filter and sort', () => {
     expect(res.status).toBe(400);
   });
 
-  it('sorts by name by default and by any header on request', async () => {
-    const byName = await api.get('/membership-plans');
+  // #3989: the default order is the custom one staff drag; Name is a header.
+  it('sorts by any header on request', async () => {
+    const byName = await api.get('/membership-plans?sort=name&order=asc');
     expect(byName.body.map((p: { name: string }) => p.name)).toEqual(['A plan', 'B plan', 'C plan', 'D plan', 'E plan']);
     const desc = await api.get('/membership-plans?sort=name&order=desc');
     expect(desc.body[0].name).toBe('E plan');
