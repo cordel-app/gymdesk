@@ -3314,6 +3314,7 @@
     "modal_edit": "Edita plantilla",
     "label_name": "Nom",
     "label_description": "Descripció",
+    "label_member_notes": "Notes per al membre",
     "label_status": "Estat",
     "confirm_delete": "Vols eliminar aquesta plantilla?",
     "error_required": "El nom és obligatori.",
