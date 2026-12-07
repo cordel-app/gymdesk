@@ -95,6 +95,8 @@ import {
   assignErrorKey,
   beneficiaryCountErrorKey,
   declinedBenefitsPayload,
+  declinedOptionalKeys,
+  toggleOptionalKey,
   defaultBeneficiaryIds,
   offersBeneficiaryChoice,
   toggleBeneficiary,
@@ -433,7 +435,8 @@ export default function MembershipPage() {
   // a second click (on any plan) does nothing.
   const [choosingPlanId, setChoosingPlanId] = useState<number | null>(null);
   // #1184 stage 3b: optional Plan benefits the member unticked, per plan.
-  const [declinedPlanBenefits, setDeclinedPlanBenefits] = useState<Record<number, string[]>>({});
+  // #4042 — the optional Products the member added; every other optional line is declined.
+  const [selectedPlanOptionals, setSelectedPlanOptionals] = useState<Record<number, string[]>>({});
   // #2495 — the server's re-quote of a plan's overview for the declined selection.
   const [overviewOverrides, setOverviewOverrides] = useState<Record<number, MemberPlanOffer['overview']>>({});
   const [reloadKey, setReloadKey] = useState(0);
@@ -623,7 +626,7 @@ export default function MembershipPage() {
         body: JSON.stringify({
           membership_plan_id: plan.id,
           promotion_ids: applied ? [applied] : [],
-          declined_benefits: declinedBenefitsPayload(plan.benefits, new Set(declinedPlanBenefits[plan.id] ?? [])),
+          declined_benefits: declinedBenefitsPayload(plan.benefits, new Set(declinedOptionalKeys(plan.benefits, new Set(selectedPlanOptionals[plan.id] ?? [])))),
           ...beneficiaryBody(plan),
         }),
       });
@@ -1912,15 +1915,14 @@ export default function MembershipPage() {
     setAppliedPlanPromotions((prev) => ({ ...prev, [planId]: promotionId }));
   }
 
-  function togglePlanBenefit(planId: number, key: string) {
-    const current = new Set(declinedPlanBenefits[planId] ?? []);
-    if (current.has(key)) current.delete(key); else current.add(key);
-    const next = Array.from(current);
-    setDeclinedPlanBenefits((prev) => ({ ...prev, [planId]: next }));
+  function togglePlanBenefit(plan: MemberPlanOffer, key: string) {
+    const selected = toggleOptionalKey(selectedPlanOptionals[plan.id] ?? [], key);
+    setSelectedPlanOptionals((prev) => ({ ...prev, [plan.id]: selected }));
+    const declined = declinedOptionalKeys(plan.benefits, new Set(selected));
     // #2495 — every figure is re-quoted by the engine; nothing is computed here.
     apiFetch<{ overview: MemberPlanOffer['overview'] }>(
-      `/me/membership-plans/${planId}/overview${next.length ? `?declined=${next.join(',')}` : ''}`,
-    ).then((res) => setOverviewOverrides((prev) => ({ ...prev, [planId]: res.overview })))
+      `/me/membership-plans/${plan.id}/overview${declined.length ? `?declined=${declined.join(',')}` : ''}`,
+    ).then((res) => setOverviewOverrides((prev) => ({ ...prev, [plan.id]: res.overview })))
       .catch(() => { /* keep the last quote; the purchase still sends the selection */ });
   }
 
@@ -1940,7 +1942,7 @@ export default function MembershipPage() {
         method: 'POST',
         body: JSON.stringify({
           promotion_ids: applied ? [applied] : [],
-          declined_benefits: declinedBenefitsPayload(plan.benefits, new Set(declinedPlanBenefits[plan.id] ?? [])),
+          declined_benefits: declinedBenefitsPayload(plan.benefits, new Set(declinedOptionalKeys(plan.benefits, new Set(selectedPlanOptionals[plan.id] ?? [])))),
           ...beneficiaryBody(plan),
         }),
       });
@@ -2004,6 +2006,16 @@ export default function MembershipPage() {
     );
   }
 
+  /** #4042 — one optional Product's Add / Remove state, shared by the summary and the details. */
+  function optionalToggle(plan: MemberPlanOffer, key: string) {
+    const added = (selectedPlanOptionals[plan.id] ?? []).includes(key);
+    return {
+      added,
+      label: t(added ? 'membership.plan_optional_remove' : 'membership.plan_optional_add'),
+      onToggle: () => togglePlanBenefit(plan, key),
+    };
+  }
+
   // #2426 — the server's overview of a plan, worded and formatted here; every
   // figure is the engine's (`GET /me/membership-plans`), none is computed.
   function planOverviewView(plan: MemberPlanOffer): PlanOverviewView | null {
@@ -2032,7 +2044,8 @@ export default function MembershipPage() {
           key: `${p.section}:${p.product_id}`,
           name: p.name,
           requirement: t(p.mandatory ? 'membership.plan_ov_mandatory' : 'membership.plan_ov_optional'),
-          detail: `${p.quantity} ×`,
+          // #4042 — the frequency beside the quantity, for every line.
+          detail: [`${p.quantity} ×`, freq(p.frequency)].filter(Boolean).join(' · '),
           // #3504 — One-off / Recurring (with its interval) and the access it gives.
           provision: (() => {
             const pv = planItemProvision(p);
@@ -2045,22 +2058,21 @@ export default function MembershipPage() {
           regular: money(p.original_line_price_incl_tax) ?? '—',
           benefit: note ? t(note.key as any, note.values) : t('membership.plan_ov_no_benefit'),
           finalLabel: t('membership.plan_final_price'),
-          final: p.declined ? '—' : (money(p.final_line_price_incl_tax) ?? '—'),
+          final: money(p.final_line_price_incl_tax) ?? '—',
           imageUrl: p.image_url ?? null,
           imageFullUrl: p.image_full_url ?? null,
-          declined: p.declined,
           placeholder: t('membership.plan_no_image'),
-          checkbox: p.mandatory ? null : {
-            checked: !p.declined,
-            label: t('membership.plan_ov_include'),
-            onToggle: () => togglePlanBenefit(plan.id, `${p.section}:${p.product_id}`),
-          },
+          // #4042 — the same Add / Remove control the summary shows, on one selection.
+          optionalToggle: p.mandatory ? null : optionalToggle(plan, `${p.section}:${p.product_id}`),
         };
       }),
       prepaid: o.prepaid_end_date
         ? { label: t('membership.plan_ov_prepaid_end'), value: formatGymDateOnly(o.prepaid_end_date, gymFmt) } : null,
       initial: o.initial_payment != null
-        ? { label: t('membership.plan_ov_initial'), value: money(o.initial_payment) ?? '—' } : null,
+        ? {
+          label: t('membership.plan_ov_initial'), value: money(o.initial_payment) ?? '—',
+          note: o.initial_includes_optionals ? t('membership.plan_incl_optionals') : null,
+        } : null,
       simulationHeading: t('membership.plan_ov_simulation'),
       simulationToggleLabel: t('membership.plan_ov_simulation'),
       // #3982 — the gym's theme decides whether the section is shown at all;
@@ -2138,6 +2150,7 @@ export default function MembershipPage() {
       const applied = appliedPlanPromotions[plan.id] ?? null;
       const frequencyKey = planFrequencyKey(plan);
       const recommendedKey = planRecommendedChipKey(plan);
+      const ov = overviewOverrides[plan.id] ?? plan.overview;
       return {
         key: String(plan.id),
         name: plan.name,
@@ -2146,7 +2159,9 @@ export default function MembershipPage() {
           ? <span style={statusPillStyle('info')} data-plan-recommended>{t(recommendedKey)}</span>
           : undefined,
         description: plan.description,
-        price: planPriceText(plan, gymFmt),
+        // #4042 — with a selected optional on the plan's cadence, the server's recurring total.
+        price: ov?.recurring_total_incl_optionals != null ? money(ov.recurring_total_incl_optionals) : planPriceText(plan, gymFmt),
+        priceNote: ov?.recurring_total_incl_optionals != null ? t('membership.plan_incl_optionals') : null,
         frequency: frequencyKey
           ? t(frequencyKey as any)
           : (plan.billing_interval != null && plan.billing_unit ? formatInterval(plan.billing_interval, plan.billing_unit, t) : null),
@@ -2155,11 +2170,25 @@ export default function MembershipPage() {
         imageUrl: plan.image_url ?? null,
         imageFullUrl: plan.image_full_url ?? null,
         includedLabel: t('membership.plan_included'),
-        included: (overviewOverrides[plan.id] ?? plan.overview)?.products.filter((p) => p.mandatory).map((p) => p.name).join(', ') || null,
+        included: ov?.products.filter((p) => p.mandatory).map((p) => p.name).join(', ') || null,
         optionalLabel: t('membership.plan_optional'),
-        optional: (overviewOverrides[plan.id] ?? plan.overview)?.products.filter((p) => !p.mandatory).map((p) => p.name).join(', ') || null,
-        initial: (overviewOverrides[plan.id] ?? plan.overview)?.initial_payment != null
-          ? { label: t('membership.plan_ov_initial'), value: money((overviewOverrides[plan.id] ?? plan.overview)!.initial_payment) ?? '—' }
+        // #4042 — one row per optional Product: Add / Remove, then its price and frequency.
+        optionalItems: (ov?.products ?? []).filter((p) => !p.mandatory).map((p) => {
+          const key = `${p.section}:${p.product_id}`;
+          const f = p.frequency && ['once', 'week', 'four_weeks', 'month', 'year', 'per_session'].includes(p.frequency)
+            ? t(`membership.frequency.${p.frequency}` as any) : null;
+          const price = money(p.final_line_price_incl_tax);
+          return {
+            key,
+            text: [p.name, [price, f].filter(Boolean).join(' / ')].filter(Boolean).join(' — '),
+            ...optionalToggle(plan, key),
+          };
+        }),
+        initial: ov?.initial_payment != null
+          ? {
+            label: t('membership.plan_ov_initial'), value: money(ov.initial_payment) ?? '—',
+            note: ov.initial_includes_optionals ? t('membership.plan_incl_optionals') : null,
+          }
           : null,
         overview: planOverviewView(plan),
         beneficiaries: renderBeneficiaries(plan),

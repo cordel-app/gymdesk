@@ -1,4 +1,5 @@
-import { SupportedLocale, TRANSLATABLE_LOCALES } from '../infra/locale';
+import { SupportedLocale } from '../infra/locale';
+import { localizePlanTextsForMember } from './memberFacingPlanTexts';
 import {
   TranslatedNameConfig,
   TranslationQueryRunner,
@@ -85,55 +86,10 @@ export function withTrainingPlanTranslations<T>(row: T): T {
 }
 
 /**
- * The first non-blank value of `map` in the configured locale order, or null
- * (#4011 stage 4): the third step of the member-facing fallback, after the
- * member's language and English (the base column), which the SQL already took.
+ * An Assigned Training Plan as the Members App reads it (#4011 stage 4): the
+ * shared member-facing rule (`memberFacingPlanTexts.ts`).
  */
-export function firstAvailableTranslation(
-  map: unknown,
-  field: string,
-): string | null {
-  let value = map;
-  if (typeof value === 'string') {
-    try { value = JSON.parse(value); } catch { return null; }
-  }
-  if (!value || typeof value !== 'object') return null;
-  const byLocale = value as Record<string, unknown>;
-  for (const locale of TRANSLATABLE_LOCALES) {
-    const entry = byLocale[locale];
-    const text = field === '' ? entry : (entry as Record<string, unknown> | null | undefined)?.[field];
-    if (typeof text === 'string' && text.trim() !== '') return text;
-  }
-  return null;
-}
-
-const shown = (value: unknown): string | null =>
-  typeof value === 'string' && value.trim() !== '' ? value : null;
-
-/**
- * An Assigned Training Plan as the Members App reads it (#4011 stage 4): its
- * `name`, `description` and `member_notes` are the localized values — the
- * member's language, else English (the plan's own column), else the first
- * translation stored — and the edit-only maps and `display_*` fields are
- * dropped, as `localizeWorkoutsForMember()` does one level down. A read-only
- * consumer surface takes the localized value under the field's own name.
- */
-export function localizeTrainingPlanForMember<T extends Record<string, any>>(plan: T): T {
-  if (!plan) return plan;
-  const {
-    display_name, display_description, display_member_notes,
-    translations, description_translations, member_notes_translations,
-    ...rest
-  } = plan;
-  return {
-    ...rest,
-    name: shown(display_name) ?? shown(rest.name) ?? firstAvailableTranslation(translations, '') ?? rest.name,
-    description: shown(display_description)
-      ?? firstAvailableTranslation(description_translations, 'description'),
-    member_notes: shown(display_member_notes)
-      ?? firstAvailableTranslation(member_notes_translations, 'member_notes'),
-  } as unknown as T;
-}
+export const localizeTrainingPlanForMember = localizePlanTextsForMember;
 
 export interface TrainingPlanTranslationsInput {
   translations?: Record<string, string>;
