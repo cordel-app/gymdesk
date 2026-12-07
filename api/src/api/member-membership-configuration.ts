@@ -1,3 +1,4 @@
+import { localizeSnapshotPlanNames } from './plan-snapshot-names';
 import { resolveCurrentProductSet } from '../domain/currentProductSet';
 import { cartExpiresInSeconds, setCartExpiredSql, setCartExpiresInSecondsSql } from '../domain/cartExpiry';
 import { pendingPaymentExpiresInSecondsSql } from '../domain/productSet';
@@ -99,7 +100,7 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
             um.closed_at, um.created_at, um.created_by,
             um.modified_at, um.modified_by, um.deleted_at, um.deleted_by,
             um.member_id AS owner_member_id,
-            p.name AS plan_name,
+            p.name AS plan_name, um.current_plan_snapshot_id,
             ${LIFECYCLE_STATUS_SQL} AS lifecycle_status,
             um.status IN (${LIVE_STATUSES.map(() => '?').join(',')}) AS is_live,
             (um.status IN ('active_cancel_at_period_end', 'to_be_reactivated', 'to_be_canceled_immediately', 'cancelled') AND um.ends_at IS NOT NULL AND um.ends_at >= UTC_DATE()) AS is_cancelled_valid,
@@ -112,7 +113,8 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
   );
 
   // #1325: the next billing date of a plan a ProductSet bills is its ledger's.
-  const plans = await withDerivedBilling(gymId, rawPlans as any[]);
+  // #3983/#3985: `plan_name` as the assignment's snapshot froze it, in the request's language.
+  const plans = await localizeSnapshotPlanNames(await withDerivedBilling(gymId, rawPlans as any[]));
   // #3302: a plan marked `to_be_canceled` in its owner's open Draft reads the end date Save & Pay
   // will give it, from the one helper the commit uses — never its stored (open-ended) `ends_at`.
   const pendingEnds = new Map<number, string>();
@@ -150,12 +152,12 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
   // assignment yet — that is what activation projects — so they are reported
   // beside `plans` for the Member card to show and act on. A Draft idle past two
   // hours is reported `expired` and is never offered an action.
-  const { rows: inFlight } = await db.query<any>(
+  const { rows: inFlightRaw } = await db.query<any>(
     `SELECT ps.id, ps.status, ps.starts_at, ps.created_by, ${productSetLegacyAssignmentIdSql()} AS user_membership_id, ps.membership_plan_id,
             ${setCartExpiredSql('ps')} AS expired,
             ${setCartExpiresInSecondsSql('ps')} AS expires_in_seconds,
             ${pendingPaymentExpiresInSecondsSql('ps')} AS payment_expires_in_seconds,
-            mp.name AS plan_name,
+            mp.name AS plan_name, ${primaryPlanSnapshotSql('ps.id', 'ps.gym_id')} AS current_plan_snapshot_id,
             pu.id AS purchase_id, pu.name AS purchase_name, pu.status AS purchase_status,
             (SELECT be.amount FROM billing_events be
               WHERE be.product_set_id = ps.id AND be.event_type = 'payment_recorded' AND be.cancelled_at IS NULL
@@ -167,6 +169,7 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
       ORDER BY ps.id DESC`,
     [gymId, memberId],
   );
+  const inFlight = await localizeSnapshotPlanNames(inFlightRaw as any[]);
 
   // #2966 stage 4 — the further plans an in-flight version holds only as plan snapshots (staff
   // added them to the cart through `POST /product-sets/:id/plans`): no assignment
@@ -176,7 +179,7 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
   const inFlightIds = (inFlight as any[]).map((r) => Number(r.id));
   const addedBySet = new Map<number, any[]>();
   if (inFlightIds.length > 0) {
-    const { rows: addedRows } = await db.query<any>(
+    const { rows: addedRowsRaw } = await db.query<any>(
       `SELECT pp.product_set_id, s.id AS plan_snapshot_id, s.membership_plan_id, s.starts_at, mp.name AS plan_name
          FROM product_set_plan_snapshots pp
          JOIN plan_snapshots s ON s.id = pp.plan_snapshot_id AND s.gym_id = ?
@@ -188,6 +191,8 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
         ORDER BY pp.id`,
       [gymId, ...inFlightIds, gymId],
     );
+    // #3985: each added plan's name as its own snapshot froze it.
+    const addedRows = await localizeSnapshotPlanNames(addedRowsRaw as any[], { snapshotKey: 'plan_snapshot_id' });
     for (const r of addedRows) {
       const list = addedBySet.get(Number(r.product_set_id)) ?? [];
       list.push({
@@ -229,8 +234,9 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
   // #2747 stage 2 — a plan chosen and then cancelled while it awaited its first
   // payment: the Product Set is kept as `cancelled` and, having never been linked
   // to an assignment, is not one of `plans`. The Member card lists it under Past.
-  const { rows: cancelledSets } = await db.query<any>(
+  const { rows: cancelledSetsRaw } = await db.query<any>(
     `SELECT ps.id, ps.membership_plan_id, mp.name AS plan_name, ps.starts_at, ps.cancelled_at, ps.cancelled_by,
+            ${primaryPlanSnapshotSql('ps.id', 'ps.gym_id')} AS current_plan_snapshot_id,
             (SELECT be.amount FROM billing_events be
               WHERE be.product_set_id = ps.id AND be.event_type = 'payment_recorded'
               ORDER BY be.id DESC LIMIT 1) AS amount_due
@@ -240,6 +246,7 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
       ORDER BY ps.id DESC`,
     [gymId, memberId],
   );
+  const cancelledSets = await localizeSnapshotPlanNames(cancelledSetsRaw as any[]);
 
   // #1463 — the Products tab is organised around one ProductSet: the version
   // being configured (or awaiting payment) if there is one, otherwise the Active
@@ -248,12 +255,13 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
   // the version projects (null while open-ended or never projected). #2125 M6b-28: read off the
   // assignment's current plan snapshot, never the `user_memberships` row; M6b-37: found through
   // the set's anchor `ps.plan_assignment_id`, not `ps.user_membership_id`.
-  const { rows: setRows } = await db.query<any>(
+  const { rows: setRowsRaw } = await db.query<any>(
     `SELECT ps.id, ps.status, ps.starts_at, ps.created_at, ps.created_by,
             ps.activated_at, ps.superseded_at,
             ${setCartExpiredSql('ps')} AS expired,
             ${setCartExpiresInSecondsSql('ps')} AS expires_in_seconds,
-            mp.name AS plan_name, mp.lifecycle_status AS plan_status, pa.ends_at AS ends_at
+            mp.name AS plan_name, mp.lifecycle_status AS plan_status, pa.ends_at AS ends_at,
+            ${primaryPlanSnapshotSql('ps.id', 'ps.gym_id')} AS current_plan_snapshot_id
        FROM product_sets ps
        LEFT JOIN membership_plans mp ON mp.id = ps.membership_plan_id
        LEFT JOIN plan_snapshots pa ON pa.gym_id = ps.gym_id AND ${assignmentOfAnchorSql(productSetAssignmentSql('ps'), 'pa')}
@@ -261,6 +269,8 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
       ORDER BY ps.id DESC`,
     [gymId, memberId],
   );
+  // #3985: each version's plan name as its primary snapshot froze it.
+  const setRows = await localizeSnapshotPlanNames(setRowsRaw as any[]);
   const summary = (r: any) => ({
     id: Number(r.id),
     status: String(r.status),

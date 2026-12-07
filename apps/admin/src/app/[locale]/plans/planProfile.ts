@@ -1,3 +1,5 @@
+import { customOrderReorderable } from '@/lib/displayOrder';
+import { localizedText, rowTextValues, toMultilingualTexts, toTranslationsPayload, type MultilingualTexts, type TextTranslations } from '@/lib/multilingualText';
 import type { CSSProperties } from 'react';
 import {
   BillingEventSimulationBenefit,
@@ -53,6 +55,16 @@ import {
  */
 
 export const LIFECYCLE_STATUSES = ['draft', 'active', 'paused', 'inactive'] as const;
+
+/**
+ * #3986: the Plans list's Status filter. `ACTIVE_DRAFT_STATUS_FILTER` is the
+ * combined "Active, Draft" option and the filter's default on entering the
+ * section; it is sent to `GET /membership-plans` as one comma-separated
+ * `lifecycle_status`. `''` is "All statuses"; each single status keeps its own
+ * option.
+ */
+export const ACTIVE_DRAFT_STATUS_FILTER = 'active,draft';
+export const DEFAULT_PLAN_STATUS_FILTER = ACTIVE_DRAFT_STATUS_FILTER;
 export const ENROLLMENT_STATUSES = ['public', 'staff_only'] as const;
 export const MEMBER_LIMITS = ['1', '2', 'family'] as const;
 
@@ -114,9 +126,13 @@ export type PlanPricingSubsectionKey = (typeof PLAN_PRICING_SUBSECTIONS)[number]
 export interface PlanGeneralProfile {
   name: string;
   description: string | null;
+  /** #3983: Name and Description in the other languages (`membership_plan_translations`). */
+  translations?: TextTranslations | null;
   lifecycle_status: PlanLifecycleStatus;
   enrollment_status: PlanEnrollmentStatus;
   member_limit: PlanMemberLimit;
+  /** #3991: staff recommend the plan; the Members App shows a Recommended chip. 0/1 as stored. */
+  recommended?: boolean | number | null;
 }
 
 /** Everything the GENERAL section renders — the editable columns plus the derived count. */
@@ -127,7 +143,7 @@ export interface PlanGeneralRow extends PlanGeneralProfile {
 export type PlanGeneralFieldKey = keyof PlanGeneralRow;
 
 /** How a value is rendered read-only. The Edit form's control is its own concern. */
-export type PlanGeneralFieldFormat = 'text' | 'status' | 'member_limit' | 'count';
+export type PlanGeneralFieldFormat = 'text' | 'status' | 'member_limit' | 'count' | 'yes_no';
 
 export interface PlanGeneralField {
   key: PlanGeneralFieldKey;
@@ -160,6 +176,7 @@ export const PLAN_GENERAL_SECTION: PlanGeneralSection = {
     { key: 'lifecycle_status', labelKey: 'label_lifecycle_status', format: 'status', editable: true },
     { key: 'enrollment_status', labelKey: 'label_enrollment_status', format: 'status', editable: true },
     { key: 'member_limit', labelKey: 'label_member_limit', format: 'member_limit', editable: true },
+    { key: 'recommended', labelKey: 'label_recommended', format: 'yes_no', editable: true },
     { key: 'member_count', labelKey: 'members_using_plan', format: 'count', editable: false },
   ],
 };
@@ -259,8 +276,16 @@ export function formatPlanGeneralField(
   field: PlanGeneralField,
   translateStatus: (key: string) => string,
   translateMemberLimit: (value: string) => string,
+  /** #3983: the staff member's language; Name and Description read in it (`pickTextLocale()`). */
+  profileLocale?: string,
 ): string {
+  if (profileLocale && (field.key === 'name' || field.key === 'description')) {
+    const text = localizedText(rowTextValues(row, field.key), profileLocale);
+    return text.trim() === '' ? EMPTY_VALUE : text;
+  }
   const raw = row[field.key];
+  // #3991: a Yes/No setting is never empty — an unset flag is No.
+  if (field.format === 'yes_no') return isPlanFlagOn(raw) ? 'yes' : 'no';
   if (raw === null || raw === undefined || raw === '') return EMPTY_VALUE;
   if (field.format === 'status') return translateStatus(String(raw));
   if (field.format === 'member_limit') return translateMemberLimit(String(raw));
@@ -268,20 +293,26 @@ export function formatPlanGeneralField(
 }
 
 /** The inline form's values. Every control is controlled, so no value is ever null. */
-export interface PlanGeneralFormValues {
+export interface PlanGeneralFormValues extends MultilingualTexts {
   name: string;
   description: string;
   lifecycle_status: PlanLifecycleStatus;
   enrollment_status: PlanEnrollmentStatus;
   member_limit: PlanMemberLimit;
+  recommended: boolean;
+}
+
+/** #3991: a stored 0/1 (or a boolean) read as a Yes/No flag; anything unset is No. */
+export function isPlanFlagOn(raw: unknown): boolean {
+  return raw === true || raw === 1 || raw === '1';
 }
 
 export const EMPTY_PLAN_GENERAL_FORM: PlanGeneralFormValues = {
-  name: '',
-  description: '',
+  ...toMultilingualTexts('', '', null),
   lifecycle_status: 'draft',
   enrollment_status: 'staff_only',
   member_limit: '1',
+  recommended: false,
 };
 
 /**
@@ -291,11 +322,11 @@ export const EMPTY_PLAN_GENERAL_FORM: PlanGeneralFormValues = {
  */
 export function toPlanGeneralFormValues(row: PlanGeneralProfile): PlanGeneralFormValues {
   return {
-    name: row.name,
-    description: row.description ?? '',
+    ...toMultilingualTexts(row.name, row.description, row.translations),
     lifecycle_status: row.lifecycle_status,
     enrollment_status: row.enrollment_status,
     member_limit: row.member_limit,
+    recommended: isPlanFlagOn(row.recommended),
   };
 }
 
@@ -310,9 +341,12 @@ export function toPlanGeneralUpdatePayload(values: PlanGeneralFormValues) {
   return {
     name: values.name.trim(),
     description: values.description.trim() || null,
+    // #3983: the other languages, the Products `translations` payload.
+    translations: toTranslationsPayload(values.tr),
     lifecycle_status: values.lifecycle_status,
     enrollment_status: values.enrollment_status,
     member_limit: values.member_limit,
+    recommended: values.recommended,
   };
 }
 
@@ -706,6 +740,17 @@ export function centersEditBlocked(
 }
 
 /** #3744: the Plans table's sortable columns, as `GET /membership-plans?sort=` names them. */
-export type PlanSortKey = 'name' | 'description' | 'created_by' | 'created_at' | 'status' | 'enrollment' | 'center';
+/** `position` is #3989's custom order (no header), the list's default. */
+export type PlanSortKey = 'position' | 'name' | 'description' | 'created_by' | 'created_at' | 'status' | 'enrollment' | 'center';
+/** The keys a column header sorts by. */
 export const PLAN_SORT_KEYS: readonly PlanSortKey[] = ['name', 'description', 'created_by', 'created_at', 'status', 'enrollment', 'center'];
-export const DEFAULT_PLAN_SORT = { key: 'name' as PlanSortKey, direction: 'asc' as const };
+export const DEFAULT_PLAN_SORT = { key: 'position' as PlanSortKey, direction: 'asc' as const };
+
+/**
+ * #3989: a Plan may be dragged only while the list shows the custom order
+ * (a column header sorting it would hide where the plan lands) and the user
+ * can write plans.
+ */
+export function plansReorderable(sort: { key: PlanSortKey; direction: 'asc' | 'desc' }, canWrite: boolean): boolean {
+  return customOrderReorderable(sort, 'position', canWrite);
+}

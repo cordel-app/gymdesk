@@ -194,9 +194,11 @@ export function ProductSortLabels({
 // ─── Collapsed list row ───────────────────────────────────────────────────────
 
 export function ProductListRow({
-  item, isExpanded, menuItems, sessionNote, text, onToggle, onImageClick,
+  item, isExpanded, menuItems, sessionNote, text, onToggle, onImageClick, dragHandle,
 }: {
   item: ProductRowData;
+  /** #3990: the dotted grip that reorders the Product; absent when it cannot be moved. */
+  dragHandle?: React.ReactNode;
   isExpanded: boolean;
   menuItems: ContextMenuItem[];
   /** #942: the "Total price for N sessions" line, decided by the page. */
@@ -212,6 +214,8 @@ export function ProductListRow({
   return (
     <div className={LIST_GRID_ROW_CLASS} style={rowStyle} onClick={onToggle}>
       <div className={CELL_CLASS.name} style={{ ...cellStyle, fontWeight: 600, fontSize: 15, display: 'flex', alignItems: 'center', gap: 10 }} title={item.name}>
+        {/* #3990: the dotted grip, left of the thumbnail. */}
+        {dragHandle}
         {/* #2251: circular thumbnail left of the name; no image, no thumbnail. */}
         {(item.image_thumbnail_url ?? item.image_url) && (
           <span role="button" tabIndex={0} aria-label={item.name} style={{ cursor: 'zoom-in', display: 'inline-flex', flexShrink: 0 }}
@@ -304,9 +308,11 @@ function OnlineChip({ online, t }: { online: boolean; t: ProductListText['t'] })
 // ─── Closed card (#1832) ──────────────────────────────────────────────────────
 
 export function ProductCardHeader({
-  item, isExpanded, menuItems, text, onToggle,
+  item, isExpanded, menuItems, text, onToggle, dragHandle,
 }: {
   item: ProductRowData;
+  /** #3990: the dotted grip that reorders the Product; absent when it cannot be moved. */
+  dragHandle?: React.ReactNode;
   isExpanded: boolean;
   menuItems: ContextMenuItem[];
   text: ProductListText;
@@ -319,6 +325,8 @@ export function ProductCardHeader({
       {image && <CardSquareImage src={image} alt={item.name} version={item.modified_at} placeholder={null} />}
       <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          {/* #3990: the dotted grip, left of the thumbnail. */}
+          {dragHandle}
           {!image && <MemberAvatar name={item.name} imageUrl={null} stamp={item.modified_at} size={40} />}
           <div style={{ flex: 1, minWidth: 0, fontWeight: 600, fontSize: 16, overflowWrap: 'anywhere' }}>{item.name}</div>
           <div onClick={(e) => e.stopPropagation()}>

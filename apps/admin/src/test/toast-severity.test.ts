@@ -108,7 +108,8 @@ function toastCalls({ file, src }: { file: string; src: string }): ToastCall[] {
 /** A message whose own wording says the operation failed. */
 const FAILURE = /error|fail/i;
 /** A message whose own wording says the operation succeeded. */
-const CONFIRMATION = /success|copied|_saved\b|_ok\b/i;
+// `import_done` / `imported`: a Base Objects import's result (#4001).
+const CONFIRMATION = /success|copied|_saved\b|_ok\b|import_done|imported/i;
 
 const NON_ERROR_VARIANTS = ["'success'", "'info'"];
 
@@ -143,6 +144,30 @@ describe('Toast severity (#667)', () => {
     const match = calls.find((c) => c.file === file && c.message === message);
     expect(match, `no toast(${message}) left in ${file}`).toBeDefined();
     expect(match!.variant, `${at(match!)} is still styled as an error`).toBe("'success'");
+  });
+
+  // #4001: every Base Objects import available within a Gym reports its result
+  // through the page's `onImported` handler. The first toast after the handler is
+  // that result (imported, refreshed, skipped), so it must be a confirmation —
+  // a failed import stays inside the modal's own error line and never reaches it.
+  it.each([
+    ['app/[locale]/exercises/page.tsx', 'function handleImported('],
+    ['app/[locale]/workout-templates/page.tsx', 'function handleImported('],
+    ['app/[locale]/training-plan-templates/page.tsx', 'function handleImported('],
+    ['app/[locale]/nutrition/nutrition-plan-templates/page.tsx', 'function handleImported('],
+    ['app/[locale]/financials/products/page.tsx', 'onImported={'],
+    ['app/[locale]/professional-services/page.tsx', 'onImported={'],
+    ['app/[locale]/personal-goals/page.tsx', 'onImported={'],
+  ])('%s shows a successful import as a success toast (#4001)', (file, handler) => {
+    const src = readFileSync(join(SRC_DIR, file), 'utf-8');
+    const at0 = src.indexOf(handler);
+    expect(at0, `no ${handler} in ${file}`).toBeGreaterThanOrEqual(0);
+    const handlerLine = src.slice(0, at0).split('\n').length;
+    const next = calls
+      .filter((c) => c.file === file && c.line > handlerLine)
+      .sort((a, b) => a.line - b.line)[0];
+    expect(next, `no toast after ${handler} in ${file}`).toBeDefined();
+    expect(next.variant, `${at(next)} is styled as an error`).toBe("'success'");
   });
 
   it('never styles a confirmation as an error', () => {

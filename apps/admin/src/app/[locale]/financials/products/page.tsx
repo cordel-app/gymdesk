@@ -12,6 +12,7 @@ import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDate, type GymFormatSettings } from '@/lib/gymFormat';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { DependencyDialog, type DependencyReference, type ReferenceReport } from '@/components/DependencyDialog';
 import { StaffOnlyMandatoryConflictDialog } from '@/components/StaffOnlyMandatoryConflictDialog';
 import { staffOnlyMandatoryConflictsOf, type StaffOnlyMandatoryConflict } from '@/lib/promotionEnrollment';
 import { ContextMenu, ContextMenuItem } from '@/components/ContextMenu';
@@ -20,10 +21,13 @@ import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { DetailsModalField as ModalField, DetailsModalSection as ModalSection } from '@/components/DetailsModalFields';
 import { FieldTranslationsModal, GlobeButton } from '@/components/exercises/FieldTranslationsModal';
 import { localeLabel } from '@/lib/localeLabels';
+import { pickTextLocale, setTextValue, textValues, type MultilingualLocale } from '@/lib/multilingualText';
 import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
 import { StatusFilter } from '@/components/StatusFilter';
 import { CardGrid } from '@/components/CardGrid';
 import { ExerciseViewToggle, useExerciseViewMode } from '@/components/exercises/ExerciseViewToggle';
+import { SortableItems, SortableItem } from '@/components/SortableItems';
+import { customOrderReorderable } from '@/lib/displayOrder';
 import { primaryBtnSmall, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
 // #974 §5: the list's own filter control (#724), so the search box and the Type
 // filter follow the Theme's input pair instead of a hardcoded `#ccc`.
@@ -55,6 +59,7 @@ import {
   type ProductEnrollmentStatus,
   type ProductFormValues,
   type ProductStatus,
+  DEFAULT_PRODUCT_STATUS_FILTER,
   type ProductType,
   type VisibleProductField,
   toProductFormValues,
@@ -62,6 +67,8 @@ import {
   applyProductTextValues,
   productTextValues,
   type ProductTextField,
+  type ProductTextLocales,
+  shownProductText,
   PRODUCT_TRANSLATION_LOCALES,
   visibleProductSections,
   newProductFormValues,
@@ -132,6 +139,8 @@ interface Product {
   charge_type_id: number | null;
   /** #2253: set when the Product was imported from a System Base Product. */
   base_product_id?: number | null;
+  /** #3992: the API's answer to whether `⋮ → Delete` is offered (custom or imported). */
+  deletable?: boolean;
   charge_type_code: string | null;
   charge_type_name: string | null;
   name: string;
@@ -217,6 +226,7 @@ function fmtDate(iso: string | null, s: GymFormatSettings) {
 export default function ProductsPage() {
   const gymFmt = useGymFormatSettings();
   const t = useTranslations('products');
+  const tDeps = useTranslations('dependencies');
   // #1128: a Product's Billing Frequency is labelled from the one namespace that
   // labels every billing frequency, so this page, a Membership Plan's benefit
   // row and an Assigned Plan card cannot name the same frequency three ways.
@@ -238,7 +248,9 @@ export default function ProductsPage() {
   const [professionalServicesLoading, setProfessionalServicesLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [typeFilter, setTypeFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
+  // #3987: the section opens on the Active Products; the filter is page state, so
+  // leaving the section and coming back starts from Active again.
+  const [statusFilter, setStatusFilter] = useState<string>(DEFAULT_PRODUCT_STATUS_FILTER);
   const [searchQ, setSearchQ] = useState('');
   // #3697 stage 6: the clicked header's column, sorted by the API.
   const [sort, setSort] = useState<ListSort<ProductSortKey>>(DEFAULT_PRODUCT_SORT.gym);
@@ -254,6 +266,18 @@ export default function ProductsPage() {
   const [langModal, setLangModal] = useState<{ field: ProductTextField; item: Product | null } | null>(null);
   const langLocales = PRODUCT_TEXT_LOCALES.map((c) => ({ code: c, label: localeLabel(c, (key) => tAll(key as any)) }));
   const textFieldLabel = (f: ProductTextField) => t(f === 'name' ? 'label_name' : 'label_description');
+  // #3988: Name and Description read and open in the staff member's language
+  // (`pickTextLocale()`: theirs, else English, else the first with text), as
+  // Membership Plans do (#3983). The main control edits the language chosen when
+  // the form opened; the globe still opens every language.
+  const shownName = (item: Product) => shownProductText(item, 'name', locale) || item.name;
+  const shownDescription = (item: Product) => shownProductText(item, 'description', locale) || null;
+  const textLocalesFor = (form: ProductFormValues): ProductTextLocales => ({
+    name: pickTextLocale(textValues(form, 'name'), locale),
+    description: pickTextLocale(textValues(form, 'description'), locale),
+  });
+  const [editTextLocale, setEditTextLocale] = useState<ProductTextLocales>({ name: 'en', description: 'en' });
+  const [newTextLocale, setNewTextLocale] = useState<ProductTextLocales>({ name: 'en', description: 'en' });
   const globeRowStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 4 };
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
@@ -264,6 +288,10 @@ export default function ProductsPage() {
 
   const [details, setDetails] = useState<Product | null>(null);
   const [deleting, setDeleting] = useState<Product | null>(null);
+  // #3992: the Exercises page's dependency warning — the live Plans and
+  // Promotions configuring the Product, shown before a delete, never blocking it.
+  const [depDialog, setDepDialog] = useState<{ entity: Product; refs: ReferenceReport } | null>(null);
+  const [depBusy, setDepBusy] = useState(false);
   const [imageOf, setImageOf] = useState<Product | null>(null);
 
   useEffect(() => {
@@ -357,6 +385,29 @@ export default function ProductsPage() {
     );
   }
 
+  // #3990: the custom order staff set by dragging (#3989's Plans pattern),
+  // persisted by the API and shared by both views and the Members App. The page
+  // shows the new order at once and re-reads the list if the save is refused.
+  const reorderable = customOrderReorderable(sort, 'position', canWrite);
+  async function handleReorder(orderedIds: number[]) {
+    const byId = new Map(items.map((p) => [p.id, p]));
+    setItems(orderedIds.map((id) => byId.get(id)!).filter(Boolean));
+    try {
+      await apiFetch('/products/order', { method: 'PUT', body: JSON.stringify({ order: orderedIds }) });
+    } catch (err: any) {
+      toast(err.message ?? t('error_generic'));
+      await load();
+    }
+  }
+
+  function renderSortableRow(item: Product) {
+    return (
+      <SortableItem key={item.id} id={item.id} enabled={reorderable} label={t('drag_to_reorder')} style={{ minWidth: 0 }}>
+        {(dragHandle) => renderRow(item, dragHandle)}
+      </SortableItem>
+    );
+  }
+
   async function load() {
     if (!activeGymId) { setLoading(false); return; }
     setLoading(true);
@@ -390,7 +441,9 @@ export default function ProductsPage() {
   // ─── Inline new ─────────────────────────────────────────────────────────────
 
   function openInlineNew() {
-    setInlineNew({ ...newProductFormValues(defaultTaxRateId()), image: null, saving: false, error: null });
+    const fresh = newProductFormValues(defaultTaxRateId());
+    setNewTextLocale(textLocalesFor(fresh));
+    setInlineNew({ ...fresh, image: null, saving: false, error: null });
   }
 
   function cancelInlineNew() { setInlineNew(null); }
@@ -448,7 +501,9 @@ export default function ProductsPage() {
     // to it, expands this product and opens its editor in place.
     setView('list');
     setEditingId(item.id);
-    setEditForm(toProductFormValues(item));
+    const form = toProductFormValues(item);
+    setEditForm(form);
+    setEditTextLocale(textLocalesFor(form));
     setEditError(null);
     setExpanded((prev) => new Set([...prev, item.id]));
     // The row exists in List view by now: bring it into view even when it was
@@ -528,18 +583,52 @@ export default function ProductsPage() {
 
   // ─── Delete ──────────────────────────────────────────────────────────────────
 
-  async function handleDelete() {
-    if (!deleting) return;
+  /** #3992: a Product something configures warns first; one nothing configures goes straight to the confirmation. */
+  async function requestDelete(item: Product) {
     try {
-      await apiFetch(`/products/${deleting.id}`, { method: 'DELETE' });
-      setDeleting(null);
-      if (editingId === deleting.id) { setEditingId(null); setEditForm(null); }
-      setExpanded((prev) => { const next = new Set(prev); next.delete(deleting.id); return next; });
-      load();
+      const refs = await apiFetch<ReferenceReport>(`/products/${item.id}/references`);
+      if (refs.usageCount > 0) setDepDialog({ entity: item, refs });
+      else setDeleting(item);
     } catch (err: any) {
-      setDeleting(null);
       toast(err.message ?? t('error_generic'));
     }
+  }
+
+  async function deleteProduct(item: Product) {
+    await apiFetch(`/products/${item.id}`, { method: 'DELETE' });
+    if (editingId === item.id) { setEditingId(null); setEditForm(null); }
+    setExpanded((prev) => { const next = new Set(prev); next.delete(item.id); return next; });
+    load();
+  }
+
+  async function handleDelete() {
+    if (!deleting) return;
+    const item = deleting;
+    setDeleting(null);
+    try {
+      await deleteProduct(item);
+    } catch (err: any) {
+      toast(err.message ?? t('error_generic'));
+    }
+  }
+
+  async function depContinue() {
+    if (!depDialog) return;
+    setDepBusy(true);
+    try {
+      await deleteProduct(depDialog.entity);
+    } catch (err: any) {
+      toast(err.message ?? t('error_generic'));
+    } finally {
+      setDepDialog(null);
+      setDepBusy(false);
+    }
+  }
+
+  function dependencyReferenceLabel(r: DependencyReference): string {
+    if (r.kind === 'membership_plan') return tDeps('reference_membership_plan', { name: r.name });
+    if (r.kind === 'promotion') return tDeps('reference_promotion', { name: r.name });
+    return r.name;
   }
 
   // ─── Render helpers ──────────────────────────────────────────────────────────
@@ -567,6 +656,7 @@ export default function ProductsPage() {
               inlineNew,
               patchInlineNew,
               (textField) => setLangModal({ field: textField, item: null }),
+              newTextLocale,
             )}
             renderValue={() => null}
           />
@@ -603,6 +693,7 @@ export default function ProductsPage() {
     form: ProductFormValues,
     setForm: (patch: Partial<ProductFormValues>) => void,
     openTranslations: (field: ProductTextField) => void,
+    textLocale: ProductTextLocales,
   ): React.ReactNode {
   // #2948: Session note and retired-frequency notice off the form's own
   // live values, so both forms say the same thing as the user types.
@@ -613,8 +704,9 @@ export default function ProductsPage() {
         return (
           <div style={globeRowStyle}>
             <input
-              value={form.name}
-              onChange={(e) => setForm({ name: e.target.value })}
+              value={textValues(form, 'name')[textLocale.name]}
+              onChange={(e) => setForm(setTextValue(form, 'name', textLocale.name, e.target.value))}
+              lang={textLocale.name}
               autoFocus
               style={{ ...formControlStyle, flex: 1 }}
             />
@@ -635,8 +727,9 @@ export default function ProductsPage() {
         return (
           <div style={globeRowStyle}>
             <textarea
-              value={form.description}
-              onChange={(e) => setForm({ description: e.target.value })}
+              value={textValues(form, 'description')[textLocale.description]}
+              onChange={(e) => setForm(setTextValue(form, 'description', textLocale.description, e.target.value))}
+              lang={textLocale.description}
               rows={2}
               style={{ ...productTextareaStyle, flex: 1 }}
             />
@@ -846,7 +939,7 @@ export default function ProductsPage() {
     formatDate: (iso) => fmtDate(iso, gymFmt),
   };
 
-  function renderRow(item: Product) {
+  function renderRow(item: Product, dragHandle: React.ReactNode = null) {
     const isExpanded = expanded.has(item.id);
     const isEditing = editingId === item.id;
     const isSystem = Boolean(item.is_system);
@@ -877,7 +970,7 @@ export default function ProductsPage() {
         case 'name':
           return (
             <div style={globeRowStyle}>
-              <div style={{ ...productValueStyle, flex: 1 }}>{item.name}</div>
+              <div style={{ ...productValueStyle, flex: 1 }}>{shownName(item)}</div>
               <GlobeButton label={t('translations_open', { field: textFieldLabel('name') })} onClick={() => setLangModal({ field: 'name', item })} />
             </div>
           );
@@ -886,7 +979,7 @@ export default function ProductsPage() {
         case 'description':
           return (
             <div style={globeRowStyle}>
-              <div style={{ ...productValueStyle, flex: 1 }}>{item.description ?? EMPTY_VALUE}</div>
+              <div style={{ ...productValueStyle, flex: 1 }}>{shownDescription(item) ?? EMPTY_VALUE}</div>
               <GlobeButton label={t('translations_open', { field: textFieldLabel('description') })} onClick={() => setLangModal({ field: 'description', item })} />
             </div>
           );
@@ -988,7 +1081,7 @@ export default function ProductsPage() {
       item.status === 'active'
         ? { label: t('deactivate'), onClick: () => handleDeactivate(item), disabled: !canWrite, title: readOnlyTitle }
         : { label: t('activate'), onClick: () => handleActivate(item), disabled: !canWrite, title: readOnlyTitle },
-      ...(!isSystem ? [{ kind: 'delete' as const, label: t('delete'), onClick: () => setDeleting(item), danger: true, disabled: !canWrite, title: readOnlyTitle }] : []),
+      ...((item.deletable ?? !isSystem) ? [{ kind: 'delete' as const, label: t('delete'), onClick: () => requestDelete(item), danger: true, disabled: !canWrite, title: readOnlyTitle }] : []),
       { kind: 'details' as const, label: t('details'), onClick: () => setDetails(item) },
     ];
 
@@ -996,7 +1089,8 @@ export default function ProductsPage() {
       <div key={item.id} id={`product-card-${item.id}`} style={cardStyle}>
         {view === 'cards' ? (
           <ProductCardHeader
-            item={item}
+            dragHandle={dragHandle}
+            item={{ ...item, name: shownName(item) }}
             isExpanded={isExpanded}
             menuItems={menuItems}
             text={listText}
@@ -1004,7 +1098,8 @@ export default function ProductsPage() {
           />
         ) : (
         <ProductListRow
-          item={item}
+          dragHandle={dragHandle}
+          item={{ ...item, name: shownName(item) }}
           isExpanded={isExpanded}
           menuItems={menuItems}
           sessionNote={sessionNote}
@@ -1031,6 +1126,7 @@ export default function ProductsPage() {
                 editForm,
                 (patch) => setEditForm((f) => f && { ...f, ...patch }),
                 (textField) => setLangModal({ field: textField, item }),
+                editTextLocale,
               )}
               renderValue={renderReadOnlyValue}
             />
@@ -1094,6 +1190,9 @@ export default function ProductsPage() {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
         <h1 style={{ margin: 0 }}>{t('title')}</h1>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          {sort.key !== 'position' && (
+            <button type="button" onClick={() => setSort(DEFAULT_PRODUCT_SORT.gym)} style={secondaryBtnSmall}>{t('custom_order')}</button>
+          )}
           <ExerciseViewToggle value={view} onChange={setView} />
           <button onClick={() => setImportOpen(true)} title={readOnlyTitle} style={readOnlyStyle(primaryBtnStyle(), !canWrite)} disabled={!canWrite}>{t('import_system')}</button>
           <button onClick={openInlineNew} title={readOnlyTitle} style={readOnlyStyle(primaryBtnStyle(), !canWrite)} disabled={!canWrite || inlineNew !== null}>{t('add')}</button>
@@ -1137,7 +1236,9 @@ export default function ProductsPage() {
           ) : (
             <>
               <ProductSortLabels t={t as any} list="gym" sort={sort} onSort={toggleSort} />
-              <CardGrid>{items.map(renderRow)}</CardGrid>
+              <SortableItems ids={items.map((p) => p.id)} layout="grid" onReorder={handleReorder}>
+                <CardGrid>{items.map(renderSortableRow)}</CardGrid>
+              </SortableItems>
             </>
           )}
         </>
@@ -1152,9 +1253,11 @@ export default function ProductsPage() {
         ) : items.length === 0 && !inlineNew ? (
           <p style={{ color: '#888' }}>{t('empty')}</p>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {items.map(renderRow)}
-          </div>
+          <SortableItems ids={items.map((p) => p.id)} layout="list" onReorder={handleReorder}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {items.map(renderSortableRow)}
+            </div>
+          </SortableItems>
         )}
       </ProductListFrame>
       )}
@@ -1200,9 +1303,9 @@ export default function ProductsPage() {
         {details && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <ModalSection title={t('section_general')} />
-            <ModalField label={t('label_name')} value={details.name} />
+            <ModalField label={t('label_name')} value={shownName(details)} />
             <ModalField label={t('label_type')} value={t(`type_${details.type}`)} />
-            <ModalField label={t('label_description')} value={details.description ?? '—'} />
+            <ModalField label={t('label_description')} value={shownDescription(details) ?? '—'} />
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <ModalField label={t('label_units')} value={details.units != null ? String(details.units) : '—'} />
               <ModalField label={t('label_status')} value={tStatus(details.status)} />
@@ -1271,7 +1374,7 @@ export default function ProductsPage() {
 
       {/* Delete confirm */}
       <ProfessionalServiceImageModal
-        target={imageOf ? { name: imageOf.name, imageUrl: imageOf.image_url, description: imageOf.description, version: imageOf.modified_at } : null}
+        target={imageOf ? { name: shownName(imageOf), imageUrl: imageOf.image_url, description: shownDescription(imageOf), version: imageOf.modified_at } : null}
         onClose={() => setImageOf(null)}
         closeLabel={t('close')}
         noImageLabel={t('image_none')}
@@ -1289,13 +1392,28 @@ export default function ProductsPage() {
         onCancel={() => setDeleting(null)}
       />
 
+      <DependencyDialog
+        open={depDialog !== null}
+        message={depDialog ? tDeps('product_delete', { name: shownName(depDialog.entity), count: depDialog.refs.usageCount }) : ''}
+        question={tDeps('question')}
+        references={depDialog?.refs.references ?? []}
+        referenceLabel={dependencyReferenceLabel}
+        moreLabel={depDialog && depDialog.refs.usageCount > depDialog.refs.references.length
+          ? tDeps('more', { n: depDialog.refs.usageCount - depDialog.refs.references.length }) : null}
+        confirmLabel={tDeps('continue')}
+        cancelLabel={tDeps('cancel')}
+        onConfirm={depContinue}
+        onCancel={() => setDepDialog(null)}
+        busy={depBusy}
+      />
+
       {/* #1851: Import System Products */}
       <ImportSystemProductsModal
         open={importOpen}
         onCancel={() => setImportOpen(false)}
         onImported={(result) => {
           setImportOpen(false);
-          toast(t('import_done', { n: result.imported.length }) + (result.skipped.length > 0 ? ` ${t('import_skipped', { n: result.skipped.length })}` : ''));
+          toast(t('import_done', { n: result.imported.length }) + (result.skipped.length > 0 ? ` ${t('import_skipped', { n: result.skipped.length })}` : ''), 'success');
           load();
         }}
       />

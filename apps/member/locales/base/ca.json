@@ -150,7 +150,9 @@
     "exercise_position": "Exercici {current} de {total}",
     "no_description": "No hi ha descripció disponible.",
     "tab_plan": "El meu pla d'entrenament",
-    "tab_progress": "El meu progrés"
+    "tab_progress": "El meu progrés",
+    "plan_notes_expand": "Mostra totes les notes",
+    "plan_notes_collapse": "Mostra menys notes"
   },
   "profile": {
     "title": "El meu perfil",
@@ -420,6 +422,7 @@
     "other_plans_count": "{count, plural, one {# pla} other {# plans}}",
     "add_plan": "+ Afegir pla",
     "add_plan_title": "El meu nou pla",
+    "plan_recommended": "Recomanat",
     "plan_ov_duration": "Facturació i durada",
     "plan_ov_free": "Període gratuït (períodes)",
     "plan_ov_paid": "Durada de pagament (períodes)",

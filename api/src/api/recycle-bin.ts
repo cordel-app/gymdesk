@@ -5,6 +5,7 @@ import { recordAudit } from '../infra/audit';
 import { localizedExerciseNameSql } from '../domain/exerciseTranslations';
 import { SupportedLocale, getRequestLocale } from '../infra/locale';
 import { resolveRequestActor, restoredAuditSet } from '../domain/auditActor';
+import { deletableProductSql } from '../domain/productDeletion';
 
 export const recycleBinRouter = Router();
 
@@ -109,7 +110,7 @@ function branchFor(type: EntityType, gymId: string, locale: SupportedLocale): Un
         sql: `SELECT 'product' AS entity_type, gc.id, gc.name, gc.description,
                ${actors('gc')}
              FROM products gc
-             WHERE gc.gym_id = ? AND gc.is_system = 0 AND gc.deleted_at IS NOT NULL`,
+             WHERE gc.gym_id = ? AND ${deletableProductSql('gc')} AND gc.deleted_at IS NOT NULL`,
         params: [gymId],
       };
     case 'exercise':
@@ -297,7 +298,7 @@ async function fetchDeletedEntity(type: EntityType, id: string, gymId: string, l
                     gc.billing_frequency, gc.status, gc.notes, gc.package_information, gc.validity_days,
                     gc.created_at, gc.created_by, gc.modified_at, gc.modified_by, gc.deleted_at, gc.deleted_by
              FROM products gc
-             WHERE gc.id = ? AND gc.gym_id = ? AND gc.is_system = 0 AND gc.deleted_at IS NOT NULL`;
+             WHERE gc.id = ? AND gc.gym_id = ? AND ${deletableProductSql('gc')} AND gc.deleted_at IS NOT NULL`;
       break;
     case 'exercise':
       sql = `SELECT e.id, ${localizedExerciseNameSql('e', locale)} AS name,
@@ -385,7 +386,7 @@ recycleBinRouter.post('/:entityType/:id/recover', requireModuleWrite('SYSTEM'), 
       sql = `UPDATE spaces SET deleted_at = NULL, deleted_by = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id = ? AND deleted_at IS NOT NULL`;
       break;
     case 'product':
-      sql = `UPDATE products SET deleted_at = NULL, deleted_by = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ?, status = 'active' WHERE id = ? AND gym_id = ? AND is_system = 0 AND deleted_at IS NOT NULL`;
+      sql = `UPDATE products SET deleted_at = NULL, deleted_by = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ?, status = 'active' WHERE id = ? AND gym_id = ? AND ${deletableProductSql('products')} AND deleted_at IS NOT NULL`;
       break;
     case 'exercise':
       sql = `UPDATE exercises SET deleted_at = NULL, deleted_by = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ?, status = 'active' WHERE id = ? AND gym_id = ? AND status = 'deleted'`;
@@ -410,7 +411,21 @@ recycleBinRouter.post('/:entityType/:id/recover', requireModuleWrite('SYSTEM'), 
       break;
   }
 
-  const { rowCount } = await db.query(sql, params);
+  let rowCount: number;
+  try {
+    ({ rowCount } = await db.query(sql, params));
+  } catch (err: any) {
+    // #3992: an imported Product whose template was imported again after it
+    // was deleted has a live successor, and the live keys (migration 543)
+    // refuse a second live copy of one template or charge type.
+    if (type === 'product' && err?.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({
+        error: 'product_already_imported',
+        message: 'This Product was imported again after it was deleted; delete the newer copy before restoring this one.',
+      });
+    }
+    throw err;
+  }
   if (rowCount === 0) return res.status(404).json({ error: 'Deleted entity not found' });
 
   recordAudit(req, { action: 'restore', entityType: type, entityId: Number(id) });

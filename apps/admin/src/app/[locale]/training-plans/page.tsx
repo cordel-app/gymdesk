@@ -34,6 +34,10 @@ import {
 } from '@/components/formChrome';
 import { NewTrainingPlanDialog } from './NewTrainingPlanDialog';
 import { PlanWorkoutTree, type Workout } from './PlanWorkoutTree';
+import { WorkoutTemplateTextFields, useWorkoutTemplateLocales } from '../workout-templates/WorkoutTemplateTextFields';
+import { EMPTY_TEXTS, textsFromRow, textsPayload, type WorkoutTemplateLocales, type WorkoutTemplateTexts } from '../workout-templates/workoutTemplateTranslations';
+import { MemberNotesField } from '@/components/MemberNotesField';
+import { EMPTY_MEMBER_NOTES, memberNotesFromRow, memberNotesPayload, type MemberNotesTexts } from '@/lib/memberNotesTranslations';
 
 /* ---- Types ---- */
 
@@ -56,6 +60,14 @@ interface TrainingPlanRow {
   workouts?: Workout[] | null;
   /** #3403: the plan's training days (its workouts). */
   day_count?: number;
+  /** #4011 stage 3: the three texts in the caller's language, and every language's. */
+  display_name?: string | null;
+  display_description?: string | null;
+  translations?: Record<string, string> | null;
+  description_translations?: Record<string, { description?: string | null }> | null;
+  member_notes?: string | null;
+  display_member_notes?: string | null;
+  member_notes_translations?: Record<string, { member_notes?: string | null }> | null;
 }
 interface ListResponse { items: TrainingPlanRow[]; total: number; limit: number; offset: number }
 interface CreatedByOption { name: string }
@@ -169,7 +181,9 @@ export default function TrainingPlansPage() {
 
   // Inline edit state
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [editForm, setEditForm] = useState({ name: '', description: '', status: 'active', start_date: '', end_date: '' });
+  const [editForm, setEditForm] = useState<EditForm>({ ...EMPTY_TEXTS, ...EMPTY_MEMBER_NOTES, status: 'active', start_date: '', end_date: '' });
+  // #4011 stage 3: the languages the globe fields offer.
+  const textLocales = useWorkoutTemplateLocales('/training-plans/locales');
   const [editError, setEditError] = useState<string | null>(null);
   const [editSaving, setEditSaving] = useState(false);
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
@@ -300,8 +314,8 @@ export default function TrainingPlansPage() {
   function startEdit(row: TrainingPlanRow) {
     setEditingId(row.id);
     setEditForm({
-      name: row.name,
-      description: row.description ?? '',
+      ...textsFromRow(row),
+      ...memberNotesFromRow(row),
       status: row.status, // #3477: read-only in the form; changed only through ⋮ actions
       start_date: (row.start_date ?? '').slice(0, 10),
       end_date: row.end_date ? row.end_date.slice(0, 10) : '',
@@ -348,7 +362,7 @@ export default function TrainingPlansPage() {
         .catch((err: any) => toast(err.message ?? t('training_plans.error_generic')));
     }
     setEditingId(null);
-    setEditForm({ name: '', description: '', status: 'active', start_date: '', end_date: '' });
+    setEditForm({ ...EMPTY_TEXTS, ...EMPTY_MEMBER_NOTES, status: 'active', start_date: '', end_date: '' });
     setEditError(null);
   }
 
@@ -372,11 +386,12 @@ export default function TrainingPlansPage() {
     // A version draft (#1969) keeps the plan's dates, so only name and description go.
     await apiFetch(`/members/${row.member_id}/training-plans/${row.id}`, {
       method: 'PUT',
+      // #4011 stage 3: the three texts go with every language, from a form seeded with them.
       body: JSON.stringify(row.draft_of_plan_id
-        ? { name: editForm.name.trim(), description: editForm.description.trim() || null }
+        ? { ...textsPayload(editForm), ...memberNotesPayload(editForm) }
         : {
-            name: editForm.name.trim(),
-            description: editForm.description.trim() || null,
+            ...textsPayload(editForm),
+            ...memberNotesPayload(editForm),
             start_date: editForm.start_date || null,
             end_date: editForm.end_date || null,
           }),
@@ -578,6 +593,7 @@ export default function TrainingPlansPage() {
                   expanded={expanded.has(row.id)}
                   editing={editingId === row.id}
                   editForm={editForm}
+                  textLocales={textLocales}
                   editError={editError}
                   editSaving={editSaving}
                   hierarchy={hierarchies[row.id] ?? null}
@@ -686,10 +702,10 @@ export default function TrainingPlansPage() {
 
 /* ---- PlanCard ---- */
 
-type EditForm = { name: string; description: string; status: string; start_date: string; end_date: string };
+type EditForm = WorkoutTemplateTexts & MemberNotesTexts & { status: string; start_date: string; end_date: string };
 
 function PlanCard({
-  row, expanded, editing, editForm, editError, editSaving,
+  row, expanded, editing, editForm, textLocales, editError, editSaving,
   hierarchy, hierLoading, canWrite, locale, t,
   onToggleExpand, onEdit, onDetails, onDuplicate, onActivate, onComplete, onDelete,
   onEditFormChange, onSave, onCancel,
@@ -699,6 +715,8 @@ function PlanCard({
   expanded: boolean;
   editing: boolean;
   editForm: EditForm;
+  /** #4011 stage 3: the languages the globe fields offer; `null` renders no globe. */
+  textLocales: WorkoutTemplateLocales | null;
   editError: string | null;
   editSaving: boolean;
   hierarchy: TrainingPlanRow | null;
@@ -741,17 +759,23 @@ function PlanCard({
       {editing ? (
         <div style={{ padding: '16px 16px 0' }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
-            <div style={{ gridColumn: '1 / -1' }}>
-              <label style={formFieldLabelStyle}>{t('training_plans.label_name')} *</label>
-              <input value={editForm.name} onChange={(e) => onEditFormChange({ ...editForm, name: e.target.value })}
-                autoFocus style={formControlStyle} />
-              {editError && <p style={formFieldErrorStyle}>{editError}</p>}
-            </div>
-            <div style={{ gridColumn: '1 / -1' }}>
-              <label style={formFieldLabelStyle}>{t('training_plans.label_description')}</label>
-              <textarea value={editForm.description} onChange={(e) => onEditFormChange({ ...editForm, description: e.target.value })}
-                rows={2} style={{ ...formControlStyle, resize: 'vertical' }} />
-            </div>
+            {/* #4011 stage 3: Name and Description with the globe, the Workout Template fields. */}
+            <WorkoutTemplateTextFields
+              texts={editForm}
+              onChange={(next) => onEditFormChange({ ...editForm, ...next })}
+              locales={textLocales}
+              autoFocus
+              multilineDescription
+              wideDescription
+            />
+            {editError && <p style={{ ...formFieldErrorStyle, gridColumn: '1 / -1' }}>{editError}</p>}
+            <MemberNotesField
+              texts={editForm}
+              onChange={(next) => onEditFormChange({ ...editForm, ...next })}
+              locales={textLocales}
+              label={t('training_plans.label_member_notes')}
+              wide
+            />
             {/* #3477: the status is shown, never edited — it changes through ⋮ → Activate / Complete. */}
             <div>
               <span style={formFieldLabelStyle}>{t('training_plans.label_status')}</span>
@@ -776,9 +800,9 @@ function PlanCard({
         <div onClick={onToggleExpand} className={LIST_GRID_ROW_CLASS} style={headerRowStyle} role="button" tabIndex={0}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onToggleExpand(); }}>
           <span className={CELL_CLASS.expand} style={{ ...cellStyle, fontSize: 12, color: '#aaa', userSelect: 'none' }}>{expanded ? '▼' : '▶'}</span>
-          <div className={CELL_CLASS.name} style={cellStyle} title={row.name}>
-            <div style={nameCellStyle}>{row.name}</div>
-            {row.description && <div style={subCellStyle}>{row.description}</div>}
+          <div className={CELL_CLASS.name} style={cellStyle} title={row.display_name || row.name}>
+            <div style={nameCellStyle}>{row.display_name || row.name}</div>
+            {(row.display_description ?? row.description) && <div style={subCellStyle}>{row.display_description ?? row.description}</div>}
           </div>
           <div className={CELL_CLASS.member} style={cellStyle} title={row.member_name}>
             <div style={nameCellStyle}>{row.member_name || '—'}</div>

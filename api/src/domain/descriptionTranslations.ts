@@ -19,7 +19,19 @@ export interface DescriptionTranslationConfig {
   entityColumn: string;
   /** A short alias unique to this entity's subqueries. */
   subqueryAlias: string;
+  /**
+   * #4011 stage 2: the translated text column, on the entity and on the
+   * junction alike — `description` when omitted. A second long free-text field
+   * of an entity (a Training Plan Template's `member_notes`) is this module
+   * again with its own column, never a copy of it.
+   */
+  column?: string;
+  /** The wire field carrying the map — `description_translations` when omitted. */
+  field?: string;
 }
+
+const textColumn = (cfg?: DescriptionTranslationConfig): string => cfg?.column ?? 'description';
+const wireField = (cfg?: DescriptionTranslationConfig): string => cfg?.field ?? 'description_translations';
 
 export const DESCRIPTION_TRANSLATION_MAX = DESCRIPTION_MAX;
 
@@ -29,55 +41,60 @@ export interface DescriptionTranslation {
 
 /** The description in `locale`, falling back to the base one (no `AS`). */
 export function translatedDescriptionSql(cfg: DescriptionTranslationConfig, alias: string, locale: SupportedLocale): string {
+  const col = textColumn(cfg);
   const literal = localeLiteral(locale);
-  if (!literal) return `${alias}.description`;
+  if (!literal) return `${alias}.${col}`;
   const t = cfg.subqueryAlias;
-  return `COALESCE((SELECT NULLIF(${t}.description, '') FROM ${cfg.table} ${t}
-            WHERE ${t}.${cfg.entityColumn} = ${alias}.id AND ${t}.locale = ${literal}), ${alias}.description)`;
+  return `COALESCE((SELECT NULLIF(${t}.${col}, '') FROM ${cfg.table} ${t}
+            WHERE ${t}.${cfg.entityColumn} = ${alias}.id AND ${t}.locale = ${literal}), ${alias}.${col})`;
 }
 
 /** `{ locale: { description } }`, `NULL` when there are none (no `AS`). */
 export function descriptionTranslationsAggregateSql(cfg: DescriptionTranslationConfig, alias: string): string {
   const t = `${cfg.subqueryAlias}_all`;
-  return `(SELECT JSON_OBJECTAGG(${t}.locale, JSON_OBJECT('description', ${t}.description))
+  const col = textColumn(cfg);
+  return `(SELECT JSON_OBJECTAGG(${t}.locale, JSON_OBJECT('${col}', ${t}.${col}))
             FROM ${cfg.table} ${t} WHERE ${t}.${cfg.entityColumn} = ${alias}.id)`;
 }
 
 /** The aggregate's `NULL`-for-none as the `{}` the API contract promises. */
-export function normalizeDescriptionTranslationsField<T extends { description_translations?: unknown }>(row: T): T {
+export function normalizeDescriptionTranslationsField<T>(row: T, cfg?: DescriptionTranslationConfig): T {
   if (row === null || row === undefined) return row;
-  if (!('description_translations' in (row as object))) return row;
-  let value: unknown = row.description_translations;
+  const field = wireField(cfg);
+  if (!(field in (row as object))) return row;
+  let value: unknown = (row as Record<string, unknown>)[field];
   if (typeof value === 'string') {
     try { value = JSON.parse(value); } catch { value = null; }
   }
   if (value && typeof value === 'object' && !Array.isArray(value)) {
-    return { ...row, description_translations: value };
+    return { ...row, [field]: value };
   }
-  return { ...row, description_translations: {} };
+  return { ...row, [field]: {} };
 }
 
-/** An object keyed by a supported, non-base locale whose values are `{ description? }`. */
-export function validateDescriptionTranslationsPayload(value: unknown): { error: string } | null {
+/** An object keyed by a supported, non-base locale whose values are `{ description? }` (or the config's column). */
+export function validateDescriptionTranslationsPayload(value: unknown, cfg?: DescriptionTranslationConfig): { error: string } | null {
+  const field = wireField(cfg);
+  const col = textColumn(cfg);
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    return { error: 'description_translations must be an object keyed by locale' };
+    return { error: `${field} must be an object keyed by locale` };
   }
   for (const [locale, entry] of Object.entries(value as Record<string, unknown>)) {
     if (!isSupportedLocale(locale)) {
-      return { error: `description_translations contains an unsupported locale: ${locale}` };
+      return { error: `${field} contains an unsupported locale: ${locale}` };
     }
     if (locale === BASE_LOCALE) {
-      return { error: `description_translations must not contain the base locale '${BASE_LOCALE}' — use description` };
+      return { error: `${field} must not contain the base locale '${BASE_LOCALE}' — use ${col}` };
     }
     if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
-      return { error: `description_translations.${locale} must be an object` };
+      return { error: `${field}.${locale} must be an object` };
     }
-    const { description } = entry as Record<string, unknown>;
-    if (description !== undefined && description !== null && typeof description !== 'string') {
-      return { error: `description_translations.${locale}.description must be a string` };
+    const text = (entry as Record<string, unknown>)[col];
+    if (text !== undefined && text !== null && typeof text !== 'string') {
+      return { error: `${field}.${locale}.${col} must be a string` };
     }
-    if (typeof description === 'string' && description.trim().length > DESCRIPTION_TRANSLATION_MAX) {
-      return { error: `description_translations.${locale}.description must be ${DESCRIPTION_TRANSLATION_MAX} characters or fewer` };
+    if (typeof text === 'string' && text.trim().length > DESCRIPTION_TRANSLATION_MAX) {
+      return { error: `${field}.${locale}.${col} must be ${DESCRIPTION_TRANSLATION_MAX} characters or fewer` };
     }
   }
   return null;
@@ -86,11 +103,14 @@ export function validateDescriptionTranslationsPayload(value: unknown): { error:
 /** The accepted map, or `undefined` when the request does not mention the field (rows left alone). */
 export function parseDescriptionTranslationsField(
   body: Record<string, unknown>,
+  cfg?: DescriptionTranslationConfig,
 ): { descriptionTranslations?: Record<string, Partial<DescriptionTranslation>>; error?: string } {
-  if (!body || !('description_translations' in body)) return {};
-  const value = body.description_translations;
-  const invalid = validateDescriptionTranslationsPayload(value);
+  const field = wireField(cfg);
+  if (!body || !(field in body)) return {};
+  const value = body[field];
+  const invalid = validateDescriptionTranslationsPayload(value, cfg);
   if (invalid) return { error: invalid.error };
+  // Keyed by the config's column; typed as the description shape every caller already uses.
   return { descriptionTranslations: (value ?? {}) as Record<string, Partial<DescriptionTranslation>> };
 }
 
@@ -101,9 +121,11 @@ export async function replaceDescriptionTranslationsFor(
   entityId: number | string,
   translations: Record<string, Partial<DescriptionTranslation>>,
 ): Promise<void> {
+  const col = textColumn(cfg);
   const byLocale = new Map<string, string>();
   for (const [locale, entry] of Object.entries(translations ?? {})) {
-    const text = typeof entry?.description === 'string' ? entry.description.trim() : '';
+    const raw = (entry as Record<string, unknown> | null | undefined)?.[col];
+    const text = typeof raw === 'string' ? raw.trim() : '';
     if (text) byLocale.set(locale.trim().toLowerCase(), text);
   }
   const kept = TRANSLATABLE_LOCALES.filter((l) => byLocale.has(l));
@@ -117,8 +139,8 @@ export async function replaceDescriptionTranslationsFor(
   );
   for (const locale of kept) {
     await runner.query(
-      `INSERT INTO ${cfg.table} (${cfg.entityColumn}, locale, description) VALUES (?, ?, ?)
-       ON DUPLICATE KEY UPDATE description = VALUES(description), modified_at = UTC_TIMESTAMP()`,
+      `INSERT INTO ${cfg.table} (${cfg.entityColumn}, locale, ${col}) VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE ${col} = VALUES(${col}), modified_at = UTC_TIMESTAMP()`,
       [entityId, locale, byLocale.get(locale)!],
     );
   }
@@ -135,10 +157,12 @@ export async function copyDescriptionTranslationsBetween(
   sourceId: number | string,
   targetId: number | string,
 ): Promise<void> {
+  const fromCol = textColumn(from);
+  const toCol = textColumn(to);
   await runner.query(
-    `INSERT INTO ${to.table} (${to.entityColumn}, locale, description)
-      SELECT ?, locale, description FROM ${from.table} WHERE ${from.entityColumn} = ?
-      ON DUPLICATE KEY UPDATE description = VALUES(description), modified_at = UTC_TIMESTAMP()`,
+    `INSERT INTO ${to.table} (${to.entityColumn}, locale, ${toCol})
+      SELECT ?, locale, ${fromCol} FROM ${from.table} WHERE ${from.entityColumn} = ?
+      ON DUPLICATE KEY UPDATE ${toCol} = VALUES(${toCol}), modified_at = UTC_TIMESTAMP()`,
     [targetId, sourceId],
   );
 }

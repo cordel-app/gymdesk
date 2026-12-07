@@ -2249,6 +2249,8 @@
     "maintenance": "Maintenance"
   },
   "plans": {
+    "drag_to_reorder": "Drag to reorder",
+    "custom_order": "Custom order",
     "title": "Plans",
     "viewer_section_pricing": "Pricing",
     "viewer_section_billing": "Billing",
@@ -2371,6 +2373,7 @@
     "no": "No",
     "all_centers": "All centers (no restriction)",
     "label_member_limit": "Members per Membership",
+    "label_recommended": "Recommended",
     "member_limit_1": "Individual (1 member)",
     "member_limit_2": "Couple (2 members)",
     "member_limit_family": "Family (unlimited members)",
@@ -2569,6 +2572,7 @@
     "filter_name": "Name",
     "filter_name_placeholder": "Search by name",
     "filter_status": "Status",
+    "filter_status_active_draft": "Active, Draft",
     "filter_center": "Center",
     "filter_all_centers": "All",
     "filter_clear": "Clear filters",
@@ -2576,7 +2580,10 @@
     "products_location_online_hint": "Online plan: only Online products can be added, and every Mandatory online product is included.",
     "products_location_physical_hint": "Plan at a physical center: Online products cannot be added, and every Mandatory product is included.",
     "location_physical": "Physical Center",
-    "error_specific_centers_required": "Select at least one center, or choose another center option."
+    "error_specific_centers_required": "Select at least one center, or choose another center option.",
+    "translations_open": "Open translations for {field}",
+    "translations_title": "Translations: {field}",
+    "translations_close": "Close"
   },
   "prices": {
     "title": "Prices",
@@ -3212,7 +3219,10 @@
     "exercise_edit": "\"{name}\" is currently used by {count, plural, one {# workout template} other {# workout templates}}. Any changes you make will automatically affect all of them.",
     "exercise_delete": "\"{name}\" is currently used by {count, plural, one {# workout template} other {# workout templates}}. Deleting it will affect all of them.",
     "workout_template_edit": "\"{name}\" is currently used by {count, plural, one {# training plan template} other {# training plan templates}}. Any changes you make will automatically affect all of them.",
-    "workout_template_delete": "\"{name}\" is currently used by {count, plural, one {# training plan template} other {# training plan templates}}. Deleting it will affect all of them."
+    "workout_template_delete": "\"{name}\" is currently used by {count, plural, one {# training plan template} other {# training plan templates}}. Deleting it will affect all of them.",
+    "product_delete": "\"{name}\" is currently configured in {count, plural, one {# membership plan or promotion} other {# membership plans and promotions}}. Deleting it keeps it where it is configured, but it can no longer be chosen for anything new.",
+    "reference_membership_plan": "Membership plan: {name}",
+    "reference_promotion": "Promotion: {name}"
   },
   "workout_templates": {
     "translations_title": "Translations: {field}",
@@ -3332,6 +3342,7 @@
     "modal_edit": "Edit Template",
     "label_name": "Name",
     "label_description": "Description",
+    "label_member_notes": "Member Notes",
     "label_status": "Status",
     "confirm_delete": "Remove this template?",
     "error_required": "Name is required.",
@@ -3443,6 +3454,7 @@
     "label_end_date": "End date",
     "label_status": "Status",
     "label_description": "Description",
+    "label_member_notes": "Member Notes",
     "col_name": "Name",
     "col_member": "Member",
     "col_source": "Source Template",
@@ -4000,7 +4012,10 @@
     "loading": "Loading…",
     "empty": "No themes yet.",
     "section_system": "System Themes",
-    "section_mine": "My Themes",
+    "section_active": "Active Plans",
+    "section_gym": "Gym Themes",
+    "section_heading": "{title} ({count, plural, one {# theme} other {# themes}})",
+    "section_empty": "No themes in this section.",
     "add": "+ New Theme",
     "clone": "Clone",
     "clone_title": "Clone Theme",
@@ -5618,6 +5633,8 @@
     "prepaid_periods": "{count, plural, one {# period} other {# periods}} pre-payment"
   },
   "products": {
+    "drag_to_reorder": "Drag to reorder",
+    "custom_order": "Custom order",
     "no_description": "No description available.",
     "import_system": "Import System Products",
     "import_modal_title": "Import System Products",

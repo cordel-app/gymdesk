@@ -64,6 +64,8 @@ export interface TemplateRowCellsRow {
   gym_id?: unknown;
   created_at: string;
   created_by: string | null;
+  display_name?: string | null;
+  display_description?: string | null;
 }
 
 /**
@@ -84,11 +86,11 @@ export function TemplateRowCells({
   const system = templateSource(template) === 'system';
   return (
     <>
-      <span className={CELL_CLASS.name} title={template.name} style={{ fontWeight: 600, fontSize: 15, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-        {template.name}
+      <span className={CELL_CLASS.name} title={template.display_name || template.name} style={{ fontWeight: 600, fontSize: 15, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        {template.display_name || template.name}
       </span>
-      <span className={CELL_CLASS.description} title={template.description ?? undefined} style={{ fontSize: 13.5, color: '#888', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-        {template.description || '—'}
+      <span className={CELL_CLASS.description} title={(template.display_description ?? template.description) ?? undefined} style={{ fontSize: 13.5, color: '#888', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        {(template.display_description ?? template.description) || '—'}
       </span>
       <span className={CELL_CLASS.days} style={{ fontSize: 13, color: '#555' }}>
         {toNumDays(template.num_days)}

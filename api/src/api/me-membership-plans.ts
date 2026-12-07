@@ -67,6 +67,7 @@ meMembershipPlansRouter.use(requireRole('member'), requireFeatureEnabled('member
 interface PlanRow {
   id: number; name: string; description: string | null; member_limit?: string | null;
   image_url: string | null; image_thumbnail_url: string | null;
+  recommended: number | null;
   tax_rate_id: number | null; tax_behavior: string | null;
   billing_interval: number | null; billing_unit: string | null;
 }
@@ -118,14 +119,15 @@ meMembershipPlansRouter.get('/', async (req, res, next) => {
     const memberId = await resolveMemberId(gymId, ctx);
     const today = new Date().toISOString().slice(0, 10);
     const { rows: plans } = await db.query<PlanRow>(
-      `SELECT mp.id, mp.name, mp.description, mp.member_limit, mp.image_url, mp.image_thumbnail_url, mp.tax_rate_id, mp.tax_behavior,
+      `SELECT mp.id, mp.name, mp.description, mp.member_limit, mp.image_url, mp.image_thumbnail_url, mp.recommended, mp.tax_rate_id, mp.tax_behavior,
               bp.recurring_billing_interval AS billing_interval,
               bp.recurring_billing_unit AS billing_unit
          FROM membership_plans mp
          LEFT JOIN billing_policies bp ON bp.membership_plan_id = mp.id AND bp.gym_id = mp.gym_id
         WHERE mp.gym_id = ? AND mp.deleted_at IS NULL
           AND mp.lifecycle_status = 'active' AND mp.enrollment_status = 'public'
-        ORDER BY mp.name ASC`,
+        -- #3989: the order staff set in the Admin's Plans section.
+        ORDER BY mp.position ASC, mp.id ASC`,
       [gymId],
     );
     const { rows: taxRateRows } = await db.query<any>(
@@ -162,6 +164,8 @@ meMembershipPlansRouter.get('/', async (req, res, next) => {
         member_limit: toPlanMemberLimit(plan.member_limit),
         image_url: plan.image_thumbnail_url ?? plan.image_url ?? null,
         image_full_url: plan.image_url ?? null,
+        // #3991: the staff toggle the Members App draws its Recommended chip from.
+        recommended: Number(plan.recommended) === 1,
         price_incl_tax: priceInclTax,
         tax_included: priceFields.amount_incl_tax != null,
         billing_interval: plan.billing_interval != null ? Number(plan.billing_interval) : null,

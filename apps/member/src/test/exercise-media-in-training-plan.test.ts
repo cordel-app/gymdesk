@@ -223,12 +223,14 @@ describe('My Training Plan page (#723 Scope, Hierarchy, API)', () => {
   const src = read(TRAINING_PAGE);
 
   it('renders the media inside the exercise row, through the shared component', () => {
-    expect(src).toContain("import { ExerciseMedia } from '@/components/ExerciseMedia';");
-    expect(src).toContain('<ExerciseMedia exercise={we} fill />');
+    // #3998: through the exercise card both My Training sections share.
+    expect(src).toContain("import { ExerciseCardSummary } from '@/components/ExerciseCardSummary';");
+    expect(src).toContain('<ExerciseCardSummary exercise={we}');
+    expect(read(join(SRC, 'components', 'ExerciseCardSummary.tsx'))).toContain('<ExerciseMedia exercise={exercise} fill />');
   });
 
   it('places it at the exercise level, not at workout or plan level', () => {
-    const exerciseRow = src.indexOf('<ExerciseMedia');
+    const exerciseRow = src.indexOf('<ExerciseCardSummary');
     const blocksMap = src.indexOf('(workout.blocks ?? []).map');
     const exercisesMap = src.indexOf('(block.exercises ?? []).map');
     expect(exercisesMap).toBeGreaterThan(blocksMap);

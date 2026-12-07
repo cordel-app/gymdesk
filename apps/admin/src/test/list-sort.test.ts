@@ -175,8 +175,8 @@ describe('Product headers (#3697 stage 6)', () => {
   it('sorts every titled gym Products column by a key the API sorts by', () => {
     const keys = titled.map((k) => productColumnSortKey(k, 'gym'));
     expect(keys.every((k) => k !== null)).toBe(true);
-    // The API's `default` key (System first, then by name) is the opening order, offered by no header.
-    expect([...keys, 'default'].sort()).toEqual(Object.keys(PRODUCT_SORT.columns).sort());
+    // #3990: the API's `position` key (the custom order) is the opening order, offered by no header.
+    expect([...keys, 'position'].sort()).toEqual(Object.keys(PRODUCT_SORT.columns).sort());
     expect(productColumnSortKey('actions', 'gym')).toBeNull();
     expect(DEFAULT_PRODUCT_SORT.gym.key).toBe(PRODUCT_SORT.defaultKey);
     expect(sortIndicator(DEFAULT_PRODUCT_SORT.gym, 'name')).toBeNull();

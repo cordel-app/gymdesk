@@ -1,4 +1,5 @@
 import { Tx } from '../infra/db';
+import { copyTrainingPlanTemplateTranslations } from '../domain/trainingPlanTemplateTranslations';
 import type { SupportedLocale as Locale } from '../infra/locale';
 import { CascadeImportError, executeWorkoutPlan, planWorkoutTemplates, uniqueInOrder, type WorkoutPlan } from './workout-template-cascade';
 
@@ -144,17 +145,19 @@ export async function cascadeImportTrainingPlanTemplates(
     let gymTptId: number;
     if (tpt.action === 'create') {
       const { rows } = await tx.query(
-        'SELECT name, description, num_days FROM training_plan_templates WHERE id = ? AND gym_id IS NULL', [tpt.id],
+        'SELECT name, description, member_notes, num_days FROM training_plan_templates WHERE id = ? AND gym_id IS NULL', [tpt.id],
       );
       const base = rows[0];
       const { insertId } = await tx.query(
         `INSERT INTO training_plan_templates
-           (gym_id, name, description, num_days, status, created_by, modified_at, modified_by, cloned_from_id)
-         VALUES (?, ?, ?, ?, 'active', ?, UTC_TIMESTAMP(), ?, ?)`,
-        [gymId, base.name, base.description ?? null, base.num_days ?? 0, actor, actor, tpt.id],
+           (gym_id, name, description, member_notes, num_days, status, created_by, modified_at, modified_by, cloned_from_id)
+         VALUES (?, ?, ?, ?, ?, 'active', ?, UTC_TIMESTAMP(), ?, ?)`,
+        [gymId, base.name, base.description ?? null, base.member_notes ?? null, base.num_days ?? 0, actor, actor, tpt.id],
       );
       gymTptId = Number(insertId);
       await copyTemplateWorkoutsTx(tx, gymId, tpt.id, gymTptId);
+      // #4011: every language of the name, description and member notes travels with the import.
+      await copyTrainingPlanTemplateTranslations(tx, tpt.id, gymTptId);
       result.imported.push(gymTptId);
     } else {
       gymTptId = tpt.gym_template_id as number;

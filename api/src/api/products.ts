@@ -28,6 +28,9 @@ import {
 import { parseListSort } from '../domain/listSort';
 import { PRODUCT_SORT } from '../domain/productSort';
 import { decideProductOnlineFlags } from '../domain/productOnlineFlags';
+import { nextProductPosition, reorderProducts } from './product-display-order';
+import { isDeletableProduct } from '../domain/productDeletion';
+import { getReferences } from '../domain/references';
 
 export const productsRouter = Router();
 
@@ -161,7 +164,11 @@ function attachProfessionalServices(row: any, map: Record<number, { id: number; 
 
 /** Shapes product rows for a response, with translations and the request locale's display values (#2254). */
 async function shapeRows(req: Request, rows: any[], psMap: Record<number, { id: number; name: string; is_system: number }[]>) {
-  const shaped = rows.map((r) => attachBenefitCategory(attachProfessionalServices(attachPriceFields(r), psMap)));
+  // #3992: whether `⋮ → Delete` is offered is the API's answer, not the page's.
+  const shaped = rows.map((r) => ({
+    ...attachBenefitCategory(attachProfessionalServices(attachPriceFields(r), psMap)),
+    deletable: isDeletableProduct(r),
+  }));
   return attachProductTranslations('product', shaped, getRequestLocale(req));
 }
 
@@ -203,7 +210,7 @@ productsRouter.get('/', async (req, res, next) => {
       params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
     }
     // #3697: the clicked header's column, through the one list-sort parser; with
-    // none, the list's own order (System Products first, then by name).
+    // none, the custom order staff set by dragging (#3990).
     sql += ` ORDER BY ${parseListSort(req.query as Record<string, unknown>, PRODUCT_SORT).orderBy}`;
     const { rows } = await db.query(sql, params);
     const psMap = await loadProfessionalServicesMap(rows.map((r: any) => r.id));
@@ -367,6 +374,23 @@ productsRouter.post('/:id/resync', requireRole('admin'), async (req, res, next) 
   } catch (err) { next(err); }
 });
 
+// ─── GET /:id/references — what configures this Product (#3992) ───────────────
+// The live Membership Plans and Promotions whose benefit sections name it, for
+// the dependency warning shown before a delete. Reads only; a delete never
+// rewrites them (a soft-deleted Product stays where it is configured).
+
+productsRouter.get('/:id/references', async (req, res, next) => {
+  const { gymId } = getTenantContext(req);
+  try {
+    const { rows } = await db.query(
+      'SELECT id FROM products WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
+      [req.params.id, gymId],
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Not found' });
+    res.json(await getReferences('product', gymId, Number(req.params.id)));
+  } catch (err) { next(err); }
+});
+
 // ─── GET /:id ─────────────────────────────────────────────────────────────────
 
 productsRouter.get('/:id', async (req, res, next) => {
@@ -462,8 +486,8 @@ productsRouter.post('/', requireRole('admin'), async (req, res, next) => {
            (gym_id, name, type, units, description, amount, currency, billing_frequency, status, enrollment_status,
             is_system, mandatory, one_time_purchase, sharing_type, one_per_member, online_product, mandatory_online,
             notes, package_information, validity_days, tax_rate_id, tax_behavior,
-            created_by)
-         VALUES (?, ?, ?, ?, ?, ?, 'EUR', ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            created_by, position)
+         VALUES (?, ?, ?, ?, ?, ?, 'EUR', ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           gymId,
           name.trim(),
@@ -488,6 +512,8 @@ productsRouter.post('/', requireRole('admin'), async (req, res, next) => {
           tax_rate_id != null ? Number(tax_rate_id) : null,
           tax_behavior || 'inclusive',
           actor,
+          // #3990: a new Product goes after the gym's last one.
+          await nextProductPosition(tx, gymId),
         ],
       );
       await replaceProfessionalServices(
@@ -546,8 +572,8 @@ productsRouter.post('/:id/duplicate', requireRole('admin'), async (req, res, nex
            (gym_id, name, type, units, description, amount, currency, billing_frequency, status, enrollment_status,
             is_system, mandatory, one_time_purchase, sharing_type, one_per_member, online_product, mandatory_online,
             notes, package_information, validity_days, tax_rate_id, tax_behavior,
-            image_url, image_thumbnail_url, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            image_url, image_thumbnail_url, created_by, position)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           gymId,
           name,
@@ -586,6 +612,8 @@ productsRouter.post('/:id/duplicate', requireRole('admin'), async (req, res, nex
           orig.image_url ?? null,
           orig.image_thumbnail_url ?? null,
           actor,
+          // #3990: the copy goes after the gym's last Product.
+          await nextProductPosition(tx, gymId),
         ],
       );
       if (linkedServiceIds.length > 0) {
@@ -611,6 +639,32 @@ productsRouter.post('/:id/duplicate', requireRole('admin'), async (req, res, nex
 });
 
 // ─── PUT /:id ─────────────────────────────────────────────────────────────────
+
+// ─── Display order (#3990) ───────────────────────────────────────────────────
+
+/**
+ * #3990: staff drag a Product to a new place in the Products section (#3989's
+ * Plans order, one table over). `order` is the ids of the Products the page
+ * shows, in their new order (a filtered view sends only what it shows);
+ * `reorderPositions()` writes that order into the slots those Products already
+ * hold, so a Product the view hides never moves. Registered before
+ * `PUT /:id`, which would read `order` as an id. Answers the gym's live
+ * Products' `{ id, position }` in the new order.
+ */
+productsRouter.put('/order', requireRole('admin'), async (req, res, next) => {
+  const { gymId } = getTenantContext(req);
+  try {
+    const result = await db.transaction((tx) => reorderProducts(tx, gymId, req.body?.order));
+    if (result.kind === 'error') return res.status(400).json({ error: result.error });
+    const { rows } = await db.query<{ id: number; position: number }>(
+      'SELECT id, position FROM products WHERE gym_id = ? AND deleted_at IS NULL ORDER BY position ASC, id ASC',
+      [gymId],
+    );
+    res.json(rows);
+  } catch (err) {
+    next(err);
+  }
+});
 
 productsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
   const ctx = getTenantContext(req);
@@ -961,7 +1015,7 @@ productsRouter.delete('/:id/image', requireRole('admin'), async (req, res, next)
   } catch (err) { next(err); }
 });
 
-// ─── DELETE /:id — soft-delete custom items only ──────────────────────────────
+// ─── DELETE /:id — soft delete (#3992: custom and imported Products) ─────────
 
 productsRouter.delete('/:id', requireRole('admin'), async (req, res, next) => {
   const ctx = getTenantContext(req);
@@ -969,11 +1023,11 @@ productsRouter.delete('/:id', requireRole('admin'), async (req, res, next) => {
   const actor = resolveRequestActor(ctx);
   try {
     const { rows: existing } = await db.query(
-      'SELECT id, is_system, name FROM products WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
+      'SELECT id, is_system, base_product_id, name FROM products WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
       [req.params.id, gymId],
     );
     if (existing.length === 0) return res.status(404).json({ error: 'Not found' });
-    if (existing[0].is_system) return res.status(403).json({ error: 'System products cannot be deleted.' });
+    if (!isDeletableProduct(existing[0])) return res.status(403).json({ error: 'System products cannot be deleted.' });
 
     await db.query(
       `UPDATE products

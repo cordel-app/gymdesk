@@ -32,19 +32,43 @@ describe('num_days', () => {
 });
 
 describe('templatePayload', () => {
-  it('trims, nulls an empty description and sends num_days', () => {
-    expect(templatePayload({ name: '  Strength ', description: ' ', status: 'active', num_days: 4 }))
-      .toEqual({ ok: true, body: { name: 'Strength', description: null, status: 'active', num_days: 4 } });
+  const T = { translations: {}, description_translations: {}, member_notes: '', member_notes_translations: {} };
+  it('trims, nulls an empty description and sends num_days and both translation maps', () => {
+    expect(templatePayload({ ...T, name: '  Strength ', description: ' ', status: 'active', num_days: 4 }))
+      .toEqual({ ok: true, body: {
+        name: 'Strength', description: null, translations: {}, description_translations: {},
+        member_notes: null, member_notes_translations: {}, status: 'active', num_days: 4,
+      } });
   });
 
   it('refuses a blank name and an out-of-range day count', () => {
-    expect(templatePayload({ name: ' ', description: '', status: 'active', num_days: 1 })).toEqual({ ok: false, errorKey: 'error_required' });
-    expect(templatePayload({ name: 'X', description: '', status: 'active', num_days: 8 })).toEqual({ ok: false, errorKey: 'error_num_days' });
+    expect(templatePayload({ ...T, name: ' ', description: '', status: 'active', num_days: 1 })).toEqual({ ok: false, errorKey: 'error_required' });
+    expect(templatePayload({ ...T, name: 'X', description: '', status: 'active', num_days: 8 })).toEqual({ ok: false, errorKey: 'error_num_days' });
   });
 
-  it('seeds the edit form from a row', () => {
+  it('seeds the edit form from a row, its translations included (#4011)', () => {
     expect(templateFormFromRow({ name: 'A', description: null, status: 'draft', num_days: '4' }))
-      .toEqual({ name: 'A', description: '', status: 'draft', num_days: 4 });
+      .toEqual({ ...T, name: 'A', description: '', status: 'draft', num_days: 4 });
+    const form = templateFormFromRow({
+      name: 'A', description: 'd', status: 'active', num_days: 1,
+      translations: { es: 'A es' }, description_translations: { ca: { description: 'd ca' } },
+    });
+    expect(templatePayload(form)).toEqual({ ok: true, body: {
+      name: 'A', description: 'd', translations: { es: 'A es' },
+      description_translations: { ca: { description: 'd ca' } },
+      member_notes: null, member_notes_translations: {}, status: 'active', num_days: 1,
+    } });
+  });
+
+  it('carries the member notes and their translations (#4011 stage 2)', () => {
+    const form = templateFormFromRow({
+      name: 'A', description: null, status: 'active', num_days: 0,
+      member_notes: ' Warm up ', member_notes_translations: { es: { member_notes: ' Calienta ' } },
+    });
+    expect(form.member_notes).toBe(' Warm up ');
+    const out = templatePayload(form);
+    expect(out.ok && out.body.member_notes).toBe('Warm up');
+    expect(out.ok && out.body.member_notes_translations).toEqual({ es: { member_notes: 'Calienta' } });
   });
 });
 

@@ -144,7 +144,10 @@ gymThemesRouter.get('/', async (req, res, next) => {
     const { gymId } = getTenantContext(req);
     await requireRole('admin')(req, res, async () => {
       const status = req.query.status as string | undefined;
-      const params: any[] = [gymId];
+      // #4000: the gym's live Centers that run each theme, so the page can put
+      // a theme assigned to a Center under Active Plans. Bound first, because
+      // the subquery comes before the WHERE clause.
+      const params: any[] = [gymId, gymId];
       let statusClause = 'AND deleted_at IS NULL';
       if (status) {
         statusClause = 'AND status = ?';
@@ -158,7 +161,10 @@ gymThemesRouter.get('/', async (req, res, next) => {
         params.push(`%${q}%`);
       }
       const { rows } = await db.query(
-        `SELECT ${SELECT_COLS} FROM themes
+        `SELECT ${SELECT_COLS},
+                (SELECT COUNT(*) FROM centers c
+                  WHERE c.theme_id = themes.id AND c.gym_id = ? AND c.deleted_at IS NULL) AS assigned_center_count
+           FROM themes
          WHERE (gym_id IS NULL OR gym_id = ?) ${statusClause}
          ORDER BY gym_id IS NULL DESC, created_at ASC`,
         params,
@@ -168,7 +174,10 @@ gymThemesRouter.get('/', async (req, res, next) => {
       // rows for the Base Themes in this list (#732) — without them it stays
       // strictly this gym's.
       const memberImages = await loadMemberImagesByTheme([gymId], rows.map((row: any) => row.id));
-      res.json(rows.map((row) => shapeTheme(row, gymThemeId, memberImages.get(row.id) ?? [])));
+      res.json(rows.map((row: any) => ({
+        ...shapeTheme(row, gymThemeId, memberImages.get(row.id) ?? []),
+        assigned_center_count: Number(row.assigned_center_count ?? 0),
+      })));
     });
   } catch (err) { next(err); }
 });

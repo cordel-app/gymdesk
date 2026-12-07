@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useApiClient } from '@/lib/apiClient';
+import { useWorkoutTemplateLocales } from '../workout-templates/WorkoutTemplateTextFields';
 import { formatGymDate } from '@/lib/gymFormat';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { useGym } from '@/context/GymContext';
@@ -46,6 +47,15 @@ export interface TrainingPlanTemplate {
   id: number;
   name: string;
   description: string | null;
+  /** #4011: the name and description in the caller's language, and every language's. */
+  display_name?: string | null;
+  display_description?: string | null;
+  translations?: Record<string, string> | null;
+  description_translations?: Record<string, { description?: string | null }> | null;
+  /** #4011 stage 2: the notes for the member, in the caller's language and every language's. */
+  member_notes?: string | null;
+  display_member_notes?: string | null;
+  member_notes_translations?: Record<string, { member_notes?: string | null }> | null;
   status: 'active' | 'inactive' | 'draft';
   workout_count: number;
   /** #3334: the number of days the plan covers, 0..7. */
@@ -86,6 +96,8 @@ export default function TrainingPlanTemplatesPage() {
   const gymFmt = useGymFormatSettings();
   const router = useRouter();
   const { apiFetch } = useApiClient();
+  // #4011: the languages the Name and Description globes offer.
+  const textLocales = useWorkoutTemplateLocales('/training-plan-templates/locales');
   const { activeGymId, activeGym, loading: gymLoading } = useGym();
   const { toast } = useToast();
 
@@ -464,6 +476,7 @@ export default function TrainingPlanTemplatesPage() {
       {/* Inline new row */}
       {inlineNew !== null && (
         <InlineNewTemplateCard
+          textLocales={textLocales}
           form={inlineNew.form}
           saving={inlineNew.saving}
           error={inlineNew.error}
@@ -480,6 +493,7 @@ export default function TrainingPlanTemplatesPage() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {rows.map((row) => (
             <TemplateCard
+              textLocales={textLocales}
               key={row.id}
               template={row}
               expanded={expanded.has(row.id)}
@@ -582,6 +596,7 @@ function DetailsDialog({
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <DetailRow label={t('label_name')} value={template.name} />
         <DetailRow label={t('label_description')} value={template.description ?? '—'} />
+        <DetailRow label={t('label_member_notes')} value={(template.display_member_notes ?? template.member_notes) || '—'} />
         <DetailRow label={t('label_status')} value={<StatusBadge status={template.status} label={tStatus(template.status)} />} />
         <DetailRow label={t('label_num_days')} value={toNumDays(template.num_days)} />
         <DetailRow label={t('col_source')} value={templateSource(template) === 'system' ? t('source_system') : t('source_custom')} />

@@ -25,6 +25,8 @@ import { db } from '../infra/db';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
 import { type DefaultGymProduct } from '../domain/defaultGymProducts';
 import { toDefaultGymProduct, type BaseProductRow } from '../domain/baseProducts';
+// #3990: a seeded or imported Product goes after the gym's last one.
+import { NEXT_PRODUCT_POSITION_SQL } from './product-display-order';
 
 
 /**
@@ -107,12 +109,16 @@ const UNDECLARED: ReturnType<typeof configurationValues> = [
  * template identically. Never an UPDATE, and idempotent at the database:
  *
  *   * a template with a charge type is `INSERT IGNORE` under
- *     `products_gym_id_charge_type_unique` and `products_gym_base_product_unique`
- *     — a gym that already has that Product (imported, seeded before #1851 or
- *     since deleted) gets nothing, and the name still comes from `charge_types`;
+ *     `products_gym_live_charge_type_unique` and
+ *     `products_gym_live_base_product_unique` (migration 543) — a gym that
+ *     already has that Product live (imported or seeded before #1851) gets
+ *     nothing, and the name still comes from `charge_types`;
  *   * a template with no charge type is guarded by `WHERE NOT EXISTS` on the
- *     gym's `is_system` Product of that name (the pre-#1851 rows carry no
+ *     gym's live `is_system` Product of that name (the pre-#1851 rows carry no
  *     `base_product_id`), and by the unique key for a concurrent twin.
+ *
+ * A deleted copy holds no slot (#3992): importing its template again creates a
+ * new, independent Product, and the deleted one stays deleted.
  *
  * Returns whether a Product was created.
  */
@@ -122,7 +128,7 @@ async function copyTemplateTranslations(gymId: string, baseProductId: number): P
     `INSERT IGNORE INTO product_translations (product_id, locale, name, description)
      SELECT p.id, t.locale, t.name, t.description
        FROM products p JOIN base_product_translations t ON t.base_product_id = p.base_product_id
-      WHERE p.gym_id = ? AND p.base_product_id = ?`,
+      WHERE p.gym_id = ? AND p.base_product_id = ? AND p.deleted_at IS NULL`,
     [gymId, baseProductId],
   );
 }
@@ -139,11 +145,11 @@ export async function insertProductFromTemplate(
 (gym_id, charge_type_id, base_product_id, name, type, units, amount, currency, billing_frequency,
    status, availability, enrollment_status, is_system, mandatory, validity_days,
    one_time_purchase, sharing_type, one_per_member, description, notes, package_information, image_url, image_thumbnail_url,
-   tax_rate_id, tax_behavior, created_at, modified_at, created_by)
+   tax_rate_id, tax_behavior, created_at, modified_at, created_by, position)
        SELECT ?, ct.id, ?, ct.name, ?, ?, ?, 'EUR', ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SYSTEM_TAX_RATE},
-         ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?
+         ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?, ${NEXT_PRODUCT_POSITION_SQL}
        FROM charge_types ct WHERE ct.code = ?`,
-      [gymId, template.id, declared.type, ...configurationValues(declared), ...templateExtras(template), gymId, taxBehaviorOf(template), actor, declared.chargeTypeCode],
+      [gymId, template.id, declared.type, ...configurationValues(declared), ...templateExtras(template), gymId, taxBehaviorOf(template), actor, gymId, declared.chargeTypeCode],
     );
     if (rowCount > 0) await copyTemplateTranslations(gymId, template.id);
     return rowCount > 0;
@@ -153,15 +159,16 @@ export async function insertProductFromTemplate(
 (gym_id, charge_type_id, base_product_id, name, type, units, amount, currency, billing_frequency,
    status, availability, enrollment_status, is_system, mandatory, validity_days,
    one_time_purchase, sharing_type, one_per_member, description, notes, package_information, image_url, image_thumbnail_url,
-   tax_rate_id, tax_behavior, created_at, modified_at, created_by)
+   tax_rate_id, tax_behavior, created_at, modified_at, created_by, position)
      SELECT ?, NULL, ?, ?, ?, ?, ?, 'EUR', ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SYSTEM_TAX_RATE},
-       ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?
+       ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?, ${NEXT_PRODUCT_POSITION_SQL}
      FROM DUAL
      WHERE NOT EXISTS (
        SELECT 1 FROM products p
        WHERE p.gym_id = ? AND p.is_system = 1 AND p.charge_type_id IS NULL AND p.name = ?
+         AND p.deleted_at IS NULL
      )`,
-    [gymId, template.id, declared.name, declared.type, ...configurationValues(declared), ...templateExtras(template), gymId, taxBehaviorOf(template), actor, gymId, declared.name],
+    [gymId, template.id, declared.name, declared.type, ...configurationValues(declared), ...templateExtras(template), gymId, taxBehaviorOf(template), actor, gymId, gymId, declared.name],
   );
   if (rowCount > 0) await copyTemplateTranslations(gymId, template.id);
   return rowCount > 0;
@@ -195,11 +202,11 @@ export async function seedDefaultGymProducts(gymId: string, actor: string | null
       `INSERT IGNORE INTO products
 (gym_id, charge_type_id, name, type, units, amount, currency, billing_frequency,
    status, availability, enrollment_status, is_system, mandatory, validity_days,
-   one_time_purchase, tax_rate_id, tax_behavior, created_at, modified_at, created_by)
+   one_time_purchase, tax_rate_id, tax_behavior, created_at, modified_at, created_by, position)
        SELECT ?, ct.id, ct.name, ?, ?, ?, 'EUR', ?, ?, ?, ?, 1, ?, ?, ?, ${SYSTEM_TAX_RATE},
-         'inclusive', UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?
+         'inclusive', UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?, ${NEXT_PRODUCT_POSITION_SQL}
        FROM charge_types ct WHERE ct.id = ?`,
-      [gymId, 'fee', ...UNDECLARED, gymId, actor, chargeType.id],
+      [gymId, 'fee', ...UNDECLARED, gymId, actor, gymId, chargeType.id],
     );
   }
 
@@ -218,9 +225,9 @@ export interface ImportableBaseProduct extends BaseProductRow {
  * (#1851). "Imported" is the Product that records the template in
  * `base_product_id`, else — for a gym created before the column existed and not
  * covered by its backfill — the System Product the template would create: same
- * charge type, or same name for the template with none. A deleted Product still
- * counts: the unique keys would refuse a second one, and a deleted Product stays
- * deleted.
+ * charge type, or same name for the template with none. Only a live Product
+ * counts (#3992): a template whose copy was deleted is importable again, and the
+ * import creates a new copy — the deleted one stays deleted.
  */
 export async function listBaseProductsForGym(gymId: string, q?: string): Promise<ImportableBaseProduct[]> {
   const params: unknown[] = [gymId, gymId, gymId];
@@ -232,11 +239,11 @@ export async function listBaseProductsForGym(gymId: string, q?: string): Promise
   const { rows } = await db.query<any>(
     `SELECT b.*,
        COALESCE(
-         (SELECT p.id FROM products p WHERE p.gym_id = ? AND p.base_product_id = b.id LIMIT 1),
+         (SELECT p.id FROM products p WHERE p.gym_id = ? AND p.base_product_id = b.id AND p.deleted_at IS NULL LIMIT 1),
          (SELECT p.id FROM products p JOIN charge_types ct ON ct.id = p.charge_type_id
-            WHERE p.gym_id = ? AND b.charge_type_code IS NOT NULL AND ct.code = b.charge_type_code LIMIT 1),
+            WHERE p.gym_id = ? AND p.deleted_at IS NULL AND b.charge_type_code IS NOT NULL AND ct.code = b.charge_type_code LIMIT 1),
          (SELECT p.id FROM products p
-            WHERE p.gym_id = ? AND b.charge_type_code IS NULL AND p.is_system = 1
+            WHERE p.gym_id = ? AND p.deleted_at IS NULL AND b.charge_type_code IS NULL AND p.is_system = 1
               AND p.charge_type_id IS NULL AND p.name = b.name LIMIT 1)
        ) AS imported_product_id
      FROM base_products b

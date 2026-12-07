@@ -91,6 +91,28 @@ describe('standalone exercises (#1916)', () => {
     await asMember(request.delete(`/me/standalone-exercises/${foreign}`)).expect(404);
   });
 
+  it('reports the media and facts a Training Plan exercise card shows (#3998)', async () => {
+    const day = '2026-10-24';
+    const { insertId: videoId } = await db.query(
+      `INSERT INTO exercises (gym_id, name, status, description, short_description, video_male_url, category, equipment)
+       VALUES (?, 'Standalone Clip', 'active', 'Full description', 'Short one', 'https://cdn.example.test/clip-male.mp4', 'strength', 'barbell')`,
+      [gymId]);
+    await asMember(request.post('/me/standalone-exercises')).send({ exercise_id: videoId, date: day }).expect(201);
+    await asMember(request.post('/me/standalone-exercises')).send({ exercise_id: squatId, date: day }).expect(201);
+    const { body } = await asMember(request.get(`/me/standalone-exercises?date=${day}`)).expect(200);
+    const clip = body.find((e: any) => e.exercise_id === videoId);
+    expect(clip.exercise_video_url).toBe('https://cdn.example.test/clip-male.mp4');
+    expect(clip.exercise_video_thumbnail_url).toBeTruthy();
+    expect(clip.exercise_description).toBe('Full description');
+    expect(clip.exercise_short_description).toBe('Short one');
+    expect(clip.exercise_category).toBe('strength');
+    expect(clip.exercise_equipment).toBe('barbell');
+    expect(clip.exercise_muscles).toEqual([]);
+    // An exercise with no video carries none, so no play button is drawn.
+    const squat = body.find((e: any) => e.exercise_id === squatId);
+    expect(squat.exercise_video_url).toBeNull();
+  });
+
   it('removes an addition only while nothing is registered', async () => {
     await asMember(request.delete(`/me/standalone-exercises/${rowId}`)).expect(409);
     const { body } = await asMember(request.post('/me/standalone-exercises')).send({ exercise_id: squatId, date: '2026-10-23' }).expect(201);

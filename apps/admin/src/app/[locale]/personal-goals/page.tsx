@@ -94,7 +94,7 @@ export default function PersonalGoalsPage() {
         onCancel={() => setImportOpen(false)}
         onImported={(result) => {
           setImportOpen(false);
-          toast(tGoals('import_done', { n: result.imported.length }) + (result.skipped.length > 0 ? ` ${tGoals('import_skipped', { n: result.skipped.length })}` : ''));
+          toast(tGoals('import_done', { n: result.imported.length }) + (result.skipped.length > 0 ? ` ${tGoals('import_skipped', { n: result.skipped.length })}` : ''), 'success');
           setReloadKey((k) => k + 1);
         }}
       />
