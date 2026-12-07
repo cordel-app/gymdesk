@@ -103,56 +103,11 @@ export function MemberEditForm({
   const t = useTranslations('members');
   const tCommon = useTranslations('common');
   const welcomedInputId = React.useId();
-  const docCheck = validateDocumentId(form.nif_nie_passport);
-  const showDocError = form.nif_nie_passport !== '' && !docCheck.valid;
+  const showDocError = documentIdShowsError(form.nif_nie_passport);
 
-  const renderField = (field: MemberEditableFieldSpec) => {
-    const placeholder = field.placeholderKey ? t(field.placeholderKey) : undefined;
-    const value = form[field.key];
-    const update = (next: string) => onChange({ ...form, [field.key]: next });
-
-    if (field.kind === 'multiline') {
-      return (
-        <textarea
-          style={{ ...formControlStyle, height: 70, resize: 'vertical' }}
-          value={value}
-          onChange={(e) => update(e.target.value)}
-          placeholder={placeholder}
-        />
-      );
-    }
-
-    if (field.kind === 'gender') {
-      const legacy = value && !(MEMBER_GENDER_OPTIONS as readonly string[]).includes(value) ? value : null;
-      return (
-        <select style={formControlStyle} value={value} onChange={(e) => update(e.target.value)}>
-          <option value="">—</option>
-          {MEMBER_GENDER_OPTIONS.map((g) => (
-            <option key={g} value={g}>{t(memberGenderLabelKey(g)!)}</option>
-          ))}
-          {legacy && <option value={legacy}>{legacy}</option>}
-        </select>
-      );
-    }
-
-    return (
-      <>
-        <input
-          type={field.kind === 'date' ? 'date' : undefined}
-          style={formControlStyle}
-          value={value}
-          onChange={(e) => update(e.target.value)}
-          placeholder={placeholder}
-          autoFocus={field.key === 'name'}
-        />
-        {field.key === 'nif_nie_passport' && showDocError ? (
-          <p style={formFieldErrorStyle}>{t('error_document_invalid')}</p>
-        ) : field.helpKey ? (
-          <p style={formHelpTextStyle}>{t(field.helpKey)}</p>
-        ) : null}
-      </>
-    );
-  };
+  const renderField = (field: MemberEditableFieldSpec) => (
+    <MemberProfileFieldControl field={field} form={form} onChange={onChange} />
+  );
 
   return (
     <div style={panel}>
@@ -275,3 +230,68 @@ const centerListStyle: React.CSSProperties = {
   padding: 10,
   background: 'var(--gd-input-bg, #ffffff)',
 };
+
+/** #4026 — a document number typed but invalid; empty is allowed. */
+export function documentIdShowsError(value: string): boolean {
+  return value !== '' && !validateDocumentId(value).valid;
+}
+
+/**
+ * The control one editable Profile field is filled in with. #4026: shared by
+ * the Edit form and the Add Member form, so creating a Member offers exactly
+ * the inputs editing one does.
+ */
+export function MemberProfileFieldControl({
+  field, form, onChange,
+}: {
+  field: MemberEditableFieldSpec;
+  form: MemberEditFormValues;
+  onChange: (form: MemberEditFormValues) => void;
+}) {
+  const t = useTranslations('members');
+  const placeholder = field.placeholderKey ? t(field.placeholderKey) : undefined;
+  const value = form[field.key];
+  const update = (next: string) => onChange({ ...form, [field.key]: next });
+
+  if (field.kind === 'multiline') {
+    return (
+      <textarea
+        style={{ ...formControlStyle, height: 70, resize: 'vertical' }}
+        value={value}
+        onChange={(e) => update(e.target.value)}
+        placeholder={placeholder}
+      />
+    );
+  }
+
+  if (field.kind === 'gender') {
+    const legacy = value && !(MEMBER_GENDER_OPTIONS as readonly string[]).includes(value) ? value : null;
+    return (
+      <select style={formControlStyle} value={value} onChange={(e) => update(e.target.value)}>
+        <option value="">—</option>
+        {MEMBER_GENDER_OPTIONS.map((g) => (
+          <option key={g} value={g}>{t(memberGenderLabelKey(g)!)}</option>
+        ))}
+        {legacy && <option value={legacy}>{legacy}</option>}
+      </select>
+    );
+  }
+
+  return (
+    <>
+      <input
+        type={field.kind === 'date' ? 'date' : undefined}
+        style={formControlStyle}
+        value={value}
+        onChange={(e) => update(e.target.value)}
+        placeholder={placeholder}
+        autoFocus={field.key === 'name'}
+      />
+      {field.key === 'nif_nie_passport' && documentIdShowsError(value) ? (
+        <p style={formFieldErrorStyle}>{t('error_document_invalid')}</p>
+      ) : field.helpKey ? (
+        <p style={formHelpTextStyle}>{t(field.helpKey)}</p>
+      ) : null}
+    </>
+  );
+}

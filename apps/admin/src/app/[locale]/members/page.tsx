@@ -25,7 +25,7 @@ import { MemberExpandedRow } from './MemberExpandedRow';
 import { MemberDetailModal } from './MemberDetailModal';
 import { MemberCommunicationModal } from './MemberCommunicationModal';
 import { useFeatureFlags } from '@/context/FeatureFlagsContext';
-import { MemberEditForm } from './MemberEditForm';
+import { MemberEditForm, MemberProfileFieldControl, documentIdShowsError } from './MemberEditForm';
 import { DefaultPaymentMethodChange } from './MemberDefaultPaymentMethod';
 import {
   defaultPaymentMethodLabel, needsDefaultPaymentMethodConfirmation, optionFor, type DefaultPaymentMethodView,
@@ -34,7 +34,9 @@ import { MemberImageField } from '@/components/MemberImageField';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import {
   emptyMemberEditForm,
+  MEMBER_ADD_PROFILE_FIELDS,
   toMemberEditFormValues,
+  toMemberProfileBody,
   type MemberEditFormValues,
   type MemberProfile,
 } from './memberProfile';
@@ -80,12 +82,8 @@ interface Member extends MemberProfile {
   access_rights_stored?: 'granted' | 'revoked';
 }
 
-const emptyForm = {
-  name: '',
-  email: '',
-  phone: '',
-  nif_nie_passport: '',
-};
+// #4026: the Add form is the whole editable Profile plus the email.
+const emptyForm: MemberEditFormValues & { email: string } = { ...emptyMemberEditForm, email: '' };
 
 // #2574: the Normalized Payment Status vocabulary of the latest unsettled Billing Event.
 const PAYMENT_STATUSES = ['pending', 'completed', 'failed', 'expired', 'canceled', 'refunded', 'partially_refunded'] as const;
@@ -183,6 +181,8 @@ export default function MembersPage() {
   // rather than silently dropping either (§2 "do not silently discard").
   const [imageRetry, setImageRetry] = useState<{ file: Blob; error: string } | null>(null);
   const [form, setForm] = useState(emptyForm);
+  // #4026: the Add form's Welcomed checkbox, sent with the creation.
+  const [addWelcomed, setAddWelcomed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [detailFor, setDetailFor] = useState<Member | null>(null);
@@ -428,6 +428,7 @@ export default function MembersPage() {
 
   function openAdd() {
     setForm(emptyForm);
+    setAddWelcomed(false);
     setAddImage(null);
     setError(null);
     setDefaultCenterId(centers.length === 1 ? centers[0].id : null);
@@ -455,6 +456,7 @@ export default function MembersPage() {
   function closeModal() {
     setModalOpen(false);
     setForm(emptyForm);
+    setAddWelcomed(false);
     setAddImage(null);
     setError(null);
     setDefaultCenterId(null);
@@ -477,10 +479,9 @@ export default function MembersPage() {
 
     try {
       const body: Record<string, unknown> = {
-        name: form.name.trim(),
+        ...toMemberProfileBody(form),
         email: form.email.trim(),
-        phone: form.phone.trim() || null,
-        nif_nie_passport: form.nif_nie_passport.trim() || null,
+        welcomed: addWelcomed,
         ...memberCreationLocationBody(addLocation, showCenters, defaultCenterId),
       };
       const createdRow = await apiFetch<{ id: number; name?: string; email?: string }>('/members', { method: 'POST', body: JSON.stringify(body) });
@@ -498,21 +499,24 @@ export default function MembersPage() {
         }
       }
       await load();
-      // #3980: Save closes the Add card and opens the new Member — the only card left
-      // expanded — on its Profile, in Edit mode. Saving sends no invitation (#3954):
-      // Send Invite is offered by the Profile's Account section in both modes.
+      // #4026: Save created the whole Profile, so the new Member opens — the only
+      // card left expanded — on its Profile, read-only (#3980 opened it in Edit mode
+      // to finish the profile). Only a failed photo upload opens Edit, for its Retry.
+      // Saving sends no invitation (#3954): Send Invite is the Account section's.
       closeModal();
       if (uploadFailure) {
         toast(t('members.image_created_upload_failed'));
         setImageRetry(uploadFailure);
+        try {
+          const row = await apiFetch<Member>(`/members/${createdRow.id}`);
+          await startEdit(row, { only: true });
+        } catch {
+          // The row is in the list; the creation itself succeeded.
+        }
       } else {
         toast(t('members.toast_created'), 'success');
-      }
-      try {
-        const row = await apiFetch<Member>(`/members/${createdRow.id}`);
-        await startEdit(row, { only: true });
-      } catch {
-        // The row is in the list; the creation itself succeeded.
+        setExpandedMemberIds(new Set([createdRow.id]));
+        selectTab(createdRow.id, 'profile');
       }
     } catch (err: any) {
       toast(err.message ?? t('members.error_generic'));
@@ -598,16 +602,7 @@ export default function MembersPage() {
     setEditError(null);
     try {
       const editedId = editingId!;
-      const body: Record<string, unknown> = {
-        name: editForm.name.trim(),
-        phone: editForm.phone.trim() || null,
-        date_of_birth: editForm.date_of_birth || null,
-        gender: editForm.gender || null,
-        address: editForm.address.trim() || null,
-        emergency_contact: editForm.emergency_contact.trim() || null,
-        notes: editForm.notes.trim() || null,
-        nif_nie_passport: editForm.nif_nie_passport.trim() || null,
-      };
+      const body: Record<string, unknown> = toMemberProfileBody(editForm);
       await apiFetch(`/members/${editedId}`, { method: 'PUT', body: JSON.stringify(body) });
       // #3832: an Online Member holds no center, so nothing is sent for one.
       if (showCenters && !editedIsOnline) {
@@ -1073,14 +1068,23 @@ export default function MembersPage() {
                 <label style={profileFieldLabelStyle}>{t('members.label_email')}</label>
                 <input style={formControlStyle} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder={t('members.placeholder_email')} />
               </div>
+              {/* #4026: every other Profile field, with the Edit form's own controls. */}
+              {MEMBER_ADD_PROFILE_FIELDS.map((field) => (
+                <div key={field.key} style={field.kind === 'multiline' ? { gridColumn: '1 / -1' } : undefined}>
+                  <label style={profileFieldLabelStyle}>{t(`members.${field.editLabelKey}`)}</label>
+                  <MemberProfileFieldControl
+                    field={field}
+                    form={form}
+                    onChange={(next) => setForm({ ...form, ...next })}
+                  />
+                </div>
+              ))}
               <div>
-                <label style={profileFieldLabelStyle}>{t('members.label_phone')}</label>
-                <input style={formControlStyle} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder={t('members.placeholder_phone')} />
-              </div>
-              <div>
-                <label style={profileFieldLabelStyle}>{t('members.label_document')}</label>
-                <input style={formControlStyle} value={form.nif_nie_passport} onChange={(e) => setForm({ ...form, nif_nie_passport: e.target.value })} placeholder={t('members.placeholder_document')} />
-                <p style={helpTextStyle}>{t('members.help_document')}</p>
+                <label style={profileFieldLabelStyle}>{t('members.label_welcomed')}</label>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 14 }}>
+                  <input type="checkbox" checked={addWelcomed} disabled={saving} onChange={(e) => setAddWelcomed(e.target.checked)} />
+                  {addWelcomed ? t('members.welcomed_yes') : t('members.welcomed_no')}
+                </label>
               </div>
               <div>
                 <label style={profileFieldLabelStyle}>{t('common.location_label')}</label>
@@ -1115,7 +1119,7 @@ export default function MembersPage() {
 
             <div style={{ ...inlineActionsRowStyle, marginTop: 20 }}>
               <button onClick={closeModal} style={btnStyle('#aaa')} disabled={saving}>{t('members.cancel')}</button>
-              <button onClick={handleAdd} style={primaryBtnStyle()} disabled={saving}>
+              <button onClick={handleAdd} style={primaryBtnStyle()} disabled={saving || documentIdShowsError(form.nif_nie_passport)}>
                 {saving ? t('members.saving') : t('members.modal_add')}
               </button>
             </div>
@@ -1278,4 +1282,3 @@ function chevronStyle(expanded: boolean): React.CSSProperties {
 }
 const labelStyle: React.CSSProperties = { display: 'block', fontSize: 14, fontWeight: 500, marginBottom: 4, marginTop: 14, color: '#333' };
 const inputStyle: React.CSSProperties = { width: '100%', padding: '10px 12px', borderRadius: 6, border: '1px solid #ccc', fontSize: 15, boxSizing: 'border-box' };
-const helpTextStyle: React.CSSProperties = { margin: '4px 0 0', fontSize: 12.5, color: '#888' };
