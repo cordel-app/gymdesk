@@ -275,9 +275,12 @@ describe('a Draft is editable and projected', () => {
 describe('the admin app mirrors the status model', () => {
   const CARD = code(ADMIN_SRC, 'components', 'assignedPlan', 'AssignedPlanExpandedRow.tsx');
 
+  // #4073 moved the two lists beside the row's plan actions.
+  const ACTIONS = code(ADMIN_SRC, 'components', 'assignedPlan', 'assignedPlanActions.ts');
+
   it('mirrors the editable and closeable lists on the Assigned Plan card', () => {
     for (const name of ['EDITABLE_STATUSES', 'CLOSEABLE_STATUSES']) {
-      const match = CARD.match(new RegExp(`${name} = \\[([^\\]]*)\\]`));
+      const match = ACTIONS.match(new RegExp(`${name} = \\[([^\\]]*)\\]`));
       expect(match, name).toBeTruthy();
       expect([...match![1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]), name).toContain('in_cart');
     }

@@ -5642,6 +5642,7 @@
     "col_starts_at": "Fecha de Inicio",
     "col_ends_at": "Fecha de Fin",
     "col_status": "Estado",
+    "col_actions": "Acciones",
     "open_ended": "Sin fecha de fin",
     "label_document": "NIF/NIE/Pasaporte",
     "filter_status": "Estado",

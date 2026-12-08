@@ -78,7 +78,9 @@ describe('Assigned Plans: "Close" renamed to "Cancel" (#630)', () => {
   });
 
   it('renders the menu action from action_close and the dialogs from the dedicated labels', () => {
-    expect(source).toContain("label: t('action_close')");
+    // #4073: the menu is the collapsed row's, so its label key is declared there.
+    const table = readFileSync(join(__dirname, '..', 'components', 'assignedPlan', 'AssignedPlansTable.tsx'), 'utf-8');
+    expect(table).toContain("close: 'action_close'");
     expect(source).toContain("confirmLabel={t('action_close_confirm')}");
     expect(source).toContain("cancelLabel={t('action_close_dismiss')}");
     // The generic "cancel" label belongs to the edit form, never to these dialogs.

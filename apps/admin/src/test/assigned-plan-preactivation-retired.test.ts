@@ -58,7 +58,8 @@ describe('#786 — no awaiting_payment status in the admin', () => {
     const row = sources['AssignedPlanExpandedRow.tsx'];
     expect(row).toContain("runAction('pause')");
     expect(row).toContain("runAction('reactivate')");
-    expect(row).toContain("t('action_close')");
+    // #4073: offered by the collapsed row, performed by the body.
+    expect(row).toContain("setCloseStep('confirm')");
   });
 
   it.each(LOCALE_CODES)('%s carries no label for the retired status or the Submit action', (code) => {
@@ -79,9 +80,9 @@ describe('#1108 — the admin commits a Draft through Save & Pay (stage 2 over s
     const row = sources['AssignedPlanExpandedRow.tsx'];
     expect(row).toContain("detail.status === 'in_cart'");
     expect(row).toContain("t('action_save_and_pay')");
-    expect(row).toContain("detail.status === 'pending_payment'");
-    expect(row).toContain("t('action_record_cash_payment')");
-    expect(row).toContain("t('action_send_payment_link')");
+    // #4073: the row's `⋮` offers them (assignedPlanActions.ts); the body performs them.
+    expect(row).toContain("case 'record_cash_payment': setPaymentStep('confirm_cash')");
+    expect(row).toContain("case 'send_payment_link': sendPaymentLink()");
     // The commit is its own route, so #956's check and the supersede cannot be
     // bypassed by a plain status flip.
     expect(row).toMatch(/\/save-and-pay/);

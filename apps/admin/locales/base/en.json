@@ -5655,6 +5655,7 @@
     "col_starts_at": "Start Date",
     "col_ends_at": "End Date",
     "col_status": "Status",
+    "col_actions": "Actions",
     "open_ended": "Open-ended",
     "label_document": "NIF/NIE/Passport",
     "filter_status": "Status",
