@@ -32,6 +32,8 @@ export interface Transaction {
   failure_message: string | null;
   notes: string | null;
   created_at: string;
+  /** #4123: Last Updated — the last time the transaction's data was created or changed. */
+  updated_at?: string | null;
   completed_at: string | null;
   member_name: string | null;
   plan_name: string | null;
@@ -376,7 +378,7 @@ export function ExpandedRow({
           <table style={{ borderCollapse: 'collapse', fontSize: 13, width: '100%' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
-                {(['col_tx_date', 'col_tx_status', 'col_tx_provider_status', 'col_tx_amount', 'col_tx_source', 'col_tx_actor', 'col_tx_attempt', 'col_tx_method', 'col_tx_card', 'col_tx_ref', 'col_tx_reason'] as const).map((k) => (
+                {(['col_tx_date', 'col_tx_updated_at', 'col_tx_status', 'col_tx_provider_status', 'col_tx_amount', 'col_tx_source', 'col_tx_actor', 'col_tx_attempt', 'col_tx_method', 'col_tx_card', 'col_tx_ref', 'col_tx_reason'] as const).map((k) => (
                   <th key={k} style={{ padding: '4px 10px', textAlign: 'left', fontWeight: 600, color: '#374151' }}>
                     {t(`billing_events_page.${k}`)}
                   </th>
@@ -387,6 +389,7 @@ export function ExpandedRow({
               {rows?.map((tx) => (
                 <tr key={tx.id} style={{ borderBottom: '1px solid #f3f4f6' }}>
                   <td style={{ padding: '6px 10px', whiteSpace: 'nowrap' }}>{fmtDate(tx.created_at, gymFmt)}</td>
+                  <td style={{ padding: '6px 10px', whiteSpace: 'nowrap' }}>{fmtDateTime(tx.updated_at ?? tx.created_at, gymFmt)}</td>
                   <td style={{ padding: '6px 10px' }}>
                     {tx.transaction_type === 'refund' && (
                       <span style={{ marginRight: 6, padding: '1px 6px', borderRadius: 10, fontSize: 11, fontWeight: 600, background: '#ede9fe', color: '#5b21b6' }}>

@@ -787,7 +787,7 @@ paymentsRouter.get('/billing-events/:id/transactions', async (req, res, next) =>
               pr.provider_ref, pr.source, pr.created_at, pr.completed_at,
               pr.attempt, pr.provider_status, pr.payment_method_code, pr.payment_method_name, pr.failure_code, pr.failure_message, pr.notes,
               pr.transaction_type, pr.refund_of_payment_request_id, pr.provider_refund_ref,
-              pr.created_by, pr.modified_at, pr.modified_by,
+              pr.created_by, pr.modified_at, pr.modified_by, pr.updated_at,
               rr.id AS refund_receipt_id, rr.receipt_number AS refund_receipt_number,
               m.name AS member_name,
               mp.name AS plan_name,
