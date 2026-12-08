@@ -920,6 +920,10 @@ export async function materialiseScheduledEvents(tx: Tx, input: {
   const { rows: schedules } = await tx.query<{ id: number; schedule_key: string }>(
     `SELECT id, schedule_key FROM product_set_schedules WHERE ${scheduleOwnerOfSetSql()}`, [productSetId]);
   for (const s of schedules) scheduleIds.set(String(s.schedule_key), Number(s.id));
+  // #4100: the earlier versions of this Product Set (its own id excluded), newest first.
+  const history = setRows[0].previous_product_set_id != null
+    ? (await productSetHistoryIds(tx, gymId, productSetId)).filter((id) => id !== productSetId)
+    : [];
 
   const actor = input.actor === undefined ? SYSTEM_ACTOR : input.actor;
   const insertEvent = async (
@@ -972,6 +976,27 @@ export async function materialiseScheduledEvents(tx: Tx, input: {
           WHERE product_set_id = ? AND schedule_id IS NULL AND billing_date = ? AND event_type = 'charge_created'${lock}`,
         [productSetId, event.date])).rows;
     if (existing.length > 0) { result.already_covered += 1; continue; }
+
+    // #4100: a one-off obligation (no schedule, e.g. a plan's Registration Fee) an earlier version of
+    // this Product Set history already holds is not new: the predecessor's initial payment settled it
+    // or its still-open event (due today or already attempted, which the replacement keeps) represents
+    // it. A version boundary must not make it look new, so it is matched across the history by its
+    // Product and its date, as a scheduled period is matched across the owner's schedules above.
+    if (scheduleId == null && history.length > 0) {
+      const productIds = event.lines.map((l) => l.product_id).filter((id): id is number => id != null);
+      if (productIds.length > 0) {
+        const { rows: held } = await tx.query(
+          `SELECT be.id FROM billing_events be
+             JOIN billing_event_lines bl ON bl.billing_event_id = be.id
+            WHERE be.gym_id = ? AND be.product_set_id IN (${history.map(() => '?').join(',')})
+              AND be.event_type IN ('payment_recorded', 'charge_created') AND be.cancelled_at IS NULL
+              AND (be.billing_date = ? OR be.period_start = ?)
+              AND bl.product_id IN (${productIds.map(() => '?').join(',')})
+            LIMIT 1${lock}`,
+          [gymId, ...history, event.date, event.date, ...productIds]);
+        if (held.length > 0) { result.already_covered += 1; continue; }
+      }
+    }
 
     // #1521: a period the version's initial payment already covers is not an
     // obligation again. The initial event only carries a schedule for the plan's

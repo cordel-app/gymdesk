@@ -146,6 +146,16 @@ Draft is answered in `refused` (with `domain/planRepriceBlocker.ts`' reason) and
 price row is marked `applied` only when nothing was refused, so the administrator retries once the
 blocker is resolved.
 
+**A new version never bills again what an earlier version holds (#4100).** When a version's future
+obligations are generated (`materialiseScheduledEvents()`), a scheduled period is matched on the
+owner's schedules (`schedule_id`, `period_start`), which a version boundary does not move; a
+**one-off** obligation (no schedule: a plan's Registration Fee, a session package on the start date)
+is also matched across the Product Set's history (`productSetHistoryIds()`), by its Product and its
+date (the event's `billing_date` or `period_start`), in any uncancelled `payment_recorded` or
+`charge_created` event of an earlier version. So a repriced (or otherwise re-versioned) plan does not
+charge again a one-off its predecessor's initial payment settled, and a one-off still open on the
+predecessor (due today, or attempted, both kept by the replacement) stays its one event.
+
 **A Promotion covering the alignment stretch prices it (#3506).** A plan that joins the billing
 calendar mid-period bills a prorated first stretch at the fee of the period it leads into (M5c),
 with its Billing & Duration counted from the first schedule date. A Promotion's timeline is its own
