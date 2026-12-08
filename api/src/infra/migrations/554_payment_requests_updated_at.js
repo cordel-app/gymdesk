@@ -22,10 +22,14 @@
  * suppresses ON UPDATE). Nothing else is rewritten.
  */
 exports.up = async (knex) => {
-  if (await knex.schema.hasColumn('payment_requests', 'updated_at')) return;
-  await knex.raw(
-    `ALTER TABLE payment_requests
-       ADD COLUMN updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP`);
+  if (!(await knex.schema.hasColumn('payment_requests', 'updated_at'))) {
+    await knex.raw(
+      `ALTER TABLE payment_requests
+         ADD COLUMN updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP`);
+  }
+  // Outside the guard, so a run that added the column and failed before the
+  // backfill is repaired by the next run (knex records the migration only once
+  // it succeeds, so this never runs again after that).
   await knex.raw(
     `UPDATE payment_requests
         SET updated_at = COALESCE(GREATEST(modified_at, created_at), modified_at, created_at, updated_at)`);

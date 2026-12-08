@@ -1735,6 +1735,7 @@ verification. Not a ledger: it is the transaction table.
 - `page_token CHAR(36)` UNIQUE + `page_token_expires` — the hosted page's single-use token.
   On a row still `pending`, `page_token IS NULL` means the page was opened.
 - `status` ∈ `pending | completed | failed | expired` (`chk_payment_requests_status`).
+- `updated_at` (migration 554, #4123): the transaction's **Last Updated**, the last time its data was created or changed (`DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP`, so any write that changes the row moves it, a technical one included). A provider read-back that was received and processed advances it even when nothing changed (`touchProcessedProviderResponse()`, called by `settleFromProviderLookup()`); a lookup that failed or answered for another order leaves it alone. It is not `modified_at` / `modified_by`, which name a business change's actor, and the Billing Event's own timestamps never read it. Shown as *Last Updated* in the Billing Event's Payment Transactions.
 - `source` ∈ `admin | customer | billing_run | retry | manual | card_update |
   product_purchase` (`chk_payment_requests_source`, widened by 111, 165, **195** and
   **228**).
