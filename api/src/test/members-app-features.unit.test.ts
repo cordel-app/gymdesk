@@ -1,11 +1,16 @@
 // #3565 — the Members App feature toggles: validation, the off-by-default
 // reading, the three mirrors in step, and the home page asking the toggle.
+// #4053 — the toggles are the gym's (`gyms.members_app_features`); the readers
+// take the gym's map, never a theme's tokens.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
   MEMBERS_APP_FEATURE_KEYS,
+  applyMembersAppFeaturesInput,
   isMembersAppFeatureEnabled,
+  normalizeMembersAppFeatures,
+  resolvedMembersAppFeatures,
   validateMembersAppFeatures,
 } from '../domain/membersAppFeatures';
 import { defaultTokens, validateTokens } from '../domain/themeTokens';
@@ -41,21 +46,46 @@ describe('membersAppFeatures validation (#3565)', () => {
   });
 });
 
-describe('Today\'s Nutrition Plan is off unless the theme stores true (#3565)', () => {
+describe('Today\'s Nutrition Plan is off unless the gym stores true (#3565, #4053)', () => {
   it.each([
-    [null], [undefined], [{}], [defaultTokens()],
-    [{ membersAppFeatures: {} }],
-    [{ membersAppFeatures: { showTodaysNutritionPlanHome: false } }],
-    [{ membersAppFeatures: { showTodaysNutritionPlanHome: 'true' } }],
-  ])('off for %j', (tokens) => {
-    expect(isMembersAppFeatureEnabled(tokens, 'showTodaysNutritionPlanHome')).toBe(false);
-    expect(showsTodaysNutritionPlanHome(tokens)).toBe(false);
+    [null], [undefined], [{}],
+    [{ showTodaysNutritionPlanHome: false }],
+    [{ showTodaysNutritionPlanHome: 'true' }],
+  ])('off for %j', (features) => {
+    expect(isMembersAppFeatureEnabled(features, 'showTodaysNutritionPlanHome')).toBe(false);
+    expect(showsTodaysNutritionPlanHome(features as any)).toBe(false);
   });
 
   it('on when stored true', () => {
-    const tokens = { membersAppFeatures: { showTodaysNutritionPlanHome: true } };
-    expect(isMembersAppFeatureEnabled(tokens, 'showTodaysNutritionPlanHome')).toBe(true);
-    expect(showsTodaysNutritionPlanHome(tokens)).toBe(true);
+    const features = { showTodaysNutritionPlanHome: true };
+    expect(isMembersAppFeatureEnabled(features, 'showTodaysNutritionPlanHome')).toBe(true);
+    expect(showsTodaysNutritionPlanHome(features)).toBe(true);
+  });
+});
+
+describe('the gym-level map (#4053)', () => {
+  it('normalizes a stored map to the known non-default booleans, parsing a JSON string', () => {
+    expect(normalizeMembersAppFeatures(null)).toEqual({});
+    expect(normalizeMembersAppFeatures('not json')).toEqual({});
+    expect(normalizeMembersAppFeatures('{"showPayments":false,"showPurchases":true}')).toEqual({ showPayments: false });
+    expect(normalizeMembersAppFeatures({ showTodaysNutritionPlanHome: true, nope: true, showPayments: 'x' }))
+      .toEqual({ showTodaysNutritionPlanHome: true });
+  });
+
+  it('resolves every key for the Members App', () => {
+    expect(resolvedMembersAppFeatures(null)).toEqual(MEMBERS_APP_FEATURE_DEFAULTS);
+    expect(resolvedMembersAppFeatures({ showPayments: false }).showPayments).toBe(false);
+  });
+
+  it('applies a PUT body: unmentioned keys kept, null or the default removes, bad input refused', () => {
+    const current = { showPayments: false, showTodaysNutritionPlanHome: true };
+    expect(applyMembersAppFeaturesInput(current, { members_app_features: { showBillingEventSimulation: true } }))
+      .toEqual({ ok: true, value: { showPayments: false, showTodaysNutritionPlanHome: true, showBillingEventSimulation: true } });
+    expect(applyMembersAppFeaturesInput(current, { members_app_features: { showPayments: null, showTodaysNutritionPlanHome: false } }))
+      .toEqual({ ok: true, value: {} });
+    expect(applyMembersAppFeaturesInput(current, {}).ok).toBe(false);
+    expect(applyMembersAppFeaturesInput(current, { members_app_features: { nope: true } }).ok).toBe(false);
+    expect(applyMembersAppFeaturesInput(current, { members_app_features: { showPayments: 'no' } }).ok).toBe(false);
   });
 });
 
@@ -89,17 +119,20 @@ describe('the three declarations agree (#3565)', () => {
     }
   });
 
-  it('labels the FEATURES subsection and each toggle in both theme namespaces, in every locale', () => {
+  it('labels the Members App section and each toggle in the gym_settings namespace, in every locale (#4053)', () => {
     for (const loc of ['en', 'es', 'ca']) {
       const json = JSON.parse(read(`apps/admin/locales/base/${loc}.json`));
-      for (const ns of ['themes', 'gym_themes']) {
-        expect(json[ns].group_members_features, `${loc}.${ns}`).toBeTruthy();
-        for (const key of [
-          'members_feature_show_todays_nutrition_plan_home', 'members_feature_show_purchases',
-          'members_feature_show_payments', 'members_feature_show_professional_services',
-          'members_feature_show_billing_event_simulation',
-          'members_feature_yes', 'members_feature_no', 'members_feature_disabled_by_system',
-        ]) expect(json[ns][key], `${loc}.${ns}.${key}`).toBeTruthy();
+      const ns = 'gym_settings';
+      expect(json[ns].members_app_section, `${loc}.${ns}`).toBeTruthy();
+      for (const key of [
+        'members_feature_show_todays_nutrition_plan_home', 'members_feature_show_purchases',
+        'members_feature_show_payments', 'members_feature_show_professional_services',
+        'members_feature_show_billing_event_simulation',
+        'members_feature_yes', 'members_feature_no', 'members_feature_disabled_by_system',
+      ]) expect(json[ns][key], `${loc}.${ns}.${key}`).toBeTruthy();
+      // The Theme editor no longer lists them.
+      for (const themeNs of ['themes', 'gym_themes']) {
+        expect(json[themeNs].group_members_features, `${loc}.${themeNs}`).toBeUndefined();
       }
     }
   });
@@ -108,36 +141,37 @@ describe('the three declarations agree (#3565)', () => {
 describe('the Members App home asks the toggle (#3565)', () => {
   it('renders Today\'s Nutrition Plan only behind showsTodaysNutritionPlanHome()', () => {
     const page = read('apps/member/src/app/[locale]/page.tsx');
-    expect(page).toMatch(/showsTodaysNutritionPlanHome\(theme\?\.tokens\) && todayMeals\.length > 0/);
+    expect(page).toMatch(/showsTodaysNutritionPlanHome\(membersAppFeatures\) && todayMeals\.length > 0/);
   });
 
-  it('places FEATURES above Images in the shared editor', () => {
+  it('is no longer edited from the Theme editor, but from Gym Settings (#4053)', () => {
     const editor = read('apps/admin/src/components/ThemeMembersAppEditor.tsx');
-    expect(editor.indexOf('renderSubsection(MEMBERS_APP_FEATURES_SECTION'))
-      .toBeLessThan(editor.indexOf('renderSubsection(MEMBERS_APP_IMAGES_SECTION'));
+    expect(editor).not.toMatch(/membersAppFeatures|MEMBERS_APP_FEATURES/);
+    const settings = read('apps/admin/src/app/[locale]/gym-settings/page.tsx');
+    expect(settings).toContain('<MembersAppFeaturesSection');
   });
 });
 
 describe('the My Products tab toggles default on (#3728)', () => {
   const tabs = ['showPurchases', 'showPayments', 'showProfessionalServices'] as const;
 
-  it.each([[null], [undefined], [{}], [defaultTokens()], [{ membersAppFeatures: {} }]])('on for %j', (tokens) => {
-    for (const key of tabs) expect(isMembersAppFeatureEnabled(tokens, key)).toBe(true);
+  it.each([[null], [undefined], [{}]])('on for %j', (features) => {
+    for (const key of tabs) expect(isMembersAppFeatureEnabled(features, key)).toBe(true);
   });
 
-  it('off only when the theme stores false; an unusable value is the default', () => {
+  it('off only when the gym stores false; an unusable value is the default', () => {
     for (const key of tabs) {
-      expect(isMembersAppFeatureEnabled({ membersAppFeatures: { [key]: false } }, key)).toBe(false);
-      expect(isMembersAppFeatureEnabled({ membersAppFeatures: { [key]: 'false' } }, key)).toBe(true);
+      expect(isMembersAppFeatureEnabled({ [key]: false }, key)).toBe(false);
+      expect(isMembersAppFeatureEnabled({ [key]: 'false' }, key)).toBe(true);
     }
   });
 
-  it('accepts the three keys in a theme', () => {
+  it('accepts the three keys', () => {
     expect(validateMembersAppFeatures({ showPurchases: false, showPayments: true, showProfessionalServices: false })).toBeNull();
   });
 });
 
-describe('a My Products section needs both the theme and the global flag (#3728)', () => {
+describe('a My Products section needs both the gym setting and the global flag (#3728)', () => {
   const allFlagsOn = () => true;
 
   it('shows every tab with nothing configured', () => {
@@ -145,8 +179,8 @@ describe('a My Products section needs both the theme and the global flag (#3728)
     expect(membershipTabs(true, myProductsSections(null, allFlagsOn))).toEqual(['products', 'services', 'payments', 'purchases']);
   });
 
-  it('drops a tab the theme turns off', () => {
-    const sections = myProductsSections({ membersAppFeatures: { showPayments: false } }, allFlagsOn);
+  it('drops a tab the gym turns off', () => {
+    const sections = myProductsSections({ showPayments: false }, allFlagsOn);
     expect(membershipTabs(true, sections)).toEqual(['products', 'services', 'purchases']);
   });
 
@@ -161,25 +195,23 @@ describe('a My Products section needs both the theme and the global flag (#3728)
   });
 });
 
-describe('the plan overview\'s Billing Event Simulation is off unless the theme stores true (#3982)', () => {
+describe('the plan overview\'s Billing Event Simulation is off unless the gym stores true (#3982)', () => {
   it.each([
-    [null], [undefined], [{}], [defaultTokens()],
-    [{ membersAppFeatures: {} }],
-    [{ membersAppFeatures: { showBillingEventSimulation: false } }],
-    [{ membersAppFeatures: { showBillingEventSimulation: 'true' } }],
-  ])('off for %j', (tokens) => {
-    expect(isMembersAppFeatureEnabled(tokens, 'showBillingEventSimulation')).toBe(false);
-    expect(showsBillingEventSimulation(tokens)).toBe(false);
+    [null], [undefined], [{}],
+    [{ showBillingEventSimulation: false }],
+    [{ showBillingEventSimulation: 'true' }],
+  ])('off for %j', (features) => {
+    expect(isMembersAppFeatureEnabled(features, 'showBillingEventSimulation')).toBe(false);
+    expect(showsBillingEventSimulation(features as any)).toBe(false);
   });
 
-  it('on when stored true, and accepted by the theme validation', () => {
-    const tokens = { membersAppFeatures: { showBillingEventSimulation: true } };
-    expect(showsBillingEventSimulation(tokens)).toBe(true);
-    expect(validateTokens(tokens)).toBeNull();
+  it('on when stored true; a legacy theme map is still accepted by the theme validation', () => {
+    expect(showsBillingEventSimulation({ showBillingEventSimulation: true })).toBe(true);
+    expect(validateTokens({ membersAppFeatures: { showBillingEventSimulation: true } })).toBeNull();
   });
 
   it('empties the overview\'s simulation through the toggle and nothing else', () => {
     const page = read('apps/member/src/app/[locale]/membership/page.tsx');
-    expect(page).toMatch(/simulation: !showsBillingEventSimulation\(theme\?\.tokens\) \? \[\] : o\.simulation\.dates\.map/);
+    expect(page).toMatch(/simulation: !showsBillingEventSimulation\(membersAppFeatures\) \? \[\] : o\.simulation\.dates\.map/);
   });
 });

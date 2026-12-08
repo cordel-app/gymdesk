@@ -19,9 +19,6 @@ import {
   withMembersAppOverride,
   type MembersAppSetting,
 } from '@/lib/membersAppTokens';
-import { MEMBERS_APP_FEATURES, isFeatureDisabledGlobally, isMembersAppFeatureEnabled, withMembersAppFeature } from '@/lib/membersAppFeatures';
-import { YesNoToggle } from '@/components/YesNoToggle';
-import { useFeatureFlags } from '@/context/FeatureFlagsContext';
 
 /**
  * #833 — the Members App's visual settings, inside the existing Theme editor.
@@ -71,12 +68,6 @@ interface Props {
  */
 export const MEMBERS_APP_IMAGES_SECTION = 'group_members_images';
 
-/**
- * #3565 — the FEATURES subsection's key, named like the Images one. It sits
- * above Images and lists one Yes/No switch per Members App feature toggle.
- */
-export const MEMBERS_APP_FEATURES_SECTION = 'group_members_features';
-
 const BADGE: React.CSSProperties = {
   fontSize: 11, padding: '2px 8px', borderRadius: 12, fontWeight: 600,
 };
@@ -90,8 +81,6 @@ const SELECT: React.CSSProperties = {
 };
 
 export function ThemeMembersAppEditor({ tokens, onChange, t, readOnly, images }: Props) {
-  // #3728 — the platform's Member Web flags, to show a tab Cordel switched off.
-  const { flags: featureFlags } = useFeatureFlags();
   // Which sections are expanded. Local to this component and independent per
   // section (a Set, not an accordion), and it never touches `tokens` — the same
   // shape the Colors groups use since #632. All start collapsed.
@@ -253,37 +242,6 @@ export function ThemeMembersAppEditor({ tokens, onChange, t, readOnly, images }:
       {/* #1038 — Images first, then the settings groups: the images were the
           section above this one, so the reading order the admin had is the one
           they keep. */}
-      {/* #3565 — FEATURES above Images: one Yes/No switch per toggle (#3728),
-          each holding its own default until the theme stores otherwise. Like every setting here it edits the token
-          draft, so the Theme editor's own Save persists it. */}
-      {renderSubsection(MEMBERS_APP_FEATURES_SECTION, (
-        <>
-          {MEMBERS_APP_FEATURES.map((feature) => {
-            // #3728 — a section Cordel switched off for every gym stays listed,
-            // disabled, and says why; its stored value is left as it is.
-            const globallyOff = isFeatureDisabledGlobally(feature, featureFlags);
-            return (
-              <div
-                key={feature.key}
-                style={{ display: 'grid', gridTemplateColumns: '1fr auto', alignItems: 'center', gap: 10, padding: '6px 0' }}
-              >
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 500 }}>{t(feature.labelKey)}</div>
-                  {globallyOff && <div style={SECONDARY}>{t('members_feature_disabled_by_system')}</div>}
-                </div>
-                <YesNoToggle
-                  checked={isMembersAppFeatureEnabled(tokens, feature.key)}
-                  disabled={readOnly || globallyOff}
-                  onChange={(on) => onChange(withMembersAppFeature(tokens, feature.key, on))}
-                  yesLabel={t('members_feature_yes')}
-                  noLabel={t('members_feature_no')}
-                  ariaLabel={t(feature.labelKey)}
-                />
-              </div>
-            );
-          })}
-        </>
-      ))}
       {images !== undefined && renderSubsection(MEMBERS_APP_IMAGES_SECTION, images)}
       {MEMBERS_APP_SECTIONS.map((sectionKey) => {
         const settings = membersAppSettingsFor(sectionKey);

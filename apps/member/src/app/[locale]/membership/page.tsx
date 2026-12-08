@@ -311,7 +311,7 @@ export default function MembershipPage() {
   // #2737 — My Products, Add Plan or Add Product: one component, three routes.
   const mode = membershipPageMode(usePathname());
   const { apiFetch, downloadFetch } = useApiClient();
-  const { isLinked, loading: appLoading, gymName, isSuperadmin, member: appMember, theme } = useApp();
+  const { isLinked, loading: appLoading, gymName, isSuperadmin, member: appMember, membersAppFeatures } = useApp();
   const { isImpersonating } = useImpersonation();
   const { flags: featureFlags } = useFeatureFlags();
 
@@ -443,14 +443,14 @@ export default function MembershipPage() {
   // #1779 — the Professional Services tab. `null` = the read failed.
   const [serviceBalances, setServiceBalances] = useState<MemberServiceBalanceItem[] | null>([]);
   const [tab, setTab] = useState<MembershipTab>('products');
-  // #3728 — the optional sections the gym's theme and Cordel's Member Web flags
-  // allow (both must). A superadmin acting as themselves bypasses the flags, as
-  // the API and this page's own guard do, but still sees the theme's choice.
+  // #3728 — the optional sections the gym's settings (#4053) and Cordel's Member
+  // Web flags allow (both must). A superadmin acting as themselves bypasses the
+  // flags, as the API and this page's own guard do, but still sees the gym's choice.
   const flagBypass = isSuperadmin && !isImpersonating;
-  const myProducts = myProductsSections(theme?.tokens, (key) => flagBypass || isFeatureEnabled(featureFlags, key));
+  const myProducts = myProductsSections(membersAppFeatures, (key) => flagBypass || isFeatureEnabled(featureFlags, key));
   const tabs = membershipTabs(paymentsVisible, myProducts);
   const paymentsTab = tabs.includes('payments');
-  // A tab that stops being available (a theme or flag change, or the API's
+  // A tab that stops being available (a gym setting or flag change, or the API's
   // family-owner answer) is never left on screen: fall back to Products.
   useEffect(() => {
     if (!tabs.includes(tab)) setTab('products');
@@ -2075,9 +2075,9 @@ export default function MembershipPage() {
         } : null,
       simulationHeading: t('membership.plan_ov_simulation'),
       simulationToggleLabel: t('membership.plan_ov_simulation'),
-      // #3982 — the gym's theme decides whether the section is shown at all;
+      // #3982 / #4053 — the gym's setting decides whether the section is shown at all;
       // an empty list renders nothing, and no figure above it changes.
-      simulation: !showsBillingEventSimulation(theme?.tokens) ? [] : o.simulation.dates.map((d) => ({
+      simulation: !showsBillingEventSimulation(membersAppFeatures) ? [] : o.simulation.dates.map((d) => ({
         key: d.date,
         date: formatGymDateOnly(d.date, gymFmt),
         total: money(d.total) ?? '—',
