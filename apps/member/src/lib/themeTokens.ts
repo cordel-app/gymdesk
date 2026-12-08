@@ -76,8 +76,9 @@ export interface ThemeTokens {
    */
   membersApp?: Record<string, string | number | null>;
   /**
-   * #3565 — the Members App's feature toggles. An absent key means the
-   * toggle's own default (#3728); see lib/membersAppFeatures.ts.
+   * #3565 — legacy: the Members App's feature toggles moved to the gym
+   * (`gyms.members_app_features`, #4053). A theme saved before may still carry
+   * the map; nothing reads it.
    */
   membersAppFeatures?: Record<string, boolean>;
   /** #3836 — section slots whose image is also their page's background; absent is off. */
