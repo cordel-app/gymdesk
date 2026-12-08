@@ -41,6 +41,7 @@ import { IntensitySlider } from './IntensitySlider';
 import { EventLocationRadios } from '../../../components/EventLocationRadios';
 import { centerForLocation, eventLocationLabelKey, spaceForLocation, toEventLocationType, type EventLocationType } from '../../../lib/eventLocation';
 import { intensityText, selectionsForCenter, type ActivityGeneralField, type ActivityGeneralFieldSpec } from './activityProfile';
+import { detailCollectionState, detailIdsToRefetch } from './activityDetailCache';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -245,6 +246,9 @@ export default function ActivityTypesPage() {
   const [loadingRules, setLoadingRules] = useState<Set<number>>(new Set());
   const [imageFor, setImageFor] = useState<ActivityType | null>(null);
   const [eligibleServicesMap, setEligibleServicesMap] = useState<Map<number, ProfessionalService[]>>(new Map());
+  // #4069: the cards expanded when `load()` clears the detail caches, read after its await.
+  const expandedRef = useRef(expanded);
+  expandedRef.current = expanded;
 
   // Edit general fields
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -347,9 +351,15 @@ export default function ActivityTypesPage() {
         apiFetch<ProfessionalService[]>('/professional-services'),
       ]);
       setRows(at); setCenters(ct); setSpaces(sp); setTrainers(tr); setProfessionalServices(ps);
-      // Clear rules/eligible-services cache on reload
+      // Clear rules/eligible-services cache on reload, then fetch them again
+      // for every card still expanded (#4069): a cleared entry reads as
+      // loading, never as an empty collection.
       setRulesMap(new Map());
       setEligibleServicesMap(new Map());
+      for (const id of detailIdsToRefetch(expandedRef.current, at)) {
+        fetchRules(id);
+        fetchEligibleServices(id);
+      }
     } catch (err: any) {
       toast(err.message ?? t('error_generic'));
     } finally {
@@ -995,7 +1005,7 @@ export default function ActivityTypesPage() {
    */
   function renderScheduleSection(row: ActivityType, editing: boolean) {
     const rules = rulesMap.get(row.id) ?? [];
-    const isLoadingRules = loadingRules.has(row.id);
+    const isLoadingRules = loadingRules.has(row.id) || detailCollectionState(rulesMap, row.id) === 'loading';
     const isAdding = editing && addingRuleFor === row.id;
 
     return (
@@ -1481,7 +1491,9 @@ export default function ActivityTypesPage() {
             {!row.public_event && (
               <div style={{ margin: '4px 0 10px' }}>
                 <span style={{ ...inlineLabelStyle, marginBottom: 6, display: 'block' }}>{t('label_eligible_services')}</span>
-                {(eligibleServicesMap.get(row.id) ?? []).length === 0 ? (
+                {detailCollectionState(eligibleServicesMap, row.id) === 'loading' ? (
+                  <p style={{ fontSize: 13, color: '#888', margin: 0 }}>…</p>
+                ) : detailCollectionState(eligibleServicesMap, row.id) === 'empty' ? (
                   <p style={{ fontSize: 13, color: '#aaa', fontStyle: 'italic', margin: 0 }}>{t('no_eligible_services')}</p>
                 ) : (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
