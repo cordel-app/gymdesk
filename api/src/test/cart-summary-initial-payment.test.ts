@@ -93,7 +93,7 @@ describe('the checkout Summary lists every cart Product (#2965)', () => {
     expect(summary.body.amount_due).toBeCloseTo(22.5, 2);
     expect(await events()).toBe(0);
 
-    const checkout = await staff('post', `/members/${m}/product-purchases/checkout`).send({});
+    const checkout = await staff('post', `/members/${m}/product-purchases/checkout`).send({ method: 'cash' });
     expect(checkout.status).toBe(201);
     const { rows } = await db.query<any>(
       `SELECT amount FROM billing_events WHERE gym_id = ? AND member_id = ? AND event_type = 'product_purchase'`, [gymId, m]);

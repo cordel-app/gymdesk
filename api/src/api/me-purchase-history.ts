@@ -19,7 +19,7 @@ import { refuseUnlessMayViewPayments } from './family-add-rights';
 import { loadMemberPurchases, type MemberPurchase } from './member-purchases';
 import { db } from '../infra/db';
 import { commitCharge } from './product-set-checkout';
-import { cartTotal, loadCartPurchases } from './cart-checkout';
+import { CartCheckoutRefused, cartTotal, loadCartPurchases, payHandedOffPurchase } from './cart-checkout';
 import { memberMaySettlePendingPurchase } from '../domain/memberPendingPurchase';
 import { cancelPendingPurchase, cancelPurchaseResponse, reconcilePurchasePayments } from './purchase-cancellation';
 import { reissuePurchaseCheckout } from './me-products';
@@ -260,8 +260,18 @@ mePurchaseHistoryRouter.post('/:id/pay', requireRole('member'), requireFeatureEn
         });
         if (result) return res.json(result);
       }
+      // #4121: staff handed this purchase off to the Members App, so nothing was written for it yet.
+      // This Pay writes its Billing Event and its first payment request, once.
+      const { rows: m } = await db.query<{ email: string | null; name: string | null }>(
+        'SELECT email, name FROM members WHERE gym_id = ? AND id = ?', [gymId, memberId]);
+      const started = await payHandedOffPurchase({
+        gymId, memberId, cartId: purchaseId, memberEmail: m[0]?.email ?? '',
+        actorName: resolveRequestActor(ctx) ?? m[0]?.name ?? null, requestLocale: getRequestLocale(req),
+      });
+      if (started) return res.json({ checkoutUrl: started.checkoutUrl });
       res.status(404).json({ error: 'No purchase awaiting payment found' });
     } catch (err) {
+      if (err instanceof CartCheckoutRefused) return res.status(err.status).json({ error: err.code, message: err.message });
       next(err);
     }
   });

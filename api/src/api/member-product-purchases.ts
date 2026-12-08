@@ -757,6 +757,8 @@ memberProductPurchasesRouter.post('/checkout', requireModuleWrite('MEMBERS'), as
       purchaseIds, requestLocale: getRequestLocale(req), method: methodRaw ?? null,
       // #3845: a cart a Promotion or discount took to €0.00 is confirmed, not refused.
       completeWhenFree: true,
+      // #4121: Members App is a hand-off — the member's Pay writes the Billing Event and the payment.
+      handOff: true,
     });
     recordAudit(req, {
       action: 'update', entityType: 'member', entityId: memberId,

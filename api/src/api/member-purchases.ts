@@ -187,6 +187,11 @@ export async function loadPurchases(gymId: string, opts: {
     loadEvents(gymId, ids, inIds),
   ]);
   const eventCancelled = await cancelledEventIds(gymId, ids, inIds);
+  // #4121: a standalone purchase handed off to the Members App has no Billing Event until the member
+  // pays; its total is what that Pay will charge, the frozen amounts of its pending lines.
+  const handedOff = await handedOffTotals(gymId, purchaseRows
+    .filter((r: any) => r.status === 'pending_payment' && (events.get(Number(r.id)) ?? []).length === 0)
+    .map((r: any) => Number(r.id)));
 
   const items: MemberPurchase[] = purchaseRows.map((r: any) => {
     const id = Number(r.id);
@@ -200,7 +205,7 @@ export async function loadPurchases(gymId: string, opts: {
       modified_by: r.modified_by ?? null,
       total_amount: purchaseTotalAmount((events.get(id) ?? []).map((e) => ({
         id: e.id, amount: e.amount, cancelled: eventCancelled.has(e.id),
-      }))),
+      }))) ?? handedOff.get(id) ?? null,
       channel: toPurchaseChannel(r.channel),
       owner: member(r.owner_member_id, r.owner_name) as PurchaseMember,
       plans: plans.get(id) ?? [],
@@ -209,6 +214,24 @@ export async function loadPurchases(gymId: string, opts: {
     };
   });
   return { items, total };
+}
+
+/** #4121 — per purchase with no Product Set: the sum of its one-time lines awaiting payment. */
+async function handedOffTotals(gymId: string, ids: number[]): Promise<Map<number, string>> {
+  const out = new Map<number, string>();
+  if (ids.length === 0) return out;
+  const inIds = placeholders(ids.length);
+  const arm = (table: string) => `
+    SELECT s.purchase_id, ROUND(s.unit_price * s.quantity, 2) AS amount FROM ${table} s
+     WHERE s.gym_id = ? AND s.purchase_id IN (${inIds}) AND s.status = 'pending_payment' AND s.source_id IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM product_sets ps WHERE ps.gym_id = s.gym_id AND ps.purchase_id = s.purchase_id)`;
+  const { rows } = await db.query<{ purchase_id: number; amount: string }>(
+    `${arm('product_oneoff_snapshots')} UNION ALL ${arm('product_session_snapshots')}`,
+    [gymId, ...ids, gymId, ...ids]);
+  const cents = new Map<number, number>();
+  for (const r of rows) cents.set(Number(r.purchase_id), (cents.get(Number(r.purchase_id)) ?? 0) + Math.round(Number(r.amount) * 100));
+  for (const [id, c] of cents) out.set(id, (c / 100).toFixed(2));
+  return out;
 }
 
 async function loadPlans(gymId: string, ids: number[], inIds: string): Promise<Map<number, PurchasePlan[]>> {
