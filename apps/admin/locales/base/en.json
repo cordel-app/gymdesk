@@ -1403,7 +1403,7 @@
     "action_cancel_event": "Cancel",
     "cancel_success": "The billing event was cancelled.",
     "cancel_modal_title": "Cancel billing event",
-    "cancel_modal_body": "Cancel the pending billing event of {member} for {amount}? It is kept in the history as cancelled and its payment link stops working.",
+    "cancel_modal_body": "Cancel the billing event of {member} for {amount}? Nothing more will be attempted or collected for it, and it is not marked as paid or waived. It is kept in the history as cancelled, with its earlier attempts, and any open payment link stops working.",
     "cancel_modal_confirm": "Cancel billing event",
     "cancel_cart_modal_title": "Cancel billing event and cart",
     "cancel_cart_modal_body": "The pending billing event of {member} for {amount} belongs to a cart awaiting payment. Both the billing event and this cart will be cancelled:",

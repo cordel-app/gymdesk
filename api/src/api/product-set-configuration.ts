@@ -1038,7 +1038,9 @@ export async function materialiseScheduledEvents(tx: Tx, input: {
  * Removes the previous version's obsolete future obligations: scheduled, due
  * after `today`, and with no payment attempt of any kind. Past events, anything
  * attempted, paid, refunded or waived, and every `payment_requests` row are
- * untouched; lines go with their event by the FK.
+ * untouched; lines go with their event by the FK. #4099: a cancelled obligation
+ * is history and is kept too, and since it still holds its schedule's period,
+ * the new version does not generate that period again.
  */
 export async function replaceFutureScheduledEvents(tx: Tx, input: {
   gymId: string; previousProductSetId: number; today: string;
@@ -1046,6 +1048,7 @@ export async function replaceFutureScheduledEvents(tx: Tx, input: {
   const { rowCount } = await tx.query(
     `DELETE FROM billing_events
       WHERE gym_id = ? AND product_set_id = ? AND ${onScheduleSql('billing_events')} AND billing_date > ?
+        AND cancelled_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM payment_requests pr WHERE pr.billing_event_id = billing_events.id)`,
     [input.gymId, input.previousProductSetId, input.today],
   );

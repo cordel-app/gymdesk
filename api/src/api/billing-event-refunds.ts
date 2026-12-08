@@ -188,9 +188,11 @@ export interface CancelResult {
 }
 
 /**
- * Cancels a `pending` Billing Event: the event is stamped `cancelled_at` (never
- * deleted), and its open attempts are expired so their checkout link can no
- * longer be paid. Refused while an attempt was submitted to the provider and
+ * Cancels a non-final Billing Event (#4099: pending, scheduled, failed or
+ * Overdue — `canCancelBillingEvent()`): the event is stamped `cancelled_at`
+ * (never deleted), which takes it out of the billing run, Retry and Pay now,
+ * and its open attempts are expired so their checkout link can no longer be
+ * paid. Earlier attempts are kept as they are. Refused while an attempt was submitted to the provider and
  * its outcome is not known (`canCancelPending()`, #1325's rule), because money
  * may still arrive. Taken under the event's row lock, so a second request finds
  * the event cancelled and answers 409.
@@ -214,7 +216,7 @@ export async function cancelBillingEvent(gymId: string, billingEventId: number, 
     // #3816 stage 5: Cancel reads the persisted status (`billing_events.status`).
     const status: BillingEventStatus | null = persistedStatusOf(ev.status);
     if (!canCancelBillingEvent(status)) {
-      return { failure: { status: 409, error: `Only a pending billing event can be cancelled (this one is '${status}').` } };
+      return { failure: { status: 409, error: `Only a billing event that is not in a final status can be cancelled (this one is '${status ?? 'without a payment status'}').` } };
     }
     const pendingAttempts = attempts.filter((a: any) => a.status === 'pending');
     if (!canCancelPending(pendingAttempts.map((a: any) => ({

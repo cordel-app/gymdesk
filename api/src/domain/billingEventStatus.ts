@@ -141,12 +141,23 @@ export function isPaymentCollected(
 }
 
 /**
- * #2480: **Cancel** is offered only while the event is `pending` (an attempt
- * raised and not settled). A scheduled obligation, a failed charge, a paid or
- * an already cancelled event offers none.
+ * #4099: the statuses a Billing Event is still unresolved in (reversing #2480's
+ * pending-only rule): a pending attempt, a scheduled obligation, a failed charge
+ * and an Overdue obligation. Everything else is final — paid (refunded or not),
+ * waived, cancelled, expired by the 24-hour checkout expiry — or carries no
+ * payment status at all (an adjustment), and offers no Cancel.
  */
-export function canCancelBillingEvent(status: BillingEventStatus | null): status is 'pending' {
-  return status === 'pending';
+export const CANCELLABLE_BILLING_EVENT_STATUSES = ['pending', 'scheduled', 'failed', 'overdue'] as const;
+export type CancellableBillingEventStatus = typeof CANCELLABLE_BILLING_EVENT_STATUSES[number];
+
+/**
+ * #2480 / #4099: **Cancel** is offered, and accepted, while the event is in a
+ * non-final status (`CANCELLABLE_BILLING_EVENT_STATUSES`). The one place the
+ * answer is decided: the list and Details report it as `can_cancel` and
+ * `cancelBillingEvent()` re-asks it under the event's row lock.
+ */
+export function canCancelBillingEvent(status: BillingEventStatus | null): status is CancellableBillingEventStatus {
+  return status != null && (CANCELLABLE_BILLING_EVENT_STATUSES as readonly string[]).includes(status);
 }
 
 /**

@@ -1238,11 +1238,11 @@ a `completed` transaction. There is no status column.
 | | `POST …/:id/cancel` | `POST …/:id/refund` |
 |---|---|---|
 | Gate | `requireModuleWrite('PAYMENTS')` | `requireRole('admin')` + flag `payments.billing_events.refund` + PAYMENTS write |
-| Offered when | derived status `pending` (`can_cancel`) | money collected (`isPaymentCollected()`, cancelled or not, #2533) with refundable balance (`can_refund`) |
+| Offered when | a non-final status — `pending`, `scheduled`, `failed` or `overdue` (`can_cancel`, #4099) | money collected (`isPaymentCollected()`, cancelled or not, #2533) with refundable balance (`can_refund`) |
 | Writes | `billing_events.cancelled_at`/`cancelled_by`; open attempts → `expired` | a new `payment_requests` row, `transaction_type 'refund'`, `refund_of_payment_request_id` → the collected attempt, `billing_event_id` NULL; `payment_refund_lines` for a line refund |
 | Method | — | the original payment's own (`refundMethodFor()`, #2797): never chosen, a request naming another is a 400 |
 | Provider | none | Cash / Card terminal: none. Monei: `refundPayment()` → `POST /v1/payments/{id}/refund` with the amount in cents, **after** the refund row is committed |
-| Refused | not pending, already cancelled (409), a submitted attempt with no outcome (409) | nothing collected / nothing left (409), a provider payment with no `provider_ref` (409), invalid amount or lines, a method other than the original payment's (400) |
+| Refused | a final status — paid, waived, refunded, expired 24h — or none, already cancelled (409), a submitted attempt with no outcome (409) | nothing collected / nothing left (409), a provider payment with no `provider_ref` (409), invalid amount or lines, a method other than the original payment's (400) |
 
 A refund's money rules: collected = the latest completed `payment` attempt with method
 `provider`/`cash`/`card_terminal`; refunded = completed **and pending** refunds (a pending
@@ -1283,6 +1283,19 @@ is left for the next run. The cleanup response reports `refunds_completed` / `re
 > - ~~**Card terminal is a manual refund method** beside Cash; Monei is offered only for a
 >   provider payment with a `provider_ref`.~~ Reversed by #2797, below.
 > - **A pending Monei refund is not reconciled automatically** yet; it stays reserved.
+>
+> **Decisions (#4099)** — every non-final Billing Event can be cancelled:
+> - **Non-final is `pending`, `scheduled`, `failed` and `overdue`** (`CANCELLABLE_BILLING_EVENT_STATUSES`,
+>   `domain/billingEventStatus.ts`), read from the persisted `billing_events.status`. Paid (refunded or
+>   not), waived, cancelled and `expired_24h` are final, and an event with no payment status (an
+>   adjustment) offers no Cancel.
+> - **A cancelled obligation leaves the run, Retry and Pay now** through the existing `cancelled`
+>   status; its earlier attempts keep their own status and nothing is waived or marked paid.
+> - **A cancelled future obligation is kept when its version is replaced**
+>   (`replaceFutureScheduledEvents()` skips `cancelled_at`), so the successor version does not
+>   generate that period again — the cancellation outlives a configuration edit.
+> - **A plan whose failed charge is cancelled stays as it is** (a dunning pause is not undone):
+>   cancelling the charge is not reactivating or cancelling the plan.
 
 #### Refund Receipts (#2935, migration 426)
 
