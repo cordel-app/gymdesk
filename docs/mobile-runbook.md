@@ -133,14 +133,16 @@ These are configuration, not code, and each one is a `docs/go-to-production.md`
   comma-separated list, overriding the profile). A **production** instance has its own
   Frontend API host, which belongs in the production profile's `allowNavigation` — check
   which host it uses and test the first launch with the app freshly installed.
-- **The Firebase iOS SDK**, which is the one step that needs Xcode:
-  *File → Add Package Dependencies…* → `https://github.com/firebase/firebase-ios-sdk`,
-  product **FirebaseMessaging**, added to the `App` target. The Swift that uses
-  it is already in `AppDelegate.swift` behind `#if canImport(FirebaseMessaging)`,
-  so the project compiles either way — but **until the package is added, iOS
-  registers its APNs token and the API's FCM delivery can never reach it**
-  (delivery is FCM HTTP v1, and FCM does not deliver to an APNs token). Android
-  needs nothing equivalent: the plugin's token is already an FCM token there.
+- **The Firebase iOS SDK** is in the project (2026-12-08): the Swift package
+  `firebase-ios-sdk`, product **FirebaseMessaging**, on the `App` target, **12.x**
+  (`upToNextMajorVersion` from 12.19.3). Not 13: Firebase 13 needs
+  `gtm-session-fetcher` ≥ 4, and GoogleSignIn 9 (through
+  `@capgo/capacitor-social-login`) pins it below 4, so Swift Package Manager cannot
+  resolve both — move to 13 only when the social-login plugin moves to GoogleSignIn 10.
+  `Package.resolved` is gitignored, so a fresh checkout resolves the newest 12.x.
+  The Swift that uses it is in `AppDelegate.swift`; what is still missing is the
+  per-app `GoogleService-Info.plist` (above) and the APNs key in Firebase (§5d),
+  and until both exist iOS registers its APNs token, which FCM cannot deliver to.
 
 ## 3. iOS — simulator
 
@@ -357,6 +359,66 @@ App Signing** is enabled.
 key, not the upload key. Google sign-in (the Android OAuth client) and App Links
 (`MOBILE_APP_ASSOCIATIONS`) need Play App Signing's SHA-1 / SHA-256 from *Play Console → App
 integrity* — the upload key's fingerprints in the job summary are for checking the upload only.
+
+## 5d. Release builds for the App Store (TestFlight)
+
+The workflow's fourth job, **iOS release (signed, TestFlight)** (`ios-release`), runs on the same
+triggers as `android-release` — a `mobile-v*` tag or a manual run with **release** ticked, never a
+pull request (`api/src/test/mobile-release-build.unit.test.ts` is the gate). Its first step checks
+the environment's Apple settings and, while any is missing, **skips every other step with a
+notice** instead of failing: the Apple Developer account does not exist yet, and a release tag must
+still produce the Android build.
+
+With the settings in place it: writes `GoogleService-Info.plist` from the environment, runs
+`profile:apply` and `cap sync ios`, sets `aps-environment` to **`production`** in `App.entitlements`
+(the committed value is `development`, which simulator and debug builds need), archives the
+**Release** configuration with the run number as `CURRENT_PROJECT_VERSION` (the same number the
+Android builds take as `versionCode`, so it only ever goes up) and the package version as
+`MARKETING_VERSION`, exports it with `method: app-store-connect`, **refuses an exported app whose
+`aps-environment` is not `production` or whose Bundle ID is not the profile's**, keeps the `.ipa` as
+a workflow artifact for 30 days and uploads it to App Store Connect with `xcrun altool`. The build
+then appears in TestFlight once Apple has processed it; submitting it for review stays a person's
+step in App Store Connect. It is never published to Cordel → Mobile builds.
+
+**Signing is cloud-managed**: no certificate, `.p12` or provisioning profile is kept anywhere.
+`xcodebuild -allowProvisioningUpdates` with an App Store Connect API key creates (or reuses) the
+Apple Distribution certificate and the App Store profile itself, which needs a key with the
+**Admin** role. Set, in the `pro` environment (and in `dev` only to rehearse with
+`com.cordel.fitness.dev`):
+
+| Name | Kind | Value |
+| --- | --- | --- |
+| `APPLE_TEAM_ID` | variable | the organization account's Team ID (Membership details) |
+| `APP_STORE_CONNECT_API_KEY_ID` | secret | the key's ID (App Store Connect → Users and Access → Integrations → Team keys) |
+| `APP_STORE_CONNECT_API_ISSUER_ID` | secret | the Issuer ID shown above the key list |
+| `APP_STORE_CONNECT_API_KEY_P8_B64` | secret | `base64 < AuthKey_<id>.p8` (the file downloads once; keep it in the password manager) |
+| `GOOGLE_SERVICE_INFO_PLIST_B64` | secret | `base64 < GoogleService-Info.plist` of the environment's Firebase iOS app (push) |
+| `MOBILE_APPLE_SIGN_IN` | variable | `true` only once Sign in with Apple is enabled on the App ID and in Clerk (§2) |
+
+**Once, by hand, before the first run** (all on the organization account; never register
+`com.cordel.fitness` on a personal one, `docs/go-to-production.md` §6):
+
+1. **Identifiers → App ID** `com.cordel.fitness` with **Push Notifications**, **Associated
+   Domains** and, when it is turned on, **Sign in with Apple**.
+2. **Keys → APNs key** (`.p8`), uploaded to the pro Firebase project (*Project settings → Cloud
+   Messaging → Apple app configuration*), and the iOS app `com.cordel.fitness` added to that
+   project to get `GoogleService-Info.plist`.
+3. **App Store Connect → Apps → New App**: platform iOS, name *Cordel Fitness*, primary language
+   English (U.S.), Bundle ID `com.cordel.fitness`, SKU `cordel-fitness`.
+4. The **Team ID** into the pro `MOBILE_APP_ASSOCIATIONS` (`apple_team_id`) and a Members App
+   redeploy, so `/.well-known/apple-app-site-association` names the app.
+5. Run it: `gh workflow run mobile-build.yml --ref main -f environment=pro -f release=true`.
+   The first build processed by Apple gets the **export compliance** answer from
+   `ITSAppUsesNonExemptEncryption = false` in `Info.plist` (HTTPS only), so TestFlight asks nothing.
+
+**The listing** (name, subtitle, keywords, description, review notes and the privacy label draft
+in en/es/ca) is `apps/mobile/store/app-store/listing.md`, with `check-lengths.mjs` beside it, and
+the iPhone 6.9" screenshots are in `apps/mobile/store/app-store/screenshots/`. App Review signs in
+with the demo member `play-review+clerk_test@cordel.tech` (code `424242`, no password).
+
+**Before submitting for review, on a physical iPhone from TestFlight:** sign in with email code,
+with Google and (if on) with Apple; a push arrives with the app closed and its tap opens Alerts; an
+invitation link opens the app; the camera opens from Profile → photo.
 
 ## 6. Switching profile (the stage-2 rehearsal)
 
