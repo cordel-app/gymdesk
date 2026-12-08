@@ -1542,7 +1542,14 @@
     "col_last_transaction": "Última transacció de pagament",
     "col_actor": "Actor",
     "col_tx_actor": "Actor",
-    "actor_job": "Procés"
+    "actor_job": "Procés",
+    "col_tx_actions": "Accions",
+    "refresh_status": "Actualitza l'estat del pagament",
+    "refresh_status_running": "Actualitzant…",
+    "refresh_status_error_lookup_failed": "No s'ha pogut contactar amb el proveïdor de pagaments. L'últim estat conegut del pagament no ha canviat.",
+    "refresh_status_error_not_refreshable": "Només es pot actualitzar una transacció d'un proveïdor de pagaments.",
+    "refresh_status_error_payment_mismatch": "El proveïdor de pagaments ha retornat un pagament que no correspon a aquesta transacció. No s'ha canviat res.",
+    "refresh_status_error_generic": "No s'ha pogut actualitzar l'estat del pagament. L'últim estat conegut del pagament no ha canviat."
   },
   "purchases_page": {
     "title": "Compres",

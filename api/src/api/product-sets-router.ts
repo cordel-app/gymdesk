@@ -39,7 +39,7 @@ import {
   activateWithEvents, loadProductSetSimulationAssignment, snapshotProductSetFromPlan,
 } from './product-set-configuration';
 import {
-  createProductSetCheckout, ensureInitialEvent, writeAwaitingMemberInitialEvent, commitCharge, loadEditLock,
+  createProductSetCheckout, ensureInitialEvent, commitCharge, loadEditLock,
 } from './product-set-checkout';
 import { payFlowFor } from '../domain/productSetPayment';
 import { chargeGuard, EarlierAttempt } from '../domain/chargeGuard';
@@ -52,6 +52,7 @@ import { toMinorUnits } from '../payments/money';
 import { getRequestLocale } from '../infra/locale';
 import crypto from 'crypto';
 import { linkPurchaseToSet, loadSetPurchases, removeSetPurchase } from './set-purchases';
+import { lockPurchase } from './purchase-writer';
 import { cartPurchasesForCharge } from './cart-checkout';
 import { AWAITING_STAFF_SETUP, awaitsStaffSetup, cartChangeCount, cartCounts } from '../domain/shoppingCart';
 import { refuseIfStaffPreparesCart } from './staff-cart';
@@ -321,6 +322,16 @@ async function saveAndPayHandler(req: any, res: any, opts: { member?: boolean } 
       if (!fresh.charge || !sameAmount(fresh.charge.amount, charge.amount)) {
         return { kind: 'amount_changed' as const, amount: fresh.charge?.amount ?? 0 };
       }
+      // #4121: a hand-off to the Members App writes no initial event, so the owner's standalone cart
+      // purchases this charge includes cannot be joined to one (#2949 stage 5). They become the
+      // set's own one-time Products instead (#2746), so they move with it — to Pending Payment now,
+      // and onto the initial event the member's Pay writes.
+      if (!opts.member) {
+        for (const p of fresh.charge.cartPurchases ?? []) {
+          if (!(await lockPurchase(tx, gymId, Number(set.owner_member_id), p.id))) return { kind: 'cart_changed' as const };
+          await linkPurchaseToSet(tx, gymId, p.id, Number(set.id));
+        }
+      }
       const out = await submitForPayment(tx, gymId, Number(set.id));
       // The Admin's Draft assignment is a cache of this version (#1325 PR
       // 3e-1), so it moves with it: left `draft`, the Member card's plan row
@@ -334,16 +345,14 @@ async function saveAndPayHandler(req: any, res: any, opts: { member?: boolean } 
     if (moved.kind !== 'ok') return res.status(409).json({ error: moved.kind });
   }
   if (!opts.member) {
-    // #3609: staff sending the cart to the Members App only leave it awaiting the member's decision.
-    // The initial event is written (the cart's Pay shows its amount) and nothing else: no payment
-    // request, no provider call. The member's Pay creates the attempt and the checkout.
-    const billingEventId = await db.transaction((tx) => writeAwaitingMemberInitialEvent(tx, {
-      gymId, productSetId: Number(set.id), memberId: Number(set.owner_member_id), startsAt, charge, actor: actorOf(req).name,
-    }));
+    // #3609 / #4121: staff sending the cart to the Members App only leave it awaiting the member's
+    // decision — no Billing Event, no payment request, no provider call. The member's Pay
+    // (`POST /me/payment-requests` → `createProductSetCheckout()`) creates the initial event and its
+    // first attempt, once.
     recordAudit(req, { action: 'save_and_pay', entityType: 'product_set', entityId: set.id, next: { status: 'pending_payment' } });
     return res.status(201).json({
       product_set_id: Number(set.id), status: 'pending_payment',
-      payment_request_id: null, billing_event_id: billingEventId, checkout_url: null, amount: charge.amount,
+      payment_request_id: null, billing_event_id: null, checkout_url: null, amount: charge.amount,
     });
   }
   const { rows: m } = await db.query<{ email: string | null }>('SELECT email FROM members WHERE id = ? AND gym_id = ?', [set.owner_member_id, gymId]);
@@ -1070,8 +1079,12 @@ meProductSetsRouter.get('/:id', async (req, res, next) => {
     const purchases = purchaseRows.map((p) => ({ ...p, promotions: purchasePromotions.get(p.id) ?? [] }));
     // #2746 stage 3: a version awaiting payment says what the cart's Pay charges —
     // the initial event Save & Pay wrote, never a figure re-priced for the read.
+    // #4121: a version staff handed to the Members App has no initial event until the member's Pay,
+    // so its figure is the one that Pay charges (`commitCharge()`, the commit's own pricing).
     const pending_amount = isOwner && owned.set.status === 'pending_payment'
-      ? await loadPendingInitialAmount(gymId, Number(owned.set.id)) : null;
+      ? (await loadPendingInitialAmount(gymId, Number(owned.set.id))
+        ?? (await commitCharge(gymId, owned.set)).charge?.amount ?? null)
+      : null;
     // #2949 stage 6: the owner's standalone one-time purchases this version's checkout pays or
     // is paying (stage 5) — linked to no Product Set, so outside `purchases` and `cart`.
     const cart_purchases = isOwner && (owned.set.status === 'in_cart' || owned.set.status === 'pending_payment')

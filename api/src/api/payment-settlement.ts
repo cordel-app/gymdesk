@@ -39,7 +39,15 @@ import { billingAuditState, recordBillingEventCreatedAudit, recordPaymentOutcome
  * written two).
  */
 
-export type SettleVia = 'webhook' | 'confirm' | 'cleanup';
+export type SettleVia = 'webhook' | 'confirm' | 'cleanup' | 'refresh';
+
+/**
+ * #4122: a staff member's *Refresh payment status* is a person acting, so its
+ * audit entries name that person (`currentRequestActor()`), never a system source.
+ */
+function auditSource(via: SettleVia): Exclude<SettleVia, 'refresh'> | null {
+  return via === 'refresh' ? null : via;
+}
 
 export type SettleOutcome =
   /** No `payment_requests` row carries this order id. */
@@ -97,7 +105,7 @@ async function closeSiblingAttempts(
     [SYSTEM_ACTOR, gymId, billingEventId, completedRequestId],
   );
   for (let i = 0; i < siblings.length; i += 1) {
-    await recordPaymentOutcomeAudit(tx, Number(siblings[i].id), before[i], via);
+    await recordPaymentOutcomeAudit(tx, Number(siblings[i].id), before[i], auditSource(via));
   }
 }
 
@@ -208,7 +216,7 @@ async function settleInTransaction(
     // settles — a payload delivered again returned above and records nothing.
     const auditBefore = await billingAuditState(tx, pr.id);
     const settled = async (status: 'completed' | 'failed' | 'expired'): Promise<SettleOutcome> => {
-      await recordPaymentOutcomeAudit(tx, pr.id, auditBefore, via);
+      await recordPaymentOutcomeAudit(tx, pr.id, auditBefore, auditSource(via));
       return { kind: 'settled', status };
     };
 
@@ -263,7 +271,7 @@ async function settleInTransaction(
           `UPDATE payment_requests SET billing_event_id = ?, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`,
           [billingEventId, SYSTEM_ACTOR, pr.id],
         );
-        await recordBillingEventCreatedAudit(tx, pr.gym_id, Number(billingEventId), via);
+        await recordBillingEventCreatedAudit(tx, pr.gym_id, Number(billingEventId), auditSource(via));
       }
 
       await closeSiblingAttempts(tx, pr.gym_id, pr.billing_event_id, pr.id, via);
@@ -348,7 +356,7 @@ async function settleInTransaction(
             `UPDATE payment_requests SET billing_event_id = ?, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ?`,
             [billingEventId, SYSTEM_ACTOR, pr.id],
           );
-          await recordBillingEventCreatedAudit(tx, pr.gym_id, Number(billingEventId), via);
+          await recordBillingEventCreatedAudit(tx, pr.gym_id, Number(billingEventId), auditSource(via));
         }
       }
 

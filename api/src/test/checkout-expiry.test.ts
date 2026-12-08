@@ -32,6 +32,7 @@ vi.mock('../payments', async (importOriginal) => {
 });
 
 import { verifyToken } from '@clerk/backend';
+import { withMemberPay } from './memberPay';
 import { db } from '../infra/db';
 import { expireDueCheckouts, selectDueCheckoutEvents } from '../api/checkout-expiry';
 import { recordPaymentAttempt } from '../api/payment-attempt';
@@ -76,12 +77,18 @@ async function plan(price: number): Promise<number> {
   return insertId;
 }
 
-/** Staff send a member's Product Set to the Members App: Pending Payment, an initial event, no attempt (#3609). */
+/**
+ * Staff send a member's Product Set to the Members App (Pending Payment, no Billing Event, #4121) and
+ * the member clicks Pay, which writes the initial event and its first attempt.
+ */
 async function sentSet(memberId: number): Promise<{ setId: number; eventId: number }> {
   const d = await staff(request.post('/product-sets')).send({ member_id: memberId, membership_plan_id: await plan(30), starts_at: TODAY });
   expect(d.status).toBe(201);
-  const res = await staff(request.post(`/product-sets/${d.body.id}/pay`)).send({ method: 'members_app' });
+  const res = await withMemberPay(await staff(request.post(`/product-sets/${d.body.id}/pay`)).send({ method: 'members_app' }));
   expect(res.status).toBe(201);
+  // The member opened the hosted page and never paid: the provider reports it `PENDING`.
+  const attempt = await one('SELECT provider_ref FROM payment_requests WHERE id = ?', [res.body.payment_request_id]);
+  if (attempt?.provider_ref) lookups.set(attempt.provider_ref, 'PENDING');
   return { setId: Number(d.body.id), eventId: Number(res.body.billing_event_id) };
 }
 
@@ -145,6 +152,18 @@ afterAll(async () => {
 });
 
 describe('the deadline lives on the Billing Event', () => {
+  it('a hand-off to the Members App the member has not paid holds no event, so nothing is due to expire (#4121)', async () => {
+    const m = await member();
+    const d = await staff(request.post('/product-sets')).send({ member_id: m.id, membership_plan_id: await plan(30), starts_at: TODAY });
+    const res = await staff(request.post(`/product-sets/${d.body.id}/pay`)).send({ method: 'members_app' });
+    expect(res.status).toBe(201);
+    expect(res.body.billing_event_id).toBeNull();
+    await db.query('UPDATE product_sets SET pending_at = UTC_TIMESTAMP() - INTERVAL 25 HOUR WHERE id = ?', [d.body.id]);
+    await expireDueCheckouts(log, { gymId });
+    expect((await one('SELECT status FROM product_sets WHERE id = ?', [d.body.id])).status).toBe('pending_payment');
+    expect((await one('SELECT COUNT(*) AS n FROM billing_events WHERE product_set_id = ?', [d.body.id])).n).toBe(0);
+  });
+
   it('a checkout event with no attempt gets 24 hours from its creation; each new attempt restarts them', async () => {
     const m = await member();
     const { eventId } = await sentSet(m.id);

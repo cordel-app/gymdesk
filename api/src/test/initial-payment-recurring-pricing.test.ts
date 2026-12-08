@@ -16,6 +16,7 @@ vi.mock('../payments', async (importOriginal) => {
   };
 });
 
+import { withMemberPay } from './memberPay';
 import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER } from './helpers';
 
 let gymId: string;
@@ -122,7 +123,7 @@ describe('Initial Payment of a recurring Product (#3360)', () => {
     const { body, line, ratio } = await review(setId, name);
     expect(line).toEqual(expect.objectContaining({ quantity: 2, line_total: r2(60 * ratio), amount: r2(27 * ratio) }));
 
-    const pay = await auth(request.post(`/product-sets/${setId}/save-and-pay`)).send({});
+    const pay = await withMemberPay(await auth(request.post(`/product-sets/${setId}/save-and-pay`)).send({}));
     expect(pay.status).toBe(201);
     const { rows: events } = await db.query<any>(
       `SELECT id, amount FROM billing_events WHERE product_set_id = ? AND event_type = 'payment_recorded' ORDER BY id DESC LIMIT 1`, [setId]);

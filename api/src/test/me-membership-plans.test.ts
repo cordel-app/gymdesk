@@ -355,7 +355,9 @@ describe('a ProductSet plan paid through the webhook is the member\'s plan', () 
     expect(before.body.membership).toBeNull();
     expect(Number(before.body.pending_membership.membership_fee)).toBe(proratedToNextFirst(40));
 
-    // Pay now on a pending set is a new attempt on the same initial event.
+    // Pay now on a pending set is a new attempt on the same initial event once the first page was
+    // opened (#4121: an unopened one is handed back instead).
+    await db.query('UPDATE payment_requests SET page_token = NULL WHERE billing_event_id = ?', [paid.body.billing_event_id]);
     asMember(member.userId);
     const payNow = await request.post('/me/payment-requests').set(h()).send({});
     expect(payNow.status).toBe(201);

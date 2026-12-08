@@ -1541,7 +1541,14 @@
     "col_last_transaction": "Last Payment Transaction",
     "col_actor": "Actor",
     "col_tx_actor": "Actor",
-    "actor_job": "Job"
+    "actor_job": "Job",
+    "col_tx_actions": "Actions",
+    "refresh_status": "Refresh payment status",
+    "refresh_status_running": "Refreshing…",
+    "refresh_status_error_lookup_failed": "The payment provider could not be reached. The last known payment status is unchanged.",
+    "refresh_status_error_not_refreshable": "Only a payment provider transaction can be refreshed.",
+    "refresh_status_error_payment_mismatch": "The payment provider returned a payment that does not match this transaction. Nothing was changed.",
+    "refresh_status_error_generic": "The payment status could not be refreshed. The last known payment status is unchanged."
   },
   "purchases_page": {
     "title": "Purchases",

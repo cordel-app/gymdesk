@@ -201,35 +201,70 @@ describe('POST /product-sets/:id/pay (#1664)', () => {
     expect(f[0]).toMatchObject({ status: 'failed', provider_status: 'FAILED', failure_code: 'E1', failure_message: 'declined' });
   });
 
-  // #3609 — Send to Members App only leaves the cart awaiting the member's decision.
-  it('members_app makes the cart Pending Payment with its initial event, and creates no payment attempt or provider call', async () => {
+  // #3609 / #4121 — Send to Members App only leaves the cart awaiting the member's decision.
+  const eventsOfSet = async (id: number) =>
+    (await db.query<any>('SELECT id, amount, attempt_count FROM billing_events WHERE product_set_id = ?', [id])).rows;
+  const attemptsOfSet = async (id: number) =>
+    (await db.query<any>(
+      `SELECT pr.id, pr.amount, pr.attempt, pr.status FROM payment_requests pr
+         JOIN billing_events be ON be.id = pr.billing_event_id WHERE be.product_set_id = ? ORDER BY pr.id`, [id])).rows;
+
+  it('members_app makes the cart Pending Payment with no Billing Event, payment attempt or provider call', async () => {
     const id = await draft(await member());
     const before = checkoutCalls;
     const res = await auth(request.post(`/product-sets/${id}/pay`)).send({ method: 'members_app' });
     expect(res.status).toBe(201);
-    expect(res.body).toMatchObject({ status: 'pending_payment', payment_request_id: null, checkout_url: null });
+    expect(res.body).toMatchObject({ status: 'pending_payment', billing_event_id: null, payment_request_id: null, checkout_url: null });
     expect(checkoutCalls).toBe(before);
     expect(await statusOf(id)).toBe('pending_payment');
-    const { rows: ev } = await db.query<any>('SELECT id, amount, attempt_count FROM billing_events WHERE id = ?', [res.body.billing_event_id]);
-    expect(Number(ev[0].amount)).toBe(res.body.amount);
-    expect(Number(ev[0].attempt_count)).toBe(0);
-    const { rows: pr } = await db.query<any>('SELECT id FROM payment_requests WHERE billing_event_id = ?', [res.body.billing_event_id]);
-    expect(pr).toHaveLength(0);
+    expect(await eventsOfSet(id)).toHaveLength(0);
     const { rows: set } = await db.query<any>('SELECT payment_request_id FROM product_sets WHERE id = ?', [id]);
     expect(set[0].payment_request_id).toBeNull();
 
-    // The member's Pay is the first attempt on that event, at the event's amount.
+    // The member's Pay writes the initial event and its first attempt, at the figure Save & Pay showed.
     const paid = await withMemberPay(res);
     expect(checkoutCalls).toBe(before + 1);
     expect(paid.body.checkout_url).toContain('/checkout?token=');
-    const { rows: attempts } = await db.query<any>(
-      'SELECT amount, attempt, status FROM payment_requests WHERE billing_event_id = ?', [res.body.billing_event_id]);
+    const events = await eventsOfSet(id);
+    expect(events).toHaveLength(1);
+    expect(Number(events[0].amount)).toBe(res.body.amount);
+    const attempts = await attemptsOfSet(id);
     expect(attempts).toHaveLength(1);
     expect(attempts[0]).toMatchObject({ attempt: 1, status: 'pending' });
     expect(Number(attempts[0].amount)).toBe(res.body.amount);
   });
 
-  it('a cart cancelled before the member clicked Pay leaves no payment attempt and calls no provider', async () => {
+  it("a repeated Pay before the hosted page was opened reuses the event and its attempt", async () => {
+    const id = await draft(await member());
+    const res = await auth(request.post(`/product-sets/${id}/pay`)).send({ method: 'members_app' });
+    const first = await withMemberPay({ ...res, body: { ...res.body } } as any);
+    const before = checkoutCalls;
+    const second = await withMemberPay({ ...res, body: { ...res.body } } as any);
+    expect(checkoutCalls).toBe(before);
+    expect(second.body.payment_request_id).toBe(first.body.payment_request_id);
+    expect(second.body.billing_event_id).toBe(first.body.billing_event_id);
+    expect(await eventsOfSet(id)).toHaveLength(1);
+    expect(await attemptsOfSet(id)).toHaveLength(1);
+
+    // Once the page was opened (its token spent), a new Pay is a new attempt on the same event.
+    await db.query('UPDATE payment_requests SET page_token = NULL WHERE id = ?', [first.body.payment_request_id]);
+    const third = await withMemberPay({ ...res, body: { ...res.body } } as any);
+    expect(third.body.billing_event_id).toBe(first.body.billing_event_id);
+    expect(await eventsOfSet(id)).toHaveLength(1);
+    expect((await attemptsOfSet(id)).map((a: any) => a.attempt)).toEqual([1, 2]);
+  });
+
+  it('two simultaneous Pays create one Billing Event', async () => {
+    const id = await draft(await member());
+    const res = await auth(request.post(`/product-sets/${id}/pay`)).send({ method: 'members_app' });
+    await Promise.all([
+      withMemberPay({ ...res, body: { ...res.body } } as any),
+      withMemberPay({ ...res, body: { ...res.body } } as any),
+    ]);
+    expect(await eventsOfSet(id)).toHaveLength(1);
+  });
+
+  it('a cart cancelled before the member clicked Pay leaves no Billing Event or payment attempt', async () => {
     const id = await draft(await member());
     const before = checkoutCalls;
     const res = await auth(request.post(`/product-sets/${id}/pay`)).send({ method: 'members_app' });
@@ -238,8 +273,8 @@ describe('POST /product-sets/:id/pay (#1664)', () => {
     expect(cancel.status).toBe(200);
     expect(await statusOf(id)).toBe('cancelled');
     expect(checkoutCalls).toBe(before);
-    const { rows: pr } = await db.query<any>(
-      'SELECT pr.id FROM payment_requests pr JOIN billing_events be ON be.id = pr.billing_event_id WHERE be.product_set_id = ?', [id]);
+    expect(await eventsOfSet(id)).toHaveLength(0);
+    const { rows: pr } = await db.query<any>('SELECT id FROM payment_requests WHERE gym_id = ? AND member_id = (SELECT owner_member_id FROM product_sets WHERE id = ?)', [gymId, id]);
     expect(pr).toHaveLength(0);
   });
 
