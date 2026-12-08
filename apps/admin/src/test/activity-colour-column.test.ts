@@ -63,13 +63,14 @@ describe('Activities: colour in the card header (#676)', () => {
   it('no longer draws the colour bullet next to the name', () => {
     const nameCell = collapsedRowSrc.match(/<div className=\{CELL_CLASS\.name\}[\s\S]*?<\/div>/)?.[0] ?? '';
     expect(nameCell, 'the name cell could not be located').not.toBe('');
-    expect(nameCell).toContain('{row.name}');
+    // #4062: the name is the Activity's, in the staff member's language.
+    expect(nameCell).toContain('{activityName(row)}');
     expect(nameCell, 'the colour bullet is still inside the name cell').not.toContain('row.color');
     expect(collapsedRowSrc, 'a round colour bullet is still rendered').not.toContain("borderRadius: '50%'");
   });
 
   it('renders the colour as its own cell, between description and created by', () => {
-    const descriptionAt = collapsedRowSrc.indexOf('{row.description');
+    const descriptionAt = collapsedRowSrc.indexOf('{activityDescription(row)');
     const colourAt = collapsedRowSrc.indexOf('row.color');
     const createdByAt = collapsedRowSrc.indexOf('{row.created_by');
     expect(descriptionAt, 'the description cell is missing').toBeGreaterThan(-1);
@@ -93,7 +94,7 @@ describe('Activities: colour in the card header (#676)', () => {
     expect(descriptionCell).toContain("textOverflow: 'ellipsis'");
     expect(descriptionCell).toContain("whiteSpace: 'nowrap'");
     // The full text stays reachable on hover.
-    expect(descriptionCell).toContain('title={row.description ?? undefined}');
+    expect(descriptionCell).toContain('title={activityDescription(row) ?? undefined}');
   });
 
   it('keeps the editable Colour field in the edit form and the add row', () => {
