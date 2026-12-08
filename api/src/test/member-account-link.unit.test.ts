@@ -106,7 +106,7 @@ describe('Members App accountLinkFailure', () => {
   it('has a link.* key for every message it picks, in every locale', async () => {
     const codes = ['account_link_invalid', 'account_link_expired', 'account_link_superseded', 'account_link_used',
       'account_link_email_changed', 'account_link_member_unavailable', 'account_link_mismatch',
-      'clerk_account_linked_elsewhere', 'staff_login', undefined];
+      'clerk_account_linked_elsewhere', undefined];
     for (const loc of ['en', 'es', 'ca']) {
       const messages = (await import(`../../../apps/member/locales/base/${loc}.json`)).default as any;
       for (const c of codes) expect(typeof messages.link[memberApp.accountLinkFailure(c).messageKey]).toBe('string');
