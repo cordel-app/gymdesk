@@ -2312,7 +2312,15 @@ function buildSessionAllowanceStream(a: SimulationAssignment, item: BillableItem
   if (item.category !== 'session' || !isRenewingSessionFrequency(frequency)) return null;
   if (alignsToFourWeekGrid(a.startsAt, frequency)) return buildGridSessionAllowanceStream(a, item);
   if (a.recurringInterval == null || a.recurringUnit == null) return null;
-  const cadence = cadenceForBillingPolicy(a.recurringInterval, a.recurringUnit);
+  // #4132 — the allowance is charged on the plan's own billing dates: a plan joining its schedule
+  // mid-period (`alignTo`) charges the renewals of its first stretch on its start date, then each
+  // schedule date the renewals of that period, exactly the dates `buildMembershipFeeStream()` uses.
+  // The renewals are still counted from the start date, so no renewal is lost or counted twice.
+  const base = cadenceForBillingPolicy(a.recurringInterval, a.recurringUnit);
+  const joinDate = alignedFeeStretch(a.startsAt, a.alignTo, a.recurringInterval, a.recurringUnit)?.joinDate ?? null;
+  const cadence: Cadence = joinDate
+    ? { ...base, advance: (d) => (d === a.startsAt ? joinDate : base.advance(d)) }
+    : base;
   const unit = round2(item.unitPrice);
   const unitsIn = (from: string, to: string) =>
     item.quantity * renewalsInPeriod(a.startsAt, from, to, frequency);
