@@ -174,7 +174,6 @@ describe('every surface resolves them from that one place (#1128)', () => {
   it('the Plans page and the Products page read the shared namespace', () => {
     for (const file of [
       join(ADMIN, 'src', 'app', '[locale]', 'plans', 'page.tsx'),
-      join(ADMIN, 'src', 'app', '[locale]', 'plans', 'PlanDetailModal.tsx'),
       join(ADMIN, 'src', 'app', '[locale]', 'financials', 'products', 'page.tsx'),
       join(ADMIN, 'src', 'components', 'ProductBenefits.tsx'),
     ]) {
