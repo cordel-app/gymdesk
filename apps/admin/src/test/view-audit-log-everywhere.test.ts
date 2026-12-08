@@ -49,7 +49,7 @@ const DETAILS_VIEWS: {
   scopeFromProp?: true;
 }[] = [
   { file: 'members/MemberDetailModal.tsx',                                entityType: 'member' },
-  { file: 'plans/PlanDetailModal.tsx',                                    entityType: 'membership_plan' },
+  { file: 'plans/page.tsx',                                               entityType: 'membership_plan' },
   { file: 'promotions/PromotionDetailModal.tsx',                          entityType: 'promotion' },
   // #965: one Details modal for both Exercise screens, scoped by the page that
   // opens it — the gym Exercises list and Cordel's Base Exercises list.

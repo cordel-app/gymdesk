@@ -37,6 +37,7 @@ import { ExerciseViewToggle, useExerciseViewMode } from '@/components/exercises/
 import { dashedAddBtnStyle, formControlStyle, inlineActionsRowStyle, rowRemoveBtnStyle, secondaryBtnSmall } from '@/components/formChrome';
 import { bookingAccessLabelKey } from './bookingAccess';
 import { ActivityGeneralLayout } from './ActivityGeneralLayout';
+import { StatusToggle } from '@/components/StatusToggle';
 import { IntensitySlider } from './IntensitySlider';
 import { EventLocationRadios } from '../../../components/EventLocationRadios';
 import { centerForLocation, eventLocationLabelKey, spaceForLocation, toEventLocationType, type EventLocationType } from '../../../lib/eventLocation';
@@ -332,8 +333,10 @@ export default function ActivityTypesPage() {
   // #2324: deactivating or deleting an Activity discontinues its future events;
   // the API answers 409 with the counts until the admin confirms.
   const [discontinueConflict, setDiscontinueConflict] = useState<
-    { kind: 'save' | 'delete'; row: ActivityType; events: number; booked: number } | null
+    { kind: 'save' | 'delete' | 'status'; row: ActivityType; events: number; booked: number } | null
   >(null);
+  // #4063: the Activity whose read-only Status toggle is persisting.
+  const [statusSavingId, setStatusSavingId] = useState<number | null>(null);
   // #3085: "Apply to future events" — the API answers 409 with the booking
   // impact when the Professional Service change would cancel bookings.
   const [applyConflict, setApplyConflict] = useState<{ row: ActivityType; events: number; bookings: number } | null>(null);
@@ -650,6 +653,56 @@ export default function ActivityTypesPage() {
   function confirmSaveConflict() {
     if (!saveConflict) return;
     handleSave(saveConflict.row, true);
+  }
+
+  // ─── Status toggle (#4063) ───────────────────────────────────────────────────
+  // The expanded card's one Status control, in its top-right corner, in place of
+  // the General section's Status dropdown (the Plans/Promotions pattern, #4016,
+  // #4017). In Edit mode it sets the draft the card's Save sends, exactly as the
+  // dropdown did. On the read-only card it persists at once through the same
+  // `PUT /activity-types/:id` with a status-only body, so every rule that PUT
+  // applies is unchanged — deactivating still answers #2324's
+  // `activity_discontinue_confirmation_required` until the admin confirms in the
+  // same dialog, and then resends with `confirm_discontinue: true`.
+  async function handleStatusChange(row: ActivityType, next: ActivityType['status'], confirmDiscontinue = false) {
+    if (editingId === row.id) { setEditForm((f) => ({ ...f, status: next })); return; }
+    setStatusSavingId(row.id);
+    try {
+      await apiFetch(`/activity-types/${row.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ status: next, ...(confirmDiscontinue ? { confirm_discontinue: true } : {}) }),
+      });
+      setDiscontinueConflict(null);
+      load();
+    } catch (err: any) {
+      if (err.status === 409 && err.body?.error === 'activity_discontinue_confirmation_required') {
+        setDiscontinueConflict({
+          kind: 'status', row, events: Number(err.body.impacted_events ?? 0), booked: Number(err.body.booked_events ?? 0),
+        });
+      } else {
+        setDiscontinueConflict(null);
+        toast(err.message ?? t('error_generic'));
+      }
+    } finally {
+      setStatusSavingId(null);
+    }
+  }
+
+  function renderStatusToggle(row: ActivityType) {
+    const isEditing = editingId === row.id;
+    return (
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
+        <StatusToggle
+          tone="theme"
+          ariaLabel={t('label_status')}
+          options={STATUSES.map((s) => ({ value: s, label: tStatus(s) }))}
+          value={isEditing ? editForm.status : row.status}
+          onChange={(next) => handleStatusChange(row, next as ActivityType['status'])}
+          disabled={!canWrite || statusSavingId === row.id || (isEditing && editSaving)}
+          title={!canWrite ? readOnlyTitle : undefined}
+        />
+      </div>
+    );
   }
 
   // ─── Duplicate ───────────────────────────────────────────────────────────────
@@ -1235,10 +1288,6 @@ export default function ActivityTypesPage() {
         return <>{label}<MultilingualTextControl id={id} field="name" texts={editForm} textLocale={editTextLocale.name}
           onChange={(next) => setEditForm((f) => ({ ...f, name: next.name, description: next.description, tr: next.tr }))}
           labels={textLabels('name')} autoFocus inputStyle={inlineInputStyle} /></>;
-      case 'status':
-        return <>{label}<select id={id} value={editForm.status} onChange={(e) => setEditForm({ ...editForm, status: e.target.value as ActivityType['status'] })} style={inlineSelectStyle}>
-          {STATUSES.map((st) => <option key={st} value={st}>{tStatus(st)}</option>)}
-        </select></>;
       case 'description':
         return <>{label}<MultilingualTextControl id={id} field="description" texts={editForm} textLocale={editTextLocale.description}
           onChange={(next) => setEditForm((f) => ({ ...f, name: next.name, description: next.description, tr: next.tr }))}
@@ -1292,7 +1341,6 @@ export default function ActivityTypesPage() {
     let value: React.ReactNode;
     switch (key) {
       case 'name': value = activityName(row); break;
-      case 'status': value = tStatus(row.status); break;
       case 'description': value = activityDescription(row) ?? '—'; break;
       case 'duration_minutes': value = `${row.duration_minutes} min`; break;
       case 'intensity_level': value = intensityText(row.intensity_level, t('intensity_na')); break;
@@ -1408,6 +1456,7 @@ export default function ActivityTypesPage() {
         {/* Inline edit form */}
         {isEditing && (
           <div style={{ padding: '16px 20px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
+            {renderStatusToggle(row)}
             <SectionHeader title={t('section_general')} />
             <ActivityGeneralLayout renderField={(key, spec) => renderEditField(row, key, spec, filteredSpaces, trainerOptions)} />
 
@@ -1515,7 +1564,8 @@ export default function ActivityTypesPage() {
 
         {/* Read-only expanded view */}
         {isExpanded && !isEditing && (
-          <div style={{ padding: '0 20px 16px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
+          <div style={{ padding: '16px 20px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
+            {renderStatusToggle(row)}
             <SectionHeader title={t('section_general')} />
             <ActivityGeneralLayout renderField={(key, spec) => renderReadOnlyField(row, key, spec)} />
 
@@ -1933,10 +1983,11 @@ export default function ActivityTypesPage() {
         onConfirm={() => {
           if (!discontinueConflict) return;
           if (discontinueConflict.kind === 'save') handleSave(discontinueConflict.row, false, true);
+          else if (discontinueConflict.kind === 'status') handleStatusChange(discontinueConflict.row, 'inactive', true);
           else { setDeleting(discontinueConflict.row); handleDelete(true); }
         }}
         onCancel={() => setDiscontinueConflict(null)}
-        busy={editSaving}
+        busy={editSaving || statusSavingId !== null}
       />
 
       {/* #3085: applying the Activity to its future events would cancel bookings */}

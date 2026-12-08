@@ -37,7 +37,6 @@ function stripComments(src: string): string {
 }
 
 const pageSrc = stripComments(readFileSync(join(PLANS_DIR, 'page.tsx'), 'utf-8'));
-const detailSrc = stripComments(readFileSync(join(PLANS_DIR, 'PlanDetailModal.tsx'), 'utf-8'));
 
 function plansNamespace(code: string): Record<string, string> {
   const messages = JSON.parse(readFileSync(join(LOCALES_DIR, `${code}.json`), 'utf-8'));
@@ -127,11 +126,6 @@ describe('the read-only halves name the cadence the same way', () => {
     expect(pageSrc).toMatch(/const billingFrequencyText = [\s\S]{0,400}legacyBillingFrequencyText\(interval, unit\)/);
   });
 
-  it('gives the Details modal the same labels instead of its own formatter', () => {
-    expect(detailSrc).not.toContain('function fmtBillingInterval');
-    expect(detailSrc).toContain('planBillingFrequencyOf(plan.billing_policy.recurring_billing_interval, plan.billing_policy.recurring_billing_unit)');
-    expect(detailSrc).toContain('PLAN_BILLING_FREQUENCY_OPTIONS[billingFrequency].labelKey');
-  });
 
   it('describes a new plan\'s default cadence with the option label', () => {
     expect(pageSrc).toContain('billing: tFreq(PLAN_BILLING_FREQUENCY_OPTIONS[DEFAULT_PLAN_BILLING_FREQUENCY].labelKey)');

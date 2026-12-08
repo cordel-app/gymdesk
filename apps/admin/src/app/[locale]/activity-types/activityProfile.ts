@@ -13,7 +13,6 @@
  */
 export type ActivityGeneralField =
   | 'name'
-  | 'status'
   | 'description'
   | 'duration_minutes'
   | 'intensity_level'
@@ -35,7 +34,8 @@ export interface ActivityGeneralFieldSpec {
 
 export const ACTIVITY_GENERAL_FIELDS: readonly ActivityGeneralFieldSpec[] = [
   { key: 'name', labelKey: 'label_name', required: true },
-  { key: 'status', labelKey: 'label_status' },
+  // #4063: Status is not a General field — it is the Active / Inactive toggle
+  // in the expanded card's top-right corner (`StatusToggle`).
   { key: 'description', labelKey: 'label_description', fullWidth: true },
   { key: 'duration_minutes', labelKey: 'label_duration', required: true },
   { key: 'intensity_level', labelKey: 'label_intensity' },
