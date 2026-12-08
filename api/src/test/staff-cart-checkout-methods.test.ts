@@ -4,7 +4,7 @@
 // Integration against the real stack; only the payment provider is stubbed.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-let recurring: 'succeed' | 'fail' = 'succeed';
+let recurring: 'succeed' | 'fail' | 'throw' = 'succeed';
 let checkoutCalls = 0;
 const recurringCalls: Array<{ paymentToken: string; amount: number; description?: string }> = [];
 vi.mock('../payments', async (importOriginal) => {
@@ -20,6 +20,7 @@ vi.mock('../payments', async (importOriginal) => {
         },
         executeRecurring: async (p: { paymentToken: string; amount: number; description?: string }) => {
           recurringCalls.push(p);
+          if (recurring === 'throw') throw new Error(`Monei API error 503: {"token":"${p.paymentToken}"}`);
           return recurring === 'succeed'
             ? { success: true, providerRef: 'ref-3733', providerStatus: 'SUCCEEDED' }
             : { success: false, providerStatus: 'FAILED', errorCode: 'E1', errorMessage: 'declined' };
@@ -250,6 +251,21 @@ describe('POST /members/:id/product-purchases/checkout with a method (#3733)', (
     expect(await purchaseStatus(id)).toBe('cancelled');
     expect((await requestsOf(m))[0]).toMatchObject({ status: 'failed' });
     recurring = 'succeed';
+  });
+
+  // #4126 — a thrown provider call is recorded on the attempt and decides nothing.
+  it('monei: a thrown provider call records its error and leaves the purchases pending', async () => {
+    recurring = 'throw';
+    const m = await member(true);
+    const [id] = await cart(m, ['11.00']);
+    const res = await staff('post', `/members/${m}/product-purchases/checkout`).send({ method: 'monei' });
+    recurring = 'succeed';
+    expect(res.body.outcome).toBe('unknown');
+    expect(await purchaseStatus(id)).toBe('pending_payment');
+    const { rows } = await db.query<any>(
+      'SELECT status, provider_status, failure_code, failure_message FROM payment_requests WHERE gym_id = ? AND member_id = ?', [gymId, m]);
+    expect(rows[0]).toMatchObject({ status: 'pending', provider_status: null, failure_code: 'provider_http_503' });
+    expect(rows[0].failure_message).not.toContain(`tok-${m}`);
   });
 
   it('monei without a stored token, an unsupported or an inactive method write nothing', async () => {

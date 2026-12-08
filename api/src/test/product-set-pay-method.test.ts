@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
 
-let providerBehaviour: 'succeed' | 'fail' | 'throw' = 'succeed';
+let providerBehaviour: 'succeed' | 'fail' | 'throw' | 'http' = 'succeed';
 let providerCalls = 0;
 let checkoutCalls = 0;
 vi.mock('../payments', async (importOriginal) => {
@@ -16,9 +16,12 @@ vi.mock('../payments', async (importOriginal) => {
           checkoutCalls += 1;
           return { providerOrderId: `monei-${p.orderId}`, checkoutUrl: 'https://pay.test/x' };
         },
-        executeRecurring: async () => {
+        executeRecurring: async (p: { paymentToken: string; sequenceId: string }) => {
           providerCalls += 1;
           if (providerBehaviour === 'throw') throw new Error('timeout');
+          if (providerBehaviour === 'http') {
+            throw new Error(`Monei API error 502: {"message":"upstream failed","paymentToken":"${p.paymentToken}","sequence":"${p.sequenceId}","card":"4242 4242 4242 4242"}`);
+          }
           return providerBehaviour === 'succeed'
             ? { success: true, providerRef: 'ref-1', providerStatus: 'SUCCEEDED' }
             : { success: false, providerStatus: 'FAILED', errorCode: 'E1', errorMessage: 'declined' };
@@ -150,6 +153,52 @@ describe('POST /product-sets/:id/pay (#1664)', () => {
     const { rows } = await db.query<any>('SELECT status, provider_status FROM payment_requests WHERE billing_event_id = ?', [unknown.body.billing_event_id]);
     expect(rows[0]).toMatchObject({ status: 'pending', provider_status: null });
     providerBehaviour = 'succeed';
+  });
+
+  // #4126 — a provider call that throws is recorded on the attempt, never as a provider status.
+  it('a thrown provider call records its error under Reason and keeps the outcome unresolved', async () => {
+    providerBehaviour = 'http';
+    const memberId = await member(true);
+    await db.query("UPDATE payment_methods SET payment_token = 'tok_live_secret_1234', sequence_id = 'seq_secret_5678' WHERE member_id = ?", [memberId]);
+    const id = await draft(memberId);
+    const res = await auth(request.post(`/product-sets/${id}/pay`)).send({ method: 'monei' });
+    providerBehaviour = 'succeed';
+    expect(res.status).toBe(202);
+    expect(res.body.outcome).toBe('unknown');
+    expect(await statusOf(id)).toBe('pending_payment');
+    const eventId = res.body.billing_event_id;
+    const { rows } = await db.query<any>(
+      'SELECT status, provider_status, failure_code, failure_message FROM payment_requests WHERE billing_event_id = ?', [eventId]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ status: 'pending', provider_status: null, failure_code: 'provider_http_502' });
+    expect(rows[0].failure_message).toContain('upstream failed');
+    // Neither the stored token, its sequence id nor a card number is written.
+    expect(rows[0].failure_message).not.toMatch(/tok_live_secret_1234|seq_secret_5678|4242/);
+
+    const txs = await auth(request.get(`/payments/billing-events/${eventId}/transactions`));
+    expect(txs.status).toBe(200);
+    const list = txs.body.items;
+    expect(list[0]).toMatchObject({ status: 'pending', provider_status: null, failure_code: 'provider_http_502' });
+    const detail = await auth(request.get(`/payments/billing-events/${eventId}`));
+    expect(detail.status).toBe(200);
+    expect(detail.body.failure_reason).toContain('provider_http_502');
+  });
+
+  it('a timeout is recorded as unreachable; a definitive decline keeps the provider\'s own code', async () => {
+    providerBehaviour = 'throw';
+    const a = await draft(await member(true));
+    const unknown = await auth(request.post(`/product-sets/${a}/pay`)).send({ method: 'monei' });
+    const { rows: u } = await db.query<any>(
+      'SELECT status, provider_status, failure_code, failure_message FROM payment_requests WHERE billing_event_id = ?', [unknown.body.billing_event_id]);
+    expect(u[0]).toMatchObject({ status: 'pending', provider_status: null, failure_code: 'provider_unreachable', failure_message: 'timeout' });
+
+    providerBehaviour = 'fail';
+    const b = await draft(await member(true));
+    const failed = await auth(request.post(`/product-sets/${b}/pay`)).send({ method: 'monei' });
+    providerBehaviour = 'succeed';
+    const { rows: f } = await db.query<any>(
+      'SELECT status, provider_status, failure_code, failure_message FROM payment_requests WHERE billing_event_id = ?', [failed.body.billing_event_id]);
+    expect(f[0]).toMatchObject({ status: 'failed', provider_status: 'FAILED', failure_code: 'E1', failure_message: 'declined' });
   });
 
   // #3609 / #4121 — Send to Members App only leaves the cart awaiting the member's decision.
