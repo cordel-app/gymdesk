@@ -39,6 +39,9 @@ import { checkoutNameStillHolds, nameCheckoutFromContents, paymentDescriptionFor
 import crypto from 'crypto';
 import { db, type Tx } from '../infra/db';
 import { getPaymentProvider } from '../payments';
+import { logger } from '../lib/logger';
+import type { ExecuteRecurringResult } from '../payments/types';
+import { recordProviderCallError } from './provider-call-error';
 import { toMinorUnits } from '../payments/money';
 import { withPurposeParam } from '../domain/storedCards';
 import {
@@ -437,13 +440,25 @@ async function chargeStoredToken(
   gymId: string, paymentRequestId: number, billingEventId: number, orderId: string, amount: number, currency: string,
   token: { payment_token: string; sequence_id: string }, actor: string | null,
 ): Promise<'paid' | 'failed' | 'pending' | 'unknown'> {
+  let answer: ExecuteRecurringResult;
   try {
-    const result = await getPaymentProvider().executeRecurring({
+    answer = await getPaymentProvider().executeRecurring({
       orderId, amount: toMinorUnits(amount), currency,
       paymentToken: token.payment_token, sequenceId: token.sequence_id,
       // #3727: the event's name (its purchase's, #3287) is MONEI's description.
       description: await paymentDescriptionForEvent(db, gymId, billingEventId, 'Product purchase'),
     });
+  } catch (err) {
+    // #4126: threw or never answered — the attempt keeps no provider status (an unknown
+    // outcome, the purchases stay pending) and the error is recorded for staff.
+    await recordProviderCallError({
+      gymId, paymentRequestId, billingEventId, orderId, err,
+      secrets: [token.payment_token, token.sequence_id], actor, context: 'cart checkout',
+    });
+    return 'unknown';
+  }
+  const result = answer;
+  try {
     // #3289: only the provider's own status is stored; an answer with none is decided by its flag.
     const raw = normaliseProviderStatus(result.providerStatus ?? null);
     const cls = classifyProviderStatus(raw ?? (result.success ? 'SUCCEEDED' : 'FAILED'));
@@ -461,8 +476,10 @@ async function chargeStoredToken(
     });
     if (internal === 'completed') ensurePaidEventDocumentsLater(gymId, billingEventId);
     return internal === 'completed' ? 'paid' : internal === 'pending' ? 'pending' : 'failed';
-  } catch {
-    // Threw or never answered: the attempt keeps no provider status — an unknown outcome.
+  } catch (err) {
+    // The provider answered but recording its answer failed: the attempt stays pending.
+    logger.error({ paymentRequestId, billingEventId, err: (err as Error).message },
+      'cart checkout: recording the provider answer failed');
     return 'unknown';
   }
 }
