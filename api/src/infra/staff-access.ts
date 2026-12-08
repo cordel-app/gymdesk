@@ -44,62 +44,23 @@ export interface MembershipRow {
 export type GrantStatus = 'granted' | 'already_granted' | 'invited';
 
 /**
- * #594: one email is never both member and staff of the same gym. A staff
- * member signs in with their work account; if the same person is also a
- * member, that membership lives on a separate personal account. Both flows
- * write the single `gym_memberships` row per (user, gym), so a collision would
- * silently flip the role and break whichever app lost — refuse it instead.
+ * Demo follow-up to #594 (reversing it): one person may be both a Member and a
+ * Staff member of the same gym, on the same email and Clerk account. Their
+ * single `gym_memberships` row carries the staff role, being a Member is
+ * `members.clerk_user_id`, and `tenantContext` lets the account act as the
+ * Member on the Members App's routes (`domain/membersAppRole.ts`). So granting
+ * staff access turns a `member` row into the staff role, and removing staff
+ * access turns it back into `member` while the account is still linked to a
+ * live Member (`revokeAccess()`).
  */
-export const MEMBER_EMAIL_CONFLICT =
-  "This email is registered as a member of this gym. Use the staff member's work email for their login; membership stays on their personal email.";
-export const STAFF_EMAIL_CONFLICT =
-  'This email is a staff login for this gym. Use a personal email for the membership.';
 
-/**
- * Staff side of the #594 guard. Throws 409 when the email belongs to an active
- * member of the gym, or when the Clerk account behind it already holds a
- * `member` row there. Returns the resolved Clerk user (or undefined) so the
- * caller can hand it to `grantAccess` and skip a second lookup.
- */
-export async function assertNotMemberEmail(gymId: string, rawEmail: string): Promise<any | undefined> {
-  const email = rawEmail.trim().toLowerCase();
-  const { rows: memberRows } = await db.query<{ id: number }>(
-    'SELECT id FROM members WHERE gym_id = ? AND LOWER(email) = ? AND deleted_at IS NULL LIMIT 1',
-    [gymId, email],
+/** True when the Clerk account is linked to a live Member of the gym. */
+export async function isLinkedMember(userId: string, gymId: string): Promise<boolean> {
+  const { rows } = await db.query<{ id: number }>(
+    'SELECT id FROM members WHERE gym_id = ? AND clerk_user_id = ? AND deleted_at IS NULL LIMIT 1',
+    [gymId, userId],
   );
-  if (memberRows[0]) throw new AccessError(409, MEMBER_EMAIL_CONFLICT);
-
-  const clerkUser = await lookupClerkUser(email);
-  if (clerkUser) {
-    const { rows } = await db.query<{ role: string }>(
-      'SELECT role FROM gym_memberships WHERE user_id = ? AND gym_id = ?',
-      [clerkUser.id, gymId],
-    );
-    if (rows[0]?.role === 'member') throw new AccessError(409, MEMBER_EMAIL_CONFLICT);
-  }
-  return clerkUser;
-}
-
-/**
- * Member side of the #594 guard: true when the email is already a staff login
- * in this gym — a Staff record with a linked membership, or a pending staff
- * invitation placeholder. (A login with no Staff record, e.g. the gym owner,
- * is caught by `/me/link`'s user-id check instead.)
- */
-export async function isStaffLoginEmail(gymId: string, rawEmail: string): Promise<boolean> {
-  const email = rawEmail.trim().toLowerCase();
-  const { rows } = await db.query<{ n: number }>(
-    `SELECT COUNT(*) AS n FROM (
-       SELECT s.id FROM staff s
-         JOIN gym_memberships gm ON gm.id = s.gym_membership_id
-        WHERE s.gym_id = ? AND LOWER(s.email) = ? AND s.deleted_at IS NULL
-       UNION ALL
-       SELECT gm.id FROM gym_memberships gm
-        WHERE gm.gym_id = ? AND gm.role != 'member' AND LOWER(gm.email) = ?
-     ) x`,
-    [gymId, email, gymId, email],
-  );
-  return Number(rows[0].n) > 0;
+  return !!rows[0];
 }
 
 async function lookupClerkUser(email: string): Promise<any | undefined> {
@@ -161,9 +122,7 @@ export async function grantAccess(
   const { gymId, role, name } = opts;
   const email = opts.email.trim().toLowerCase();
 
-  // `clerkUser` is the user already resolved by assertNotMemberEmail (#594);
-  // callers that skipped that check get it looked up (and guarded) here.
-  const existing = 'clerkUser' in opts ? opts.clerkUser : await assertNotMemberEmail(gymId, email);
+  const existing = 'clerkUser' in opts ? opts.clerkUser : await lookupClerkUser(email);
 
   if (existing) {
     const { rows } = await db.query<MembershipRow>(
@@ -171,11 +130,15 @@ export async function grantAccess(
       [existing.id, gymId],
     );
     const row = rows[0];
-    if (row?.role === 'member') throw new AccessError(409, MEMBER_EMAIL_CONFLICT);
+    // A `member` row is the same person's Members App access: it takes the staff
+    // role, and the account keeps acting as the Member on the Members App.
     if (row) {
       if (row.role === role && row.name === name) return { status: 'already_granted', membershipId: row.id };
       // COALESCE so a blank name never clobbers one saved earlier (#504).
-      await db.query('UPDATE gym_memberships SET role = ?, name = COALESCE(?, name) WHERE id = ?', [role, name || null, row.id]);
+      await db.query(
+        "UPDATE gym_memberships SET role = ?, name = COALESCE(?, name), status = 'active' WHERE id = ?",
+        [role, name || null, row.id],
+      );
       recordAudit(req, { action: 'change_role', entityType: 'gym_user', entityId: String(row.id), previous: { role: row.role }, next: { role } });
       return { status: 'granted', membershipId: row.id };
     }
@@ -276,12 +239,25 @@ export async function resendInvitation(req: any, membership: MembershipRow): Pro
  * deleted. For an active user the row is deleted; with `deleteClerkUser`, the
  * Clerk account is also removed when this was their last gym anywhere — and
  * that Clerk delete must succeed first, so a failure never orphans the account.
+ *
+ * An account that is also a live Member of the gym keeps its Members App access:
+ * the row goes back to the `member` role instead of being deleted, and the Clerk
+ * account is never deleted.
  */
 export async function revokeAccess(
   req: any,
   membership: MembershipRow,
   opts: { deleteClerkUser: boolean },
 ): Promise<void> {
+  if (!isPendingInvite(membership) && await isLinkedMember(membership.user_id, membership.gym_id)) {
+    await db.query(
+      "UPDATE gym_memberships SET role = 'member', status = 'active', invitation_id = NULL WHERE id = ?",
+      [membership.id],
+    );
+    recordAudit(req, { action: 'remove', entityType: 'gym_user', entityId: String(membership.id), previous: { role: membership.role }, next: { role: 'member' } });
+    return;
+  }
+
   if (isPendingInvite(membership)) {
     if (membership.invitation_id) {
       try {
@@ -333,7 +309,26 @@ export async function linkGymInvite(userId: string): Promise<any | null> {
     [gymId, role, 'invited', userEmail],
   );
 
-  if (existingInvited.length > 0) {
+  const { rows: ownRow } = await db.query<{ id: number }>(
+    'SELECT id FROM gym_memberships WHERE user_id = ? AND gym_id = ?',
+    [userId, gymId],
+  );
+
+  if (ownRow[0] && existingInvited.length > 0) {
+    // The account is already in the gym (it is a linked Member): its own row takes the
+    // staff role and the Staff record moves onto it, so (user, gym) stays one row.
+    await db.transaction(async (tx) => {
+      await tx.query(
+        "UPDATE gym_memberships SET role = ?, status = 'active' WHERE id = ?",
+        [role, ownRow[0].id],
+      );
+      await tx.query('UPDATE staff SET gym_membership_id = ? WHERE gym_membership_id = ?', [ownRow[0].id, existingInvited[0].id]);
+      await tx.query('DELETE FROM gym_memberships WHERE id = ?', [existingInvited[0].id]);
+    });
+  } else if (ownRow[0]) {
+    // Only a Member's row is turned into staff; an existing staff row keeps its role.
+    await db.query("UPDATE gym_memberships SET role = ?, status = 'active' WHERE id = ? AND role = 'member'", [role, ownRow[0].id]);
+  } else if (existingInvited.length > 0) {
     // Flip the placeholder to the real user — staff.gym_membership_id keeps pointing here.
     await db.query(
       'UPDATE gym_memberships SET user_id = ?, status = ?, email = NULL WHERE id = ?',
@@ -356,7 +351,9 @@ export async function linkGymInvite(userId: string): Promise<any | null> {
   });
 
   recordAudit(
-    { tenantCtx: { userId, gymId, role: 'admin' } } as any,
+    // No HTTP request reaches here from the webhook: give the audit an empty header set
+    // (it reads the client address and user agent from it, and threw without one).
+    { tenantCtx: { userId, gymId, role: 'admin' }, headers: {} } as any,
     { action: 'link', entityType: 'gym_user', entityId: userId, next: { gym_id: gymId, role } },
   );
 

@@ -282,7 +282,7 @@ describe('POST /public/gyms/:gymRef/registrations — happy path', () => {
 });
 
 describe('POST /public/gyms/:gymRef/registrations — never an oracle (always 202)', () => {
-  it('staff-login email → 202 and no invitation', async () => {
+  it('a staff login of this gym may also register as a member (reverses #594) → 202 and an invitation', async () => {
     const email = uniqueEmail('stafflogin');
     await db.query(
       `INSERT INTO gym_memberships (user_id, gym_id, role, status, email) VALUES (?, ?, 'front_desk', 'active', ?)`,
@@ -293,7 +293,7 @@ describe('POST /public/gyms/:gymRef/registrations — never an oracle (always 20
 
     expect(res.status).toBe(202);
     expect(res.body).toEqual({ ok: true });
-    expect(clerk.createInvitation).not.toHaveBeenCalled();
+    expect(clerk.createInvitation).toHaveBeenCalledTimes(1);
   });
 
   it("a staff login of ANOTHER gym is a normal registration here", async () => {

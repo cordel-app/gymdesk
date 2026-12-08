@@ -199,20 +199,20 @@ describe('POST /me/link — website self-registration (#599)', () => {
     expect(clerk.updateUserMetadata).not.toHaveBeenCalled();
   });
 
-  it('caller already holds a non-member gym_memberships row in the gym → 409, nothing created', async () => {
+  // Demo follow-up, reversing #594: a staff login of the gym may also be its Member.
+  it('caller already holds a staff gym_memberships row in the gym → the Member is created, the staff role kept', async () => {
     const email = uniqueEmail('staffcaller');
     await createTestMembership(gymId, 'front_desk');
     clerk.getUser.mockResolvedValue(clerkUser(email, { gym_id: gymId, name: 'Web Person' }));
 
     const res = await link(gymId);
 
-    expect(res.status).toBe(409);
-    expect(await membersOf(gymId)).toHaveLength(0);
+    expect(res.status).toBe(201);
+    expect(await membersOf(gymId)).toHaveLength(1);
     expect((await membershipOf(gymId)).role).toBe('front_desk');
-    expect(clerk.updateUserMetadata).not.toHaveBeenCalled();
   });
 
-  it("the email is another account's staff login in the gym → 409, nothing created", async () => {
+  it("the email is also a pending staff invitation in the gym → the Member is created", async () => {
     const email = uniqueEmail('staffemail');
     await db.query(
       `INSERT INTO gym_memberships (user_id, gym_id, role, status, email) VALUES (?, ?, 'front_desk', 'invited', ?)`,
@@ -222,9 +222,9 @@ describe('POST /me/link — website self-registration (#599)', () => {
 
     const res = await link(gymId);
 
-    expect(res.status).toBe(409);
-    expect(await membersOf(gymId)).toHaveLength(0);
-    expect(await membershipOf(gymId)).toBeNull();
+    expect(res.status).toBe(201);
+    expect(await membersOf(gymId)).toHaveLength(1);
+    expect((await membershipOf(gymId)).role).toBe('member');
   });
 
   it('a second identical call after success → 200 with the same member, no duplicate rows', async () => {

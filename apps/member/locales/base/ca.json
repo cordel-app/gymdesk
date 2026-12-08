@@ -872,7 +872,6 @@
     "account_link_member_unavailable": "Aquest membre ja està vinculat a un altre compte.",
     "account_link_mismatch": "Has iniciat la sessió amb un compte que no té verificat el teu email del gimnàs. Inicia la sessió amb aquest compte.",
     "account_link_linked_elsewhere": "El compte amb què has iniciat la sessió ja està vinculat a un altre membre.",
-    "account_link_staff": "Aquest compte és un accés de personal en aquest gimnàs i no es pot vincular com a membre.",
     "account_link_use_another_account": "Iniciar la sessió amb un altre compte",
     "account_link_retry": "Tornar-ho a provar",
     "open_in_app_hint": "Si tens l'app instal·lada, obre-hi la teva invitació.",
@@ -1127,6 +1126,7 @@
     "equipment_kettlebells": "Kettlebells",
     "equipment_machine": "Màquina",
     "equipment_medicine_ball": "Pilota medicinal",
+    "equipment_smith_machine": "Màquina Multipower",
     "equipment_other": "Altre"
   },
   "native": {

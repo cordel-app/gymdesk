@@ -20,7 +20,6 @@ import { STAFF_PROFILES_SQL, writeStaffProfiles } from './staff-profiles';
 import {
   AccessError, MembershipRow, GrantStatus,
   getMembership, grantAccess, resendInvitation, revokeAccess, linkGymInvite, isPendingInvite,
-  assertNotMemberEmail,
 } from '../infra/staff-access';
 
 const clerkClient = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY! });
@@ -310,10 +309,6 @@ staffRouter.post('/', requireRole('admin'), async (req, res, next) => {
   if ('error' in centers) return res.status(400).json({ error: centers.error });
 
   try {
-    // #594: refuse before saving anything — a staff login must not share an
-    // email with a member of this gym.
-    await assertNotMemberEmail(gymId, email);
-
     const insertId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
         `INSERT INTO staff (
@@ -431,10 +426,7 @@ staffRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
   }
 
   try {
-    // #594: an email that is about to become (or change) a staff login must not
-    // collide with a member of this gym — checked before anything is written.
     const emailWasChanged = nextEmail !== String(prev.email).trim().toLowerCase();
-    if (emailWasChanged) await assertNotMemberEmail(gymId, nextEmail);
 
     await db.transaction(async (tx) => {
     await tx.query(

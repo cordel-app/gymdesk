@@ -437,15 +437,16 @@ describe('staff access (#592)', () => {
       expect(rows).toHaveLength(0);
     });
 
-    it('does not grant on save the email of a member, and App Access refuses it (#594)', async () => {
+    it('App Access invites a staff member whose email is also a member\'s (reverses #594)', async () => {
       const email = uniqueEmail('legacy-member');
       const staffId = await insertLegacyStaff(email);
       await db.query(`INSERT INTO members (gym_id, name, email) VALUES (?, 'Personal', ?)`, [gymId, email]);
 
       const res = await postAccess(gymId, staffId, { email });
 
-      expect(res.status).toBe(409);
-      expect(await membershipFor(staffId)).toBeNull();
+      expect(res.status).toBe(201);
+      expect(res.body.status).toBe('invited');
+      expect(await membershipFor(staffId)).not.toBeNull();
     });
 
     it('saving a record as inactive removes its login, like PATCH /deactivate', async () => {

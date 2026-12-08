@@ -128,6 +128,7 @@ describe('gate: audited tables', () => {
     { file: 'api/payment-attempt.ts', table: 'billing_events', why: 'attempt_count bookkeeping for the attempt just inserted (#2451); a counter, not a business edit of the event' },
     { file: 'api/payment-attempt.ts', table: 'payment_requests', why: 'attempt position and payment-method snapshot written right after the same transaction inserted the row (#2451), which carries created_by' },
     { file: 'api/staff.ts', table: 'staff', why: 'gym_membership_id link/unlink bookkeeping when app access is granted or revoked' },
+    { file: 'infra/staff-access.ts', table: 'staff', why: 'linkGymInvite(): a staff invitation accepted on an account that is already a linked Member moves staff.gym_membership_id from the placeholder onto that account\'s row — link bookkeeping, as above' },
     { file: 'api/themes.ts', table: 'themes', why: "clearing half of set-system-default; stamping it would touch every Base Theme's modified_at (the setting half records the actor)" },
     { file: 'api/training-plan-creation.ts', table: 'members', why: 'member_training_plan_id pointer, written with the assigned plan (stage 3 table)' },
     { file: 'api/service-consumption.ts', table: 'professional_service_consumptions', why: 'a ledger row is never edited: returned_at/returned_by is the return stamp of the append-only row' },

@@ -872,7 +872,6 @@
     "account_link_member_unavailable": "Este miembro ya está vinculado a otra cuenta.",
     "account_link_mismatch": "Has iniciado sesión con una cuenta que no tiene verificado tu email del gimnasio. Inicia sesión con esa cuenta.",
     "account_link_linked_elsewhere": "La cuenta con la que has iniciado sesión ya está vinculada a otro miembro.",
-    "account_link_staff": "Esta cuenta es un acceso de personal en este gimnasio y no se puede vincular como miembro.",
     "account_link_use_another_account": "Iniciar sesión con otra cuenta",
     "account_link_retry": "Reintentar",
     "open_in_app_hint": "Si tienes la app instalada, abre tu invitación allí.",
@@ -1127,6 +1126,7 @@
     "equipment_kettlebells": "Pesas rusas",
     "equipment_machine": "Máquina",
     "equipment_medicine_ball": "Balón medicinal",
+    "equipment_smith_machine": "Máquina Multipower",
     "equipment_other": "Otro"
   },
   "native": {
