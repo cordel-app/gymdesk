@@ -625,8 +625,15 @@ describe('POST /user-memberships — freezes the Session Benefit Frequency (#918
     expect(res.status).toBe(200);
     const sessions = res.body.sections.find((s: any) => s.section === 'session');
     expect(sessions, 'no session section in the simulation').toBeTruthy();
-    expect(sessions.events[0].lines[0]).toMatchObject({
-      product_id: sessionItem, quantity: 12, unit_price: 50, regular_price: 600,
-    });
+    // #4132: the allowance is charged on the plan's schedule dates, so a start between two grid
+    // dates charges the renewals of that first stretch (3 per week) and every full period 12.
+    const lines = sessions.events.map((e: any) => e.lines[0]);
+    for (const l of lines) {
+      expect(l).toMatchObject({ product_id: sessionItem, unit_price: 50 });
+      expect(l.quantity % 3).toBe(0);
+      expect(l.quantity).toBeLessThanOrEqual(12);
+    }
+    expect(lines.slice(1).length).toBeGreaterThan(0);
+    for (const l of lines.slice(1)) expect(l).toMatchObject({ quantity: 12, regular_price: 600 });
   });
 });
