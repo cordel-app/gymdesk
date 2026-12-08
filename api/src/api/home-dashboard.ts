@@ -253,7 +253,7 @@ async function loadServicesNotScheduled(gymId: string): Promise<HomeTask> {
     `SELECT DISTINCT ceb.member_id, ce.professional_service_id
        FROM calendar_event_bookings ceb
        JOIN calendar_events ce ON ce.id = ceb.calendar_event_id AND ce.gym_id = ceb.gym_id
-      WHERE ceb.gym_id = ? AND ceb.status = 'booked' AND ceb.member_id IN (${memberIds.map(() => '?').join(',')})
+      WHERE ceb.gym_id = ? AND ceb.status IN ('booked','pre_booked') AND ceb.member_id IN (${memberIds.map(() => '?').join(',')})
         AND ce.deleted_at IS NULL AND ce.status <> 'cancelled'
         AND ce.starts_at > UTC_TIMESTAMP() AND ce.professional_service_id IS NOT NULL`,
     [gymId, ...memberIds],
@@ -321,7 +321,7 @@ async function loadIncompleteClasses(gymId: string, now: string): Promise<{ coun
        JOIN activity_types at ON at.id = ce.activity_type_id
       WHERE ${LIVE_SESSION} AND ce.starts_at > ?
         AND EXISTS (SELECT 1 FROM calendar_event_bookings eb
-                     WHERE eb.calendar_event_id = ce.id AND eb.status = 'booked' AND eb.professional_service_id IS NOT NULL)
+                     WHERE eb.calendar_event_id = ce.id AND eb.status IN ('booked','pre_booked') AND eb.professional_service_id IS NOT NULL)
       ORDER BY ce.starts_at ASC, ce.id ASC
       LIMIT ${INCOMPLETE_EVENT_SCAN_LIMIT}`,
     [gymId, now],
@@ -333,7 +333,7 @@ async function loadIncompleteClasses(gymId: string, now: string): Promise<{ coun
     `SELECT ceb.calendar_event_id AS event_id, ceb.professional_service_id AS service_id, m.name
        FROM calendar_event_bookings ceb
        JOIN members m ON m.id = ceb.member_id AND m.gym_id = ceb.gym_id
-      WHERE ceb.gym_id = ? AND ceb.status = 'booked' AND ceb.professional_service_id IS NOT NULL
+      WHERE ceb.gym_id = ? AND ceb.status IN ('booked','pre_booked') AND ceb.professional_service_id IS NOT NULL
         AND ceb.calendar_event_id IN (${ids.map(() => '?').join(',')})
       ORDER BY ceb.booked_at ASC, ceb.id ASC`,
     [gymId, ...ids],
@@ -359,7 +359,7 @@ async function loadAttendanceKpis(gymId: string, today: string, zone: string, ac
        FROM calendar_event_bookings ceb
        JOIN calendar_events ce ON ce.id = ceb.calendar_event_id AND ce.gym_id = ceb.gym_id
        JOIN members m ON m.id = ceb.member_id AND m.gym_id = ceb.gym_id
-      WHERE ceb.gym_id = ? AND ceb.status = 'booked' AND ceb.attendance_status = 'present'
+      WHERE ceb.gym_id = ? AND ceb.status IN ('booked','pre_booked') AND ceb.attendance_status = 'present'
         AND ce.deleted_at IS NULL AND ce.status <> 'cancelled' AND ce.activity_type_id IS NOT NULL
         AND ce.starts_at >= ? AND ce.starts_at < ?
         AND m.deleted_at IS NULL AND ${latestEnrollmentStatusSql('m')} = 'active'`,
@@ -457,7 +457,7 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
         `SELECT ce.id, ce.starts_at, ce.ends_at, ce.status, at.name AS name,
                 gmt.name AS trainer_name, sp.name AS space_name, ps.name AS service_name, ce.professional_service_id AS service_id, cn.name AS center_name,
                 ${effectiveEventCapacitySql()} AS capacity,
-                (SELECT COUNT(*) FROM calendar_event_bookings b WHERE b.calendar_event_id = ce.id AND b.status = 'booked') AS booked_count,
+                (SELECT COUNT(*) FROM calendar_event_bookings b WHERE b.calendar_event_id = ce.id AND b.status IN ('booked','pre_booked')) AS booked_count,
                 (SELECT COUNT(*) FROM calendar_event_bookings b WHERE b.calendar_event_id = ce.id AND b.status = 'waitlisted') AS waitlist_count
            FROM calendar_events ce
            JOIN activity_types at ON at.id = ce.activity_type_id
@@ -467,7 +467,7 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
            LEFT JOIN centers cn ON cn.id = ce.center_id
           WHERE ${LIVE_SESSION} AND ce.starts_at >= ? AND ce.starts_at < ?
             AND EXISTS (SELECT 1 FROM calendar_event_bookings eb
-                         WHERE eb.calendar_event_id = ce.id AND eb.status = 'booked')
+                         WHERE eb.calendar_event_id = ce.id AND eb.status IN ('booked','pre_booked'))
           ORDER BY ce.starts_at ASC, ce.id ASC`,
         [gymId, day.from, day.to],
       );
@@ -482,12 +482,12 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
                   (SELECT MAX(pe.starts_at)
                      FROM calendar_event_bookings pb
                      JOIN calendar_events pe ON pe.id = pb.calendar_event_id
-                    WHERE pb.member_id = m.id AND pb.gym_id = b.gym_id AND pb.status = 'booked'
+                    WHERE pb.member_id = m.id AND pb.gym_id = b.gym_id AND pb.status IN ('booked','pre_booked')
                       AND pb.attendance_status <> 'absent' AND pe.starts_at < ?
                       AND pe.id <> b.calendar_event_id) AS last_attended
              FROM calendar_event_bookings b
              JOIN members m ON m.id = b.member_id
-            WHERE b.gym_id = ? AND b.status = 'booked' AND b.calendar_event_id IN (${ph})
+            WHERE b.gym_id = ? AND b.status IN ('booked','pre_booked') AND b.calendar_event_id IN (${ph})
             ORDER BY m.name ASC`,
           [now, gymId, ...ids],
         );

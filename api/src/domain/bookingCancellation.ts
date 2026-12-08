@@ -49,7 +49,8 @@ export interface MemberCancellationDecision {
 
 export function decideMemberCancellation(input: MemberCancellationInput): MemberCancellationDecision {
   if (!(input.secondsUntilStart > 0)) return { allowed: false, block: 'already_started' };
-  if (input.status !== 'booked') return { allowed: true, block: null };
+  // #4098: a Pre-booked session holds the place too, so the same notice applies.
+  if (input.status !== 'booked' && input.status !== 'pre_booked') return { allowed: true, block: null };
   if (input.secondsUntilStart >= CANCELLATION_NOTICE_HOURS * 3600) return { allowed: true, block: null };
   if (input.secondsSinceBooked !== null && input.secondsSinceBooked < CANCELLATION_GRACE_HOURS * 3600) {
     return { allowed: true, block: null };

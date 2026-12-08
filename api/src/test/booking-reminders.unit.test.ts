@@ -136,7 +136,8 @@ describe('the candidate query (#1113 §3)', () => {
   const sql = reminderCandidatesSql();
 
   it('takes an active booking on a scheduled, live occurrence', () => {
-    expect(sql).toContain("ceb.status = 'booked'");
+    // #4098: a Pre-booked session holds the place too.
+    expect(sql).toContain("ceb.status IN ('booked','pre_booked')");
     expect(sql).toContain("ce.status = 'scheduled'");
     expect(sql).toContain('ce.deleted_at IS NULL');
     expect(sql).toContain('m.deleted_at IS NULL');

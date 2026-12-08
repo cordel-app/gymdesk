@@ -42,6 +42,9 @@ export function bookingDetailRows(b: BookingDetailInput): BookingDetailRow[] {
   if (trainer) rows.push({ icon: 'trainer', labelKey: 'booking_detail.trainer', text: trainer });
   if (b.my_booking_status === 'booked') {
     rows.push({ icon: 'status', labelKey: 'booking_detail.status', valueKey: 'member_schedule.status_booked' });
+  } else if (b.my_booking_status === 'pre_booked') {
+    // #4098: a place staff held before its credit arrived.
+    rows.push({ icon: 'status', labelKey: 'booking_detail.status', valueKey: 'member_schedule.status_pre_booked' });
   } else if (b.my_booking_status === 'waitlisted') {
     rows.push({ icon: 'status', labelKey: 'booking_detail.status', valueKey: 'member_schedule.waitlist_pos', values: { pos: b.my_waitlist_position ?? '?' } });
   }

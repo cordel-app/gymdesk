@@ -13,8 +13,8 @@ import { SYSTEM_ACTOR } from '../domain/auditActor';
  * available unit into a Pre-booked one, and `confirmPrebookings()` is the one
  * place a Pre-booked session becomes Booked: it reserves the unit the booking will
  * be consumed from (`reserveForBooking()`, #2605's one writer, so the grant and
- * its billing period are the reservation's) and clears `prebooked_at` in the same
- * transaction, earliest session first, so a renewed unit goes to the session that
+ * its billing period are the reservation's) and moves the row from `pre_booked`
+ * to `booked` (#4098) in the same transaction, earliest session first, so a renewed unit goes to the session that
  * comes first. Neither touches a balance.
  */
 
@@ -34,7 +34,8 @@ export async function markPrebookedIfExpected(
   if (!expectsRenewedCredit(grants, required.map((s) => s.id), chosenServiceId)) return false;
   await tx.query(
     // Same transaction as the INSERT: the booker is the modifier too.
-    'UPDATE calendar_event_bookings SET prebooked_at = UTC_TIMESTAMP(), modified_at = UTC_TIMESTAMP(), modified_by = created_by WHERE id = ? AND gym_id = ?',
+    // #4098: the explicit status; `prebooked_at` records when, as history.
+    "UPDATE calendar_event_bookings SET status = 'pre_booked', prebooked_at = UTC_TIMESTAMP(), modified_at = UTC_TIMESTAMP(), modified_by = created_by WHERE id = ? AND gym_id = ?",
     [bookingId, gymId],
   );
   return true;
@@ -60,7 +61,7 @@ export async function confirmPrebookings(
   scope: { gymId?: string; memberId?: number } = {},
 ): Promise<PrebookingConfirmation> {
   const where: string[] = [
-    "ceb.status = 'booked'", 'ceb.prebooked_at IS NOT NULL',
+    "ceb.status = 'pre_booked'",
     "ce.status = 'scheduled'", 'ce.deleted_at IS NULL', 'ce.starts_at > UTC_TIMESTAMP()',
     // A coarse bound (no gym is more than a day off UTC); the exact gym-local
     // horizon is applied to each row below.
@@ -90,7 +91,7 @@ export async function confirmPrebookings(
   for (const r of rows) {
     const done = await db.transaction(async (tx) => {
       const { rows: lock } = await tx.query(
-        "SELECT id FROM calendar_event_bookings WHERE id = ? AND gym_id = ? AND status = 'booked' AND prebooked_at IS NOT NULL FOR UPDATE",
+        "SELECT id FROM calendar_event_bookings WHERE id = ? AND gym_id = ? AND status = 'pre_booked' FOR UPDATE",
         [r.id, r.gym_id],
       );
       if (lock.length === 0) return false;
@@ -100,7 +101,7 @@ export async function confirmPrebookings(
       );
       if (outcome === 'no_available') return false;
       await tx.query(
-        'UPDATE calendar_event_bookings SET prebooked_at = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id = ?',
+        "UPDATE calendar_event_bookings SET status = 'booked', modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id = ?",
         [SYSTEM_ACTOR, r.id, r.gym_id],
       );
       return true;
@@ -130,7 +131,7 @@ export async function releaseUnduePrebookings(
   scope: { gymId?: string; memberId?: number } = {},
 ): Promise<PrebookingRelease> {
   const where: string[] = [
-    "ceb.status = 'booked'", 'ceb.prebooked_at IS NOT NULL',
+    "ceb.status = 'pre_booked'",
     "ce.status = 'scheduled'", 'ce.deleted_at IS NULL', 'ce.starts_at > UTC_TIMESTAMP()',
   ];
   const params: unknown[] = [];
@@ -188,6 +189,16 @@ export async function releaseUnduePrebookings(
 export async function settlePrebookings(
   scope: { gymId?: string; memberId?: number } = {},
 ): Promise<PrebookingConfirmation & { released: number }> {
+  // #4098: a row an API still running #3648 wrote between migration 553 and the
+  // deploy (`booked` + `prebooked_at`, no reservation) takes the explicit status.
+  // Idempotent; matches nothing once every writer is the new one.
+  await db.query(
+    `UPDATE calendar_event_bookings ceb
+        SET ceb.status = 'pre_booked', ceb.modified_at = UTC_TIMESTAMP(), ceb.modified_by = ?
+      WHERE ceb.status = 'booked' AND ceb.prebooked_at IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM professional_service_reservations r WHERE r.calendar_event_booking_id = ceb.id)`,
+    [SYSTEM_ACTOR],
+  );
   const confirmation = await confirmPrebookings(scope);
   const release = await releaseUnduePrebookings(scope);
   return { ...confirmation, released: release.released, still_prebooked: Math.max(0, confirmation.still_prebooked - release.released) };

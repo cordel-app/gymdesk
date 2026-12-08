@@ -96,7 +96,7 @@ export interface SlotOccurrenceRow {
   booked_count: number | string;
   /** 1 when this Member already has a 'booked' or 'waitlisted' row on the occurrence. */
   member_booked: number | boolean;
-  /** #3648 stage 3: 1 when that row is a Pre-booked one (`booked`, `prebooked_at` set). */
+  /** #3648 stage 3: 1 when that row is a Pre-booked one (`status = 'pre_booked'`, #4098). */
   member_prebooked?: number | boolean;
   /**
    * #3761: 1 when this Member has a `cancelled` row on the occurrence that a person

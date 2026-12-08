@@ -46,7 +46,7 @@ export interface EventExecutionInput {
   ends_at: Date | string | null | undefined;
   /**
    * Bookings that count as participation, i.e. the `booked_count` both read
-   * paths already project (`calendar_event_bookings.status = 'booked'`).
+   * paths already project (`calendar_event_bookings.status IN ('booked','pre_booked')`, #4098).
    * A waitlisted member did not take part, and a cancelled booking is gone —
    * so neither keeps a slot out of `not_used`.
    */

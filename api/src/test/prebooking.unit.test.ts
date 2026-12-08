@@ -19,9 +19,10 @@ describe('expectsRenewedCredit (#3648)', () => {
 
 describe('bookingEntitlementState', () => {
   it('reads a booked row as Booked or Pre-booked and nothing else', () => {
-    expect(bookingEntitlementState({ status: 'booked', prebooked_at: null })).toBe('booked');
-    expect(bookingEntitlementState({ status: 'booked', prebooked_at: '2026-11-30' })).toBe('pre_booked');
-    expect(bookingEntitlementState({ status: 'waitlisted', prebooked_at: null })).toBeNull();
+    expect(bookingEntitlementState({ status: 'booked' })).toBe('booked');
+    expect(bookingEntitlementState({ status: 'pre_booked' })).toBe('pre_booked');
+    expect(bookingEntitlementState({ status: 'waitlisted' })).toBeNull();
+    expect(bookingEntitlementState({ status: 'cancelled' })).toBeNull();
   });
 });
 

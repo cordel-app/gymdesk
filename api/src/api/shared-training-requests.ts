@@ -141,7 +141,7 @@ sharedTrainingRequestsRouter.post('/:id/approve',
                   at.is_shareable,
                   gm.max_concurrent_groups AS trainer_max,
                   sp.max_concurrent_groups AS space_max,
-                  (SELECT COUNT(*) FROM calendar_event_bookings ceb WHERE ceb.calendar_event_id = ce.id AND ceb.status = 'booked') AS booked_count
+                  (SELECT COUNT(*) FROM calendar_event_bookings ceb WHERE ceb.calendar_event_id = ce.id AND ceb.status IN ('booked','pre_booked')) AS booked_count
            FROM calendar_events ce
            JOIN activity_types at ON at.id = ce.activity_type_id
            LEFT JOIN gym_memberships gm ON gm.id = ce.trainer_membership_id

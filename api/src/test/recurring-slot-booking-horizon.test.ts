@@ -92,12 +92,12 @@ async function bookSlot(memberId: number) {
 interface BookingState { id: number; days_ahead: number; prebooked: boolean; reserved: number }
 async function bookingsOf(memberId: number): Promise<BookingState[]> {
   const { rows } = await db.query<any>(
-    `SELECT ceb.id, DATEDIFF(DATE(ce.starts_at), UTC_DATE()) AS days_ahead, ceb.prebooked_at IS NOT NULL AS prebooked,
+    `SELECT ceb.id, DATEDIFF(DATE(ce.starts_at), UTC_DATE()) AS days_ahead, ceb.status = 'pre_booked' AS prebooked,
             (SELECT COUNT(*) FROM professional_service_reservations r
               WHERE r.calendar_event_booking_id = ceb.id AND r.status = 'reserved') AS reserved
        FROM calendar_event_bookings ceb
        JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
-      WHERE ceb.gym_id = ? AND ceb.member_id = ? AND ceb.status = 'booked'
+      WHERE ceb.gym_id = ? AND ceb.member_id = ? AND ceb.status IN ('booked','pre_booked')
       ORDER BY ce.starts_at`, [gymId, memberId]);
   return rows.map((r: any) => ({
     id: Number(r.id), days_ahead: Number(r.days_ahead), prebooked: Boolean(Number(r.prebooked)), reserved: Number(r.reserved),

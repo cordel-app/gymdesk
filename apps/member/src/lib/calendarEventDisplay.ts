@@ -24,12 +24,24 @@
 
 import type { StatusTone } from './memberChrome';
 
+/**
+ * #4098: the member's own booking status on an occurrence. `pre_booked` is a
+ * reservation staff made for a recurring slot before its credit arrived: it holds
+ * the place as `booked` does and reads *Pre-booked*.
+ */
+export type MemberBookingStatus = 'booked' | 'pre_booked' | 'waitlisted' | null;
+
+/** Whether the member's own booking holds a place (Booked or Pre-booked). */
+export function holdsPlace(status: string | null | undefined): boolean {
+  return status === 'booked' || status === 'pre_booked';
+}
+
 export interface MemberEventDisplayInput {
   /** `COALESCE(calendar_events.color, activity_types.color)` from `GET /me/schedule`. */
   color: string | null;
   /** The occurrence's own lifecycle, derived server-side from its times. */
   status: 'scheduled' | 'running' | 'completed' | 'cancelled';
-  my_booking_status: 'booked' | 'waitlisted' | null;
+  my_booking_status: MemberBookingStatus;
   my_waitlist_position: number | null;
   waitlist_count: number;
 }
@@ -151,7 +163,7 @@ export function memberEventStatusLine(session: MemberEventDisplayInput): MemberE
       : { key: 'event_status_waitlist_position', values: { position } };
   }
 
-  if (session.my_booking_status === 'booked') {
+  if (holdsPlace(session.my_booking_status)) {
     // `completed` and `running` are derived server-side from the occurrence's
     // own times, so a member who attended a finished class reads "Completed"
     // with no attendance bookkeeping. `cancelled` is unreachable through
@@ -161,9 +173,10 @@ export function memberEventStatusLine(session: MemberEventDisplayInput): MemberE
     // (§7), and a future widening of that filter must not label it "Booked".
     if (session.status === 'completed') return { key: 'event_status_completed', values: {} };
     if (session.status === 'cancelled') return { key: 'event_status_cancelled', values: {} };
+    const stem = session.my_booking_status === 'pre_booked' ? 'event_status_pre_booked' : 'event_status_booked';
     return withTotal
-      ? { key: 'event_status_booked_waiting', values: { waiting } }
-      : { key: 'event_status_booked', values: {} };
+      ? { key: `${stem}_waiting`, values: { waiting } }
+      : { key: stem, values: {} };
   }
 
   return null;
@@ -267,16 +280,16 @@ export function eventStatusChip(status: MemberEventDisplayInput['status']): Memb
  * booking on. Its tone follows its own status, never the event's.
  */
 export function memberStatusChip(session: {
-  my_booking_status: 'booked' | 'waitlisted' | null;
+  my_booking_status: MemberBookingStatus;
   my_attendance_status?: 'pending' | 'present' | 'absent' | null;
   status: MemberEventDisplayInput['status'];
 }): MemberStatusChip | null {
   if (session.my_booking_status === 'waitlisted') return { key: 'event_status_waitlist', tone: 'warning' };
-  if (session.my_booking_status !== 'booked') return null;
+  if (!holdsPlace(session.my_booking_status)) return null;
   if (session.status === 'cancelled') return { key: 'status_cancelled', tone: 'error' };
   if (session.my_attendance_status === 'present') return { key: 'my_attendance_present', tone: 'success' };
   if (session.my_attendance_status === 'absent') return { key: 'my_attendance_absent', tone: 'error' };
-  return { key: 'event_status_booked', tone: 'info' };
+  return { key: session.my_booking_status === 'pre_booked' ? 'event_status_pre_booked' : 'event_status_booked', tone: 'info' };
 }
 
 // ── #2903: what the event box says about places ─────────────────────────────

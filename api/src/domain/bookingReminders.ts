@@ -117,10 +117,11 @@ export interface ReminderCandidate {
  *
  * The conditions are §3's, and each one is load-bearing:
  *
- * - `ceb.status = 'booked'` — an *active* booking. A `waitlisted` row is not one
+ * - `ceb.status IN ('booked','pre_booked')` — an *active* booking (#4098: a Pre-booked one holds
+ *   the place too). A `waitlisted` row is not one
  *   (the member holds a place in a queue, not a training), and `cancelled` is
  *   what §3's "must not generate the reminder if the member has cancelled"
- *   means. There is no fourth status (`chk_ceb_status`, migration 132).
+ *   means. `chk_ceb_status` (migration 553) holds no other.
  * - `ce.status = 'scheduled'` — "the event is still scheduled". A `cancelled`
  *   occurrence has its own alert (#979 `event_cancelled`) and a `completed` or
  *   `draft` one is not a training about to start.
@@ -156,7 +157,7 @@ export function reminderCandidatesSql(
       LEFT JOIN gym_memberships tm ON tm.id = ce.trainer_membership_id AND tm.gym_id = ce.gym_id
       JOIN members m ON m.id = ceb.member_id AND m.gym_id = ceb.gym_id
       JOIN gyms g ON g.id = ce.gym_id
-     WHERE ceb.status = 'booked'
+     WHERE ceb.status IN ('booked','pre_booked')
        AND ce.status = 'scheduled'
        AND ce.deleted_at IS NULL
        AND m.deleted_at IS NULL

@@ -4,11 +4,11 @@
  * this module only picks locale keys and joins the location line.
  */
 
-import { isPreBooked, type BookingEntitlementState } from '@/lib/bookingEntitlement';
+import { holdsPlace, isPreBooked, type BookingEntitlementState } from '@/lib/bookingEntitlement';
 
 export interface MemberBooking {
   id: number;
-  status: 'booked' | 'waitlisted' | 'cancelled' | string;
+  status: 'booked' | 'pre_booked' | 'waitlisted' | 'cancelled' | string;
   waitlist_position: number | null;
   attendance_status: 'pending' | 'present' | 'absent' | string | null;
   /** #3648 stage 3: Booked vs Pre-booked on a booked place, the API's; null otherwise. */
@@ -34,10 +34,10 @@ export interface MemberBookingsResponse {
  * credit (#3648), else the booking status itself.
  */
 export function bookingStatusKey(b: Pick<MemberBooking, 'status' | 'attendance_status' | 'entitlement_state'>): string {
-  if (b.status === 'booked' && b.attendance_status === 'present') return 'calendar.attendance_present';
-  if (b.status === 'booked' && b.attendance_status === 'absent') return 'calendar.attendance_absent';
-  // #3648 stage 3: a place held before its credit arrived reads Pre-booked.
-  if (b.status === 'booked' && isPreBooked(b)) return 'members.booking_status_pre_booked';
+  if (holdsPlace(b.status) && b.attendance_status === 'present') return 'calendar.attendance_present';
+  if (holdsPlace(b.status) && b.attendance_status === 'absent') return 'calendar.attendance_absent';
+  // #3648 stage 3 / #4098: a place held before its credit arrived reads Pre-booked.
+  if (holdsPlace(b.status) && isPreBooked(b)) return 'members.booking_status_pre_booked';
   if (b.status === 'booked' || b.status === 'waitlisted' || b.status === 'cancelled') {
     return `members.booking_status_${b.status}`;
   }

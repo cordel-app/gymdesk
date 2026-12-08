@@ -213,3 +213,76 @@ describe('#3648 stage 3: the Admin reads Booked vs Pre-booked', () => {
     expect((await auth(request.get(`/members/${m}/bookings?scope=upcoming`), otherGymId)).status).toBe(404);
   });
 });
+
+describe('#4098: Pre-booked is the explicit `pre_booked` booking status', () => {
+  const sessionRow = async (eventId: number) => must(await auth(request.get(`/class-sessions/${eventId}`)), 'session').body;
+  async function prebookedFor(m: number) {
+    await slotBook(m, await event(2));          // takes the plan's one unit
+    const eventId = await event(12);
+    const pre = await slotBook(m, eventId);     // nothing left: Pre-booked
+    return { eventId, pre };
+  }
+
+  it('stores the row as `pre_booked`, counts it toward the occurrence and lists it in the roster', async () => {
+    const m = await member();
+    await withPlan(m, 1);
+    const { eventId, pre } = await prebookedFor(m);
+
+    expect(pre.status).toBe('pre_booked');
+    const row = await bookingRow(Number(pre.id));
+    expect(row.status).toBe('pre_booked');
+    expect(row.entitlement_state).toBe('pre_booked');
+    expect(Number((await sessionRow(eventId)).booked_count)).toBe(1);
+    const roster = must(await auth(request.get(`/bookings?session_id=${eventId}`)), 'roster').body as any[];
+    expect(roster.map((b) => b.id)).toContain(Number(pre.id));
+    // A second booking of the same member on the occurrence is a duplicate.
+    await expect(slotBook(m, eventId)).rejects.toBeTruthy();
+  });
+
+  it('consumes nothing when attendance is taken on it', async () => {
+    const m = await member();
+    await withPlan(m, 1);
+    const { pre } = await prebookedFor(m);
+
+    must(await auth(request.post(`/bookings/${pre.id}/attendance`)).send({ status: 'present' }), 'attendance');
+    const { rows } = await db.query<any>(
+      'SELECT COUNT(*) AS n FROM professional_service_consumptions WHERE calendar_event_booking_id = ?', [pre.id]);
+    expect(Number(rows[0].n)).toBe(0);
+    expect(await reservations(Number(pre.id))).toBe(0);
+  });
+
+  it('frees its place and promotes the waiting list when it is cancelled', async () => {
+    const m = await member();
+    await withPlan(m, 1);
+    const { eventId, pre } = await prebookedFor(m);
+    await db.query("UPDATE calendar_events SET waitlist_mode = 'open' WHERE id = ?", [eventId]);
+    const other = await member();
+    await withPlan(other, 2);
+    const waiting = await db.transaction((tx) => bookMemberOnSession(gymId, other, eventId, false, true, tx));
+    expect(waiting.status).toBe('waitlisted');
+
+    expect((await auth(request.delete(`/bookings/${pre.id}`))).status).toBe(204);
+    expect((await bookingRow(Number(waiting.id))).status).toBe('booked');
+  });
+
+  it('migration 553 turns a #3648-shaped row (`booked` + `prebooked_at`) into `pre_booked`, and leaves a Booked one', async () => {
+    const m = await member();
+    await withPlan(m, 1);
+    const legacyEvent = await event(20, 3);
+    const bookedEvent = await event(21, 3);
+    const { insertId: legacy } = await db.query(
+      `INSERT INTO calendar_event_bookings (gym_id, center_id, member_id, calendar_event_id, status, booked_at, prebooked_at, created_by)
+       VALUES (?, ?, ?, ?, 'booked', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'Staff')`, [gymId, centerId, m, legacyEvent]);
+    const { insertId: plain } = await db.query(
+      `INSERT INTO calendar_event_bookings (gym_id, center_id, member_id, calendar_event_id, status, booked_at, created_by)
+       VALUES (?, ?, ?, ?, 'booked', UTC_TIMESTAMP(), 'Staff')`, [gymId, centerId, m, bookedEvent]);
+    const knexLike = {
+      raw: async (sql: string, bindings: unknown[] = []) => [(await db.query<any>(sql, bindings as any[])).rows],
+    };
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    await require('../infra/migrations/553_booking_status_pre_booked.js').up(knexLike);
+
+    expect((await bookingRow(Number(legacy))).status).toBe('pre_booked');
+    expect((await bookingRow(Number(plain))).status).toBe('booked');
+  });
+});

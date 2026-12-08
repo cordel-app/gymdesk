@@ -21,6 +21,7 @@
  * Bookings for sessions live in calendar_event_bookings (migration 132).
  */
 import { resolveRequestEventTimes } from './event-times';
+import { holdsPlace } from '../domain/bookingStatus';
 // #4062: a Calendar Event's Name (`title`) and Description in every language, and
 // the Activity name a row carries, in the request's language.
 import {
@@ -208,14 +209,14 @@ const SESSION_SELECT = `
          etm.name AS effective_trainer_name,
          ps.name AS professional_service_name,
          ${ELIGIBLE_SERVICES_JSON_SQL},
-         (SELECT COUNT(*) FROM calendar_event_bookings ceb WHERE ceb.calendar_event_id = ce.id AND ceb.status = 'booked') AS booked_count,
+         (SELECT COUNT(*) FROM calendar_event_bookings ceb WHERE ceb.calendar_event_id = ce.id AND ceb.status IN ('booked','pre_booked')) AS booked_count,
          -- #977 section 9: the waitlist of *this* session, never the
          -- activity's -- the same aggregate GET /me/schedule already returns
          -- to a member.
          (SELECT COUNT(*) FROM calendar_event_bookings ceb WHERE ceb.calendar_event_id = ce.id AND ceb.status = 'waitlisted') AS waitlist_count,
-         (SELECT COUNT(*) FROM calendar_event_bookings ceb WHERE ceb.calendar_event_id = ce.id AND ceb.status = 'booked' AND ceb.attendance_status = 'present')  AS attendance_present,
-         (SELECT COUNT(*) FROM calendar_event_bookings ceb WHERE ceb.calendar_event_id = ce.id AND ceb.status = 'booked' AND ceb.attendance_status = 'absent')   AS attendance_absent,
-         (SELECT COUNT(*) FROM calendar_event_bookings ceb WHERE ceb.calendar_event_id = ce.id AND ceb.status = 'booked' AND ceb.attendance_status = 'pending')  AS attendance_pending
+         (SELECT COUNT(*) FROM calendar_event_bookings ceb WHERE ceb.calendar_event_id = ce.id AND ceb.status IN ('booked','pre_booked') AND ceb.attendance_status = 'present')  AS attendance_present,
+         (SELECT COUNT(*) FROM calendar_event_bookings ceb WHERE ceb.calendar_event_id = ce.id AND ceb.status IN ('booked','pre_booked') AND ceb.attendance_status = 'absent')   AS attendance_absent,
+         (SELECT COUNT(*) FROM calendar_event_bookings ceb WHERE ceb.calendar_event_id = ce.id AND ceb.status IN ('booked','pre_booked') AND ceb.attendance_status = 'pending')  AS attendance_pending
   FROM calendar_events ce
   JOIN activity_types at ON at.id = ce.activity_type_id
   LEFT JOIN spaces sp ON sp.id = ce.space_id
@@ -1043,7 +1044,7 @@ classSessionsRouter.post(
 
       const { rows: bookedRows } = await db.query(
         `SELECT DISTINCT member_id FROM calendar_event_bookings
-         WHERE calendar_event_id = ? AND gym_id = ? AND status = 'booked'`,
+         WHERE calendar_event_id = ? AND gym_id = ? AND status IN ('booked','pre_booked')`,
         [req.params.id, gymId],
       );
       const memberIds: number[] = bookedRows.map((r: any) => r.member_id);
@@ -1108,7 +1109,7 @@ classSessionsRouter.post('/:id/cancel', requireModuleWrite('CALENDAR'), async (r
 
   if (!pastEvent) {
     const { rows: bookedRows } = await db.query(
-      "SELECT member_id FROM calendar_event_bookings WHERE calendar_event_id = ? AND gym_id = ? AND status = 'booked'",
+      "SELECT member_id FROM calendar_event_bookings WHERE calendar_event_id = ? AND gym_id = ? AND status IN ('booked','pre_booked')",
       [req.params.id, gymId],
     );
     const memberIds = bookedRows.map((r: any) => r.member_id);
@@ -1215,13 +1216,13 @@ classSessionsRouter.post('/:id/reactivate', requireModuleWrite('CALENDAR'), asyn
 
       const { rows } = await tx.query(
         `SELECT member_id, status FROM calendar_event_bookings
-         WHERE calendar_event_id = ? AND gym_id = ? AND status IN ('booked', 'waitlisted')`,
+         WHERE calendar_event_id = ? AND gym_id = ? AND status IN ('booked','pre_booked','waitlisted')`,
         [session.id, gymId],
       );
       return rows;
     });
 
-    const bookedMemberIds    = bookings.filter((b: any) => b.status === 'booked').map((b: any) => b.member_id);
+    const bookedMemberIds    = bookings.filter((b: any) => holdsPlace(b.status)).map((b: any) => b.member_id);
     const waitlistMemberIds  = bookings.filter((b: any) => b.status === 'waitlisted').map((b: any) => b.member_id);
 
     // §6 — the members whose *booking* the cancellation affected, which is the
@@ -1350,7 +1351,7 @@ classSessionsRouter.post('/:id/bulk-present',
     const actor = resolveRequestActor(ctx);
     const rowCount = await db.transaction(async (tx) => {
       const { rows: pending } = await tx.query(
-        "SELECT id FROM calendar_event_bookings WHERE calendar_event_id = ? AND gym_id = ? AND status = 'booked' AND attendance_status = 'pending' FOR UPDATE",
+        "SELECT id FROM calendar_event_bookings WHERE calendar_event_id = ? AND gym_id = ? AND status IN ('booked','pre_booked') AND attendance_status = 'pending' FOR UPDATE",
         [req.params.id, gymId],
       );
       const { rowCount: updated } = await tx.query(
@@ -1360,7 +1361,7 @@ classSessionsRouter.post('/:id/bulk-present',
              attendance_recorded_by_membership_id = ?,
              modified_at = UTC_TIMESTAMP(),
              modified_by = ?
-         WHERE calendar_event_id = ? AND gym_id = ? AND status = 'booked' AND attendance_status = 'pending'`,
+         WHERE calendar_event_id = ? AND gym_id = ? AND status IN ('booked','pre_booked') AND attendance_status = 'pending'`,
         [gymMembershipId, actor, req.params.id, gymId],
       );
       for (const b of pending) await spendSessionForBooking(tx, gymId, Number(b.id), 'attendance', actor);
@@ -1488,7 +1489,7 @@ classSessionsRouter.post('/:id/complete', requireModuleWrite('CALENDAR'), async 
   if (session.professional_service_id != null) {
     const { rows: minRows } = await db.query(
       `SELECT ps.min_participants,
-              (SELECT COUNT(*) FROM calendar_event_bookings ceb WHERE ceb.calendar_event_id = ? AND ceb.status = 'booked') AS booked_count
+              (SELECT COUNT(*) FROM calendar_event_bookings ceb WHERE ceb.calendar_event_id = ? AND ceb.status IN ('booked','pre_booked')) AS booked_count
          FROM professional_services ps WHERE ps.id = ?`,
       [session.id, session.professional_service_id],
     );
@@ -1555,7 +1556,7 @@ const EVENT_SELECT = `
     -- dropped the kind discriminator), so it has the same two booking
     -- aggregates -- which is what lets execution_status classify an empty past
     -- slot here too, and what section 9's waitlist line reads.
-    (SELECT COUNT(*) FROM calendar_event_bookings ceb WHERE ceb.calendar_event_id = ce.id AND ceb.status = 'booked')     AS booked_count,
+    (SELECT COUNT(*) FROM calendar_event_bookings ceb WHERE ceb.calendar_event_id = ce.id AND ceb.status IN ('booked','pre_booked'))     AS booked_count,
     (SELECT COUNT(*) FROM calendar_event_bookings ceb WHERE ceb.calendar_event_id = ce.id AND ceb.status = 'waitlisted') AS waitlist_count
   FROM calendar_events ce
   LEFT JOIN activity_types  at   ON at.id   = ce.activity_type_id
