@@ -52,6 +52,8 @@ interface GymContextValue {
   activeGym: GymOption | null;
   setActiveGymId: (id: string) => void;
   loading: boolean;
+  /** #4108: the list was read successfully at least once (an empty one included). */
+  loaded: boolean;
   isSuperadmin: boolean;
   refreshGyms: () => Promise<void>;
 }
@@ -62,6 +64,7 @@ const GymContext = createContext<GymContextValue>({
   activeGym: null,
   setActiveGymId: () => {},
   loading: true,
+  loaded: false,
   isSuperadmin: false,
   refreshGyms: async () => {},
 });
@@ -86,6 +89,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
   const [gyms, setGyms] = useState<GymOption[]>([]);
   const [activeGymId, setActiveGymIdState] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
   const linkAttempted = useRef(false);
 
   const loadGyms = useCallback(async () => {
@@ -125,6 +129,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
         : data;
 
       setGyms(gymsWithRole);
+      setLoaded(true);
 
       // Only pick an initial selection on the FIRST load; refreshGyms after an
       // edit shouldn't jump the user to a different gym.
@@ -184,7 +189,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
   }, [gyms, activeGymId, impersonationSession, impersonationReady]);
 
   return (
-    <GymContext.Provider value={{ gyms: visibleGyms, activeGymId: rawActiveGym?.id ?? activeGymId, activeGym, setActiveGymId, loading, isSuperadmin, refreshGyms: loadGyms }}>
+    <GymContext.Provider value={{ gyms: visibleGyms, activeGymId: rawActiveGym?.id ?? activeGymId, activeGym, setActiveGymId, loading, loaded, isSuperadmin, refreshGyms: loadGyms }}>
       {children}
     </GymContext.Provider>
   );

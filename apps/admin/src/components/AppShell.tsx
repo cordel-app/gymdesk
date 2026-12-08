@@ -11,15 +11,17 @@ import { FormControlThemeStyles } from './FormControlThemeStyles';
 import { SIDEBAR_EXPANDED_WIDTH } from '@/lib/sidebarCollapse';
 import { InlineStyle } from './InlineStyle';
 import { GymMaintenanceScreen } from './GymMaintenanceScreen';
+import { NoAdminAccessScreen } from './NoAdminAccessScreen';
 import { useGym } from '@/context/GymContext';
 import { useImpersonation } from '@/context/ImpersonationContext';
 import { blockingMaintenance } from '@/lib/gymMaintenance';
+import { blockingNoAdminAccess } from '@/lib/adminAccess';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { isSignedIn, isLoaded } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const { activeGym, isSuperadmin } = useGym();
+  const { activeGym, isSuperadmin, gyms, loaded, loading } = useGym();
   const { isImpersonating } = useImpersonation();
   // #3614: while the active gym is in Maintenance the interface is replaced whole.
   const maintenance = blockingMaintenance(activeGym, { isSuperadmin, impersonating: isImpersonating });
@@ -51,6 +53,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (isAuthPage || isPublicPage || (isHomePage && (!isLoaded || !isSignedIn))) {
     return <>{children}</>;
+  }
+
+  // #4108: a signed-in person who works in no gym (a Members App login) gets one
+  // plain screen, never the Admin shell around reads that all answer 403.
+  if (blockingNoAdminAccess({ signedIn: !!isSignedIn, isSuperadmin, loaded, loading, gymCount: gyms.length })) {
+    return <NoAdminAccessScreen />;
   }
 
   if (maintenance) {
