@@ -93,15 +93,9 @@ export function TransferItemSelection({
         </span>
       </div>
 
-      <div
-        style={{
-          maxHeight: 420,
-          overflowY: 'auto',
-          border: '1px solid var(--gd-card-border, #eee)',
-          borderRadius: 8,
-          padding: '0 12px',
-        }}
-      >
+      {/* #4064: the items are the page's own content, listed in its main
+          area — no bordered, height-capped Export box around them. */}
+      <div data-testid="transfer-item-list">
         {loading && <p style={{ ...cardHintStyle, margin: '10px 0' }}>{t('loading_items')}</p>}
         {!loading && matching.length === 0 && (
           <p style={{ ...cardHintStyle, margin: '10px 0' }}>{items.length === 0 ? emptyText : t('no_matching_items')}</p>
