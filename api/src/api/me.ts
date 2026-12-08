@@ -1,3 +1,4 @@
+import { resolvedMembersAppFeatures } from '../domain/membersAppFeatures';
 import { effectiveEventCapacitySql } from '../domain/eventCapacity';
 import { paymentDescriptionForEvent } from './purchases';
 import { BASE_MEAL_JOIN_SQL, baseMealColumnsSql } from './base-meal-reference';
@@ -85,6 +86,7 @@ import { localizedNameExpr, loadQualitiesMap } from '../domain/nutritionLibrary'
 import { localizedDescriptionSql } from '../domain/nutritionDescriptionTranslations';
 import { localizedExerciseNameExpr } from '../domain/exerciseTranslations';
 import { getRequestLocale } from '../infra/locale';
+import { localizedTranslationSql } from './product-translations';
 import { attachProductTranslations } from './product-translations';
 import { parseMemberPreferredLocaleInput, toMemberPreferredLocale } from '../domain/memberPreferredLocale';
 import { parseDeviceRegistration } from '../domain/deviceTokens';
@@ -268,6 +270,16 @@ const ACCOUNT_LINK_REFUSAL_MESSAGES: Record<AccountLinkRefusal | 'clerk_account_
 
 export const meRouter = Router();
 
+/**
+ * #4062: an Activity's Name or Description, and a Calendar Event's own
+ * Description, in the member's language (else the base text) — the Members App
+ * reads them under the fields' own names.
+ */
+const activityText = (req: Request, column: 'name' | 'description', alias = 'at') =>
+  localizedTranslationSql('activity', column, `${alias}.id`, getRequestLocale(req), `${alias}.${column}`);
+const eventDescription = (req: Request, alias = 'ce') =>
+  localizedTranslationSql('calendar_event', 'description', `${alias}.id`, getRequestLocale(req), `${alias}.description`);
+
 // Called once on first sign-in: links Clerk user to members row and creates gym_memberships entry.
 // Does NOT use tenantContext — the membership row doesn't exist yet.
 export const meLinkRouter = Router();
@@ -288,7 +300,8 @@ const GYM_THEME_SELECT = `
   t.logo_object_key AS theme_logo_object_key,
   t.logo_symbol_object_key AS theme_logo_symbol_object_key, t.modified_at AS theme_modified_at,
   t.logo_contains_gym_name AS theme_logo_contains_gym_name,
-  t.tokens AS theme_tokens
+  t.tokens AS theme_tokens,
+  g.members_app_features
 `;
 
 function mapGymRow(row: any, memberImages: Map<string, MemberImageRow[]> = new Map()) {
@@ -310,7 +323,9 @@ function mapGymRow(row: any, memberImages: Map<string, MemberImageRow[]> = new M
     members_images: memberImageUrls(memberImages.get(row.theme_id_val) ?? []),
     tokens: typeof row.theme_tokens === 'string' ? JSON.parse(row.theme_tokens) : (row.theme_tokens ?? null),
   } : null;
-  return { id: row.id, name: row.name, theme };
+  // #4053: the gym's Members App feature toggles, every key resolved (its stored
+  // value, else its default) — gym-level, so independent of the theme above.
+  return { id: row.id, name: row.name, theme, members_app_features: resolvedMembersAppFeatures(row.members_app_features) };
 }
 
 /** The Members image rows for the themes these gym rows resolved to (#725). */
@@ -350,7 +365,8 @@ meGymRouter.get('/', async (req: Request, res: Response, next: NextFunction) => 
                 t.logo_object_key AS theme_logo_object_key,
   t.logo_symbol_object_key AS theme_logo_symbol_object_key, t.modified_at AS theme_modified_at,
                 t.logo_contains_gym_name AS theme_logo_contains_gym_name,
-                t.tokens AS theme_tokens
+                t.tokens AS theme_tokens,
+                g.members_app_features
          FROM members m
          JOIN gyms g ON g.id = m.gym_id
          LEFT JOIN themes t ON t.id = g.theme_id AND t.deleted_at IS NULL
@@ -369,7 +385,8 @@ meGymRouter.get('/', async (req: Request, res: Response, next: NextFunction) => 
                 t.logo_object_key AS theme_logo_object_key,
   t.logo_symbol_object_key AS theme_logo_symbol_object_key, t.modified_at AS theme_modified_at,
                 t.logo_contains_gym_name AS theme_logo_contains_gym_name,
-                t.tokens AS theme_tokens
+                t.tokens AS theme_tokens,
+                g.members_app_features
          FROM gym_memberships gm
          JOIN gyms g ON g.id = gm.gym_id
          LEFT JOIN themes t ON t.id = g.theme_id AND t.deleted_at IS NULL
@@ -387,7 +404,8 @@ meGymRouter.get('/', async (req: Request, res: Response, next: NextFunction) => 
                 t.logo_object_key AS theme_logo_object_key,
   t.logo_symbol_object_key AS theme_logo_symbol_object_key, t.modified_at AS theme_modified_at,
                 t.logo_contains_gym_name AS theme_logo_contains_gym_name,
-                t.tokens AS theme_tokens
+                t.tokens AS theme_tokens,
+                g.members_app_features
          FROM members m
          JOIN gym_memberships gm ON gm.gym_id = m.gym_id AND gm.user_id = m.clerk_user_id
          JOIN gyms g ON g.id = m.gym_id
@@ -788,7 +806,7 @@ meRouter.get('/bookings', requireRole('member'), requireFeatureEnabled('calendar
       `SELECT ceb.id, ceb.status, ceb.waitlist_position, ceb.booked_at AS booked_on, ceb.cancelled_at,
               ceb.calendar_event_id AS class_session_id, ceb.professional_service_id AS my_professional_service_id,
               ce.starts_at, ce.ends_at, ce.status AS session_status,
-              at.name AS class_name, at.description,
+              ${activityText(req, 'name')} AS class_name, ${activityText(req, 'description')} AS description,
               ${secondsUntilStartSql('ce')} AS seconds_until_start,
               ${secondsSinceBookedSql('ceb')} AS seconds_since_booked,
               ${professionalServiceLinkedSql('ce')} AS professional_service
@@ -903,9 +921,9 @@ meRouter.get('/schedule', requireRole('member'), requireFeatureEnabled('calendar
       `SELECT ce.id, ce.activity_type_id, ce.starts_at, ce.ends_at,
               ce.status AS event_status,
               ce.allows_shared_booking,
-              at.name AS class_type_name, at.description AS class_type_description,
+              ${activityText(req, 'name')} AS class_type_name, ${activityText(req, 'description')} AS class_type_description,
               -- #2471: the occurrence's own description wins over the Activity Type's.
-              COALESCE(NULLIF(TRIM(ce.description), ''), at.description) AS event_description,
+              COALESCE(NULLIF(TRIM(${eventDescription(req)}), ''), ${activityText(req, 'description')}) AS event_description,
               -- #1637: the event's own image (#1382), else the Activity Type's.
               COALESCE(NULLIF(TRIM(ce.image_url), ''), NULLIF(TRIM(at.image_url), '')) AS class_type_image_url,
               at.is_shareable,
@@ -1126,7 +1144,7 @@ meRouter.get('/activity-types', requireRole('member'), requireFeatureEnabled('ca
   const { gymId } = getTenantContext(req);
   try {
     const { rows } = await db.query(
-      `SELECT at.id, at.name, at.color
+      `SELECT at.id, ${activityText(req, 'name')} AS name, at.color
          FROM activity_types at
         WHERE at.gym_id = ? AND at.status = 'active' AND at.deleted_at IS NULL
         ORDER BY at.name ASC`,
@@ -3164,7 +3182,7 @@ meRouter.get('/upcoming', requireRole('member'), requireFeatureEnabled('member_w
 
     const { rows: sessionRows } = await db.query(
       `SELECT ceb.id AS booking_id,
-              ce.id AS entity_id, at.name AS title, sp.name AS space_name,
+              ce.id AS entity_id, ${activityText(req, 'name')} AS title, sp.name AS space_name,
               tm.name AS trainer_name, ce.starts_at, ce.ends_at
        FROM calendar_event_bookings ceb
        JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
@@ -3204,12 +3222,12 @@ meRouter.get('/activity-history', requireRole('member'), requireFeatureEnabled('
 
     const { rows: sessionRows } = await db.query(
       `SELECT ceb.id AS booking_id,
-              ce.id AS entity_id, at.name AS title,
+              ce.id AS entity_id, ${activityText(req, 'name')} AS title,
               ce.starts_at, ce.ends_at, ceb.status AS booking_status,
               ceb.attendance_status, ceb.cancelled_at,
               -- #2326: the event's own image, else the Activity's (as upcoming bookings).
               COALESCE(NULLIF(TRIM(ce.image_url), ''), NULLIF(TRIM(at.image_url), '')) AS class_type_image_url,
-              at.description AS class_type_description
+              ${activityText(req, 'description')} AS class_type_description
        FROM calendar_event_bookings ceb
        JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
        JOIN activity_types at ON at.id = ce.activity_type_id

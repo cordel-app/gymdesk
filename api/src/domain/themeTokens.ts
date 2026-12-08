@@ -105,7 +105,9 @@ export function validateTokens(tokens: any): string | null {
   // setting is not stored, so an empty or absent map is the normal case.
   const membersAppError = validateMembersApp(tokens.membersApp);
   if (membersAppError) return membersAppError;
-  // #3565 — the Members App's feature toggles; absent means every toggle is off.
+  // #3565 / #4053 — the Members App's feature toggles moved to the gym
+  // (`gyms.members_app_features`); a theme written before #4053 may still carry
+  // the legacy map, which nothing reads, so it is still accepted when well-formed.
   const featuresError = validateMembersAppFeatures(tokens.membersAppFeatures);
   if (featuresError) return featuresError;
   // #3836 — which section images are also their page's background; absent is off.

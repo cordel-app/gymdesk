@@ -16,6 +16,7 @@ import { CalendarSectionTabs } from '@/components/CalendarSectionTabs';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { nextHalfHour } from '@/lib/homeDashboard';
 import { EMPTY_FORM, type CalendarEventForm } from './CalendarEventModal';
+import { localizedText, rowTextValues, toMultilingualTexts, toTranslationsPayload } from '@/lib/multilingualText';
 import { allDayDate, gymInputValue, gymWallIso, toWallDate, wallInputValue, wallIso, wallToInstant, wallToLocalDate } from '@/lib/gymZoneTime';
 import { toEventLocationType } from '../../../lib/eventLocation';
 import { EventDetailsPanel, type EventImageInfo, type EventMeta } from './EventDetailsPanel';
@@ -215,7 +216,8 @@ function CalendarPageContent() {
           // `eventContent` below, never the fill (#559 stage 3, #977 §8).
           const calMapped = calEvents.map((e) => ({
             id: `ce-${e.id}`,
-            title: e.title,
+            // #4062: the event's Name in the staff member's language.
+            title: localizedText(rowTextValues({ name: e.title, description: e.description, translations: e.translations }, 'name'), locale) || e.title,
             // An all-day event is a date and is placed as stored; a timed one at the gym's local time.
             start: e.all_day ? e.starts_at : gymWallIso(e.starts_at, gymZone),
             end: e.all_day ? e.ends_at : gymWallIso(e.ends_at, gymZone),
@@ -341,6 +343,7 @@ function CalendarPageContent() {
       all_day:               allDay,
       description:           e.description ?? '',
       status:                e.status ?? 'scheduled',
+      tr:                    toMultilingualTexts(e.title, e.description, e.translations).tr,
     });
     setPanelOpen(true);
   }
@@ -373,6 +376,7 @@ function CalendarPageContent() {
       all_day:               form.all_day,
       description:           form.description || null,
       status:                form.status,
+      ...(form.tr ? { translations: toTranslationsPayload(form.tr) } : {}),
     };
     if (editingId) {
       // editingId is the raw numeric id from extendedProps (not prefixed)

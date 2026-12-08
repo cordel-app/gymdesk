@@ -22,6 +22,12 @@ import { parseTrainerMembershipId, validateTrainerMembershipId } from '../domain
 // declared once in the domain module both writers read rather than twice.
 import { WAITLIST_MODES } from '../domain/waitlistMode';
 import { decideEventLocation } from '../domain/eventLocation';
+import { BASE_LOCALE, getRequestLocale } from '../infra/locale';
+import { currentRequestLocale } from '../infra/requestChannel';
+// #4062: Name and Description in every language — the Products/Plans junction mechanism.
+import {
+  attachProductTranslations, clearedLocales, copyProductTranslations, parseProductTranslations, writeProductTranslations,
+} from './product-translations';
 // #1373: an Activity Type's image — the storage half is `activity-image-storage.ts`.
 import {
   ACTIVITY_STORAGE_NOT_INITIALIZED,
@@ -69,6 +75,13 @@ const SELECT = `
 
 export const activityTypesRouter = Router();
 
+/** #4062: rows as a response reports them, with `translations`, `display_name` and `display_description`. */
+async function localized<R extends { id: number; description: string | null }>(req: any, rows: R[]) {
+  return attachProductTranslations('activity', rows, getRequestLocale(req));
+}
+
+type ActivityTranslations = Record<string, { name: string; description: string | null }>;
+
 activityTypesRouter.get('/', async (req, res) => {
   const { gymId } = getTenantContext(req);
   const status = req.query.status as string | undefined;
@@ -80,7 +93,7 @@ activityTypesRouter.get('/', async (req, res) => {
   if (status) { sql += ' AND at.status = ?'; params.push(status); }
   sql += ' ORDER BY at.name ASC';
   const { rows } = await db.query(sql, params);
-  res.json(rows);
+  res.json(await localized(req, rows));
 });
 
 activityTypesRouter.get('/:id', async (req, res) => {
@@ -95,8 +108,9 @@ activityTypesRouter.get('/:id', async (req, res) => {
     'SELECT * FROM activity_type_schedule_rules WHERE activity_type_id = ? AND gym_id = ? ORDER BY created_at ASC',
     [req.params.id, gymId],
   );
+  const [row] = await localized(req, [rows[0]]);
   res.json({
-    ...rows[0],
+    ...row,
     schedule_rules: rules.map(formatRule),
     // #973 §7: "Activity retrieval returns the selected Professional Services".
     eligible_professional_services: await loadEligibleServices(req.params.id, gymId),
@@ -244,6 +258,14 @@ activityTypesRouter.post('/', requireRole('admin'), async (req, res, next) => {
   }
   const err = validate(req.body); if (err) return res.status(400).json({ error: err });
 
+  // #4062: the other languages of Name and Description; a language left blank is not stored.
+  let translations: ActivityTranslations = {};
+  if (req.body.translations !== undefined) {
+    const p = parseProductTranslations(req.body.translations);
+    if ('error' in p) return res.status(400).json({ error: p.error });
+    translations = p.value;
+  }
+
   // #3742: physical (the default) or Online; an Online activity holds no Space
   // and, since stage 2, no Center.
   const location = decideEventLocation({
@@ -279,7 +301,8 @@ activityTypesRouter.post('/', requireRole('admin'), async (req, res, next) => {
   const publicEvent = public_event !== undefined ? (public_event ? 1 : 0) : 1;
 
   try {
-    const { insertId } = await db.query(
+    const insertId = await db.transaction(async (tx) => {
+    const { insertId } = await tx.query(
       `INSERT INTO activity_types
        (gym_id, name, description, duration_minutes, intensity_level, max_capacity, status,
         default_space_id, default_trainer_membership_id, default_center_id, location_type, color, is_shareable, public_event,
@@ -297,8 +320,12 @@ activityTypesRouter.post('/', requireRole('admin'), async (req, res, next) => {
        parsedService.id,
        actor],
     );
+    await writeProductTranslations('activity', tx, insertId, translations);
+    return insertId;
+    });
     const { rows } = await db.query(`${SELECT} WHERE at.id = ?`, [insertId]);
-    const row = { ...rows[0], schedule_rules: [] };
+    const [shown] = await localized(req, [rows[0]]);
+    const row = { ...shown, schedule_rules: [] };
     recordAudit(req, { action: 'create', entityType: 'activity_type', entityId: row.id, entityName: row.name, next: row });
     res.status(201).json(row);
   } catch (e: any) {
@@ -334,6 +361,16 @@ activityTypesRouter.put('/:id', requireRole('admin'), async (req, res, next) => 
   const { name, description, duration_minutes, intensity_level, max_capacity, status,
           default_space_id, default_trainer_membership_id, default_center_id, color, is_shareable, public_event,
           waitlist_mode, professional_service_id } = req.body;
+
+  // #4062: absent keeps the stored translations; a language given blank clears it.
+  let translations: ActivityTranslations | null = null;
+  let clearedTranslations: string[] = [];
+  if (req.body.translations !== undefined) {
+    const p = parseProductTranslations(req.body.translations);
+    if ('error' in p) return res.status(400).json({ error: p.error });
+    translations = p.value;
+    clearedTranslations = clearedLocales(req.body.translations, p.value);
+  }
 
   const { rows: currentRows } = await db.query(
     'SELECT * FROM activity_types WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
@@ -564,6 +601,9 @@ activityTypesRouter.put('/:id', requireRole('admin'), async (req, res, next) => 
         ],
       );
       if (rowCount === 0) throw Object.assign(new Error('Activity type not found'), { statusCode: 404 });
+      if (translations) {
+        await writeProductTranslations('activity', tx, Number(req.params.id), translations, clearedTranslations);
+      }
 
       if (applyAll && cancelEventIds.length > 0) {
         const inList = cancelEventIds.map(() => '?').join(',');
@@ -604,8 +644,9 @@ activityTypesRouter.put('/:id', requireRole('admin'), async (req, res, next) => 
       'SELECT * FROM activity_type_schedule_rules WHERE activity_type_id = ? ORDER BY created_at ASC',
       [req.params.id],
     );
-    const row = { ...rows[0], schedule_rules: rules.map(formatRule) };
-    recordAudit(req, { action: 'update', entityType: 'activity_type', entityId: req.params.id, entityName: rows[0].name, next: rows[0] });
+    const [shown] = await localized(req, [rows[0]]);
+    const row = { ...shown, schedule_rules: rules.map(formatRule) };
+    recordAudit(req, { action: 'update', entityType: 'activity_type', entityId: req.params.id, entityName: rows[0].name, next: translations ? { ...rows[0], translations } : rows[0] });
     res.json(row);
   } catch (e: any) {
     if (e.statusCode === 404) return res.status(404).json({ error: e.message });
@@ -635,7 +676,10 @@ async function loadActivityForImage(req: any, res: any, requirePrefix: boolean) 
 
 async function readActivityRow(gymId: string, id: number | string) {
   const { rows } = await db.query(`${SELECT} WHERE at.id = ? AND at.gym_id = ?`, [id, gymId]);
-  return rows[0];
+  if (!rows[0]) return rows[0];
+  // #4062: an image write answers the row as every other read does, translations included.
+  const [row] = await attachProductTranslations('activity', [rows[0]], currentRequestLocale() ?? BASE_LOCALE);
+  return row;
 }
 
 activityTypesRouter.post('/:id/image', requireRole('admin'), activityImageUploadRateLimit, activityImageBodyParser, async (req, res, next) => {
@@ -744,6 +788,9 @@ activityTypesRouter.post('/:id/duplicate', requireRole('admin'), async (req, res
        actor],
     );
 
+    // #4062: the copy keeps the source's Name and Description in every language.
+    await copyProductTranslations('activity', 'activity', tx, req.params.id as string, insertId);
+
     // #973 stage 1: a copy is a copy — the services that may book the original
     // may book the duplicate. The rows are copied as stored (no re-validation),
     // for the reason the trainer and the service above are.
@@ -788,7 +835,8 @@ activityTypesRouter.post('/:id/duplicate', requireRole('admin'), async (req, res
     [newId],
   );
   recordAudit(req, { action: 'create', entityType: 'activity_type', entityId: newId, entityName: rows[0].name });
-  res.status(201).json({ ...rows[0], schedule_rules: rules.map(formatRule) });
+  const [shown] = await localized(req, [rows[0]]);
+  res.status(201).json({ ...shown, schedule_rules: rules.map(formatRule) });
 });
 
 activityTypesRouter.post('/:id/restore', requireRole('admin'), async (req, res) => {

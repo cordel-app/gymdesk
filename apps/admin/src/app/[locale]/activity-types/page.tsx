@@ -42,6 +42,11 @@ import { EventLocationRadios } from '../../../components/EventLocationRadios';
 import { centerForLocation, eventLocationLabelKey, spaceForLocation, toEventLocationType, type EventLocationType } from '../../../lib/eventLocation';
 import { intensityText, selectionsForCenter, type ActivityGeneralField, type ActivityGeneralFieldSpec } from './activityProfile';
 import { detailCollectionState, detailIdsToRefetch } from './activityDetailCache';
+import { MultilingualTextControl } from '@/components/MultilingualTextControl';
+import {
+  localizedText, pickTextLocale, rowTextValues, textValues, toMultilingualTexts, toTranslationsPayload,
+  type MultilingualField, type MultilingualLocale, type MultilingualTexts, type TextTranslations,
+} from '@/lib/multilingualText';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -50,6 +55,8 @@ interface ActivityType {
   gym_id: string;
   name: string;
   description: string | null;
+  /** #4062: Name and Description in the other languages (`{ es: { name, description } }`). */
+  translations?: TextTranslations | null;
   duration_minutes: number;
   intensity_level: number | null;
   max_capacity: number;
@@ -112,6 +119,8 @@ const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'last'] as cons
 const emptyEditForm = {
   name: '',
   description: '',
+  /** #4062: the other languages of Name and Description. */
+  tr: toMultilingualTexts('', '', null).tr,
   duration_minutes: '',
   max_capacity: '',
   intensity_level: '',
@@ -142,6 +151,9 @@ type RuleForm = typeof emptyRuleForm;
 
 type InlineNew = {
   name: string;
+  /** #4062: the create row's Name is multilingual too (it has no Description). */
+  description: string;
+  tr: MultilingualTexts['tr'];
   duration_minutes: string;
   max_capacity: string;
   color: string;
@@ -217,6 +229,26 @@ export default function ActivityTypesPage() {
   const tCommon = useTranslations('common');
   const tWeekday = useTranslations('weekday');
   const locale = useLocale();
+  // #4062: Name and Description show, and the forms edit, the staff member's
+  // language (else English, else the first with text, `pickTextLocale()`); the
+  // globe opens every language.
+  const activityName = (row: Pick<ActivityType, 'name' | 'description' | 'translations'>) =>
+    localizedText(rowTextValues(row, 'name'), locale) || row.name;
+  const activityDescription = (row: Pick<ActivityType, 'name' | 'description' | 'translations'>) =>
+    localizedText(rowTextValues(row, 'description'), locale) || null;
+  const textLocalesFor = (texts: MultilingualTexts): Record<MultilingualField, MultilingualLocale> => ({
+    name: pickTextLocale(textValues(texts, 'name'), locale),
+    description: pickTextLocale(textValues(texts, 'description'), locale),
+  });
+  const [editTextLocale, setEditTextLocale] = useState<Record<MultilingualField, MultilingualLocale>>({ name: 'en', description: 'en' });
+  const [newTextLocale, setNewTextLocale] = useState<MultilingualLocale>('en');
+  const textLabels = (field: MultilingualField) => {
+    const name = t(field === 'name' ? 'label_name' : 'label_description');
+    return {
+      field: name, open: t('translations_open', { field: name }), title: t('translations_title', { field: name }),
+      save: t('translations_save'), cancel: t('translations_cancel'), close: t('translations_close'),
+    };
+  };
   const router = useRouter();
   const { apiFetch, uploadFetch } = useApiClient();
   const { activeGymId, activeGym, loading: gymLoading, isSuperadmin } = useGym();
@@ -422,7 +454,9 @@ export default function ActivityTypesPage() {
   // ─── Inline new ─────────────────────────────────────────────────────────────
 
   function openInlineNew() {
-    setInlineNew({ name: '', duration_minutes: '', max_capacity: '', color: '', location_type: 'physical', image: null, saving: false, error: null });
+    const texts = toMultilingualTexts('', '', null);
+    setInlineNew({ ...texts, duration_minutes: '', max_capacity: '', color: '', location_type: 'physical', image: null, saving: false, error: null });
+    setNewTextLocale(pickTextLocale(textValues(texts, 'name'), locale));
     setTimeout(() => newNameRef.current?.focus(), 50);
   }
 
@@ -438,6 +472,7 @@ export default function ActivityTypesPage() {
         method: 'POST',
         body: JSON.stringify({
           name: inlineNew.name.trim(),
+          translations: toTranslationsPayload(inlineNew.tr),
           duration_minutes: parseInt(inlineNew.duration_minutes, 10),
           max_capacity: parseInt(inlineNew.max_capacity, 10),
           color: inlineNew.color || null,
@@ -479,9 +514,12 @@ export default function ActivityTypesPage() {
     setView('list');
     setEditingId(row.id);
     resetScheduleEditing();
+    const texts = toMultilingualTexts(row.name, row.description, row.translations);
+    setEditTextLocale(textLocalesFor(texts));
     setEditForm({
       name: row.name,
       description: row.description ?? '',
+      tr: texts.tr,
       duration_minutes: String(row.duration_minutes),
       max_capacity: String(row.max_capacity),
       intensity_level: row.intensity_level ? String(row.intensity_level) : '',
@@ -560,6 +598,7 @@ export default function ActivityTypesPage() {
         body: JSON.stringify({
           name: editForm.name.trim(),
           description: editForm.description.trim() || null,
+          translations: toTranslationsPayload(editForm.tr),
           duration_minutes: parseInt(editForm.duration_minutes, 10),
           max_capacity: parseInt(editForm.max_capacity, 10),
           intensity_level: editForm.intensity_level ? parseInt(editForm.intensity_level, 10) : null,
@@ -1090,7 +1129,7 @@ export default function ActivityTypesPage() {
     return (
       <button
         type="button"
-        aria-label={t('image_open', { name: row.name })}
+        aria-label={t('image_open', { name: activityName(row) })}
         onClick={(e) => { e.stopPropagation(); openImage(row); }}
         style={{ border: 'none', background: 'none', padding: 0, cursor: 'zoom-in', display: 'block', ...style }}
       >
@@ -1114,24 +1153,24 @@ export default function ActivityTypesPage() {
     return (
       <div style={{ display: 'flex', flexDirection: 'column' }}>
         {row.image_url && (
-          imageButton(row, <CardSquareImage src={row.image_url} alt={row.name} version={row.modified_at} placeholder={null} />, { width: '100%' })
+          imageButton(row, <CardSquareImage src={row.image_url} alt={activityName(row)} version={row.modified_at} placeholder={null} />, { width: '100%' })
         )}
         <div style={{ padding: '12px 16px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            {!row.image_url && <MemberAvatar name={row.name} imageUrl={row.image_url} stamp={row.modified_at} size={40} />}
-            <div style={{ flex: 1, minWidth: 0, fontWeight: 600, fontSize: 16, overflowWrap: 'anywhere' }}>{row.name}</div>
+            {!row.image_url && <MemberAvatar name={activityName(row)} imageUrl={row.image_url} stamp={row.modified_at} size={40} />}
+            <div style={{ flex: 1, minWidth: 0, fontWeight: 600, fontSize: 16, overflowWrap: 'anywhere' }}>{activityName(row)}</div>
             <div onClick={(e) => e.stopPropagation()}>
-              <ContextMenu items={menuItems} ariaLabel={`Actions for ${row.name}`} />
+              <ContextMenu items={menuItems} ariaLabel={`Actions for ${activityName(row)}`} />
             </div>
           </div>
           <div
-            title={row.description ?? undefined}
+            title={activityDescription(row) ?? undefined}
             style={{
               fontSize: 13, color: '#888', display: '-webkit-box', WebkitLineClamp: 2,
               WebkitBoxOrient: 'vertical', overflow: 'hidden',
             }}
           >
-            {row.description || '—'}
+            {activityDescription(row) || '—'}
           </div>
           {meta.length > 0 && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', fontSize: 13, color: 'var(--gd-text-secondary, #666)' }}>
@@ -1193,13 +1232,17 @@ export default function ActivityTypesPage() {
     );
     switch (key) {
       case 'name':
-        return <>{label}<input id={id} value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} autoFocus style={inlineInputStyle} /></>;
+        return <>{label}<MultilingualTextControl id={id} field="name" texts={editForm} textLocale={editTextLocale.name}
+          onChange={(next) => setEditForm((f) => ({ ...f, name: next.name, description: next.description, tr: next.tr }))}
+          labels={textLabels('name')} autoFocus inputStyle={inlineInputStyle} /></>;
       case 'status':
         return <>{label}<select id={id} value={editForm.status} onChange={(e) => setEditForm({ ...editForm, status: e.target.value as ActivityType['status'] })} style={inlineSelectStyle}>
           {STATUSES.map((st) => <option key={st} value={st}>{tStatus(st)}</option>)}
         </select></>;
       case 'description':
-        return <>{label}<textarea id={id} value={editForm.description} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} rows={2} style={{ ...inlineInputStyle, resize: 'vertical' }} /></>;
+        return <>{label}<MultilingualTextControl id={id} field="description" texts={editForm} textLocale={editTextLocale.description}
+          onChange={(next) => setEditForm((f) => ({ ...f, name: next.name, description: next.description, tr: next.tr }))}
+          labels={textLabels('description')} rows={2} inputStyle={inlineInputStyle} /></>;
       case 'duration_minutes':
         return <>{label}<input id={id} type="number" min="1" step="1" value={editForm.duration_minutes} onChange={(e) => setEditForm({ ...editForm, duration_minutes: e.target.value })} style={inlineInputStyle} /></>;
       case 'intensity_level':
@@ -1248,9 +1291,9 @@ export default function ActivityTypesPage() {
   function renderReadOnlyField(row: ActivityType, key: ActivityGeneralField, spec: ActivityGeneralFieldSpec): React.ReactNode {
     let value: React.ReactNode;
     switch (key) {
-      case 'name': value = row.name; break;
+      case 'name': value = activityName(row); break;
       case 'status': value = tStatus(row.status); break;
-      case 'description': value = row.description ?? '—'; break;
+      case 'description': value = activityDescription(row) ?? '—'; break;
       case 'duration_minutes': value = `${row.duration_minutes} min`; break;
       case 'intensity_level': value = intensityText(row.intensity_level, t('intensity_na')); break;
       case 'color':
@@ -1316,16 +1359,16 @@ export default function ActivityTypesPage() {
         {view === 'cards' ? renderCardHeader(row, isExpanded, menuItems) : (
         /* Collapsed header */
         <div className={LIST_GRID_ROW_CLASS} style={rowStyle} onClick={() => toggleExpand(row.id)}>
-          <div className={CELL_CLASS.name} title={row.name} style={{ fontWeight: 600, fontSize: 15, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <div className={CELL_CLASS.name} title={activityName(row)} style={{ fontWeight: 600, fontSize: 15, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {row.image_url && (
               <span style={{ display: 'inline-flex', verticalAlign: 'middle', marginRight: 8 }}>
-                {imageButton(row, <MemberAvatar name={row.name} imageUrl={activityThumb(row.image_url)} stamp={row.modified_at} size={28} />)}
+                {imageButton(row, <MemberAvatar name={activityName(row)} imageUrl={activityThumb(row.image_url)} stamp={row.modified_at} size={28} />)}
               </span>
             )}
-            {row.name}
+            {activityName(row)}
           </div>
-          <div className={CELL_CLASS.description} style={{ fontSize: 13, color: '#888', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={row.description ?? undefined}>
-            {row.description ?? '—'}
+          <div className={CELL_CLASS.description} style={{ fontSize: 13, color: '#888', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={activityDescription(row) ?? undefined}>
+            {activityDescription(row) ?? '—'}
           </div>
           <div className={CELL_CLASS.color} style={{ fontSize: 13, color: '#888', display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, overflow: 'hidden' }}>
             {row.color ? (
@@ -1357,7 +1400,7 @@ export default function ActivityTypesPage() {
           </div>
           <span className={CELL_CLASS.expand} style={{ fontSize: 14, color: '#aaa', transform: isExpanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }}>▾</span>
           <div className={CELL_CLASS.actions} onClick={(e) => e.stopPropagation()}>
-            <ContextMenu items={menuItems} ariaLabel={`Actions for ${row.name}`} />
+            <ContextMenu items={menuItems} ariaLabel={`Actions for ${activityName(row)}`} />
           </div>
         </div>
         )}
@@ -1522,12 +1565,15 @@ export default function ActivityTypesPage() {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px 120px 90px', gap: 12, marginBottom: 10 }}>
             <div>
               <label style={inlineLabelStyle}>{t('label_name')} *</label>
-              <input
-                ref={newNameRef}
-                value={inlineNew.name}
-                onChange={(e) => setInlineNew({ ...inlineNew, name: e.target.value })}
-                placeholder={t('placeholder_name')}
-                style={inlineInputStyle}
+              <MultilingualTextControl
+                id="activity-new-name"
+                field="name"
+                inputRef={newNameRef}
+                texts={inlineNew}
+                textLocale={newTextLocale}
+                onChange={(next) => setInlineNew((n) => n && { ...n, name: next.name, description: next.description, tr: next.tr })}
+                labels={textLabels('name')}
+                inputStyle={inlineInputStyle}
               />
             </div>
             <div>
@@ -1588,7 +1634,7 @@ export default function ActivityTypesPage() {
     && (!centerFilter || String(r.default_center_id) === centerFilter)
     && (!spaceFilter || String(r.default_space_id) === spaceFilter)
     && (!trainerFilter || String(r.default_trainer_membership_id) === trainerFilter)
-    && (!needle || r.name.toLowerCase().includes(needle) || (r.description ?? '').toLowerCase().includes(needle)));
+    && (!needle || [r.name, r.description, ...Object.values(r.translations ?? {}).flatMap((v) => [v?.name, v?.description])].some((x) => (x ?? '').toLowerCase().includes(needle))));
 
   const filterSpaces = centerFilter ? spaces.filter((sp) => String(sp.center_id) === centerFilter) : spaces;
   const anyFilter = !!(statusFilter || centerFilter || spaceFilter || trainerFilter);
@@ -1708,7 +1754,7 @@ export default function ActivityTypesPage() {
       {/* Details modal */}
       <CrudModal
         open={details !== null}
-        title={details?.name ?? ''}
+        title={details ? activityName(details) : ''}
         error={null}
         saving={false}
         hideSave
@@ -1736,10 +1782,10 @@ export default function ActivityTypesPage() {
               <ModalDetail label={t('label_default_space')} value={details.default_space_name ?? '—'} />
               <ModalDetail label={t('label_default_trainer')} value={details.default_trainer_name ?? '—'} />
             </div>
-            {details.description && (
+            {activityDescription(details) && (
               <>
                 <div style={detailSectionLabelStyle}>{t('label_description')}</div>
-                <p style={{ margin: 0, fontSize: 14, whiteSpace: 'pre-wrap', color: '#333' }}>{details.description}</p>
+                <p style={{ margin: 0, fontSize: 14, whiteSpace: 'pre-wrap', color: '#333' }}>{activityDescription(details)}</p>
               </>
             )}
             <hr style={{ margin: '4px 0', borderColor: '#eee' }} />
@@ -1841,15 +1887,15 @@ export default function ActivityTypesPage() {
         ].filter((i) => i.value);
         return (
           <ActivityImageModal
-            name={imageFor.name}
+            name={activityName(imageFor)}
             imageUrl={imageFor.image_url}
             version={imageFor.modified_at}
             onClose={() => setImageFor(null)}
             closeLabel={t('close')}
             noImageLabel={t('image_none')}
           >
-            {imageFor.description && (
-              <p style={{ margin: '0 0 16px', fontSize: 14, whiteSpace: 'pre-wrap' }}>{imageFor.description}</p>
+            {activityDescription(imageFor) && (
+              <p style={{ margin: '0 0 16px', fontSize: 14, whiteSpace: 'pre-wrap' }}>{activityDescription(imageFor)}</p>
             )}
             {info.length > 0 && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 14 }}>

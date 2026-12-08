@@ -27,7 +27,6 @@ const COMPONENT = join(SRC, 'components', 'CardSectionHeader.tsx');
 const PLANS_PAGE = join(SRC, 'app', '[locale]', 'plans', 'page.tsx');
 const PROMOTIONS_PAGE = join(SRC, 'app', '[locale]', 'promotions', 'page.tsx');
 const ASSIGNED_PLANS = [
-  join(SRC, 'app', '[locale]', 'memberships', 'page.tsx'),
   join(SRC, 'components', 'assignedPlan', 'AssignedPlanExpandedRow.tsx'),
   join(SRC, 'components', 'assignedPlan', 'AssignedPlanConfiguration.tsx'),
   join(SRC, 'components', 'assignedPlan', 'AssignedPlanPromotions.tsx'),

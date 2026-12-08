@@ -40,7 +40,6 @@ export interface DraftSetInput {
   /** The regular fee frozen onto the version (a negotiated fee included). */
   membershipFeePrice: number | null;
   basePrice: number | null;
-  planPriceId: number | null;
   discountReason: string | null;
   discountExpiresAt: string | null;
   declinedBenefits?: Array<{ section: string; product_id: number }>;
@@ -114,9 +113,9 @@ export async function createDraftSetForAssignment(tx: Tx, input: DraftSetInput):
   const assignmentId = await openAssignmentOnSet(tx, input.gymId, setId);
   await tx.query(
     `UPDATE plan_snapshots
-        SET plan_price_id = ?, base_price = ?, discount_reason = ?, discount_expires_at = ?
+        SET base_price = ?, discount_reason = ?, discount_expires_at = ?
       WHERE id = ${primaryPlanSnapshotSql('?', '?')}`,
-    [input.planPriceId, input.basePrice, input.discountReason, input.discountExpiresAt, setId, input.gymId],
+    [input.basePrice, input.discountReason, input.discountExpiresAt, setId, input.gymId],
   );
   await syncMandatoryQuantities(tx, input.gymId, setId);
   // #2659 stage 3: Add Membership Plan's Draft carries the owner's plans cancelling at their period
