@@ -1295,10 +1295,14 @@ export default function MembershipPage() {
    */
   function renderCart() {
     const phase = cartPhase(setView, viewerId, standaloneCart);
-    if (phase == null) return null;
+    // #4120: the reload of what the page shows, and of the Purchases tab the card's Pay / Cancel touch.
+    const cartChanged = () => { loadSetView(); setHistoryKey((k) => k + 1); };
+    // #4120: with no cart, the card still surfaces a standalone purchase awaiting payment (and renders
+    // nothing, taking no space, when there is none).
+    if (phase == null) return <MemberCart refreshKey={setView} onChanged={cartChanged} containerStyle={styles.section} />;
     return (
       <section style={styles.section} data-cart-host>
-        <MemberCart refreshKey={setView} onChanged={loadSetView} />
+        <MemberCart refreshKey={setView} onChanged={cartChanged} />
         {phase !== 'awaiting_staff' && renderCartAddButtons()}
       </section>
     );
