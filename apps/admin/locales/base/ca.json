@@ -4464,7 +4464,12 @@
       "error_end_time_after_start": "L'hora de fi ha de ser posterior a l'hora d'inici."
     },
     "intensity_na": "N/D",
-    "label_location": "Ubicació"
+    "label_location": "Ubicació",
+    "translations_open": "Obrir traduccions de {field}",
+    "translations_title": "Traduccions: {field}",
+    "translations_save": "Desa",
+    "translations_cancel": "Cancel·la",
+    "translations_close": "Tanca"
   },
   "staff": {
     "title": "Personal",
@@ -5375,7 +5380,12 @@
     "cancel_reason_note": "El motiu que escriguis s'envia als membres amb reserva a l'alerta de cancel·lació.",
     "edit_event": "Editar esdeveniment",
     "booking_pre_booked": "Prereservat",
-    "event_location": "Ubicació"
+    "event_location": "Ubicació",
+    "translations_open": "Obrir traduccions de {field}",
+    "translations_title": "Traduccions: {field}",
+    "translations_save": "Desa",
+    "translations_cancel": "Cancel·la",
+    "translations_close": "Tanca"
   },
   "gym_charges": {
     "title": "Càrrecs del Gimnàs",

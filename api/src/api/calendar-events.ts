@@ -21,6 +21,13 @@
  * Bookings for sessions live in calendar_event_bookings (migration 132).
  */
 import { resolveRequestEventTimes } from './event-times';
+// #4062: a Calendar Event's Name (`title`) and Description in every language, and
+// the Activity name a row carries, in the request's language.
+import {
+  attachProductTranslations, clearedLocales, localizeActivityNames, parseProductTranslations, writeProductTranslations,
+} from './product-translations';
+import { currentRequestLocale } from '../infra/requestChannel';
+import { BASE_LOCALE } from '../infra/locale';
 import { effectiveEventCapacitySql } from '../domain/eventCapacity';
 import { decideEventLocation, parseEventLocationTypeInput, type EventLocationType } from '../domain/eventLocation';
 import { Router, type Request } from 'express';
@@ -495,7 +502,8 @@ classSessionsRouter.get('/', async (req, res) => {
     `${SESSION_SELECT} WHERE ${where.join(' AND ')} ORDER BY ce.starts_at ASC`,
     params,
   );
-  res.json(await attachServices(gymId, shapeRows(rows)));
+  // #4062: the occurrence's Activity name in the request's language.
+  res.json(await localizeActivityNames(await attachServices(gymId, shapeRows(rows)), 'activity_type_id', 'class_type_name'));
 });
 
 classSessionsRouter.get('/:id', async (req, res) => {
@@ -505,7 +513,7 @@ classSessionsRouter.get('/:id', async (req, res) => {
     [req.params.id, gymId],
   );
   if (rows.length === 0) return res.status(404).json({ error: 'Session not found' });
-  res.json((await attachServices(gymId, [shapeRow(rows[0])]))[0]);
+  res.json((await localizeActivityNames(await attachServices(gymId, [shapeRow(rows[0])]), 'activity_type_id', 'class_type_name'))[0]);
 });
 
 /**
@@ -1558,6 +1566,19 @@ const EVENT_SELECT = `
 `;
 
 /**
+ * #4062: a calendar entry as every `/calendar-events` read and write answers it —
+ * `translations`, `display_title` and `display_description` in the request's
+ * language, and its Activity's name (`activity_type_name`) localized.
+ */
+async function shapeEventResponse(rows: any[]): Promise<any[]> {
+  const locale = currentRequestLocale() ?? BASE_LOCALE;
+  const shaped = await attachProductTranslations('calendar_event', shapeRows(rows), locale);
+  return localizeActivityNames(shaped, 'activity_type_id', 'activity_type_name', locale);
+}
+
+type EventTranslations = Record<string, { name: string; description: string | null }>;
+
+/**
  * #2559: the event-type fields of a manual event's body, judged once for POST
  * and PUT. `undefined` means the request did not mention the type (legacy
  * clients keep the old behaviour); otherwise the columns it implies — a
@@ -1622,7 +1643,7 @@ calendarEventsRouter.get('/', async (req, res) => {
 
   sql += ' ORDER BY ce.starts_at ASC';
   const { rows } = await db.query(sql, params);
-  res.json(shapeRows(rows));
+  res.json(await shapeEventResponse(rows));
 });
 
 calendarEventsRouter.get('/:id', async (req, res) => {
@@ -1632,7 +1653,7 @@ calendarEventsRouter.get('/:id', async (req, res) => {
     [req.params.id, gymId],
   );
   if (rows.length === 0) return res.status(404).json({ error: 'Calendar event not found' });
-  res.json(shapeRow(rows[0]));
+  res.json((await shapeEventResponse(rows))[0]);
 });
 
 calendarEventsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, next) => {
@@ -1645,6 +1666,13 @@ calendarEventsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, 
   } = req.body;
 
   if (!title?.trim())  return res.status(400).json({ error: 'title is required' });
+  // #4062: the other languages of the Name and Description; a language left blank is not stored.
+  let translations: EventTranslations = {};
+  if (req.body.translations !== undefined) {
+    const p = parseProductTranslations(req.body.translations);
+    if ('error' in p) return res.status(400).json({ error: p.error });
+    translations = p.value;
+  }
   if (!req.body.starts_at) return res.status(400).json({ error: 'starts_at is required' });
   if (!req.body.ends_at)   return res.status(400).json({ error: 'ends_at is required' });
   // #3951: an offset-less time is the gym's local time; an all-day event stays a date.
@@ -1705,11 +1733,12 @@ calendarEventsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, 
          activity_type_id ?? null, gymId, actor],
       );
       if (tf?.type === 'professional_services') await writeEligibleServices(tx, gymId, String(newId), tf.serviceIds);
+      await writeProductTranslations('calendar_event', tx, newId, translations);
       return newId;
     });
     const { rows } = await db.query(`${EVENT_SELECT} WHERE ce.id = ?`, [insertId]);
     recordAudit(req, { action: 'create', entityType: 'calendar_event', entityId: String(insertId), entityName: title.trim(), next: rows[0] });
-    res.status(201).json(shapeRow(rows[0]));
+    res.status(201).json((await shapeEventResponse(rows))[0]);
   } catch (e: any) {
     next(e);
   }
@@ -1729,6 +1758,16 @@ calendarEventsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res
     title, activity_type_id, space_id, center_id, trainer_membership_id, color,
     all_day, description, status, professional_service_id,
   } = req.body;
+
+  // #4062: absent keeps the stored translations; a language given blank clears it.
+  let translations: EventTranslations | null = null;
+  let clearedTranslations: string[] = [];
+  if (req.body.translations !== undefined) {
+    const p = parseProductTranslations(req.body.translations);
+    if ('error' in p) return res.status(400).json({ error: p.error });
+    translations = p.value;
+    clearedTranslations = clearedLocales(req.body.translations, p.value);
+  }
 
   // #3951: the same rule as on create, for the all-day state the event ends up in.
   const times = await resolveRequestEventTimes(gymId, req.body, {
@@ -1824,14 +1863,17 @@ calendarEventsRouter.put('/:id', requireModuleWrite('CALENDAR'), async (req, res
         req.params.id, gymId,
       ],
     );
-    if (tf) {
+    if (tf || translations) {
       await db.transaction(async (tx) => {
-        await writeEligibleServices(tx, gymId, String(req.params.id), tf.type === 'professional_services' ? tf.serviceIds : null);
+        if (tf) await writeEligibleServices(tx, gymId, String(req.params.id), tf.type === 'professional_services' ? tf.serviceIds : null);
+        if (translations) {
+          await writeProductTranslations('calendar_event', tx, Number(req.params.id), translations, clearedTranslations);
+        }
       });
     }
     const { rows } = await db.query(`${EVENT_SELECT} WHERE ce.id = ?`, [req.params.id]);
-    recordAudit(req, { action: 'update', entityType: 'calendar_event', entityId: req.params.id, entityName: rows[0].title, next: rows[0] });
-    res.json(shapeRow(rows[0]));
+    recordAudit(req, { action: 'update', entityType: 'calendar_event', entityId: req.params.id, entityName: rows[0].title, next: translations ? { ...rows[0], translations } : rows[0] });
+    res.json((await shapeEventResponse(rows))[0]);
   } catch (e: any) {
     next(e);
   }
@@ -1857,7 +1899,7 @@ calendarEventsRouter.post('/:id/image', requireModuleWrite('CALENDAR'), activity
       previous: { image_url: event.image_url }, next: { image_url: stored },
     });
     const { rows } = await db.query(`${EVENT_SELECT} WHERE ce.id = ? AND ce.gym_id = ?`, [event.id, gymId]);
-    res.json(shapeRow(rows[0]));
+    res.json((await shapeEventResponse(rows))[0]);
   } catch (err) { next(err); }
 });
 
@@ -1872,7 +1914,7 @@ calendarEventsRouter.delete('/:id/image', requireModuleWrite('CALENDAR'), async 
       previous: { image_url: event.image_url }, next: { image_url: null },
     });
     const { rows } = await db.query(`${EVENT_SELECT} WHERE ce.id = ? AND ce.gym_id = ?`, [event.id, gymId]);
-    res.json(shapeRow(rows[0]));
+    res.json((await shapeEventResponse(rows))[0]);
   } catch (err) { next(err); }
 });
 

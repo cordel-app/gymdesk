@@ -4441,7 +4441,12 @@
       "error_end_time_after_start": "End time must be after start time."
     },
     "intensity_na": "N/A",
-    "label_location": "Location"
+    "label_location": "Location",
+    "translations_open": "Open translations for {field}",
+    "translations_title": "Translations: {field}",
+    "translations_save": "Save",
+    "translations_cancel": "Cancel",
+    "translations_close": "Close"
   },
   "weekday": {
     "0": "Sunday",
@@ -5361,7 +5366,12 @@
     "cancel_reason_note": "The reason you enter is sent to the booked members in the cancellation alert.",
     "edit_event": "Edit event",
     "booking_pre_booked": "Pre-booked",
-    "event_location": "Location"
+    "event_location": "Location",
+    "translations_open": "Open translations for {field}",
+    "translations_title": "Translations: {field}",
+    "translations_save": "Save",
+    "translations_cancel": "Cancel",
+    "translations_close": "Close"
   },
   "gym_charges": {
     "title": "Gym Charges",
