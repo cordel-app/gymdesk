@@ -2,7 +2,7 @@ import { createClerkClient } from '@clerk/backend';
 import { db } from './db';
 import { recordAudit } from './audit';
 import { AppRole } from './permissions';
-import { resendClerkInvitation } from './clerk-invitation-resend';
+import { resendClerkInvitation, resendWarning, PREVIOUS_INVITATION_NOT_REVOKED } from './clerk-invitation-resend';
 
 /**
  * #592: App access for Staff records — the Clerk invite / grant / revoke
@@ -221,7 +221,9 @@ export async function grantAccess(
   return { status: 'invited', membershipId: insertId };
 }
 
-export type ResendStatus = 'reinvited' | 'account_exists';
+export type ResendStatus =
+  | { status: 'reinvited'; warning?: typeof PREVIOUS_INVITATION_NOT_REVOKED }
+  | { status: 'account_exists' };
 
 /**
  * Re-issue a pending Admin App invitation (#3964). The lifecycle is the shared
@@ -232,7 +234,9 @@ export type ResendStatus = 'reinvited' | 'account_exists';
  * on the placeholder row, which `staff.gym_membership_id` keeps pointing at.
  *
  * `account_exists`: the email has a Clerk account now, so nothing was sent or
- * changed; the caller grants access to that account directly.
+ * changed; the caller grants access to that account directly. A previous
+ * invitation Clerk would not revoke does not stop the resend: it answers
+ * `reinvited` with a `warning` (#3964 follow-up).
  */
 export async function resendInvitation(req: any, membership: MembershipRow): Promise<ResendStatus> {
   if (!isPendingInvite(membership) || !membership.email) {
@@ -249,9 +253,8 @@ export async function resendInvitation(req: any, membership: MembershipRow): Pro
     case 'lookup_failed':
       throw new AccessError(502, 'Could not check the invitation in Clerk. Try again.');
     case 'account_exists':
-      return 'account_exists';
+      return { status: 'account_exists' };
     case 'not_pending': // unreachable with requirePending: false
-    case 'revoke_failed':
       throw new AccessError(502, 'Failed to replace the invitation in Clerk.');
     case 'create_failed':
       // The previous invitation is already revoked: the row must not keep pointing at it.
@@ -261,7 +264,10 @@ export async function resendInvitation(req: any, membership: MembershipRow): Pro
     case 'sent':
       await db.query('UPDATE gym_memberships SET invitation_id = ? WHERE id = ?', [result.invitationId, membership.id]);
       recordAudit(req, { action: 'reinvite', entityType: 'gym_user', entityId: String(membership.id), next: { email: membership.email } });
-      return 'reinvited';
+      {
+        const warning = resendWarning(result);
+        return warning ? { status: 'reinvited', warning } : { status: 'reinvited' };
+      }
   }
 }
 
