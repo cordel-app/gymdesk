@@ -6,6 +6,7 @@ import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
 import { ContextMenu } from '@/components/ContextMenu';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { CrudModal } from '@/components/CrudModal';
 import { DataTable, Column } from '@/components/DataTable';
 import { StatusBadge } from '@/components/StatusBadge';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
@@ -298,6 +299,8 @@ export function GoalLibrarySection({
     }
   }
 
+  const [deleteBlockedCount, setDeleteBlockedCount] = useState<number | null>(null);
+
   async function confirmDelete() {
     if (!deleting) return;
     try {
@@ -305,8 +308,13 @@ export function GoalLibrarySection({
       setDeleting(null);
       load();
     } catch (e: any) {
-      toast(e.message ?? label('error_generic'));
       setDeleting(null);
+      // #4088 — a goal members hold is refused by the API; say how many in a modal.
+      if (e?.body?.code === 'goal_assigned') {
+        setDeleteBlockedCount(Number(e.body.assigned_members ?? 0));
+        return;
+      }
+      toast(e.message ?? label('error_generic'));
     }
   }
 
@@ -850,6 +858,20 @@ export function GoalLibrarySection({
           onConfirm={confirmDelete}
           onCancel={() => setDeleting(null)}
         />
+      )}
+
+      {deleteBlockedCount !== null && (
+        <CrudModal
+          open
+          title={tRoot('goal_library.delete_blocked_title')}
+          hideSave
+          cancelLabel={label('close')}
+          saveLabel={label('close')}
+          onCancel={() => setDeleteBlockedCount(null)}
+          onSave={() => setDeleteBlockedCount(null)}
+        >
+          <p style={{ margin: 0 }}>{tRoot('goal_library.delete_blocked_assigned', { count: deleteBlockedCount })}</p>
+        </CrudModal>
       )}
     </div>
   );

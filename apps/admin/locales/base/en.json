@@ -5105,7 +5105,9 @@
     "import_already_imported": "Imported",
     "import_done": "Imported {n} personal goals.",
     "import_skipped": "{n} were already in your library.",
-    "import_note": "Imported goals become your gym’s own copies; changes to the system goals never overwrite them."
+    "import_note": "Imported goals become your gym’s own copies; changes to the system goals never overwrite them.",
+    "delete_blocked_title": "Goal cannot be deleted",
+    "delete_blocked_assigned": "This goal cannot be deleted because it is assigned to {count, plural, one {# member} other {# members}}."
   },
   "assigned_personal_goals": {
     "title": "Assigned Personal Goals",

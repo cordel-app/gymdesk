@@ -114,6 +114,23 @@ describe('the browser title is composed in one place per app (#1114)', () => {
   }
 });
 
+describe('the Members App landing is headed with the configured brand', () => {
+  const page = withoutComments(read('apps', 'member', 'src', 'app', '[locale]', 'page.tsx'));
+
+  // A member reads these strings, so the retired name is not one of them (the
+  // Admin's staff-facing prose still names the product, and is out of scope).
+  it('does not spell the retired application name in its locale files', () => {
+    for (const locale of ['en', 'es', 'ca']) {
+      expect(read('apps', 'member', 'locales', 'base', `${locale}.json`)).not.toMatch(/gymdesk/i);
+    }
+  });
+
+  it('reads the brand from the one module that reads it', () => {
+    expect(page).toContain('publicAppBrand()');
+    expect(page).not.toContain("t('home.title')");
+  });
+});
+
 function sourceFiles(dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir)) {

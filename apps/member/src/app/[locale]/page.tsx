@@ -44,6 +44,7 @@ import { isCardNavigationClick } from '@/lib/homeNutritionSummary';
 import { mealsCompletionStatus, mealsStatusKey, mealsStatusTone, type MealLog } from '@/lib/homeMealsStatus';
 import { deviceToday } from '@/lib/trainingWeek';
 import { showsTodaysNutritionPlanHome } from '@/lib/membersAppFeatures';
+import { publicAppBrand } from '@/lib/appTitle';
 
 interface UpcomingBooking {
   id: number;
@@ -246,10 +247,12 @@ export default function HomePage() {
 
   // Not signed in — show landing
   if (!isSignedIn && !appLoading) {
+    const landingBrand = publicAppBrand();
     return (
       <main style={styles.center}>
         <div style={styles.landingCard}>
-          <h1 style={styles.landingTitle}>{t('home.title')}</h1>
+          {/* The brand the deployment configures (#1114), never a locale literal. */}
+          {landingBrand && <h1 style={styles.landingTitle}>{landingBrand}</h1>}
           <p style={styles.landingSubtitle}>{t('home.subtitle')}</p>
           <button style={styles.btnPrimary} onClick={() => router.push(`/${locale}/sign-in`)}>
             {t('home.sign_in')}

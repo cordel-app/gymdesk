@@ -20,7 +20,6 @@ import {
 } from '../infra/storage';
 import { themeLogoUrl } from '../domain/themeLogo';
 import { themeLogoSymbolUrl } from '../domain/themeLogoSymbol';
-import { seedDefaultGymPersonalGoals } from './gym-default-personal-goals';
 import { logger } from '../lib/logger';
 import { isGymWritableStatus, parseGymStatusChange } from '../domain/gymMaintenance';
 import {
@@ -369,16 +368,8 @@ export async function createGym(
      SELECT ?, id, 'active', UTC_TIMESTAMP(), ? FROM professional_services WHERE is_system = 1`,
     [id, actorName],
   );
-  // #1181: every System Personal Goal starts available to the new gym — an
-  // explicit `active` row per goal, `gym_professional_services`' pattern. A
-  // goal Cordel adds later reads as active with no row (`gymGoalStatusSql()`).
-  await db.query(
-    `INSERT IGNORE INTO gym_personal_goals (gym_id, personal_goal_id, base_personal_goal_id, status, created_by)
-     SELECT ?, NULL, id, 'active', ? FROM base_personal_goals WHERE deleted_at IS NULL`,
-    [id, actorName],
-  );
-  // #1850: every live Base Personal Goal becomes a gym-owned goal of the new gym.
-  await seedDefaultGymPersonalGoals(id, actorName);
+  // #4088: a new gym has no Personal Goals; they come only from the explicit
+  // Import System Personal Goals action or are created by an Admin.
   const fiscalFields = TAX_PROFILE_FIELDS.filter((k) => fiscal[k] != null);
   if (fiscalFields.length > 0) {
     await db.transaction((tx) => recordComplianceEvent(tx, {
@@ -609,12 +600,7 @@ platformRouter.post('/gyms/:id/duplicate', requireSuperadmin, async (req, res) =
      SELECT ?, id, 'active', UTC_TIMESTAMP(), ? FROM professional_services WHERE is_system = 1`,
     [newId, actorName],
   );
-  await db.query(
-    `INSERT IGNORE INTO gym_personal_goals (gym_id, personal_goal_id, base_personal_goal_id, status, created_by)
-     SELECT ?, NULL, id, 'active', ? FROM base_personal_goals WHERE deleted_at IS NULL`,
-    [newId, actorName],
-  );
-  await seedDefaultGymPersonalGoals(newId, actorName);
+  // #4088: like a new gym, the copy has no Personal Goals.
   const { rows } = await db.query(
     `SELECT g.* ${PLATFORM_GYM_SELECT} FROM gyms g ${PLATFORM_GYM_JOIN} WHERE g.id = ?`,
     [newId],

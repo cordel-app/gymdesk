@@ -1,12 +1,11 @@
-// #1850 — Import System Personal Goals: gym creation seeds every live Base
-// Personal Goal as a gym-owned goal that records its template, and
+// #1850 — Import System Personal Goals: an import creates a gym-owned goal
+// that records its template (gym creation seeds none since #4088), and
 // `GET /personal-goals/base` + `POST /personal-goals/import` import templates
 // without duplicates, without touching existing goals and without leaking
 // across gyms.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
-import { seedDefaultGymPersonalGoals } from '../api/gym-default-personal-goals';
 import {
   TEST_AUTH_HEADER,
   cleanupTestGyms,
@@ -60,28 +59,33 @@ describe('Import System Personal Goals', () => {
     await createTestMembership(readOnlyGym, 'accountant');
   });
 
-  it('gym creation seeds every live template, records provenance, and is safe to re-run', async () => {
-    const seeded = await createTestGym('Import Goals Seeded Gym');
-    await seedDefaultGymPersonalGoals(seeded);
-    const { rows: templates } = await db.query<any>('SELECT id FROM base_personal_goals WHERE deleted_at IS NULL');
-    const { rows } = await db.query<any>(
-      'SELECT * FROM personal_goals WHERE gym_id = ? AND base_personal_goal_id IS NOT NULL',
-      [seeded],
-    );
-    expect(rows.map((r: any) => r.base_personal_goal_id).sort()).toEqual(templates.map((t: any) => t.id).sort());
-    const alpha = rows.find((r: any) => r.base_personal_goal_id === baseA);
-    expect(alpha).toMatchObject({ name: NAME_A, gym_id: seeded, slug: null, target_unit: 'kg', target_type: 'relative', status: 'active' });
+  it('a new gym starts empty, and an import creates one gym-owned copy that is listed once (#4088)', async () => {
+    const fresh = await createTestGym('Import Goals Fresh Gym');
+    await createTestMembership(fresh, 'admin');
+    const before = await request.get('/personal-goals?limit=200').set(auth(fresh));
+    expect(before.status).toBe(200);
+    expect(before.body.items).toEqual([]);
+
+    const res = await request.post('/personal-goals/import').set(auth(fresh)).send({ base_personal_goal_ids: [baseA] });
+    expect(res.status).toBe(200);
+    const { rows } = await db.query<any>('SELECT * FROM personal_goals WHERE gym_id = ?', [fresh]);
+    expect(rows).toHaveLength(1);
+    const alpha = rows[0];
+    expect(alpha).toMatchObject({ name: NAME_A, gym_id: fresh, base_personal_goal_id: baseA, slug: null, target_unit: 'kg', target_type: 'relative', status: 'active' });
     expect(Number(alpha.target_value)).toBe(5);
     const { rows: tr } = await db.query<any>(
       'SELECT name FROM personal_goal_translations WHERE personal_goal_id = ? AND locale = ?', [alpha.id, 'es']);
     expect(tr[0].name).toBe(`${NAME_A} ES`);
     const { rows: avail } = await db.query<any>(
-      'SELECT status FROM gym_personal_goals WHERE gym_id = ? AND personal_goal_id = ?', [seeded, alpha.id]);
+      'SELECT status FROM gym_personal_goals WHERE gym_id = ? AND personal_goal_id = ?', [fresh, alpha.id]);
     expect(avail[0].status).toBe('active');
 
-    await seedDefaultGymPersonalGoals(seeded);
-    const { rows: again } = await db.query<any>('SELECT id FROM personal_goals WHERE gym_id = ?', [seeded]);
-    expect(again).toHaveLength(rows.length);
+    const again = await request.post('/personal-goals/import').set(auth(fresh)).send({ base_personal_goal_ids: [baseA] });
+    expect(again.body).toEqual({ imported: [], skipped: [baseA] });
+
+    const list = await request.get('/personal-goals?limit=200').set(auth(fresh));
+    expect(list.body.items.map((g: any) => g.id)).toEqual([alpha.id]);
+
   });
 
   it('requires auth and an admin', async () => {

@@ -2,12 +2,13 @@
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
+import { importBasePersonalGoals } from '../api/gym-default-personal-goals';
 import {
   TEST_AUTH_HEADER,
   cleanupTestGyms,
   createTestGym,
   createTestMembership,
-  request,
+  request, allocateTestBaseGoalId, deleteTestSystemPersonalGoals
 } from './helpers';
 
 const PATH = '/member-personal-goals';
@@ -29,6 +30,8 @@ let trainerMemberId: number;
 let gymGoalId: number;
 let secondGymGoalId: number;
 let systemGoalId: number;
+/** #4088 — the gym's imported copy of the Weight Loss System goal. */
+let importedGoalId: number;
 let otherGymGoalId: number;
 let trainerGymGoalId: number;
 
@@ -46,6 +49,13 @@ async function createGymGoal(gym: string, name: string): Promise<number> {
     [gym, name],
   );
   return insertId as number;
+}
+
+/** #4088 — a Base Personal Goal no gym imported; its id is drawn from the gym goals' sequence, so no gym goal shares it. */
+async function createUnimportedBaseGoal(name: string): Promise<number> {
+  const id = await allocateTestBaseGoalId();
+  await db.query('INSERT INTO base_personal_goals (id, name, created_by) VALUES (?, ?, ?)', [id, name, 'System']);
+  return id;
 }
 
 function post(body: Record<string, unknown>, gym = gymId) {
@@ -110,6 +120,11 @@ beforeAll(async () => {
     "SELECT id FROM base_personal_goals WHERE slug = 'weight_loss'",
   );
   systemGoalId = rows[0]?.id;
+  await importBasePersonalGoals(gymId, [systemGoalId], 'Test User');
+  const { rows: copies } = await db.query<{ id: number }>(
+    'SELECT id FROM personal_goals WHERE gym_id = ? AND base_personal_goal_id = ?', [gymId, systemGoalId],
+  );
+  importedGoalId = copies[0].id;
 });
 
 afterAll(async () => {
@@ -212,11 +227,15 @@ describe('assigned personal goals — assign', () => {
     await del(created.id);
   });
 
-  it('assigns a System goal from the shared catalogue', async () => {
-    const res = await post({ member_id: memberId, personal_goal_id: systemGoalId });
+  it('refuses a System goal the gym has not imported, and assigns its imported copy (#4088)', async () => {
+    const unimported = await createUnimportedBaseGoal(`MPG Unimported ${RUN}`);
+    const refused = await post({ member_id: memberId, personal_goal_id: unimported });
+    expect(refused.status).toBe(404);
+    await deleteTestSystemPersonalGoals('id = ?', [unimported]);
+    const res = await post({ member_id: memberId, personal_goal_id: importedGoalId });
     expect(res.status).toBe(201);
-    expect(res.body.goal_gym_id).toBeNull();
-    expect(res.body.goal_slug).toBe('weight_loss');
+    expect(res.body.goal_gym_id).toBe(gymId);
+    expect(res.body.goal_name).toBe('Weight Loss');
     await del(res.body.id);
   });
 
@@ -587,9 +606,9 @@ describe('assigned personal goals — the Gym Goal snapshot (#1034)', () => {
     expect(res.body.target_unit).toBeNull();
   });
 
-  it('snapshots a System goal\'s target and name just the same', async () => {
+  it('snapshots an imported System goal\'s target and name just the same', async () => {
     const member = await createMember(gymId, `MPG Snap G Member ${RUN}`);
-    const res = await post({ member_id: member, personal_goal_id: systemGoalId });
+    const res = await post({ member_id: member, personal_goal_id: importedGoalId });
     expect(res.status).toBe(201);
     // Migration 218 seeds Weight Loss at 3 kg (§2); migration 245 (#1229) makes it
     // the relative target -3 kg.
@@ -666,5 +685,56 @@ describe('assigned personal goals — Personal Trainer access (#1070)', () => {
   it('still refuses a role the override was not declared for', async () => {
     const res = await post({ member_id: memberId, personal_goal_id: gymGoalId }, frontDeskGymId);
     expect(res.status).toBe(403);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #4088 — a Personal Goal members hold cannot be deleted
+// ---------------------------------------------------------------------------
+
+describe('deleting a Personal Goal that members hold (#4088)', () => {
+  const deleteGoal = (id: number, gym = gymId) =>
+    request.delete(`/personal-goals/${id}`).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gym);
+
+  it('refuses with 409 goal_assigned and the member count, counting each member once', async () => {
+    const goal = await createGymGoal(gymId, `MPG Del Held ${RUN}`);
+    const a = await createMember(gymId, `MPG Del A ${RUN}`);
+    const b = await createMember(gymId, `MPG Del B ${RUN}`);
+    expect((await post({ member_id: a, personal_goal_id: goal })).status).toBe(201);
+    expect((await post({ member_id: b, personal_goal_id: goal, status: 'achieved' })).status).toBe(201);
+    // An achieved goal of the same member is still an assignment of that member.
+    expect((await post({ member_id: a, personal_goal_id: goal, status: 'achieved' })).status).toBe(201);
+
+    const res = await deleteGoal(goal);
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ code: 'goal_assigned', assigned_members: 2 });
+    expect(res.body.error).toBe('This goal cannot be deleted because it is assigned to 2 members.');
+    const { rows } = await db.query<{ status: string }>('SELECT status FROM personal_goals WHERE id = ?', [goal]);
+    expect(rows[0].status).toBe('active');
+  });
+
+  it('deletes an imported goal once its assignments are removed', async () => {
+    const member = await createMember(gymId, `MPG Del Imported ${RUN}`);
+    const { rows: [base] } = await db.query<{ id: number }>(
+      "SELECT id FROM base_personal_goals WHERE slug = 'energy'",
+    );
+    await importBasePersonalGoals(gymId, [base.id], 'Test User');
+    const { rows: [copy] } = await db.query<{ id: number }>(
+      'SELECT id FROM personal_goals WHERE gym_id = ? AND base_personal_goal_id = ?', [gymId, base.id],
+    );
+    const assigned = await post({ member_id: member, personal_goal_id: copy.id });
+    expect(assigned.status).toBe(201);
+    expect((await deleteGoal(copy.id)).status).toBe(409);
+
+    expect((await del(assigned.body.id)).status).toBe(204);
+    expect((await deleteGoal(copy.id)).status).toBe(204);
+  });
+
+  it('ignores an assignment of a deleted member', async () => {
+    const goal = await createGymGoal(gymId, `MPG Del Gone ${RUN}`);
+    const member = await createMember(gymId, `MPG Del Gone Member ${RUN}`);
+    expect((await post({ member_id: member, personal_goal_id: goal })).status).toBe(201);
+    await db.query('UPDATE members SET deleted_at = UTC_TIMESTAMP() WHERE id = ?', [member]);
+    expect((await deleteGoal(goal)).status).toBe(204);
   });
 });

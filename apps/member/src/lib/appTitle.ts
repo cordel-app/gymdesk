@@ -76,9 +76,18 @@ function labelPrefix(raw: string | undefined): string {
   return inner === '' ? '' : `(${inner}) `;
 }
 
+/**
+ * The brand alone, or `null` when the environment sets none. The signed-out
+ * landing is headed with it, so the first screen a new member (and App Review)
+ * sees names the same brand as the browser tab, never a literal.
+ */
+export function appBrand(env: AppTitleEnv): string | null {
+  return configured(env[APP_BRAND_NAME_VAR]);
+}
+
 /** The browser/application title for this app in the environment it is given. */
 export function appTitle(env: AppTitleEnv): string {
-  const brand = configured(env[APP_BRAND_NAME_VAR]);
+  const brand = appBrand(env);
   const named = brand ? `${APP_ROLE} - ${brand}` : APP_ROLE;
   return `${labelPrefix(env[APP_ENV_LABEL_VAR])}${named}`;
 }
@@ -99,4 +108,9 @@ export function publicAppTitle(): string {
     [APP_ENV_LABEL_VAR]: process.env.NEXT_PUBLIC_APP_ENV_LABEL,
     [APP_BRAND_NAME_VAR]: process.env.NEXT_PUBLIC_APP_BRAND_NAME,
   });
+}
+
+/** The brand for *this* build (`null` when none is configured), read as `publicAppTitle()` reads it. */
+export function publicAppBrand(): string | null {
+  return appBrand({ [APP_BRAND_NAME_VAR]: process.env.NEXT_PUBLIC_APP_BRAND_NAME });
 }
