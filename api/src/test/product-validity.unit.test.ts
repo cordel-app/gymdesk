@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { computeValidUntil, endDateOnCancel, purchaseValidityState } from '../domain/productValidity';
+import {
+  computeValidUntil, decideProductValidityDays, endDateOnCancel, productValidityDaysAllowed, purchaseValidityState,
+} from '../domain/productValidity';
 
 describe('computeValidUntil (#1693)', () => {
   it('monthly: Oct 1 → Oct 31, mid-month rolls to the day before', () => {
@@ -12,8 +14,13 @@ describe('computeValidUntil (#1693)', () => {
     expect(computeValidUntil({ purchasedOn: '2026-01-31', validityDays: null, billingFrequency: 'month' })).toBe('2026-02-27');
     expect(computeValidUntil({ purchasedOn: '2028-02-29', validityDays: null, billingFrequency: 'year' })).toBe('2029-02-27');
   });
-  it('explicit validity_days wins and counts the purchase day', () => {
-    expect(computeValidUntil({ purchasedOn: '2026-10-01', validityDays: 30, billingFrequency: 'month' })).toBe('2026-10-30');
+  it('explicit validity_days wins for a Once Product and counts the purchase day', () => {
+    expect(computeValidUntil({ purchasedOn: '2026-10-01', validityDays: 30, billingFrequency: 'once' })).toBe('2026-10-30');
+  });
+  it('#4092: a recurring Product ignores a stored validity_days and follows its period', () => {
+    expect(computeValidUntil({ purchasedOn: '2026-10-01', validityDays: 30, billingFrequency: 'month' })).toBe('2026-10-31');
+    expect(computeValidUntil({ purchasedOn: '2026-10-01', validityDays: 5, billingFrequency: 'four_weeks' })).toBe('2026-10-28');
+    expect(computeValidUntil({ purchasedOn: '2026-10-01', validityDays: 5, billingFrequency: 'year' })).toBe('2027-09-30');
   });
   it('no defined validity → null', () => {
     expect(computeValidUntil({ purchasedOn: '2026-10-01', validityDays: null, billingFrequency: 'once' })).toBeNull();
@@ -38,5 +45,32 @@ describe('cancellation vs expiry (#1693)', () => {
   });
   it('a saved draft (#1657 stage 2) is a draft, not a failed payment', () => {
     expect(purchaseValidityState({ status: 'in_cart', valid_until: null, cancelled_on: null }, '2026-10-04')).toBe('in_cart');
+  });
+});
+
+describe('decideProductValidityDays (#4092)', () => {
+  it('is configurable only for Once', () => {
+    expect(productValidityDaysAllowed('once')).toBe(true);
+    for (const f of ['month', 'four_weeks', 'year', 'week', 'per_session', null, undefined, '']) {
+      expect(productValidityDaysAllowed(f)).toBe(false);
+    }
+  });
+  it('Once: absent keeps, null or empty clears, an integer sets', () => {
+    expect(decideProductValidityDays({ billingFrequency: 'once', requested: undefined })).toEqual({ ok: true, value: undefined });
+    expect(decideProductValidityDays({ billingFrequency: 'once', requested: null })).toEqual({ ok: true, value: null });
+    expect(decideProductValidityDays({ billingFrequency: 'once', requested: '' })).toEqual({ ok: true, value: null });
+    expect(decideProductValidityDays({ billingFrequency: 'once', requested: 30 })).toEqual({ ok: true, value: 30 });
+    expect(decideProductValidityDays({ billingFrequency: 'once', requested: '7' })).toEqual({ ok: true, value: 7 });
+  });
+  it('any other frequency clears it, whatever was sent', () => {
+    expect(decideProductValidityDays({ billingFrequency: 'month', requested: 30 })).toEqual({ ok: true, value: null });
+    expect(decideProductValidityDays({ billingFrequency: 'year', requested: undefined })).toEqual({ ok: true, value: null });
+    expect(decideProductValidityDays({ billingFrequency: null, requested: 5 })).toEqual({ ok: true, value: null });
+  });
+  it('refuses a value that is not a non-negative integer', () => {
+    for (const bad of [-1, 1.5, 'abc', true]) {
+      expect(decideProductValidityDays({ billingFrequency: 'once', requested: bad }).ok).toBe(false);
+      expect(decideProductValidityDays({ billingFrequency: 'month', requested: bad }).ok).toBe(false);
+    }
   });
 });

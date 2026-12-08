@@ -456,6 +456,21 @@ export function productFormErrorKey(form: ProductFormValues, { isSystem }: { isS
 }
 
 /**
+ * #4092 — Validity (days) is editable only for a Once Product, mirroring the
+ * API's `productValidityDaysAllowed()`; an empty value means no expiry (—).
+ */
+export function validityDaysEnabled(billingFrequency: string): boolean {
+  return billingFrequency === 'once';
+}
+
+/** #4092 — choosing a frequency other than Once clears a typed validity. */
+export function billingFrequencyChange(billingFrequency: string): Pick<ProductFormValues, 'billing_frequency'> & Partial<Pick<ProductFormValues, 'validity_days'>> {
+  return validityDaysEnabled(billingFrequency)
+    ? { billing_frequency: billingFrequency }
+    : { billing_frequency: billingFrequency, validity_days: '' };
+}
+
+/**
  * #2948: the body both `POST /products` and `PUT /products/:id` receive, built
  * from the one form. `sessionType` is the Type that carries Professional
  * Services (#546), passed in so this module keeps its single spelling elsewhere.
@@ -473,7 +488,9 @@ export function toProductPayload(form: ProductFormValues, sessionType: string) {
     enrollment_status: form.enrollment_status,
     notes: form.notes.trim() || null,
     package_information: form.package_information.trim() || null,
-    validity_days: form.validity_days !== '' ? parseInt(form.validity_days, 10) : null,
+    // #4092: only a Once Product carries a validity; any other frequency sends none.
+    validity_days: validityDaysEnabled(form.billing_frequency) && form.validity_days !== ''
+      ? parseInt(form.validity_days, 10) : null,
     tax_rate_id: form.tax_rate_id !== '' ? parseInt(form.tax_rate_id, 10) : null,
     one_time_purchase: form.one_time_purchase,
     one_per_member: form.one_per_member,

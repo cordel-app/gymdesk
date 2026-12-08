@@ -2045,3 +2045,66 @@ describe('#2606 one_time_purchase and sharing_type through PUT', () => {
     expect(bad.body.error).toContain('one_time_purchase');
   });
 });
+
+describe('#4092 Validity (days) only for a Once Product', () => {
+  let gymId: string;
+
+  beforeAll(async () => {
+    gymId = await createTestGym('Product Validity Gym');
+    await createTestMembership(gymId, 'admin');
+  });
+
+  const send = (method: 'post' | 'put', url: string, body: Record<string, unknown>) => request[method](url)
+    .set('Authorization', TEST_AUTH_HEADER)
+    .set('x-gym-id', gymId)
+    .send(body);
+
+  const storedValidity = async (id: number) => {
+    const { rows } = await db.query<{ validity_days: number | null }>(
+      'SELECT validity_days FROM products WHERE id = ? AND gym_id = ?', [id, gymId],
+    );
+    return rows[0].validity_days;
+  };
+
+  it('a new Once Product defaults to no expiry and stores a validity when given', async () => {
+    const none = await send('post', '/products', { name: 'Once No Expiry', type: 'service', billing_frequency: 'once' });
+    expect(none.status).toBe(201);
+    expect(await storedValidity(none.body.id)).toBeNull();
+
+    const set = await send('post', '/products', { name: 'Once 30 Days', type: 'service', billing_frequency: 'once', validity_days: 30 });
+    expect(set.status).toBe(201);
+    expect(await storedValidity(set.body.id)).toBe(30);
+  });
+
+  it('a recurring Product stores no validity, whatever is sent', async () => {
+    const res = await send('post', '/products', { name: 'Monthly Locker', type: 'service', billing_frequency: 'month', validity_days: 30 });
+    expect(res.status).toBe(201);
+    expect(await storedValidity(res.body.id)).toBeNull();
+  });
+
+  it('moving a Once Product to a recurring frequency clears its validity', async () => {
+    const created = await send('post', '/products', { name: 'Switch Freq', type: 'service', billing_frequency: 'once', validity_days: 14 });
+    const id = created.body.id as number;
+    expect(await storedValidity(id)).toBe(14);
+
+    const keep = await send('put', `/products/${id}`, { billing_frequency: 'once' });
+    expect(keep.status).toBe(200);
+    expect(await storedValidity(id)).toBe(14);
+
+    const moved = await send('put', `/products/${id}`, { billing_frequency: 'month', validity_days: 14 });
+    expect(moved.status).toBe(200);
+    expect(await storedValidity(id)).toBeNull();
+  });
+
+  it('a Once Product can clear its validity, and a bad value is refused', async () => {
+    const created = await send('post', '/products', { name: 'Clear Validity', type: 'service', billing_frequency: 'once', validity_days: 7 });
+    const id = created.body.id as number;
+    const cleared = await send('put', `/products/${id}`, { billing_frequency: 'once', validity_days: null });
+    expect(cleared.status).toBe(200);
+    expect(await storedValidity(id)).toBeNull();
+
+    const bad = await send('put', `/products/${id}`, { billing_frequency: 'once', validity_days: -2 });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error).toContain('validity_days');
+  });
+});

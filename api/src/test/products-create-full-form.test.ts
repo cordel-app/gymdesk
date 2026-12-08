@@ -82,7 +82,8 @@ describe('POST /products with the full product form (#2948)', () => {
       enrollment_status: 'staff_only',
       notes: 'Front desk keeps the keys',
       package_information: 'Key deposit at the desk',
-      validity_days: 30,
+      // #4092: a monthly Product's validity is its billing period; the 30 sent is not stored.
+      validity_days: null,
       tax_rate_id: taxRateId,
       mandatory: 1,
       one_time_purchase: 1,
