@@ -2214,6 +2214,8 @@
     "maintenance": "Manteniment"
   },
   "plans": {
+    "show_all_attributes": "Mostra tots els atributs",
+    "hide_all_attributes": "Amaga tots els atributs",
     "drag_to_reorder": "Arrossega per reordenar",
     "custom_order": "Ordre personalitzat",
     "title": "Plans",

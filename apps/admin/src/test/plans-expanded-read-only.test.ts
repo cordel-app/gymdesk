@@ -62,8 +62,8 @@ function slice(from: string, to: string): string {
   return pageSrc.slice(start, end);
 }
 
-/** Everything the expanded card renders — both halves of every section. */
-const expandedSrc = slice('{isExpanded && (', '<ConfirmDialog');
+/** Everything the expanded card renders — both halves of every section (#4072: one function, both views). */
+const expandedSrc = slice('function renderPlanBody(', 'function renderInlineNewRow');
 /** The read-only GENERAL rendering alone. */
 const generalReadOnlySrc = slice('PLAN_GENERAL_FIELDS.map((field) => (', '<SectionHeader');
 
@@ -86,7 +86,7 @@ describe('Plans: the expanded card is read-only (#816 §1, §12)', () => {
     // General form only) and `isExpanded && !isEditing &&` (the sections). The
     // second is what hid Pricing and Billing & Duration from anyone editing.
     expect(pageSrc).not.toContain('isExpanded && !isEditing');
-    expect(pageSrc).toContain('{isExpanded && (');
+    expect(pageSrc).toContain('{isExpanded && renderPlanBody(plan, isEditing, isPriceHistoryOpen)}');
   });
 
   it('holds no writing control in the read-only GENERAL rendering', () => {
