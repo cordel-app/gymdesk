@@ -245,7 +245,7 @@ describe('POST /me/link/account-link', () => {
     expect(res.body.code).toBe('account_link_email_changed');
   });
 
-  it('refuses a link already used by another account, and a staff login', async () => {
+  it('refuses a link already used by another account, and links a staff login (it is also a Member)', async () => {
     const email = uniqueEmail('used');
     const { memberId, token } = await linkFor(otherGym, email);
     await db.query('UPDATE members SET clerk_user_id = ? WHERE id = ?', [`user_other_${Date.now()}`, memberId]);
@@ -257,8 +257,10 @@ describe('POST /me/link/account-link', () => {
     const staffLink = await linkFor(staffGym, staffEmail);
     clerk.getUser.mockResolvedValue(signedIn(staffEmail));
     const staff = await redeem(staffGym, staffLink.token);
-    expect(staff.status).toBe(409);
-    expect(staff.body.code).toBe('staff_login');
+    expect(staff.status).toBe(200);
+    expect(staff.body.id).toBe(staffLink.memberId);
+    const { rows } = await db.query<{ role: string }>('SELECT role FROM gym_memberships WHERE user_id = ? AND gym_id = ?', [TEST_USER_ID, staffGym]);
+    expect(rows[0].role).not.toBe('member');
   });
 
   it('leaves the invitation path untouched when no account_link is sent', async () => {

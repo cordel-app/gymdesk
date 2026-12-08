@@ -872,7 +872,6 @@
     "account_link_member_unavailable": "This member is already linked to another account.",
     "account_link_mismatch": "You are signed in with an account that does not have the gym's email for you verified. Sign in with that account.",
     "account_link_linked_elsewhere": "The account you are signed in with is already linked to another member.",
-    "account_link_staff": "This account is a staff login at this gym and cannot be linked as a member.",
     "account_link_use_another_account": "Sign in with another account",
     "account_link_retry": "Try again",
     "open_in_app_hint": "If you have the app installed, open your invitation there.",
