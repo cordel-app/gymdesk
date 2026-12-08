@@ -26,6 +26,6 @@ describe('Home hydration', () => {
     expect(src).toMatch(/if \(!isSignedIn && !appLoading\) \{/);
     expect(src).not.toMatch(/if \(!isLoaded \|\|/);
     expect(src).not.toMatch(/\{!isLoaded \?/);
-    expect(src.indexOf('if (!authKnown)')).toBeLessThan(src.indexOf("t('home.title')"));
+    expect(src.indexOf('if (!authKnown)')).toBeLessThan(src.indexOf('publicAppBrand()'));
   });
 });
