@@ -236,10 +236,13 @@ describe('#924 stage 5: one declaration of the chrome (#929)', () => {
 describe('#924 stage 5: expanding reads, ⋮ → Edit writes (#797/#897)', () => {
   it('makes the context menu the single entry point into Edit mode, and out of it', () => {
     expect(rowSrc).toContain('const [isEditing, setIsEditing] = useState(startEditing)');
-    expect(rowSrc).toMatch(/label: isEditing \? t\('action_done_editing'\) : t\('action_edit'\)/);
-    expect(rowSrc).toContain('onClick: () => setIsEditing(!isEditing)');
+    // #4073: the item lives on the collapsed row's own `⋮` and toggles the body.
+    const tableSrc = read('AssignedPlansTable.tsx');
+    const actionsSrc = read('assignedPlanActions.ts');
+    expect(tableSrc).toContain("key === 'edit' && editing ? t('action_done_editing')");
+    expect(rowSrc).toContain("case 'edit': setIsEditing((v) => !v); break;");
     // A terminal assignment has nothing to edit, so the action is not offered.
-    expect(rowSrc).toContain('const canEnterEdit = EDITABLE_STATUSES.includes(detail.status)');
+    expect(actionsSrc).toContain('EDITABLE_STATUSES.includes(status)');
   });
 
   it('hands the card\'s flag to every section that can write', () => {
