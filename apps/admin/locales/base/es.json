@@ -7231,5 +7231,10 @@
     "members_feature_yes": "Sí",
     "members_feature_no": "No",
     "members_feature_disabled_by_system": "Desactivado por el administrador del sistema"
+  },
+  "no_admin_access": {
+    "title": "Sin acceso a la app de administración",
+    "message": "Tu cuenta no trabaja en ningún gimnasio. Si eres miembro, usa la app de miembros. Si eres personal del gimnasio, pide acceso a tu administrador.",
+    "sign_out": "Cerrar sesión"
   }
 }
