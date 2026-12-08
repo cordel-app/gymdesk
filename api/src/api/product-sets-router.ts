@@ -45,7 +45,9 @@ import { payFlowFor } from '../domain/productSetPayment';
 import { chargeGuard, EarlierAttempt } from '../domain/chargeGuard';
 import { classifyProviderStatus, normaliseProviderStatus } from '../domain/providerPaymentStatus';
 import { loadPaymentMethodOptions } from './payment-method-options';
+import { recordProviderCallError } from './provider-call-error';
 import { getPaymentProvider } from '../payments';
+import type { ExecuteRecurringResult } from '../payments/types';
 import { toMinorUnits } from '../payments/money';
 import { getRequestLocale } from '../infra/locale';
 import crypto from 'crypto';
@@ -493,13 +495,24 @@ productSetsRouter.post('/:id/pay', requireModuleWrite('PAYMENTS'), async (req, r
 
     // Monei — the provider is called outside any transaction; the attempt row exists first.
     let outcome: 'paid' | 'failed' | 'pending' | 'unknown' = 'unknown';
+    let answer: ExecuteRecurringResult | null = null;
     try {
-      const result = await getPaymentProvider().executeRecurring({
+      answer = await getPaymentProvider().executeRecurring({
         orderId, amount: toMinorUnits(charge.amount), currency: 'EUR',
         paymentToken: token!.payment_token, sequenceId: token!.sequence_id,
         // #3727: the initial event's name (its purchase's, #3287) is MONEI's description.
         description: await paymentDescriptionForEvent(db, gymId, eventId, 'Membership'),
       });
+    } catch (err) {
+      // #4126: the provider threw or never answered. The attempt stays pending with no provider
+      // status — the charge may have been processed — and the error is recorded for staff.
+      await recordProviderCallError({
+        gymId, paymentRequestId: attemptId, billingEventId: eventId, orderId, err,
+        secrets: [token!.payment_token, token!.sequence_id], actor, context: 'save-and-pay', log: req.log,
+      });
+    }
+    const result = answer;
+    if (result) try {
       // #3289: only the provider's own status is stored; an answer with none is
       // still decided by its success flag.
       const raw = normaliseProviderStatus(result.providerStatus ?? null);
@@ -520,9 +533,11 @@ productSetsRouter.post('/:id/pay', requireModuleWrite('PAYMENTS'), async (req, r
       });
       outcome = internal === 'completed' ? 'paid' : internal === 'pending' ? 'pending' : 'failed';
       if (outcome === 'paid') ensurePaidEventDocumentsLater(gymId, eventId, req.log);
-    } catch {
-      // Provider threw or never answered: the attempt stays pending with no provider status —
+    } catch (err) {
+      // The provider answered but recording its answer failed: the attempt stays pending —
       // an unknown outcome the charge guard treats as unresolved. Never reported as paid.
+      req.log?.error({ paymentRequestId: attemptId, billingEventId: eventId, err: (err as Error).message },
+        'save-and-pay: recording the provider answer failed');
       outcome = 'unknown';
     }
     recordAudit(req, { action: 'save_and_pay', entityType: 'product_set', entityId: set.id, next: { status: outcome === 'paid' ? 'active' : 'pending_payment', method: code, outcome } });
