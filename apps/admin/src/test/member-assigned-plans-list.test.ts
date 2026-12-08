@@ -149,9 +149,9 @@ describe('#958: the actions stay in the ⋮ menu (Q2)', () => {
   });
 
   it('leaves the menu to the caller rather than the list', () => {
-    // The Assigned Plans page keeps the `⋮` it already had — the one inside
-    // the expanded body — so the shared table must not declare one of its own.
-    expect(tableSrc).toContain('rowActions ? rowActions(row, { startEdit }) : []');
+    // #4073: a caller's `rowActions` is its menu; with none (the Assigned Plans
+    // page) the row carries the plan's own actions in its Actions column.
+    expect(tableSrc).toContain('rowActions ? rowActions(row, { startEdit }) : planActionItems(row)');
     expect(pageSrc, 'the Financials list grew a row menu').not.toContain('rowActions');
   });
 
@@ -173,7 +173,7 @@ describe('#958: the expansion is the shared Assigned Plan card body (Q3 share)',
       "import { AssignedPlanExpandedRow } from '@/components/assignedPlan/AssignedPlanExpandedRow'",
     );
     expect(tableSrc).toContain(
-      '<AssignedPlanExpandedRow assignedPlanId={row.id} onChanged={onChanged} embedded={embedded} viewAsMemberId={viewAsMemberId} startEditing={row.id === openInEditId} editToken={editTokens[row.id] ?? 0} />',
+      '<AssignedPlanExpandedRow assignedPlanId={row.id} onChanged={onChanged} embedded={embedded} viewAsMemberId={viewAsMemberId} startEditing={row.id === openInEditId} editToken={editTokens[row.id] ?? 0}',
     );
     // The Member card asks for the read-only body; the Assigned Plans page,
     // where a plan's own card lives, does not.
@@ -193,7 +193,7 @@ describe('#958: the expansion is the shared Assigned Plan card body (Q3 share)',
 
   it('keeps the body\'s own header, menu and Edit mode out of an embedded render', () => {
     expect(cardBodySrc).toContain('embedded = false');
-    expect(cardBodySrc).toMatch(/\{!embedded && \([\s\S]{0,700}<ContextMenu/);
+    expect(cardBodySrc).not.toContain('<ContextMenu');
     expect(cardBodySrc).toContain('const editing = !hostEmbedded && isEditing');
   });
 

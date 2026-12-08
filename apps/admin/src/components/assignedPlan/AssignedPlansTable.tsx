@@ -23,11 +23,13 @@
  *    on every row identifies nothing and would leave a phone showing that name
  *    twice with the Plan hidden behind it, so the **Plan** names the row. Every
  *    other column, its header, its formatting and its order are the same.
- *  * **The actions are the caller's, not the table's.** `rowActions` is how a
- *    screen puts its own `⋮` on a row; the Assigned Plans page passes none, so
- *    it keeps the menu it already has — the one inside the expanded body —
- *    and the Member card keeps the three member-level actions its cards carried
- *    (`Assign New Plan` · `Cancel Plan` · `Details`).
+ *  * **Every row's `⋮` is in the collapsed row** (#4073, the Products list's
+ *    Actions column). `rowActions` is how a screen puts its own menu there (the
+ *    Member card's member-level actions); a screen that passes none — the
+ *    Assigned Plans page — gets the plan's own actions, decided from the row by
+ *    `assignedPlanActions.ts` and performed by the expanded body, which the row
+ *    opens and hands the request to (`actionRequest`). The body draws no menu
+ *    of its own, so staff reach every action without expanding the row first.
  *  * **`embedded` is still #958's answer.** Expanding a plan on the Member card
  *    reads it; editing an assignment stays on the Assigned Plans page, where
  *    its own card lives, because `⋮ → Edit` is the single entry point into an
@@ -42,7 +44,9 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { useRouter } from 'next/navigation';
+import { useModuleAccess } from '@/lib/useModuleAccess';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDate, formatGymDateOnly, type GymFormatSettings } from '@/lib/gymFormat';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -50,6 +54,10 @@ import { ContextMenu, type ContextMenuItem } from '@/components/ContextMenu';
 import { DataTable, type Column } from '@/components/DataTable';
 import { AssignedPlanExpandedRow } from '@/components/assignedPlan/AssignedPlanExpandedRow';
 import { displayedEndsAt } from '@/components/assignedPlan/assignedPlanProfile';
+import {
+  assignedPlanActionKeys, type AssignedPlanActionKey, type AssignedPlanActionRequest,
+} from '@/components/assignedPlan/assignedPlanActions';
+import { viewBillingEventsPath } from '@/components/assignedPlan/assignedPlanBillingEvents';
 
 /** Which list this is, and therefore which column identifies a row. */
 export type AssignedPlansScope = 'gym' | 'member';
@@ -70,6 +78,10 @@ export interface AssignedPlanTableRow {
    * assignment cannot read `Pending` on one screen and `Active` on another.
    */
   lifecycle_status: string;
+  /** #4073: the stored status, which decides the plan's own `⋮` (gym scope). */
+  status?: string;
+  /** #4073: the Member, for the plan's own *View Billing Events*. */
+  member_id?: number | null;
   /** #1191 — present on a member-scoped list. */
   assignment_relationship?: 'primary' | 'linked';
   member_name?: string | null;
@@ -114,6 +126,9 @@ export function AssignedPlansTable<T extends AssignedPlanTableRow>({
   const t = useTranslations('assigned_plans_page');
   const tStatus = useTranslations('status');
   const gymFmt = useGymFormatSettings();
+  const locale = useLocale();
+  const router = useRouter();
+  const { canWrite: canWritePayments, isAdmin, readOnlyTitle } = useModuleAccess('PAYMENTS');
   const focusedRowRef = useRef<number | null>(null);
   const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set(openInEditId != null ? [openInEditId] : []));
 
@@ -130,6 +145,61 @@ export function AssignedPlansTable<T extends AssignedPlanTableRow>({
   function startEdit(rowId: number) {
     setExpandedIds((prev) => (prev.has(rowId) ? prev : new Set(prev).add(rowId)));
     setEditTokens((prev) => ({ ...prev, [rowId]: (prev[rowId] ?? 0) + 1 }));
+  }
+
+  // #4073: an action chosen from a collapsed row's `⋮` opens the row and is
+  // performed by its body; `seq` grows so the same action can be asked twice.
+  const [actionRequests, setActionRequests] = useState<Record<number, AssignedPlanActionRequest>>({});
+  const [editingIds, setEditingIds] = useState<Set<number>>(new Set());
+  const seqRef = useRef(0);
+  function requestAction(row: T, key: AssignedPlanActionKey) {
+    if (key === 'view_billing_events') {
+      router.push(viewBillingEventsPath(locale, {
+        id: row.id, plan_name: row.plan_name, member_id: row.member_id ?? null, member_name: row.member_name ?? null,
+      }));
+      return;
+    }
+    seqRef.current += 1;
+    const request: AssignedPlanActionRequest = { key, seq: seqRef.current };
+    setExpandedIds((prev) => (prev.has(row.id) ? prev : new Set(prev).add(row.id)));
+    setActionRequests((prev) => ({ ...prev, [row.id]: request }));
+  }
+  function setRowEditing(rowId: number, editing: boolean) {
+    setEditingIds((prev) => {
+      if (prev.has(rowId) === editing) return prev;
+      const next = new Set(prev);
+      if (editing) next.add(rowId); else next.delete(rowId);
+      return next;
+    });
+  }
+
+  const PLAN_ACTION_LABELS: Record<AssignedPlanActionKey, string> = {
+    edit: 'action_edit',
+    details: 'action_details',
+    view_billing_events: 'action_view_billing_events',
+    save_and_pay: 'action_save_and_pay',
+    record_cash_payment: 'action_record_cash_payment',
+    send_payment_link: 'action_send_payment_link',
+    pause: 'action_pause',
+    reactivate: 'action_reactivate',
+    close: 'action_close',
+  };
+  /** The plan's own `⋮` (gym scope): the same items, labels and gates the body's menu had. */
+  function planActionItems(row: T): ContextMenuItem[] {
+    const editing = editingIds.has(row.id);
+    const write = { disabled: !canWritePayments, title: readOnlyTitle };
+    const adminOnly = { disabled: !isAdmin, title: isAdmin ? undefined : readOnlyTitle };
+    return assignedPlanActionKeys(row.status ?? '', { editing, embedded }).map((key) => {
+      const label = key === 'edit' && editing ? t('action_done_editing') : t(PLAN_ACTION_LABELS[key] as never);
+      const onClick = () => requestAction(row, key);
+      switch (key) {
+        case 'edit': return { kind: 'edit' as const, label, onClick, ...write };
+        case 'details': return { kind: 'details' as const, label, onClick };
+        case 'view_billing_events': return { label, onClick };
+        case 'close': return { label, onClick, danger: true, ...adminOnly };
+        default: return { label, onClick, ...write };
+      }
+    });
   }
 
   function toggleExpand(row: T) {
@@ -155,11 +225,15 @@ export function AssignedPlansTable<T extends AssignedPlanTableRow>({
   const statusCell = (row: T) => (
     <StatusBadge status={row.lifecycle_status} label={tStatus(row.lifecycle_status as never)} />
   );
+  // #4073: the menu sits in its own cell, and a click on it never reaches the
+  // row's expand toggle.
   const actionsCell = (row: T) => (
-    <ContextMenu
-      ariaLabel={t('actions_for', { plan: row.plan_name ?? '' })}
-      items={rowActions ? rowActions(row, { startEdit }) : []}
-    />
+    <span onClick={(e) => e.stopPropagation()}>
+      <ContextMenu
+        ariaLabel={t('actions_for', { plan: row.plan_name ?? '' })}
+        items={rowActions ? rowActions(row, { startEdit }) : planActionItems(row)}
+      />
+    </span>
   );
 
   // Two complete declarations rather than one built conditionally: #1011's gate
@@ -184,6 +258,7 @@ export function AssignedPlansTable<T extends AssignedPlanTableRow>({
     { header: t('col_starts_at'), mobile: 'secondary', render: startsCell },
     { header: t('col_ends_at'), mobile: 'secondary', render: endsCell },
     { header: t('col_status'), mobile: 'keep', render: statusCell },
+    { header: t('col_actions'), mobile: 'actions', render: actionsCell },
   ];
 
   const memberColumns: Column<T>[] = [
@@ -226,7 +301,9 @@ export function AssignedPlansTable<T extends AssignedPlanTableRow>({
             }
           } : undefined}
         >
-          <AssignedPlanExpandedRow assignedPlanId={row.id} onChanged={onChanged} embedded={embedded} viewAsMemberId={viewAsMemberId} startEditing={row.id === openInEditId} editToken={editTokens[row.id] ?? 0} />
+          <AssignedPlanExpandedRow assignedPlanId={row.id} onChanged={onChanged} embedded={embedded} viewAsMemberId={viewAsMemberId} startEditing={row.id === openInEditId} editToken={editTokens[row.id] ?? 0}
+            actionRequest={actionRequests[row.id] ?? null}
+            onEditingChange={(editing) => setRowEditing(row.id, editing)} />
         </div>
       )}
     />

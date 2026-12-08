@@ -572,7 +572,8 @@ export default function PlansPage() {
   // shared by both views (and the Members App). The page shows the new order at
   // once and re-reads the list if the save is refused.
   const reorderable = plansReorderable(sort, canWrite);
-  // The List's rows; in Cards view only the plan being edited opens below the grid.
+  // The List's rows. Edit and Assign switch to List (#4070, #1648), so in Cards
+  // view only a plan still being edited when the toggle went back to Cards shows here.
   const listedPlans = viewMode === 'cards' ? plans.filter((p) => p.id === editingId) : plans;
   async function handleReorder(orderedIds: number[]) {
     const byId = new Map(plans.map((p) => [p.id, p]));
@@ -627,13 +628,22 @@ export default function PlansPage() {
   // #816: `⋮ → Edit` is the only entry point into every editor this card has,
   // so it also expands the card — leaving Edit then reveals the read-only view
   // rather than collapsing the row the staff member was reading.
+  // #4070: from Cards view, Edit switches the page to List first, so the plan
+  // opens once, in its own row, rather than below the card grid.
   function openInlineEdit(plan: Plan) {
+    const fromCards = viewMode !== 'list';
+    if (fromCards) setViewMode('list');
     closeSectionForms();
     setEditingId(plan.id);
     setExpanded((prev) => new Set(prev).add(plan.id));
     setEditForm(toPlanGeneralFormValues(plan));
     setEditTextLocale(textLocalesFor(toPlanGeneralFormValues(plan)));
     setEditError(null);
+    if (fromCards) {
+      setTimeout(() => {
+        document.getElementById(`plan-row-${plan.id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      }, 50);
+    }
   }
 
   // The section-level editors are only reachable from Edit mode, so leaving it

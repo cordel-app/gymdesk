@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { BILLING_FREQUENCY_NAMESPACE, cadenceFrequencyLabel, prepaidPaymentLabel } from '@/lib/billingFrequency';
 import { prepaidBreakdownLabel } from '@/lib/prepaidBreakdown';
 import { useApiClient } from '@/lib/apiClient';
@@ -10,9 +10,8 @@ import { formatGymDate, formatGymDateOnly, type GymFormatSettings } from '@/lib/
 import { useToast } from '@/components/Toast';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { StatusBadge } from '@/components/StatusBadge';
-import { ContextMenu } from '@/components/ContextMenu';
-import { useRouter } from 'next/navigation';
-import { showsBillingSimulations, viewBillingEventsPath } from './assignedPlanBillingEvents';
+import { assignedPlanActionKeys, type AssignedPlanActionRequest } from './assignedPlanActions';
+import { showsBillingSimulations } from './assignedPlanBillingEvents';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { BillingDurationSummary, billingDurationItems } from '@/components/BillingDurationSummary';
 import { CardSection } from '@/components/CardSection';
@@ -57,18 +56,8 @@ import { ReviewChangesModal } from '@/app/[locale]/members/ReviewChangesModal';
 // is what every writable section asks, so a section's controls are **absent**
 // outside the mode rather than disabled, and leaving the mode closes every
 // section editor with it.
-// Mirrors CLOSEABLE_FROM in api/src/api/user-memberships.ts. #1108 stage 1:
-// `draft` is in it because closing is how a Draft is discarded — there is no
-// expiry sweep (Q1a), so staff need a way out of a Draft that is not activation.
-// #1108 stage 2: a Pending Payment row is discarded the way a Draft is.
-const CLOSEABLE_STATUSES = ['in_cart', 'pending_payment', 'active', 'paused'];
-
-// The statuses whose configuration can still be edited at all — a cancelled or
-// expired assignment bills nothing further, so Edit mode has nothing to offer
-// and the action is not shown. Mirrors SNAPSHOT_EDITABLE_STATUSES in
-// api/src/api/user-memberships.ts, which #1108 §2 widened with `draft`: a Draft
-// is the pre-checkout configuration state and is *fully* editable.
-const EDITABLE_STATUSES = ['in_cart', 'active', 'paused'];
+// #4073: which statuses close or edit, and so which actions the row's `⋮`
+// offers, are `assignedPlanActions.ts`'s — the row decides, the body performs.
 
 function fmtDate(iso: string | null, s: GymFormatSettings) {
   return iso ? formatGymDate(iso, s) : null;
@@ -108,7 +97,10 @@ function fmtMoney(v: string | number | null) {
  * (#797). Expanding a plan on the Member page reads it; editing the assignment
  * stays on the Assigned Plans page, which is where its own card lives.
  */
-export function AssignedPlanExpandedRow({ assignedPlanId, onChanged, embedded = false, viewAsMemberId, startEditing = false, editToken = 0 }: {
+export function AssignedPlanExpandedRow({
+  assignedPlanId, onChanged, embedded = false, viewAsMemberId, startEditing = false, editToken = 0,
+  actionRequest = null, onEditingChange,
+}: {
   assignedPlanId: number;
   onChanged: () => void;
   embedded?: boolean;
@@ -118,14 +110,19 @@ export function AssignedPlanExpandedRow({ assignedPlanId, onChanged, embedded = 
   editToken?: number;
   /** #1191: the Member whose context this is; a Linked one reads and never edits. */
   viewAsMemberId?: number;
+  /**
+   * #4073: an action chosen from the row's own `⋮` in the collapsed row. The
+   * body performs it once its detail has loaded; a new `seq` asks again.
+   */
+  actionRequest?: AssignedPlanActionRequest | null;
+  /** #4073: tells the row whether this body is in Edit mode, so its `⋮` reads Edit or Done Editing. */
+  onEditingChange?: (editing: boolean) => void;
 }) {
   const t = useTranslations('assigned_plans_page');
   const tStatus = useTranslations('status');
   // #1128: the Plan's cadence reads in the one billing-frequency vocabulary
   // ("Monthly", "Every 4 weeks"), never as the stored pair ("1 / month").
   const tFreq = useTranslations(BILLING_FREQUENCY_NAMESPACE);
-  const locale = useLocale();
-  const router = useRouter();
   const gymFmt = useGymFormatSettings();
   const { apiFetch } = useApiClient();
   const { toast } = useToast();
@@ -148,6 +145,10 @@ export function AssignedPlanExpandedRow({ assignedPlanId, onChanged, embedded = 
   useEffect(() => {
     if (startEditing) setIsEditing(true);
   }, [startEditing]);
+  useEffect(() => {
+    onEditingChange?.(isEditing);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEditing]);
   const [actionBusy, setActionBusy] = useState(false);
   const [closeStep, setCloseStep] = useState<'none' | 'confirm' | 'warn'>('none');
   const [closeWarnings, setCloseWarnings] = useState<string[]>([]);
@@ -164,7 +165,32 @@ export function AssignedPlanExpandedRow({ assignedPlanId, onChanged, embedded = 
   const [beneficiariesPending, setBeneficiariesPending] = useState(false);
 
   // #613: impersonation-aware; actions that apply to the plan's status are shown, disabled when not permitted.
-  const { canWrite: canWritePayments, isAdmin, readOnlyTitle } = useModuleAccess('PAYMENTS');
+  const { canWrite: canWritePayments, readOnlyTitle } = useModuleAccess('PAYMENTS');
+
+  // #4073: perform the action the row's `⋮` asked for, once the detail it acts
+  // on has loaded. The row decided from its listed status; the loaded one is
+  // asked again so a stale row cannot reach an action the plan no longer has.
+  const performedSeqRef = useRef(0);
+  useEffect(() => {
+    if (!actionRequest || !detail || actionRequest.seq <= performedSeqRef.current) return;
+    performedSeqRef.current = actionRequest.seq;
+    // Edit toggles, so its own item is always valid to ask for here.
+    const offered = actionRequest.key === 'edit'
+      || assignedPlanActionKeys(detail.status, { editing: isEditing, embedded }).includes(actionRequest.key);
+    if (!offered) return;
+    switch (actionRequest.key) {
+      case 'edit': setIsEditing((v) => !v); break;
+      case 'details': setShowDetails(true); break;
+      // Not passed by reference: an argument would land in `confirmReplacement` (#956).
+      case 'save_and_pay': startSaveAndPay(); break;
+      case 'record_cash_payment': setPaymentStep('confirm_cash'); break;
+      case 'send_payment_link': sendPaymentLink(); break;
+      case 'pause': runAction('pause'); break;
+      case 'reactivate': runAction('reactivate'); break;
+      case 'close': setCloseStep('confirm'); break;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [actionRequest, detail]);
 
   useEffect(() => {
     if (loadedRef.current) return;
@@ -337,68 +363,16 @@ export function AssignedPlanExpandedRow({ assignedPlanId, onChanged, embedded = 
   const hostEmbedded = embedded && detail.status !== 'in_cart';
   const editing = !hostEmbedded && isEditing;
 
-  // #1108: a Draft is committed through Save & Pay (stage 2), the one action it
-  // offers beyond editing and discarding it; a Pending Payment row offers the
-  // two ways its first payment arrives.
-  const canSaveAndPay = detail.status === 'in_cart';
-  const canRecordPayment = detail.status === 'pending_payment';
-  const canPause = detail.status === 'active';
-  const canReactivate = detail.status === 'paused';
-  const canClose = CLOSEABLE_STATUSES.includes(detail.status);
-  const canEnterEdit = EDITABLE_STATUSES.includes(detail.status);
-  const write = { disabled: !canWritePayments, title: readOnlyTitle };
-  const adminOnly = { disabled: !isAdmin, title: isAdmin ? undefined : readOnlyTitle };
-
-  // #797: the context menu is the single entry point into Edit mode, and the
-  // same item leaves it again — the card has no main form whose Cancel could,
-  // since every one of an Assigned Plan's own fields is derived or frozen.
-  const menuItems = [
-    ...(canEnterEdit
-      ? [{
-        kind: 'edit' as const, label: isEditing ? t('action_done_editing') : t('action_edit'),
-        onClick: () => setIsEditing(!isEditing),
-        ...write,
-      }].filter(() => !(isEditing && detail.status === 'in_cart'))
-      : []),
-    { kind: 'details' as const, label: t('action_details'), onClick: () => setShowDetails(true) },
-    // #2553: the plan's own Billing Events, across every ProductSet of its chain.
-    {
-      label: t('action_view_billing_events'),
-      onClick: () => router.push(viewBillingEventsPath(locale, {
-        id: detail.id, plan_name: detail.plan_name, member_id: detail.member_id, member_name: detail.member_name,
-      })),
-    },
-    // #1538: embedded in the Member card, the Products tab's one global Save & Pay
-    // commits the plan with the recurring Products, so the plan has none of its own.
-    ...(canSaveAndPay && !embedded
-      // Not passed by reference: the click's `MouseEvent` would land in
-      // `confirmReplacement` and confirm the replacement on the first attempt
-      // (#956's own rule for these handlers).
-      ? [{ label: t('action_save_and_pay'), onClick: () => startSaveAndPay(), ...write }]
-      : []),
-    ...(canRecordPayment
-      ? [
-        { label: t('action_record_cash_payment'), onClick: () => setPaymentStep('confirm_cash'), ...write },
-        { label: t('action_send_payment_link'), onClick: () => sendPaymentLink(), ...write },
-      ]
-      : []),
-    ...(canPause ? [{ label: t('action_pause'), onClick: () => runAction('pause'), ...write }] : []),
-    ...(canReactivate ? [{ label: t('action_reactivate'), onClick: () => runAction('reactivate'), ...write }] : []),
-    ...(canClose ? [{ label: t('action_close'), onClick: () => setCloseStep('confirm'), danger: true, ...adminOnly }] : []),
-  ];
-
   return (
     <div style={panel}>
-      {/* #1725: an embedded Draft is driven from the row's one `⋮` in the host. */}
+      {/* #4073: the plan's `⋮` is the collapsed row's (its Actions column), so
+          the body draws none; #1725: an embedded body draws no header either. */}
       {!embedded && (
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 16 }}>
-          <div>
-            <div style={{ fontWeight: 600, fontSize: 15 }}>{detail.plan_name ?? '—'}</div>
-            <div style={{ marginTop: 4 }}>
-              <StatusBadge status={detail.lifecycle_status} label={tStatus(detail.lifecycle_status as any)} />
-            </div>
+        <div style={{ marginBottom: 16 }}>
+          <div style={{ fontWeight: 600, fontSize: 15 }}>{detail.plan_name ?? '—'}</div>
+          <div style={{ marginTop: 4 }}>
+            <StatusBadge status={detail.lifecycle_status} label={tStatus(detail.lifecycle_status as any)} />
           </div>
-          <ContextMenu ariaLabel={t('actions_for', { plan: detail.plan_name ?? '' })} items={menuItems} />
         </div>
       )}
 
