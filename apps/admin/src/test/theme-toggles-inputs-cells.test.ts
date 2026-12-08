@@ -144,3 +144,34 @@ describe('#4028 component wiring', () => {
     expect(members).not.toMatch(/fontSize: 13, color: '#555'/);
   });
 });
+
+// #4054 — one background colour per button type, and toggle labels say "text".
+describe('#4054 Buttons & Toggles simplification', () => {
+  const RETIRED = ['primaryBtnHoverBg', 'primaryBtnActiveBg', 'secondaryBtnHoverBg'];
+
+  it('offers no per-state button background setting', () => {
+    const keys = ADVANCED_ATTRIBUTES.map((a) => a.key as string);
+    for (const k of RETIRED) {
+      expect(keys).not.toContain(k);
+      expect(Object.keys(DEFAULT_ADVANCED)).not.toContain(k);
+    }
+  });
+
+  it('a stored retired value writes no CSS variable', () => {
+    const written = stubDocument();
+    applyTokens({ ...DEFAULT_TOKENS, advanced: { ...DEFAULT_ADVANCED, primaryBtnHoverBg: '#ff0000' } } as unknown as ThemeTokens);
+    expect(Object.values(written)).not.toContain('#ff0000');
+    delete (globalThis as any).document;
+  });
+
+  it('names the toggle label settings as text colours in English', () => {
+    const en = JSON.parse(readFileSync(join(__dirname, '../../locales/base/en.json'), 'utf8'));
+    const ns = Object.values(en).filter((v: any) => v && typeof v === 'object' && v.adv_toggle_active_text) as any[];
+    expect(ns.length).toBeGreaterThan(0);
+    for (const n of ns) {
+      expect(n.adv_toggle_active_text).toBe('Toggle active text color');
+      expect(n.adv_toggle_inactive_text).toBe('Toggle inactive text color');
+      expect(n.adv_primary_btn_hover_bg).toBeUndefined();
+    }
+  });
+});
