@@ -140,7 +140,9 @@ Cordel Fitness. El teu entrenament, al teu ritme.
 
 The account is the member *Google Play Review* of the demo gym *cordel.tech gym 01* on pro. It
 has **no password** and must not be given one or deleted: its address is a Clerk test address,
-so the email code is always `424242` and no email is sent. Paste the notes below as they are.
+so the email code is always `424242` and no email is sent. It is the same account Google Play's
+reviewers use (one demo member for both stores; its default payment method is cash, so no
+payment-gateway prompt appears). Paste the notes below as they are.
 
 **Notes** (4000):
 

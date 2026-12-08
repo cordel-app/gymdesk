@@ -942,15 +942,17 @@ when a gym asks for its own app. Tick items off in the PR that completes them.
       names the app *Cordel Fitness*: rename it before the App Store submission.
 - [ ] **Check the landing's *Sign in* button on an iPhone.** In the iOS 27 simulator (2026-12-08,
       pro) tapping it did nothing — the WebView recorded a same-document navigation and stayed on
-      the landing — while `/en/sign-in` opened directly works. If a device does the same, App
-      Review cannot sign in: fix it before submitting.
-- [ ] A **demo account** for App Review (sign-in is by invitation, so a reviewer cannot
-      register): a member of a demo gym with its credentials in the review notes. On 2026-12-08
-      `play-review+clerk_test@cordel.tech` signed in on pro but was **not linked to a member**:
-      home showed an empty dashboard ("Good morning," with no name, *No plan*) and every section
-      (Calendar, My Bookings, …) sent it back home, because each page leaves when `isLinked` is
-      false. Link it to a member of the demo gym, with a plan, bookings and a training plan, before
-      the store screenshots are taken and before submitting.
+      the landing — while `/en/sign-in` opened directly works. (The same symptom inside the app
+      turned out to be the unlinked review account, below; this signed-out case was not re-tested
+      after linking it.) If a device does the same, App Review cannot sign in: fix it before
+      submitting.
+- [x] A **demo account** for App Review (sign-in is by invitation, so a reviewer cannot
+      register): `play-review+clerk_test@cordel.tech`, the member *Google Play Review* of the demo
+      gym *cordel.tech gym 01* on pro, shared by both stores' reviewers (email code `424242`, no
+      password). On 2026-12-08 its Clerk account existed but was not linked to the member, so the
+      app showed an empty home and every section sent it back there; it was linked through the
+      member's account link, and its default payment method was set to cash so no payment-gateway
+      prompt blocks the reviewer. Keep it linked: an unlinked account signs in and sees nothing.
 - [ ] Justify *minimum functionality* (guideline 4.2) in the review notes: native push, native
       sign-in, links that open the app.
 - [ ] TestFlight and Google Play internal testing track, then a physical-device pass on each
