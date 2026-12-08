@@ -19,7 +19,7 @@ import { eventDetailRows, eventTimeLines, type CalendarEventView } from './calen
  * arrives as `children` / is rendered after it, so an unsupported section is
  * absent rather than disabled.
  */
-const STATUS_KEYS = ['scheduled', 'not_used', 'completed', 'cancelled', 'draft'];
+const STATUS_KEYS = ['scheduled', 'not_used', 'completed', 'cancelled', 'draft', 'full'];
 
 const cardStyle: React.CSSProperties = {
   ...cardSurfaceStyle,

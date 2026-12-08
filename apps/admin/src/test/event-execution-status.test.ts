@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { getCalendarEventStatusBadgeColors, DEFAULT_STATUS_BADGE_COLORS } from '../lib/calendarEventColors';
+import { isCalendarEventFull } from '../lib/calendarEventFullness';
 
 // #977 — the Admin app's half of the event execution status.
 //
@@ -12,6 +13,7 @@ import { getCalendarEventStatusBadgeColors, DEFAULT_STATUS_BADGE_COLORS } from '
 
 const SRC = join(__dirname, '..');
 const calendarPage = readFileSync(join(SRC, 'app', '[locale]', 'calendar', 'page.tsx'), 'utf-8');
+const fullnessModule = readFileSync(join(SRC, 'lib', 'calendarEventFullness.ts'), 'utf-8');
 const sessionPanel = readFileSync(join(SRC, 'app', '[locale]', 'calendar', 'ClassSessionDetailPanel.tsx'), 'utf-8');
 
 const LOCALES_DIR = join(SRC, '..', 'locales', 'base');
@@ -32,7 +34,9 @@ const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(
 
 describe('The execution status is read, not re-derived (#977)', () => {
   it('takes the badge status from the API field', () => {
-    expect(calendarPage).toContain('e.execution_status');
+    // #4095: read through lib/calendarEventFullness.ts, which takes `execution_status` first.
+    expect(calendarPage).toContain('calendarEventExecutionStatus(e)');
+    expect(fullnessModule).toContain('e?.execution_status ?? e?.status');
     expect(sessionPanel).toContain('session.execution_status');
   });
 
@@ -53,8 +57,10 @@ describe('The execution status is read, not re-derived (#977)', () => {
     // `full` is the one status the UI still derives (capacity), and since #977
     // it is gated on the *execution* status — otherwise a past, empty session
     // at capacity 0 could read `Full` instead of `Not used`.
-    expect(calendarPage).toMatch(/isFull[\s\S]{0,200}executionStatus === 'scheduled'/);
-    expect(calendarPage).toMatch(/isFull\s*\?\s*'full'/);
+    // #4095: the rule lives in lib/calendarEventFullness.ts, asked by the page.
+    expect(calendarPage).toContain('calendarEventBadgeStatus(e)');
+    expect(isCalendarEventFull({ execution_status: 'not_used', booked_count: 0, effective_capacity: 0 })).toBe(false);
+    expect(isCalendarEventFull({ execution_status: 'completed', booked_count: 5, effective_capacity: 5 })).toBe(false);
   });
 });
 
