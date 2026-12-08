@@ -153,6 +153,12 @@ describe('every surface renders the resolved name', () => {
     expect(readOnlyView).toContain('localeLabel(');
   });
 
+  it("the expanded card's Name is the caller's language, as the collapsed row (#4129)", () => {
+    const code = stripComments(readOnlyView);
+    expect(code).toContain("value={exerciseName(exercise)}");
+    expect(code).not.toContain('value={exercise.name}');
+  });
+
   it('Details stays the technical metadata alone (#965 §12)', () => {
     expect(detailModal).not.toContain('translations');
     expect(detailModal).not.toContain('localeLabel(');
