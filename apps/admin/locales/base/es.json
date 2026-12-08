@@ -5092,7 +5092,9 @@
     "import_already_imported": "Importado",
     "import_done": "Se importaron {n} objetivos personales.",
     "import_skipped": "{n} ya estaban en tu biblioteca.",
-    "import_note": "Los objetivos importados pasan a ser copias propias de tu gimnasio; los cambios en los objetivos del sistema nunca las sobrescriben."
+    "import_note": "Los objetivos importados pasan a ser copias propias de tu gimnasio; los cambios en los objetivos del sistema nunca las sobrescriben.",
+    "delete_blocked_title": "No se puede eliminar el objetivo",
+    "delete_blocked_assigned": "Este objetivo no se puede eliminar porque está asignado a {count, plural, one {# miembro} other {# miembros}}."
   },
   "assigned_personal_goals": {
     "title": "Objetivos Personales Asignados",

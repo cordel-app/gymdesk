@@ -3,7 +3,7 @@ import { db } from '../infra/db';
 import { getTenantContext, requireRole } from '../infra/tenantContext';
 import { requireFeatureEnabled } from '../infra/featureFlags';
 import { handleDupEntry } from '../infra/db-helpers';
-import { GOAL_LIBRARY_FEATURE_KEYS, assignedGoalIdSql, gymGoalStatusSql } from '../domain/goalLibrary';
+import { GOAL_LIBRARY_FEATURE_KEYS, assignedGoalIdSql, gymFacingGoalScopeSql, gymGoalStatusSql } from '../domain/goalLibrary';
 import { resolveMemberId } from './me';
 import { resolveRequestActor } from '../domain/auditActor';
 import { readingActor } from '../domain/personalGoalAssignment';
@@ -176,12 +176,12 @@ mePersonalGoalsRouter.get('/available', async (req, res, next) => {
     let memberId: number;
     try { memberId = await resolveMemberId(gymId, ctx); } catch { return res.json({ goals: [] }); }
 
-    // The catalogue's own gym-facing rule: a System row (`gym_id IS NULL`) is
-    // assignable by every gym, this gym's own are, another gym's are invisible.
+    // #4088: only this gym's own goals are offered; a System goal reaches a
+    // member only as the copy the gym imported.
     const { rows } = await db.query(
       `SELECT pg.id, pg.slug, pg.name, pg.description, pg.target_value, pg.target_unit, pg.target_type
        FROM personal_goal_catalogue pg
-       WHERE (pg.gym_id IS NULL OR pg.gym_id = ?)
+       WHERE ${gymFacingGoalScopeSql('personal', 'pg')}
          AND pg.status != 'deleted'
          -- #1181: a goal the gym deactivated is not offered for a new assignment.
          AND ${gymGoalStatusSql('pg')} = 'active'
@@ -244,7 +244,7 @@ mePersonalGoalsRouter.post('/', async (req, res, next) => {
     const { rows: goalRows } = await db.query(
       `SELECT pg.id, pg.name, pg.target_value, pg.target_unit, pg.target_type, ${gymGoalStatusSql('pg')} AS gym_status
        FROM personal_goal_catalogue pg
-       WHERE pg.id = ? AND (pg.gym_id IS NULL OR pg.gym_id = ?) AND pg.status != 'deleted'`,
+       WHERE pg.id = ? AND ${gymFacingGoalScopeSql('personal', 'pg')} AND pg.status != 'deleted'`,
       [gymId, goalId, gymId],
     );
     if (goalRows.length === 0) return res.status(404).json({ error: 'Personal goal not found' });

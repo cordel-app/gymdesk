@@ -7,6 +7,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { verifyToken } from '@clerk/backend';
 import { db } from '../infra/db';
+import { importBasePersonalGoals } from '../api/gym-default-personal-goals';
 import {
   TEST_AUTH_HEADER,
   TEST_USER_ID,
@@ -21,7 +22,9 @@ let memberId: number;
 /** This gym's own Personal Goal. */
 let gymGoalId: number;
 /** A seeded System goal (`gym_id IS NULL`), assignable by every gym. */
+/** #4088 — the gym's imported copy of the Weight Loss System goal (a System goal reaches a gym only so). */
 let systemGoalId: number;
+let baseWeightLossId: number;
 
 const ROOT = '/me/personal-goals';
 
@@ -72,7 +75,12 @@ beforeAll(async () => {
   const { rows: sys } = await db.query<{ id: number }>(
     "SELECT id FROM base_personal_goals WHERE slug = 'weight_loss' LIMIT 1",
   );
-  systemGoalId = sys[0].id;
+  baseWeightLossId = sys[0].id;
+  await importBasePersonalGoals(gymId, [baseWeightLossId], 'Test User');
+  const { rows: copies } = await db.query<{ id: number }>(
+    'SELECT id FROM personal_goals WHERE gym_id = ? AND base_personal_goal_id = ?', [gymId, baseWeightLossId],
+  );
+  systemGoalId = copies[0].id;
 });
 
 afterAll(async () => {
@@ -184,12 +192,18 @@ describe('GET / — my goals and my past goals', () => {
 });
 
 describe('GET /available — what may still be added (§6, §7, Q3)', () => {
-  it('offers the gym\'s own goals and the System ones', async () => {
+  it('offers the gym\'s own goals, an imported copy included, and never a System one (#4088)', async () => {
     const res = await asMember('get', `${ROOT}/available`);
     expect(res.status).toBe(200);
     const ids = res.body.goals.map((g: any) => g.id);
     expect(ids).toContain(gymGoalId);
     expect(ids).toContain(systemGoalId);
+    expect(ids).not.toContain(baseWeightLossId);
+  });
+
+  it('refuses to assign a System goal the gym has not imported (#4088)', async () => {
+    const res = await asMember('post', ROOT).send({ personal_goal_id: baseWeightLossId });
+    expect(res.status).toBe(404);
   });
 
   it('carries the catalogue target the dialog pre-fills from (§5)', async () => {

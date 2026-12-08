@@ -5119,7 +5119,9 @@
     "import_already_imported": "Importat",
     "import_done": "S’han importat {n} objectius personals.",
     "import_skipped": "{n} ja eren a la teva biblioteca.",
-    "import_note": "Els objectius importats passen a ser còpies pròpies del teu gimnàs; els canvis als objectius del sistema mai les sobreescriuen."
+    "import_note": "Els objectius importats passen a ser còpies pròpies del teu gimnàs; els canvis als objectius del sistema mai les sobreescriuen.",
+    "delete_blocked_title": "No es pot eliminar l'objectiu",
+    "delete_blocked_assigned": "Aquest objectiu no es pot eliminar perquè està assignat a {count, plural, one {# membre} other {# membres}}."
   },
   "assigned_personal_goals": {
     "title": "Objectius Personals Assignats",

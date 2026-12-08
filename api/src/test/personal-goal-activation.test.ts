@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { db } from '../infra/db';
+import { importBasePersonalGoals } from '../api/gym-default-personal-goals';
 import {
   TEST_AUTH_HEADER,
   cleanupTestGyms,
   createTestGym,
   createTestMembership,
-  request, GYM_REGISTRATION_FIELDS } from './helpers';
+  request } from './helpers';
 
 // #1181 — Personal Goals: Duplicate (any visible goal into a new gym-owned
 // row), per-gym Activate / Deactivate (`gym_personal_goals`, never the shared
@@ -45,7 +46,10 @@ const ROOT = '/personal-goals';
 
 let gymA: string;
 let gymB: string;
+/** #4088 — gym A's and gym B's own imported copies of the Weight Loss System goal. */
 let systemGoalId: number;
+let systemGoalIdB: number;
+let baseGoalId: number;
 let ownGoalId: number;
 let memberId: number;
 
@@ -88,7 +92,16 @@ beforeAll(async () => {
   const { rows } = await db.query<{ id: number }>(
     "SELECT id FROM base_personal_goals WHERE slug = 'weight_loss'",
   );
-  systemGoalId = rows[0].id;
+  baseGoalId = rows[0].id;
+  const copyIn = async (gym: string) => {
+    await importBasePersonalGoals(gym, [baseGoalId], 'Test User');
+    const { rows: copies } = await db.query<{ id: number }>(
+      'SELECT id FROM personal_goals WHERE gym_id = ? AND base_personal_goal_id = ?', [gym, baseGoalId],
+    );
+    return copies[0].id;
+  };
+  systemGoalId = await copyIn(gymA);
+  systemGoalIdB = await copyIn(gymB);
 
   const { insertId } = await db.query(
     `INSERT INTO personal_goals (gym_id, name, description, target_value, target_unit, status, created_by)
@@ -114,27 +127,30 @@ afterAll(async () => {
 
 describe('per-gym availability (#1181 §2)', () => {
   it('lists every visible goal as active with no configuration row written by hand', async () => {
-    // Gym A was created through the test helper, not `POST /gyms`, so it has
-    // no seeded rows: the absence of a row is what reads as active.
-    expect(await gymStatus(gymA, systemGoalId)).toBeNull();
-    const row = await listed(gymA, systemGoalId);
+    // A goal written straight into the table has no availability row: the absence reads as active.
+    expect(await gymStatus(gymA, ownGoalId)).toBeNull();
+    const row = await listed(gymA, ownGoalId);
     expect(row.gym_status).toBe('active');
     expect(row.status).toBe('active');
   });
 
-  it('deactivates a System goal for one gym, never touching the shared row or another gym', async () => {
-    const before = await db.query('SELECT * FROM base_personal_goals WHERE id = ?', [systemGoalId]);
+  it('neither lists nor configures a System goal the gym has not imported (#4088)', async () => {
+    expect(await listed(gymA, baseGoalId)).toBeUndefined();
+    expect((await request.post(`${ROOT}/${baseGoalId}/deactivate`).set(asGym(gymA))).status).toBe(404);
+    expect((await request.post(`${ROOT}/${baseGoalId}/duplicate`).set(asGym(gymA))).status).toBe(404);
+  });
+
+  it('deactivates an imported goal for one gym, never touching the System row or another gym', async () => {
+    const before = await db.query('SELECT * FROM base_personal_goals WHERE id = ?', [baseGoalId]);
     const res = await request.post(`${ROOT}/${systemGoalId}/deactivate`).set(asGym(gymA));
     expect(res.status).toBe(200);
     expect(res.body.id).toBe(systemGoalId);
     expect(res.body.gym_status).toBe('inactive');
-    expect(res.body.gym_id).toBeNull();
-    // The definition is untouched, column for column.
-    const after = await db.query('SELECT * FROM base_personal_goals WHERE id = ?', [systemGoalId]);
+    expect(res.body.gym_id).toBe(gymA);
+    const after = await db.query('SELECT * FROM base_personal_goals WHERE id = ?', [baseGoalId]);
     expect(after.rows[0]).toEqual(before.rows[0]);
-    // Gym B still sees its own, independent state.
-    expect((await listed(gymB, systemGoalId)).gym_status).toBe('active');
-    expect(await gymStatus(gymB, systemGoalId)).toBeNull();
+    // Gym B's own copy keeps its own state.
+    expect((await listed(gymB, systemGoalIdB)).gym_status).toBe('active');
     expect(await gymStatus(gymA, systemGoalId)).toBe('inactive');
     // The catalogue still shows it, as inactive.
     expect((await listed(gymA, systemGoalId)).gym_status).toBe('inactive');
@@ -209,8 +225,8 @@ describe('an inactive goal is not assignable (#1181 §2 — enforced server-side
 });
 
 describe('Duplicate (#1181 §1)', () => {
-  it('copies a System goal into a new, active, gym-owned goal and leaves the source untouched', async () => {
-    const before = await db.query('SELECT * FROM base_personal_goals WHERE id = ?', [systemGoalId]);
+  it('copies an imported goal into a new, active, gym-owned goal and leaves the source untouched', async () => {
+    const before = await db.query('SELECT * FROM personal_goals WHERE id = ?', [systemGoalId]);
     const res = await request.post(`${ROOT}/${systemGoalId}/duplicate`).set(asGym(gymA));
     expect(res.status).toBe(201);
     expect(res.body.name).toBe('Weight Loss - Copy');
@@ -222,10 +238,9 @@ describe('Duplicate (#1181 §1)', () => {
     expect(res.body.target_unit).toBe(before.rows[0].target_unit);
     expect(res.body.description).toBe(before.rows[0].description);
     expect(res.body.created_by).toBe('Super Admin');
-    const after = await db.query('SELECT * FROM base_personal_goals WHERE id = ?', [systemGoalId]);
+    const after = await db.query('SELECT * FROM personal_goals WHERE id = ?', [systemGoalId]);
     expect(after.rows[0]).toEqual(before.rows[0]);
     expect(await gymStatus(gymA, res.body.id)).toBe('active');
-    // Editable now, because it is the gym's own.
     const edit = await request.put(`${ROOT}/${res.body.id}`).set(asGym(gymA)).send({ name: 'Weight Loss - Copy' });
     expect(edit.status).toBe(200);
     expect((await auditRows(res.body.id, 'duplicate')).length).toBe(1);
@@ -249,24 +264,5 @@ describe('Duplicate (#1181 §1)', () => {
       `INSERT INTO personal_goals (gym_id, name, status) VALUES (?, 'Gone', 'deleted')`, [gymA],
     );
     expect((await request.post(`${ROOT}/${insertId}/duplicate`).set(asGym(gymA))).status).toBe(409);
-  });
-});
-
-describe('gym creation seeds the System goals (#1181 §2)', () => {
-  it('writes an active row per System goal for a new gym', async () => {
-    const res = await request.post('/platform/gyms').set('Authorization', TEST_AUTH_HEADER)
-      .send({ ...GYM_REGISTRATION_FIELDS, name: `Seeded Goals Gym ${Date.now()}` });
-    expect(res.status).toBe(201);
-    const { rows } = await db.query<{ n: number }>(
-      `SELECT COUNT(*) AS n FROM gym_personal_goals gpg
-       JOIN base_personal_goals pg ON pg.id = gpg.base_personal_goal_id
-       WHERE gpg.gym_id = ? AND gpg.status = 'active'`,
-      [res.body.id],
-    );
-    const { rows: system } = await db.query<{ n: number }>(
-      "SELECT COUNT(*) AS n FROM base_personal_goals WHERE deleted_at IS NULL",
-    );
-    expect(Number(rows[0].n)).toBe(Number(system[0].n));
-    await db.query('DELETE FROM gyms WHERE id = ?', [res.body.id]);
   });
 });

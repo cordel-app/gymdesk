@@ -82,22 +82,27 @@ describe('schema (#1849 2d/2f)', () => {
   });
 });
 
-describe('writers and readers (#1849 2e/2f)', () => {
-  it('assigning a System goal stores only the Base reference; an own goal only the gym one', async () => {
+describe('writers and readers (#1849 2e/2f; #4088)', () => {
+  it('refuses a new assignment of a System goal; an own goal stores only the gym reference', async () => {
     const res = await request.post('/member-personal-goals').set(h()).send({ member_id: member, personal_goal_id: systemId });
-    expect(res.status).toBe(201);
-    expect(res.body.personal_goal_id).toBe(systemId);
+    expect(res.status).toBe(404);
     const res2 = await request.post('/member-personal-goals').set(h()).send({ member_id: member, personal_goal_id: ownId });
     expect(res2.status).toBe(201);
     const { rows } = await db.query<any>(
       'SELECT personal_goal_id, base_personal_goal_id FROM member_personal_goals WHERE gym_id = ? ORDER BY id', [gym]);
-    expect(rows[0]).toEqual({ personal_goal_id: null, base_personal_goal_id: systemId });
-    expect(rows[1]).toEqual({ personal_goal_id: ownId, base_personal_goal_id: null });
+    expect(rows).toEqual([{ personal_goal_id: ownId, base_personal_goal_id: null }]);
   });
 
-  it('a second live assignment of the same System goal is refused (the unique key follows the Base column)', async () => {
-    const res = await request.post('/member-personal-goals').set(h()).send({ member_id: member, personal_goal_id: systemId });
-    expect(res.status).toBe(409);
+  it('an existing System-goal assignment keeps its Base reference, and a second live one is refused by the unique key', async () => {
+    // Written before #4088, when a gym could assign a System goal directly.
+    await db.query(
+      'INSERT INTO member_personal_goals (gym_id, member_id, base_personal_goal_id, goal_name) VALUES (?, ?, ?, ?)',
+      [gym, member, systemId, 'Maintenance'],
+    );
+    await expect(db.query(
+      'INSERT INTO member_personal_goals (gym_id, member_id, base_personal_goal_id, goal_name) VALUES (?, ?, ?, ?)',
+      [gym, member, systemId, 'Maintenance'],
+    )).rejects.toThrow();
   });
 
   it('the member and staff lists still return both goals under personal_goal_id', async () => {
@@ -106,26 +111,19 @@ describe('writers and readers (#1849 2e/2f)', () => {
     expect(res.body.items.map((g: any) => g.personal_goal_id).sort()).toEqual([systemId, ownId].sort());
   });
 
-  it('deactivating a System goal stores the Base reference only, and is idempotent', async () => {
+  it('a System goal the gym has not imported cannot be deactivated here, and no row is written', async () => {
     const { rows } = await db.query<any>("SELECT id FROM base_personal_goals WHERE slug = 'energy'");
     const sys = rows[0].id;
-    for (let i = 0; i < 2; i += 1) {
-      expect((await request.post(`/personal-goals/${sys}/deactivate`).set(h())).status).toBeLessThan(300);
-    }
+    expect((await request.post(`/personal-goals/${sys}/deactivate`).set(h())).status).toBe(404);
     const { rows: g } = await db.query<any>(
-      'SELECT status, personal_goal_id, base_personal_goal_id FROM gym_personal_goals WHERE gym_id = ? AND base_personal_goal_id = ?', [gym, sys]);
-    expect(g).toEqual([{ status: 'inactive', personal_goal_id: null, base_personal_goal_id: sys }]);
+      'SELECT id FROM gym_personal_goals WHERE gym_id = ? AND base_personal_goal_id = ?', [gym, sys]);
+    expect(g).toEqual([]);
   });
 
-  it('a System goal reads its translations from the Base table', async () => {
-    const { rows } = await db.query<any>("SELECT id FROM base_personal_goals WHERE slug = 'recovery'");
-    const sys = rows[0].id;
-    await db.query(
-      `INSERT INTO base_personal_goal_translations (base_personal_goal_id, locale, name) VALUES (?, 'es', 'Solo Base 2e')
-       ON DUPLICATE KEY UPDATE name = 'Solo Base 2e'`, [sys]);
-    const list = await request.get('/personal-goals').set(h()).set('x-locale', 'es').query({ search: 'recovery' });
-    expect(list.body.items.find((g: any) => g.id === sys).display_name).toBe('Solo Base 2e');
-    await db.query("UPDATE base_personal_goal_translations SET name = 'Recuperación' WHERE base_personal_goal_id = ? AND locale = 'es'", [sys]);
+  it('the gym list does not show a System goal, even when searched for', async () => {
+    const list = await request.get('/personal-goals').set(h()).query({ search: 'recovery' });
+    expect(list.status).toBe(200);
+    expect(list.body.items.filter((g: any) => g.gym_id === null)).toEqual([]);
   });
 
   it('the audit is clean for this gym', async () => {
