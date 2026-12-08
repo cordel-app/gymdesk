@@ -6,6 +6,8 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { cardSurfaceStyle } from '@/components/ui';
 import { CardSquareImage } from '@/components/CardGrid';
 import { ContextMenu, type ContextMenuItem } from '@/components/ContextMenu';
+import { listNameBadgeStyle } from '@/components/listChrome';
+import type { PlanCardBenefit } from './planProfile';
 
 const MAX_BENEFITS = 4;
 
@@ -23,7 +25,8 @@ export interface PlanCardData {
   /** VAT note under the price; null when the plan has no price. */
   taxNote: string | null;
   periodText: string | null;
-  benefits: { key: string; label: string }[];
+  /** #4071: each line with its Product's own frequency and its Optional flag. */
+  benefits: PlanCardBenefit[];
   /** The plan's own image (#1514); null renders no image area at all (#1712). */
   imageUrl?: string | null;
   /** Cache-buster for the image, the row's `modified_at`. */
@@ -86,7 +89,13 @@ export function PlanCard({ plan, menuItems, active, onImageClick, dragHandle, ex
       <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13.5, flex: 1 }}>
         {shown.length === 0
           ? <li style={{ color: '#888', listStyle: 'none', marginLeft: -18 }}>{t('card_no_benefits')}</li>
-          : shown.map((b) => <li key={b.key}>{b.label}</li>)}
+          : shown.map((b) => (
+              <li key={b.key}>
+                {b.label}
+                {b.frequencyLabel && <span style={{ color: '#888' }}> · {b.frequencyLabel}</span>}
+                {b.optional && <span style={listNameBadgeStyle}>{t('viewer_optional_tag')}</span>}
+              </li>
+            ))}
         {extra > 0 && <li style={{ color: '#888', listStyle: 'none', marginLeft: -18 }}>{t('card_more_benefits', { n: extra })}</li>}
       </ul>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, borderTop: '1px solid var(--gd-card-border, #eee)', paddingTop: 10 }}>

@@ -19,6 +19,7 @@ import {
   PLAN_BILLING_FREQUENCIES,
   PLAN_BILLING_FREQUENCY_CADENCES,
   PlanBillingFrequency,
+  billingFrequencyLabel,
   billingFrequencyLabelKey,
   legacyCadenceText,
   planBillingFrequencyOf,
@@ -754,4 +755,41 @@ export const DEFAULT_PLAN_SORT = { key: 'position' as PlanSortKey, direction: 'a
  */
 export function plansReorderable(sort: { key: PlanSortKey; direction: 'asc' | 'desc' }, canWrite: boolean): boolean {
   return customOrderReorderable(sort, 'position', canWrite);
+}
+
+// ─── Card summary (#4071) ─────────────────────────────────────────────────────
+
+/** One Product line of a Membership Plan as the Cards view summarises it. */
+export interface PlanCardBenefit {
+  key: string;
+  /** The product name, prefixed `N × ` when more than one unit is included. */
+  label: string;
+  /** The Product's own billing frequency label; `null` when none applies. */
+  frequencyLabel: string | null;
+  /** The plan line is optional (`mandatory === false`), never inferred otherwise. */
+  optional: boolean;
+}
+
+/**
+ * #4071: the Cards view's product summary. The frequency is the Product's own
+ * (`product_billing_frequency`, through the shared `billing_frequency` labels),
+ * never the Plan's cadence, and Optional is the plan line's `mandatory` flag.
+ * Order and labels are the rows' own.
+ */
+export function planCardBenefits(
+  rows: ReadonlyArray<{
+    product_id: number;
+    product_name: string;
+    quantity: number;
+    product_billing_frequency?: string | null;
+    mandatory?: boolean | number | null;
+  }>,
+  tFreq: (key: string) => string,
+): PlanCardBenefit[] {
+  return rows.map((r) => ({
+    key: `${r.product_id}`,
+    label: r.quantity > 1 ? `${r.quantity} × ${r.product_name}` : r.product_name,
+    frequencyLabel: billingFrequencyLabel(r.product_billing_frequency, tFreq),
+    optional: r.mandatory === false || r.mandatory === 0,
+  }));
 }
