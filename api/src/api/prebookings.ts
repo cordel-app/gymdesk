@@ -194,9 +194,10 @@ export async function settlePrebookings(
   // Idempotent; matches nothing once every writer is the new one.
   await db.query(
     `UPDATE calendar_event_bookings ceb
-        SET ceb.status = 'pre_booked'
+        SET ceb.status = 'pre_booked', ceb.modified_at = UTC_TIMESTAMP(), ceb.modified_by = ?
       WHERE ceb.status = 'booked' AND ceb.prebooked_at IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM professional_service_reservations r WHERE r.calendar_event_booking_id = ceb.id)`,
+    [SYSTEM_ACTOR],
   );
   const confirmation = await confirmPrebookings(scope);
   const release = await releaseUnduePrebookings(scope);
