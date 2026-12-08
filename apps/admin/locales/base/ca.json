@@ -576,7 +576,7 @@
     "pt_slots_loading": "Carregant franges…",
     "pt_slots_error": "No s’han pogut carregar les franges d’Entrenament Personal.",
     "pt_slots_no_services": "Aquest membre no disposa de sessions de cap Servei Professional, per tant no hi ha franges elegibles.",
-    "pt_slots_none": "No hi ha franges recurrents disponibles per a aquest membre en {months, plural, one {el pròxim mes} other {els pròxims # mesos}}.",
+    "pt_slots_no_family_schedule": "Cap membre d'aquesta família té una agenda de Serveis Professionals.",
     "pt_slots_window": "Disponibilitat setmanal recurrent, {from} → {to}",
     "pt_slots_available_count": "{available} de {total} dates lliures",
     "pt_slots_already_booked_count": "{count} ja reservades",

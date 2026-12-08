@@ -23,6 +23,7 @@ import {
   planSlotBookings,
   chronologicalOccurrences,
   projectWeeklySlots,
+  familyScheduleDays,
   slotIdentityKey,
   occurrenceServiceKey,
 } from '../domain/personalTrainingSlots';
@@ -216,6 +217,30 @@ export async function loadSelections(gymId: string, memberId: number): Promise<S
     end_time: String(r.end_time).slice(0, 5),
     center_id: r.center_id == null ? null : Number(r.center_id),
   }));
+}
+
+/**
+ * #4093: the slot identities any member of `memberId`'s family holds in their
+ * stored weekly pattern, keyed as `slotIdentityKey()` keys them.
+ */
+async function loadFamilySlotKeys(gymId: string, memberId: number): Promise<Set<string>> {
+  const familyIds = await ownerFamilyMemberIds(db, gymId, memberId);
+  const marks = familyIds.map(() => '?').join(',');
+  const { rows } = await db.query<{ weekday: number; start_time: string; end_time: string; activity_type_id: number; professional_service_id: number; center_id: number | null }>(
+    `SELECT iso_weekday AS weekday, start_time, end_time, activity_type_id,
+            professional_service_id, center_id
+       FROM member_recurring_slots
+      WHERE gym_id = ? AND member_id IN (${marks})`,
+    [gymId, ...familyIds],
+  );
+  return new Set(rows.map((r) => slotIdentityKey({
+    weekday: Number(r.weekday),
+    start_time: String(r.start_time).slice(0, 5),
+    end_time: String(r.end_time).slice(0, 5),
+    activity_type_id: Number(r.activity_type_id),
+    professional_service_id: Number(r.professional_service_id),
+    center_id: r.center_id == null ? null : Number(r.center_id),
+  })));
 }
 
 /**
@@ -444,7 +469,10 @@ memberPersonalTrainingSlotsRouter.get('/', async (req, res, next) => {
         min_participants: requirement.get(s.professional_service_id)?.min_participants ?? null,
       })),
       selections: describeSelections(selections, days),
+      // What the member could take: the availability `+ Add Schedule Rule` offers.
       days,
+      // #4093: what the family holds — the Professional Services Schedule grid.
+      schedule_days: familyScheduleDays(days, await loadFamilySlotKeys(gymId, memberId)),
     });
   } catch (err) { next(err); }
 });

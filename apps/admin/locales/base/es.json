@@ -575,7 +575,7 @@
     "pt_slots_loading": "Cargando franjas…",
     "pt_slots_error": "No se han podido cargar las franjas de Entrenamiento Personal.",
     "pt_slots_no_services": "Este miembro no dispone de sesiones de ningún Servicio Profesional, por lo que no hay franjas elegibles.",
-    "pt_slots_none": "No hay franjas recurrentes disponibles para este miembro en {months, plural, one {el próximo mes} other {los próximos # meses}}.",
+    "pt_slots_no_family_schedule": "Ningún miembro de esta familia tiene una agenda de Servicios Profesionales.",
     "pt_slots_window": "Disponibilidad semanal recurrente, {from} → {to}",
     "pt_slots_available_count": "{available} de {total} fechas libres",
     "pt_slots_already_booked_count": "{count} ya reservadas",

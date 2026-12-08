@@ -98,7 +98,10 @@ interface PersonalTrainingSlots {
   window: { from: string; to: string; months: number };
   professional_services: MemberProfessionalService[];
   selections: StoredSelection[];
+  /** What the member could take: the availability `+ Add Schedule Rule` offers. */
   days: WeeklySlotDay[];
+  /** #4093: the slots a family member holds — the only ones the grid draws. */
+  schedule_days?: WeeklySlotDay[];
 }
 
 /**
@@ -173,7 +176,9 @@ export function MemberPersonalTrainingSlots({ memberId }: { memberId: number }) 
     return <p style={dim}>{t('pt_slots_no_services')}</p>;
   }
 
-  const hasAnySlot = data.days.some((d) => d.slots.length > 0);
+  // #4093: the grid is the family's schedule, never the service's availability.
+  const scheduleDays = data.schedule_days ?? [];
+  const hasAnySlot = scheduleDays.some((d) => d.slots.length > 0);
   const unmatched = data.selections.filter((s) => !s.matched);
   // #3090 stage 4: a warning only, over the member's stored weekly pattern.
   const overAllowance = overWeeklyAllowance(data.selections.filter((s) => s.matched), data.professional_services);
@@ -218,11 +223,11 @@ export function MemberPersonalTrainingSlots({ memberId }: { memberId: number }) 
       ))}
 
       {!hasAnySlot ? (
-        <p style={dim}>{t('pt_slots_none', { months: data.window.months })}</p>
+        <p style={dim} data-testid="pt-slots-no-family-schedule">{t('pt_slots_no_family_schedule')}</p>
       ) : (
         <>
           <div style={grid}>
-            {data.days.map((day) => (
+            {scheduleDays.map((day) => (
               <div key={day.weekday} style={column}>
                 <div style={columnHeader}>{tWeekday(weekdayKey(day.weekday))}</div>
                 {day.slots.length === 0 ? (
