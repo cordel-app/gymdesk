@@ -20,7 +20,7 @@ import { resolveMemberProfessionalServices } from '../domain/memberProfessionalS
 import { payerCheckoutUrl } from './checkout-url';
 import { eventPaymentSql } from '../domain/memberEventPayment';
 import { loadDerivedBilling, withDerivedBilling } from './derived-billing';
-import { createProductSetCheckout, initialCharge } from './product-set-checkout';
+import { commitCharge, createProductSetCheckout } from './product-set-checkout';
 import { openInitialEventForAssignment } from './product-set-bridge';
 import { memberInviteTarget } from '../domain/memberInviteTarget';
 import crypto from 'crypto';
@@ -2531,7 +2531,7 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
       // member — a plan saved and awaiting its first payment — and its figure is
       // the initial obligation Save & Pay already wrote.
       const { rows: setRowsRaw } = await db.query<any>(
-        `SELECT ps.id, ps.starts_at, mp.name AS plan_name, pss.id AS current_plan_snapshot_id,
+        `SELECT ps.id, ps.starts_at, ps.previous_product_set_id, mp.name AS plan_name, pss.id AS current_plan_snapshot_id,
                 (SELECT be.amount FROM billing_events be
                   WHERE be.product_set_id = ps.id AND be.event_type = 'payment_recorded' AND be.cancelled_at IS NULL
                   ORDER BY be.id DESC LIMIT 1) AS fee,
@@ -2551,7 +2551,11 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
         pending_membership = {
           id: Number(setRows[0].id), starts_at: toDateOnly(setRows[0].starts_at),
           plan_name: setRows[0].plan_name ?? null,
-          membership_fee: setRows[0].fee != null ? Number(setRows[0].fee) : null,
+          // #4121: a version staff handed to the Members App has no initial event until the member's
+          // Pay; its figure is the one that Pay will charge (`commitCharge()`).
+          membership_fee: setRows[0].fee != null
+            ? Number(setRows[0].fee)
+            : (await commitCharge(gymId, setRows[0])).charge?.amount ?? null,
           billing_interval: setRows[0].billing_interval != null ? Number(setRows[0].billing_interval) : null,
           billing_unit: setRows[0].billing_unit ?? null,
           product_set_id: Number(setRows[0].id),
@@ -2940,15 +2944,17 @@ meRouter.post('/payment-requests', requireRole('member'), memberPaymentRateLimit
     // (a new attempt on it), and the webhook that settles it activates the set.
     if (requestedId === null) {
       const { rows: pendingSets } = await db.query<any>(
-        `SELECT ps.id, ps.starts_at, m.email AS member_email
+        `SELECT ps.id, ps.starts_at, ps.previous_product_set_id, m.email AS member_email
            FROM product_sets ps JOIN members m ON m.id = ps.owner_member_id
           WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ps.status = 'pending_payment'
           ORDER BY ps.id DESC LIMIT 1`,
         [gymId, memberId],
       );
       if (pendingSets[0]) {
-        const startsAt = toDateOnly(pendingSets[0].starts_at);
-        const charge = await initialCharge(gymId, Number(pendingSets[0].id), startsAt);
+        // #4121: an Admin hand-off to the Members App wrote no initial event, so this Pay prices the
+        // version as its commit does (`commitCharge()`: a replacement owes only what is new) and
+        // `createProductSetCheckout()` writes the event; an event already written keeps its amount.
+        const { startsAt, charge } = await commitCharge(gymId, pendingSets[0]);
         if (!charge || !(charge.amount > 0)) {
           return res.status(400).json({ error: 'This membership owes nothing for its current billing cycle' });
         }
