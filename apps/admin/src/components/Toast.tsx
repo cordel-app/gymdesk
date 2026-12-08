@@ -3,7 +3,7 @@
 import { createContext, useContext, useState, useCallback, ReactNode } from 'react';
 import { InlineStyle } from './InlineStyle';
 
-export type ToastType = 'error' | 'success' | 'info';
+export type ToastType = 'error' | 'success' | 'info' | 'warning';
 
 interface ToastItem {
   id: number;
@@ -15,7 +15,8 @@ interface ToastContextValue {
   /**
    * `type` defaults to 'error' — most calls report a failed request. A confirmation
    * (saved, created, invited, copied, impersonation ended…) must pass 'success' to
-   * show green, and a non-blocking advisory 'info' to show blue. Omitting it renders
+   * show green, a non-blocking advisory 'info' to show blue, and an action that
+   * succeeded with a caveat the admin should know about 'warning' to show orange. Omitting it renders
    * the message with the red border and the ✕ icon (#667).
    */
   toast: (message: string, type?: ToastType) => void;
@@ -29,6 +30,7 @@ const STYLES: Record<ToastType, { border: string; icon: string; iconColor: strin
   error:   { border: '#e74c3c', icon: '✕', iconColor: '#e74c3c' },
   success: { border: '#27ae60', icon: '✓', iconColor: '#27ae60' },
   info:    { border: '#3498db', icon: 'i', iconColor: '#3498db' },
+  warning: { border: '#e67e22', icon: '!', iconColor: '#e67e22' },
 };
 
 export function ToastProvider({ children }: { children: ReactNode }) {

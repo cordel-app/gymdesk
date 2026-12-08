@@ -762,7 +762,8 @@ staffRouter.post('/:id/access', requireRole('admin'), async (req, res, next) => 
         if (access.status === 'error') return res.status(502).json({ error: access.error });
         return res.status(201).json(access);
       }
-      if ((await resendInvitation(req, membership)) === 'reinvited') return res.json({ status: 'reinvited' });
+      const resent = await resendInvitation(req, membership);
+      if (resent.status === 'reinvited') return res.json(resent);
       // #3964: the email has a Clerk account now, so there is nobody to invite: drop
       // the placeholder (and its invitation) and grant access to that account.
       await revokeAccess(req, membership, { deleteClerkUser: false });

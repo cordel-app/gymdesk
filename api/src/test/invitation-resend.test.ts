@@ -192,16 +192,53 @@ describe.each([memberKind, staffKind])('invitation resend — $name', (kind) => 
     expect(await kind.storedInvitationId(s)).toBe('inv_kept');
   });
 
-  it('creates nothing when a pending invitation cannot be revoked', async () => {
+  // #3964 follow-up (e.g. after moving Clerk from dev to pro): a pending invitation
+  // Clerk refuses to revoke does not stop the resend — the replacement is sent with
+  // `ignoreExisting` and the route answers a warning for the Admin's orange toast.
+  it('still sends the replacement when a pending invitation cannot be revoked, and warns', async () => {
     const s = await kind.pending('inv_stuck');
     clerk.getInvitationList.mockResolvedValue(pendingFor(s.email, 'inv_stuck'));
     clerk.revokeInvitation.mockRejectedValue(Object.assign(new Error('boom'), { status: 500 }));
+    clerk.createInvitation.mockResolvedValue({ id: 'inv_despite_revoke' });
 
     const res = await kind.resend(s);
 
-    expect(res.status).toBe(502);
-    expect(clerk.createInvitation).not.toHaveBeenCalled();
-    expect(await kind.storedInvitationId(s)).toBe('inv_stuck');
+    expect(res.status).toBe(200);
+    expect(res.body.warning).toBe('previous_invitation_not_revoked');
+    expect(clerk.revokeInvitation).toHaveBeenCalledWith('inv_stuck');
+    expect(clerk.createInvitation).toHaveBeenCalledTimes(1);
+    expect(clerk.createInvitation.mock.calls[0][0].ignoreExisting).toBe(true);
+    expect(await kind.storedInvitationId(s)).toBe('inv_despite_revoke');
+    expect(await kind.recordStillThere(s)).toBe(true);
+  });
+
+  it('revokes what it can when only some revocations fail, and still warns', async () => {
+    const s = await kind.pending('inv_ok');
+    clerk.getInvitationList.mockResolvedValue(pendingFor(s.email, 'inv_ok', 'inv_stuck'));
+    clerk.revokeInvitation.mockImplementation(async (id: string) => {
+      if (id === 'inv_stuck') throw Object.assign(new Error('boom'), { status: 500 });
+      return {};
+    });
+    clerk.createInvitation.mockResolvedValue({ id: 'inv_partial' });
+
+    const res = await kind.resend(s);
+
+    expect(res.status).toBe(200);
+    expect(res.body.warning).toBe('previous_invitation_not_revoked');
+    expect(clerk.revokeInvitation.mock.calls.map((c) => c[0])).toEqual(['inv_ok', 'inv_stuck']);
+    expect(await kind.storedInvitationId(s)).toBe('inv_partial');
+  });
+
+  it('answers no warning and no ignoreExisting when every revocation succeeded', async () => {
+    const s = await kind.pending('inv_clean');
+    clerk.getInvitationList.mockResolvedValue(pendingFor(s.email, 'inv_clean'));
+    clerk.createInvitation.mockResolvedValue({ id: 'inv_clean_new' });
+
+    const res = await kind.resend(s);
+
+    expect(res.status).toBe(200);
+    expect(res.body.warning).toBeUndefined();
+    expect(clerk.createInvitation.mock.calls[0][0].ignoreExisting).toBeUndefined();
   });
 
   it('an invitation Clerk already dropped (404 on revoke) does not stop the replacement', async () => {
@@ -334,7 +371,7 @@ describe('one shared resend implementation', () => {
   });
 
   it('the lookup → revoke → create sequence exists once', () => {
-    const order = ['lookupClerkInvitation(email)', 'revokeInvitations(lookup.pendingInvitationIds)', 'clerk().invitations.createInvitation('];
+    const order = ['lookupClerkInvitation(email)', 'tryRevokeInvitations(lookup.pendingInvitationIds)', 'clerk().invitations.createInvitation('];
     const body = shared.slice(shared.indexOf('export async function resendClerkInvitation'));
     const at = order.map((step) => body.indexOf(step));
     expect(at.every((i) => i >= 0)).toBe(true);

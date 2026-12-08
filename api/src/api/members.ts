@@ -1,7 +1,7 @@
 import { memberInviteMetadata } from '../domain/memberInviteTarget';
 import { listItems, resolveInviteConflict } from '../domain/clerkInviteConflict';
 import {
-  listPendingInvitations, lookupClerkInvitation, resendClerkInvitation, revokeInvitations,
+  listPendingInvitations, lookupClerkInvitation, resendClerkInvitation, resendWarning, revokeInvitations,
 } from '../infra/clerk-invitation-resend';
 import {
   pendingInvitationIdsFor, reconcileMemberInvitation,
@@ -807,8 +807,6 @@ membersRouter.post('/:id/reinvite', requireModuleWrite('MEMBERS'), async (req, r
           invitation_state: reconciled.state,
         });
       }
-      case 'revoke_failed':
-        return res.status(502).json({ error: 'Failed to replace the invitation in Clerk.' });
       case 'create_failed':
         // The previous invitation is already revoked: the row must not keep pointing at it.
         await db.query(
@@ -823,7 +821,12 @@ membersRouter.post('/:id/reinvite', requireModuleWrite('MEMBERS'), async (req, r
           [result.invitationId, actor, req.params.id],
         );
         recordAudit(req, { action: 'reinvite', entityType: 'member', entityId: req.params.id, next: { email: rows[0].email } });
-        return res.json({ ok: true });
+        {
+          // A previous invitation Clerk would not revoke does not stop the resend: the
+          // replacement is sent and the Admin warns (#3964 follow-up).
+          const warning = resendWarning(result);
+          return res.json(warning ? { ok: true, warning } : { ok: true });
+        }
     }
   } catch (err: any) {
     next(err);
