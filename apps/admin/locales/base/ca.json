@@ -1323,6 +1323,7 @@
     "col_line_total": "Total de línia",
     "transactions_empty": "No hi ha transaccions de pagament per a aquest esdeveniment.",
     "col_tx_date": "Data",
+    "col_tx_updated_at": "Darrera actualització",
     "col_tx_status": "Estat",
     "col_tx_amount": "Import",
     "col_tx_provider": "Proveïdor",

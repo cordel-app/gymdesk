@@ -1,3 +1,4 @@
+import { touchProcessedProviderResponse } from './payment-transaction-updated-at';
 import { ensurePaidEventDocuments } from './paid-event-documents';
 import type { logger } from '../lib/logger';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
@@ -426,6 +427,17 @@ async function settleInTransaction(
  * writes nothing and is reported as `intermediate`.
  */
 export async function settleFromProviderLookup(
+  payload: WebhookPayload,
+  opts: { via: Exclude<SettleVia, 'webhook'>; log: Log },
+): Promise<SettleOutcome> {
+  const outcome = await settleLookupAnswer(payload, opts);
+  // #4123: the provider's answer was received and processed, so the
+  // transaction's Last Updated advances even when nothing above changed it.
+  await touchProcessedProviderResponse(payload.orderId);
+  return outcome;
+}
+
+async function settleLookupAnswer(
   payload: WebhookPayload,
   opts: { via: Exclude<SettleVia, 'webhook'>; log: Log },
 ): Promise<SettleOutcome> {
