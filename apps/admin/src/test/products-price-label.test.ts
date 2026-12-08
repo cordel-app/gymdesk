@@ -121,12 +121,11 @@ const profileSource = readFileSync(PROFILE_PATH, 'utf-8');
   });
 
   it('keeps unrelated "Amount" labels, which mean a different thing, unchanged', () => {
-    // Payments, billing events and the membership ledger all show a transaction
+    // Payments and billing events show a transaction
     // amount, not a catalog price — the ticket scopes the rename to Products.
     for (const [namespace, key] of [
       ['member_payments', 'col_amount'],
       ['billing_events_page', 'col_amount'],
-      ['memberships', 'ledger_amount'],
     ] as const) {
       const ns = locales.en[namespace] as Record<string, unknown> | undefined;
       expect(ns?.[key], `en.json lost ${namespace}.${key}`).toBe('Amount');

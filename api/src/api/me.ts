@@ -1,3 +1,4 @@
+import { resolvedMembersAppFeatures } from '../domain/membersAppFeatures';
 import { effectiveEventCapacitySql } from '../domain/eventCapacity';
 import { paymentDescriptionForEvent } from './purchases';
 import { BASE_MEAL_JOIN_SQL, baseMealColumnsSql } from './base-meal-reference';
@@ -299,7 +300,8 @@ const GYM_THEME_SELECT = `
   t.logo_object_key AS theme_logo_object_key,
   t.logo_symbol_object_key AS theme_logo_symbol_object_key, t.modified_at AS theme_modified_at,
   t.logo_contains_gym_name AS theme_logo_contains_gym_name,
-  t.tokens AS theme_tokens
+  t.tokens AS theme_tokens,
+  g.members_app_features
 `;
 
 function mapGymRow(row: any, memberImages: Map<string, MemberImageRow[]> = new Map()) {
@@ -321,7 +323,9 @@ function mapGymRow(row: any, memberImages: Map<string, MemberImageRow[]> = new M
     members_images: memberImageUrls(memberImages.get(row.theme_id_val) ?? []),
     tokens: typeof row.theme_tokens === 'string' ? JSON.parse(row.theme_tokens) : (row.theme_tokens ?? null),
   } : null;
-  return { id: row.id, name: row.name, theme };
+  // #4053: the gym's Members App feature toggles, every key resolved (its stored
+  // value, else its default) — gym-level, so independent of the theme above.
+  return { id: row.id, name: row.name, theme, members_app_features: resolvedMembersAppFeatures(row.members_app_features) };
 }
 
 /** The Members image rows for the themes these gym rows resolved to (#725). */
@@ -361,7 +365,8 @@ meGymRouter.get('/', async (req: Request, res: Response, next: NextFunction) => 
                 t.logo_object_key AS theme_logo_object_key,
   t.logo_symbol_object_key AS theme_logo_symbol_object_key, t.modified_at AS theme_modified_at,
                 t.logo_contains_gym_name AS theme_logo_contains_gym_name,
-                t.tokens AS theme_tokens
+                t.tokens AS theme_tokens,
+                g.members_app_features
          FROM members m
          JOIN gyms g ON g.id = m.gym_id
          LEFT JOIN themes t ON t.id = g.theme_id AND t.deleted_at IS NULL
@@ -380,7 +385,8 @@ meGymRouter.get('/', async (req: Request, res: Response, next: NextFunction) => 
                 t.logo_object_key AS theme_logo_object_key,
   t.logo_symbol_object_key AS theme_logo_symbol_object_key, t.modified_at AS theme_modified_at,
                 t.logo_contains_gym_name AS theme_logo_contains_gym_name,
-                t.tokens AS theme_tokens
+                t.tokens AS theme_tokens,
+                g.members_app_features
          FROM gym_memberships gm
          JOIN gyms g ON g.id = gm.gym_id
          LEFT JOIN themes t ON t.id = g.theme_id AND t.deleted_at IS NULL
@@ -398,7 +404,8 @@ meGymRouter.get('/', async (req: Request, res: Response, next: NextFunction) => 
                 t.logo_object_key AS theme_logo_object_key,
   t.logo_symbol_object_key AS theme_logo_symbol_object_key, t.modified_at AS theme_modified_at,
                 t.logo_contains_gym_name AS theme_logo_contains_gym_name,
-                t.tokens AS theme_tokens
+                t.tokens AS theme_tokens,
+                g.members_app_features
          FROM members m
          JOIN gym_memberships gm ON gm.gym_id = m.gym_id AND gm.user_id = m.clerk_user_id
          JOIN gyms g ON g.id = m.gym_id

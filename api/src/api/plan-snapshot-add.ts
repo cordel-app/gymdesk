@@ -137,14 +137,14 @@ export async function copyPlanSnapshotToVersion(
   const { insertId } = await tx.query(
     `INSERT INTO plan_snapshots
        (gym_id, member_id, membership_plan_id, status, copied_from_plan_snapshot_id, starts_at, ends_at, closed_at,
-        schedule_id, plan_price_id, base_price, discount_reason, discount_expires_at, membership_fee_price,
+        schedule_id, base_price, discount_reason, discount_expires_at, membership_fee_price,
         free_periods, paid_periods, bonus_periods, pay_beforehand_periods, personal_fee_benefit_action,
         personal_fee_benefit_value, auto_renew, ends_after_cycle, recurring_billing_interval, recurring_billing_unit, origin,
         created_by, owner_is_beneficiary, membership_fee_scope, member_limit,
         anchor_plan_snapshot_id, purchased_at, replace_on_activation, replaces_assignment_id, deleted_at, deleted_by,
         modified_at, modified_by, promotions_plan_snapshot_id, plan_name, plan_description)
      SELECT s.gym_id, s.member_id, s.membership_plan_id, ps.status, s.id, s.starts_at, s.ends_at, NULL,
-            s.schedule_id, s.plan_price_id, s.base_price, s.discount_reason, s.discount_expires_at, s.membership_fee_price,
+            s.schedule_id, s.base_price, s.discount_reason, s.discount_expires_at, s.membership_fee_price,
             s.free_periods, s.paid_periods, s.bonus_periods, s.pay_beforehand_periods, s.personal_fee_benefit_action,
             s.personal_fee_benefit_value, s.auto_renew, s.ends_after_cycle, s.recurring_billing_interval, s.recurring_billing_unit, s.origin,
             s.created_by, s.owner_is_beneficiary,

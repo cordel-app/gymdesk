@@ -10,6 +10,7 @@ import {
   normalizeWelcomeMessageTranslations, parseGymWelcomeMessageInput, replaceWelcomeMessageTranslations,
   storedWelcomeIcon, welcomeMessageDisplaySql, welcomeMessageTranslationsSql,
 } from '../domain/gymWelcomeMessage';
+import { applyMembersAppFeaturesInput, normalizeMembersAppFeatures } from '../domain/membersAppFeatures';
 
 /**
  * #3801: Settings → Gym Settings → Default Welcome Message.
@@ -21,6 +22,10 @@ import {
  * same row resolved in the request locale, behind the very gates the send route
  * (`POST /members/:id/communications`) takes, so whoever may send a welcome may
  * read its default and nobody else needs to.
+ *
+ * #4053: the same page holds the gym's Members App feature toggles
+ * (`gyms.members_app_features`, `domain/membersAppFeatures.ts`), read with the
+ * rest by `GET /` and written by `PUT /members-app-features`.
  */
 export const gymSettingsRouter = Router();
 export const welcomeMessageRouter = Router();
@@ -28,6 +33,7 @@ export const welcomeMessageRouter = Router();
 async function loadSettings(gymId: string) {
   const { rows } = await db.query<any>(
     `SELECT g.welcome_message_icon, g.welcome_message_title, g.welcome_message_body,
+            g.members_app_features,
             ${welcomeMessageTranslationsSql('g')}
        FROM gyms g WHERE g.id = ?`,
     [gymId],
@@ -40,6 +46,8 @@ async function loadSettings(gymId: string) {
       body: r?.welcome_message_body ?? null,
       translations: normalizeWelcomeMessageTranslations(r?.welcome_message_translations),
     },
+    // #4053: only the toggles that differ from their default; an absent key is the default.
+    members_app_features: normalizeMembersAppFeatures(r?.members_app_features),
   };
 }
 
@@ -82,6 +90,32 @@ gymSettingsRouter.put('/welcome-message', requireModuleWrite('SYSTEM'), async (r
     recordAudit(req, {
       action: 'update', entityType: 'gym', entityId: gymId,
       previous: before.welcome_message, next: after.welcome_message,
+    });
+    res.json(after);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// #4053: the gym's Members App feature toggles. A key the body does not mention
+// keeps what is stored; `null` (or the default) returns it to its default.
+gymSettingsRouter.put('/members-app-features', requireModuleWrite('SYSTEM'), async (req, res, next) => {
+  const tenantCtx = getTenantContext(req);
+  const { gymId } = tenantCtx;
+  try {
+    const before = await loadSettings(gymId);
+    const parsed = applyMembersAppFeaturesInput(before.members_app_features, req.body);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+    await db.query(
+      `UPDATE gyms SET members_app_features = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
+        WHERE id = ?`,
+      [Object.keys(parsed.value).length > 0 ? JSON.stringify(parsed.value) : null, resolveRequestActor(tenantCtx), gymId],
+    );
+    const after = await loadSettings(gymId);
+    recordAudit(req, {
+      action: 'update', entityType: 'gym', entityId: gymId,
+      previous: { members_app_features: before.members_app_features },
+      next: { members_app_features: after.members_app_features },
     });
     res.json(after);
   } catch (err) {

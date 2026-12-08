@@ -362,7 +362,9 @@ export default function CordelTransferPage() {
         </div>
       )}
 
-      <div style={{ ...cardSurfaceStyle, padding: 16 }}>
+      {/* #4064: the selector, the action and the items sit directly in the
+          page's main area, not inside an Export-specific card. */}
+      <div>
         {loadError && <div style={formErrorStyle}>{t('load_failed')}</div>}
         <FilterBar>
           <FilterField label={t('entity_type')} htmlFor="transfer-entity-type">
@@ -391,6 +393,27 @@ export default function CordelTransferPage() {
               <option value="import">{t('import')}</option>
             </select>
           </FilterField>
+          {/* #4064: the action sits in the page's toolbar, beside Operation. */}
+          {type && mode === 'export' && (
+            <button
+              type="button"
+              style={{ ...primaryBtnStyle(), opacity: busy || !selected.size ? 0.5 : 1 }}
+              disabled={busy || !selected.size}
+              onClick={startExport}
+            >
+              {t('export_selected', { count: selected.size })}
+            </button>
+          )}
+          {type && mode === 'import' && (
+            <button
+              type="button"
+              style={{ ...primaryBtnStyle(), opacity: busy || !archive || !selected.size ? 0.5 : 1 }}
+              disabled={busy || !archive || !selected.size}
+              onClick={startImport}
+            >
+              {t('import_selected', { count: selected.size })}
+            </button>
+          )}
         </FilterBar>
 
         {!type && <p style={{ ...cardHintStyle, margin: 0 }}>{t('choose_entity_type_hint')}</p>}
@@ -428,30 +451,6 @@ export default function CordelTransferPage() {
             loading={mode === 'export' ? exportLoading : archiveLoading}
             emptyText={t(mode === 'export' ? 'no_items_export' : 'no_items_import')}
           />
-        )}
-
-        {type && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginTop: 16 }}>
-            {mode === 'export' ? (
-              <button
-                type="button"
-                style={{ ...primaryBtnStyle(), opacity: busy || !selected.size ? 0.5 : 1 }}
-                disabled={busy || !selected.size}
-                onClick={startExport}
-              >
-                {t('export_selected', { count: selected.size })}
-              </button>
-            ) : (
-              <button
-                type="button"
-                style={{ ...primaryBtnStyle(), opacity: busy || !archive || !selected.size ? 0.5 : 1 }}
-                disabled={busy || !archive || !selected.size}
-                onClick={startImport}
-              >
-                {t('import_selected', { count: selected.size })}
-              </button>
-            )}
-          </div>
         )}
       </div>
     </div>
