@@ -757,6 +757,8 @@ memberProductPurchasesRouter.post('/checkout', requireModuleWrite('MEMBERS'), as
       purchaseIds, requestLocale: getRequestLocale(req), method: methodRaw ?? null,
       // #3845: a cart a Promotion or discount took to €0.00 is confirmed, not refused.
       completeWhenFree: true,
+      // #4121 stage 2: sent to the Members App, the cart awaits the member's Pay with no Billing Event.
+      handOff: true,
     });
     recordAudit(req, {
       action: 'update', entityType: 'member', entityId: memberId,

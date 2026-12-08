@@ -200,7 +200,8 @@ export function selectCartPurchases(
 
 export interface CartCheckoutResult {
   purchaseIds: number[];
-  billingEventId: number;
+  /** #4121 stage 2: `null` for a staff hand-off to the Members App, which writes no Billing Event. */
+  billingEventId: number | null;
   /** The hosted page's link, for the Members App flow; `null` for a method staff settled here. */
   checkoutUrl: string | null;
   amount: number;
@@ -241,6 +242,13 @@ export async function startCartCheckout(input: {
    * checkout asks for it; the Members App's flow still expects a hosted page to redirect to.
    */
   completeWhenFree?: boolean;
+  /**
+   * #4121 stage 2 — staff sending the cart to the Members App: the purchases only move to Pending
+   * Payment, awaiting the member's decision. No Billing Event, no payment request, no provider call;
+   * the member's Pay (`payHandedOffCart()`) writes them, once. Only the Admin's checkout asks for it;
+   * the Members App's own `POST /me/cart/checkout` still opens its hosted page at once.
+   */
+  handOff?: boolean;
 }): Promise<CartCheckoutResult> {
   const { gymId, memberId } = input;
   const chosen: { flow: PayFlow; attemptMethod?: ManualPaymentMethod } | null =
@@ -252,6 +260,7 @@ export async function startCartCheckout(input: {
     if (!cat[0]) throw new CartCheckoutRefused(409, 'payment_method_inactive', 'This payment method is not active');
   }
   const flow = chosen.flow;
+  const handOff = flow === 'members_app' && input.handOff === true;
   // #3845: nothing is owed, so no method applies and nothing reaches a provider.
   let free = false;
   const selected = selectCartPurchases(await loadCartPurchases(db, gymId, memberId), input.purchaseIds ?? null,
@@ -266,15 +275,7 @@ export async function startCartCheckout(input: {
   const currency = purchases[0].currency;
   const names = purchases.map((p) => p.product_name);
 
-  // The payment's charge type: the Products' own when they agree, else none (a mixed cart).
-  const productIds = purchases.map((p) => p.product_id).filter((id): id is number => id != null);
-  let chargeTypeId: number | null = null;
-  if (productIds.length === purchases.length) {
-    const { rows } = await db.query<{ charge_type_id: number | null }>(
-      `SELECT DISTINCT charge_type_id FROM products WHERE gym_id = ? AND id IN (${productIds.map(() => '?').join(', ')})`,
-      [gymId, ...productIds]);
-    if (rows.length === 1 && rows[0].charge_type_id != null) chargeTypeId = Number(rows[0].charge_type_id);
-  }
+  const chargeTypeId = await cartChargeTypeId(gymId, purchases);
 
   const orderId = crypto.randomUUID();
   const pageToken = flow === 'members_app' ? crypto.randomUUID() : null;
@@ -294,7 +295,7 @@ export async function startCartCheckout(input: {
     token = pm[0];
   }
   // Only the Members App flow opens a hosted page; the others call no provider before the rows exist.
-  const result = flow === 'members_app' && !free
+  const result = flow === 'members_app' && !free && !handOff
     ? await getPaymentProvider().createPaymentRequest({
       orderId,
       amount: toMinorUnits(amount),
@@ -344,6 +345,12 @@ export async function startCartCheckout(input: {
         await completeUnpaidPurchases(tx as Tx, gymId, purchases.map((p) => p.id));
         return { eventId: Number(eventId), paymentRequestId: null };
       }
+      if (handOff) {
+        // #4121 stage 2 — awaiting the member's Pay: the lines move to Pending Payment and nothing
+        // else is written. Their checkout purchase (split off and named above) is what that Pay finds.
+        for (const p of purchases) await movePurchaseToPending(tx as Tx, gymId, p, input.actorName);
+        return { eventId: null, paymentRequestId: null };
+      }
       // #3733 — the attempt's method: the hosted page and a token charge are the provider's, cash and
       // a card terminal are staff-confirmed money (completed in this transaction, no provider call).
       const manual = flow === 'manual';
@@ -383,8 +390,9 @@ export async function startCartCheckout(input: {
       if (manual) await completeProductPurchase(tx as Tx, gymId, Number(paymentRequestId));
       return { eventId: Number(eventId), paymentRequestId: Number(paymentRequestId) };
     });
-    const { eventId: billingEventId } = written;
-    const base = { purchaseIds: purchases.map((p) => p.id), billingEventId, amount, currency };
+    const base = { purchaseIds: purchases.map((p) => p.id), billingEventId: written.eventId, amount, currency };
+    if (written.eventId == null) return { ...base, checkoutUrl: null, outcome: 'awaiting' };
+    const billingEventId = written.eventId;
     // #3845: nothing owed, nothing to collect, no receipt or invoice for €0.00 (#3511).
     if (written.paymentRequestId == null) return { ...base, checkoutUrl: null, outcome: 'completed' };
     const paymentRequestId = written.paymentRequestId;
@@ -418,16 +426,36 @@ async function movePurchasesToEvent(
   tx: Tx, gymId: string, purchases: CartPurchase[], eventId: number, actorName: string | null,
 ): Promise<void> {
   for (const p of purchases) {
-    const moved = await updatePurchase(tx, gymId, p.id, { status: PENDING_PURCHASE_STATUS },
-      actorName ?? 'System', { fromStatus: IN_CART_PURCHASE_STATUS });
-    if (moved === 0) throw new CartCheckoutRefused(409, 'cart_changed', 'The cart changed; read it again');
-    const table = purchaseSnapshotTable(p.product_type);
-    const j = PURCHASE_EVENT_JUNCTIONS.find((x) => x.table === table)!;
-    await tx.query(
-      `INSERT IGNORE INTO ${j.junction} (billing_event_id, ${j.snapshotCol})
-       SELECT ?, s.id FROM ${table} s WHERE s.gym_id = ? AND s.source_id = ?`,
-      [eventId, gymId, p.id]);
+    await movePurchaseToPending(tx, gymId, p, actorName);
+    await linkPurchaseToEvent(tx, gymId, p, eventId);
   }
+}
+
+/** `in_cart` → `pending_payment`; a purchase that did not move (removed or paid) refuses the checkout. */
+async function movePurchaseToPending(tx: Tx, gymId: string, p: CartPurchase, actorName: string | null): Promise<void> {
+  const moved = await updatePurchase(tx, gymId, p.id, { status: PENDING_PURCHASE_STATUS },
+    actorName ?? 'System', { fromStatus: IN_CART_PURCHASE_STATUS });
+  if (moved === 0) throw new CartCheckoutRefused(409, 'cart_changed', 'The cart changed; read it again');
+}
+
+/** Links a purchase to its checkout's Billing Event through its arm's `billing_event_*_snapshots` junction. */
+async function linkPurchaseToEvent(tx: Conn, gymId: string, p: CartPurchase, eventId: number): Promise<void> {
+  const table = purchaseSnapshotTable(p.product_type);
+  const j = PURCHASE_EVENT_JUNCTIONS.find((x) => x.table === table)!;
+  await tx.query(
+    `INSERT IGNORE INTO ${j.junction} (billing_event_id, ${j.snapshotCol})
+     SELECT ?, s.id FROM ${table} s WHERE s.gym_id = ? AND s.source_id = ?`,
+    [eventId, gymId, p.id]);
+}
+
+/** The payment's charge type: the Products' own when they agree, else none (a mixed cart). */
+async function cartChargeTypeId(gymId: string, purchases: CartPurchase[]): Promise<number | null> {
+  const productIds = purchases.map((p) => p.product_id).filter((id): id is number => id != null);
+  if (productIds.length !== purchases.length || productIds.length === 0) return null;
+  const { rows } = await db.query<{ charge_type_id: number | null }>(
+    `SELECT DISTINCT charge_type_id FROM products WHERE gym_id = ? AND id IN (${productIds.map(() => '?').join(', ')})`,
+    [gymId, ...productIds]);
+  return rows.length === 1 && rows[0].charge_type_id != null ? Number(rows[0].charge_type_id) : null;
 }
 
 /**
@@ -482,6 +510,117 @@ async function chargeStoredToken(
       'cart checkout: recording the provider answer failed');
     return 'unknown';
   }
+}
+
+// ── #4121 stage 2: a standalone cart staff handed to the Members App ─────────────────────────────
+
+/**
+ * The lines of the checkout purchase `cartId` that staff handed to the Members App: the member's
+ * standalone `pending_payment` one-time purchases in it (none a Product Set carries), oldest first.
+ */
+async function loadHandedOffLines(exec: Conn, gymId: string, memberId: number, cartId: number): Promise<CartPurchase[]> {
+  const { rows } = await exec.query<any>(
+    `SELECT mp.id, mp.product_id, mp.product_name, mp.product_type, mp.amount, mp.unit_amount, mp.quantity, mp.list_price, mp.currency,
+            mp.tax_rate_percent, mp.assigned_member_id, mp.created_at, mp.purchase_id
+       FROM ${purchaseSnapshotsSql('gym_id = ? AND member_id = ? AND purchase_id = ? AND status = ?', { notInProductSet: true })} mp
+      ORDER BY mp.created_at, mp.id`,
+    purchaseSnapshotParams([gymId, memberId, cartId, PENDING_PURCHASE_STATUS]),
+  );
+  return rows.map(toCartPurchase);
+}
+
+/** Whether any pending line of the checkout purchase `cartId` is already linked to a Billing Event. */
+async function handedOffLinesHaveEvent(exec: Conn, gymId: string, cartId: number): Promise<boolean> {
+  const { rows } = await exec.query<{ n: number }>(
+    `SELECT 1 AS n FROM product_oneoff_snapshots s
+       JOIN billing_event_oneoff_snapshots j ON j.product_oneoff_snapshot_id = s.id
+      WHERE s.gym_id = ? AND s.purchase_id = ? AND s.status = ?
+     UNION ALL
+     SELECT 1 AS n FROM product_session_snapshots s
+       JOIN billing_event_session_snapshots j ON j.product_session_snapshot_id = s.id
+      WHERE s.gym_id = ? AND s.purchase_id = ? AND s.status = ?
+     LIMIT 1`,
+    [gymId, cartId, PENDING_PURCHASE_STATUS, gymId, cartId, PENDING_PURCHASE_STATUS]);
+  return rows.length > 0;
+}
+
+/**
+ * #4121 stage 2 — the member's Pay on a standalone checkout staff handed to the Members App
+ * (`startCartCheckout({ handOff: true })`, or a staff one-time purchase, `startProductPurchase()`):
+ * its `product_purchase` Billing Event, its lines, the event links, the 24-hour deadline (#3865) and
+ * the first attempt are written here, exactly once, at the lines' frozen amounts. The provider order
+ * is created first, outside any transaction (the rule every checkout follows); inside, the checkout
+ * purchase's row lock serialises two Pays, so the second one finds the event written and answers
+ * `null`, and the caller reissues the existing attempt's page instead (`reissuePurchaseCheckout()`).
+ * `null` too for a purchase that is not such a checkout (it already has its event, or nothing pends).
+ */
+export async function payHandedOffCart(input: {
+  gymId: string; memberId: number; cartId: number; memberEmail: string; actorName: string | null; requestLocale?: string;
+}): Promise<{ checkoutUrl: string; billingEventId: number; paymentRequestId: number } | null> {
+  const { gymId, memberId, cartId } = input;
+  const lines = await loadHandedOffLines(db, gymId, memberId, cartId);
+  if (lines.length === 0 || await handedOffLinesHaveEvent(db, gymId, cartId)) return null;
+  const amount = cartTotal(lines);
+  if (!(amount > 0)) return null;
+  const currency = lines[0].currency;
+  const chargeTypeId = await cartChargeTypeId(gymId, lines);
+  const { rows: carts } = await db.query<{ name: string | null }>(
+    'SELECT name FROM purchases WHERE id = ? AND gym_id = ? AND owner_member_id = ?', [cartId, gymId, memberId]);
+  if (!carts[0]) return null;
+  const payer = await resolvePayerFor(db, gymId, memberId);
+  const orderId = crypto.randomUUID();
+  const pageToken = crypto.randomUUID();
+  const pageTokenExpires = new Date(Date.now() + 10 * 60 * 1000);
+  const result = await getPaymentProvider().createPaymentRequest({
+    orderId,
+    amount: toMinorUnits(amount),
+    currency,
+    // #3288: the purchase's canonical name is the payment's description.
+    description: carts[0].name ?? 'Product purchase',
+    memberEmail: input.memberEmail,
+    okUrl: withPurposeParam(process.env.PAYMENT_OK_URL ?? '', 'product_purchase'),
+    koUrl: withPurposeParam(process.env.PAYMENT_KO_URL ?? '', 'product_purchase'),
+    notificationUrl: process.env.PAYMENT_NOTIFICATION_URL ?? '',
+  });
+
+  const written = await db.transaction(async (tx) => {
+    const { rows: locked } = await tx.query<{ id: number }>(
+      'SELECT id FROM purchases WHERE id = ? AND gym_id = ? AND owner_member_id = ? FOR UPDATE', [cartId, gymId, memberId]);
+    if (!locked[0] || await handedOffLinesHaveEvent(tx, gymId, cartId)) return null;
+    const fresh = await loadHandedOffLines(tx, gymId, memberId, cartId);
+    if (fresh.length !== lines.length || lines.some((p) => !fresh.some((f) => f.id === p.id && f.amount === p.amount))) return null;
+    const { insertId: paymentRequestId } = await tx.query(
+      `INSERT INTO payment_requests
+         (gym_id, anchor_plan_snapshot_id, member_id, payer_member_id, amount, currency, charge_type_id,
+          status, provider, provider_order, provider_ref, page_token, page_token_expires,
+          consent_given_at, source, method, created_by)
+       VALUES (?, NULL, ?, ?, ?, ?, ?, 'pending', 'monei', ?, ?, ?, ?, UTC_TIMESTAMP(), ?, 'provider', ?)`,
+      [gymId, memberId, payer.payerMemberId, amount.toFixed(2), currency, chargeTypeId,
+        orderId, result.providerOrderId ?? null, pageToken, pageTokenExpires, PRODUCT_PURCHASE_SOURCE, input.actorName],
+    );
+    const eventName = await cartPurchaseEventNameFor(tx, gymId, lines.map((p) => p.product_name), new Date().toISOString().slice(0, 10));
+    const { insertId: eventId } = await tx.query(
+      `INSERT INTO billing_events
+         (gym_id, member_id, payer_member_id, event_type, name, amount, charge_type_id, source, created_by)
+       VALUES (?, ?, ?, 'product_purchase', ?, ?, ?, 'provider', ?)`,
+      [gymId, memberId, payer.payerMemberId, eventName, amount.toFixed(2), chargeTypeId, input.actorName],
+    );
+    await recordBillingEventCreatedAudit(tx, gymId, Number(eventId));
+    // #3865: the 24 hours start with the member's Pay, never with the hand-off.
+    await startCheckoutDeadline(tx, gymId, Number(eventId));
+    await tx.query('UPDATE payment_requests SET billing_event_id = ? WHERE id = ? AND gym_id = ?',
+      [eventId, paymentRequestId, gymId]);
+    await recordPaymentAttempt(tx, paymentRequestId);
+    await writeLines(tx as Tx, gymId, Number(eventId), lines.map(purchaseLine));
+    await stampEventPurchase(tx, gymId, Number(eventId), cartId);
+    for (const p of lines) await linkPurchaseToEvent(tx, gymId, p, Number(eventId));
+    return { billingEventId: Number(eventId), paymentRequestId: Number(paymentRequestId) };
+  });
+  if (!written) return null;
+  return {
+    ...written,
+    checkoutUrl: await payerCheckoutUrl({ gymId, memberId, pageToken, requestLocale: input.requestLocale }),
+  };
 }
 
 // ── #2949 stage 5: standalone cart purchases paid by a Product Set's checkout ────────────────────

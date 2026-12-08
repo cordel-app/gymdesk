@@ -1,5 +1,6 @@
 // #2965 — every Product in the cart is in the checkout Summary: its contracted items and, when the
 // Product is due at checkout, a line of the Initial Payment whose total is what Save & Pay charges.
+import { withMemberCartPay } from './memberPay';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../payments', async (importOriginal) => {
@@ -93,7 +94,7 @@ describe('the checkout Summary lists every cart Product (#2965)', () => {
     expect(summary.body.amount_due).toBeCloseTo(22.5, 2);
     expect(await events()).toBe(0);
 
-    const checkout = await staff('post', `/members/${m}/product-purchases/checkout`).send({});
+    const checkout = await withMemberCartPay(await staff('post', `/members/${m}/product-purchases/checkout`).send({}));
     expect(checkout.status).toBe(201);
     const { rows } = await db.query<any>(
       `SELECT amount FROM billing_events WHERE gym_id = ? AND member_id = ? AND event_type = 'product_purchase'`, [gymId, m]);

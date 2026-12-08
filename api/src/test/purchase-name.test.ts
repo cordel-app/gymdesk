@@ -3,6 +3,7 @@
 // Billing Event copies verbatim and the provider payment is described with; the Summary's Initial
 // Payment states each line's persisted Billing Event Line `source` (#3254). Integration against the
 // real stack; only the provider's `createPaymentRequest` is stubbed (and records its description).
+import { withMemberCartPay } from './memberPay';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const sentDescriptions = vi.hoisted(() => new Map<string, string>());
@@ -251,7 +252,7 @@ describe('an Admin Save & Pay purchase is named after what it pays for (#3553)',
     const productId = await product('11.00', 'once');
     const add = await staff('post', `/members/${m.id}/product-purchases`).send({ product_id: productId, draft: true });
     expect(add.status).toBe(201);
-    const checkout = await staff('post', `/members/${m.id}/product-purchases/checkout`).send({});
+    const checkout = await withMemberCartPay(await staff('post', `/members/${m.id}/product-purchases/checkout`).send({}));
     expect(checkout.status).toBe(201);
     const expected = `Purchase Name Gym - ${await productName(productId)}`;
     const { rows } = await db.query<any>(

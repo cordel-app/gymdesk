@@ -4,6 +4,7 @@
 // Integration against the real stack; only the provider's `createPaymentRequest`
 // is stubbed.
 
+import { withMemberCartPay } from './memberPay';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
 
@@ -119,7 +120,7 @@ describe('Pay promotes the draft to the pending purchase', () => {
     const m = await member();
     const p = await product('Pay me');
     const saved = await auth(request.post(base(m))).send({ product_id: p, draft: true });
-    const paid = await auth(request.post(`${base(m)}/${saved.body.purchaseId}/pay`)).send({});
+    const paid = await withMemberCartPay(await auth(request.post(`${base(m)}/${saved.body.purchaseId}/pay`)).send({}));
     expect(paid.status).toBe(201);
     expect(paid.body.checkoutUrl).toBeTruthy();
     expect(await statusOf(saved.body.purchaseId)).toBeNull();

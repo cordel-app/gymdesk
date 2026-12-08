@@ -213,15 +213,16 @@ describe('POST /members/:id/product-purchases/checkout with a method (#3733)', (
     expect((await requestsOf(m))[0]).toMatchObject({ status: 'completed', method: 'card_terminal', payment_method_code: 'card' });
   });
 
-  it('members_app (named or absent) keeps the hosted checkout awaiting the member', async () => {
+  it('members_app (named or absent) leaves the purchases awaiting the member, with no attempt (#4121)', async () => {
     const m = await member();
     const [id] = await cart(m, ['6.00']);
     const res = await staff('post', `/members/${m}/product-purchases/checkout`).send({ method: 'members_app' });
     expect(res.status).toBe(201);
     expect(res.body.outcome).toBe('awaiting');
-    expect(res.body.checkoutUrl).toBeTruthy();
+    expect(res.body.checkoutUrl).toBeNull();
+    expect(res.body.billingEventId).toBeNull();
     expect(await purchaseStatus(id)).toBe('pending_payment');
-    expect((await requestsOf(m))[0]).toMatchObject({ status: 'pending', method: 'provider', payment_method_code: 'members_app' });
+    expect(await requestsOf(m)).toEqual([]);
   });
 
   it('monei: charges the stored token, completes the purchases on a settled charge', async () => {

@@ -187,6 +187,14 @@ export async function loadPurchases(gymId: string, opts: {
     loadEvents(gymId, ids, inIds),
   ]);
   const eventCancelled = await cancelledEventIds(gymId, ids, inIds);
+  // #4121 stage 2: a checkout staff handed to the Members App has no Billing Event until the
+  // member's Pay; its total is what that Pay charges, its pending lines' frozen amounts.
+  const awaitingIds = purchaseRows
+    .filter((r: any) => r.status === 'pending_payment' && (events.get(Number(r.id)) ?? []).length === 0
+      && (plans.get(Number(r.id)) ?? []).length === 0
+      && (products.get(Number(r.id)) ?? []).every((l) => l.kind !== 'recurring'))
+    .map((r: any) => Number(r.id));
+  const awaitingTotals = await pendingLineTotals(gymId, awaitingIds);
 
   const items: MemberPurchase[] = purchaseRows.map((r: any) => {
     const id = Number(r.id);
@@ -198,7 +206,7 @@ export async function loadPurchases(gymId: string, opts: {
       created_by: r.created_by ?? null,
       modified_at: iso(r.modified_at),
       modified_by: r.modified_by ?? null,
-      total_amount: purchaseTotalAmount((events.get(id) ?? []).map((e) => ({
+      total_amount: awaitingTotals.get(id) ?? purchaseTotalAmount((events.get(id) ?? []).map((e) => ({
         id: e.id, amount: e.amount, cancelled: eventCancelled.has(e.id),
       }))),
       channel: toPurchaseChannel(r.channel),
@@ -310,6 +318,22 @@ async function loadProducts(gymId: string, ids: number[], inIds: string): Promis
     });
     out.set(Number(r.purchase_id), list);
   }
+  return out;
+}
+
+/** #4121 stage 2 — the sum of each purchase's pending one-time lines (their frozen amounts). */
+async function pendingLineTotals(gymId: string, ids: number[]): Promise<Map<number, string>> {
+  const out = new Map<number, string>();
+  if (ids.length === 0) return out;
+  const inIds = placeholders(ids.length);
+  const arm = (table: string) => `
+    SELECT purchase_id, ROUND(unit_price * quantity, 2) AS amount FROM ${table}
+     WHERE gym_id = ? AND purchase_id IN (${inIds}) AND source_id IS NOT NULL AND status = 'pending_payment'`;
+  const { rows } = await db.query<{ purchase_id: number; total: string | number }>(
+    `SELECT purchase_id, SUM(amount) AS total FROM (${arm('product_oneoff_snapshots')} UNION ALL ${arm('product_session_snapshots')}) l
+      GROUP BY purchase_id`,
+    [gymId, ...ids, gymId, ...ids]);
+  for (const r of rows) out.set(Number(r.purchase_id), Number(r.total).toFixed(2));
   return out;
 }
 

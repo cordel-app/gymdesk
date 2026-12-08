@@ -13,6 +13,7 @@ import { resolvePayerFor } from './payer-resolution';
 import { recordPaymentAttempt } from './payment-attempt';
 import { parseNutritionPlanDate, planEffectiveOnSql } from '../domain/nutritionPlanDates';
 import { resolveRequestActor } from '../domain/auditActor';
+import { payHandedOffCart } from './cart-checkout';
 import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, OWNED_ASSIGNMENTS_FROM_SQL, OWNED_ASSIGNMENT_IS_CURRENT_SQL, OWNED_ASSIGNMENT_ROWS_SQL, assignmentOfLegacyIdSql, assignmentCoversMemberSql, entitlingAssignmentSql } from '../domain/planAssignments';
 import { primaryPlanSnapshotSql, promotionHolderSql } from './plan-snapshot-lines';
 import { localizeSnapshotPlanNames } from './plan-snapshot-names';
@@ -3716,6 +3717,23 @@ meRouter.post(
     }
     try {
       const memberId = await resolveMemberId(gymId, ctx);
+      // #4121 stage 2: a line of a checkout staff handed to the Members App — this Pay writes its
+      // Billing Event and first attempt (`payHandedOffCart()`), once; otherwise the page is reissued.
+      const { rows: line } = await db.query<{ purchase_id: number | null; email: string | null }>(
+        `SELECT s.purchase_id, m.email FROM (
+           SELECT purchase_id, gym_id, member_id, source_id, status FROM product_oneoff_snapshots
+           UNION ALL
+           SELECT purchase_id, gym_id, member_id, source_id, status FROM product_session_snapshots
+         ) s JOIN members m ON m.id = s.member_id AND m.gym_id = s.gym_id
+          WHERE s.gym_id = ? AND s.member_id = ? AND s.source_id = ? AND s.status = 'pending_payment'`,
+        [gymId, memberId, purchaseId]);
+      if (line[0]?.purchase_id != null) {
+        const handed = await payHandedOffCart({
+          gymId, memberId, cartId: Number(line[0].purchase_id), memberEmail: line[0].email ?? '',
+          actorName: resolveRequestActor(ctx), requestLocale: getRequestLocale(req),
+        });
+        if (handed) return res.json({ checkoutUrl: handed.checkoutUrl });
+      }
       const result = await reissuePurchaseCheckout({
         gymId, memberId, purchaseId, requestLocale: getRequestLocale(req),
       });

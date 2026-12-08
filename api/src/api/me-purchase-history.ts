@@ -19,7 +19,7 @@ import { refuseUnlessMayViewPayments } from './family-add-rights';
 import { loadMemberPurchases, type MemberPurchase } from './member-purchases';
 import { db } from '../infra/db';
 import { commitCharge } from './product-set-checkout';
-import { cartTotal, loadCartPurchases } from './cart-checkout';
+import { cartTotal, loadCartPurchases, payHandedOffCart } from './cart-checkout';
 import { memberMaySettlePendingPurchase } from '../domain/memberPendingPurchase';
 import { cancelPendingPurchase, cancelPurchaseResponse, reconcilePurchasePayments } from './purchase-cancellation';
 import { reissuePurchaseCheckout } from './me-products';
@@ -245,6 +245,16 @@ mePurchaseHistoryRouter.post('/:id/pay', requireRole('member'), requireFeatureEn
       if (!(await loadSettleablePurchase(gymId, memberId, purchaseId))) {
         return res.status(404).json({ error: 'No purchase awaiting payment found' });
       }
+      // #4121 stage 2: a checkout staff handed to the Members App has no Billing Event yet — this
+      // Pay writes it and its first attempt, once. Otherwise (or when a concurrent Pay already wrote
+      // them) the existing attempt's page is reissued below.
+      const { rows: m } = await db.query<{ email: string | null }>(
+        'SELECT email FROM members WHERE id = ? AND gym_id = ?', [memberId, gymId]);
+      const handed = await payHandedOffCart({
+        gymId, memberId, cartId: purchaseId, memberEmail: m[0]?.email ?? '',
+        actorName: resolveRequestActor(ctx), requestLocale: getRequestLocale(req),
+      });
+      if (handed) return res.json({ checkoutUrl: handed.checkoutUrl });
       // Every pending line of a checkout shares its one payment request, so any of them reissues it.
       const { rows } = await db.query<{ source_id: number }>(
         `SELECT source_id FROM product_oneoff_snapshots

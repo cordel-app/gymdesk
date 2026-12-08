@@ -702,6 +702,42 @@ export async function startProductPurchase(
     }
   }
 
+  // #4121 stage 2 — staff buy a one-time Product for the member to pay in the Members App: the
+  // purchase is written Pending Payment and awaits the member's Pay (`payHandedOffCart()`), which
+  // writes its Billing Event and first attempt. Nothing here calls a provider or writes either.
+  if (input.staff) {
+    try {
+      const purchaseId = await db.transaction(async (tx) => {
+        const cartId = input.fromDraftId == null ? null
+          : await splitOffCheckout(tx, input.gymId, input.memberId, [input.fromDraftId], actorName, checkoutPlan.planned);
+        if (cartId != null) await nameCheckoutFromContents(tx, input.gymId, cartId, { lineIds: [input.fromDraftId!] });
+        if (input.fromDraftId != null) {
+          await deletePurchase(tx, input.gymId, input.fromDraftId, { memberId: input.memberId, status: IN_CART_PURCHASE_STATUS });
+        }
+        const id = await insertPurchase(tx, {
+          gymId: input.gymId, memberId: input.memberId, productId: input.productId, status: PENDING_PURCHASE_STATUS,
+          productName: snapshot.product_name, productType: snapshot.product_type,
+          billingFrequency: snapshot.billing_frequency, units: snapshot.units,
+          amount: snapshot.amount, unitAmount: snapshot.unit_amount, quantity: snapshot.quantity,
+          currency: snapshot.currency, taxRatePercent: snapshot.tax_rate_percent,
+          listPrice: price.list_price, directDiscountPercent: price.direct_discount_percent,
+          directDiscountAmount: price.direct_discount_amount,
+          validityDays: row.validity_days == null ? null : Number(row.validity_days),
+          origin: originOf(true), assignedMemberId, createdBy: actorName,
+          paymentRequestId: null, billingEventId: null, cartId, plannedName: checkoutPlan.planned,
+        });
+        for (const step of price.promotions) {
+          await insertPurchasePromotion(tx, input.gymId, id, snapshot.product_type, step);
+        }
+        return id;
+      });
+      return { purchaseId, checkoutUrl: null, amount: snapshot.amount, currency: snapshot.currency };
+    } catch (err: any) {
+      if (err?.errno === ER_DUP_ENTRY) throw new PurchaseRefused('purchase_pending');
+      throw err;
+    }
+  }
+
   const orderId = crypto.randomUUID();
   const pageToken = crypto.randomUUID();
   const pageTokenExpires = new Date(Date.now() + 10 * 60 * 1000);

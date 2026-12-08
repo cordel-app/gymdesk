@@ -6,6 +6,7 @@
 // `cancelPendingPurchase()` unchanged: the purchase, its line and its Billing Event are kept as
 // cancelled, its open attempt is closed, and no attempt, charge or refund is written. Only the
 // payment provider is stubbed.
+import { withMemberCartPay } from './memberPay';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { verifyToken } from '@clerk/backend';
 
@@ -65,7 +66,7 @@ async function product(): Promise<number> {
 
 /** A one-time Product staff bought for the member and sent for payment. */
 async function pendingOneTime(memberId: number) {
-  const res = await staff(request.post(`/members/${memberId}/product-purchases`)).send({ product_id: await product() });
+  const res = await withMemberCartPay(await staff(request.post(`/members/${memberId}/product-purchases`)).send({ product_id: await product() }));
   expect(res.status).toBe(201);
   const line = await one(
     `SELECT id, source_id, purchase_id FROM product_oneoff_snapshots

@@ -6,6 +6,7 @@
 // Since stage 5d-6 the legacy record and its Promotion table are dropped (migration 415). Only the provider's
 // `createPaymentRequest` is stubbed.
 
+import { withMemberCartPay } from './memberPay';
 import crypto from 'crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
@@ -186,7 +187,7 @@ describe('one writer for a one-time purchase (#2126 stage 5b)', () => {
       expect(await promotionCounts(draftId, type)).toEqual({ snapshot: 1 });
 
       // Pay the draft: the draft goes, the pending purchase is written with its event link.
-      const paid = await auth(request.post(`${base(m)}/${draftId}/pay`)).send({});
+      const paid = await withMemberCartPay(await auth(request.post(`${base(m)}/${draftId}/pay`)).send({}));
       expect(paid.status).toBe(201);
       const purchaseId = Number(paid.body.purchaseId);
       const gone = await pair(draftId, type);
