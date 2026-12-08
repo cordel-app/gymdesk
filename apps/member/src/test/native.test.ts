@@ -395,7 +395,7 @@ describe('Sign in with Apple wiring (#1075)', () => {
   });
 
   it('keeps the Clerk exchange in the one function the spike may change', () => {
-    expect(read('components', 'NativeAppleButton.tsx')).toContain('signInWithAppleToken(clerk, token)');
+    expect(read('components', 'NativeAppleButton.tsx')).toContain('signInWithAppleToken(clerk, token, ');
     expect(read('lib', 'nativeSignIn.ts')).toContain('oauth_token_apple');
   });
 });

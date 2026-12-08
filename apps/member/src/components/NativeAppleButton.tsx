@@ -1,9 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useClerk } from '@clerk/nextjs';
-import { appleIdToken, appleNativeConfig, nativePlatform } from '@/lib/native';
+import { appleIdToken, appleNativeConfig, googleSignInNonce, nativePlatform, signInErrorDetail } from '@/lib/native';
 import { signInWithAppleToken } from '@/lib/nativeSignIn';
 import { loadSocialLogin } from '@/lib/nativePlugins';
 import { useIsNative } from '@/lib/useIsNative';
@@ -32,8 +32,10 @@ export function NativeAppleButton() {
   const native = useIsNative();
   const t = useTranslations('native');
   const clerk = useClerk();
+  const locale = useLocale();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [detail, setDetail] = useState<string | null>(null);
 
   const platform = native ? nativePlatform() : null;
   const config = appleNativeConfig(
@@ -44,7 +46,9 @@ export function NativeAppleButton() {
   if (!native || !config) return null;
 
   async function signIn() {
+    if (busy) return;
     setFailed(false);
+    setDetail(null);
     setBusy(true);
     try {
       const socialLogin = (await loadSocialLogin())?.plugin ?? null;
@@ -53,11 +57,17 @@ export function NativeAppleButton() {
         return;
       }
       await socialLogin.initialize({ apple: {} });
-      const result = await socialLogin.login({ provider: 'apple', options: {} });
+      // A fresh nonce per attempt, as the Google flow does (#1285).
+      const result = await socialLogin.login({ provider: 'apple', options: { nonce: googleSignInNonce() } });
       const token = appleIdToken(result);
+      // No token means the member dismissed the sheet — nothing happened.
       if (!token) return;
-      await signInWithAppleToken(clerk, token);
-    } catch {
+      await signInWithAppleToken(clerk, token, () => window.location.assign(`/${locale}`));
+    } catch (err) {
+      // Same notice for every cause; the cause is logged and kept beside it, as
+      // the Google flow does, because the device test is where it is first read.
+      console.error('Native Apple sign-in failed', err);
+      setDetail(signInErrorDetail(err));
       setFailed(true);
     } finally {
       setBusy(false);
@@ -82,7 +92,12 @@ export function NativeAppleButton() {
       >
         {busy ? t('signing_in') : t('continue_with_apple')}
       </button>
-      {failed && <p style={{ ...noticeStyle('error'), margin: 0 }}>{t('apple_failed')}</p>}
+      {failed && (
+        <p style={{ ...noticeStyle('error'), margin: 0 }}>
+          {t('apple_failed')}
+          {detail ? <span style={{ display: 'block', fontSize: 12, marginTop: 4 }}>{detail}</span> : null}
+        </p>
+      )}
     </div>
   );
 }
