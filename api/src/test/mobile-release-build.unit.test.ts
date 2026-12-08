@@ -76,6 +76,50 @@ describe('the Android release job', () => {
   });
 });
 
+describe('the iOS release job', () => {
+  const job = jobBlock('ios-release');
+
+  it('never runs for a pull request, and only on a tag or an explicit request', () => {
+    const condition = job.match(/^ {4}if:\s*(.+)$/m)?.[1] ?? '';
+    expect(condition).toContain("github.event_name != 'pull_request'");
+    expect(condition).toContain("startsWith(github.ref, 'refs/tags/mobile-v')");
+    expect(condition).toContain('inputs.release');
+  });
+
+  it('is skipped cleanly, not failed, while the environment has no Apple signing', () => {
+    expect(job).toContain('id: apple');
+    expect(job).toContain('echo "ready=false" >> "$GITHUB_OUTPUT"');
+    // Every step after the check is gated on it.
+    const steps = job.split('\n      - ').slice(2);
+    expect(steps.length).toBeGreaterThan(5);
+    for (const step of steps) expect(step).toContain("steps.apple.outputs.ready == 'true'");
+  });
+
+  it('archives a Release build, exports it for the App Store and uploads it to TestFlight', () => {
+    expect(job).toContain('-configuration Release');
+    expect(job).toContain('<key>method</key><string>app-store-connect</string>');
+    expect(job).toContain('xcrun altool --upload-app');
+    expect(job).toContain('CURRENT_PROJECT_VERSION="$BUILD_NUMBER"');
+  });
+
+  it('carries the production push environment and checks it on the exported app', () => {
+    expect(job).toContain("Set :aps-environment production");
+    expect(job).toMatch(/if \[ "\$APS" != "production" \]/);
+  });
+
+  it('interpolates no secret into a script', () => {
+    expect(runScripts(job)).not.toMatch(/\$\{\{\s*secrets\./);
+  });
+
+  it('does not publish to Cordel → Mobile builds', () => {
+    expect(job).not.toContain('publish-mobile-build.sh');
+  });
+
+  it('is a self-hosted-free job (it holds a signing key)', () => {
+    expect(job).not.toContain('self-hosted');
+  });
+});
+
 describe('the Firebase config (push)', () => {
   for (const name of ['android', 'android-release']) {
     it(`${name} writes google-services.json from the environment before applying the profile`, () => {

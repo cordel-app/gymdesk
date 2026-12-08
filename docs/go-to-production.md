@@ -782,18 +782,19 @@ when a gym asks for its own app. Tick items off in the PR that completes them.
       `splash.png` 2732×2732). The dev and pro apps share it. To change it, replace the two sources
       and run `npx @capacitor/assets generate --assetPath profiles/cordel-fitness`, then check the
       adaptive icon keeps the glyph inside Android's 66dp safe zone.
-- [ ] **The Firebase iOS SDK**, added in Xcode (*Add Package Dependencies…* →
-      `firebase-ios-sdk`, product **FirebaseMessaging**, on the `App` target). The Swift that uses
-      it is already in `AppDelegate.swift` behind `#if canImport(FirebaseMessaging)`, so the
-      project compiles without it — but until it is added iOS registers its **APNs** token and
-      the API's FCM delivery can never reach that device. Android needs no counterpart.
+- [x] **The Firebase iOS SDK** is on the `App` target (2026-12-08): `firebase-ios-sdk`,
+      product **FirebaseMessaging**, 12.x — 13 cannot resolve beside GoogleSignIn 9
+      (`docs/mobile-runbook.md` §2). Simulator build checked. Push still needs the
+      `GoogleService-Info.plist` and the APNs key below; until then iOS registers its APNs token,
+      which FCM cannot deliver to.
 - [ ] **`GoogleService-Info.plist` and `google-services.json`** in
       `apps/mobile/profiles/cordel-fitness/` (both gitignored); `npm run profile:apply` copies
       them into the two projects.
 - [ ] **`GOOGLE_SERVICES_JSON_B64`** in the `pro` GitHub environment (the pro Firebase
       project's `google-services.json`, base64) so CI's Android builds carry push; dev has its own.
-- [ ] **`aps-environment`** is `development` in `ios/App/App/App.entitlements`; confirm a
-      distribution export carries `production`.
+- [x] **`aps-environment`**: the committed value stays `development` (simulator, debug); the
+      `ios-release` job sets `production` before archiving and fails if the exported app carries
+      anything else (`docs/mobile-runbook.md` §5d).
 - [ ] Run `npm run profile:apply` before any release build, and check
       `git diff apps/mobile/ios apps/mobile/android` names only the identity values.
 
@@ -872,7 +873,11 @@ when a gym asks for its own app. Tick items off in the PR that completes them.
       (`docs/mobile-app.md` WP3b). The button and entitlement are built behind flags (#1075):
       set GitHub variable `APPLE_SIGN_IN=true` for the Members App build and
       `MOBILE_APPLE_SIGN_IN=true` for the shell, then `profile:apply`; confirm
-      `lib/nativeSignIn.ts`'s Clerk exchange on a device and record the result.
+      `lib/nativeSignIn.ts`'s Clerk exchange on a device and record the result. *Reviewed
+      2026-12-08:* the exchange now follows Clerk's own native SDKs (`oauth_token_apple`, a
+      transferable identity completed as a sign-up, the session activated and the app sent home,
+      a fresh nonce per attempt, the Clerk error shown under the notice) and is unit-tested; what
+      remains is the device test once the account exists.
 - [x] Decide how a member who hides their email on Apple (private relay address) is linked:
       by the invitation's member id (`POST /me/link`, #1075 stage 1); email is the fallback.
 - [ ] Verify a **first-time** Google sign-in by an *invited* member under Clerk's restricted
@@ -928,17 +933,38 @@ when a gym asks for its own app. Tick items off in the PR that completes them.
       know".
 
 - [ ] Privacy policy URL, store listing text, screenshots, age rating, data-safety / privacy
-      nutrition labels.
-- [ ] A **demo account** for App Review (sign-in is by invitation, so a reviewer cannot
-      register): a member of a demo gym with its credentials in the review notes.
+      nutrition labels. *Google Play: done (production review, 2026-12-08). App Store: written in
+      `apps/mobile/store/app-store/listing.md` (en/es/ca, review notes, privacy label draft to
+      confirm) with the 6.9" screenshots beside it; paste into App Store Connect once the app
+      record exists.*
+- [ ] **The signed-out landing still says "Gymdesk"** (`home.title` in the Members App's three
+      locale files). It is the first screen App Review and every new member see, and the store
+      names the app *Cordel Fitness*: rename it before the App Store submission.
+- [ ] **Check the landing's *Sign in* button on an iPhone.** In the iOS 27 simulator (2026-12-08,
+      pro) tapping it did nothing — the WebView recorded a same-document navigation and stayed on
+      the landing — while `/en/sign-in` opened directly works. (The same symptom inside the app
+      turned out to be the unlinked review account, below; this signed-out case was not re-tested
+      after linking it.) If a device does the same, App Review cannot sign in: fix it before
+      submitting.
+- [x] A **demo account** for each store's reviewers (sign-in is by invitation, so a reviewer
+      cannot register), both members of the demo gym *cordel.tech gym 01* on pro with no password
+      (email code `424242`): `play-review+clerk_test@cordel.tech` (*Google Play Review*) and
+      `app-review+clerk_test@cordel.tech` (*Apple App Review*, Standard plan paid in cash, 10
+      Personal Training sessions, Wednesday 15:00 bookings, training and nutrition plans, a goal with
+      readings). Each Clerk account is linked to its member through the member's account link and
+      has cash as default payment method, so no payment-gateway prompt blocks the reviewer. On
+      2026-12-08 the Google one was found unlinked: the app showed an empty home and every section
+      sent it back there. Keep both linked: an unlinked account signs in and sees nothing.
 - [ ] Justify *minimum functionality* (guideline 4.2) in the review notes: native push, native
       sign-in, links that open the app.
 - [ ] TestFlight and Google Play internal testing track, then a physical-device pass on each
       platform (the simulator is not enough for push or for Sign in with Apple).
 - [ ] CI that builds the iOS app on a macOS runner (the build needs the current Xcode, which may
       require a newer macOS than a developer's Mac). *Partly done (#1077):* `mobile-build.yml`
-      builds an **ad-hoc signed simulator** app and an Android debug APK; the **signed** iOS build and
-      TestFlight upload still need the Apple Developer account. The signed Android **release**
+      builds an **ad-hoc signed simulator** app and an Android debug APK. The **signed** iOS build
+      and TestFlight upload exist too (`ios-release`, 2026-12-08, `docs/mobile-runbook.md` §5d) and
+      skip cleanly until the `pro` environment has `APPLE_TEAM_ID` and the three
+      `APP_STORE_CONNECT_API_*` secrets. The signed Android **release**
       job exists (`android-release`, #1077, `docs/mobile-runbook.md` §5c); it still needs the
       upload key and its secrets per environment.
 - [ ] **Android upload key** generated and kept in the password manager, its five
