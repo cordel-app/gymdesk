@@ -215,7 +215,7 @@ export async function findBookedFutureOccurrences(ruleId: number): Promise<Booke
   const { rows } = await db.query(
     `SELECT ce.id, ce.starts_at, ce.ends_at, ceb.member_id
      FROM calendar_events ce
-     JOIN calendar_event_bookings ceb ON ceb.calendar_event_id = ce.id AND ceb.status = 'booked'
+     JOIN calendar_event_bookings ceb ON ceb.calendar_event_id = ce.id AND ceb.status IN ('booked','pre_booked')
      WHERE ce.schedule_rule_id = ? AND ce.starts_at > UTC_TIMESTAMP() AND ce.deleted_at IS NULL`,
     [ruleId],
   );
@@ -264,7 +264,7 @@ export async function findFutureOccurrences(ruleId: number): Promise<BookedOccur
   const { rows } = await db.query(
     `SELECT ce.id, ce.starts_at, ce.ends_at, ceb.member_id
      FROM calendar_events ce
-     LEFT JOIN calendar_event_bookings ceb ON ceb.calendar_event_id = ce.id AND ceb.status = 'booked'
+     LEFT JOIN calendar_event_bookings ceb ON ceb.calendar_event_id = ce.id AND ceb.status IN ('booked','pre_booked')
      WHERE ce.schedule_rule_id = ? AND ce.starts_at > UTC_TIMESTAMP() AND ce.deleted_at IS NULL`,
     [ruleId],
   );

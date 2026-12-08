@@ -31,7 +31,7 @@ export async function countDiscontinuationImpact(
   const { rows } = await q.query(
     `SELECT COUNT(*) AS cnt,
             COALESCE(SUM(EXISTS (SELECT 1 FROM calendar_event_bookings b
-              WHERE b.calendar_event_id = ce.id AND b.status = 'booked')), 0) AS booked_cnt
+              WHERE b.calendar_event_id = ce.id AND b.status IN ('booked','pre_booked'))), 0) AS booked_cnt
      FROM calendar_events ce WHERE ${FUTURE}`,
     [activityTypeId, gymId],
   );
@@ -51,7 +51,7 @@ export async function discontinueFutureEvents(
 
   const { rows: members } = await tx.query(
     `SELECT DISTINCT member_id FROM calendar_event_bookings
-     WHERE gym_id = ? AND calendar_event_id IN (${inList}) AND status IN ('booked', 'waitlisted')`,
+     WHERE gym_id = ? AND calendar_event_id IN (${inList}) AND status IN ('booked','pre_booked','waitlisted')`,
     [gymId, ...ids],
   );
 

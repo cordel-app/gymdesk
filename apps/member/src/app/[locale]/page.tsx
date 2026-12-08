@@ -58,7 +58,7 @@ interface UpcomingBooking {
   space_name: string | null;
   trainer_name: string | null;
   center_name: string | null;
-  my_booking_status: 'booked' | 'waitlisted' | 'attended' | 'no_show' | null;
+  my_booking_status: 'booked' | 'pre_booked' | 'waitlisted' | 'attended' | 'no_show' | null;
   my_booking_id: number | null;
   /** #2476 — the same fields `GET /me/schedule` gives My Bookings. */
   my_waitlist_position?: number | null;
@@ -171,7 +171,7 @@ export default function HomePage() {
       ]);
 
       const booked = sessions.filter(
-        (s) => s.my_booking_status === 'booked' || s.my_booking_status === 'waitlisted',
+        (s) => s.my_booking_status === 'booked' || s.my_booking_status === 'pre_booked' || s.my_booking_status === 'waitlisted',
       );
       setNextBooking(booked[0] ?? null);
       setSameDayMore(
@@ -411,7 +411,7 @@ export default function HomePage() {
                   status={nextBooking.my_booking_status === 'waitlisted' ? (
                     <span style={bookingCardStyles.pillWait}>{t('member_schedule.waitlist_pos', { pos: nextBooking.my_waitlist_position ?? '?' })}</span>
                   ) : (
-                    <span style={bookingCardStyles.pillBooked}>{t('member_schedule.status_booked')}</span>
+                    <span style={bookingCardStyles.pillBooked}>{t(nextBooking.my_booking_status === 'pre_booked' ? 'member_schedule.status_pre_booked' : 'member_schedule.status_booked')}</span>
                   )}
                 >
                   {sameDayMore > 0 && (

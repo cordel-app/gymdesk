@@ -486,13 +486,13 @@ activityTypesRouter.put('/:id', requireRole('admin'), async (req, res, next) => 
     const { rows: hit } = await db.query(
       `SELECT ce.id,
          (SELECT COUNT(*) FROM calendar_event_bookings ceb
-           WHERE ceb.calendar_event_id = ce.id AND ceb.status IN ('booked', 'waitlisted')) AS bookings
+           WHERE ceb.calendar_event_id = ce.id AND ceb.status IN ('booked','pre_booked','waitlisted')) AS bookings
        FROM calendar_events ce
        WHERE ce.activity_type_id = ? AND ce.gym_id = ? AND ce.starts_at > UTC_TIMESTAMP()
          AND ce.deleted_at IS NULL AND ce.status <> 'cancelled'
          AND NOT (ce.professional_service_id <=> ?)
          AND EXISTS (SELECT 1 FROM calendar_event_bookings ceb
-           WHERE ceb.calendar_event_id = ce.id AND ceb.status IN ('booked', 'waitlisted'))`,
+           WHERE ceb.calendar_event_id = ce.id AND ceb.status IN ('booked','pre_booked','waitlisted'))`,
       [req.params.id, gymId, newService],
     );
     cancelEventIds = hit.map((r: any) => Number(r.id));
@@ -515,7 +515,7 @@ activityTypesRouter.put('/:id', requireRole('admin'), async (req, res, next) => 
       `SELECT COUNT(*) AS cnt,
          SUM(CASE WHEN EXISTS (
            SELECT 1 FROM calendar_event_bookings ceb
-           WHERE ceb.calendar_event_id = ce.id AND ceb.status = 'booked'
+           WHERE ceb.calendar_event_id = ce.id AND ceb.status IN ('booked','pre_booked')
          ) THEN 1 ELSE 0 END) AS booked_cnt
        FROM calendar_events ce
        WHERE ce.activity_type_id = ? AND ce.starts_at > UTC_TIMESTAMP() AND ce.deleted_at IS NULL`,
@@ -610,7 +610,7 @@ activityTypesRouter.put('/:id', requireRole('admin'), async (req, res, next) => 
         await tx.query(
           `UPDATE calendar_event_bookings
            SET status = 'cancelled', cancelled_at = UTC_TIMESTAMP(), modified_at = UTC_TIMESTAMP(), modified_by = ?
-           WHERE gym_id = ? AND status IN ('booked', 'waitlisted') AND calendar_event_id IN (${inList})`,
+           WHERE gym_id = ? AND status IN ('booked','pre_booked','waitlisted') AND calendar_event_id IN (${inList})`,
           [actor, gymId, ...cancelEventIds],
         );
         for (const eventId of cancelEventIds) await releaseEventReservations(tx, gymId, eventId);

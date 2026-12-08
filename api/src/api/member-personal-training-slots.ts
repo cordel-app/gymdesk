@@ -158,17 +158,17 @@ async function loadCandidateOccurrences(
             c.name                       AS center_name,
             ${eventCapacity} AS effective_capacity,
             (SELECT COUNT(*) FROM calendar_event_bookings ceb
-              WHERE ceb.calendar_event_id = ce.id AND ceb.status = 'booked') AS booked_count,
+              WHERE ceb.calendar_event_id = ce.id AND ceb.status IN ('booked','pre_booked')) AS booked_count,
             ps.max_capacity              AS service_max_capacity,
             (SELECT COUNT(*) FROM calendar_event_bookings cebs
-              WHERE cebs.calendar_event_id = ce.id AND cebs.status = 'booked'
+              WHERE cebs.calendar_event_id = ce.id AND cebs.status IN ('booked','pre_booked')
                 AND cebs.professional_service_id = ps.id) AS service_booked_count,
             EXISTS (SELECT 1 FROM calendar_event_bookings ceb2
                      WHERE ceb2.calendar_event_id = ce.id AND ceb2.member_id = ?
-                       AND ceb2.status IN ('booked', 'waitlisted')) AS member_booked,
+                       AND ceb2.status IN ('booked','pre_booked','waitlisted')) AS member_booked,
             EXISTS (SELECT 1 FROM calendar_event_bookings ceb3
                      WHERE ceb3.calendar_event_id = ce.id AND ceb3.member_id = ?
-                       AND ceb3.status = 'booked' AND ceb3.prebooked_at IS NOT NULL) AS member_prebooked,
+                       AND ceb3.status = 'pre_booked') AS member_prebooked,
             -- #3761: a cancellation by a person (the Member, or staff removing them)
             -- keeps the recurring job off this date; a Pre-booked session the system
             -- released (#3648) does not, since nobody chose to give the date up.
@@ -847,7 +847,7 @@ async function bookOccurrence(
         gymId, memberId, occurrence.calendar_event_id, false, false, tx, false, actor,
         professionalServiceId, true, true, prebookAhead,
       );
-      if (result.status !== 'booked') {
+      if (result.status !== 'booked' && result.status !== 'pre_booked') {
         // Rolls the waitlist row back — see the route comment above.
         throw Object.assign(new Error('Session filled up before it could be booked'), {
           code: 'full', rolledBack: true,

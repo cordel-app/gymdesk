@@ -82,7 +82,7 @@ interface ScheduleSession {
   professional_service: boolean;
   /** #2500 — each accepted service with its own capacity. */
   professional_services?: EventService[];
-  my_booking_status: 'booked' | 'waitlisted' | null;
+  my_booking_status: 'booked' | 'pre_booked' | 'waitlisted' | null;
   /** #2587 — the Professional Service the member's own booking uses. */
   my_professional_service_id?: number | null;
   /** #1382 — the member's own attendance, read-only; `pending` is unconfirmed and shows nothing. */

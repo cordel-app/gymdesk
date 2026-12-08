@@ -48,7 +48,7 @@ describe('My Next Booking shows one Booked chip (#3965)', () => {
   };
 
   it('Home keeps the header status pill and switches the service row chip off', () => {
-    expect(home).toContain("<span style={bookingCardStyles.pillBooked}>{t('member_schedule.status_booked')}</span>");
+    expect(home).toContain("<span style={bookingCardStyles.pillBooked}>{t(nextBooking.my_booking_status === 'pre_booked' ? 'member_schedule.status_pre_booked' : 'member_schedule.status_booked')}</span>");
     expect(callOf(home)).toContain('showBookedChip={false}');
     // The service itself (image, name, places) is still listed.
     expect(callOf(home)).toContain('services={nextBooking.professional_services}');

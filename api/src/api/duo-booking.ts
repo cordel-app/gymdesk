@@ -34,7 +34,7 @@ export async function cancelGroupPartners(
 ): Promise<{ promotedMemberIds: number[] }> {
   const { rows } = await db.query(
     `SELECT id, member_id FROM calendar_event_bookings
-      WHERE gym_id = ? AND booking_group_id = ? AND id <> ? AND status IN ('booked','waitlisted')`,
+      WHERE gym_id = ? AND booking_group_id = ? AND id <> ? AND status IN ('booked','pre_booked','waitlisted')`,
     [gymId, groupId, bookingId],
   );
   return cancelPartnerBookings(gymId, rows as any[], actor, alert);
