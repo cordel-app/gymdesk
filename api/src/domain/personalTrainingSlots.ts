@@ -711,3 +711,18 @@ export function planSkipNotifications(
 
   return notifications.sort((a, b) => a.date.localeCompare(b.date) || a.slot_key.localeCompare(b.slot_key));
 }
+
+/**
+ * #4093: the family-level Professional Services Schedule. The weekly grid keeps,
+ * per weekday column, only the slots a member of the family holds in their
+ * stored weekly pattern (`member_recurring_slots`), so a service's availability
+ * on its own (an Activity offering it, a recurring rule of the Calendar) never
+ * reads as a family reservation. A family whose members hold no slot gets every
+ * column empty.
+ */
+export function familyScheduleDays(days: WeeklySlotDay[], familySlotKeys: Set<string>): WeeklySlotDay[] {
+  return days.map((day) => ({
+    weekday: day.weekday,
+    slots: day.slots.filter((slot) => familySlotKeys.has(slotIdentityKey(slot))),
+  }));
+}

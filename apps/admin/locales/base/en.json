@@ -575,7 +575,7 @@
     "pt_slots_loading": "Loading slots…",
     "pt_slots_error": "Could not load Personal Training slots.",
     "pt_slots_no_services": "This member holds no Professional Service sessions, so no slots are eligible.",
-    "pt_slots_none": "No recurring slots available for this member in the next {months, plural, one {month} other {# months}}.",
+    "pt_slots_no_family_schedule": "No member of this family has a Professional Services schedule.",
     "pt_slots_window": "Recurring weekly availability, {from} → {to}",
     "pt_slots_available_count": "{available} of {total} dates free",
     "pt_slots_already_booked_count": "{count} already booked",
