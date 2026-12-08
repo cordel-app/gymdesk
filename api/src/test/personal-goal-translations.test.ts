@@ -4,6 +4,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
+import { importBasePersonalGoals } from '../api/gym-default-personal-goals';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
 
 const RUN = `${Date.now()}`;
@@ -29,13 +30,16 @@ afterAll(async () => {
 });
 
 describe('System Personal Goals (migration 292 seeds)', () => {
-  it("read in the caller's language, with English as the base", async () => {
-    const es = await api('get', '/personal-goals?search=weight_loss', gymId, 'es');
-    const system = es.body.items.find((g: any) => g.slug === 'weight_loss');
-    expect(system.display_name).toBe('Pérdida de peso');
-    expect(system.translations.ca.name).toBe('Pèrdua de pes');
-    const en = await api('get', '/personal-goals?search=weight_loss', gymId, 'en');
-    expect(en.body.items.find((g: any) => g.slug === 'weight_loss').display_name).toBe('Weight Loss');
+  it("reach a gym as an imported copy that reads in the caller's language, with English as the base (#4088)", async () => {
+    const { rows: [base] } = await db.query<{ id: number }>("SELECT id FROM base_personal_goals WHERE slug = 'weight_loss'");
+    await importBasePersonalGoals(gymId, [base.id], 'Test User');
+    const es = await api('get', '/personal-goals?limit=200', gymId, 'es');
+    expect(es.body.items.some((g: any) => g.gym_id === null)).toBe(false);
+    const copy = es.body.items.find((g: any) => g.base_personal_goal_id === base.id);
+    expect(copy.display_name).toBe('Pérdida de peso');
+    expect(copy.translations.ca.name).toBe('Pèrdua de pes');
+    const en = await api('get', '/personal-goals?limit=200', gymId, 'en');
+    expect(en.body.items.find((g: any) => g.base_personal_goal_id === base.id).display_name).toBe('Weight Loss');
   });
 });
 

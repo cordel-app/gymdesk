@@ -6,7 +6,7 @@ import {
   cleanupTestGyms,
   createTestGym,
   createTestMembership,
-  request } from './helpers';
+  request, allocateTestBaseGoalId, deleteTestSystemPersonalGoals } from './helpers';
 
 // #1181 — Personal Goals: Duplicate (any visible goal into a new gym-owned
 // row), per-gym Activate / Deactivate (`gym_personal_goals`, never the shared
@@ -83,6 +83,13 @@ async function listed(gym: string, goalId: number) {
   return res.body.items.find((g: any) => g.id === goalId);
 }
 
+/** #4088 — a Base Personal Goal no gym imported; its id is drawn from the gym goals' sequence, so no gym goal shares it. */
+async function createUnimportedBaseGoal(name: string): Promise<number> {
+  const id = await allocateTestBaseGoalId();
+  await db.query('INSERT INTO base_personal_goals (id, name, created_by) VALUES (?, ?, ?)', [id, name, 'System']);
+  return id;
+}
+
 beforeAll(async () => {
   gymA = await createTestGym('Goal Activation Gym A');
   await createTestMembership(gymA, 'admin');
@@ -135,9 +142,11 @@ describe('per-gym availability (#1181 §2)', () => {
   });
 
   it('neither lists nor configures a System goal the gym has not imported (#4088)', async () => {
-    expect(await listed(gymA, baseGoalId)).toBeUndefined();
-    expect((await request.post(`${ROOT}/${baseGoalId}/deactivate`).set(asGym(gymA))).status).toBe(404);
-    expect((await request.post(`${ROOT}/${baseGoalId}/duplicate`).set(asGym(gymA))).status).toBe(404);
+    const unimported = await createUnimportedBaseGoal(`Activation Unimported ${Date.now()}`);
+    expect(await listed(gymA, unimported)).toBeUndefined();
+    expect((await request.post(`${ROOT}/${unimported}/deactivate`).set(asGym(gymA))).status).toBe(404);
+    expect((await request.post(`${ROOT}/${unimported}/duplicate`).set(asGym(gymA))).status).toBe(404);
+    await deleteTestSystemPersonalGoals('id = ?', [unimported]);
   });
 
   it('deactivates an imported goal for one gym, never touching the System row or another gym', async () => {

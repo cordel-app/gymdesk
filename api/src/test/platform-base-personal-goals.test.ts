@@ -105,7 +105,7 @@ describe('platform personal goals on base_personal_goals', () => {
 });
 
 describe('gym-side reads come from base_personal_goals (#1849 stage 2c)', () => {
-  it('a gym lists a System goal from the Base table, not the legacy copy', async () => {
+  it('a gym does not list a System goal it has not imported, and may not write one (#4088)', async () => {
     const created = await request.post('/platform/personal-goals').set('Authorization', TEST_AUTH_HEADER)
       .send({ name: 'Test Base Goal 2b read' });
     const id = created.body.id;
@@ -114,12 +114,19 @@ describe('gym-side reads come from base_personal_goals (#1849 stage 2c)', () => 
     const gymId = await createTestGym();
     const asGym = { Authorization: TEST_AUTH_HEADER, 'x-gym-id': gymId };
     const list = await request.get('/personal-goals').query({ search: '2b read' }).set(asGym);
-    expect(list.body.items.map((g: any) => g.name)).toContain('Test Base Goal 2b read base');
+    expect(list.body.items.map((g: any) => g.id)).not.toContain(id);
+    // Its import copies the Base row, not a legacy one.
+    const imported = await request.post('/personal-goals/import').set(asGym).send({ base_personal_goal_ids: [id] });
+    expect(imported.status).toBe(200);
+    const afterImport = await request.get('/personal-goals').query({ search: '2b read' }).set(asGym);
+    expect(afterImport.body.items.map((g: any) => g.name)).toEqual(['Test Base Goal 2b read base']);
     // A gym may not write a System goal.
     expect((await request.put(`/personal-goals/${id}`).set(asGym).send({ name: 'x' })).status).toBe(403);
     // A Base goal deleted by Cordel disappears from the gym catalogue.
     await request.delete(`/platform/personal-goals/${id}`).set('Authorization', TEST_AUTH_HEADER);
     const after = await request.get('/personal-goals').query({ search: '2b read' }).set(asGym);
     expect(after.body.items.map((g: any) => g.id)).not.toContain(id);
+    // The gym's imported copy stays its own.
+    expect(after.body.items).toHaveLength(1);
   });
 });

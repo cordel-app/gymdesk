@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
 import { baseGoalLinkChecks } from '../domain/baseGoalLinkAudit';
-import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
+import { TEST_AUTH_HEADER, allocateTestBaseGoalId, cleanupTestGyms, createTestGym, createTestMembership, deleteTestSystemPersonalGoals, request } from './helpers';
 
 let gym: string;
 let member: number;
@@ -27,14 +27,16 @@ beforeAll(async () => {
   await createTestMembership(gym, 'admin');
   const m = await db.query('INSERT INTO members (gym_id, name, email) VALUES (?, ?, ?)', [gym, 'Link Member', 'link@example.com']);
   member = m.insertId as number;
-  const { rows } = await db.query<any>("SELECT id FROM base_personal_goals WHERE slug = 'maintenance'");
-  systemId = rows[0].id;
+  // #4088: a Base goal of its own, its id drawn from the gym goals' sequence, so no gym goal shares it.
+  systemId = await allocateTestBaseGoalId();
+  await db.query("INSERT INTO base_personal_goals (id, name, created_by) VALUES (?, 'Test Link System Goal', 'System')", [systemId]);
   const own = await db.query("INSERT INTO personal_goals (gym_id, name, status) VALUES (?, 'Test Link Own Goal', 'active')", [gym]);
   ownId = own.insertId as number;
 });
 
 afterAll(async () => {
   await cleanupTestGyms();
+  await deleteTestSystemPersonalGoals('id = ?', [systemId]);
   await db.end();
 });
 
@@ -97,11 +99,11 @@ describe('writers and readers (#1849 2e/2f; #4088)', () => {
     // Written before #4088, when a gym could assign a System goal directly.
     await db.query(
       'INSERT INTO member_personal_goals (gym_id, member_id, base_personal_goal_id, goal_name) VALUES (?, ?, ?, ?)',
-      [gym, member, systemId, 'Maintenance'],
+      [gym, member, systemId, 'Test Link System Goal'],
     );
     await expect(db.query(
       'INSERT INTO member_personal_goals (gym_id, member_id, base_personal_goal_id, goal_name) VALUES (?, ?, ?, ?)',
-      [gym, member, systemId, 'Maintenance'],
+      [gym, member, systemId, 'Test Link System Goal'],
     )).rejects.toThrow();
   });
 
@@ -112,8 +114,7 @@ describe('writers and readers (#1849 2e/2f; #4088)', () => {
   });
 
   it('a System goal the gym has not imported cannot be deactivated here, and no row is written', async () => {
-    const { rows } = await db.query<any>("SELECT id FROM base_personal_goals WHERE slug = 'energy'");
-    const sys = rows[0].id;
+    const sys = systemId;
     expect((await request.post(`/personal-goals/${sys}/deactivate`).set(h())).status).toBe(404);
     const { rows: g } = await db.query<any>(
       'SELECT id FROM gym_personal_goals WHERE gym_id = ? AND base_personal_goal_id = ?', [gym, sys]);

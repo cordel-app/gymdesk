@@ -8,7 +8,7 @@ import {
   cleanupTestGyms,
   createTestGym,
   createTestMembership,
-  request,
+  request, allocateTestBaseGoalId, deleteTestSystemPersonalGoals
 } from './helpers';
 
 const PATH = '/member-personal-goals';
@@ -49,6 +49,13 @@ async function createGymGoal(gym: string, name: string): Promise<number> {
     [gym, name],
   );
   return insertId as number;
+}
+
+/** #4088 — a Base Personal Goal no gym imported; its id is drawn from the gym goals' sequence, so no gym goal shares it. */
+async function createUnimportedBaseGoal(name: string): Promise<number> {
+  const id = await allocateTestBaseGoalId();
+  await db.query('INSERT INTO base_personal_goals (id, name, created_by) VALUES (?, ?, ?)', [id, name, 'System']);
+  return id;
 }
 
 function post(body: Record<string, unknown>, gym = gymId) {
@@ -211,8 +218,10 @@ describe('assigned personal goals — assign', () => {
   });
 
   it('refuses a System goal the gym has not imported, and assigns its imported copy (#4088)', async () => {
-    const refused = await post({ member_id: memberId, personal_goal_id: systemGoalId });
+    const unimported = await createUnimportedBaseGoal(`MPG Unimported ${RUN}`);
+    const refused = await post({ member_id: memberId, personal_goal_id: unimported });
     expect(refused.status).toBe(404);
+    await deleteTestSystemPersonalGoals('id = ?', [unimported]);
     const res = await post({ member_id: memberId, personal_goal_id: importedGoalId });
     expect(res.status).toBe(201);
     expect(res.body.goal_gym_id).toBe(gymId);

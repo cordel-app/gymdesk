@@ -14,7 +14,7 @@ import {
   cleanupTestGyms,
   createTestGym,
   createTestMembership,
-  request,
+  request, allocateTestBaseGoalId, deleteTestSystemPersonalGoals
 } from './helpers';
 
 let gymId: string;
@@ -46,6 +46,13 @@ async function assignDirect(gid: string, mid: number, goalId: number, extra: Rec
     values,
   );
   return insertId as number;
+}
+
+/** #4088 — a Base Personal Goal no gym imported; its id is drawn from the gym goals' sequence, so no gym goal shares it. */
+async function createUnimportedBaseGoal(name: string): Promise<number> {
+  const id = await allocateTestBaseGoalId();
+  await db.query('INSERT INTO base_personal_goals (id, name, created_by) VALUES (?, ?, ?)', [id, name, 'System']);
+  return id;
 }
 
 beforeAll(async () => {
@@ -198,12 +205,17 @@ describe('GET /available — what may still be added (§6, §7, Q3)', () => {
     const ids = res.body.goals.map((g: any) => g.id);
     expect(ids).toContain(gymGoalId);
     expect(ids).toContain(systemGoalId);
-    expect(ids).not.toContain(baseWeightLossId);
+    const unimported = await createUnimportedBaseGoal(`Me Unimported A ${Date.now()}`);
+    const again = await asMember('get', `${ROOT}/available`);
+    expect(again.body.goals.map((g: any) => g.id)).not.toContain(unimported);
+    await deleteTestSystemPersonalGoals('id = ?', [unimported]);
   });
 
   it('refuses to assign a System goal the gym has not imported (#4088)', async () => {
-    const res = await asMember('post', ROOT).send({ personal_goal_id: baseWeightLossId });
+    const unimported = await createUnimportedBaseGoal(`Me Unimported B ${Date.now()}`);
+    const res = await asMember('post', ROOT).send({ personal_goal_id: unimported });
     expect(res.status).toBe(404);
+    await deleteTestSystemPersonalGoals('id = ?', [unimported]);
   });
 
   it('carries the catalogue target the dialog pre-fills from (§5)', async () => {
