@@ -14,6 +14,17 @@ import { customEventView } from './calendarEventView';
 import { EventLocationRadios } from '../../../components/EventLocationRadios';
 import { centerForLocation, spaceForLocation, toEventLocationType } from '../../../lib/eventLocation';
 import { useApiClient } from '@/lib/apiClient';
+import { useLocale } from 'next-intl';
+import { MultilingualTextControl } from '@/components/MultilingualTextControl';
+import {
+  localizedText, pickTextLocale, textValues, toMultilingualTexts,
+  type MultilingualField, type MultilingualLocale, type MultilingualTexts,
+} from '@/lib/multilingualText';
+
+/** #4062: a form's Name (`title`) and Description as the multilingual texts they are. */
+function formTexts(form: CalendarEventForm): MultilingualTexts {
+  return { ...toMultilingualTexts(form.title, form.description, null), ...(form.tr ? { tr: form.tr } : {}) };
+}
 
 interface ActivityType {
   id: number; name: string; color: string | null;
@@ -101,9 +112,27 @@ export function EventDetailsPanel({
   const [stagedImage, setStagedImage] = useState<Blob | null>(null);
   // #1891: an existing event opens read-only, in the layout the Activity panel uses; Edit opens the form.
   const [editMode, setEditMode] = useState(!editing);
+  // #4062: the Name and Description show, and the form edits, the staff member's
+  // language (else English, else the first with text); the globe opens every one.
+  const locale = useLocale();
+  const [textLocale, setTextLocale] = useState<Record<MultilingualField, MultilingualLocale>>({ name: 'en', description: 'en' });
+  const textLabels = (f: MultilingualField) => {
+    const name = t(f === 'name' ? 'event_title' : 'event_description');
+    return {
+      field: name, open: t('translations_open', { field: name }), title: t('translations_title', { field: name }),
+      save: t('translations_save'), cancel: t('translations_cancel'), close: t('translations_close'),
+    };
+  };
+  const setTexts = (next: MultilingualTexts) =>
+    setForm((f) => ({ ...f, title: next.name, description: next.description, tr: next.tr }));
 
   useEffect(() => {
     if (open) {
+      const texts = formTexts(initialForm);
+      setTextLocale({
+        name: pickTextLocale(textValues(texts, 'name'), locale),
+        description: pickTextLocale(textValues(texts, 'description'), locale),
+      });
       setStagedImage(null);
       setForm(initialForm);
       setError(null);
@@ -202,7 +231,10 @@ export function EventDetailsPanel({
   const busy = saving || deleteState === 'deleting';
 
   if (!isNew && !editMode) {
-    const view = customEventView(initialForm, { activityTypes, spaces, centers, trainers: trainers, professionalServices });
+    const shownTexts = formTexts(initialForm);
+    const shownTitle = localizedText(textValues(shownTexts, 'name'), locale) || initialForm.title;
+    const shownDescription = localizedText(textValues(shownTexts, 'description'), locale);
+    const view = customEventView({ ...initialForm, title: shownTitle }, { activityTypes, spaces, centers, trainers: trainers, professionalServices });
     const btn: React.CSSProperties = { width: '100%', padding: '9px 0', borderRadius: 6, fontSize: 14, cursor: 'pointer' };
     return (
       <div style={eventPanelSurfaceStyle}>
@@ -222,12 +254,12 @@ export function EventDetailsPanel({
             label={(key) => t(key as any)}
           />
           <CalendarEventInfoCard view={view} />
-          {initialForm.description?.trim() && (
+          {shownDescription.trim() && (
             <div>
               <div style={{ fontSize: 11, fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>
                 {t('event_description')}
               </div>
-              <div style={{ fontSize: 13, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{initialForm.description}</div>
+              <div style={{ fontSize: 13, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{shownDescription}</div>
             </div>
           )}
           {meta && (
@@ -300,7 +332,14 @@ export function EventDetailsPanel({
 
         {/* Form */}
         <FormLabel>{t('event_title')} *</FormLabel>
-        <FormInput value={form.title} onChange={(e) => field('title', e.target.value)} autoFocus disabled={!canWrite || busy} />
+        {canWrite && !busy ? (
+          <div style={{ marginBottom: 8 }}>
+            <MultilingualTextControl id="event-title" field="name" texts={formTexts(form)} textLocale={textLocale.name}
+              onChange={setTexts} labels={textLabels('name')} autoFocus inputStyle={textInputStyle} />
+          </div>
+        ) : (
+          <FormInput value={localizedText(textValues(formTexts(form), 'name'), locale) || form.title} onChange={() => {}} disabled />
+        )}
 
         <FormLabel>{t('event_activity_type')}</FormLabel>
         <select value={form.activity_type_id} onChange={onActivityTypeChange} style={selectStyle} disabled={!canWrite || busy}>
@@ -437,13 +476,20 @@ export function EventDetailsPanel({
         </div>
 
         <FormLabel>{t('event_description')}</FormLabel>
-        <textarea
-          value={form.description}
-          onChange={(e) => field('description', e.target.value)}
-          rows={3}
-          disabled={!canWrite || busy}
-          style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc', fontSize: 14, boxSizing: 'border-box', resize: 'vertical', fontFamily: 'inherit', marginBottom: 8 }}
-        />
+        {canWrite && !busy ? (
+          <div style={{ marginBottom: 8 }}>
+            <MultilingualTextControl id="event-description" field="description" texts={formTexts(form)} textLocale={textLocale.description}
+              onChange={setTexts} labels={textLabels('description')} inputStyle={textInputStyle} />
+          </div>
+        ) : (
+          <textarea
+            value={localizedText(textValues(formTexts(form), 'description'), locale)}
+            readOnly
+            rows={3}
+            disabled
+            style={{ ...textInputStyle, resize: 'vertical', fontFamily: 'inherit', marginBottom: 8 }}
+          />
+        )}
 
         {/* Metadata */}
         {meta && (
@@ -497,3 +543,8 @@ export function EventDetailsPanel({
     </div>
   );
 }
+
+/** #4062: the Name and Description controls' box (the panel's own input look). */
+const textInputStyle: React.CSSProperties = {
+  width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc', fontSize: 14, boxSizing: 'border-box',
+};
