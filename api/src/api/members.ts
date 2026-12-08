@@ -11,7 +11,7 @@ import { createSoloFamily } from './family-membership';
 import { Router } from 'express';
 import { createClerkClient } from '@clerk/backend';
 import { db } from '../infra/db';
-import { soleActiveCenterId } from '../infra/centerContext';
+import { activeCenterState } from '../infra/centerContext';
 import { parseMemberCreationLocation } from '../domain/memberLocation';
 import { getTenantContext, requireRole, requireModuleWrite, requireFeatureWrite } from '../infra/tenantContext';
 import { requireFeatureEnabled } from '../infra/featureFlags';
@@ -63,13 +63,14 @@ function forAudit<T extends { nif_nie_passport?: string | null }>(row: T): T {
 /**
  * #59: resolve a member's center assignment for creation. Mirrors
  * resolveCenterId's fallback (explicit ids > the gym's sole active center),
- * but returns the full set + default since a member needs >= 1 center.
+ * but returns the full set + default. A gym with no active center (#4086)
+ * gives the member none.
  */
 async function resolveMemberCenters(
   gymId: string,
   centerIds: unknown,
   defaultCenterId: unknown,
-): Promise<{ ids: number[]; defaultId: number } | { error: string }> {
+): Promise<{ ids: number[]; defaultId: number | null } | { error: string }> {
   // #2381: the form sends only the Default Center; it is then the one assignment.
   if (!(Array.isArray(centerIds) && centerIds.length > 0) && Number(defaultCenterId)) {
     centerIds = [Number(defaultCenterId)];
@@ -87,8 +88,11 @@ async function resolveMemberCenters(
     if (rows.length !== new Set(ids).size) return { error: 'One or more center_ids are invalid for this gym' };
     return { ids, defaultId };
   }
-  const soleId = await soleActiveCenterId(gymId);
-  if (soleId != null) return { ids: [soleId], defaultId: soleId };
+  const state = await activeCenterState(gymId);
+  if (state.kind === 'sole') return { ids: [state.id], defaultId: state.id };
+  // #4086: a gym with no active Center creates its Members with none, as Staff
+  // are (#440) — the sole-active-center read fallback covers them once one exists.
+  if (state.kind === 'none') return { ids: [], defaultId: null };
   return { error: 'default_center_id is required as the gym has more than one center' };
 }
 

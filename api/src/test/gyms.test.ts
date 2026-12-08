@@ -289,6 +289,33 @@ describe('POST /platform/gyms', () => {
 
 // ─── GET /platform/gyms ───────────────────────────────────────────────────────
 
+describe('gym creation creates no Center (#4086)', () => {
+  it('POST /platform/gyms leaves the new gym with zero Centers', async () => {
+    const res = await platformCreateGym({ name: 'Centerless Gym 4086' });
+    expect(res.status).toBe(201);
+    const { rows } = await db.query('SELECT id FROM centers WHERE gym_id = ?', [res.body.id]);
+    expect(rows).toHaveLength(0);
+  });
+
+  it('POST /platform/gyms/:id/duplicate leaves the copy with zero Centers', async () => {
+    const source = await platformCreateGym({ name: 'Centerless Source 4086' });
+    expect(source.status).toBe(201);
+    await db.query(
+      "INSERT INTO centers (gym_id, name, status) VALUES (?, 'Source Center', 'active')",
+      [source.body.id],
+    );
+    const res = await request
+      .post(`/platform/gyms/${source.body.id}/duplicate`)
+      .set('Authorization', TEST_AUTH_HEADER);
+    expect(res.status).toBe(201);
+    if (res.body?.id) extraGymIds.push(res.body.id);
+    const { rows } = await db.query('SELECT id FROM centers WHERE gym_id = ?', [res.body.id]);
+    expect(rows).toHaveLength(0);
+    const { rows: sourceCenters } = await db.query('SELECT name FROM centers WHERE gym_id = ?', [source.body.id]);
+    expect(sourceCenters).toEqual([{ name: 'Source Center' }]);
+  });
+});
+
 describe('GET /platform/gyms', () => {
   it('returns an array of non-deleted gyms and excludes soft-deleted ones', async () => {
     const activeRes = await platformCreateGym({ name: 'Active List Test Gym' });
