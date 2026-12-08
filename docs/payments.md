@@ -634,7 +634,7 @@ The relay is one `location = /webhooks/payment` block in
 Nothing below this paragraph changes with the relay — the route, its branches and its
 idempotency are what they were.
 
-**One settle function, three callers** (#2087). Everything the webhook does after
+**One settle function, four callers** (#2087, #4122). Everything the webhook does after
 `parseWebhook()` is `settlePaymentRequest()` in `api/src/api/payment-settlement.ts`, and it is
 called by:
 
@@ -647,6 +647,20 @@ called by:
   (`PENDING_PROCESSING` reads `pending` since the November 2026 fix): asking a moment after the card was
   submitted is exactly when an in-flight status is likely. Only `settled` (completed) and
   `unsuccessful` (failed / expired) move a row; in flight, refunded and unknown write nothing.
+- staff's **Refresh payment status** (`via: 'refresh'`, #4122): `POST /payments/transactions/:id/refresh-status`
+  for one provider Payment Transaction (an attempt of method `provider`, a NULL method included,
+  carrying a `provider_ref`; never a refund, cash, card-terminal or waived row), and
+  `POST /payments/billing-events/:id/refresh-status` for the event's **latest** transaction when
+  it is such a one (`isRefreshableTransaction()` / `refreshableLatestTransactionId()`,
+  `domain/paymentStatusRefresh.ts`; the reads report `can_refresh_status` per transaction and
+  `refresh_status_transaction_id` on the event details). `refreshPaymentStatus()`
+  (`api/src/api/payment-status-refresh.ts`) asks MONEI outside any transaction, refuses an answer
+  for another `orderId` (409), settles a definitive answer on an open row through
+  `settleFromProviderLookup()` as the confirmation does, and then stores the raw
+  `provider_status` when it differs — whatever the row's own `status` (a completed payment MONEI
+  now reports `REFUNDED` keeps `completed`) — in a locked transaction audited as an outcome change
+  (the staff member is the actor). An unreachable provider is a 502 and writes nothing, so the
+  last known status stands. It never creates a transaction and never charges.
 
 Whichever arrives first settles; the others find the row `completed` and skip it. The row is
 read **`FOR UPDATE` inside the transaction that settles it** — until #2087 it was read
