@@ -591,6 +591,14 @@ export function MemberExpandedRow({
                   </span>
                 </p>
               )}
+              {clerkStatus && (
+                <p style={profileValueStyle} data-testid="member-recurring-payments">
+                  <strong>{t('members.label_recurring_payments')}:</strong>{' '}
+                  <span style={{ ...(clerkStatus.recurring_payments_enabled ? listNameBadgeAccentStyle : listNameBadgeStyle), fontSize: 13 }}>
+                    {t(clerkStatus.recurring_payments_enabled ? 'members.recurring_payments_available' : 'members.recurring_payments_unavailable')}
+                  </span>
+                </p>
+              )}
             </Section>
           )}
 
