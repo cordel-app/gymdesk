@@ -14,6 +14,7 @@ vi.mock('../payments', async (importOriginal) => {
 });
 import { productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 import { db } from '../infra/db';
+import { withMemberPay } from './memberPay';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
 
 const uniq = () => `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -97,7 +98,7 @@ describe('Initial Payment and Billing Event Line reasons (#3284)', () => {
   });
 
   it('Save & Pay persists the same reasons on the initial Billing Event Line, and the detail reads them', async () => {
-    const pay = await staff('post', `/product-sets/${setId}/save-and-pay`).send({});
+    const pay = await withMemberPay(await staff('post', `/product-sets/${setId}/save-and-pay`).send({}));
     expect(pay.status).toBe(201);
     const { rows: events } = await db.query<any>(
       `SELECT id, amount FROM billing_events WHERE product_set_id = ? AND event_type = 'payment_recorded' ORDER BY id DESC LIMIT 1`,

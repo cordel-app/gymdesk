@@ -14,6 +14,7 @@ vi.mock('../payments', async (importOriginal) => {
 });
 import { productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 import { db } from '../infra/db';
+import { withMemberPay } from './memberPay';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
 
 const uniq = () => `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -88,7 +89,7 @@ describe('review of a version awaiting payment (#3307 stage 5)', () => {
     const kitKey = lineNamed(await review(setId), productName).line_key;
     expect((await staff('post', `/product-sets/${setId}/initial-payment/waive`).send({ line_key: kitKey })).status).toBe(200);
     shown = await review(setId);
-    pay = await staff('post', `/product-sets/${setId}/save-and-pay`).send({});
+    pay = await withMemberPay(await staff('post', `/product-sets/${setId}/save-and-pay`).send({}));
     expect(pay.status).toBe(201);
   });
 
