@@ -156,8 +156,13 @@ describe('planLineCoverage (#3695 stage 2)', () => {
       .toEqual({ current: true, expiry: null, ends_on: null });
   });
 
-  it('an explicit validity wins over the frequency (#1693)', () => {
-    expect(planLineCoverage({ ...base, validity_days: 90, last_renewal: '2026-12-01', plan_ends_on: '2026-12-31' }, '2026-12-05').ends_on)
+  it('an explicit validity gives a Once Product its term (#1693, #4092)', () => {
+    expect(planLineCoverage({ ...base, billing_frequency: 'once', validity_days: 90, last_renewal: '2026-12-01', plan_ends_on: '2026-12-31' }, '2026-12-05').ends_on)
       .toBe('2027-02-28');
+  });
+
+  it('a recurring Product ignores a stored validity and follows its period (#4092)', () => {
+    expect(planLineCoverage({ ...base, validity_days: 90, last_renewal: '2026-12-01', plan_ends_on: '2026-12-31' }, '2026-12-05').ends_on)
+      .toBe('2027-11-30');
   });
 });

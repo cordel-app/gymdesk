@@ -80,6 +80,8 @@ import {
   sharingTypeLockedToIndividual,
   onePerMemberChange,
   onlineProductChange,
+  billingFrequencyChange,
+  validityDaysEnabled,
   mandatoryOnlineChange,
   mandatoryChange,
   mandatoryOnlineDisabled,
@@ -910,7 +912,7 @@ export default function ProductsPage() {
                 once the user moves off it. */}
             <select
               value={form.billing_frequency}
-              onChange={(e) => setForm({ billing_frequency: e.target.value })}
+              onChange={(e) => setForm(billingFrequencyChange(e.target.value))}
               style={formControlStyle}
             >
               <option value="">{EMPTY_VALUE}</option>
@@ -931,11 +933,13 @@ export default function ProductsPage() {
         );
       case 'validity_days':
         return (
+          // #4092: Once only; any other frequency follows its billing period.
           <input
             type="number" min="0" step="1"
-            value={form.validity_days}
+            value={validityDaysEnabled(form.billing_frequency) ? form.validity_days : ''}
             onChange={(e) => setForm({ validity_days: e.target.value })}
             placeholder={EMPTY_VALUE}
+            disabled={!validityDaysEnabled(form.billing_frequency)}
             style={formControlStyle}
           />
         );

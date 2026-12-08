@@ -16,6 +16,7 @@ import { classifyProduct } from '../domain/productClassification';
 import { getRequestLocale } from '../infra/locale';
 import { attachProductTranslations, clearedLocales, copyProductTranslations, parseProductTranslations, writeProductTranslations } from './product-translations';
 import { productFrequencyWriteError } from '../domain/productFrequency';
+import { decideProductValidityDays, productValidityDaysAllowed } from '../domain/productValidity';
 import { PRODUCT_SHARING_TYPES } from '../domain/baseProducts';
 import { importBaseProducts, listBaseProductsForGym } from './gym-default-products';
 import {
@@ -449,9 +450,9 @@ productsRouter.post('/', requireRole('admin'), async (req, res, next) => {
   if (onlineFlagsErr) return res.status(400).json({ error: onlineFlagsErr });
   const onlineFlags = decideProductOnlineFlags({ mandatory, online_product, mandatory_online });
   if (!onlineFlags.ok) return res.status(400).json({ error: onlineFlags.error, code: onlineFlags.code });
-  if (validity_days != null && validity_days !== '' && (!Number.isInteger(Number(validity_days)) || Number(validity_days) < 0)) {
-    return res.status(400).json({ error: 'validity_days must be a non-negative integer' });
-  }
+  // #4092: Validity (days) is a Once Product's alone; any other frequency stores none.
+  const validity = decideProductValidityDays({ billingFrequency: billing_frequency || null, requested: validity_days });
+  if (!validity.ok) return res.status(400).json({ error: validity.error });
   if (sharing_type !== undefined && sharing_type !== null && !(PRODUCT_SHARING_TYPES as readonly string[]).includes(sharing_type)) {
     return res.status(400).json({ error: `sharing_type must be one of: ${PRODUCT_SHARING_TYPES.join(', ')}` });
   }
@@ -509,7 +510,7 @@ productsRouter.post('/', requireRole('admin'), async (req, res, next) => {
           onlineFlags.value.mandatory_online ? 1 : 0,
           notes?.trim() || null,
           package_information?.trim() || null,
-          validity_days != null && validity_days !== '' ? parseInt(validity_days, 10) : null,
+          validity.value ?? null,
           tax_rate_id != null ? Number(tax_rate_id) : null,
           tax_behavior || 'inclusive',
           actor,
@@ -743,6 +744,14 @@ productsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
     const freqErr = productFrequencyWriteError(billing_frequency, existing[0].current_billing_frequency);
     if (freqErr) return res.status(400).json({ error: freqErr });
     const isSystem = existing[0].is_system;
+    // #4092: judged against the frequency the row has after this write (the
+    // UPDATE below writes `billing_frequency` as sent). Leaving Once clears the
+    // value on every row, a System one included; setting one stays a custom
+    // row's alone (the System row's form offers no field).
+    const validity = decideProductValidityDays({ billingFrequency: billing_frequency ?? null, requested: validity_days });
+    if (!validity.ok) return res.status(400).json({ error: validity.error });
+    const writeValidity = validity.value !== undefined
+      && (!isSystem || !productValidityDaysAllowed(billing_frequency ?? null));
     const onlineFlags = decideProductOnlineFlags(
       { mandatory, online_product, mandatory_online },
       {
@@ -838,7 +847,7 @@ productsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
          type                      = COALESCE(IF(? = 0, ?, NULL), type),
          units                     = IF(? = 0 AND ? IS NOT NULL, ?, units),
          package_information       = IF(? = 0, ?, package_information),
-         validity_days             = IF(? = 0 AND ? IS NOT NULL, ?, validity_days),
+         validity_days             = IF(?, ?, validity_days),
          tax_rate_id               = COALESCE(?, tax_rate_id),
          tax_behavior              = COALESCE(?, tax_behavior),
          modified_at               = UTC_TIMESTAMP(),
@@ -863,7 +872,7 @@ productsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
         isSystem, type ?? null,
         isSystem, units != null ? Number(units) : null, units != null ? Number(units) : null,
         isSystem, package_information ?? null,
-        isSystem, validity_days != null ? parseInt(validity_days, 10) : null, validity_days != null ? parseInt(validity_days, 10) : null,
+        writeValidity ? 1 : 0, validity.value ?? null,
         tax_rate_id != null ? Number(tax_rate_id) : null,
         tax_behavior ?? null,
           actor,
