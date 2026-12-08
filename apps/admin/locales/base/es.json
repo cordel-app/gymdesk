@@ -1325,6 +1325,7 @@
     "col_line_total": "Total de línea",
     "transactions_empty": "No hay transacciones de pago para este evento.",
     "col_tx_date": "Fecha",
+    "col_tx_updated_at": "Última actualización",
     "col_tx_status": "Estado",
     "col_tx_amount": "Importe",
     "col_tx_provider": "Proveedor",
