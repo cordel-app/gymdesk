@@ -22,7 +22,6 @@ import {
 const LOCALES_DIR = join(__dirname, '..', '..', 'locales', 'base');
 const PLANS_PAGE = join(__dirname, '..', 'app', '[locale]', 'plans', 'page.tsx');
 const PLAN_PROFILE = join(__dirname, '..', 'app', '[locale]', 'plans', 'planProfile.ts');
-const DETAIL_MODAL = join(__dirname, '..', 'app', '[locale]', 'plans', 'PlanDetailModal.tsx');
 const PROMOTIONS_PAGE = join(__dirname, '..', 'app', '[locale]', 'promotions', 'page.tsx');
 const ASSIGNED_CONFIG = join(
   __dirname, '..', 'components', 'assignedPlan', 'AssignedPlanConfiguration.tsx',
@@ -112,11 +111,6 @@ describe('#892: every Plan surface renders through the one formatter', () => {
     expect(read(PLANS_PAGE)).toContain('formatPlanDurationPeriods(plan[field], plan.billing_policy, planT)');
   });
 
-  it('the Details modal does', () => {
-    const src = read(DETAIL_MODAL);
-    expect(src).toContain('formatPlanDurationPeriods(value, plan.billing_policy');
-    expect(src).not.toContain("t('months_value'");
-  });
 
   // §3/§6 — the unit beside each input follows the dropdown, so changing the
   // Billing Frequency changes what the number means on screen and never the

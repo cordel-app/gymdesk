@@ -29,7 +29,7 @@ import {
   listCellClasses, listScrollerClass,
 } from '@/components/listChrome';
 import { AssignPlanToMembersEditor } from './AssignPlanToMembersEditor';
-import { PlanDetailModal } from './PlanDetailModal';
+import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { PlanImageDetails } from './PlanImageDetails';
 import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
 import { MemberAvatar } from '@/components/MemberAvatar';
@@ -360,6 +360,11 @@ const LIST_MIN_WIDTH =
   + LIST_COLUMN_GAP * (LIST_COLUMNS.length - 1)
   + ROW_PADDING_X * 2;
 
+/** #4072: the element a plan's Details scrolls to, in the view it is shown in. */
+function planDomId(id: number, view: string): string {
+  return view === 'cards' ? `plan-card-${id}` : `plan-row-${id}`;
+}
+
 export default function PlansPage() {
   const gymFmt = useGymFormatSettings();
   const t = useTranslations();
@@ -452,7 +457,6 @@ export default function PlansPage() {
   const [assigningPlan, setAssigningPlan] = useState<Plan | null>(null);
 
   // Details modal (#512)
-  const [detailFor, setDetailFor] = useState<Plan | null>(null);
   // #2408: the plan image viewer (full image + description, pricing, billing, products).
   const [imageOf, setImageOf] = useState<Plan | null>(null);
 
@@ -597,6 +601,16 @@ export default function PlansPage() {
       const next = new Set(prev);
       next.delete(id);
       return next;
+    });
+  }
+
+  // #4072: `⋮ → Details` is *Show all attributes* — it expands this plan
+  // read-only in place, in whichever view is showing, and brings it into view.
+  // It never opens a second details surface.
+  function openDetails(plan: Plan) {
+    setExpanded((prev) => new Set(prev).add(plan.id));
+    requestAnimationFrame(() => {
+      document.getElementById(planDomId(plan.id, viewMode))?.scrollIntoView({ block: 'start', behavior: 'smooth' });
     });
   }
 
@@ -1116,6 +1130,678 @@ export default function PlansPage() {
     }
   }
 
+  /**
+   * #4072: the plan's expanded body — read-only, or its editors under `⋮ → Edit`.
+   * One body for both views: the List row expands into it and a Card's
+   * *Show all attributes* (and `⋮ → Details`) expands into the very same one.
+   */
+  function renderPlanBody(plan: Plan, isEditing: boolean, isPriceHistoryOpen: boolean) {
+    return (
+      <div style={{ padding: '16px 20px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
+        {renderPlanStatusToggle(plan)}
+        {/* GENERAL (§3) — the plan's own columns, declared once in planProfile.ts */}
+        <SectionHeader title={t('plans.section_general')} />
+        {isEditing ? (
+          <div style={{ margin: '6px 0 10px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+              {PLAN_GENERAL_EDITABLE_FIELDS.map((field) => (
+                <div key={field.key} style={field.key === 'name' || field.key === 'description' ? { gridColumn: '1 / -1' } : undefined}>
+                  <label htmlFor={`plan-${plan.id}-${field.key}`} style={inlineLabelStyle}>
+                    {t(`plans.${field.labelKey}`)}
+                  </label>
+                  {renderGeneralControl(plan, field)}
+                </div>
+              ))}
+            </div>
+            {/* #547: price and VAT are edited in the Pricing section below —
+                changing them there is what opens a new price and files the old
+                one in the history, so they are deliberately not repeated here. */}
+            <p style={{ ...fieldDescStyle, margin: '8px 0' }}>{t('plans.tax_rate_moved_hint')}</p>
+          </div>
+        ) : (
+          PLAN_GENERAL_FIELDS.map((field) => (
+            <DetailRow
+              key={field.key}
+              label={t(`plans.${field.labelKey}`)}
+              value={
+                field.format === 'member_limit'
+                  ? <span style={memberLimitChipStyle}>{generalValue(plan, field)}</span>
+                  : field.format === 'yes_no'
+                    ? (
+                      <YesNoToggleValue
+                        checked={generalValue(plan, field) === 'yes'}
+                        yesLabel={t('plans.yes')}
+                        noLabel={t('plans.no')}
+                        ariaLabel={t(`plans.${field.labelKey}`)}
+                      />
+                    )
+                    : generalValue(plan, field)
+              }
+            />
+          ))
+        )}
+
+        {/* PRICING (§4) — immediately after GENERAL, and read-only
+            unless the card is in Edit mode. One price per plan, always
+            VAT-inclusive (#547): the same resource as before, reached
+            from a different place. */}
+        <SectionHeader
+          title={t('plans.section_pricing')}
+          action={isEditing && pricingForPlanId !== plan.id ? (
+            <>
+              <SectionEditButton
+                label={t('plans.edit_pricing')}
+                onClick={() => openPricing(plan)}
+                disabled={!canWrite}
+                title={readOnlyTitle}
+              />
+              {/* #963: a PRICING action, so it belongs beside
+                  PRICING's own title rather than at the far right
+                  under the values. Pushing the price onto the plan's
+                  Assigned Plans changes what existing members pay —
+                  a write, so it stays inside Edit mode (#816). */}
+              {plan.current_price != null && (
+                <button
+                  onClick={() => setApplyPricingFor(plan)}
+                  disabled={!canWrite}
+                  title={readOnlyTitle}
+                  style={readOnlyStyle(btnSmall(), !canWrite)}
+                >
+                  {t('plans.apply_price_to_assigned')}
+                </button>
+              )}
+            </>
+          ) : null}
+        />
+        {isEditing && pricingForPlanId === plan.id ? (
+          <div style={{ margin: '6px 0 10px', padding: 10, background: 'rgba(0,0,0,0.02)', borderRadius: 6 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
+              <div>
+                <label htmlFor={`plan-${plan.id}-price`} style={inlineLabelStyle}>{t('plans.label_price_incl_tax')}</label>
+                <input
+                  id={`plan-${plan.id}-price`}
+                  type="number" min="0" step="0.01" inputMode="decimal"
+                  value={pricingForm.price}
+                  onChange={(e) => setPricingForm({ ...pricingForm, price: e.target.value })}
+                  style={inlineInputStyle}
+                />
+              </div>
+              <div>
+                <label htmlFor={`plan-${plan.id}-tax-rate`} style={inlineLabelStyle}>{t('plans.label_tax_rate')}</label>
+                <select
+                  id={`plan-${plan.id}-tax-rate`}
+                  value={taxRateValue(pricingForm.tax_rate_id)}
+                  onChange={(e) => setPricingForm({ ...pricingForm, tax_rate_id: e.target.value })}
+                  style={inlineSelectStyle}
+                >
+                  {taxRateOptions(taxRateValue(pricingForm.tax_rate_id)).map((tr) => (
+                    <option key={tr.id} value={tr.id}>{tr.name} ({parseFloat(tr.rate_percent)}%)</option>
+                  ))}
+                </select>
+              </div>
+              {/* #2834 — beside the price and VAT: whether the fee is charged once per
+                  assignment or once per beneficiary. Frozen onto each new assignment. */}
+              <div>
+                <label htmlFor={`plan-${plan.id}-fee-scope`} style={inlineLabelStyle}>{t('plans.label_fee_scope')}</label>
+                <select
+                  id={`plan-${plan.id}-fee-scope`}
+                  value={pricingForm.membership_fee_scope}
+                  onChange={(e) => setPricingForm({ ...pricingForm, membership_fee_scope: e.target.value })}
+                  style={inlineSelectStyle}
+                >
+                  {MEMBERSHIP_FEE_SCOPES.map((scope) => (
+                    <option key={scope} value={scope}>{t(`plans.${membershipFeeScopeLabelKey(scope)}`)}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <p style={{ ...fieldDescStyle, margin: '0 0 8px' }}>{t('plans.fee_scope_help')}</p>
+            {(() => {
+              // Req. 6/7/11/12: the entered price is always the final VAT-inclusive
+              // customer price — the net is derived from it live, and picking another
+              // VAT re-splits the same gross rather than stacking tax on top of it.
+              const selected = taxRates.find((tr) => String(tr.id) === taxRateValue(pricingForm.tax_rate_id));
+              const ratePercent = selected ? parseFloat(selected.rate_percent) : null;
+              if (ratePercent == null || isNaN(ratePercent)) return null;
+              const priceNum = parseFloat(pricingForm.price);
+              const preview = !isNaN(priceNum) && priceNum >= 0
+                ? computeVatPreview(priceNum, ratePercent, 'inclusive')
+                : null;
+              return (
+                <p style={{ ...fieldDescStyle, margin: '0 0 8px' }}>
+                  {t('plans.price_hint_inclusive', { rate: ratePercent })}
+                  {preview && (
+                    <> — {t('plans.price_preview', {
+                      excl: preview.amount_excl_tax.toFixed(2),
+                      tax: planTaxAmount(preview.amount_excl_tax, preview.amount_incl_tax).toFixed(2),
+                      incl: preview.amount_incl_tax.toFixed(2),
+                    })}</>
+                  )}
+                </p>
+              );
+            })()}
+            <p style={{ ...fieldDescStyle, margin: '0 0 8px' }}>{t('plans.pricing_save_hint')}</p>
+            {pricingError && <p role="alert" style={{ ...formErrorStyle, margin: '0 0 8px' }}>{pricingError}</p>}
+            {/* #1131: the actions close the editor, after all its content. */}
+            {sectionSaveActions({
+              onCancel: closePricingForm,
+              onSave: () => handleSavePricing(plan.id),
+              saving: pricingSaving,
+              saveLabel: t('plans.save'),
+            })}
+          </div>
+        ) : (
+          <>
+            <DetailRow
+              label={t('plans.label_tax_rate')}
+              value={plan.tax_rate_name ? `${plan.tax_rate_name} (${parseFloat(plan.tax_rate_percent ?? '0')}%)` : t('plans.tax_rate_default')}
+            />
+            <DetailRow
+              label={t('plans.label_current_price')}
+              value={formatPlanCurrentPrice(
+                plan,
+                t('plans.tax_included_suffix'),
+                (excl, tax, incl) => t('plans.price_preview', { excl, tax, incl }),
+              )}
+            />
+            <DetailRow
+              label={t('plans.label_fee_scope')}
+              value={t(`plans.${membershipFeeScopeLabelKey(plan.membership_fee_scope)}`)}
+            />
+          </>
+        )}
+
+        {/* PRICE HISTORY (#881) — a collapsible card *inside* PRICING,
+            not a section of its own. #817 §1 made the history
+            collapsible and collapsed by default; #881 moves it to
+            where it belongs, so the plan's prices — current and
+            superseded — are read in one place and the history is
+            rendered exactly once. The rows themselves are untouched:
+            a superseded price is never rewritten, and the card holds
+            no control but its own expander, so PRICING stays
+            read-only outside Edit mode (#797/#816). */}
+        <CollapsibleCard
+          title={t('plans.section_prices')}
+          open={isPriceHistoryOpen}
+          onToggle={() => togglePriceHistory(plan.id)}
+        >
+          {(plan.price_history ?? []).length === 0 ? (
+            <p style={hintSt}>{t('plans.no_prices')}</p>
+          ) : (
+            // Newest first — the plan's current price heads its own history.
+            [...(plan.price_history ?? [])]
+              .sort((a, b) =>
+                Number(a.status === 'inactive') - Number(b.status === 'inactive')
+                || String(b.valid_from).localeCompare(String(a.valid_from))
+                || b.id - a.id)
+              .map((row) => (
+                <div key={row.id} style={benefitRowStyle}>
+                  <span style={benefitNameStyle}>
+                    {String(row.valid_from).slice(0, 10)}{row.valid_to ? ` – ${String(row.valid_to).slice(0, 10)}` : ''}
+                  </span>
+                  <span style={benefitValueStyle}>
+                    €{parseFloat(row.price).toFixed(2)}
+                    {row.tax_rate_percent != null && ` (${t('plans.price_hint_inclusive', { rate: parseFloat(row.tax_rate_percent) })})`}
+                  </span>
+                  <StatusBadge status={row.status} label={t(`plans.price_status_${row.status}`)} />
+                </div>
+              ))
+          )}
+        </CollapsibleCard>
+
+        {/* #635 §7 + stage 13: Billing & Duration — the Promotion's
+            Free Period / Paid Duration / Pre-paid Duration / Bonus
+            Duration, on the Plan itself, plus the Billing frequency
+            and Auto-renew that used to be a "Billing Policy" section
+            of their own. It is the Plan's only billing section now,
+            with its own Save/Cancel (§10) behind `⋮ → Edit`. */}
+        <SectionHeader
+          title={t('plans.section_billing_duration')}
+          action={isEditing && durationEditForPlanId !== plan.id ? (
+            <SectionEditButton
+              label={t('plans.edit')}
+              onClick={() => openDurationEdit(plan)}
+              disabled={!canWrite}
+              title={readOnlyTitle}
+            />
+          ) : null}
+        />
+        {isEditing && durationEditForPlanId === plan.id ? (
+          <div style={{ margin: '6px 0 10px' }}>
+            {/* #892: each box now carries its unit beside it, so the
+                four columns wrap rather than squeezing the suffix. */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8, marginBottom: 8 }}>
+              {DURATION_FIELDS.map((field) => (
+                <div key={field}>
+                  <label htmlFor={`plan-${plan.id}-${field}`} style={inlineLabelStyle}>{t(`plans.label_${field}`)}</label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <input
+                      id={`plan-${plan.id}-${field}`}
+                      type="number" min="0"
+                      value={durationForm[field]}
+                      onChange={(e) => setDurationForm({ ...durationForm, [field]: e.target.value })}
+                      placeholder="0"
+                      style={{ ...inlineInputStyle, flex: 1, minWidth: 0 }}
+                    />
+                    {/* #892 §3: the unit each number is counted in,
+                        taken from the Billing Frequency selected
+                        below — so changing the dropdown changes the
+                        unit on screen and never the values. */}
+                    <span style={{ ...fieldDescStyle, whiteSpace: 'nowrap' }}>
+                      {t('plans.periods_unit_suffix', {
+                        frequency: planT(PLAN_BILLING_FREQUENCY_OPTIONS[durationForm.billing_frequency].periodLabelKey),
+                      })}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <p style={{ ...fieldDescStyle, margin: '0 0 8px' }}>{t('plans.desc_billing_duration')}</p>
+            {/* The cadence: how often the member is charged, which
+                the durations do not say (stage 13). #820: one
+                dropdown of the two cadences a gym bills on — the
+                number box and the unit list are gone, and the pair
+                they used to spell out is derived on save. */}
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 4 }}>
+              <label htmlFor={`plan-${plan.id}-billing-frequency`} style={{ width: 160, flexShrink: 0, fontSize: 13, color: '#555' }}>{t('plans.label_billing_frequency')}</label>
+              <select
+                id={`plan-${plan.id}-billing-frequency`}
+                value={durationForm.billing_frequency}
+                onChange={(e) => setDurationForm({ ...durationForm, billing_frequency: e.target.value as PlanBillingFrequency })}
+                style={{ ...inlineSelectStyle, flex: 1 }}
+              >
+                {PLAN_BILLING_FREQUENCIES.map((freq) => (
+                  <option key={freq} value={freq}>{tFreq(PLAN_BILLING_FREQUENCY_OPTIONS[freq].labelKey)}</option>
+                ))}
+              </select>
+            </div>
+            <div style={{ ...fieldDescStyle, marginLeft: 168, marginBottom: 10 }}>{t('plans.desc_recurring_billing')}</div>
+            {/* A Plan configured before #820 may sit on a cadence
+                neither option names. Saving this section moves it to
+                the selected one, so it is said out loud rather than
+                happening quietly behind an unchanged-looking form. */}
+            {durationForm.legacy_cadence && (
+              <div style={{ ...fieldDescStyle, marginLeft: 168, marginTop: -6, marginBottom: 10, color: '#8a6d1f' }}>
+                {t('plans.billing_frequency_legacy_notice', { current: durationForm.legacy_cadence })}
+              </div>
+            )}
+            <div style={{ marginBottom: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <input
+                  type="checkbox"
+                  id={`auto_renew_${plan.id}`}
+                  checked={durationForm.auto_renew}
+                  onChange={(e) => setDurationForm({ ...durationForm, auto_renew: e.target.checked })}
+                />
+                <label htmlFor={`auto_renew_${plan.id}`} style={{ fontSize: 13, cursor: 'pointer' }}>{t('plans.label_auto_renew')}</label>
+              </div>
+              <div style={{ ...fieldDescStyle, marginLeft: 26 }}>{t('plans.desc_auto_renew')}</div>
+            </div>
+            {sectionSaveActions({
+              onCancel: cancelDurationEdit,
+              onSave: () => saveDurationEdit(plan.id),
+              saving: durationSaving,
+              saveLabel: t('plans.save'),
+            })}
+          </div>
+        ) : (
+          <>
+            {/* #879: the same compact `Label: Value` summary the
+                Promotion card shows, from the same component — the
+                two-column DetailRow list is gone, and with it the
+                two long explanatory sentences (§5/§6), which belong
+                to the editor this section's Edit button opens. What
+                each value *means* is unchanged: an unconfigured
+                duration still reads "Not configured" (§4), and a
+                Plan with no billing policy still says so below. */}
+            <div style={{ marginBottom: 10 }}>
+              <BillingDurationSummary
+                items={billingDurationItems([
+                  // #892: the value carries the unit the count is
+                  // in — "2 × 4 Weeks", never "2 month(s)" for a
+                  // Plan that bills every four weeks.
+                  ...DURATION_FIELDS.map((field) => ({
+                    key: field,
+                    label: t(`plans.label_${field}`),
+                    value: formatPlanDurationPeriods(plan[field], plan.billing_policy, planT),
+                  })),
+                  plan.billing_policy != null && {
+                    key: 'billing_frequency',
+                    label: t('plans.label_billing_frequency'),
+                    value: billingFrequencyText(plan.billing_policy.recurring_billing_interval, plan.billing_policy.recurring_billing_unit),
+                  },
+                  plan.billing_policy != null && {
+                    key: 'auto_renew',
+                    label: t('plans.auto_renew'),
+                    value: plan.billing_policy.auto_renew ? t('plans.yes') : t('plans.no'),
+                  },
+                ])}
+              />
+              <BillingDurationExplanations
+                config={{
+                  free_periods: plan.free_periods,
+                  paid_periods: plan.paid_periods,
+                  pay_beforehand_periods: plan.pay_beforehand_periods,
+                  bonus_periods: plan.bonus_periods,
+                  recurring_billing_interval: plan.billing_policy?.recurring_billing_interval,
+                  recurring_billing_unit: plan.billing_policy?.recurring_billing_unit,
+                  auto_renew: plan.billing_policy != null ? !!plan.billing_policy.auto_renew : undefined,
+                }}
+              />
+              {plan.billing_policy == null && (
+                <p style={{ ...hintSt, marginTop: 6 }}>{t('plans.no_billing')}</p>
+              )}
+            </div>
+          </>
+        )}
+
+        {/* #635 §3–§5: One-off / Session / Period Benefits, the same
+            three Product-keyed sections a Promotion has, each with
+            its own independent Save/Cancel (§10) and no modal (§15).
+            #816 §6–§8: the Plan keeps these names — never the
+            Promotion's, which #815 renamed. */}
+        {BENEFIT_SECTIONS.map(({ section, endpoint, titleKey, emptyKey, addKey, showFrequency, frequencyColumn }) => (
+          <div key={section}>
+            <SectionHeader
+              title={t(`plans.${titleKey}`)}
+              action={isEditing && !isEditingBenefit(plan.id, section) ? (
+                <SectionEditButton
+                  label={t('plans.edit')}
+                  onClick={() => openBenefitEdit(plan, section)}
+                  disabled={!canWrite}
+                  title={readOnlyTitle}
+                />
+              ) : null}
+            />
+            {isEditing && isEditingBenefit(plan.id, section) ? (
+              <div style={{ margin: '6px 0 10px' }}>
+                <p style={{ ...hintSt, marginTop: 0 }}>
+                  {t(plan.center_access_mode === 'online'
+                    ? 'plans.products_location_online_hint'
+                    : 'plans.products_location_physical_hint')}
+                </p>
+                <ProductBenefitEditor
+                  t={(key, values) => t(`plans.${key}` as any, values as any)}
+                  addKey={addKey}
+                  draft={benefitDraft}
+                  setDraft={setBenefitDraft}
+                  categoryItems={categoryItems(section, plan)}
+                  showFrequency={showFrequency}
+                  frequencyColumn={frequencyColumn}
+                  enforceMandatory
+                  benefitContext="plan"
+                  showPlanMandatory
+                  showOnePerMember
+                  showPerMemberQuantity
+                  /* #2808: no Direct Discount (%) here. It is
+                     configured per assignment, on the Assigned
+                     Plan card; a stored value is kept by the PUT. */
+                />
+                {sectionSaveActions({
+                  onCancel: cancelBenefitEdit,
+                  onSave: () => saveBenefitEdit(plan.id, endpoint),
+                  saving: benefitSaving,
+                  saveLabel: t('plans.save'),
+                })}
+              </div>
+            ) : (
+              <ProductBenefitView
+                t={(key, values) => t(`plans.${key}` as any, values as any)}
+                emptyKey={emptyKey}
+                rows={savedBenefits(plan, section)}
+                showFrequency={showFrequency}
+                frequencyColumn={frequencyColumn}
+                enforceMandatory
+                benefitContext="plan"
+                /* #916: the Original and Final Price the server
+                   computed for each row — the page formats, it
+                   never prices (#817). */
+                showPrices
+                /* #3694: the line total leads, `10 × €50.00`
+                   under it, as on the Assigned Plan card. */
+                emphasizeLineTotal
+                showPlanMandatory
+                showOnePerMember
+                showPerMemberQuantity
+                showSharingType
+              />
+            )}
+          </div>
+        ))}
+
+        {/* CENTERS (§9) */}
+        <SectionHeader
+          title={t('plans.section_centers')}
+          action={!isOnlinePlan(plan) && isEditing && centersForPlanId !== plan.id ? (
+            <SectionEditButton
+              label={t('plans.edit')}
+              onClick={() => openCenters(plan)}
+              disabled={!canWrite}
+              title={readOnlyTitle}
+            />
+          ) : null}
+        />
+        {isEditing && centersForPlanId === plan.id ? (
+          <div style={{ margin: '6px 0 10px' }}>
+            {/* #3744: a physical plan moves between physical configurations, never to Online. */}
+            <PlanCenterAccessFields
+              idPrefix={`plan_${plan.id}`}
+              mode={centerAccessMode}
+              onModeChange={setCenterAccessMode}
+              centerIds={selectedCenterIds}
+              onCenterIdsChange={setSelectedCenterIds}
+              centers={allCenters}
+              t={t}
+            />
+            {centersEditBlocked(plan, centerAccessMode, selectedCenterIds) && (
+              <p role="alert" style={{ ...formErrorStyle, margin: '6px 0 0' }}>{t('plans.error_specific_centers_required')}</p>
+            )}
+            {sectionSaveActions({
+              onCancel: () => setCentersForPlanId(null),
+              onSave: handleSaveCenters,
+              saveLabel: t('plans.save'),
+            })}
+          </div>
+        ) : plan.center_access_mode === 'online' ? (
+          <>
+            <DetailRow label="" value={t('plans.center_mode_online')} />
+            {isEditing && <p style={{ ...fieldDescStyle, margin: '4px 0 0' }}>{t('plans.location_online_locked')}</p>}
+          </>
+        ) : plan.center_access_mode === 'all_centers' || plan.center_access_mode === 'member_default_center' ? (
+          <DetailRow label="" value={t(`plans.center_mode_${plan.center_access_mode}`)} />
+        ) : (plan.centers ?? []).length === 0 && Number(plan.online_access) !== 1 ? (
+          <DetailRow label="" value={t('plans.all_centers')} />
+        ) : (
+          <>
+            {(plan.centers ?? []).map((c) => <DetailRow key={c.id} label="" value={c.name} />)}
+            {Number(plan.online_access) === 1 && <DetailRow label="" value={t('plans.center_online')} />}
+          </>
+        )}
+
+        {/* MEDIA (#1514) — the plan's image. Read-only outside Edit mode;
+            in it the control acts on the server straight away
+            (`POST`/`DELETE /membership-plans/:id/image`), so the
+            surrounding PUT neither carries nor can undo it. The
+            server makes the WebP master and thumbnail. */}
+        <SectionHeader title={t('plans.section_media')} />
+        <div style={{ margin: '6px 0 10px' }}>
+          {isEditing ? (
+            <MemberImageField
+              target={{
+                kind: 'immediate',
+                memberId: plan.id,
+                basePath: '/membership-plans',
+                imageUrl: plan.image_url ?? null,
+                stamp: plan.modified_at,
+                onChanged: (updated) => {
+                  setPlans((prev) => prev.map((p) => (p.id === plan.id ? { ...p, ...(updated as Plan) } : p)));
+                },
+              }}
+              disabled={!canWrite}
+              disabledTitle={readOnlyTitle}
+              label={(key) => t(`plans.${key}`)}
+            />
+          ) : (
+            <MemberImagePreview
+              src={memberImagePreviewSrc(plan.image_url ?? null, plan.modified_at)}
+              emptyLabel={t('plans.image_none')}
+            />
+          )}
+        </div>
+
+        {/* EXAMPLE TIMELINE (§10, #818) — the Promotion card's own
+            simulation, for a Plan: one row per billing period of the
+            Plan's cadence, each row's Status and Billing decided
+            server-side by the same rule the nightly run prices a
+            cycle with. Read-only by nature — computed on every read
+            and never persisted, and a Membership Plan is not
+            assigned to anybody, so the dates are an illustration
+            from a hypothetical enrollment today. */}
+        <CollapsibleCard
+          title={t('plans.section_fee_simulation')}
+          open={feeSimOpen.has(plan.id)}
+          onToggle={() => toggleFeeSim(plan.id)}
+        >
+        {plan.example_timeline?.available ? (
+          <>
+            {plan.example_timeline.anchorDate && (
+              <p style={{ margin: '0 0 8px', fontSize: 12, color: '#666' }}>
+                {t('plans.timeline_example_note', {
+                  date: fmtTimelineDate(plan.example_timeline.anchorDate, gymFmt),
+                })}
+              </p>
+            )}
+            <ExampleTimeline
+              labels={{
+                // #1130 stage 2 — the Cycle column is rendered only
+                // for rows that carry an iteration, which is the
+                // server's answer and not this page's.
+                cycle: t('plans.col_cycle'),
+                period: t('plans.col_period'),
+                dates: t('plans.col_dates'),
+                status: t('plans.col_status'),
+                billing: t('plans.col_billing'),
+              }}
+              rows={plan.example_timeline.periods.map((row, i) => ({
+                key: row.period,
+                cycle: planTimelineRowCycle(
+                  plan.example_timeline.periods, plan.example_timeline.cycle, i,
+                ),
+                period: row.endsOn ? String(row.period) : `${row.period}+`,
+                dates: row.endsOn
+                  ? `${fmtTimelineDate(row.startsOn, gymFmt)} – ${fmtTimelineDate(row.endsOn, gymFmt)}`
+                  : t('plans.timeline_dates_from', { date: fmtTimelineDate(row.startsOn, gymFmt) }),
+                status: t(`plans.${PLAN_TIMELINE_STATUS_LABEL_KEYS[row.status]}` as any),
+                billing: formatPlanTimelineBilling(
+                  row,
+                  t('plans.timeline_no_charge'),
+                  t('plans.tax_included_suffix'),
+                  // #946 / #2883 — the first Pre-paid period collects the whole
+                  // Pre-paid Duration, so the cell says how many periods its
+                  // amount covers, in the Plan's own cadence.
+                  prepaidPaymentLabel(
+                    row.prepaidPeriods, plan.billing_policy ? {
+                      interval: plan.billing_policy.recurring_billing_interval,
+                      unit: plan.billing_policy.recurring_billing_unit,
+                    } : null,
+                    (key, values) => t(`${BILLING_FREQUENCY_NAMESPACE}.${key}` as any, values as any),
+                  ),
+                ),
+                tone: planTimelineRowTone(row),
+              }))}
+              cycleNote={(() => {
+                // §1 — `↻ Repeats indefinitely` after the second
+                // iteration, or `✓ One cycle only — no renewal` for
+                // a Plan whose cycle runs through once. Which one is
+                // the shared rule's answer; the wording is this
+                // page's key.
+                const key = planTimelineCycleNoteKey(plan.example_timeline.cycle);
+                return key ? t(`plans.${key}` as any) : null;
+              })()}
+              footnotes={
+                <>
+                  <p style={{ margin: '8px 0 0', fontSize: 11, color: '#aaa', fontStyle: 'italic' }}>
+                    {t('plans.timeline_disclaimer')}
+                  </p>
+                  <p style={{ margin: '4px 0 0', fontSize: 11, color: '#aaa', fontStyle: 'italic' }}>
+                    {t('plans.timeline_duration_disclaimer')}
+                  </p>
+                  <p style={{ margin: '4px 0 0', fontSize: 11, color: '#aaa', fontStyle: 'italic' }}>
+                    {t('plans.timeline_promotions_disclaimer')}
+                  </p>
+                </>
+              }
+            />
+          </>
+        ) : (
+          // The server's `reason` is a single, known condition (no
+          // billing frequency configured), so it is said in the
+          // viewer's language rather than relayed in English.
+          <p style={hintSt}>{t('plans.timeline_unavailable')}</p>
+        )}
+        </CollapsibleCard>
+
+        {/* BILLING EVENT SIMULATION (#915) — the billing events a
+            member enrolling today would actually be charged, grouped
+            by date: the Membership Fee plus every Product the
+            Plan carries, each at the price the Plan's own treatment
+            gives it. A projection over the same engine the nightly
+            run prices a cycle with, so it cannot advertise a charge
+            the run does not make. Nothing is persisted and nothing
+            is charged. */}
+        {(() => {
+          const simT = (key: string, values?: Record<string, string | number>) =>
+            t(`plans.${key}` as any, values as any);
+          return (
+            <>
+              {/* #2470 — heading, chart, then the collapsed details. */}
+              <SectionHeader title={t('plans.section_billing_event_simulation')} />
+              <BillingEventSimulationPanel
+                simulation={plan.billing_event_simulation}
+                zeroToggle
+                t={simT}
+                formatDate={(date) => fmtTimelineDate(date, gymFmt)}
+                detailsTitle={t('plans.section_billing_simulation_details')}
+                cycleNote={(() => {
+                  // #1130 stage 3 — the same marker the Membership Fee
+                  // Simulation above carries, from the same rule and the
+                  // same key: the two sections tell one story (§3).
+                  const key = planTimelineCycleNoteKey(plan.billing_event_simulation?.cycle);
+                  return key ? t(`plans.${key}` as any) : null;
+                })()}
+              />
+            </>
+          );
+        })()}
+
+        {/* #3649 — the plan editor's one Save/Cancel pair closes the
+            whole editor: it sits after every section rather than
+            under GENERAL, so staff need not scroll back up to commit.
+            It saves exactly what it always did (the GENERAL fields),
+            and its error line sits with it. */}
+        {/* #4072: the read-only details carry no audit section; the plan's
+            history stays one click away in the Audit Log (#675). */}
+        {!isEditing && (
+          <div style={{ marginTop: 16, display: 'flex' }}>
+            <ViewAuditLogButton entityType="membership_plan" entityId={plan.id} size="small" />
+          </div>
+        )}
+
+        {isEditing && (
+          <div style={{ marginTop: 16 }}>
+            {editError && <p style={{ color: '#c0392b', fontSize: 13, margin: '0 0 8px' }}>{editError}</p>}
+            <div style={formActionsRowStyle}>
+              <button onClick={cancelEdit} style={btnSmall('#888')}>{t('plans.cancel')}</button>
+              <button onClick={() => handleInlineSave(plan)} disabled={editSaving} style={btnSmall()}>
+                {editSaving ? t('plans.saving') : t('plans.save_changes')}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   function renderInlineNewRow() {
     if (!inlineNew) return null;
     return (
@@ -1259,7 +1945,7 @@ export default function PlansPage() {
 
   function planMenuItems(plan: Plan): ContextMenuItem[] {
     return [
-        { kind: 'details' as const, label: t('plans.details'), onClick: () => setDetailFor(plan) },
+        { kind: 'details' as const, label: t('plans.details'), onClick: () => openDetails(plan) },
         { kind: 'edit' as const, label: t('plans.edit'), onClick: () => openInlineEdit(plan), disabled: !canWrite, title: readOnlyTitle },
         { label: t('plans.assign_to_member'), onClick: () => openAssign(plan), disabled: !canAssign, title: assignReadOnlyTitle },
         { label: t('plans.duplicate'), onClick: () => handleDuplicate(plan), disabled: !canWrite, title: readOnlyTitle },
@@ -1357,8 +2043,13 @@ export default function PlansPage() {
                 <SortableItem key={plan.id} id={plan.id} enabled={reorderable} label={t('plans.drag_to_reorder')} style={{ display: 'flex', minWidth: 0 }}>
                 {(dragHandle) => (
                 <PlanCard
+                  domId={planDomId(plan.id, 'cards')}
                   dragHandle={dragHandle}
                   active={editingId === plan.id}
+                  // #4072: the plan being edited opens in the body below the
+                  // grid, so its card does not show the same body twice.
+                  expanded={expanded.has(plan.id) && editingId !== plan.id}
+                  onToggle={() => toggleExpand(plan.id)}
                   onImageClick={() => setImageOf(plan)}
                   menuItems={planMenuItems(plan)}
                   plan={{
@@ -1383,7 +2074,9 @@ export default function PlansPage() {
                       label: r.quantity > 1 ? `${r.quantity} × ${r.product_name}` : r.product_name,
                     })),
                   }}
-                />
+                >
+                  {renderPlanBody(plan, false, priceHistoryOpen.has(plan.id))}
+                </PlanCard>
                 )}
                 </SortableItem>
               );
@@ -1413,7 +2106,7 @@ export default function PlansPage() {
             return (
               <SortableItem key={plan.id} id={plan.id} enabled={reorderable && viewMode === 'list'} label={t('plans.drag_to_reorder')} style={cardStyle(false)}>
               {(dragHandle) => (
-              <div id={`plan-row-${plan.id}`}>
+              <div id={planDomId(plan.id, 'list')}>
                 {/* Row header */}
                 <div className={LIST_GRID_ROW_CLASS} style={rowStyle} onClick={() => toggleExpand(plan.id)}>
                   <div className={CELL_CLASS.name} title={shownName} style={{ fontWeight: 600, fontSize: 15, minWidth: 0, overflow: 'hidden', display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -1474,662 +2167,7 @@ export default function PlansPage() {
                     writes. `⋮ → Edit` is the single entry point into the General
                     form *and* into the section-level editors, which is why every
                     section's `Edit` button is rendered only while `isEditing`. */}
-                {isExpanded && (
-                  <div style={{ padding: '16px 20px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
-                    {renderPlanStatusToggle(plan)}
-                    {/* GENERAL (§3) — the plan's own columns, declared once in planProfile.ts */}
-                    <SectionHeader title={t('plans.section_general')} />
-                    {isEditing ? (
-                      <div style={{ margin: '6px 0 10px' }}>
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-                          {PLAN_GENERAL_EDITABLE_FIELDS.map((field) => (
-                            <div key={field.key} style={field.key === 'name' || field.key === 'description' ? { gridColumn: '1 / -1' } : undefined}>
-                              <label htmlFor={`plan-${plan.id}-${field.key}`} style={inlineLabelStyle}>
-                                {t(`plans.${field.labelKey}`)}
-                              </label>
-                              {renderGeneralControl(plan, field)}
-                            </div>
-                          ))}
-                        </div>
-                        {/* #547: price and VAT are edited in the Pricing section below —
-                            changing them there is what opens a new price and files the old
-                            one in the history, so they are deliberately not repeated here. */}
-                        <p style={{ ...fieldDescStyle, margin: '8px 0' }}>{t('plans.tax_rate_moved_hint')}</p>
-                      </div>
-                    ) : (
-                      PLAN_GENERAL_FIELDS.map((field) => (
-                        <DetailRow
-                          key={field.key}
-                          label={t(`plans.${field.labelKey}`)}
-                          value={
-                            field.format === 'member_limit'
-                              ? <span style={memberLimitChipStyle}>{generalValue(plan, field)}</span>
-                              : field.format === 'yes_no'
-                                ? (
-                                  <YesNoToggleValue
-                                    checked={generalValue(plan, field) === 'yes'}
-                                    yesLabel={t('plans.yes')}
-                                    noLabel={t('plans.no')}
-                                    ariaLabel={t(`plans.${field.labelKey}`)}
-                                  />
-                                )
-                                : generalValue(plan, field)
-                          }
-                        />
-                      ))
-                    )}
-
-                    {/* PRICING (§4) — immediately after GENERAL, and read-only
-                        unless the card is in Edit mode. One price per plan, always
-                        VAT-inclusive (#547): the same resource as before, reached
-                        from a different place. */}
-                    <SectionHeader
-                      title={t('plans.section_pricing')}
-                      action={isEditing && pricingForPlanId !== plan.id ? (
-                        <>
-                          <SectionEditButton
-                            label={t('plans.edit_pricing')}
-                            onClick={() => openPricing(plan)}
-                            disabled={!canWrite}
-                            title={readOnlyTitle}
-                          />
-                          {/* #963: a PRICING action, so it belongs beside
-                              PRICING's own title rather than at the far right
-                              under the values. Pushing the price onto the plan's
-                              Assigned Plans changes what existing members pay —
-                              a write, so it stays inside Edit mode (#816). */}
-                          {plan.current_price != null && (
-                            <button
-                              onClick={() => setApplyPricingFor(plan)}
-                              disabled={!canWrite}
-                              title={readOnlyTitle}
-                              style={readOnlyStyle(btnSmall(), !canWrite)}
-                            >
-                              {t('plans.apply_price_to_assigned')}
-                            </button>
-                          )}
-                        </>
-                      ) : null}
-                    />
-                    {isEditing && pricingForPlanId === plan.id ? (
-                      <div style={{ margin: '6px 0 10px', padding: 10, background: 'rgba(0,0,0,0.02)', borderRadius: 6 }}>
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
-                          <div>
-                            <label htmlFor={`plan-${plan.id}-price`} style={inlineLabelStyle}>{t('plans.label_price_incl_tax')}</label>
-                            <input
-                              id={`plan-${plan.id}-price`}
-                              type="number" min="0" step="0.01" inputMode="decimal"
-                              value={pricingForm.price}
-                              onChange={(e) => setPricingForm({ ...pricingForm, price: e.target.value })}
-                              style={inlineInputStyle}
-                            />
-                          </div>
-                          <div>
-                            <label htmlFor={`plan-${plan.id}-tax-rate`} style={inlineLabelStyle}>{t('plans.label_tax_rate')}</label>
-                            <select
-                              id={`plan-${plan.id}-tax-rate`}
-                              value={taxRateValue(pricingForm.tax_rate_id)}
-                              onChange={(e) => setPricingForm({ ...pricingForm, tax_rate_id: e.target.value })}
-                              style={inlineSelectStyle}
-                            >
-                              {taxRateOptions(taxRateValue(pricingForm.tax_rate_id)).map((tr) => (
-                                <option key={tr.id} value={tr.id}>{tr.name} ({parseFloat(tr.rate_percent)}%)</option>
-                              ))}
-                            </select>
-                          </div>
-                          {/* #2834 — beside the price and VAT: whether the fee is charged once per
-                              assignment or once per beneficiary. Frozen onto each new assignment. */}
-                          <div>
-                            <label htmlFor={`plan-${plan.id}-fee-scope`} style={inlineLabelStyle}>{t('plans.label_fee_scope')}</label>
-                            <select
-                              id={`plan-${plan.id}-fee-scope`}
-                              value={pricingForm.membership_fee_scope}
-                              onChange={(e) => setPricingForm({ ...pricingForm, membership_fee_scope: e.target.value })}
-                              style={inlineSelectStyle}
-                            >
-                              {MEMBERSHIP_FEE_SCOPES.map((scope) => (
-                                <option key={scope} value={scope}>{t(`plans.${membershipFeeScopeLabelKey(scope)}`)}</option>
-                              ))}
-                            </select>
-                          </div>
-                        </div>
-                        <p style={{ ...fieldDescStyle, margin: '0 0 8px' }}>{t('plans.fee_scope_help')}</p>
-                        {(() => {
-                          // Req. 6/7/11/12: the entered price is always the final VAT-inclusive
-                          // customer price — the net is derived from it live, and picking another
-                          // VAT re-splits the same gross rather than stacking tax on top of it.
-                          const selected = taxRates.find((tr) => String(tr.id) === taxRateValue(pricingForm.tax_rate_id));
-                          const ratePercent = selected ? parseFloat(selected.rate_percent) : null;
-                          if (ratePercent == null || isNaN(ratePercent)) return null;
-                          const priceNum = parseFloat(pricingForm.price);
-                          const preview = !isNaN(priceNum) && priceNum >= 0
-                            ? computeVatPreview(priceNum, ratePercent, 'inclusive')
-                            : null;
-                          return (
-                            <p style={{ ...fieldDescStyle, margin: '0 0 8px' }}>
-                              {t('plans.price_hint_inclusive', { rate: ratePercent })}
-                              {preview && (
-                                <> — {t('plans.price_preview', {
-                                  excl: preview.amount_excl_tax.toFixed(2),
-                                  tax: planTaxAmount(preview.amount_excl_tax, preview.amount_incl_tax).toFixed(2),
-                                  incl: preview.amount_incl_tax.toFixed(2),
-                                })}</>
-                              )}
-                            </p>
-                          );
-                        })()}
-                        <p style={{ ...fieldDescStyle, margin: '0 0 8px' }}>{t('plans.pricing_save_hint')}</p>
-                        {pricingError && <p role="alert" style={{ ...formErrorStyle, margin: '0 0 8px' }}>{pricingError}</p>}
-                        {/* #1131: the actions close the editor, after all its content. */}
-                        {sectionSaveActions({
-                          onCancel: closePricingForm,
-                          onSave: () => handleSavePricing(plan.id),
-                          saving: pricingSaving,
-                          saveLabel: t('plans.save'),
-                        })}
-                      </div>
-                    ) : (
-                      <>
-                        <DetailRow
-                          label={t('plans.label_tax_rate')}
-                          value={plan.tax_rate_name ? `${plan.tax_rate_name} (${parseFloat(plan.tax_rate_percent ?? '0')}%)` : t('plans.tax_rate_default')}
-                        />
-                        <DetailRow
-                          label={t('plans.label_current_price')}
-                          value={formatPlanCurrentPrice(
-                            plan,
-                            t('plans.tax_included_suffix'),
-                            (excl, tax, incl) => t('plans.price_preview', { excl, tax, incl }),
-                          )}
-                        />
-                        <DetailRow
-                          label={t('plans.label_fee_scope')}
-                          value={t(`plans.${membershipFeeScopeLabelKey(plan.membership_fee_scope)}`)}
-                        />
-                      </>
-                    )}
-
-                    {/* PRICE HISTORY (#881) — a collapsible card *inside* PRICING,
-                        not a section of its own. #817 §1 made the history
-                        collapsible and collapsed by default; #881 moves it to
-                        where it belongs, so the plan's prices — current and
-                        superseded — are read in one place and the history is
-                        rendered exactly once. The rows themselves are untouched:
-                        a superseded price is never rewritten, and the card holds
-                        no control but its own expander, so PRICING stays
-                        read-only outside Edit mode (#797/#816). */}
-                    <CollapsibleCard
-                      title={t('plans.section_prices')}
-                      open={isPriceHistoryOpen}
-                      onToggle={() => togglePriceHistory(plan.id)}
-                    >
-                      {(plan.price_history ?? []).length === 0 ? (
-                        <p style={hintSt}>{t('plans.no_prices')}</p>
-                      ) : (
-                        // Newest first — the plan's current price heads its own history.
-                        [...(plan.price_history ?? [])]
-                          .sort((a, b) =>
-                            Number(a.status === 'inactive') - Number(b.status === 'inactive')
-                            || String(b.valid_from).localeCompare(String(a.valid_from))
-                            || b.id - a.id)
-                          .map((row) => (
-                            <div key={row.id} style={benefitRowStyle}>
-                              <span style={benefitNameStyle}>
-                                {String(row.valid_from).slice(0, 10)}{row.valid_to ? ` – ${String(row.valid_to).slice(0, 10)}` : ''}
-                              </span>
-                              <span style={benefitValueStyle}>
-                                €{parseFloat(row.price).toFixed(2)}
-                                {row.tax_rate_percent != null && ` (${t('plans.price_hint_inclusive', { rate: parseFloat(row.tax_rate_percent) })})`}
-                              </span>
-                              <StatusBadge status={row.status} label={t(`plans.price_status_${row.status}`)} />
-                            </div>
-                          ))
-                      )}
-                    </CollapsibleCard>
-
-                    {/* #635 §7 + stage 13: Billing & Duration — the Promotion's
-                        Free Period / Paid Duration / Pre-paid Duration / Bonus
-                        Duration, on the Plan itself, plus the Billing frequency
-                        and Auto-renew that used to be a "Billing Policy" section
-                        of their own. It is the Plan's only billing section now,
-                        with its own Save/Cancel (§10) behind `⋮ → Edit`. */}
-                    <SectionHeader
-                      title={t('plans.section_billing_duration')}
-                      action={isEditing && durationEditForPlanId !== plan.id ? (
-                        <SectionEditButton
-                          label={t('plans.edit')}
-                          onClick={() => openDurationEdit(plan)}
-                          disabled={!canWrite}
-                          title={readOnlyTitle}
-                        />
-                      ) : null}
-                    />
-                    {isEditing && durationEditForPlanId === plan.id ? (
-                      <div style={{ margin: '6px 0 10px' }}>
-                        {/* #892: each box now carries its unit beside it, so the
-                            four columns wrap rather than squeezing the suffix. */}
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8, marginBottom: 8 }}>
-                          {DURATION_FIELDS.map((field) => (
-                            <div key={field}>
-                              <label htmlFor={`plan-${plan.id}-${field}`} style={inlineLabelStyle}>{t(`plans.label_${field}`)}</label>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                <input
-                                  id={`plan-${plan.id}-${field}`}
-                                  type="number" min="0"
-                                  value={durationForm[field]}
-                                  onChange={(e) => setDurationForm({ ...durationForm, [field]: e.target.value })}
-                                  placeholder="0"
-                                  style={{ ...inlineInputStyle, flex: 1, minWidth: 0 }}
-                                />
-                                {/* #892 §3: the unit each number is counted in,
-                                    taken from the Billing Frequency selected
-                                    below — so changing the dropdown changes the
-                                    unit on screen and never the values. */}
-                                <span style={{ ...fieldDescStyle, whiteSpace: 'nowrap' }}>
-                                  {t('plans.periods_unit_suffix', {
-                                    frequency: planT(PLAN_BILLING_FREQUENCY_OPTIONS[durationForm.billing_frequency].periodLabelKey),
-                                  })}
-                                </span>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                        <p style={{ ...fieldDescStyle, margin: '0 0 8px' }}>{t('plans.desc_billing_duration')}</p>
-                        {/* The cadence: how often the member is charged, which
-                            the durations do not say (stage 13). #820: one
-                            dropdown of the two cadences a gym bills on — the
-                            number box and the unit list are gone, and the pair
-                            they used to spell out is derived on save. */}
-                        <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 4 }}>
-                          <label htmlFor={`plan-${plan.id}-billing-frequency`} style={{ width: 160, flexShrink: 0, fontSize: 13, color: '#555' }}>{t('plans.label_billing_frequency')}</label>
-                          <select
-                            id={`plan-${plan.id}-billing-frequency`}
-                            value={durationForm.billing_frequency}
-                            onChange={(e) => setDurationForm({ ...durationForm, billing_frequency: e.target.value as PlanBillingFrequency })}
-                            style={{ ...inlineSelectStyle, flex: 1 }}
-                          >
-                            {PLAN_BILLING_FREQUENCIES.map((freq) => (
-                              <option key={freq} value={freq}>{tFreq(PLAN_BILLING_FREQUENCY_OPTIONS[freq].labelKey)}</option>
-                            ))}
-                          </select>
-                        </div>
-                        <div style={{ ...fieldDescStyle, marginLeft: 168, marginBottom: 10 }}>{t('plans.desc_recurring_billing')}</div>
-                        {/* A Plan configured before #820 may sit on a cadence
-                            neither option names. Saving this section moves it to
-                            the selected one, so it is said out loud rather than
-                            happening quietly behind an unchanged-looking form. */}
-                        {durationForm.legacy_cadence && (
-                          <div style={{ ...fieldDescStyle, marginLeft: 168, marginTop: -6, marginBottom: 10, color: '#8a6d1f' }}>
-                            {t('plans.billing_frequency_legacy_notice', { current: durationForm.legacy_cadence })}
-                          </div>
-                        )}
-                        <div style={{ marginBottom: 10 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                            <input
-                              type="checkbox"
-                              id={`auto_renew_${plan.id}`}
-                              checked={durationForm.auto_renew}
-                              onChange={(e) => setDurationForm({ ...durationForm, auto_renew: e.target.checked })}
-                            />
-                            <label htmlFor={`auto_renew_${plan.id}`} style={{ fontSize: 13, cursor: 'pointer' }}>{t('plans.label_auto_renew')}</label>
-                          </div>
-                          <div style={{ ...fieldDescStyle, marginLeft: 26 }}>{t('plans.desc_auto_renew')}</div>
-                        </div>
-                        {sectionSaveActions({
-                          onCancel: cancelDurationEdit,
-                          onSave: () => saveDurationEdit(plan.id),
-                          saving: durationSaving,
-                          saveLabel: t('plans.save'),
-                        })}
-                      </div>
-                    ) : (
-                      <>
-                        {/* #879: the same compact `Label: Value` summary the
-                            Promotion card shows, from the same component — the
-                            two-column DetailRow list is gone, and with it the
-                            two long explanatory sentences (§5/§6), which belong
-                            to the editor this section's Edit button opens. What
-                            each value *means* is unchanged: an unconfigured
-                            duration still reads "Not configured" (§4), and a
-                            Plan with no billing policy still says so below. */}
-                        <div style={{ marginBottom: 10 }}>
-                          <BillingDurationSummary
-                            items={billingDurationItems([
-                              // #892: the value carries the unit the count is
-                              // in — "2 × 4 Weeks", never "2 month(s)" for a
-                              // Plan that bills every four weeks.
-                              ...DURATION_FIELDS.map((field) => ({
-                                key: field,
-                                label: t(`plans.label_${field}`),
-                                value: formatPlanDurationPeriods(plan[field], plan.billing_policy, planT),
-                              })),
-                              plan.billing_policy != null && {
-                                key: 'billing_frequency',
-                                label: t('plans.label_billing_frequency'),
-                                value: billingFrequencyText(plan.billing_policy.recurring_billing_interval, plan.billing_policy.recurring_billing_unit),
-                              },
-                              plan.billing_policy != null && {
-                                key: 'auto_renew',
-                                label: t('plans.auto_renew'),
-                                value: plan.billing_policy.auto_renew ? t('plans.yes') : t('plans.no'),
-                              },
-                            ])}
-                          />
-                          <BillingDurationExplanations
-                            config={{
-                              free_periods: plan.free_periods,
-                              paid_periods: plan.paid_periods,
-                              pay_beforehand_periods: plan.pay_beforehand_periods,
-                              bonus_periods: plan.bonus_periods,
-                              recurring_billing_interval: plan.billing_policy?.recurring_billing_interval,
-                              recurring_billing_unit: plan.billing_policy?.recurring_billing_unit,
-                              auto_renew: plan.billing_policy != null ? !!plan.billing_policy.auto_renew : undefined,
-                            }}
-                          />
-                          {plan.billing_policy == null && (
-                            <p style={{ ...hintSt, marginTop: 6 }}>{t('plans.no_billing')}</p>
-                          )}
-                        </div>
-                      </>
-                    )}
-
-                    {/* #635 §3–§5: One-off / Session / Period Benefits, the same
-                        three Product-keyed sections a Promotion has, each with
-                        its own independent Save/Cancel (§10) and no modal (§15).
-                        #816 §6–§8: the Plan keeps these names — never the
-                        Promotion's, which #815 renamed. */}
-                    {BENEFIT_SECTIONS.map(({ section, endpoint, titleKey, emptyKey, addKey, showFrequency, frequencyColumn }) => (
-                      <div key={section}>
-                        <SectionHeader
-                          title={t(`plans.${titleKey}`)}
-                          action={isEditing && !isEditingBenefit(plan.id, section) ? (
-                            <SectionEditButton
-                              label={t('plans.edit')}
-                              onClick={() => openBenefitEdit(plan, section)}
-                              disabled={!canWrite}
-                              title={readOnlyTitle}
-                            />
-                          ) : null}
-                        />
-                        {isEditing && isEditingBenefit(plan.id, section) ? (
-                          <div style={{ margin: '6px 0 10px' }}>
-                            <p style={{ ...hintSt, marginTop: 0 }}>
-                              {t(plan.center_access_mode === 'online'
-                                ? 'plans.products_location_online_hint'
-                                : 'plans.products_location_physical_hint')}
-                            </p>
-                            <ProductBenefitEditor
-                              t={(key, values) => t(`plans.${key}` as any, values as any)}
-                              addKey={addKey}
-                              draft={benefitDraft}
-                              setDraft={setBenefitDraft}
-                              categoryItems={categoryItems(section, plan)}
-                              showFrequency={showFrequency}
-                              frequencyColumn={frequencyColumn}
-                              enforceMandatory
-                              benefitContext="plan"
-                              showPlanMandatory
-                              showOnePerMember
-                              showPerMemberQuantity
-                              /* #2808: no Direct Discount (%) here. It is
-                                 configured per assignment, on the Assigned
-                                 Plan card; a stored value is kept by the PUT. */
-                            />
-                            {sectionSaveActions({
-                              onCancel: cancelBenefitEdit,
-                              onSave: () => saveBenefitEdit(plan.id, endpoint),
-                              saving: benefitSaving,
-                              saveLabel: t('plans.save'),
-                            })}
-                          </div>
-                        ) : (
-                          <ProductBenefitView
-                            t={(key, values) => t(`plans.${key}` as any, values as any)}
-                            emptyKey={emptyKey}
-                            rows={savedBenefits(plan, section)}
-                            showFrequency={showFrequency}
-                            frequencyColumn={frequencyColumn}
-                            enforceMandatory
-                            benefitContext="plan"
-                            /* #916: the Original and Final Price the server
-                               computed for each row — the page formats, it
-                               never prices (#817). */
-                            showPrices
-                            /* #3694: the line total leads, `10 × €50.00`
-                               under it, as on the Assigned Plan card. */
-                            emphasizeLineTotal
-                            showPlanMandatory
-                            showOnePerMember
-                            showPerMemberQuantity
-                            showSharingType
-                          />
-                        )}
-                      </div>
-                    ))}
-
-                    {/* CENTERS (§9) */}
-                    <SectionHeader
-                      title={t('plans.section_centers')}
-                      action={!isOnlinePlan(plan) && isEditing && centersForPlanId !== plan.id ? (
-                        <SectionEditButton
-                          label={t('plans.edit')}
-                          onClick={() => openCenters(plan)}
-                          disabled={!canWrite}
-                          title={readOnlyTitle}
-                        />
-                      ) : null}
-                    />
-                    {isEditing && centersForPlanId === plan.id ? (
-                      <div style={{ margin: '6px 0 10px' }}>
-                        {/* #3744: a physical plan moves between physical configurations, never to Online. */}
-                        <PlanCenterAccessFields
-                          idPrefix={`plan_${plan.id}`}
-                          mode={centerAccessMode}
-                          onModeChange={setCenterAccessMode}
-                          centerIds={selectedCenterIds}
-                          onCenterIdsChange={setSelectedCenterIds}
-                          centers={allCenters}
-                          t={t}
-                        />
-                        {centersEditBlocked(plan, centerAccessMode, selectedCenterIds) && (
-                          <p role="alert" style={{ ...formErrorStyle, margin: '6px 0 0' }}>{t('plans.error_specific_centers_required')}</p>
-                        )}
-                        {sectionSaveActions({
-                          onCancel: () => setCentersForPlanId(null),
-                          onSave: handleSaveCenters,
-                          saveLabel: t('plans.save'),
-                        })}
-                      </div>
-                    ) : plan.center_access_mode === 'online' ? (
-                      <>
-                        <DetailRow label="" value={t('plans.center_mode_online')} />
-                        {isEditing && <p style={{ ...fieldDescStyle, margin: '4px 0 0' }}>{t('plans.location_online_locked')}</p>}
-                      </>
-                    ) : plan.center_access_mode === 'all_centers' || plan.center_access_mode === 'member_default_center' ? (
-                      <DetailRow label="" value={t(`plans.center_mode_${plan.center_access_mode}`)} />
-                    ) : (plan.centers ?? []).length === 0 && Number(plan.online_access) !== 1 ? (
-                      <DetailRow label="" value={t('plans.all_centers')} />
-                    ) : (
-                      <>
-                        {(plan.centers ?? []).map((c) => <DetailRow key={c.id} label="" value={c.name} />)}
-                        {Number(plan.online_access) === 1 && <DetailRow label="" value={t('plans.center_online')} />}
-                      </>
-                    )}
-
-                    {/* MEDIA (#1514) — the plan's image. Read-only outside Edit mode;
-                        in it the control acts on the server straight away
-                        (`POST`/`DELETE /membership-plans/:id/image`), so the
-                        surrounding PUT neither carries nor can undo it. The
-                        server makes the WebP master and thumbnail. */}
-                    <SectionHeader title={t('plans.section_media')} />
-                    <div style={{ margin: '6px 0 10px' }}>
-                      {isEditing ? (
-                        <MemberImageField
-                          target={{
-                            kind: 'immediate',
-                            memberId: plan.id,
-                            basePath: '/membership-plans',
-                            imageUrl: plan.image_url ?? null,
-                            stamp: plan.modified_at,
-                            onChanged: (updated) => {
-                              setPlans((prev) => prev.map((p) => (p.id === plan.id ? { ...p, ...(updated as Plan) } : p)));
-                            },
-                          }}
-                          disabled={!canWrite}
-                          disabledTitle={readOnlyTitle}
-                          label={(key) => t(`plans.${key}`)}
-                        />
-                      ) : (
-                        <MemberImagePreview
-                          src={memberImagePreviewSrc(plan.image_url ?? null, plan.modified_at)}
-                          emptyLabel={t('plans.image_none')}
-                        />
-                      )}
-                    </div>
-
-                    {/* EXAMPLE TIMELINE (§10, #818) — the Promotion card's own
-                        simulation, for a Plan: one row per billing period of the
-                        Plan's cadence, each row's Status and Billing decided
-                        server-side by the same rule the nightly run prices a
-                        cycle with. Read-only by nature — computed on every read
-                        and never persisted, and a Membership Plan is not
-                        assigned to anybody, so the dates are an illustration
-                        from a hypothetical enrollment today. */}
-                    <CollapsibleCard
-                      title={t('plans.section_fee_simulation')}
-                      open={feeSimOpen.has(plan.id)}
-                      onToggle={() => toggleFeeSim(plan.id)}
-                    >
-                    {plan.example_timeline?.available ? (
-                      <>
-                        {plan.example_timeline.anchorDate && (
-                          <p style={{ margin: '0 0 8px', fontSize: 12, color: '#666' }}>
-                            {t('plans.timeline_example_note', {
-                              date: fmtTimelineDate(plan.example_timeline.anchorDate, gymFmt),
-                            })}
-                          </p>
-                        )}
-                        <ExampleTimeline
-                          labels={{
-                            // #1130 stage 2 — the Cycle column is rendered only
-                            // for rows that carry an iteration, which is the
-                            // server's answer and not this page's.
-                            cycle: t('plans.col_cycle'),
-                            period: t('plans.col_period'),
-                            dates: t('plans.col_dates'),
-                            status: t('plans.col_status'),
-                            billing: t('plans.col_billing'),
-                          }}
-                          rows={plan.example_timeline.periods.map((row, i) => ({
-                            key: row.period,
-                            cycle: planTimelineRowCycle(
-                              plan.example_timeline.periods, plan.example_timeline.cycle, i,
-                            ),
-                            period: row.endsOn ? String(row.period) : `${row.period}+`,
-                            dates: row.endsOn
-                              ? `${fmtTimelineDate(row.startsOn, gymFmt)} – ${fmtTimelineDate(row.endsOn, gymFmt)}`
-                              : t('plans.timeline_dates_from', { date: fmtTimelineDate(row.startsOn, gymFmt) }),
-                            status: t(`plans.${PLAN_TIMELINE_STATUS_LABEL_KEYS[row.status]}` as any),
-                            billing: formatPlanTimelineBilling(
-                              row,
-                              t('plans.timeline_no_charge'),
-                              t('plans.tax_included_suffix'),
-                              // #946 / #2883 — the first Pre-paid period collects the whole
-                              // Pre-paid Duration, so the cell says how many periods its
-                              // amount covers, in the Plan's own cadence.
-                              prepaidPaymentLabel(
-                                row.prepaidPeriods, plan.billing_policy ? {
-                                  interval: plan.billing_policy.recurring_billing_interval,
-                                  unit: plan.billing_policy.recurring_billing_unit,
-                                } : null,
-                                (key, values) => t(`${BILLING_FREQUENCY_NAMESPACE}.${key}` as any, values as any),
-                              ),
-                            ),
-                            tone: planTimelineRowTone(row),
-                          }))}
-                          cycleNote={(() => {
-                            // §1 — `↻ Repeats indefinitely` after the second
-                            // iteration, or `✓ One cycle only — no renewal` for
-                            // a Plan whose cycle runs through once. Which one is
-                            // the shared rule's answer; the wording is this
-                            // page's key.
-                            const key = planTimelineCycleNoteKey(plan.example_timeline.cycle);
-                            return key ? t(`plans.${key}` as any) : null;
-                          })()}
-                          footnotes={
-                            <>
-                              <p style={{ margin: '8px 0 0', fontSize: 11, color: '#aaa', fontStyle: 'italic' }}>
-                                {t('plans.timeline_disclaimer')}
-                              </p>
-                              <p style={{ margin: '4px 0 0', fontSize: 11, color: '#aaa', fontStyle: 'italic' }}>
-                                {t('plans.timeline_duration_disclaimer')}
-                              </p>
-                              <p style={{ margin: '4px 0 0', fontSize: 11, color: '#aaa', fontStyle: 'italic' }}>
-                                {t('plans.timeline_promotions_disclaimer')}
-                              </p>
-                            </>
-                          }
-                        />
-                      </>
-                    ) : (
-                      // The server's `reason` is a single, known condition (no
-                      // billing frequency configured), so it is said in the
-                      // viewer's language rather than relayed in English.
-                      <p style={hintSt}>{t('plans.timeline_unavailable')}</p>
-                    )}
-                    </CollapsibleCard>
-
-                    {/* BILLING EVENT SIMULATION (#915) — the billing events a
-                        member enrolling today would actually be charged, grouped
-                        by date: the Membership Fee plus every Product the
-                        Plan carries, each at the price the Plan's own treatment
-                        gives it. A projection over the same engine the nightly
-                        run prices a cycle with, so it cannot advertise a charge
-                        the run does not make. Nothing is persisted and nothing
-                        is charged. */}
-                    {(() => {
-                      const simT = (key: string, values?: Record<string, string | number>) =>
-                        t(`plans.${key}` as any, values as any);
-                      return (
-                        <>
-                          {/* #2470 — heading, chart, then the collapsed details. */}
-                          <SectionHeader title={t('plans.section_billing_event_simulation')} />
-                          <BillingEventSimulationPanel
-                            simulation={plan.billing_event_simulation}
-                            zeroToggle
-                            t={simT}
-                            formatDate={(date) => fmtTimelineDate(date, gymFmt)}
-                            detailsTitle={t('plans.section_billing_simulation_details')}
-                            cycleNote={(() => {
-                              // #1130 stage 3 — the same marker the Membership Fee
-                              // Simulation above carries, from the same rule and the
-                              // same key: the two sections tell one story (§3).
-                              const key = planTimelineCycleNoteKey(plan.billing_event_simulation?.cycle);
-                              return key ? t(`plans.${key}` as any) : null;
-                            })()}
-                          />
-                        </>
-                      );
-                    })()}
-
-                    {/* #3649 — the plan editor's one Save/Cancel pair closes the
-                        whole editor: it sits after every section rather than
-                        under GENERAL, so staff need not scroll back up to commit.
-                        It saves exactly what it always did (the GENERAL fields),
-                        and its error line sits with it. */}
-                    {isEditing && (
-                      <div style={{ marginTop: 16 }}>
-                        {editError && <p style={{ color: '#c0392b', fontSize: 13, margin: '0 0 8px' }}>{editError}</p>}
-                        <div style={formActionsRowStyle}>
-                          <button onClick={cancelEdit} style={btnSmall('#888')}>{t('plans.cancel')}</button>
-                          <button onClick={() => handleInlineSave(plan)} disabled={editSaving} style={btnSmall()}>
-                            {editSaving ? t('plans.saving') : t('plans.save_changes')}
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
+                {isExpanded && renderPlanBody(plan, isEditing, isPriceHistoryOpen)}
               </div>
               )}
               </SortableItem>
@@ -2190,10 +2228,6 @@ export default function PlansPage() {
         }}
       />
 
-      {/* Details modal (#512) — read-only, independent from the row's expand/collapse state */}
-      {detailFor && (
-        <PlanDetailModal plan={detailFor} onClose={() => setDetailFor(null)} />
-      )}
 
       <ProfessionalServiceImageModal
         target={imageOf ? { name: imageOf.name, imageUrl: imageOf.image_url, description: imageOf.description, version: imageOf.modified_at } : null}

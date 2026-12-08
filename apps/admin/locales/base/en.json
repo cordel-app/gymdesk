@@ -2237,6 +2237,8 @@
     "maintenance": "Maintenance"
   },
   "plans": {
+    "show_all_attributes": "Show all attributes",
+    "hide_all_attributes": "Hide all attributes",
     "drag_to_reorder": "Drag to reorder",
     "custom_order": "Custom order",
     "title": "Plans",

@@ -30,9 +30,22 @@ export interface PlanCardData {
   imageVersion?: string | null;
 }
 
-/** One Membership Plan in the card grid (#1369). Presentation only. */
-export function PlanCard({ plan, menuItems, active, onImageClick, dragHandle }: {
+/**
+ * One Membership Plan in the card grid (#1369). Presentation only.
+ *
+ * #4072: like a Product card, it ends in a *Show all attributes* toggle that
+ * expands the card in place into `children` — the page's one read-only plan
+ * body, the same one the List row and `⋮ → Details` open.
+ */
+export function PlanCard({ plan, menuItems, active, onImageClick, dragHandle, expanded, onToggle, children, domId }: {
   plan: PlanCardData;
+  /** The element id `⋮ → Details` scrolls to. */
+  domId?: string;
+  /** #4072: whether the card shows its full attributes below the summary. */
+  expanded: boolean;
+  onToggle: () => void;
+  /** The expanded body, rendered only while `expanded`. */
+  children?: React.ReactNode;
   /** #3989: the dotted grip that reorders the plan; `null` when it cannot be moved. */
   dragHandle?: React.ReactNode;
   menuItems: ContextMenuItem[];
@@ -44,7 +57,7 @@ export function PlanCard({ plan, menuItems, active, onImageClick, dragHandle }: 
   const shown = plan.benefits.slice(0, MAX_BENEFITS);
   const extra = plan.benefits.length - shown.length;
   return (
-    <div style={{ ...cardSurfaceStyle, overflow: 'hidden', display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1, outline: active ? '2px solid var(--brand, #6c63ff)' : undefined }}>
+    <div id={domId} style={{ ...cardSurfaceStyle, overflow: 'hidden', display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1, outline: active ? '2px solid var(--brand, #6c63ff)' : undefined }}>
       {/* Same square image the Exercise cards use; absent → no empty container. */}
       {plan.imageUrl && (
         <div role="button" tabIndex={0} aria-label={plan.name} style={{ cursor: 'zoom-in' }}
@@ -80,6 +93,21 @@ export function PlanCard({ plan, menuItems, active, onImageClick, dragHandle }: 
         <span style={{ fontSize: 13, color: '#888' }}>{t('members_count', { n: plan.member_count ?? 0 })}</span>
       </div>
       </div>
+      {/* #4072: the Product card's expander (ProductCardHeader), same look. */}
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={onToggle}
+        style={{
+          display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%',
+          padding: '10px 16px', background: 'none', border: 'none', cursor: 'pointer', fontSize: 13,
+          borderTop: '1px solid var(--gd-card-border, #eee)', color: 'inherit',
+        }}
+      >
+        <span>{expanded ? t('hide_all_attributes') : t('show_all_attributes')}</span>
+        <span aria-hidden style={{ transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }}>▾</span>
+      </button>
+      {expanded && children}
     </div>
   );
 }
