@@ -13,7 +13,9 @@ import {
   goalKindHasWebpImage,
   goalKindIsTranslated,
   goalKindIsGymConfigurable,
+  gymFacingGoalScopeSql,
   gymGoalStatusSql,
+  PERSONAL_GOAL_ASSIGNED_MEMBERS_SQL,
   isMeasurableGoalKind,
   normalizeGoalName,
 } from '../domain/goalLibrary';
@@ -181,7 +183,7 @@ export function createGoalLibraryRouter(kind: GoalLibraryKind): Router {
     const { gymId } = getTenantContext(req);
     const { where, params } = buildGoalListWhere(
       req.query.search,
-      ['(g.gym_id IS NULL OR g.gym_id = ?)', "g.status != 'deleted'"],
+      [gymFacingGoalScopeSql(kind, 'g'), "g.status != 'deleted'"],
       [gymId],
       { searchTranslations: translated, translationKind: kind as TranslatedGoalKind },
     );
@@ -452,7 +454,7 @@ export function createGoalLibraryRouter(kind: GoalLibraryKind): Router {
     const { gymId } = getTenantContext(req);
     const { rows } = await db.query(
       `SELECT id, gym_id, name, description, status${measurable ? ', target_value, target_unit, target_type' : ''}${hasWebpImage ? ', image_url, image_thumbnail_url' : ''}
-       FROM ${readTable} WHERE id = ? AND (gym_id IS NULL OR gym_id = ?)`,
+       FROM ${readTable} g WHERE g.id = ? AND ${gymFacingGoalScopeSql(kind, 'g')}`,
       [req.params.id, gymId],
     );
     if (rows.length === 0) { res.status(404).json({ error: 'Goal not found' }); return null; }
@@ -723,6 +725,18 @@ export function createGoalLibraryRouter(kind: GoalLibraryKind): Router {
       if (existing[0].gym_id === null) return res.status(403).json({ error: 'System goals are read-only' });
       if (existing[0].gym_id !== gymId) return res.status(404).json({ error: 'Goal not found' });
       if (existing[0].status === 'deleted') return res.status(409).json({ error: 'Goal is already deleted' });
+      // #4088: a Personal Goal a member of this gym holds is not deleted.
+      if (kind === 'personal') {
+        const { rows: held } = await db.query<{ assigned: number }>(PERSONAL_GOAL_ASSIGNED_MEMBERS_SQL, [id, gymId]);
+        const assigned = Number(held[0]?.assigned ?? 0);
+        if (assigned > 0) {
+          return res.status(409).json({
+            error: `This goal cannot be deleted because it is assigned to ${assigned} members.`,
+            code: 'goal_assigned',
+            assigned_members: assigned,
+          });
+        }
+      }
 
       // `status = 'deleted'` stays the flag every query filters on; `deleted_at`
       // and the actor pair record when and by whom (#799 §13). The deletion also

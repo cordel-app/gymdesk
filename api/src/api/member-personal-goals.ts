@@ -9,7 +9,7 @@ import { readingActor } from '../domain/personalGoalAssignment';
 // The catalogue's own feature key, so this router and `/personal-goals` are
 // gated by one declaration (#1070 — a feature-level permission override applies
 // to the key, so the two halves of Personal Goals cannot be granted apart).
-import { GOAL_LIBRARY_FEATURE_KEYS, assignedGoalIdSql, gymGoalStatusSql } from '../domain/goalLibrary';
+import { GOAL_LIBRARY_FEATURE_KEYS, assignedGoalIdSql, gymFacingGoalScopeSql, gymGoalStatusSql } from '../domain/goalLibrary';
 import {
   PERSONAL_GOAL_ASSIGNMENT_STATUSES,
   buildAssignmentListWhere,
@@ -285,14 +285,13 @@ memberPersonalGoalsRouter.post('/', requireWrite, async (req, res, next) => {
     );
     if (memberRows.length === 0) return res.status(404).json({ error: 'Member not found' });
 
-    // The catalogue's own gym-facing visibility rule: a System goal (`gym_id IS
-    // NULL`) is assignable by every gym, this gym's own goals are assignable, and
-    // a retired one is not — assigning a goal the gym has deleted is how a list
+    // #4088: only a goal this gym owns is assignable (a System goal only as the
+    // copy the gym imported), and a retired one is not — assigning a goal the gym has deleted is how a list
     // comes to name something the catalogue no longer offers.
     const { rows: goalRows } = await db.query(
       `SELECT pg.id, pg.name, pg.target_value, pg.target_unit, pg.target_type, ${gymGoalStatusSql('pg')} AS gym_status
        FROM personal_goal_catalogue pg
-       WHERE pg.id = ? AND (pg.gym_id IS NULL OR pg.gym_id = ?) AND pg.status != 'deleted'`,
+       WHERE pg.id = ? AND ${gymFacingGoalScopeSql('personal', 'pg')} AND pg.status != 'deleted'`,
       [gymId, goalId, gymId],
     );
     if (goalRows.length === 0) return res.status(404).json({ error: 'Personal goal not found' });
