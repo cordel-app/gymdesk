@@ -937,9 +937,10 @@ when a gym asks for its own app. Tick items off in the PR that completes them.
       `apps/mobile/store/app-store/listing.md` (en/es/ca, review notes, privacy label draft to
       confirm) with the 6.9" screenshots beside it; paste into App Store Connect once the app
       record exists.*
-- [ ] **The signed-out landing still says "Gymdesk"** (`home.title` in the Members App's three
-      locale files). It is the first screen App Review and every new member see, and the store
-      names the app *Cordel Fitness*: rename it before the App Store submission.
+- [x] **The signed-out landing no longer says "Gymdesk"**: it is headed with the deployment's
+      brand (`NEXT_PUBLIC_APP_BRAND_NAME`, the browser tab's), so pro reads *Cordel.tech*. The
+      store names the app *Cordel Fitness*; if the landing should read that too, change the `pro`
+      environment's `APP_BRAND_NAME` (it also renames the browser tabs of both web apps).
 - [ ] **Check the landing's *Sign in* button on an iPhone.** In the iOS 27 simulator (2026-12-08,
       pro) tapping it did nothing — the WebView recorded a same-document navigation and stayed on
       the landing — while `/en/sign-in` opened directly works. (The same symptom inside the app
