@@ -1,11 +1,9 @@
-// #1149: the one writer of a new gym's default Products.
+// #1851: the one writer of a gym Product made from a Base Product template.
 //
-// The declaration half is `domain/defaultGymProducts.ts`; this is the I/O half
-// — the same split #1121 and #1123 use. Both gym-creation paths
-// (`POST /gyms` and `POST /gyms/:id/duplicate`) call `seedDefaultGymProducts()`
-// and neither spells an INSERT of its own, so the two cannot drift into
-// creating differently configured catalogues (the duplicate path's own insert
-// had already lost `is_system = 1`).
+// Since #4087 a gym is created with **no** Products: neither gym-creation path
+// seeds any, and the explicit Import System Products action
+// (`POST /products/import`) is the only caller. The template → Product mapping
+// is `domain/baseProducts.ts`' `toDefaultGymProduct()` (#1149's declaration).
 //
 // Idempotency is the database's, not a read-then-write:
 //
@@ -15,14 +13,13 @@
 //   * the Personal Training package has no `charge_type_id` to be keyed on, so
 //     it keeps #371's `WHERE NOT EXISTS` guard on `(gym_id, is_system, name)`.
 //
-// Neither ever UPDATEs, which is §7 of the ticket: a Product a gym has since
-// repriced, renamed, deactivated or deleted is left exactly as it is, and a
-// re-run of a gym's initialization adds nothing. Soft-deleted rows are
+// Neither ever UPDATEs: a Product a gym has since repriced, renamed,
+// deactivated or deleted is left exactly as it is, and a re-run of an import
+// adds nothing. Soft-deleted rows are
 // deliberately *not* excluded from either guard — a Product the gym deleted
 // stays deleted rather than being resurrected by the next run.
 
 import { db } from '../infra/db';
-import { SYSTEM_ACTOR } from '../domain/auditActor';
 import { type DefaultGymProduct } from '../domain/defaultGymProducts';
 import { toDefaultGymProduct, type BaseProductRow } from '../domain/baseProducts';
 // #3990: a seeded or imported Product goes after the gym's last one.
@@ -66,12 +63,6 @@ function configurationValues(product: DefaultGymProduct) {
 }
 
 /**
- * The values of a charge type this module declares no default for. It is still
- * seeded — name and type and the column defaults — because that is what
- * `POST /gyms` did before #1149 and a gym must have a Product for every
- * `is_product` charge type the catalogue holds.
- */
-/**
  * #2009 stage 2: the template fields beyond #1149's declaration, copied 1:1.
  * The image pair is copied **by reference** (the two URLs, no object copy, no
  * processing), exactly as `POST /products/:id/duplicate` does (#1715), so the
@@ -97,10 +88,6 @@ function templateExtras(template: BaseProductRow) {
 function taxBehaviorOf(template: BaseProductRow): 'inclusive' | 'exclusive' {
   return template.tax_behavior === 'exclusive' ? 'exclusive' : 'inclusive';
 }
-
-const UNDECLARED: ReturnType<typeof configurationValues> = [
-  null, null, null, 'active', 'available', 'public', 0, null, 0,
-];
 
 /**
  * Creates one gym-owned Product from a `base_products` template and records
@@ -172,47 +159,6 @@ export async function insertProductFromTemplate(
   );
   if (rowCount > 0) await copyTemplateTranslations(gymId, template.id);
   return rowCount > 0;
-}
-
-/**
- * Creates the Products a newly created gym starts with. Call it **after** the
- * gym's system tax rate has been inserted: the rate is what the seeded prices
- * are quoted inclusive of, and a seed that ran first would leave every row
- * un-rated.
- */
-export async function seedDefaultGymProducts(gymId: string, actor: string | null = SYSTEM_ACTOR): Promise<void> {
-  // #1822: the declarations are the live templates Cordel administers in
-  // `base_products` (seeded by migration 298 from `DEFAULT_GYM_PRODUCTS`). A
-  // template edited or deleted there changes only the gyms created from now on.
-  const { rows: templates } = await db.query<BaseProductRow>(
-    'SELECT * FROM base_products WHERE deleted_at IS NULL ORDER BY id',
-  );
-
-  // #543: a System Product's name and type come from `charge_types` rather
-  // than from this module — the catalogue is where they are spelled.
-  const { rows: chargeTypes } = await db.query<{ id: number; code: string }>(
-    'SELECT id, code FROM charge_types WHERE is_product = 1 ORDER BY id',
-  );
-
-  // A charge type no live template declares is still seeded, with the column
-  // defaults, because a gym must have a Product for every `is_product` row.
-  for (const chargeType of chargeTypes) {
-    if (templates.some((t) => t.charge_type_code === chargeType.code)) continue;
-    await db.query(
-      `INSERT IGNORE INTO products
-(gym_id, charge_type_id, name, type, units, amount, currency, billing_frequency,
-   status, availability, enrollment_status, is_system, mandatory, validity_days,
-   one_time_purchase, tax_rate_id, tax_behavior, created_at, modified_at, created_by, position)
-       SELECT ?, ct.id, ct.name, ?, ?, ?, 'EUR', ?, ?, ?, ?, 1, ?, ?, ?, ${SYSTEM_TAX_RATE},
-         'inclusive', UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?, ${NEXT_PRODUCT_POSITION_SQL}
-       FROM charge_types ct WHERE ct.id = ?`,
-      [gymId, 'fee', ...UNDECLARED, gymId, actor, gymId, chargeType.id],
-    );
-  }
-
-  for (const template of templates) {
-    await insertProductFromTemplate(gymId, template, actor);
-  }
 }
 
 export interface ImportableBaseProduct extends BaseProductRow {

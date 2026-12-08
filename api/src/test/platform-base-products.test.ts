@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClerkClient } from '@clerk/backend';
 import { db } from '../infra/db';
-import { seedDefaultGymProducts } from '../api/gym-default-products';
+import { importBaseProducts } from '../api/gym-default-products';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
 
 const superadminUser = { publicMetadata: { platform_role: 'superadmin' }, fullName: 'Test Admin', firstName: 'Test', lastName: 'Admin' };
@@ -98,11 +98,16 @@ describe('CRUD', () => {
   });
 });
 
-describe('gym generation', () => {
-  it('copies a template into a new gym, and an edit affects only later gyms', async () => {
+const importAll = async (g: string) => {
+  const { rows } = await db.query<any>('SELECT id FROM base_products WHERE deleted_at IS NULL');
+  await importBaseProducts(g, rows.map((r: any) => r.id), 'System');
+};
+
+describe('import into a gym (#4087: nothing is seeded at gym creation)', () => {
+  it('copies a template into a gym, and an edit affects only later imports', async () => {
     const created = await auth(request.post('/platform/base-products')).send(body('gen', { amount: 7 }));
     expect(created.status).toBe(201);
-    await seedDefaultGymProducts(gymId);
+    await importAll(gymId);
     const first = await db.query<any>('SELECT amount, is_system FROM products WHERE gym_id = ? AND name = ?', [gymId, `${PREFIX}-gen`]);
     expect(first.rows).toHaveLength(1);
     expect(Number(first.rows[0].amount)).toBe(7);
@@ -112,14 +117,14 @@ describe('gym generation', () => {
     expect(Number(after.rows[0].amount)).toBe(7);
 
     const otherGym = await createTestGym('BaseProductsGym2');
-    await seedDefaultGymProducts(otherGym);
+    await importAll(otherGym);
     const next = await db.query<any>('SELECT amount FROM products WHERE gym_id = ? AND name = ?', [otherGym, `${PREFIX}-gen`]);
     expect(Number(next.rows[0].amount)).toBe(99);
   });
 
-  it('still seeds the System Products of the catalogue for a gym', async () => {
+  it('imports the System Products of the catalogue into a gym', async () => {
     const g = await createTestGym('BaseProductsGym3');
-    await seedDefaultGymProducts(g);
+    await importAll(g);
     const { rows } = await db.query<any>('SELECT name FROM products WHERE gym_id = ? AND name IN (?, ?)', [g, 'Locker Rental', 'Insurance Fee']);
     expect(rows).toHaveLength(2);
   });

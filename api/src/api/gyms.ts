@@ -20,7 +20,6 @@ import {
 } from '../infra/storage';
 import { themeLogoUrl } from '../domain/themeLogo';
 import { themeLogoSymbolUrl } from '../domain/themeLogoSymbol';
-import { seedDefaultGymProducts } from './gym-default-products';
 import { seedDefaultGymPersonalGoals } from './gym-default-personal-goals';
 import { logger } from '../lib/logger';
 import { isGymWritableStatus, parseGymStatusChange } from '../domain/gymMaintenance';
@@ -351,9 +350,9 @@ export async function createGym(
   }
   // #4086: a gym is created with no Center — an Admin creates one when it is
   // needed (#59's auto-created Center and migration 046's backfill are history).
-  // #1149: the tax rate is seeded **before** the Products, because their
-  // prices are stored VAT-inclusive of it — a seed that ran the other way
-  // round would leave every default Product un-rated.
+  // #4087: a gym is created with no Products — an Admin imports the Base
+  // Products it wants (#1851) or creates its own. The tax rate stays: it is
+  // the gym's default rate, which an imported Product is priced against.
   await db.query(
     `INSERT IGNORE INTO tax_rates (gym_id, name, rate_percent, is_system, is_default, status, created_at, created_by)
      VALUES (?, 'Standard VAT', 21.00, 1, 1, 'active', UTC_TIMESTAMP(), ?)`,
@@ -372,10 +371,6 @@ export async function createGym(
      SELECT ?, NULL, id, 'active', ? FROM base_personal_goals WHERE deleted_at IS NULL`,
     [id, actorName],
   );
-  // #1149: the gym's default Products — one writer for both creation paths,
-  // configured from `domain/defaultGymProducts.ts` (#543's rule unchanged:
-  // a System Product's name and type still come from `charge_types`).
-  await seedDefaultGymProducts(id);
   // #1850: every live Base Personal Goal becomes a gym-owned goal of the new gym.
   await seedDefaultGymPersonalGoals(id, actorName);
   const fiscalFields = TAX_PROFILE_FIELDS.filter((k) => fiscal[k] != null);
@@ -597,9 +592,7 @@ platformRouter.post('/gyms/:id/duplicate', requireSuperadmin, async (req, res) =
     [newId, newName, newSlug, src.plan, src.theme_id ?? null, src.payment_provider_id, src.description ?? null, 'active', actorName],
   );
   // #4086: the copy has no Center either; none is created for it.
-  // #1149: the tax rate first, then the same default Products a gym created
-  // from scratch receives — the duplicate is a new gym, and its own insert had
-  // drifted (it wrote no `is_system`, so every seeded Product read as Custom).
+  // #4087: the copy gets the same tax rate and, like a new gym, no Products.
   await db.query(
     `INSERT IGNORE INTO tax_rates (gym_id, name, rate_percent, is_system, is_default, status, created_at, created_by)
      VALUES (?, 'Standard VAT', 21.00, 1, 1, 'active', UTC_TIMESTAMP(), ?)`,
@@ -615,7 +608,6 @@ platformRouter.post('/gyms/:id/duplicate', requireSuperadmin, async (req, res) =
      SELECT ?, NULL, id, 'active', ? FROM base_personal_goals WHERE deleted_at IS NULL`,
     [newId, actorName],
   );
-  await seedDefaultGymProducts(newId);
   await seedDefaultGymPersonalGoals(newId, actorName);
   const { rows } = await db.query(
     `SELECT g.* ${PLATFORM_GYM_SELECT} FROM gyms g ${PLATFORM_GYM_JOIN} WHERE g.id = ?`,

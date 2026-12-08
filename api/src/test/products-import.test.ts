@@ -1,11 +1,13 @@
-// #1851 — Import System Products: gym creation seeding records provenance, and
+// #1851 — Import System Products: importing records provenance (#4087: gym
+// creation seeds nothing), and
 // `GET /products/base` + `POST /products/import` import templates into a gym
 // without duplicates, without touching existing Products and without leaking
 // across gyms.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
-import { seedDefaultGymProducts } from '../api/gym-default-products';
+import { importBaseProducts } from '../api/gym-default-products';
+import { DEFAULT_GYM_PRODUCTS } from '../domain/defaultGymProducts';
 import {
   TEST_AUTH_HEADER,
   cleanupTestGyms,
@@ -38,10 +40,12 @@ describe('Import System Products', () => {
     await createTestMembership(readOnlyGym, 'accountant');
   });
 
-  it('gym creation seeds every live template and records it in base_product_id', async () => {
+  // #4087: nothing is seeded at gym creation; importing every template is what
+  // gives a gym the catalogue, each Product recording its template.
+  it('importing every live template records it in base_product_id, and re-importing adds nothing', async () => {
     const seeded = await createTestGym('Import Products Seeded Gym');
-    await seedDefaultGymProducts(seeded);
     const templates = await liveTemplates();
+    await importBaseProducts(seeded, templates.map((t: any) => t.id), 'System');
     const { rows } = await db.query<any>(
       'SELECT base_product_id, is_system FROM products WHERE gym_id = ? AND base_product_id IS NOT NULL',
       [seeded],
@@ -49,11 +53,63 @@ describe('Import System Products', () => {
     expect(rows.map((r: any) => r.base_product_id).sort()).toEqual(templates.map((t: any) => t.id).sort());
     expect(rows.every((r: any) => r.is_system === 1)).toBe(true);
 
-    // Re-running adds nothing.
-    const { rows: before } = await db.query<any>('SELECT id FROM products WHERE gym_id = ?', [seeded]);
-    await seedDefaultGymProducts(seeded);
+    // Only the templates: no fallback row for a charge type with no template.
+    const { rows: all } = await db.query<any>('SELECT id FROM products WHERE gym_id = ?', [seeded]);
+    expect(all.length).toBe(templates.length);
+
+    // Re-importing adds nothing and never overwrites a modified Product.
+    await db.query(
+      `UPDATE products SET amount = 99.00, status = 'inactive' WHERE gym_id = ? AND name = ?`,
+      [seeded, 'Locker Rental'],
+    );
+    const again = await importBaseProducts(seeded, templates.map((t: any) => t.id), 'System');
+    expect(again.imported).toEqual([]);
     const { rows: after } = await db.query<any>('SELECT id FROM products WHERE gym_id = ?', [seeded]);
-    expect(after.length).toBe(before.length);
+    expect(after.length).toBe(all.length);
+    const { rows: locker } = await db.query<any>(
+      'SELECT amount, status FROM products WHERE gym_id = ? AND name = ?',
+      [seeded, 'Locker Rental'],
+    );
+    expect(Number(locker[0].amount)).toBe(99);
+    expect(locker[0].status).toBe('inactive');
+  });
+
+  // #1149's configuration, now reached through the import (#4087): each
+  // declared default is priced VAT-inclusive of the gym's own system rate.
+  it('imports a declared default with the configuration #1149 declares', async () => {
+    const g = await createTestGym('Import Products Config Gym');
+    await db.query(
+      `INSERT INTO tax_rates (gym_id, name, rate_percent, is_system, is_default, status, created_at, created_by)
+       VALUES (?, 'Standard VAT', 21.00, 1, 1, 'active', UTC_TIMESTAMP(), 'System')`,
+      [g],
+    );
+    const { rows: taxRows } = await db.query<any>('SELECT id FROM tax_rates WHERE gym_id = ? AND is_system = 1', [g]);
+    const templates = await liveTemplates();
+    await importBaseProducts(g, templates.map((t: any) => t.id), 'System');
+    for (const expected of DEFAULT_GYM_PRODUCTS) {
+      if (!templates.some((t: any) => t.name === expected.name)) continue;
+      const { rows } = await db.query<any>(
+        `SELECT type, units, amount, billing_frequency, status, enrollment_status, is_system, mandatory,
+                tax_rate_id, tax_behavior, currency
+           FROM products WHERE gym_id = ? AND name = ?`,
+        [g, expected.name],
+      );
+      expect(rows, `no imported Product named ${expected.name}`).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        type: expected.type,
+        units: expected.units,
+        billing_frequency: expected.billingFrequency,
+        status: expected.status,
+        enrollment_status: expected.enrollmentStatus,
+        is_system: 1,
+        mandatory: expected.mandatory ? 1 : 0,
+        tax_behavior: 'inclusive',
+        currency: 'EUR',
+        tax_rate_id: taxRows[0].id,
+      });
+      if (expected.amount === null) expect(rows[0].amount).toBeNull();
+      else expect(Number(rows[0].amount)).toBe(expected.amount);
+    }
   });
 
   it('requires auth and an admin', async () => {

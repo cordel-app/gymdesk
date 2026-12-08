@@ -17,7 +17,7 @@ import { BASE_PRODUCT_SORT } from '../domain/productSort';
 
 /**
  * #1822 — Cordel → Base Products. The only writer of `base_products`, the
- * global templates `seedDefaultGymProducts()` copies into a newly created gym.
+ * global templates a gym imports through `POST /products/import` (#1851; #4087: nothing is seeded at gym creation).
  * `products` is never touched here: a template edit or delete affects the gyms
  * created afterwards and none already generated. Every route is
  * `requireSuperadmin`; delete is soft, and nothing references a template, so
