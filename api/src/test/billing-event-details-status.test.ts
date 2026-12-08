@@ -45,7 +45,8 @@ describe('Billing Event details status (#3570)', () => {
     expect(detail.body.status).toBe('scheduled');
     expect(detail.body.payment_status).toBeNull();
     expect(detail.body.normalized_payment_status).toBeNull();
-    expect(detail.body.can_cancel).toBe(false);
+    // #4099: a scheduled obligation is non-final, so it may be cancelled.
+    expect(detail.body.can_cancel).toBe(true);
 
     const list = await request.get('/payments/billing-events')
       .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
