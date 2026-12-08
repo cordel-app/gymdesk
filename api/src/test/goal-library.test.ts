@@ -31,6 +31,8 @@ const KINDS = [
     // (migration 218); a Nutrition Goal's own target values are a later
     // ticket's, so the columns are absent from that table entirely.
     measurable: true,
+    // #4088 — a gym lists only its own Personal Goals; a System one reaches it by import.
+    listsSystem: false,
   },
   {
     label: 'nutrition goals',
@@ -41,6 +43,7 @@ const KINDS = [
     systemName: 'Protein',
     systemSlugs: ['calories', 'protein', 'carbohydrates', 'fats', 'fiber', 'water', 'fasting'],
     measurable: false,
+    listsSystem: true,
   },
 ] as const;
 
@@ -188,6 +191,11 @@ for (const kind of KINDS) {
       expect(res.body.offset).toBe(0);
 
       const systemRows = res.body.items.filter((g: any) => g.gym_id === null);
+      if (!kind.listsSystem) {
+        // #4088 — the gym-facing Personal Goals list carries no System row.
+        expect(systemRows).toEqual([]);
+        return;
+      }
       const slugs = systemRows.map((g: any) => g.slug);
       expect(slugs).toEqual(expect.arrayContaining([...kind.systemSlugs]));
       expect(systemRows.length).toBeGreaterThanOrEqual(7);
@@ -198,6 +206,7 @@ for (const kind of KINDS) {
     });
 
     it('honours ?limit= and ?offset=', async () => {
+      for (const n of [1, 2, 3]) await createGoal(path, { name: `GL Page ${n} ${RUN}` });
       const res = await listGoals(path, '?limit=2&offset=1');
       expect(res.status).toBe(200);
       expect(res.body.items.length).toBeLessThanOrEqual(2);
@@ -311,8 +320,8 @@ for (const kind of KINDS) {
       const res = await listGoals(path, '?limit=200', otherGymId);
       expect(res.status).toBe(200);
       expect(res.body.items.some((g: any) => g.id === ownId)).toBe(false);
-      // Gym B still sees the shared System catalogue.
-      expect(res.body.items.some((g: any) => g.slug === kind.systemSlug)).toBe(true);
+      // Gym B still sees the shared System catalogue — Nutrition Goals only (#4088).
+      expect(res.body.items.some((g: any) => g.slug === kind.systemSlug)).toBe(kind.listsSystem);
     });
 
     it('returns 404 when gym B updates gym A\'s goal', async () => {
@@ -535,8 +544,16 @@ for (const kind of KINDS) {
     }
 
     it('seeds a reasonable target on the System goals that have one, and none on the rest', async () => {
-      const res = await listGoals(path, '?limit=200');
-      const bySlug = new Map(res.body.items.map((g: any) => [g.slug, g]));
+      // #4088 — the System goals reach the gym list as imported copies, which carry the target.
+      const { rows: bases } = await db.query<{ id: number }>('SELECT id FROM base_personal_goals WHERE deleted_at IS NULL');
+      // A gym of its own, so a gym goal named like a System one cannot shadow the import.
+      const freshGym = await createTestGym('GL Target Import Gym');
+      await createTestMembership(freshGym, 'admin');
+      const imported = await request.post('/personal-goals/import').set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', freshGym)
+        .send({ base_personal_goal_ids: bases.map((b) => b.id) });
+      expect(imported.status).toBe(200);
+      const res = await listGoals(path, '?limit=200', freshGym);
+      const bySlug = new Map(res.body.items.filter((g: any) => g.base_personal_goal_id).map((g: any) => [g.entity_slug, g]));
       // §2: "do not apply the same generic target to every goal".
       // Losing weight is a *relative* target (#1229, migration 245): -3 kg.
       expect(bySlug.get('weight_loss')).toMatchObject({ target_value: -3, target_unit: 'kg', target_type: 'relative' });
@@ -689,7 +706,7 @@ for (const kind of KINDS) {
       expect(updated.body.modified_by).toBe('Test User');
     });
 
-    it('masks a System row\'s actor names while keeping the gym\'s own', async () => {
+    it.runIf(kind.listsSystem)('masks a System row\'s actor names while keeping the gym\'s own', async () => {
       const own = await createGoal(path, { name: `GL Own Actor ${RUN}` });
       expect(own.status).toBe(201);
 
@@ -721,7 +738,8 @@ for (const kind of KINDS) {
       const rows = [
         list.body.items.find((g: any) => g.slug === kind.systemSlug),
         list.body.items.find((g: any) => g.id === own.body.id),
-      ];
+      ].filter(Boolean);
+      expect(rows.length).toBe(kind.listsSystem ? 2 : 1);
       for (const row of rows) {
         for (const key of [
           'id', 'gym_id', 'slug', 'name', 'status', 'created_at', 'modified_at', 'description',
@@ -750,7 +768,7 @@ for (const kind of KINDS) {
       expect(res.body.total).toBeGreaterThan(0);
     });
 
-    it('matches a System row\'s slug', async () => {
+    it.runIf(kind.listsSystem)('matches a System row\'s slug', async () => {
       const res = await listGoals(path, `?search=${encodeURIComponent(kind.systemSlug)}&limit=200`);
       expect(res.status).toBe(200);
       const found = res.body.items.find((g: any) => g.slug === kind.systemSlug);

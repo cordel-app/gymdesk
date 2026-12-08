@@ -1,8 +1,8 @@
 // #1850: the one writer of a gym's Personal Goals that come from a Base Personal Goal.
 //
-// Both gym creation (`POST /gyms`, `POST /gyms/:id/duplicate`) and the Import
-// System Personal Goals action (`POST /personal-goals/import`) go through
-// `insertPersonalGoalFromTemplate()`, so the two map a template identically.
+// The Import System Personal Goals action (`POST /personal-goals/import`) goes
+// through `insertPersonalGoalFromTemplate()`. Since #4088 gym creation seeds no
+// Personal Goal: importing is the only way a gym gets a copy of a Base goal.
 // The shape is #1851's (`gym-default-products.ts`) one catalogue over:
 //
 //   * an INSERT and never an UPDATE — a goal the gym edited, deleted or
@@ -17,7 +17,6 @@
 
 import { db } from '../infra/db';
 import { allocateGymGoalSlug } from './entity-slugs';
-import { SYSTEM_ACTOR } from '../domain/auditActor';
 import {
   copyStorageObject,
   describeStorageError,
@@ -183,14 +182,4 @@ export async function importBasePersonalGoals(
     (await insertPersonalGoalFromTemplate(gymId, template, actor)) ? imported.push(id) : skipped.push(id);
   }
   return { imported, skipped };
-}
-
-/** Creates the Personal Goals a new gym starts with: every live Base Personal Goal. Safe to re-run. */
-export async function seedDefaultGymPersonalGoals(gymId: string, actor: string | null = SYSTEM_ACTOR): Promise<void> {
-  const { rows } = await db.query<BasePersonalGoalRow>(
-    'SELECT * FROM base_personal_goals WHERE deleted_at IS NULL ORDER BY id',
-  );
-  for (const template of rows) {
-    await insertPersonalGoalFromTemplate(gymId, template, actor);
-  }
 }

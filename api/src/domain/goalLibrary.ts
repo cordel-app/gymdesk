@@ -157,6 +157,33 @@ export function goalKindIsGymConfigurable(kind: GoalLibraryKind): boolean {
   return GYM_CONFIGURABLE_GOAL_KINDS.includes(kind);
 }
 
+/**
+ * #4088 — which kinds a gym sees **only its own rows** of. A Personal Goal shown
+ * in a gym, or offered for assignment to its members, is a goal that gym owns:
+ * a System (Base) goal reaches it only as the copy the Import System Personal
+ * Goals action creates. Nutrition Goals keep the shared-catalogue rule
+ * (`gym_id IS NULL OR gym_id = ?`). An existing assignment to a System goal is
+ * still read through its own join (`assignedGoalIdSql()`), so it keeps working.
+ */
+export const GYM_OWNED_ONLY_GOAL_KINDS: readonly GoalLibraryKind[] = ['personal'];
+
+/** The gym-facing visibility predicate of a catalogue row, binding one gym id. */
+export function gymFacingGoalScopeSql(kind: GoalLibraryKind, alias: string): string {
+  return GYM_OWNED_ONLY_GOAL_KINDS.includes(kind)
+    ? `${alias}.gym_id = ?`
+    : `(${alias}.gym_id IS NULL OR ${alias}.gym_id = ?)`;
+}
+
+/**
+ * #4088 — a gym's Personal Goal may be deleted only while no member of the gym
+ * holds an assignment to it. Counts the distinct live members with a
+ * non-deleted assignment, whatever its progress status. Binds goal id, gym id.
+ */
+export const PERSONAL_GOAL_ASSIGNED_MEMBERS_SQL = `SELECT COUNT(DISTINCT mpg.member_id) AS assigned
+  FROM member_personal_goals mpg
+  JOIN members m ON m.id = mpg.member_id AND m.deleted_at IS NULL
+  WHERE mpg.personal_goal_id = ? AND mpg.gym_id = ? AND mpg.deleted_at IS NULL`;
+
 /** What `gym_personal_goals.status` may hold. Mirrored by `chk_gpg_status` (migration 236). */
 export const GYM_GOAL_STATUSES = ['active', 'inactive'] as const;
 export type GymGoalStatus = (typeof GYM_GOAL_STATUSES)[number];
