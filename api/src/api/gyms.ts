@@ -181,10 +181,16 @@ gymsRouter.get('/', async (req, res) => {
   );
   // #4060: `roles` is every role the user holds in that gym (the primary `role`
   // plus one per further staff profile); the Admin's permission checks take it.
-  res.json(rows.map((r: any) => {
+  // #4108: this list is the Admin app's, so it holds only the gyms the user
+  // works in. A row whose every role is `member` is a Members App login (being
+  // a Member is `members.clerk_user_id`, read by `/me/gyms`), and listing it
+  // put a member in the Admin shell with every read answering 403. A person who
+  // is both Member and Staff keeps the gym through the staff role.
+  const gyms = rows.map((r: any) => {
     const { staff_profiles, ...gym } = r;
-    return attachTheme({ ...gym, roles: membershipRoles(gym.role, staff_profiles) });
-  }));
+    return { ...gym, roles: membershipRoles(gym.role, staff_profiles) };
+  }).filter((g: any) => g.roles.some((role: string) => role !== 'member'));
+  res.json(gyms.map((g: any) => attachTheme(g)));
 });
 
 // ─── Gym membership management (admin only within a gym) ─────────────────────

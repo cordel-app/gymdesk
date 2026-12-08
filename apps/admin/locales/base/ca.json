@@ -7256,5 +7256,10 @@
     "members_feature_yes": "Sí",
     "members_feature_no": "No",
     "members_feature_disabled_by_system": "Desactivat per l'administrador del sistema"
+  },
+  "no_admin_access": {
+    "title": "Sense accés a l'app d'administració",
+    "message": "El teu compte no treballa a cap gimnàs. Si ets membre, fes servir l'app de membres. Si ets personal del gimnàs, demana accés al teu administrador.",
+    "sign_out": "Tanca la sessió"
   }
 }
