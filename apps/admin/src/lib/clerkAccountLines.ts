@@ -18,6 +18,8 @@ export interface ClerkAccountFields {
   account_exists?: boolean;
   /** #1574: a reusable payment token is stored (the boolean only, never the token). */
   has_payment_token?: boolean;
+  /** #4127: both the token and the MONEI sequence id are stored (off-session charges possible). */
+  recurring_payments_enabled?: boolean;
   invited_at?: string | null;
   enrolled_at?: string | null;
   /** #3859: when staff last created a Clerk account link for the member. */
