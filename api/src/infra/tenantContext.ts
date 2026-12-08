@@ -18,6 +18,7 @@ import { sourceForRole } from './audit';
 import { resolveRequestActor } from '../domain/auditActor';
 import { getRequestLocale } from './locale';
 import { ROLES_OF_MEMBERSHIP_SQL, membershipRoles } from '../domain/staffProfiles';
+import { membersAppActsAsMember } from '../domain/membersAppRole';
 
 /** Gym-scoped role stored in gym_memberships.role. */
 export type GymRole = AppRole;
@@ -180,6 +181,7 @@ async function resolveTenantContext(req: Request, res: Response, next: NextFunct
         effectiveUserId: impersonateAs,
         effectiveType: 'staff',
       };
+      await applyMembersAppRole(req);
       return enforceGymMaintenance(req, res, next);
     }
 
@@ -198,7 +200,28 @@ async function resolveTenantContext(req: Request, res: Response, next: NextFunct
   }
 
   req.tenantCtx = { userId, gymId, role: rows[0].role, roles: membershipRoles(rows[0].role, rows[0].profiles), gymMembershipId: rows[0].id, isSuperadmin: false, actorName, effectiveUserId: userId, effectiveType: null };
+  await applyMembersAppRole(req);
   return enforceGymMaintenance(req, res, next);
+}
+
+/**
+ * Demo follow-up to #594: a staff login that is also linked to a live Member of
+ * the gym acts as that Member on the Members App's routes
+ * (`domain/membersAppRole.ts`). Only asked for a staff role on a `/me` request,
+ * so every other request costs nothing extra.
+ */
+async function applyMembersAppRole(req: Request): Promise<void> {
+  const ctx = req.tenantCtx!;
+  const channel = purchaseChannelForPath(req.originalUrl);
+  if (channel !== 'members_app' || ctx.role === 'member') return;
+  const { rows } = await db.query<{ id: number }>(
+    'SELECT id FROM members WHERE gym_id = ? AND clerk_user_id = ? AND deleted_at IS NULL LIMIT 1',
+    [ctx.gymId, ctx.effectiveUserId],
+  );
+  if (membersAppActsAsMember({ channel, storedRole: ctx.role, linkedToLiveMember: !!rows[0] })) {
+    ctx.role = 'member';
+    ctx.roles = ['member'];
+  }
 }
 
 /**

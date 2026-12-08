@@ -4,7 +4,6 @@ import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { createClerkClient } from '@clerk/backend';
 import { db } from '../infra/db';
 import { parseBody, z } from '../infra/validate';
-import { isStaffLoginEmail } from '../infra/staff-access';
 import { verifyWebsiteApiKey } from '../infra/website-api-key';
 import { publicRegistrationClientKey } from '../domain/forwardedClient';
 
@@ -170,12 +169,6 @@ publicRegistrationsRouter.post('/', ipLimiter as any, requireWebsiteApiKey, regi
     // The template picks Catalan / English from these flags and falls back to
     // Spanish, so Spanish needs none (Handlebars `#if` can't compare strings).
     const lang = locale === 'es' ? {} : { lang: { [locale]: true } };
-
-    // #594: one email is never both member and staff of the same gym.
-    if (await isStaffLoginEmail(gymId, body.email)) {
-      req.log.info({ gymId }, 'Website registration ignored: staff login email');
-      return accepted();
-    }
 
     // members.email is unique platform-wide, so look the address up across gyms.
     const { rows: existing } = await db.query<{

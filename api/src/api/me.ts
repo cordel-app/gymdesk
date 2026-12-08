@@ -81,7 +81,6 @@ import { refundReceiptPdf } from './refund-receipts';
 import { loadMemberPaymentDocuments, ownEventOfDocument } from './member-payment-documents';
 import { invoiceKeyColumn, type InvoiceType } from '../domain/billingDocumentKeys';
 import { getPrivateDocument } from '../infra/private-storage';
-import { STAFF_EMAIL_CONFLICT, isStaffLoginEmail } from '../infra/staff-access';
 import { localizedNameExpr, loadQualitiesMap } from '../domain/nutritionLibrary';
 import { localizedDescriptionSql } from '../domain/nutritionDescriptionTranslations';
 import { localizedExerciseNameExpr } from '../domain/exerciseTranslations';
@@ -530,13 +529,6 @@ async function linkThroughAccountLink(
 ) {
   const token = parseAccountLinkToken(rawToken);
   if (!token) return res.status(404).json({ code: 'account_link_invalid', error: 'This account link is not valid.' });
-  const { rows: grants } = await db.query<{ role: string }>(
-    'SELECT role FROM gym_memberships WHERE user_id = ? AND gym_id = ?',
-    [userId, gymId],
-  );
-  if (grants[0] && grants[0].role !== 'member') {
-    return res.status(409).json({ code: 'staff_login', error: STAFF_EMAIL_CONFLICT });
-  }
   const result = await redeemAccountLink(gymId, token, userId, verifiedEmails);
   if (!result.ok) {
     const status = result.refusal === 'clerk_account_linked_elsewhere' ? 409 : ACCOUNT_LINK_REFUSAL_STATUS[result.refusal];
@@ -601,19 +593,10 @@ meLinkRouter.post('/', async (req: Request, res: Response, next: NextFunction) =
       return res.status(404).json({ error: 'No pending invitation found for this email in this gym.' });
     }
 
-    // #594: this Clerk account may already be a staff login in the gym (a Staff
-    // record, or the owner's admin row). INSERT IGNORE below would silently keep
-    // that role and leave the member "linked" but unable to use the member app.
-    const { rows: existing } = await db.query<{ role: string }>(
-      'SELECT role FROM gym_memberships WHERE user_id = ? AND gym_id = ?',
-      [userId, gymId],
-    );
-    if (existing[0] && existing[0].role !== 'member') {
-      return res.status(409).json({ error: STAFF_EMAIL_CONFLICT });
-    }
-
+    // A staff login of this gym may also be its Member (demo follow-up to #594): the
+    // INSERT IGNORE below keeps the staff row, and tenantContext lets that account act
+    // as the Member on the Members App's routes (`domain/membersAppRole.ts`).
     if (isSelfRegistration) {
-      if (await isStaffLoginEmail(gymId, email)) return res.status(409).json({ error: STAFF_EMAIL_CONFLICT });
       const created = await createSelfRegisteredMember(gymId, userId, email, signup!, clerkUser);
       if (!created) {
         // A retry after a successful link lands here: same account, same gym.
@@ -632,9 +615,6 @@ meLinkRouter.post('/', async (req: Request, res: Response, next: NextFunction) =
       return res.status(201).json(created);
     }
     const member = memberRows[0];
-    if (invitedMemberId && member.id === invitedMemberId && await isStaffLoginEmail(gymId, member.email)) {
-      return res.status(409).json({ error: STAFF_EMAIL_CONFLICT });
-    }
 
     // Link the Clerk user and create membership in a transaction
     await db.transaction(async (tx) => {
