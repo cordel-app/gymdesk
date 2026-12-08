@@ -60,6 +60,15 @@ import {
   videoPreviewKeyFor,
 } from '../domain/exerciseGenderMedia';
 import { processExerciseImage } from '../domain/exerciseImageProcessing';
+import { exerciseVideoMaxBytes } from '../domain/exerciseVideos';
+import {
+  TRANSCODE_FAILURE_MESSAGES,
+  detectVideoContainer,
+  exerciseVideoMaxDurationSeconds,
+  needsTranscode,
+  transcodeFailureStatus,
+} from '../domain/videoTranscode';
+import { transcodeToMp4 } from '../infra/videoTranscoder';
 import { logger } from '../lib/logger';
 import {
   StorageOperationError,
@@ -442,19 +451,60 @@ export function createExerciseGenderMedia(options: ExerciseGenderMediaOptions): 
     try {
       const gender = badGender(req, res);
       if (!gender) return;
-      const video = decodeBase64File(req.body?.video);
-      const frame = decodeBase64File(req.body?.frame);
-      if (!video || !frame) {
+      const original = decodeBase64File(req.body?.video);
+      if (!original) {
         return res.status(400).json({
-          error: '`video` (the MP4) and `frame` (a picture captured from it) are required, base64-encoded.',
+          error: '`video` (an MP4, MOV or WebM, base64-encoded) is required.',
         });
       }
-      const videoProblem = validateGenderVideo(video);
-      if (videoProblem) return rejected(res, videoProblem);
+      // #4117: the container is read from the bytes. An MP4 keeps its path
+      // unchanged (the browser's frame is required); a MOV or WebM is converted
+      // to MP4 (H.264) and its frame is drawn by the server from the result.
+      const container = detectVideoContainer(original);
+      if (original.length > exerciseVideoMaxBytes()) {
+        return rejected(res, validateGenderVideo(original) ?? {
+          file: 'video', rejection: 'too_large', message: 'Video is too large',
+        });
+      }
+      if (!container) {
+        return rejected(res, { file: 'video', rejection: 'unsupported_format', message: 'Video must be an MP4, MOV or WebM file' });
+      }
+      let frame: Buffer | null = null;
+      if (container === 'mp4') {
+        frame = decodeBase64File(req.body?.frame);
+        if (!frame) {
+          return res.status(400).json({
+            error: '`video` (the MP4) and `frame` (a picture captured from it) are required, base64-encoded.',
+          });
+        }
+        const videoProblem = validateGenderVideo(original);
+        if (videoProblem) return rejected(res, videoProblem);
+      }
       if (storageUnconfigured(res)) return;
 
       const ctx = await load(req, res, true, 'videos');
       if (!ctx) return;
+
+      let video = original;
+      if (needsTranscode(container)) {
+        const converted = await transcodeToMp4(original, container as Exclude<typeof container, 'mp4'>);
+        if (!converted.ok) {
+          const message = converted.failure === 'too_long'
+            ? `${TRANSCODE_FAILURE_MESSAGES.too_long} (${exerciseVideoMaxDurationSeconds()} s)`
+            : TRANSCODE_FAILURE_MESSAGES[converted.failure];
+          return res.status(transcodeFailureStatus(converted.failure)).json({
+            error: message,
+            reason: converted.failure,
+            file: 'video',
+          });
+        }
+        // The converted file is held to every rule an uploaded MP4 is.
+        const convertedProblem = validateGenderVideo(converted.video);
+        if (convertedProblem) return rejected(res, convertedProblem);
+        video = converted.video;
+        frame = converted.frame;
+      }
+
       const processed = await processPicture(res, frame, 'frame');
       if (!processed) return;
       const { exercise } = ctx;
