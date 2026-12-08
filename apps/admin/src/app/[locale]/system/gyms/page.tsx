@@ -390,6 +390,11 @@ export default function SystemGymsPage() {
     try {
       await apiFetch(`/platform/gyms/${gym.id}/storage/initialize`, { method: 'POST' });
       await load();
+      // #4050: the gym's storage_folder_prefix now exists, so the global
+      // GymContext must reload it too — every upload control reads
+      // activeGym.storage_folder_prefix through gymStorageBlock() and would
+      // keep reporting "not initialized" until a reload otherwise.
+      await refreshGyms();
     } catch (err: any) {
       // #542: keep the toast for immediacy, but pin the full report to the
       // row — the toast alone was too small/short-lived to diagnose from.

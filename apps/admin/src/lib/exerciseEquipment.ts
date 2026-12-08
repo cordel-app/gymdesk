@@ -19,6 +19,9 @@ export const EQUIPMENT_VALUES = [
   'machine',
   'medicine ball',
   'other',
+  // #4065: a System value no Free Exercise DB row carries; listed here so the
+  // exercise editors offer it (`editorEquipmentChoices()`) before any exercise holds it.
+  'smith machine',
 ] as const;
 
 export function equipmentLabelKey(value: string | null | undefined): string | null {
@@ -36,4 +39,21 @@ export function equipmentLabel(
   if (!value) return '';
   const key = equipmentLabelKey(value);
   return key ? resolve(key) : fallback(value);
+}
+
+/**
+ * #4065: what an exercise editor's Equipment dropdown offers — the labelled System
+ * vocabulary above plus every value already present in the catalogue (its facets),
+ * each once (a stored spelling wins over the vocabulary's). The filter bar keeps offering the facets alone.
+ */
+export function editorEquipmentChoices(facets: readonly string[] = []): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const v of [...facets, ...EQUIPMENT_VALUES]) {
+    const key = v.trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(v);
+  }
+  return out;
 }
