@@ -27,6 +27,7 @@ import { CalendarStatusBadge } from '@/components/CalendarStatusBadge';
 import { calendarEventPaint } from '@/lib/calendarEventPaint';
 import { calendarEventMeta, calendarEventMetaLines, joinMetaParts } from '@/lib/calendarEventMeta';
 import { calendarEventServiceNames } from '@/lib/calendarEventServices';
+import { calendarEventBadgeStatus, calendarEventExecutionStatus, serviceOccupancyLabel } from '@/lib/calendarEventFullness';
 import { CalendarCenterFilter } from './CalendarCenterFilter';
 import { locationFilterParams } from './calendarLocationFilter';
 import { filterControlStyle } from '@/components/FilterBar';
@@ -640,7 +641,6 @@ function CalendarPageContent() {
             eventResize={handleResize}
             eventContent={(arg: any) => {
               const e = arg.event.extendedProps;
-              const isSession = e._type === 'session';
               const viewType: string = arg.view.type;
 
               // #981 — who delivers this occurrence and where, read from the
@@ -654,24 +654,31 @@ function CalendarPageContent() {
               // `Full`). Display only: no capacity or booking figure changes.
               const serviceNames = calendarEventServiceNames(e);
               const hasServices = serviceNames.length > 0;
-              const bookingCount: string | null = isSession && !hasServices ? `${e.booked_count}/${e.effective_capacity}` : null;
+              // #4095: a service line carries that service's own occupancy
+              // (`1/1`) when the API reports its capacity views; the event-level
+              // count stays off a service event's box (#2849).
+              const serviceViews: any[] = Array.isArray(e.services) ? e.services : [];
+              const serviceLines: string[] = serviceViews.length > 0
+                ? serviceViews
+                    .filter((s) => typeof s?.name === 'string' && s.name.trim())
+                    .map((s) => joinMetaParts([s.name.trim(), serviceOccupancyLabel(s)]) ?? s.name.trim())
+                : serviceNames;
+              const capacityTotal = e.effective_capacity ?? e.capacity;
+              const bookingCount: string | null = !hasServices && capacityTotal != null && capacityTotal !== ''
+                ? `${Number(e.booked_count ?? 0)}/${capacityTotal}`
+                : null;
 
               // #977 — the badge carries the event's **execution** status, as
               // the API reports it (`execution_status`): `Scheduled` while it
               // has not finished or is awaiting confirmation, `Not used` once
               // an empty slot has passed, `Completed` and `Cancelled` when a
-              // human said so. It is never re-derived here, so the calendar,
-              // the session panel and any later report answer the same way.
-              // A `draft` manual event has no execution status, and falls back
-              // to the stored value it has always shown.
-              const executionStatus: string = e.execution_status ?? e.status ?? '';
-              // `full` is the one derived status the UI still adds: a scheduled
-              // session whose bookings reached capacity. It takes the badge
-              // over `scheduled` because it's the more actionable of the two —
-              // and it can no longer hide `Not used`, since an empty slot is
-              // never full.
-              const isFull = isSession && !hasServices && Number(e.booked_count) >= Number(e.effective_capacity) && executionStatus === 'scheduled';
-              const badgeStatus: string = isFull ? 'full' : executionStatus;
+              // human said so. It is never re-derived here. A `draft` manual
+              // event has no execution status, and falls back to the stored value.
+              const executionStatus = calendarEventExecutionStatus(e);
+              // #4095: `full` is the one derived badge the UI adds over
+              // `scheduled`, for sessions and manual events alike, decided by
+              // `calendarEventBadgeStatus()` (per service for a service event).
+              const badgeStatus: string = calendarEventBadgeStatus(e);
               const statusLabel = badgeStatus ? statusBadgeLabel(t, badgeStatus) : null;
               // §9: the waitlist of this one occurrence, shown while it can
               // still move — a finished or cancelled event's queue is noise.
@@ -721,7 +728,7 @@ function CalendarPageContent() {
                       <span style={{ opacity: 0.85, flexShrink: 0 }}>{`· ${countsLine}`}</span>
                     )}
                   </div>
-                  {serviceNames.map((name, i) => (
+                  {serviceLines.map((name, i) => (
                     <div key={`ps-${i}`} style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {name}
                     </div>

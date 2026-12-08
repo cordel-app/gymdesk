@@ -103,7 +103,7 @@ describe('Calendar status pill badge (#559 stage 3)', () => {
   });
 
   it('shows `full` rather than `scheduled` for a session at capacity', () => {
-    expect(calendarPage).toMatch(/isFull\s*\?\s*'full'/);
+    expect(calendarPage).toContain('calendarEventBadgeStatus(e)');
   });
 
   it('has a translated label for every badge status in every locale', () => {

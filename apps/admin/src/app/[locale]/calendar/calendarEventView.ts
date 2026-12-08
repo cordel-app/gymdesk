@@ -10,6 +10,7 @@
  * formatter arrives as an argument.
  */
 import type { CalendarEventForm } from './CalendarEventModal';
+import { calendarEventBadgeStatus, type ServiceOccupancy } from '@/lib/calendarEventFullness';
 
 export type CalendarEventKind = 'session' | 'custom';
 
@@ -150,6 +151,8 @@ export function sessionEventView(s: {
   location_type?: string | null;
   effective_capacity: number; status: string;
   execution_status: string | null;
+  booked_count?: number | string | null;
+  services?: ServiceOccupancy[] | null;
 }, enrolled: number): CalendarEventView {
   return {
     kind: 'session',
@@ -164,7 +167,8 @@ export function sessionEventView(s: {
     space: s.space_name,
     online: s.location_type === 'online',
     center: null,
-    status: s.execution_status ?? s.status,
+    // #4095: the derived `full` over `scheduled`, by the event box's own rule.
+    status: calendarEventBadgeStatus({ ...s, booked_count: s.booked_count ?? enrolled }),
     capacity: { enrolled, total: s.effective_capacity },
   };
 }
