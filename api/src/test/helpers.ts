@@ -143,7 +143,7 @@ export async function activateAssignment(
 const FIXTURE_HOLDER = '__fixture_config_holder__';
 
 const ASSIGNMENT_CONFIG_COLUMNS = [
-  'base_price', 'plan_price_id', 'discount_reason', 'discount_expires_at', 'membership_fee_price',
+  'base_price', 'discount_reason', 'discount_expires_at', 'membership_fee_price',
   'free_periods', 'paid_periods', 'bonus_periods', 'pay_beforehand_periods',
   'recurring_billing_interval', 'recurring_billing_unit', 'auto_renew',
   'personal_fee_benefit_action', 'personal_fee_benefit_value',
@@ -889,7 +889,7 @@ export async function createTestDraftAssignment(
     const { assignmentId } = await createDraftSetForAssignment(tx, {
       gymId, ownerMemberId: memberId, membershipPlanId: planId,
       startsAt, endsAt: opts.endsAt ?? null,
-      membershipFeePrice: null, basePrice: null, planPriceId: null,
+      membershipFeePrice: null, basePrice: null,
       discountReason: null, discountExpiresAt: null, actor: { name: 'Test fixture' },
     });
     return assignmentId;

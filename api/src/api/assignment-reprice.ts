@@ -46,7 +46,7 @@ async function latestLinkedStatus(tx: Tx, gymId: string, userMembershipId: numbe
 }
 
 async function writePrice(
-  tx: Tx, gymId: string, setId: number, price: number, planPriceId: number | null, successor = false,
+  tx: Tx, gymId: string, setId: number, price: number, successor = false,
 ) {
   // M4b-2: the version's primary plan is the one being repriced; the set owns that one and no other.
   let target: number | null;
@@ -62,23 +62,23 @@ async function writePrice(
   }
   if (target == null) return;
   await tx.query(
-    `UPDATE plan_snapshots SET membership_fee_price = ?, base_price = ?, plan_price_id = ? WHERE id = ? AND gym_id = ?`,
-    [price, price, planPriceId, target, gymId],
+    `UPDATE plan_snapshots SET membership_fee_price = ?, base_price = ? WHERE id = ? AND gym_id = ?`,
+    [price, price, target, gymId],
   );
 }
 
 export async function repriceOnVersion(tx: Tx, input: {
-  gymId: string; userMembershipId: number; price: number; planPriceId: number | null;
+  gymId: string; userMembershipId: number; price: number;
   actor: { name: string | null; type?: string | null };
 }): Promise<RepriceOutcome> {
-  const { gymId, userMembershipId, price, planPriceId } = input;
+  const { gymId, userMembershipId, price } = input;
   const status = await latestLinkedStatus(tx, gymId, userMembershipId);
   if (status == null) return { outcome: 'skipped' };
 
   if (status === 'in_cart') {
     const draft = await linkedDraftSetFor(tx, gymId, userMembershipId);
     if (!draft) return { outcome: 'skipped' };
-    await writePrice(tx, gymId, draft.id, price, planPriceId);
+    await writePrice(tx, gymId, draft.id, price);
     await syncDraftAssignment(tx, gymId, draft.id, input.actor.name);
     return { outcome: 'updated' };
   }
@@ -86,7 +86,7 @@ export async function repriceOnVersion(tx: Tx, input: {
   if (status === 'active') {
     const out = await reconfigureProjected(tx, {
       gymId, userMembershipId, actor: input.actor,
-      mutate: async (t, d) => { await writePrice(t, gymId, d.id, price, planPriceId, true); return { ok: true as const }; },
+      mutate: async (t, d) => { await writePrice(t, gymId, d.id, price, true); return { ok: true as const }; },
     });
     if (out.kind === 'ok') return { outcome: 'updated' };
     // A refusal (an unresolved payment locks the edit, a version already in flight, …) leaves the
@@ -97,17 +97,18 @@ export async function repriceOnVersion(tx: Tx, input: {
 }
 
 /**
- * A negotiated fee keeps its agreed price; only the reference to the Plan's
- * price window is refreshed. Reference metadata — it prices nothing — so it is
- * written on whichever version the assignment's configuration is.
+ * A negotiated fee keeps its agreed price; only `base_price` takes the Plan's
+ * new price. It prices only the lapsed-negotiated-fee fallback of
+ * `regularMembershipFee()` (#4078's audit), so it is written on whichever
+ * version the assignment's configuration is.
  */
 export async function refreshPlanPriceReference(tx: Tx, input: {
-  gymId: string; userMembershipId: number; price: number; planPriceId: number | null;
+  gymId: string; userMembershipId: number; price: number;
 }): Promise<void> {
   const target = await ownAssignmentSnapshot(tx, input.gymId, input.userMembershipId);
   if (target == null) return;
   await tx.query(
-    `UPDATE plan_snapshots SET base_price = ?, plan_price_id = ? WHERE id = ? AND gym_id = ?`,
-    [input.price, input.planPriceId, target, input.gymId],
+    `UPDATE plan_snapshots SET base_price = ? WHERE id = ? AND gym_id = ?`,
+    [input.price, target, input.gymId],
   );
 }
