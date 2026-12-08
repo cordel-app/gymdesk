@@ -309,6 +309,7 @@ export function statusTone(status: string): StatusTone {
     case 'active':
     case 'paid':
     case 'booked':
+    case 'pre_booked':
     case 'completed':
       return 'success';
     case 'paused':

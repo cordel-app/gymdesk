@@ -6,9 +6,11 @@ import type { ProfessionalServiceGrantKind, ProfessionalServiceGrantRow } from '
  *
  * A staff-booked recurring slot whose Professional Service has no available unit
  * is still taken — it holds the place in the calendar — when the member holds a
- * source that grants that service again over time. Such a booking is stored as
- * an ordinary `booked` row with `prebooked_at` set and no reservation; it is
- * **Booked** once a unit is reserved for it (`api/src/api/prebookings.ts`).
+ * source that grants that service again over time. Since #4098 such a booking is
+ * stored as `status = 'pre_booked'` (it holds the place as `booked` does) with no
+ * reservation; it becomes `booked` once a unit is reserved for it
+ * (`api/src/api/prebookings.ts`). `prebooked_at` stays as history: when it was
+ * pre-booked.
  */
 
 /**
@@ -71,10 +73,12 @@ export function prebookingStillDue(
 
 export type BookingEntitlementState = 'booked' | 'pre_booked';
 
-/** A booked row's entitlement state, as every reader reports it (`null` for any other status). */
-export function bookingEntitlementState(row: { status: string; prebooked_at: unknown }): BookingEntitlementState | null {
-  if (row.status !== 'booked') return null;
-  return row.prebooked_at == null ? 'booked' : 'pre_booked';
+/**
+ * A place-holding row's entitlement state, as every reader reports it (`null` for
+ * any other status). Since #4098 it is the status itself.
+ */
+export function bookingEntitlementState(row: { status: string }): BookingEntitlementState | null {
+  return row.status === 'booked' || row.status === 'pre_booked' ? row.status : null;
 }
 
 /**
@@ -83,8 +87,7 @@ export function bookingEntitlementState(row: { status: string; prebooked_at: unk
  * (the staff bookings list, a Member's Bookings tab) asks the one rule.
  */
 export function bookingEntitlementStateSql(alias: string): string {
-  return `CASE WHEN ${alias}.status <> 'booked' THEN NULL
-              WHEN ${alias}.prebooked_at IS NULL THEN 'booked' ELSE 'pre_booked' END`;
+  return `CASE WHEN ${alias}.status IN ('booked','pre_booked') THEN ${alias}.status ELSE NULL END`;
 }
 
 /**

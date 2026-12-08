@@ -50,7 +50,7 @@ export async function loadServiceCapacityViews(
   const { rows: counts } = await q.query(
     `SELECT calendar_event_id AS event_id, professional_service_id AS service_id, COUNT(*) AS n
        FROM calendar_event_bookings
-      WHERE gym_id = ? AND status = 'booked' AND professional_service_id IS NOT NULL
+      WHERE gym_id = ? AND status IN ('booked','pre_booked') AND professional_service_id IS NOT NULL
         AND calendar_event_id IN (${ph})
       GROUP BY calendar_event_id, professional_service_id`,
     [gymId, ...eventIds],
@@ -91,7 +91,7 @@ export async function loadServiceOccupancy(
   );
   const { rows: cnt } = await q.query(
     `SELECT COUNT(*) AS n FROM calendar_event_bookings
-      WHERE gym_id = ? AND calendar_event_id = ? AND professional_service_id = ? AND status = 'booked'`,
+      WHERE gym_id = ? AND calendar_event_id = ? AND professional_service_id = ? AND status IN ('booked','pre_booked')`,
     [gymId, eventId, serviceId],
   );
   const capacity = effectiveServiceCapacity({

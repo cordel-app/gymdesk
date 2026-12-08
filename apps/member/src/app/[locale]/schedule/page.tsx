@@ -53,7 +53,7 @@ interface Session {
   booked_count: number;
   waitlist_count?: number;
   spots_left: number;
-  my_booking_status: 'booked' | 'waitlisted' | null;
+  my_booking_status: 'booked' | 'pre_booked' | 'waitlisted' | null;
   my_waitlist_position: number | null;
   my_booking_id: number | null;
   /** #2587 — the Professional Service the member's own booking uses. */
@@ -74,7 +74,7 @@ interface PastBooking {
   title: string;
   starts_at: string;
   ends_at: string;
-  booking_status: 'booked' | 'waitlisted' | 'cancelled';
+  booking_status: 'booked' | 'pre_booked' | 'waitlisted' | 'cancelled';
   attendance_status: 'pending' | 'present' | 'absent';
   cancelled_at: string | null;
   /** #2326 — the event's own image, else the Activity's. */
@@ -453,8 +453,8 @@ export default function MemberSchedulePage() {
                     meta={{ center: s.center_name, space: s.location_type === 'online' ? t('member_schedule.location_online') : s.space_name, trainer: s.trainer_name }}
                     status={s.access_locked ? (
                       <span style={styles.pillLocked}>🔒 {t('member_schedule.plan_only')}</span>
-                    ) : myStatus === 'booked' ? (
-                      <span style={styles.pillBooked}>{t('member_schedule.status_booked')}</span>
+                    ) : myStatus === 'booked' || myStatus === 'pre_booked' ? (
+                      <span style={styles.pillBooked}>{t(myStatus === 'pre_booked' ? 'member_schedule.status_pre_booked' : 'member_schedule.status_booked')}</span>
                     ) : myStatus === 'waitlisted' ? (
                       <span style={styles.pillWait}>{t('member_schedule.waitlist_pos', { pos: s.my_waitlist_position ?? '?' })}</span>
                     ) : (s.professional_services?.length ?? 0) > 0 ? (

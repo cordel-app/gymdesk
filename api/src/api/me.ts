@@ -1,4 +1,5 @@
 import { resolvedMembersAppFeatures } from '../domain/membersAppFeatures';
+import { holdsPlace } from '../domain/bookingStatus';
 import { effectiveEventCapacitySql } from '../domain/eventCapacity';
 import { paymentDescriptionForEvent } from './purchases';
 import { BASE_MEAL_JOIN_SQL, baseMealColumnsSql } from './base-meal-reference';
@@ -887,7 +888,7 @@ meRouter.get('/schedule', requireRole('member'), requireFeatureEnabled('calendar
       `((ce.ends_at > UTC_TIMESTAMP() AND ce.status = 'scheduled')
         OR (ce.ends_at <= UTC_TIMESTAMP() AND EXISTS (
           SELECT 1 FROM calendar_event_bookings pb
-          WHERE pb.calendar_event_id = ce.id AND pb.member_id = ? AND pb.status = 'booked')))`,
+          WHERE pb.calendar_event_id = ce.id AND pb.member_id = ? AND pb.status IN ('booked','pre_booked'))))`,
       "ce.deleted_at IS NULL",
       "ce.starts_at >= ?",
     ];
@@ -963,7 +964,7 @@ meRouter.get('/schedule', requireRole('member'), requireFeatureEnabled('calendar
               END AS concurrent_groups_count,
               (
                 SELECT COUNT(*) FROM calendar_event_bookings ceb
-                WHERE ceb.calendar_event_id = ce.id AND ceb.status = 'booked'
+                WHERE ceb.calendar_event_id = ce.id AND ceb.status IN ('booked','pre_booked')
               ) AS booked_count,
               (
                 -- Aggregate only: #503's privacy requirement means members may
@@ -1003,13 +1004,13 @@ meRouter.get('/schedule', requireRole('member'), requireFeatureEnabled('calendar
               -- unconfirmed and is reported as such, never as absent.
               (
                 SELECT ceb.attendance_status FROM calendar_event_bookings ceb
-                WHERE ceb.calendar_event_id = ce.id AND ceb.member_id = ? AND ceb.status = 'booked'
+                WHERE ceb.calendar_event_id = ce.id AND ceb.member_id = ? AND ceb.status IN ('booked','pre_booked')
                 LIMIT 1
               ) AS my_attendance_status,
               -- #2587: the Professional Service the member's own booking uses.
               (
                 SELECT ceb.professional_service_id FROM calendar_event_bookings ceb
-                WHERE ceb.calendar_event_id = ce.id AND ceb.member_id = ? AND ceb.status = 'booked'
+                WHERE ceb.calendar_event_id = ce.id AND ceb.member_id = ? AND ceb.status IN ('booked','pre_booked')
                 LIMIT 1
               ) AS my_professional_service_id,
               ${secondsUntilStartSql('ce')} AS seconds_until_start,
@@ -1059,7 +1060,7 @@ meRouter.get('/schedule', requireRole('member'), requireFeatureEnabled('calendar
       let availability_state: string;
       if (accessLocked) {
         availability_state = 'UNAVAILABLE';
-      } else if (r.my_booking_status === 'booked') {
+      } else if (holdsPlace(r.my_booking_status)) {
         availability_state = 'BOOKED_BY_MEMBER';
       } else if (booked < cap) {
         availability_state = 'AVAILABLE';
@@ -1431,7 +1432,7 @@ async function cancelFamilyBooking(
   const ph = family.map(() => '?').join(', ');
   const { rows } = await db.query(
     `SELECT id, member_id FROM calendar_event_bookings
-      WHERE gym_id = ? AND calendar_event_id = ? AND professional_service_id = ? AND status = 'booked'
+      WHERE gym_id = ? AND calendar_event_id = ? AND professional_service_id = ? AND status IN ('booked','pre_booked')
         AND booking_group_id IS NULL AND member_id IN (${ph})`,
     [gymId, booking.class_session_id, booking.professional_service_id, ...family]);
   if (rows.length === 0) return { promotedMemberIds: [] };
@@ -1490,7 +1491,7 @@ meRouter.delete('/bookings/:id', requireRole('member'), requireFeatureEnabled('c
         sessionId: Number(rows[0].class_session_id), title: rows[0].title, starts_at: rows[0].starts_at,
       });
       promoted.push(...grp.promotedMemberIds);
-    } else if (rows[0].status === 'booked' && rows[0].booking_type === 'family_only') {
+    } else if (holdsPlace(rows[0].status) && rows[0].booking_type === 'family_only') {
       // #2901: cancelling a Family Only booking cancels it for the whole family.
       const fam = await cancelFamilyBooking(gymId, memberId, rows[0], resolveRequestActor(ctx));
       promoted.push(...fam.promotedMemberIds);
@@ -3169,7 +3170,7 @@ meRouter.get('/upcoming', requireRole('member'), requireFeatureEnabled('member_w
 
     const { centerId, defaultCenterId } = getCenterContext(req);
     const where: string[] = [
-      'ceb.gym_id = ?', 'ceb.member_id = ?', "ceb.status = 'booked'",
+      'ceb.gym_id = ?', 'ceb.member_id = ?', "ceb.status IN ('booked','pre_booked')",
       "ce.status = 'scheduled'", 'ce.starts_at >= ?', 'ce.starts_at <= ?',
     ];
     const params: any[] = [gymId, memberId, now, future];
@@ -3248,7 +3249,7 @@ meRouter.get('/activity-history', requireRole('member'), requireFeatureEnabled('
                 am.name
            FROM calendar_event_bookings ab
            JOIN members am ON am.id = ab.member_id AND am.gym_id = ab.gym_id
-          WHERE ab.gym_id = ? AND ab.status = 'booked' AND ab.attendance_status = 'present'
+          WHERE ab.gym_id = ? AND ab.status IN ('booked','pre_booked') AND ab.attendance_status = 'present'
             AND ab.calendar_event_id IN (${eventIds.map(() => '?').join(', ')})`,
         [gymId, ...eventIds],
       );

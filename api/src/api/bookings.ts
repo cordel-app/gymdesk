@@ -10,6 +10,7 @@ import { resolveRequestActor, SYSTEM_ACTOR } from '../domain/auditActor';
 import { isLateCancellation, reasonForAttendance } from '../domain/serviceConsumption';
 import { isServiceFull } from '../domain/serviceCapacity';
 import { bookingEntitlementStateSql } from '../domain/prebooking';
+import { PLACE_HOLDING_STATUSES_SQL, holdsPlace } from '../domain/bookingStatus';
 import { loadServiceOccupancy } from './service-capacity';
 // Late-imported by callers to avoid a cycle (package-credits imports registerBookingAccessHook).
 let serviceConsumptionModule: typeof import('./service-consumption') | null = null;
@@ -96,7 +97,7 @@ bookingsRouter.get('/', async (req, res) => {
   const { rows } = await db.query(
     `${SELECT} WHERE ${where.join(' AND ')}
      ORDER BY
-       FIELD(ceb.status, 'booked','attended','no_show','waitlisted','cancelled'),
+       FIELD(ceb.status, 'booked','pre_booked','attended','no_show','waitlisted','cancelled'),
        ceb.waitlist_position IS NULL, ceb.waitlist_position ASC,
        ceb.booked_at ASC`,
     params,
@@ -206,7 +207,7 @@ export async function bookMemberOnSession(
     }
 
     const { rows: countRows } = await tx.query(
-      `SELECT COUNT(*) AS booked FROM calendar_event_bookings WHERE calendar_event_id = ? AND status = 'booked'`,
+      `SELECT COUNT(*) AS booked FROM calendar_event_bookings WHERE calendar_event_id = ? AND status IN ${PLACE_HOLDING_STATUSES_SQL}`,
       [sessionId],
     );
     const booked = Number(countRows[0].booked);
@@ -232,7 +233,7 @@ export async function bookMemberOnSession(
         if (prebookWhenNoBalance && prebookAhead && !overrideAccess && !force) {
           const { markPrebookedIfExpected } = await import('./prebookings');
           if (await markPrebookedIfExpected(tx, gymId, memberId, insertId, Number(session[0].id), Number(session[0].activity_type_id), chosenServiceId)) {
-            return { id: insertId, status: 'booked', waitlist_position: null, over_capacity: false, prebooked: true };
+            return { id: insertId, status: 'pre_booked', waitlist_position: null, over_capacity: false, prebooked: true };
           }
         }
         const sr = await serviceReservation();
@@ -244,7 +245,7 @@ export async function bookMemberOnSession(
           if (prebookWhenNoBalance) {
             const { markPrebookedIfExpected } = await import('./prebookings');
             if (await markPrebookedIfExpected(tx, gymId, memberId, insertId, Number(session[0].id), Number(session[0].activity_type_id), chosenServiceId)) {
-              return { id: insertId, status: 'booked', waitlist_position: null, over_capacity: false, prebooked: true };
+              return { id: insertId, status: 'pre_booked', waitlist_position: null, over_capacity: false, prebooked: true };
             }
           }
           throw Object.assign(new Error('No Professional Service sessions are available: all of them are already booked'),
@@ -300,7 +301,7 @@ export async function cancelBooking(
     if (bookingRows.length === 0) throw Object.assign(new Error('Booking not found'), { status: 404 });
     const b = bookingRows[0];
     if (b.status === 'cancelled') throw Object.assign(new Error('Already cancelled'), { status: 400 });
-    if (opts.releasePrebooking && (b.status !== 'booked' || b.prebooked_at == null)) {
+    if (opts.releasePrebooking && b.status !== 'pre_booked') {
       throw Object.assign(new Error('The booking is not Pre-booked any more'), { status: 409, code: 'not_prebooked' });
     }
 
@@ -325,6 +326,7 @@ export async function cancelBooking(
     }
     // #2605: the reservation follows the booking. A spend (late cancellation)
     // turns it into the consumption; any other cancellation releases it, once.
+    // #4098: a `pre_booked` row holds no reservation, so nothing is settled for it.
     if (b.status === 'booked' || b.status === 'waitlisted') {
       const sr = await serviceReservation();
       await sr.settleReservationOnCancel(tx, gymId, bookingId);
@@ -346,7 +348,8 @@ export async function cancelBooking(
     // member needs telling. Only the *staff* route alerts on a waitlist
     // removal: a member cancelling their own place in the queue does not need
     // an alert about having done it.
-    if (b.status !== 'booked') {
+    // #4098: a `pre_booked` row held a place too, so freeing it promotes the queue.
+    if (!holdsPlace(b.status)) {
       return { promoted: null, promotedMemberId: null, previousStatus: b.status as string, memberId: Number(b.member_id) };
     }
 
@@ -444,7 +447,7 @@ bookingsRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =
         if (Number(original.calendar_event_id) !== Number(class_session_id)) {
           throw Object.assign(new Error('The booking to replace belongs to another session'), { status: 400 });
         }
-        if (original.status !== 'booked' || original.attendance_status !== 'absent') {
+        if (!holdsPlace(original.status) || original.attendance_status !== 'absent') {
           throw Object.assign(new Error('Only an absent, booked participant can be replaced'), { status: 409, code: 'replacement_requires_absent' });
         }
         if (Number(original.member_id) === Number(member_id)) {
@@ -557,7 +560,7 @@ bookingsRouter.post('/:id/attendance', requireRole('admin', 'front_desk', 'train
 
   try {
     const { rows: current } = await db.query(
-      `SELECT attendance_status FROM calendar_event_bookings WHERE id = ? AND gym_id = ? AND status = 'booked'`,
+      `SELECT attendance_status FROM calendar_event_bookings WHERE id = ? AND gym_id = ? AND status IN ${PLACE_HOLDING_STATUSES_SQL}`,
       [req.params.id, gymId],
     );
     if (current.length === 0) {
@@ -613,7 +616,7 @@ bookingsRouter.post('/:id/refund-balance', requireRole('admin', 'front_desk', 't
       const b = rows[0];
       // #2588: any booked attendee (attended, absent or unconfirmed, on a past or future event)
       // whose booking spent a session may be refunded; the ledger row decides.
-      if (b.status !== 'booked') {
+      if (!holdsPlace(b.status)) {
         throw Object.assign(new Error('Only a booked attendee can be refunded'), { status: 400, code: 'not_booked' });
       }
       const { rows: ledger } = await tx.query(

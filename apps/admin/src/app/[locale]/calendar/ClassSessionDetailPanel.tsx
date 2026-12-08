@@ -23,7 +23,7 @@ import { MemberSearchInput, type MemberResult } from './MemberSearchInput';
 import { SERVICE_SELECTION_CODE, OVERRIDABLE_ACCESS_CODES, serviceOptionsFrom, type ServiceOption } from '@/lib/bookingAdd';
 import { EventImageControl } from './EventImageControl';
 import { listNameBadgeStyle } from '@/components/listChrome';
-import { isPreBooked, type BookingEntitlementState } from '@/lib/bookingEntitlement';
+import { holdsPlace, isPreBooked, type BookingEntitlementState } from '@/lib/bookingEntitlement';
 import { eventPanelSurfaceStyle } from './EventPanelChrome';
 import { CalendarEventHeader, CalendarEventInfoCard, DetailRow } from './CalendarEventDetails';
 import { sessionEventView } from './calendarEventView';
@@ -332,7 +332,7 @@ export function ClassSessionDetailPanel({
         apiFetch<Booking[]>(`/bookings?session_id=${sessionId}`),
       ]);
       setSession(s);
-      setEnrolled(bookings.filter((b) => b.status === 'booked'));
+      setEnrolled(bookings.filter((b) => holdsPlace(b.status)));
       setWaitlist(bookings.filter((b) => b.status === 'waitlisted').sort((a, b2) => (a.waitlist_position ?? 0) - (b2.waitlist_position ?? 0)));
     } catch (err: any) {
       toast(err.message ?? 'Failed to load session');

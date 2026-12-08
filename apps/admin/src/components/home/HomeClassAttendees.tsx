@@ -8,6 +8,7 @@ import { overlayStyle, modalStyle, btnStyle, primaryBtnSmall } from '@/component
 import { secondaryBtnSmall, cardMutedTextStyle, formControlStyle, dashedAddBtnStyle } from '@/components/formChrome';
 import { MemberSearchInput, type MemberResult } from '@/app/[locale]/calendar/MemberSearchInput';
 import { addAttendeeBody, classifyAddRefusal, isClassFull, type ServiceOption } from '@/lib/bookingAdd';
+import { holdsPlace } from '@/lib/bookingEntitlement';
 
 // #1877 — the attendee list behind Today's classes. One dialog, two modes: `view`
 // only reads, `celebrate` also records attendance (the calendar panel's own
@@ -51,7 +52,7 @@ export function HomeClassAttendees({ sessionId, sessionName, mode, hasService, o
     setError(false);
     try {
       const all = await apiFetch<Attendee[]>(`/bookings?session_id=${sessionId}`);
-      setRows(all.filter((b) => b.status === 'booked'));
+      setRows(all.filter((b) => holdsPlace(b.status)));
     } catch {
       setError(true);
     }

@@ -73,7 +73,7 @@ async function written(memberId: number) {
   const { rows: pattern } = await db.query<any>(
     'SELECT COUNT(*) AS n FROM member_recurring_slots WHERE gym_id = ? AND member_id = ?', [gymId, memberId]);
   const { rows: bookings } = await db.query<any>(
-    "SELECT COUNT(*) AS n FROM calendar_event_bookings WHERE gym_id = ? AND member_id = ? AND status = 'booked'",
+    "SELECT COUNT(*) AS n FROM calendar_event_bookings WHERE gym_id = ? AND member_id = ? AND status IN ('booked', 'pre_booked')",
     [gymId, memberId]);
   return { pattern: Number(pattern[0].n), bookings: Number(bookings[0].n) };
 }

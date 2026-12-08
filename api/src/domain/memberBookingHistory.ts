@@ -14,7 +14,7 @@
  * crosses a timezone conversion (#1113's rule). Nothing is stored.
  */
 
-export const LIVE_BOOKING_STATUSES = ['booked', 'waitlisted'] as const;
+export const LIVE_BOOKING_STATUSES = ['booked', 'pre_booked', 'waitlisted'] as const;
 
 export interface MemberBookingRow {
   status: string;
@@ -68,9 +68,9 @@ export const PAST_BOOKING_STATUS_FILTERS = ['booked', 'present', 'absent', 'wait
 export type PastBookingStatusFilter = (typeof PAST_BOOKING_STATUS_FILTERS)[number];
 
 const STATUS_FILTER_SQL: Record<PastBookingStatusFilter, string> = {
-  booked: `(ceb.status = 'booked' AND (ceb.attendance_status IS NULL OR ceb.attendance_status NOT IN ('present', 'absent')))`,
-  present: `(ceb.status = 'booked' AND ceb.attendance_status = 'present')`,
-  absent: `(ceb.status = 'booked' AND ceb.attendance_status = 'absent')`,
+  booked: `(ceb.status IN ('booked','pre_booked') AND (ceb.attendance_status IS NULL OR ceb.attendance_status NOT IN ('present', 'absent')))`,
+  present: `(ceb.status IN ('booked','pre_booked') AND ceb.attendance_status = 'present')`,
+  absent: `(ceb.status IN ('booked','pre_booked') AND ceb.attendance_status = 'absent')`,
   waitlisted: `(ceb.status = 'waitlisted')`,
   cancelled: `(ceb.status = 'cancelled')`,
 };
