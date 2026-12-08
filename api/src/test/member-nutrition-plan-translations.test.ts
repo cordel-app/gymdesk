@@ -8,6 +8,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
+import { gymToday } from '../domain/workoutProgress';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
 
 let gymId: string;
@@ -26,11 +27,17 @@ async function readPlan(planId: number, locale?: string) {
   return res.body;
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+// The plan's edit mode is judged against the gym's own date (#3405), so a plan that
+// starts "today" must start on the gym's today, not the UTC one: between midnight in the
+// gym's zone and midnight UTC the two differ and the plan read as versioned (409).
+let gymTimeZone = 'Europe/Madrid';
+const today = () => gymToday(new Date(), gymTimeZone);
 
 beforeAll(async () => {
   gymId = await createTestGym('MNP Translations Gym');
   otherGymId = await createTestGym('MNP Translations Other Gym');
+  const { rows: tz } = await db.query('SELECT time_zone FROM gyms WHERE id = ?', [gymId]);
+  gymTimeZone = (tz as any[])[0]?.time_zone ?? gymTimeZone;
   await createTestMembership(gymId);
   await createTestMembership(otherGymId);
   const { insertId: mId } = await db.query(

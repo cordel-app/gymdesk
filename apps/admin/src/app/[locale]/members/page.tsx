@@ -57,6 +57,7 @@ import { INVITATION_ACTION_LABEL_KEYS, initialInvitationState, invitationMenu, t
 import {
   inviteConfirmationKeys, inviteRequestPath, type InviteKind, type PendingInvite,
 } from './memberInviteFlow';
+import { hasRevokeWarning } from '@/lib/invitationResendWarning';
 import { MemberAccountLinkDialog } from './MemberAccountLinkDialog';
 import { API_MUTATION_EVENT, affectsMemberProducts, type ApiMutationDetail } from '@/lib/apiMutations';
 
@@ -693,8 +694,10 @@ export default function MembersPage() {
     const invite = pendingInvite;
     setInviteBusy(true);
     try {
-      await apiFetch(inviteRequestPath(invite), { method: 'POST' });
-      toast(t(`members.${inviteConfirmationKeys(invite.kind).toast}`), 'success');
+      const res = await apiFetch(inviteRequestPath(invite), { method: 'POST' });
+      // #3964 follow-up: the replacement was sent but a previous invitation is still live.
+      if (hasRevokeWarning(res)) toast(t('members.toast_reinvited_revoke_warning'), 'warning');
+      else toast(t(`members.${inviteConfirmationKeys(invite.kind).toast}`), 'success');
     } catch (err: any) {
       toast(err.message ?? t('members.error_generic'), 'error');
     } finally {

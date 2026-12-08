@@ -27,11 +27,10 @@ const REFUSAL_KEYS: Record<string, string> = {
   account_link_member_unavailable: 'account_link_member_unavailable',
   account_link_mismatch: 'account_link_mismatch',
   clerk_account_linked_elsewhere: 'account_link_linked_elsewhere',
-  staff_login: 'account_link_staff',
 };
 
 /** Refusals another signed-in account could get past. */
-const ANOTHER_ACCOUNT = new Set(['account_link_mismatch', 'clerk_account_linked_elsewhere', 'staff_login']);
+const ANOTHER_ACCOUNT = new Set(['account_link_mismatch', 'clerk_account_linked_elsewhere']);
 
 export interface AccountLinkFailure {
   /** Key under the `link` namespace. */

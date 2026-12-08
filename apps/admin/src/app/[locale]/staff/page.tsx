@@ -53,6 +53,7 @@ import { CardGrid, CardSquareImage } from '@/components/CardGrid';
 import { ExerciseViewToggle, useExerciseViewMode } from '@/components/exercises/ExerciseViewToggle';
 import { formatGymDateOnly, formatGymDateTime } from '@/lib/gymFormat';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
+import { hasRevokeWarning } from '@/lib/invitationResendWarning';
 
 /**
  * #798: the columns the Edit form manages are declared once, in
@@ -539,12 +540,14 @@ export default function StaffPage() {
     setAccessBusy(true);
     let sent = false;
     try {
-      const res = await apiFetch<{ status: string }>(`/staff/${member.id}/access`, {
+      const res = await apiFetch<{ status: string; warning?: string }>(`/staff/${member.id}/access`, {
         method: 'POST',
         body: JSON.stringify({ email: member.email }),
       });
       sent = true;
-      toast(t(res.status === 'granted' || res.status === 'already_granted' ? 'access_granted_toast' : 'access_invited_toast', { email: member.email }), 'success');
+      // #3964 follow-up: the replacement was sent but a previous invitation is still live.
+      if (hasRevokeWarning(res)) toast(t('access_reinvited_revoke_warning', { email: member.email }), 'warning');
+      else toast(t(res.status === 'granted' || res.status === 'already_granted' ? 'access_granted_toast' : 'access_invited_toast', { email: member.email }), 'success');
     } catch (err: any) {
       toast(err?.body?.code === 'email_changed'
         ? t('access_email_changed', { email: err.body.email ?? '' })

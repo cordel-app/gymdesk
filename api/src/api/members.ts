@@ -1,7 +1,7 @@
 import { memberInviteMetadata } from '../domain/memberInviteTarget';
 import { listItems, resolveInviteConflict } from '../domain/clerkInviteConflict';
 import {
-  listPendingInvitations, lookupClerkInvitation, resendClerkInvitation, revokeInvitations,
+  listPendingInvitations, lookupClerkInvitation, resendClerkInvitation, resendWarning, revokeInvitations,
 } from '../infra/clerk-invitation-resend';
 import {
   pendingInvitationIdsFor, reconcileMemberInvitation,
@@ -23,7 +23,6 @@ import { resolveRequestActor } from '../domain/auditActor';
 import { deriveAccessRights } from '../domain/memberAccessRights';
 import { handleDupEntry } from '../infra/db-helpers';
 import { validateDocumentId, maskDocumentId } from '../domain/documentId';
-import { isStaffLoginEmail, STAFF_EMAIL_CONFLICT } from '../infra/staff-access';
 import { classifyAccount, loadAccountLinksFor } from '../infra/clerk-account-links';
 import { memberPaymentStatusSql } from '../domain/memberPaymentStatus';
 import { latestEnrollmentStatusSql } from '../domain/memberEnrollment';
@@ -412,9 +411,6 @@ membersRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =>
   const docCheck = validateDocumentId(nif_nie_passport);
   if (!docCheck.valid) return res.status(400).json({ error: docCheck.message });
 
-  // #594: one email is never both member and staff of the same gym.
-  if (await isStaffLoginEmail(gymId, String(email))) return res.status(409).json({ error: STAFF_EMAIL_CONFLICT });
-
   try {
     const insertId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
@@ -711,8 +707,6 @@ membersRouter.post('/:id/invite', requireModuleWrite('MEMBERS'), async (req, res
     if (!rows[0]) return res.status(404).json({ error: 'Member not found' });
     memberEmail = rows[0].email;
     if (rows[0].clerk_user_id) return res.status(409).json({ error: 'This member already has portal access.' });
-    // #594: the row may predate a staff login on the same email — refuse to invite into a collision.
-    if (await isStaffLoginEmail(gymId, rows[0].email)) return res.status(409).json({ error: STAFF_EMAIL_CONFLICT });
 
     const invitation = await clerkClient.invitations.createInvitation({
       emailAddress: rows[0].email,
@@ -813,8 +807,6 @@ membersRouter.post('/:id/reinvite', requireModuleWrite('MEMBERS'), async (req, r
           invitation_state: reconciled.state,
         });
       }
-      case 'revoke_failed':
-        return res.status(502).json({ error: 'Failed to replace the invitation in Clerk.' });
       case 'create_failed':
         // The previous invitation is already revoked: the row must not keep pointing at it.
         await db.query(
@@ -829,7 +821,12 @@ membersRouter.post('/:id/reinvite', requireModuleWrite('MEMBERS'), async (req, r
           [result.invitationId, actor, req.params.id],
         );
         recordAudit(req, { action: 'reinvite', entityType: 'member', entityId: req.params.id, next: { email: rows[0].email } });
-        return res.json({ ok: true });
+        {
+          // A previous invitation Clerk would not revoke does not stop the resend: the
+          // replacement is sent and the Admin warns (#3964 follow-up).
+          const warning = resendWarning(result);
+          return res.json(warning ? { ok: true, warning } : { ok: true });
+        }
     }
   } catch (err: any) {
     next(err);
@@ -897,7 +894,6 @@ membersRouter.post('/:id/account-link', requireModuleWrite('MEMBERS'), async (re
       return res.status(409).json({ code: 'already_linked', error: 'This member has already linked their account.' });
     }
     if (!member.email) return res.status(400).json({ code: 'no_email', error: 'This member has no email address.' });
-    if (await isStaffLoginEmail(gymId, member.email)) return res.status(409).json({ error: STAFF_EMAIL_CONFLICT });
 
     const lookup = await safeInvitationLookup(member.email);
     if (!lookup) return res.status(502).json({ code: 'clerk_unavailable', error: CLERK_LOOKUP_FAILED });
