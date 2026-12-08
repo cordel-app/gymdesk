@@ -35,6 +35,30 @@ describe('ACTIVITY_GENERAL_FIELDS', () => {
   });
 });
 
+describe('#4063 — Status is the top-right Active / Inactive toggle', () => {
+  const page = readFileSync(join(__dirname, '../app/[locale]/activity-types/page.tsx'), 'utf8');
+
+  it('is no longer a General field, so neither half renders a Status dropdown', () => {
+    expect(ACTIVITY_GENERAL_FIELDS.map((f) => f.key)).not.toContain('status');
+    expect(page).not.toMatch(/value=\{editForm\.status\}/);
+  });
+
+  it('renders the shared StatusToggle at the top of both expanded bodies', () => {
+    expect(page).toContain("import { StatusToggle } from '@/components/StatusToggle'");
+    expect(page.match(/\{renderStatusToggle\(row\)\}/g)).toHaveLength(2);
+  });
+
+  it('sets the draft in Edit mode and persists through the same PUT otherwise', () => {
+    expect(page).toContain('if (editingId === row.id) { setEditForm((f) => ({ ...f, status: next })); return; }');
+    expect(page).toContain("body: JSON.stringify({ status: next, ...(confirmDiscontinue ? { confirm_discontinue: true } : {}) })");
+  });
+
+  it('keeps the discontinue confirmation (#2324) for a read-only deactivation', () => {
+    expect(page).toContain("kind: 'status', row, events:");
+    expect(page).toContain("discontinueConflict.kind === 'status') handleStatusChange(discontinueConflict.row, 'inactive', true)");
+  });
+});
+
 describe('intensity slider', () => {
   it('maps N/A to stop 0 and the levels to themselves', () => {
     expect(intensitySliderValue('')).toBe(0);
