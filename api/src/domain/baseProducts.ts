@@ -2,7 +2,7 @@
  * #1822 — Cordel → Base Products: the pure rules.
  *
  * A base product is a template in `base_products` (a global table, no
- * `gym_id`) that `seedDefaultGymProducts()` copies into a newly created gym.
+ * `gym_id`) a gym imports through `POST /products/import` (#1851, #4087).
  * It carries exactly the configuration `defaultGymProducts.ts` declares, so
  * the validation here reuses that vocabulary (`OFFERED_PRODUCT_FREQUENCIES`)
  * and adds no second accepted set. `DEFAULT_GYM_PRODUCTS` stays as the mirror
@@ -196,7 +196,7 @@ export function parseBaseProductInput(
   return { value: out };
 }
 
-/** A stored template as the declaration `seedDefaultGymProducts()` consumes. */
+/** A stored template as the declaration `insertProductFromTemplate()` consumes. */
 export function toDefaultGymProduct(row: BaseProductRow): DefaultGymProduct {
   return {
     chargeTypeCode: row.charge_type_code,

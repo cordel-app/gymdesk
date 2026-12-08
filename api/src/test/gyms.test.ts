@@ -2,8 +2,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
-import { DEFAULT_GYM_PRODUCTS } from '../domain/defaultGymProducts';
-import { seedDefaultGymProducts } from '../api/gym-default-products';
+import { importBaseProducts } from '../api/gym-default-products';
 import {
   TEST_AUTH_HEADER,
   allocateTestBaseGoalId,
@@ -166,124 +165,19 @@ describe('POST /platform/gyms', () => {
     expect(second.status).toBe(409);
   });
 
-  it('seeds the system Personal Training 10-session package as active/public, priced with the gym system tax rate', async () => {
-    const res = await platformCreateGym({ name: 'PT Package Seed Test Gym' });
+  // #4087: a new gym has no Products until an Admin imports or creates one —
+  // no Base Product template and no charge type is turned into a row, while
+  // the gym's default tax rate is still created.
+  it('creates no Products, but still creates the default tax rate', async () => {
+    const res = await platformCreateGym({ name: 'No Products Gym 4087' });
     expect(res.status).toBe(201);
-
+    const { rows } = await db.query('SELECT id FROM products WHERE gym_id = ?', [res.body.id]);
+    expect(rows).toHaveLength(0);
     const { rows: taxRows } = await db.query(
-      `SELECT id FROM tax_rates WHERE gym_id = ? AND is_system = 1 AND deleted_at IS NULL`,
+      `SELECT id FROM tax_rates WHERE gym_id = ? AND is_system = 1 AND is_default = 1 AND deleted_at IS NULL`,
       [res.body.id],
     );
     expect(taxRows).toHaveLength(1);
-
-    const { rows } = await db.query(
-      `SELECT type, units, status, enrollment_status, is_system, validity_days, tax_rate_id, amount
-       FROM products WHERE gym_id = ? AND name = ?`,
-      [res.body.id, 'Personal Training Class Package (10 Sessions)'],
-    );
-    expect(rows).toHaveLength(1);
-    // #1149: the package is Public and priced at €500 for the ten sessions
-    // (`amount` prices the whole package, #942) — it was staff-only and
-    // unpriced until the default catalogue was declared.
-    expect(rows[0]).toMatchObject({
-      type: 'sessions',
-      units: 10,
-      status: 'active',
-      enrollment_status: 'public',
-      is_system: 1,
-      validity_days: 182,
-      tax_rate_id: taxRows[0].id,
-    });
-    expect(Number(rows[0].amount)).toBe(500);
-  });
-
-  // #543: the charge-type-based system Products (Registration Fee,
-  // Insurance Fee, etc.) must get name/type populated from charge_types at
-  // seed time — previously left NULL, rendering as a blank name + "type_null".
-  it('seeds charge-type-based system items with name/type populated from charge_types', async () => {
-    const res = await platformCreateGym({ name: 'Charge Type Name Seed Test Gym' });
-    expect(res.status).toBe(201);
-
-    const { rows: chargeTypeRows } = await db.query(
-      `SELECT id, name FROM charge_types WHERE is_product = 1`,
-    );
-    expect(chargeTypeRows.length).toBeGreaterThan(0);
-
-    const { rows } = await db.query(
-      `SELECT name, type FROM products WHERE gym_id = ? AND charge_type_id IS NOT NULL`,
-      [res.body.id],
-    );
-    expect(rows).toHaveLength(chargeTypeRows.length);
-    for (const row of rows) {
-      expect(row.name).not.toBeNull();
-      expect(row.type).toBe('fee');
-    }
-    const seededNames = rows.map((r: { name: string }) => r.name).sort();
-    const chargeTypeNames = chargeTypeRows.map((r: { name: string }) => r.name).sort();
-    expect(seededNames).toEqual(chargeTypeNames);
-  });
-
-  // #1149: a new gym opens its Products page onto a configured catalogue —
-  // every default's price, frequency, status, enrollment and mandatory flag,
-  // not a name and seven dashes.
-  it('seeds every default Product with the configuration #1149 declares', async () => {
-    const res = await platformCreateGym({ name: 'Default Products Seed Test Gym' });
-    expect(res.status).toBe(201);
-
-    const { rows: taxRows } = await db.query(
-      `SELECT id FROM tax_rates WHERE gym_id = ? AND is_system = 1 AND deleted_at IS NULL`,
-      [res.body.id],
-    );
-    const { rows } = await db.query(
-      `SELECT name, type, units, amount, billing_frequency, status, enrollment_status,
-              is_system, mandatory, tax_rate_id, tax_behavior, currency
-       FROM products WHERE gym_id = ?`,
-      [res.body.id],
-    );
-    expect(rows).toHaveLength(DEFAULT_GYM_PRODUCTS.length);
-
-    for (const expected of DEFAULT_GYM_PRODUCTS) {
-      const row = rows.find((r: { name: string }) => r.name === expected.name);
-      expect(row, `no seeded Product named ${expected.name}`).toBeDefined();
-      expect(row).toMatchObject({
-        type: expected.type,
-        units: expected.units,
-        billing_frequency: expected.billingFrequency,
-        status: expected.status,
-        enrollment_status: expected.enrollmentStatus,
-        is_system: 1,
-        mandatory: expected.mandatory ? 1 : 0,
-        // §5: the declared prices are VAT-inclusive of the gym's own rate.
-        tax_behavior: 'inclusive',
-        currency: 'EUR',
-        tax_rate_id: taxRows[0].id,
-      });
-      // An unpriced default stays NULL — it reads as `—`, never €0.00.
-      if (expected.amount === null) expect(row.amount).toBeNull();
-      else expect(Number(row.amount)).toBe(expected.amount);
-    }
-  });
-
-  // §7: re-running the seed is a no-op, and never overwrites a gym's own edit.
-  it('re-seeding adds no duplicate and does not overwrite a modified Product', async () => {
-    const res = await platformCreateGym({ name: 'Default Products Idempotency Gym' });
-    expect(res.status).toBe(201);
-    const newGymId = res.body.id as string;
-
-    await db.query(
-      `UPDATE products SET amount = 99.00, status = 'inactive' WHERE gym_id = ? AND name = ?`,
-      [newGymId, 'Locker Rental'],
-    );
-    await seedDefaultGymProducts(newGymId);
-
-    const { rows } = await db.query(
-      `SELECT name, amount, status FROM products WHERE gym_id = ?`,
-      [newGymId],
-    );
-    expect(rows).toHaveLength(DEFAULT_GYM_PRODUCTS.length);
-    const locker = rows.find((r: { name: string }) => r.name === 'Locker Rental');
-    expect(Number(locker.amount)).toBe(99);
-    expect(locker.status).toBe('inactive');
   });
 });
 
@@ -540,40 +434,26 @@ describe('POST /platform/gyms/:id/duplicate', () => {
     expect(res.status).toBe(404);
   });
 
-  it('also seeds the system Personal Training 10-session package on the duplicate', async () => {
-    const sourceRes = await platformCreateGym({ name: 'Source For PT Package Dup' });
+  // #4087: the copy is a new gym and starts with no Products, whatever the
+  // source holds — nothing is seeded and nothing is copied.
+  it('creates no Products on the duplicate, even when the source has some', async () => {
+    const sourceRes = await platformCreateGym({ name: 'Source With Products 4087' });
+    expect(sourceRes.status).toBe(201);
+    const { rows: templates } = await db.query<any>('SELECT id FROM base_products WHERE deleted_at IS NULL');
+    await importBaseProducts(sourceRes.body.id, templates.map((t: any) => t.id), 'System');
+    const { rows: sourceProducts } = await db.query('SELECT id FROM products WHERE gym_id = ?', [sourceRes.body.id]);
+    expect(sourceProducts.length).toBeGreaterThan(0);
+
     const res = await request
       .post(`/platform/gyms/${sourceRes.body.id}/duplicate`)
       .set('Authorization', TEST_AUTH_HEADER);
     expect(res.status).toBe(201);
     if (res.body?.id) extraGymIds.push(res.body.id);
 
-    const { rows } = await db.query(
-      `SELECT is_system, status, enrollment_status FROM products WHERE gym_id = ? AND name = ?`,
-      [res.body.id, 'Personal Training Class Package (10 Sessions)'],
-    );
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ is_system: 1, status: 'active', enrollment_status: 'public' });
-  });
-
-  // #543: same regression as the create-gym seeding, on the duplicate path.
-  it('also seeds charge-type-based system items with name/type populated', async () => {
-    const sourceRes = await platformCreateGym({ name: 'Source For Charge Type Name Dup' });
-    const res = await request
-      .post(`/platform/gyms/${sourceRes.body.id}/duplicate`)
-      .set('Authorization', TEST_AUTH_HEADER);
-    expect(res.status).toBe(201);
-    if (res.body?.id) extraGymIds.push(res.body.id);
-
-    const { rows } = await db.query(
-      `SELECT name, type FROM products WHERE gym_id = ? AND charge_type_id IS NOT NULL`,
-      [res.body.id],
-    );
-    expect(rows.length).toBeGreaterThan(0);
-    for (const row of rows) {
-      expect(row.name).not.toBeNull();
-      expect(row.type).toBe('fee');
-    }
+    const { rows } = await db.query('SELECT id FROM products WHERE gym_id = ?', [res.body.id]);
+    expect(rows).toHaveLength(0);
+    const { rows: unchanged } = await db.query('SELECT id FROM products WHERE gym_id = ?', [sourceRes.body.id]);
+    expect(unchanged).toHaveLength(sourceProducts.length);
   });
 });
 

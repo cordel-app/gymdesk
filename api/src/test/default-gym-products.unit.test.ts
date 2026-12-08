@@ -4,9 +4,8 @@
 // exists: the seven defaults and their configuration, that each one names a
 // `charge_types` row the catalogue actually seeds (or declares itself as the
 // one System Product with no charge type), that no default is written on a
-// frequency a Product may no longer be configured with (#945), and that the
-// two gym-creation paths go through the one seeder rather than spelling an
-// INSERT of their own.
+// frequency a Product may no longer be configured with (#945), and (#4087)
+// that neither gym-creation path writes a Product at all.
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -93,26 +92,12 @@ describe('#1149 default gym Products — the declaration', () => {
     }
   });
 
-  // §"use the existing Product creation/setup mechanisms rather than
-  // introducing a separate hardcoded Product implementation".
-  it('leaves both gym-creation paths with one seeder call and no INSERT of their own', () => {
+  // #4087: a gym is created with no Products — neither creation path seeds,
+  // imports or inserts one; Products arrive only through the explicit import.
+  it('leaves both gym-creation paths without any Product write', () => {
     const gyms = read('api/gyms.ts');
-    expect(gyms.match(/seedDefaultGymProducts\(/g) ?? []).toHaveLength(2);
     expect(gyms).not.toMatch(/INSERT\s+(IGNORE\s+)?INTO\s+products/i);
-  });
-
-  // The prices are stored VAT-inclusive of the gym's own system rate, so the
-  // rate has to exist before the Products are written.
-  it('seeds the gym system tax rate before the Products in both paths', () => {
-    const gyms = read('api/gyms.ts');
-    let from = 0;
-    for (let i = 0; i < 2; i += 1) {
-      const taxAt = gyms.indexOf("'Standard VAT'", from);
-      const seedAt = gyms.indexOf('seedDefaultGymProducts(', from);
-      expect(taxAt).toBeGreaterThan(-1);
-      expect(seedAt).toBeGreaterThan(taxAt);
-      from = seedAt + 1;
-    }
+    expect(gyms).not.toMatch(/insertProductFromTemplate|importBaseProducts|gym-default-products/);
   });
 });
 
@@ -128,7 +113,7 @@ describe('#1349 one-time purchase flag', () => {
     expect(onceUnflagged.length).toBeGreaterThan(0);
   });
 
-  it('the seeder writes the column', () => {
+  it('the template writer writes the column', () => {
     expect(read('api/gym-default-products.ts')).toContain('one_time_purchase');
   });
 });
