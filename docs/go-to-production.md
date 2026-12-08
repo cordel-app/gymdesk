@@ -941,12 +941,9 @@ when a gym asks for its own app. Tick items off in the PR that completes them.
       brand (`NEXT_PUBLIC_APP_BRAND_NAME`, the browser tab's), so pro reads *Cordel.tech*. The
       store names the app *Cordel Fitness*; if the landing should read that too, change the `pro`
       environment's `APP_BRAND_NAME` (it also renames the browser tabs of both web apps).
-- [ ] **Check the landing's *Sign in* button on an iPhone.** In the iOS 27 simulator (2026-12-08,
-      pro) tapping it did nothing — the WebView recorded a same-document navigation and stayed on
-      the landing — while `/en/sign-in` opened directly works. (The same symptom inside the app
-      turned out to be the unlinked review account, below; this signed-out case was not re-tested
-      after linking it.) If a device does the same, App Review cannot sign in: fix it before
-      submitting.
+- [x] **The landing's *Sign in* button works on an iPhone.** Re-tested on 2026-12-08 in the iOS 27
+      simulator against pro, signed out: it opens Clerk's sign-in. The earlier "tap does nothing"
+      was the unlinked review account (below), not the button.
 - [x] A **demo account** for each store's reviewers (sign-in is by invitation, so a reviewer
       cannot register), both members of the demo gym *cordel.tech gym 01* on pro with no password
       (email code `424242`): `play-review+clerk_test@cordel.tech` (*Google Play Review*) and
