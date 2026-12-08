@@ -78,7 +78,8 @@ describe('#4016 Plan Status toggle', () => {
   it('draws the toggle in the Theme tone over every lifecycle status, on the expanded card', () => {
     expect(page).toMatch(/function renderPlanBody\([^)]*\) \{\s*return \(\s*<div[^>]*>\s*\{renderPlanStatusToggle\(plan\)\}/);
     expect(page).toContain("options={LIFECYCLE_STATUSES.map((s) => ({ value: s, label: t(`status.${s}`) }))}");
-    expect(page.match(/<StatusToggle\s+tone="theme"/g)).toHaveLength(2);
+    // #4091: the create form asks no Lifecycle Status, so the card's toggle is the only one.
+    expect(page.match(/<StatusToggle\s+tone="theme"/g)).toHaveLength(1);
   });
 
   it('persists a read-only change through the existing PUT with a status-only body', () => {

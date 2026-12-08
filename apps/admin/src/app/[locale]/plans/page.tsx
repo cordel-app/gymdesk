@@ -275,10 +275,7 @@ function savedBenefits(plan: Plan, section: BenefitSection): ProductBenefitRow[]
 type InlineNew = MultilingualTexts & {
   name: string;
   description: string;
-  lifecycle_status: Plan['lifecycle_status'];
-  enrollment_status: Plan['enrollment_status'];
   member_limit: Plan['member_limit'];
-  tax_rate_id: string;
   /** #3884: the location type and, for a physical plan, its center applicability. */
   location: PlanCreationLocationForm;
   saving: boolean;
@@ -287,8 +284,8 @@ type InlineNew = MultilingualTexts & {
 
 function emptyInlineNew(): InlineNew {
   return {
-    ...toMultilingualTexts('', '', null), lifecycle_status: 'draft', enrollment_status: 'staff_only', member_limit: '1',
-    tax_rate_id: '', location: emptyPlanCreationLocation(), saving: false, error: null,
+    ...toMultilingualTexts('', '', null), member_limit: '1',
+    location: emptyPlanCreationLocation(), saving: false, error: null,
   };
 }
 
@@ -750,10 +747,10 @@ export default function PlansPage() {
           name: inlineNew.name.trim(),
           description: inlineNew.description.trim() || null,
           translations: toTranslationsPayload(inlineNew.tr),
-          lifecycle_status: inlineNew.lifecycle_status,
-          enrollment_status: inlineNew.enrollment_status,
+          // #4091: a new plan is a Draft, Staff Only and on the gym's default tax
+          // rate — the API's own defaults. None of the three is asked on create;
+          // each stays editable afterwards.
           member_limit: inlineNew.member_limit,
-          tax_rate_id: taxRateValue(inlineNew.tax_rate_id) !== '' ? parseInt(taxRateValue(inlineNew.tax_rate_id), 10) : null,
           // #547: a plan's price is always the final VAT-inclusive customer price.
           tax_behavior: 'inclusive',
           ...location.body,
@@ -1848,31 +1845,6 @@ export default function PlansPage() {
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
             <div>
-              <label style={inlineLabelStyle}>{t('plans.label_lifecycle_status')}</label>
-              {/* #4016: the same Status toggle the expanded card carries, never a dropdown. */}
-              <div>
-                <StatusToggle
-                  tone="theme"
-                  ariaLabel={t('plans.label_lifecycle_status')}
-                  options={LIFECYCLE_STATUSES.map((s) => ({ value: s, label: t(`status.${s}`) }))}
-                  value={inlineNew.lifecycle_status}
-                  onChange={(next) => setInlineNew({ ...inlineNew, lifecycle_status: next as Plan['lifecycle_status'] })}
-                />
-              </div>
-            </div>
-            <div>
-              <label style={inlineLabelStyle}>{t('plans.label_enrollment_status')}</label>
-              <select
-                value={inlineNew.enrollment_status}
-                onChange={(e) => setInlineNew({ ...inlineNew, enrollment_status: e.target.value as Plan['enrollment_status'] })}
-                style={inlineSelectStyle}
-              >
-                {ENROLLMENT_STATUSES.map((s) => <option key={s} value={s}>{t(`status.${s}`)}</option>)}
-              </select>
-            </div>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
-            <div>
               <label style={inlineLabelStyle} htmlFor="new_plan_location">{t('plans.label_location')} *</label>
               <select
                 id="new_plan_location"
@@ -1901,18 +1873,6 @@ export default function PlansPage() {
                 </div>
               )}
               <p style={{ ...fieldDescStyle, margin: '4px 0 0' }}>{t('plans.location_help')}</p>
-            </div>
-            <div>
-              <label style={inlineLabelStyle}>{t('plans.label_tax_rate')}</label>
-              <select
-                value={taxRateValue(inlineNew.tax_rate_id)}
-                onChange={(e) => setInlineNew({ ...inlineNew, tax_rate_id: e.target.value })}
-                style={inlineSelectStyle}
-              >
-                {taxRateOptions(taxRateValue(inlineNew.tax_rate_id)).map((tr) => (
-                  <option key={tr.id} value={tr.id}>{tr.name} ({parseFloat(tr.rate_percent)}%)</option>
-                ))}
-              </select>
             </div>
           </div>
           <p style={{ ...fieldDescStyle, margin: '0 0 6px' }}>
