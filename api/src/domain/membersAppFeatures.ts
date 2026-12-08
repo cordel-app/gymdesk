@@ -88,10 +88,15 @@ export function applyMembersAppFeaturesInput(
   }
   const error = validateMembersAppFeatures(input);
   if (error) return { ok: false, error };
-  const next: Record<string, boolean> = { ...normalizeMembersAppFeatures(current) };
-  for (const [key, value] of Object.entries(input as Record<string, boolean | null>)) {
-    if (value === null || value === MEMBERS_APP_FEATURE_DEFAULTS[key as MembersAppFeatureKey]) delete next[key];
-    else next[key] = value;
+  const next: Partial<Record<MembersAppFeatureKey, boolean>> = { ...normalizeMembersAppFeatures(current) };
+  // Walk the declared keys, never the body's: every property name written below
+  // comes from MEMBERS_APP_FEATURE_KEYS (validation above already refused any other).
+  const given = input as Record<string, unknown>;
+  for (const key of MEMBERS_APP_FEATURE_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(given, key)) continue;
+    const value = given[key];
+    if (value === null || value === MEMBERS_APP_FEATURE_DEFAULTS[key]) delete next[key];
+    else if (typeof value === 'boolean') next[key] = value;
   }
   return { ok: true, value: normalizeMembersAppFeatures(next) };
 }
