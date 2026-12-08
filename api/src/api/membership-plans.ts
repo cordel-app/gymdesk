@@ -811,8 +811,21 @@ membershipPlansRouter.put('/:id', requireRole('admin'), async (req, res, next) =
     translations = p.value;
     cleared = clearedLocales(req.body.translations, p.value);
   }
-  if (['public', 'staff_only'].includes(enrollment_status) && lifecycle_status && lifecycle_status !== 'active') {
-    return res.status(400).json({ error: 'enrollment can only be public or staff_only when lifecycle_status is active' });
+  // #4091: a plan is saved whatever its lifecycle status. The edit form always
+  // sends the stored Enrollment Status back, so refusing any enrollment value on
+  // a non-active plan refused every save of a Draft. Only a *change* of
+  // enrollment is still refused on a plan that will not be active — the rule
+  // `PUT /:id/enrollment` applies.
+  if (enrollment_status) {
+    const { rows: storedPlan } = await db.query<{ lifecycle_status: string; enrollment_status: string }>(
+      'SELECT lifecycle_status, enrollment_status FROM membership_plans WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
+      [req.params.id, gymId],
+    );
+    if (!storedPlan[0]) return res.status(404).json({ error: 'Plan not found' });
+    const nextLifecycle = lifecycle_status ?? storedPlan[0].lifecycle_status;
+    if (enrollment_status !== storedPlan[0].enrollment_status && nextLifecycle !== 'active') {
+      return res.status(400).json({ error: 'enrollment can only be changed when lifecycle_status is active' });
+    }
   }
   if (member_limit !== undefined && !VALID_MEMBER_LIMIT.includes(member_limit)) {
     return res.status(400).json({ error: 'member_limit must be one of: 1, 2, family' });

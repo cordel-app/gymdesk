@@ -468,31 +468,56 @@ describe('PUT /membership-plans/:id', () => {
     expect(res.body.error).toMatch(/enrollment_status/i);
   });
 
-  it('returns 400 when enrollment_status is public but lifecycle_status is draft', async () => {
+  it('returns 400 when enrollment is opened to public on a draft plan', async () => {
+    const draftId = await createPlan(gymId, { name: 'Open Draft Enrollment Plan' });
     const res = await request
-      .put(`/membership-plans/${planId}`)
+      .put(`/membership-plans/${draftId}`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
       .send({ enrollment_status: 'public', lifecycle_status: 'draft' });
     expect(res.status).toBe(400);
   });
 
-  it('returns 400 when enrollment_status is staff_only but lifecycle_status is paused', async () => {
+  it('returns 400 when enrollment changes on a plan being paused', async () => {
+    const publicId = await createPlan(gymId, {
+      name: 'Public Plan Being Paused', lifecycle_status: 'active', enrollment_status: 'public',
+    });
     const res = await request
-      .put(`/membership-plans/${planId}`)
+      .put(`/membership-plans/${publicId}`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
       .send({ enrollment_status: 'staff_only', lifecycle_status: 'paused' });
     expect(res.status).toBe(400);
   });
 
-  it('returns 400 when enrollment_status is staff_only but lifecycle_status is inactive', async () => {
+  // #4091: the edit form sends every General field back, the stored Enrollment
+  // Status included, so a Draft plan's save used to be refused for not being Active.
+  it('saves a Draft plan whose form sends its unchanged enrollment status', async () => {
+    const draftId = await createPlan(gymId, { name: 'Draft Save Plan' });
     const res = await request
-      .put(`/membership-plans/${planId}`)
+      .put(`/membership-plans/${draftId}`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({
+        name: 'Draft Save Plan Renamed', description: 'Still a draft',
+        lifecycle_status: 'draft', enrollment_status: 'staff_only', member_limit: '1',
+      });
+    expect(res.status).toBe(200);
+    expect(res.body.lifecycle_status).toBe('draft');
+    expect(res.body.name).toBe('Draft Save Plan Renamed');
+    const { rows } = await db.query('SELECT name, lifecycle_status FROM membership_plans WHERE id = ?', [draftId]);
+    expect(rows[0]).toMatchObject({ name: 'Draft Save Plan Renamed', lifecycle_status: 'draft' });
+  });
+
+  it('moves a plan to inactive while its enrollment status is sent unchanged', async () => {
+    const draftId = await createPlan(gymId, { name: 'Draft To Inactive Plan' });
+    const res = await request
+      .put(`/membership-plans/${draftId}`)
       .set('Authorization', TEST_AUTH_HEADER)
       .set('x-gym-id', gymId)
       .send({ enrollment_status: 'staff_only', lifecycle_status: 'inactive' });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(200);
+    expect(res.body.lifecycle_status).toBe('inactive');
   });
 
   it('accepts enrollment_status public when lifecycle_status is active', async () => {
