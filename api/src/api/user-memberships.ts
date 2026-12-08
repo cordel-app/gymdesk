@@ -940,7 +940,7 @@ userMembershipsRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, res,
   const declinedResult = await resolveDeclinedBenefits(gymId, Number(membership_plan_id), req.body.declined_benefits);
   if (declinedResult.error !== undefined) return res.status(400).json({ error: declinedResult.error });
 
-  // Snapshot: base_price + plan_price_id reference the price at signup, and the
+  // Snapshot: base_price references the price at signup, and the
   // assignment's own Membership Fee is frozen onto it by `snapshotAssignedPlan`
   // below. #635 stage 15: a negotiated fee is a different *value of that same
   // column* — there is no second stored price any more — so it still requires a
@@ -981,7 +981,7 @@ userMembershipsRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, res,
         membershipPlanId: Number(membership_plan_id),
         startsAt: String(starts_at).slice(0, 10), endsAt: ends_at ? String(ends_at).slice(0, 10) : null,
         membershipFeePrice: feeOverride ? parsedFee : (eff.plan_price_id != null ? eff.price : null),
-        basePrice: eff.base_price ?? null, planPriceId: eff.plan_price_id ?? null,
+        basePrice: eff.base_price ?? null,
         discountReason: feeOverride ? String(discount_reason).trim() : null,
         discountExpiresAt: discount_expires_at || null,
         declinedBenefits: declinedResult.declined,
@@ -1594,7 +1594,7 @@ userMembershipsRouter.post('/:id/assign-new-plan', requireRole('admin'), async (
         membershipPlanId: Number(membership_plan_id),
         startsAt: String(starts_at).slice(0, 10), endsAt: ends_at ? String(ends_at).slice(0, 10) : null,
         membershipFeePrice: feeOverride ? parsedFee : (eff.plan_price_id != null ? eff.price : null),
-        basePrice: eff.base_price ?? null, planPriceId: eff.plan_price_id ?? null,
+        basePrice: eff.base_price ?? null,
         discountReason: feeOverride ? String(discount_reason).trim() : null,
         discountExpiresAt: discount_expires_at || null,
         declinedBenefits: declinedResult.declined,

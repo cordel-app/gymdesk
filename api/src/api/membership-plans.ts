@@ -1161,7 +1161,7 @@ membershipPlansRouter.post('/:id/assign', requireRole('admin'), async (req, res,
         membershipPlanId: Number(req.params.id),
         startsAt: String(starts_at).slice(0, 10), endsAt: null,
         membershipFeePrice: eff.plan_price_id != null ? eff.price : null,
-        basePrice: eff.base_price ?? null, planPriceId: eff.plan_price_id ?? null,
+        basePrice: eff.base_price ?? null,
         discountReason: null, discountExpiresAt: null,
         declinedBenefits: declinedResult.declined,
         actor: { name: actorText },
@@ -1866,12 +1866,12 @@ membershipPlansRouter.post('/:id/pricing/apply-to-assigned-plans', requireRole('
       try {
         await db.transaction(async (tx) => {
           if (negotiated) {
-            await refreshPlanPriceReference(tx, { gymId, userMembershipId: umId, price, planPriceId: current.id });
+            await refreshPlanPriceReference(tx, { gymId, userMembershipId: umId, price });
             keptDiscounted += 1;
             return;
           }
           const outcome = await repriceOnVersion(tx, {
-            gymId, userMembershipId: umId, price, planPriceId: current.id, actor: { name: actorText },
+            gymId, userMembershipId: umId, price, actor: { name: actorText },
           });
           if (outcome.outcome === 'updated') updated += 1;
           if (outcome.outcome === 'refused') {
