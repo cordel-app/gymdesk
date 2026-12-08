@@ -551,7 +551,10 @@ export function GoalLibrarySection({
       width: 64,
       mobile: 'secondary' as const,
       render: (goal: GoalRow) => (
-        kind === 'nutrition' && goal.image_url ? (
+        // #4089 — a Personal Goal's thumbnail opens the same preview a
+        // Nutrition Goal's does (#1623): the 1080 × 1080 image above its
+        // description. A goal with no image draws no affordance.
+        goal.image_url ? (
           <button type="button" onClick={(e) => { e.stopPropagation(); setImageGoal(goal); }}
             aria-label={nameOf(goal)}
             style={{ border: 0, padding: 0, background: 'none', cursor: 'zoom-in', borderRadius: '50%', display: 'inline-flex' }}>
@@ -658,12 +661,17 @@ export function GoalLibrarySection({
     return (
       <div key={goal.id} id={`goal-card-${goal.id}`} style={{ ...cardSurfaceStyle, overflow: 'hidden' }}>
         {hasWebpImage && goal.image_url && (
-          <CardSquareImage
-            src={goal.image_url}
-            alt={nameOf(goal)}
-            version={goal.modified_at ?? goal.created_at}
-            placeholder={null}
-          />
+          // #4089 — the card's image opens the same preview the List's thumbnail does.
+          <div role="button" tabIndex={0} aria-label={nameOf(goal)} style={{ cursor: 'zoom-in' }}
+            onClick={(e) => { e.stopPropagation(); setImageGoal(goal); }}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setImageGoal(goal); } }}>
+            <CardSquareImage
+              src={goal.image_url}
+              alt={nameOf(goal)}
+              version={goal.modified_at ?? goal.created_at}
+              placeholder={null}
+            />
+          </div>
         )}
         <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>

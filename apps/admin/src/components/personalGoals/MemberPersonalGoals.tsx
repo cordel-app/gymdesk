@@ -227,6 +227,7 @@ export function MemberPersonalGoals({ memberId, canWrite }: {
           key={row.id}
           title={nameOfGoal(row)}
           imageUrl={row.goal_image_thumbnail_url ?? row.goal_image_url ?? null}
+          preview={{ imageUrl: row.goal_image_url, description: row.goal_description }}
           summary={`${t('col_target')}: ${formatTarget(row)} · ${t('col_progress')}: ${formatProgress(row.progress_percent)}`}
           actions={canEdit && editingId !== row.id ? (
             // #2564: Edit sits in the header like the other Member Profile sections.
