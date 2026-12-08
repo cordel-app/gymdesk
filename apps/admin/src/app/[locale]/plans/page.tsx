@@ -100,6 +100,7 @@ import {
   parsePlanPriceInput,
   planBillingFrequencyOf,
   planBillingPolicyBody,
+  planCardBenefits,
   planTimelineCycleNoteKey,
   planTimelineRowCycle,
   planTimelineRowTone,
@@ -2079,10 +2080,7 @@ export default function PlansPage() {
                       : null,
                     imageUrl: plan.image_url ?? null,
                     imageVersion: plan.modified_at ?? null,
-                    benefits: rows.map((r) => ({
-                      key: `${r.product_id}`,
-                      label: r.quantity > 1 ? `${r.quantity} × ${r.product_name}` : r.product_name,
-                    })),
+                    benefits: planCardBenefits(rows, tFreq),
                   }}
                 >
                   {renderPlanBody(plan, false, priceHistoryOpen.has(plan.id))}
