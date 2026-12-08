@@ -12,6 +12,11 @@ import sharp from 'sharp';
 import { db } from '../infra/db';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createBaseExercise, createTestGym, createTestMembership, deleteBaseExercises, request } from './helpers';
 import { buildMp4 } from './mp4-fixtures';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { readMp4Metadata, videoCodecNames } from '../domain/mp4Video';
 
 // The upload budget (default 30 per 15 minutes, one signed-in person) is read
 // once, when the router module is evaluated, so it is raised before the helpers
@@ -381,6 +386,109 @@ describe('Gym Exercise gender videos', () => {
     expect((await gymDelete('video/male')).status).toBe(200);
     expect(deletedKeys()).toHaveLength(3);
     expect(await mediaOf(exerciseId)).toMatchObject({ video_male_url: null });
+  });
+});
+
+// #4117: a MOV or WebM is converted to MP4 (H.264) by ffmpeg. The fixtures are
+// made by ffmpeg itself, so these run where it is installed (CI installs it).
+const HAS_FFMPEG = spawnSync('ffmpeg', ['-version']).status === 0 && spawnSync('ffprobe', ['-version']).status === 0;
+
+function makeClip(args: string[], file: string): Buffer {
+  const dir = mkdtempSync(path.join(tmpdir(), 'gymdesk-fixture-'));
+  try {
+    const out = path.join(dir, file);
+    execFileSync('ffmpeg', ['-nostdin', '-loglevel', 'error', '-y', ...args, out]);
+    return readFileSync(out);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const conversionTempDirs = () => readdirSync(tmpdir()).filter((name) => name.startsWith('gymdesk-video-'));
+
+describe.skipIf(!HAS_FFMPEG)('Gym Exercise gender videos: MOV and WebM (#4117)', () => {
+  let MOV: Buffer;
+  let WEBM: Buffer;
+  let AUDIO_ONLY_WEBM: Buffer;
+  let MKV: Buffer;
+
+  beforeAll(() => {
+    const source = ['-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=15:duration=2'];
+    MOV = makeClip([...source, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-f', 'mov'], 'clip.mov');
+    WEBM = makeClip([...source, '-f', 'lavfi', '-i', 'sine=duration=2', '-c:v', 'libvpx', '-b:v', '200k', '-c:a', 'libopus', '-shortest'], 'clip.webm');
+    AUDIO_ONLY_WEBM = makeClip(['-f', 'lavfi', '-i', 'sine=duration=1', '-c:a', 'libopus'], 'audio.webm');
+    MKV = makeClip([...source, '-c:v', 'libx264', '-pix_fmt', 'yuv420p'], 'clip.mkv');
+  });
+
+  afterEach(() => {
+    delete process.env.EXERCISE_VIDEO_MAX_DURATION_SECONDS;
+    delete process.env.FFMPEG_PATH;
+    delete process.env.FFPROBE_PATH;
+  });
+
+  for (const [label, bytes] of [['MOV', () => MOV], ['WebM', () => WEBM]] as const) {
+    it(`converts a ${label} to an H.264 MP4 stored under the .mp4 key, with a server-made preview`, async () => {
+      const before = conversionTempDirs();
+      const res = await gymPost('video/male', { video: bytes().toString('base64') });
+      expect(res.status).toBe(200);
+
+      const video = `${gymPrefix}/exercises/videos/${exerciseId}-${EXERCISE_SLUG}-male.mp4`;
+      expect(putKeys()).toEqual([video, video.replace('.mp4', '.webp'), video.replace('.mp4', '-thumbnail.webp')]);
+      const stored = uploadedBody(video);
+      const metadata = readMp4Metadata(stored);
+      expect(metadata?.hasMovieBox).toBe(true);
+      expect(videoCodecNames(metadata!)).toEqual(['H.264']);
+      const put: any = sentCommands('put').find((c: any) => c.input.Key === video);
+      expect(put.input.ContentType).toBe('video/mp4');
+      expect(await sharp(uploadedBody(video.replace('.mp4', '.webp'))).metadata()).toMatchObject({ format: 'webp', width: 1080, height: 1080 });
+      expect(await sharp(uploadedBody(video.replace('.mp4', '-thumbnail.webp'))).metadata()).toMatchObject({ format: 'webp', width: 256, height: 256 });
+      expect(res.body.video_male_url).toBe(url(video));
+      expect(await mediaOf(exerciseId)).toMatchObject({ video_male_url: url(video) });
+      expect(conversionTempDirs()).toEqual(before);
+    });
+  }
+
+  it('refuses a WebM with no video track, a corrupt WebM and a Matroska file, uploading nothing', async () => {
+    const before = conversionTempDirs();
+    const audio = await gymPost('video/male', { video: AUDIO_ONLY_WEBM.toString('base64') });
+    expect(audio.status).toBe(400);
+    expect(audio.body).toMatchObject({ reason: 'no_video_track', file: 'video' });
+
+    const corrupt = Buffer.concat([WEBM.subarray(0, 64), Buffer.alloc(2048, 7)]);
+    const broken = await gymPost('video/male', { video: corrupt.toString('base64') });
+    expect([400, 422]).toContain(broken.status);
+    expect(['unreadable', 'no_video_track', 'conversion_failed']).toContain(broken.body.reason);
+
+    const mkv = await gymPost('video/male', { video: MKV.toString('base64') });
+    expect(mkv.status).toBe(400);
+    expect(mkv.body.reason).toBe('unsupported_format');
+
+    expect(putKeys()).toHaveLength(0);
+    expect(await mediaOf(exerciseId)).toMatchObject({ video_male_url: null });
+    expect(conversionTempDirs()).toEqual(before);
+  });
+
+  it('refuses a clip longer than EXERCISE_VIDEO_MAX_DURATION_SECONDS', async () => {
+    process.env.EXERCISE_VIDEO_MAX_DURATION_SECONDS = '1';
+    const res = await gymPost('video/male', { video: MOV.toString('base64') });
+    expect(res.status).toBe(400);
+    expect(res.body.reason).toBe('too_long');
+    expect(putKeys()).toHaveLength(0);
+  });
+
+  it('answers 503 when ffmpeg is not installed, leaving the stored video alone', async () => {
+    process.env.FFMPEG_PATH = '/nonexistent/ffmpeg';
+    process.env.FFPROBE_PATH = '/nonexistent/ffprobe';
+    const res = await gymPost('video/male', { video: WEBM.toString('base64') });
+    expect(res.status).toBe(503);
+    expect(res.body.reason).toBe('transcoder_unavailable');
+    expect(putKeys()).toHaveLength(0);
+  });
+
+  it('keeps the MP4 path unchanged: an MP4 still needs its browser frame', async () => {
+    const res = await gymPost('video/male', { video: VIDEO });
+    expect(res.status).toBe(400);
+    expect(putKeys()).toHaveLength(0);
   });
 });
 

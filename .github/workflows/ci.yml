@@ -63,6 +63,10 @@ jobs:
         working-directory: api
         run: npm run db:migrate
 
+      # The MOV/WebM → MP4 conversion tests (#4117) run ffmpeg for real.
+      - name: Install ffmpeg
+        run: command -v ffmpeg >/dev/null || (sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg)
+
       - name: Run tests (shard ${{ matrix.shard }}/3)
         working-directory: api
         run: npx vitest run --shard=${{ matrix.shard }}/3

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { exerciseVideoMaxMb } from '../lib/exerciseVideoUpload';
 import {
   EXERCISE_GENDERS,
   EXERCISE_IMAGE_INPUT_TYPES,
@@ -14,6 +15,8 @@ import {
   isPreparedGenderMedia,
   prepareGenderImage,
   prepareGenderVideo,
+  videoInputContainer,
+  EXERCISE_VIDEO_INPUT_ACCEPT,
   uploadStagedGenderMedia,
   type StagedGenderMedia,
 } from '../lib/exerciseGenderMedia';
@@ -72,7 +75,7 @@ describe('prepareGenderImage', () => {
     if (!isPreparedGenderMedia(prepared)) return;
     expect(prepared.kind).toBe('image');
     expect(Buffer.from((prepared.body as { image: string }).image, 'base64')).toEqual(Buffer.from(bytes));
-    expect(prepared.preview.startsWith('data:image/jpeg;base64,')).toBe(true);
+    expect(prepared.preview!.startsWith('data:image/jpeg;base64,')).toBe(true);
   });
 
   it('accepts exactly the formats the server decodes', async () => {
@@ -89,8 +92,31 @@ describe('prepareGenderImage', () => {
 });
 
 describe('prepareGenderVideo', () => {
-  it('refuses anything that is not an MP4 before decoding it', async () => {
-    expect(await prepareGenderVideo(file(new Uint8Array([1]), 'a.mov', 'video/quicktime'))).toBe('not_an_mp4');
+  it('refuses anything that is not an MP4, MOV or WebM before decoding it', async () => {
+    expect(await prepareGenderVideo(file(new Uint8Array([1]), 'a.avi', 'video/x-msvideo'))).toBe('not_an_mp4');
+    expect(await prepareGenderVideo(file(new Uint8Array([1]), 'a.mkv', 'video/x-matroska'))).toBe('not_an_mp4');
+  });
+
+  it('refuses an empty or oversized MOV/WebM before reading it', async () => {
+    expect(await prepareGenderVideo(file(new Uint8Array(0), 'a.mov', 'video/quicktime'))).toBe('unreadable');
+    const big = file(new Uint8Array(exerciseVideoMaxMb() * 1024 * 1024 + 1), 'a.webm', 'video/webm');
+    expect(await prepareGenderVideo(big)).toBe('too_large');
+  });
+});
+
+describe('videoInputContainer (#4117)', () => {
+  it('recognises the three accepted containers by type or extension', () => {
+    expect(videoInputContainer({ type: 'video/mp4', name: 'a' })).toBe('mp4');
+    expect(videoInputContainer({ type: 'video/quicktime', name: 'a' })).toBe('mov');
+    expect(videoInputContainer({ type: '', name: 'Clip.MOV' })).toBe('mov');
+    expect(videoInputContainer({ type: '', name: 'clip.webm' })).toBe('webm');
+    expect(videoInputContainer({ type: 'video/x-matroska', name: 'clip.mkv' })).toBeNull();
+  });
+
+  it('offers all three in the picker', () => {
+    for (const part of ['video/mp4', 'video/quicktime', 'video/webm', '.mp4', '.mov', '.webm']) {
+      expect(EXERCISE_VIDEO_INPUT_ACCEPT.split(',')).toContain(part);
+    }
   });
 });
 

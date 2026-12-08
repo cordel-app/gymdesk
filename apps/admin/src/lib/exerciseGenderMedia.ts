@@ -6,7 +6,8 @@
 // browser sends the picture it picked as it is, and so this module does no
 // cropping, resizing or encoding of its own. What it does is what only a browser
 // can: check the file before a multi-megabyte upload, and — because `sharp`
-// cannot decode MP4 — capture the one frame a video upload carries.
+// cannot decode MP4 — capture the one frame an MP4 upload carries. A MOV or WebM
+// is converted to MP4 by the server, which draws its frame itself (#4117).
 //
 // The server repeats every check from the files' own bytes, so nothing here is a
 // security boundary. The rule it must get right is the one the server cannot
@@ -93,13 +94,46 @@ export const VIDEO_FRAME_MAX_SIDE = 1920;
 
 export type GenderMediaProblem = 'not_an_image' | 'not_an_mp4' | 'too_large' | 'unreadable' | 'frame_failed';
 
+/** The video containers the server accepts (#4117): MP4 as it is, MOV and WebM converted to MP4. */
+export type VideoInputContainer = 'mp4' | 'mov' | 'webm';
+
+/** The picker's `accept`: the three MIME types and their extensions. */
+export const EXERCISE_VIDEO_INPUT_ACCEPT = 'video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm';
+
+const VIDEO_INPUT_BY_TYPE: Record<string, VideoInputContainer> = {
+  'video/mp4': 'mp4',
+  'video/quicktime': 'mov',
+  'video/webm': 'webm',
+};
+const VIDEO_INPUT_BY_EXTENSION: Record<string, VideoInputContainer> = { mp4: 'mp4', mov: 'mov', webm: 'webm' };
+
+/**
+ * Which accepted container a picked file claims to be, from its MIME type or its
+ * extension, or null. Only a hint for an early message: the server reads the
+ * container from the bytes.
+ */
+export function videoInputContainer(file: { type: string; name: string }): VideoInputContainer | null {
+  const byType = VIDEO_INPUT_BY_TYPE[file.type];
+  if (byType) return byType;
+  const extension = file.name.toLowerCase().split('.').pop() ?? '';
+  return VIDEO_INPUT_BY_EXTENSION[extension] ?? null;
+}
+
 /** One upload's request body plus the small preview a staged pick shows. */
 export interface PreparedGenderMedia {
   kind: ExerciseMediaKind;
-  /** The JSON body of the `POST`: `{ image }` or `{ video, frame }`, base64, byte for byte. */
-  body: { image: string } | { video: string; frame: string };
-  /** A `data:image/…` URL drawn for a staged pick — never an object URL minted from the file. */
-  preview: string;
+  /**
+   * The JSON body of the `POST`, base64, byte for byte: `{ image }`, `{ video, frame }`
+   * for an MP4, or `{ video }` for a MOV/WebM, whose frame the server draws from
+   * the MP4 it converts it to (#4117).
+   */
+  body: { image: string } | { video: string; frame?: string };
+  /**
+   * A `data:image/…` URL drawn for a staged pick — never an object URL minted from
+   * the file. Null for a MOV/WebM this browser could not draw a frame of: the
+   * server still makes its preview.
+   */
+  preview: string | null;
 }
 
 export function isPreparedGenderMedia(result: PreparedGenderMedia | GenderMediaProblem): result is PreparedGenderMedia {
@@ -154,15 +188,26 @@ export async function captureVideoFrame(file: Blob): Promise<Blob | null> {
 }
 
 /**
- * The `{ video, frame }` body for a picked MP4, or the reason there isn't one.
- * Every failure mode returns a problem rather than a partial body, so a failed
- * capture can never replace the video already on the exercise.
+ * The upload body for a picked video, or the reason there isn't one.
+ *
+ * An MP4 is sent with the frame this browser captures, and a failed capture means
+ * no upload at all, so the video already on the exercise is never replaced by one
+ * with no preview. A MOV or WebM is sent alone (#4117): the server converts it to
+ * MP4 (H.264) and draws the preview from that MP4, so a browser that cannot decode
+ * the file still uploads it; a frame captured here is only the staged preview.
  */
 export async function prepareGenderVideo(file: File): Promise<PreparedGenderMedia | GenderMediaProblem> {
-  if (file.type !== 'video/mp4' && !file.name.toLowerCase().endsWith('.mp4')) return 'not_an_mp4';
+  const container = videoInputContainer(file);
+  if (!container) return 'not_an_mp4';
   if (file.size > exerciseVideoMaxMb() * 1024 * 1024) return 'too_large';
+  if (file.size === 0) return 'unreadable';
+  if (container !== 'mp4') {
+    const frame = await captureVideoFrame(file);
+    const [video, frameBase64] = await Promise.all([blobToBase64(file), frame ? blobToBase64(frame) : Promise.resolve(null)]);
+    return { kind: 'video', body: { video }, preview: frameBase64 ? `data:image/png;base64,${frameBase64}` : null };
+  }
   const frame = await captureVideoFrame(file);
-  if (!frame) return file.size === 0 ? 'unreadable' : 'frame_failed';
+  if (!frame) return 'frame_failed';
   const [video, frameBase64] = await Promise.all([blobToBase64(file), blobToBase64(frame)]);
   return { kind: 'video', body: { video, frame: frameBase64 }, preview: `data:image/png;base64,${frameBase64}` };
 }
