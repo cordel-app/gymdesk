@@ -22,6 +22,7 @@ import {
   isPreparedGenderMedia,
   prepareGenderImage,
   prepareGenderVideo,
+  EXERCISE_VIDEO_INPUT_ACCEPT,
 } from '@/lib/exerciseGenderMedia';
 import { btnSmall, primaryBtnSmall } from '../ui';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -82,6 +83,7 @@ export function ExerciseGenderMediaField({
   // object URL minted from the picked file, so nothing the page read out of the
   // file input reaches the DOM (CodeQL `js/xss-through-dom`).
   const [stagedPreview, setStagedPreview] = useState<string | null>(null);
+  const [staged, setStaged] = useState(false);
 
   const key = genderMediaKey(kind, gender);
   const storageBlock = gymStorageBlock(activeGym, requiresGymStorage);
@@ -92,7 +94,7 @@ export function ExerciseGenderMediaField({
   const master = genderMediaMaster(values, key);
   const thumbnail = genderMediaThumbnail(values, key);
   const preview = stagedPreview ?? thumbnail ?? (kind === 'image' ? master : null);
-  const hasMedia = stagedPreview != null || master != null;
+  const hasMedia = staged || master != null;
   // Tested inline at the sink rather than through a helper, so the guard reads to
   // CodeQL as the sanitiser it is (see `SAFE_IMAGE_SRC`).
   const drawable = preview != null && SAFE_IMAGE_SRC.test(preview);
@@ -116,6 +118,7 @@ export function ExerciseGenderMediaField({
       }
       if (exerciseId == null) {
         setStagedPreview(prepared.preview);
+        setStaged(true);
         onStaged?.(prepared);
         return;
       }
@@ -135,6 +138,7 @@ export function ExerciseGenderMediaField({
     setError(null);
     if (exerciseId == null) {
       setStagedPreview(null);
+      setStaged(false);
       onStaged?.(null);
       return;
     }
@@ -149,7 +153,7 @@ export function ExerciseGenderMediaField({
     }
   }
 
-  const accept = kind === 'image' ? EXERCISE_IMAGE_INPUT_TYPES.join(',') : 'video/mp4';
+  const accept = kind === 'image' ? EXERCISE_IMAGE_INPUT_TYPES.join(',') : EXERCISE_VIDEO_INPUT_ACCEPT;
   const noun = kind === 'image' ? t('label_image') : t('label_video');
 
   return (

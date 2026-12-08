@@ -16,6 +16,10 @@ FROM node:24-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 
+# ffmpeg/ffprobe convert an uploaded MOV or WebM exercise video to MP4 (H.264)
+# (#4117). Alpine's package is built with libx264.
+RUN apk add --no-cache ffmpeg
+
 COPY package*.json ./
 COPY api/package*.json ./api/
 
