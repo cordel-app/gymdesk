@@ -145,7 +145,8 @@ describe('Product Set Save & Pay with standalone cart purchases (#2949 stage 5)'
     for (const p of [one, two]) {
       expect(await purchaseStatus(p.body.purchase_id)).toBe('pending_payment');
       expect(await eventOf(p.body.purchase_id)).toBe(eventId);
-      expect(await linkedToSet(p.body.purchase_id)).toBe(false);
+      // #4121: a hand-off to the Members App has no event to join them to, so they became the set's own.
+      expect(await linkedToSet(p.body.purchase_id)).toBe(true);
     }
     // The cart has nothing left to pay on its own.
     expect((await asMember(m.clerk, 'post', '/checkout').send({})).body.error).toBe('cart_empty');
@@ -247,13 +248,27 @@ describe('the cart views list the standalone purchases (#2949 stage 6)', () => {
     expect(contracted[0]).toMatchObject({ kind: 'product', period: 'one_off' });
     expect(contracted[0].members.map((x: any) => x.member_id)).toEqual([m.id]);
 
-    // Once Save & Pay joined it, the pending read still lists it; one added later is not part of it.
+    // Once staff handed the cart to the Members App it is the set's own one-time Product (#4121), so the
+    // pending read lists it with the set's purchases; one added later is not part of it.
     expect((await withMemberPay(await staff('post', `/product-sets/${m.setId}/save-and-pay`).send({}))).status).toBe(201);
     const late = await asMember(m.clerk, 'post', '/purchases').send({ product_id: await product('4.00') });
     expect(late.status).toBe(201);
     const pending = await memberSet(m.clerk, m.setId);
     expect(pending.body.status).toBe('pending_payment');
-    expect(pending.body.cart_purchases.map((x: any) => x.id)).toEqual([p.body.purchase_id]);
+    expect(pending.body.purchases.map((x: any) => x.id)).toEqual([p.body.purchase_id]);
+    expect(pending.body.cart_purchases.map((x: any) => x.id)).not.toContain(late.body.purchase_id);
+  });
+
+  it('reports a hand-off the member has not paid yet at the amount Save & Pay showed, with no Billing Event (#4121)', async () => {
+    const m = await memberWithDraft();
+    const sent = await staff('post', `/product-sets/${m.setId}/save-and-pay`).send({});
+    expect(sent.status).toBe(201);
+    expect(sent.body.billing_event_id).toBeNull();
+    const view = await memberSet(m.clerk, m.setId);
+    expect(view.body.status).toBe('pending_payment');
+    expect(view.body.pending_amount).toBeCloseTo(sent.body.amount, 2);
+    const { rows } = await db.query<any>('SELECT COUNT(*) AS n FROM billing_events WHERE product_set_id = ?', [m.setId]);
+    expect(Number(rows[0].n)).toBe(0);
   });
 
   it('shows another member no cart purchases of the owner', async () => {

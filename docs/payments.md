@@ -106,7 +106,7 @@ the pending version and activates it through `activateWithEvents()`: the Active 
 superseded, its obsolete future events replaced, the new version's generated, the assignment
 re-projected.
 
-**Since #3609 staff sending a ProductSet cart to the Members App raise no attempt.** The Admin's Save & Pay with the Members App method moves the version to Pending Payment and writes its initial Billing Event (`writeAwaitingMemberInitialEvent()`) and nothing else: no `payment_requests` row, no provider call, `attempt_count` 0. The member's Pay (`POST /me/payment-requests`) is the first attempt on that event, through `createProductSetCheckout()`, which charges the open initial event's own amount (the cart's `pending_amount`) rather than re-pricing; the member's own Save & Pay still starts the checkout at once. A cart cancelled or expired before Pay has no attempt to reconcile. The standalone cart's staff checkout (`POST /members/:id/product-purchases/checkout`) and the legacy assignment link are unchanged.
+**Since #3609 staff sending a ProductSet cart to the Members App raise no attempt, and since #4121 stage 1 no Billing Event.** The Admin's Save & Pay with the Members App method moves the version to Pending Payment and nothing else: no `billing_events` row, no `payment_requests` row, no provider call. The owner's standalone cart purchases the charge includes are linked to the version first (`linkPurchaseToSet()`), so they move to Pending Payment with it rather than waiting for an event to join. While no event exists the Members App cart's `pending_amount` (and `GET /me/membership`'s `pending_membership.membership_fee`) is `commitCharge()`'s figure — the same pricing the member's Pay uses. The member's Pay (`POST /me/payment-requests`) prices the version with `commitCharge()` (a replacement version owes only what it adds) and `createProductSetCheckout()` writes the initial event under the version's row lock — so two Pays write one event — together with its first attempt; an event already written is charged at its own amount, and a Pay repeated while the previous hosted page is still unopened and unexpired hands back that same attempt instead of a second payment request. A cart cancelled before Pay leaves no Billing Event and no attempt; it has no 24-hour deadline until the member's Pay writes its event. Staff cannot use Pay now on such a version (there is no event yet): to take cash they cancel it and Save & Pay with Cash. The standalone cart's staff checkout (`POST /members/:id/product-purchases/checkout`) and a staff one-time purchase sent to the Members App are unchanged by stage 1.
 
 **A saved-card initial charge whose provider call fails records why, and decides nothing (#4126).** The Admin's Save & Pay with the stored-card method and the staff cart checkout write the attempt before calling `executeRecurring()`. When that call throws (an HTTP error, a timeout, a lost answer), `recordProviderCallError()` (`api/src/api/provider-call-error.ts`, over `domain/providerCallError.ts`) writes `failure_code` (`provider_http_<status>`, else `provider_unreachable`) and a sanitized `failure_message` (the token, the sequence id and card-number-like runs redacted, 500 characters at most) on the attempt only while it is still `pending` with no provider status, and logs it with the attempt, event and order ids. The attempt stays `pending` and `provider_status` stays NULL: the charge may have been processed, so it is an unknown outcome the charge guard treats as unresolved, settled later by the webhook or the cleanup's read-back. An HTTP error is never read as a decline. A provider answer (a decline included) is stored as before, its own status, code and message.
 
@@ -634,7 +634,7 @@ The relay is one `location = /webhooks/payment` block in
 Nothing below this paragraph changes with the relay — the route, its branches and its
 idempotency are what they were.
 
-**One settle function, three callers** (#2087). Everything the webhook does after
+**One settle function, four callers** (#2087, #4122). Everything the webhook does after
 `parseWebhook()` is `settlePaymentRequest()` in `api/src/api/payment-settlement.ts`, and it is
 called by:
 
@@ -647,6 +647,20 @@ called by:
   (`PENDING_PROCESSING` reads `pending` since the November 2026 fix): asking a moment after the card was
   submitted is exactly when an in-flight status is likely. Only `settled` (completed) and
   `unsuccessful` (failed / expired) move a row; in flight, refunded and unknown write nothing.
+- staff's **Refresh payment status** (`via: 'refresh'`, #4122): `POST /payments/transactions/:id/refresh-status`
+  for one provider Payment Transaction (an attempt of method `provider`, a NULL method included,
+  carrying a `provider_ref`; never a refund, cash, card-terminal or waived row), and
+  `POST /payments/billing-events/:id/refresh-status` for the event's **latest** transaction when
+  it is such a one (`isRefreshableTransaction()` / `refreshableLatestTransactionId()`,
+  `domain/paymentStatusRefresh.ts`; the reads report `can_refresh_status` per transaction and
+  `refresh_status_transaction_id` on the event details). `refreshPaymentStatus()`
+  (`api/src/api/payment-status-refresh.ts`) asks MONEI outside any transaction, refuses an answer
+  for another `orderId` (409), settles a definitive answer on an open row through
+  `settleFromProviderLookup()` as the confirmation does, and then stores the raw
+  `provider_status` when it differs — whatever the row's own `status` (a completed payment MONEI
+  now reports `REFUNDED` keeps `completed`) — in a locked transaction audited as an outcome change
+  (the staff member is the actor). An unreachable provider is a 502 and writes nothing, so the
+  last known status stands. It never creates a transaction and never charges.
 
 Whichever arrives first settles; the others find the row `completed` and skip it. The row is
 read **`FOR UPDATE` inside the transaction that settles it** — until #2087 it was read
@@ -1735,6 +1749,7 @@ verification. Not a ledger: it is the transaction table.
 - `page_token CHAR(36)` UNIQUE + `page_token_expires` — the hosted page's single-use token.
   On a row still `pending`, `page_token IS NULL` means the page was opened.
 - `status` ∈ `pending | completed | failed | expired` (`chk_payment_requests_status`).
+- `updated_at` (migration 554, #4123): the transaction's **Last Updated**, the last time its data was created or changed (`DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP`, so any write that changes the row moves it, a technical one included). A provider read-back that was received and processed advances it even when nothing changed (`touchProcessedProviderResponse()`, called by `settleFromProviderLookup()`); a lookup that failed or answered for another order leaves it alone. It is not `modified_at` / `modified_by`, which name a business change's actor, and the Billing Event's own timestamps never read it. Shown as *Last Updated* in the Billing Event's Payment Transactions.
 - `source` ∈ `admin | customer | billing_run | retry | manual | card_update |
   product_purchase` (`chk_payment_requests_source`, widened by 111, 165, **195** and
   **228**).

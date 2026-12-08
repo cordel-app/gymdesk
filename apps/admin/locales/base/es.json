@@ -1322,6 +1322,7 @@
     "col_line_total": "Total de línea",
     "transactions_empty": "No hay transacciones de pago para este evento.",
     "col_tx_date": "Fecha",
+    "col_tx_updated_at": "Última actualización",
     "col_tx_status": "Estado",
     "col_tx_amount": "Importe",
     "col_tx_provider": "Proveedor",
@@ -1540,7 +1541,14 @@
     "col_last_transaction": "Última transacción de pago",
     "col_actor": "Actor",
     "col_tx_actor": "Actor",
-    "actor_job": "Proceso"
+    "actor_job": "Proceso",
+    "col_tx_actions": "Acciones",
+    "refresh_status": "Actualizar estado del pago",
+    "refresh_status_running": "Actualizando…",
+    "refresh_status_error_lookup_failed": "No se ha podido contactar con el proveedor de pagos. El último estado conocido del pago no ha cambiado.",
+    "refresh_status_error_not_refreshable": "Solo se puede actualizar una transacción de un proveedor de pagos.",
+    "refresh_status_error_payment_mismatch": "El proveedor de pagos ha devuelto un pago que no corresponde a esta transacción. No se ha cambiado nada.",
+    "refresh_status_error_generic": "No se ha podido actualizar el estado del pago. El último estado conocido del pago no ha cambiado."
   },
   "purchases_page": {
     "title": "Compras",
