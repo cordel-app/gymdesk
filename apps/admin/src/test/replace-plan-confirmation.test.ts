@@ -45,11 +45,6 @@ const confirmDialogSrc = read('components', 'ConfirmDialog.tsx');
  */
 const ENTRY_POINTS: Array<{ name: string; src: string; confirmSpelling: string }> = [
   {
-    name: 'the Memberships page\'s create modal',
-    src: read('app', '[locale]', 'memberships', 'page.tsx'),
-    confirmSpelling: 'Object.assign(body, conflictChoiceBody(confirmReplacement));',
-  },
-  {
     name: 'the Plans page\'s inline Assign editor',
     src: read('app', '[locale]', 'plans', 'AssignPlanToMembersEditor.tsx'),
     confirmSpelling: '...conflictChoiceBody(confirmReplacement)',

@@ -19,6 +19,8 @@ import {
   GymWelcomeMessage, WelcomeMessageForm, applyWelcomeFieldTranslations, welcomeFieldTranslationValues,
   welcomeMessageForm, welcomeMessagePayload,
 } from '@/lib/gymWelcomeMessage';
+import type { MembersAppFeatureMap } from '@/lib/membersAppFeatures';
+import { MembersAppFeaturesSection } from './MembersAppFeaturesSection';
 
 // Mirrors `COMMUNICATION_TITLE_MAX` / `COMMUNICATION_MESSAGE_MAX`; the API enforces them again.
 const TITLE_MAX = 120;
@@ -34,6 +36,7 @@ type Field = 'title' | 'body';
  * Message Home → Welcome Member opens pre-filled with: an optional icon (the
  * communication icon picker) and a title and body translated through the
  * standard globe control. Reads behind SYSTEM, writes behind SYSTEM write.
+ * #4053: the Members App feature toggles are its second section.
  */
 export default function GymSettingsPage() {
   const t = useTranslations('gym_settings');
@@ -42,6 +45,8 @@ export default function GymSettingsPage() {
   const { activeGym, isSuperadmin } = useGym();
   const canWrite = isSuperadmin || (activeGym?.role != null && canWriteModule(gymRoles(activeGym), 'SYSTEM'));
   const [saved, setSaved] = useState<GymWelcomeMessage | null>(null);
+  // #4053: the gym's Members App feature toggles (only the non-default ones).
+  const [features, setFeatures] = useState<MembersAppFeatureMap>({});
   const [form, setForm] = useState<WelcomeMessageForm | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,7 +57,10 @@ export default function GymSettingsPage() {
     setForm(null);
     (async () => {
       try {
-        const res = (await apiFetch('/system/gym-settings')) as { welcome_message: GymWelcomeMessage };
+        const res = (await apiFetch('/system/gym-settings')) as {
+          welcome_message: GymWelcomeMessage; members_app_features?: MembersAppFeatureMap;
+        };
+        setFeatures(res.members_app_features ?? {});
         setSaved(res.welcome_message);
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
@@ -152,6 +160,7 @@ export default function GymSettingsPage() {
             </div>
           )}
         </CardSection>
+        <MembersAppFeaturesSection saved={features} canWrite={canWrite} onSaved={setFeatures} />
       </div>
 
       <FieldTranslationsModal

@@ -19,7 +19,7 @@
 
 /** The columns the version's plan snapshot holds under the assignment's own names. */
 export type AssignmentConfigColumn =
-  | 'membership_fee_price' | 'base_price' | 'plan_price_id'
+  | 'membership_fee_price' | 'base_price'
   | 'discount_reason' | 'discount_expires_at'
   | 'free_periods' | 'paid_periods' | 'bonus_periods' | 'pay_beforehand_periods'
   | 'auto_renew' | 'personal_fee_benefit_action' | 'personal_fee_benefit_value'
@@ -109,7 +109,7 @@ import { db } from '../infra/db';
 import { assignmentOfAnchorSql, currentAssignmentSnapshotSql, GYM_ASSIGNMENT_ROWS_SQL, productSetAssignmentSql } from '../domain/planAssignments';
 
 const OVERLAID: AssignmentConfigColumn[] = [
-  'membership_fee_price', 'base_price', 'plan_price_id', 'discount_reason', 'discount_expires_at',
+  'membership_fee_price', 'base_price', 'discount_reason', 'discount_expires_at',
   'free_periods', 'paid_periods', 'bonus_periods', 'pay_beforehand_periods', 'auto_renew',
   'personal_fee_benefit_action', 'personal_fee_benefit_value',
   'recurring_billing_interval', 'recurring_billing_unit', 'origin', 'membership_fee_scope',
