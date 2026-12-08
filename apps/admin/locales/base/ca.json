@@ -5669,6 +5669,7 @@
     "col_starts_at": "Data d'Inici",
     "col_ends_at": "Data de Fi",
     "col_status": "Estat",
+    "col_actions": "Accions",
     "open_ended": "Sense data de fi",
     "label_document": "NIF/NIE/Passaport",
     "filter_status": "Estat",

@@ -19,7 +19,7 @@ describe('#1725 single plan menu', () => {
     expect(table).toContain('editToken={editTokens[row.id] ?? 0}');
     expect(body).toMatch(/if \(editToken > 0\) setIsEditing\(true\)/);
   });
-  it('an embedded body draws no inner menu', () => {
-    expect(body).toMatch(/\{!embedded && \([\s\S]{0,700}<ContextMenu/);
+  it('the body draws no inner menu at all (#4073: the row owns it)', () => {
+    expect(body).not.toContain('<ContextMenu');
   });
 });
