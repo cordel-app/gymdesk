@@ -946,13 +946,15 @@ when a gym asks for its own app. Tick items off in the PR that completes them.
       turned out to be the unlinked review account, below; this signed-out case was not re-tested
       after linking it.) If a device does the same, App Review cannot sign in: fix it before
       submitting.
-- [x] A **demo account** for App Review (sign-in is by invitation, so a reviewer cannot
-      register): `play-review+clerk_test@cordel.tech`, the member *Google Play Review* of the demo
-      gym *cordel.tech gym 01* on pro, shared by both stores' reviewers (email code `424242`, no
-      password). On 2026-12-08 its Clerk account existed but was not linked to the member, so the
-      app showed an empty home and every section sent it back there; it was linked through the
-      member's account link, and its default payment method was set to cash so no payment-gateway
-      prompt blocks the reviewer. Keep it linked: an unlinked account signs in and sees nothing.
+- [x] A **demo account** for each store's reviewers (sign-in is by invitation, so a reviewer
+      cannot register), both members of the demo gym *cordel.tech gym 01* on pro with no password
+      (email code `424242`): `play-review+clerk_test@cordel.tech` (*Google Play Review*) and
+      `app-review+clerk_test@cordel.tech` (*Apple App Review*, Standard plan paid in cash, 10
+      Personal Training sessions, Wednesday 15:00 bookings, training and nutrition plans, a goal with
+      readings). Each Clerk account is linked to its member through the member's account link and
+      has cash as default payment method, so no payment-gateway prompt blocks the reviewer. On
+      2026-12-08 the Google one was found unlinked: the app showed an empty home and every section
+      sent it back there. Keep both linked: an unlinked account signs in and sees nothing.
 - [ ] Justify *minimum functionality* (guideline 4.2) in the review notes: native push, native
       sign-in, links that open the app.
 - [ ] TestFlight and Google Play internal testing track, then a physical-device pass on each

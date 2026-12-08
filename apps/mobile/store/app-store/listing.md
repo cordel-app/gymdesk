@@ -8,7 +8,8 @@ promotional text, review notes) are written here. Character limits are App Store
 `node apps/mobile/store/app-store/check-lengths.mjs` checks them.
 
 Screenshots are in `screenshots/` (iPhone 6.9", 1320 × 2868, taken in the iOS Simulator against
-pro with the App Review account). App Store Connect accepts the 6.9" set alone for every iPhone.
+pro with the App Review account `app-review+clerk_test@cordel.tech`): home, calendar,
+training, nutrition, products, bookings and goals. App Store Connect accepts the 6.9" set alone for every iPhone.
 
 | App Store Connect field | Value |
 | --- | --- |
@@ -134,22 +135,23 @@ Cordel Fitness. El teu entrenament, al teu ritme.
 
 | Field | Value |
 | --- | --- |
-| User name | `play-review+clerk_test@cordel.tech` |
+| User name | `app-review+clerk_test@cordel.tech` |
 | Password | *(none: the account signs in with an email code, see the notes)* |
 | Contact | Xavier Egea, support@cordel.tech |
 
-The account is the member *Google Play Review* of the demo gym *cordel.tech gym 01* on pro. It
-has **no password** and must not be given one or deleted: its address is a Clerk test address,
-so the email code is always `424242` and no email is sent. It is the same account Google Play's
-reviewers use (one demo member for both stores; its default payment method is cash, so no
-payment-gateway prompt appears). Paste the notes below as they are.
+The account is the member *Apple App Review* of the demo gym *cordel.tech gym 01* on pro, kept
+apart from Google Play's reviewer (`play-review+clerk_test@cordel.tech`). It has **no password**
+and must not be given one or deleted: its address is a Clerk test address, so the email code is
+always `424242` and no email is sent. Its default payment method is cash, so no payment-gateway
+prompt appears, and it must stay linked to its member (an unlinked account signs in and sees an
+empty app). Paste the notes below as they are.
 
 **Notes** (4000):
 
 ```
 DEMO ACCOUNT
 Cordel Fitness is the members' app of gyms that use the Cordel platform: a member is invited by their gym, so there is no public sign-up. Please use the demo member of our demo gym:
-1. On the sign-in screen enter the email play-review+clerk_test@cordel.tech and tap Continue.
+1. On the sign-in screen enter the email app-review+clerk_test@cordel.tech and tap Continue.
 2. When asked for the verification code, enter 424242 (a fixed test code; no email is sent).
 
 WHAT TO TRY
