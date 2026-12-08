@@ -4589,7 +4589,12 @@
       "error_end_time_after_start": "La hora de fin debe ser posterior a la hora de inicio."
     },
     "intensity_na": "N/D",
-    "label_location": "Ubicación"
+    "label_location": "Ubicación",
+    "translations_open": "Abrir traducciones de {field}",
+    "translations_title": "Traducciones: {field}",
+    "translations_save": "Guardar",
+    "translations_cancel": "Cancelar",
+    "translations_close": "Cerrar"
   },
   "staff": {
     "title": "Personal",
@@ -5500,7 +5505,12 @@
     "cancel_reason_note": "El motivo que escribas se envía a los miembros con reserva en la alerta de cancelación.",
     "edit_event": "Editar evento",
     "booking_pre_booked": "Prerreservado",
-    "event_location": "Ubicación"
+    "event_location": "Ubicación",
+    "translations_open": "Abrir traducciones de {field}",
+    "translations_title": "Traducciones: {field}",
+    "translations_save": "Guardar",
+    "translations_cancel": "Cancelar",
+    "translations_close": "Cerrar"
   },
   "gym_charges": {
     "title": "Cargos del Gimnasio",

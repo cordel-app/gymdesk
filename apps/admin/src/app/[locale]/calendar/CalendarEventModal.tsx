@@ -1,5 +1,6 @@
 'use client';
 import type { EventLocationType } from '../../../lib/eventLocation';
+import type { MultilingualTexts } from '@/lib/multilingualText';
 
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -41,6 +42,8 @@ export interface CalendarEventForm {
   all_day: boolean;
   description: string;
   status: string;
+  /** #4062: the other languages of the Name (`title`) and Description. */
+  tr?: MultilingualTexts['tr'];
 }
 
 interface Props {
