@@ -15,18 +15,35 @@ export interface CenterContext {
 }
 
 /**
- * The center a write defaults to when the caller names none: the gym's only
- * active center, or null when it has none or several. Inactive centers don't
- * count — a gym with one active and one inactive center is a single-center gym
- * for defaulting purposes, and nobody should be defaulted into a closed center.
+ * How many active centers a gym has, as far as defaulting cares: none, exactly
+ * one (with its id), or several. Inactive centers don't count — a gym with one
+ * active and one inactive center is a single-center gym for defaulting
+ * purposes, and nobody should be defaulted into a closed center.
+ *
+ * #4086: `none` is a supported state — a gym is created with no Center, and a
+ * write that needs one is answered with `NO_ACTIVE_CENTER_MESSAGE` rather than
+ * a Center being created for it.
  */
-export async function soleActiveCenterId(gymId: string): Promise<number | null> {
+export type ActiveCenterState = { kind: 'none' } | { kind: 'sole'; id: number } | { kind: 'many' };
+
+export async function activeCenterState(gymId: string): Promise<ActiveCenterState> {
   const { rows } = await db.query<{ id: number }>(
     "SELECT id FROM centers WHERE gym_id = ? AND deleted_at IS NULL AND status = 'active' LIMIT 2",
     [gymId],
   );
-  return rows.length === 1 ? rows[0].id : null;
+  if (rows.length === 0) return { kind: 'none' };
+  if (rows.length === 1) return { kind: 'sole', id: rows[0].id };
+  return { kind: 'many' };
 }
+
+/** The center a write defaults to when the caller names none: the gym's only active center, else null. */
+export async function soleActiveCenterId(gymId: string): Promise<number | null> {
+  const state = await activeCenterState(gymId);
+  return state.kind === 'sole' ? state.id : null;
+}
+
+/** #4086: what a write that needs a Center answers when the gym has no active one. */
+export const NO_ACTIVE_CENTER_MESSAGE = 'This gym has no active Center. Create a Center first.';
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -95,6 +112,7 @@ export function getCenterContext(req: Request): CenterContext {
 /**
  * Resolves the center_id a write should use: explicit body value > the
  * x-center-id header > the gym's sole active center. Throws {status,message}
+ * (a 400 naming the missing Center when the gym has no active one, #4086)
  * (status defaults via the caller's error handling) on failure.
  */
 export async function resolveCenterId(gymId: string, req: Request, bodyCenterId?: unknown): Promise<number> {
@@ -113,7 +131,9 @@ export async function resolveCenterId(gymId: string, req: Request, bodyCenterId?
     return candidate;
   }
 
-  const soleId = await soleActiveCenterId(gymId);
-  if (soleId != null) return soleId;
+  const state = await activeCenterState(gymId);
+  if (state.kind === 'sole') return state.id;
+  // #4086: a gym may have no Center at all; say so rather than claim it has several.
+  if (state.kind === 'none') throw Object.assign(new Error(NO_ACTIVE_CENTER_MESSAGE), { status: 400 });
   throw Object.assign(new Error('center_id is required as the gym has more than one center'), { status: 400 });
 }

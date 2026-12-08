@@ -85,7 +85,7 @@ describe('Export / Import of Gyms (#2952 stage 7)', () => {
     expect(created.body.entity.theme_id).toBeNull();
     const id = created.body.entity.id;
     const { rows: centers } = await db.query('SELECT id FROM centers WHERE gym_id = ?', [id]);
-    expect(centers.length).toBe(1);
+    expect(centers.length).toBe(0); // #4086: a new gym has no Center
     const { rows: taxes } = await db.query('SELECT id FROM tax_rates WHERE gym_id = ? AND is_system = 1', [id]);
     expect(taxes.length).toBe(1);
   });

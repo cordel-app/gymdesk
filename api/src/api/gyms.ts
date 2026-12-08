@@ -349,13 +349,8 @@ export async function createGym(
     if (err.code === 'ER_DUP_ENTRY') return refuseGym(409, { error: 'Slug already taken' });
     throw err;
   }
-  // #59: every gym needs at least one Center — mirrors migration 046's
-  // backfill for pre-existing gyms, so resolveCenterId()'s "sole active
-  // center" fallback works from day one for gyms created after this ships.
-  await db.query(
-    "INSERT INTO centers (gym_id, name, status, created_by) VALUES (?, ?, 'active', ?)",
-    [id, name, actorName],
-  );
+  // #4086: a gym is created with no Center — an Admin creates one when it is
+  // needed (#59's auto-created Center and migration 046's backfill are history).
   // #1149: the tax rate is seeded **before** the Products, because their
   // prices are stored VAT-inclusive of it — a seed that ran the other way
   // round would leave every default Product un-rated.
@@ -601,10 +596,7 @@ platformRouter.post('/gyms/:id/duplicate', requireSuperadmin, async (req, res) =
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [newId, newName, newSlug, src.plan, src.theme_id ?? null, src.payment_provider_id, src.description ?? null, 'active', actorName],
   );
-  await db.query(
-    "INSERT INTO centers (gym_id, name, status, created_by) VALUES (?, ?, 'active', ?)",
-    [newId, newName, actorName],
-  );
+  // #4086: the copy has no Center either; none is created for it.
   // #1149: the tax rate first, then the same default Products a gym created
   // from scratch receives — the duplicate is a new gym, and its own insert had
   // drifted (it wrote no `is_system`, so every seeded Product read as Custom).
