@@ -1,7 +1,7 @@
 'use client';
 
 import { exerciseFacetValueLabel } from '@/lib/exerciseFilters';
-import { equipmentLabel } from '@/lib/exerciseEquipment';
+import { editorEquipmentChoices, equipmentLabel } from '@/lib/exerciseEquipment';
 import { sortMuscleKeys, MUSCLE_COLUMNS_STYLE } from './exerciseForm';
 import { EXERCISE_CATEGORIES, isExerciseCategory, exerciseCategoryLabelKey } from '@/lib/exerciseCategories';
 import React from 'react';
@@ -124,7 +124,7 @@ export function ExerciseEditor({
     muscleLabel,
   );
   const equipmentText = (v: string) => equipmentLabel(v, (key) => t(key as any), exerciseFacetValueLabel);
-  const equipmentChoices = Array.from(new Set(equipmentOptions)).sort((a, b) => equipmentText(a).localeCompare(equipmentText(b)));
+  const equipmentChoices = editorEquipmentChoices(equipmentOptions).sort((a, b) => equipmentText(a).localeCompare(equipmentText(b)));
   const primaryLabel = saveLabel ?? (mode === 'create' ? t('save') : t('save_changes'));
   // The base locale is the language `exercises.name` itself is written in, so the
   // field that *is* the base name carries its label; the others are rows in
