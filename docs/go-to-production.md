@@ -945,7 +945,12 @@ when a gym asks for its own app. Tick items off in the PR that completes them.
       the landing — while `/en/sign-in` opened directly works. If a device does the same, App
       Review cannot sign in: fix it before submitting.
 - [ ] A **demo account** for App Review (sign-in is by invitation, so a reviewer cannot
-      register): a member of a demo gym with its credentials in the review notes.
+      register): a member of a demo gym with its credentials in the review notes. On 2026-12-08
+      `play-review+clerk_test@cordel.tech` signed in on pro but was **not linked to a member**:
+      home showed an empty dashboard ("Good morning," with no name, *No plan*) and every section
+      (Calendar, My Bookings, …) sent it back home, because each page leaves when `isLinked` is
+      false. Link it to a member of the demo gym, with a plan, bookings and a training plan, before
+      the store screenshots are taken and before submitting.
 - [ ] Justify *minimum functionality* (guideline 4.2) in the review notes: native push, native
       sign-in, links that open the app.
 - [ ] TestFlight and Google Play internal testing track, then a physical-device pass on each
