@@ -1,9 +1,11 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { StatusBadge } from '@/components/StatusBadge';
 import { innerCardStyle } from '@/components/formChrome';
 import { MemberAvatar } from '@/components/MemberAvatar';
+import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
 import {
   LIST_GRID_ROW_CLASS, LIST_NAME_VALUE_CLASS, ListGridColumn, listCellClasses,
 } from '@/components/listChrome';
@@ -84,11 +86,17 @@ export function AssignedGoalListHeader({ label }: { label: (key: string) => stri
  * The card declares no colour: surface and badge come from the shared chrome.
  */
 export function AssignedGoalCard({
-  title, imageUrl, subtitle, summary, status, statusLabel, open, onToggle, actions, children, cells,
+  title, imageUrl, preview, subtitle, summary, status, statusLabel, open, onToggle, actions, children, cells,
 }: {
   title: string;
   /** The goal's thumbnail (#2152); with none, nothing is drawn — no placeholder. */
   imageUrl?: string | null;
+  /**
+   * #4089 — what clicking the thumbnail previews: the goal's full 1080 × 1080
+   * image above its description. With no full image the thumbnail is not
+   * clickable.
+   */
+  preview?: { imageUrl: string | null | undefined; description: string | null | undefined };
   /** e.g. the Member's name on the gym-wide list; omitted on the Member card. */
   subtitle?: string;
   /** One already-formatted line: target and progress. */
@@ -109,6 +117,29 @@ export function AssignedGoalCard({
    */
   cells?: Record<AssignedGoalColumnKey, React.ReactNode>;
 }) {
+  const tGoals = useTranslations('goal_library');
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const previewable = !!(imageUrl && preview?.imageUrl);
+  // The avatar sits inside the header's toggle button, so the clickable one is a
+  // `role="button"` span (a button inside a button is invalid HTML) that stops
+  // the click before it expands or collapses the card. The modal is rendered
+  // outside that button, at the card's root, for the same reason.
+  const avatar = imageUrl ? (
+    previewable ? (
+      <span
+        role="button"
+        tabIndex={0}
+        aria-label={title}
+        style={{ cursor: 'zoom-in', display: 'inline-flex', flexShrink: 0 }}
+        onClick={(e) => { e.stopPropagation(); setPreviewOpen(true); }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setPreviewOpen(true); }
+        }}
+      >
+        <MemberAvatar name={title} imageUrl={imageUrl} size={36} />
+      </span>
+    ) : <MemberAvatar name={title} imageUrl={imageUrl} size={36} />
+  ) : null;
   return (
     <div style={{ ...innerCardStyle, padding: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px' }}>
@@ -122,7 +153,7 @@ export function AssignedGoalCard({
           {cells ? (
             <span className={LIST_GRID_ROW_CLASS} style={gridStyle}>
               <span className={CELL_CLASS.goal} style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                {imageUrl && <MemberAvatar name={title} imageUrl={imageUrl} size={36} />}
+                {avatar}
                 <strong className={LIST_NAME_VALUE_CLASS} style={ellipsis} title={title}>{cells.goal}</strong>
               </span>
               {ASSIGNED_GOAL_LIST_COLUMNS.filter((c) => c.key !== 'goal').map((c) => (
@@ -133,7 +164,7 @@ export function AssignedGoalCard({
             </span>
           ) : (
             <>
-              {imageUrl && <MemberAvatar name={title} imageUrl={imageUrl} size={36} />}
+              {avatar}
               <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
                 <strong style={ellipsis}>{title}{subtitle ? ` · ${subtitle}` : ''}</strong>
                 <span style={{ ...ellipsis, fontSize: 12.5, opacity: 0.75 }}>{summary}</span>
@@ -150,6 +181,15 @@ export function AssignedGoalCard({
         <div style={{ padding: '0 14px 12px', borderTop: '1px solid var(--gd-card-border, #e2e2e6)' }}>
           <div style={{ paddingTop: 10 }}>{children}</div>
         </div>
+      )}
+      {previewable && (
+        <ProfessionalServiceImageModal
+          target={previewOpen ? { name: title, imageUrl: preview?.imageUrl, description: preview?.description } : null}
+          onClose={() => setPreviewOpen(false)}
+          closeLabel={tGoals('close')}
+          noImageLabel={tGoals('image_none')}
+          noDescriptionLabel={tGoals('image_modal_no_description')}
+        />
       )}
     </div>
   );

@@ -206,6 +206,16 @@ describe('assigned personal goals — assign', () => {
     await del(res.body.id);
   });
 
+  it("reports the goal's description beside its image, for the thumbnail preview (#4089)", async () => {
+    const goalId = await createGymGoal(gymId, `MPG Described ${RUN}`);
+    await db.query('UPDATE personal_goals SET description = ? WHERE id = ?', ['Lose fat, keep muscle', goalId]);
+    const res = await post({ member_id: memberId, personal_goal_id: goalId });
+    expect(res.status).toBe(201);
+    expect(res.body.goal_description).toBe('Lose fat, keep muscle');
+    expect(res.body).toHaveProperty('goal_image_url');
+    await del(res.body.id);
+  });
+
   it('defaults the status to in_progress and leaves every optional field empty', async () => {
     const created = await assign();
     expect(created.status).toBe('in_progress');
