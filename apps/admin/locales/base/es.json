@@ -1409,7 +1409,7 @@
     "action_cancel_event": "Cancelar",
     "cancel_success": "El evento de facturación se ha cancelado.",
     "cancel_modal_title": "Cancelar evento de facturación",
-    "cancel_modal_body": "¿Cancelar el evento de facturación de {member} por {amount}? No se intentará ni se cobrará nada más por él, y no se marca como pagado ni condonado. Se conserva en el historial como cancelado, con sus intentos anteriores, y cualquier enlace de pago abierto deja de funcionar.",
+    "cancel_modal_body": "¿Cancelar el evento de facturación de {member} por {amount}? La cancelación es administrativa: no se intentará nada más por él y no se devuelve ningún importe (la devolución es una acción aparte). Un pago que el proveedor ya está procesando no se detiene; su resultado se sigue registrando. El evento se conserva en el historial como cancelado, con todos sus intentos, y cualquier enlace de pago abierto deja de funcionar.",
     "cancel_modal_confirm": "Cancelar evento",
     "cancel_cart_modal_title": "Cancelar evento de facturación y carrito",
     "cancel_cart_modal_body": "El evento de facturación pendiente de {member} por {amount} pertenece a un carrito pendiente de pago. Se cancelarán tanto el evento de facturación como este carrito:",
