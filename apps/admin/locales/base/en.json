@@ -1533,7 +1533,7 @@
     "pay_now_method_choose": "Choose a payment method",
     "pay_now_method_unavailable": "not available here",
     "pay_now_loading": "Loading…",
-    "pay_now_hint": "Members App sends a payment link for this same billing event; Cash and Card (external terminal) record the payment now. Closing this window changes nothing.",
+    "pay_now_hint": "Automated charges the member's saved card now; Members App sends a payment link for this same billing event; Cash and Card (external terminal) record the payment now. Closing this window changes nothing.",
     "pay_now_link_ready": "The payment link for this billing event is ready. It is paid when the member completes the checkout.",
     "pay_now_link": "Payment link",
     "pay_now_block_cart_cancelled": "This payment cannot be completed: the cart it belongs to was cancelled. Resolve the cart before collecting it.",
@@ -1554,7 +1554,10 @@
     "refresh_status_error_lookup_failed": "The payment provider could not be reached. The last known payment status is unchanged.",
     "refresh_status_error_not_refreshable": "Only a payment provider transaction can be refreshed.",
     "refresh_status_error_payment_mismatch": "The payment provider returned a payment that does not match this transaction. Nothing was changed.",
-    "refresh_status_error_generic": "The payment status could not be refreshed. The last known payment status is unchanged."
+    "refresh_status_error_generic": "The payment status could not be refreshed. The last known payment status is unchanged.",
+    "pay_now_method_no_token": "no saved card",
+    "pay_now_automated_failed": "The saved card was declined. The billing event stays unpaid; choose another payment method to collect it.",
+    "pay_now_automated_pending": "The charge to the saved card is being processed. The billing event is updated when the payment provider confirms it."
   },
   "purchases_page": {
     "title": "Purchases",

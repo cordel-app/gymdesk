@@ -40,7 +40,7 @@ import {
 } from '../domain/billingEventStatus';
 import { issueReceiptNumber } from '../domain/receiptNumbers';
 import { recordManualPayment, retryBillingEventPayment, waiveBillingEvent } from '../domain/billingEventPayments';
-import { payNowFlags, payNowManual, payNowMembersApp, payNowState } from './billing-event-pay-now';
+import { payNowAutomated, payNowFlags, payNowManual, payNowMembersApp, payNowState } from './billing-event-pay-now';
 import { payNowFlowFor, payNowMethodAvailability } from '../domain/billingEventPayNow';
 import { purchaseCartExpiredSql } from '../domain/cartExpiry';
 import { getRequestLocale } from '../infra/locale';
@@ -1082,7 +1082,9 @@ paymentsRouter.post('/billing-events/:id/manual-payment', requireModuleWrite('PA
  * needs before a method is chosen: whether the event may be paid (a cancelled
  * or expired cart answers 409 with its reason), the active catalogue methods
  * with whether Pay now can run each, and (#3498) the event's persisted lines,
- * which the shared payment modal lists. Reads only.
+ * which the shared payment modal lists, and (#4167) the payer's effective
+ * Default Payment Method as `default_method`, with Automated (`monei`) available
+ * only when the payer holds a MONEI token and a sequence id. Reads only.
  */
 paymentsRouter.get('/billing-events/:id/pay-now', async (req, res, next) => {
   const { gymId } = getTenantContext(req);
@@ -1106,11 +1108,14 @@ paymentsRouter.get('/billing-events/:id/pay-now', async (req, res, next) => {
       billing_event_id: billingEventId,
       amount: state.amount,
       status: state.status,
+      // #4167: the payer's effective Default Payment Method, preselected by the modal
+      // when available. The token and sequence id themselves are never returned.
+      default_method: state.default_method,
       lines: lines.map((l: any) => ({
         id: Number(l.id), item_name: l.item_name ?? null, quantity: Number(l.quantity ?? 1), amount: l.amount,
       })),
       payment_methods: methods.map((m: any) => ({
-        code: String(m.code), name: String(m.name), ...payNowMethodAvailability(String(m.code)),
+        code: String(m.code), name: String(m.name), ...payNowMethodAvailability(String(m.code), { hasMoneiToken: state.has_monei_token }),
       })),
     });
   } catch (err) {
@@ -1122,6 +1127,7 @@ paymentsRouter.get('/billing-events/:id/pay-now', async (req, res, next) => {
  * POST /payments/billing-events/:id/pay-now — #3442. Collects the event now
  * with the method chosen in the modal (`{ method }`, a catalogue code):
  * `members_app` raises (or reuses) a hosted checkout on this event,
+ * `monei` (#4167, Automated) charges the payer's stored MONEI token now,
  * `cash` / `card` record a staff-confirmed settlement on it. Never a new
  * Billing Event; refused for a paid, cancelled or cart-blocked event.
  */
@@ -1146,6 +1152,19 @@ paymentsRouter.post('/billing-events/:id/pay-now', requireModuleWrite('PAYMENTS'
         next: { method: code, payment_request_id: out.result.payment_request_id, reused: out.result.reused },
       });
       return res.status(out.result.reused ? 200 : 201).json({ outcome: 'checkout', ...out.result });
+    }
+
+    if (flow.flow === 'monei') {
+      const out = await payNowAutomated(gymId, billingEventId, actor, req.log);
+      if ('failure' in out) return res.status(out.failure.status).json({ error: out.failure.error, message: out.failure.message });
+      if (out.result.outcome === 'paid') ensurePaidEventDocumentsLater(gymId, billingEventId, req.log);
+      recordAudit(req, {
+        action: 'pay_now', entityType: 'billing_event', entityId: billingEventId,
+        previous: { status: out.result.previous_status },
+        next: { method: code, outcome: out.result.outcome, payment_request_id: out.result.payment_request_id, amount: out.result.amount },
+      });
+      // A decline is a business outcome, not an error: `failed` and `pending` answer 200.
+      return res.status(out.result.outcome === 'paid' ? 201 : 200).json(out.result);
     }
 
     const out = await payNowManual(gymId, billingEventId, flow.attemptMethod, actor);

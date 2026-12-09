@@ -1533,7 +1533,7 @@
     "pay_now_method_choose": "Elige un método de pago",
     "pay_now_method_unavailable": "no disponible aquí",
     "pay_now_loading": "Cargando…",
-    "pay_now_hint": "Members App envía un enlace de pago para este mismo evento de facturación; Efectivo y Tarjeta (terminal externo) registran el pago ahora. Cerrar esta ventana no cambia nada.",
+    "pay_now_hint": "Automático cobra ahora la tarjeta guardada del miembro; Members App envía un enlace de pago para este mismo evento de facturación; Efectivo y Tarjeta (terminal externo) registran el pago ahora. Cerrar esta ventana no cambia nada.",
     "pay_now_link_ready": "El enlace de pago de este evento de facturación está listo. Quedará pagado cuando el miembro complete el pago.",
     "pay_now_link": "Enlace de pago",
     "pay_now_block_cart_cancelled": "Este pago no se puede completar: el carrito al que pertenece se canceló. Resuelve el carrito antes de cobrarlo.",
@@ -1554,7 +1554,10 @@
     "refresh_status_error_lookup_failed": "No se ha podido contactar con el proveedor de pagos. El último estado conocido del pago no ha cambiado.",
     "refresh_status_error_not_refreshable": "Solo se puede actualizar una transacción de un proveedor de pagos.",
     "refresh_status_error_payment_mismatch": "El proveedor de pagos ha devuelto un pago que no corresponde a esta transacción. No se ha cambiado nada.",
-    "refresh_status_error_generic": "No se ha podido actualizar el estado del pago. El último estado conocido del pago no ha cambiado."
+    "refresh_status_error_generic": "No se ha podido actualizar el estado del pago. El último estado conocido del pago no ha cambiado.",
+    "pay_now_method_no_token": "sin tarjeta guardada",
+    "pay_now_automated_failed": "La tarjeta guardada ha sido rechazada. El evento de facturación sigue pendiente de pago; elige otro método de pago para cobrarlo.",
+    "pay_now_automated_pending": "El cargo a la tarjeta guardada se está procesando. El evento de facturación se actualizará cuando el proveedor de pagos lo confirme."
   },
   "purchases_page": {
     "title": "Compras",

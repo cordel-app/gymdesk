@@ -21,6 +21,16 @@ export function chosenPaymentMethod<T extends PaymentMethodOption>(methods: read
 }
 
 /**
+ * #4167 — the method a payment modal opens with: the payer's effective Default Payment Method (the
+ * server's `default_method`, a catalogue code), only while it can be used here. An unavailable one
+ * (Automated with no stored MONEI credentials) is never preselected, so it can never be submitted
+ * by accident; staff choose another.
+ */
+export function preselectedPaymentMethod<T extends PaymentMethodOption>(methods: readonly T[], defaultCode: string | null | undefined): string {
+  return defaultCode ? chosenPaymentMethod(methods, defaultCode)?.code ?? '' : '';
+}
+
+/**
  * Which of the modal's two actions are enabled. Pay needs a usable method and nothing in flight;
  * Cancel is always offered except while Pay's request is running (it would not undo it).
  */
