@@ -115,8 +115,7 @@ describe('which Promotions are about a Product (§4, the thread\'s Q4)', () => {
     // Compared in SQL, like `promotionExpiryWhereSql()` (#900), so no DATETIME
     // crosses a timezone conversion.
     expect(ioSrc).toContain("p.lifecycle_status = 'active'");
-    expect(ioSrc).toContain('p.starts_at <= UTC_TIMESTAMP()');
-    expect(ioSrc).toContain('p.ends_at >= UTC_TIMESTAMP()');
+    expect(ioSrc).toContain("promotionWindowSql('p')");
   });
 
   it('honours only_applicable_for_new_members through the one rule (#927)', () => {
