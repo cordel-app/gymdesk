@@ -213,7 +213,7 @@ export const mandatoryTagStyle: React.CSSProperties = {
 export type ProductBenefitColumnKey =
   'item' | 'member' | 'quantity' | 'sharing_type' | 'frequency' | 'action' | 'requirement' | 'original_price'
   | 'tax' | 'promotion' | 'promotion_benefit' | 'final_price'
-  | 'mandatory' | 'direct_discount_percent' | 'row_action';
+  | 'mandatory' | 'direct_discount_percent' | 'row_action' | 'included';
 
 export interface ProductBenefitColumn {
   key: ProductBenefitColumnKey;
@@ -957,6 +957,9 @@ function BenefitPriceCell({
 // #2835 — not in `PRODUCT_BENEFIT_COLUMNS`: only a caller that edits rows in
 // place asks for it (`renderRowAction`), and it has no heading.
 const ROW_ACTION_COLUMN: ProductBenefitColumn = { key: 'row_action', labelKey: '', width: 40, align: 'right' };
+// #4158 — the Optional Product toggle of an Assigned Plan's line; only a caller that passes
+// `renderIncluded` gets it. A Mandatory line's cell is empty.
+const INCLUDED_COLUMN: ProductBenefitColumn = { key: 'included', labelKey: 'col_included', width: 120, align: 'left' };
 
 /** Read-only counterpart — what a section shows until its own Edit button is pressed. */
 export function ProductBenefitView({
@@ -964,11 +967,16 @@ export function ProductBenefitView({
   showPrices = false, showBreakdown = false, emphasizeLineTotal, frequencyColumn = 'item', quantityColumn = 'quantity',
   showRequirement = false, showPlanMandatory = false, showDirectDiscount = false,
   showMember = false, showLineMandatory = false, renderItemPrefix, renderNestedRow,
-  renderDirectDiscountPercent, renderRowAction, showOnePerMember = false, showSharingType = false,
+  renderDirectDiscountPercent, renderRowAction, renderIncluded, showOnePerMember = false, showSharingType = false,
   showPerMemberQuantity = false,
 }: {
   t: Translate;
   emptyKey: string;
+  /**
+   * #4158 — whether an Optional line is included in the assignment (a toggle). Passing it adds the
+   * Included column in both modes; returning `null` draws an empty cell (a Mandatory line).
+   */
+  renderIncluded?: (row: ProductBenefitRow, index: number) => React.ReactNode;
   /** #3750: the read-only half of the editor's own `showPerMemberQuantity` (`2 × Member`). */
   showPerMemberQuantity?: boolean;
   /** #3693: the Product's Sharing Type column, between Quantity and Frequency. */
@@ -1063,6 +1071,7 @@ export function ProductBenefitView({
     showFrequency, showAction: benefitContext != null, showPrices, showBreakdown, showRequirement,
     showPlanMandatory, showDirectDiscount, quantityColumn, showMember, showSharingType,
   });
+  if (renderIncluded) columns.push(INCLUDED_COLUMN);
   if (renderRowAction) columns.push(ROW_ACTION_COLUMN);
 
   const cell = (col: ProductBenefitColumn, row: ProductBenefitRow, index: number): React.ReactNode => {
@@ -1137,6 +1146,8 @@ export function ProductBenefitView({
         return t(promotionItemRequirementLabelKey(row.requirement));
       case 'row_action':
         return renderRowAction ? renderRowAction(row, index) : null;
+      case 'included':
+        return renderIncluded ? renderIncluded(row, index) : null;
       case 'direct_discount_percent': {
         const custom = renderDirectDiscountPercent?.(row, index);
         if (custom !== undefined) return custom;

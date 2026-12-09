@@ -232,7 +232,7 @@ interface BenefitPricingRow extends PlanBenefitRow {
  * the gross-up is exactly what would let the two screens price one item two
  * ways. This wrapper is only the Plan's `context`.
  */
-function withPlanBenefitPrices<T extends PlanBenefitRow>(
+export function withPlanBenefitPrices<T extends PlanBenefitRow>(
   rows: (T | PlanBenefitRow)[], catalogue?: ProductRow[],
 ): ((T | PlanBenefitRow) & PlanBenefitPrices)[] {
   return withProductBenefitPrices('plan', rows as BenefitPricingRow[], catalogue) as
@@ -1965,7 +1965,7 @@ function selectPlanProductBenefits(table: string): string {
  * an action a Plan may not configure — `fixed_discount`, `fixed_price`, §16 —
  * read back as the neutral default rather than leaking into the Plan editor.
  */
-async function loadPlanBenefits(
+export async function loadPlanBenefits(
   table: string, planId: unknown, gymId: string,
 ): Promise<PlanProductBenefitRow[]> {
   const { rows } = await db.query<PlanProductBenefitRow>(

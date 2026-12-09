@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import {
+  offerViewRow, optionalToggleEnabled, withOptionalProduct, withoutOptionalProduct,
+  type OptionalPlanOffer,
+} from '../components/assignedPlan/optionalProducts';
+import type { ProductBenefitRow } from '../lib/benefitEditing';
+
+// #4158 — Optional Products of an Assigned Plan are toggles, never removed from the card.
+
+const offer: OptionalPlanOffer = {
+  product_id: 7, quantity: 2, product_name: 'Locker', product_type: 'locker', product_billing_frequency: 'month',
+  action: 'percentage_discount', value: 10, direct_discount_percent: 5,
+  original_price_incl_tax: 12, original_line_price_incl_tax: 24,
+};
+const row = (id: number, mandatory: boolean, member?: number) => ({
+  product_id: id, quantity: 1, mandatory, ...(member != null && { assigned_member_id: member }),
+} as ProductBenefitRow);
+
+describe('Optional Product toggles (#4158)', () => {
+  it('draws an offer as not included, at a Final Price of €0.00', () => {
+    const r = offerViewRow(offer);
+    expect(r.mandatory).toBe(false);
+    expect(r.final_price_incl_tax).toBe(0);
+    expect(r.final_line_price_incl_tax).toBe(0);
+    expect(r.original_price_incl_tax).toBe(12);
+  });
+
+  it('turning one on sends the Plan line, Optional, beside the stored lines', () => {
+    const next = withOptionalProduct([row(1, true)], offer);
+    expect(next.map((r) => r.product_id)).toEqual([1, 7]);
+    expect(next[1]).toMatchObject({ quantity: 2, action: 'percentage_discount', value: 10, mandatory: false, direct_discount_percent: 5 });
+    expect(withOptionalProduct(next, offer)).toBe(next);
+  });
+
+  it('turning one off removes every line of that Optional Product and no Mandatory line', () => {
+    const drafts = [row(1, true), row(7, false, 10), row(7, false, 11), row(8, false)];
+    expect(withoutOptionalProduct(drafts, 7).map((r) => r.product_id)).toEqual([1, 8]);
+    expect(withoutOptionalProduct(drafts, 1)).toHaveLength(4);
+  });
+
+  it('is a control only in Edit mode on a Draft with nothing else open', () => {
+    const base = { cardEditing: true, canWrite: true, planStatus: 'in_cart', sectionOpen: false, saving: false };
+    expect(optionalToggleEnabled(base)).toBe(true);
+    expect(optionalToggleEnabled({ ...base, cardEditing: false })).toBe(false);
+    expect(optionalToggleEnabled({ ...base, canWrite: false })).toBe(false);
+    expect(optionalToggleEnabled({ ...base, planStatus: 'active' })).toBe(false);
+    expect(optionalToggleEnabled({ ...base, sectionOpen: true })).toBe(false);
+    expect(optionalToggleEnabled({ ...base, saving: true })).toBe(false);
+  });
+
+  it('the card draws the toggle in both modes and no ✕ for an Optional line', () => {
+    const src = readFileSync(join(__dirname, '..', 'components', 'assignedPlan', 'AssignedPlanConfiguration.tsx'), 'utf-8');
+    expect(src).toContain('renderIncluded=');
+    expect(src).toContain('<YesNoToggle');
+    expect(src).toContain('<YesNoToggleValue');
+    expect(src).toContain('snapshot.optional_offers');
+    expect(src).not.toContain('withoutEntry(');
+  });
+});

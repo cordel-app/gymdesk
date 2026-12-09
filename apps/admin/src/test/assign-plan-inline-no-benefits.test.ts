@@ -22,7 +22,9 @@ describe('Assign plan inline, no Benefits checklist (#1460)', () => {
   it('neither editor offers or sends benefits', () => {
     expect(read('members', 'MemberMembershipPlans.tsx')).not.toContain('declined_benefits');
     for (const src of [plansEditor]) {
-      expect(src).not.toContain('declined');
+      // #4158: no checklist; the one decline sent is "every Optional line starts off".
+      expect(src.match(/declined_benefits/g)).toHaveLength(1);
+      expect(src).toContain("declined_benefits: 'all_optional'");
       expect(src).not.toContain('-benefits');
       expect(src).not.toContain('assign_new_plan_section_benefits');
     }
