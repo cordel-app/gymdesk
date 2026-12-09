@@ -97,6 +97,13 @@ export interface ProfessionalServiceGrantRow {
    * row, which is the family's own.
    */
   holder_member_id?: number;
+  /**
+   * #4138: the last date (inclusive, `YYYY-MM-DD`) a renewing source keeps granting —
+   * a cancelling plan's or recurring line's `ends_at`, today for a plan that does not
+   * auto-renew (`ends_after_cycle`). `null` = open-ended. Set on `plan_session` and
+   * `membership_service` rows only; read by `replenishmentExpected()`.
+   */
+  renews_until?: string | Date | null;
 }
 
 export interface ProfessionalServiceGrant {
@@ -323,7 +330,8 @@ export async function loadMemberProfessionalServiceGrants(
             gc.id                 AS product_id,
             gc.name               AS product_name,
             umsv.quantity * COALESCE(gc.units, 1) AS sessions,
-            pa.member_id          AS holder_member_id
+            pa.member_id          AS holder_member_id,
+            LEAST(COALESCE(umsv.ends_at, pa.ends_at), COALESCE(pa.ends_at, umsv.ends_at)) AS renews_until
      FROM plan_snapshots pa
      JOIN product_set_periodical_snapshots umsvl
        ON umsvl.product_set_id = ${assignmentLineVersionId('pa.anchor_plan_snapshot_id')}
@@ -384,7 +392,8 @@ export async function loadMemberProfessionalServiceGrants(
             ${initialSessionAllowanceSql('pa.starts_at', 'umss.frequency', 'umss.quantity')}
               + COALESCE((SELECT SUM(par.quantity) FROM plan_allowance_renewals par
                                       WHERE par.plan_session_snapshot_id = umss.id), 0) AS sessions,
-            umm.member_id     AS holder_member_id
+            umm.member_id     AS holder_member_id,
+            IF(pa.ends_after_cycle = 1, UTC_DATE(), pa.ends_at) AS renews_until
      ${planSessionLinesFromSql(IN)}`,
     [...ids, gymId],
   );

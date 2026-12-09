@@ -140,3 +140,50 @@ export function isWithinBookingHorizon(localDate: string, horizonEnd: string): b
 export function gymLocalDate(instant: Date, timezone: string): string {
   return DateTime.fromJSDate(instant).setZone(timezone).toFormat('yyyy-MM-dd');
 }
+
+function dateOnly(v: string | Date): string {
+  return (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10);
+}
+
+/**
+ * #4138: whether a regular purchase is expected to replenish a service before a
+ * session on `onDate` (gym-local `yyyy-MM-dd`). The renewing sources are the ones
+ * booking pre-books on (`RENEWING_GRANT_KINDS`, held by the wallet — so a plan whose
+ * charge is pending or being retried still counts, as it does for the release), kept
+ * only while the source still grants on that date: a cancelling plan or recurring
+ * line stops at its `ends_at`, and a plan that does not auto-renew (`ends_after_cycle`)
+ * is not counted as a renewal to come (`renews_until` = today).
+ */
+export function replenishmentExpected(
+  grants: Pick<ProfessionalServiceGrantRow, 'kind' | 'professional_service_id' | 'renews_until'>[],
+  serviceId: number,
+  onDate: string,
+): boolean {
+  return grants.some(
+    (g) => RENEWING_GRANT_KINDS.includes(g.kind)
+      && Number(g.professional_service_id) === serviceId
+      && (g.renews_until == null || dateOnly(g.renews_until) >= onDate),
+  );
+}
+
+/**
+ * #4138: how many of a member's upcoming Pre-booked sessions of one service have
+ * neither an available unit nor an expected renewal. `available` units go to the
+ * earliest sessions first (the order `confirmPrebookings()` reserves in); a later
+ * session counts only when no renewing source still grants on its date. `localDates`
+ * are the sessions' gym-local dates, any order.
+ */
+export function unfundedPrebookingCount(
+  localDates: string[],
+  available: number,
+  grants: Pick<ProfessionalServiceGrantRow, 'kind' | 'professional_service_id' | 'renews_until'>[],
+  serviceId: number,
+): number {
+  let free = Math.max(0, Math.floor(available));
+  let unfunded = 0;
+  for (const date of [...localDates].sort()) {
+    if (free > 0) { free -= 1; continue; }
+    if (!replenishmentExpected(grants, serviceId, date)) unfunded += 1;
+  }
+  return unfunded;
+}

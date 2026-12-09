@@ -20,7 +20,7 @@ import { Router } from 'express';
 import { db } from '../infra/db';
 import { getTenantContext } from '../infra/tenantContext';
 import { latestEnrollmentStatusSql } from '../domain/memberEnrollment';
-import { resolveMemberProfessionalServices } from '../domain/memberProfessionalServices';
+import { loadMemberProfessionalServiceGrants, resolveMemberProfessionalServices } from '../domain/memberProfessionalServices';
 import {
   dayWindow, weekWindow, nowSql, todayInZone, resolveTimeZone, completedWeekWindows,
   attendanceKpis, FOUR_WEEKS, homeAccess, visibleTasks, groupPendingPaymentEvents, PENDING_PAYMENT_MEMBER_LIMIT,
@@ -34,6 +34,9 @@ import { loadServiceCapacityViews } from './service-capacity';
 import { loadGymMandatoryProductRegister } from './mandatory-product-register';
 import { outOfDateMembers } from '../domain/mandatoryProductRegister';
 import { incompleteServiceRows, type IncompleteServiceRow } from '../domain/incompleteClasses';
+import { bookingHorizonEndDate, gymLocalDate, unfundedPrebookingCount } from '../domain/prebooking';
+import { loadServiceBalanceViews } from './service-reservation';
+import { loadRequiredServices } from './activity-eligibility';
 
 export const homeDashboardRouter = Router();
 
@@ -304,6 +307,85 @@ async function loadReleasedPrebookings(gymId: string): Promise<HomeTask> {
   return { key: 'prebookings_released', count: rows.length, samples: [...samples.values()].slice(0, SAMPLE_LIMIT) };
 }
 
+/**
+ * #4138: the member/service pairs whose Pre-booked sessions in the next seven gym-local
+ * calendar days (`bookingHorizonEndDate()`, the confirmation pass's own horizon) have
+ * neither an available unit (`loadServiceBalanceViews()`, the booking gate's balance)
+ * nor a regular purchase expected to replenish the service (`unfundedPrebookingCount()`).
+ * Booked sessions are not read: they already hold a reservation. Derived on read, so a
+ * case leaves Home by itself once the balance, the pre-bookings or the renewal changes.
+ */
+async function loadUnfundedPrebookings(gymId: string, zone: string): Promise<HomeTask> {
+  const horizonEnd = dayWindow(bookingHorizonEndDate(zone), zone).from;
+  const { rows: raw } = await db.query<{
+    member_id: number; member_name: string; image_url: string | null; image_thumbnail_url: string | null;
+    service_id: number | null; service_name: string | null; calendar_event_id: number; activity_type_id: number | null;
+    starts_at: Date | string;
+  }>(
+    `SELECT m.id AS member_id, m.name AS member_name, m.image_url, m.image_thumbnail_url,
+            ps.id AS service_id, ps.name AS service_name, ce.id AS calendar_event_id, ce.activity_type_id, ce.starts_at
+       FROM calendar_event_bookings ceb
+       JOIN calendar_events ce ON ce.id = ceb.calendar_event_id AND ce.gym_id = ceb.gym_id
+       LEFT JOIN professional_services ps ON ps.id = COALESCE(ceb.professional_service_id, ce.professional_service_id)
+       JOIN members m ON m.id = ceb.member_id AND m.gym_id = ceb.gym_id AND m.deleted_at IS NULL
+      WHERE ceb.gym_id = ? AND ceb.status = 'pre_booked'
+        AND ce.status = 'scheduled' AND ce.deleted_at IS NULL
+        AND ce.starts_at > UTC_TIMESTAMP() AND ce.starts_at < ?
+      ORDER BY m.name ASC, m.id ASC, ce.starts_at ASC`,
+    [gymId, horizonEnd],
+  );
+  // A booking that names no service is the occurrence's: the first service it requires
+  // (`loadRequiredServices()`, the list the release pass judges it by). One that
+  // requires none needs no credit and is left out.
+  const rows: (typeof raw[number] & { service_id: number; service_name: string })[] = [];
+  for (const r of raw) {
+    if (r.service_id != null) { rows.push({ ...r, service_id: Number(r.service_id), service_name: r.service_name ?? '' }); continue; }
+    if (r.activity_type_id == null) continue;
+    const required = await loadRequiredServices(db, gymId, Number(r.activity_type_id), Number(r.calendar_event_id));
+    const first = [...required].sort((a, b) => Number(a.id) - Number(b.id))[0];
+    if (first) rows.push({ ...r, service_id: Number(first.id), service_name: first.name });
+  }
+  const task: HomeTask = { key: 'prebookings_without_balance', count: 0, samples: [] };
+  const byMember = new Map<number, typeof rows>();
+  for (const r of rows) {
+    const id = Number(r.member_id);
+    if (!byMember.has(id)) {
+      if (byMember.size >= SERVICE_TASK_MEMBER_CAP) continue;
+      byMember.set(id, []);
+    }
+    byMember.get(id)!.push(r);
+  }
+  const affected: NonNullable<HomeTask['samples']> = [];
+  for (const [memberId, list] of byMember) {
+    const [grants, balances] = await Promise.all([
+      loadMemberProfessionalServiceGrants(gymId, memberId),
+      loadServiceBalanceViews(gymId, memberId),
+    ]);
+    const byService = new Map<number, typeof list>();
+    for (const r of list) {
+      const sid = Number(r.service_id);
+      byService.set(sid, [...(byService.get(sid) ?? []), r]);
+    }
+    for (const [serviceId, sessions] of byService) {
+      const unfunded = unfundedPrebookingCount(
+        sessions.map((s) => gymLocalDate(new Date(s.starts_at), zone)),
+        balances.get(serviceId)?.available ?? 0,
+        grants,
+        serviceId,
+      );
+      if (unfunded === 0) continue;
+      const first = sessions[0];
+      affected.push({
+        id: memberId, name: first.member_name, detail: first.service_name, sessions: unfunded,
+        image_url: first.image_url ?? null, image_thumbnail_url: first.image_thumbnail_url ?? null,
+      });
+    }
+  }
+  task.count = new Set(affected.map((a) => a.id)).size;
+  task.samples = affected.slice(0, SAMPLE_LIMIT);
+  return task;
+}
+
 /** Upcoming events inspected for incomplete services; bounds the per-service reads. */
 const INCOMPLETE_EVENT_SCAN_LIMIT = 200;
 const INCOMPLETE_LIST_LIMIT = 20;
@@ -436,6 +518,7 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
       });
       tasks.push(await loadServicesNotScheduled(gymId));
       tasks.push(await loadReleasedPrebookings(gymId));
+      tasks.push(await loadUnfundedPrebookings(gymId, zone));
 
       const { rows: latest } = await db.query<any>(
         `SELECT m.id, m.name, m.image_url, m.created_at,
