@@ -20,7 +20,7 @@ import { PaymentActionKind, actionRequest } from './paymentActions';
 import { RefundModal } from './RefundModal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { CompleteInvoiceModal } from './CompleteInvoiceModal';
-import { menuFullInvoiceBlock, menuReceiptState, extendedStatusKeys, refundReceiptMenuEntries, type FullInvoiceForm } from './receiptsInvoicesView';
+import { menuFullInvoiceBlock, menuReceiptState, extendedStatusKeys, type FullInvoiceForm } from './receiptsInvoicesView';
 import { listNameBadgeStyle } from '@/components/listChrome';
 import { notifyBillingEventDocumentsChanged } from './documentsChanged';
 import { BillingEventDetailsModal } from './BillingEventDetailsModal';
@@ -314,39 +314,14 @@ export function useBillingEventActions<R extends BillingEventHeaderRow>(opts: {
   openDetails: (id: number) => void;
 }) {
   const t = useTranslations();
-  const { apiFetch, pdfFetch } = useApiClient();
+  const { apiFetch } = useApiClient();
   const { toast } = useToast();
   const { canWrite, readOnlyTitle } = useModuleAccess('PAYMENTS');
   const { onChanged, openDetails } = opts;
   /** #2648 stage 6: the ⋮ menu's document actions. */
-  const [receiptBusyId, setReceiptBusyId] = useState<number | null>(null);
   const [invoicing, setInvoicing] = useState<R | null>(null);
   const [invoiceBusy, setInvoiceBusy] = useState(false);
   const [invoiceError, setInvoiceError] = useState<string | null>(null);
-
-  /** #3548: opens an issued receipt's PDF. A read: the number is the system's (#3511), never issued here. */
-  async function viewReceipt(row: R) {
-    const id = row.id!;
-    setReceiptBusyId(id);
-    try {
-      const blob = await pdfFetch(`/payments/${id}/receipt`, 'GET');
-      window.open(URL.createObjectURL(blob), '_blank');
-    } catch (err: any) {
-      toast(err?.message ?? t('billing_events_page.action_error'));
-    } finally {
-      setReceiptBusyId(null);
-    }
-  }
-
-  /** #2935: opens an existing Refund Receipt's PDF (never issues one). */
-  async function viewRefundReceipt(refundReceiptId: number) {
-    try {
-      const blob = await pdfFetch(`/payments/refund-receipts/${refundReceiptId}`, 'GET');
-      window.open(URL.createObjectURL(blob), '_blank');
-    } catch (err: any) {
-      toast(err?.message ?? t('billing_events_page.action_error'));
-    }
-  }
 
   async function submitCompleteInvoice(form: FullInvoiceForm) {
     if (!invoicing || invoiceBusy) return;
@@ -547,26 +522,15 @@ export function useBillingEventActions<R extends BillingEventHeaderRow>(opts: {
         ? (readOnlyTitle ?? t('billing_events_page.gen_blocked_read_only'))
         : b ? t(`billing_events_page.${b}` as any) : undefined;
       // #3548: no Generate Receipt — the system issues it when the payment
-      // completes. An issued one is viewed; a missing one reads as pending.
-      const receiptState = menuReceiptState(docInput);
-      if (receiptState === 'view') {
-        items.push({
-          label: receiptBusyId === id ? t('billing_events_page.doc_generating') : t('billing_events_page.view_receipt'),
-          onClick: () => viewReceipt(row),
-          disabled: receiptBusyId === id,
-        });
-      } else if (receiptState === 'pending') {
+      // completes; a missing one reads as pending. #4198: the menu views no
+      // document (receipts, refund receipts and invoices are opened from the
+      // Receipts & Invoices section of the expanded event).
+      if (menuReceiptState(docInput) === 'pending') {
         items.push({
           label: t('billing_events_page.receipt_pending'),
           onClick: () => {},
           disabled: true,
           title: t('billing_events_page.receipt_pending_hint'),
-        });
-      }
-      for (const rr of refundReceiptMenuEntries(row.refund_receipts)) {
-        items.push({
-          label: t(`billing_events_page.${rr.labelKey}`, { number: rr.number }),
-          onClick: () => viewRefundReceipt(rr.id),
         });
       }
       items.push({

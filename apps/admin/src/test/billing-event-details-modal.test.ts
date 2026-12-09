@@ -99,7 +99,8 @@ describe('Billing Event Details modal (#3300)', () => {
     expect(expandedSrc).not.toContain('ViewAuditLogButton');
     // Existing document actions are untouched.
     expect(menu).toContain("t('billing_events_page.generate_full_invoice')");
-    expect(menu).toContain("t('billing_events_page.view_receipt')");
+    // #4198: the menu views no document — documents open from Receipts & Invoices.
+    expect(menu).not.toMatch(/view_receipt|view_refund_receipt|view_invoice|doc_view|pdfFetch/);
     // #3548: no manual receipt issuance — the menu only reads an issued receipt.
     expect(menu).not.toContain('generate_receipt');
     expect(sharedSrc).not.toMatch(/\/receipt`, [^)]*'POST'/);

@@ -185,10 +185,10 @@ export interface MenuDocumentInput {
 /**
  * #3548 — the receipt entry of a Billing Event's ⋮ menu. A receipt is never
  * issued by staff: the system assigns its number when the payment completes
- * (#3511, with the nightly reconciliation as the retry). So the menu only
- * *views* an issued receipt (`view`, a read, open to every role), says a
- * receipt is pending when an eligible paid event has none yet (`pending`, a
- * disabled entry), and offers nothing for an event that will never have one.
+ * (#3511, with the nightly reconciliation as the retry). An issued receipt
+ * (`view`) is opened from the Receipts & Invoices section, never the menu
+ * (#4198); the menu says a receipt is pending when an eligible paid event has
+ * none yet (`pending`, a disabled entry), and offers nothing otherwise.
  */
 export type ReceiptMenuState = 'view' | 'pending' | null;
 
@@ -228,21 +228,4 @@ export function fullInvoiceFormError(form: FullInvoiceForm): string | null {
   if (!form.customer_tax_id.trim()) return 'full_inv_tax_id_required';
   if (!form.customer_address.trim()) return 'full_inv_address_required';
   return null;
-}
-
-/**
- * #2935: the ⋮ menu's *View Refund Receipt* entries, one per Refund Receipt the
- * API reported (oldest first). With several partial refunds each entry names
- * its number so they can be told apart. Refund Receipts are issued by the
- * system when a refund completes, so there is no Generate entry.
- */
-export function refundReceiptMenuEntries(
-  receipts: { id: number; receipt_number: string }[] | null | undefined,
-): { id: number; labelKey: 'view_refund_receipt' | 'view_refund_receipt_numbered'; number: string }[] {
-  const list = receipts ?? [];
-  return list.map((r) => ({
-    id: r.id,
-    labelKey: list.length > 1 ? 'view_refund_receipt_numbered' : 'view_refund_receipt',
-    number: r.receipt_number,
-  }));
 }
