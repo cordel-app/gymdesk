@@ -103,6 +103,8 @@ import {
   type FamilyMemberOption,
   planBenefitKey,
   planFinalPriceText,
+  planDurationParts,
+  planDurationUnit,
   planFrequencyKey,
   planItemProvision,
   planPriceText,
@@ -2123,15 +2125,28 @@ export default function MembershipPage() {
       ? t(`membership.frequency.${f}` as any) : null);
     return {
       durationHeading: t('membership.plan_ov_duration'),
+      // #4183 — the durations as one sentence in the plan's own unit (zero parts
+      // left out, no row when every part is zero), then how often the member pays
+      // and whether the plan renews, worded rather than raw values.
       durationRows: [
-        { label: t('membership.plan_ov_free'), value: String(bd.free_periods) },
-        { label: t('membership.plan_ov_paid'), value: String(bd.paid_periods) },
-        { label: t('membership.plan_ov_prepaid'), value: String(bd.prepaid_periods) },
-        { label: t('membership.plan_ov_bonus'), value: String(bd.bonus_periods) },
+        ...(() => {
+          const unit = planDurationUnit(bd);
+          const parts = planDurationParts(bd).map((part) => t(`membership.plan_ov_part_${part.kind}` as any, {
+            count: part.count,
+            unit: t(`membership.plan_ov_unit_${unit}` as any, { count: part.count }),
+          }));
+          return parts.length > 0 ? [{ label: t('membership.plan_ov_term'), value: parts.join(t('membership.plan_ov_term_join')) }] : [];
+        })(),
         ...(bd.billing_interval != null && bd.billing_unit
-          ? [{ label: t('membership.plan_ov_billing'), value: formatInterval(bd.billing_interval, bd.billing_unit, (k) => t(k as any)) }]
+          ? [{
+            label: t('membership.plan_ov_billing'),
+            value: (() => {
+              const key = planFrequencyKey({ billing_interval: bd.billing_interval, billing_unit: bd.billing_unit as any });
+              return key ? t(key as any) : formatInterval(bd.billing_interval, bd.billing_unit, (k) => t(k as any));
+            })(),
+          }]
           : []),
-        { label: t('membership.plan_ov_auto_renew'), value: t(bd.auto_renew ? 'membership.plan_ov_yes' : 'membership.plan_ov_no') },
+        { label: t('membership.plan_ov_renewal'), value: t(bd.auto_renew ? 'membership.plan_ov_renews' : 'membership.plan_ov_no_renew') },
       ],
       productsHeading: t('membership.plan_ov_products'),
       // #4160 stage 2 — the included-items list keeps the optional Products too,
