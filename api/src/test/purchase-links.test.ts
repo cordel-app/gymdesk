@@ -2,6 +2,7 @@
 // purchase they were written in; versions that are not checkouts (a reprice) create none and keep
 // the original purchase on what they copy. Integration against the real stack; only the provider's
 // `createPaymentRequest` is stubbed, and the webhook's signature check stays real.
+import { withMemberCartPay } from './memberPay';
 import { productSetAssignmentSql } from '../domain/planAssignments';
 import crypto from 'crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -214,7 +215,7 @@ describe('one-time Product checkouts (#3251 stage 2)', () => {
 
   it('a direct one-time purchase\'s event is its own checkout\'s purchase', async () => {
     const m = await member();
-    const res = must(await staff('post', `/members/${m.id}/product-purchases`).send({ product_id: await product('15.00') }), 'buy');
+    const res = must(await withMemberCartPay(await staff('post', `/members/${m.id}/product-purchases`).send({ product_id: await product('15.00') })), 'buy');
     const events = (await eventsOf(m.id)).filter((e: any) => e.event_type === 'product_purchase');
     expect(events).toHaveLength(1);
     const lineId = res.body.purchaseId;

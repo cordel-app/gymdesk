@@ -2,6 +2,7 @@
 // the webhook stamps the purchase date and the end date once; a cancellation
 // records its own day and never shortens the paid period; repeats change nothing.
 
+import { withMemberCartPay } from './memberPay';
 import crypto from 'crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DateTime } from 'luxon';
@@ -126,7 +127,7 @@ afterAll(async () => {
 async function buy(m: number, frequency: string, validityDays?: number): Promise<{ purchaseId: number; prId: number }> {
   const p = await product({ name: `Locker ${uniq()}`, frequency });
   if (validityDays) await db.query('UPDATE products SET validity_days = ? WHERE id = ?', [validityDays, p]);
-  const res = await auth(request.post(base(m))).send({ product_id: p });
+  const res = await withMemberCartPay(await auth(request.post(base(m))).send({ product_id: p }));
   expect(res.status).toBe(201);
   const { rows } = await db.query<any>(`SELECT payment_request_id FROM ${TEST_PURCHASES} AS legacy WHERE id = ?`, [res.body.purchaseId]);
   return { purchaseId: res.body.purchaseId, prId: rows[0].payment_request_id };

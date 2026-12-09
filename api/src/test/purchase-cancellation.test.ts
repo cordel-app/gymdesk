@@ -6,6 +6,7 @@
 // `to_be_canceled` back to `active` with its previous end date; without one, what it added is
 // hard-deleted and the purchase goes with it. A settled payment, a non-pending purchase, another
 // gym's purchase and a member caller are refused. Only the provider is stubbed.
+import { withMemberCartPay } from './memberPay';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import crypto from 'crypto';
 
@@ -79,7 +80,7 @@ async function product(frequency: 'once' | 'month', amount = '30.00'): Promise<n
 /** A one-time Product staff bought and sent for payment: a pending purchase with its own Billing Event. */
 async function pendingOneTime() {
   const m = await member();
-  const res = await auth(request.post(`/members/${m}/product-purchases`)).send({ product_id: await product('once') });
+  const res = await withMemberCartPay(await auth(request.post(`/members/${m}/product-purchases`)).send({ product_id: await product('once') }));
   expect(res.status).toBe(201);
   const line = await one(
     'SELECT id, source_id, purchase_id, status FROM product_oneoff_snapshots WHERE gym_id = ? AND member_id = ? AND source_id IS NOT NULL',
@@ -196,7 +197,7 @@ describe('a pending purchase with Billing Events is kept as cancelled (scenario 
 describe('a pending purchase with no Billing Event is hard-deleted (scenario B)', () => {
   it('deletes the purchase and the one-time Product it added, and nothing else', async () => {
     const m = await member();
-    const held = await auth(request.post(`/members/${m}/product-purchases`)).send({ product_id: await product('once') });
+    const held = await withMemberCartPay(await auth(request.post(`/members/${m}/product-purchases`)).send({ product_id: await product('once') }));
     expect(held.status).toBe(201);
     const heldLine = await one(
       'SELECT source_id, purchase_id FROM product_oneoff_snapshots WHERE gym_id = ? AND member_id = ? AND source_id IS NOT NULL', [gymId, m]);

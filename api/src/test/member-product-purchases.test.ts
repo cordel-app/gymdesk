@@ -7,6 +7,7 @@
 // ProductSet that Save & Pay (the existing workflow) activates. Only the
 // provider's `createPaymentRequest` is stubbed.
 
+import { withMemberCartPay } from './memberPay';
 import crypto from 'crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
@@ -366,7 +367,7 @@ describe('a one-time purchase (#1521)', () => {
   it('sells the same one-time Product again once it is held, while a checkout in flight still blocks (#1864)', async () => {
     const m = await member();
     const p = await product({ name: 'Registration fee 2' });
-    const first = await auth(request.post(base(m))).send({ product_id: p });
+    const first = await withMemberCartPay(await auth(request.post(base(m))).send({ product_id: p }));
     expect(first.status).toBe(201);
     // Pending blocks (the existing key)…
     const dup = await auth(request.post(base(m))).send({ product_id: p });

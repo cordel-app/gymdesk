@@ -5,6 +5,7 @@
 // nothing; with it the event and its cart are cancelled together (the cart kept as `cancelled`, its
 // items cancelled, the plan its checkout marked restored); a settled payment refuses both; an event
 // with no cart keeps #2480's cancel. Only the provider is stubbed.
+import { withMemberCartPay } from './memberPay';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import crypto from 'crypto';
 
@@ -79,7 +80,7 @@ async function product(frequency: 'once' | 'month', amount = '30.00'): Promise<n
 /** A one-time Product staff bought and sent for payment: a pending purchase with its own Billing Event. */
 async function pendingOneTime() {
   const m = await member();
-  const res = await auth(request.post(`/members/${m}/product-purchases`)).send({ product_id: await product('once') });
+  const res = await withMemberCartPay(await auth(request.post(`/members/${m}/product-purchases`)).send({ product_id: await product('once') }));
   expect(res.status).toBe(201);
   const line = await one(
     'SELECT id, source_id, purchase_id, status FROM product_oneoff_snapshots WHERE gym_id = ? AND member_id = ? AND source_id IS NOT NULL',
