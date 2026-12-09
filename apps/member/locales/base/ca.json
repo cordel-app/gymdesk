@@ -743,7 +743,15 @@
     "plan_centers_named": "{names}",
     "plan_centers_named_online": "{names} i serveis en línia",
     "plan_chip_optionals": "{count, plural, one {# producte opcional} other {# productes opcionals}}",
-    "plan_chip_promotions": "{count, plural, one {# promoció disponible} other {# promocions disponibles}}"
+    "plan_chip_promotions": "{count, plural, one {# promoció disponible} other {# promocions disponibles}}",
+    "promotion_requires_title": "Aquesta promoció requereix un producte",
+    "promotion_requires_body": "{promotion} requereix {products}. En aplicar-la, {products} s'afegeix al pla {plan} com a producte opcional seleccionat.",
+    "promotion_requires_confirm": "Aplicar la promoció",
+    "promotion_requires_cancel": "Cancel·lar",
+    "required_remove_title": "Treure també la promoció?",
+    "required_remove_body": "Si treus {product} també es traurà la promoció {promotions}, perquè aquesta promoció requereix que {product} estigui inclòs al pla {plan}. Vols continuar?",
+    "required_remove_confirm": "Treure",
+    "required_remove_cancel": "Mantenir"
   },
   "payments": {
     "title": "Pagaments",

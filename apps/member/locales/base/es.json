@@ -743,7 +743,15 @@
     "plan_centers_named": "{names}",
     "plan_centers_named_online": "{names} y servicios online",
     "plan_chip_optionals": "{count, plural, one {# producto opcional} other {# productos opcionales}}",
-    "plan_chip_promotions": "{count, plural, one {# promoción disponible} other {# promociones disponibles}}"
+    "plan_chip_promotions": "{count, plural, one {# promoción disponible} other {# promociones disponibles}}",
+    "promotion_requires_title": "Esta promoción requiere un producto",
+    "promotion_requires_body": "{promotion} requiere {products}. Al aplicarla, {products} se añade al plan {plan} como producto opcional seleccionado.",
+    "promotion_requires_confirm": "Aplicar promoción",
+    "promotion_requires_cancel": "Cancelar",
+    "required_remove_title": "¿Quitar también la promoción?",
+    "required_remove_body": "Si quitas {product} también se quitará la promoción {promotions}, porque esta promoción requiere que {product} esté incluido en el plan {plan}. ¿Quieres continuar?",
+    "required_remove_confirm": "Quitar",
+    "required_remove_cancel": "Mantener"
   },
   "payments": {
     "title": "Pagos",
