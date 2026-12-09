@@ -265,9 +265,9 @@ export function ProductListRow({
         {item.sharing_type ? t(item.sharing_type === 'shared' ? 'sharing_shared' : 'sharing_individual') : '—'}
       </div>
       <div className={CELL_CLASS.online} style={badgeCellStyle}>
-        {/* #3882: a Base Product carries no Online flag, so its cell reads `—`. */}
-        {item.online_product !== undefined
-          ? <OnlineChip online={Boolean(item.online_product)} t={t} />
+        {/* #4202: only an Online product carries the chip; any other (a Base Product, which has no flag, included) reads `—`. */}
+        {item.online_product
+          ? <OnlineChip t={t} />
           : <span style={{ fontSize: 13, color: '#666' }}>—</span>}
       </div>
       <div className={CELL_CLASS.created_by} style={{ ...cellStyle, ...listMutedCellTextStyle }}>
@@ -295,14 +295,9 @@ export function ProductListRow({
   );
 }
 
-/** #3882: the Online value as a chip (Online / Offline), reusing StatusBadge's tones. */
-function OnlineChip({ online, t }: { online: boolean; t: ProductListText['t'] }) {
-  return (
-    <StatusBadge
-      status={online ? 'active' : 'inactive'}
-      label={t(online ? 'online_chip_online' : 'online_chip_offline')}
-    />
-  );
+/** #3882: an Online product's chip, reusing StatusBadge's tones. #4202: a product that is not online has no chip (its cell reads `—`). */
+function OnlineChip({ t }: { t: ProductListText['t'] }) {
+  return <StatusBadge status="active" label={t('online_chip_online')} />;
 }
 
 // ─── Closed card (#1832) ──────────────────────────────────────────────────────
@@ -338,8 +333,8 @@ export function ProductCardHeader({
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           <StatusBadge status={item.status} label={tStatus(item.status)} />
-          {/* #3882: Online as its own chip, never folded into Sharing Type. */}
-          {item.online_product !== undefined && <OnlineChip online={Boolean(item.online_product)} t={t} />}
+          {/* #3882: Online as its own chip, never folded into Sharing Type; #4202: drawn only for an Online product. */}
+          {item.online_product ? <OnlineChip t={t} /> : null}
         </div>
       </div>
       <button
