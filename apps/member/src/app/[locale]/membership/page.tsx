@@ -698,6 +698,34 @@ export default function MembershipPage() {
    * #2949 stage 6 — the standalone purchases' own checkout (no Draft to pay them):
    * one payment for all of them, at the server's total, on the hosted page.
    */
+  /** #4124 stage 2 — Pay from the cart: the saved payment method first, when the cart owes something. */
+  function payCart() {
+    const action = cartCommitAction(setView, review, viewerId, standaloneCart);
+    if (commitBusy) return;
+    const reread = () => { setReloadKey((k) => k + 1); void loadSetView(); };
+    if (action === 'save_and_pay' && review) {
+      void savedPay.begin({
+        path: `/me/product-sets/${review.product_set_id}/save-and-pay`,
+        amountLabel: review.amount_due == null ? '' : (formatPaymentAmount(review.amount_due, review.currency ?? 'EUR', gymFmt) ?? ''),
+        body: checkoutRequestBody(review.amount_due),
+        hosted: () => { void commitSet(); },
+        afterFailedAttempt: reread,
+      });
+      return;
+    }
+    if (action === 'cart_checkout') {
+      void savedPay.begin({
+        path: '/me/cart/checkout',
+        amountLabel: standaloneCart.total == null ? '' : (formatPaymentAmount(standaloneCart.total, standaloneCart.currency ?? 'EUR', gymFmt) ?? ''),
+        body: checkoutRequestBody(standaloneCart.total),
+        hosted: () => { void checkoutStandalone(); },
+        afterFailedAttempt: reread,
+      });
+      return;
+    }
+    void commitSet();
+  }
+
   async function checkoutStandalone() {
     if (commitBusy) return;
     setCommitBusy(true);
@@ -1277,7 +1305,7 @@ export default function MembershipPage() {
             button stays here only for a Draft that changes something without
             adding an item (it only cancels one). */}
         {action && !hasCart(setView, viewerId, standaloneCart) && (
-          <button type="button" style={{ ...styles.buyBtn, width: '100%', marginTop: 10 }} disabled={commitBusy} onClick={commitSet}>
+          <button type="button" style={{ ...styles.buyBtn, width: '100%', marginTop: 10 }} disabled={commitBusy} onClick={payCart}>
             {t(action === 'save_and_pay' ? 'membership.summary_save_and_pay' : 'membership.summary_confirm')}
           </button>
         )}

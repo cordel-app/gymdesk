@@ -611,7 +611,7 @@ hosted checkout as before; "Use another method" does the same.
   their `payment_methods` row holds a token and its sequence id. Card expiry is not stored: an
   expired card is found out by the payment being rejected.
 - **The Pay routes are unchanged.** `POST /me/purchase-history/:id/pay`, `POST /me/purchases/:id/pay`,
-  `POST /me/payment-requests` and `POST /me/event-payments/:eventId/pay` still write (or reuse) the
+  `POST /me/payment-requests`, `POST /me/event-payments/:eventId/pay` and the two cart routes below still write (or reuse) the
   Billing Event and its attempt exactly as for the hosted checkout, including the provider payment
   the hosted page would have used. With `payment_choice: 'saved'` in the body,
   `savedMethodChoice()` (`api/src/api/saved-method-payment.ts`) takes that attempt and confirms **the
@@ -619,7 +619,13 @@ hosted checkout as before; "Use another method" does the same.
   `POST /payments/{id}/confirm`) instead of answering the hosted URL. Its page token is spent first,
   under the row lock. One provider payment on one attempt of one event: a retry, a double click or
   a later hosted checkout cannot collect it twice, and no second Billing Event or attempt is
-  written. Stage 2 will add the two cart routes (`…/save-and-pay`, `POST /me/cart/checkout`).
+  written.
+- **The cart's Pay takes the choice too (stage 2).** `POST /me/product-sets/:id/save-and-pay` and
+  `POST /me/cart/checkout` mount the same middleware: the route commits the cart exactly as for the
+  hosted checkout (the `expected_amount` check included, A2c, before anything is charged), and
+  its attempt is paid with the saved method. A saved card that is rejected or cannot be used
+  leaves the cart awaiting payment, where its own Pay offers the hosted checkout; the Members App
+  re-reads the cart in that case.
 - **It is a customer-present payment, not `executeRecurring()`.** The nightly run's stored-token
   charge is merchant-initiated and has no authentication step. Here the provider may ask for a
   3-D Secure challenge: the answer is then `{ outcome: 'authentication_required', redirectUrl }`,

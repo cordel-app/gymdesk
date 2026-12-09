@@ -1,4 +1,5 @@
 import { assignmentOfLegacyIdSql, productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
+import { savedMethodChoiceOfCaller } from './saved-method-payment';
 import { loadPendingInitialPayment } from './pending-initial-payment';
 import { centerAccessWarnings } from './plan-center-access';
 import { cartExpiresAtIso, setCartExpiredSql, setCartExpiresAtSql } from '../domain/cartExpiry';
@@ -1166,7 +1167,7 @@ meProductSetsRouter.get('/:id/review', async (req, res, next) => {
  * handlers, same `commitCharge()` figure the review showed; the member is the
  * session's and must own the Draft, and the body names nothing.
  */
-meProductSetsRouter.post('/:id/save-and-pay', async (req, res, next) => {
+meProductSetsRouter.post('/:id/save-and-pay', savedMethodChoiceOfCaller, async (req, res, next) => {
   try {
     if (!(await writableOwnedSet(req, res))) return;
     return await saveAndPayHandler(req, res, { member: true });
