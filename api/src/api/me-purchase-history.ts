@@ -15,11 +15,12 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { getTenantContext, requireRole } from '../infra/tenantContext';
 import { requireFeatureEnabled } from '../infra/featureFlags';
 import { resolveMemberId } from './me';
+import { savedMethodChoiceOfCaller } from './saved-method-payment';
 import { refuseUnlessMayViewPayments } from './family-add-rights';
 import { loadMemberPurchases, type MemberPurchase } from './member-purchases';
 import { db } from '../infra/db';
 import { commitCharge } from './product-set-checkout';
-import { CartCheckoutRefused, cartTotal, loadCartPurchases, payHandedOffPurchase } from './cart-checkout';
+import { CartCheckoutRefused, cartTotal, loadCartPurchases, payHandedOffPurchase, retryPurchaseCheckout } from './cart-checkout';
 import { memberMaySettlePendingPurchase } from '../domain/memberPendingPurchase';
 import { cancelPendingPurchase, cancelPurchaseResponse, reconcilePurchasePayments } from './purchase-cancellation';
 import { reissuePurchaseCheckout } from './me-products';
@@ -235,6 +236,7 @@ function parseId(raw: unknown): number | null {
  * (#1862), never a second provider payment.
  */
 mePurchaseHistoryRouter.post('/:id/pay', requireRole('member'), requireFeatureEnabled(MY_PRODUCTS_PURCHASES_FLAG),
+  savedMethodChoiceOfCaller,
   async (req: Request, res: Response, next: NextFunction) => {
     const ctx = getTenantContext(req);
     const { gymId } = ctx;
@@ -269,6 +271,12 @@ mePurchaseHistoryRouter.post('/:id/pay', requireRole('member'), requireFeatureEn
         actorName: resolveRequestActor(ctx) ?? m[0]?.name ?? null, requestLocale: getRequestLocale(req),
       });
       if (started) return res.json({ checkoutUrl: started.checkoutUrl });
+      // #4124: its last attempt failed (a rejected saved card): a new attempt on the same event.
+      const retried = await retryPurchaseCheckout({
+        gymId, memberId, cartId: purchaseId, memberEmail: m[0]?.email ?? '',
+        actorName: resolveRequestActor(ctx) ?? m[0]?.name ?? null, requestLocale: getRequestLocale(req),
+      });
+      if (retried) return res.json({ checkoutUrl: retried.checkoutUrl });
       res.status(404).json({ error: 'No purchase awaiting payment found' });
     } catch (err) {
       if (err instanceof CartCheckoutRefused) return res.status(err.status).json({ error: err.code, message: err.message });

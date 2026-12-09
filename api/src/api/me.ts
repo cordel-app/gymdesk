@@ -13,7 +13,8 @@ import { resolvePayerFor } from './payer-resolution';
 import { recordPaymentAttempt } from './payment-attempt';
 import { parseNutritionPlanDate, planEffectiveOnSql } from '../domain/nutritionPlanDates';
 import { resolveRequestActor } from '../domain/auditActor';
-import { CartCheckoutRefused as HandOffRefused, payHandedOffPurchase } from './cart-checkout';
+import { CartCheckoutRefused as HandOffRefused, payHandedOffPurchase, retryPurchaseCheckout } from './cart-checkout';
+import { savedMethodChoiceOfCaller, savedMethodView } from './saved-method-payment';
 import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, OWNED_ASSIGNMENTS_FROM_SQL, OWNED_ASSIGNMENT_IS_CURRENT_SQL, OWNED_ASSIGNMENT_ROWS_SQL, assignmentOfLegacyIdSql, assignmentCoversMemberSql, entitlingAssignmentSql } from '../domain/planAssignments';
 import { primaryPlanSnapshotSql, promotionHolderSql } from './plan-snapshot-lines';
 import { localizeSnapshotPlanNames } from './plan-snapshot-names';
@@ -2920,7 +2921,7 @@ meRouter.get('/payment-requests', requireRole('member'), async (req: Request, re
 });
 
 /** Member self-initiates a payment for their active membership. Stamps consent_given_at. */
-meRouter.post('/payment-requests', requireRole('member'), memberPaymentRateLimit as any, async (req: Request, res: Response, next: NextFunction) => {
+meRouter.post('/payment-requests', requireRole('member'), memberPaymentRateLimit as any, savedMethodChoiceOfCaller, async (req: Request, res: Response, next: NextFunction) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   try {
@@ -3073,13 +3074,16 @@ meRouter.get('/payment-method', requireRole('member'), async (req: Request, res:
   const { gymId } = ctx;
   try {
     const memberId = await resolveMemberId(gymId, ctx);
-    const [payment_method, removalBlock, last_update] = await Promise.all([
+    const [payment_method, removalBlock, last_update, saved] = await Promise.all([
       loadStoredCard(gymId, memberId),
       loadCardRemovalBlock(gymId, memberId),
       loadLatestCardUpdate(gymId, memberId),
+      savedMethodView(gymId, memberId),
     ]);
     res.json({
       payment_method,
+      // #4124: whether the member may pay a pending payment with this card themselves.
+      usable_for_payment: saved.usable,
       can_remove: payment_method != null && removalBlock == null,
       removal_blocked_reason: payment_method != null ? removalBlock : null,
       last_update,
@@ -3708,6 +3712,7 @@ meRouter.post(
   requireRole('member'),
   requireFeatureEnabled('member_web.my_membership'),
   memberPurchaseRateLimit as any,
+  savedMethodChoiceOfCaller,
   async (req: Request, res: Response, next: NextFunction) => {
     const ctx = getTenantContext(req);
     const { gymId } = ctx;
@@ -3738,8 +3743,14 @@ meRouter.post(
         gymId, memberId, cartId, memberEmail: m[0]?.email ?? '',
         actorName: resolveRequestActor(ctx) ?? m[0]?.name ?? null, requestLocale: getRequestLocale(req),
       });
-      if (!started) return res.status(404).json({ error: 'No purchase awaiting payment found' });
-      res.json({ checkoutUrl: started.checkoutUrl });
+      if (started) return res.json({ checkoutUrl: started.checkoutUrl });
+      // #4124: its last attempt failed (a rejected saved card): a new attempt on the same event.
+      const retried = await retryPurchaseCheckout({
+        gymId, memberId, cartId, memberEmail: m[0]?.email ?? '',
+        actorName: resolveRequestActor(ctx) ?? m[0]?.name ?? null, requestLocale: getRequestLocale(req),
+      });
+      if (!retried) return res.status(404).json({ error: 'No purchase awaiting payment found' });
+      res.json({ checkoutUrl: retried.checkoutUrl });
     } catch (err) {
       if (err instanceof HandOffRefused) return res.status(err.status).json({ error: err.code, message: err.message });
       next(err);

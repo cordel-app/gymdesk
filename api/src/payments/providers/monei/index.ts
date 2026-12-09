@@ -9,7 +9,10 @@ import type {
   RefundPaymentParams,
   RefundPaymentResult,
   RefundedAmountResult,
+  ConfirmWithSavedMethodParams,
+  ConfirmWithSavedMethodResult,
 } from '../../types';
+import { classifyProviderStatus } from '../../../domain/providerPaymentStatus';
 import { MoneiClient } from './client';
 import { chargePayload, verifyAndParseWebhook } from './webhook';
 
@@ -166,6 +169,27 @@ export class MoneiProvider implements PaymentProvider {
       errorCode: success ? null : (payment.statusCode ?? null),
       errorMessage: success ? null : (payment.statusMessage ?? null),
       providerStatus: typeof payment.status === 'string' ? payment.status : null,
+    };
+  }
+
+  /**
+   * #4124: MONEI confirms a created payment server-side with a `paymentToken` saved from a
+   * previous payment (`POST /payments/{id}/confirm`). The answer is the payment: `SUCCEEDED` /
+   * `FAILED` when the issuer answered at once, or still `PENDING` with `nextAction.redirectUrl`
+   * when the cardholder must pass a 3-D Secure challenge, after which MONEI sends them to the
+   * payment's own `completeUrl`. A `nextAction` on a payment that already has an outcome is only
+   * MONEI's way back to the return page, so it is not reported as a challenge.
+   */
+  async confirmWithSavedMethod(params: ConfirmWithSavedMethodParams): Promise<ConfirmWithSavedMethodResult> {
+    const payment = await this.client.confirmPayment(params.providerRef, { paymentToken: params.paymentToken });
+    const providerStatus = typeof payment.status === 'string' ? payment.status : null;
+    const inFlight = classifyProviderStatus(providerStatus) === 'in_flight';
+    const redirect = payment.nextAction?.redirectUrl;
+    return {
+      providerStatus,
+      redirectUrl: inFlight && typeof redirect === 'string' && redirect !== '' ? redirect : null,
+      errorCode: payment.statusCode ?? null,
+      errorMessage: payment.statusMessage ?? null,
     };
   }
 }

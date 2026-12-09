@@ -605,6 +605,11 @@ processes end to end and carries the **manual test runbook** (§C) that exercise
 against Monei test keys. Most items here are "confirm X against the live account", and the
 runbook is how.
 
+- [ ] **Pay with the saved card (#4124)**, on dev with MONEI test cards and again on the live account: a
+      member with a stored card pays a pending purchase with *Use this card* (the payment succeeds on
+      the same MONEI payment the hosted page would have used), and a card that requires 3-D Secure
+      comes back with a challenge and completes on return. Both rest on
+      `MoneiProvider.confirmWithSavedMethod()`, which only the stubbed tests exercise so far.
 - [ ] Live `MONEI_API_KEY`, `MONEI_WEBHOOK_SECRET` and `MONEI_ACCOUNT_ID`; webhook endpoint
       registered on the live Monei account, subscribed to **charge** events — and since
       #1083 that endpoint is the **payment app's** relay, `https://pay-fitness.cordel.tech/webhooks/payment`,

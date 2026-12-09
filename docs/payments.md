@@ -599,6 +599,57 @@ sign-in-then-back lands on the locale-less path which redirects again.
 `.env.example` and the Members App middleware, and nothing at runtime would notice a locale
 creeping back in.
 
+### A4b. The member pays with their saved payment method (#4124)
+
+A member who already has a stored card is not sent to the hosted page to type it again. Before a
+Pay in the Members App opens the hosted checkout, the app reads `GET /me/payment-method`: when it
+answers `usable_for_payment: true` it asks *Pay {amount} with Visa •••• 4242?* with **Use this
+card** and **Use another method**. With no usable method there is no prompt and Pay opens the
+hosted checkout as before; "Use another method" does the same.
+
+- **Usable** means the member pays for themselves (#2123: not a member whose family owner pays) and
+  their `payment_methods` row holds a token and its sequence id. Card expiry is not stored: an
+  expired card is found out by the payment being rejected.
+- **The Pay routes are unchanged.** `POST /me/purchase-history/:id/pay`, `POST /me/purchases/:id/pay`,
+  `POST /me/payment-requests`, `POST /me/event-payments/:eventId/pay` and the two cart routes below still write (or reuse) the
+  Billing Event and its attempt exactly as for the hosted checkout, including the provider payment
+  the hosted page would have used. With `payment_choice: 'saved'` in the body,
+  `savedMethodChoice()` (`api/src/api/saved-method-payment.ts`) takes that attempt and confirms **the
+  same provider payment** with the stored token (`PaymentProvider.confirmWithSavedMethod()`, MONEI's
+  `POST /payments/{id}/confirm`) instead of answering the hosted URL. Its page token is spent first,
+  under the row lock. One provider payment on one attempt of one event: a retry, a double click or
+  a later hosted checkout cannot collect it twice, and no second Billing Event or attempt is
+  written.
+- **The cart's Pay takes the choice too (stage 2).** `POST /me/product-sets/:id/save-and-pay` and
+  `POST /me/cart/checkout` mount the same middleware: the route commits the cart exactly as for the
+  hosted checkout (the `expected_amount` check included, A2c, before anything is charged), and
+  its attempt is paid with the saved method. A saved card that is rejected or cannot be used
+  leaves the cart awaiting payment, where its own Pay offers the hosted checkout; the Members App
+  re-reads the cart in that case.
+- **It is a customer-present payment, not `executeRecurring()`.** The nightly run's stored-token
+  charge is merchant-initiated and has no authentication step. Here the provider may ask for a
+  3-D Secure challenge: the answer is then `{ outcome: 'authentication_required', redirectUrl }`,
+  the app leaves for that URL and MONEI returns the member to the payment's own `completeUrl`, the
+  existing return page, which confirms through `POST /payment-page/payments/:id/confirm` (A4).
+- **The outcome is the provider's, settled in the one settle function** (#2087): after the
+  confirmation the payment is read back and handed to `settleFromProviderLookup()` (`via:
+  'confirm'`). The route answers `paid`, `failed`, `pending` (confirmed, no outcome yet: the webhook
+  settles it) or `error` (the provider refused the request or did not answer: nothing is known to
+  be collected, the attempt stays pending and the same payment can be paid through the hosted
+  checkout).
+- **A rejected card leaves the payment payable.** The attempt is `failed`; the purchase or Product
+  Set stays pending while the event's 24 hours run (#3865). The next Pay on a purchase raises a new
+  hosted attempt on the same Billing Event (`retryPurchaseCheckout()`, behind `chargeGuard()`).
+- **The token never leaves the API**: not in a response, a log line, the stored failure message
+  (`recordProviderCallError()` redacts it) or the audit log. The member sees brand and last four.
+- No saved method with `payment_choice: 'saved'` is `409 saved_method_unavailable`, before the
+  route writes anything.
+
+> **To verify on dev with MONEI test cards before relying on it**: that confirming a payment created
+> with `generatePaymentToken: true` using a token saved from an earlier payment is accepted, and
+> that a card requiring authentication comes back `PENDING` with `nextAction.redirectUrl`. Both are
+> the adapter's assumptions (`MoneiProvider.confirmWithSavedMethod()`); the tests stub the provider.
+
 ### A5. The webhook settles it
 
 `POST /webhooks/payment` (`api/src/api/webhooks.ts`), mounted in `app.ts` **before**

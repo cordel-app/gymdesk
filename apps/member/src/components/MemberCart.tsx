@@ -20,6 +20,7 @@ import { formatDraftRemaining, isDraftWarning, isExpiredDraft, showsDraftExactTi
 import { CartSummary } from '@/components/CartSummary';
 import { CartCard, toCartCardItems, cartBeneficiaryLabel } from '@/components/CartCard';
 import { MemberDialog } from '@/components/MemberDialog';
+import { useSavedMethodPay } from '@/components/SavedMethodPrompt';
 import { PreparingCartCard } from '@/components/PreparingCartCard';
 import { preparingCartContent } from '@/lib/preparingCart';
 import {
@@ -117,6 +118,8 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout, container
   const { apiFetch } = useApiClient();
   const { member, gymName } = useApp();
   const gymFmt = useGymFormatSettings();
+  // #4124: a usable saved payment method is offered before the hosted checkout.
+  const savedPay = useSavedMethodPay();
   const viewerId = member?.id ?? null;
 
   const [view, setView] = useState<MemberCartView | null>(null);
@@ -257,6 +260,37 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout, container
     await changed();
   }
 
+  /**
+   * #4124 stage 2 — Pay from the cart. A payment that would open the hosted checkout offers the
+   * saved payment method first; a cart that owes nothing commits as before. A saved-card attempt
+   * that could not be used leaves the cart awaiting payment, so the cart is re-read.
+   */
+  function payCart(standaloneOnly = false) {
+    const action = standaloneOnly ? 'cart_checkout' : cartCommitAction(view, review, viewerId, standalone);
+    if (commitBusy) return;
+    if (action === 'save_and_pay' && review) {
+      void savedPay.begin({
+        path: `/me/product-sets/${review.product_set_id}/save-and-pay`,
+        amountLabel: money(review.amount_due, review.currency) ?? '',
+        body: checkoutRequestBody(review.amount_due),
+        hosted: () => { void commitSet(); },
+        afterFailedAttempt: () => { void changed(); },
+      });
+      return;
+    }
+    if (action === 'cart_checkout') {
+      void savedPay.begin({
+        path: '/me/cart/checkout',
+        amountLabel: money(standalone.total, standalone.currency) ?? '',
+        body: checkoutRequestBody(standalone.total),
+        hosted: () => { void checkoutStandalone(); },
+        afterFailedAttempt: () => { void changed(); },
+      });
+      return;
+    }
+    void commitSet();
+  }
+
   async function checkoutStandalone() {
     if (commitBusy) return;
     setCommitBusy(true);
@@ -354,6 +388,19 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout, container
       const src = m.pending_membership ?? m.membership;
       setConsentCadence({ interval: src?.billing_interval ?? null, unit: src?.billing_unit ?? null });
     } catch { setConsentCadence({ interval: null, unit: null }); }
+  }
+
+  /**
+   * #4124 — Pay. A member with a usable saved method is asked first whether to use it; declining
+   * (or having none) continues into the hosted checkout's own consent, unchanged.
+   */
+  function startPay(ev: MemberEventPayment | null = null, purchase: PurchaseHistoryItem | null = null) {
+    const amount = purchase ? purchaseTotal(purchase) : ev ? ev.amount : cartPendingAmount(view);
+    void savedPay.begin({
+      path: purchase ? purchasePayPath(purchase.id) : ev ? eventPaymentPath(ev, 'pay') : '/me/payment-requests',
+      amountLabel: money(amount) ?? '',
+      hosted: () => { void openConsent(ev, purchase); },
+    });
   }
 
   async function confirmConsent() {
@@ -486,7 +533,7 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout, container
         // awaiting payment is a separate purchase, and then the countdown is that purchase's alone.
         extra={!beside || view?.status === 'pending_payment' ? countdown(false) : undefined}
         items={cardItems(items)}
-        actions={payCancel(checkoutStandalone, () => setConfirmDiscard(true), !!action)}
+        actions={payCancel(() => payCart(true), () => setConfirmDiscard(true), !!action)}
         itemAction={itemCancel(items, () => true)}
         footer={errorLine(error)}
       />
@@ -504,7 +551,7 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout, container
       items={eventPaymentItems(ev).map((i) => ({ key: i.key, kind: i.kind, name: i.name, amount: money(i.amount, i.currency) }))}
       actions={(
         <>
-          <button type="button" style={{ ...primaryButtonStyle, ...cartBtn, ...(eventBusy ? busyStyle : null) }} disabled={eventBusy} onClick={() => openConsent(ev)}>
+          <button type="button" style={{ ...primaryButtonStyle, ...cartBtn, ...(eventBusy ? busyStyle : null) }} disabled={eventBusy} onClick={() => startPay(ev)}>
             {t('membership.cart_pay')}
           </button>
           <button type="button" style={{ ...cartSecondaryButtonStyle, ...cartBtn }} disabled={eventBusy} onClick={() => setConfirmEventCancel(ev)}>
@@ -529,7 +576,7 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout, container
         items={pendingPurchaseItems(p)}
         actions={(
           <>
-            <button type="button" style={{ ...primaryButtonStyle, ...cartBtn, ...(purchaseBusy ? busyStyle : null) }} disabled={purchaseBusy} onClick={() => openConsent(null, p)}>
+            <button type="button" style={{ ...primaryButtonStyle, ...cartBtn, ...(purchaseBusy ? busyStyle : null) }} disabled={purchaseBusy} onClick={() => startPay(null, p)}>
               {t('membership.cart_pay')}
             </button>
             {p.can_cancel && (
@@ -574,7 +621,7 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout, container
         hintKeys={['membership.cart_pending_hint']}
         summary={cartSummary ? <CartSummary review={cartSummary} /> : undefined}
         items={cardItems(cartItems(view, viewerId))}
-        actions={payCancel(() => openConsent(), () => setConfirmPendingCancel(true), true)}
+        actions={payCancel(() => startPay(), () => setConfirmPendingCancel(true), true)}
         footer={errorLine(commitError)}
       />
     );
@@ -592,7 +639,7 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout, container
         summary={review && view?.status === 'in_cart' ? <CartSummary review={review} /> : undefined}
         extra={countdown(true)}
         items={cardItems(items)}
-        actions={payCancel(commitSet, () => setConfirmDiscard(true), !!action)}
+        actions={payCancel(() => payCart(), () => setConfirmDiscard(true), !!action)}
         itemAction={itemCancel(items, (item) => cartItemsRemovable(view) || (item.kind === 'purchase' && item.standalone))}
         footer={errorLine(cartError ?? commitError ?? draftErrorKeyState ?? reviewError)}
       />
@@ -609,6 +656,7 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout, container
       {separate}
       {eventCards}
       {purchaseCards}
+      {savedPay.prompt}
 
       {confirmPurchaseCancel && (
         <MemberDialog
