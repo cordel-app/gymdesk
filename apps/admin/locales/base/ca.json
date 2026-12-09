@@ -614,6 +614,7 @@
     "pt_entries_error_minimum": "Aquest Servei Professional necessita més familiars a l'entrada.",
     "pt_entries_error_slot": "Aquesta franja no està disponible per a un dels membres seleccionats.",
     "pt_entries_error_family": "Tots els membres seleccionats han de pertànyer a aquesta família.",
+    "pt_entries_error_no_balance": "El membre no té saldo disponible en aquest Servei Professional, així que no es pot reservar l'horari.",
     "pt_entries_error_pick_slot": "Tria una franja.",
     "pt_entries_error_pick_member": "Tria almenys un membre.",
     "section_membership_plans": "Plans de Membresia",

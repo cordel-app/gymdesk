@@ -71,6 +71,30 @@ export function prebookingStillDue(
   return expectsRenewedCredit(grants, requiredServiceIds, bookingServiceId);
 }
 
+/**
+ * #4137: when a Pre-booked session is released. Never while its credit is still due
+ * (`prebookingStillDue()`: a renewing source of the service is held — a temporary zero
+ * balance before the next renewal keeps it). Otherwise it is released once it has
+ * entered the booking horizon without a unit being available for it (the confirmation
+ * pass runs first, so a row still Pre-booked there found none), or earlier when the
+ * member holds no balance at all on the service any more. A pre-booking from a
+ * one-off source outside the horizon, while balance remains, is kept: it is not
+ * released merely because its source does not renew.
+ */
+export function prebookingReleasable(p: { stillDue: boolean; insideHorizon: boolean; remaining: number }): boolean {
+  if (p.stillDue) return false;
+  return p.insideHorizon || p.remaining <= 0;
+}
+
+/**
+ * #4137: the manual staff Book of recurring slots starts only when the member has a
+ * positive available balance on every Professional Service it books (any source: a
+ * package counts as much as a plan). Answers the services that have none.
+ */
+export function servicesWithoutBalance(available: Map<number, { available: number }>, serviceIds: number[]): number[] {
+  return [...new Set(serviceIds.map(Number))].filter((id) => (available.get(id)?.available ?? 0) <= 0);
+}
+
 export type BookingEntitlementState = 'booked' | 'pre_booked';
 
 /**
@@ -94,8 +118,9 @@ export function bookingEntitlementStateSql(alias: string): string {
  * #3895 stage 2: the rolling **booking horizon** of a recurring slot. A staff
  * recurring-slot booking (the manual Book and the nightly run) reserves a unit only
  * for an occurrence inside it; a later occurrence is kept Pre-booked, even while the
- * member has balance left, whenever the member holds a renewing source of the
- * service, and `confirmPrebookings()` books it once its date enters the horizon. The
+ * member has balance left — on the manual Book whatever the source of that balance
+ * (#4137), on the nightly run when the member holds a renewing source of the
+ * service — and `confirmPrebookings()` books it once its date enters the horizon. The
  * horizon is the gym-local day the run happens on and the six days after it.
  */
 export const RECURRING_BOOKING_HORIZON_DAYS = 7;

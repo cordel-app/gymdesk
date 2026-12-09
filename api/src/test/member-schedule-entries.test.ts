@@ -215,18 +215,26 @@ describe('Professional Services Schedule entries', () => {
     expect(await patternOf(gymId, c)).toEqual([`${slot10.weekday}@10:00`, `${slot12.weekday}@12:00`]);
     expect(res.body.entries.map((e: any) => e.start_time).sort()).toEqual(['10:00', '12:00']);
 
-    // Ten units over more than ten classes: taken in date order across both
-    // slots, so the earliest weeks of each slot are the ones booked.
+    // #4137: a staff action Pre-books every date past the 7-day horizon whatever the
+    // source of the balance (here a package); the units are spent only on the
+    // earliest classes, those inside the horizon, across both slots.
     const { rows } = await db.query<any>(
-      `SELECT DATE_FORMAT(ce.starts_at, '%H:%i') AS t
+      `SELECT b.status, DATEDIFF(DATE(ce.starts_at), UTC_DATE()) AS days_ahead,
+              (SELECT COUNT(*) FROM professional_service_reservations r
+                WHERE r.calendar_event_booking_id = b.id AND r.status = 'reserved') AS reserved
          FROM calendar_event_bookings b JOIN calendar_events ce ON ce.id = b.calendar_event_id
-        WHERE b.gym_id = ? AND b.member_id = ? AND b.status = 'booked'`,
+        WHERE b.gym_id = ? AND b.member_id = ? AND b.status IN ('booked','pre_booked')`,
       [gymId, c],
     );
-    expect(rows).toHaveLength(10);
-    expect(res.body.created).toBe(10);
-    expect(rows.filter((r: any) => r.t === '10:00')).toHaveLength(5);
-    expect(rows.filter((r: any) => r.t === '12:00')).toHaveLength(5);
+    expect(res.body.created).toBe(rows.length);
+    const booked = rows.filter((r: any) => r.status === 'booked');
+    const pre = rows.filter((r: any) => r.status === 'pre_booked');
+    expect(booked.length).toBeGreaterThan(0);
+    expect(booked.length).toBeLessThanOrEqual(10);
+    expect(booked.every((r: any) => Number(r.days_ahead) < 7 && Number(r.reserved) === 1)).toBe(true);
+    expect(pre.length).toBeGreaterThan(0);
+    expect(pre.every((r: any) => Number(r.reserved) === 0)).toBe(true);
+    expect(res.body.prebooked).toBe(pre.length);
   });
 
   it('is tenant isolated and needs auth', async () => {

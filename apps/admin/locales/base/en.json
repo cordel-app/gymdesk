@@ -613,6 +613,7 @@
     "pt_entries_error_minimum": "This Professional Service needs more family members on the entry.",
     "pt_entries_error_slot": "This slot is not available for one of the selected members.",
     "pt_entries_error_family": "Every selected member must belong to this family.",
+    "pt_entries_error_no_balance": "The member has no available balance on this Professional Service, so the schedule cannot be booked.",
     "pt_entries_error_pick_slot": "Choose a slot.",
     "pt_entries_error_pick_member": "Choose at least one member.",
     "section_membership_plans": "Membership Plans",
