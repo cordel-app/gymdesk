@@ -240,7 +240,7 @@ promotionDetailsRouter.put('/membership-fee-benefit', requireRole('admin'), asyn
 // completely these legacy structure" answer on #635; the one exception is the
 // Membership Fee Benefit, migrated into its own table above.
 
-function selectProductBenefits(table: string): string {
+export function selectProductBenefits(table: string): string {
   // #920: the price columns come from the benefit row's own join rather than
   // the active catalogue, since a Promotion may still carry (and still grant) an
   // item that has since been deactivated — the same reason #915 joins them on

@@ -11,6 +11,8 @@ import { recordAudit } from '../infra/audit';
 import { resolveMemberId } from './me';
 import { computePriceFields } from './products';
 import { enrichPlan } from './membership-plans';
+import { loadPreviewPlanPromotion } from './plan-promotion-preview';
+import type { SimulationPromotion } from '../domain/billingSimulation';
 import { buildMemberPlanOverview } from '../domain/memberPlanOverview';
 import { attachPlanItemAccess } from './member-plan-item-access';
 import { getRequestLocale } from '../infra/locale';
@@ -253,28 +255,42 @@ export async function judgeMemberPlanChoice(
   // be applied — the same validation the staff editor runs. A Promotion
   // about a Product, or one for new members only when this member is not
   // one, is refused here rather than silently dropped.
-  const selectionError = await validatePromotionSelection(gymId, planId, promotionIds, memberId);
+  const selectionError = await memberPromotionSelectionError(gymId, planId, promotionIds, memberId);
   if (selectionError) return fail(selectionError.status, { error: selectionError.error });
-  if (promotionIds.length > 0) {
-    const marks = promotionIds.map(() => '?').join(',');
-    const { rows: targets } = await db.query<{ id: number }>(
-      `SELECT id FROM promotions WHERE id IN (${marks}) AND gym_id = ? AND applies_to = ?`,
-      [...promotionIds, gymId, PLAN_PROMOTION_TARGET],
-    );
-    if (targets.length !== promotionIds.length) {
-      return fail(400, { error: 'One or more promotions are not about a Membership Plan' });
-    }
-    // #3620: a Staff Only Promotion is applied by staff only, never by the member.
-    if ((await staffOnlyPromotionIds(gymId, promotionIds)).length > 0) {
-      return fail(400, { error: 'One or more promotions are not available in the Members App' });
-    }
-  }
 
   // #1184 stage 3: the same rule the staff paths run — a mandatory benefit
   // cannot be declined and an unknown Product cannot be injected.
   const declinedResult = await resolveDeclinedBenefits(gymId, planId, declinedRaw);
   if (declinedResult.error !== undefined) return fail(400, { error: declinedResult.error });
   return { startsAt, eff, declinedResult: { declined: declinedResult.declined ?? [] } };
+}
+
+/**
+ * §4/§5 (#1122): only a Promotion compatible with this plan, for this member, may
+ * be applied — the same validation the staff editor runs. A Promotion about a
+ * Product, or one for new members only when this member is not one, is refused
+ * rather than silently dropped; a Staff Only Promotion (#3620) is staff's alone.
+ * Shared by the plan choice and its priced preview (#4200), so the two can never
+ * accept different Promotions.
+ */
+export async function memberPromotionSelectionError(
+  gymId: string, planId: number, promotionIds: number[], memberId: number,
+): Promise<{ status: number; error: string } | null> {
+  const selectionError = await validatePromotionSelection(gymId, planId, promotionIds, memberId);
+  if (selectionError) return selectionError;
+  if (promotionIds.length === 0) return null;
+  const marks = promotionIds.map(() => '?').join(',');
+  const { rows: targets } = await db.query<{ id: number }>(
+    `SELECT id FROM promotions WHERE id IN (${marks}) AND gym_id = ? AND applies_to = ?`,
+    [...promotionIds, gymId, PLAN_PROMOTION_TARGET],
+  );
+  if (targets.length !== promotionIds.length) {
+    return { status: 400, error: 'One or more promotions are not about a Membership Plan' };
+  }
+  if ((await staffOnlyPromotionIds(gymId, promotionIds)).length > 0) {
+    return { status: 400, error: 'One or more promotions are not available in the Members App' };
+  }
+  return null;
 }
 
 export function parseIds(raw: unknown): number[] | null {
@@ -293,6 +309,10 @@ export function parseIds(raw: unknown): number[] | null {
 // un-ticked (`?declined=section:product_id,…`). Read-only: nothing is created,
 // and the figures are the engine's (`enrichPlan` + the simulation), never the
 // browser's. A mandatory line named here is simply kept.
+// #4200 — and for the Promotion the member applied on the card
+// (`?promotion_id=`), judged by the plan choice's own rule
+// (`memberPromotionSelectionError()`) and priced live by the engine, so the
+// Initial Payment the card shows is the one the Promotion makes of it.
 meMembershipPlansRouter.get('/:id/overview', async (req, res, next) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
@@ -307,8 +327,13 @@ meMembershipPlansRouter.get('/:id/overview', async (req, res, next) => {
       declined.add(part);
     }
   }
+  let promotionId: number | null = null;
+  if (req.query.promotion_id !== undefined) {
+    promotionId = Number(req.query.promotion_id);
+    if (!Number.isInteger(promotionId) || promotionId <= 0) return res.status(400).json({ error: 'Invalid promotion_id' });
+  }
   try {
-    await resolveMemberId(gymId, ctx);
+    const memberId = await resolveMemberId(gymId, ctx);
     const { rows } = await db.query<any>(
       `SELECT * FROM membership_plans
         WHERE id = ? AND gym_id = ? AND deleted_at IS NULL
@@ -317,8 +342,15 @@ meMembershipPlansRouter.get('/:id/overview', async (req, res, next) => {
     );
     if (!rows[0]) return res.status(404).json({ error: 'Plan not found' });
     const today = new Date().toISOString().slice(0, 10);
+    const promotions: SimulationPromotion[] = [];
+    if (promotionId != null) {
+      const refusal = await memberPromotionSelectionError(gymId, planId, [promotionId], memberId);
+      if (refusal) return res.status(refusal.status).json({ error: refusal.error });
+      const promotion = await loadPreviewPlanPromotion(gymId, promotionId, today);
+      if (promotion) promotions.push(promotion);
+    }
     res.json({ overview: await attachPlanItemAccess(
-      buildMemberPlanOverview(await enrichPlan(rows[0], gymId, { declined }), today), gymId, getRequestLocale(req)) });
+      buildMemberPlanOverview(await enrichPlan(rows[0], gymId, { declined, promotions }), today), gymId, getRequestLocale(req)) });
   } catch (err) { next(err); }
 });
 

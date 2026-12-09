@@ -3,6 +3,7 @@
 import { useState, type CSSProperties } from 'react';
 import { memberTheme, primaryButtonStyle, secondaryButtonStyle } from '@/lib/memberChrome';
 import { ImagePreviewButton } from './ImagePreview';
+import { InitialsAvatar } from './InitialsAvatar';
 
 /**
  * #2426 — the body of an **Add Plan** card beyond its name and price: Billing &
@@ -22,14 +23,16 @@ export interface PlanOverviewProduct {
   /** *2 ×* — the quantity, pre-composed. */
   detail: string;
   /**
-   * #3504 — how the item is provided: *Recurring · Monthly* / *One-off*, and
-   * *Access: Personal Training* / *No access included*. Absent renders nothing.
+   * #3504 — how the item is provided: *Recurring* / *One-off*, and *Access:
+   * Personal Training*. #4200: either part `null` draws no line — the kind when
+   * the quantity line already names the frequency, the access when there is none.
    */
-  provision?: { kind: string; access: string } | null;
+  provision?: { kind: string | null; access: string | null } | null;
   regularLabel: string;
-  regular: string;
-  /** The benefit applied, or *No benefit*. */
-  benefit: string;
+  /** #4200 — `null` when it equals the final price (only the final price is shown). */
+  regular: string | null;
+  /** #4200 — the benefit actually applied; `null` draws no line (never *No benefit*). */
+  benefit: string | null;
   finalLabel: string;
   final: string;
   /** #2495 — circular thumbnail; `null` draws the placeholder. */
@@ -80,58 +83,79 @@ export interface PlanOverviewView {
 }
 
 export function MemberPlanOverview({ view }: { view: PlanOverviewView }) {
+  return (
+    <div>
+      <PlanOverviewDuration view={view} />
+      <PlanOverviewProducts view={view} />
+      <PlanOverviewTail view={view} />
+    </div>
+  );
+}
+
+/** #4200 — Billing & Duration, the plan's own details. */
+export function PlanOverviewDuration({ view }: { view: PlanOverviewView }) {
+  if (view.durationRows.length === 0) return null;
+  return (
+    <div style={styles.block}>
+      <span style={styles.heading}>{view.durationHeading}</span>
+      {view.durationRows.map((r) => (
+        <div key={r.label} style={styles.row}><span style={styles.muted}>{r.label}</span><span>{r.value}</span></div>
+      ))}
+    </div>
+  );
+}
+
+/** #4200 — *Included Products and Services*, one row per item the plan carries. */
+export function PlanOverviewProducts({ view }: { view: PlanOverviewView }) {
+  if (view.products.length === 0) return null;
+  return (
+    <div style={styles.block} data-plan-included-products>
+      <span style={styles.heading}>{view.productsHeading}</span>
+      {view.products.map((p) => (
+        <div key={p.key} style={styles.productRow}>
+          <span style={styles.thumb}>
+            {p.imageUrl ? (
+              <ImagePreviewButton src={p.imageFullUrl ?? p.imageUrl} alt={p.name} title={p.name}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={p.imageUrl} alt={p.name} style={styles.thumbImg} />
+              </ImagePreviewButton>
+            ) : <InitialsAvatar name={p.name} size={40} />}
+          </span>
+          <div style={{ ...styles.product, flex: 1, minWidth: 0 }}>
+            <div style={styles.row}>
+              <span style={styles.strong}>{p.name}</span>
+              <span style={styles.muted}>{p.requirement}</span>
+            </div>
+            {p.optionalToggle && (
+              <div style={styles.toggleRow}><OptionalToggleButton toggle={p.optionalToggle} /></div>
+            )}
+            <span style={styles.muted}>{p.detail}</span>
+            {p.provision?.kind && <span style={styles.wrapMuted} data-plan-item-kind>{p.provision.kind}</span>}
+            {p.provision?.access && <span style={styles.wrapMuted} data-plan-item-access>{p.provision.access}</span>}
+            {p.regular != null && (
+              <div style={styles.row}><span style={styles.muted}>{p.regularLabel}</span><span>{p.regular}</span></div>
+            )}
+            {p.benefit && <div style={styles.row}><span style={styles.muted}>{p.benefit}</span></div>}
+            <div style={styles.row}><span style={styles.muted}>{p.finalLabel}</span><span style={styles.strong}>{p.final}</span></div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** #4200 — the pre-paid commitment, the Initial Payment (when given) and the simulation. */
+export function PlanOverviewTail({ view, hideInitial = false }: { view: PlanOverviewView; hideInitial?: boolean }) {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   return (
-    <div>
-      <div style={styles.block}>
-        <span style={styles.heading}>{view.durationHeading}</span>
-        {view.durationRows.map((r) => (
-          <div key={r.label} style={styles.row}><span style={styles.muted}>{r.label}</span><span>{r.value}</span></div>
-        ))}
-      </div>
-      {view.products.length > 0 && (
-        <div style={styles.block}>
-          <span style={styles.heading}>{view.productsHeading}</span>
-          {view.products.map((p) => (
-            <div key={p.key} style={styles.productRow}>
-              <span style={styles.thumb}>
-                {p.imageUrl ? (
-                  <ImagePreviewButton src={p.imageFullUrl ?? p.imageUrl} alt={p.name} title={p.name}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={p.imageUrl} alt={p.name} style={styles.thumbImg} />
-                  </ImagePreviewButton>
-                ) : <span style={styles.thumbPlaceholder} aria-hidden="true" title={p.placeholder} />}
-              </span>
-              <div style={{ ...styles.product, flex: 1, minWidth: 0 }}>
-                <div style={styles.row}>
-                  <span style={styles.strong}>{p.name}</span>
-                  <span style={styles.muted}>{p.requirement}</span>
-                </div>
-                {p.optionalToggle && (
-                  <div style={styles.toggleRow}><OptionalToggleButton toggle={p.optionalToggle} /></div>
-                )}
-                <span style={styles.muted}>{p.detail}</span>
-                {p.provision && (
-                  <>
-                    <span style={styles.wrapMuted} data-plan-item-kind>{p.provision.kind}</span>
-                    <span style={styles.wrapMuted} data-plan-item-access>{p.provision.access}</span>
-                  </>
-                )}
-                <div style={styles.row}><span style={styles.muted}>{p.regularLabel}</span><span>{p.regular}</span></div>
-                <div style={styles.row}><span style={styles.muted}>{p.benefit}</span></div>
-                <div style={styles.row}><span style={styles.muted}>{p.finalLabel}</span><span style={styles.strong}>{p.final}</span></div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+    <>
       {view.prepaid && (
         <div style={styles.block}>
           <div style={styles.row}><span style={styles.muted}>{view.prepaid.label}</span><span>{view.prepaid.value}</span></div>
         </div>
       )}
-      {view.initial && (
+      {view.initial && !hideInitial && (
         <div style={styles.block}>
           <div style={styles.row}><span style={styles.heading}>{view.initial.label}</span><span style={styles.strong}>{view.initial.value}</span></div>
           {view.initial.note && <div style={{ ...styles.row, justifyContent: 'flex-end' }}><span style={styles.muted} data-incl-optionals>{view.initial.note}</span></div>}
@@ -159,7 +183,7 @@ export function MemberPlanOverview({ view }: { view: PlanOverviewView }) {
           ))}
         </div>
       )}
-    </div>
+    </>
   );
 }
 
@@ -171,7 +195,6 @@ const styles: Record<string, CSSProperties> = {
   productRow: { display: 'flex', alignItems: 'flex-start', gap: 10 },
   thumb: { width: 40, height: 40, flexShrink: 0, borderRadius: '50%', overflow: 'hidden', display: 'block', marginTop: 6 },
   thumbImg: { width: 40, height: 40, objectFit: 'contain', borderRadius: '50%', display: 'block', background: memberTheme.surface },
-  thumbPlaceholder: { display: 'block', width: 40, height: 40, borderRadius: '50%', background: memberTheme.separator },
   toggleRow: { display: 'flex', margin: '2px 0' },
   muted: { color: memberTheme.textSecondary },
   wrapMuted: { color: memberTheme.textSecondary, overflowWrap: 'anywhere' },

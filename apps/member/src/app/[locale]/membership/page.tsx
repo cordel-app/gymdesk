@@ -5,7 +5,7 @@ import { formatDraftRemaining, isDraftWarning, isExpiredDraft, showsDraftExactTi
 import { useDraftCountdown } from '@/lib/useDraftCountdown';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { useSavedMethodPay } from '@/components/SavedMethodPrompt';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
 import { ADD_PLAN_PATH, ADD_PRODUCT_PATH, FAMILY_OWNER_ONLY_KEY, MEMBERSHIP_PATH, canAddPlansAndProducts, canViewPayments, membershipPageMode, membershipTabs, type MembershipTab } from '@/lib/membershipPages';
@@ -102,7 +102,8 @@ import {
   toggleBeneficiary,
   type FamilyMemberOption,
   planBenefitKey,
-  planFinalPriceText,
+  initialPaymentDisplay,
+  planAccessNames,
   planDurationParts,
   planDurationUnit,
   planFrequencyKey,
@@ -447,6 +448,8 @@ export default function MembershipPage() {
   const [selectedPlanOptionals, setSelectedPlanOptionals] = useState<Record<number, string[]>>({});
   // #2495 — the server's re-quote of a plan's overview for the declined selection.
   const [overviewOverrides, setOverviewOverrides] = useState<Record<number, MemberPlanOffer['overview']>>({});
+  // #4200 — the latest re-quote asked for each plan, so a slower earlier answer never overwrites it.
+  const planQuoteSeq = useRef<Record<number, number>>({});
   const [reloadKey, setReloadKey] = useState(0);
   // #1779 — the Professional Services tab. `null` = the read failed.
   const [serviceBalances, setServiceBalances] = useState<MemberServiceBalanceItem[] | null>([]);
@@ -2001,28 +2004,46 @@ export default function MembershipPage() {
     );
   }
 
-  function applyPlanPromotion(planId: number, promotionId: number) {
-    setAppliedPlanPromotions((prev) => ({ ...prev, [planId]: promotionId }));
+  function applyPlanPromotion(plan: MemberPlanOffer, promotionId: number) {
+    setAppliedPlanPromotions((prev) => ({ ...prev, [plan.id]: promotionId }));
+    requotePlan(plan, selectedPlanOptionals[plan.id] ?? [], promotionId);
   }
 
   /** #4160 — Remove the Promotion the member applied: the plan is priced without one again. */
-  function removePlanPromotion(planId: number) {
+  function removePlanPromotion(plan: MemberPlanOffer) {
     setAppliedPlanPromotions((prev) => {
       const next = { ...prev };
-      delete next[planId];
+      delete next[plan.id];
       return next;
     });
+    requotePlan(plan, selectedPlanOptionals[plan.id] ?? [], null);
   }
 
   function togglePlanBenefit(plan: MemberPlanOffer, key: string) {
     const selected = toggleOptionalKey(selectedPlanOptionals[plan.id] ?? [], key);
     setSelectedPlanOptionals((prev) => ({ ...prev, [plan.id]: selected }));
+    requotePlan(plan, selected, appliedPlanPromotions[plan.id] ?? null);
+  }
+
+  /**
+   * #2495 / #4200 — every figure is re-quoted by the engine for the member's
+   * selection (the optionals added and the Promotion applied); nothing is
+   * computed here. The latest request wins.
+   */
+  function requotePlan(plan: MemberPlanOffer, selected: readonly string[], promotionId: number | null) {
     const declined = declinedOptionalKeys(plan.benefits, new Set(selected));
-    // #2495 — every figure is re-quoted by the engine; nothing is computed here.
+    const query = [
+      declined.length ? `declined=${declined.join(',')}` : null,
+      promotionId != null ? `promotion_id=${promotionId}` : null,
+    ].filter(Boolean).join('&');
+    const seq = (planQuoteSeq.current[plan.id] ?? 0) + 1;
+    planQuoteSeq.current[plan.id] = seq;
     apiFetch<{ overview: MemberPlanOffer['overview'] }>(
-      `/me/membership-plans/${plan.id}/overview${declined.length ? `?declined=${declined.join(',')}` : ''}`,
-    ).then((res) => setOverviewOverrides((prev) => ({ ...prev, [plan.id]: res.overview })))
-      .catch(() => { /* keep the last quote; the purchase still sends the selection */ });
+      `/me/membership-plans/${plan.id}/overview${query ? `?${query}` : ''}`,
+    ).then((res) => {
+      if (planQuoteSeq.current[plan.id] !== seq) return;
+      setOverviewOverrides((prev) => ({ ...prev, [plan.id]: res.overview }));
+    }).catch(() => { /* keep the last quote; the purchase still sends the selection */ });
   }
 
   /**
@@ -2161,17 +2182,21 @@ export default function MembershipPage() {
           requirement: t(p.mandatory ? 'membership.plan_ov_mandatory' : 'membership.plan_ov_optional'),
           // #4042 — the frequency beside the quantity, for every line.
           detail: [`${p.quantity} ×`, freq(p.frequency)].filter(Boolean).join(' · '),
-          // #3504 — One-off / Recurring (with its interval) and the access it gives.
+          // #3504 — One-off / Recurring and the access it gives. #4200: the kind only
+          // when the quantity line names no frequency (never *1 × · Yearly* and
+          // *Recurring · Yearly*), the access only when there is one.
           provision: (() => {
             const pv = planItemProvision(p);
             return {
-              kind: [t(pv.kindKey), pv.recurring ? freq(p.frequency) : null].filter(Boolean).join(' · '),
-              access: pv.accessNames ? t(pv.accessKey, { services: pv.accessNames }) : t(pv.accessKey),
+              kind: freq(p.frequency) ? null : t(pv.kindKey),
+              access: pv.accessNames ? t(pv.accessKey, { services: pv.accessNames }) : null,
             };
           })(),
           regularLabel: t('membership.plan_ov_regular'),
-          regular: money(p.original_line_price_incl_tax) ?? '—',
-          benefit: note ? t(note.key as any, note.values) : t('membership.plan_ov_no_benefit'),
+          // #4200 — the final price is the price shown; the regular one only when a benefit moved it.
+          regular: p.original_line_price_incl_tax != null && p.original_line_price_incl_tax !== p.final_line_price_incl_tax
+            ? money(p.original_line_price_incl_tax) : null,
+          benefit: note ? t(note.key as any, note.values) : null,
           finalLabel: t('membership.plan_final_price'),
           final: money(p.final_line_price_incl_tax) ?? '—',
           imageUrl: p.image_url ?? null,
@@ -2283,24 +2308,38 @@ export default function MembershipPage() {
         frequency: frequencyKey
           ? t(frequencyKey as any)
           : (plan.billing_interval != null && plan.billing_unit ? formatInterval(plan.billing_interval, plan.billing_unit, t) : null),
-        finalPriceLabel: t('membership.plan_final_price'),
-        finalPrice: applied ? planFinalPriceText(plan, applied, gymFmt) : null,
         imageUrl: plan.image_url ?? null,
         imageFullUrl: plan.image_full_url ?? null,
         noImageLabel: t('membership.plan_no_image'),
         includedLabel: t('membership.plan_included'),
         included: ov?.products.filter((p) => p.mandatory).map((p) => p.name).join(', ') || null,
+        // #4200 — the access the included items give, right below the Included summary.
+        access: (() => {
+          const names = planAccessNames(ov?.products ?? []);
+          return names.length > 0 ? t('membership.plan_ov_access', { services: names.join(', ') }) : null;
+        })(),
+        optionalSummary: optionals.length > 0 ? t('membership.plan_optional_summary', { count: optionals.length }) : null,
+        promotionsSummary: plan.promotions.length > 0 ? t('membership.plan_promotions_summary', { count: plan.promotions.length }) : null,
+        beneficiariesHeading: t('membership.plan_beneficiaries_heading'),
+        expandLabel: t('membership.plan_expand', { name: plan.name }),
+        collapseLabel: t('membership.plan_collapse', { name: plan.name }),
         // #4160 — what the member added or applied, so the collapsed card reflects the selection.
         selection: [
           selectedOptionals.length > 0 ? t('membership.plan_selection_optionals', { names: selectedOptionals.map((p) => p.name).join(', ') }) : null,
           appliedPromotion ? t('membership.plan_selection_promotion', { name: appliedPromotion.name }) : null,
         ].filter(Boolean).join(' · ') || null,
-        initial: ov?.initial_payment != null
-          ? {
-            label: t('membership.plan_ov_initial'), value: money(ov.initial_payment) ?? '—',
-            note: ov.initial_includes_optionals ? t('membership.plan_incl_optionals') : null,
-          }
-          : null,
+        // #4200 — the plan's own Initial Payment struck through beside the re-quote
+        // once an added optional or an applied Promotion changed it (both the engine's).
+        initial: (() => {
+          const shown = initialPaymentDisplay(
+            plan.overview?.initial_payment, ov?.initial_payment, selectedOptionals.length > 0 || appliedPromotion != null);
+          if (!shown) return null;
+          return {
+            label: t('membership.plan_ov_initial'), value: money(shown.value) ?? '—',
+            struck: shown.struck != null ? money(shown.struck) : null,
+            note: ov?.initial_includes_optionals ? t('membership.plan_incl_optionals') : null,
+          };
+        })(),
         overview: planOverviewView(plan),
         beneficiaries: renderBeneficiaries(plan),
         optionalProductsHeading: t('membership.plan_optional_products_heading'),
@@ -2337,7 +2376,7 @@ export default function MembershipPage() {
             toggle: {
               added: isApplied,
               label: t(isApplied ? 'membership.promotion_remove' : 'membership.promotion_apply'),
-              onToggle: () => (isApplied ? removePlanPromotion(plan.id) : applyPlanPromotion(plan.id, promotion.id)),
+              onToggle: () => (isApplied ? removePlanPromotion(plan) : applyPlanPromotion(plan, promotion.id)),
             },
           };
         }),

@@ -298,3 +298,52 @@ export function planItemProvision(p: { recurring?: boolean; access?: Array<{ nam
     accessNames: names.length > 0 ? names.join(', ') : null,
   };
 }
+
+/**
+ * #4200 — the fallback avatar of an optional Product or a Promotion with no
+ * picture: up to two initials, the first letters of its first two words, or
+ * the first one or two characters of a one-word name. Never more than two
+ * characters, never empty while the name has a letter or digit.
+ */
+export function avatarInitials(name: string | null | undefined): string {
+  const words = String(name ?? '').trim().split(/[\s\-_/·,.]+/u)
+    .map((w) => w.replace(/[^\p{L}\p{N}]/gu, ''))
+    .filter((w) => w.length > 0);
+  if (words.length === 0) return '?';
+  const chars = words.length === 1
+    ? Array.from(words[0]).slice(0, 2)
+    : [Array.from(words[0])[0], Array.from(words[1])[0]];
+  return chars.join('').toLocaleUpperCase();
+}
+
+/**
+ * #4200 — the collapsed card's Initial Payment: the plan's own quote (every
+ * optional Product left out, no Promotion) and, once the member added an
+ * optional or applied a Promotion, the re-quote for that selection. Both are the
+ * engine's figures; this only decides whether the first is struck through
+ * beside the second — when the selection changed the amount.
+ */
+export function initialPaymentDisplay(
+  original: number | null | undefined, updated: number | null | undefined, selectionMade: boolean,
+): { value: number; struck: number | null } | null {
+  if (original == null && updated == null) return null;
+  if (!selectionMade || updated == null || original == null) return { value: (updated ?? original) as number, struck: null };
+  return Math.abs(updated - original) < 0.005 ? { value: updated, struck: null } : { value: updated, struck: original };
+}
+
+/**
+ * #4200 — the access the plan's included Products give, one list for the
+ * collapsed card: each Professional Service once, in the order the items list
+ * them. Empty when no included item gives access (the card then shows no line).
+ */
+export function planAccessNames(products: ReadonlyArray<{ mandatory: boolean; access?: Array<{ name: string }> }>): string[] {
+  const names: string[] = [];
+  for (const p of products) {
+    if (!p.mandatory) continue;
+    for (const a of p.access ?? []) {
+      const n = a.name?.trim();
+      if (n && !names.includes(n)) names.push(n);
+    }
+  }
+  return names;
+}
