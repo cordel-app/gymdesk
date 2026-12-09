@@ -41,7 +41,7 @@ import { StatusToggle } from '@/components/StatusToggle';
 import { IntensitySlider } from './IntensitySlider';
 import { EventLocationRadios } from '../../../components/EventLocationRadios';
 import { centerForLocation, eventLocationLabelKey, spaceForLocation, toEventLocationType, type EventLocationType } from '../../../lib/eventLocation';
-import { intensityText, selectionsForCenter, type ActivityGeneralField, type ActivityGeneralFieldSpec } from './activityProfile';
+import { bufferFormValue, intensityText, selectionsForCenter, totalReservedMinutes, type ActivityGeneralField, type ActivityGeneralFieldSpec } from './activityProfile';
 import { detailCollectionState, detailIdsToRefetch } from './activityDetailCache';
 import { MultilingualTextControl } from '@/components/MultilingualTextControl';
 import {
@@ -59,6 +59,8 @@ interface ActivityType {
   /** #4062: Name and Description in the other languages (`{ es: { name, description } }`). */
   translations?: TextTranslations | null;
   duration_minutes: number;
+  /** #4152: minutes reserved after each session; not part of the class. */
+  buffer_minutes?: number | null;
   intensity_level: number | null;
   max_capacity: number;
   default_space_id: number | null;
@@ -123,6 +125,7 @@ const emptyEditForm = {
   /** #4062: the other languages of Name and Description. */
   tr: toMultilingualTexts('', '', null).tr,
   duration_minutes: '',
+  buffer_minutes: '0',
   max_capacity: '',
   intensity_level: '',
   status: 'active' as ActivityType['status'],
@@ -156,6 +159,8 @@ type InlineNew = {
   description: string;
   tr: MultilingualTexts['tr'];
   duration_minutes: string;
+  /** #4152 */
+  buffer_minutes: string;
   max_capacity: string;
   color: string;
   /** #3742 */
@@ -458,7 +463,7 @@ export default function ActivityTypesPage() {
 
   function openInlineNew() {
     const texts = toMultilingualTexts('', '', null);
-    setInlineNew({ ...texts, duration_minutes: '', max_capacity: '', color: '', location_type: 'physical', image: null, saving: false, error: null });
+    setInlineNew({ ...texts, duration_minutes: '', buffer_minutes: '0', max_capacity: '', color: '', location_type: 'physical', image: null, saving: false, error: null });
     setNewTextLocale(pickTextLocale(textValues(texts, 'name'), locale));
     setTimeout(() => newNameRef.current?.focus(), 50);
   }
@@ -469,6 +474,10 @@ export default function ActivityTypesPage() {
       setInlineNew({ ...inlineNew, error: t('error_required') });
       return;
     }
+    if (bufferFormValue(inlineNew.buffer_minutes) == null) {
+      setInlineNew({ ...inlineNew, error: t('error_buffer_time') });
+      return;
+    }
     setInlineNew({ ...inlineNew, saving: true, error: null });
     try {
       const created = await apiFetch<ActivityType>('/activity-types', {
@@ -477,6 +486,7 @@ export default function ActivityTypesPage() {
           name: inlineNew.name.trim(),
           translations: toTranslationsPayload(inlineNew.tr),
           duration_minutes: parseInt(inlineNew.duration_minutes, 10),
+          buffer_minutes: bufferFormValue(inlineNew.buffer_minutes),
           max_capacity: parseInt(inlineNew.max_capacity, 10),
           color: inlineNew.color || null,
           location_type: inlineNew.location_type,
@@ -524,6 +534,7 @@ export default function ActivityTypesPage() {
       description: row.description ?? '',
       tr: texts.tr,
       duration_minutes: String(row.duration_minutes),
+      buffer_minutes: String(row.buffer_minutes ?? 0),
       max_capacity: String(row.max_capacity),
       intensity_level: row.intensity_level ? String(row.intensity_level) : '',
       status: row.status,
@@ -591,6 +602,9 @@ export default function ActivityTypesPage() {
     if (!editForm.name.trim() || !editForm.duration_minutes.trim() || !editForm.max_capacity.trim()) {
       setEditError(t('error_required')); return;
     }
+    if (bufferFormValue(editForm.buffer_minutes) == null) {
+      setEditError(t('error_buffer_time')); return;
+    }
     if (editForm.booking_type === 'services' && editSelectedServices.size === 0) {
       setEditError(t('error_services_required')); return;
     }
@@ -603,6 +617,7 @@ export default function ActivityTypesPage() {
           description: editForm.description.trim() || null,
           translations: toTranslationsPayload(editForm.tr),
           duration_minutes: parseInt(editForm.duration_minutes, 10),
+          buffer_minutes: bufferFormValue(editForm.buffer_minutes),
           max_capacity: parseInt(editForm.max_capacity, 10),
           intensity_level: editForm.intensity_level ? parseInt(editForm.intensity_level, 10) : null,
           status: editForm.status,
@@ -1272,6 +1287,11 @@ export default function ActivityTypesPage() {
   // One declaration (`ACTIVITY_GENERAL_FIELDS`), two cell renderers: the Edit
   // form's controls and the read-only view's values, in the same grid.
 
+  /** #4152: a Total Reserved Time as the cell reads it (`—` while not computable). */
+  function reservedText(total: number | null): string {
+    return total == null ? '—' : `${total} min`;
+  }
+
   function renderEditField(
     row: ActivityType,
     key: ActivityGeneralField,
@@ -1294,6 +1314,17 @@ export default function ActivityTypesPage() {
           labels={textLabels('description')} rows={2} inputStyle={inlineInputStyle} /></>;
       case 'duration_minutes':
         return <>{label}<input id={id} type="number" min="1" step="1" value={editForm.duration_minutes} onChange={(e) => setEditForm({ ...editForm, duration_minutes: e.target.value })} style={inlineInputStyle} /></>;
+      case 'buffer_minutes':
+        return <>{label}<input id={id} type="number" min="0" step="1" value={editForm.buffer_minutes} onChange={(e) => setEditForm({ ...editForm, buffer_minutes: e.target.value })} style={inlineInputStyle} /></>;
+      case 'total_reserved_minutes': {
+        // #4152: derived from the two inputs above, updated as they change.
+        return <>
+          <span id={id} style={inlineLabelStyle}>{t(spec.labelKey as any)}</span>
+          <div aria-labelledby={id} aria-live="polite" style={{ fontSize: 14, color: 'var(--gd-text, #111)', padding: '8px 0' }}>
+            {reservedText(totalReservedMinutes(editForm.duration_minutes, editForm.buffer_minutes))}
+          </div>
+        </>;
+      }
       case 'intensity_level':
         return <>{label}<IntensitySlider
           id={id}
@@ -1343,6 +1374,10 @@ export default function ActivityTypesPage() {
       case 'name': value = activityName(row); break;
       case 'description': value = activityDescription(row) ?? '—'; break;
       case 'duration_minutes': value = `${row.duration_minutes} min`; break;
+      case 'buffer_minutes': value = `${row.buffer_minutes ?? 0} min`; break;
+      case 'total_reserved_minutes':
+        value = reservedText(totalReservedMinutes(row.duration_minutes, row.buffer_minutes ?? 0));
+        break;
       case 'intensity_level': value = intensityText(row.intensity_level, t('intensity_na')); break;
       case 'color':
         value = row.color ? (
@@ -1631,6 +1666,16 @@ export default function ActivityTypesPage() {
               <input type="number" min="1" step="1" value={inlineNew.duration_minutes} onChange={(e) => setInlineNew({ ...inlineNew, duration_minutes: e.target.value })} style={inlineInputStyle} />
             </div>
             <div>
+              <label style={inlineLabelStyle}>{t('label_buffer_time')}</label>
+              <input type="number" min="0" step="1" value={inlineNew.buffer_minutes} onChange={(e) => setInlineNew({ ...inlineNew, buffer_minutes: e.target.value })} style={inlineInputStyle} />
+            </div>
+            <div>
+              <span style={inlineLabelStyle}>{t('label_total_reserved_time')}</span>
+              <div aria-live="polite" style={{ fontSize: 14, color: 'var(--gd-text, #111)', padding: '8px 0' }}>
+                {reservedText(totalReservedMinutes(inlineNew.duration_minutes, inlineNew.buffer_minutes))}
+              </div>
+            </div>
+            <div>
               <label style={inlineLabelStyle}>{t('label_capacity')} *</label>
               <input type="number" min="1" step="1" value={inlineNew.max_capacity} onChange={(e) => setInlineNew({ ...inlineNew, max_capacity: e.target.value })} style={inlineInputStyle} />
             </div>
@@ -1819,6 +1864,8 @@ export default function ActivityTypesPage() {
             <div style={detailSectionLabelStyle}>{t('section_general')}</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <ModalDetail label={t('label_duration')} value={`${details.duration_minutes} min`} />
+              <ModalDetail label={t('label_buffer_time')} value={`${details.buffer_minutes ?? 0} min`} />
+              <ModalDetail label={t('label_total_reserved_time')} value={reservedText(totalReservedMinutes(details.duration_minutes, details.buffer_minutes ?? 0))} />
               <ModalDetail label={t('label_capacity')} value={String(details.max_capacity)} />
               <ModalDetail label={t('label_intensity')} value={intensityText(details.intensity_level, t('intensity_na'))} />
               <div>

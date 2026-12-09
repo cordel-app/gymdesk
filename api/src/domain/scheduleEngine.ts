@@ -3,6 +3,7 @@ import { SYSTEM_ACTOR } from './auditActor';
 import { db } from '../infra/db';
 import { bookMemberOnSession } from '../api/bookings';
 import { toEventLocationType } from './eventLocation';
+import { toBufferMinutes } from './activityBuffer';
 
 export interface ScheduleRule {
   id: number;
@@ -29,6 +30,13 @@ export interface RuleWindowConfig {
   ordinal: 'first' | 'second' | 'third' | 'fourth' | 'fifth' | 'last' | null;
   start_time: string; // HH:MM
   end_time: string; // HH:MM
+  /**
+   * #4152: the rule's Activity's Buffer Time. A one-off or monthly rule's
+   * occurrence ends at `end_time` and then reserves this many minutes more; a
+   * weekly rule's slots already keep their buffers inside the window
+   * (`computeSlotSegments`). Absent means 0.
+   */
+  buffer_minutes?: number | null;
 }
 
 const ORDINAL_MAP: Record<string, number> = {
@@ -141,11 +149,18 @@ function minutesToTime(minutes: number): string {
  * beyond the configured window. When `durationMinutes` is null/invalid
  * (legacy rows created before the column was mandatory), the whole window is
  * returned as a single segment — the pre-#482 behavior.
+ *
+ * #4152: `bufferMinutes` is the Activity's Buffer Time, reserved *after* each
+ * slot. A slot still ends at start + Duration (what members see), the next one
+ * starts at start + Duration + Buffer, and a slot is generated only when its
+ * whole reserved interval (Duration + Buffer) fits inside the window. With a
+ * buffer of 0 the result is exactly the pre-#4152 one.
  */
 export function computeSlotSegments(
   start: string,
   end: string,
   durationMinutes: number | null,
+  bufferMinutes: number = 0,
 ): Array<{ start: string; end: string }> {
   const startStr = start.slice(0, 5);
   const endStr = end.slice(0, 5);
@@ -153,13 +168,15 @@ export function computeSlotSegments(
     return [{ start: startStr, end: endStr }];
   }
 
+  const buffer = toBufferMinutes(bufferMinutes);
+  const reserved = durationMinutes + buffer;
   const startMin = timeToMinutes(startStr);
   const endMin = timeToMinutes(endStr);
   const segments: Array<{ start: string; end: string }> = [];
   let cursor = startMin;
-  while (cursor + durationMinutes <= endMin) {
+  while (cursor + reserved <= endMin) {
     segments.push({ start: minutesToTime(cursor), end: minutesToTime(cursor + durationMinutes) });
-    cursor += durationMinutes;
+    cursor += reserved;
   }
   return segments;
 }
@@ -338,11 +355,22 @@ export async function cancelOccurrencesByIds(ids: number[], actor: string | null
  * Monday" of the month) but never under-warns. That's the right tradeoff for a
  * non-blocking warning.
  */
+/**
+ * #4152: where a rule's reserved time ends, in minutes after midnight. A weekly
+ * rule's slots keep their buffers inside the window, so its window end is its
+ * reserved end; a one-off or monthly occurrence reserves its Activity's Buffer
+ * Time after `end_time`.
+ */
+export function reservedWindowEndMinutes(c: RuleWindowConfig): number {
+  const end = timeToMinutes(c.end_time);
+  return c.type === 'weekly' ? end : end + toBufferMinutes(c.buffer_minutes);
+}
+
 export function rulesOverlap(a: RuleWindowConfig, b: RuleWindowConfig): boolean {
-  const aStart = a.start_time.slice(0, 5);
-  const aEnd = a.end_time.slice(0, 5);
-  const bStart = b.start_time.slice(0, 5);
-  const bEnd = b.end_time.slice(0, 5);
+  const aStart = timeToMinutes(a.start_time);
+  const aEnd = reservedWindowEndMinutes(a);
+  const bStart = timeToMinutes(b.start_time);
+  const bEnd = reservedWindowEndMinutes(b);
   if (aStart >= bEnd || bStart >= aEnd) return false;
 
   const rangeEnd = (c: RuleWindowConfig) => (c.type === 'one_off' ? c.start_date : (c.end_date ?? '9999-12-31'));
@@ -403,7 +431,7 @@ export async function findOverlappingRules(
 
   const { rows } = await db.query(
     `SELECT r.id, r.activity_type_id, at.name AS activity_type_name,
-            at.default_space_id, at.default_trainer_membership_id,
+            at.default_space_id, at.default_trainer_membership_id, at.buffer_minutes,
             r.type, r.start_date, r.end_date, r.weekday, r.weekdays, r.ordinal, r.start_time, r.end_time
      FROM activity_type_schedule_rules r
      JOIN activity_types at ON at.id = r.activity_type_id AND at.deleted_at IS NULL
@@ -417,7 +445,7 @@ export async function findOverlappingRules(
     activity_type_name: row.activity_type_name,
     default_space_id: row.default_space_id,
     default_trainer_membership_id: row.default_trainer_membership_id,
-    config: rowToWindowConfig(row),
+    config: { ...rowToWindowConfig(row), buffer_minutes: toBufferMinutes(row.buffer_minutes) },
   }));
 }
 
@@ -429,7 +457,7 @@ export async function materializeScheduleRule(
   const { rows: ruleRows } = await db.query(
     `SELECT r.*, at.name AS activity_type_name,
             at.default_space_id, at.default_trainer_membership_id, at.color, at.max_capacity,
-            at.default_center_id, at.location_type, at.gym_id, at.duration_minutes, at.professional_service_id,
+            at.default_center_id, at.location_type, at.gym_id, at.duration_minutes, at.buffer_minutes, at.professional_service_id,
             at.intensity_level
      FROM activity_type_schedule_rules r
      JOIN activity_types at ON at.id = r.activity_type_id
@@ -458,6 +486,7 @@ export async function materializeScheduleRule(
     max_capacity: number;
     gym_id: string;
     duration_minutes: number | null;
+    buffer_minutes: number | null;
     professional_service_id: number | null;
     intensity_level: number | null;
   };
@@ -471,7 +500,7 @@ export async function materializeScheduleRule(
     // bookable slots (e.g. Personal Training availability); other rule types keep the
     // existing one-event-per-occurrence behavior.
     const segments = rule.type === 'weekly'
-      ? computeSlotSegments(rule.start_time, rule.end_time, rule.duration_minutes)
+      ? computeSlotSegments(rule.start_time, rule.end_time, rule.duration_minutes, toBufferMinutes(rule.buffer_minutes))
       : [{ start: rule.start_time, end: rule.end_time }];
 
     return segments.map((seg) => ({
