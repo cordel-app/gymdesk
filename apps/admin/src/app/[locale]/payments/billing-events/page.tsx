@@ -19,11 +19,10 @@ import { formatGymDate, formatGymDateTime, formatGymDateOnly, type GymFormatSett
 import { readOnlyStyle } from '@/components/ui';
 import { StatusBadge, fmtAmount, type Transaction, type BillingEventDetails } from './BillingEventExpandedRow';
 import {
-  BILLING_EVENT_STATUS_VALUES, BillingEventsTable, useBillingEventActions,
+  BillingEventsTable, useBillingEventActions,
   type BillingEventHeaderRow,
 } from './BillingEventShared';
-
-const STATUS_VALUES = BILLING_EVENT_STATUS_VALUES;
+import { billingEventStatusFilterOptions } from './billingEventStatusLabel';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -196,15 +195,6 @@ export default function BillingEventsPage() {
   const closePendingRef = useRef(closePending);
   closePendingRef.current = closePending;
 
-  const statusLabel: Record<string, string> = {
-    paid: t('billing_events_page.status_paid'),
-    failed: t('billing_events_page.status_failed'),
-    pending: t('billing_events_page.status_pending'),
-    scheduled: t('billing_events_page.status_scheduled'),
-    waived: t('billing_events_page.status_waived'),
-    cancelled: t('billing_events_page.status_cancelled'),
-  };
-
   return (
     <div>
       {modal}
@@ -315,7 +305,7 @@ export default function BillingEventsPage() {
         <FilterField label={t('billing_events_page.filter_status')}>
           <MultiSelectFilter
             label={t('billing_events_page.filter_status')}
-            options={STATUS_VALUES.map((v) => ({ value: v, label: statusLabel[v] }))}
+            options={billingEventStatusFilterOptions().map((o) => ({ value: o.value, label: t(o.labelKey as any) }))}
             selected={filters.status}
             onChange={(next) => patchFilters({ status: next })}
           />
