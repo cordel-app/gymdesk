@@ -18,24 +18,23 @@ import { InitialsAvatar } from './InitialsAvatar';
 export interface PlanOverviewProduct {
   key: string;
   name: string;
-  /** *Mandatory* / *Optional*. */
-  requirement: string;
-  /** *2 ×* — the quantity, pre-composed. */
+  /**
+   * #4200 stage 2 — the final VAT-inclusive price, drawn right-aligned on the
+   * name's own line; `null` draws `—`.
+   */
+  price: string | null;
+  /** #4200 stage 2 — the base price, drawn struck through beside `price` when an adjustment moved it. */
+  regular?: string | null;
+  /** *2 × · Monthly* — the quantity and frequency, pre-composed. */
   detail: string;
   /**
-   * #3504 — how the item is provided: *Recurring* / *One-off*, and *Access:
-   * Personal Training*. #4200: either part `null` draws no line — the kind when
-   * the quantity line already names the frequency, the access when there is none.
+   * #4200 stage 2 — further lines below the detail, already worded: who it is
+   * for, *Prorated 23/31 days*, the centers of the Membership Fee.
    */
-  provision?: { kind: string | null; access: string | null } | null;
-  regularLabel: string;
-  /** #4200 — `null` when it equals the final price (only the final price is shown). */
-  regular: string | null;
-  /** #4200 — the benefit actually applied; `null` draws no line (never *No benefit*). */
-  benefit: string | null;
-  finalLabel: string;
-  final: string;
-  /** #2495 — circular thumbnail; `null` draws the placeholder. */
+  notes?: string[];
+  /** #4200 stage 2 — each Benefit and Promotion adjustment of this item, one line each. */
+  adjustments?: string[];
+  /** #2495 — circular thumbnail; `null` draws the name's initials. */
   imageUrl?: string | null;
   imageFullUrl?: string | null;
   /**
@@ -43,7 +42,6 @@ export interface PlanOverviewProduct {
    * the same selection); absent for a mandatory one.
    */
   optionalToggle?: OptionalToggle | null;
-  placeholder?: string;
 }
 
 /** #4042 — one optional Product's Add / Remove state, already labelled. */
@@ -92,11 +90,11 @@ export function MemberPlanOverview({ view }: { view: PlanOverviewView }) {
   );
 }
 
-/** #4200 — Billing & Duration, the plan's own details. */
-export function PlanOverviewDuration({ view }: { view: PlanOverviewView }) {
+/** #4200 — Billing & Duration, the plan's own details. #4200 stage 2: `divided` false drops the hairline above it. */
+export function PlanOverviewDuration({ view, divided = true }: { view: PlanOverviewView; divided?: boolean }) {
   if (view.durationRows.length === 0) return null;
   return (
-    <div style={styles.block}>
+    <div style={blockStyle(divided)} data-plan-duration>
       <span style={styles.heading}>{view.durationHeading}</span>
       {view.durationRows.map((r) => (
         <div key={r.label} style={styles.row}><span style={styles.muted}>{r.label}</span><span>{r.value}</span></div>
@@ -105,14 +103,18 @@ export function PlanOverviewDuration({ view }: { view: PlanOverviewView }) {
   );
 }
 
-/** #4200 — *Included Products and Services*, one row per item the plan carries. */
-export function PlanOverviewProducts({ view }: { view: PlanOverviewView }) {
+/**
+ * #4200 — *Included Products and Services*, one row per item the plan carries.
+ * #4200 stage 2: the final price on the name's line, the adjustments and the
+ * proration below it; no Mandatory / Optional label and no separate final-price line.
+ */
+export function PlanOverviewProducts({ view, divided = true }: { view: PlanOverviewView; divided?: boolean }) {
   if (view.products.length === 0) return null;
   return (
-    <div style={styles.block} data-plan-included-products>
+    <div style={blockStyle(divided)} data-plan-included-products>
       <span style={styles.heading}>{view.productsHeading}</span>
       {view.products.map((p) => (
-        <div key={p.key} style={styles.productRow}>
+        <div key={p.key} style={styles.productRow} data-plan-included-item={p.key}>
           <span style={styles.thumb}>
             {p.imageUrl ? (
               <ImagePreviewButton src={p.imageFullUrl ?? p.imageUrl} alt={p.name} title={p.name}>
@@ -122,21 +124,19 @@ export function PlanOverviewProducts({ view }: { view: PlanOverviewView }) {
             ) : <InitialsAvatar name={p.name} size={40} />}
           </span>
           <div style={{ ...styles.product, flex: 1, minWidth: 0 }}>
-            <div style={styles.row}>
-              <span style={styles.strong}>{p.name}</span>
-              <span style={styles.muted}>{p.requirement}</span>
+            <div style={styles.nameRow}>
+              <span style={{ ...styles.strong, minWidth: 0 }}>{p.name}</span>
+              <span style={styles.priceCell} data-plan-item-price>
+                {p.regular && <s style={styles.struck}>{p.regular}</s>}
+                <span style={styles.strong}>{p.price ?? '—'}</span>
+              </span>
             </div>
             {p.optionalToggle && (
               <div style={styles.toggleRow}><OptionalToggleButton toggle={p.optionalToggle} /></div>
             )}
-            <span style={styles.muted}>{p.detail}</span>
-            {p.provision?.kind && <span style={styles.wrapMuted} data-plan-item-kind>{p.provision.kind}</span>}
-            {p.provision?.access && <span style={styles.wrapMuted} data-plan-item-access>{p.provision.access}</span>}
-            {p.regular != null && (
-              <div style={styles.row}><span style={styles.muted}>{p.regularLabel}</span><span>{p.regular}</span></div>
-            )}
-            {p.benefit && <div style={styles.row}><span style={styles.muted}>{p.benefit}</span></div>}
-            <div style={styles.row}><span style={styles.muted}>{p.finalLabel}</span><span style={styles.strong}>{p.final}</span></div>
+            {p.detail && <span style={styles.muted}>{p.detail}</span>}
+            {(p.notes ?? []).map((n, i) => <span key={`n${i}`} style={styles.wrapMuted} data-plan-item-note>{n}</span>)}
+            {(p.adjustments ?? []).map((n, i) => <span key={`a${i}`} style={styles.wrapMuted} data-plan-item-adjustment>{n}</span>)}
           </div>
         </div>
       ))}
@@ -145,24 +145,24 @@ export function PlanOverviewProducts({ view }: { view: PlanOverviewView }) {
 }
 
 /** #4200 — the pre-paid commitment, the Initial Payment (when given) and the simulation. */
-export function PlanOverviewTail({ view, hideInitial = false }: { view: PlanOverviewView; hideInitial?: boolean }) {
+export function PlanOverviewTail({ view, hideInitial = false, divided = true }: { view: PlanOverviewView; hideInitial?: boolean; divided?: boolean }) {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   return (
     <>
       {view.prepaid && (
-        <div style={styles.block}>
+        <div style={blockStyle(divided)}>
           <div style={styles.row}><span style={styles.muted}>{view.prepaid.label}</span><span>{view.prepaid.value}</span></div>
         </div>
       )}
       {view.initial && !hideInitial && (
-        <div style={styles.block}>
+        <div style={blockStyle(divided)}>
           <div style={styles.row}><span style={styles.heading}>{view.initial.label}</span><span style={styles.strong}>{view.initial.value}</span></div>
           {view.initial.note && <div style={{ ...styles.row, justifyContent: 'flex-end' }}><span style={styles.muted} data-incl-optionals>{view.initial.note}</span></div>}
         </div>
       )}
       {view.simulation.length > 0 && (
-        <div style={styles.block}>
+        <div style={blockStyle(divided)}>
           <button type="button" style={styles.toggle} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
             {open ? '▾' : '▸'} {view.simulationToggleLabel}
           </button>
@@ -187,7 +187,15 @@ export function PlanOverviewTail({ view, hideInitial = false }: { view: PlanOver
   );
 }
 
+/** #4200 stage 2 — a section block; undivided ones are separated by spacing alone. */
+function blockStyle(divided: boolean): CSSProperties {
+  return divided ? styles.block : { ...styles.block, marginTop: 16, paddingTop: 0, borderTop: 'none' };
+}
+
 const styles: Record<string, CSSProperties> = {
+  nameRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 },
+  priceCell: { display: 'inline-flex', alignItems: 'baseline', gap: 6, flexShrink: 0, textAlign: 'right' },
+  struck: { color: memberTheme.textMuted, fontVariantNumeric: 'tabular-nums', fontSize: 12 },
   block: { display: 'flex', flexDirection: 'column', gap: 4, marginTop: 10, paddingTop: 10, borderTop: `1px solid ${memberTheme.separator}`, fontSize: 13, color: memberTheme.text },
   heading: { fontSize: 11, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase', color: memberTheme.textMuted },
   row: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' },

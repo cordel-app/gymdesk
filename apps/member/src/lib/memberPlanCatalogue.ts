@@ -84,7 +84,13 @@ export interface MemberPlanOverviewData {
     recurring?: boolean;
     /** #3504 — the Professional Services the Product gives access to, already localized. */
     access?: Array<{ id: number; name: string }>;
+    /** #4200 stage 2 — the item's line on the first simulated billing event; absent on an older API. */
+    first_charge?: MemberPlanFirstCharge | null;
   }>;
+  /** #4200 stage 2 — the Membership Fee item; `null` for a plan with no fee, absent on an older API. */
+  membership_fee?: { price: number; scope: 'per_family' | 'per_member'; first_charge: MemberPlanFirstCharge | null } | null;
+  /** #4200 stage 2 — the centers the Membership Fee gives access to; absent on an older API. */
+  center_access?: MemberPlanCenterAccess;
   prepaid_end_date: string | null;
   initial_payment: number | null;
   /** #4042 — the Initial Payment carries a selected optional Product; absent on an older API. */
@@ -98,6 +104,22 @@ export interface MemberPlanOverviewData {
       benefits: Array<{ action?: string }>;
     }> }>;
   };
+}
+
+/** #4200 stage 2 — an item's line on the first simulated billing event (the engine's figures). */
+export interface MemberPlanFirstCharge {
+  regular_price: number;
+  actual_charge: number;
+  proration: { prorated_days: number; period_days: number } | null;
+  adjustments: Array<{ source: 'benefit' | 'promotion'; name: string | null; action: string | null; value: number | null }>;
+}
+
+/** #4200 stage 2 — the plan's center access, as the server reports it. */
+export interface MemberPlanCenterAccess {
+  mode: string;
+  centers: string[];
+  online: boolean;
+  default_center_name: string | null;
 }
 
 /** One plan a member may choose, as `GET /me/membership-plans` reports it. */
@@ -272,6 +294,20 @@ export function beneficiaryCountErrorKey(limit: MemberPlanOffer['member_limit'],
   return required != null && selected.length !== required ? `membership.beneficiaries_count_${required}` : null;
 }
 
+/**
+ * #4200 stage 2 — the Beneficiaries field is read-only (every applicable member
+ * ticked, nothing to change) when the member has no family to choose from, or
+ * when the plan covers exactly as many members as the family holds (a family
+ * plan covers them all). The server's rule is unchanged; this only decides
+ * whether the member may change the default selection.
+ */
+export function beneficiariesReadOnly(limit: MemberPlanOffer['member_limit'], family: readonly FamilyMemberOption[] | null | undefined): boolean {
+  const size = family?.length ?? 0;
+  if (size <= 1) return true;
+  const required = requiredBeneficiaries(limit);
+  return required == null || required === size;
+}
+
 /** The picker is offered only to a member with a family to choose from. */
 export function offersBeneficiaryChoice(family: readonly FamilyMemberOption[] | null | undefined): boolean {
   return (family?.length ?? 0) > 1;
@@ -332,18 +368,60 @@ export function initialPaymentDisplay(
 }
 
 /**
- * #4200 — the access the plan's included Products give, one list for the
- * collapsed card: each Professional Service once, in the order the items list
- * them. Empty when no included item gives access (the card then shows no line).
+ * #4200 stage 2 — the collapsed card's **Centers** entry: the access the
+ * Membership Fee gives, as a locale key and its values. All centers, the
+ * member's own default center by name (the generic wording only when they have
+ * none), the specific centers by name, Online. `null` when the plan names no
+ * access at all (a Specific-centers plan with no center and no Online).
  */
-export function planAccessNames(products: ReadonlyArray<{ mandatory: boolean; access?: Array<{ name: string }> }>): string[] {
-  const names: string[] = [];
-  for (const p of products) {
-    if (!p.mandatory) continue;
-    for (const a of p.access ?? []) {
-      const n = a.name?.trim();
-      if (n && !names.includes(n)) names.push(n);
-    }
+export function planCentersNote(access: MemberPlanCenterAccess | null | undefined): { key: string; values?: Record<string, string> } | null {
+  if (!access) return null;
+  if (access.mode === 'online') return { key: 'membership.plan_centers_online' };
+  if (access.mode === 'all_centers') return { key: 'membership.plan_centers_all' };
+  if (access.mode === 'member_default_center') {
+    return access.default_center_name
+      ? { key: 'membership.plan_centers_named', values: { names: access.default_center_name } }
+      : { key: 'membership.plan_centers_default' };
   }
-  return names;
+  const names = [...access.centers];
+  if (names.length === 0 && !access.online) return null;
+  if (names.length === 0) return { key: 'membership.plan_centers_online' };
+  return {
+    key: access.online ? 'membership.plan_centers_named_online' : 'membership.plan_centers_named',
+    values: { names: names.join(', ') },
+  };
+}
+
+/**
+ * #4200 stage 2 — the price an included item shows beside its name: the first
+ * billing event's own charge when that event prorates the item or applies a
+ * Promotion to it (the engine's figure), otherwise the plan's final line price.
+ */
+export function includedItemPrice(
+  catalogueFinal: number | null | undefined, first: MemberPlanFirstCharge | null | undefined,
+): number | null {
+  if (first && (first.proration || first.adjustments.some((a) => a.source === 'promotion'))) return first.actual_charge;
+  return catalogueFinal ?? null;
+}
+
+/** #4200 stage 2 — *Prorated 23/31 days*, only for an item the first billing event prorates. */
+export function prorationNote(first: MemberPlanFirstCharge | null | undefined): { key: string; values: { days: number; total: number } } | null {
+  const p = first?.proration;
+  if (!p || !(p.period_days > 0) || p.prorated_days >= p.period_days) return null;
+  return { key: 'membership.plan_item_prorated', values: { days: p.prorated_days, total: p.period_days } };
+}
+
+/**
+ * #4200 stage 2 — the Promotion adjustments of an item's first charge, each
+ * once by name (a Plan benefit is the row's own configured treatment and is
+ * worded from it, so only the Promotion ones are listed here).
+ */
+export function promotionAdjustments(first: MemberPlanFirstCharge | null | undefined): MemberPlanFirstCharge['adjustments'] {
+  const out: MemberPlanFirstCharge['adjustments'] = [];
+  for (const a of first?.adjustments ?? []) {
+    if (a.source !== 'promotion') continue;
+    if (out.some((o) => o.name === a.name && o.action === a.action && o.value === a.value)) continue;
+    out.push(a);
+  }
+  return out;
 }

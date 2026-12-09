@@ -103,7 +103,12 @@ import {
   type FamilyMemberOption,
   planBenefitKey,
   initialPaymentDisplay,
-  planAccessNames,
+  beneficiariesReadOnly,
+  includedItemPrice,
+  planCentersNote,
+  prorationNote,
+  promotionAdjustments,
+  type MemberPlanFirstCharge,
   planDurationParts,
   planDurationUnit,
   planFrequencyKey,
@@ -1973,6 +1978,8 @@ export default function MembershipPage() {
 
   /** #3091 — the selection on screen for a plan (the default until the member changes it). */
   function beneficiariesOf(plan: MemberPlanOffer): number[] {
+    // #4200 stage 2 — a read-only field keeps every applicable member ticked.
+    if (beneficiariesReadOnly(plan.member_limit, planFamily)) return defaultBeneficiaryIds(plan.member_limit, planFamily);
     return planBeneficiaries[plan.id] ?? defaultBeneficiaryIds(plan.member_limit, planFamily);
   }
   /** `beneficiary_member_ids` for the request; nothing is sent while the member has no family to choose from. */
@@ -1983,17 +1990,22 @@ export default function MembershipPage() {
     return offersBeneficiaryChoice(planFamily) ? beneficiaryCountErrorKey(plan.member_limit, beneficiariesOf(plan)) : null;
   }
   function renderBeneficiaries(plan: MemberPlanOffer) {
-    if (!offersBeneficiaryChoice(planFamily)) return null;
+    // #4200 stage 2 — shown to every member (read-only when there is nothing to
+    // choose); an older API that lists no family draws nothing.
+    if (planFamily.length === 0) return null;
+    const readOnly = beneficiariesReadOnly(plan.member_limit, planFamily);
     const selected = beneficiariesOf(plan);
-    const errorKey = beneficiaryErrorKey(plan);
+    const errorKey = readOnly ? null : beneficiaryErrorKey(plan);
+    const shown = readOnly ? planFamily.filter((m) => selected.includes(m.member_id)) : planFamily;
     return (
       <fieldset style={{ border: 'none', margin: '10px 0 0', padding: 0 }}>
         <legend style={{ fontSize: 12.5, fontWeight: 600, padding: 0 }}>{t('membership.beneficiaries_title')}</legend>
-        {planFamily.map((m) => (
-          <label key={m.member_id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, padding: '3px 0' }}>
+        {shown.map((m) => (
+          <label key={m.member_id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, padding: '3px 0' }} data-beneficiary-readonly={readOnly ? '' : undefined}>
             <input
               type="checkbox"
               checked={selected.includes(m.member_id)}
+              disabled={readOnly}
               onChange={() => setPlanBeneficiaries((prev) => ({ ...prev, [plan.id]: toggleBeneficiary(selected, m.member_id) }))}
             />
             <span>{m.member_id === selfMemberId ? t('membership.beneficiaries_you', { name: m.name }) : m.name}</span>
@@ -2136,6 +2148,68 @@ export default function MembershipPage() {
     };
   }
 
+  /** #4200 stage 2 — *Promotion: Summer (50% discount)*, one line per Promotion adjusting an item. */
+  function promotionAdjustmentLines(first: MemberPlanFirstCharge | null | undefined): string[] {
+    return promotionAdjustments(first).map((a) => {
+      const note = a.action ? promotionBenefitNote(a.action, a.value, forecast.currency, gymFmt) : null;
+      const name = a.name ?? t('membership.promotion_heading');
+      return note
+        ? t('membership.plan_adj_promotion', { name, benefit: t(note.key as any, note.values) })
+        : t('membership.plan_adj_promotion_name', { name });
+    });
+  }
+
+  /** #4200 stage 2 — the plan's Centers, worded (`null` when it names no access). */
+  function planCentersText(plan: MemberPlanOffer): string | null {
+    const o = overviewOverrides[plan.id] ?? plan.overview;
+    const note = planCentersNote(o?.center_access);
+    return note ? t(note.key as any, note.values) : null;
+  }
+
+  /**
+   * #4200 stage 2 — the Membership Fee as the first included item: the plan's
+   * picture, who it is for, quantity and frequency, proration, the centers it
+   * gives access to, its price and each Benefit / Promotion adjustment. Every
+   * figure is the first simulated billing event's (else the plan's fee).
+   */
+  function membershipFeeItem(plan: MemberPlanOffer, o: NonNullable<MemberPlanOffer['overview']>) {
+    const fee = o.membership_fee!;
+    const first = fee.first_charge;
+    const selected = beneficiariesOf(plan);
+    const names = planFamily.filter((m) => selected.includes(m.member_id)).map((m) => m.name);
+    const units = fee.scope === 'per_member' ? Math.max(1, names.length) : 1;
+    const frequencyKey = planFrequencyKey(plan);
+    const frequency = frequencyKey ? t(frequencyKey as any)
+      : (plan.billing_interval != null && plan.billing_unit ? formatInterval(plan.billing_interval, plan.billing_unit, t) : null);
+    const proration = prorationNote(first);
+    const centers = planCentersText(plan);
+    const forWhom = fee.scope === 'per_family' && names.length > 1
+      ? t('membership.plan_fee_family')
+      : names.length > 0 ? names.join(', ') : null;
+    return {
+      key: 'membership_fee',
+      name: t('membership.plan_fee_item'),
+      price: money(first ? first.actual_charge : fee.price * units),
+      regular: first && first.regular_price !== first.actual_charge ? money(first.regular_price) : null,
+      detail: [`${units} ×`, frequency].filter(Boolean).join(' · '),
+      notes: [
+        ...(forWhom ? [t(fee.scope === 'per_member' ? 'membership.plan_fee_for_each' : 'membership.plan_fee_for', { names: forWhom })] : []),
+        ...(proration ? [t(proration.key as any, proration.values)] : []),
+        ...(centers ? [`${t('membership.plan_centers_label')} ${centers}`] : []),
+      ],
+      adjustments: [
+        ...(first?.adjustments ?? []).filter((a) => a.source === 'benefit').map((a) => {
+          const note = a.action ? promotionBenefitNote(a.action, a.value, forecast.currency, gymFmt) : null;
+          return note ? t('membership.plan_adj_benefit', { benefit: t(note.key as any, note.values) }) : null;
+        }).filter((line, i, all): line is string => line != null && all.indexOf(line) === i),
+        ...promotionAdjustmentLines(first),
+      ],
+      imageUrl: plan.image_url ?? null,
+      imageFullUrl: plan.image_full_url ?? null,
+      optionalToggle: null,
+    };
+  }
+
   // #2426 — the server's overview of a plan, worded and formatted here; every
   // figure is the engine's (`GET /me/membership-plans`), none is computed.
   function planOverviewView(plan: MemberPlanOffer): PlanOverviewView | null {
@@ -2173,39 +2247,40 @@ export default function MembershipPage() {
       // #4160 stage 2 — the included-items list keeps the optional Products too,
       // each with the Add / Remove of the section below the picture: one selection
       // (`selectedPlanOptionals`), so the two controls can never disagree.
-      products: o.products.map((p) => {
-        const note = p.action && p.action !== 'no_benefit'
-          ? promotionBenefitNote(p.action, p.value, forecast.currency, gymFmt) : null;
-        return {
-          key: `${p.section}:${p.product_id}`,
-          name: p.name,
-          requirement: t(p.mandatory ? 'membership.plan_ov_mandatory' : 'membership.plan_ov_optional'),
-          // #4042 — the frequency beside the quantity, for every line.
-          detail: [`${p.quantity} ×`, freq(p.frequency)].filter(Boolean).join(' · '),
-          // #3504 — One-off / Recurring and the access it gives. #4200: the kind only
-          // when the quantity line names no frequency (never *1 × · Yearly* and
-          // *Recurring · Yearly*), the access only when there is one.
-          provision: (() => {
-            const pv = planItemProvision(p);
-            return {
-              kind: freq(p.frequency) ? null : t(pv.kindKey),
-              access: pv.accessNames ? t(pv.accessKey, { services: pv.accessNames }) : null,
-            };
-          })(),
-          regularLabel: t('membership.plan_ov_regular'),
-          // #4200 — the final price is the price shown; the regular one only when a benefit moved it.
-          regular: p.original_line_price_incl_tax != null && p.original_line_price_incl_tax !== p.final_line_price_incl_tax
-            ? money(p.original_line_price_incl_tax) : null,
-          benefit: note ? t(note.key as any, note.values) : null,
-          finalLabel: t('membership.plan_final_price'),
-          final: money(p.final_line_price_incl_tax) ?? '—',
-          imageUrl: p.image_url ?? null,
-          imageFullUrl: p.image_full_url ?? null,
-          placeholder: t('membership.plan_no_image'),
-          // #4042 — the same Add / Remove control the optional Products section shows, on one selection.
-          optionalToggle: p.mandatory ? null : optionalToggle(plan, `${p.section}:${p.product_id}`),
-        };
-      }),
+      // #4200 stage 2 — the Membership Fee first, then every item with its final
+      // price beside its name, its adjustments and proration below; all figures the engine's.
+      products: [
+        ...(o.membership_fee ? [membershipFeeItem(plan, o)] : []),
+        ...o.products.map((p) => {
+          const note = p.action && p.action !== 'no_benefit'
+            ? promotionBenefitNote(p.action, p.value, forecast.currency, gymFmt) : null;
+          const shown = includedItemPrice(p.final_line_price_incl_tax, p.first_charge);
+          const fromFirst = shown != null && p.first_charge != null && shown === p.first_charge.actual_charge
+            && shown !== p.final_line_price_incl_tax;
+          const regular = fromFirst
+            ? (p.first_charge!.regular_price !== p.first_charge!.actual_charge ? p.first_charge!.regular_price : null)
+            : (p.original_line_price_incl_tax != null && p.original_line_price_incl_tax !== p.final_line_price_incl_tax
+              ? p.original_line_price_incl_tax : null);
+          const proration = prorationNote(p.first_charge);
+          return {
+            key: `${p.section}:${p.product_id}`,
+            name: p.name,
+            price: money(shown),
+            regular: regular != null ? money(regular) : null,
+            // #4042 — the frequency beside the quantity; #4200: the kind only when no frequency is named.
+            detail: [`${p.quantity} ×`, freq(p.frequency) ?? t(planItemProvision(p).kindKey)].filter(Boolean).join(' · '),
+            notes: proration ? [t(proration.key as any, proration.values)] : [],
+            adjustments: [
+              ...(note ? [t('membership.plan_adj_benefit', { benefit: t(note.key as any, note.values) })] : []),
+              ...promotionAdjustmentLines(p.first_charge),
+            ],
+            imageUrl: p.image_url ?? null,
+            imageFullUrl: p.image_full_url ?? null,
+            // #4042 — the same Add / Remove control the optional Products section shows, on one selection.
+            optionalToggle: p.mandatory ? null : optionalToggle(plan, `${p.section}:${p.product_id}`),
+          };
+        }),
+      ],
       prepaid: o.prepaid_end_date
         ? { label: t('membership.plan_ov_prepaid_end'), value: formatGymDateOnly(o.prepaid_end_date, gymFmt) } : null,
       initial: o.initial_payment != null
@@ -2313,13 +2388,15 @@ export default function MembershipPage() {
         noImageLabel: t('membership.plan_no_image'),
         includedLabel: t('membership.plan_included'),
         included: ov?.products.filter((p) => p.mandatory).map((p) => p.name).join(', ') || null,
-        // #4200 — the access the included items give, right below the Included summary.
-        access: (() => {
-          const names = planAccessNames(ov?.products ?? []);
-          return names.length > 0 ? t('membership.plan_ov_access', { services: names.join(', ') }) : null;
-        })(),
-        optionalSummary: optionals.length > 0 ? t('membership.plan_optional_summary', { count: optionals.length }) : null,
-        promotionsSummary: plan.promotions.length > 0 ? t('membership.plan_promotions_summary', { count: plan.promotions.length }) : null,
+        // #4200 stage 2 — the access the Membership Fee gives, as its own Centers entry.
+        centersLabel: t('membership.plan_centers_label'),
+        centers: planCentersText(plan),
+        // #4200 stage 2 — chips below the picture; `plan.promotions` is already the
+        // member's eligible set (window, Public, new-member rule). A zero count is left out.
+        chips: [
+          optionals.length > 0 ? t('membership.plan_chip_optionals', { count: optionals.length }) : null,
+          plan.promotions.length > 0 ? t('membership.plan_chip_promotions', { count: plan.promotions.length }) : null,
+        ].filter((c): c is string => c != null),
         beneficiariesHeading: t('membership.plan_beneficiaries_heading'),
         expandLabel: t('membership.plan_expand', { name: plan.name }),
         collapseLabel: t('membership.plan_collapse', { name: plan.name }),
@@ -2352,7 +2429,8 @@ export default function MembershipPage() {
             key,
             name: p.name,
             price: [price, freqLabel(p.frequency)].filter(Boolean).join(' / ') || null,
-            detail: [t(pv.kindKey), pv.accessNames ? t(pv.accessKey, { services: pv.accessNames }) : null].filter(Boolean).join(' · '),
+            // #4200 stage 2 — access is the Membership Fee's (the Centers entry), never a Product's.
+            detail: t(pv.kindKey),
             imageUrl: p.image_url ?? null,
             imageFullUrl: p.image_full_url ?? null,
             ...optionalToggle(plan, key),
