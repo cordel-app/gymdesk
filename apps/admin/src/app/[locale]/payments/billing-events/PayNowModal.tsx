@@ -2,8 +2,9 @@
 
 // #3442 — Pay now on a Billing Event. Opening it reads the eligibility and the
 // catalogue methods and writes nothing; choosing a method is page state (#3313's
-// `paymentConfirmation`). Only **Pay** sends a request: Members App raises (or
-// reuses) a hosted checkout on this same event and shows its link; Cash and the
+// `paymentConfirmation`). Only **Pay** sends a request: Members App (#4168)
+// hands this same event to the member's Members App and shows staff no link or
+// checkout — the member pays or cancels it there; Cash and the
 // external card terminal record a staff-confirmed settlement. **Close** sends
 // nothing. A cart cancelled or expired shows the reason and no Pay at all.
 //
@@ -21,7 +22,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { apiErrorMessage, useApiClient } from '@/lib/apiClient';
 import { PaymentItemsTable, PaymentMethodSelect, PaymentModal } from '@/components/PaymentModal';
-import { cardHintStyle, formControlStyle } from '@/components/formChrome';
+import { cardHintStyle } from '@/components/formChrome';
 import { chosenPaymentMethod, paymentActions, preselectedPaymentMethod } from '@/lib/paymentConfirmation';
 import { billingEventPaymentItems, paymentModalAmountLabel, paymentModalUnchanged, type PaymentModalItem } from '@/lib/paymentModal';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
@@ -45,7 +46,7 @@ export function PayNowModal({ billingEventId, memberName, amount, block, onClose
   block: string | null;
   onClose: () => void;
   /** Something was written: refresh the event. */
-  onDone: (outcome: 'paid' | 'checkout' | 'charged') => void;
+  onDone: (outcome: 'paid' | 'handed_off' | 'charged') => void;
 }) {
   const t = useTranslations('billing_events_page');
   const { apiFetch } = useApiClient();
@@ -56,7 +57,7 @@ export function PayNowModal({ billingEventId, memberName, amount, block, onClose
   const [method, setMethod] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
+  const [handedOff, setHandedOff] = useState(false);
   const [charged, setCharged] = useState<'failed' | 'pending' | null>(null);
   const inFlight = useRef(false);
 
@@ -100,16 +101,16 @@ export function PayNowModal({ billingEventId, memberName, amount, block, onClose
         return;
       }
       const req = payNowRequest(billingEventId, chosen.code);
-      const out = await apiFetch<{ outcome: 'paid' | 'checkout' | 'failed' | 'pending'; checkoutUrl?: string }>(req.path, {
+      const out = await apiFetch<{ outcome: 'paid' | 'handed_off' | 'failed' | 'pending' }>(req.path, {
         method: 'POST', body: JSON.stringify(req.body),
       });
       if (out.outcome === 'failed' || out.outcome === 'pending') {
         // Automated: the provider declined, or has not given a final answer yet.
         setCharged(out.outcome);
         onDone('charged');
-      } else if (out.outcome === 'checkout' && out.checkoutUrl) {
-        setCheckoutUrl(out.checkoutUrl);
-        onDone('checkout');
+      } else if (out.outcome === 'handed_off') {
+        setHandedOff(true);
+        onDone('handed_off');
       } else {
         onDone('paid');
         onClose();
@@ -126,7 +127,7 @@ export function PayNowModal({ billingEventId, memberName, amount, block, onClose
     }
   }
 
-  const done = blockKey != null || checkoutUrl != null || charged != null;
+  const done = blockKey != null || handedOff || charged != null;
   const headline = shown?.amount ?? amount;
   return (
     <PaymentModal
@@ -152,19 +153,15 @@ export function PayNowModal({ billingEventId, memberName, amount, block, onClose
           <dd style={{ margin: 0, fontWeight: 600 }}>{memberName}</dd>
         </dl>
         {blockKey && <p role="alert" style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>{t(blockKey)}</p>}
-        {!blockKey && checkoutUrl && (
-          <>
-            <p style={{ margin: '0 0 8px', fontSize: 14 }}>{t('pay_now_link_ready')}</p>
-            <input readOnly value={checkoutUrl} aria-label={t('pay_now_link')} style={{ ...formControlStyle, width: '100%' }}
-              onFocus={(e) => e.currentTarget.select()} />
-          </>
+        {!blockKey && handedOff && (
+          <p role="status" style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>{t('pay_now_handed_off')}</p>
         )}
         {!blockKey && charged && (
           <p role="status" style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>
             {t(charged === 'failed' ? 'pay_now_automated_failed' : 'pay_now_automated_pending')}
           </p>
         )}
-        {!blockKey && !checkoutUrl && !charged && methods && (
+        {!blockKey && !handedOff && !charged && methods && (
           <PaymentMethodSelect
             label={t('pay_now_method')}
             chooseLabel={t('pay_now_method_choose')}

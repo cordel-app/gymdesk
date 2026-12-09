@@ -40,7 +40,7 @@ import {
 } from '../domain/billingEventStatus';
 import { issueReceiptNumber } from '../domain/receiptNumbers';
 import { recordManualPayment, retryBillingEventPayment, waiveBillingEvent } from '../domain/billingEventPayments';
-import { payNowAutomated, payNowFlags, payNowManual, payNowMembersApp, payNowState } from './billing-event-pay-now';
+import { payNowAutomated, payNowFlags, payNowHandOff, payNowManual, payNowState } from './billing-event-pay-now';
 import { payNowFlowFor, payNowMethodAvailability } from '../domain/billingEventPayNow';
 import { purchaseCartExpiredSql } from '../domain/cartExpiry';
 import { getRequestLocale } from '../infra/locale';
@@ -1126,7 +1126,8 @@ paymentsRouter.get('/billing-events/:id/pay-now', async (req, res, next) => {
 /**
  * POST /payments/billing-events/:id/pay-now — #3442. Collects the event now
  * with the method chosen in the modal (`{ method }`, a catalogue code):
- * `members_app` raises (or reuses) a hosted checkout on this event,
+ * `members_app` (#4168) hands the event to the member's Members App — one
+ * pending attempt on it, no provider call and no link shown to staff —
  * `monei` (#4167, Automated) charges the payer's stored MONEI token now,
  * `cash` / `card` record a staff-confirmed settlement on it. Never a new
  * Billing Event; refused for a paid, cancelled or cart-blocked event.
@@ -1145,13 +1146,13 @@ paymentsRouter.post('/billing-events/:id/pay-now', requireModuleWrite('PAYMENTS'
     const actor = resolveRequestActor(getTenantContext(req));
 
     if (flow.flow === 'members_app') {
-      const out = await payNowMembersApp(gymId, billingEventId, actor);
+      const out = await payNowHandOff(gymId, billingEventId, actor);
       if ('failure' in out) return res.status(out.failure.status).json({ error: out.failure.error, message: out.failure.message });
       recordAudit(req, {
         action: 'pay_now', entityType: 'billing_event', entityId: billingEventId,
         next: { method: code, payment_request_id: out.result.payment_request_id, reused: out.result.reused },
       });
-      return res.status(out.result.reused ? 200 : 201).json({ outcome: 'checkout', ...out.result });
+      return res.status(out.result.reused ? 200 : 201).json({ outcome: 'handed_off', ...out.result });
     }
 
     if (flow.flow === 'monei') {
