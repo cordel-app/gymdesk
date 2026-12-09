@@ -5,10 +5,12 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
   ACTIVITY_GENERAL_FIELDS,
+  bufferFormValue,
   intensityFormValue,
   intensitySliderValue,
   intensityText,
   selectionsForCenter,
+  totalReservedMinutes,
 } from '../app/[locale]/activity-types/activityProfile';
 
 describe('ACTIVITY_GENERAL_FIELDS', () => {
@@ -101,5 +103,30 @@ describe('selectionsForCenter', () => {
 
   it('narrows nothing when the Center is cleared', () => {
     expect(selectionsForCenter(form, '', spaces, [])).toEqual({ ...form, default_center_id: '' });
+  });
+});
+
+describe('#4152 — Buffer Time and Total Reserved Time', () => {
+  it('places Buffer Time immediately after Duration, then Total Reserved Time (read-only)', () => {
+    const keys = ACTIVITY_GENERAL_FIELDS.map((f) => f.key);
+    const at = keys.indexOf('duration_minutes');
+    expect(keys.slice(at, at + 3)).toEqual(['duration_minutes', 'buffer_minutes', 'total_reserved_minutes']);
+    expect(ACTIVITY_GENERAL_FIELDS.find((f) => f.key === 'total_reserved_minutes')?.readOnly).toBe(true);
+  });
+
+  it('recomputes Total Reserved Time from whatever the form holds', () => {
+    expect(totalReservedMinutes('50', '10')).toBe(60);
+    expect(totalReservedMinutes('50', '')).toBe(50);
+    expect(totalReservedMinutes(45, 0)).toBe(45);
+    expect(totalReservedMinutes('', '10')).toBeNull();
+    expect(totalReservedMinutes('50', '-5')).toBeNull();
+    expect(totalReservedMinutes('50', '2.5')).toBeNull();
+  });
+
+  it('reads a blank Buffer Time as 0 and refuses anything but a whole number', () => {
+    expect(bufferFormValue('')).toBe(0);
+    expect(bufferFormValue('15')).toBe(15);
+    expect(bufferFormValue('-1')).toBeNull();
+    expect(bufferFormValue('abc')).toBeNull();
   });
 });
