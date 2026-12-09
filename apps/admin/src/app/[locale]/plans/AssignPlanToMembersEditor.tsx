@@ -58,6 +58,9 @@ interface Props {
   onAssigned: (created?: { id: number }) => void;
 }
 
+/** #4158: a new assignment's Optional Products are off until staff turn them on. */
+const OPTIONAL_PRODUCTS_START_OFF = { declined_benefits: 'all_optional' } as const;
+
 function todayISO() {
   return new Date().toISOString().slice(0, 10);
 }
@@ -69,8 +72,9 @@ function todayISO() {
  * `initialMember`, #1450).
  *
  * No Benefits checklist: what a plan carries is the plan's own configuration
- * and is not asked for at assignment, so the request names no
- * `declined_benefits` and every benefit follows the plan.
+ * and is not asked for at assignment. #4158: its Optional Products start off
+ * (`OPTIONAL_PRODUCTS_START_OFF`, which the server reads as every Optional line
+ * of the Plan) and staff turn each on with its toggle on the Draft's card.
  *
  * #2809: Promotions are chosen here and never applied automatically. The
  * section lists the active Promotions targeting the Plan, each judged by the
@@ -199,6 +203,7 @@ export function AssignPlanToMembersEditor({ plan: fixedPlan, planOptions, initia
           owner_member_id: ownerId,
           starts_at: startsAt,
           promotion_ids: selectedPromotionIds,
+          ...OPTIONAL_PRODUCTS_START_OFF,
           ...conflictChoiceBody(confirmReplacement),
           ...(confirmRequired ? { confirm_required_products: true } : {}),
         }),
@@ -221,6 +226,7 @@ export function AssignPlanToMembersEditor({ plan: fixedPlan, planOptions, initia
               // selected Promotions are applied to the added plan (stage 7).
               beneficiary_member_ids: selectedIds,
               promotion_ids: selectedPromotionIds,
+              ...OPTIONAL_PRODUCTS_START_OFF,
               ...(confirmRequired ? { confirm_required_products: true } : {}),
             }),
           });

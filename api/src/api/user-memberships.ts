@@ -58,6 +58,7 @@ import {
   loadPricedAssignedPlanSnapshot,
 } from './assigned-plan-line-prices';
 import { resolveDeclinedBenefits, recordDeclinedBenefitsAudit } from './declined-plan-benefits';
+import { loadOptionalPlanOffers } from './optional-plan-offers';
 import {
   ProductBenefitCategory,
   classifyProduct,
@@ -720,7 +721,11 @@ userMembershipsRouter.get('/:id', async (req, res) => {
     // billing *period* about the fee alone. Neither replaces the other.
     // Read-only, computed on every read, persisted nowhere.
     billing_event_simulation: billingEventSimulation,
-    snapshot,
+    // #4158: a Draft's Optional Products it does not hold, drawn with their toggle off.
+    snapshot: {
+      ...snapshot,
+      optional_offers: await loadOptionalPlanOffers(gymId, um.membership_plan_id, snapshot, um.status === 'in_cart'),
+    },
   });
 });
 
