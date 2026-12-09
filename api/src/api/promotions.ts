@@ -32,6 +32,7 @@ import {
   staffOnlyMandatoryConflictBody,
 } from '../domain/promotionEnrollment';
 import { conflictsFromPromotionChange } from './promotion-enrollment-guard';
+import { parsePromotionDay, promotionWindowParams, promotionWindowSql } from '../domain/promotionWindow';
 
 const MEMBERSHIP_FEE_ACTIONS: PromotionBenefitAction[] = ['no_benefit', 'waive', 'percentage_discount', 'fixed_discount', 'fixed_price'];
 
@@ -106,8 +107,11 @@ promotionsRouter.get('/', async (req, res, next) => {
     where.push('p.lifecycle_status = ?'); params.push(lifecycleStatus);
   }
   if (active_on) {
-    where.push('p.starts_at <= ? AND p.ends_at >= ?');
-    params.push(active_on, active_on);
+    // #4155: the apply paths' own window, so the picker cannot offer what they refuse.
+    const day = parsePromotionDay(active_on);
+    if (!day) return res.status(400).json({ error: 'active_on must be a YYYY-MM-DD date' });
+    where.push(promotionWindowSql('p', '?'));
+    params.push(...promotionWindowParams(day));
   }
   if (q) {
     where.push('(p.name LIKE ? OR p.description LIKE ?)');

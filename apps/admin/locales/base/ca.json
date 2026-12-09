@@ -4486,7 +4486,10 @@
     "translations_title": "Traduccions: {field}",
     "translations_save": "Desa",
     "translations_cancel": "Cancel·la",
-    "translations_close": "Tanca"
+    "translations_close": "Tanca",
+    "card_schedule_more": "+{count} més",
+    "card_duration_label": "Durada",
+    "card_schedule_label": "Horari"
   },
   "staff": {
     "title": "Personal",
@@ -7285,5 +7288,14 @@
     "title": "Sense accés a l'app d'administració",
     "message": "El teu compte no treballa a cap gimnàs. Si ets membre, fes servir l'app de membres. Si ets personal del gimnàs, demana accés al teu administrador.",
     "sign_out": "Tanca la sessió"
+  },
+  "weekday_short": {
+    "0": "Dg",
+    "1": "Dl",
+    "2": "Dt",
+    "3": "Dc",
+    "4": "Dj",
+    "5": "Dv",
+    "6": "Ds"
   }
 }

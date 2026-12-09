@@ -33,6 +33,7 @@ import {
   PLAN_PROMOTION_TARGET, firstCycleFinalPrice, isOfferableFeeBenefit,
 } from '../domain/memberPlanCatalogue';
 import { assignmentCoversMemberSql, isCurrentAssignmentSnapshotSql, productSetAssignmentSql } from '../domain/planAssignments';
+import { promotionWindowSql } from '../domain/promotionWindow';
 
 /**
  * #1122 §1–§6 — the Members App's **Add Plan**.
@@ -96,7 +97,7 @@ async function loadCompatiblePromotions(gymId: string, planIds: number[], isNewM
        LEFT JOIN promotion_membership_fee_benefits b ON b.promotion_id = p.id
       WHERE p.gym_id = ? AND p.applies_to = ? AND p.lifecycle_status = 'active'
         AND p.enrollment_status = 'public'
-        AND p.starts_at <= UTC_TIMESTAMP() AND p.ends_at >= UTC_TIMESTAMP()
+        AND ${promotionWindowSql('p')}
         AND pmp.membership_plan_id IN (${marks})
       ORDER BY p.name ASC`,
     [gymId, PLAN_PROMOTION_TARGET, ...planIds],

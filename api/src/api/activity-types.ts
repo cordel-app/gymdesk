@@ -96,7 +96,20 @@ activityTypesRouter.get('/', async (req, res) => {
   if (status) { sql += ' AND at.status = ?'; params.push(status); }
   sql += ' ORDER BY at.name ASC';
   const { rows } = await db.query(sql, params);
-  res.json(await localized(req, rows));
+  // #4153: the Cards view summarises each activity's schedule, so the list
+  // carries the rules `GET /:id` already reports (one query for the page).
+  const { rows: rules } = await db.query(
+    'SELECT * FROM activity_type_schedule_rules WHERE gym_id = ? ORDER BY created_at ASC, id ASC',
+    [gymId],
+  );
+  const rulesByActivity = new Map<number, any[]>();
+  for (const r of rules as any[]) {
+    const list = rulesByActivity.get(r.activity_type_id) ?? [];
+    list.push(formatRule(r));
+    rulesByActivity.set(r.activity_type_id, list);
+  }
+  const shown = await localized(req, rows);
+  res.json(shown.map((row: any) => ({ ...row, schedule_rules: rulesByActivity.get(row.id) ?? [] })));
 });
 
 activityTypesRouter.get('/:id', async (req, res) => {
