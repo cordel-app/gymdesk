@@ -36,6 +36,7 @@ import {
   type TaxProfile,
 } from '../domain/taxProfile';
 import { recordComplianceEvent } from './compliance-audit-events';
+import { parseTermsConditionsUrlInput } from '../domain/gymTermsConditionsUrl';
 
 export const gymsRouter = Router();
 export const platformRouter = Router();
@@ -302,6 +303,10 @@ export async function createGym(
   // The transfer import carries neither, so for it they stay optional.
   const contact = parseGymContactInput(input, EMPTY_GYM_CONTACT, { requireComplete: !!opts.requireRegistration });
   if (!contact.ok) return refuseGym(400, { error: contact.error });
+  // #4192: a new gym from Cordel must name its Terms & Conditions URL; the
+  // transfer import carries none, so for it the URL stays optional.
+  const terms = parseTermsConditionsUrlInput(input?.terms_conditions_url, { required: !!opts.requireRegistration });
+  if (!terms.ok) return refuseGym(400, { error: terms.error });
   let fiscal: Partial<TaxProfile> = {};
   if (opts.requireRegistration || mentionsTaxProfile(input ?? {})) {
     const parsed = parseTaxProfileInput(input, EMPTY_TAX_PROFILE);
@@ -311,6 +316,7 @@ export async function createGym(
   const extra = [
     ...GYM_CONTACT_FIELDS.filter((k) => contact.changes[k] != null).map((k) => [k, contact.changes[k]] as const),
     ...TAX_PROFILE_FIELDS.filter((k) => fiscal[k] != null).map((k) => [k, fiscal[k]] as const),
+    ...(terms.value !== undefined ? [['terms_conditions_url', terms.value] as const] : []),
   ];
 
   // #636: pre-populated with the default provider when the caller sends none,
@@ -408,7 +414,7 @@ export async function updateGym(
   if (
     name === undefined && theme_id === undefined && description === undefined
     && status === undefined && payment_provider_id === undefined && maintenance_until === undefined
-    && !hasContact && !hasFiscal
+    && !hasContact && !hasFiscal && body.terms_conditions_url === undefined
   ) {
     return refuseGym(400, { error: 'At least one field must be provided' });
   }
@@ -446,6 +452,10 @@ export async function updateGym(
   if (!contact.ok) return refuseGym(400, { error: contact.error });
   const contactChanged = (Object.keys(contact.changes) as (keyof GymContact)[])
     .filter((k) => (contact.changes[k] ?? null) !== (storedContact[k] ?? null));
+  // #4192: absent keeps the stored URL; a blank or malformed one is a 400.
+  const terms = parseTermsConditionsUrlInput(body.terms_conditions_url, { required: false });
+  if (!terms.ok) return refuseGym(400, { error: terms.error });
+  const termsChanged = terms.value !== undefined && terms.value !== (existing[0].terms_conditions_url ?? null);
 
   const themeIdValue = 'theme_id' in body ? (theme_id ?? null) : undefined;
   const actorName = resolvePlatformActor(req.superadminName ?? null);
@@ -469,6 +479,7 @@ export async function updateGym(
     const ownSets = [
       ...contactChanged.map((k) => [k, contact.changes[k] ?? null] as const),
       ...fiscalChanged.map((k) => [k, fiscalChanges[k] ?? null] as const),
+      ...(termsChanged ? [['terms_conditions_url', terms.value as string] as const] : []),
     ];
     await tx.query(
     `UPDATE gyms SET
