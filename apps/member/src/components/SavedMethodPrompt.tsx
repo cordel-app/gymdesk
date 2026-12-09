@@ -8,7 +8,7 @@ import { MemberDialog } from '@/components/MemberDialog';
 import { memberTheme, primaryButtonStyle, secondaryButtonStyle } from '@/lib/memberChrome';
 import { paymentErrorPath } from '@/lib/paymentReturn';
 import {
-  SAVED_METHOD_PAY_BODY, savedMethodLabel, savedMethodOffer, savedPayNext,
+  savedMethodLabel, savedMethodPayBody, savedMethodOffer, savedPayNext,
   type SavedMethodAnswer, type SavedMethodOffer, type SavedPayOutcome,
 } from '@/lib/savedPaymentMethod';
 
@@ -19,8 +19,18 @@ interface PendingPay {
   amountLabel: string;
   /** The existing hosted-checkout flow of this Pay button. */
   hosted: () => void;
+  /** The body the hosted flow sends to `path`, if any (the cart's `expected_amount`). */
+  body?: string | null;
+  /**
+   * What "Use another method" does once the saved method was tried and could not be used, when
+   * the hosted flow no longer applies as it was (a cart that the attempt moved to awaiting
+   * payment is re-read; its own Pay then offers the hosted checkout). Default: `hosted`.
+   */
+  afterFailedAttempt?: () => void;
   offer: SavedMethodOffer;
 }
+
+type PayRequest = Omit<PendingPay, 'offer'>;
 
 /**
  * #4124 — before a Pay opens the hosted checkout, a member with a usable saved payment method is
@@ -29,7 +39,7 @@ interface PendingPay {
  * `prompt` is the dialog to render. It decides nothing itself (`lib/savedPaymentMethod.ts`).
  */
 export function useSavedMethodPay(): {
-  begin: (pay: { path: string; amountLabel: string; hosted: () => void }) => Promise<void>;
+  begin: (pay: PayRequest) => Promise<void>;
   prompt: ReactNode;
 } {
   const t = useTranslations('saved_method');
@@ -40,7 +50,7 @@ export function useSavedMethodPay(): {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  const begin = useCallback(async (pay: { path: string; amountLabel: string; hosted: () => void }) => {
+  const begin = useCallback(async (pay: PayRequest) => {
     let offer: SavedMethodOffer | null = null;
     try {
       offer = savedMethodOffer(await apiFetch<SavedMethodAnswer>('/me/payment-method'));
@@ -54,7 +64,8 @@ export function useSavedMethodPay(): {
   const useOther = () => {
     const p = pending;
     setPending(null);
-    p?.hosted();
+    if (failed && p?.afterFailedAttempt) p.afterFailedAttempt();
+    else p?.hosted();
   };
 
   const useSaved = async () => {
@@ -63,7 +74,7 @@ export function useSavedMethodPay(): {
     setFailed(false);
     let next;
     try {
-      next = savedPayNext(await apiFetch<SavedPayOutcome>(pending.path, { method: 'POST', body: SAVED_METHOD_PAY_BODY }));
+      next = savedPayNext(await apiFetch<SavedPayOutcome>(pending.path, { method: 'POST', body: savedMethodPayBody(pending.body) }));
     } catch {
       next = { kind: 'use_other' as const };
     }

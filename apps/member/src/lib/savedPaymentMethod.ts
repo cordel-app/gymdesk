@@ -30,6 +30,21 @@ export function savedMethodLabel(offer: SavedMethodOffer): string | null {
 /** The body a Pay route takes for the saved method; the hosted checkout sends none. */
 export const SAVED_METHOD_PAY_BODY = JSON.stringify({ payment_choice: 'saved' });
 
+/**
+ * The saved-method body of a Pay that already sends one (the cart's `expected_amount`, #3312):
+ * that same body with the choice added, so the server still compares the total the member saw.
+ */
+export function savedMethodPayBody(hostedBody?: string | null): string {
+  if (!hostedBody) return SAVED_METHOD_PAY_BODY;
+  try {
+    const parsed = JSON.parse(hostedBody);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return JSON.stringify({ ...parsed, payment_choice: 'saved' });
+    }
+  } catch { /* not JSON: the choice alone */ }
+  return SAVED_METHOD_PAY_BODY;
+}
+
 export type SavedPayOutcome =
   | { outcome: 'paid' | 'failed' | 'pending' | 'error' }
   | { outcome: 'authentication_required'; redirectUrl: string };

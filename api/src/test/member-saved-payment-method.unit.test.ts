@@ -4,7 +4,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 import {
-  SAVED_METHOD_PAY_BODY, savedMethodLabel, savedMethodOffer, savedPayNext,
+  SAVED_METHOD_PAY_BODY, savedMethodLabel, savedMethodOffer, savedMethodPayBody, savedPayNext,
 } from '../../../apps/member/src/lib/savedPaymentMethod';
 import { buildCheckoutUrl, pageTokenOfCheckoutUrl } from '../domain/checkoutUrl';
 
@@ -51,6 +51,32 @@ describe('savedPayNext()', () => {
 
   it('sends the choice the API reads', () => {
     expect(JSON.parse(SAVED_METHOD_PAY_BODY)).toEqual({ payment_choice: 'saved' });
+  });
+});
+
+describe('savedMethodPayBody() (stage 2)', () => {
+  it("keeps the cart's expected_amount beside the choice", () => {
+    expect(JSON.parse(savedMethodPayBody(JSON.stringify({ expected_amount: 12.5 })))).toEqual({ expected_amount: 12.5, payment_choice: 'saved' });
+  });
+  it('is the choice alone for a Pay that sends no body', () => {
+    for (const body of [undefined, null, '', 'not json', '[]']) {
+      expect(JSON.parse(savedMethodPayBody(body))).toEqual({ payment_choice: 'saved' });
+    }
+  });
+});
+
+describe('the cart Pay buttons offer the saved method (stage 2)', () => {
+  const read = (rel: string) => readFileSync(join(MEMBER_SRC, rel), 'utf8');
+  it('both cart Pay routes are started through the prompt, with their expected_amount body', () => {
+    for (const file of ['components/MemberCart.tsx', 'app/[locale]/membership/page.tsx']) {
+      const src = read(file);
+      const payCart = src.slice(src.indexOf('function payCart('), src.indexOf('async function checkoutStandalone('));
+      expect(payCart).toContain('/save-and-pay`');
+      expect(payCart).toContain("'/me/cart/checkout'");
+      expect(payCart.match(/savedPay\.begin\(/g)).toHaveLength(2);
+      expect(payCart.match(/body: checkoutRequestBody\(/g)).toHaveLength(2);
+      expect(payCart.match(/afterFailedAttempt:/g)).toHaveLength(2);
+    }
   });
 });
 

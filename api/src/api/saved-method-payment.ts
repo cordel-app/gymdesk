@@ -151,7 +151,7 @@ export async function payWithSavedMethod(input: {
 
 /**
  * Route middleware for a member Pay route. With no `payment_choice` (or `'hosted'`) the route is
- * untouched. With `'saved'` the route runs as always and its hosted answer (`checkoutUrl`) is
+ * untouched. With `'saved'` the route runs as always and its hosted answer (`checkoutUrl`, or Save & Pay's `checkout_url`) is
  * replaced by the outcome of paying that same attempt with the saved method. A member with no
  * usable saved method is refused before the route writes anything.
  */
@@ -168,7 +168,7 @@ export function savedMethodChoice(resolveMember: (req: Request) => Promise<numbe
       }
       const sendJson = res.json.bind(res);
       res.json = ((body: any) => {
-        const pageToken = res.statusCode < 300 ? pageTokenOfCheckoutUrl(body?.checkoutUrl) : null;
+        const pageToken = res.statusCode < 300 ? pageTokenOfCheckoutUrl(body?.checkoutUrl ?? body?.checkout_url) : null;
         if (!pageToken) return sendJson(body);
         payWithSavedMethod({ gymId: ctx.gymId, memberId, pageToken, actor: resolveRequestActor(ctx), log: (req as any).log })
           .then((out) => { res.status(200); sendJson(out); })
