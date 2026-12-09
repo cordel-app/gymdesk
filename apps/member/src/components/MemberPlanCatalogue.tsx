@@ -78,11 +78,17 @@ export interface MemberPlanCardItem {
    * left of `value` once an added optional or an applied Promotion changed it.
    */
   initial?: { label: string; value: string; note?: string | null; struck?: string | null } | null;
-  /** #4200 — *Access: Personal Training*, below the Included summary of the Add Plan card. */
-  access?: string | null;
-  /** #4200 — the collapsed Add Plan card's counts: *2 optional products*, *1 promotion*. */
-  optionalSummary?: string | null;
-  promotionsSummary?: string | null;
+  /**
+   * #4200 stage 2 — the collapsed Add Plan card's **Centers** entry: the access
+   * the Membership Fee gives (label and value), below the Included summary.
+   */
+  centersLabel?: string;
+  centers?: string | null;
+  /**
+   * #4200 stage 2 — the collapsed card's chips below the plan picture
+   * (*2 Optional Products*, *1 Eligible Promotion*); a zero count is left out by the page.
+   */
+  chips?: string[];
   /** #4200 — the heading of the expanded card's Beneficiaries section. */
   beneficiariesHeading?: string;
   expandLabel?: string;
@@ -273,12 +279,15 @@ export function MemberPlanOfferCard({ item }: { item: MemberPlanCardItem }) {
   const optionals = item.optionalProducts ?? [];
   const promotions = item.promotions ?? [];
   const showImage = !!item.imageUrl && !broken;
+  const chips = item.chips ?? [];
   const detailsId = `plan-offer-details-${item.key}`;
   return (
     <li style={styles.card} data-plan-offer>
       <div style={styles.offerTop}>
-        <div style={styles.offerImage} data-plan-image onClick={(e) => e.stopPropagation()}>
-          {showImage ? (
+        {/* #4200 stage 2 — no picture: no image column at all, the content starts at the card's edge. */}
+        {showImage && (
+        <div style={styles.offerImageCol}>
+          <div style={styles.offerImage} data-plan-image onClick={(e) => e.stopPropagation()}>
             <ImagePreviewButton
               src={item.imageFullUrl ?? item.imageUrl} alt={item.name} title={item.name}
               description={item.description ?? null} style={{ position: 'absolute', inset: 0, display: 'block', padding: 0, border: 'none' }}
@@ -286,10 +295,10 @@ export function MemberPlanOfferCard({ item }: { item: MemberPlanCardItem }) {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={item.imageUrl!} alt={item.name} style={styles.planImage} onError={() => setBroken(true)} />
             </ImagePreviewButton>
-          ) : (
-            <span style={styles.offerImagePlaceholder} title={item.noImageLabel}><InitialsAvatar name={item.name} size={56} /></span>
-          )}
+          </div>
+          {chips.length > 0 && <PlanChips chips={chips} />}
         </div>
+        )}
         <div style={styles.offerBody}>
           <div style={styles.offerNameRow}>
             <span style={{ ...styles.name, flex: 1 }}>
@@ -319,9 +328,8 @@ export function MemberPlanOfferCard({ item }: { item: MemberPlanCardItem }) {
               {item.priceNote && <span style={styles.frequency} data-incl-optionals>{item.priceNote}</span>}
             </span>
             {item.included && <span style={styles.line}><b>{item.includedLabel}</b> {item.included}</span>}
-            {item.access && <span style={styles.line} data-plan-access>{item.access}</span>}
-            {item.optionalSummary && <span style={styles.line} data-plan-optional-summary>{item.optionalSummary}</span>}
-            {item.promotionsSummary && <span style={styles.line} data-plan-promotions-summary>{item.promotionsSummary}</span>}
+            {item.centers && <span style={styles.line} data-plan-centers><b>{item.centersLabel}</b> {item.centers}</span>}
+            {!showImage && chips.length > 0 && <PlanChips chips={chips} />}
             {item.selection && <span style={styles.line} data-plan-selection>{item.selection}</span>}
             {item.initial && (
               <span style={styles.line} data-plan-initial>
@@ -337,7 +345,12 @@ export function MemberPlanOfferCard({ item }: { item: MemberPlanCardItem }) {
       {open && (
         <div style={styles.offerDetails} id={detailsId} data-plan-details>
           {item.description && <p style={styles.description}>{item.description}</p>}
-          {item.overview && <PlanOverviewDuration view={item.overview} />}
+          {item.beneficiaries && (
+            <div style={styles.offerSection} data-plan-beneficiaries>
+              <span style={styles.promotionHeading}>{item.beneficiariesHeading}</span>
+              {item.beneficiaries}
+            </div>
+          )}
           {optionals.length > 0 && (
             <div style={styles.offerSection} data-plan-optionals>
               <span style={styles.promotionHeading}>{item.optionalProductsHeading}</span>
@@ -372,18 +385,22 @@ export function MemberPlanOfferCard({ item }: { item: MemberPlanCardItem }) {
               ))}
             </div>
           )}
-          {item.beneficiaries && (
-            <div style={styles.offerSection} data-plan-beneficiaries>
-              <span style={styles.promotionHeading}>{item.beneficiariesHeading}</span>
-              {item.beneficiaries}
-            </div>
-          )}
-          {item.overview && <PlanOverviewProducts view={item.overview} />}
-          {item.overview && <PlanOverviewTail view={item.overview} hideInitial />}
+          {item.overview && <PlanOverviewDuration view={item.overview} divided={false} />}
+          {item.overview && <PlanOverviewProducts view={item.overview} divided={false} />}
+          {item.overview && <PlanOverviewTail view={item.overview} hideInitial divided={false} />}
         </div>
       )}
       {item.action && <div style={styles.offerAction} onClick={(e) => e.stopPropagation()}>{item.action}</div>}
     </li>
+  );
+}
+
+/** #4200 stage 2 — the collapsed card's count chips; they wrap on a narrow card. */
+function PlanChips({ chips }: { chips: string[] }) {
+  return (
+    <div style={styles.chips} data-plan-chips>
+      {chips.map((c) => <span key={c} style={styles.chip} data-plan-chip>{c}</span>)}
+    </div>
   );
 }
 
@@ -451,8 +468,14 @@ const styles: Record<string, CSSProperties> = {
   // #4160 — the Add Plan card (`MemberPlanOfferCard`).
   // #4200 — the picture flush with the card's left edge, a third of the card (96–200px), full height.
   offerTop: { display: 'flex', alignItems: 'stretch' },
-  offerImage: { flexShrink: 0, position: 'relative', width: 'clamp(96px, 34%, 200px)', minHeight: 132, alignSelf: 'stretch' },
-  offerImagePlaceholder: { position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: memberTheme.separator },
+  // #4200 stage 2 — the picture's column: the picture, then the count chips below it.
+  offerImageCol: { flexShrink: 0, width: 'clamp(96px, 34%, 200px)', display: 'flex', flexDirection: 'column', alignSelf: 'stretch' },
+  offerImage: { position: 'relative', flex: 1, minHeight: 132 },
+  chips: { display: 'flex', flexWrap: 'wrap', gap: 6, padding: '8px 0 0 10px' },
+  chip: {
+    display: 'inline-block', padding: '2px 8px', borderRadius: 999, fontSize: 11.5, fontWeight: 600,
+    color: memberTheme.textSecondary, border: `1px solid ${memberTheme.separator}`, whiteSpace: 'nowrap',
+  },
   offerBody: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6, padding: '12px 14px 0' },
   offerNameRow: { display: 'flex', alignItems: 'flex-start', gap: 8 },
   chevronBtn: {
@@ -464,7 +487,8 @@ const styles: Record<string, CSSProperties> = {
   initialValue: { fontWeight: 700, color: memberTheme.text, fontVariantNumeric: 'tabular-nums' },
   offerAction: { display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8, padding: '12px 14px' },
   offerDetails: { padding: '0 14px', minWidth: 0, marginTop: 8 },
-  offerSection: { display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10, paddingTop: 10, borderTop: `1px solid ${memberTheme.separator}` },
+  // #4200 stage 2 — sections separated by spacing and their headings, no full-width rule.
+  offerSection: { display: 'flex', flexDirection: 'column', gap: 8, marginTop: 16 },
   offerItem: { display: 'flex', alignItems: 'center', gap: 10 },
   offerItemText: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 },
   empty: { margin: 0, fontSize: 13, color: memberTheme.textMuted },

@@ -104,3 +104,27 @@ describe('GET /me/membership-plans/:id/overview?promotion_id= (#4200)', () => {
     expect(res.status).toBeLessThan(500);
   });
 });
+
+describe('the Membership Fee item and Centers of the overview (#4200 stage 2)', () => {
+  it('reports the fee as an item with the applied Promotion on its first charge', async () => {
+    const promo = await promotion(gymId, planId);
+    const res = await overview(`?promotion_id=${promo}`);
+    expect(res.status).toBe(200);
+    const fee = res.body.overview.membership_fee;
+    expect(fee).toMatchObject({ price: 40, scope: 'per_family' });
+    expect(fee.first_charge.adjustments.some((a: any) => a.source === 'promotion' && a.action === 'percentage_discount')).toBe(true);
+  });
+
+  it("names the member's default center for a plan granting it", async () => {
+    const { insertId: centerId } = await db.query(
+      'INSERT INTO centers (gym_id, name, status) VALUES (?, ?, ?)', [gymId, `PPV Center ${uniq()}`, 'active']);
+    const { rows } = await db.query<{ id: number; name: string }>('SELECT id, name FROM members WHERE gym_id = ? AND clerk_user_id = ?', [gymId, userId]);
+    await db.query('INSERT INTO member_centers (gym_id, member_id, center_id, is_default) VALUES (?, ?, ?, 1)', [gymId, rows[0].id, centerId]);
+    await db.query("UPDATE membership_plans SET center_access_mode = 'member_default_center' WHERE id = ?", [planId]);
+    const res = await overview();
+    expect(res.status).toBe(200);
+    const { rows: c } = await db.query<{ name: string }>('SELECT name FROM centers WHERE id = ?', [centerId]);
+    expect(res.body.overview.center_access).toMatchObject({ mode: 'member_default_center', default_center_name: c[0].name });
+    await db.query("UPDATE membership_plans SET center_access_mode = 'specific_centers' WHERE id = ?", [planId]);
+  });
+});
