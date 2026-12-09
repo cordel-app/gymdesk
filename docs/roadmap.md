@@ -33,7 +33,7 @@ Every open issue, with what has merged and what is left. An issue appears once, 
 
 **Products & Members App**
 - [#1121](https://github.com/cordel-app/gymdesk/issues/1121) Additional Products & Services in the Members App. Stage 1 (#1156, the catalogue) and stage 2 (#1159, buying a one-off Product) merged; a recurring purchase and the later stages are open.
-- [#4206](https://github.com/cordel-app/gymdesk/issues/4206) Merchandise delivery tracking and Home → Merchandise. Stage 1 (the API: Delivery Status, Delivery History, Deliver, Close Delivery, Cancel closing an open delivery, Home read) in review; stage 2 is the Admin UI.
+- [#4206](https://github.com/cordel-app/gymdesk/issues/4206) Merchandise delivery tracking and Home → Merchandise. Merged: stage 1 (the API for a bought Merchandise Product: Delivery Status, Delivery History, Deliver, Close Delivery, Cancel closing an open delivery, Home read). In review: stage 2 (the Admin UI for those purchases: the Delivery Status chip, Deliver / Close Delivery, Delivery History, Cancel's confirmation, Home → Merchandise with Deliver and View). Left: Merchandise granted by a plan or a plan's Promotion (one instance per beneficiary, delivery inside the plan card, plan cancellation closing or cancelling them, Home rows opening the parent plan).
 - [#1224](https://github.com/cordel-app/gymdesk/issues/1224) My Training Plan and My Progress tabs in the Members App. The owner's answers add a migration (an exercise's own result type) and an Admin change; the revised plan is on the thread awaiting approval.
 
 **Calendar & Professional Services**
