@@ -4,6 +4,7 @@ import { formatGymDateOnly, formatGymTime } from '@/lib/gymFormat';
 import { formatDraftRemaining, isDraftWarning, isExpiredDraft, showsDraftExactTime } from '@/lib/draftCountdown';
 import { useDraftCountdown } from '@/lib/useDraftCountdown';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
+import { useSavedMethodPay } from '@/components/SavedMethodPrompt';
 import { useEffect, useState } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
@@ -42,7 +43,7 @@ import {
 import { PastPaymentsList } from '@/components/PastPaymentsList';
 import { PurchaseHistoryList } from '@/components/PurchaseHistoryList';
 import {
-  purchaseCancelErrorKey, purchaseCancelPath, purchasePayPath, type PurchaseHistoryItem,
+  purchaseCancelErrorKey, purchaseCancelPath, purchasePayPath, purchaseTotal, type PurchaseHistoryItem,
 } from '@/lib/memberPurchaseHistory';
 import {
   MemberProductsSection,
@@ -307,6 +308,8 @@ export default function MembershipPage() {
   const t = useTranslations();
   const locale = useLocale();
   const gymFmt = useGymFormatSettings();
+  // #4124: a usable saved payment method is offered before the hosted checkout.
+  const savedPay = useSavedMethodPay();
   const router = useRouter();
   // #2737 — My Products, Add Plan or Add Product: one component, three routes.
   const mode = membershipPageMode(usePathname());
@@ -864,7 +867,16 @@ export default function MembershipPage() {
   /* ── #1862 My purchased Products ────────────────────────────────────────── */
 
   /** #3537 — Pay from the Purchases tab: the same hosted page, on the purchase's existing payment. */
-  async function payHistoryPurchase(p: PurchaseHistoryItem) {
+  function payHistoryPurchase(p: PurchaseHistoryItem) {
+    // #4124: the saved payment method first, when there is a usable one.
+    void savedPay.begin({
+      path: purchasePayPath(p.id),
+      amountLabel: money(purchaseTotal(p)) ?? '',
+      hosted: () => { void payHistoryPurchaseHosted(p); },
+    });
+  }
+
+  async function payHistoryPurchaseHosted(p: PurchaseHistoryItem) {
     setHistoryBusyId(p.id);
     try {
       const result = await apiFetch<{ checkoutUrl: string }>(purchasePayPath(p.id), { method: 'POST' });
@@ -980,7 +992,12 @@ export default function MembershipPage() {
             <button type="button" style={styles.draftSecondaryBtn} disabled={commitBusy || submitting} onClick={() => setConfirmPendingCancel(true)}>
               {t('membership.plan_pending_cancel')}
             </button>
-            <button type="button" style={primaryButtonStyle} disabled={commitBusy || submitting} onClick={openConsent}>
+            <button type="button" style={primaryButtonStyle} disabled={commitBusy || submitting}
+              onClick={() => void savedPay.begin({
+                path: '/me/payment-requests',
+                amountLabel: consentAmount === '' ? '' : (money(parseFloat(consentAmount)) ?? ''),
+                hosted: openConsent,
+              })}>
               {t('membership.pending_plan_pay')}
             </button>
           </span>
@@ -2480,6 +2497,8 @@ export default function MembershipPage() {
               <p style={styles.modalBody}>{t('membership.cart_pending_cancel_body')}</p>
             </MemberDialog>
           )}
+
+          {savedPay.prompt}
 
           {/* Consent modal */}
           {consentOpen && (

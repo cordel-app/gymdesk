@@ -295,3 +295,40 @@ describe('MoneiProvider.createCardVerificationRequest()', () => {
     });
   });
 });
+
+describe('MoneiProvider.confirmWithSavedMethod() (#4124)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const answer = (body: object) => vi.fn(async () => new Response(JSON.stringify(body), { status: 200 }));
+
+  it("confirms the created payment with the stored token and reports MONEI's status", async () => {
+    const fetchMock = answer({ id: 'pay_1', orderId: 'o', status: 'SUCCEEDED', nextAction: { redirectUrl: 'https://members.test/payment/success' } });
+    vi.stubGlobal('fetch', fetchMock);
+    const { MoneiProvider } = await import('../payments/providers/monei');
+    const out = await new MoneiProvider('k', 's').confirmWithSavedMethod({ providerRef: 'pay_1', paymentToken: 'tok_1' });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.monei.com/v1/payments/pay_1/confirm');
+    expect(JSON.parse(String(init.body))).toEqual({ paymentToken: 'tok_1' });
+    // A payment with an outcome has no challenge, whatever `nextAction` says.
+    expect(out).toMatchObject({ providerStatus: 'SUCCEEDED', redirectUrl: null });
+  });
+
+  it('reports the challenge URL while the payment is still pending', async () => {
+    vi.stubGlobal('fetch', answer({ id: 'pay_1', orderId: 'o', status: 'PENDING', nextAction: { redirectUrl: 'https://secure.monei.com/3ds/x' } }));
+    const { MoneiProvider } = await import('../payments/providers/monei');
+    const out = await new MoneiProvider('k', 's').confirmWithSavedMethod({ providerRef: 'pay_1', paymentToken: 'tok_1' });
+    expect(out).toMatchObject({ providerStatus: 'PENDING', redirectUrl: 'https://secure.monei.com/3ds/x' });
+  });
+
+  it('reports a rejection with its code', async () => {
+    vi.stubGlobal('fetch', answer({ id: 'pay_1', orderId: 'o', status: 'FAILED', statusCode: 'E501', statusMessage: 'Card rejected' }));
+    const { MoneiProvider } = await import('../payments/providers/monei');
+    const out = await new MoneiProvider('k', 's').confirmWithSavedMethod({ providerRef: 'pay_1', paymentToken: 'tok_1' });
+    expect(out).toEqual({ providerStatus: 'FAILED', redirectUrl: null, errorCode: 'E501', errorMessage: 'Card rejected' });
+  });
+
+  it('throws when MONEI refuses the request', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('bad token', { status: 400 })));
+    const { MoneiProvider } = await import('../payments/providers/monei');
+    await expect(new MoneiProvider('k', 's').confirmWithSavedMethod({ providerRef: 'pay_1', paymentToken: 'tok_1' })).rejects.toThrow();
+  });
+});
