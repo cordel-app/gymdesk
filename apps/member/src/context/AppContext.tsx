@@ -8,6 +8,7 @@ import { MEMBER_ACCESS_REVOKED_EVENT, readAccessRevocation, type MemberAccessRev
 import { GYM_MAINTENANCE_EVENT, readGymMaintenance, type GymMaintenance } from '@/lib/gymMaintenance';
 import { UNREAD_COUNT_POLL_MS } from '@/lib/unreadAlertBadge';
 import type { MembersAppFeatures } from '@/lib/membersAppFeatures';
+import { paymentTermsUrl } from '@/lib/paymentTerms';
 
 const ACTIVE_GYM_KEY = 'activeGymId';
 
@@ -66,6 +67,8 @@ export interface GymOption {
   theme: MemberGymTheme | null;
   /** #4053: the gym's Members App feature toggles, every key resolved; not the theme's. */
   members_app_features?: MembersAppFeatures;
+  /** #4192/#4191: the gym's Terms & Conditions URL (a valid http(s) URL, else null). */
+  terms_conditions_url?: string | null;
 }
 
 interface AppContextValue {
@@ -118,6 +121,8 @@ interface AppContextValue {
   theme: MemberGymTheme | null;
   /** #4053: the active gym's Members App feature toggles (lib/membersAppFeatures.ts). */
   membersAppFeatures: MembersAppFeatures;
+  /** #4191: the active gym's Terms & Conditions URL, linked from the payment consent. */
+  termsConditionsUrl: string | null;
   isSuperadmin: boolean;
   unreadNotifications: number;
   refreshUnreadCount: () => void;
@@ -142,6 +147,7 @@ const AppContext = createContext<AppContextValue>({
   setActiveCenterId: () => {},
   theme: null,
   membersAppFeatures: null,
+  termsConditionsUrl: null,
   isSuperadmin: false,
   unreadNotifications: 0,
   refreshUnreadCount: () => {},
@@ -159,6 +165,7 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
   const [gymName, setGymName] = useState<string | null>(null);
   const [theme, setTheme] = useState<MemberGymTheme | null>(null);
   const [membersAppFeatures, setMembersAppFeatures] = useState<MembersAppFeatures>(null);
+  const [termsConditionsUrl, setTermsConditionsUrl] = useState<string | null>(null);
   const [member, setMember] = useState<MemberProfile | null>(null);
   const [isLinked, setIsLinked] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -304,6 +311,7 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
         setGymName(defaultGym.name);
         setTheme(defaultGym.theme ?? null);
         setMembersAppFeatures(defaultGym.members_app_features ?? null);
+        setTermsConditionsUrl(paymentTermsUrl(defaultGym.terms_conditions_url));
 
         // Bare superadmins have no member identity — /me/profile is requireRole('member')
         // and returns 403. Skip it until they impersonate a member.
@@ -363,6 +371,7 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
     setGymName(gym.name);
     setTheme(gym.theme ?? null);
     setMembersAppFeatures(gym.members_app_features ?? null);
+    setTermsConditionsUrl(paymentTermsUrl(gym.terms_conditions_url));
     setCenters([]);
     setActiveCenterIdState(null);
     setMember(null);
@@ -414,7 +423,7 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
   }
 
   return (
-    <AppContext.Provider value={{ gymId, gymName, gyms, switchGym, member, updateMember: setMember, isLinked, loading, loadError, rateLimited, reload, accessRevoked, gymMaintenance, centers, activeCenterId, setActiveCenterId, theme, membersAppFeatures, isSuperadmin, unreadNotifications, refreshUnreadCount: fetchUnreadCount }}>
+    <AppContext.Provider value={{ gymId, gymName, gyms, switchGym, member, updateMember: setMember, isLinked, loading, loadError, rateLimited, reload, accessRevoked, gymMaintenance, centers, activeCenterId, setActiveCenterId, theme, membersAppFeatures, termsConditionsUrl, isSuperadmin, unreadNotifications, refreshUnreadCount: fetchUnreadCount }}>
       {children}
     </AppContext.Provider>
   );
