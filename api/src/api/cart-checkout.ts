@@ -53,6 +53,8 @@ import { lineFromSimulation, type BillingEventLineRow } from '../domain/billingE
 import type { SimulationLine } from '../domain/billingSimulation';
 import { resolvePayerFor } from './payer-resolution';
 import { recordPaymentAttempt } from './payment-attempt';
+import { chargeGuard } from '../domain/chargeGuard';
+import type { AttemptMethod } from '../domain/paymentAttemptMethod';
 import { payerCheckoutUrl } from './checkout-url';
 import { deletePurchase, lockPurchase, purchaseSnapshotTable, updatePurchase } from './purchase-writer';
 import { PURCHASE_EVENT_JUNCTIONS } from './snapshot-junction-sync';
@@ -762,6 +764,78 @@ export async function payHandedOffPurchase(input: {
   if (!written) return null;
   return {
     billingEventId: written.eventId,
+    checkoutUrl: await payerCheckoutUrl({ gymId, memberId, pageToken: written.pageToken, requestLocale: input.requestLocale }),
+  };
+}
+
+/**
+ * #4124 — Pay on a purchase whose checkout event exists but has no attempt left to pay: the last
+ * one failed (a rejected saved card, a declined hosted payment) while the event's 24 hours still
+ * run (#3865). A new hosted attempt is raised on **the same** Billing Event, under its row lock
+ * and behind `chargeGuard()`, so an attempt that settled, is in flight or has an unknown outcome
+ * refuses it. No Billing Event is created. `null` when the purchase is not in that state.
+ */
+export async function retryPurchaseCheckout(input: {
+  gymId: string; memberId: number; cartId: number; memberEmail: string; actorName: string | null; requestLocale?: string;
+}): Promise<{ checkoutUrl: string; billingEventId: number } | null> {
+  const { gymId, memberId, cartId } = input;
+  const lines = await loadHandedOffLines(db, gymId, memberId, cartId);
+  if (lines.length === 0 || !lines.every((l) => l.linked)) return null;
+  const { rows: events } = await db.query<{ id: number; amount: string; charge_type_id: number | null }>(
+    `SELECT be.id, be.amount, be.charge_type_id FROM billing_events be
+      WHERE be.gym_id = ? AND be.purchase_id = ? AND be.member_id = ? AND be.event_type = 'product_purchase'
+        AND be.product_set_id IS NULL AND be.cancelled_at IS NULL AND be.expires_at IS NOT NULL
+      ORDER BY be.id DESC LIMIT 1`, [gymId, cartId, memberId]);
+  const ev = events[0];
+  if (!ev || !(parseFloat(ev.amount) > 0)) return null;
+  const amount = parseFloat(ev.amount);
+  const currency = lines[0].currency;
+  const payer = await resolvePayerFor(db, gymId, memberId);
+
+  const orderId = crypto.randomUUID();
+  const pageToken = crypto.randomUUID();
+  const pageTokenExpires = new Date(Date.now() + 10 * 60 * 1000);
+  const result = await getPaymentProvider().createPaymentRequest({
+    orderId,
+    amount: toMinorUnits(amount),
+    currency,
+    description: await paymentDescriptionForEvent(db, gymId, Number(ev.id), 'Product purchase'),
+    memberEmail: input.memberEmail,
+    okUrl: withPurposeParam(process.env.PAYMENT_OK_URL ?? '', 'product_purchase'),
+    koUrl: withPurposeParam(process.env.PAYMENT_KO_URL ?? '', 'product_purchase'),
+    notificationUrl: process.env.PAYMENT_NOTIFICATION_URL ?? '',
+  });
+
+  const written = await db.transaction(async (tx) => {
+    const { rows: locked } = await tx.query<{ id: number }>(
+      'SELECT id FROM billing_events WHERE id = ? AND gym_id = ? AND cancelled_at IS NULL FOR UPDATE', [ev.id, gymId]);
+    if (!locked[0]) return null;
+    const { rows: attempts } = await tx.query<any>(
+      `SELECT id, method, provider_status, provider_ref, status FROM payment_requests
+        WHERE billing_event_id = ? AND gym_id = ? AND COALESCE(transaction_type, 'payment') = 'payment' FOR UPDATE`,
+      [ev.id, gymId]);
+    const guard = chargeGuard(attempts.map((a: any) => ({
+      id: Number(a.id), method: (a.method ?? 'provider') as AttemptMethod,
+      providerStatus: a.provider_status ?? null, providerRef: a.provider_ref ?? null, status: String(a.status),
+    })));
+    if (!guard.allowed) {
+      throw new CartCheckoutRefused(409, 'payment_unresolved', `A payment for this purchase is still in progress (${guard.reason}).`);
+    }
+    const { insertId } = await tx.query(
+      `INSERT INTO payment_requests
+         (gym_id, anchor_plan_snapshot_id, member_id, payer_member_id, amount, currency, charge_type_id, billing_event_id,
+          status, provider, provider_order, provider_ref, page_token, page_token_expires,
+          consent_given_at, source, method, created_by)
+       VALUES (?, NULL, ?, ?, ?, ?, ?, ?, 'pending', 'monei', ?, ?, ?, ?, UTC_TIMESTAMP(), ?, 'provider', ?)`,
+      [gymId, memberId, payer.payerMemberId, amount.toFixed(2), currency, ev.charge_type_id, ev.id,
+        orderId, result.providerOrderId ?? null, pageToken, pageTokenExpires, PRODUCT_PURCHASE_SOURCE, input.actorName],
+    );
+    await recordPaymentAttempt(tx, insertId);
+    return { pageToken };
+  });
+  if (!written) return null;
+  return {
+    billingEventId: Number(ev.id),
     checkoutUrl: await payerCheckoutUrl({ gymId, memberId, pageToken: written.pageToken, requestLocale: input.requestLocale }),
   };
 }

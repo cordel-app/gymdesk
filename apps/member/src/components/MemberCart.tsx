@@ -20,6 +20,7 @@ import { formatDraftRemaining, isDraftWarning, isExpiredDraft, showsDraftExactTi
 import { CartSummary } from '@/components/CartSummary';
 import { CartCard, toCartCardItems, cartBeneficiaryLabel } from '@/components/CartCard';
 import { MemberDialog } from '@/components/MemberDialog';
+import { useSavedMethodPay } from '@/components/SavedMethodPrompt';
 import { PreparingCartCard } from '@/components/PreparingCartCard';
 import { preparingCartContent } from '@/lib/preparingCart';
 import {
@@ -117,6 +118,8 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout, container
   const { apiFetch } = useApiClient();
   const { member, gymName } = useApp();
   const gymFmt = useGymFormatSettings();
+  // #4124: a usable saved payment method is offered before the hosted checkout.
+  const savedPay = useSavedMethodPay();
   const viewerId = member?.id ?? null;
 
   const [view, setView] = useState<MemberCartView | null>(null);
@@ -356,6 +359,19 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout, container
     } catch { setConsentCadence({ interval: null, unit: null }); }
   }
 
+  /**
+   * #4124 — Pay. A member with a usable saved method is asked first whether to use it; declining
+   * (or having none) continues into the hosted checkout's own consent, unchanged.
+   */
+  function startPay(ev: MemberEventPayment | null = null, purchase: PurchaseHistoryItem | null = null) {
+    const amount = purchase ? purchaseTotal(purchase) : ev ? ev.amount : cartPendingAmount(view);
+    void savedPay.begin({
+      path: purchase ? purchasePayPath(purchase.id) : ev ? eventPaymentPath(ev, 'pay') : '/me/payment-requests',
+      amountLabel: money(amount) ?? '',
+      hosted: () => { void openConsent(ev, purchase); },
+    });
+  }
+
   async function confirmConsent() {
     setConsentSubmitting(true);
     setConsentError(null);
@@ -504,7 +520,7 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout, container
       items={eventPaymentItems(ev).map((i) => ({ key: i.key, kind: i.kind, name: i.name, amount: money(i.amount, i.currency) }))}
       actions={(
         <>
-          <button type="button" style={{ ...primaryButtonStyle, ...cartBtn, ...(eventBusy ? busyStyle : null) }} disabled={eventBusy} onClick={() => openConsent(ev)}>
+          <button type="button" style={{ ...primaryButtonStyle, ...cartBtn, ...(eventBusy ? busyStyle : null) }} disabled={eventBusy} onClick={() => startPay(ev)}>
             {t('membership.cart_pay')}
           </button>
           <button type="button" style={{ ...cartSecondaryButtonStyle, ...cartBtn }} disabled={eventBusy} onClick={() => setConfirmEventCancel(ev)}>
@@ -529,7 +545,7 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout, container
         items={pendingPurchaseItems(p)}
         actions={(
           <>
-            <button type="button" style={{ ...primaryButtonStyle, ...cartBtn, ...(purchaseBusy ? busyStyle : null) }} disabled={purchaseBusy} onClick={() => openConsent(null, p)}>
+            <button type="button" style={{ ...primaryButtonStyle, ...cartBtn, ...(purchaseBusy ? busyStyle : null) }} disabled={purchaseBusy} onClick={() => startPay(null, p)}>
               {t('membership.cart_pay')}
             </button>
             {p.can_cancel && (
@@ -574,7 +590,7 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout, container
         hintKeys={['membership.cart_pending_hint']}
         summary={cartSummary ? <CartSummary review={cartSummary} /> : undefined}
         items={cardItems(cartItems(view, viewerId))}
-        actions={payCancel(() => openConsent(), () => setConfirmPendingCancel(true), true)}
+        actions={payCancel(() => startPay(), () => setConfirmPendingCancel(true), true)}
         footer={errorLine(commitError)}
       />
     );
@@ -609,6 +625,7 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout, container
       {separate}
       {eventCards}
       {purchaseCards}
+      {savedPay.prompt}
 
       {confirmPurchaseCancel && (
         <MemberDialog

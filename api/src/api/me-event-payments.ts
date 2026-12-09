@@ -37,6 +37,7 @@ import { getRequestLocale } from '../infra/locale';
 import { resolveRequestActor } from '../domain/auditActor';
 import { pendingCancellation, type PendingAttempt } from '../domain/productSet';
 import { resolveMemberId } from './me';
+import { savedMethodChoiceOfCaller } from './saved-method-payment';
 import { eventPaymentSql } from '../domain/memberEventPayment';
 import { payNowMembersApp } from './billing-event-pay-now';
 import { reconcileSubmittedAttempts, type SubmittedAttempt } from './product-set-cancellation';
@@ -116,7 +117,7 @@ meEventPaymentsRouter.get('/', async (req: Request, res: Response, next: NextFun
   }
 });
 
-meEventPaymentsRouter.post('/:eventId/pay', eventPayRateLimit as any, async (req: Request, res: Response, next: NextFunction) => {
+meEventPaymentsRouter.post('/:eventId/pay', eventPayRateLimit as any, savedMethodChoiceOfCaller, async (req: Request, res: Response, next: NextFunction) => {
   const eventId = parseInt(String(req.params.eventId), 10);
   if (!eventId) return res.status(400).json({ error: 'Invalid id' });
   try {

@@ -847,6 +847,15 @@
     "submitting": "Redirigint…",
     "rate_limited": "Massa sol·licituds. Torna-ho a intentar més tard."
   },
+  "saved_method": {
+    "title": "Vols pagar amb la targeta desada?",
+    "body": "Vols pagar {amount} amb {method}?",
+    "generic_method": "la teva targeta desada",
+    "use_saved": "Fes servir aquesta targeta",
+    "use_other": "Fes servir un altre mètode",
+    "processing": "S'està processant…",
+    "could_not_use": "No hem pogut fer servir la targeta desada. Tria un altre mètode de pagament."
+  },
   "payment_success": {
     "processing": "Pagament en procés…",
     "done": "✓ Pagament completat",

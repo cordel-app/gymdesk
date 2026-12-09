@@ -847,6 +847,15 @@
     "submitting": "Redirecting…",
     "rate_limited": "Too many requests. Please try again later."
   },
+  "saved_method": {
+    "title": "Pay with your saved card?",
+    "body": "Pay {amount} with {method}?",
+    "generic_method": "your saved card",
+    "use_saved": "Use this card",
+    "use_other": "Use another method",
+    "processing": "Processing…",
+    "could_not_use": "We could not use your saved card. Choose another payment method."
+  },
   "payment_success": {
     "processing": "Payment processing…",
     "done": "✓ Payment complete",

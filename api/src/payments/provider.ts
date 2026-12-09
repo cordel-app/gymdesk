@@ -8,6 +8,8 @@ import type {
   RefundPaymentParams,
   RefundPaymentResult,
   RefundedAmountResult,
+  ConfirmWithSavedMethodParams,
+  ConfirmWithSavedMethodResult,
 } from './types';
 
 export interface PaymentProvider {
@@ -25,6 +27,13 @@ export interface PaymentProvider {
     rawBody: Buffer
   ): Promise<WebhookPayload>;
   executeRecurring(params: ExecuteRecurringParams): Promise<ExecuteRecurringResult>;
+  /**
+   * #4124: confirms a payment the hosted checkout created with the payer's stored token, the
+   * payer being present. Unlike `executeRecurring()` (merchant-initiated, no authentication) the
+   * provider may ask for a challenge, reported as `redirectUrl`. Throws when the provider cannot
+   * be reached or refuses the request outright (the attempt keeps an unknown outcome).
+   */
+  confirmWithSavedMethod(params: ConfirmWithSavedMethodParams): Promise<ConfirmWithSavedMethodResult>;
   /**
    * #2087: reads a payment back from the provider by its own id (our
    * `provider_ref`), in the same shape `parseWebhook()` produces. It is what

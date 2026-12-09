@@ -847,6 +847,15 @@
     "submitting": "Redirigiendo…",
     "rate_limited": "Demasiadas solicitudes. Inténtalo más tarde."
   },
+  "saved_method": {
+    "title": "¿Pagar con tu tarjeta guardada?",
+    "body": "¿Pagar {amount} con {method}?",
+    "generic_method": "tu tarjeta guardada",
+    "use_saved": "Usar esta tarjeta",
+    "use_other": "Usar otro método",
+    "processing": "Procesando…",
+    "could_not_use": "No hemos podido usar tu tarjeta guardada. Elige otro método de pago."
+  },
   "payment_success": {
     "processing": "Pago en proceso…",
     "done": "✓ Pago completado",

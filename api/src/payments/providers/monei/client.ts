@@ -40,6 +40,11 @@ export class MoneiClient {
     return this.post<MoneiPayment>(`/payments/${encodeURIComponent(id)}/refund`, body);
   }
 
+  /** #4124: POST /payments/{id}/confirm — confirms a created payment with a payment token. */
+  async confirmPayment(id: string, body: Record<string, unknown>): Promise<MoneiPayment> {
+    return this.post<MoneiPayment>(`/payments/${encodeURIComponent(id)}/confirm`, body);
+  }
+
   private headers(): Record<string, string> {
     const headers: Record<string, string> = {
       // MONEI's API expects the raw API key, not a Bearer-scheme token —
