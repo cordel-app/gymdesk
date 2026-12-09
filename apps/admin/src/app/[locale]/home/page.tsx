@@ -28,8 +28,10 @@ import { secondaryBtnSmall, cardMutedTextStyle as mutedTextStyle } from '@/compo
 import { HomeClassAttendees, HomeClassCancel, type AttendeesMode } from '@/components/home/HomeClassAttendees';
 import { CalendarClockIcon, CheckIcon, ListIcon, XCircleIcon, ClipboardCheckIcon, ContactsIcon, LightningIcon, MegaphoneIcon, UserPlusIcon, WalletIcon, ArrowRightIcon } from '@/components/home/HomeIcons';
 import { CalendarIcon, CreditCardIcon, UsersIcon, DumbbellIcon, BuildingIcon } from '@/components/icons/NavIcons';
+import { DeliverModal, useMerchandiseDelivery } from '@/components/merchandise/MerchandiseDelivery';
+import { deliveredOverTotal, deliveryBadgeStatus, deliveryStatusLabelKey, isDeliveryStatus, merchandisePurchaseHref } from '@/lib/merchandiseDelivery';
 import {
-  HomeData, TASK_ACTION_KEY, canStartClass, withoutWelcomedMember, editClassHref, memberHref, orderedTasks, pendingEventHref, quickActionHref, startClassHref, taskHref, taskSampleHref, taskSampleLabel,
+  HomeData, type HomeMerchandiseDelivery, TASK_ACTION_KEY, canStartClass, withoutWelcomedMember, editClassHref, memberHref, orderedTasks, pendingEventHref, quickActionHref, startClassHref, taskHref, taskSampleHref, taskSampleLabel,
   type HomeTaskKey, type QuickActionKey,
 } from '@/lib/homeDashboard';
 
@@ -120,6 +122,11 @@ export default function HomePage() {
     || (activeGym?.role != null && canWriteFeature(gymRoles(activeGym), 'MEMBERS', 'membership.staff_communications')))
     && featureFlags['membership.staff_communications'] !== false;
   const [massOpen, setMassOpen] = useState(false);
+  // #4206 stage 2 — Home → Merchandise's Deliver, the same modal and workflow as the member's `⋮`.
+  const deliveryWrites = useMerchandiseDelivery();
+  const [delivering, setDelivering] = useState<HomeMerchandiseDelivery | null>(null);
+  const [deliveryBusy, setDeliveryBusy] = useState(false);
+  const [deliverError, setDeliverError] = useState<string | null>(null);
   const { user } = useUser();
   const fmt = useGymFormatSettings();
   const [data, setData] = useState<HomeData | null>(null);
@@ -141,6 +148,16 @@ export default function HomePage() {
   }, [activeGymId, apiFetch]);
 
   useEffect(() => { load(); }, [activeGymId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function submitDelivery(body: object) {
+    if (!delivering || deliveryBusy) return;
+    setDeliveryBusy(true);
+    const errKey = await deliveryWrites.deliver(delivering.member_id, delivering.purchase_id, body);
+    setDeliveryBusy(false);
+    if (errKey) { setDeliverError(errKey); if (errKey === 'delivery_error_changed') load(); return; }
+    setDelivering(null);
+    load();
+  }
 
   const name = user?.firstName ?? user?.fullName ?? null;
   const tasks = data ? orderedTasks(data.tasks) : [];
@@ -350,6 +367,43 @@ export default function HomePage() {
             )}
           </div>
 
+          {data.merchandise_deliveries && (
+            <div style={{ marginBottom: 16 }}>
+              <Panel title={t('merchandise_title')} icon={<WalletIcon size={18} />} testId="home-merchandise"
+                aside={<strong style={{ fontSize: 22 }} data-testid="home-merchandise-count">{data.merchandise_deliveries.length}</strong>}>
+                <p style={{ ...mutedTextStyle, margin: '0 0 8px' }}>{t('merchandise_sub')}</p>
+                {data.merchandise_deliveries.length === 0 ? (
+                  <p style={{ ...mutedTextStyle, margin: '12px 0 0' }}>{t('merchandise_empty')}</p>
+                ) : data.merchandise_deliveries.map((d) => {
+                  const statusKey = deliveryStatusLabelKey(d.delivery_status);
+                  return (
+                    <div key={d.purchase_id} className="gd-home-row" style={{ ...row, flexWrap: 'wrap' }} data-testid={`home-merchandise-${d.purchase_id}`}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <Link href={memberHref(d.member_id, locale)} style={{ color: 'inherit', fontWeight: 600 }}>{d.member_name}</Link>
+                        <div style={{ fontSize: 12, color: 'var(--gd-text-muted, #6b7280)' }}>
+                          {d.product_name} · {t('merchandise_origin_purchase')}
+                          {d.purchased_at ? ` · ${formatGymDate(d.purchased_at, fmt)}` : ''}
+                        </div>
+                      </div>
+                      <strong style={{ fontVariantNumeric: 'tabular-nums' }} title={t('merchandise_quantity_title')}>{deliveredOverTotal(d)}</strong>
+                      {statusKey && isDeliveryStatus(d.delivery_status) && (
+                        <StatusBadge status={deliveryBadgeStatus(d.delivery_status)} label={tm(statusKey as any)} />
+                      )}
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                        {canWriteMembers && (
+                          <button type="button" style={primaryBtnSmall()} data-testid={`home-merchandise-deliver-${d.purchase_id}`}
+                            onClick={() => { setDeliverError(null); setDelivering(d); }}>{tm('delivery_deliver_action')}</button>
+                        )}
+                        <Link href={merchandisePurchaseHref(d.member_id, d.purchase_id, locale)} data-testid={`home-merchandise-view-${d.purchase_id}`}
+                          style={{ ...secondaryBtnSmall, display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}>{t('action_view')}</Link>
+                      </div>
+                    </div>
+                  );
+                })}
+              </Panel>
+            </div>
+          )}
+
           <div style={panelsGrid}>
             {data.incomplete_classes && data.incomplete_classes.count > 0 && (
               <Panel title={t('incomplete_title')} icon={<CalendarClockIcon size={18} />}
@@ -462,6 +516,15 @@ export default function HomePage() {
           </div>
         </>
       )}
+      <DeliverModal
+        open={delivering !== null}
+        productName={delivering?.product_name ?? ''}
+        quantities={delivering}
+        busy={deliveryBusy}
+        error={deliverError}
+        onCancel={() => { if (!deliveryBusy) setDelivering(null); }}
+        onConfirm={(body) => { void submitDelivery(body); }}
+      />
       {massOpen && <MassCommunicationModal onClose={() => setMassOpen(false)} />}
       {messageClass && (
         <ClassCommunicationModal sessionId={messageClass.id} sessionName={messageClass.name} onClose={() => setMessageClass(null)} />

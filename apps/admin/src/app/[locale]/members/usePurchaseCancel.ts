@@ -4,7 +4,9 @@ import { useApiClient } from '@/lib/apiClient';
 /** #1693 — records a purchase's cancellation day; the paid period is untouched. */
 export function usePurchaseCancel(memberId: number, onChanged: () => void) {
   const { apiFetch } = useApiClient();
-  return async function cancelPurchase(purchaseId: number, recurringProductId?: number): Promise<string | null> {
+  return async function cancelPurchase(
+    purchaseId: number, recurringProductId?: number, opts: { confirmCloseDelivery?: boolean } = {},
+  ): Promise<string | null> {
     try {
       // #1806 — a recurring line is ended by removing it from the member's Draft
       // ProductSet; Save & Pay (the existing review) commits it, so nothing is
@@ -22,7 +24,12 @@ export function usePurchaseCancel(memberId: number, onChanged: () => void) {
         onChanged();
         return null;
       }
-      await apiFetch(`/members/${memberId}/product-purchases/${purchaseId}/cancel`, { method: 'POST' });
+      // #4206: a paid Merchandise purchase awaiting delivery is cancelled only with the Close
+      // Delivery confirmation, which closes its delivery in the same transaction.
+      await apiFetch(`/members/${memberId}/product-purchases/${purchaseId}/cancel`, {
+        method: 'POST',
+        ...(opts.confirmCloseDelivery ? { body: JSON.stringify({ confirm_close_delivery: true }) } : {}),
+      });
       onChanged();
       return null;
     } catch (e: any) {

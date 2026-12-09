@@ -95,6 +95,14 @@ export interface PurchasedProduct {
   /** #3021 — the Product's image, for the thumbnail in the row and the Product modal. */
   product_image_url?: string | null;
   product_image_thumbnail_url?: string | null;
+  /**
+   * #4206 — a paid Merchandise purchase's delivery (absent on every other purchase): its Delivery
+   * Status, separate from `status` and `payment_status`, and the delivered / remaining units.
+   */
+  delivery_status?: string | null;
+  delivered_quantity?: number;
+  remaining_quantity?: number;
+  delivery_ended_at?: string | null;
 }
 
 /** #3021 — `true`/`false` → `yes`/`no`; `null` (no Product row to read) → `null`, rendered `—`. */
