@@ -188,14 +188,17 @@ export interface CancelResult {
 }
 
 /**
- * Cancels a non-final Billing Event (#4099: pending, scheduled, failed or
- * Overdue — `canCancelBillingEvent()`): the event is stamped `cancelled_at`
- * (never deleted), which takes it out of the billing run, Retry and Pay now,
- * and its open attempts are expired so their checkout link can no longer be
- * paid. Earlier attempts are kept as they are. Refused while an attempt was submitted to the provider and
- * its outcome is not known (`canCancelPending()`, #1325's rule), because money
- * may still arrive. Taken under the event's row lock, so a second request finds
- * the event cancelled and answers 409.
+ * Cancels a Billing Event administratively (#2480; #4188: in every status that
+ * is not already closed — `canCancelBillingEvent()` — paid and waived included).
+ * The event is stamped `cancelled_at` (never deleted), which takes it out of the
+ * billing run, Retry and Pay now. The provider is never called: an attempt that
+ * was submitted and whose outcome is not known (`canCancelPending()`, #1325's
+ * rule) stays `pending` so its provider lifecycle and webhook reconciliation run
+ * as usual (#2533 stage 2 records its outcome and activates nothing); only the
+ * open attempts nothing was submitted for are expired, so their checkout link can
+ * no longer be paid. Every page token is cleared. No refund is made for a paid
+ * event. Taken under the event's row lock, so a second request finds the event
+ * cancelled and answers 409.
  */
 export async function cancelBillingEvent(gymId: string, billingEventId: number, actor: string | null): Promise<{ failure: ActionFailure } | { result: CancelResult }> {
   return db.transaction(async (tx) => {
@@ -207,40 +210,47 @@ export async function cancelBillingEvent(gymId: string, billingEventId: number, 
     if (!ev) return { failure: { status: 404, error: 'Billing event not found' } };
     if (ev.cancelled_at != null) return { failure: { status: 409, error: 'This billing event is already cancelled.' } };
 
-    const { rows: attempts } = await tx.query<any>(
-      `SELECT id, status, provider_ref, provider_status FROM payment_requests
-        WHERE billing_event_id = ? AND transaction_type = 'payment'
-        ORDER BY created_at DESC, id DESC`,
-      [billingEventId],
-    );
     // #3816 stage 5: Cancel reads the persisted status (`billing_events.status`).
     const status: BillingEventStatus | null = persistedStatusOf(ev.status);
     if (!canCancelBillingEvent(status)) {
-      return { failure: { status: 409, error: `Only a billing event that is not in a final status can be cancelled (this one is '${status ?? 'without a payment status'}').` } };
+      return { failure: { status: 409, error: `This billing event cannot be cancelled (its status is '${status ?? 'without a payment status'}').` } };
     }
-    const pendingAttempts = attempts.filter((a: any) => a.status === 'pending');
-    if (!canCancelPending(pendingAttempts.map((a: any) => ({
-      providerRef: a.provider_ref ?? null, providerStatus: a.provider_status ?? null, status: a.status,
-    })))) {
-      return { failure: { status: 409, error: 'A payment of this billing event is being processed; it cannot be cancelled until its outcome is known.' } };
-    }
+    const { rows: pending } = await tx.query<any>(
+      `SELECT id, status, provider_ref, provider_status FROM payment_requests
+        WHERE billing_event_id = ? AND transaction_type = 'payment' AND status = 'pending'`,
+      [billingEventId],
+    );
+    const expirable = pending
+      .filter((a: any) => canCancelPending([{ providerRef: a.provider_ref ?? null, providerStatus: a.provider_status ?? null, status: a.status }]))
+      .map((a: any) => Number(a.id));
 
     // #3571: the cancellation and every attempt it expires are audited in this transaction.
-    const { rowCount: expiredCount } = await withBillingEventAudit(tx, gymId, [billingEventId], 'cancelled', async () => {
-      const expired = await tx.query(
-        `UPDATE payment_requests SET status = 'expired', page_token = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ?
-          WHERE billing_event_id = ? AND transaction_type = 'payment' AND status = 'pending'`,
-        [actor, billingEventId],
-      );
+    const expiredCount = await withBillingEventAudit(tx, gymId, [billingEventId], 'cancelled', async () => {
       await tx.query(
         `UPDATE billing_events SET cancelled_at = UTC_TIMESTAMP(), cancelled_by = ?,
                 modified_at = UTC_TIMESTAMP(), modified_by = ?
           WHERE id = ? AND gym_id = ?`,
         [actor, actor, billingEventId, gymId],
       );
-      return expired;
+      let count = 0;
+      if (expirable.length > 0) {
+        const expired = await tx.query(
+          `UPDATE payment_requests SET status = 'expired', page_token = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ?
+            WHERE billing_event_id = ? AND transaction_type = 'payment' AND status = 'pending'
+              AND id IN (${expirable.map(() => '?').join(',')})`,
+          [actor, billingEventId, ...expirable],
+        );
+        count = Number(expired.rowCount ?? 0);
+      }
+      // An attempt left in flight keeps its provider lifecycle; only a new submission is closed off.
+      await tx.query(
+        `UPDATE payment_requests SET page_token = NULL
+          WHERE billing_event_id = ? AND transaction_type = 'payment' AND status = 'pending' AND page_token IS NOT NULL`,
+        [billingEventId],
+      );
+      return count;
     });
-    return { result: { billing_event_id: billingEventId, previous_status: status, new_status: 'cancelled' as const, expired_attempts: Number(expiredCount ?? 0) } };
+    return { result: { billing_event_id: billingEventId, previous_status: status, new_status: 'cancelled' as const, expired_attempts: expiredCount } };
   });
 }
 

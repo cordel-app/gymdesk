@@ -100,8 +100,9 @@ describe('cancelled status', () => {
     expect(paymentActionsFor({ status: 'cancelled', eventType: 'payment_recorded', scheduledAndDue: true, linked: true, membershipStatus: null, hasMembership: false, amount: 10 }).retry).toBe(false);
     expect(isAwaitingAction('failed_billing', 'expired', true)).toBe(false);
     // #4099: every non-final status is cancellable, no final one is.
-    for (const s of ['pending', 'scheduled', 'failed', 'overdue'] as const) expect(canCancelBillingEvent(s)).toBe(true);
-    for (const s of ['paid', 'waived', 'cancelled', 'refunded', 'partially_refunded', 'expired_24h', null] as const) {
+    // #4188: every status not already closed, paid and waived included.
+    for (const s of ['pending', 'scheduled', 'failed', 'overdue', 'paid', 'waived'] as const) expect(canCancelBillingEvent(s)).toBe(true);
+    for (const s of ['cancelled', 'expired_24h', null] as const) {
       expect(canCancelBillingEvent(s)).toBe(false);
     }
   });

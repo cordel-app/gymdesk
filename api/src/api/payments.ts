@@ -1217,10 +1217,11 @@ paymentsRouter.post('/billing-events/:id/waive', requireModuleWrite('PAYMENTS'),
 });
 
 /**
- * POST /payments/billing-events/:id/cancel — #2480. Cancels a Billing Event in a
- * non-final status (#4099: pending, scheduled, failed or overdue,
- * `canCancelBillingEvent()`; stamps `cancelled_at`, expires its open attempts;
- * nothing is deleted). A final status, or a payment still being processed, is a 409.
+ * POST /payments/billing-events/:id/cancel — #2480. Cancels a Billing Event
+ * administratively (#4188: every status not already closed, paid and waived
+ * included, `canCancelBillingEvent()`; stamps `cancelled_at`, expires the open
+ * attempts nothing was submitted for and leaves an in-flight one to its provider;
+ * nothing is deleted, refunded or sent to the provider). Already cancelled is a 409.
  *
  * #3612: an event that belongs to a cart awaiting payment (`linkedPendingCartOf()`) is cancelled
  * together with that cart, and only on confirmation: without `cancel_cart: true` the route answers
