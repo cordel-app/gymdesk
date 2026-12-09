@@ -1682,7 +1682,8 @@ export default function MembershipPage() {
   function productPromotions(
     product: MemberProduct, applied: MemberProductPromotion | null,
   ): MemberProductCardPromotion[] {
-    if (product.applied_promotion) return [appliedPromotionCard(product.applied_promotion, product)];
+    // #4163: a Product the member may buy again shows its offers, not the earlier purchase's Promotion.
+    if (product.applied_promotion && !showsBuyAction(product)) return [appliedPromotionCard(product.applied_promotion, product)];
     return (product.promotions ?? []).map((promotion) => {
       const isApplied = applied?.promotion_id === promotion.promotion_id;
       return {
