@@ -361,6 +361,10 @@ export default function MembershipPage() {
   const [purchasing, setPurchasing] = useState<MemberProduct | null>(null);
   const [purchaseSubmitting, setPurchaseSubmitting] = useState(false);
   const [purchaseError, setPurchaseError] = useState<string | null>(null);
+  // #4161 — a Product added straight to the cart (no dialog): which one is in
+  // flight, and the refusal shown under its own button.
+  const [directAddId, setDirectAddId] = useState<number | null>(null);
+  const [directAddError, setDirectAddError] = useState<{ productId: number; message: string } | null>(null);
   // #2609 stage 2 — the member's family (themself included; `[]` with no family)
   // and who the Product in the dialog is for. The server judges the choice again.
   const [assignees, setAssignees] = useState<ProductAssignee[]>([]);
@@ -1792,14 +1796,21 @@ export default function MembershipPage() {
       );
     }
     if (showsBuyAction(product)) {
+      const adding = directAddId === product.id;
+      const error = directAddError?.productId === product.id ? directAddError.message : null;
       return (
-        <button
-          type="button"
-          style={styles.buyBtn}
-          onClick={() => openPurchase(product)}
-        >
-          {t('membership.cart_add')}
-        </button>
+        <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 8 }}>
+          <button
+            type="button"
+            style={{ ...styles.buyBtn, ...(adding ? styles.busy : null) }}
+            disabled={directAddId !== null}
+            aria-busy={adding}
+            onClick={() => openPurchase(product)}
+          >
+            {adding ? t('membership.cart_adding') : t('membership.cart_add')}
+          </button>
+          {error && <span role="alert" style={{ ...styles.draftError, flexBasis: '100%', textAlign: 'right' }}>{error}</span>}
+        </span>
       );
     }
     const stateKey = purchaseStateKey(product.purchase_state);
@@ -1857,7 +1868,16 @@ export default function MembershipPage() {
     );
   }
 
+  /**
+   * #4161 — *Add to cart* adds the Product at once. The dialog is kept only for
+   * the one question it still asks: who an Individual Product is for, in a
+   * family (#2609, `showsAssigneeChoice()`); everyone else gets no dialog.
+   */
   function openPurchase(product: MemberProduct) {
+    if (!showsAssigneeChoice(product, assignees)) {
+      void addDirectly(product);
+      return;
+    }
     setPurchaseError(null);
     // The buyer is the default recipient (#2609 §1): changing nothing buys for themself.
     setPurchaseAssignee(selfMemberId);
@@ -1877,23 +1897,28 @@ export default function MembershipPage() {
    * Product, the applied Promotion and who it is for — the route re-reads and
    * re-prices the Promotion (#1118 §8), so the browser never names a price.
    */
+  async function addToCart(product: MemberProduct, assignee: number | null) {
+    const applied = appliedPromotionFor(product);
+    // #2949 stage 6: a one-time Product enters the cart on its own (stage 4), never a
+    // Product Set; the Draft's Save & Pay pays it with the rest when there is one (stage 5).
+    await apiFetch('/me/cart/purchases', {
+      method: 'POST',
+      body: JSON.stringify({
+        product_id: product.id,
+        ...(applied ? { promotion_ids: [applied.promotion_id] } : {}),
+        // #2609: the chosen family member, only when the dialog asked.
+        ...assigneePayload(product, assignees, assignee),
+      }),
+    });
+    // The cart banner is drawn from these reads, so it moves only once the add succeeded.
+    await loadSetView();
+  }
+
   async function confirmPurchase(product: MemberProduct) {
     setPurchaseSubmitting(true);
     setPurchaseError(null);
     try {
-      const applied = appliedPromotionFor(product);
-      // #2949 stage 6: a one-time Product enters the cart on its own (stage 4), never a
-      // Product Set; the Draft's Save & Pay pays it with the rest when there is one (stage 5).
-      await apiFetch('/me/cart/purchases', {
-        method: 'POST',
-        body: JSON.stringify({
-          product_id: product.id,
-          ...(applied ? { promotion_ids: [applied.promotion_id] } : {}),
-          // #2609: the chosen family member, only when the dialog asked.
-          ...assigneePayload(product, assignees, purchaseAssignee),
-        }),
-      });
-      await loadSetView();
+      await addToCart(product, purchaseAssignee);
       setPurchasing(null);
     } catch (err: any) {
       // The API answers the refusal code, so the member reads it in their own
@@ -1901,6 +1926,20 @@ export default function MembershipPage() {
       setPurchaseError(t(cartErrorKey(err?.message) as any));
     } finally {
       setPurchaseSubmitting(false);
+    }
+  }
+
+  /** #4161 — the same add with no dialog: the button shows the progress and the refusal. */
+  async function addDirectly(product: MemberProduct) {
+    if (directAddId !== null) return;
+    setDirectAddId(product.id);
+    setDirectAddError(null);
+    try {
+      await addToCart(product, null);
+    } catch (err: any) {
+      setDirectAddError({ productId: product.id, message: t(cartErrorKey(err?.message) as any) });
+    } finally {
+      setDirectAddId(null);
     }
   }
 
@@ -2397,7 +2436,8 @@ export default function MembershipPage() {
   function renderDialogs() {
     return (
       <>
-          {/* #1121 stage 2 §5/§8 — the member sees the final price before paying, in
+          {/* #4161 — shown only when the member must say who the Product is for (#2609).
+              #1121 stage 2 §5/§8 — the member sees the final price before paying, in
               the app's own dialog (#1115: one dialog shell, not a second overlay).
               It asks nothing: the price, the frequency and the package note are the
               ones the card already showed, resolved once above. */}
