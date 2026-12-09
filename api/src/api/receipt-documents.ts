@@ -7,6 +7,8 @@ import { db } from '../infra/db';
 import { generateReceiptPdf } from '../lib/receipt-pdf';
 import { buildReceiptKey } from '../domain/billingDocumentKeys';
 import { loadInvoiceFigures } from './invoice-figures';
+import { invoiceLanguage } from '../domain/billingInvoice';
+import { receiptLabels, receiptPaymentMethod } from '../domain/receiptDocument';
 import {
   isPrivateStorageConfigured, putPrivateDocument, getPrivateDocument,
 } from '../infra/private-storage';
@@ -27,6 +29,27 @@ async function render(input: ReceiptPdfInput): Promise<Buffer> {
     [input.gymId],
   );
   const gym = gymRows[0];
+  // #4151: the member's language, and the method of the completed Payment
+  // Transaction that collected the money (never a default, never the member's
+  // Default Payment Method). A waiver collects nothing and names no method.
+  const { rows: ctxRows } = await db.query<any>(
+    `SELECT m.preferred_locale,
+            (SELECT pr.method FROM payment_requests pr
+              WHERE pr.billing_event_id = be.id AND pr.gym_id = be.gym_id
+                AND pr.status = 'completed' AND (pr.method IS NULL OR pr.method <> 'waive')
+              ORDER BY pr.completed_at DESC, pr.id DESC LIMIT 1) AS paid_method,
+            (SELECT pr.source FROM payment_requests pr
+              WHERE pr.billing_event_id = be.id AND pr.gym_id = be.gym_id
+                AND pr.status = 'completed' AND (pr.method IS NULL OR pr.method <> 'waive')
+              ORDER BY pr.completed_at DESC, pr.id DESC LIMIT 1) AS paid_source
+       FROM billing_events be LEFT JOIN members m ON m.id = be.member_id
+      WHERE be.id = ? AND be.gym_id = ?`,
+    [input.eventId, input.gymId],
+  );
+  const ctx = ctxRows[0] ?? {};
+  const lang = invoiceLanguage(ctx.preferred_locale);
+  const paymentMethod = receiptPaymentMethod(
+    ctx.paid_method ? { method: ctx.paid_method ?? null, source: ctx.paid_source ?? null } : null);
   // #2884: the receipt states the event's own lines, each at its own rate — the
   // figures an invoice of the same event prints.
   const { lines, totals } = await loadInvoiceFigures(
@@ -41,10 +64,12 @@ async function render(input: ReceiptPdfInput): Promise<Buffer> {
       fiscalAddress: gym.fiscal_address,
       fiscalPhone: gym.fiscal_phone,
     },
-    memberName: input.memberName ?? 'Socio',
+    memberName: input.memberName ?? receiptLabels(lang).defaultCustomer,
     lines,
     totals,
     currency: 'EUR',
+    lang,
+    paymentMethod,
   });
 }
 

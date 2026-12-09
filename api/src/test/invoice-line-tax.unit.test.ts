@@ -89,7 +89,7 @@ describe('the documents print each line\'s rate and tax', () => {
   it('the receipt', async () => {
     const text = drawnText(await generateReceiptPdf({
       receiptNumber: 'R-1', issuedAt: new Date('2026-11-16T00:00:00Z'), gym, memberName: 'Ana',
-      ...figures, currency: 'EUR',
+      ...figures, currency: 'EUR', lang: 'es', paymentMethod: 'cash',
     }));
     for (const s of ['21%', '0%', '10.50 EUR', '0.00 EUR', '65.00 EUR', '75.50 EUR']) expect(text).toContain(s);
   });
