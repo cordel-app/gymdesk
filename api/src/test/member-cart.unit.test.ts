@@ -206,10 +206,23 @@ describe('the page (§1–§2)', () => {
   const page = readFileSync(PAGE, 'utf-8');
 
   it('adds a one-time Product to the cart instead of starting its own payment (#2949 stage 6: standalone, no Product Set)', () => {
-    const confirm = page.slice(page.indexOf('async function confirmPurchase('), page.indexOf('// ── #1122 — Add Plan'));
+    const confirm = page.slice(page.indexOf('async function addToCart('), page.indexOf('// ── #1122 — Add Plan'));
     expect(confirm).toContain("apiFetch('/me/cart/purchases', {");
     expect(confirm).not.toContain('/me/product-sets/');
     expect(page).not.toContain('/me/products/${product.id}/purchase`');
+  });
+
+  // #4161 — Add to cart adds at once; the dialog remains only for the family recipient choice.
+  it('adds a Product without a confirmation dialog unless it must ask who the Product is for', () => {
+    const open = page.slice(page.indexOf('function openPurchase('), page.indexOf('function closePurchase('));
+    expect(open).toContain('if (!showsAssigneeChoice(product, assignees)) {');
+    expect(open).toContain('void addDirectly(product);');
+    const direct = page.slice(page.indexOf('async function addDirectly('), page.indexOf('// ── #1122 — Add Plan'));
+    expect(direct).toContain('await addToCart(product, null);');
+    expect(direct).toContain('setDirectAddError(');
+    // The banner refresh is part of the add itself, after the request succeeded.
+    const add = page.slice(page.indexOf('async function addToCart('), page.indexOf('async function confirmPurchase('));
+    expect(add.indexOf('await loadSetView();')).toBeGreaterThan(add.indexOf("apiFetch('/me/cart/purchases'"));
   });
 
   // #2771 §1 — every purchasable Product reads *Add to cart*, recurring included:

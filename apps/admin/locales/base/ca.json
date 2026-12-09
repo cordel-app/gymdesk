@@ -1514,6 +1514,7 @@
     "doc_type_rectifying_full": "Factura completa rectificativa",
     "doc_replaced_by": "Substituïda per {number}",
     "inv_payment_refunded": "Reemborsat",
+    "extended_status": "Estat ampliat",
     "op_full_payment": "Pagament total",
     "op_partial_payment": "Pagament parcial",
     "op_full_refund": "Reemborsament total",

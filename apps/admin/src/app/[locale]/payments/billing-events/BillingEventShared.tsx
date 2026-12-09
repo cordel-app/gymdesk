@@ -20,7 +20,7 @@ import { PaymentActionKind, actionRequest } from './paymentActions';
 import { RefundModal } from './RefundModal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { CompleteInvoiceModal } from './CompleteInvoiceModal';
-import { menuFullInvoiceBlock, menuReceiptState, operationChipKeys, refundReceiptMenuEntries, type FullInvoiceForm } from './receiptsInvoicesView';
+import { menuFullInvoiceBlock, menuReceiptState, extendedStatusKeys, refundReceiptMenuEntries, type FullInvoiceForm } from './receiptsInvoicesView';
 import { listNameBadgeStyle } from '@/components/listChrome';
 import { notifyBillingEventDocumentsChanged } from './documentsChanged';
 import { BillingEventDetailsModal } from './BillingEventDetailsModal';
@@ -213,7 +213,7 @@ export function BillingEventsTable<R extends BillingEventsTableRow>({
                   </td>
                   <td style={{ padding: '8px 12px' }}>
                     <BillingEventStatusBadge row={row} t={t} />
-                    <BillingEventOperationChips row={row} t={t} />
+                    <BillingEventExtendedStatusChips row={row} t={t} />
                   </td>
                   <td style={{ padding: '8px 12px' }}>
                     <NormalizedPaymentStatusBadge status={row.normalized_payment_status} t={t} />
@@ -271,16 +271,18 @@ export function BillingEventStatusBadge({ row, t }: { row: Pick<BillingEventHead
 }
 
 /**
- * #3298 — the operation chips (Full / Partial Payment, Full / Partial Refund),
- * independent of the status and of any document. Nothing when no money moved.
+ * #3298 / #4166 — the Extended Status chips (Full / Partial Payment, Full /
+ * Partial Refund), drawn under the primary Status and independent of it and of
+ * any document. Every applicable value is drawn; nothing when no money moved.
  */
-export function BillingEventOperationChips({ row, t }: {
+export function BillingEventExtendedStatusChips({ row, t }: {
   row: Pick<BillingEventHeaderRow, 'payment_type' | 'refund_type'>; t: T;
 }) {
-  const keys = operationChipKeys(row);
+  const keys = extendedStatusKeys(row);
   if (keys.length === 0) return null;
+  const label = t('billing_events_page.extended_status' as any);
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+    <div role="group" aria-label={label} title={label} style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
       {keys.map((k) => (
         <span key={k} style={listNameBadgeStyle}>{t(`billing_events_page.${k}` as any)}</span>
       ))}
