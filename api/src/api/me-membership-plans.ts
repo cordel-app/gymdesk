@@ -75,6 +75,7 @@ interface PlanRow {
 
 interface PromotionRow {
   id: number; name: string; membership_plan_id: number;
+  description: string | null; image_url: string | null; image_thumbnail_url: string | null;
   only_applicable_for_new_members: number;
   enabled: number | null; action: string | null; value: string | null; duration_months: number | null;
 }
@@ -90,7 +91,8 @@ async function loadCompatiblePromotions(gymId: string, planIds: number[], isNewM
   if (planIds.length === 0) return new Map<number, PromotionRow[]>();
   const marks = planIds.map(() => '?').join(',');
   const { rows } = await db.query<PromotionRow>(
-    `SELECT p.id, p.name, pmp.membership_plan_id, p.only_applicable_for_new_members,
+    `SELECT p.id, p.name, p.description, p.image_url, p.image_thumbnail_url,
+            pmp.membership_plan_id, p.only_applicable_for_new_members,
             b.enabled, b.action, b.value, b.duration_months
        FROM promotions p
        JOIN promotion_membership_plans pmp ON pmp.promotion_id = p.id AND pmp.gym_id = p.gym_id
@@ -180,6 +182,10 @@ meMembershipPlansRouter.get('/', async (req, res, next) => {
         promotions: (promotions.get(Number(plan.id)) ?? []).map((p) => ({
           id: Number(p.id),
           name: p.name,
+          // #4160: the Add Plan card draws each Promotion with its own picture.
+          description: p.description ?? null,
+          image_url: p.image_thumbnail_url ?? p.image_url ?? null,
+          image_full_url: p.image_url ?? null,
           benefit: { action: p.action, value: p.value != null ? Number(p.value) : null },
           duration_months: p.duration_months != null ? Number(p.duration_months) : null,
           final_price_incl_tax: priceInclTax != null ? firstCycleFinalPrice(priceInclTax, p) : null,

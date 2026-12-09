@@ -162,6 +162,25 @@ describe('GET /me/membership-plans', () => {
     expect(plan.promotions[0].benefit).toEqual({ action: 'percentage_discount', value: 50 });
     expect(plan.promotions[0].duration_months).toBe(3);
     expect(plan.promotions[0].final_price_incl_tax).toBe(20);
+    // #4160: no picture stored reads null, so the card draws its placeholder.
+    expect(plan.promotions[0].image_url).toBeNull();
+    expect(plan.promotions[0].image_full_url).toBeNull();
+  });
+
+  it('reports each Promotion\'s own picture and description for the Add Plan card (#4160)', async () => {
+    const member = await createMember();
+    const planId = await createPlan({ price: 30 });
+    const promoId = await createPromotion(planId);
+    await db.query(
+      'UPDATE promotions SET description = ?, image_url = ?, image_thumbnail_url = ? WHERE id = ?',
+      ['Half price for three months', 'https://cdn.test/p.webp', 'https://cdn.test/p-thumbnail.webp', promoId],
+    );
+    const res = await list(member.userId);
+    expect(res.status).toBe(200);
+    const promo = res.body.plans.find((p: any) => p.id === planId).promotions.find((p: any) => p.id === promoId);
+    expect(promo.image_url).toBe('https://cdn.test/p-thumbnail.webp');
+    expect(promo.image_full_url).toBe('https://cdn.test/p.webp');
+    expect(promo.description).toBe('Half price for three months');
   });
 
   it('hides a new-members-only Promotion from a member who holds a live plan', async () => {
