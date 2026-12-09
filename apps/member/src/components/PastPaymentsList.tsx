@@ -6,7 +6,7 @@
 // trackpad and a touch scroll alike). It decides nothing: the request, how a
 // page joins the list and the filter rules are `lib/memberPastPayments.ts`', the
 // payments and their order the API's, every label arrives resolved and each
-// payment is drawn by the page (`renderItem`), so it keeps #3299's card. It
+// payment is drawn by the page (`renderItem`) as its expandable row (#4154). It
 // mounts when the subcard opens, so the first page is read then and not before.
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';

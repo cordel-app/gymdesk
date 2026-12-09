@@ -32,7 +32,6 @@ import {
   statusTone,
 } from '@/lib/memberChrome';
 import {
-  BillingEventBadges,
   BillingEventCard,
   type BillingEventCardLine,
   PaymentsSection,
@@ -1491,10 +1490,10 @@ export default function MembershipPage() {
 
         <PaymentsSubcard title={t('payments.past_heading')}>
           {/* #3437 — read a page at a time as the member scrolls, with date and
-              Product filters; #3299 — each past payment on Next Payment's detailed card. */}
+              Product filters; #4154 — each past payment an expandable row, no card. */}
           <PastPaymentsList
             load={apiFetch}
-            renderItem={(event) => renderPastPaymentCard(event)}
+            renderItem={(event) => renderPaymentRow(event)}
             labels={{
               dateFrom: t('payments.past_filter_from'),
               dateTo: t('payments.past_filter_to'),
@@ -2365,35 +2364,8 @@ export default function MembershipPage() {
   }
 
   /**
-   * #3299 — one past payment on the same detailed card Next Payment draws (not
-   * prominent): its name, scheduled date, status and type chips, total, its own
-   * stored lines, its documents and the payment details. Nothing is collapsed
-   * inside it; the Past Payments subcard is what opens and closes.
-   */
-  function renderPastPaymentCard(event: BillingEvent) {
-    return (
-      <BillingEventCard
-        key={event.id}
-        title={paymentTitle(event)}
-        date={formatPaymentDate(paymentScheduledDate(event), gymFmt)}
-        total={money(billingEventAmount(event))}
-        totalLabel={t('payments.total')}
-        lines={paymentCardLines(event)}
-        badge={(
-          <BillingEventBadges>
-            {paymentStatusPill(event)}
-            {paymentChips(event)}
-          </BillingEventBadges>
-        )}
-        documents={renderPaymentDocuments(event)}
-        details={paymentDetails(event)}
-      />
-    );
-  }
-
-  /**
    * #2937 / #3297 — a compact payment row (Next Payment's further unresolved
-   * payments, Planned Payments): title, scheduled date, status, chips and amount
+   * payments, Planned Payments and, since #4154, Past Payments): title, scheduled date, status, chips and amount
    * in the header; lines, documents and details once expanded. Every figure is
    * the ledger's.
    */
