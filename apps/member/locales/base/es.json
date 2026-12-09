@@ -861,10 +861,11 @@
   "payment_consent": {
     "title_once": "Autorización de pago",
     "body_once": "Al continuar, autorizas a {gymName} a cobrar {amount} {currency} una sola vez en la tarjeta que introduzcas.",
-    "checkbox_once": "He leído y acepto los términos del pago.",
+    "checkbox_once": "He leído y acepto los <terms>Términos y Condiciones</terms> de este pago.",
     "title": "Autorización de cargo recurrente",
     "body": "Al continuar, autorizas a {gymName} a cargar {amount} {currency} cada {interval} a la tarjeta que introduzcas, hasta que canceles tu membresía.",
-    "checkbox": "He leído y acepto los términos del cargo recurrente.",
+    "checkbox": "He leído y acepto los <terms>Términos y Condiciones</terms>, incluidos los términos del cargo recurrente.",
+    "terms_unavailable": "Este gimnasio todavía no ha publicado sus Términos y Condiciones, por lo que el pago no se puede autorizar aquí. Contacta con tu gimnasio: los términos deben configurarse en sus ajustes.",
     "cancel": "Cancelar",
     "confirm": "Continuar con el pago →",
     "submitting": "Redirigiendo…",
