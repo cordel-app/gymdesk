@@ -6459,6 +6459,7 @@
     "task_access_to_review": "{count, plural, one {# miembro tiene el acceso pendiente de revisar} other {# miembros tienen el acceso pendiente de revisar}}",
     "task_services_not_scheduled": "{count, plural, one {# miembro tiene sesiones de servicio sin programar} other {# miembros tienen sesiones de servicio sin programar}}",
     "task_prebookings_released": "{count, plural, one {# sesión prerreservada se ha liberado: su crédito ya no corresponde} other {# sesiones prerreservadas se han liberado: su crédito ya no corresponde}}",
+    "task_prebookings_without_balance": "{count, plural, one {# miembro tiene sesiones prerreservadas en los próximos 7 días sin saldo ni renovación} other {# miembros tienen sesiones prerreservadas en los próximos 7 días sin saldo ni renovación}}",
     "task_events_with_waitlist": "{count, plural, one {# evento próximo tiene lista de espera} other {# eventos próximos tienen lista de espera}} ({people, plural, one {# persona} other {# personas}})",
     "task_payments_with_issues": "{count, plural, one {# pago tiene una incidencia} other {# pagos tienen una incidencia}}",
     "action_review": "Revisar",

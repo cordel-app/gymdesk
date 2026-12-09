@@ -6472,6 +6472,7 @@
     "task_access_to_review": "{count, plural, one {# member has access to be reviewed} other {# members have access to be reviewed}}",
     "task_services_not_scheduled": "{count, plural, one {# member has service sessions but none scheduled} other {# members have service sessions but none scheduled}}",
     "task_prebookings_released": "{count, plural, one {# pre-booked session was released: its credit is no longer due} other {# pre-booked sessions were released: their credit is no longer due}}",
+    "task_prebookings_without_balance": "{count, plural, one {# member has pre-booked sessions in the next 7 days with no balance or renewal} other {# members have pre-booked sessions in the next 7 days with no balance or renewal}}",
     "task_events_with_waitlist": "{count, plural, one {# upcoming event has a waiting list} other {# upcoming events have a waiting list}} ({people, plural, one {# person} other {# people}})",
     "task_payments_with_issues": "{count, plural, one {# payment has an issue} other {# payments have an issue}}",
     "action_review": "Review",

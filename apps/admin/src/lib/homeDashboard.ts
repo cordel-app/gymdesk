@@ -8,6 +8,7 @@ export type HomeTaskKey =
   | 'access_to_review'
   | 'services_not_scheduled'
   | 'prebookings_released'
+  | 'prebookings_without_balance'
   | 'events_with_waitlist'
   | 'payments_with_issues';
 
@@ -74,6 +75,7 @@ export function taskHref(key: HomeTaskKey, locale: string): string {
       return `/${locale}/members?access_rights=to_be_reviewed`;
     case 'services_not_scheduled':
     case 'prebookings_released':
+    case 'prebookings_without_balance':
       return `/${locale}/members`;
     case 'payments_with_issues':
       return `/${locale}/payments/billing-events?status=failed`;
@@ -83,6 +85,22 @@ export function taskHref(key: HomeTaskKey, locale: string): string {
 /** A member's record on the Members page, on the tab their services live in. */
 export function memberHref(id: number, locale: string, tab = 'products_services'): string {
   return `/${locale}/members?member=${id}&tab=${tab}`;
+}
+
+/**
+ * #4138: where a task's member sample opens. A member whose pre-booked sessions have
+ * no balance is resolved on their Professional Services tab (balance and schedule).
+ */
+export function taskSampleHref(key: HomeTaskKey, memberId: number, locale: string): string {
+  return key === 'prebookings_without_balance'
+    ? memberHref(memberId, locale, 'professional_services')
+    : memberHref(memberId, locale);
+}
+
+/** #4138: a sample's label — the name, then its detail and session count when it has them. */
+export function taskSampleLabel(s: { name: string; detail?: string | null; sessions?: number }): string {
+  if (!s.detail) return s.name;
+  return s.sessions ? `${s.name} (${s.detail} × ${s.sessions})` : `${s.name} (${s.detail})`;
 }
 
 /**
@@ -101,6 +119,7 @@ export const TASK_ACTION_KEY: Record<HomeTaskKey, 'action_review' | 'action_welc
   access_to_review: 'action_review',
   services_not_scheduled: 'action_view',
   prebookings_released: 'action_view',
+  prebookings_without_balance: 'action_review',
   payments_with_issues: 'action_review',
 };
 
@@ -112,6 +131,7 @@ export const TASK_ORDER: readonly HomeTaskKey[] = [
   'access_to_review',
   'services_not_scheduled',
   'prebookings_released',
+  'prebookings_without_balance',
   'events_with_waitlist',
   'payments_with_issues',
 ];
@@ -120,7 +140,7 @@ export interface HomeTask {
   key: HomeTaskKey;
   count: number;
   secondary?: number;
-  samples?: { id: number; name: string; detail?: string | null; image_url?: string | null; image_thumbnail_url?: string | null }[];
+  samples?: { id: number; name: string; detail?: string | null; image_url?: string | null; image_thumbnail_url?: string | null; sessions?: number }[];
 }
 
 /** Server tasks in A–F order, with any zero-count one dropped (defence in depth). */
