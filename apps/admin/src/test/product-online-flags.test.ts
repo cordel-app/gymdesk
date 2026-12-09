@@ -66,13 +66,18 @@ describe('the page wiring', () => {
     expect(chrome).toContain("key: 'sharing_type', labelKey: 'col_sharing_type'");
     expect(chrome).toContain("key: 'online', labelKey: 'col_online'");
     expect(chrome).not.toContain('sharing_online');
-    expect(chrome).toContain("t(online ? 'online_chip_online' : 'online_chip_offline')");
+    expect(chrome).toContain("t('online_chip_online')");
+  });
+
+  it('reads `—` for a product that is not online, never an Offline chip (#4202)', () => {
+    expect(chrome).not.toContain('online_chip_offline');
+    expect(chrome).toContain("{item.online_product\n          ? <OnlineChip t={t} />\n          : <span style={{ fontSize: 13, color: '#666' }}>—</span>}");
   });
 
   it('has every new label in en, es and ca', () => {
     for (const code of ['en', 'es', 'ca']) {
       const products = JSON.parse(readFileSync(join(__dirname, '..', '..', 'locales', 'base', `${code}.json`), 'utf-8')).products;
-      for (const key of ['label_online_product', 'help_online_product', 'label_mandatory_online', 'help_mandatory_online', 'col_sharing_type', 'col_online', 'online_chip_online', 'online_chip_offline']) {
+      for (const key of ['label_online_product', 'help_online_product', 'label_mandatory_online', 'help_mandatory_online', 'col_sharing_type', 'col_online', 'online_chip_online']) {
         expect(products[key], `${code}.${key}`).toBeTruthy();
       }
     }
