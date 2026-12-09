@@ -1964,6 +1964,15 @@ export default function MembershipPage() {
     setAppliedPlanPromotions((prev) => ({ ...prev, [planId]: promotionId }));
   }
 
+  /** #4160 — Remove the Promotion the member applied: the plan is priced without one again. */
+  function removePlanPromotion(planId: number) {
+    setAppliedPlanPromotions((prev) => {
+      const next = { ...prev };
+      delete next[planId];
+      return next;
+    });
+  }
+
   function togglePlanBenefit(plan: MemberPlanOffer, key: string) {
     const selected = toggleOptionalKey(selectedPlanOptionals[plan.id] ?? [], key);
     setSelectedPlanOptionals((prev) => ({ ...prev, [plan.id]: selected }));
@@ -2086,7 +2095,9 @@ export default function MembershipPage() {
         { label: t('membership.plan_ov_auto_renew'), value: t(bd.auto_renew ? 'membership.plan_ov_yes' : 'membership.plan_ov_no') },
       ],
       productsHeading: t('membership.plan_ov_products'),
-      products: o.products.map((p) => {
+      // #4160 — the optional Products have their own section at the bottom of the
+      // card (thumbnail, details, Add / Remove), so the overview lists what is included.
+      products: o.products.filter((p) => p.mandatory).map((p) => {
         const note = p.action && p.action !== 'no_benefit'
           ? promotionBenefitNote(p.action, p.value, forecast.currency, gymFmt) : null;
         return {
@@ -2111,8 +2122,6 @@ export default function MembershipPage() {
           imageUrl: p.image_url ?? null,
           imageFullUrl: p.image_full_url ?? null,
           placeholder: t('membership.plan_no_image'),
-          // #4042 — the same Add / Remove control the summary shows, on one selection.
-          optionalToggle: p.mandatory ? null : optionalToggle(plan, `${p.section}:${p.product_id}`),
         };
       }),
       prepaid: o.prepaid_end_date
@@ -2164,32 +2173,32 @@ export default function MembershipPage() {
       return (
         <button
           type="button"
-          style={primaryButtonStyle}
+          style={styles.buyBtn}
           disabled={choosingPlanId !== null || beneficiaryErrorKey(plan) !== null}
           aria-busy={choosingPlanId === plan.id}
           onClick={() => choosePlan(plan)}
         >
-          {choosingPlanId === plan.id ? t('membership.choose_plan_submitting') : t('membership.choose_plan')}
+          {choosingPlanId === plan.id ? t('membership.cart_adding') : t('membership.cart_add')}
         </button>
       );
     }
     if (placed.state === 'added') {
       return (
         <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-          <StatusPill status="pending" label={t('membership.plan_in_draft')} />
+          <StatusPill status="pending" label={t('membership.cart_in_cart')} />
           <button type="button" style={styles.draftSecondaryBtn} disabled={busy} onClick={() => removePlanFromDraft(plan.id, placed.planSnapshotId)}>
-            {t('membership.plan_remove_from_draft')}
+            {t('membership.cart_item_cancel')}
           </button>
           {/* #3312: the same plan may be added again, as another instance. */}
-          <button type="button" style={styles.draftSecondaryBtn} disabled={busy || beneficiaryErrorKey(plan) !== null} onClick={() => addPlanToDraft(plan)}>
-            {draftBusy === PLAN_BUSY ? t('membership.product_adding') : t('membership.plan_add_to_draft')}
+          <button type="button" style={styles.buyBtn} disabled={busy || beneficiaryErrorKey(plan) !== null} onClick={() => addPlanToDraft(plan)}>
+            {draftBusy === PLAN_BUSY ? t('membership.cart_adding') : t('membership.cart_add')}
           </button>
         </span>
       );
     }
     return (
-      <button type="button" style={primaryButtonStyle} disabled={busy || beneficiaryErrorKey(plan) !== null} onClick={() => addPlanToDraft(plan)}>
-        {draftBusy === PLAN_BUSY ? t('membership.product_adding') : t('membership.plan_add_to_draft')}
+      <button type="button" style={styles.buyBtn} disabled={busy || beneficiaryErrorKey(plan) !== null} onClick={() => addPlanToDraft(plan)}>
+        {draftBusy === PLAN_BUSY ? t('membership.cart_adding') : t('membership.cart_add')}
       </button>
     );
   }
@@ -2200,13 +2209,16 @@ export default function MembershipPage() {
       const frequencyKey = planFrequencyKey(plan);
       const recommendedKey = planRecommendedChipKey(plan);
       const ov = overviewOverrides[plan.id] ?? plan.overview;
+      const freqLabel = (f: string | null) => (f && ['once', 'week', 'four_weeks', 'month', 'year', 'per_session'].includes(f)
+        ? t(`membership.frequency.${f}` as any) : null);
+      const optionals = (ov?.products ?? []).filter((p) => !p.mandatory);
+      const selectedOptionals = optionals.filter((p) => optionalToggle(plan, `${p.section}:${p.product_id}`).added);
+      const appliedPromotion = applied != null ? plan.promotions.find((p) => p.id === applied) ?? null : null;
       return {
         key: String(plan.id),
         name: plan.name,
-        // #3991: the gym's Recommended flag, as a chip beside the price.
-        status: recommendedKey
-          ? <span style={statusPillStyle('info')} data-plan-recommended>{t(recommendedKey)}</span>
-          : undefined,
+        // #3991 / #4160: the gym's Recommended flag, as a themed chip with a star.
+        recommended: recommendedKey ? t(recommendedKey) : null,
         description: plan.description,
         // #4042 — with a selected optional on the plan's cadence, the server's recurring total.
         price: ov?.recurring_total_incl_optionals != null ? money(ov.recurring_total_incl_optionals) : planPriceText(plan, gymFmt),
@@ -2218,21 +2230,14 @@ export default function MembershipPage() {
         finalPrice: applied ? planFinalPriceText(plan, applied, gymFmt) : null,
         imageUrl: plan.image_url ?? null,
         imageFullUrl: plan.image_full_url ?? null,
+        noImageLabel: t('membership.plan_no_image'),
         includedLabel: t('membership.plan_included'),
         included: ov?.products.filter((p) => p.mandatory).map((p) => p.name).join(', ') || null,
-        optionalLabel: t('membership.plan_optional'),
-        // #4042 — one row per optional Product: Add / Remove, then its price and frequency.
-        optionalItems: (ov?.products ?? []).filter((p) => !p.mandatory).map((p) => {
-          const key = `${p.section}:${p.product_id}`;
-          const f = p.frequency && ['once', 'week', 'four_weeks', 'month', 'year', 'per_session'].includes(p.frequency)
-            ? t(`membership.frequency.${p.frequency}` as any) : null;
-          const price = money(p.final_line_price_incl_tax);
-          return {
-            key,
-            text: [p.name, [price, f].filter(Boolean).join(' / ')].filter(Boolean).join(' — '),
-            ...optionalToggle(plan, key),
-          };
-        }),
+        // #4160 — what the member added or applied, so the collapsed card reflects the selection.
+        selection: [
+          selectedOptionals.length > 0 ? t('membership.plan_selection_optionals', { names: selectedOptionals.map((p) => p.name).join(', ') }) : null,
+          appliedPromotion ? t('membership.plan_selection_promotion', { name: appliedPromotion.name }) : null,
+        ].filter(Boolean).join(' · ') || null,
         initial: ov?.initial_payment != null
           ? {
             label: t('membership.plan_ov_initial'), value: money(ov.initial_payment) ?? '—',
@@ -2241,6 +2246,23 @@ export default function MembershipPage() {
           : null,
         overview: planOverviewView(plan),
         beneficiaries: renderBeneficiaries(plan),
+        optionalProductsHeading: t('membership.plan_optional_products_heading'),
+        // #4042 / #4160 — one row per optional Product: picture, price, provision and Add / Remove.
+        optionalProducts: optionals.map((p) => {
+          const key = `${p.section}:${p.product_id}`;
+          const price = money(p.final_line_price_incl_tax);
+          const pv = planItemProvision(p);
+          return {
+            key,
+            name: p.name,
+            price: [price, freqLabel(p.frequency)].filter(Boolean).join(' / ') || null,
+            detail: [t(pv.kindKey), pv.accessNames ? t(pv.accessKey, { services: pv.accessNames }) : null].filter(Boolean).join(' · '),
+            imageUrl: p.image_url ?? null,
+            imageFullUrl: p.image_full_url ?? null,
+            ...optionalToggle(plan, key),
+          };
+        }),
+        promotionsHeading: t('membership.plan_promotions_heading'),
         promotions: plan.promotions.map((promotion) => {
           const benefit = planPromotionBenefitNote(promotion, gymFmt);
           const duration = planPromotionDurationNote(promotion);
@@ -2249,15 +2271,17 @@ export default function MembershipPage() {
             key: String(promotion.id),
             heading: t('membership.promotion_heading'),
             name: promotion.name,
+            description: promotion.description ?? null,
+            imageUrl: promotion.image_url ?? null,
+            imageFullUrl: promotion.image_full_url ?? null,
             benefit: benefit ? t(benefit.key as any, benefit.values) : null,
             duration: duration ? t(duration.key as any, duration.values) : null,
-            action: isApplied
-              ? <span style={statusPillStyle(statusTone('active'))}>{t('membership.promotion_applied')}</span>
-              : (
-                <button type="button" style={secondaryButtonStyle} onClick={() => applyPlanPromotion(plan.id, promotion.id)}>
-                  {t('membership.promotion_apply')}
-                </button>
-              ),
+            // #4160 — Apply / Remove, the optional Products' own control; one Promotion per plan.
+            toggle: {
+              added: isApplied,
+              label: t(isApplied ? 'membership.promotion_remove' : 'membership.promotion_apply'),
+              onToggle: () => (isApplied ? removePlanPromotion(plan.id) : applyPlanPromotion(plan.id, promotion.id)),
+            },
           };
         }),
         action: planAction(plan),

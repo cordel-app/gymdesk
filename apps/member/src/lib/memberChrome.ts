@@ -291,6 +291,26 @@ export const accentChipStyle: CSSProperties = {
   whiteSpace: 'nowrap',
 };
 
+/**
+ * #4160 — the *Recommended* chip of an Add Plan card. It follows the gym's
+ * brand (the Theme's primary button colour) but as an outlined tint, never the
+ * filled primary pair an *Add* or *Add to cart* action wears, so a label can
+ * never be mistaken for an action. Geometry is the status pill's.
+ */
+export const recommendedChipStyle: CSSProperties = {
+  background: `color-mix(in srgb, ${memberTheme.primaryButton} 12%, ${memberTheme.surface})`,
+  color: memberTheme.primaryButton,
+  border: `1px solid ${memberTheme.primaryButton}`,
+  borderRadius: 999,
+  padding: '2px 9px',
+  fontSize: 12,
+  fontWeight: 600,
+  whiteSpace: 'nowrap',
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 4,
+};
+
 const STATUS_TONE_COLOR: Record<StatusTone, string> = {
   success: memberTheme.statusSuccess,
   warning: memberTheme.statusWarning,

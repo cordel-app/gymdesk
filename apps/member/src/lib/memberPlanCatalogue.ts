@@ -21,6 +21,10 @@ export interface MemberPlanOfferPromotion {
   duration_months: number | null;
   /** The first cycle's VAT-inclusive price under this Promotion — the server's figure. */
   final_price_incl_tax: number | null;
+  /** #4160 — the Promotion's own picture (thumbnail, full size) and description; absent from an older API. */
+  description?: string | null;
+  image_url?: string | null;
+  image_full_url?: string | null;
 }
 
 /** One Plan benefit line, as `GET /me/membership-plans` reports it. */
