@@ -244,9 +244,9 @@ export async function cancelBillingEvent(gymId: string, billingEventId: number, 
       }
       // An attempt left in flight keeps its provider lifecycle; only a new submission is closed off.
       await tx.query(
-        `UPDATE payment_requests SET page_token = NULL
+        `UPDATE payment_requests SET page_token = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ?
           WHERE billing_event_id = ? AND transaction_type = 'payment' AND status = 'pending' AND page_token IS NOT NULL`,
-        [billingEventId],
+        [actor, billingEventId],
       );
       return count;
     });
