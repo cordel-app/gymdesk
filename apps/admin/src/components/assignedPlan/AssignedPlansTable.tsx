@@ -111,6 +111,11 @@ interface Props<T extends AssignedPlanTableRow> {
   openInEditId?: number | null;
   /** #3932: the Nutrition Plan Templates header band (Payments → Assigned Plans). */
   referenceHeader?: boolean;
+  /**
+   * #4206 stage 4: a plan a link asked to show (Home → Merchandise's View) — its row expands, reading
+   * only, and the Merchandise grant named is focused inside it.
+   */
+  focusPlan?: { planId: number; grantId: number | null } | null;
 }
 
 /** #1725: what a screen's row menu may ask of the table it sits in. */
@@ -122,6 +127,7 @@ export interface AssignedPlanRowHelpers {
 export function AssignedPlansTable<T extends AssignedPlanTableRow>({
   rows, loading, loadingText, emptyText, onChanged,
   scope = 'gym', embedded = false, rowActions, viewAsMemberId, openInEditId = null, referenceHeader = false,
+  focusPlan = null,
 }: Props<T>) {
   const t = useTranslations('assigned_plans_page');
   const tStatus = useTranslations('status');
@@ -138,6 +144,13 @@ export function AssignedPlansTable<T extends AssignedPlanTableRow>({
     if (openInEditId == null) return;
     setExpandedIds((prev) => (prev.has(openInEditId) ? prev : new Set(prev).add(openInEditId)));
   }, [openInEditId]);
+
+  // #4206 stage 4: the plan a link focused expands once its row is listed.
+  const focusPlanId = focusPlan?.planId ?? null;
+  useEffect(() => {
+    if (focusPlanId == null || !rows.some((r) => r.id === focusPlanId)) return;
+    setExpandedIds((prev) => (prev.has(focusPlanId) ? prev : new Set(prev).add(focusPlanId)));
+  }, [focusPlanId, rows]);
 
   // #1725: the header menu's Edit asks the embedded body to enter Edit mode.
   // A per-row counter (not a flag) so a second request after Done/Cancel works.
@@ -303,7 +316,8 @@ export function AssignedPlansTable<T extends AssignedPlanTableRow>({
         >
           <AssignedPlanExpandedRow assignedPlanId={row.id} onChanged={onChanged} embedded={embedded} viewAsMemberId={viewAsMemberId} startEditing={row.id === openInEditId} editToken={editTokens[row.id] ?? 0}
             actionRequest={actionRequests[row.id] ?? null}
-            onEditingChange={(editing) => setRowEditing(row.id, editing)} />
+            onEditingChange={(editing) => setRowEditing(row.id, editing)}
+            focusGrantId={row.id === focusPlanId ? focusPlan?.grantId ?? null : null} />
         </div>
       )}
     />
