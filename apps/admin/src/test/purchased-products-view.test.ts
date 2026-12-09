@@ -11,6 +11,7 @@ import {
   orderPurchasesForTable,
   hasBillingEvent,
   paymentStatusKey,
+  purchaseLifecycleStatus,
   purchaseDate,
   purchaseErrorKey,
   showsAssigneeSelector,
@@ -216,5 +217,20 @@ describe('purchaseCancelMessageKey (#3508)', () => {
   it('keeps the one-time Product wording', () => {
     expect(purchaseCancelMessageKey({ source: 'one_time' }, '2026-11-30')).toBe('purchase_cancel_confirm');
     expect(purchaseCancelMessageKey({}, null)).toBe('purchase_cancel_confirm');
+  });
+});
+
+describe('purchaseLifecycleStatus (#4164)', () => {
+  it('shows no lifecycle status for a paid Once purchase', () => {
+    expect(purchaseLifecycleStatus({ status: 'active', source: 'one_off', billing_frequency: 'once' })).toBeNull();
+    expect(purchaseLifecycleStatus({ status: 'active', billing_frequency: 'once' })).toBeNull();
+  });
+  it('keeps the process states of a Once purchase', () => {
+    expect(purchaseLifecycleStatus({ status: 'in_cart', source: 'one_off', billing_frequency: 'once' })).toBe('in_cart');
+    expect(purchaseLifecycleStatus({ status: 'pending_payment', source: 'one_off', billing_frequency: 'once' })).toBe('pending_payment');
+  });
+  it('keeps a recurring line lifecycle', () => {
+    expect(purchaseLifecycleStatus({ status: 'active', source: 'recurring', billing_frequency: 'month' })).toBe('active');
+    expect(purchaseLifecycleStatus({ status: 'to_be_canceled', source: 'recurring', billing_frequency: 'month' })).toBe('to_be_canceled');
   });
 });

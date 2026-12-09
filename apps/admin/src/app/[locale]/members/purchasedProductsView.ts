@@ -136,6 +136,19 @@ export function paymentStatusKey(status: string | null | undefined): string | nu
   return status && (PURCHASE_PAYMENT_STATUSES as readonly string[]).includes(status) ? status : null;
 }
 
+/**
+ * #4164 — the Status cell of a purchase, or `null` for the neutral `—`. A one-time purchase of a
+ * Product billed **Once** has no recurring lifecycle, so its stored `active` is not shown as one:
+ * the Payment Status column already says it was paid. Every other value (In Cart, Pending payment,
+ * a recurring line's lifecycle) is shown as stored. Presentation only — nothing is written.
+ */
+export function purchaseLifecycleStatus(
+  item: Pick<PurchasedProduct, 'status' | 'source' | 'billing_frequency'>,
+): string | null {
+  if (item.source !== 'recurring' && item.billing_frequency === 'once' && item.status === 'active') return null;
+  return item.status || null;
+}
+
 /** Whether *View billing event* has an event to open. */
 export function hasBillingEvent(item: Pick<PurchasedProduct, 'billing_event_id'>): boolean {
   return item.billing_event_id != null && Number(item.billing_event_id) > 0;
