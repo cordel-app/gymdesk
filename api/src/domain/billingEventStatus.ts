@@ -222,11 +222,16 @@ export function paymentActionsFor(i: PaymentActionInput): PaymentActions {
   const priced = i.amount > 0;
   const actionable = (isPaymentActionable(i.status) || i.scheduledAndDue)
     && i.linked && priced && !isNonObligationEvent(i.eventType);
+  // #4170: a Scheduled obligation may be waived before its billing date too —
+  // staff giving it up is not a collection, so the run's date is no reason to
+  // wait. Retry and the manual payments keep the due-only rule.
+  const waivable = actionable
+    || (i.status === 'scheduled' && i.linked && priced && !isNonObligationEvent(i.eventType));
   const firstPayment = i.status === 'pending' && i.eventType === 'payment_recorded'
     && i.membershipStatus === 'pending_payment' && i.hasMembership && priced;
   return {
     retry: actionable,
-    waive: actionable,
+    waive: waivable,
     payCash: actionable || firstPayment,
     payCard: actionable || firstPayment,
     firstPayment: firstPayment && !actionable,
