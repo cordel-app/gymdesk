@@ -15,6 +15,7 @@ import { loadPreviewPlanPromotion } from './plan-promotion-preview';
 import type { SimulationPromotion } from '../domain/billingSimulation';
 import { buildMemberPlanOverview } from '../domain/memberPlanOverview';
 import { attachPlanItemAccess } from './member-plan-item-access';
+import { memberDefaultCenterId } from './plan-center-access';
 import { getRequestLocale } from '../infra/locale';
 import { selectPlanTaxRates } from '../domain/planTaxRate';
 import {
@@ -117,6 +118,26 @@ async function loadCompatiblePromotions(gymId: string, planIds: number[], isNewM
   return byPlan;
 }
 
+/**
+ * #4200 stage 2 — a plan whose access is the member's default center names that
+ * center: the member's own (`memberDefaultCenterId()`, the booking gate's rule),
+ * read once per request. Nothing else about the access is decided here.
+ */
+async function attachDefaultCenterName<T extends { center_access: { mode: string; default_center_name: string | null } } | null>(
+  overview: T, gymId: string, memberId: number, cache: { name?: string | null },
+): Promise<T> {
+  if (!overview || overview.center_access.mode !== 'member_default_center') return overview;
+  if (cache.name === undefined) {
+    const centerId = await memberDefaultCenterId(db, gymId, memberId);
+    const { rows } = centerId != null
+      ? await db.query<{ name: string }>('SELECT name FROM centers WHERE id = ? AND gym_id = ? AND deleted_at IS NULL', [centerId, gymId])
+      : { rows: [] as Array<{ name: string }> };
+    cache.name = rows[0]?.name ?? null;
+  }
+  overview.center_access.default_center_name = cache.name;
+  return overview;
+}
+
 meMembershipPlansRouter.get('/', async (req, res, next) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
@@ -143,6 +164,7 @@ meMembershipPlansRouter.get('/', async (req, res, next) => {
     const promotions = await loadCompatiblePromotions(gymId, plans.map((p) => Number(p.id)), isNewMember);
 
     const benefitsByPlan = await loadNamedPlanBenefitLines(gymId, plans.map((p) => Number(p.id)));
+    const defaultCenter: { name?: string | null } = {};
     const items = [];
     for (const plan of plans) {
       // #2426: the overview is the plan's own enriched read (the engine's
@@ -153,9 +175,9 @@ meMembershipPlansRouter.get('/', async (req, res, next) => {
       // first quote declines every optional line of the plan.
       const optionalKeys = new Set((benefitsByPlan.get(Number(plan.id)) ?? [])
         .filter((b) => !b.mandatory).map((b) => `${b.section}:${b.product_id}`));
-      const overview = await attachPlanItemAccess(fullPlan[0]
+      const overview = await attachDefaultCenterName(await attachPlanItemAccess(fullPlan[0]
         ? buildMemberPlanOverview(await enrichPlan(fullPlan[0], gymId, { declined: optionalKeys }), today)
-        : null, gymId, getRequestLocale(req));
+        : null, gymId, getRequestLocale(req)), gymId, memberId, defaultCenter);
       const eff = await currentPlanPrice(Number(plan.id), gymId, today);
       const { effective: taxRate } = selectPlanTaxRates(taxRateRows, plan.tax_rate_id);
       const priceFields = computePriceFields({
@@ -349,8 +371,9 @@ meMembershipPlansRouter.get('/:id/overview', async (req, res, next) => {
       const promotion = await loadPreviewPlanPromotion(gymId, promotionId, today);
       if (promotion) promotions.push(promotion);
     }
-    res.json({ overview: await attachPlanItemAccess(
-      buildMemberPlanOverview(await enrichPlan(rows[0], gymId, { declined, promotions }), today), gymId, getRequestLocale(req)) });
+    res.json({ overview: await attachDefaultCenterName(await attachPlanItemAccess(
+      buildMemberPlanOverview(await enrichPlan(rows[0], gymId, { declined, promotions }), today), gymId, getRequestLocale(req)),
+    gymId, memberId, {}) });
   } catch (err) { next(err); }
 });
 

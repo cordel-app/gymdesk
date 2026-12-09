@@ -49,6 +49,42 @@ export interface MemberPlanOverviewProduct {
    * reserves the field, since the services are a read of the database.
    */
   access: Array<{ id: number; name: string }>;
+  /**
+   * #4200 stage 2 — what the first simulated billing event does to this item, the
+   * engine's figures verbatim: its charge, the proration basis of a partial first
+   * period and the adjustments applied to it. `null` when the item is not charged
+   * on the first date (a declined optional, a later-dated Product).
+   */
+  first_charge: MemberPlanFirstCharge | null;
+}
+
+/** #4200 stage 2 — one item's line on the first simulated billing event. */
+export interface MemberPlanFirstCharge {
+  regular_price: number;
+  actual_charge: number;
+  proration: { prorated_days: number; period_days: number } | null;
+  /** Each benefit the engine applied, in order: `benefit` (the plan's own) or `promotion`. */
+  adjustments: Array<{ source: 'benefit' | 'promotion'; name: string | null; action: string | null; value: number | null }>;
+}
+
+/** #4200 stage 2 — the Membership Fee, the first item of *Included Products and Services*. */
+export interface MemberPlanOverviewFee {
+  /** The plan's VAT-inclusive fee per billing period. */
+  price: number;
+  /** `per_family` (one fee) or `per_member` (one per beneficiary), the plan's own scope. */
+  scope: 'per_family' | 'per_member';
+  first_charge: MemberPlanFirstCharge | null;
+}
+
+/** #4200 stage 2 — the centers the Membership Fee gives access to (the plan's center access). */
+export interface MemberPlanCenterAccess {
+  mode: string;
+  /** The specific centers' names (`specific_centers`), in name order. */
+  centers: string[];
+  /** Online access (the `online` mode, or a legacy Specific-centers plan that also ticked On-line). */
+  online: boolean;
+  /** The member's own default center's name, filled by the route for `member_default_center`. */
+  default_center_name: string | null;
 }
 
 export interface MemberPlanOverview {
@@ -62,6 +98,9 @@ export interface MemberPlanOverview {
     auto_renew: boolean;
   };
   products: MemberPlanOverviewProduct[];
+  /** #4200 stage 2 — `null` for a plan with no fee. */
+  membership_fee: MemberPlanOverviewFee | null;
+  center_access: MemberPlanCenterAccess;
   /** Last day of the pre-paid commitment, or `null` when the plan has none. */
   prepaid_end_date: string | null;
   /** The first billing event's total, or `null` when nothing can be simulated. */
@@ -134,6 +173,31 @@ export function optionalFrequencyMatchesPlan(
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+/**
+ * #4200 stage 2 — an engine line of the first simulated date as the card reads
+ * it: the charge, the proration basis (a Product's `proration`, or the prorated
+ * stretch of a Membership Fee's `fee_split`) and the adjustments, classified by
+ * source. A Plan's Free/Bonus waiver and a personal benefit read as `benefit`.
+ * Nothing is priced here.
+ */
+export function firstChargeOf(line: any | null | undefined): MemberPlanFirstCharge | null {
+  if (!line) return null;
+  const proration = line.proration && Number(line.proration.period_days) > 0
+    ? { prorated_days: num(line.proration.prorated_days), period_days: num(line.proration.period_days) }
+    : line.fee_split?.prorated && Number(line.fee_split.prorated.period_days) > 0
+      ? { prorated_days: num(line.fee_split.prorated.days), period_days: num(line.fee_split.prorated.period_days) }
+      : null;
+  const adjustments = (Array.isArray(line.benefits) ? line.benefits : [])
+    .filter((b: any) => b && b.action && b.action !== 'no_benefit')
+    .map((b: any) => ({
+      source: b.source === 'promotion' ? 'promotion' as const : 'benefit' as const,
+      name: b.name ?? null,
+      action: b.action ?? null,
+      value: numOrNull(b.value),
+    }));
+  return { regular_price: num(line.regular_price), actual_charge: num(line.actual_charge), proration, adjustments };
+}
+
 export function buildMemberPlanOverview(enriched: any, startsAt: string): MemberPlanOverview {
   const policy = enriched.billing_policy ?? null;
   const interval = policy ? numOrNull(policy.recurring_billing_interval) : null;
@@ -169,6 +233,7 @@ export function buildMemberPlanOverview(enriched: any, startsAt: string): Member
         image_url: r.product_image_thumbnail_url ?? r.product_image_url ?? null,
         image_full_url: r.product_image_url ?? null,
         access: [],
+        first_charge: null,
       });
       const last = products[products.length - 1];
       last.declined = !last.mandatory && declinedKeys.has(`${section}:${last.product_id}`);
@@ -177,6 +242,29 @@ export function buildMemberPlanOverview(enriched: any, startsAt: string): Member
 
   const sim = enriched.billing_event_simulation ?? { available: false, tax_included: false, dates: [] };
   const dates: BillingEventDate[] = Array.isArray(sim.dates) ? sim.dates : [];
+
+  const firstDateLines: any[] = sim.available && dates[0] && Array.isArray(dates[0].lines) ? dates[0].lines : [];
+  for (const p of products) {
+    if (p.declined) continue;
+    p.first_charge = firstChargeOf(firstDateLines.find(
+      (l) => l.kind === 'product' && l.product_id != null && Number(l.product_id) === p.product_id));
+  }
+  const feePrice = numOrNull(enriched.amount_incl_tax) ?? numOrNull(enriched.current_price);
+  const membershipFee: MemberPlanOverviewFee | null = feePrice == null ? null : {
+    price: feePrice,
+    scope: enriched.membership_fee_scope === 'per_member' ? 'per_member' : 'per_family',
+    first_charge: firstChargeOf(firstDateLines.find((l) => l.kind === 'membership_fee')),
+  };
+  const centerAccess: MemberPlanCenterAccess = {
+    mode: String(enriched.center_access_mode ?? 'specific_centers'),
+    centers: (Array.isArray(enriched.centers) ? enriched.centers : [])
+      .map((c: any) => String(c.name ?? '')).filter((n: string) => n !== '')
+      .sort((a: string, b: string) => a.localeCompare(b)),
+    online: enriched.center_access_mode === 'online'
+      || (enriched.center_access_mode !== 'all_centers' && enriched.center_access_mode !== 'member_default_center'
+        && (enriched.online_access === true || Number(enriched.online_access) === 1)),
+    default_center_name: null,
+  };
 
   const selectedOptionals = products.filter((p) => !p.mandatory && !p.declined);
   const selectedIds = new Set(selectedOptionals.map((p) => p.product_id));
@@ -200,6 +288,8 @@ export function buildMemberPlanOverview(enriched: any, startsAt: string): Member
       auto_renew: policy ? Boolean(Number(policy.auto_renew)) : false,
     },
     products,
+    membership_fee: membershipFee,
+    center_access: centerAccess,
     prepaid_end_date: prepaidEndDate(
       startsAt, free, prepaid,
       interval != null && unit ? { interval, unit: unit as BillingDateUnit } : null,

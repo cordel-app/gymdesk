@@ -12,6 +12,7 @@
  * response simply omits what the caller may not read.
  */
 import { loadMerchandiseAwaitingDelivery } from './merchandise-deliveries';
+import { loadPlanMerchandiseAwaitingDelivery } from './plan-merchandise-grants';
 import { effectiveEventCapacitySql } from '../domain/eventCapacity';
 import { RUNNING_ASSIGNMENT_STATUSES_SQL } from '../domain/assignmentStatus';
 import { themeHomeImageUrl } from '../domain/themeHomeImage';
@@ -523,6 +524,8 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
       // #4206: Home → Merchandise, every paid Merchandise purchase still awaiting delivery
       // (Deliver and Close Delivery are Members writes, so the section follows the Members read).
       out.merchandise_deliveries = await loadMerchandiseAwaitingDelivery(gymId);
+      // #4206 stage 3: and every plan's Merchandise grant still awaiting delivery, one row per member.
+      out.plan_merchandise_deliveries = await loadPlanMerchandiseAwaitingDelivery(gymId);
 
       const { rows: latest } = await db.query<any>(
         `SELECT m.id, m.name, m.image_url, m.created_at,

@@ -1,3 +1,4 @@
+import { settlePlanMerchandiseOnCancel } from './plan-merchandise-grants';
 import { Tx } from '../infra/db';
 import { syncPlanSnapshot } from './plan-snapshot-sync';
 import {
@@ -86,6 +87,9 @@ export async function closeAssignment(
     status, closedAt: 'keep_or_now', endsAt: { set: newEndsAt }, actor,
   });
   if (closedAs === 'superseded') await supersedeApplications(tx, gymId, id, actor);
+  // #4206 stage 3: a cancelled plan's Merchandise still awaiting delivery ends with it (a superseded
+  // one's grants are carried by its successor, `grantPlanMerchandise()`).
+  else await settlePlanMerchandiseOnCancel(tx, gymId, id, actor);
   // A transition is an audit row (#1325 PR 3, A4), whichever path made it.
   const { recordStatusChange } = await import('./billing-events');
   await recordStatusChange(tx, {

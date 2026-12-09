@@ -18,6 +18,7 @@
  * never a stored counter, so the two cannot disagree.
  */
 
+/** Mirrored by `chk_pmg_delivery_status` (migration 558): a new status goes in both. */
 export const DELIVERY_STATUSES = ['pending', 'partially_delivered', 'completed', 'closed', 'canceled'] as const;
 export type DeliveryStatus = typeof DELIVERY_STATUSES[number];
 
