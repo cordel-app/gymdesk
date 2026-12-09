@@ -5966,6 +5966,10 @@
     "mandatory_item_tag": "Mandatory",
     "already_owned_tag": "Already owned",
     "remove_optional_line": "Remove {product}",
+    "col_included": "Included",
+    "optional_product_on": "Yes",
+    "optional_product_off": "No",
+    "optional_product_included": "{product} included",
     "direct_discount_invalid": "Direct discount (%) must be a number from 0 to 100.",
     "fee_member_family": "Family"
   },

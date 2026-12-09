@@ -8,6 +8,7 @@ import {
   type DeclinedBenefit, type PlanBenefitLine,
 } from '../domain/declinedPlanBenefits';
 import { toPlanBenefitMandatory } from '../domain/planBenefitMandatory';
+import { ALL_OPTIONAL_DECLINED, allOptionalDeclined } from '../domain/optionalPlanProducts';
 
 const PLAN_TABLES: Array<[PlanBenefitLine['section'], string]> = [
   ['session', 'membership_plan_session'],
@@ -29,10 +30,15 @@ export async function loadPlanBenefitLines(gymId: string | number, planId: numbe
   return lines;
 }
 
-/** Parses and validates `body.declined_benefits` for an assignment of `planId`. */
+/**
+ * Parses and validates `body.declined_benefits` for an assignment of `planId`. #4158: the string
+ * `'all_optional'` declines every Optional line of the Plan, which is how the Admin's assignment
+ * editor starts a new assignment with its Optional Products off.
+ */
 export async function resolveDeclinedBenefits(
   gymId: string | number, planId: number, raw: unknown,
 ): Promise<{ declined: DeclinedBenefit[]; error?: undefined } | { error: string }> {
+  if (raw === ALL_OPTIONAL_DECLINED) return { declined: allOptionalDeclined(await loadPlanBenefitLines(gymId, planId)) };
   const parsed = parseDeclinedBenefits(raw);
   if (!parsed.ok) return { error: parsed.error };
   if (parsed.declined.length === 0) return { declined: [] };
