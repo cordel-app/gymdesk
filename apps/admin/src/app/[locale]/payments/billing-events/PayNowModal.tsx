@@ -11,13 +11,18 @@
 // large at the top right (the event's own, from the read) and the event's
 // persisted lines listed automatically. Pay re-reads both first and refuses to
 // collect when either moved since it was shown.
+//
+// #4167 — the payer's effective Default Payment Method is preselected when it
+// can be used. **Automated** (`monei`) charges the payer's stored MONEI token on
+// this same event; the server says whether it is available (a token and a
+// sequence id are both stored) and never returns either value.
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { apiErrorMessage, useApiClient } from '@/lib/apiClient';
 import { PaymentItemsTable, PaymentMethodSelect, PaymentModal } from '@/components/PaymentModal';
 import { cardHintStyle, formControlStyle } from '@/components/formChrome';
-import { chosenPaymentMethod, paymentActions } from '@/lib/paymentConfirmation';
+import { chosenPaymentMethod, paymentActions, preselectedPaymentMethod } from '@/lib/paymentConfirmation';
 import { billingEventPaymentItems, paymentModalAmountLabel, paymentModalUnchanged, type PaymentModalItem } from '@/lib/paymentModal';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { payNowBlockKey, payNowRequest } from './paymentActions';
@@ -26,6 +31,8 @@ interface Method { code: string; name: string; available: boolean; reason: strin
 interface PayNowRead {
   amount: string;
   payment_methods: Method[];
+  /** #4167: the payer's effective Default Payment Method, as a catalogue code. */
+  default_method?: string | null;
   lines?: Array<{ id: number; item_name: string | null; quantity: number; amount: string | number }>;
 }
 
@@ -38,7 +45,7 @@ export function PayNowModal({ billingEventId, memberName, amount, block, onClose
   block: string | null;
   onClose: () => void;
   /** Something was written: refresh the event. */
-  onDone: (outcome: 'paid' | 'checkout') => void;
+  onDone: (outcome: 'paid' | 'checkout' | 'charged') => void;
 }) {
   const t = useTranslations('billing_events_page');
   const { apiFetch } = useApiClient();
@@ -50,6 +57,7 @@ export function PayNowModal({ billingEventId, memberName, amount, block, onClose
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
+  const [charged, setCharged] = useState<'failed' | 'pending' | null>(null);
   const inFlight = useRef(false);
 
   useEffect(() => {
@@ -59,6 +67,7 @@ export function PayNowModal({ billingEventId, memberName, amount, block, onClose
       .then((r) => {
         if (cancelled) return;
         setMethods(r.payment_methods);
+        setMethod(preselectedPaymentMethod(r.payment_methods, r.default_method));
         setShown({ amount: r.amount, items: billingEventPaymentItems(r.lines) });
       })
       .catch((err: any) => {
@@ -91,10 +100,14 @@ export function PayNowModal({ billingEventId, memberName, amount, block, onClose
         return;
       }
       const req = payNowRequest(billingEventId, chosen.code);
-      const out = await apiFetch<{ outcome: 'paid' | 'checkout'; checkoutUrl?: string }>(req.path, {
+      const out = await apiFetch<{ outcome: 'paid' | 'checkout' | 'failed' | 'pending'; checkoutUrl?: string }>(req.path, {
         method: 'POST', body: JSON.stringify(req.body),
       });
-      if (out.outcome === 'checkout' && out.checkoutUrl) {
+      if (out.outcome === 'failed' || out.outcome === 'pending') {
+        // Automated: the provider declined, or has not given a final answer yet.
+        setCharged(out.outcome);
+        onDone('charged');
+      } else if (out.outcome === 'checkout' && out.checkoutUrl) {
         setCheckoutUrl(out.checkoutUrl);
         onDone('checkout');
       } else {
@@ -113,7 +126,7 @@ export function PayNowModal({ billingEventId, memberName, amount, block, onClose
     }
   }
 
-  const done = blockKey != null || checkoutUrl != null;
+  const done = blockKey != null || checkoutUrl != null || charged != null;
   const headline = shown?.amount ?? amount;
   return (
     <PaymentModal
@@ -146,7 +159,12 @@ export function PayNowModal({ billingEventId, memberName, amount, block, onClose
               onFocus={(e) => e.currentTarget.select()} />
           </>
         )}
-        {!blockKey && !checkoutUrl && methods && (
+        {!blockKey && charged && (
+          <p role="status" style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>
+            {t(charged === 'failed' ? 'pay_now_automated_failed' : 'pay_now_automated_pending')}
+          </p>
+        )}
+        {!blockKey && !checkoutUrl && !charged && methods && (
           <PaymentMethodSelect
             label={t('pay_now_method')}
             chooseLabel={t('pay_now_method_choose')}
@@ -154,7 +172,7 @@ export function PayNowModal({ billingEventId, memberName, amount, block, onClose
             value={method}
             onChange={setMethod}
             disabled={busy}
-            unavailableText={() => t('pay_now_method_unavailable')}
+            unavailableText={(m) => t(m.reason === 'monei_token_missing' ? 'pay_now_method_no_token' : 'pay_now_method_unavailable')}
             hint={<p style={{ ...cardHintStyle, marginTop: 8 }}>{t('pay_now_hint')}</p>}
           />
         )}

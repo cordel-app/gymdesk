@@ -815,6 +815,24 @@ Otherwise the abandoned attempts kept My Products showing *You have a pending pa
 Pay now for a settled cycle. An expired attempt still accepts a later `completed` webhook
 (#789), so this can never lose money that was in fact taken.
 
+**Staff Pay now with Automated (#4167).** Pay now on a Failed, Pending payment, Scheduled or
+Overdue Billing Event can charge the payer's stored MONEI token at once (`method: 'monei'`,
+`payNowAutomated()` in `api/src/api/billing-event-pay-now.ts`). It is an MIT on the existing
+event, the nightly run's own shape: under the event's row lock the eligibility, the payer's
+credentials (token **and** sequence id, the Family Owner's for a family obligation; else
+`409 monei_token_missing`) and `chargeGuard()` are re-checked, never-opened hosted links are
+expired, and a `pending` attempt (`source = 'admin'`, `method = 'provider'`, snapshot `monei`) is
+written; `executeRecurring()` is then called outside any transaction, and its answer is recorded
+under the lock again: settled → `completed`, the event closed as paid (`closeAsPaid()`) or the
+Pending Payment set activated; declined → `failed`; in flight or no answer → left `pending`
+(an unknown outcome) for the webhook, which settles it by `provider_order` as any other charge.
+A second or concurrent submission meets that pending attempt and is refused
+(`409 payment_unresolved`), so the payer is never charged twice. The GET reports the payer's
+effective Default Payment Method (`default_method`, NULL = Automated) and whether Automated is
+available; neither the token nor the sequence id ever leaves the API. Decisions taken: Automated
+availability follows the credentials only (the default never disables it), and the modal never
+preselects an unavailable default.
+
 ### A6. What is visible afterwards
 
 | Surface | Route |
