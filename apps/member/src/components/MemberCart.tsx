@@ -1,5 +1,8 @@
 'use client';
 
+import PaymentTermsConsent from '@/components/PaymentTermsConsent';
+import { canConsentToPayment } from '@/lib/paymentTerms';
+
 // #2973 stage 6 — THE member cart. Home and My Products both mount this one
 // component, so the card (status, total, Summary, items, beneficiaries, the
 // draft countdown, Pay / Cancel, per-item Cancel, the confirmation dialogs and
@@ -116,7 +119,7 @@ export interface MemberCartProps {
 export function MemberCart({ refreshKey, onChanged, onPendingCheckout, containerStyle }: MemberCartProps) {
   const t = useTranslations();
   const { apiFetch } = useApiClient();
-  const { member, gymName } = useApp();
+  const { member, gymName, termsConditionsUrl } = useApp();
   const gymFmt = useGymFormatSettings();
   // #4124: a usable saved payment method is offered before the hosted checkout.
   const savedPay = useSavedMethodPay();
@@ -404,6 +407,8 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout, container
   }
 
   async function confirmConsent() {
+    // #4191: no consent without the gym's Terms & Conditions to read.
+    if (!canConsentToPayment(termsConditionsUrl, consentChecked)) return;
     setConsentSubmitting(true);
     setConsentError(null);
     try {
@@ -752,19 +757,23 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout, container
                 })
                 : t('payment_consent.body_once', { gymName: gymName ?? '—', amount: consentAmount, currency: 'EUR' })}
             </p>
-            <label style={checkLabel}>
-              <input type="checkbox" checked={consentChecked} onChange={(e) => setConsentChecked(e.target.checked)} disabled={consentSubmitting} style={{ marginRight: 8 }} />
-              {t(recurring ? 'payment_consent.checkbox' : 'payment_consent.checkbox_once')}
-            </label>
+            <PaymentTermsConsent
+              termsUrl={termsConditionsUrl}
+              recurring={recurring}
+              checked={consentChecked}
+              onChange={setConsentChecked}
+              disabled={consentSubmitting}
+              labelStyle={checkLabel}
+            />
             {consentError && <p style={{ margin: '0 0 12px', fontSize: 13, color: memberTheme.statusError }}>{consentError}</p>}
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
               <button style={{ ...secondaryButtonStyle, padding: '10px 16px', fontSize: 14 }} onClick={() => setConsentOpen(false)} disabled={consentSubmitting}>
                 {t('payment_consent.cancel')}
               </button>
               <button
-                style={{ ...primaryButtonStyle, padding: '10px 20px', fontSize: 14, fontWeight: 600, opacity: !consentChecked || consentSubmitting ? 0.5 : 1 }}
+                style={{ ...primaryButtonStyle, padding: '10px 20px', fontSize: 14, fontWeight: 600, opacity: !canConsentToPayment(termsConditionsUrl, consentChecked) || consentSubmitting ? 0.5 : 1 }}
                 onClick={confirmConsent}
-                disabled={!consentChecked || consentSubmitting}
+                disabled={!canConsentToPayment(termsConditionsUrl, consentChecked) || consentSubmitting}
               >
                 {consentSubmitting ? t('payment_consent.submitting') : t('payment_consent.confirm')}
               </button>
