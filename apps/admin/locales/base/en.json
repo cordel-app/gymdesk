@@ -1762,7 +1762,9 @@
     "label_region_state": "State",
     "copy_contact_information": "Copy contact information",
     "error_field_required": "Required",
-    "error_form_incomplete": "Complete the required fields marked with *."
+    "error_form_incomplete": "Complete the required fields marked with *.",
+    "label_terms_conditions_url": "Terms & Conditions URL",
+    "error_terms_conditions_url_invalid": "Enter a full http:// or https:// address"
   },
   "themes": {
     "details_slug": "Slug",
@@ -7271,7 +7273,13 @@
     "members_feature_show_billing_event_simulation": "Show Billing Event Simulation",
     "members_feature_yes": "Yes",
     "members_feature_no": "No",
-    "members_feature_disabled_by_system": "Disabled by system administrator"
+    "members_feature_disabled_by_system": "Disabled by system administrator",
+    "terms_section": "Terms & Conditions",
+    "terms_hint": "The page members open from the payment authorisation in the Members App. Use a full http:// or https:// address.",
+    "terms_url": "Terms & Conditions URL",
+    "terms_not_configured": "Not configured",
+    "error_field_required": "Required",
+    "error_terms_conditions_url_invalid": "Enter a full http:// or https:// address"
   },
   "no_admin_access": {
     "title": "No access to the Admin app",

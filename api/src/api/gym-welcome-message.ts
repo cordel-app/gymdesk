@@ -11,6 +11,7 @@ import {
   storedWelcomeIcon, welcomeMessageDisplaySql, welcomeMessageTranslationsSql,
 } from '../domain/gymWelcomeMessage';
 import { applyMembersAppFeaturesInput, normalizeMembersAppFeatures } from '../domain/membersAppFeatures';
+import { parseTermsConditionsUrlInput, storedTermsConditionsUrl } from '../domain/gymTermsConditionsUrl';
 
 /**
  * #3801: Settings → Gym Settings → Default Welcome Message.
@@ -26,6 +27,10 @@ import { applyMembersAppFeaturesInput, normalizeMembersAppFeatures } from '../do
  * #4053: the same page holds the gym's Members App feature toggles
  * (`gyms.members_app_features`, `domain/membersAppFeatures.ts`), read with the
  * rest by `GET /` and written by `PUT /members-app-features`.
+ *
+ * #4192: and the gym's Terms & Conditions URL (`gyms.terms_conditions_url`,
+ * `domain/gymTermsConditionsUrl.ts`), written by `PUT /terms-conditions-url` —
+ * which is how a gym created before #4192 gets one on file.
  */
 export const gymSettingsRouter = Router();
 export const welcomeMessageRouter = Router();
@@ -33,7 +38,7 @@ export const welcomeMessageRouter = Router();
 async function loadSettings(gymId: string) {
   const { rows } = await db.query<any>(
     `SELECT g.welcome_message_icon, g.welcome_message_title, g.welcome_message_body,
-            g.members_app_features,
+            g.members_app_features, g.terms_conditions_url,
             ${welcomeMessageTranslationsSql('g')}
        FROM gyms g WHERE g.id = ?`,
     [gymId],
@@ -48,6 +53,7 @@ async function loadSettings(gymId: string) {
     },
     // #4053: only the toggles that differ from their default; an absent key is the default.
     members_app_features: normalizeMembersAppFeatures(r?.members_app_features),
+    terms_conditions_url: storedTermsConditionsUrl(r?.terms_conditions_url),
   };
 }
 
@@ -116,6 +122,33 @@ gymSettingsRouter.put('/members-app-features', requireModuleWrite('SYSTEM'), asy
       action: 'update', entityType: 'gym', entityId: gymId,
       previous: { members_app_features: before.members_app_features },
       next: { members_app_features: after.members_app_features },
+    });
+    res.json(after);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// #4192: the gym's Terms & Conditions URL. Required in the body: a blank,
+// malformed or non-HTTP(S) value is a 400, and once on file it is replaced,
+// never cleared.
+gymSettingsRouter.put('/terms-conditions-url', requireModuleWrite('SYSTEM'), async (req, res, next) => {
+  const tenantCtx = getTenantContext(req);
+  const { gymId } = tenantCtx;
+  const parsed = parseTermsConditionsUrlInput(req.body?.terms_conditions_url, { required: true });
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+  try {
+    const before = await loadSettings(gymId);
+    await db.query(
+      `UPDATE gyms SET terms_conditions_url = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
+        WHERE id = ?`,
+      [parsed.value, resolveRequestActor(tenantCtx), gymId],
+    );
+    const after = await loadSettings(gymId);
+    recordAudit(req, {
+      action: 'update', entityType: 'gym', entityId: gymId,
+      previous: { terms_conditions_url: before.terms_conditions_url },
+      next: { terms_conditions_url: after.terms_conditions_url },
     });
     res.json(after);
   } catch (err) {

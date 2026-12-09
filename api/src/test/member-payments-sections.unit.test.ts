@@ -3,7 +3,9 @@
  * Past Payments are collapsible sections with no card around them, separated by
  * spacing and a hairline, and every past payment is an expandable row (no
  * nested card). This reverses #3299, which drew each past payment on Next
- * Payment's detailed card. CI runs `npm test` in `api/` only, so the Members
+ * Payment's detailed card. #4196 — every payment entry of the three sections
+ * is itself the standard Section Card (the Plan and Product cards' look); the
+ * sections stay plain. CI runs `npm test` in `api/` only, so the Members
  * App half is gated from here by reading its sources.
  */
 import { readFileSync } from 'node:fs';
@@ -44,8 +46,9 @@ describe('#4154 Payments sections carry no card', () => {
   });
 
   it('a section wears no Section Card chrome, and sections are divided by a hairline', () => {
-    expect(stylesBlock()).not.toContain('...sectionCardStyle');
-    expect(card).not.toMatch(/import [^;]*sectionCardStyle/);
+    for (const name of ['subcards', 'subcard', 'subcardToggle', 'subcardBody', 'subcardDivider']) {
+      expect(style(name)).not.toContain('sectionCardStyle');
+    }
     expect(style('subcard')).not.toMatch(/border|background|boxShadow|borderRadius/);
     expect(style('subcardDivider')).toContain('...rowDividerStyle');
   });
@@ -68,8 +71,17 @@ describe('#4154 Payments sections carry no card', () => {
     }
   });
 
-  it('rows are separated by a hairline and are not framed', () => {
-    expect(style('pastEvent')).toContain('...rowDividerStyle');
-    expect(style('pastEvent')).not.toMatch(/sectionCardStyle|borderRadius|boxShadow|background/);
+  it('#4196 — every payment entry is the standard Section Card, spaced like the Plan and Product lists', () => {
+    expect(card).toMatch(/import [^;]*sectionCardStyle[^;]*from '@\/lib\/memberChrome'/);
+    expect(style('pastEvent')).toContain('...sectionCardStyle');
+    expect(style('eventCard')).toContain('...sectionCardStyle');
+    // The shared card's look is the theme's: no colour, radius or shadow restated.
+    for (const name of ['pastEvent', 'eventCard']) {
+      expect(style(name)).not.toMatch(/#[0-9a-fA-F]{3,6}|borderRadius|boxShadow|background/);
+    }
+    expect(style('subcardBody')).toContain('gap: 8');
+    // A payment's own lines stay rows of its card, never nested cards.
+    expect(style('pastLine')).not.toContain('sectionCardStyle');
+    expect(style('lineList')).not.toContain('sectionCardStyle');
   });
 });
