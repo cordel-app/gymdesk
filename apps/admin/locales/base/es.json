@@ -4459,7 +4459,10 @@
     "translations_title": "Traducciones: {field}",
     "translations_save": "Guardar",
     "translations_cancel": "Cancelar",
-    "translations_close": "Cerrar"
+    "translations_close": "Cerrar",
+    "card_schedule_more": "+{count} más",
+    "card_duration_label": "Duración",
+    "card_schedule_label": "Horario"
   },
   "staff": {
     "title": "Personal",
@@ -7254,5 +7257,14 @@
     "title": "Sin acceso a la app de administración",
     "message": "Tu cuenta no trabaja en ningún gimnasio. Si eres miembro, usa la app de miembros. Si eres personal del gimnasio, pide acceso a tu administrador.",
     "sign_out": "Cerrar sesión"
+  },
+  "weekday_short": {
+    "0": "Dom",
+    "1": "Lun",
+    "2": "Mar",
+    "3": "Mié",
+    "4": "Jue",
+    "5": "Vie",
+    "6": "Sáb"
   }
 }
