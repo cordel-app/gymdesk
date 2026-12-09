@@ -2417,11 +2417,15 @@ Submitting a settlement twice (or concurrently) leaves exactly one completed att
 nothing has paid offers **Pay now** (`can_pay_now`). Its modal reads `GET
 /payments/billing-events/:id/pay-now` (the active catalogue methods; Members App, Cash and Card
 usable, the stored-card Monei charge stays **Retry Payment**) and writes nothing until **Pay**
-sends `POST …/pay-now` `{ method }`. *Members App* raises a hosted checkout as an attempt on the
-**same** event — a still-valid link nobody opened is reused, a lapsed unopened one is expired —
-and the webhook settles it; a scheduled obligation or failed charge paid this way leaves the
-schedule (retyped `recurring_payment`). *Cash* / *Card* record a completed
-`cash` / `card_terminal` attempt with no provider call: an unopened link is expired first, a
+sends `POST …/pay-now` `{ method }`. *Members App* (since #4168) **hands the event off** to the
+member: `payNowHandOff()` writes one pending attempt on the **same** event with no provider call
+(no provider order, reference or page token) and answers `outcome: 'handed_off'` — staff see no
+link; a repeated hand-off reuses the open one. The member pays it from the Members App (12c) and
+the webhook settles it; a scheduled obligation or failed charge paid this way leaves the
+schedule (retyped `recurring_payment`). An ignored hand-off is expired by `POST /billing/cleanup`
+after the 24-hour abandoned window (its `page_token_expires` is stamped at hand-off), and the
+event reads what it read before. *Cash* / *Card* (and Automated) record their attempt with no
+hand-off left open: an unopened link or an open hand-off is expired first, a
 scheduled obligation leaves the schedule (the nightly run finds nothing to collect on its date),
 and the initial event of a Pending Payment Product Set activates it in the same transaction, as
 the webhook does. Refused under the event's row lock, with `chargeGuard()`, for a paid event
@@ -2434,8 +2438,9 @@ the Members App cart card's (`GET /me/event-payments`: an event not cancelled, c
 staff-raised request, not a Pending Payment Product Set's initial event, which the set's own card
 already pays; only to its payer). The card shows the event's amount and persisted lines with
 **Pay** and **Cancel**. Pay (`POST /me/event-payments/:id/pay`) goes through the same
-`payNowMembersApp()`: the open link if still valid (consent stamped), else a new member attempt
-(`source = 'customer'`) on the same event. Cancel (`…/cancel`) asks the provider first and closes
+`payNowMembersApp()`: the open link if still valid (consent stamped), else the staff hand-off
+attempt turned into the hosted checkout in place (#4168: one attempt, consent stamped), else a new
+member attempt (`source = 'customer'`) on the same event. Cancel (`…/cancel`) asks the provider first and closes
 the open attempts as `expired` — the event is **not** cancelled and stays owed (a scheduled one
 still reads Scheduled, a failed one Failed); a settled or in-flight payment refuses
 (`409 payment_settled` / `payment_unresolved`). `GET /me/payment-requests` reports
