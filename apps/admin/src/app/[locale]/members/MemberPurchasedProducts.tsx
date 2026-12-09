@@ -68,6 +68,7 @@ import {
   productTypeLabelKey,
   hasBillingEvent,
   paymentStatusKey,
+  purchaseLifecycleStatus,
   purchaseDate,
   type PurchasedProduct,
   type PurchasedProductPromotion,
@@ -370,11 +371,10 @@ export function MemberPurchasedProducts({
       key: 'status',
       header: t('purchase_col_status'),
       mobile: 'keep',
-      render: (item) => (
-        <>
-          <StatusBadge status={item.status} label={t(`purchase_status_${item.status}` as any)} />
-        </>
-      ),
+      render: (item) => {
+        const status = purchaseLifecycleStatus(item);
+        return status ? <StatusBadge status={status} label={t(`purchase_status_${status}` as any)} /> : dash;
+      },
     },
     {
       header: '',
@@ -780,6 +780,7 @@ function PurchaseFacts({
   const t = useTranslations('members');
   const dash = '—';
   const payKey = paymentStatusKey(item.payment_status);
+  const lifecycle = purchaseLifecycleStatus(item);
   return (
     <div style={{ padding: '8px 0' }}>
       <CardDetailRow label={t('purchase_col_product')} value={item.product_name} />
@@ -803,7 +804,10 @@ function PurchaseFacts({
         label={t('purchase_col_payment_status')}
         value={payKey ? t(`purchase_payment_status_${payKey}` as any) : dash}
       />
-      <CardDetailRow label={t('purchase_col_status')} value={t(`purchase_status_${item.status}` as any)} />
+      <CardDetailRow
+        label={t('purchase_col_status')}
+        value={lifecycle ? t(`purchase_status_${lifecycle}` as any) : dash}
+      />
       <CardDetailRow label={t('purchase_cart')} value={item.purchase_id ?? dash} />
       <CardDetailRow label={t('purchase_created_by')} value={item.created_by ?? dash} />
       <CardDetailRow
