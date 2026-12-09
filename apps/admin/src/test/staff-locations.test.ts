@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { toggleAllCenters, toggleCenter, toggleOnline, toggleSpecificCenters } from '../lib/massCommunication';
 import {
-  missingDefaultCenter, nextDefaultCenter, staffLocationLabels, staffSelectionFrom, toStaffLocationPayload,
+  missingDefaultCenter, nextDefaultCenter, staffLocationLabels, staffLocationChanged, staffSelectionFrom, toStaffLocationPayload,
 } from '../lib/staffLocations';
 
 describe('staffSelectionFrom', () => {
@@ -49,5 +49,25 @@ describe('staffLocationLabels', () => {
     expect(staffLocationLabels(1, 1, [{ name: 'A' }])).toEqual([{ key: 'all_centers' }, { key: 'online' }]);
     expect(staffLocationLabels(0, 0, [{ name: 'A' }, { name: 'B' }])).toEqual([{ key: 'center', name: 'A' }, { key: 'center', name: 'B' }]);
     expect(staffLocationLabels(0, 0, [])).toEqual([]);
+  });
+});
+
+// #4133: the Staff form writes its centers only when the picker changed them.
+describe('staffLocationChanged', () => {
+  const initial = toStaffLocationPayload(staffSelectionFrom(false, false, [1]), 1);
+  it('an untouched assignment is not a change', () => {
+    expect(staffLocationChanged(initial, staffSelectionFrom(false, false, [1]), 1)).toBe(false);
+  });
+  it('a staff member with no centers assigned to the one active center is a change', () => {
+    const none = toStaffLocationPayload(staffSelectionFrom(false, false, []), null);
+    const sel = toggleCenter(toggleSpecificCenters(staffSelectionFrom(false, false, [])), 7);
+    expect(staffLocationChanged(none, sel, null)).toBe(true);
+    expect(toStaffLocationPayload(sel, null)).toEqual({ all_centers: false, online_access: false, center_ids: [7], default_center_id: 7 });
+  });
+  it('a different default, Online or All centres is a change', () => {
+    const two = toStaffLocationPayload(staffSelectionFrom(false, false, [1, 2]), 1);
+    expect(staffLocationChanged(two, staffSelectionFrom(false, false, [1, 2]), 2)).toBe(true);
+    expect(staffLocationChanged(initial, toggleOnline(staffSelectionFrom(false, false, [1])), 1)).toBe(true);
+    expect(staffLocationChanged(initial, toggleAllCenters(staffSelectionFrom(false, false, [1])), 1)).toBe(true);
   });
 });
