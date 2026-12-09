@@ -137,21 +137,25 @@ export function documentTypeKey(kind: DocumentKind, rectifying = false): string 
   return `doc_type_${kind}`;
 }
 
-/** #3298: the operation chips of a Billing Event, as `billing_events_page` keys. */
-export type OperationChipKey =
+/**
+ * #3298 / #4166: a Billing Event's Extended Status — the payment and refund
+ * classification shown as chips beside its primary Status — as
+ * `billing_events_page` keys. Not a status: never a Status filter option.
+ */
+export type ExtendedStatusKey =
   | 'op_full_payment' | 'op_partial_payment' | 'op_full_refund' | 'op_partial_refund';
 
 /**
- * #3298 — the operation chips a Billing Event carries: Full or Partial Payment
+ * #3298 / #4166 — the Extended Status values a Billing Event carries: Full or Partial Payment
  * from the API's `payment_type`, Full or Partial Refund from its `refund_type`
  * (the same rule the Members App reads, #3297). Independent of the documents:
  * an event can be paid with no document, refunded with several.
  */
-export function operationChipKeys(row: {
+export function extendedStatusKeys(row: {
   payment_type?: 'full' | 'partial' | null;
   refund_type?: 'full' | 'partial' | null;
-}): OperationChipKey[] {
-  const keys: OperationChipKey[] = [];
+}): ExtendedStatusKey[] {
+  const keys: ExtendedStatusKey[] = [];
   if (row.payment_type === 'full') keys.push('op_full_payment');
   else if (row.payment_type === 'partial') keys.push('op_partial_payment');
   if (row.refund_type === 'full') keys.push('op_full_refund');

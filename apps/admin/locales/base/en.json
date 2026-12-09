@@ -1513,6 +1513,7 @@
     "doc_type_rectifying_full": "Rectifying Full Invoice",
     "doc_replaced_by": "Replaced by {number}",
     "inv_payment_refunded": "Refunded",
+    "extended_status": "Extended Status",
     "op_full_payment": "Full Payment",
     "op_partial_payment": "Partial Payment",
     "op_full_refund": "Full Refund",

@@ -25,6 +25,18 @@ export function billingEventStatusLabelKey(
 }
 
 /**
+ * #4166 — the Status filter's options: every primary Billing Event status, each
+ * with its own label key. The one list the filter reads, so no option can be
+ * offered without a label (the page's own partial map left `refunded`,
+ * `partially_refunded`, `expired_24h` and `overdue` as blank checkboxes). The
+ * Extended Status chips (Full / Partial Payment, Full / Partial Refund) are not
+ * statuses and are never options here.
+ */
+export function billingEventStatusFilterOptions(): { value: string; labelKey: string }[] {
+  return BILLING_EVENT_STATUS_VALUES.map((value) => ({ value, labelKey: `billing_events_page.status_${value}` }));
+}
+
+/**
  * #3864 — a Payment Transaction's own status (`payment_requests.status`) is shown
  * as stored, except `expired_24h`, which reads the same **Expired 24h** label as
  * the Billing Event it belongs to. `null` means print the stored value.

@@ -6,7 +6,7 @@ import en from '../../locales/base/en.json';
 import es from '../../locales/base/es.json';
 import ca from '../../locales/base/ca.json';
 import {
-  DOCUMENT_KINDS, billingDocuments, documentStatusKey, documentTypeKey, fullInvoiceFormError, invoiceLinks, menuFullInvoiceBlock, menuReceiptState, operationChipKeys, receiptPending, refundReceiptMenuEntries,
+  DOCUMENT_KINDS, billingDocuments, documentStatusKey, documentTypeKey, fullInvoiceFormError, invoiceLinks, menuFullInvoiceBlock, menuReceiptState, extendedStatusKeys, receiptPending, refundReceiptMenuEntries,
 } from '../app/[locale]/payments/billing-events/receiptsInvoicesView';
 import type { InvoiceRow } from '../app/[locale]/payments/billing-events/verifactuInvoiceView';
 
@@ -123,10 +123,10 @@ describe('refundReceiptMenuEntries (#2935)', () => {
 // #3298 stage 1 — operation chips and concrete document-type chips.
 describe('Operation and document chips (#3298)', () => {
   it('derives the operation chips from the API answer, payment before refund', () => {
-    expect(operationChipKeys({})).toEqual([]);
-    expect(operationChipKeys({ payment_type: 'full' })).toEqual(['op_full_payment']);
-    expect(operationChipKeys({ payment_type: 'partial', refund_type: 'partial' })).toEqual(['op_partial_payment', 'op_partial_refund']);
-    expect(operationChipKeys({ payment_type: 'full', refund_type: 'full' })).toEqual(['op_full_payment', 'op_full_refund']);
+    expect(extendedStatusKeys({})).toEqual([]);
+    expect(extendedStatusKeys({ payment_type: 'full' })).toEqual(['op_full_payment']);
+    expect(extendedStatusKeys({ payment_type: 'partial', refund_type: 'partial' })).toEqual(['op_partial_payment', 'op_partial_refund']);
+    expect(extendedStatusKeys({ payment_type: 'full', refund_type: 'full' })).toEqual(['op_full_payment', 'op_full_refund']);
   });
 
   it('names a rectifying invoice by the kind it rectifies, and lists Refund Receipts as their own documents', () => {
