@@ -667,7 +667,7 @@ export async function bookSelectedSlots(
  * (`servicesWithoutBalance()`). Answers the 409 body naming the services without
  * one, or `null`. Nothing is written before it is asked.
  */
-async function noBalanceRefusal(gymId: string, memberId: number, slots: SlotIdentity[]) {
+export async function noBalanceRefusal(gymId: string, memberId: number, slots: SlotIdentity[]) {
   if (slots.length === 0) return null;
   const missing = servicesWithoutBalance(
     await loadServiceBalanceViews(gymId, memberId),

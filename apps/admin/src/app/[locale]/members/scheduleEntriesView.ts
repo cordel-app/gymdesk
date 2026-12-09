@@ -167,6 +167,8 @@ export function entryErrorKey(code: string | undefined): string | null {
     case 'participants_below_minimum': return 'pt_entries_error_minimum';
     case 'slot_not_available': return 'pt_entries_error_slot';
     case 'member_not_in_family': return 'pt_entries_error_family';
+    // #4137: no available balance on the slot's service, from any source.
+    case 'no_available_balance': return 'pt_entries_error_no_balance';
     default: return null;
   }
 }

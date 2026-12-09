@@ -253,6 +253,13 @@ describe('a zero balance cannot start the manual Book', () => {
     expect(fam.status).toBe(409);
     expect(fam.body.code).toBe('no_available_balance');
     expect(await bookingsOf(m)).toHaveLength(0);
+
+    // So does a schedule rule, even when its shortfall warning is confirmed.
+    const rule = await auth(request.post(`/members/${m}/personal-training-slots/entries`))
+      .send({ slots: [slot], member_ids: [m], confirm_balance_shortfall: true });
+    expect(rule.status).toBe(409);
+    expect(rule.body.code).toBe('no_available_balance');
+    expect(await bookingsOf(m)).toHaveLength(0);
   });
 
   it("another gym cannot book the member's slots", async () => {
