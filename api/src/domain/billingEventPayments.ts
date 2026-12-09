@@ -136,7 +136,7 @@ async function loadEventContext(
  * already be settled, and hang off a membership (a `payment_requests` row
  * cannot exist without one).
  */
-function guardActionable(ev: EventContext | null): ActionFailure | null {
+function guardActionable(ev: EventContext | null, opts: { waive?: boolean } = {}): ActionFailure | null {
   if (!ev) return { status: 404, error: 'Billing event not found' };
   if (Number(ev.has_completed_tx) > 0) {
     return { status: 409, error: 'This billing event has already been paid.' };
@@ -152,7 +152,9 @@ function guardActionable(ev: EventContext | null): ActionFailure | null {
   // usual case — is payable by staff exactly like a failed one.
   const status = persistedStatusOf(ev.persisted_status);
   const scheduledAndDue = isDueScheduledObligation(ev.persisted_status, ev.billing_date);
-  if (!isPaymentActionable(status) && !scheduledAndDue) {
+  // #4170: a waiver also takes a Scheduled obligation not yet due (`paymentActionsFor()`).
+  const scheduledWaivable = opts.waive === true && status === 'scheduled';
+  if (!isPaymentActionable(status) && !scheduledAndDue && !scheduledWaivable) {
     return { status: 400, error: `Payment actions are only available for failed billing events (this one is '${status}').` };
   }
   if (!ev.product_set_id) {
@@ -524,7 +526,7 @@ export async function waiveBillingEvent(
   return db.transaction(async (tx) => {
     await tx.query('SELECT id FROM billing_events WHERE id = ? AND gym_id = ? FOR UPDATE', [billingEventId, gymId]);
     const ev = await loadEventContext(gymId, billingEventId, tx);
-    const guard = guardActionable(ev);
+    const guard = guardActionable(ev, { waive: true });
     if (guard) return { failure: guard };
     const event = ev!;
 
