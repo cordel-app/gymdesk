@@ -7,6 +7,17 @@ import { useAuth } from '@clerk/nextjs';
 import { useImpersonation } from '@/context/ImpersonationContext';
 import { useApp } from '@/context/AppContext';
 import { memberTheme } from '@/lib/memberChrome';
+import { InlineStyle } from './InlineStyle';
+
+/**
+ * #4184 — every piece of text in this dialog takes a Members App text colour
+ * explicitly: the panel sets Text 1 (`memberTheme.text`, `--gd-text`) for what
+ * inherits it, and a `<button>`, which does not inherit `color` from its parent,
+ * names it again. A placeholder can only be coloured from a stylesheet, so the
+ * search field carries this class and the rule reads Text 3 (`textMuted`).
+ */
+const SEARCH_INPUT_CLASS = 'gd-impersonation-search';
+const SEARCH_PLACEHOLDER_CSS = `.${SEARCH_INPUT_CLASS}::placeholder { color: ${memberTheme.textMuted}; opacity: 1; }`;
 
 interface Target {
   id: string;
@@ -116,16 +127,18 @@ export function MemberImpersonationDialog({ onClose }: Props) {
       }}
     >
       <div style={{
-        background: memberTheme.modalSurface, borderRadius: 8,
+        background: memberTheme.modalSurface, color: memberTheme.text, borderRadius: 8,
         width: 'calc(100% - 32px)', maxWidth: 480,
         boxShadow: '0 8px 32px rgba(0,0,0,0.2)', overflow: 'hidden',
       }}>
         <div style={{ padding: '14px 16px', borderBottom: `1px solid ${memberTheme.separator}` }}>
-          <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{t('dialog_title')}</h2>
+          <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: memberTheme.text }}>{t('dialog_title')}</h2>
         </div>
 
         <div style={{ padding: '10px 16px', borderBottom: `1px solid ${memberTheme.separator}` }}>
+          <InlineStyle css={SEARCH_PLACEHOLDER_CSS} />
           <input
+            className={SEARCH_INPUT_CLASS}
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -158,7 +171,7 @@ export function MemberImpersonationDialog({ onClose }: Props) {
               style={{
                 display: 'flex', alignItems: 'center', gap: 10,
                 width: '100%', padding: '10px 16px', border: 'none',
-                background: 'none', cursor: 'pointer', textAlign: 'left',
+                background: 'none', cursor: 'pointer', textAlign: 'left', color: memberTheme.text,
                 borderBottom: `1px solid ${memberTheme.separator}`,
                 opacity: starting && starting !== c.id ? 0.5 : 1,
               }}
@@ -173,7 +186,7 @@ export function MemberImpersonationDialog({ onClose }: Props) {
                 {c.name.charAt(0).toUpperCase()}
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 600, fontSize: 14 }}>{c.name}</div>
+                <div style={{ fontWeight: 600, fontSize: 14, color: memberTheme.text }}>{c.name}</div>
                 <div style={{ fontSize: 12, color: memberTheme.textMuted, marginTop: 2 }}>
                   {c.type === 'member' ? t('type_member') : `${t('type_staff')} · ${c.role}`}
                 </div>
@@ -188,6 +201,7 @@ export function MemberImpersonationDialog({ onClose }: Props) {
             style={{
               padding: '7px 14px', border: `1px solid ${memberTheme.cardBorderColor}`,
               borderRadius: 6, background: 'none', cursor: 'pointer', fontSize: 14,
+              color: memberTheme.text,
             }}
           >
             {t('cancel')}
