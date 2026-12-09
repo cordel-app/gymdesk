@@ -1,4 +1,5 @@
 // #4099: every Billing Event that is not in a final status can be cancelled —
+// (#4188 widened it to paid and waived events: billing-event-cancel-any-state.test.ts)
 // a scheduled obligation, a failed charge and an Overdue obligation, beside the
 // pending one #2480 already allowed — and a final one cannot. Cancelling stops
 // further collection (the billing run and Retry skip it), keeps the earlier
@@ -129,23 +130,7 @@ describe('a non-final Billing Event can be cancelled', () => {
   });
 });
 
-describe('a final Billing Event cannot be cancelled', () => {
-  it('a paid event is refused by the API and offers no Cancel', async () => {
-    const { eventId, memberId } = await obligation({ date: offset(-3), type: 'recurring_payment' });
-    await attempt(eventId, memberId, 'completed');
-    expect(await detail(eventId)).toMatchObject({ status: 'paid', can_cancel: false });
-    const res = await cancel(eventId);
-    expect(res.status).toBe(409);
-    expect((await detail(eventId)).status).toBe('paid');
-  });
-
-  it('a waived event is refused', async () => {
-    const { eventId, memberId } = await obligation({ date: offset(-3), type: 'waived_billing' });
-    await attempt(eventId, memberId, 'completed', 'waive', 'manual');
-    expect(await detail(eventId)).toMatchObject({ status: 'waived', can_cancel: false });
-    expect((await cancel(eventId)).status).toBe(409);
-  });
-
+describe('a closed Billing Event cannot be cancelled again', () => {
   it('an already cancelled event is refused', async () => {
     const { eventId } = await obligation();
     expect((await cancel(eventId)).status).toBe(200);

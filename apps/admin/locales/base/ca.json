@@ -1410,7 +1410,7 @@
     "action_cancel_event": "Cancel·lar",
     "cancel_success": "L'esdeveniment de facturació s'ha cancel·lat.",
     "cancel_modal_title": "Cancel·lar l'esdeveniment de facturació",
-    "cancel_modal_body": "Cancel·lar l'esdeveniment de facturació de {member} per {amount}? No s'intentarà ni es cobrarà res més per ell, i no es marca com a pagat ni condonat. Es conserva a l'historial com a cancel·lat, amb els seus intents anteriors, i qualsevol enllaç de pagament obert deixa de funcionar.",
+    "cancel_modal_body": "Cancel·lar l'esdeveniment de facturació de {member} per {amount}? La cancel·lació és administrativa: no s'intentarà res més per ell i no es retorna cap import (la devolució és una acció a part). Un pagament que el proveïdor ja està processant no s'atura; el seu resultat es continua registrant. L'esdeveniment es conserva a l'historial com a cancel·lat, amb tots els seus intents, i qualsevol enllaç de pagament obert deixa de funcionar.",
     "cancel_modal_confirm": "Cancel·lar esdeveniment",
     "cancel_cart_modal_title": "Cancel·lar l'esdeveniment de facturació i el carretó",
     "cancel_cart_modal_body": "L'esdeveniment de facturació pendent de {member} per {amount} pertany a un carretó pendent de pagament. Es cancel·laran tant l'esdeveniment de facturació com aquest carretó:",
