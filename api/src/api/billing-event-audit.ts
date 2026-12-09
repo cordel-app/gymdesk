@@ -1,6 +1,7 @@
 import { type Tx } from '../infra/db';
 import { currentRequestActor } from '../infra/requestChannel';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
+import { transactionInitiator } from '../domain/paymentActors';
 import { persistedStatusOf } from '../domain/billingEventPersistedStatus';
 import { normalizePaymentStatus } from '../domain/providerPaymentStatus';
 import {
@@ -53,13 +54,14 @@ interface RequestRow {
   attempt: number | null;
   transaction_type: string | null;
   source: string | null;
+  created_by: string | null;
 }
 
 async function loadRequest(tx: Exec, paymentRequestId: number): Promise<RequestRow | null> {
   const { rows } = await tx.query<RequestRow>(
     `SELECT id, gym_id, billing_event_id, refund_of_payment_request_id, member_id, payer_member_id,
             amount, currency, status, provider_status, method, provider, provider_ref,
-            payment_method_code, payment_method_name, attempt, transaction_type, source
+            payment_method_code, payment_method_name, attempt, transaction_type, source, created_by
        FROM payment_requests WHERE id = ?`,
     [paymentRequestId]);
   return rows[0] ?? null;
@@ -156,6 +158,7 @@ async function write(
     previous,
     systemSource: actor ? null : (systemSource ?? 'system'),
     normalized: normalizePaymentStatus(pr.provider_status),
+    initiatedBy: transactionInitiator({ source: pr.source, created_by: pr.created_by }),
   });
 
   // The name the registry composes for a `billing_event` (member — event type),
