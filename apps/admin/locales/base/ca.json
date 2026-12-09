@@ -5678,8 +5678,7 @@
     "help_mandatory_online": "L'equivalent en línia d'Obligatori. Només disponible per a un Producte en línia; exclou Obligatori.",
     "col_sharing_type": "Tipus d'ús compartit",
     "col_online": "En línia",
-    "online_chip_online": "En línia",
-    "online_chip_offline": "Presencial"
+    "online_chip_online": "En línia"
   },
   "assigned_plans_page": {
     "item_action_value_percentage_discount": "Descompte (%)",

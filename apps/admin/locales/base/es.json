@@ -5651,8 +5651,7 @@
     "help_mandatory_online": "El equivalente online de Obligatorio. Solo disponible para un Producto online; excluye Obligatorio.",
     "col_sharing_type": "Tipo de uso compartido",
     "col_online": "Online",
-    "online_chip_online": "Online",
-    "online_chip_offline": "Presencial"
+    "online_chip_online": "Online"
   },
   "assigned_plans_page": {
     "item_action_value_percentage_discount": "Descuento (%)",

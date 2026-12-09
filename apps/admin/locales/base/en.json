@@ -5664,8 +5664,7 @@
     "help_mandatory_online": "The online equivalent of Mandatory. Available only for an Online product; it excludes Mandatory.",
     "col_sharing_type": "Sharing type",
     "col_online": "Online",
-    "online_chip_online": "Online",
-    "online_chip_offline": "Offline"
+    "online_chip_online": "Online"
   },
   "assigned_plans_page": {
     "item_action_value_percentage_discount": "Discount (%)",
