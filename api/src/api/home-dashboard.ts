@@ -11,6 +11,7 @@
  * Mounted with auth + tenantContext only (any staff role may open Home); the
  * response simply omits what the caller may not read.
  */
+import { loadMerchandiseAwaitingDelivery } from './merchandise-deliveries';
 import { effectiveEventCapacitySql } from '../domain/eventCapacity';
 import { RUNNING_ASSIGNMENT_STATUSES_SQL } from '../domain/assignmentStatus';
 import { themeHomeImageUrl } from '../domain/themeHomeImage';
@@ -519,6 +520,9 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
       tasks.push(await loadServicesNotScheduled(gymId));
       tasks.push(await loadReleasedPrebookings(gymId));
       tasks.push(await loadUnfundedPrebookings(gymId, zone));
+      // #4206: Home → Merchandise, every paid Merchandise purchase still awaiting delivery
+      // (Deliver and Close Delivery are Members writes, so the section follows the Members read).
+      out.merchandise_deliveries = await loadMerchandiseAwaitingDelivery(gymId);
 
       const { rows: latest } = await db.query<any>(
         `SELECT m.id, m.name, m.image_url, m.created_at,

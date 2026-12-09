@@ -21,6 +21,7 @@ import type { Tx } from '../infra/db';
 import { PURCHASE_EVENT_JUNCTIONS } from './snapshot-junction-sync';
 import { createPurchase, openCart, purchasesOfLine, stampEventPurchase, touchPurchases, type PlannedPurchaseName } from './purchases';
 import { CART_ITEM_STATUS } from '../domain/purchaseStatus';
+import { DELIVERY_STATUS_ON_PAID_SQL, initialDeliveryStatus } from '../domain/merchandiseDelivery';
 
 type Conn = Pick<Tx, 'query'>;
 
@@ -95,9 +96,9 @@ export async function insertPurchase(tx: Conn, v: PurchaseValues): Promise<numbe
        (gym_id, member_id, product_id, source_id, status, product_name, product_type,
         billing_frequency, units, quantity, currency, unit_price, list_price, direct_discount_percent,
         direct_discount_amount, tax_rate_percent, origin, member_product_id, validity_days,
-        created_at, created_by, assigned_member_id, purchase_id, notes)
+        created_at, created_by, assigned_member_id, purchase_id, notes${table === 'product_oneoff_snapshots' ? ', delivery_status' : ''})
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-             (SELECT p.notes FROM products p WHERE p.id = ? AND p.gym_id = ?))`,
+             (SELECT p.notes FROM products p WHERE p.id = ? AND p.gym_id = ?)${table === 'product_oneoff_snapshots' ? ', ?' : ''})`,
     [
       v.gymId, v.memberId, v.productId, purchaseId, v.status, v.productName, v.productType,
       v.billingFrequency, v.units, v.quantity ?? 1, v.currency, money(v.unitAmount ?? v.amount), money(v.listPrice), money(v.directDiscountPercent),
@@ -105,6 +106,9 @@ export async function insertPurchase(tx: Conn, v: PurchaseValues): Promise<numbe
       now, v.createdBy, v.assignedMemberId, cartId,
       // #3541: the Product's Notes as they stand now, frozen with the rest of the purchase.
       v.productId, v.gymId,
+      // #4206: a Merchandise purchase written already paid starts its delivery as Pending.
+      ...(table === 'product_oneoff_snapshots'
+        ? [v.status === 'active' ? initialDeliveryStatus(v.productType) : null] : []),
     ],
   );
   await touchPurchases(tx, v.gymId, [cartId]);
@@ -223,8 +227,11 @@ export async function updatePurchase(
   if (change.status !== undefined) await touchPurchases(tx, gymId, await purchasesOfLine(tx, gymId, purchaseId));
   let changed = 0;
   for (const table of SNAPSHOT_TABLES) {
+    // #4206: the write that makes a Merchandise purchase paid starts its delivery as Pending.
+    const delivery = change.status === 'active' && table === 'product_oneoff_snapshots'
+      ? `delivery_status = ${DELIVERY_STATUS_ON_PAID_SQL}, ` : '';
     const { rowCount } = await tx.query(
-      `UPDATE ${table} SET ${assignments}, modified_by = ? WHERE source_id = ? AND gym_id = ? AND ${guardSql}`,
+      `UPDATE ${table} SET ${delivery}${assignments}, modified_by = ? WHERE source_id = ? AND gym_id = ? AND ${guardSql}`,
       [...params, purchaseId, gymId, ...guardParams],
     );
     changed += rowCount;
