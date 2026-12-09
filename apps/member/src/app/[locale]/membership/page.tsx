@@ -2134,9 +2134,10 @@ export default function MembershipPage() {
         { label: t('membership.plan_ov_auto_renew'), value: t(bd.auto_renew ? 'membership.plan_ov_yes' : 'membership.plan_ov_no') },
       ],
       productsHeading: t('membership.plan_ov_products'),
-      // #4160 — the optional Products have their own section at the bottom of the
-      // card (thumbnail, details, Add / Remove), so the overview lists what is included.
-      products: o.products.filter((p) => p.mandatory).map((p) => {
+      // #4160 stage 2 — the included-items list keeps the optional Products too,
+      // each with the Add / Remove of the section below the picture: one selection
+      // (`selectedPlanOptionals`), so the two controls can never disagree.
+      products: o.products.map((p) => {
         const note = p.action && p.action !== 'no_benefit'
           ? promotionBenefitNote(p.action, p.value, forecast.currency, gymFmt) : null;
         return {
@@ -2161,6 +2162,8 @@ export default function MembershipPage() {
           imageUrl: p.image_url ?? null,
           imageFullUrl: p.image_full_url ?? null,
           placeholder: t('membership.plan_no_image'),
+          // #4042 — the same Add / Remove control the optional Products section shows, on one selection.
+          optionalToggle: p.mandatory ? null : optionalToggle(plan, `${p.section}:${p.product_id}`),
         };
       }),
       prepaid: o.prepaid_end_date
