@@ -847,10 +847,11 @@
   "payment_consent": {
     "title_once": "Autorització de pagament",
     "body_once": "En continuar, autoritzes {gymName} a carregar {amount} {currency} una sola vegada a la targeta que introdueixis.",
-    "checkbox_once": "He llegit i accepto els termes del pagament.",
+    "checkbox_once": "He llegit i accepto els <terms>Termes i Condicions</terms> d'aquest pagament.",
     "title": "Autorització de càrrec recurrent",
     "body": "En continuar, autoritzes {gymName} a carregar {amount} {currency} cada {interval} a la targeta que introdueixis, fins que cancel·lis la teva membresía.",
-    "checkbox": "He llegit i accepto els termes del càrrec recurrent.",
+    "checkbox": "He llegit i accepto els <terms>Termes i Condicions</terms>, inclosos els termes del càrrec recurrent.",
+    "terms_unavailable": "Aquest gimnàs encara no ha publicat els seus Termes i Condicions, per la qual cosa el pagament no es pot autoritzar aquí. Contacta amb el teu gimnàs: els termes s'han de configurar a la seva configuració.",
     "cancel": "Cancel·lar",
     "confirm": "Continuar amb el pagament →",
     "submitting": "Redirigint…",
