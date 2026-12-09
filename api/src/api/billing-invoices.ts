@@ -62,7 +62,9 @@ async function renderRepresentation(
     'SELECT name, legal_name, cif, fiscal_address, fiscal_phone FROM gyms WHERE id = ?', [ev.gym_id]);
   const gym = gymRows[0];
   // #3298 stage 4: a rectifying invoice states its own figures, already negated.
-  const { lines, totals } = await loadDocumentFigures(db, ev.gym_id, inv, ev.amount);
+  const lang = invoiceLanguage(ev.locale);
+  // #4176: each Plan or Product line is named in the document's language.
+  const { lines, totals } = await loadDocumentFigures(db, ev.gym_id, inv, ev.amount, lang);
   const type = inv.invoice_type as InvoiceType;
   // #2648 stage 7: a complete invoice issued in place of a simplified one names it.
   let replaces: { number: string } | undefined;
@@ -72,7 +74,7 @@ async function renderRepresentation(
     if (r[0]) replaces = { number: r[0].fiscal_number };
   }
   const pdf = await generateInvoicePdf({
-    type, state, lang: invoiceLanguage(ev.locale),
+    type, state, lang,
     number: inv.fiscal_number, issuedAt: new Date(inv.issued_at),
     gym: { name: gym.name, legalName: gym.legal_name, cif: gym.cif, fiscalAddress: gym.fiscal_address, fiscalPhone: gym.fiscal_phone },
     customer: type === 'full'
