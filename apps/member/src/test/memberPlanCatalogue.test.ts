@@ -48,3 +48,41 @@ describe('memberPlanCatalogue', () => {
     expect(assignErrorKey('whatever')).toBe('membership.add_plan_error');
   });
 });
+
+// #4183 — Billing & Duration as one member-facing sentence: zero parts dropped,
+// prepaid read as the first slice of the paid duration, the unit from the cadence.
+import { planDurationParts, planDurationUnit } from '../lib/memberPlanCatalogue';
+
+describe('planDurationParts', () => {
+  const bd = (free: number, paid: number, prepaid: number, bonus: number) =>
+    ({ free_periods: free, paid_periods: paid, prepaid_periods: prepaid, bonus_periods: bonus });
+
+  it('drops every zero part, so an all-zero plan has no summary', () => {
+    expect(planDurationParts(bd(0, 0, 0, 0))).toEqual([]);
+  });
+
+  it('reads 12 prepaid + 3 bonus as prepaid then extra free, with no paid remainder', () => {
+    expect(planDurationParts(bd(0, 12, 12, 3))).toEqual([
+      { kind: 'prepaid', count: 12 }, { kind: 'bonus', count: 3 },
+    ]);
+  });
+
+  it('keeps the cycle order and splits the paid duration around its prepaid slice', () => {
+    expect(planDurationParts(bd(1, 12, 3, 2))).toEqual([
+      { kind: 'free', count: 1 }, { kind: 'prepaid', count: 3 },
+      { kind: 'paid', count: 9 }, { kind: 'bonus', count: 2 },
+    ]);
+  });
+
+  it('never invents time: a prepaid count above the paid duration is bounded by it', () => {
+    expect(planDurationParts(bd(0, 2, 5, 0))).toEqual([{ kind: 'prepaid', count: 2 }]);
+  });
+
+  it('counts in the plan’s own billing period', () => {
+    expect(planDurationUnit({ billing_interval: 1, billing_unit: 'month' })).toBe('month');
+    expect(planDurationUnit({ billing_interval: 4, billing_unit: 'week' })).toBe('four_weeks');
+    expect(planDurationUnit({ billing_interval: 1, billing_unit: 'year' })).toBe('year');
+    expect(planDurationUnit({ billing_interval: 2, billing_unit: 'month' })).toBe('period');
+    expect(planDurationUnit({ billing_interval: null, billing_unit: null })).toBe('period');
+  });
+});
