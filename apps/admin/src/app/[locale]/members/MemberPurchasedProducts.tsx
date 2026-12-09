@@ -32,7 +32,7 @@
 // `benefitTreatmentLabel()` (#896 stage 4), so this surface adds no second
 // vocabulary.
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { DataTable, type Column } from '@/components/DataTable';
@@ -60,6 +60,10 @@ import { ProfessionalServiceImageModal } from '@/components/professionalServices
 import { PRODUCT_SELECT_THUMBNAIL_SIZE, AddProductActions, AddProductDetails, AddProductFeedback, EditQuantityField, addProductDraftCells, useAddProductForm, type DraftLineEdit } from './AddProductPurchase';
 import { PromotionPicker } from '@/components/PromotionPicker';
 import { useDraftLineDelete } from './useDraftLineDelete';
+import { CloseDeliveryDialog, DeliverModal, DeliveryHistorySection, useMerchandiseDelivery } from '@/components/merchandise/MerchandiseDelivery';
+import {
+  cancelConfirmKind, deliveryBadgeStatus, deliveryMenu, deliveryStatusLabelKey, focusPurchaseIdFromSearch, isDeliveryStatus,
+} from '@/lib/merchandiseDelivery';
 import {
   billingEventPath,
   orderPurchasesForTable,
@@ -162,6 +166,87 @@ export function MemberPurchasedProducts({
     if (code) setCancelPendingError(tRoot(purchaseCancelErrorKey(code) as any));
   }
   const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set());
+  // #4206 stage 2 — Deliver and Close Delivery of a paid Merchandise purchase, and Cancel's
+  // Close Delivery confirmation (cancelling one still awaiting delivery closes its delivery).
+  const deliveryWrites = useMerchandiseDelivery();
+  const [delivering, setDelivering] = useState<PurchasedProduct | null>(null);
+  const [closingDelivery, setClosingDelivery] = useState<PurchasedProduct | null>(null);
+  const [cancellingMerch, setCancellingMerch] = useState<PurchasedProduct | null>(null);
+  const [deliveryBusy, setDeliveryBusy] = useState(false);
+  const [deliverError, setDeliverError] = useState<string | null>(null);
+  const [deliveryError, setDeliveryError] = useState<string | null>(null);
+  const [historyKey, setHistoryKey] = useState(0);
+  async function submitDelivery(body: object) {
+    if (!delivering || deliveryBusy) return;
+    setDeliveryBusy(true);
+    const errKey = await deliveryWrites.deliver(memberId, delivering.id, body);
+    setDeliveryBusy(false);
+    if (errKey) { setDeliverError(errKey); if (errKey === 'delivery_error_changed') onChanged(); return; }
+    setDelivering(null);
+    setHistoryKey((k) => k + 1);
+    onChanged();
+  }
+  async function submitCloseDelivery(item: PurchasedProduct) {
+    if (deliveryBusy) return;
+    setDeliveryBusy(true);
+    setDeliveryError(null);
+    const errKey = await deliveryWrites.close(memberId, item.id, item.delivered_quantity ?? 0);
+    setDeliveryBusy(false);
+    setClosingDelivery(null);
+    if (errKey) setDeliveryError(t(errKey as any, { remaining: item.remaining_quantity ?? 0 }));
+    setHistoryKey((k) => k + 1);
+    onChanged();
+  }
+  async function cancelMerchandise(item: PurchasedProduct) {
+    if (deliveryBusy) return;
+    setDeliveryBusy(true);
+    setCancelError(null);
+    const error = await cancelRequest(item.id, undefined, { confirmCloseDelivery: true });
+    setDeliveryBusy(false);
+    setCancellingMerch(null);
+    if (error) setCancelError(error);
+    setHistoryKey((k) => k + 1);
+  }
+  // The delivery items of a row's `⋮` (`deliveryMenu()`): Deliver (disabled once Completed) and Close Delivery.
+  const deliveryMenuItems = (item: PurchasedProduct) => {
+    const m = deliveryMenu(item.delivery_status);
+    const readOnly = canWrite ? undefined : t('products_add_read_only');
+    return [
+      ...(m.deliver ? [{
+        label: t('delivery_deliver_action'),
+        onClick: () => { setDeliverError(null); setDelivering(item); },
+        disabled: !canWrite || m.deliver === 'disabled',
+        title: m.deliver === 'disabled' ? t('delivery_completed_hint') : readOnly,
+      }] : []),
+      ...(m.close ? [{
+        label: t('delivery_close_action'),
+        danger: true,
+        onClick: () => { setDeliveryError(null); setClosingDelivery(item); },
+        disabled: !canWrite,
+        title: readOnly,
+      }] : []),
+    ];
+  };
+  // #4206 stage 2: Home → Merchandise's View names one purchase (`?purchase=`): once the lists are
+  // here its section is opened, its row expanded and scrolled into view. Read once per member.
+  const [focusId, setFocusId] = useState<number | null>(null);
+  const focusedFor = useRef<number | null>(null);
+  useEffect(() => {
+    if (focusedFor.current === memberId || typeof window === 'undefined') return;
+    const id = focusPurchaseIdFromSearch(window.location.search, memberId);
+    if (id == null) { focusedFor.current = memberId; return; }
+    const inPast = pastItems.some((x) => x.id === id);
+    if (!inPast && !items.some((x) => x.id === id)) return; // not loaded yet (or not this member's)
+    focusedFor.current = memberId;
+    if (inPast) setPastOpen(true);
+    setExpandedIds((prev) => new Set(prev).add(id));
+    setFocusId(id);
+  }, [items, pastItems, memberId]);
+  useEffect(() => {
+    if (focusId == null) return;
+    const el = document.getElementById(`purchase-${focusId}`);
+    if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [focusId, pastOpen]);
   const [imageOf, setImageOf] = useState<PurchasedProduct | null>(null);
   // #2856 — a line of the open Draft Product Set: `⋮ → Edit` opens the add form on it, `⋮ → Delete` removes it.
   const [editing, setEditing] = useState<{ rowId: number; edit: DraftLineEdit } | null>(null);
@@ -373,7 +458,19 @@ export function MemberPurchasedProducts({
       mobile: 'keep',
       render: (item) => {
         const status = purchaseLifecycleStatus(item);
-        return status ? <StatusBadge status={status} label={t(`purchase_status_${status}` as any)} /> : dash;
+        // #4206 stage 2: a Merchandise purchase's Delivery Status is a second chip under the Status one.
+        const deliveryKey = deliveryStatusLabelKey(item.delivery_status);
+        if (!deliveryKey || !isDeliveryStatus(item.delivery_status)) {
+          return status ? <StatusBadge status={status} label={t(`purchase_status_${status}` as any)} /> : dash;
+        }
+        return (
+          <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+            {status && <StatusBadge status={status} label={t(`purchase_status_${status}` as any)} />}
+            <span data-delivery-status={item.delivery_status}>
+              <StatusBadge status={deliveryBadgeStatus(item.delivery_status)} label={t(deliveryKey as any)} />
+            </span>
+          </span>
+        );
       },
     },
     {
@@ -421,6 +518,7 @@ export function MemberPurchasedProducts({
                   title: canWrite ? undefined : t('products_add_read_only'),
                 },
               ] : []),
+              ...deliveryMenuItems(item),
               { kind: 'details' as const, label: t('action_details'), onClick: () => setDetail(item) },
               ...(pendingPurchaseCancelId(item) != null
                 ? [{
@@ -435,7 +533,11 @@ export function MemberPurchasedProducts({
                 ? [{
                     label: t('purchase_cancel_action'),
                     danger: true,
-                    onClick: () => { setCancelError(null); setCancelling(item); },
+                    onClick: () => {
+                      setCancelError(null);
+                      // #4206: a paid Merchandise purchase awaiting delivery asks the Close Delivery confirmation.
+                      if (cancelConfirmKind(item) === 'close_delivery') setCancellingMerch(item); else setCancelling(item);
+                    },
                     disabled: !canWrite,
                     title: canWrite ? undefined : t('products_add_read_only'),
                   }]
@@ -475,6 +577,7 @@ export function MemberPurchasedProducts({
           <ContextMenu
             ariaLabel={t('purchase_actions_for', { product: item.product_name })}
             items={[
+              ...deliveryMenuItems(item),
               { kind: 'details' as const, label: t('action_details'), onClick: () => setDetail(item) },
               {
                 label: t('action_view_billing_event'),
@@ -559,6 +662,7 @@ export function MemberPurchasedProducts({
       {cancelNowError && <p role="alert" style={formErrorStyle}>{cancelNowError}</p>}
       {cancelPendingError && <p role="alert" style={formErrorStyle}>{cancelPendingError}</p>}
       {deleteError && <p role="alert" style={formErrorStyle}>{deleteError}</p>}
+      {deliveryError && <p role="alert" style={formErrorStyle}>{deliveryError}</p>}
       {/* #3847 (reopened): no Status filter — the section is the ACTIVE PRODUCTS (every current row,
           the API's `items`); the ended ones are PAST PRODUCTS below. */}
       <div style={cardSubLabelStyle} data-active-products>{t('purchased_products_active')}</div>
@@ -595,7 +699,12 @@ export function MemberPurchasedProducts({
             <div>
               {editing?.rowId === item.id ? (<><AddProductFeedback form={editForm} /><div style={{ padding: '4px 16px 8px' }}><AddProductActions form={editForm} /></div></>) : null}
               {expandedIds.has(item.id) && editing?.rowId !== item.id
-                ? <ExpandedProductFacts item={item} gymFmt={gymFmt} />
+                ? (
+                  <div id={`purchase-${item.id}`} style={focusId === item.id ? focusOutline : undefined}>
+                    <ExpandedProductFacts item={item} gymFmt={gymFmt} />
+                    {isDeliveryStatus(item.delivery_status) && <DeliveryHistorySection memberId={memberId} purchaseId={item.id} reloadKey={historyKey} />}
+                  </div>
+                )
                 : null}
             </div>
           )}
@@ -648,7 +757,12 @@ export function MemberPurchasedProducts({
               onToggleExpand={toggleExpand}
               clickRowToExpand
               alignTop={PRODUCT_SELECT_THUMBNAIL_SIZE}
-              renderExpanded={(item) => (expandedIds.has(item.id) ? <ExpandedProductFacts item={item} gymFmt={gymFmt} /> : null)}
+              renderExpanded={(item) => (expandedIds.has(item.id) ? (
+                <div id={`purchase-${item.id}`} style={focusId === item.id ? focusOutline : undefined}>
+                  <ExpandedProductFacts item={item} gymFmt={gymFmt} />
+                  {isDeliveryStatus(item.delivery_status) && <DeliveryHistorySection memberId={memberId} purchaseId={item.id} reloadKey={historyKey} />}
+                </div>
+              ) : null)}
             />
           )}
         </div>
@@ -707,6 +821,35 @@ export function MemberPurchasedProducts({
         busy={cancelNowBusy}
         onConfirm={() => { if (cancellingNow) void cancelPurchaseNow(cancellingNow); }}
         onCancel={() => { if (!cancelNowBusy) setCancellingNow(null); }}
+      />
+
+      <DeliverModal
+        open={delivering !== null}
+        productName={delivering?.product_name ?? ''}
+        quantities={delivering ? { delivered_quantity: delivering.delivered_quantity ?? 0, remaining_quantity: delivering.remaining_quantity ?? 0 } : null}
+        busy={deliveryBusy}
+        error={deliverError}
+        onCancel={() => { if (!deliveryBusy) setDelivering(null); }}
+        onConfirm={(body) => { void submitDelivery(body); }}
+      />
+
+      <CloseDeliveryDialog
+        open={closingDelivery !== null}
+        productName={closingDelivery?.product_name ?? ''}
+        remaining={closingDelivery?.remaining_quantity ?? 0}
+        busy={deliveryBusy}
+        onConfirm={() => { if (closingDelivery) void submitCloseDelivery(closingDelivery); }}
+        onCancel={() => { if (!deliveryBusy) setClosingDelivery(null); }}
+      />
+
+      <CloseDeliveryDialog
+        open={cancellingMerch !== null}
+        productName={cancellingMerch?.product_name ?? ''}
+        remaining={cancellingMerch?.remaining_quantity ?? 0}
+        busy={deliveryBusy}
+        confirmLabel={t('delivery_cancel_confirm')}
+        onConfirm={() => { if (cancellingMerch) void cancelMerchandise(cancellingMerch); }}
+        onCancel={() => { if (!deliveryBusy) setCancellingMerch(null); }}
       />
 
       <CrudModal
@@ -847,6 +990,9 @@ function PriceCell({ item, which }: { item: PurchasedProduct; which: 'base' | 'f
     </span>
   );
 }
+
+/** #4206 stage 2: the purchase Home → Merchandise's View opened, outlined in the theme's brand colour. */
+const focusOutline: React.CSSProperties = { outline: '2px solid var(--brand, #6c63ff)', outlineOffset: -2, borderRadius: 6 };
 
 function date(value: string | null, settings: GymFormatSettings): string {
   if (!value) return '—';

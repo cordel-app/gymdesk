@@ -847,10 +847,11 @@
   "payment_consent": {
     "title_once": "Payment authorisation",
     "body_once": "By continuing, you authorise {gymName} to charge {amount} {currency} once to the card you enter.",
-    "checkbox_once": "I have read and accept the payment terms.",
+    "checkbox_once": "I have read and accept the <terms>Terms & Conditions</terms> of this payment.",
     "title": "Recurring billing authorisation",
     "body": "By continuing, you authorise {gymName} to charge {amount} {currency} every {interval} to the card you enter, until you cancel your membership.",
-    "checkbox": "I have read and accept the recurring billing terms.",
+    "checkbox": "I have read and accept the <terms>Terms & Conditions</terms>, including the recurring billing terms.",
+    "terms_unavailable": "This gym has not published its Terms & Conditions yet, so the payment cannot be authorised here. Please contact your gym: the terms must be configured in its settings.",
     "cancel": "Cancel",
     "confirm": "Continue to payment →",
     "submitting": "Redirecting…",

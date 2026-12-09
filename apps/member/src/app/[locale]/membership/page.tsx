@@ -1,5 +1,8 @@
 'use client';
 
+import PaymentTermsConsent from '@/components/PaymentTermsConsent';
+import { canConsentToPayment } from '@/lib/paymentTerms';
+
 import { formatGymDateOnly, formatGymTime } from '@/lib/gymFormat';
 import { formatDraftRemaining, isDraftWarning, isExpiredDraft, showsDraftExactTime } from '@/lib/draftCountdown';
 import { useDraftCountdown } from '@/lib/useDraftCountdown';
@@ -316,7 +319,7 @@ export default function MembershipPage() {
   // #2737 — My Products, Add Plan or Add Product: one component, three routes.
   const mode = membershipPageMode(usePathname());
   const { apiFetch, downloadFetch } = useApiClient();
-  const { isLinked, loading: appLoading, gymName, isSuperadmin, member: appMember, membersAppFeatures } = useApp();
+  const { isLinked, loading: appLoading, gymName, isSuperadmin, member: appMember, membersAppFeatures, termsConditionsUrl } = useApp();
   const { isImpersonating } = useImpersonation();
   const { flags: featureFlags } = useFeatureFlags();
 
@@ -828,6 +831,8 @@ export default function MembershipPage() {
   const consentRecurring = consentInterval != null && consentUnit != null;
 
   async function handleConsentConfirm() {
+    // #4191: no consent without the gym's Terms & Conditions to read.
+    if (!canConsentToPayment(termsConditionsUrl, consentChecked)) return;
     setSubmitting(true);
     setSubmitError(null);
     try {
@@ -2641,16 +2646,14 @@ export default function MembershipPage() {
                           currency: consentCurrency,
                         })}
                 </p>
-                <label style={styles.checkLabel}>
-                  <input
-                    type="checkbox"
-                    checked={consentChecked}
-                    onChange={(e) => setConsentChecked(e.target.checked)}
-                    disabled={submitting}
-                    style={{ marginRight: 8 }}
-                  />
-                  {t(consentRecurring ? 'payment_consent.checkbox' : 'payment_consent.checkbox_once')}
-                </label>
+                <PaymentTermsConsent
+                  termsUrl={termsConditionsUrl}
+                  recurring={!!consentRecurring}
+                  checked={consentChecked}
+                  onChange={setConsentChecked}
+                  disabled={submitting}
+                  labelStyle={styles.checkLabel}
+                />
                 {submitError && <p style={styles.submitError}>{submitError}</p>}
                 <div style={styles.modalActions}>
                   <button
@@ -2661,9 +2664,9 @@ export default function MembershipPage() {
                     {t('payment_consent.cancel')}
                   </button>
                   <button
-                    style={{ ...styles.confirmBtn, opacity: (!consentChecked || submitting) ? 0.5 : 1 }}
+                    style={{ ...styles.confirmBtn, opacity: (!canConsentToPayment(termsConditionsUrl, consentChecked) || submitting) ? 0.5 : 1 }}
                     onClick={handleConsentConfirm}
-                    disabled={!consentChecked || submitting}
+                    disabled={!canConsentToPayment(termsConditionsUrl, consentChecked) || submitting}
                   >
                     {submitting ? t('payment_consent.submitting') : t('payment_consent.confirm')}
                   </button>
