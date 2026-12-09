@@ -1,9 +1,9 @@
 import { Tx, db } from '../infra/db';
 import { loadRequiredServices } from './activity-eligibility';
 import { loadMemberProfessionalServiceGrants } from '../domain/memberProfessionalServices';
-import { RECURRING_BOOKING_HORIZON_DAYS, bookingHorizonEndDate, expectsRenewedCredit, gymLocalDate, isWithinBookingHorizon, prebookingStillDue } from '../domain/prebooking';
+import { RECURRING_BOOKING_HORIZON_DAYS, bookingHorizonEndDate, expectsRenewedCredit, gymLocalDate, isWithinBookingHorizon, prebookingReleasable, prebookingStillDue } from '../domain/prebooking';
+import { loadServiceBalanceViews, reserveForBooking } from './service-reservation';
 import { sendNotification } from '../infra/notifications';
-import { reserveForBooking } from './service-reservation';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
 
 /**
@@ -18,7 +18,11 @@ import { SYSTEM_ACTOR } from '../domain/auditActor';
  * comes first. Neither touches a balance.
  */
 
-/** Keep the just-inserted booking as Pre-booked when a renewing source is held. */
+/**
+ * Keep the just-inserted booking as Pre-booked when a renewing source is held — or,
+ * with `anySource` (#4137: the manual staff Book, past the booking horizon), whatever
+ * the source of the member's balance.
+ */
 export async function markPrebookedIfExpected(
   tx: Tx,
   gymId: string,
@@ -27,11 +31,14 @@ export async function markPrebookedIfExpected(
   eventId: number,
   activityTypeId: number,
   chosenServiceId: number | null,
+  anySource = false,
 ): Promise<boolean> {
   const required = await loadRequiredServices(tx, gymId, activityTypeId, eventId);
   if (required.length === 0) return false;
-  const grants = await loadMemberProfessionalServiceGrants(gymId, memberId);
-  if (!expectsRenewedCredit(grants, required.map((s) => s.id), chosenServiceId)) return false;
+  if (!anySource) {
+    const grants = await loadMemberProfessionalServiceGrants(gymId, memberId);
+    if (!expectsRenewedCredit(grants, required.map((s) => s.id), chosenServiceId)) return false;
+  }
   await tx.query(
     // Same transaction as the INSERT: the booker is the modifier too.
     // #4098: the explicit status; `prebooked_at` records when, as history.
@@ -120,7 +127,9 @@ export interface PrebookingRelease {
  * #3648 stage 2: release the Pre-booked sessions whose credit is no longer due
  * (`prebookingStillDue()`: the member no longer holds a renewing source of the
  * service — the plan ended, was paused after its billing failed terminally, or the
- * recurring Product line ended). Each is cancelled through `cancelBooking()` with
+ * recurring Product line ended). Since #4137 only when `prebookingReleasable()`
+ * also says so: the session has entered the booking horizon with no unit for it,
+ * or the member holds no balance on the service at all. Each is cancelled through `cancelBooking()` with
  * `releasePrebooking` (re-checked under the row lock, stamps
  * `prebooking_released_at`, promotes the waiting list), so its place is freed and
  * nothing is spent — a Pre-booked row holds no reservation. Staff are told through
@@ -139,10 +148,11 @@ export async function releaseUnduePrebookings(
   if (scope.memberId != null) { where.push('ceb.member_id = ?'); params.push(scope.memberId); }
   const { rows } = await db.query(
     `SELECT ceb.id, ceb.gym_id, ceb.member_id, ceb.calendar_event_id, ceb.professional_service_id,
-            ce.activity_type_id, at.name AS title, ce.starts_at
+            ce.activity_type_id, at.name AS title, ce.starts_at, g.timezone
        FROM calendar_event_bookings ceb
        JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
        JOIN activity_types at ON at.id = ce.activity_type_id
+       JOIN gyms g ON g.id = ceb.gym_id
       WHERE ${where.join(' AND ')}
       ORDER BY ceb.gym_id, ceb.member_id, ce.starts_at, ceb.id
       LIMIT ${PREBOOKING_CONFIRMATION_MAX_PER_RUN}`,
@@ -151,6 +161,8 @@ export async function releaseUnduePrebookings(
 
   // One wallet read per member.
   const grantsByMember = new Map<string, Awaited<ReturnType<typeof loadMemberProfessionalServiceGrants>>>();
+  const balancesByMember = new Map<string, Awaited<ReturnType<typeof loadServiceBalanceViews>>>();
+  const now = new Date();
   let released = 0;
   for (const r of rows as any[]) {
     const key = `${r.gym_id}:${r.member_id}`;
@@ -159,7 +171,17 @@ export async function releaseUnduePrebookings(
     }
     const required = await loadRequiredServices(db, r.gym_id, Number(r.activity_type_id), Number(r.calendar_event_id));
     const serviceId = r.professional_service_id == null ? null : Number(r.professional_service_id);
-    if (prebookingStillDue(grantsByMember.get(key)!, required.map((s) => s.id), serviceId)) continue;
+    const stillDue = prebookingStillDue(grantsByMember.get(key)!, required.map((s) => s.id), serviceId);
+    if (stillDue) continue;
+    if (!balancesByMember.has(key)) {
+      balancesByMember.set(key, await loadServiceBalanceViews(r.gym_id, Number(r.member_id)));
+    }
+    const balances = balancesByMember.get(key)!;
+    const services = serviceId != null ? [serviceId] : required.map((s) => s.id);
+    const remaining = services.reduce((sum, id) => sum + (balances.get(id)?.total ?? 0), 0);
+    const timezone = r.timezone ?? 'Europe/Madrid';
+    const insideHorizon = isWithinBookingHorizon(gymLocalDate(new Date(r.starts_at), timezone), bookingHorizonEndDate(timezone, now));
+    if (!prebookingReleasable({ stillDue, insideHorizon, remaining })) continue;
 
     try {
       const { cancelBooking } = await import('./bookings');

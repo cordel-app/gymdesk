@@ -6,7 +6,8 @@ import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { resolveRequestActor } from '../domain/auditActor';
 import { type MemberProfessionalService, loadMemberProfessionalServiceGrants, loadPlanSessionAllowanceLines, resolveMemberProfessionalServices } from '../domain/memberProfessionalServices';
-import { bookingHorizonEndDate, expectsRenewedCredit, isWithinBookingHorizon, renewingServices } from '../domain/prebooking';
+import { bookingHorizonEndDate, expectsRenewedCredit, isWithinBookingHorizon, renewingServices, servicesWithoutBalance } from '../domain/prebooking';
+import { loadServiceBalanceViews } from './service-reservation';
 import { defaultRuleMemberIds, type RegularServiceSource } from '../domain/scheduleEntries';
 import { weeklyAllowanceByService } from '../domain/weeklySlotAllowance';
 import { resolveActivityTypeEligibility } from './activity-eligibility';
@@ -613,6 +614,12 @@ export async function bookSelectedSlots(
   selections: SlotIdentity[],
   days: WeeklySlotDay[],
   actor: string | null = null,
+  /**
+   * #4137: a staff action (Book, Book for the family, a schedule rule) rather than
+   * the nightly run — past the horizon an occurrence is Pre-booked whatever the
+   * source of the member's balance.
+   */
+  manual = false,
 ): Promise<SlotBookingRun> {
   const plans = planSlotBookings(days, selections);
   const slots: SlotRunReport[] = [];
@@ -639,7 +646,7 @@ export async function bookSelectedSlots(
     // #3895 stage 1: booked under the slot's own service, so the booking counts
     // toward that service's places and is spent from it.
     const result = await bookOccurrence(gymId, memberId, occurrence, actor, Number(plans[plan].selection.professional_service_id),
-      !isWithinBookingHorizon(occurrence.date, horizonEnd));
+      !isWithinBookingHorizon(occurrence.date, horizonEnd), manual);
     if (result.outcome === 'booked') { created += 1; if (result.prebooked) prebooked += 1; }
     else if (result.outcome === 'skipped') skipped += 1;
     else failed += 1;
@@ -652,6 +659,30 @@ export async function bookSelectedSlots(
   });
 
   return { created, prebooked, skipped, failed, slots };
+}
+
+/**
+ * #4137: the manual Book starts only while the member has a positive available
+ * balance on every Professional Service it books, whatever its source
+ * (`servicesWithoutBalance()`). Answers the 409 body naming the services without
+ * one, or `null`. Nothing is written before it is asked.
+ */
+async function noBalanceRefusal(gymId: string, memberId: number, slots: SlotIdentity[]) {
+  if (slots.length === 0) return null;
+  const missing = servicesWithoutBalance(
+    await loadServiceBalanceViews(gymId, memberId),
+    slots.map((s) => Number(s.professional_service_id)),
+  );
+  if (missing.length === 0) return null;
+  const { rows } = await db.query<{ id: number; name: string }>(
+    `SELECT id, name FROM professional_services WHERE id IN (${missing.map(() => '?').join(',')})`, missing);
+  const names = new Map(rows.map((r) => [Number(r.id), r.name]));
+  return {
+    error: 'The member has no available balance for the selected Professional Service',
+    code: 'no_available_balance',
+    member_id: memberId,
+    professional_services: missing.map((id) => ({ id, name: names.get(id) ?? null })),
+  };
 }
 
 /** A run's per-slot report, flattened the way both endpoints return it. */
@@ -701,10 +732,10 @@ memberPersonalTrainingSlotsRouter.post('/book', requireModuleWrite('MEMBERS'), a
 
     let selections = await loadSelections(gymId, memberId);
     let projection = await loadProjection(gymId, memberId, selections);
+    const offered = new Set<string>();
+    for (const day of projection.days) for (const slot of day.slots) offered.add(slotIdentityKey(slot));
 
     if (parsed) {
-      const offered = new Set<string>();
-      for (const day of projection.days) for (const slot of day.slots) offered.add(slotIdentityKey(slot));
       const unknown = parsed.slots.find((s) => !offered.has(slotIdentityKey(s)));
       if (unknown) {
         return res.status(400).json({
@@ -713,6 +744,14 @@ memberPersonalTrainingSlotsRouter.post('/book', requireModuleWrite('MEMBERS'), a
           slot: unknown,
         });
       }
+    }
+    // #4137: judged on the slots this Book would book (a stored slot the member is no
+    // longer offered books nothing), before the pattern is stored.
+    const refusal = await noBalanceRefusal(gymId, memberId,
+      (parsed ? parsed.slots : selections).filter((s) => offered.has(slotIdentityKey(s))));
+    if (refusal) return res.status(409).json(refusal);
+
+    if (parsed) {
       await replaceSelections(gymId, memberId, parsed.slots, selections, resolveRequestActor(getTenantContext(req)));
       selections = await loadSelections(gymId, memberId);
       // Re-project so `selected` and the plan reflect the set just stored.
@@ -720,7 +759,7 @@ memberPersonalTrainingSlotsRouter.post('/book', requireModuleWrite('MEMBERS'), a
     }
 
     const { created, prebooked, skipped, failed, slots: slotReports } =
-      await bookSelectedSlots(gymId, memberId, selections, projection.days, resolveRequestActor(getTenantContext(req)));
+      await bookSelectedSlots(gymId, memberId, selections, projection.days, resolveRequestActor(getTenantContext(req)), true);
 
     recordAudit(req, {
       action: 'book_recurring_slots',
@@ -785,6 +824,11 @@ memberPersonalTrainingSlotsRouter.post('/book-family', requireModuleWrite('MEMBE
       });
     }
 
+    for (const id of memberIds) {
+      const refusal = await noBalanceRefusal(gymId, id, parsed.slots);
+      if (refusal) return res.status(409).json(refusal);
+    }
+
     const actor = resolveRequestActor(getTenantContext(req));
     const members: Array<Record<string, unknown>> = [];
     let created = 0;
@@ -808,7 +852,7 @@ memberPersonalTrainingSlotsRouter.post('/book-family', requireModuleWrite('MEMBE
       const currentKeys = new Set(current.map(slotIdentityKey));
       const wanted = [...current, ...parsed.slots.filter((s) => !currentKeys.has(slotIdentityKey(s)))];
       await replaceSelections(gymId, id, wanted, current, actor);
-      const run = await bookSelectedSlots(gymId, id, parsed.slots, projection.days, actor);
+      const run = await bookSelectedSlots(gymId, id, parsed.slots, projection.days, actor, true);
       created += run.created;
       skipped += run.skipped;
       failed += run.failed;
@@ -840,12 +884,13 @@ async function bookOccurrence(
   actor: string | null,
   professionalServiceId?: number,
   prebookAhead = false,
+  prebookAnySource = false,
 ): Promise<BookingResult> {
   try {
     const booking = await db.transaction(async (tx) => {
       const result = await bookMemberOnSession(
         gymId, memberId, occurrence.calendar_event_id, false, false, tx, false, actor,
-        professionalServiceId, true, true, prebookAhead,
+        professionalServiceId, true, true, prebookAhead, prebookAnySource,
       );
       if (result.status !== 'booked' && result.status !== 'pre_booked') {
         // Rolls the waitlist row back — see the route comment above.
