@@ -186,13 +186,43 @@ export interface ProductPurchaseFields {
 export function describeProductPurchase(
   product: PurchasableProduct,
   statuses: readonly (string | null | undefined)[] = [],
+  restrictions: PurchaseRestrictions = {},
 ): ProductPurchaseFields {
   const purchase_state = purchaseStateFor(statuses);
   return {
     purchase_state,
-    purchasable: isPurchasable(product, purchase_state === 'pending_payment'),
+    purchasable: isPurchasable(product, purchase_state === 'pending_payment')
+      && purchaseRestrictionBlock(statuses, restrictions) === null,
     addable_to_draft: isDraftAddable(product),
   };
+}
+
+/**
+ * #4163 — the two Product settings that may refuse another purchase, as the
+ * catalogue knows them. `oneTimePurchase` is the Product's own flag (#3625);
+ * `onePerMemberHeld` is whether the Product is One per Member **and** the member
+ * holds an active instance of it (`violatesOnePerMember()`, #2607).
+ */
+export interface PurchaseRestrictions {
+  oneTimePurchase?: boolean;
+  onePerMemberHeld?: boolean;
+}
+
+/**
+ * #4163 — whether a Product's own settings refuse another purchase, given this
+ * member's purchase statuses. The same two rules `resolvePurchase()` enforces
+ * on a purchase (`already_purchased`, `one_per_member`), so the catalogue's
+ * `purchasable` and the route cannot disagree. A past purchase alone refuses
+ * nothing: only a One-time purchase Product is bought once (a completed,
+ * `active` purchase), and only a One per Member Product while one is held.
+ */
+export function purchaseRestrictionBlock(
+  statuses: readonly (string | null | undefined)[],
+  restrictions: PurchaseRestrictions,
+): PurchaseBlock | null {
+  if (restrictions.oneTimePurchase && statuses.some((s) => s === 'active')) return 'already_purchased';
+  if (restrictions.onePerMemberHeld) return 'one_per_member';
+  return null;
 }
 
 /** What a `member_products_oneoff_snapshot` row is written with, beside its ids. */

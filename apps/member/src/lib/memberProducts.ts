@@ -195,7 +195,11 @@ export function purchaseStateKey(state: ProductPurchaseState): string | null {
  * that a control which cannot work is absent, never broken.
  */
 export function showsBuyAction(product: MemberProduct): boolean {
-  return product.purchasable && product.purchase_state === 'available';
+  // #4163: a past purchase is no reason to hide it. The server's `purchasable`
+  // already refuses a checkout in flight, a One-time purchase Product bought
+  // before and a One per Member Product the member holds — the same rules the
+  // purchase route enforces — so a Product bought before may be bought again.
+  return product.purchasable;
 }
 
 /**

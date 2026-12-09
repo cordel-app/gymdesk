@@ -38,7 +38,7 @@ import {
 //    constrained on `(gym_id, member_id)`.
 
 import { payerCheckoutUrl } from './checkout-url';
-import { violatesOnePerMember } from './one-per-member';
+import { memberHoldsProduct, violatesOnePerMember } from './one-per-member';
 import { resolveAssignedMember } from './product-assignee';
 import crypto from 'crypto';
 import { db, type Tx } from '../infra/db';
@@ -117,7 +117,7 @@ export const PRODUCT_COLUMNS = `
   p.id, p.name, p.description, p.type, p.units,
   p.billing_frequency, p.amount, p.currency, p.charge_type_id,
   p.tax_behavior, p.validity_days, p.image_url, p.image_thumbnail_url, p.sharing_type,
-  p.one_time_purchase,
+  p.one_time_purchase, p.one_per_member,
   tr.rate_percent AS tax_rate_percent`;
 
 /**
@@ -178,9 +178,22 @@ export async function memberProductCatalogue(
     ...(media.get(p.promotion_id) ?? { description: null, image_url: null, image_full_url: null }),
   });
 
+  // #4163: a One per Member Product is not on offer while the member holds an
+  // active instance of it — the same check `resolvePurchase()` refuses with.
+  const onePerMemberHeld = new Set<number>();
+  await Promise.all(rows.map(async (row: any) => {
+    if (row.one_per_member && (await memberHoldsProduct(db, gymId, memberId, Number(row.id)))) {
+      onePerMemberHeld.add(Number(row.id));
+    }
+  }));
+
   return items.map((item, i) => {
     const own = purchases.get(item.id) ?? [];
-    const purchase = describeProductPurchase(item, own.map((r) => r.status));
+    const purchase = describeProductPurchase(item, own.map((r) => r.status), {
+      oneTimePurchase: Boolean(rows[i]?.one_time_purchase),
+      onePerMemberHeld: onePerMemberHeld.has(item.id),
+    });
+    const offerable = purchase.purchasable || (purchase.addable_to_draft && purchase.purchase_state === 'available');
     // The live purchase this state is about, in `purchaseStateFor()`'s own
     // precedence — a checkout in flight outranks a completed purchase — so the
     // card cannot report one state and the Promotion of another.
@@ -192,10 +205,14 @@ export async function memberProductCatalogue(
       ...purchase,
       // #2609 stage 2: a shared Product is the family's and offers no recipient choice.
       sharing_type: rows[i]?.sharing_type ?? 'individual',
-      // A Product the member already holds or is paying for is not on offer
-      // again: the Buy action is gone (§6), so an *Apply promotion* beside it
-      // would act on nothing.
-      promotions: (purchase.purchase_state === 'available' ? offers.get(item.id) ?? [] : []).map(withMedia),
+      // A Product the member cannot buy again (a checkout in flight, a One-time
+      // purchase already bought, a One per Member one held) is not on offer: the
+      // Buy action is gone (§6), so an *Apply promotion* beside it would act on
+      // nothing. #4163: one the member may buy again is on offer whatever they
+      // bought before.
+      // A recurring Product is never `purchasable` (it joins the Draft) and keeps
+      // its offers while the member has no one-time purchase of it.
+      promotions: (offerable ? offers.get(item.id) ?? [] : []).map(withMedia),
       applied_promotion: live && applied.get(live.id) ? withMedia(applied.get(live.id)!) : null,
     };
   });
