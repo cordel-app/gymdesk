@@ -13,6 +13,7 @@ import { resolvePayerFor } from './payer-resolution';
 import { recordPaymentAttempt } from './payment-attempt';
 import { parseNutritionPlanDate, planEffectiveOnSql } from '../domain/nutritionPlanDates';
 import { resolveRequestActor } from '../domain/auditActor';
+import { CartCheckoutRefused as HandOffRefused, payHandedOffPurchase } from './cart-checkout';
 import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, OWNED_ASSIGNMENTS_FROM_SQL, OWNED_ASSIGNMENT_IS_CURRENT_SQL, OWNED_ASSIGNMENT_ROWS_SQL, assignmentOfLegacyIdSql, assignmentCoversMemberSql, entitlingAssignmentSql } from '../domain/planAssignments';
 import { primaryPlanSnapshotSql, promotionHolderSql } from './plan-snapshot-lines';
 import { localizeSnapshotPlanNames } from './plan-snapshot-names';
@@ -3719,9 +3720,28 @@ meRouter.post(
       const result = await reissuePurchaseCheckout({
         gymId, memberId, purchaseId, requestLocale: getRequestLocale(req),
       });
-      if (!result) return res.status(404).json({ error: 'No purchase awaiting payment found' });
-      res.json(result);
+      if (result) return res.json(result);
+      // #4121: a purchase staff handed off to the Members App has no payment yet; this Pay writes
+      // its Billing Event and first payment request (`payHandedOffPurchase()`), once.
+      const { rows: line } = await db.query<{ purchase_id: number | null }>(
+        `SELECT purchase_id FROM product_oneoff_snapshots
+          WHERE gym_id = ? AND member_id = ? AND source_id = ? AND status = 'pending_payment'
+         UNION ALL
+         SELECT purchase_id FROM product_session_snapshots
+          WHERE gym_id = ? AND member_id = ? AND source_id = ? AND status = 'pending_payment'`,
+        [gymId, memberId, purchaseId, gymId, memberId, purchaseId]);
+      const cartId = line[0]?.purchase_id == null ? null : Number(line[0].purchase_id);
+      if (cartId == null) return res.status(404).json({ error: 'No purchase awaiting payment found' });
+      const { rows: m } = await db.query<{ email: string | null; name: string | null }>(
+        'SELECT email, name FROM members WHERE gym_id = ? AND id = ?', [gymId, memberId]);
+      const started = await payHandedOffPurchase({
+        gymId, memberId, cartId, memberEmail: m[0]?.email ?? '',
+        actorName: resolveRequestActor(ctx) ?? m[0]?.name ?? null, requestLocale: getRequestLocale(req),
+      });
+      if (!started) return res.status(404).json({ error: 'No purchase awaiting payment found' });
+      res.json({ checkoutUrl: started.checkoutUrl });
     } catch (err) {
+      if (err instanceof HandOffRefused) return res.status(err.status).json({ error: err.code, message: err.message });
       next(err);
     }
   },
