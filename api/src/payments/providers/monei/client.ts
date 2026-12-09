@@ -1,4 +1,5 @@
 import type { MoneiPayment, MoneiRecurringPaymentResponse } from './types';
+import { ProviderHttpError } from '../../../domain/providerCallError';
 
 const MONEI_API_BASE = 'https://api.monei.com/v1';
 
@@ -30,7 +31,8 @@ export class MoneiClient {
     });
     if (!response.ok) {
       const text = await response.text();
-      throw new Error(`Monei API error ${response.status}: ${text}`);
+      // #4140: typed, so a caller can tell the provider's own error answer from no answer.
+      throw new ProviderHttpError('Monei', response.status, text);
     }
     return response.json() as Promise<MoneiPayment>;
   }
@@ -70,7 +72,8 @@ export class MoneiClient {
 
     if (!response.ok) {
       const text = await response.text();
-      throw new Error(`Monei API error ${response.status}: ${text}`);
+      // #4140: typed, so a caller can tell the provider's own error answer from no answer.
+      throw new ProviderHttpError('Monei', response.status, text);
     }
 
     return response.json() as Promise<T>;
