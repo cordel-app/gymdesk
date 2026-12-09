@@ -46,7 +46,7 @@ import {
   PlanSimulationItem,
   computePlanBillingEventSimulation,
 } from '../domain/planBillingEventSimulation';
-import { ProductFrequency } from '../domain/billingSimulation';
+import { ProductFrequency, SimulationPromotion } from '../domain/billingSimulation';
 import { BillingDateUnit } from '../domain/billingDate';
 import { DEFAULT_PLAN_DURATION_CADENCE, toPlanDuration, toPlanDurationRepeats } from '../domain/planDuration';
 import {
@@ -232,7 +232,7 @@ interface BenefitPricingRow extends PlanBenefitRow {
  * the gross-up is exactly what would let the two screens price one item two
  * ways. This wrapper is only the Plan's `context`.
  */
-function withPlanBenefitPrices<T extends PlanBenefitRow>(
+export function withPlanBenefitPrices<T extends PlanBenefitRow>(
   rows: (T | PlanBenefitRow)[], catalogue?: ProductRow[],
 ): ((T | PlanBenefitRow) & PlanBenefitPrices)[] {
   return withProductBenefitPrices('plan', rows as BenefitPricingRow[], catalogue) as
@@ -332,7 +332,11 @@ export async function enrichPlan(
   // #2495 — optional Products the member un-ticked in the Add Plan card
   // (`section:product_id`). They stay in the section reads, so the card can
   // show them struck through, and leave only the Billing Event Simulation.
-  opts: { declined?: ReadonlySet<string> } = {},
+  /**
+   * `declined` — optional lines a member un-ticked (#2495); `promotions` — #4200's
+   * previewed Promotion, which only the Billing Event Simulation reads.
+   */
+  opts: { declined?: ReadonlySet<string>; promotions?: SimulationPromotion[] } = {},
 ): Promise<object> {
   const [prices, bpRows, centers, memberCount, products, taxRateRows, promotionCount,
          sessionBenefits, oneoffBenefits, periodicalBenefits] = await Promise.all([
@@ -527,6 +531,7 @@ export async function enrichPlan(
       { category: 'session', rows: withoutDeclined('session', sessionSection, opts.declined) },
       { category: 'periodical', rows: withoutDeclined('periodical', periodicalSection, opts.declined) },
     ], products),
+    promotions: opts.promotions,
   }));
 
   // #3983: the Plan's Name and Description in every language, and the request locale's.
@@ -1965,7 +1970,7 @@ function selectPlanProductBenefits(table: string): string {
  * an action a Plan may not configure — `fixed_discount`, `fixed_price`, §16 —
  * read back as the neutral default rather than leaking into the Plan editor.
  */
-async function loadPlanBenefits(
+export async function loadPlanBenefits(
   table: string, planId: unknown, gymId: string,
 ): Promise<PlanProductBenefitRow[]> {
   const { rows } = await db.query<PlanProductBenefitRow>(

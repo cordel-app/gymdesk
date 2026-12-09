@@ -19,6 +19,7 @@ import { resolveRequestActor } from '../domain/auditActor';
 import { currentPlanPrice, planAssignabilityError } from './user-memberships';
 import { judgeMemberBeneficiaries } from './member-plan-beneficiaries';
 import { resolveDeclinedBenefits } from './declined-plan-benefits';
+import { loadOptionalPlanOffers } from './optional-plan-offers';
 import { applyPromotionToProductSet, validatePromotionSelection } from './membership-promotions';
 import { loadPendingReactivationAssignments, loadProductSetSimulationAssignments } from './plan-snapshot-assignments';
 import { pendingCancellationEndDates } from './plan-pending-cancellation';
@@ -259,11 +260,18 @@ productSetDraftRouter.get('/plans/:planSnapshotId', async (req, res, next) => {
     const target = await namedPlanTarget(db as any, { id: setId, gym_id: gymId } as LockedDraft, snapshotId);
     if (isRef(target) && target.kind === 'not_found') return res.status(404).json({ error: 'not_found' });
     const snapshot = await loadPlanSnapshotConfiguration(gymId, snapshotId);
+    const editable = rows[0].status === 'in_cart' && !isRef(target);
+    // #4158: the plan's Optional Products the cart's copy does not hold, drawn with their toggle off.
+    const { rows: planRows } = await db.query<{ membership_plan_id: number | null }>(
+      'SELECT membership_plan_id FROM plan_snapshots WHERE id = ? AND gym_id = ?', [snapshotId, gymId]);
     res.json({
       product_set_id: setId,
       plan_snapshot_id: snapshotId,
-      editable: rows[0].status === 'in_cart' && !isRef(target),
-      snapshot,
+      editable,
+      snapshot: {
+        ...snapshot,
+        optional_offers: await loadOptionalPlanOffers(gymId, planRows[0]?.membership_plan_id, snapshot, editable),
+      },
     });
   } catch (err) { next(err); }
 });

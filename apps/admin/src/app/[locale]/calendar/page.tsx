@@ -8,6 +8,7 @@ import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
 import interactionPlugin from '@fullcalendar/interaction';
 import { useApiClient } from '@/lib/apiClient';
+import { calendarLocale } from '@/lib/calendarLocale';
 import { useGym } from '@/context/GymContext';
 import { useCenter } from '@/context/CenterContext';
 import { useToast } from '@/components/Toast';
@@ -607,6 +608,8 @@ function CalendarPageContent() {
             initialView="timeGridDay"
             // #3951 stage 2: the grid is in the gym's local time (see `lib/gymZoneTime.ts`).
             timeZone="UTC"
+            // #4186: month and weekday labels in the Admin language.
+            locale={calendarLocale(locale)}
             now={() => gymWallIso(new Date(), gymZone)}
             firstDay={gymFormat.first_day_of_week}
             slotLabelFormat={{ hour: '2-digit', minute: '2-digit', hour12: gymFormat.time_format === '12h' }}

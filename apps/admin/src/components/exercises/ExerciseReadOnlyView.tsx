@@ -12,6 +12,7 @@ import { useTranslations } from 'next-intl';
 import { StatusBadge } from '@/components/StatusBadge';
 import { FieldTranslationsModal, GlobeButton, translationValues, type TranslatedField } from './FieldTranslationsModal';
 import { localeLabel } from '@/lib/localeLabels';
+import { exerciseName } from '@/lib/exerciseNames';
 import {
   EXERCISE_EMPTY_VALUE,
   exerciseDisplayValue,
@@ -112,8 +113,9 @@ export function ExerciseReadOnlyView({
       {statusControl && <div style={exerciseStatusCornerStyle}>{statusControl}</div>}
       <p style={exerciseSectionLabelStyle}>{t('section_general')}</p>
       <div style={exerciseFieldGridStyle}>
-        {/* #2300: the default-language value only; the globe opens every language, read-only. */}
-        <Field wide role="name" label={t('label_name')} value={exercise.name} globe={() => setOpenField('name')} globeLabel={t('translations_open', { field: t('label_name') })} />
+        {/* #4129: each value in the caller's language (server-resolved, base value as the
+            fallback), as the collapsed row shows it; the globe opens every language, read-only. */}
+        <Field wide role="name" label={t('label_name')} value={exerciseName(exercise)} globe={() => setOpenField('name')} globeLabel={t('translations_open', { field: t('label_name') })} />
         <Field wide role="description" label={t('label_short_description')} value={exerciseDisplayValue((exercise.display_short_description ?? exercise.short_description))} globe={() => setOpenField('short_description')} globeLabel={t('translations_open', { field: t('label_short_description') })} />
         <Field wide role="description" label={t('label_description')} value={exerciseDisplayValue((exercise.display_description ?? exercise.description))} globe={() => setOpenField('description')} globeLabel={t('translations_open', { field: t('label_description') })} />
         <FieldTranslationsModal

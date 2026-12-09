@@ -71,3 +71,19 @@ export function staffLocationLabels(
   if (online) out.push({ key: 'online' });
   return out;
 }
+
+/**
+ * #4133: whether the picker moved away from the assignment the form opened with.
+ * An unchanged assignment is not written back, so saving the Staff form never clears
+ * or alters it — a held center that is no longer active (deleted and replaced) included.
+ */
+export function staffLocationChanged(
+  initial: StaffLocationPayload, sel: MassScopeSelection, defaultCenterId: number | null,
+): boolean {
+  const next = toStaffLocationPayload(sel, defaultCenterId);
+  return next.all_centers !== initial.all_centers
+    || next.online_access !== initial.online_access
+    || next.default_center_id !== initial.default_center_id
+    || next.center_ids.length !== initial.center_ids.length
+    || next.center_ids.some((id, i) => id !== initial.center_ids[i]);
+}

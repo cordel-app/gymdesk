@@ -253,6 +253,11 @@ describe('an Admin Save & Pay purchase is named after what it pays for (#3553)',
     expect(add.status).toBe(201);
     const checkout = await staff('post', `/members/${m.id}/product-purchases/checkout`).send({});
     expect(checkout.status).toBe(201);
+    // #4121: the hand-off writes no event; the member's Pay writes it, named after the purchase.
+    const { rows: carts } = await db.query<any>(
+      "SELECT id FROM purchases WHERE gym_id = ? AND owner_member_id = ? AND status = 'pending_payment'", [gymId, m.id]);
+    const pay = await asMember(m.clerk, 'post', `/me/purchase-history/${carts[0].id}/pay`).send({});
+    expect(pay.status).toBe(200);
     const expected = `Purchase Name Gym - ${await productName(productId)}`;
     const { rows } = await db.query<any>(
       `SELECT be.id, be.name, p.name AS purchase_name FROM billing_events be JOIN purchases p ON p.id = be.purchase_id

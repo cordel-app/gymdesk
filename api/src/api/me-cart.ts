@@ -42,6 +42,7 @@ import { parseExpectedAmountInput } from '../domain/expectedCheckoutAmount';
 import { CartCheckoutRefused, cartChargeLine, cartTotal, loadCartPurchases, startCartCheckout } from './cart-checkout';
 import { chargeLineView, contractedItems } from '../domain/checkoutSummary';
 import { refuseIfStaffPreparesCart, staffPreparesOpenCart } from './staff-cart';
+import { savedMethodChoiceOfCaller } from './saved-method-payment';
 
 export const meCartRouter = Router();
 meCartRouter.use(requireRole('member'), requireFeatureEnabled('member_web.my_membership'), requireFeatureEnabled('financials.products'));
@@ -261,7 +262,7 @@ meCartRouter.delete('/purchases/:id', async (req: Request, res: Response, next: 
   } catch (err) { next(err); }
 });
 
-meCartRouter.post('/checkout', cartCheckoutRateLimit as any, async (req: Request, res: Response, next: NextFunction) => {
+meCartRouter.post('/checkout', cartCheckoutRateLimit as any, savedMethodChoiceOfCaller, async (req: Request, res: Response, next: NextFunction) => {
   const raw = (req.body ?? {}).purchase_ids;
   const purchaseIds = raw == null ? null : parseIds(raw);
   if (raw != null && purchaseIds === null) return res.status(400).json({ error: 'purchase_ids must be an array of positive integers' });

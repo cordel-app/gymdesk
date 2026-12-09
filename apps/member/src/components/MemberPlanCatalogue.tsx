@@ -2,8 +2,12 @@
 
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { ImagePreviewButton } from './ImagePreview';
-import { memberTheme, sectionCardStyle } from '@/lib/memberChrome';
-import { MemberPlanOverview, OptionalToggleButton, type OptionalToggle, type PlanOverviewView } from './MemberPlanOverview';
+import { memberTheme, recommendedChipStyle, sectionCardStyle } from '@/lib/memberChrome';
+import {
+  MemberPlanOverview, OptionalToggleButton, PlanOverviewDuration, PlanOverviewProducts, PlanOverviewTail,
+  type OptionalToggle, type PlanOverviewView,
+} from './MemberPlanOverview';
+import { InitialsAvatar } from './InitialsAvatar';
 
 /**
  * #1122 §2–§5 — the look of the **Add Plan** catalogue: one card per plan a
@@ -25,6 +29,24 @@ export interface MemberPlanCardPromotion {
   duration?: string | null;
   /** *Apply promotion*, or the applied-state label. The page composes it. */
   action?: ReactNode;
+  /** #4160 — the Add Plan card: the Promotion's picture and description. */
+  description?: string | null;
+  imageUrl?: string | null;
+  imageFullUrl?: string | null;
+  /** #4160 — Apply / Remove, the optional Products' own control on the Promotion. */
+  toggle?: OptionalToggle | null;
+}
+
+/** #4160 — one optional Product of an Add Plan card, drawn below the plan's details. */
+export interface MemberPlanOptionalProduct extends OptionalToggle {
+  key: string;
+  name: string;
+  /** *€5.00 / Monthly*, already formatted; `null` omits the line. */
+  price?: string | null;
+  /** One-off / Recurring and the access it gives, already worded. */
+  detail?: string | null;
+  imageUrl?: string | null;
+  imageFullUrl?: string | null;
 }
 
 export interface MemberPlanCardItem {
@@ -51,7 +73,18 @@ export interface MemberPlanCardItem {
   optional?: string | null;
   /** #4042 — one row per optional Product, its Add / Remove left of the *Optional* label. */
   optionalItems?: Array<OptionalToggle & { key: string; text: string }>;
-  initial?: { label: string; value: string; note?: string | null } | null;
+  /**
+   * #4200 — `struck`: the plan's own Initial Payment, drawn struck through to the
+   * left of `value` once an added optional or an applied Promotion changed it.
+   */
+  initial?: { label: string; value: string; note?: string | null; struck?: string | null } | null;
+  /** #4200 — *Access: Personal Training*, below the Included summary of the Add Plan card. */
+  access?: string | null;
+  /** #4200 — the collapsed Add Plan card's counts: *2 optional products*, *1 promotion*. */
+  optionalSummary?: string | null;
+  promotionsSummary?: string | null;
+  /** #4200 — the heading of the expanded card's Beneficiaries section. */
+  beneficiariesHeading?: string;
   expandLabel?: string;
   collapseLabel?: string;
   promotions?: MemberPlanCardPromotion[];
@@ -82,6 +115,16 @@ export interface MemberPlanCardItem {
   typeLabel?: string | null;
   /** #3539 — `false` for a row with nothing more to show: no arrow, no toggle. Default true. */
   expandable?: boolean;
+  /** #4160 — the *Recommended* chip's label (drawn with a star), or `null`. */
+  recommended?: string | null;
+  /** #4160 — the Add Plan card's optional Products, after the plan's details. */
+  optionalProducts?: MemberPlanOptionalProduct[];
+  optionalProductsHeading?: string;
+  promotionsHeading?: string;
+  /** #4160 — the collapsed card's one line naming what the member added or applied. */
+  selection?: string | null;
+  /** #4160 — the placeholder label of an item with no picture. */
+  noImageLabel?: string;
 }
 
 export function MemberPlanCatalogue({ title, emptyLabel, items, onClose, closeLabel }: {
@@ -102,7 +145,7 @@ export function MemberPlanCatalogue({ title, emptyLabel, items, onClose, closeLa
       ) : (
         <ul style={styles.list}>
           {items.map((item) => (
-            <MemberPlanCard key={item.key} item={item} />
+            <MemberPlanOfferCard key={item.key} item={item} />
           ))}
         </ul>
       )}
@@ -211,6 +254,160 @@ export function MemberPlanCard({ item }: { item: MemberPlanCardItem }) {
   );
 }
 
+/**
+ * #4160 / #4200 — one plan of the **Add Plan** catalogue. Collapsed: the plan's
+ * picture flush with the card's left edge, beside its name, the *Recommended*
+ * chip, the price, the **Included** summary with the **Access** it gives right
+ * below it, counts of the optional Products and Promotions on offer, what the
+ * member selected and the Initial Payment (the plan's own amount struck through
+ * beside the new one once a selection changed it). One chevron button — and a
+ * tap on the summary — expands everything at once, in this order: the plan's
+ * details, Optional Products, Promotions, Beneficiaries, Included Products and
+ * Services. The selections live in the page, so collapsing loses nothing.
+ * Presentation only, like `MemberPlanCard`: every string and figure arrives resolved.
+ */
+export function MemberPlanOfferCard({ item }: { item: MemberPlanCardItem }) {
+  const [open, setOpen] = useState(false);
+  const [broken, setBroken] = useState(false);
+  const toggle = () => setOpen((v) => !v);
+  const optionals = item.optionalProducts ?? [];
+  const promotions = item.promotions ?? [];
+  const showImage = !!item.imageUrl && !broken;
+  const detailsId = `plan-offer-details-${item.key}`;
+  return (
+    <li style={styles.card} data-plan-offer>
+      <div style={styles.offerTop}>
+        <div style={styles.offerImage} data-plan-image onClick={(e) => e.stopPropagation()}>
+          {showImage ? (
+            <ImagePreviewButton
+              src={item.imageFullUrl ?? item.imageUrl} alt={item.name} title={item.name}
+              description={item.description ?? null} style={{ position: 'absolute', inset: 0, display: 'block', padding: 0, border: 'none' }}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={item.imageUrl!} alt={item.name} style={styles.planImage} onError={() => setBroken(true)} />
+            </ImagePreviewButton>
+          ) : (
+            <span style={styles.offerImagePlaceholder} title={item.noImageLabel}><InitialsAvatar name={item.name} size={56} /></span>
+          )}
+        </div>
+        <div style={styles.offerBody}>
+          <div style={styles.offerNameRow}>
+            <span style={{ ...styles.name, flex: 1 }}>
+              {item.name}
+              {item.recommended && (
+                <span style={{ ...recommendedChipStyle, marginLeft: 8, verticalAlign: 'middle' }} data-plan-recommended>
+                  <span aria-hidden="true">★</span>{item.recommended}
+                </span>
+              )}
+            </span>
+            <button
+              type="button" style={styles.chevronBtn} aria-expanded={open} aria-controls={detailsId}
+              aria-label={(open ? item.collapseLabel : item.expandLabel) ?? item.name}
+              title={(open ? item.collapseLabel : item.expandLabel) ?? undefined}
+              onClick={toggle} data-plan-expand
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false"
+                style={{ transition: 'transform 150ms', transform: open ? 'rotate(180deg)' : 'none' }}>
+                <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          </div>
+          <div style={styles.summaryButton} onClick={toggle}>
+            <span style={styles.priceGroup}>
+              <span style={styles.price}>{item.price ?? '—'}</span>
+              {item.frequency && <span style={styles.frequency}>/ {item.frequency}</span>}
+              {item.priceNote && <span style={styles.frequency} data-incl-optionals>{item.priceNote}</span>}
+            </span>
+            {item.included && <span style={styles.line}><b>{item.includedLabel}</b> {item.included}</span>}
+            {item.access && <span style={styles.line} data-plan-access>{item.access}</span>}
+            {item.optionalSummary && <span style={styles.line} data-plan-optional-summary>{item.optionalSummary}</span>}
+            {item.promotionsSummary && <span style={styles.line} data-plan-promotions-summary>{item.promotionsSummary}</span>}
+            {item.selection && <span style={styles.line} data-plan-selection>{item.selection}</span>}
+            {item.initial && (
+              <span style={styles.line} data-plan-initial>
+                <b>{item.initial.label}</b>{' '}
+                {item.initial.struck && <><s style={styles.struck} data-initial-original>{item.initial.struck}</s>{' '}</>}
+                <span style={styles.initialValue}>{item.initial.value}</span>
+                {item.initial.note && <> <span data-incl-optionals>{item.initial.note}</span></>}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+      {open && (
+        <div style={styles.offerDetails} id={detailsId} data-plan-details>
+          {item.description && <p style={styles.description}>{item.description}</p>}
+          {item.overview && <PlanOverviewDuration view={item.overview} />}
+          {optionals.length > 0 && (
+            <div style={styles.offerSection} data-plan-optionals>
+              <span style={styles.promotionHeading}>{item.optionalProductsHeading}</span>
+              {optionals.map((o) => (
+                <div key={o.key} style={styles.offerItem} data-optional-item>
+                  <OfferThumb src={o.imageUrl} full={o.imageFullUrl} alt={o.name} title={o.name} size={44} round />
+                  <div style={styles.offerItemText}>
+                    <span style={styles.promotionName}>{o.name}</span>
+                    {o.price && <span style={styles.promotionBenefit}>{o.price}</span>}
+                    {o.detail && <span style={styles.promotionBenefit}>{o.detail}</span>}
+                  </div>
+                  <OptionalToggleButton toggle={o} />
+                </div>
+              ))}
+            </div>
+          )}
+          {promotions.length > 0 && (
+            <div style={styles.offerSection} data-plan-promotions>
+              <span style={styles.promotionHeading}>{item.promotionsHeading}</span>
+              {promotions.map((p) => (
+                <div key={p.key} style={styles.offerItem} data-promotion-item>
+                  <OfferThumb src={p.imageUrl} full={p.imageFullUrl} alt={p.name} title={p.name} description={p.description ?? null} size={44} round />
+                  <div style={styles.offerItemText}>
+                    <span style={styles.promotionName}>{p.name}</span>
+                    {(p.benefit || p.duration) && (
+                      <span style={styles.promotionBenefit}>{[p.benefit, p.duration].filter(Boolean).join(' · ')}</span>
+                    )}
+                    {p.description && <span style={styles.promotionBenefit}>{p.description}</span>}
+                  </div>
+                  {p.toggle ? <OptionalToggleButton toggle={p.toggle} /> : p.action}
+                </div>
+              ))}
+            </div>
+          )}
+          {item.beneficiaries && (
+            <div style={styles.offerSection} data-plan-beneficiaries>
+              <span style={styles.promotionHeading}>{item.beneficiariesHeading}</span>
+              {item.beneficiaries}
+            </div>
+          )}
+          {item.overview && <PlanOverviewProducts view={item.overview} />}
+          {item.overview && <PlanOverviewTail view={item.overview} hideInitial />}
+        </div>
+      )}
+      {item.action && <div style={styles.offerAction} onClick={(e) => e.stopPropagation()}>{item.action}</div>}
+    </li>
+  );
+}
+
+/** #4160 — a picture that opens the image viewer, or its initials when there is none (or it fails, #4200). */
+function OfferThumb({ src, full, alt, title, description, size, round }: {
+  src?: string | null; full?: string | null; alt: string; title: string; description?: string | null;
+  size: number; round: boolean;
+}) {
+  const [broken, setBroken] = useState(false);
+  const box: CSSProperties = {
+    width: size, height: size, flexShrink: 0, borderRadius: round ? '50%' : 10, overflow: 'hidden', display: 'block',
+  };
+  // #4200 — never an empty circle: the name's initials stand in for a missing picture.
+  if (!src || broken) return <InitialsAvatar name={title} size={size} round={round} />;
+  return (
+    <span style={box}>
+      <ImagePreviewButton src={full ?? src} alt={alt} title={title} description={description ?? null} style={{ display: 'block', padding: 0, border: 'none', width: size, height: size }}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt={alt} style={{ width: size, height: size, objectFit: 'cover', display: 'block' }} onError={() => setBroken(true)} />
+      </ImagePreviewButton>
+    </span>
+  );
+}
+
 const styles: Record<string, CSSProperties> = {
   section: { marginTop: 16 },
   headRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, flexWrap: 'wrap', marginBottom: 12 },
@@ -251,5 +448,24 @@ const styles: Record<string, CSSProperties> = {
   finalPrice: { fontSize: 15, fontWeight: 700, color: memberTheme.text, fontVariantNumeric: 'tabular-nums' },
   action: { display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8, marginTop: 10 },
   emptyCard: { ...sectionCardStyle, padding: '16px 14px' },
+  // #4160 — the Add Plan card (`MemberPlanOfferCard`).
+  // #4200 — the picture flush with the card's left edge, a third of the card (96–200px), full height.
+  offerTop: { display: 'flex', alignItems: 'stretch' },
+  offerImage: { flexShrink: 0, position: 'relative', width: 'clamp(96px, 34%, 200px)', minHeight: 132, alignSelf: 'stretch' },
+  offerImagePlaceholder: { position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: memberTheme.separator },
+  offerBody: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6, padding: '12px 14px 0' },
+  offerNameRow: { display: 'flex', alignItems: 'flex-start', gap: 8 },
+  chevronBtn: {
+    flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 30, height: 30,
+    marginTop: -4, marginRight: -6, padding: 0, border: 'none', borderRadius: '50%', background: 'none',
+    color: memberTheme.textSecondary, cursor: 'pointer',
+  },
+  struck: { color: memberTheme.textMuted, fontVariantNumeric: 'tabular-nums' },
+  initialValue: { fontWeight: 700, color: memberTheme.text, fontVariantNumeric: 'tabular-nums' },
+  offerAction: { display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8, padding: '12px 14px' },
+  offerDetails: { padding: '0 14px', minWidth: 0, marginTop: 8 },
+  offerSection: { display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10, paddingTop: 10, borderTop: `1px solid ${memberTheme.separator}` },
+  offerItem: { display: 'flex', alignItems: 'center', gap: 10 },
+  offerItemText: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 },
   empty: { margin: 0, fontSize: 13, color: memberTheme.textMuted },
 };

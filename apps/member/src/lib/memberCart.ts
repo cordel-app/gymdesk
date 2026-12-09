@@ -510,3 +510,35 @@ export function eventPaymentItems(ev: MemberEventPayment): { key: string; kind: 
 export function eventPaymentPath(ev: Pick<MemberEventPayment, 'billing_event_id'>, action: 'pay' | 'cancel'): string {
   return `/me/event-payments/${ev.billing_event_id}/${action}`;
 }
+
+/**
+ * #4120 — the member's standalone purchases awaiting payment that the cart surfaces on Home and at
+ * the top of My Products, each its own card with Pay / Cancel. Eligibility is the API's (`can_pay`,
+ * `memberMaySettlePendingPurchase()`: the owner's own checkout of one-time Products, no plan and no
+ * Product Set), so nothing is re-decided here beyond reading it; a purchase whose Billing Event is
+ * already drawn as an event payment card is left to that card, so one payment is never shown twice.
+ */
+export function pendingStandalonePurchases<P extends {
+  status: string;
+  can_pay?: boolean;
+  plans: unknown[];
+  billing_events: { id: number }[];
+}>(items: P[], eventPayments: Pick<MemberEventPayment, 'billing_event_id'>[] = []): P[] {
+  const shownEvents = new Set(eventPayments.map((e) => Number(e.billing_event_id)));
+  return items.filter((p) => p.status === 'pending_payment'
+    && p.can_pay === true
+    && p.plans.length === 0
+    && !p.billing_events.some((e) => shownEvents.has(Number(e.id))));
+}
+
+/** #4120 — the card's items for a pending standalone purchase: one per Product, quantity in the name. */
+export function pendingPurchaseItems(p: {
+  id: number;
+  products: { name: string | null; quantity: number }[];
+}): { key: string; kind: 'product'; name: string }[] {
+  return p.products.map((l, i) => ({
+    key: `purchase-${p.id}-${i}`,
+    kind: 'product' as const,
+    name: l.quantity > 1 ? `${l.name ?? '—'} × ${l.quantity}` : (l.name ?? '—'),
+  }));
+}

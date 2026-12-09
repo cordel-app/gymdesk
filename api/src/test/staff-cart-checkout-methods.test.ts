@@ -4,7 +4,7 @@
 // Integration against the real stack; only the payment provider is stubbed.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-let recurring: 'succeed' | 'fail' = 'succeed';
+let recurring: 'succeed' | 'fail' | 'throw' | 'http400' | 'timeout' = 'succeed';
 let checkoutCalls = 0;
 const recurringCalls: Array<{ paymentToken: string; amount: number; description?: string }> = [];
 vi.mock('../payments', async (importOriginal) => {
@@ -20,6 +20,13 @@ vi.mock('../payments', async (importOriginal) => {
         },
         executeRecurring: async (p: { paymentToken: string; amount: number; description?: string }) => {
           recurringCalls.push(p);
+          if (recurring === 'http400') {
+            const { ProviderHttpError } = await import('../domain/providerCallError');
+            throw new ProviderHttpError('Monei', 400,
+              '{"status":"BadRequestError","statusCode":400,"message":"Invalid input: expected \\"recurring\\" at \\"body.sequence.type\\""}');
+          }
+          if (recurring === 'timeout') throw new Error('The operation was aborted due to timeout');
+          if (recurring === 'throw') throw new Error(`Monei API error 503: {"token":"${p.paymentToken}"}`);
           return recurring === 'succeed'
             ? { success: true, providerRef: 'ref-3733', providerStatus: 'SUCCEEDED' }
             : { success: false, providerStatus: 'FAILED', errorCode: 'E1', errorMessage: 'declined' };
@@ -212,15 +219,17 @@ describe('POST /members/:id/product-purchases/checkout with a method (#3733)', (
     expect((await requestsOf(m))[0]).toMatchObject({ status: 'completed', method: 'card_terminal', payment_method_code: 'card' });
   });
 
-  it('members_app (named or absent) keeps the hosted checkout awaiting the member', async () => {
+  it('members_app (named or absent) awaits the member and writes no Billing Event or payment (#4121)', async () => {
     const m = await member();
     const [id] = await cart(m, ['6.00']);
     const res = await staff('post', `/members/${m}/product-purchases/checkout`).send({ method: 'members_app' });
     expect(res.status).toBe(201);
     expect(res.body.outcome).toBe('awaiting');
-    expect(res.body.checkoutUrl).toBeTruthy();
+    expect(res.body.checkoutUrl).toBeNull();
+    expect(res.body.billingEventId).toBeNull();
     expect(await purchaseStatus(id)).toBe('pending_payment');
-    expect((await requestsOf(m))[0]).toMatchObject({ status: 'pending', method: 'provider', payment_method_code: 'members_app' });
+    expect(await requestsOf(m)).toHaveLength(0);
+    expect(await eventsOf(m)).toHaveLength(0);
   });
 
   it('monei: charges the stored token, completes the purchases on a settled charge', async () => {
@@ -250,6 +259,51 @@ describe('POST /members/:id/product-purchases/checkout with a method (#3733)', (
     expect(await purchaseStatus(id)).toBe('cancelled');
     expect((await requestsOf(m))[0]).toMatchObject({ status: 'failed' });
     recurring = 'succeed';
+  });
+
+  // #4126 — a thrown provider call is recorded on the attempt and decides nothing.
+  it('monei: a thrown provider call records its error and leaves the purchases pending', async () => {
+    recurring = 'throw';
+    const m = await member(true);
+    const [id] = await cart(m, ['11.00']);
+    const res = await staff('post', `/members/${m}/product-purchases/checkout`).send({ method: 'monei' });
+    recurring = 'succeed';
+    expect(res.body.outcome).toBe('unknown');
+    expect(await purchaseStatus(id)).toBe('pending_payment');
+    const { rows } = await db.query<any>(
+      'SELECT status, provider_status, failure_code, failure_message FROM payment_requests WHERE gym_id = ? AND member_id = ?', [gymId, m]);
+    expect(rows[0]).toMatchObject({ status: 'pending', provider_status: null, failure_code: 'provider_http_503' });
+    expect(rows[0].failure_message).not.toContain(`tok-${m}`);
+  });
+
+  // #4140 — an explicit HTTP error stores the provider's own error status, shown as Error.
+  it("monei: an HTTP 400 stores MONEI's error status, read back as error with its reason", async () => {
+    recurring = 'http400';
+    const m = await member(true);
+    const [id] = await cart(m, ['12.00']);
+    const res = await staff('post', `/members/${m}/product-purchases/checkout`).send({ method: 'monei' });
+    recurring = 'succeed';
+    expect(res.body.outcome).toBe('unknown');
+    expect(await purchaseStatus(id)).toBe('pending_payment');
+    const { rows } = await db.query<any>(
+      'SELECT status, provider_status, failure_code, failure_message, billing_event_id FROM payment_requests WHERE gym_id = ? AND member_id = ?', [gymId, m]);
+    expect(rows[0]).toMatchObject({ status: 'pending', provider_status: 'BadRequestError', failure_code: 'provider_http_400' });
+    expect(rows[0].failure_message).toContain('body.sequence.type');
+    const tx = await staff('get', `/payments/billing-events/${rows[0].billing_event_id}/transactions`);
+    expect(tx.status).toBe(200);
+    expect(tx.body.items[0]).toMatchObject({ provider_status: 'BadRequestError', normalized_payment_status: 'error', failure_code: 'provider_http_400' });
+  });
+
+  it('monei: a timeout with no answer stores no provider status and stays pending', async () => {
+    recurring = 'timeout';
+    const m = await member(true);
+    await cart(m, ['13.00']);
+    const res = await staff('post', `/members/${m}/product-purchases/checkout`).send({ method: 'monei' });
+    recurring = 'succeed';
+    expect(res.body.outcome).toBe('unknown');
+    const { rows } = await db.query<any>(
+      'SELECT status, provider_status, failure_code FROM payment_requests WHERE gym_id = ? AND member_id = ?', [gymId, m]);
+    expect(rows[0]).toMatchObject({ status: 'pending', provider_status: null, failure_code: 'provider_unreachable' });
   });
 
   it('monei without a stored token, an unsupported or an inactive method write nothing', async () => {

@@ -141,20 +141,22 @@ export function isPaymentCollected(
 }
 
 /**
- * #4099: the statuses a Billing Event is still unresolved in (reversing #2480's
- * pending-only rule): a pending attempt, a scheduled obligation, a failed charge
- * and an Overdue obligation. Everything else is final — paid (refunded or not),
- * waived, cancelled, expired by the 24-hour checkout expiry — or carries no
- * payment status at all (an adjustment), and offers no Cancel.
+ * #4188 (reversing #4099's non-final-only rule): every persisted status but the
+ * two that already closed the event administratively — `cancelled`, and
+ * `expired_24h` (the 24-hour checkout expiry, which stamps `cancelled_at` too).
+ * A paid or waived event is cancellable: the cancellation is administrative only,
+ * returns no money (a refund stays its own action) and keeps every attempt. An
+ * event with no payment status (an adjustment) offers no Cancel.
  */
-export const CANCELLABLE_BILLING_EVENT_STATUSES = ['pending', 'scheduled', 'failed', 'overdue'] as const;
+export const CANCELLABLE_BILLING_EVENT_STATUSES = ['scheduled', 'pending', 'failed', 'overdue', 'paid', 'waived'] as const;
 export type CancellableBillingEventStatus = typeof CANCELLABLE_BILLING_EVENT_STATUSES[number];
 
 /**
- * #2480 / #4099: **Cancel** is offered, and accepted, while the event is in a
- * non-final status (`CANCELLABLE_BILLING_EVENT_STATUSES`). The one place the
- * answer is decided: the list and Details report it as `can_cancel` and
- * `cancelBillingEvent()` re-asks it under the event's row lock.
+ * #2480 / #4099 / #4188: **Cancel** is offered, and accepted, for every Billing
+ * Event that is not already closed (`CANCELLABLE_BILLING_EVENT_STATUSES`),
+ * whatever its payment attempts are doing. The one place the answer is decided:
+ * the list and Details report it as `can_cancel` and `cancelBillingEvent()`
+ * re-asks it under the event's row lock.
  */
 export function canCancelBillingEvent(status: BillingEventStatus | null): status is CancellableBillingEventStatus {
   return status != null && (CANCELLABLE_BILLING_EVENT_STATUSES as readonly string[]).includes(status);
@@ -222,11 +224,16 @@ export function paymentActionsFor(i: PaymentActionInput): PaymentActions {
   const priced = i.amount > 0;
   const actionable = (isPaymentActionable(i.status) || i.scheduledAndDue)
     && i.linked && priced && !isNonObligationEvent(i.eventType);
+  // #4170: a Scheduled obligation may be waived before its billing date too —
+  // staff giving it up is not a collection, so the run's date is no reason to
+  // wait. Retry and the manual payments keep the due-only rule.
+  const waivable = actionable
+    || (i.status === 'scheduled' && i.linked && priced && !isNonObligationEvent(i.eventType));
   const firstPayment = i.status === 'pending' && i.eventType === 'payment_recorded'
     && i.membershipStatus === 'pending_payment' && i.hasMembership && priced;
   return {
     retry: actionable,
-    waive: actionable,
+    waive: waivable,
     payCash: actionable || firstPayment,
     payCard: actionable || firstPayment,
     firstPayment: firstPayment && !actionable,

@@ -39,3 +39,17 @@ export function buildCheckoutUrl(base: string, pageToken: string, locale: string
   const segment = isCheckoutLocale(locale) ? `/${locale}` : '';
   return `${root}${segment}/checkout?token=${encodeURIComponent(pageToken)}`;
 }
+
+/**
+ * #4124 — the page token a URL built by `buildCheckoutUrl()` carries, or `null`. The inverse of
+ * the builder, kept beside it so the URL's shape is still spelled in this one module.
+ */
+export function pageTokenOfCheckoutUrl(checkoutUrl: unknown): string | null {
+  if (typeof checkoutUrl !== 'string' || checkoutUrl === '') return null;
+  try {
+    const token = new URL(checkoutUrl, 'https://checkout.invalid').searchParams.get('token');
+    return token && token !== '' ? token : null;
+  } catch {
+    return null;
+  }
+}

@@ -273,6 +273,50 @@ describe('MoneiProvider.executeRecurring() (#3727)', () => {
   });
 });
 
+// #4140 — MONEI validates `sequence.type` in lowercase; `'RECURRING'` was answered HTTP 400.
+describe('MoneiProvider.executeRecurring() request and errors (#4140)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const charge = { orderId: 'o-1', amount: 3000, currency: 'EUR', paymentToken: 'tok', sequenceId: 'seq-9' };
+
+  it('serializes the sequence exactly as MONEI expects, lowercase type included', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: 'pay_r', status: 'SUCCEEDED' }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { MoneiProvider } = await import('../payments/providers/monei');
+    await new MoneiProvider('k', 's').executeRecurring(charge);
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(String(init.body)).toContain('"sequence":{"type":"recurring","id":"seq-9"}');
+    expect(JSON.parse(String(init.body))).toMatchObject({ paymentToken: 'tok', sequence: { type: 'recurring', id: 'seq-9' } });
+  });
+
+  it('reports the payment status MONEI returned on an HTTP 200', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ id: 'pay_r', status: 'PENDING' }), { status: 200 })));
+    const { MoneiProvider } = await import('../payments/providers/monei');
+    const result = await new MoneiProvider('k', 's').executeRecurring(charge);
+    expect(result).toMatchObject({ success: false, providerStatus: 'PENDING' });
+  });
+
+  it("an HTTP error carries MONEI's own error status and keeps the detail", async () => {
+    const body = '{"status":"BadRequestError","statusCode":400,"message":"Invalid input: expected \\"recurring\\" at \\"body.sequence.type\\""}';
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 400 })));
+    const { MoneiProvider } = await import('../payments/providers/monei');
+    const { ProviderHttpError } = await import('../domain/providerCallError');
+    const err = await new MoneiProvider('k', 's').executeRecurring(charge).catch((e) => e);
+    expect(err).toBeInstanceOf(ProviderHttpError);
+    expect(err).toMatchObject({ httpStatus: 400, providerStatus: 'BadRequestError' });
+    expect(err.message).toContain('Monei API error 400');
+    expect(err.message).toContain('body.sequence.type');
+  });
+
+  it('an HTTP error whose body names no status, and a call with no answer, carry none', async () => {
+    const { MoneiProvider } = await import('../payments/providers/monei');
+    const { providerErrorStatusOf } = await import('../domain/providerCallError');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('bad gateway', { status: 502 })));
+    expect(providerErrorStatusOf(await new MoneiProvider('k', 's').executeRecurring(charge).catch((e) => e))).toBeNull();
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('fetch failed'); }));
+    expect(providerErrorStatusOf(await new MoneiProvider('k', 's').executeRecurring(charge).catch((e) => e))).toBeNull();
+  });
+});
+
 describe('MoneiProvider.createCardVerificationRequest()', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -293,5 +337,42 @@ describe('MoneiProvider.createCardVerificationRequest()', () => {
     expect(body).toMatchObject({
       amount: 0, transactionType: 'VERIF', generatePaymentToken: true, sequence: { type: 'recurring' },
     });
+  });
+});
+
+describe('MoneiProvider.confirmWithSavedMethod() (#4124)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const answer = (body: object) => vi.fn(async () => new Response(JSON.stringify(body), { status: 200 }));
+
+  it("confirms the created payment with the stored token and reports MONEI's status", async () => {
+    const fetchMock = answer({ id: 'pay_1', orderId: 'o', status: 'SUCCEEDED', nextAction: { redirectUrl: 'https://members.test/payment/success' } });
+    vi.stubGlobal('fetch', fetchMock);
+    const { MoneiProvider } = await import('../payments/providers/monei');
+    const out = await new MoneiProvider('k', 's').confirmWithSavedMethod({ providerRef: 'pay_1', paymentToken: 'tok_1' });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.monei.com/v1/payments/pay_1/confirm');
+    expect(JSON.parse(String(init.body))).toEqual({ paymentToken: 'tok_1' });
+    // A payment with an outcome has no challenge, whatever `nextAction` says.
+    expect(out).toMatchObject({ providerStatus: 'SUCCEEDED', redirectUrl: null });
+  });
+
+  it('reports the challenge URL while the payment is still pending', async () => {
+    vi.stubGlobal('fetch', answer({ id: 'pay_1', orderId: 'o', status: 'PENDING', nextAction: { redirectUrl: 'https://secure.monei.com/3ds/x' } }));
+    const { MoneiProvider } = await import('../payments/providers/monei');
+    const out = await new MoneiProvider('k', 's').confirmWithSavedMethod({ providerRef: 'pay_1', paymentToken: 'tok_1' });
+    expect(out).toMatchObject({ providerStatus: 'PENDING', redirectUrl: 'https://secure.monei.com/3ds/x' });
+  });
+
+  it('reports a rejection with its code', async () => {
+    vi.stubGlobal('fetch', answer({ id: 'pay_1', orderId: 'o', status: 'FAILED', statusCode: 'E501', statusMessage: 'Card rejected' }));
+    const { MoneiProvider } = await import('../payments/providers/monei');
+    const out = await new MoneiProvider('k', 's').confirmWithSavedMethod({ providerRef: 'pay_1', paymentToken: 'tok_1' });
+    expect(out).toEqual({ providerStatus: 'FAILED', redirectUrl: null, errorCode: 'E501', errorMessage: 'Card rejected' });
+  });
+
+  it('throws when MONEI refuses the request', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('bad token', { status: 400 })));
+    const { MoneiProvider } = await import('../payments/providers/monei');
+    await expect(new MoneiProvider('k', 's').confirmWithSavedMethod({ providerRef: 'pay_1', paymentToken: 'tok_1' })).rejects.toThrow();
   });
 });

@@ -14,6 +14,7 @@ vi.mock('../payments', async (importOriginal) => {
   };
 });
 import { db } from '../infra/db';
+import { withMemberPay } from './memberPay';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
 
 beforeAll(() => {
@@ -102,7 +103,7 @@ describe('a Promotion reason carries the Promotion’s duration (#3282)', () => 
   });
 
   it('Save & Pay persists the duration and the Billing Event detail reads it back', async () => {
-    const pay = await staff('post', `/product-sets/${setId}/save-and-pay`).send({});
+    const pay = await withMemberPay(await staff('post', `/product-sets/${setId}/save-and-pay`).send({}));
     expect(pay.status).toBe(201);
     const { rows: events } = await db.query<any>(
       `SELECT id FROM billing_events WHERE product_set_id = ? AND event_type = 'payment_recorded' ORDER BY id DESC LIMIT 1`, [setId]);

@@ -30,6 +30,25 @@ export function normaliseProviderStatus(raw: unknown): string | null {
   return value === '' ? null : value;
 }
 
+/**
+ * #4140 — an **error status**: what the provider's API answers in the `status` field of an
+ * explicit HTTP error response (`BadRequestError`, `UnauthorizedError`, …) instead of a payment.
+ * It is the provider's own word and is stored verbatim in `provider_status`, but it says nothing
+ * about a payment: no payment object came back. Every reader that decides from a provider
+ * *payment* status therefore reads it through `paymentStatusOf()`, as if none were stored.
+ */
+const PROVIDER_ERROR_STATUS = /^[A-Za-z][A-Za-z0-9_]{0,58}Error$/i;
+
+export function isProviderErrorStatus(raw: unknown): boolean {
+  return typeof raw === 'string' && PROVIDER_ERROR_STATUS.test(raw.trim());
+}
+
+/** The stored provider status as a payment status: `null` for an absent one or an error status. */
+export function paymentStatusOf(raw: string | null | undefined): string | null {
+  if (raw === null || raw === undefined || isProviderErrorStatus(raw)) return null;
+  return raw;
+}
+
 export function isKnownProviderStatus(value: string | null): value is KnownProviderStatus {
   return value !== null && (KNOWN_PROVIDER_STATUSES as readonly string[]).includes(value);
 }
@@ -71,12 +90,15 @@ export function classifyProviderStatus(raw: string | null): ProviderStatusClass 
  */
 export const NORMALIZED_PAYMENT_STATUSES = [
   'completed', 'pending', 'failed', 'expired', 'canceled', 'refunded', 'partially_refunded',
+  // #4140: the provider answered the call with an explicit HTTP error, not a payment.
+  'error',
 ] as const;
 export type NormalizedPaymentStatus = (typeof NORMALIZED_PAYMENT_STATUSES)[number];
 
 export function normalizePaymentStatus(raw: string | null | undefined): NormalizedPaymentStatus | null {
   const value = normaliseProviderStatus(raw ?? null);
   if (value === null) return null;
+  if (isProviderErrorStatus(value)) return 'error';
   switch (value) {
     case 'SUCCEEDED': case 'PAID_OUT': return 'completed';
     case 'PENDING': case 'PENDING_PROCESSING': case 'AUTHORIZED': case 'PROCESSING': return 'pending';

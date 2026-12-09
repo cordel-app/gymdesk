@@ -23,12 +23,43 @@ function blank(v: string | null | undefined): boolean {
   return v == null || v.trim() === '';
 }
 
+const IMPERSONATING = /^(.+?) \(impersonating (.+)\)$/;
+
+/**
+ * #4193: how a stored actor is shown in the Actor column. The stored text keeps
+ * the authenticated person first (`Oscar Segarra (impersonating Xavier Egea Vila)`,
+ * `resolveMutationActor()`, #1182) and is never rewritten; the column names the
+ * effective member first: `Xavier Egea Vila (Impersonated by Oscar Segarra)`.
+ * Any other text — `Oscar (impersonating)` with no named target included — is
+ * shown as stored.
+ */
+export function displayActorName(stored: string | null | undefined): string | null {
+  if (blank(stored)) return null;
+  const text = stored!.trim();
+  const m = IMPERSONATING.exec(text);
+  return m ? `${m[2]} (Impersonated by ${m[1]})` : text;
+}
+
+function personOrJob(by: string | null | undefined, system: boolean): PaymentActor {
+  if (system || by === SYSTEM_ACTOR) return { actor: null, actor_is_job: true };
+  return { actor: displayActorName(by), actor_is_job: false };
+}
+
 /** A Payment Transaction's actor: the job for an automated one, else who recorded it. */
 export function paymentTransactionActor(tx: { source: string | null; created_by: string | null }): PaymentActor {
-  if ((tx.source != null && AUTOMATED_TRANSACTION_SOURCES.includes(tx.source)) || tx.created_by === SYSTEM_ACTOR) {
-    return { actor: null, actor_is_job: true };
-  }
-  return { actor: blank(tx.created_by) ? null : tx.created_by!.trim(), actor_is_job: false };
+  return personOrJob(tx.created_by, tx.source != null && AUTOMATED_TRANSACTION_SOURCES.includes(tx.source));
+}
+
+/**
+ * #4193: who started the Payment Transaction a job's action processed — the
+ * person who recorded it, or `null` when a job raised it (the nightly run) or
+ * nobody can be named. A webhook or read-back settling a member's payment is
+ * the technical processor, never the payment's initiator.
+ */
+export function transactionInitiator(tx: { source: string | null; created_by: string | null } | null | undefined): string | null {
+  if (!tx) return null;
+  const a = paymentTransactionActor(tx);
+  return a.actor_is_job ? null : (blank(tx.created_by) ? null : tx.created_by!.trim());
 }
 
 /** One recorded action on a Billing Event: when, by whom, and whether a job did it. */
@@ -37,6 +68,12 @@ export interface BillingEventAction {
   by: string | null;
   /** True when the record itself says a job did it (an audit row with `source = 'system'`). */
   system?: boolean;
+  /**
+   * #4193: for a job's action on a Payment Transaction (a webhook settling its
+   * outcome), the person who started that transaction (`transactionInitiator()`).
+   * The action is then shown as theirs; a job's action with none stays the job's.
+   */
+  initiatedBy?: string | null;
 }
 
 /**
@@ -55,6 +92,7 @@ export function latestBillingEventActor(actions: BillingEventAction[]): PaymentA
     if (at > bestAt) { best = a; bestAt = at; }
   }
   if (!best) return { actor: null, actor_is_job: false };
-  if (best.system || best.by === SYSTEM_ACTOR) return { actor: null, actor_is_job: true };
-  return { actor: blank(best.by) ? null : best.by!.trim(), actor_is_job: false };
+  const job = best.system === true || best.by === SYSTEM_ACTOR;
+  if (job && !blank(best.initiatedBy) && best.initiatedBy !== SYSTEM_ACTOR) return personOrJob(best.initiatedBy, false);
+  return personOrJob(best.by, job);
 }

@@ -47,7 +47,7 @@ exports.up = async (knex) => {
         CONSTRAINT chk_mde_entry_type CHECK (entry_type IN ('delivery','closure')),
         CONSTRAINT chk_mde_quantities CHECK (
           (entry_type = 'delivery' AND quantity IS NOT NULL AND quantity > 0 AND undelivered_quantity IS NULL)
-          OR (entry_type = 'closure' AND quantity IS NULL AND undelivered_quantity IS NOT NULL)
+          OR (entry_type = 'closure' AND quantity IS NULL AND undelivered_quantity IS NOT NULL AND undelivered_quantity > 0)
         )
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
   }

@@ -15,7 +15,7 @@ import type { CommunicationIconId } from '@/components/communicationIcons';
 import { useFeatureFlags } from '@/context/FeatureFlagsContext';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
-import { gymInputValue } from '@/lib/gymZoneTime';
+import { gymInputValue, hasEventDateArrived } from '@/lib/gymZoneTime';
 import { formatGymDate, formatGymTime, formatGymDateTime, type GymFormatSettings } from '@/lib/gymFormat';
 import { CalendarStatusBadge } from '@/components/CalendarStatusBadge';
 import { WAITLIST_MODES, waitlistModeClosesQueue, type WaitlistMode } from '@/lib/waitlistModes';
@@ -761,6 +761,8 @@ export function ClassSessionDetailPanel({
   // #1382 — Remove is offered only while the event is still ahead of us. The
   // comparison is on instants, so it does not depend on any timezone.
   const hasStarted = new Date(session.starts_at).getTime() <= Date.now();
+  // #4185 — Mark Present / Mark Absent only from the event's own date, in the gym's zone.
+  const attendanceDateArrived = hasEventDateArrived(session.starts_at, gymFormat.time_zone);
   // #1382 — completion warns once, and only when somebody's attendance is unconfirmed.
   const unconfirmedCount = enrolled.filter((b) => b.attendance_status === 'pending').length;
   const canSendCommunication = roleCanCommunicate && flags['calendar.staff_communications'] !== false && flags['calendar'] !== false;
@@ -1133,7 +1135,7 @@ export function ClassSessionDetailPanel({
                         : t(`attendance_${b.attendance_status === 'pending' ? 'unconfirmed' : b.attendance_status}` as any)}
                     </span>
                   )}
-                  {canWrite && !isCancelled && (
+                  {canWrite && !isCancelled && attendanceDateArrived && (
                     <div style={{ display: 'flex', gap: 6 }}>
                       {b.attendance_status !== 'present' && (
                         <button

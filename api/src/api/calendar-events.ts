@@ -57,6 +57,7 @@ import {
 import { clearEventImage, storeEventImage } from './calendar-event-image-storage';
 import { parseCalendarEventType, parseEventCapacity, parseEventServiceIds } from '../domain/calendarEventType';
 import { parseEventIntensityInput } from '../domain/eventIntensity';
+import { reservedEndSql, toBufferMinutes } from '../domain/activityBuffer';
 import { parseWaitlistModeInput, waitlistModeClosesQueue, type WaitlistMode } from '../domain/waitlistMode';
 
 // ─── Shared helpers ──────────────────────────────────────────────────────────
@@ -64,7 +65,15 @@ import { parseWaitlistModeInput, waitlistModeClosesQueue, type WaitlistMode } fr
 const SESSION_STATUSES = ['scheduled', 'cancelled', 'completed'] as const;
 const EVENT_STATUSES   = ['draft', 'scheduled', 'completed', 'cancelled'] as const;
 
-/** Interval overlap: new event [newStart, newEnd) overlaps existing if newStart < end AND newEnd > start */
+/**
+ * Interval overlap: new event [newStart, newEnd) overlaps existing if newStart < end AND newEnd > start.
+ *
+ * #4152: both intervals are the *reserved* ones — an occurrence of an Activity
+ * with a Buffer Time holds its resource until `ends_at` + buffer
+ * (`reservedEndSql()`), and so does the event being written
+ * (`newBufferMinutes`, its own Activity's buffer, 0 for a custom entry). A
+ * buffer of 0 everywhere is the pre-#4152 check exactly.
+ */
 async function checkConflict(
   gymId: string,
   field: 'space_id' | 'trainer_membership_id',
@@ -72,15 +81,17 @@ async function checkConflict(
   startsAt: string | Date,
   endsAt: string | Date,
   excludeId?: number,
+  newBufferMinutes: number = 0,
 ): Promise<boolean> {
   const { rows } = await db.query(
-    `SELECT COUNT(*) AS cnt FROM calendar_events
-     WHERE gym_id = ? AND ${field} = ?
-       AND status != 'cancelled'
-       AND deleted_at IS NULL
-       AND id != COALESCE(?, 0)
-       AND starts_at < ? AND ends_at > ?`,
-    [gymId, resourceId, excludeId ?? null, endsAt, startsAt],
+    `SELECT COUNT(*) AS cnt FROM calendar_events ce
+     LEFT JOIN activity_types bat ON bat.id = ce.activity_type_id
+     WHERE ce.gym_id = ? AND ce.${field} = ?
+       AND ce.status != 'cancelled'
+       AND ce.deleted_at IS NULL
+       AND ce.id != COALESCE(?, 0)
+       AND ce.starts_at < DATE_ADD(?, INTERVAL ? MINUTE) AND ${reservedEndSql('ce', 'bat')} > ?`,
+    [gymId, resourceId, excludeId ?? null, endsAt, toBufferMinutes(newBufferMinutes), startsAt],
   );
   return rows[0].cnt > 0;
 }
@@ -1708,12 +1719,20 @@ calendarEventsRouter.post('/', requireModuleWrite('CALENDAR'), async (req, res, 
   if ('error' in typed) return res.status(400).json({ error: typed.error });
   const tf = typed.fields;
 
+  // #4152: an entry naming an Activity reserves that Activity's Buffer Time after it.
+  let newBuffer = 0;
+  if (activity_type_id && (spaceId || trainer_membership_id)) {
+    const { rows: bufRows } = await db.query(
+      'SELECT buffer_minutes FROM activity_types WHERE id = ? AND gym_id = ?', [activity_type_id, gymId],
+    );
+    newBuffer = toBufferMinutes(bufRows[0]?.buffer_minutes);
+  }
   if (spaceId) {
-    const conflict = await checkConflict(gymId, 'space_id', spaceId, starts_at, ends_at);
+    const conflict = await checkConflict(gymId, 'space_id', spaceId, starts_at, ends_at, undefined, newBuffer);
     if (conflict) return res.status(409).json({ error: 'Space is already booked during this time.' });
   }
   if (trainer_membership_id) {
-    const conflict = await checkConflict(gymId, 'trainer_membership_id', trainer_membership_id, starts_at, ends_at);
+    const conflict = await checkConflict(gymId, 'trainer_membership_id', trainer_membership_id, starts_at, ends_at, undefined, newBuffer);
     if (conflict) return res.status(409).json({ error: 'Trainer is already assigned to another event during this time.' });
   }
 

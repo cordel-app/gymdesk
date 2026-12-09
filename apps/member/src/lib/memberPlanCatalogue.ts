@@ -21,6 +21,10 @@ export interface MemberPlanOfferPromotion {
   duration_months: number | null;
   /** The first cycle's VAT-inclusive price under this Promotion — the server's figure. */
   final_price_incl_tax: number | null;
+  /** #4160 — the Promotion's own picture (thumbnail, full size) and description; absent from an older API. */
+  description?: string | null;
+  image_url?: string | null;
+  image_full_url?: string | null;
 }
 
 /** One Plan benefit line, as `GET /me/membership-plans` reports it. */
@@ -150,6 +154,45 @@ export function planFrequencyKey(plan: Pick<MemberPlanOffer, 'billing_interval' 
   return null;
 }
 
+/**
+ * #4183 — the parts of a plan's Billing & Duration a member reads, in the order
+ * the cycle runs (Free → Pre-paid → the rest of the Paid Duration → Bonus).
+ * The Pre-paid Duration is the first slice *of* the Paid Duration (#635 stage 13),
+ * so the paid part is what remains after it; a part of 0 is left out, and a plan
+ * with every part at 0 answers an empty list (no summary is shown).
+ * Presentation only: nothing here prices or bills anything.
+ */
+export type PlanDurationPartKind = 'free' | 'prepaid' | 'paid' | 'bonus';
+
+export function planDurationParts(bd: {
+  free_periods: number; paid_periods: number; prepaid_periods: number; bonus_periods: number;
+}): Array<{ kind: PlanDurationPartKind; count: number }> {
+  const whole = (n: number) => (Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
+  const paid = whole(bd.paid_periods);
+  const prepaid = Math.min(whole(bd.prepaid_periods), paid);
+  const parts: Array<{ kind: PlanDurationPartKind; count: number }> = [
+    { kind: 'free', count: whole(bd.free_periods) },
+    { kind: 'prepaid', count: prepaid },
+    { kind: 'paid', count: paid - prepaid },
+    { kind: 'bonus', count: whole(bd.bonus_periods) },
+  ];
+  return parts.filter((p) => p.count > 0);
+}
+
+/**
+ * #4183 — the unit a plan's durations are counted in, from its billing frequency
+ * (#892: each duration is a count of the plan's own periods): `month`, `four_weeks`
+ * or `year` for the three cadences the frequency map names, `period` otherwise.
+ */
+export function planDurationUnit(bd: { billing_interval: number | null; billing_unit: string | null }):
+  'month' | 'four_weeks' | 'year' | 'period' {
+  const { billing_interval: interval, billing_unit: unit } = bd;
+  if (interval === 1 && unit === 'month') return 'month';
+  if (interval === 4 && unit === 'week') return 'four_weeks';
+  if (interval === 1 && unit === 'year') return 'year';
+  return 'period';
+}
+
 /** The catalogue price, formatted; `null` for a plan with no price (reads `—`). */
 export function planPriceText(plan: Pick<MemberPlanOffer, 'price_incl_tax'>, gym?: GymFormatSettings, currency = 'EUR'): string | null {
   return plan.price_incl_tax == null ? null : formatPaymentAmount(plan.price_incl_tax, currency, gym);
@@ -254,4 +297,53 @@ export function planItemProvision(p: { recurring?: boolean; access?: Array<{ nam
     accessKey: names.length > 0 ? 'membership.plan_ov_access' : 'membership.plan_ov_access_none',
     accessNames: names.length > 0 ? names.join(', ') : null,
   };
+}
+
+/**
+ * #4200 — the fallback avatar of an optional Product or a Promotion with no
+ * picture: up to two initials, the first letters of its first two words, or
+ * the first one or two characters of a one-word name. Never more than two
+ * characters, never empty while the name has a letter or digit.
+ */
+export function avatarInitials(name: string | null | undefined): string {
+  const words = String(name ?? '').trim().split(/[\s\-_/·,.]+/u)
+    .map((w) => w.replace(/[^\p{L}\p{N}]/gu, ''))
+    .filter((w) => w.length > 0);
+  if (words.length === 0) return '?';
+  const chars = words.length === 1
+    ? Array.from(words[0]).slice(0, 2)
+    : [Array.from(words[0])[0], Array.from(words[1])[0]];
+  return chars.join('').toLocaleUpperCase();
+}
+
+/**
+ * #4200 — the collapsed card's Initial Payment: the plan's own quote (every
+ * optional Product left out, no Promotion) and, once the member added an
+ * optional or applied a Promotion, the re-quote for that selection. Both are the
+ * engine's figures; this only decides whether the first is struck through
+ * beside the second — when the selection changed the amount.
+ */
+export function initialPaymentDisplay(
+  original: number | null | undefined, updated: number | null | undefined, selectionMade: boolean,
+): { value: number; struck: number | null } | null {
+  if (original == null && updated == null) return null;
+  if (!selectionMade || updated == null || original == null) return { value: (updated ?? original) as number, struck: null };
+  return Math.abs(updated - original) < 0.005 ? { value: updated, struck: null } : { value: updated, struck: original };
+}
+
+/**
+ * #4200 — the access the plan's included Products give, one list for the
+ * collapsed card: each Professional Service once, in the order the items list
+ * them. Empty when no included item gives access (the card then shows no line).
+ */
+export function planAccessNames(products: ReadonlyArray<{ mandatory: boolean; access?: Array<{ name: string }> }>): string[] {
+  const names: string[] = [];
+  for (const p of products) {
+    if (!p.mandatory) continue;
+    for (const a of p.access ?? []) {
+      const n = a.name?.trim();
+      if (n && !names.includes(n)) names.push(n);
+    }
+  }
+  return names;
 }

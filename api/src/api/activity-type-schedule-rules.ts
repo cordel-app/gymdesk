@@ -17,6 +17,7 @@ import {
 } from '../domain/scheduleEngine';
 import { sendBulkNotification } from '../infra/notifications';
 import { DateTime } from 'luxon';
+import { toBufferMinutes } from '../domain/activityBuffer';
 
 const TYPES = ['one_off', 'weekly', 'monthly'] as const;
 const VALID_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6]; // 0=Sun…6=Sat
@@ -29,7 +30,7 @@ export const activityTypeScheduleRulesRouter = Router({ mergeParams: true });
 
 async function resolveActivityType(activityTypeId: string, gymId: string) {
   const { rows } = await db.query(
-    `SELECT id, name, duration_minutes, default_space_id, default_trainer_membership_id
+    `SELECT id, name, duration_minutes, buffer_minutes, default_space_id, default_trainer_membership_id
      FROM activity_types WHERE id = ? AND gym_id = ? AND deleted_at IS NULL`,
     [activityTypeId, gymId],
   );
@@ -63,10 +64,18 @@ function computeSlotWarning(
   startTime: string,
   endTime: string,
   durationMinutes: number | null,
+  bufferMinutes: number | null = 0,
 ): string | null {
   if (type !== 'weekly' || durationMinutes == null) return null;
 
-  const segments = computeSlotSegments(startTime, endTime, durationMinutes);
+  // #4152: each slot reserves Duration + Buffer Time; the warning speaks of
+  // that Total Reserved Time when the Activity has a buffer.
+  const buffer = toBufferMinutes(bufferMinutes);
+  const reserved = durationMinutes + buffer;
+  const what = buffer > 0
+    ? `total reserved time (${durationMinutes} min + ${buffer} min buffer = ${reserved} min)`
+    : `duration (${durationMinutes} min)`;
+  const segments = computeSlotSegments(startTime, endTime, durationMinutes, buffer);
   const toMinutes = (t: string) => {
     const [h, m] = t.slice(0, 5).split(':').map(Number);
     return h * 60 + m;
@@ -74,12 +83,16 @@ function computeSlotWarning(
   const windowMinutes = toMinutes(endTime) - toMinutes(startTime);
 
   if (segments.length === 0) {
-    return `The activity's duration (${durationMinutes} min) is longer than this availability window (${windowMinutes} min); no bookable slots will be generated. Adjust the start time, end time, or duration.`;
+    return `The activity's ${what} is longer than this availability window (${windowMinutes} min); no bookable slots will be generated. Adjust the start time, end time, or duration.`;
   }
 
-  const remainder = windowMinutes - segments.length * durationMinutes;
+  const remainder = windowMinutes - segments.length * reserved;
   if (remainder > 0) {
-    return `This window doesn't divide evenly by the activity's ${durationMinutes}-minute duration: the last ${remainder} minute(s) after ${segments[segments.length - 1].end} won't be used for a bookable slot. Adjust the start time, end time, or duration to use the full window.`;
+    const lastReservedEnd = toMinutes(segments[segments.length - 1].start) + reserved;
+    const after = `${String(Math.floor(lastReservedEnd / 60)).padStart(2, '0')}:${String(lastReservedEnd % 60).padStart(2, '0')}`;
+    return buffer > 0
+      ? `This window doesn't divide evenly by the activity's ${what}: the last ${remainder} minute(s) after ${after} won't be used for a bookable slot. Adjust the start time, end time, duration or buffer time to use the full window.`
+      : `This window doesn't divide evenly by the activity's ${durationMinutes}-minute duration: the last ${remainder} minute(s) after ${segments[segments.length - 1].end} won't be used for a bookable slot. Adjust the start time, end time, or duration to use the full window.`;
   }
 
   return null;
@@ -107,13 +120,15 @@ export interface OverlapConflict {
 async function computeOverlapConflicts(
   gymId: string,
   excludeRuleId: number | null,
-  activityType: { default_space_id: number | null; default_trainer_membership_id: number | null },
+  activityType: { default_space_id: number | null; default_trainer_membership_id: number | null; buffer_minutes?: number | null },
   config: RuleWindowConfig,
 ): Promise<OverlapConflict[]> {
   const candidates = await findOverlappingRules(
     gymId, excludeRuleId, activityType.default_space_id, activityType.default_trainer_membership_id,
   );
-  const overlapping = candidates.filter((c) => rulesOverlap(config, c.config));
+  // #4152: the rule being saved reserves its Activity's Buffer Time too.
+  const own: RuleWindowConfig = { ...config, buffer_minutes: toBufferMinutes(activityType.buffer_minutes) };
+  const overlapping = candidates.filter((c) => rulesOverlap(own, c.config));
   if (overlapping.length === 0) return [];
 
   let spaceName: string | null = null;
@@ -166,7 +181,7 @@ function overlapConfirmationResponse(conflicts: OverlapConflict[]) {
 async function computeOverlapWarning(
   gymId: string,
   excludeRuleId: number | null,
-  activityType: { default_space_id: number | null; default_trainer_membership_id: number | null },
+  activityType: { default_space_id: number | null; default_trainer_membership_id: number | null; buffer_minutes?: number | null },
   config: RuleWindowConfig,
 ): Promise<string | null> {
   return overlapWarningFrom(await computeOverlapConflicts(gymId, excludeRuleId, activityType, config));
@@ -384,7 +399,7 @@ activityTypeScheduleRulesRouter.post('/', requireRole('admin'), async (req, res)
   await materializeScheduleRule(insertId, gymTimezone, resolveRequestActor(getTenantContext(req)));
 
   const { rows } = await db.query('SELECT * FROM activity_type_schedule_rules WHERE id = ?', [insertId]);
-  const slot_warning = computeSlotWarning(type, start_time, end_time, activityType.duration_minutes);
+  const slot_warning = computeSlotWarning(type, start_time, end_time, activityType.duration_minutes, activityType.buffer_minutes);
   const overlap_warning = await computeOverlapWarning(gymId, insertId, activityType, {
     type,
     start_date,
@@ -569,7 +584,7 @@ activityTypeScheduleRulesRouter.put('/:ruleId', requireRole('admin'), async (req
 
   const { rows } = await db.query('SELECT * FROM activity_type_schedule_rules WHERE id = ?', [ruleId]);
   const currentMemberIds = memberIds ?? (await getRuleMemberIdsByRule([Number(ruleId)])).get(Number(ruleId)) ?? [];
-  const slot_warning = computeSlotWarning(type, start_time, end_time, activityType.duration_minutes);
+  const slot_warning = computeSlotWarning(type, start_time, end_time, activityType.duration_minutes, activityType.buffer_minutes);
   const overlap_warning = await computeOverlapWarning(gymId, Number(ruleId), activityType, newConfig);
   res.json({ ...formatRule(rows[0]), member_ids: currentMemberIds, slot_warning, overlap_warning });
 });

@@ -29,7 +29,7 @@ import { HomeClassAttendees, HomeClassCancel, type AttendeesMode } from '@/compo
 import { CalendarClockIcon, CheckIcon, ListIcon, XCircleIcon, ClipboardCheckIcon, ContactsIcon, LightningIcon, MegaphoneIcon, UserPlusIcon, WalletIcon, ArrowRightIcon } from '@/components/home/HomeIcons';
 import { CalendarIcon, CreditCardIcon, UsersIcon, DumbbellIcon, BuildingIcon } from '@/components/icons/NavIcons';
 import {
-  HomeData, TASK_ACTION_KEY, canStartClass, withoutWelcomedMember, editClassHref, memberHref, orderedTasks, pendingEventHref, quickActionHref, startClassHref, taskHref,
+  HomeData, TASK_ACTION_KEY, canStartClass, withoutWelcomedMember, editClassHref, memberHref, orderedTasks, pendingEventHref, quickActionHref, startClassHref, taskHref, taskSampleHref, taskSampleLabel,
   type HomeTaskKey, type QuickActionKey,
 } from '@/lib/homeDashboard';
 
@@ -45,6 +45,7 @@ const TASK_ICON: Record<HomeTaskKey, ReactNode> = {
   access_to_review: <UsersIcon size={16} />,
   services_not_scheduled: <CalendarClockIcon size={16} />,
   prebookings_released: <CalendarClockIcon size={16} />,
+  prebookings_without_balance: <CalendarClockIcon size={16} />,
   events_with_waitlist: <CalendarClockIcon size={16} />,
   payments_with_issues: <CreditCardIcon size={16} />,
 };
@@ -63,6 +64,7 @@ const TASK_TONE: Record<HomeTaskKey, HomeTone> = {
   access_to_review: 'members',
   services_not_scheduled: 'members',
   prebookings_released: 'members',
+  prebookings_without_balance: 'members',
   events_with_waitlist: 'classes',
   payments_with_issues: 'payments',
 };
@@ -265,9 +267,9 @@ export default function HomePage() {
                           {task.samples && task.samples.length > 0 && (
                             <div style={{ fontSize: 12, marginTop: 2 }}>
                               {task.samples.map((s, i) => (
-                                <span key={s.id}>
+                                <span key={`${s.id}-${i}`}>
                                   {i > 0 && ', '}
-                                  <Link href={memberHref(s.id, locale)} style={{ color: 'inherit' }}>{s.name}{s.detail ? ` (${s.detail})` : ''}</Link>
+                                  <Link href={taskSampleHref(task.key, s.id, locale)} style={{ color: 'inherit' }}>{taskSampleLabel(s)}</Link>
                                 </span>
                               ))}
                             </div>

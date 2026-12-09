@@ -106,7 +106,18 @@ the pending version and activates it through `activateWithEvents()`: the Active 
 superseded, its obsolete future events replaced, the new version's generated, the assignment
 re-projected.
 
-**Since #3609 staff sending a ProductSet cart to the Members App raise no attempt.** The Admin's Save & Pay with the Members App method moves the version to Pending Payment and writes its initial Billing Event (`writeAwaitingMemberInitialEvent()`) and nothing else: no `payment_requests` row, no provider call, `attempt_count` 0. The member's Pay (`POST /me/payment-requests`) is the first attempt on that event, through `createProductSetCheckout()`, which charges the open initial event's own amount (the cart's `pending_amount`) rather than re-pricing; the member's own Save & Pay still starts the checkout at once. A cart cancelled or expired before Pay has no attempt to reconcile. The standalone cart's staff checkout (`POST /members/:id/product-purchases/checkout`) and the legacy assignment link are unchanged.
+**Since #3609 staff sending a ProductSet cart to the Members App raise no attempt, and since #4121 stage 1 no Billing Event.** The Admin's Save & Pay with the Members App method moves the version to Pending Payment and nothing else: no `billing_events` row, no `payment_requests` row, no provider call. The owner's standalone cart purchases the charge includes are linked to the version first (`linkPurchaseToSet()`), so they move to Pending Payment with it rather than waiting for an event to join. While no event exists the Members App cart's `pending_amount` (and `GET /me/membership`'s `pending_membership.membership_fee`) is `commitCharge()`'s figure — the same pricing the member's Pay uses. The member's Pay (`POST /me/payment-requests`) prices the version with `commitCharge()` (a replacement version owes only what it adds) and `createProductSetCheckout()` writes the initial event under the version's row lock — so two Pays write one event — together with its first attempt; an event already written is charged at its own amount, and a Pay repeated while the previous hosted page is still unopened and unexpired hands back that same attempt instead of a second payment request. A cart cancelled before Pay leaves no Billing Event and no attempt; it has no 24-hour deadline until the member's Pay writes its event. Staff cannot use Pay now on such a version (there is no event yet): to take cash they cancel it and Save & Pay with Cash. The standalone cart's staff checkout (`POST /members/:id/product-purchases/checkout`) and a staff one-time purchase sent to the Members App are unchanged by stage 1.
+
+**Since #4121 stage 2 the same holds for a standalone cart of one-time Products.** The staff checkout (`POST /members/:id/product-purchases/checkout`) with *Members App* (or no method) is a hand-off: the lines move to `pending_payment` in their own purchase and no Billing Event, payment request or provider order is created. The purchase's total, shown to the member and on the staff Purchases tab, is the frozen amounts of its pending lines. The member's Pay (`POST /me/purchase-history/:id/pay` or `POST /me/purchases/:id/pay`) calls `payHandedOffPurchase()`, which locks the `purchases` row and writes the `product_purchase` event, its lines, its 24-hour deadline and the first attempt once; a later or simultaneous Pay finds the event and reuses its request. Cancelled before Pay, the purchase is hard-deleted (it has no Billing Event). Cash, card terminal, a stored token and the member's own cart checkout are unchanged.
+
+> **Decisions (2026-12-09, #4121 stage 2)** — change them here if they turn out wrong:
+> - A hand-off has no deadline until the member's Pay writes its event (as stage 1).
+> - To take cash after a hand-off, staff cancel the pending purchase and check out again with Cash.
+> - The API-only staff routes that buy one Product directly (`POST /members/:id/product-purchases` without `draft`, and `…/:purchaseId/pay`) still open a hosted checkout at once. The Admin does not call them; they return the payment link to the caller.
+
+**A saved-card initial charge whose provider call fails records why, and decides nothing (#4126).** The Admin's Save & Pay with the stored-card method and the staff cart checkout write the attempt before calling `executeRecurring()`. When that call throws (an HTTP error, a timeout, a lost answer), `recordProviderCallError()` (`api/src/api/provider-call-error.ts`, over `domain/providerCallError.ts`) writes `failure_code` (`provider_http_<status>`, else `provider_unreachable`) and a sanitized `failure_message` (the token, the sequence id and card-number-like runs redacted, 500 characters at most) on the attempt only while it is still `pending` with no provider status, and logs it with the attempt, event and order ids. The attempt stays `pending` and `provider_status` stays NULL: the charge may have been processed, so it is an unknown outcome the charge guard treats as unresolved, settled later by the webhook or the cleanup's read-back. An HTTP error is never read as a decline. A provider answer (a decline included) is stored as before, its own status, code and message.
+
+**An explicit HTTP error stores the provider's own error status (#4140).** The adapter throws `ProviderHttpError`, which carries the `status` the error body names when it is an error status (`BadRequestError`). `recordProviderCallError()` writes it to `provider_status` beside the failure code and message, for every token charge (Save & Pay, the staff cart checkout, the nightly run, the saved-method confirm; staff Retry writes it on its failed attempt). `normalizePaymentStatus()` reads it as `error` and the Admin shows a red **Error**; the detail stays in Reason. A timeout, a connection failure or an error body naming no status stores none. An error status is not a payment status: `paymentStatusOf()` (`domain/providerPaymentStatus.ts`) answers `null` for it, and the charge guard, the edit lock and `canCancelPending()` read the attempt as one with no provider status, so the internal status, the unknown outcome and the retry rules are exactly #4126's. A token charge sends `sequence: { type: 'recurring', id }`, lowercase, which is the value MONEI validates.
 
 **A version that follows a running one owes only what it adds (#1521, #2899).** `commitCharge()`
 prices such a version (`previous_product_set_id` set) dated today as a delta against the previous
@@ -590,6 +601,57 @@ sign-in-then-back lands on the locale-less path which redirects again.
 `.env.example` and the Members App middleware, and nothing at runtime would notice a locale
 creeping back in.
 
+### A4b. The member pays with their saved payment method (#4124)
+
+A member who already has a stored card is not sent to the hosted page to type it again. Before a
+Pay in the Members App opens the hosted checkout, the app reads `GET /me/payment-method`: when it
+answers `usable_for_payment: true` it asks *Pay {amount} with Visa •••• 4242?* with **Use this
+card** and **Use another method**. With no usable method there is no prompt and Pay opens the
+hosted checkout as before; "Use another method" does the same.
+
+- **Usable** means the member pays for themselves (#2123: not a member whose family owner pays) and
+  their `payment_methods` row holds a token and its sequence id. Card expiry is not stored: an
+  expired card is found out by the payment being rejected.
+- **The Pay routes are unchanged.** `POST /me/purchase-history/:id/pay`, `POST /me/purchases/:id/pay`,
+  `POST /me/payment-requests`, `POST /me/event-payments/:eventId/pay` and the two cart routes below still write (or reuse) the
+  Billing Event and its attempt exactly as for the hosted checkout, including the provider payment
+  the hosted page would have used. With `payment_choice: 'saved'` in the body,
+  `savedMethodChoice()` (`api/src/api/saved-method-payment.ts`) takes that attempt and confirms **the
+  same provider payment** with the stored token (`PaymentProvider.confirmWithSavedMethod()`, MONEI's
+  `POST /payments/{id}/confirm`) instead of answering the hosted URL. Its page token is spent first,
+  under the row lock. One provider payment on one attempt of one event: a retry, a double click or
+  a later hosted checkout cannot collect it twice, and no second Billing Event or attempt is
+  written.
+- **The cart's Pay takes the choice too (stage 2).** `POST /me/product-sets/:id/save-and-pay` and
+  `POST /me/cart/checkout` mount the same middleware: the route commits the cart exactly as for the
+  hosted checkout (the `expected_amount` check included, A2c, before anything is charged), and
+  its attempt is paid with the saved method. A saved card that is rejected or cannot be used
+  leaves the cart awaiting payment, where its own Pay offers the hosted checkout; the Members App
+  re-reads the cart in that case.
+- **It is a customer-present payment, not `executeRecurring()`.** The nightly run's stored-token
+  charge is merchant-initiated and has no authentication step. Here the provider may ask for a
+  3-D Secure challenge: the answer is then `{ outcome: 'authentication_required', redirectUrl }`,
+  the app leaves for that URL and MONEI returns the member to the payment's own `completeUrl`, the
+  existing return page, which confirms through `POST /payment-page/payments/:id/confirm` (A4).
+- **The outcome is the provider's, settled in the one settle function** (#2087): after the
+  confirmation the payment is read back and handed to `settleFromProviderLookup()` (`via:
+  'confirm'`). The route answers `paid`, `failed`, `pending` (confirmed, no outcome yet: the webhook
+  settles it) or `error` (the provider refused the request or did not answer: nothing is known to
+  be collected, the attempt stays pending and the same payment can be paid through the hosted
+  checkout).
+- **A rejected card leaves the payment payable.** The attempt is `failed`; the purchase or Product
+  Set stays pending while the event's 24 hours run (#3865). The next Pay on a purchase raises a new
+  hosted attempt on the same Billing Event (`retryPurchaseCheckout()`, behind `chargeGuard()`).
+- **The token never leaves the API**: not in a response, a log line, the stored failure message
+  (`recordProviderCallError()` redacts it) or the audit log. The member sees brand and last four.
+- No saved method with `payment_choice: 'saved'` is `409 saved_method_unavailable`, before the
+  route writes anything.
+
+> **To verify on dev with MONEI test cards before relying on it**: that confirming a payment created
+> with `generatePaymentToken: true` using a token saved from an earlier payment is accepted, and
+> that a card requiring authentication comes back `PENDING` with `nextAction.redirectUrl`. Both are
+> the adapter's assumptions (`MoneiProvider.confirmWithSavedMethod()`); the tests stub the provider.
+
 ### A5. The webhook settles it
 
 `POST /webhooks/payment` (`api/src/api/webhooks.ts`), mounted in `app.ts` **before**
@@ -632,7 +694,7 @@ The relay is one `location = /webhooks/payment` block in
 Nothing below this paragraph changes with the relay — the route, its branches and its
 idempotency are what they were.
 
-**One settle function, three callers** (#2087). Everything the webhook does after
+**One settle function, four callers** (#2087, #4122). Everything the webhook does after
 `parseWebhook()` is `settlePaymentRequest()` in `api/src/api/payment-settlement.ts`, and it is
 called by:
 
@@ -645,6 +707,20 @@ called by:
   (`PENDING_PROCESSING` reads `pending` since the November 2026 fix): asking a moment after the card was
   submitted is exactly when an in-flight status is likely. Only `settled` (completed) and
   `unsuccessful` (failed / expired) move a row; in flight, refunded and unknown write nothing.
+- staff's **Refresh payment status** (`via: 'refresh'`, #4122): `POST /payments/transactions/:id/refresh-status`
+  for one provider Payment Transaction (an attempt of method `provider`, a NULL method included,
+  carrying a `provider_ref`; never a refund, cash, card-terminal or waived row), and
+  `POST /payments/billing-events/:id/refresh-status` for the event's **latest** transaction when
+  it is such a one (`isRefreshableTransaction()` / `refreshableLatestTransactionId()`,
+  `domain/paymentStatusRefresh.ts`; the reads report `can_refresh_status` per transaction and
+  `refresh_status_transaction_id` on the event details). `refreshPaymentStatus()`
+  (`api/src/api/payment-status-refresh.ts`) asks MONEI outside any transaction, refuses an answer
+  for another `orderId` (409), settles a definitive answer on an open row through
+  `settleFromProviderLookup()` as the confirmation does, and then stores the raw
+  `provider_status` when it differs — whatever the row's own `status` (a completed payment MONEI
+  now reports `REFUNDED` keeps `completed`) — in a locked transaction audited as an outcome change
+  (the staff member is the actor). An unreachable provider is a 502 and writes nothing, so the
+  last known status stands. It never creates a transaction and never charges.
 
 Whichever arrives first settles; the others find the row `completed` and skip it. The row is
 read **`FOR UPDATE` inside the transaction that settles it** — until #2087 it was read
@@ -738,6 +814,24 @@ the product purchase) mark every other `pending` attempt on that event `expired`
 Otherwise the abandoned attempts kept My Products showing *You have a pending payment* with a
 Pay now for a settled cycle. An expired attempt still accepts a later `completed` webhook
 (#789), so this can never lose money that was in fact taken.
+
+**Staff Pay now with Automated (#4167).** Pay now on a Failed, Pending payment, Scheduled or
+Overdue Billing Event can charge the payer's stored MONEI token at once (`method: 'monei'`,
+`payNowAutomated()` in `api/src/api/billing-event-pay-now.ts`). It is an MIT on the existing
+event, the nightly run's own shape: under the event's row lock the eligibility, the payer's
+credentials (token **and** sequence id, the Family Owner's for a family obligation; else
+`409 monei_token_missing`) and `chargeGuard()` are re-checked, never-opened hosted links are
+expired, and a `pending` attempt (`source = 'admin'`, `method = 'provider'`, snapshot `monei`) is
+written; `executeRecurring()` is then called outside any transaction, and its answer is recorded
+under the lock again: settled → `completed`, the event closed as paid (`closeAsPaid()`) or the
+Pending Payment set activated; declined → `failed`; in flight or no answer → left `pending`
+(an unknown outcome) for the webhook, which settles it by `provider_order` as any other charge.
+A second or concurrent submission meets that pending attempt and is refused
+(`409 payment_unresolved`), so the payer is never charged twice. The GET reports the payer's
+effective Default Payment Method (`default_method`, NULL = Automated) and whether Automated is
+available; neither the token nor the sequence id ever leaves the API. Decisions taken: Automated
+availability follows the credentials only (the default never disables it), and the modal never
+preselects an unavailable default.
 
 ### A6. What is visible afterwards
 
@@ -1238,11 +1332,11 @@ a `completed` transaction. There is no status column.
 | | `POST …/:id/cancel` | `POST …/:id/refund` |
 |---|---|---|
 | Gate | `requireModuleWrite('PAYMENTS')` | `requireRole('admin')` + flag `payments.billing_events.refund` + PAYMENTS write |
-| Offered when | a non-final status — `pending`, `scheduled`, `failed` or `overdue` (`can_cancel`, #4099) | money collected (`isPaymentCollected()`, cancelled or not, #2533) with refundable balance (`can_refund`) |
-| Writes | `billing_events.cancelled_at`/`cancelled_by`; open attempts → `expired` | a new `payment_requests` row, `transaction_type 'refund'`, `refund_of_payment_request_id` → the collected attempt, `billing_event_id` NULL; `payment_refund_lines` for a line refund |
+| Offered when | every status not already closed — `pending`, `scheduled`, `failed`, `overdue`, `paid`, `waived` (`can_cancel`, #4188) | money collected (`isPaymentCollected()`, cancelled or not, #2533) with refundable balance (`can_refund`) |
+| Writes | `billing_events.cancelled_at`/`cancelled_by`; open attempts nothing was submitted for → `expired`, an in-flight one stays `pending` (#4188) | a new `payment_requests` row, `transaction_type 'refund'`, `refund_of_payment_request_id` → the collected attempt, `billing_event_id` NULL; `payment_refund_lines` for a line refund |
 | Method | — | the original payment's own (`refundMethodFor()`, #2797): never chosen, a request naming another is a 400 |
 | Provider | none | Cash / Card terminal: none. Monei: `refundPayment()` → `POST /v1/payments/{id}/refund` with the amount in cents, **after** the refund row is committed |
-| Refused | a final status — paid, waived, refunded, expired 24h — or none, already cancelled (409), a submitted attempt with no outcome (409) | nothing collected / nothing left (409), a provider payment with no `provider_ref` (409), invalid amount or lines, a method other than the original payment's (400) |
+| Refused | already cancelled or expired 24h, or no payment status (409) | nothing collected / nothing left (409), a provider payment with no `provider_ref` (409), invalid amount or lines, a method other than the original payment's (400) |
 
 A refund's money rules: collected = the latest completed `payment` attempt with method
 `provider`/`cash`/`card_terminal`; refunded = completed **and pending** refunds (a pending
@@ -1296,6 +1390,23 @@ is left for the next run. The cleanup response reports `refunds_completed` / `re
 >   generate that period again — the cancellation outlives a configuration edit.
 > - **A plan whose failed charge is cancelled stays as it is** (a dunning pause is not undone):
 >   cancelling the charge is not reactivating or cancelling the plan.
+
+> **Decisions (#4188)** — Cancel in every state, never interfering with the provider:
+> - **Cancellable is every persisted status but `cancelled` and `expired_24h`** (which already stamps
+>   `cancelled_at`): `pending`, `scheduled`, `failed`, `overdue`, `paid` and `waived`. An event with no
+>   payment status (an adjustment) still offers no Cancel.
+> - **A payment being processed no longer blocks the cancellation.** An attempt submitted to the
+>   provider with no known outcome (`canCancelPending()` false for it) is left `pending` — only its
+>   page token is cleared — so the provider finishes it and the webhook settles it as usual: the
+>   outcome (completed, failed) is recorded on the attempt and the event stays `cancelled`
+>   (#2533 stage 2). Open attempts nothing was submitted for are still expired, so their link stops
+>   working. The provider is never called by a cancellation.
+> - **Cancelling a paid or waived event is administrative only**: no refund, no reversal; the completed
+>   attempt, receipt and invoice stay, and a refund remains its own action (`can_refund` still answers
+>   from `isPaymentCollected()`).
+> - **An event in a cart awaiting payment keeps #3612's path**: it is cancelled with its cart, whose
+>   own guards (`cancelPendingPurchase()`, refusing a payment still unresolved) are unchanged, because
+>   that cancels the purchase too, not only the event.
 
 #### Refund Receipts (#2935, migration 426)
 
@@ -1733,6 +1844,7 @@ verification. Not a ledger: it is the transaction table.
 - `page_token CHAR(36)` UNIQUE + `page_token_expires` — the hosted page's single-use token.
   On a row still `pending`, `page_token IS NULL` means the page was opened.
 - `status` ∈ `pending | completed | failed | expired` (`chk_payment_requests_status`).
+- `updated_at` (migration 554, #4123): the transaction's **Last Updated**, the last time its data was created or changed (`DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP`, so any write that changes the row moves it, a technical one included). A provider read-back that was received and processed advances it even when nothing changed (`touchProcessedProviderResponse()`, called by `settleFromProviderLookup()`); a lookup that failed or answered for another order leaves it alone. It is not `modified_at` / `modified_by`, which name a business change's actor, and the Billing Event's own timestamps never read it. Shown as *Last Updated* in the Billing Event's Payment Transactions.
 - `source` ∈ `admin | customer | billing_run | retry | manual | card_update |
   product_purchase` (`chk_payment_requests_source`, widened by 111, 165, **195** and
   **228**).
@@ -2322,11 +2434,15 @@ Submitting a settlement twice (or concurrently) leaves exactly one completed att
 nothing has paid offers **Pay now** (`can_pay_now`). Its modal reads `GET
 /payments/billing-events/:id/pay-now` (the active catalogue methods; Members App, Cash and Card
 usable, the stored-card Monei charge stays **Retry Payment**) and writes nothing until **Pay**
-sends `POST …/pay-now` `{ method }`. *Members App* raises a hosted checkout as an attempt on the
-**same** event — a still-valid link nobody opened is reused, a lapsed unopened one is expired —
-and the webhook settles it; a scheduled obligation or failed charge paid this way leaves the
-schedule (retyped `recurring_payment`). *Cash* / *Card* record a completed
-`cash` / `card_terminal` attempt with no provider call: an unopened link is expired first, a
+sends `POST …/pay-now` `{ method }`. *Members App* (since #4168) **hands the event off** to the
+member: `payNowHandOff()` writes one pending attempt on the **same** event with no provider call
+(no provider order, reference or page token) and answers `outcome: 'handed_off'` — staff see no
+link; a repeated hand-off reuses the open one. The member pays it from the Members App (12c) and
+the webhook settles it; a scheduled obligation or failed charge paid this way leaves the
+schedule (retyped `recurring_payment`). An ignored hand-off is expired by `POST /billing/cleanup`
+after the 24-hour abandoned window (its `page_token_expires` is stamped at hand-off), and the
+event reads what it read before. *Cash* / *Card* (and Automated) record their attempt with no
+hand-off left open: an unopened link or an open hand-off is expired first, a
 scheduled obligation leaves the schedule (the nightly run finds nothing to collect on its date),
 and the initial event of a Pending Payment Product Set activates it in the same transaction, as
 the webhook does. Refused under the event's row lock, with `chargeGuard()`, for a paid event
@@ -2339,8 +2455,9 @@ the Members App cart card's (`GET /me/event-payments`: an event not cancelled, c
 staff-raised request, not a Pending Payment Product Set's initial event, which the set's own card
 already pays; only to its payer). The card shows the event's amount and persisted lines with
 **Pay** and **Cancel**. Pay (`POST /me/event-payments/:id/pay`) goes through the same
-`payNowMembersApp()`: the open link if still valid (consent stamped), else a new member attempt
-(`source = 'customer'`) on the same event. Cancel (`…/cancel`) asks the provider first and closes
+`payNowMembersApp()`: the open link if still valid (consent stamped), else the staff hand-off
+attempt turned into the hosted checkout in place (#4168: one attempt, consent stamped), else a new
+member attempt (`source = 'customer'`) on the same event. Cancel (`…/cancel`) asks the provider first and closes
 the open attempts as `expired` — the event is **not** cancelled and stays owed (a scheduled one
 still reads Scheduled, a failed one Failed); a settled or in-flight payment refuses
 (`409 payment_settled` / `payment_unresolved`). `GET /me/payment-requests` reports
@@ -2420,3 +2537,11 @@ A Session Benefit renewing every 4 weeks is billed and renewed on the gym's 28-d
 - **The first allowance is prorated in sessions, and the charge follows the sessions.** The start date grants `ceil(quantity × days to the next grid date / 28)` sessions, and the line charges those sessions at the line's unit price and treatment (`allocateSessionUnits()`), so the quantity shown and the amount charged always agree. A member starting 18 days before a grid date with `1 | Every 4 weeks` at €45 −50% pays €22.50 for 1 session.
 - **Only new contracts.** The rule applies to assignments starting on or after `SESSION_GRID_ALIGNMENT_FROM` (2026-12-01): an earlier contract was billed and granted on its start-date schedule, so its balance and paid allowance never move retroactively.
 - **Only `four_weeks`.** Weekly, monthly and yearly allowances keep #918's summary onto the plan's billing dates.
+
+## A renewing Session Benefit bills on the plan's schedule (#4132)
+
+The engine already summarised a renewing Session Benefit onto billing dates (#918, #3687), but the Product Set planner filed every `session` line as an unscheduled one-off, so the rolling billing window did not bound it and Billing Window Maintenance persisted one event per projected renewal (38 in the reported case). Decisions taken with the ticket:
+
+- **Which schedule is decided in one place.** `sessionLineScheduleKey()` (`api/src/domain/sessionAllowanceSchedule.ts`): `once` or no Frequency stays a one-off (no schedule); weekly, monthly and yearly allowances take the plan's schedule; a 4-week-grid allowance takes the plan's schedule when the plan bills every 4 weeks, else the owner's 4-week schedule on the grid, which `allocateItemSchedules()` opens for a new plan. A plan line stores no schedule (no migration): the planner finds the schedule from the line's Frequency.
+- **The allowance is charged on the plan's billing dates.** `buildSessionAllowanceStream()` now joins the plan's schedule exactly as the Membership Fee does (`alignedFeeStretch()`): the renewals of the first stretch are charged on the start date, then each schedule date charges that period's renewals. Renewals are still counted from the start date, so no session is lost or counted twice; only their grouping onto dates follows the schedule.
+- **Nothing is rewritten.** Unscheduled session events already persisted stay as they are and are still charged once (a later period whose plan event already exists is reported as covered, never appended to); they leave with the next replacing version (`replaceFutureScheduledEvents()`). A Product Set whose 4-week grid schedule does not exist yet keeps the pre-#4132 one-off filing until its next version allocates one.

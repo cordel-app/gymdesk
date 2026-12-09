@@ -12,6 +12,7 @@ vi.mock('../payments', async (importOriginal) => ({
   }),
 }));
 import { deriveBilling } from '../domain/derivedBilling';
+import { withMemberPay } from './memberPay';
 import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER } from './helpers';
 import { onScheduleSql } from '../domain/billingEventPersistedStatus';
 
@@ -87,7 +88,7 @@ describe('readers see a ProductSet-billed assignment (#1325)', () => {
     // cash through the ProductSet API; activation projects the assignment.
     const created = await auth(request.post('/product-sets')).send({ member_id: m.insertId, membership_plan_id: p.insertId, starts_at: TODAY });
     expect(created.status).toBe(201);
-    expect((await auth(request.post(`/product-sets/${created.body.id}/save-and-pay`)).send({})).status).toBe(201);
+    expect((await withMemberPay(await auth(request.post(`/product-sets/${created.body.id}/save-and-pay`)).send({}))).status).toBe(201);
     expect((await auth(request.post(`/product-sets/${created.body.id}/record-payment`)).send({})).status).toBe(200);
     const { rows: link } = await db.query<any>(`SELECT ${productSetLegacyAssignmentIdSql('product_sets')} AS user_membership_id FROM product_sets WHERE id = ?`, [created.body.id]);
     const umId = Number(link[0].user_membership_id);

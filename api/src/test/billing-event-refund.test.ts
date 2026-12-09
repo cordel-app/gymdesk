@@ -132,9 +132,10 @@ describe('Cancel', () => {
     expect(attention.body.items.some((r: any) => r.id === e.billingEventId)).toBe(false);
   });
 
-  it('is refused for a non-pending event and a second time', async () => {
+  it('is accepted for a paid event (#4188) and only once, even under concurrent requests', async () => {
     const paid = await paidCash();
-    expect((await listRow(paid.memberId, paid.billingEventId)).can_cancel).toBe(false);
+    expect((await listRow(paid.memberId, paid.billingEventId)).can_cancel).toBe(true);
+    expect((await post(paid.billingEventId, 'cancel')).status).toBe(200);
     expect((await post(paid.billingEventId, 'cancel')).status).toBe(409);
     const e = await createEvent(gymId, [{ status: 'pending', method: 'provider', amount: '40.00' }]);
     const results = await Promise.all([1, 2, 3].map(() => post(e.billingEventId, 'cancel')));
@@ -142,9 +143,12 @@ describe('Cancel', () => {
     expect(results.filter((r) => r.status === 409)).toHaveLength(2);
   });
 
-  it('is refused while a submitted payment has no known outcome', async () => {
+  it('is accepted while a submitted payment has no known outcome, leaving that attempt pending (#4188)', async () => {
     const e = await createEvent(gymId, [{ status: 'pending', method: 'provider', amount: '40.00', providerRef: 'pay_inflight' }]);
-    expect((await post(e.billingEventId, 'cancel')).status).toBe(409);
+    expect((await post(e.billingEventId, 'cancel')).status).toBe(200);
+    const { rows } = await db.query<{ status: string }>(
+      "SELECT status FROM payment_requests WHERE billing_event_id = ? AND transaction_type = 'payment'", [e.billingEventId]);
+    expect(rows.map((r) => r.status)).toEqual(['pending']);
   });
 
   it('is tenant-isolated', async () => {

@@ -4,7 +4,8 @@ import { formatGymDateOnly, formatGymTime } from '@/lib/gymFormat';
 import { formatDraftRemaining, isDraftWarning, isExpiredDraft, showsDraftExactTime } from '@/lib/draftCountdown';
 import { useDraftCountdown } from '@/lib/useDraftCountdown';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
-import { useEffect, useState } from 'react';
+import { useSavedMethodPay } from '@/components/SavedMethodPrompt';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
 import { ADD_PLAN_PATH, ADD_PRODUCT_PATH, FAMILY_OWNER_ONLY_KEY, MEMBERSHIP_PATH, canAddPlansAndProducts, canViewPayments, membershipPageMode, membershipTabs, type MembershipTab } from '@/lib/membershipPages';
@@ -31,7 +32,6 @@ import {
   statusTone,
 } from '@/lib/memberChrome';
 import {
-  BillingEventBadges,
   BillingEventCard,
   type BillingEventCardLine,
   PaymentsSection,
@@ -42,7 +42,7 @@ import {
 import { PastPaymentsList } from '@/components/PastPaymentsList';
 import { PurchaseHistoryList } from '@/components/PurchaseHistoryList';
 import {
-  purchaseCancelErrorKey, purchaseCancelPath, purchasePayPath, type PurchaseHistoryItem,
+  purchaseCancelErrorKey, purchaseCancelPath, purchasePayPath, purchaseTotal, type PurchaseHistoryItem,
 } from '@/lib/memberPurchaseHistory';
 import {
   MemberProductsSection,
@@ -102,7 +102,10 @@ import {
   toggleBeneficiary,
   type FamilyMemberOption,
   planBenefitKey,
-  planFinalPriceText,
+  initialPaymentDisplay,
+  planAccessNames,
+  planDurationParts,
+  planDurationUnit,
   planFrequencyKey,
   planItemProvision,
   planPriceText,
@@ -307,6 +310,8 @@ export default function MembershipPage() {
   const t = useTranslations();
   const locale = useLocale();
   const gymFmt = useGymFormatSettings();
+  // #4124: a usable saved payment method is offered before the hosted checkout.
+  const savedPay = useSavedMethodPay();
   const router = useRouter();
   // #2737 — My Products, Add Plan or Add Product: one component, three routes.
   const mode = membershipPageMode(usePathname());
@@ -359,6 +364,10 @@ export default function MembershipPage() {
   const [purchasing, setPurchasing] = useState<MemberProduct | null>(null);
   const [purchaseSubmitting, setPurchaseSubmitting] = useState(false);
   const [purchaseError, setPurchaseError] = useState<string | null>(null);
+  // #4161 — a Product added straight to the cart (no dialog): which one is in
+  // flight, and the refusal shown under its own button.
+  const [directAddId, setDirectAddId] = useState<number | null>(null);
+  const [directAddError, setDirectAddError] = useState<{ productId: number; message: string } | null>(null);
   // #2609 stage 2 — the member's family (themself included; `[]` with no family)
   // and who the Product in the dialog is for. The server judges the choice again.
   const [assignees, setAssignees] = useState<ProductAssignee[]>([]);
@@ -439,6 +448,8 @@ export default function MembershipPage() {
   const [selectedPlanOptionals, setSelectedPlanOptionals] = useState<Record<number, string[]>>({});
   // #2495 — the server's re-quote of a plan's overview for the declined selection.
   const [overviewOverrides, setOverviewOverrides] = useState<Record<number, MemberPlanOffer['overview']>>({});
+  // #4200 — the latest re-quote asked for each plan, so a slower earlier answer never overwrites it.
+  const planQuoteSeq = useRef<Record<number, number>>({});
   const [reloadKey, setReloadKey] = useState(0);
   // #1779 — the Professional Services tab. `null` = the read failed.
   const [serviceBalances, setServiceBalances] = useState<MemberServiceBalanceItem[] | null>([]);
@@ -695,6 +706,34 @@ export default function MembershipPage() {
    * #2949 stage 6 — the standalone purchases' own checkout (no Draft to pay them):
    * one payment for all of them, at the server's total, on the hosted page.
    */
+  /** #4124 stage 2 — Pay from the cart: the saved payment method first, when the cart owes something. */
+  function payCart() {
+    const action = cartCommitAction(setView, review, viewerId, standaloneCart);
+    if (commitBusy) return;
+    const reread = () => { setReloadKey((k) => k + 1); void loadSetView(); };
+    if (action === 'save_and_pay' && review) {
+      void savedPay.begin({
+        path: `/me/product-sets/${review.product_set_id}/save-and-pay`,
+        amountLabel: review.amount_due == null ? '' : (formatPaymentAmount(review.amount_due, review.currency ?? 'EUR', gymFmt) ?? ''),
+        body: checkoutRequestBody(review.amount_due),
+        hosted: () => { void commitSet(); },
+        afterFailedAttempt: reread,
+      });
+      return;
+    }
+    if (action === 'cart_checkout') {
+      void savedPay.begin({
+        path: '/me/cart/checkout',
+        amountLabel: standaloneCart.total == null ? '' : (formatPaymentAmount(standaloneCart.total, standaloneCart.currency ?? 'EUR', gymFmt) ?? ''),
+        body: checkoutRequestBody(standaloneCart.total),
+        hosted: () => { void checkoutStandalone(); },
+        afterFailedAttempt: reread,
+      });
+      return;
+    }
+    void commitSet();
+  }
+
   async function checkoutStandalone() {
     if (commitBusy) return;
     setCommitBusy(true);
@@ -864,7 +903,16 @@ export default function MembershipPage() {
   /* ── #1862 My purchased Products ────────────────────────────────────────── */
 
   /** #3537 — Pay from the Purchases tab: the same hosted page, on the purchase's existing payment. */
-  async function payHistoryPurchase(p: PurchaseHistoryItem) {
+  function payHistoryPurchase(p: PurchaseHistoryItem) {
+    // #4124: the saved payment method first, when there is a usable one.
+    void savedPay.begin({
+      path: purchasePayPath(p.id),
+      amountLabel: money(purchaseTotal(p)) ?? '',
+      hosted: () => { void payHistoryPurchaseHosted(p); },
+    });
+  }
+
+  async function payHistoryPurchaseHosted(p: PurchaseHistoryItem) {
     setHistoryBusyId(p.id);
     try {
       const result = await apiFetch<{ checkoutUrl: string }>(purchasePayPath(p.id), { method: 'POST' });
@@ -980,7 +1028,12 @@ export default function MembershipPage() {
             <button type="button" style={styles.draftSecondaryBtn} disabled={commitBusy || submitting} onClick={() => setConfirmPendingCancel(true)}>
               {t('membership.plan_pending_cancel')}
             </button>
-            <button type="button" style={primaryButtonStyle} disabled={commitBusy || submitting} onClick={openConsent}>
+            <button type="button" style={primaryButtonStyle} disabled={commitBusy || submitting}
+              onClick={() => void savedPay.begin({
+                path: '/me/payment-requests',
+                amountLabel: consentAmount === '' ? '' : (money(parseFloat(consentAmount)) ?? ''),
+                hosted: openConsent,
+              })}>
               {t('membership.pending_plan_pay')}
             </button>
           </span>
@@ -1260,7 +1313,7 @@ export default function MembershipPage() {
             button stays here only for a Draft that changes something without
             adding an item (it only cancels one). */}
         {action && !hasCart(setView, viewerId, standaloneCart) && (
-          <button type="button" style={{ ...styles.buyBtn, width: '100%', marginTop: 10 }} disabled={commitBusy} onClick={commitSet}>
+          <button type="button" style={{ ...styles.buyBtn, width: '100%', marginTop: 10 }} disabled={commitBusy} onClick={payCart}>
             {t(action === 'save_and_pay' ? 'membership.summary_save_and_pay' : 'membership.summary_confirm')}
           </button>
         )}
@@ -1295,10 +1348,14 @@ export default function MembershipPage() {
    */
   function renderCart() {
     const phase = cartPhase(setView, viewerId, standaloneCart);
-    if (phase == null) return null;
+    // #4120: the reload of what the page shows, and of the Purchases tab the card's Pay / Cancel touch.
+    const cartChanged = () => { loadSetView(); setHistoryKey((k) => k + 1); };
+    // #4120: with no cart, the card still surfaces a standalone purchase awaiting payment (and renders
+    // nothing, taking no space, when there is none).
+    if (phase == null) return <MemberCart refreshKey={setView} onChanged={cartChanged} containerStyle={styles.section} />;
     return (
       <section style={styles.section} data-cart-host>
-        <MemberCart refreshKey={setView} onChanged={loadSetView} />
+        <MemberCart refreshKey={setView} onChanged={cartChanged} />
         {phase !== 'awaiting_staff' && renderCartAddButtons()}
       </section>
     );
@@ -1442,10 +1499,10 @@ export default function MembershipPage() {
 
         <PaymentsSubcard title={t('payments.past_heading')}>
           {/* #3437 — read a page at a time as the member scrolls, with date and
-              Product filters; #3299 — each past payment on Next Payment's detailed card. */}
+              Product filters; #4154 — each past payment an expandable row, no card. */}
           <PastPaymentsList
             load={apiFetch}
-            renderItem={(event) => renderPastPaymentCard(event)}
+            renderItem={(event) => renderPaymentRow(event)}
             labels={{
               dateFrom: t('payments.past_filter_from'),
               dateTo: t('payments.past_filter_to'),
@@ -1634,7 +1691,8 @@ export default function MembershipPage() {
   function productPromotions(
     product: MemberProduct, applied: MemberProductPromotion | null,
   ): MemberProductCardPromotion[] {
-    if (product.applied_promotion) return [appliedPromotionCard(product.applied_promotion, product)];
+    // #4163: a Product the member may buy again shows its offers, not the earlier purchase's Promotion.
+    if (product.applied_promotion && !showsBuyAction(product)) return [appliedPromotionCard(product.applied_promotion, product)];
     return (product.promotions ?? []).map((promotion) => {
       const isApplied = applied?.promotion_id === promotion.promotion_id;
       return {
@@ -1744,14 +1802,21 @@ export default function MembershipPage() {
       );
     }
     if (showsBuyAction(product)) {
+      const adding = directAddId === product.id;
+      const error = directAddError?.productId === product.id ? directAddError.message : null;
       return (
-        <button
-          type="button"
-          style={styles.buyBtn}
-          onClick={() => openPurchase(product)}
-        >
-          {t('membership.cart_add')}
-        </button>
+        <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 8 }}>
+          <button
+            type="button"
+            style={{ ...styles.buyBtn, ...(adding ? styles.busy : null) }}
+            disabled={directAddId !== null}
+            aria-busy={adding}
+            onClick={() => openPurchase(product)}
+          >
+            {adding ? t('membership.cart_adding') : t('membership.cart_add')}
+          </button>
+          {error && <span role="alert" style={{ ...styles.draftError, flexBasis: '100%', textAlign: 'right' }}>{error}</span>}
+        </span>
       );
     }
     const stateKey = purchaseStateKey(product.purchase_state);
@@ -1809,7 +1874,16 @@ export default function MembershipPage() {
     );
   }
 
+  /**
+   * #4161 — *Add to cart* adds the Product at once. The dialog is kept only for
+   * the one question it still asks: who an Individual Product is for, in a
+   * family (#2609, `showsAssigneeChoice()`); everyone else gets no dialog.
+   */
   function openPurchase(product: MemberProduct) {
+    if (!showsAssigneeChoice(product, assignees)) {
+      void addDirectly(product);
+      return;
+    }
     setPurchaseError(null);
     // The buyer is the default recipient (#2609 §1): changing nothing buys for themself.
     setPurchaseAssignee(selfMemberId);
@@ -1829,23 +1903,28 @@ export default function MembershipPage() {
    * Product, the applied Promotion and who it is for — the route re-reads and
    * re-prices the Promotion (#1118 §8), so the browser never names a price.
    */
+  async function addToCart(product: MemberProduct, assignee: number | null) {
+    const applied = appliedPromotionFor(product);
+    // #2949 stage 6: a one-time Product enters the cart on its own (stage 4), never a
+    // Product Set; the Draft's Save & Pay pays it with the rest when there is one (stage 5).
+    await apiFetch('/me/cart/purchases', {
+      method: 'POST',
+      body: JSON.stringify({
+        product_id: product.id,
+        ...(applied ? { promotion_ids: [applied.promotion_id] } : {}),
+        // #2609: the chosen family member, only when the dialog asked.
+        ...assigneePayload(product, assignees, assignee),
+      }),
+    });
+    // The cart banner is drawn from these reads, so it moves only once the add succeeded.
+    await loadSetView();
+  }
+
   async function confirmPurchase(product: MemberProduct) {
     setPurchaseSubmitting(true);
     setPurchaseError(null);
     try {
-      const applied = appliedPromotionFor(product);
-      // #2949 stage 6: a one-time Product enters the cart on its own (stage 4), never a
-      // Product Set; the Draft's Save & Pay pays it with the rest when there is one (stage 5).
-      await apiFetch('/me/cart/purchases', {
-        method: 'POST',
-        body: JSON.stringify({
-          product_id: product.id,
-          ...(applied ? { promotion_ids: [applied.promotion_id] } : {}),
-          // #2609: the chosen family member, only when the dialog asked.
-          ...assigneePayload(product, assignees, purchaseAssignee),
-        }),
-      });
-      await loadSetView();
+      await addToCart(product, purchaseAssignee);
       setPurchasing(null);
     } catch (err: any) {
       // The API answers the refusal code, so the member reads it in their own
@@ -1853,6 +1932,20 @@ export default function MembershipPage() {
       setPurchaseError(t(cartErrorKey(err?.message) as any));
     } finally {
       setPurchaseSubmitting(false);
+    }
+  }
+
+  /** #4161 — the same add with no dialog: the button shows the progress and the refusal. */
+  async function addDirectly(product: MemberProduct) {
+    if (directAddId !== null) return;
+    setDirectAddId(product.id);
+    setDirectAddError(null);
+    try {
+      await addToCart(product, null);
+    } catch (err: any) {
+      setDirectAddError({ productId: product.id, message: t(cartErrorKey(err?.message) as any) });
+    } finally {
+      setDirectAddId(null);
     }
   }
 
@@ -1911,19 +2004,46 @@ export default function MembershipPage() {
     );
   }
 
-  function applyPlanPromotion(planId: number, promotionId: number) {
-    setAppliedPlanPromotions((prev) => ({ ...prev, [planId]: promotionId }));
+  function applyPlanPromotion(plan: MemberPlanOffer, promotionId: number) {
+    setAppliedPlanPromotions((prev) => ({ ...prev, [plan.id]: promotionId }));
+    requotePlan(plan, selectedPlanOptionals[plan.id] ?? [], promotionId);
+  }
+
+  /** #4160 — Remove the Promotion the member applied: the plan is priced without one again. */
+  function removePlanPromotion(plan: MemberPlanOffer) {
+    setAppliedPlanPromotions((prev) => {
+      const next = { ...prev };
+      delete next[plan.id];
+      return next;
+    });
+    requotePlan(plan, selectedPlanOptionals[plan.id] ?? [], null);
   }
 
   function togglePlanBenefit(plan: MemberPlanOffer, key: string) {
     const selected = toggleOptionalKey(selectedPlanOptionals[plan.id] ?? [], key);
     setSelectedPlanOptionals((prev) => ({ ...prev, [plan.id]: selected }));
+    requotePlan(plan, selected, appliedPlanPromotions[plan.id] ?? null);
+  }
+
+  /**
+   * #2495 / #4200 — every figure is re-quoted by the engine for the member's
+   * selection (the optionals added and the Promotion applied); nothing is
+   * computed here. The latest request wins.
+   */
+  function requotePlan(plan: MemberPlanOffer, selected: readonly string[], promotionId: number | null) {
     const declined = declinedOptionalKeys(plan.benefits, new Set(selected));
-    // #2495 — every figure is re-quoted by the engine; nothing is computed here.
+    const query = [
+      declined.length ? `declined=${declined.join(',')}` : null,
+      promotionId != null ? `promotion_id=${promotionId}` : null,
+    ].filter(Boolean).join('&');
+    const seq = (planQuoteSeq.current[plan.id] ?? 0) + 1;
+    planQuoteSeq.current[plan.id] = seq;
     apiFetch<{ overview: MemberPlanOffer['overview'] }>(
-      `/me/membership-plans/${plan.id}/overview${declined.length ? `?declined=${declined.join(',')}` : ''}`,
-    ).then((res) => setOverviewOverrides((prev) => ({ ...prev, [plan.id]: res.overview })))
-      .catch(() => { /* keep the last quote; the purchase still sends the selection */ });
+      `/me/membership-plans/${plan.id}/overview${query ? `?${query}` : ''}`,
+    ).then((res) => {
+      if (planQuoteSeq.current[plan.id] !== seq) return;
+      setOverviewOverrides((prev) => ({ ...prev, [plan.id]: res.overview }));
+    }).catch(() => { /* keep the last quote; the purchase still sends the selection */ });
   }
 
   /**
@@ -2026,17 +2146,33 @@ export default function MembershipPage() {
       ? t(`membership.frequency.${f}` as any) : null);
     return {
       durationHeading: t('membership.plan_ov_duration'),
+      // #4183 — the durations as one sentence in the plan's own unit (zero parts
+      // left out, no row when every part is zero), then how often the member pays
+      // and whether the plan renews, worded rather than raw values.
       durationRows: [
-        { label: t('membership.plan_ov_free'), value: String(bd.free_periods) },
-        { label: t('membership.plan_ov_paid'), value: String(bd.paid_periods) },
-        { label: t('membership.plan_ov_prepaid'), value: String(bd.prepaid_periods) },
-        { label: t('membership.plan_ov_bonus'), value: String(bd.bonus_periods) },
+        ...(() => {
+          const unit = planDurationUnit(bd);
+          const parts = planDurationParts(bd).map((part) => t(`membership.plan_ov_part_${part.kind}` as any, {
+            count: part.count,
+            unit: t(`membership.plan_ov_unit_${unit}` as any, { count: part.count }),
+          }));
+          return parts.length > 0 ? [{ label: t('membership.plan_ov_term'), value: parts.join(t('membership.plan_ov_term_join')) }] : [];
+        })(),
         ...(bd.billing_interval != null && bd.billing_unit
-          ? [{ label: t('membership.plan_ov_billing'), value: formatInterval(bd.billing_interval, bd.billing_unit, (k) => t(k as any)) }]
+          ? [{
+            label: t('membership.plan_ov_billing'),
+            value: (() => {
+              const key = planFrequencyKey({ billing_interval: bd.billing_interval, billing_unit: bd.billing_unit as any });
+              return key ? t(key as any) : formatInterval(bd.billing_interval, bd.billing_unit, (k) => t(k as any));
+            })(),
+          }]
           : []),
-        { label: t('membership.plan_ov_auto_renew'), value: t(bd.auto_renew ? 'membership.plan_ov_yes' : 'membership.plan_ov_no') },
+        { label: t('membership.plan_ov_renewal'), value: t(bd.auto_renew ? 'membership.plan_ov_renews' : 'membership.plan_ov_no_renew') },
       ],
       productsHeading: t('membership.plan_ov_products'),
+      // #4160 stage 2 — the included-items list keeps the optional Products too,
+      // each with the Add / Remove of the section below the picture: one selection
+      // (`selectedPlanOptionals`), so the two controls can never disagree.
       products: o.products.map((p) => {
         const note = p.action && p.action !== 'no_benefit'
           ? promotionBenefitNote(p.action, p.value, forecast.currency, gymFmt) : null;
@@ -2046,23 +2182,27 @@ export default function MembershipPage() {
           requirement: t(p.mandatory ? 'membership.plan_ov_mandatory' : 'membership.plan_ov_optional'),
           // #4042 — the frequency beside the quantity, for every line.
           detail: [`${p.quantity} ×`, freq(p.frequency)].filter(Boolean).join(' · '),
-          // #3504 — One-off / Recurring (with its interval) and the access it gives.
+          // #3504 — One-off / Recurring and the access it gives. #4200: the kind only
+          // when the quantity line names no frequency (never *1 × · Yearly* and
+          // *Recurring · Yearly*), the access only when there is one.
           provision: (() => {
             const pv = planItemProvision(p);
             return {
-              kind: [t(pv.kindKey), pv.recurring ? freq(p.frequency) : null].filter(Boolean).join(' · '),
-              access: pv.accessNames ? t(pv.accessKey, { services: pv.accessNames }) : t(pv.accessKey),
+              kind: freq(p.frequency) ? null : t(pv.kindKey),
+              access: pv.accessNames ? t(pv.accessKey, { services: pv.accessNames }) : null,
             };
           })(),
           regularLabel: t('membership.plan_ov_regular'),
-          regular: money(p.original_line_price_incl_tax) ?? '—',
-          benefit: note ? t(note.key as any, note.values) : t('membership.plan_ov_no_benefit'),
+          // #4200 — the final price is the price shown; the regular one only when a benefit moved it.
+          regular: p.original_line_price_incl_tax != null && p.original_line_price_incl_tax !== p.final_line_price_incl_tax
+            ? money(p.original_line_price_incl_tax) : null,
+          benefit: note ? t(note.key as any, note.values) : null,
           finalLabel: t('membership.plan_final_price'),
           final: money(p.final_line_price_incl_tax) ?? '—',
           imageUrl: p.image_url ?? null,
           imageFullUrl: p.image_full_url ?? null,
           placeholder: t('membership.plan_no_image'),
-          // #4042 — the same Add / Remove control the summary shows, on one selection.
+          // #4042 — the same Add / Remove control the optional Products section shows, on one selection.
           optionalToggle: p.mandatory ? null : optionalToggle(plan, `${p.section}:${p.product_id}`),
         };
       }),
@@ -2115,32 +2255,32 @@ export default function MembershipPage() {
       return (
         <button
           type="button"
-          style={primaryButtonStyle}
+          style={styles.buyBtn}
           disabled={choosingPlanId !== null || beneficiaryErrorKey(plan) !== null}
           aria-busy={choosingPlanId === plan.id}
           onClick={() => choosePlan(plan)}
         >
-          {choosingPlanId === plan.id ? t('membership.choose_plan_submitting') : t('membership.choose_plan')}
+          {choosingPlanId === plan.id ? t('membership.cart_adding') : t('membership.cart_add')}
         </button>
       );
     }
     if (placed.state === 'added') {
       return (
         <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-          <StatusPill status="pending" label={t('membership.plan_in_draft')} />
+          <StatusPill status="pending" label={t('membership.cart_in_cart')} />
           <button type="button" style={styles.draftSecondaryBtn} disabled={busy} onClick={() => removePlanFromDraft(plan.id, placed.planSnapshotId)}>
-            {t('membership.plan_remove_from_draft')}
+            {t('membership.cart_item_cancel')}
           </button>
           {/* #3312: the same plan may be added again, as another instance. */}
-          <button type="button" style={styles.draftSecondaryBtn} disabled={busy || beneficiaryErrorKey(plan) !== null} onClick={() => addPlanToDraft(plan)}>
-            {draftBusy === PLAN_BUSY ? t('membership.product_adding') : t('membership.plan_add_to_draft')}
+          <button type="button" style={styles.buyBtn} disabled={busy || beneficiaryErrorKey(plan) !== null} onClick={() => addPlanToDraft(plan)}>
+            {draftBusy === PLAN_BUSY ? t('membership.cart_adding') : t('membership.cart_add')}
           </button>
         </span>
       );
     }
     return (
-      <button type="button" style={primaryButtonStyle} disabled={busy || beneficiaryErrorKey(plan) !== null} onClick={() => addPlanToDraft(plan)}>
-        {draftBusy === PLAN_BUSY ? t('membership.product_adding') : t('membership.plan_add_to_draft')}
+      <button type="button" style={styles.buyBtn} disabled={busy || beneficiaryErrorKey(plan) !== null} onClick={() => addPlanToDraft(plan)}>
+        {draftBusy === PLAN_BUSY ? t('membership.cart_adding') : t('membership.cart_add')}
       </button>
     );
   }
@@ -2151,13 +2291,16 @@ export default function MembershipPage() {
       const frequencyKey = planFrequencyKey(plan);
       const recommendedKey = planRecommendedChipKey(plan);
       const ov = overviewOverrides[plan.id] ?? plan.overview;
+      const freqLabel = (f: string | null) => (f && ['once', 'week', 'four_weeks', 'month', 'year', 'per_session'].includes(f)
+        ? t(`membership.frequency.${f}` as any) : null);
+      const optionals = (ov?.products ?? []).filter((p) => !p.mandatory);
+      const selectedOptionals = optionals.filter((p) => optionalToggle(plan, `${p.section}:${p.product_id}`).added);
+      const appliedPromotion = applied != null ? plan.promotions.find((p) => p.id === applied) ?? null : null;
       return {
         key: String(plan.id),
         name: plan.name,
-        // #3991: the gym's Recommended flag, as a chip beside the price.
-        status: recommendedKey
-          ? <span style={statusPillStyle('info')} data-plan-recommended>{t(recommendedKey)}</span>
-          : undefined,
+        // #3991 / #4160: the gym's Recommended flag, as a themed chip with a star.
+        recommended: recommendedKey ? t(recommendedKey) : null,
         description: plan.description,
         // #4042 — with a selected optional on the plan's cadence, the server's recurring total.
         price: ov?.recurring_total_incl_optionals != null ? money(ov.recurring_total_incl_optionals) : planPriceText(plan, gymFmt),
@@ -2165,33 +2308,57 @@ export default function MembershipPage() {
         frequency: frequencyKey
           ? t(frequencyKey as any)
           : (plan.billing_interval != null && plan.billing_unit ? formatInterval(plan.billing_interval, plan.billing_unit, t) : null),
-        finalPriceLabel: t('membership.plan_final_price'),
-        finalPrice: applied ? planFinalPriceText(plan, applied, gymFmt) : null,
         imageUrl: plan.image_url ?? null,
         imageFullUrl: plan.image_full_url ?? null,
+        noImageLabel: t('membership.plan_no_image'),
         includedLabel: t('membership.plan_included'),
         included: ov?.products.filter((p) => p.mandatory).map((p) => p.name).join(', ') || null,
-        optionalLabel: t('membership.plan_optional'),
-        // #4042 — one row per optional Product: Add / Remove, then its price and frequency.
-        optionalItems: (ov?.products ?? []).filter((p) => !p.mandatory).map((p) => {
+        // #4200 — the access the included items give, right below the Included summary.
+        access: (() => {
+          const names = planAccessNames(ov?.products ?? []);
+          return names.length > 0 ? t('membership.plan_ov_access', { services: names.join(', ') }) : null;
+        })(),
+        optionalSummary: optionals.length > 0 ? t('membership.plan_optional_summary', { count: optionals.length }) : null,
+        promotionsSummary: plan.promotions.length > 0 ? t('membership.plan_promotions_summary', { count: plan.promotions.length }) : null,
+        beneficiariesHeading: t('membership.plan_beneficiaries_heading'),
+        expandLabel: t('membership.plan_expand', { name: plan.name }),
+        collapseLabel: t('membership.plan_collapse', { name: plan.name }),
+        // #4160 — what the member added or applied, so the collapsed card reflects the selection.
+        selection: [
+          selectedOptionals.length > 0 ? t('membership.plan_selection_optionals', { names: selectedOptionals.map((p) => p.name).join(', ') }) : null,
+          appliedPromotion ? t('membership.plan_selection_promotion', { name: appliedPromotion.name }) : null,
+        ].filter(Boolean).join(' · ') || null,
+        // #4200 — the plan's own Initial Payment struck through beside the re-quote
+        // once an added optional or an applied Promotion changed it (both the engine's).
+        initial: (() => {
+          const shown = initialPaymentDisplay(
+            plan.overview?.initial_payment, ov?.initial_payment, selectedOptionals.length > 0 || appliedPromotion != null);
+          if (!shown) return null;
+          return {
+            label: t('membership.plan_ov_initial'), value: money(shown.value) ?? '—',
+            struck: shown.struck != null ? money(shown.struck) : null,
+            note: ov?.initial_includes_optionals ? t('membership.plan_incl_optionals') : null,
+          };
+        })(),
+        overview: planOverviewView(plan),
+        beneficiaries: renderBeneficiaries(plan),
+        optionalProductsHeading: t('membership.plan_optional_products_heading'),
+        // #4042 / #4160 — one row per optional Product: picture, price, provision and Add / Remove.
+        optionalProducts: optionals.map((p) => {
           const key = `${p.section}:${p.product_id}`;
-          const f = p.frequency && ['once', 'week', 'four_weeks', 'month', 'year', 'per_session'].includes(p.frequency)
-            ? t(`membership.frequency.${p.frequency}` as any) : null;
           const price = money(p.final_line_price_incl_tax);
+          const pv = planItemProvision(p);
           return {
             key,
-            text: [p.name, [price, f].filter(Boolean).join(' / ')].filter(Boolean).join(' — '),
+            name: p.name,
+            price: [price, freqLabel(p.frequency)].filter(Boolean).join(' / ') || null,
+            detail: [t(pv.kindKey), pv.accessNames ? t(pv.accessKey, { services: pv.accessNames }) : null].filter(Boolean).join(' · '),
+            imageUrl: p.image_url ?? null,
+            imageFullUrl: p.image_full_url ?? null,
             ...optionalToggle(plan, key),
           };
         }),
-        initial: ov?.initial_payment != null
-          ? {
-            label: t('membership.plan_ov_initial'), value: money(ov.initial_payment) ?? '—',
-            note: ov.initial_includes_optionals ? t('membership.plan_incl_optionals') : null,
-          }
-          : null,
-        overview: planOverviewView(plan),
-        beneficiaries: renderBeneficiaries(plan),
+        promotionsHeading: t('membership.plan_promotions_heading'),
         promotions: plan.promotions.map((promotion) => {
           const benefit = planPromotionBenefitNote(promotion, gymFmt);
           const duration = planPromotionDurationNote(promotion);
@@ -2200,15 +2367,17 @@ export default function MembershipPage() {
             key: String(promotion.id),
             heading: t('membership.promotion_heading'),
             name: promotion.name,
+            description: promotion.description ?? null,
+            imageUrl: promotion.image_url ?? null,
+            imageFullUrl: promotion.image_full_url ?? null,
             benefit: benefit ? t(benefit.key as any, benefit.values) : null,
             duration: duration ? t(duration.key as any, duration.values) : null,
-            action: isApplied
-              ? <span style={statusPillStyle(statusTone('active'))}>{t('membership.promotion_applied')}</span>
-              : (
-                <button type="button" style={secondaryButtonStyle} onClick={() => applyPlanPromotion(plan.id, promotion.id)}>
-                  {t('membership.promotion_apply')}
-                </button>
-              ),
+            // #4160 — Apply / Remove, the optional Products' own control; one Promotion per plan.
+            toggle: {
+              added: isApplied,
+              label: t(isApplied ? 'membership.promotion_remove' : 'membership.promotion_apply'),
+              onToggle: () => (isApplied ? removePlanPromotion(plan) : applyPlanPromotion(plan, promotion.id)),
+            },
           };
         }),
         action: planAction(plan),
@@ -2292,35 +2461,8 @@ export default function MembershipPage() {
   }
 
   /**
-   * #3299 — one past payment on the same detailed card Next Payment draws (not
-   * prominent): its name, scheduled date, status and type chips, total, its own
-   * stored lines, its documents and the payment details. Nothing is collapsed
-   * inside it; the Past Payments subcard is what opens and closes.
-   */
-  function renderPastPaymentCard(event: BillingEvent) {
-    return (
-      <BillingEventCard
-        key={event.id}
-        title={paymentTitle(event)}
-        date={formatPaymentDate(paymentScheduledDate(event), gymFmt)}
-        total={money(billingEventAmount(event))}
-        totalLabel={t('payments.total')}
-        lines={paymentCardLines(event)}
-        badge={(
-          <BillingEventBadges>
-            {paymentStatusPill(event)}
-            {paymentChips(event)}
-          </BillingEventBadges>
-        )}
-        documents={renderPaymentDocuments(event)}
-        details={paymentDetails(event)}
-      />
-    );
-  }
-
-  /**
    * #2937 / #3297 — a compact payment row (Next Payment's further unresolved
-   * payments, Planned Payments): title, scheduled date, status, chips and amount
+   * payments, Planned Payments and, since #4154, Past Payments): title, scheduled date, status, chips and amount
    * in the header; lines, documents and details once expanded. Every figure is
    * the ledger's.
    */
@@ -2352,7 +2494,8 @@ export default function MembershipPage() {
   function renderDialogs() {
     return (
       <>
-          {/* #1121 stage 2 §5/§8 — the member sees the final price before paying, in
+          {/* #4161 — shown only when the member must say who the Product is for (#2609).
+              #1121 stage 2 §5/§8 — the member sees the final price before paying, in
               the app's own dialog (#1115: one dialog shell, not a second overlay).
               It asks nothing: the price, the frequency and the package note are the
               ones the card already showed, resolved once above. */}
@@ -2476,6 +2619,8 @@ export default function MembershipPage() {
               <p style={styles.modalBody}>{t('membership.cart_pending_cancel_body')}</p>
             </MemberDialog>
           )}
+
+          {savedPay.prompt}
 
           {/* Consent modal */}
           {consentOpen && (

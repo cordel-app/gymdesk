@@ -13,6 +13,8 @@ import { resolvePayerFor } from './payer-resolution';
 import { recordPaymentAttempt } from './payment-attempt';
 import { parseNutritionPlanDate, planEffectiveOnSql } from '../domain/nutritionPlanDates';
 import { resolveRequestActor } from '../domain/auditActor';
+import { CartCheckoutRefused as HandOffRefused, payHandedOffPurchase, retryPurchaseCheckout } from './cart-checkout';
+import { savedMethodChoiceOfCaller, savedMethodView } from './saved-method-payment';
 import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, OWNED_ASSIGNMENTS_FROM_SQL, OWNED_ASSIGNMENT_IS_CURRENT_SQL, OWNED_ASSIGNMENT_ROWS_SQL, assignmentOfLegacyIdSql, assignmentCoversMemberSql, entitlingAssignmentSql } from '../domain/planAssignments';
 import { primaryPlanSnapshotSql, promotionHolderSql } from './plan-snapshot-lines';
 import { localizeSnapshotPlanNames } from './plan-snapshot-names';
@@ -20,7 +22,7 @@ import { resolveMemberProfessionalServices } from '../domain/memberProfessionalS
 import { payerCheckoutUrl } from './checkout-url';
 import { eventPaymentSql } from '../domain/memberEventPayment';
 import { loadDerivedBilling, withDerivedBilling } from './derived-billing';
-import { createProductSetCheckout, initialCharge } from './product-set-checkout';
+import { commitCharge, createProductSetCheckout } from './product-set-checkout';
 import { openInitialEventForAssignment } from './product-set-bridge';
 import { memberInviteTarget } from '../domain/memberInviteTarget';
 import crypto from 'crypto';
@@ -2531,7 +2533,7 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
       // member — a plan saved and awaiting its first payment — and its figure is
       // the initial obligation Save & Pay already wrote.
       const { rows: setRowsRaw } = await db.query<any>(
-        `SELECT ps.id, ps.starts_at, mp.name AS plan_name, pss.id AS current_plan_snapshot_id,
+        `SELECT ps.id, ps.starts_at, ps.previous_product_set_id, mp.name AS plan_name, pss.id AS current_plan_snapshot_id,
                 (SELECT be.amount FROM billing_events be
                   WHERE be.product_set_id = ps.id AND be.event_type = 'payment_recorded' AND be.cancelled_at IS NULL
                   ORDER BY be.id DESC LIMIT 1) AS fee,
@@ -2551,7 +2553,11 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
         pending_membership = {
           id: Number(setRows[0].id), starts_at: toDateOnly(setRows[0].starts_at),
           plan_name: setRows[0].plan_name ?? null,
-          membership_fee: setRows[0].fee != null ? Number(setRows[0].fee) : null,
+          // #4121: a version staff handed to the Members App has no initial event until the member's
+          // Pay; its figure is the one that Pay will charge (`commitCharge()`).
+          membership_fee: setRows[0].fee != null
+            ? Number(setRows[0].fee)
+            : (await commitCharge(gymId, setRows[0])).charge?.amount ?? null,
           billing_interval: setRows[0].billing_interval != null ? Number(setRows[0].billing_interval) : null,
           billing_unit: setRows[0].billing_unit ?? null,
           product_set_id: Number(setRows[0].id),
@@ -2915,7 +2921,7 @@ meRouter.get('/payment-requests', requireRole('member'), async (req: Request, re
 });
 
 /** Member self-initiates a payment for their active membership. Stamps consent_given_at. */
-meRouter.post('/payment-requests', requireRole('member'), memberPaymentRateLimit as any, async (req: Request, res: Response, next: NextFunction) => {
+meRouter.post('/payment-requests', requireRole('member'), memberPaymentRateLimit as any, savedMethodChoiceOfCaller, async (req: Request, res: Response, next: NextFunction) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   try {
@@ -2940,15 +2946,17 @@ meRouter.post('/payment-requests', requireRole('member'), memberPaymentRateLimit
     // (a new attempt on it), and the webhook that settles it activates the set.
     if (requestedId === null) {
       const { rows: pendingSets } = await db.query<any>(
-        `SELECT ps.id, ps.starts_at, m.email AS member_email
+        `SELECT ps.id, ps.starts_at, ps.previous_product_set_id, m.email AS member_email
            FROM product_sets ps JOIN members m ON m.id = ps.owner_member_id
           WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ps.status = 'pending_payment'
           ORDER BY ps.id DESC LIMIT 1`,
         [gymId, memberId],
       );
       if (pendingSets[0]) {
-        const startsAt = toDateOnly(pendingSets[0].starts_at);
-        const charge = await initialCharge(gymId, Number(pendingSets[0].id), startsAt);
+        // #4121: an Admin hand-off to the Members App wrote no initial event, so this Pay prices the
+        // version as its commit does (`commitCharge()`: a replacement owes only what is new) and
+        // `createProductSetCheckout()` writes the event; an event already written keeps its amount.
+        const { startsAt, charge } = await commitCharge(gymId, pendingSets[0]);
         if (!charge || !(charge.amount > 0)) {
           return res.status(400).json({ error: 'This membership owes nothing for its current billing cycle' });
         }
@@ -3066,13 +3074,16 @@ meRouter.get('/payment-method', requireRole('member'), async (req: Request, res:
   const { gymId } = ctx;
   try {
     const memberId = await resolveMemberId(gymId, ctx);
-    const [payment_method, removalBlock, last_update] = await Promise.all([
+    const [payment_method, removalBlock, last_update, saved] = await Promise.all([
       loadStoredCard(gymId, memberId),
       loadCardRemovalBlock(gymId, memberId),
       loadLatestCardUpdate(gymId, memberId),
+      savedMethodView(gymId, memberId),
     ]);
     res.json({
       payment_method,
+      // #4124: whether the member may pay a pending payment with this card themselves.
+      usable_for_payment: saved.usable,
       can_remove: payment_method != null && removalBlock == null,
       removal_blocked_reason: payment_method != null ? removalBlock : null,
       last_update,
@@ -3701,6 +3712,7 @@ meRouter.post(
   requireRole('member'),
   requireFeatureEnabled('member_web.my_membership'),
   memberPurchaseRateLimit as any,
+  savedMethodChoiceOfCaller,
   async (req: Request, res: Response, next: NextFunction) => {
     const ctx = getTenantContext(req);
     const { gymId } = ctx;
@@ -3713,9 +3725,34 @@ meRouter.post(
       const result = await reissuePurchaseCheckout({
         gymId, memberId, purchaseId, requestLocale: getRequestLocale(req),
       });
-      if (!result) return res.status(404).json({ error: 'No purchase awaiting payment found' });
-      res.json(result);
+      if (result) return res.json(result);
+      // #4121: a purchase staff handed off to the Members App has no payment yet; this Pay writes
+      // its Billing Event and first payment request (`payHandedOffPurchase()`), once.
+      const { rows: line } = await db.query<{ purchase_id: number | null }>(
+        `SELECT purchase_id FROM product_oneoff_snapshots
+          WHERE gym_id = ? AND member_id = ? AND source_id = ? AND status = 'pending_payment'
+         UNION ALL
+         SELECT purchase_id FROM product_session_snapshots
+          WHERE gym_id = ? AND member_id = ? AND source_id = ? AND status = 'pending_payment'`,
+        [gymId, memberId, purchaseId, gymId, memberId, purchaseId]);
+      const cartId = line[0]?.purchase_id == null ? null : Number(line[0].purchase_id);
+      if (cartId == null) return res.status(404).json({ error: 'No purchase awaiting payment found' });
+      const { rows: m } = await db.query<{ email: string | null; name: string | null }>(
+        'SELECT email, name FROM members WHERE gym_id = ? AND id = ?', [gymId, memberId]);
+      const started = await payHandedOffPurchase({
+        gymId, memberId, cartId, memberEmail: m[0]?.email ?? '',
+        actorName: resolveRequestActor(ctx) ?? m[0]?.name ?? null, requestLocale: getRequestLocale(req),
+      });
+      if (started) return res.json({ checkoutUrl: started.checkoutUrl });
+      // #4124: its last attempt failed (a rejected saved card): a new attempt on the same event.
+      const retried = await retryPurchaseCheckout({
+        gymId, memberId, cartId, memberEmail: m[0]?.email ?? '',
+        actorName: resolveRequestActor(ctx) ?? m[0]?.name ?? null, requestLocale: getRequestLocale(req),
+      });
+      if (!retried) return res.status(404).json({ error: 'No purchase awaiting payment found' });
+      res.json({ checkoutUrl: retried.checkoutUrl });
     } catch (err) {
+      if (err instanceof HandOffRefused) return res.status(err.status).json({ error: err.code, message: err.message });
       next(err);
     }
   },

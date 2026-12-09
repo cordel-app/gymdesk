@@ -88,18 +88,18 @@ describe('Members App payment of a standalone cart (#3313)', () => {
     expect(await purchaseStatus(id)).toBe('in_cart');
   });
 
-  it('one Pay writes exactly one Billing Event and one payment request for the reviewed purchases', async () => {
+  it('the hand-off moves the reviewed purchases to pending and writes no Billing Event or payment request (#4121)', async () => {
     const m = await member();
     const ids = [await cartPurchase(m, '10.00'), await cartPurchase(m, '5.00')];
     const summary = await staff('get', `/members/${m}/product-purchases/cart-summary`);
     const res = await staff('post', `/members/${m}/product-purchases/checkout`).send({ purchase_ids: summary.body.purchase_ids });
     expect(res.status).toBe(201);
     expect(res.body.amount).toBe(15);
-    expect(await financialRows(m)).toEqual({ events: 1, requests: 1 });
+    expect(await financialRows(m)).toEqual({ events: 0, requests: 0 });
     for (const id of ids) expect(await purchaseStatus(id)).toBe('pending_payment');
   });
 
-  it('a repeated Pay after the first is refused and writes nothing more', async () => {
+  it('a repeated hand-off after the first is refused and writes nothing', async () => {
     const m = await member();
     await cartPurchase(m, '8.00');
     const summary = await staff('get', `/members/${m}/product-purchases/cart-summary`);
@@ -108,10 +108,10 @@ describe('Members App payment of a standalone cart (#3313)', () => {
     const again = await staff('post', `/members/${m}/product-purchases/checkout`).send(body);
     // The purchases are no longer in the cart: refused (404 for named ids no longer in it).
     expect([404, 409]).toContain(again.status);
-    expect(await financialRows(m)).toEqual({ events: 1, requests: 1 });
+    expect(await financialRows(m)).toEqual({ events: 0, requests: 0 });
   });
 
-  it('two concurrent Pays write one Billing Event and one payment request', async () => {
+  it('two concurrent hand-offs move the purchases once and write nothing', async () => {
     const m = await member();
     await cartPurchase(m, '9.00');
     const summary = await staff('get', `/members/${m}/product-purchases/cart-summary`);
@@ -123,6 +123,6 @@ describe('Members App payment of a standalone cart (#3313)', () => {
     const statuses = results.map((r: any) => r.status).sort();
     expect(statuses[0]).toBe(201);
     expect([404, 409]).toContain(statuses[1]);
-    expect(await financialRows(m)).toEqual({ events: 1, requests: 1 });
+    expect(await financialRows(m)).toEqual({ events: 0, requests: 0 });
   });
 });

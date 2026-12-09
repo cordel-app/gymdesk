@@ -40,7 +40,7 @@ import {
 } from '../domain/billingEventStatus';
 import { issueReceiptNumber } from '../domain/receiptNumbers';
 import { recordManualPayment, retryBillingEventPayment, waiveBillingEvent } from '../domain/billingEventPayments';
-import { payNowFlags, payNowManual, payNowMembersApp, payNowState } from './billing-event-pay-now';
+import { payNowAutomated, payNowFlags, payNowHandOff, payNowManual, payNowState } from './billing-event-pay-now';
 import { payNowFlowFor, payNowMethodAvailability } from '../domain/billingEventPayNow';
 import { purchaseCartExpiredSql } from '../domain/cartExpiry';
 import { getRequestLocale } from '../infra/locale';
@@ -58,6 +58,8 @@ import {
 import { recordBillingEventCreatedAudit } from './billing-event-audit';
 import { loadPaymentActivity } from './payment-activity';
 import { paymentTransactionActor } from '../domain/paymentActors';
+import { isRefreshableTransaction, refreshableLatestTransactionId, refreshStatusAction, type RefreshStatusAction } from '../domain/paymentStatusRefresh';
+import { refreshPaymentStatus, refreshableTransactionOfEvent } from './payment-status-refresh';
 
 /**
  * #129: Payments module — operational payment actions over billing_events.
@@ -455,6 +457,7 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
       persisted_status: string | null;
       from_product_set: number | boolean;
       latest_provider_status: string | null;
+      latest_tx: unknown;
       cancelled_at: Date | null;
       expired_at: Date | null;
       expires_at: Date | null;
@@ -499,7 +502,13 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
                 ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS collected_amount,
               (SELECT pr.provider_status FROM payment_requests pr
                 WHERE pr.billing_event_id = be.id
-                ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_provider_status
+                ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_provider_status,
+              -- #4142: the latest Payment Transaction, for the ⋮ menu's Refresh payment status.
+              (SELECT JSON_OBJECT('method', pr.method, 'transaction_type', pr.transaction_type,
+                                  'provider_ref', pr.provider_ref)
+                 FROM payment_requests pr
+                WHERE pr.billing_event_id = be.id
+                ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx
        FROM billing_events be
        LEFT JOIN members m ON m.id = be.member_id
        LEFT JOIN product_sets ps ON ps.id = be.product_set_id
@@ -554,6 +563,8 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
       cancelled_at: string | null;
       can_cancel: boolean;
       can_refund: boolean;
+      /** #4142: the ⋮ menu's Refresh payment status — enabled, disabled (no provider reference) or absent. */
+      refresh_status_action: RefreshStatusAction | null;
       refunded_amount: string | null;
       refundable_amount: string | null;
       refund_state: string | null;
@@ -620,6 +631,8 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
         expires_at: r.expires_at ? new Date(r.expires_at).toISOString() : null,
         can_cancel: canCancelBillingEvent(status),
         can_refund: mayRefund && isPaymentCollected(r.event_type, r.latest_tx_status) && refund != null && Number(refund.refundable_amount) > 0,
+        refresh_status_action: refreshStatusAction(
+          r.latest_tx == null ? null : (typeof r.latest_tx === 'string' ? JSON.parse(r.latest_tx) : r.latest_tx)),
         refunded_amount: refund?.refunded_amount ?? null,
         refundable_amount: refund?.refundable_amount ?? null,
         refund_state: refund?.refund_state ?? null,
@@ -786,8 +799,8 @@ paymentsRouter.get('/billing-events/:id/transactions', async (req, res, next) =>
       `SELECT pr.id, pr.status, pr.amount, pr.currency, pr.provider, pr.provider_order,
               pr.provider_ref, pr.source, pr.created_at, pr.completed_at,
               pr.attempt, pr.provider_status, pr.payment_method_code, pr.payment_method_name, pr.failure_code, pr.failure_message, pr.notes,
-              pr.transaction_type, pr.refund_of_payment_request_id, pr.provider_refund_ref,
-              pr.created_by, pr.modified_at, pr.modified_by,
+              pr.transaction_type, pr.refund_of_payment_request_id, pr.provider_refund_ref, pr.method,
+              pr.created_by, pr.modified_at, pr.modified_by, pr.updated_at,
               rr.id AS refund_receipt_id, rr.receipt_number AS refund_receipt_number,
               m.name AS member_name,
               mp.name AS plan_name,
@@ -810,6 +823,8 @@ paymentsRouter.get('/billing-events/:id/transactions', async (req, res, next) =>
     res.json({ items: rows.map((r: any) => ({
       ...r,
       normalized_payment_status: normalizePaymentStatus(r.provider_status),
+      // #4122: a provider transaction may be read back from the provider on demand.
+      can_refresh_status: isRefreshableTransaction(r),
       // #3605: the staff member who recorded it, or the job for an automated one.
       ...paymentTransactionActor({ source: r.source, created_by: r.created_by }),
     })) });
@@ -855,7 +870,12 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
                 ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS transaction_failure_reason,
               (SELECT pr.provider_status FROM payment_requests pr
                 WHERE pr.billing_event_id = be.id
-                ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_provider_status
+                ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_provider_status,
+              (SELECT JSON_OBJECT('id', pr.id, 'method', pr.method, 'transaction_type', pr.transaction_type,
+                                  'provider_ref', pr.provider_ref)
+                 FROM payment_requests pr
+                WHERE pr.billing_event_id = be.id
+                ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx
          FROM billing_events be
          LEFT JOIN charge_types ct ON ct.id = be.charge_type_id
          LEFT JOIN members m ON m.id = be.member_id
@@ -931,6 +951,9 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
       expires_at: ev.expires_at ? new Date(ev.expires_at).toISOString() : null,
       cancelled_by: auditActorField(ev.cancelled_by),
       can_cancel: canCancelBillingEvent(status),
+      // #4122: the latest Payment Transaction, when it is a provider one, may be refreshed from the provider.
+      refresh_status_transaction_id: refreshableLatestTransactionId(
+        ev.latest_tx == null ? null : (typeof ev.latest_tx === 'string' ? JSON.parse(ev.latest_tx) : ev.latest_tx)),
       can_refund: mayRefund && isPaymentCollected(ev.event_type, ev.latest_tx_status) && refund != null && Number(refund.refundable_amount) > 0,
       refunded_amount: refund?.refunded_amount ?? null,
       refundable_amount: refund?.refundable_amount ?? null,
@@ -1059,7 +1082,9 @@ paymentsRouter.post('/billing-events/:id/manual-payment', requireModuleWrite('PA
  * needs before a method is chosen: whether the event may be paid (a cancelled
  * or expired cart answers 409 with its reason), the active catalogue methods
  * with whether Pay now can run each, and (#3498) the event's persisted lines,
- * which the shared payment modal lists. Reads only.
+ * which the shared payment modal lists, and (#4167) the payer's effective
+ * Default Payment Method as `default_method`, with Automated (`monei`) available
+ * only when the payer holds a MONEI token and a sequence id. Reads only.
  */
 paymentsRouter.get('/billing-events/:id/pay-now', async (req, res, next) => {
   const { gymId } = getTenantContext(req);
@@ -1083,11 +1108,14 @@ paymentsRouter.get('/billing-events/:id/pay-now', async (req, res, next) => {
       billing_event_id: billingEventId,
       amount: state.amount,
       status: state.status,
+      // #4167: the payer's effective Default Payment Method, preselected by the modal
+      // when available. The token and sequence id themselves are never returned.
+      default_method: state.default_method,
       lines: lines.map((l: any) => ({
         id: Number(l.id), item_name: l.item_name ?? null, quantity: Number(l.quantity ?? 1), amount: l.amount,
       })),
       payment_methods: methods.map((m: any) => ({
-        code: String(m.code), name: String(m.name), ...payNowMethodAvailability(String(m.code)),
+        code: String(m.code), name: String(m.name), ...payNowMethodAvailability(String(m.code), { hasMoneiToken: state.has_monei_token }),
       })),
     });
   } catch (err) {
@@ -1098,7 +1126,9 @@ paymentsRouter.get('/billing-events/:id/pay-now', async (req, res, next) => {
 /**
  * POST /payments/billing-events/:id/pay-now — #3442. Collects the event now
  * with the method chosen in the modal (`{ method }`, a catalogue code):
- * `members_app` raises (or reuses) a hosted checkout on this event,
+ * `members_app` (#4168) hands the event to the member's Members App — one
+ * pending attempt on it, no provider call and no link shown to staff —
+ * `monei` (#4167, Automated) charges the payer's stored MONEI token now,
  * `cash` / `card` record a staff-confirmed settlement on it. Never a new
  * Billing Event; refused for a paid, cancelled or cart-blocked event.
  */
@@ -1116,13 +1146,26 @@ paymentsRouter.post('/billing-events/:id/pay-now', requireModuleWrite('PAYMENTS'
     const actor = resolveRequestActor(getTenantContext(req));
 
     if (flow.flow === 'members_app') {
-      const out = await payNowMembersApp(gymId, billingEventId, actor);
+      const out = await payNowHandOff(gymId, billingEventId, actor);
       if ('failure' in out) return res.status(out.failure.status).json({ error: out.failure.error, message: out.failure.message });
       recordAudit(req, {
         action: 'pay_now', entityType: 'billing_event', entityId: billingEventId,
         next: { method: code, payment_request_id: out.result.payment_request_id, reused: out.result.reused },
       });
-      return res.status(out.result.reused ? 200 : 201).json({ outcome: 'checkout', ...out.result });
+      return res.status(out.result.reused ? 200 : 201).json({ outcome: 'handed_off', ...out.result });
+    }
+
+    if (flow.flow === 'monei') {
+      const out = await payNowAutomated(gymId, billingEventId, actor, req.log);
+      if ('failure' in out) return res.status(out.failure.status).json({ error: out.failure.error, message: out.failure.message });
+      if (out.result.outcome === 'paid') ensurePaidEventDocumentsLater(gymId, billingEventId, req.log);
+      recordAudit(req, {
+        action: 'pay_now', entityType: 'billing_event', entityId: billingEventId,
+        previous: { status: out.result.previous_status },
+        next: { method: code, outcome: out.result.outcome, payment_request_id: out.result.payment_request_id, amount: out.result.amount },
+      });
+      // A decline is a business outcome, not an error: `failed` and `pending` answer 200.
+      return res.status(out.result.outcome === 'paid' ? 201 : 200).json(out.result);
     }
 
     const out = await payNowManual(gymId, billingEventId, flow.attemptMethod, actor);
@@ -1174,10 +1217,11 @@ paymentsRouter.post('/billing-events/:id/waive', requireModuleWrite('PAYMENTS'),
 });
 
 /**
- * POST /payments/billing-events/:id/cancel — #2480. Cancels a Billing Event in a
- * non-final status (#4099: pending, scheduled, failed or overdue,
- * `canCancelBillingEvent()`; stamps `cancelled_at`, expires its open attempts;
- * nothing is deleted). A final status, or a payment still being processed, is a 409.
+ * POST /payments/billing-events/:id/cancel — #2480. Cancels a Billing Event
+ * administratively (#4188: every status not already closed, paid and waived
+ * included, `canCancelBillingEvent()`; stamps `cancelled_at`, expires the open
+ * attempts nothing was submitted for and leaves an in-flight one to its provider;
+ * nothing is deleted, refunded or sent to the provider). Already cancelled is a 409.
  *
  * #3612: an event that belongs to a cart awaiting payment (`linkedPendingCartOf()`) is cancelled
  * together with that cart, and only on confirmation: without `cancel_cart: true` the route answers
@@ -1186,6 +1230,51 @@ paymentsRouter.post('/billing-events/:id/waive', requireModuleWrite('PAYMENTS'),
  * cancelled by `cancelPendingPurchase()` (#3355 stage 3) in one transaction, which is rolled back
  * unless this event ends up cancelled with it. An event with no such cart keeps #2480's cancel.
  */
+/**
+ * POST /payments/transactions/:id/refresh-status — #4122. Asks the payment
+ * provider for the current status of one provider Payment Transaction and
+ * stores what it answers (`refreshPaymentStatus()`); never charges and never
+ * creates a transaction. 409 for a non-provider transaction, 502 (nothing
+ * written) when the provider cannot be reached.
+ */
+paymentsRouter.post('/transactions/:id/refresh-status', requireModuleWrite('PAYMENTS'), async (req, res, next) => {
+  const { gymId } = getTenantContext(req);
+  const id = parseInt(String(req.params.id), 10);
+  if (!id) return res.status(400).json({ error: 'Invalid id' });
+  try {
+    const out = await refreshPaymentStatus(gymId, id, resolveRequestActor(getTenantContext(req)), req.log);
+    if (!out.ok) return res.status(out.status).json({ error: out.error, message: out.message });
+    res.json(out.transaction);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /payments/billing-events/:id/refresh-status — #4122. The same refresh
+ * for the event's latest Payment Transaction, offered only when that one is a
+ * provider transaction (409 `not_refreshable` otherwise, or with none). The
+ * event's own lifecycle moves only as the settle path moves it.
+ */
+paymentsRouter.post('/billing-events/:id/refresh-status', requireModuleWrite('PAYMENTS'), async (req, res, next) => {
+  const { gymId } = getTenantContext(req);
+  const billingEventId = parseInt(String(req.params.id), 10);
+  if (!billingEventId) return res.status(400).json({ error: 'Invalid id' });
+  try {
+    const { rows } = await db.query('SELECT id FROM billing_events WHERE id = ? AND gym_id = ?', [billingEventId, gymId]);
+    if (rows.length === 0) return res.status(404).json({ error: 'Billing event not found' });
+    const txId = await refreshableTransactionOfEvent(gymId, billingEventId);
+    if (txId == null) {
+      return res.status(409).json({ error: 'not_refreshable', message: 'The latest payment transaction is not a payment provider transaction' });
+    }
+    const out = await refreshPaymentStatus(gymId, txId, resolveRequestActor(getTenantContext(req)), req.log);
+    if (!out.ok) return res.status(out.status).json({ error: out.error, message: out.message });
+    res.json(out.transaction);
+  } catch (err) {
+    next(err);
+  }
+});
+
 class EventNotCancelledWithCart extends Error {}
 
 paymentsRouter.post('/billing-events/:id/cancel', requireModuleWrite('PAYMENTS'), async (req, res, next) => {

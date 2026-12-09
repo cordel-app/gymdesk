@@ -94,6 +94,7 @@ export type HomeTaskKey =
   | 'access_to_review'
   | 'services_not_scheduled'
   | 'prebookings_released'
+  | 'prebookings_without_balance'
   | 'events_with_waitlist'
   | 'payments_with_issues';
 
@@ -103,7 +104,7 @@ export interface HomeTask {
   /** Secondary figure (waiting-list people for E). */
   secondary?: number;
   /** Up to a few names, for the member tasks. */
-  samples?: { id: number; name: string; detail?: string | null; image_url?: string | null; image_thumbnail_url?: string | null }[];
+  samples?: { id: number; name: string; detail?: string | null; image_url?: string | null; image_thumbnail_url?: string | null; sessions?: number }[];
 }
 
 /** A task is shown only when something is outstanding. */

@@ -38,6 +38,7 @@ import {
   shapeAppliedPromotion,
   shapePromotionOffer,
 } from '../domain/memberProductPromotion';
+import { promotionWindowSql } from '../domain/promotionWindow';
 
 /** A catalogue row as the offer query needs it: its category and its price. */
 export interface OfferableProduct {
@@ -58,7 +59,7 @@ export interface OfferableProduct {
  *
  * The window is the one every apply path already enforces
  * (`validatePromotionSelection()`): `lifecycle_status = 'active'` and
- * `starts_at <= now <= ends_at`, compared in SQL so no DATETIME crosses a
+ * `promotionWindowSql()` (#4155: inclusive days), compared in SQL so no DATETIME crosses a
  * timezone conversion — the same comparison `promotionExpiryWhereSql()` makes
  * (#900), which is what keeps "offered to the member" and "accepted by the
  * server" one answer rather than two.
@@ -140,8 +141,7 @@ export async function loadPromotionOffersDetailed(
          AND b.product_id IN (${items.map(() => '?').join(',')})
          AND p.lifecycle_status = 'active'
          AND p.applies_to = ?
-         AND p.starts_at <= UTC_TIMESTAMP()
-         AND p.ends_at >= UTC_TIMESTAMP()${opts.memberFacing ? " AND p.enrollment_status = 'public'" : ''}`);
+         AND ${promotionWindowSql('p')}${opts.memberFacing ? " AND p.enrollment_status = 'public'" : ''}`);
     params.push(gymId, ...items.map((i) => i.id), PRODUCT_PROMOTION_TARGET);
   }
 
