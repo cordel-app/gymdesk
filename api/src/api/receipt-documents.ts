@@ -53,7 +53,7 @@ async function render(input: ReceiptPdfInput): Promise<Buffer> {
   // #2884: the receipt states the event's own lines, each at its own rate — the
   // figures an invoice of the same event prints.
   const { lines, totals } = await loadInvoiceFigures(
-    db, input.gymId, input.eventId, input.amount, input.chargeTypeCode ?? 'membership_fee');
+    db, input.gymId, input.eventId, input.amount, input.chargeTypeCode ?? 'membership_fee', lang);
   return generateReceiptPdf({
     receiptNumber: input.receiptNumber,
     issuedAt: input.issuedAt,
