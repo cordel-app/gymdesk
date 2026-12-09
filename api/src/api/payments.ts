@@ -58,7 +58,7 @@ import {
 import { recordBillingEventCreatedAudit } from './billing-event-audit';
 import { loadPaymentActivity } from './payment-activity';
 import { paymentTransactionActor } from '../domain/paymentActors';
-import { isRefreshableTransaction, refreshableLatestTransactionId } from '../domain/paymentStatusRefresh';
+import { isRefreshableTransaction, refreshableLatestTransactionId, refreshStatusAction, type RefreshStatusAction } from '../domain/paymentStatusRefresh';
 import { refreshPaymentStatus, refreshableTransactionOfEvent } from './payment-status-refresh';
 
 /**
@@ -457,6 +457,7 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
       persisted_status: string | null;
       from_product_set: number | boolean;
       latest_provider_status: string | null;
+      latest_tx: unknown;
       cancelled_at: Date | null;
       expired_at: Date | null;
       expires_at: Date | null;
@@ -501,7 +502,13 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
                 ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS collected_amount,
               (SELECT pr.provider_status FROM payment_requests pr
                 WHERE pr.billing_event_id = be.id
-                ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_provider_status
+                ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_provider_status,
+              -- #4142: the latest Payment Transaction, for the ⋮ menu's Refresh payment status.
+              (SELECT JSON_OBJECT('method', pr.method, 'transaction_type', pr.transaction_type,
+                                  'provider_ref', pr.provider_ref)
+                 FROM payment_requests pr
+                WHERE pr.billing_event_id = be.id
+                ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_tx
        FROM billing_events be
        LEFT JOIN members m ON m.id = be.member_id
        LEFT JOIN product_sets ps ON ps.id = be.product_set_id
@@ -556,6 +563,8 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
       cancelled_at: string | null;
       can_cancel: boolean;
       can_refund: boolean;
+      /** #4142: the ⋮ menu's Refresh payment status — enabled, disabled (no provider reference) or absent. */
+      refresh_status_action: RefreshStatusAction | null;
       refunded_amount: string | null;
       refundable_amount: string | null;
       refund_state: string | null;
@@ -622,6 +631,8 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
         expires_at: r.expires_at ? new Date(r.expires_at).toISOString() : null,
         can_cancel: canCancelBillingEvent(status),
         can_refund: mayRefund && isPaymentCollected(r.event_type, r.latest_tx_status) && refund != null && Number(refund.refundable_amount) > 0,
+        refresh_status_action: refreshStatusAction(
+          r.latest_tx == null ? null : (typeof r.latest_tx === 'string' ? JSON.parse(r.latest_tx) : r.latest_tx)),
         refunded_amount: refund?.refunded_amount ?? null,
         refundable_amount: refund?.refundable_amount ?? null,
         refund_state: refund?.refund_state ?? null,
