@@ -57,6 +57,12 @@ export interface BillingAuditInput {
   systemSource: BillingAuditSystemSource | null;
   /** The provider status's normalized reading (`normalizePaymentStatus()`), null when it is null. */
   normalized: string | null;
+  /**
+   * #4193: who started the Payment Transaction (`transactionInitiator()`), null
+   * for a job's or an unnamed one. Recorded beside the processor, so an entry a
+   * webhook writes keeps the member (or staff) who initiated the payment.
+   */
+  initiatedBy?: string | null;
 }
 
 export interface BillingAuditEntry {
@@ -101,6 +107,7 @@ export function billingAuditEntry(input: BillingAuditInput): BillingAuditEntry {
     provider_status: r.providerStatus,
     normalized_payment_status: input.normalized,
     system_source: input.systemSource,
+    initiated_by: input.initiatedBy ?? null,
   };
   return { action, previous: input.previous, next };
 }
