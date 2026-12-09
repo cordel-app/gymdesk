@@ -46,7 +46,7 @@ import {
   PlanSimulationItem,
   computePlanBillingEventSimulation,
 } from '../domain/planBillingEventSimulation';
-import { ProductFrequency } from '../domain/billingSimulation';
+import { ProductFrequency, SimulationPromotion } from '../domain/billingSimulation';
 import { BillingDateUnit } from '../domain/billingDate';
 import { DEFAULT_PLAN_DURATION_CADENCE, toPlanDuration, toPlanDurationRepeats } from '../domain/planDuration';
 import {
@@ -332,7 +332,11 @@ export async function enrichPlan(
   // #2495 — optional Products the member un-ticked in the Add Plan card
   // (`section:product_id`). They stay in the section reads, so the card can
   // show them struck through, and leave only the Billing Event Simulation.
-  opts: { declined?: ReadonlySet<string> } = {},
+  /**
+   * `declined` — optional lines a member un-ticked (#2495); `promotions` — #4200's
+   * previewed Promotion, which only the Billing Event Simulation reads.
+   */
+  opts: { declined?: ReadonlySet<string>; promotions?: SimulationPromotion[] } = {},
 ): Promise<object> {
   const [prices, bpRows, centers, memberCount, products, taxRateRows, promotionCount,
          sessionBenefits, oneoffBenefits, periodicalBenefits] = await Promise.all([
@@ -527,6 +531,7 @@ export async function enrichPlan(
       { category: 'session', rows: withoutDeclined('session', sessionSection, opts.declined) },
       { category: 'periodical', rows: withoutDeclined('periodical', periodicalSection, opts.declined) },
     ], products),
+    promotions: opts.promotions,
   }));
 
   // #3983: the Plan's Name and Description in every language, and the request locale's.

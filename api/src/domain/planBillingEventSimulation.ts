@@ -48,6 +48,7 @@
 
 import {
   SimulationAssignment,
+  SimulationPromotion,
   ProductFrequency,
   computeBillingSimulation,
   assignmentContractEnd,
@@ -123,6 +124,12 @@ export interface PlanBillingEventSimulationInput {
   items: PlanSimulationItem[];
   /** Hypothetical enrollment date, `YYYY-MM-DD`. Defaults to today (UTC). */
   anchorDate?: string;
+  /**
+   * #4200 — the Promotion a member is previewing on the plan (the Members App's
+   * Add Plan card), applied on the anchor date and priced by the engine. Absent
+   * everywhere else: a Plan's own preview carries no Promotion (see below).
+   */
+  promotions?: SimulationPromotion[];
   /** Passed through to the engine's safety cap — tests only. */
   maxMonths?: number;
 }
@@ -162,7 +169,7 @@ export function computePlanBillingEventSimulation(
     membershipFeePrice: input.membershipFeeInclTax,
     recurringInterval: Number(cadence.interval),
     recurringUnit: cadence.unit,
-    promotions: [],
+    promotions: input.promotions ?? [],
     services: [],
     planBenefits: input.items.map((item) => ({
       productId: item.productId,
