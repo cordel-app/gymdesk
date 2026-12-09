@@ -1397,6 +1397,7 @@
     "normalized_canceled": "Cancelado",
     "normalized_refunded": "Reembolsado",
     "normalized_partially_refunded": "Reembolsado parcialmente",
+    "normalized_error": "Error",
     "status_cancelled": "Cancelado",
     "status_refunded": "Reembolsado",
     "status_partially_refunded": "Reembolsado parcialmente",

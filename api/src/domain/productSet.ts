@@ -1,4 +1,5 @@
 import { CHECKOUT_EXPIRY_HOURS } from './checkoutExpiry';
+import { paymentStatusOf } from './providerPaymentStatus';
 /**
  * #1325 — ProductSet: the versioned commercial configuration of a member.
  *
@@ -105,7 +106,9 @@ const LEGACY_TERMINAL_UNSUCCESSFUL = new Set(['failed', 'expired', 'expired_24h'
  */
 export function canCancelPending(attempts: readonly PendingAttempt[]): boolean {
   return attempts.every((a) => {
-    if (a.providerStatus !== null) return TERMINAL_UNSUCCESSFUL.has(a.providerStatus);
+    // #4140: an error status (an HTTP error answered instead of a payment) is read as no status.
+    const providerStatus = paymentStatusOf(a.providerStatus);
+    if (providerStatus !== null) return TERMINAL_UNSUCCESSFUL.has(providerStatus);
     if (a.providerRef === null) return a.status !== 'completed';
     return LEGACY_TERMINAL_UNSUCCESSFUL.has(a.status);
   });
