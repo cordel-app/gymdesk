@@ -148,6 +148,12 @@ export async function bookMemberOnSession(
    * service; otherwise it is booked as before.
    */
   prebookAhead = false,
+  /**
+   * #4137: the manual staff Book. With `prebookAhead`, the occurrence is kept
+   * Pre-booked whatever the source of the member's balance (a one-off package
+   * included), not only while a renewing source is held.
+   */
+  prebookAnySource = false,
 ) {
   const run = async (tx: Tx) => {
     const { rows: session } = await tx.query(
@@ -232,7 +238,7 @@ export async function bookMemberOnSession(
       if (reserveService && !negativeBalanceOk) {
         if (prebookWhenNoBalance && prebookAhead && !overrideAccess && !force) {
           const { markPrebookedIfExpected } = await import('./prebookings');
-          if (await markPrebookedIfExpected(tx, gymId, memberId, insertId, Number(session[0].id), Number(session[0].activity_type_id), chosenServiceId)) {
+          if (await markPrebookedIfExpected(tx, gymId, memberId, insertId, Number(session[0].id), Number(session[0].activity_type_id), chosenServiceId, prebookAnySource)) {
             return { id: insertId, status: 'pre_booked', waitlist_position: null, over_capacity: false, prebooked: true };
           }
         }

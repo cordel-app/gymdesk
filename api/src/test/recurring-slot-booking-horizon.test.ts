@@ -7,10 +7,9 @@
  *   8. The nightly run keeps that horizon: a Pre-booked occurrence is confirmed only
  *      once its date enters it.
  *
- * Decision taken: an occurrence past the horizon is Pre-booked only when the member
- * holds a renewing source of the service (#3648's rule for a Pre-booked place). A
- * member whose only source is one-off (a package) is booked as before, because a
- * Pre-booked place with nothing renewing it would be released by the next run.
+ * Since #4137 the manual Book Pre-books past the horizon whatever the source of the
+ * member's balance (a one-off package included); such a pre-booking is released only
+ * once it enters the horizon with no unit for it (`prebooking-one-off-source.test.ts`).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DateTime } from 'luxon';
@@ -168,13 +167,16 @@ describe('Book: reserve inside the 7-day horizon, Pre-book past it', () => {
     expect(Number(wallet.total_items)).toBe(20);
   });
 
-  it('books every date as before for a member whose only source is a one-off package', async () => {
+  it('#4137: Pre-books past the horizon for a member whose only source is a one-off package', async () => {
     const m = await member();
     await withPackage(m, 20);
-    await bookSlot(m);
+    const run = await bookSlot(m);
     const rows = await bookingsOf(m);
     expect(rows.length).toBeGreaterThanOrEqual(5);
-    expect(rows.every((r) => !r.prebooked && r.reserved === 1)).toBe(true);
+    expect(run.prebooked).toBe(rows.length - 1);
+    const [first, ...later] = rows;
+    expect(first).toMatchObject({ prebooked: false, reserved: 1 });
+    expect(later.every((r) => r.prebooked && r.reserved === 0)).toBe(true);
   });
 
   it("another gym cannot book the member's slots", async () => {
