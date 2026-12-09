@@ -165,6 +165,11 @@ describe('what state a purchase is in (#1121 §6)', () => {
       .toEqual({ purchase_state: 'purchased', purchasable: true, addable_to_draft: false });
     expect(describeProductPurchase(item(), []))
       .toEqual({ purchase_state: 'available', purchasable: true, addable_to_draft: false });
+    // #4163: only the Product's own settings refuse another purchase.
+    expect(describeProductPurchase(item(), ['active'], { oneTimePurchase: true }).purchasable).toBe(false);
+    expect(describeProductPurchase(item(), [], { oneTimePurchase: true }).purchasable).toBe(true);
+    expect(describeProductPurchase(item(), ['active'], { onePerMemberHeld: true }).purchasable).toBe(false);
+    expect(describeProductPurchase(item(), ['active'], { onePerMemberHeld: false }).purchasable).toBe(true);
   });
 
   it('a recurring Product is not purchasable in any state', () => {
@@ -419,11 +424,13 @@ describe('how the Members App words it', () => {
     expect(tone).toContain("case 'active':");
   });
 
-  it('only an available, purchasable Product offers Buy', () => {
+  it('only a purchasable Product offers Buy, whatever was bought before (#4163)', () => {
     expect(showsBuyAction(product())).toBe(true);
     expect(showsBuyAction(product({ purchasable: false }))).toBe(false);
     expect(showsBuyAction(product({ purchase_state: 'pending_payment', purchasable: false }))).toBe(false);
-    expect(showsBuyAction(product({ purchase_state: 'purchased' }))).toBe(false);
+    // A past purchase alone does not hide it; the server's `purchasable` decides.
+    expect(showsBuyAction(product({ purchase_state: 'purchased' }))).toBe(true);
+    expect(showsBuyAction(product({ purchase_state: 'purchased', purchasable: false }))).toBe(false);
   });
 
   it('a state with nothing to report renders no pill', () => {
