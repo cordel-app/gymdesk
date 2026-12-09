@@ -35,3 +35,20 @@ export function refreshableLatestTransactionId(
 ): number | null {
   return latest && isRefreshableTransaction(latest) ? Number(latest.id) : null;
 }
+
+/**
+ * #4142: how a Billing Event's `⋮` menu offers *Refresh payment status*, from
+ * its **latest** Payment Transaction: `enabled` when that one is refreshable,
+ * `disabled` when it is a provider attempt with no provider reference yet (the
+ * provider refused the request before creating a payment, or nobody opened the
+ * checkout — there is nothing to look up), `null` (no item) with no transaction
+ * or a latest one that was never a provider payment (cash, card terminal, waive).
+ */
+export type RefreshStatusAction = 'enabled' | 'disabled';
+
+export function refreshStatusAction(latest: RefreshableTransactionLike | null): RefreshStatusAction | null {
+  if (!latest) return null;
+  if (latest.transaction_type === 'refund') return null;
+  if ((latest.method ?? 'provider') !== 'provider') return null;
+  return isRefreshableTransaction(latest) ? 'enabled' : 'disabled';
+}

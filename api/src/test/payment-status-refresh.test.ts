@@ -223,3 +223,38 @@ describe('POST /payments/billing-events/:id/refresh-status', () => {
     expect(monei.lookups).toEqual([]);
   });
 });
+
+describe('#4142 GET /payments/billing-events refresh_status_action', () => {
+  async function listed(ev: number) {
+    const res = await as(request.get(`/payments/billing-events?member_id=${memberId}&limit=200`));
+    expect(res.status).toBe(200);
+    return res.body.items.find((i: any) => i.id === ev);
+  }
+
+  it('enables the menu item for a latest provider transaction with a provider reference', async () => {
+    const ev = await event();
+    await attempt(ev, { method: 'cash', status: 'failed' });
+    await attempt(ev);
+    expect((await listed(ev)).refresh_status_action).toBe('enabled');
+  });
+
+  it('disables it for a latest provider transaction with no provider reference', async () => {
+    const ev = await event();
+    const before = await requestCount();
+    await db.query(
+      `INSERT INTO payment_requests (gym_id, member_id, amount, currency, billing_event_id, status, provider, source, method)
+       VALUES (?, ?, '20.00', 'EUR', ?, 'failed', 'monei', 'billing_run', 'provider')`, [gymId, memberId, ev]);
+    expect((await listed(ev)).refresh_status_action).toBe('disabled');
+    expect(await requestCount()).toBe(before + 1);
+    expect(monei.lookups).toEqual([]);
+  });
+
+  it('offers nothing with no transaction or a latest non-provider one', async () => {
+    const none = await event();
+    expect((await listed(none)).refresh_status_action).toBeNull();
+    const cash = await event();
+    await attempt(cash, { status: 'failed', providerStatus: 'FAILED' });
+    await attempt(cash, { method: 'cash', status: 'completed' });
+    expect((await listed(cash)).refresh_status_action).toBeNull();
+  });
+});
