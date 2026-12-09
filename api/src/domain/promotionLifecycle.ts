@@ -12,9 +12,9 @@
  *
  * **The end-date rule is the one already in force elsewhere**, not a new
  * convention: `validatePromotionSelection()` / `applyPromotionToMembership()`
- * (`api/src/api/membership-promotions.ts`) refuse a Promotion whose
- * `ends_at < now`, comparing the stored DATETIME against the database's own UTC
- * clock. `expired` therefore means exactly "no longer applicable", which is the
+ * (`api/src/api/membership-promotions.ts`) refuse a Promotion outside
+ * `promotionWindowSql()` (`domain/promotionWindow.ts`, #4155: inclusive days in
+ * UTC, evaluated by the database). `expired` therefore means exactly "no longer applicable", which is the
  * point of showing it: before this ticket the list said *Active* about a
  * Promotion every apply path already rejected. Anything that changes one side
  * of that pair has to change the other.
@@ -27,6 +27,8 @@
  * — and so the clause is assertable without a database
  * (`api/src/test/promotion-lifecycle.unit.test.ts`).
  */
+
+import { promotionEndedSql } from './promotionWindow';
 
 /**
  * `promotions.lifecycle_status` (migration 093, widened by migration 202).
@@ -66,7 +68,8 @@ export const EXPIRABLE_STATUSES: readonly PromotionLifecycleStatus[] = ['active'
  * the rows of `promotions` aliased as `alias`.
  *
  * `alias` is a code-level SQL identifier, never request input. The clause takes
- * no parameters: the comparison is `ends_at < UTC_TIMESTAMP()`, evaluated by
+ * no parameters: the comparison is the End Date's day against `UTC_DATE()`
+ * (`promotionEndedSql()`, #4155: the End Date is inclusive), evaluated by
  * the database, so no DATETIME crosses a timezone conversion on the way in or
  * out (the same reason #785 compares `last_failed_at` in SQL).
  *
@@ -79,7 +82,7 @@ export function promotionExpiryWhereSql(alias: string): string {
   const statuses = EXPIRABLE_STATUSES.map((s) => `'${s}'`).join(', ');
   return `${alias}.lifecycle_status IN (${statuses})
       AND ${alias}.ends_at IS NOT NULL
-      AND ${alias}.ends_at < UTC_TIMESTAMP()`;
+      AND ${promotionEndedSql(`${alias}.ends_at`)}`;
 }
 
 /**
@@ -102,7 +105,7 @@ export const DATE_DRIVEN_STATUSES: readonly PromotionLifecycleStatus[] = ['activ
  * or a `COALESCE(?, column)`). Each is spelled twice in the result, so a
  * caller binds `reconciledLifecycleStatusParams()` in its place.
  *
- * Same comparison as `promotionExpiryWhereSql()` — `ends_at < UTC_TIMESTAMP()`,
+ * Same comparison as `promotionExpiryWhereSql()` — `promotionEndedSql()`,
  * evaluated by the database — so the save and the sweep cannot disagree about
  * one Promotion, and a status outside `DATE_DRIVEN_STATUSES` (an explicit
  * `inactive`) is returned unchanged.
@@ -110,7 +113,7 @@ export const DATE_DRIVEN_STATUSES: readonly PromotionLifecycleStatus[] = ['activ
 export function reconciledLifecycleStatusSql(statusExpr: string, endsAtExpr: string): string {
   const statuses = DATE_DRIVEN_STATUSES.map((s) => `'${s}'`).join(', ');
   return `CASE WHEN (${statusExpr}) IN (${statuses})
-      THEN IF((${endsAtExpr}) IS NOT NULL AND (${endsAtExpr}) < UTC_TIMESTAMP(), 'expired', 'active')
+      THEN IF((${endsAtExpr}) IS NOT NULL AND ${promotionEndedSql(`(${endsAtExpr})`)}, 'expired', 'active')
       ELSE (${statusExpr}) END`;
 }
 

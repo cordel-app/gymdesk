@@ -40,6 +40,7 @@ import { recordBillingEventCreatedAudit } from './billing-event-audit';
 import {
   CATALOGUE_MEMBERSHIP_FEE_DURATION_UNIT, toMembershipFeeDurationUnit, type MembershipFeeDurationUnit,
 } from '../domain/membershipFeeBenefitWindow';
+import { promotionWindowSql } from '../domain/promotionWindow';
 
 /**
  * P4.4: apply/revoke promotions on a user_membership.
@@ -496,19 +497,19 @@ export async function validatePromotionSelection(
 
   const placeholders = promotionIds.map(() => '?').join(',');
   const { rows } = await db.query(
-    `SELECT id, stackable, lifecycle_status, starts_at, ends_at, only_applicable_for_new_members
-     FROM promotions
-     WHERE id IN (${placeholders}) AND gym_id = ? AND lifecycle_status != 'deleted'`,
+    `SELECT p.id, p.stackable, p.lifecycle_status, p.starts_at, p.ends_at, p.only_applicable_for_new_members,
+            ${promotionWindowSql('p')} AS in_window
+     FROM promotions p
+     WHERE p.id IN (${placeholders}) AND p.gym_id = ? AND p.lifecycle_status != 'deleted'`,
     [...promotionIds, gymId],
   );
 
   const byId = new Map<number, any>(rows.map((r: any) => [Number(r.id), r]));
-  const now = new Date();
   for (const id of promotionIds) {
     const promo = byId.get(id);
     if (!promo) return { status: 404, error: `Promotion ${id} not found` };
     if (promo.lifecycle_status !== 'active') return { status: 400, error: `Promotion ${id} is inactive` };
-    if (new Date(promo.starts_at) > now || new Date(promo.ends_at) < now) {
+    if (!Number(promo.in_window)) {
       return { status: 400, error: `Promotion ${id} is outside its active window` };
     }
   }
@@ -679,15 +680,15 @@ export async function applyPromotionToProductSet(
   }
 
   const { rows: promoRows } = await tx.query(
-    `SELECT id, stackable, lifecycle_status, starts_at, ends_at, only_applicable_for_new_members, applies_to
-       FROM promotions WHERE id = ? AND gym_id = ? AND lifecycle_status != 'deleted'`,
+    `SELECT p.id, p.stackable, p.lifecycle_status, p.starts_at, p.ends_at, p.only_applicable_for_new_members,
+            p.applies_to, ${promotionWindowSql('p')} AS in_window
+       FROM promotions p WHERE p.id = ? AND p.gym_id = ? AND p.lifecycle_status != 'deleted'`,
     [promotionId, gymId],
   );
   if (promoRows.length === 0) throw Object.assign(new Error('Promotion not found'), { status: 404 });
   const promo = promoRows[0];
   if (promo.lifecycle_status !== 'active') throw Object.assign(new Error('Promotion is inactive'), { status: 400 });
-  const now = new Date();
-  if (new Date(promo.starts_at) > now || new Date(promo.ends_at) < now) {
+  if (!Number(promo.in_window)) {
     throw Object.assign(new Error('Promotion is outside its active window'), { status: 400 });
   }
 
