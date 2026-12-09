@@ -1549,6 +1549,7 @@
     "col_tx_actions": "Acciones",
     "refresh_status": "Actualizar estado del pago",
     "refresh_status_running": "Actualizando…",
+    "refresh_status_success": "Estado del pago actualizado.",
     "refresh_status_error_lookup_failed": "No se ha podido contactar con el proveedor de pagos. El último estado conocido del pago no ha cambiado.",
     "refresh_status_error_not_refreshable": "Solo se puede actualizar una transacción de un proveedor de pagos.",
     "refresh_status_error_payment_mismatch": "El proveedor de pagos ha devuelto un pago que no corresponde a esta transacción. No se ha cambiado nada.",

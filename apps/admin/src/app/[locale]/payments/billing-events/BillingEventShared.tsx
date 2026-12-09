@@ -28,6 +28,7 @@ import { billingEventStatusLabelKey } from './billingEventStatusLabel';
 import { paymentActorLabel } from './paymentActorLabel';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { linkedCartOf, type LinkedCart } from './linkedCartCancel';
+import { refreshStatusErrorKey, refreshStatusPath } from './paymentStatusRefresh';
 import { type BillingEventSort, type BillingEventSortKey } from './billingEventSort';
 import { SortableHeaderLabel, headerAriaSort } from '@/components/SortableHeader';
 
@@ -60,6 +61,8 @@ export interface BillingEventHeaderRow {
   /** #2480: the API's flags for Cancel (pending only) and Refund (admin, flag on, money left to return). */
   can_cancel?: boolean;
   can_refund?: boolean;
+  /** #4142: the ⋮ menu's Refresh payment status (absent: no item; `disabled`: no provider reference). */
+  refresh_status_action?: 'enabled' | 'disabled' | null;
   refunded_amount?: string | null;
   refund_state?: string | null;
   /** #2648 stage 6 / #3548: the ⋮ menu's View Receipt / Generate Complete Invoice. */
@@ -369,6 +372,8 @@ export function useBillingEventActions<R extends BillingEventHeaderRow>(opts: {
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [retryingId, setRetryingId] = useState<number | null>(null);
+  /** #4142: the event whose latest transaction is being refreshed from the ⋮ menu. */
+  const [refreshingId, setRefreshingId] = useState<number | null>(null);
   /** #2480: the event a Cancel confirmation or the Refund modal is open for. */
   const [cancelling, setCancelling] = useState<R | null>(null);
   const [cancelBusy, setCancelBusy] = useState(false);
@@ -444,6 +449,25 @@ export function useBillingEventActions<R extends BillingEventHeaderRow>(opts: {
   }
 
   /**
+   * #4142: Refresh payment status from the ⋮ menu — the expanded row's own
+   * request (#4122): it asks the provider about the event's latest transaction
+   * and never creates one or charges. The row and an open expansion re-read.
+   */
+  async function refreshPaymentStatus(id: number) {
+    setRefreshingId(id);
+    try {
+      await apiFetch(refreshStatusPath({ billingEventId: id }), { method: 'POST' });
+      toast(t('billing_events_page.refresh_status_success'), 'success');
+      notifyBillingEventDocumentsChanged(id);
+      onChanged();
+    } catch (err) {
+      toast(t(`billing_events_page.${refreshStatusErrorKey(err)}` as any));
+    } finally {
+      setRefreshingId(null);
+    }
+  }
+
+  /**
    * #1459: Accept is the only thing that records anything. The request is the
    * server's to authorise and to refuse a second time (409); the busy flag only
    * keeps this client from sending it twice.
@@ -491,6 +515,16 @@ export function useBillingEventActions<R extends BillingEventHeaderRow>(opts: {
         onClick: () => retryPayment(id),
         disabled: !canWrite || busy,
         title: readOnlyTitle,
+      });
+    }
+    // #4142: shown for a provider transaction; disabled, with no explanation, when it has no provider reference.
+    if (row.refresh_status_action) {
+      const refreshing = refreshingId === id;
+      items.push({
+        label: refreshing ? t('billing_events_page.refresh_status_running') : t('billing_events_page.refresh_status'),
+        onClick: () => refreshPaymentStatus(id),
+        disabled: row.refresh_status_action !== 'enabled' || !canWrite || refreshing,
+        title: row.refresh_status_action === 'enabled' && !canWrite ? readOnlyTitle : undefined,
       });
     }
     if (row.can_refund) {
