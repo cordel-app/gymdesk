@@ -242,13 +242,15 @@ export function MemberPlanCard({ item }: { item: MemberPlanCardItem }) {
 /**
  * #4160 — one plan of the **Add Plan** catalogue, laid out like a My Bookings
  * card: a compact picture beside the plan's key information (name, the
- * *Recommended* chip, price, what is included, the Initial Payment) and the
- * *Add to cart* action; tapping the information expands the details **below**
- * the picture, at the card's full width, in normal flow — so the content under
- * it moves down and nothing is clipped. The details end with the optional
- * Products and then the Promotions, each with its picture and the one Add /
- * Remove (Apply / Remove) control. Presentation only, like `MemberPlanCard`:
- * every string and figure arrives resolved.
+ * *Recommended* chip, price, what is included, the Initial Payment). Directly
+ * below the picture, at the card's full width and visible while collapsed, the
+ * optional Products and then the Promotions, each with its picture and the one
+ * Add / Remove (Apply / Remove) control. Tapping the information expands the
+ * details under them, in normal flow — so the content under it moves down and
+ * nothing is clipped; their included-items list carries the optional Products
+ * too, each with an Add / Remove on the same selection as the section above
+ * (#4160 stage 2). The *Add to cart* action closes the card. Presentation only,
+ * like `MemberPlanCard`: every string and figure arrives resolved.
  */
 export function MemberPlanOfferCard({ item }: { item: MemberPlanCardItem }) {
   const [open, setOpen] = useState(false);
@@ -297,12 +299,8 @@ export function MemberPlanOfferCard({ item }: { item: MemberPlanCardItem }) {
           </div>
         </div>
       </div>
-      {item.action && <div style={styles.offerAction} onClick={(e) => e.stopPropagation()}>{item.action}</div>}
-      {open && (
-        <div style={styles.offerDetails} data-plan-details>
-          {item.description && <p style={styles.description}>{item.description}</p>}
-          {item.overview && <MemberPlanOverview view={item.overview} />}
-          {item.beneficiaries}
+      {(optionals.length > 0 || promotions.length > 0) && (
+        <div style={styles.offerSections} data-plan-offers>
           {optionals.length > 0 && (
             <div style={styles.offerSection} data-plan-optionals>
               <span style={styles.promotionHeading}>{item.optionalProductsHeading}</span>
@@ -339,6 +337,14 @@ export function MemberPlanOfferCard({ item }: { item: MemberPlanCardItem }) {
           )}
         </div>
       )}
+      {open && (
+        <div style={styles.offerDetails} data-plan-details>
+          {item.description && <p style={styles.description}>{item.description}</p>}
+          {item.overview && <MemberPlanOverview view={item.overview} />}
+          {item.beneficiaries}
+        </div>
+      )}
+      {item.action && <div style={styles.offerAction} onClick={(e) => e.stopPropagation()}>{item.action}</div>}
     </li>
   );
 }
@@ -408,8 +414,9 @@ const styles: Record<string, CSSProperties> = {
   offerImage: { flexShrink: 0 },
   offerBody: { flex: 1, minWidth: 0 },
   offerNameRow: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  offerAction: { display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8, padding: '10px 14px 12px' },
-  offerDetails: { padding: '0 14px 14px', minWidth: 0 },
+  offerAction: { display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8, padding: '12px 14px' },
+  offerSections: { padding: '0 14px', minWidth: 0 },
+  offerDetails: { padding: '0 14px', minWidth: 0 },
   offerSection: { display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10, paddingTop: 10, borderTop: `1px solid ${memberTheme.separator}` },
   offerItem: { display: 'flex', alignItems: 'center', gap: 10 },
   offerItemText: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 },
