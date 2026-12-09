@@ -73,6 +73,8 @@ interface ItemOpts {
   taxRateId?: number | null;
   description?: string | null;
   deleted?: boolean;
+  oneTimePurchase?: boolean;
+  onePerMember?: boolean;
 }
 
 async function createItem(gid: string, opts: ItemOpts): Promise<number> {
@@ -80,13 +82,14 @@ async function createItem(gid: string, opts: ItemOpts): Promise<number> {
     `INSERT INTO products
        (gym_id, name, description, type, units, billing_frequency, status,
         enrollment_status, is_system, currency, amount, tax_rate_id, tax_behavior,
-        deleted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'EUR', ?, ?, 'inclusive', ?)`,
+        deleted_at, one_time_purchase, one_per_member)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'EUR', ?, ?, 'inclusive', ?, ?, ?)`,
     [
       gid, opts.name, opts.description ?? null, opts.type ?? 'fee', opts.units ?? null,
       opts.frequency ?? null, opts.status ?? 'active', opts.enrollment ?? 'public',
       opts.isSystem ?? 0, opts.amount === undefined ? '15.00' : opts.amount,
       opts.taxRateId ?? null, opts.deleted ? new Date() : null,
+      opts.oneTimePurchase ? 1 : 0, opts.onePerMember ? 1 : 0,
     ],
   );
   return insertId;
@@ -554,6 +557,58 @@ describe('starting a purchase (#1121 stage 2 §5)', () => {
   });
 });
 
+// #4163 — a past purchase is no reason to refuse another one; only the Product's
+// own One-time purchase and One per Member settings are, in the catalogue and the
+// purchase route alike.
+describe('buying a Product again (#4163)', () => {
+  async function buyAndPay(gid: string, clerk: string, productId: number) {
+    expect((await buyAs(gid, clerk, productId)).status).toBe(201);
+    const rows = await purchaseRows(gid);
+    await deliverWebhook(rows[rows.length - 1].provider_order, 'SUCCEEDED');
+  }
+
+  it('a Product with neither setting stays on offer after it was bought, and can be bought again', async () => {
+    const { gid, clerk } = await purchaseGym('Repeat');
+    const productId = await createItem(gid, { name: 'Camiseta', amount: '20.00', frequency: 'once' });
+    await buyAndPay(gid, clerk, productId);
+
+    const res = await asMember(gid, clerk);
+    expect(res.body.items[0]).toMatchObject({ purchase_state: 'purchased', purchasable: true });
+    expect((await buyAs(gid, clerk, productId)).status).toBe(201);
+  });
+
+  it('a One-time purchase Product is not on offer once bought, and the route refuses it', async () => {
+    const { gid, clerk } = await purchaseGym('RepeatOneTime');
+    const productId = await createItem(gid, { name: 'Welcome Kit', amount: '20.00', frequency: 'once', oneTimePurchase: true });
+    await buyAndPay(gid, clerk, productId);
+
+    const res = await asMember(gid, clerk);
+    expect(res.body.items[0]).toMatchObject({ purchase_state: 'purchased', purchasable: false });
+    const again = await buyAs(gid, clerk, productId);
+    expect(again.status).toBe(409);
+    expect(again.body.error).toBe('already_purchased');
+  });
+
+  it('a One per Member Product is refused while held, and on offer again once the instance is no longer active', async () => {
+    const { gid, clerk } = await purchaseGym('RepeatOnePerMember');
+    const productId = await createItem(gid, { name: 'Locker Key', amount: '20.00', frequency: 'once', onePerMember: true });
+    await buyAndPay(gid, clerk, productId);
+
+    expect((await asMember(gid, clerk)).body.items[0]).toMatchObject({ purchase_state: 'purchased', purchasable: false });
+    const refused = await buyAs(gid, clerk, productId);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toBe('one_per_member');
+
+    // The instance ran out: it is no longer held, so another may be bought.
+    await db.query(
+      'UPDATE product_oneoff_snapshots SET valid_until = UTC_DATE() - INTERVAL 1 DAY WHERE gym_id = ? AND product_id = ?',
+      [gid, productId],
+    );
+    expect((await asMember(gid, clerk)).body.items[0]).toMatchObject({ purchasable: true });
+    expect((await buyAs(gid, clerk, productId)).status).toBe(201);
+  });
+});
+
 describe('the payment decides whether the member holds it (#1121 stage 2 §6, #1118 §10)', () => {
   it('a completed payment makes the purchase the member’s, once', async () => {
     const { gid, clerk } = await purchaseGym('Complete');
@@ -929,7 +984,8 @@ describe('buying with a Promotion (#1118 §5, §7, §10)', () => {
 
   it('reports the frozen application once the payment lands, and stops offering it', async () => {
     const { gid, clerk } = await purchaseGym('AppliedRead');
-    const productId = await createItem(gid, { name: 'Day Pass', amount: '100.00', frequency: 'once' });
+    // #4163: only a Product that cannot be bought again stops offering; a One-time purchase one.
+    const productId = await createItem(gid, { name: 'Day Pass', amount: '100.00', frequency: 'once', oneTimePurchase: true });
     const promotionId = await createPromotion(gid);
     await grantProduct(gid, promotionId, productId);
     await buyWithPromotion(gid, clerk, productId, promotionId);
