@@ -212,4 +212,21 @@ export interface HomeData {
     items: { event_id: number; event_name: string; starts_at: string; service_id: number; service_name: string; occupied: number; capacity: number; remaining: number; participants: string[] }[];
   };
   latest_members?: { id: number; name: string; image_url: string | null; created_at: string; plan_name: string | null }[];
+  /**
+   * #4206: every paid Merchandise purchase still awaiting delivery (Pending or Partially
+   * Delivered), oldest purchase first; absent without the Members read.
+   */
+  merchandise_deliveries?: HomeMerchandiseDelivery[];
+}
+
+export interface HomeMerchandiseDelivery {
+  purchase_id: number;
+  member_id: number;
+  member_name: string;
+  product_name: string;
+  purchased_at: string | null;
+  delivery_status: string;
+  purchased_quantity: number;
+  delivered_quantity: number;
+  remaining_quantity: number;
 }
