@@ -1,7 +1,7 @@
 'use client';
 
 import { Children, type CSSProperties, type ReactNode, useEffect, useState } from 'react';
-import { memberTheme, rowDividerStyle, statusPillStyle } from '@/lib/memberChrome';
+import { memberTheme, rowDividerStyle, sectionCardStyle, statusPillStyle } from '@/lib/memberChrome';
 
 /**
  * #1123 — the look of the Members App's **Payments** section: the section
@@ -60,6 +60,10 @@ export interface BillingEventCardLine {
  *
  * #4154 — the three sections are not cards either: no Section Card border, no
  * background, just spacing and a hairline between one section and the next.
+ * #4196 — each payment *inside* a section is one: the entry wears the Members
+ * App's standard Section Card (`eventCard`, `pastEvent`: the `sectionCardStyle`
+ * the Plan and Product cards spread), so the sections stay plain and the entries
+ * read as separate cards with the Plan/Product list's spacing.
  */
 export function PaymentsSection({ children }: { children: ReactNode }) {
   return (
@@ -165,9 +169,9 @@ export function BillingEventCard({
  * event's own lines and its payment details.
  *
  * It is one container and nothing is nested in it: the lines are rows of that
- * container separated by hairlines, never cards of their own, and nothing here
- * wears the Section Card border (whose themed edge is what drew a coloured bar
- * beside every line). Each row keeps its own open state, so opening one never
+ * container separated by hairlines, never cards of their own. Since #4196 the
+ * container itself is the standard Section Card, one per payment, never one
+ * around a whole section. Each row keeps its own open state, so opening one never
  * moves another, and opening fetches nothing (#955). The header is one button
  * whose state is `aria-expanded`; a row with nothing to show has no button.
  */
@@ -333,8 +337,9 @@ const styles: Record<string, CSSProperties> = {
     cursor: 'pointer', textAlign: 'left', font: 'inherit',
   },
   subcardTitle: { fontSize: 13.5, fontWeight: 600, color: memberTheme.title3, fontFamily: memberTheme.title3Font },
-  subcardBody: { display: 'flex', flexDirection: 'column', gap: 0, padding: '0 0 12px' },
-  eventCard: { padding: '4px 0 12px' },
+  // #4196 — the entries are separate cards, spaced as the Plan and Product lists are.
+  subcardBody: { display: 'flex', flexDirection: 'column', gap: 8, padding: '0 0 12px' },
+  eventCard: { ...sectionCardStyle, padding: '12px 14px' },
   eventCardHighlighted: { outline: `2px solid ${memberTheme.primaryButton}`, outlineOffset: 2 },
   eventHead: {
     display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -383,12 +388,11 @@ const styles: Record<string, CSSProperties> = {
     background: memberTheme.surface, color: memberTheme.link, cursor: 'pointer', padding: 0,
   },
   docDownloadBusy: { opacity: 0.5, cursor: 'progress' },
-  // #2937 — a past event's row, never `sectionCardStyle` (whose themed edges
-  // repeated a coloured bar on every nested card). #4154: rows are separated by
-  // a hairline above each one, never framed.
-  pastEvent: { ...rowDividerStyle },
+  // #4196 — a payment entry is its own standard card (reversing #4154's hairline
+  // rows); what is inside it (the lines) is never a nested card.
+  pastEvent: { ...sectionCardStyle, padding: '0 14px' },
   pastHeader: {
-    display: 'flex', flexDirection: 'column', gap: 3, width: '100%', padding: '10px 0',
+    display: 'flex', flexDirection: 'column', gap: 3, width: '100%', padding: '12px 0',
     background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', font: 'inherit', color: 'inherit',
   },
   pastRow1: { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, minWidth: 0 },
