@@ -1,7 +1,7 @@
 'use client';
 
-import { type CSSProperties, type ReactNode, useEffect, useState } from 'react';
-import { memberTheme, rowDividerStyle, sectionCardStyle, statusPillStyle } from '@/lib/memberChrome';
+import { Children, type CSSProperties, type ReactNode, useEffect, useState } from 'react';
+import { memberTheme, rowDividerStyle, statusPillStyle } from '@/lib/memberChrome';
 
 /**
  * #1123 — the look of the Members App's **Payments** section: the section
@@ -57,9 +57,18 @@ export interface BillingEventCardLine {
  * inside a collapsed `MemberCollapsibleCard` on the Plans & Products tab; the
  * tab is now the section, so a card that had to be opened before anything
  * showed would be a second step for nothing.
+ *
+ * #4154 — the three sections are not cards either: no Section Card border, no
+ * background, just spacing and a hairline between one section and the next.
  */
 export function PaymentsSection({ children }: { children: ReactNode }) {
-  return <div style={styles.subcards}>{children}</div>;
+  return (
+    <div style={styles.subcards}>
+      {Children.toArray(children).map((child, index) => (
+        <div key={index} style={index === 0 ? undefined : styles.subcardDivider}>{child}</div>
+      ))}
+    </div>
+  );
 }
 
 /**
@@ -148,11 +157,6 @@ export function BillingEventCard({
       {footer && <div style={styles.eventFooter}>{footer}</div>}
     </div>
   );
-}
-
-/** #3299 — several pills (status, payment type, refund type) as one card badge. */
-export function BillingEventBadges({ children }: { children: ReactNode }) {
-  return <span style={styles.eventBadges}>{children}</span>;
 }
 
 /**
@@ -319,19 +323,18 @@ const styles: Record<string, CSSProperties> = {
   toggleRight: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' },
   summary: { fontSize: 12.5, color: memberTheme.textMuted },
   caret: { fontSize: 12, color: memberTheme.textMuted },
-  subcards: { display: 'flex', flexDirection: 'column', gap: 10 },
-  subcard: { ...sectionCardStyle },
+  // #4154 — no card: the sections are separated by spacing and a hairline.
+  subcards: { display: 'flex', flexDirection: 'column' },
+  subcardDivider: { ...rowDividerStyle, marginTop: 6, paddingTop: 6 },
+  subcard: {},
   subcardToggle: {
     display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
-    width: '100%', padding: '11px 12px', background: 'none', border: 'none',
+    width: '100%', padding: '11px 0', background: 'none', border: 'none',
     cursor: 'pointer', textAlign: 'left', font: 'inherit',
   },
   subcardTitle: { fontSize: 13.5, fontWeight: 600, color: memberTheme.title3, fontFamily: memberTheme.title3Font },
-  subcardBody: {
-    ...rowDividerStyle,
-    display: 'flex', flexDirection: 'column', gap: 10, padding: '12px',
-  },
-  eventCard: { padding: '0' },
+  subcardBody: { display: 'flex', flexDirection: 'column', gap: 0, padding: '0 0 12px' },
+  eventCard: { padding: '4px 0 12px' },
   eventCardHighlighted: { outline: `2px solid ${memberTheme.primaryButton}`, outlineOffset: 2 },
   eventHead: {
     display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -380,12 +383,12 @@ const styles: Record<string, CSSProperties> = {
     background: memberTheme.surface, color: memberTheme.link, cursor: 'pointer', padding: 0,
   },
   docDownloadBusy: { opacity: 0.5, cursor: 'progress' },
-  // #2937 — a past event's row. One hairline-bordered container in the
-  // separator colour, never `sectionCardStyle` (whose themed edges repeated a
-  // coloured bar on every nested card).
-  pastEvent: { overflow: 'hidden' },
+  // #2937 — a past event's row, never `sectionCardStyle` (whose themed edges
+  // repeated a coloured bar on every nested card). #4154: rows are separated by
+  // a hairline above each one, never framed.
+  pastEvent: { ...rowDividerStyle },
   pastHeader: {
-    display: 'flex', flexDirection: 'column', gap: 3, width: '100%', padding: '9px 12px',
+    display: 'flex', flexDirection: 'column', gap: 3, width: '100%', padding: '10px 0',
     background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', font: 'inherit', color: 'inherit',
   },
   pastRow1: { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, minWidth: 0 },
@@ -397,7 +400,7 @@ const styles: Record<string, CSSProperties> = {
   pastRow2: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, fontSize: 12, flexWrap: 'wrap' },
   pastDate: { fontSize: 12, color: memberTheme.textMuted, whiteSpace: 'nowrap' },
   pastCaret: { marginLeft: 'auto', fontSize: 12, color: memberTheme.textMuted },
-  pastBody: { ...rowDividerStyle, padding: '4px 12px 10px' },
+  pastBody: { padding: '0 0 10px' },
   pastLineList: { listStyle: 'none', margin: 0, padding: 0 },
   pastLine: { display: 'flex', padding: '7px 0' },
   pastDocuments: { paddingTop: 4 },
@@ -407,7 +410,6 @@ const styles: Record<string, CSSProperties> = {
     fontSize: 13.5, fontWeight: 600, color: memberTheme.text, marginBottom: 2,
     overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
   },
-  eventBadges: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
   eventDocuments: { ...rowDividerStyle, marginTop: 10, paddingTop: 2 },
   eventDetails: {
     ...rowDividerStyle, marginTop: 10, paddingTop: 8,
