@@ -1399,6 +1399,7 @@
     "normalized_canceled": "Cancel·lat",
     "normalized_refunded": "Reemborsat",
     "normalized_partially_refunded": "Reemborsat parcialment",
+    "normalized_error": "Error",
     "status_cancelled": "Cancel·lat",
     "status_refunded": "Reemborsat",
     "status_partially_refunded": "Reemborsat parcialment",

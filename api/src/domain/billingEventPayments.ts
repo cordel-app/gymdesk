@@ -4,6 +4,7 @@ import { SYSTEM_ACTOR } from './auditActor';
 import { eventAssignmentSql } from './billingEventOwnership';
 import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, assignmentOfLegacyIdSql } from './planAssignments';
 import { chargeGuard } from './chargeGuard';
+import { providerErrorStatusOf } from './providerCallError';
 import { AttemptMethod, ManualPaymentMethod } from './paymentAttemptMethod';
 import crypto from 'crypto';
 import { Tx, db } from '../infra/db';
@@ -346,6 +347,8 @@ export async function retryBillingEventPayment(
       // recorded as a transaction so the Details view can explain the gap.
       failureCode = 'provider_error';
       failureMessage = (err as Error).message?.slice(0, 500) ?? null;
+      // #4140: the provider's own error status, when it answered the call with one.
+      rawProviderStatus = providerErrorStatusOf(err);
     }
 
     const paymentRequestId = await insertTransaction({

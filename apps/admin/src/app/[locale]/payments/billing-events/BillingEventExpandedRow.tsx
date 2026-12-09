@@ -17,6 +17,7 @@ import { receiptPending } from './receiptsInvoicesView';
 import { useBillingEventDocumentsChanged } from './documentsChanged';
 import { billingEventStatusLabelKey, transactionStatusLabelKey } from './billingEventStatusLabel';
 import { paymentActorLabel } from './paymentActorLabel';
+import { NormalizedPaymentStatusBadge } from './BillingEventShared';
 import { refreshStatusErrorKey, refreshStatusPath } from './paymentStatusRefresh';
 import { formErrorStyle, secondaryBtnSmall } from '@/components/formChrome';
 
@@ -451,7 +452,11 @@ export function ExpandedRow({
                     {(() => { const k = transactionStatusLabelKey(tx.status); return k ? t(k) : tx.status; })()}
                   </td>
                   <td style={{ padding: '6px 10px' }}>
-                    {tx.provider_status ?? '—'}{tx.normalized_payment_status ? ` (${tx.normalized_payment_status})` : ''}
+                    {tx.provider_status ?? '—'}{tx.normalized_payment_status && tx.normalized_payment_status !== 'error' ? ` (${tx.normalized_payment_status})` : ''}
+                    {/* #4140: the provider answered the call with an explicit error. */}
+                    {tx.normalized_payment_status === 'error' && (
+                      <span style={{ marginLeft: 6 }}><NormalizedPaymentStatusBadge status="error" t={t} /></span>
+                    )}
                   </td>
                   <td style={{ padding: '6px 10px', fontVariantNumeric: 'tabular-nums' }}>
                     {tx.transaction_type === 'refund' ? '−' : ''}{fmtAmount(tx.amount)} {tx.currency ?? ''}

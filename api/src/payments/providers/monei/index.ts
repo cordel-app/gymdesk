@@ -155,8 +155,9 @@ export class MoneiProvider implements PaymentProvider {
       paymentToken: params.paymentToken,
       // #3727: MONEI's payment description (never the statement descriptor).
       ...(params.description ? { description: params.description } : {}),
+      // #4140: MONEI validates the lowercase value; `'RECURRING'` was answered HTTP 400.
       sequence: {
-        type: 'RECURRING',
+        type: 'recurring',
         id: params.sequenceId,
       },
     });

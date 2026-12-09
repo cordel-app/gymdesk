@@ -8,6 +8,7 @@ import { db, Tx } from '../infra/db';
 import { getPaymentProvider } from '../payments';
 import { toMinorUnits } from '../payments/money';
 import { classifyProviderStatus, normaliseProviderStatus } from '../domain/providerPaymentStatus';
+import { recordProviderCallError } from './provider-call-error';
 import { issueReceiptNumber } from '../domain/receiptNumbers';
 import { recordStatusChange } from './billing-events';
 import { payerMemberSql } from './payer-resolution';
@@ -405,9 +406,16 @@ export async function executeDueScheduledEvents(opts: {
     } catch (err) {
       // The provider threw or never answered: the attempt stays `pending` with no
       // provider status — an unknown outcome, never a definite failure.
-      log?.error({ eventId: event.id, err: (err as Error).message }, 'scheduled events: provider error');
+      // #4140: the diagnosis, and the provider's own error status when it answered with one, are
+      // recorded on the attempt as every other token charge does (#4126).
+      const failure = await recordProviderCallError({
+        gymId: event.gym_id, paymentRequestId: attemptId, billingEventId: event.id, orderId, err,
+        secrets: [event.payment_token, event.sequence_id], actor: SYSTEM_ACTOR, context: 'scheduled events',
+        ...(log ? { log } : {}),
+      });
       outcome = 'unknown';
-      providerMessage = (err as Error).message;
+      providerStatus = failure.providerStatus;
+      providerMessage = failure.message;
     }
 
     if (outcome === 'succeeded') {

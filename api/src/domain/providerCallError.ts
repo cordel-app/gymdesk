@@ -12,7 +12,46 @@
  * - **Nothing secret is written.** The message is the error's own text with the values the
  *   caller passed to the provider (the payment token, the sequence id) and any card-number-like
  *   digit run redacted, whitespace collapsed and the result truncated to the column's 500.
+ *
+ * #4140 adds the one provider status such an attempt may carry: when the provider answered the
+ * call with an explicit HTTP error whose body names an error status (`BadRequestError`), that
+ * word is the provider's own and is stored in `provider_status` (it normalizes to `error`). A
+ * timeout, a connection failure or an error body naming no status still stores none.
  */
+import { isProviderErrorStatus } from './providerPaymentStatus';
+
+/**
+ * What a provider adapter throws for an HTTP error response. The message keeps the adapters'
+ * `<Provider> API error <status>: <body>` text, which `describeProviderCallError()` reads.
+ */
+export class ProviderHttpError extends Error {
+  readonly httpStatus: number;
+  /** The error status the response body named (`BadRequestError`), else null. Never invented. */
+  readonly providerStatus: string | null;
+
+  constructor(provider: string, httpStatus: number, body: string) {
+    super(`${provider} API error ${httpStatus}: ${body}`);
+    this.name = 'ProviderHttpError';
+    this.httpStatus = httpStatus;
+    this.providerStatus = errorStatusOfBody(body);
+  }
+}
+
+/** The `status` field of a JSON error body, when it is an error status; else null. */
+export function errorStatusOfBody(body: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(body);
+    const status = parsed && typeof parsed === 'object' ? (parsed as { status?: unknown }).status : null;
+    return typeof status === 'string' && isProviderErrorStatus(status) ? status.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The provider's error status carried by a thrown provider call, else null. */
+export function providerErrorStatusOf(err: unknown): string | null {
+  return err instanceof ProviderHttpError ? err.providerStatus : null;
+}
 
 export const PROVIDER_CALL_FAILURE_MESSAGE_MAX = 500;
 
@@ -27,6 +66,8 @@ export const PROVIDER_UNREACHABLE_CODE = 'provider_unreachable';
 export interface ProviderCallFailure {
   code: string;
   message: string;
+  /** #4140: the provider's own error status, only when it answered with one. */
+  providerStatus: string | null;
 }
 
 const REDACTED = '[redacted]';
@@ -56,5 +97,5 @@ export function describeProviderCallError(
   const http = /\bAPI error (\d{3})\b/.exec(raw);
   const code = http ? providerHttpFailureCode(Number(http[1])) : PROVIDER_UNREACHABLE_CODE;
   const message = sanitizeProviderMessage(raw, secrets) || 'Payment provider call failed';
-  return { code, message };
+  return { code, message, providerStatus: providerErrorStatusOf(err) };
 }
