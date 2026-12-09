@@ -221,38 +221,33 @@ describe('Cash / external card terminal', () => {
 });
 
 describe('Members App', () => {
-  it('raises a checkout on the same event and reuses it instead of duplicating', async () => {
+  it('#4168: hands the event to the Members App with no checkout or link for staff, and reuses the hand-off', async () => {
     const f = await createEvent('failed');
     const first = await post(f.billingEventId, { method: 'members_app' });
     expect(first.status).toBe(201);
-    expect(first.body.outcome).toBe('checkout');
-    expect(first.body.checkoutUrl).toContain('checkout?token=');
+    expect(first.body.outcome).toBe('handed_off');
+    expect(first.body.checkoutUrl).toBeUndefined();
+    expect(JSON.stringify(first.body)).not.toContain('token');
+    expect(createPaymentRequest).not.toHaveBeenCalled();
     const second = await post(f.billingEventId, { method: 'members_app' });
     expect(second.status).toBe(200);
     expect(second.body.reused).toBe(true);
     expect(second.body.payment_request_id).toBe(first.body.payment_request_id);
-    expect(createPaymentRequest).toHaveBeenCalledTimes(1);
+    expect(createPaymentRequest).not.toHaveBeenCalled();
     const pending = (await attempts(f.billingEventId)).filter((a: any) => a.status === 'pending');
     expect(pending).toHaveLength(1);
     expect(pending[0].billing_event_id).toBe(f.billingEventId);
     expect(await eventCount(f.memberId)).toBe(1);
+    expect((await event(f.billingEventId)).status).toBe('pending');
   });
 
-  it('#3727: the checkout sends the Billing Event name as the provider description', async () => {
-    const f = await createEvent('failed');
-    const name = `Gym · April · Locker Rental ${f.billingEventId}`;
-    await db.query('UPDATE billing_events SET name = ? WHERE id = ?', [name, f.billingEventId]);
-    expect((await post(f.billingEventId, { method: 'members_app' })).status).toBe(201);
-    expect(createPaymentRequest).toHaveBeenCalledWith(expect.objectContaining({ description: name }));
-  });
-
-  it('concurrent submissions leave one live link', async () => {
+  it('concurrent submissions leave one hand-off', async () => {
     const f = await createEvent('scheduled', { billingDate: isoDay(5) });
     await Promise.all([1, 2, 3].map(() => post(f.billingEventId, { method: 'members_app' })));
     expect((await attempts(f.billingEventId)).filter((a: any) => a.status === 'pending')).toHaveLength(1);
   });
 
-  it('a link nobody opened does not block a cash settlement, and is closed by it', async () => {
+  it('a hand-off the member never paid does not block a cash settlement, and is closed by it', async () => {
     const f = await createEvent('failed');
     const link = await post(f.billingEventId, { method: 'members_app' });
     const cash = await post(f.billingEventId, { method: 'cash' });
@@ -265,6 +260,8 @@ describe('Members App', () => {
   it('the webhook completion of a scheduled event takes it off the schedule', async () => {
     const f = await createEvent('scheduled', { billingDate: isoDay(8) });
     const link = await post(f.billingEventId, { method: 'members_app' });
+    // The member's Pay turns the hand-off into the hosted checkout (raised by the provider).
+    await db.query('UPDATE payment_requests SET provider_order = UUID() WHERE id = ?', [link.body.payment_request_id]);
     const { rows } = await db.query<any>('SELECT provider_order FROM payment_requests WHERE id = ?', [link.body.payment_request_id]);
     const { settlePaymentRequest } = await import('../api/payment-settlement');
     const log = { info: () => {}, warn: () => {}, error: () => {} } as any;
