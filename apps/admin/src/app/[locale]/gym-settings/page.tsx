@@ -21,6 +21,7 @@ import {
 } from '@/lib/gymWelcomeMessage';
 import type { MembersAppFeatureMap } from '@/lib/membersAppFeatures';
 import { MembersAppFeaturesSection } from './MembersAppFeaturesSection';
+import { TermsConditionsSection } from './TermsConditionsSection';
 
 // Mirrors `COMMUNICATION_TITLE_MAX` / `COMMUNICATION_MESSAGE_MAX`; the API enforces them again.
 const TITLE_MAX = 120;
@@ -37,6 +38,7 @@ type Field = 'title' | 'body';
  * communication icon picker) and a title and body translated through the
  * standard globe control. Reads behind SYSTEM, writes behind SYSTEM write.
  * #4053: the Members App feature toggles are its second section.
+ * #4192: the gym's Terms & Conditions URL is its third.
  */
 export default function GymSettingsPage() {
   const t = useTranslations('gym_settings');
@@ -47,6 +49,8 @@ export default function GymSettingsPage() {
   const [saved, setSaved] = useState<GymWelcomeMessage | null>(null);
   // #4053: the gym's Members App feature toggles (only the non-default ones).
   const [features, setFeatures] = useState<MembersAppFeatureMap>({});
+  // #4192: the gym's Terms & Conditions URL (null while none is on file).
+  const [termsUrl, setTermsUrl] = useState<string | null>(null);
   const [form, setForm] = useState<WelcomeMessageForm | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,8 +63,10 @@ export default function GymSettingsPage() {
       try {
         const res = (await apiFetch('/system/gym-settings')) as {
           welcome_message: GymWelcomeMessage; members_app_features?: MembersAppFeatureMap;
+          terms_conditions_url?: string | null;
         };
         setFeatures(res.members_app_features ?? {});
+        setTermsUrl(res.terms_conditions_url ?? null);
         setSaved(res.welcome_message);
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
@@ -161,6 +167,7 @@ export default function GymSettingsPage() {
           )}
         </CardSection>
         <MembersAppFeaturesSection saved={features} canWrite={canWrite} onSaved={setFeatures} />
+        <TermsConditionsSection saved={termsUrl} canWrite={canWrite} onSaved={setTermsUrl} />
       </div>
 
       <FieldTranslationsModal

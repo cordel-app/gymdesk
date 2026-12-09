@@ -1763,7 +1763,9 @@
     "label_region_state": "Estat",
     "copy_contact_information": "Copia la informació de contacte",
     "error_field_required": "Obligatori",
-    "error_form_incomplete": "Completa els camps obligatoris marcats amb *."
+    "error_form_incomplete": "Completa els camps obligatoris marcats amb *.",
+    "label_terms_conditions_url": "URL de Termes i Condicions",
+    "error_terms_conditions_url_invalid": "Introdueix una adreça completa http:// o https://"
   },
   "themes": {
     "details_slug": "Slug",
@@ -7285,7 +7287,13 @@
     "members_feature_show_billing_event_simulation": "Mostra la simulació d'esdeveniments de facturació",
     "members_feature_yes": "Sí",
     "members_feature_no": "No",
-    "members_feature_disabled_by_system": "Desactivat per l'administrador del sistema"
+    "members_feature_disabled_by_system": "Desactivat per l'administrador del sistema",
+    "terms_section": "Termes i Condicions",
+    "terms_hint": "La pàgina que els membres obren des de l’autorització de pagament a la Members App. Fes servir una adreça completa http:// o https://.",
+    "terms_url": "URL de Termes i Condicions",
+    "terms_not_configured": "Sense configurar",
+    "error_field_required": "Obligatori",
+    "error_terms_conditions_url_invalid": "Introdueix una adreça completa http:// o https://"
   },
   "no_admin_access": {
     "title": "Sense accés a l'app d'administració",

@@ -1762,7 +1762,9 @@
     "label_region_state": "Estado",
     "copy_contact_information": "Copiar información de contacto",
     "error_field_required": "Obligatorio",
-    "error_form_incomplete": "Completa los campos obligatorios marcados con *."
+    "error_form_incomplete": "Completa los campos obligatorios marcados con *.",
+    "label_terms_conditions_url": "URL de Términos y Condiciones",
+    "error_terms_conditions_url_invalid": "Introduce una dirección completa http:// o https://"
   },
   "themes": {
     "details_slug": "Slug",
@@ -7258,7 +7260,13 @@
     "members_feature_show_billing_event_simulation": "Mostrar simulación de eventos de facturación",
     "members_feature_yes": "Sí",
     "members_feature_no": "No",
-    "members_feature_disabled_by_system": "Desactivado por el administrador del sistema"
+    "members_feature_disabled_by_system": "Desactivado por el administrador del sistema",
+    "terms_section": "Términos y Condiciones",
+    "terms_hint": "La página que los miembros abren desde la autorización de pago en la Members App. Usa una dirección completa http:// o https://.",
+    "terms_url": "URL de Términos y Condiciones",
+    "terms_not_configured": "Sin configurar",
+    "error_field_required": "Obligatorio",
+    "error_terms_conditions_url_invalid": "Introduce una dirección completa http:// o https://"
   },
   "no_admin_access": {
     "title": "Sin acceso a la app de administración",

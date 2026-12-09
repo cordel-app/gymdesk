@@ -14,6 +14,7 @@ import {
   type TaxProfileForm,
   type TaxProfileOptions,
 } from '@/app/[locale]/tax-compliance/taxComplianceView';
+import { termsConditionsUrlError } from '@/lib/termsConditionsUrl';
 
 export type GymContactField =
   | 'contact_first_name' | 'contact_last_name' | 'contact_tax_id' | 'contact_phone'
@@ -60,12 +61,16 @@ export interface GymFormValues {
   name: string;
   description: string;
   payment_provider_id: number | null;
+  /** #4192: the gym's Terms & Conditions URL. */
+  terms_conditions_url: string;
   contact: GymContactValues;
   fiscal: TaxProfileForm;
 }
 
 /** A field of the form an error can be reported against. */
-export type GymFormField = 'name' | 'payment_provider_id' | GymContactField | keyof TaxProfileForm;
+export type GymFormField = 'name' | 'payment_provider_id' | 'terms_conditions_url' | GymContactField | keyof TaxProfileForm;
+
+export type GymFormError = 'error_field_required' | 'error_terms_conditions_url_invalid';
 
 const EMPTY_TAX_PROFILE: TaxProfile = {
   legal_name: null, country_code: null, tax_id_type: null, cif: null, fiscal_address: null,
@@ -77,6 +82,7 @@ type GymRowLike = Partial<Record<GymContactField, string | null>> & Partial<TaxP
   name?: string;
   description?: string | null;
   payment_provider_id?: number | null;
+  terms_conditions_url?: string | null;
 };
 
 /** A new gym's form: blank, but its fiscal profile names NIF (#3949 §4). */
@@ -95,6 +101,7 @@ export function gymToForm(gym: GymRowLike, paymentProviderId: number | null): Gy
     name: gym.name ?? '',
     description: gym.description ?? '',
     payment_provider_id: paymentProviderId,
+    terms_conditions_url: gym.terms_conditions_url ?? '',
     contact,
     fiscal: toTaxProfileForm(profile),
   };
@@ -102,12 +109,19 @@ export function gymToForm(gym: GymRowLike, paymentProviderId: number | null): Gy
 
 /**
  * The required fields left empty, each reported against its own field so the
- * form can say so beside it (#3931 §3).
+ * form can say so beside it (#3931 §3). The Terms & Conditions URL (#4192) is
+ * required for a new gym and for one that already has one on file
+ * (`requireTermsUrl`); a gym created before #4192 may be edited without one.
  */
-export function gymFormErrors(f: GymFormValues): Partial<Record<GymFormField, 'error_field_required'>> {
-  const errors: Partial<Record<GymFormField, 'error_field_required'>> = {};
+export function gymFormErrors(
+  f: GymFormValues,
+  opts: { requireTermsUrl: boolean } = { requireTermsUrl: true },
+): Partial<Record<GymFormField, GymFormError>> {
+  const errors: Partial<Record<GymFormField, GymFormError>> = {};
   if (f.name.trim() === '') errors.name = 'error_field_required';
   if (!f.payment_provider_id) errors.payment_provider_id = 'error_field_required';
+  const termsError = termsConditionsUrlError(f.terms_conditions_url, opts.requireTermsUrl);
+  if (termsError) errors.terms_conditions_url = termsError;
   for (const { key, required } of GYM_CONTACT_LAYOUT) {
     if (required && f.contact[key].trim() === '') errors[key] = 'error_field_required';
   }
@@ -142,7 +156,11 @@ export function copyContactToFiscal(f: GymFormValues, options: TaxProfileOptions
   return { ...f, fiscal };
 }
 
-/** The general, contact and fiscal fields one `POST`/`PUT` sends; blank clears. */
+/**
+ * The general, contact and fiscal fields one `POST`/`PUT` sends; blank clears.
+ * A blank Terms & Conditions URL is not sent (it keeps what is stored: the API
+ * never clears one, #4192).
+ */
 export function toGymPayload(f: GymFormValues): Record<string, unknown> {
   const contact: Record<string, string | null> = {};
   for (const { key } of GYM_CONTACT_LAYOUT) contact[key] = f.contact[key].trim() === '' ? null : f.contact[key].trim();
@@ -150,6 +168,7 @@ export function toGymPayload(f: GymFormValues): Record<string, unknown> {
     name: f.name.trim(),
     description: f.description.trim() || null,
     payment_provider_id: f.payment_provider_id,
+    ...(f.terms_conditions_url.trim() !== '' ? { terms_conditions_url: f.terms_conditions_url.trim() } : {}),
     ...contact,
     ...toTaxProfilePayload(f.fiscal),
   };

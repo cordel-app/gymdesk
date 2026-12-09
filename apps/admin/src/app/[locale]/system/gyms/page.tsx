@@ -73,6 +73,8 @@ interface Gym {
   status: 'active' | 'inactive' | 'maintenance' | 'deleted';
   /** #3614: UTC instant of the expected end of a Maintenance; null outside one. */
   maintenance_until: string | null;
+  /** #4192: the page the Members App's payment consent links to; null before one is entered. */
+  terms_conditions_url: string | null;
   theme: GymTheme | null;
   payment_provider_id: number;
   payment_provider: GymPaymentProvider | null;
@@ -329,7 +331,9 @@ export default function SystemGymsPage() {
   function cancelEdit() { setEditingId(null); setEditError(null); setEditFieldErrors({}); }
 
   async function handleSave(gym: Gym) {
-    const fieldErrors = gymFormErrors(editForm.gym);
+    // #4192: a gym created before the Terms & Conditions URL existed may be
+    // saved without one; once on file it is required (replaced, never cleared).
+    const fieldErrors = gymFormErrors(editForm.gym, { requireTermsUrl: !!gym.terms_conditions_url });
     setEditFieldErrors(fieldErrors);
     if (Object.keys(fieldErrors).length > 0) { setEditError(t('error_form_incomplete')); return; }
     const maintenanceUntil = editForm.status === 'maintenance' ? fromDateTimeLocalValue(editForm.maintenance_until) : null;
@@ -574,6 +578,7 @@ export default function SystemGymsPage() {
               values={editForm.gym}
               onChange={(next) => setEditForm({ ...editForm, gym: next })}
               errors={editFieldErrors}
+              termsUrlRequired={!!gym.terms_conditions_url}
               paymentProviders={[
                 ...paymentProviders,
                 // #636: a provider deactivated since assignment is still listed
@@ -617,6 +622,7 @@ export default function SystemGymsPage() {
           <div style={{ padding: '0 20px 16px' }}>
             <SectionHeader title={t('section_general')} />
             <DetailRow label={t('label_description')} value={gym.description ?? '—'} />
+            <DetailRow label={t('label_terms_conditions_url')} value={gym.terms_conditions_url ?? '—'} />
             <DetailRow label={t('label_status')} value={tStatus(gym.status)} />
             {gym.status === 'maintenance' && (
               <DetailRow label={t('label_maintenance_until')} value={gym.maintenance_until ? formatGymDateTime(gym.maintenance_until, maintenanceFormatSettings(fmt, gym as any)) : '—'} />
