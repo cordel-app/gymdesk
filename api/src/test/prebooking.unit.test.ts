@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bookingEntitlementState, expectsRenewedCredit, prebookingStillDue, renewingServices } from '../domain/prebooking';
+import { bookingEntitlementState, expectsRenewedCredit, prebookingStillDue, renewingServices, replenishmentExpected, unfundedPrebookingCount } from '../domain/prebooking';
 
 describe('expectsRenewedCredit (#3648)', () => {
   const g = (kind: any, professional_service_id: number) => ({ kind, professional_service_id });
@@ -63,5 +63,30 @@ describe('#3895 stage 2: the recurring-slot booking horizon', () => {
     expect(isWithinBookingHorizon('2026-12-09', '2026-12-10')).toBe(true);
     expect(isWithinBookingHorizon('2026-12-10', '2026-12-10')).toBe(false);
     expect(gymLocalDate(new Date('2026-12-10T23:30:00Z'), 'Europe/Madrid')).toBe('2026-12-11');
+  });
+});
+
+describe('unfundedPrebookingCount (#4138)', () => {
+  const g = (kind: any, professional_service_id: number, renews_until: string | null = null) => ({ kind, professional_service_id, renews_until });
+  const dates = ['2026-12-10', '2026-12-12', '2026-12-14'];
+
+  it('counts every session when there is no balance and nothing renews (a one-off package used up)', () => {
+    expect(unfundedPrebookingCount(dates, 0, [g('class_package', 1)], 1)).toBe(3);
+  });
+  it('an available unit funds the earliest session first', () => {
+    expect(unfundedPrebookingCount(dates, 1, [], 1)).toBe(2);
+    expect(unfundedPrebookingCount(dates, 5, [], 1)).toBe(0);
+  });
+  it('an open-ended renewing source of the service funds them all', () => {
+    expect(unfundedPrebookingCount(dates, 0, [g('plan_session', 1)], 1)).toBe(0);
+    expect(unfundedPrebookingCount(dates, 0, [g('membership_service', 1)], 1)).toBe(0);
+  });
+  it('a renewing source of another service funds nothing', () => {
+    expect(unfundedPrebookingCount(dates, 0, [g('plan_session', 2)], 1)).toBe(3);
+  });
+  it('a source ending before a session stops funding it from that date', () => {
+    expect(unfundedPrebookingCount(dates, 0, [g('plan_session', 1, '2026-12-12')], 1)).toBe(1);
+    expect(replenishmentExpected([g('plan_session', 1, '2026-12-12')], 1, '2026-12-12')).toBe(true);
+    expect(replenishmentExpected([g('plan_session', 1, '2026-12-12')], 1, '2026-12-13')).toBe(false);
   });
 });

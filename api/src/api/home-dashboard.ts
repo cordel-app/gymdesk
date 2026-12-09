@@ -36,6 +36,7 @@ import { outOfDateMembers } from '../domain/mandatoryProductRegister';
 import { incompleteServiceRows, type IncompleteServiceRow } from '../domain/incompleteClasses';
 import { bookingHorizonEndDate, gymLocalDate, unfundedPrebookingCount } from '../domain/prebooking';
 import { loadServiceBalanceViews } from './service-reservation';
+import { loadRequiredServices } from './activity-eligibility';
 
 export const homeDashboardRouter = Router();
 
@@ -316,15 +317,16 @@ async function loadReleasedPrebookings(gymId: string): Promise<HomeTask> {
  */
 async function loadUnfundedPrebookings(gymId: string, zone: string): Promise<HomeTask> {
   const horizonEnd = dayWindow(bookingHorizonEndDate(zone), zone).from;
-  const { rows } = await db.query<{
+  const { rows: raw } = await db.query<{
     member_id: number; member_name: string; image_url: string | null; image_thumbnail_url: string | null;
-    service_id: number; service_name: string; starts_at: Date | string;
+    service_id: number | null; service_name: string | null; calendar_event_id: number; activity_type_id: number | null;
+    starts_at: Date | string;
   }>(
     `SELECT m.id AS member_id, m.name AS member_name, m.image_url, m.image_thumbnail_url,
-            ps.id AS service_id, ps.name AS service_name, ce.starts_at
+            ps.id AS service_id, ps.name AS service_name, ce.id AS calendar_event_id, ce.activity_type_id, ce.starts_at
        FROM calendar_event_bookings ceb
        JOIN calendar_events ce ON ce.id = ceb.calendar_event_id AND ce.gym_id = ceb.gym_id
-       JOIN professional_services ps ON ps.id = COALESCE(ceb.professional_service_id, ce.professional_service_id)
+       LEFT JOIN professional_services ps ON ps.id = COALESCE(ceb.professional_service_id, ce.professional_service_id)
        JOIN members m ON m.id = ceb.member_id AND m.gym_id = ceb.gym_id AND m.deleted_at IS NULL
       WHERE ceb.gym_id = ? AND ceb.status = 'pre_booked'
         AND ce.status = 'scheduled' AND ce.deleted_at IS NULL
@@ -332,6 +334,17 @@ async function loadUnfundedPrebookings(gymId: string, zone: string): Promise<Hom
       ORDER BY m.name ASC, m.id ASC, ce.starts_at ASC`,
     [gymId, horizonEnd],
   );
+  // A booking that names no service is the occurrence's: the first service it requires
+  // (`loadRequiredServices()`, the list the release pass judges it by). One that
+  // requires none needs no credit and is left out.
+  const rows: (typeof raw[number] & { service_id: number; service_name: string })[] = [];
+  for (const r of raw) {
+    if (r.service_id != null) { rows.push({ ...r, service_id: Number(r.service_id), service_name: r.service_name ?? '' }); continue; }
+    if (r.activity_type_id == null) continue;
+    const required = await loadRequiredServices(db, gymId, Number(r.activity_type_id), Number(r.calendar_event_id));
+    const first = [...required].sort((a, b) => Number(a.id) - Number(b.id))[0];
+    if (first) rows.push({ ...r, service_id: Number(first.id), service_name: first.name });
+  }
   const task: HomeTask = { key: 'prebookings_without_balance', count: 0, samples: [] };
   const byMember = new Map<number, typeof rows>();
   for (const r of rows) {
