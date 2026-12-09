@@ -10,7 +10,8 @@
  * No CHECK: `ADD CONSTRAINT` rebuilds the table under `ALGORITHM=COPY`; the
  * column is UNSIGNED and `parseBufferMinutesInput()`
  * (`api/src/domain/activityBuffer.ts`) is the one place a request's value is
- * judged. `ADD COLUMN ... DEFAULT` is an INSTANT change in MySQL 8.
+ * judged. Placed after `duration_minutes`, the column is added INPLACE (online, no
+ * COPY rebuild).
  */
 exports.up = async (knex) => {
   if (!(await knex.schema.hasColumn('activity_types', 'buffer_minutes'))) {
