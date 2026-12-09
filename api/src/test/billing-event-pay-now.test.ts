@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { db } from '../infra/db';
 import {
   TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request,
-  ensureTestProductSet, legacyAssignmentQuery, legacyChildQuery,
+  ensureTestProductSet, legacyAssignmentQuery, legacyChildQuery, createTestFamily,
 } from './helpers';
 
 const executeRecurring = vi.fn();
@@ -160,8 +160,10 @@ describe('eligibility', () => {
 
   it('refuses an unsupported or unknown method', async () => {
     const f = await createEvent('failed');
-    expect((await post(f.billingEventId, { method: 'monei' })).status).toBe(400);
+    expect((await post(f.billingEventId, { method: 'paypal' })).status).toBe(400);
     expect((await post(f.billingEventId, { method: 'nope' })).status).toBe(400);
+    // #4167: Automated is supported, but refused for a payer with no stored credentials.
+    expect((await post(f.billingEventId, { method: 'monei' })).status).toBe(409);
     expect((await attempts(f.billingEventId))).toHaveLength(1);
   });
 
@@ -300,5 +302,143 @@ describe('cart cancelled or expired', () => {
     expect(res.status).toBe(409);
     expect(res.body.error).toBe('pay_now_not_available');
     expect(await attempts(f.billingEventId)).toHaveLength(1);
+  });
+});
+
+// #4167: Automated — the payer's stored MONEI token and sequence id, charged now
+// on the same event; the default method preselected; never the credentials out.
+describe('Automated (stored MONEI credentials)', () => {
+  async function storeCredentials(memberId: number, token: string | null, sequence: string | null) {
+    await db.query(
+      `INSERT INTO payment_methods (gym_id, member_id, provider, payment_token, sequence_id) VALUES (?, ?, 'monei', ?, ?)`,
+      [gymId, memberId, token, sequence]);
+  }
+  const methodsOf = (res: any) => Object.fromEntries((res.body.payment_methods as any[]).map((m) => [m.code, m]));
+
+  it('reports the payer\'s effective default: Automated when none is stored, the stored one otherwise', async () => {
+    const f = await createEvent('failed');
+    expect((await get(f.billingEventId)).body.default_method).toBe('monei');
+    await db.query("UPDATE members SET default_payment_method = 'cash' WHERE id = ?", [f.memberId]);
+    expect((await get(f.billingEventId)).body.default_method).toBe('cash');
+    await db.query("UPDATE members SET default_payment_method = 'members_app' WHERE id = ?", [f.memberId]);
+    expect((await get(f.billingEventId)).body.default_method).toBe('members_app');
+  });
+
+  it('is unavailable without a token, without a sequence id, and available with both whatever the default', async () => {
+    const noToken = await createEvent('failed');
+    await storeCredentials(noToken.memberId, null, 'seq-only');
+    expect(methodsOf(await get(noToken.billingEventId)).monei).toMatchObject({ available: false, reason: 'monei_token_missing' });
+
+    const noSequence = await createEvent('failed');
+    await storeCredentials(noSequence.memberId, 'tok-only', null);
+    expect(methodsOf(await get(noSequence.billingEventId)).monei).toMatchObject({ available: false, reason: 'monei_token_missing' });
+
+    const both = await createEvent('scheduled', { billingDate: isoDay(5) });
+    await storeCredentials(both.memberId, 'tok-secret-4167', 'seq-secret-4167');
+    await db.query("UPDATE members SET default_payment_method = 'cash' WHERE id = ?", [both.memberId]);
+    const res = await get(both.billingEventId);
+    expect(methodsOf(res).monei).toMatchObject({ available: true, reason: null });
+    expect(res.body.default_method).toBe('cash');
+    expect(JSON.stringify(res.body)).not.toMatch(/tok-secret-4167|seq-secret-4167/);
+  });
+
+  it('refuses Automated on submission when the credentials are missing, writing nothing', async () => {
+    const f = await createEvent('failed');
+    await storeCredentials(f.memberId, 'tok', null);
+    const before = await attempts(f.billingEventId);
+    const res = await post(f.billingEventId, { method: 'monei' });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe('monei_token_missing');
+    expect(executeRecurring).not.toHaveBeenCalled();
+    expect(await attempts(f.billingEventId)).toEqual(before);
+  });
+
+  it('charges the existing event now and settles it as paid, without creating a Billing Event', async () => {
+    const f = await createEvent('scheduled', { billingDate: isoDay(10) });
+    await storeCredentials(f.memberId, 'tok-a', 'seq-a');
+    executeRecurring.mockResolvedValue({ success: true, providerRef: 'pay-ok', errorCode: null, errorMessage: null, providerStatus: 'SUCCEEDED' });
+    const count = await eventCount(f.memberId);
+    const res = await post(f.billingEventId, { method: 'monei' });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ outcome: 'paid', billing_event_id: f.billingEventId, amount: '40.00' });
+    expect(JSON.stringify(res.body)).not.toMatch(/tok-a|seq-a/);
+    expect(executeRecurring).toHaveBeenCalledTimes(1);
+    expect(executeRecurring.mock.calls[0][0]).toMatchObject({ amount: 4000, currency: 'EUR', paymentToken: 'tok-a', sequenceId: 'seq-a' });
+    expect(createPaymentRequest).not.toHaveBeenCalled();
+    const rows = await attempts(f.billingEventId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ status: 'completed', method: 'provider' });
+    const { rows: pr } = await db.query<any>('SELECT provider_status, provider_ref, payment_method_code FROM payment_requests WHERE id = ?', [rows[0].id]);
+    expect(pr[0]).toMatchObject({ provider_status: 'SUCCEEDED', provider_ref: 'pay-ok', payment_method_code: 'monei' });
+    expect(await event(f.billingEventId)).toMatchObject({ event_type: 'recurring_payment', status: 'paid' });
+    expect(await eventCount(f.memberId)).toBe(count);
+    // The member's preference is untouched by paying.
+    const { rows: m } = await db.query<any>('SELECT default_payment_method FROM members WHERE id = ?', [f.memberId]);
+    expect(m[0].default_payment_method).toBeNull();
+  });
+
+  it('a decline fails the attempt and leaves the event unpaid', async () => {
+    const f = await createEvent('failed');
+    await storeCredentials(f.memberId, 'tok-b', 'seq-b');
+    executeRecurring.mockResolvedValue({ success: false, providerRef: 'pay-ko', errorCode: 'E101', errorMessage: 'Declined', providerStatus: 'FAILED' });
+    const res = await post(f.billingEventId, { method: 'monei' });
+    expect(res.status).toBe(200);
+    expect(res.body.outcome).toBe('failed');
+    const rows = await attempts(f.billingEventId);
+    expect(rows[rows.length - 1].status).toBe('failed');
+    expect((await event(f.billingEventId)).status).not.toBe('paid');
+  });
+
+  it('an in-flight answer stays pending for the webhook, and blocks a second charge', async () => {
+    const f = await createEvent('failed');
+    await storeCredentials(f.memberId, 'tok-c', 'seq-c');
+    executeRecurring.mockResolvedValue({ success: false, providerRef: 'pay-wait', errorCode: null, errorMessage: null, providerStatus: 'PENDING' });
+    const res = await post(f.billingEventId, { method: 'monei' });
+    expect(res.status).toBe(200);
+    expect(res.body.outcome).toBe('pending');
+    const rows = await attempts(f.billingEventId);
+    expect(rows[rows.length - 1].status).toBe('pending');
+    const again = await post(f.billingEventId, { method: 'monei' });
+    expect(again.status).toBe(409);
+    expect(again.body.error).toBe('payment_unresolved');
+    expect(executeRecurring).toHaveBeenCalledTimes(1);
+  });
+
+  it('a provider that throws leaves an unknown outcome, never a failure, and charges no more', async () => {
+    const f = await createEvent('failed');
+    await storeCredentials(f.memberId, 'tok-d', 'seq-d');
+    executeRecurring.mockRejectedValue(new Error('timeout'));
+    const res = await post(f.billingEventId, { method: 'monei' });
+    expect(res.status).toBe(200);
+    expect(res.body.outcome).toBe('pending');
+    const rows = await attempts(f.billingEventId);
+    expect(rows[rows.length - 1].status).toBe('pending');
+    expect((await post(f.billingEventId, { method: 'cash' })).status).toBe(409);
+  });
+
+  it('charges once under concurrent submissions', async () => {
+    const f = await createEvent('scheduled', { billingDate: isoDay(3) });
+    await storeCredentials(f.memberId, 'tok-e', 'seq-e');
+    executeRecurring.mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+      return { success: true, providerRef: `pay-${Math.random()}`, errorCode: null, errorMessage: null, providerStatus: 'SUCCEEDED' };
+    });
+    const results = await Promise.all([post(f.billingEventId, { method: 'monei' }), post(f.billingEventId, { method: 'monei' })]);
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(executeRecurring).toHaveBeenCalledTimes(1);
+    expect((await attempts(f.billingEventId)).filter((a: any) => a.status === 'completed')).toHaveLength(1);
+  });
+
+  it('charges the Family Owner\'s credentials for a family member\'s event', async () => {
+    const f = await createEvent('failed');
+    const { insertId: ownerId } = await db.query(
+      `INSERT INTO members (gym_id, name, email) VALUES (?, 'Owner', ?)`, [gymId, `pn-owner-${Date.now()}@test.com`]);
+    await createTestFamily(gymId, Number(ownerId), [f.memberId]);
+    await storeCredentials(Number(ownerId), 'tok-owner', 'seq-owner');
+    expect(methodsOf(await get(f.billingEventId)).monei.available).toBe(true);
+    executeRecurring.mockResolvedValue({ success: true, providerRef: 'pay-fam', errorCode: null, errorMessage: null, providerStatus: 'SUCCEEDED' });
+    const res = await post(f.billingEventId, { method: 'monei' });
+    expect(res.status).toBe(201);
+    expect(executeRecurring.mock.calls[0][0]).toMatchObject({ paymentToken: 'tok-owner', sequenceId: 'seq-owner' });
   });
 });
