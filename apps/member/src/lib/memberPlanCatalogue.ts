@@ -154,6 +154,45 @@ export function planFrequencyKey(plan: Pick<MemberPlanOffer, 'billing_interval' 
   return null;
 }
 
+/**
+ * #4183 — the parts of a plan's Billing & Duration a member reads, in the order
+ * the cycle runs (Free → Pre-paid → the rest of the Paid Duration → Bonus).
+ * The Pre-paid Duration is the first slice *of* the Paid Duration (#635 stage 13),
+ * so the paid part is what remains after it; a part of 0 is left out, and a plan
+ * with every part at 0 answers an empty list (no summary is shown).
+ * Presentation only: nothing here prices or bills anything.
+ */
+export type PlanDurationPartKind = 'free' | 'prepaid' | 'paid' | 'bonus';
+
+export function planDurationParts(bd: {
+  free_periods: number; paid_periods: number; prepaid_periods: number; bonus_periods: number;
+}): Array<{ kind: PlanDurationPartKind; count: number }> {
+  const whole = (n: number) => (Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
+  const paid = whole(bd.paid_periods);
+  const prepaid = Math.min(whole(bd.prepaid_periods), paid);
+  const parts: Array<{ kind: PlanDurationPartKind; count: number }> = [
+    { kind: 'free', count: whole(bd.free_periods) },
+    { kind: 'prepaid', count: prepaid },
+    { kind: 'paid', count: paid - prepaid },
+    { kind: 'bonus', count: whole(bd.bonus_periods) },
+  ];
+  return parts.filter((p) => p.count > 0);
+}
+
+/**
+ * #4183 — the unit a plan's durations are counted in, from its billing frequency
+ * (#892: each duration is a count of the plan's own periods): `month`, `four_weeks`
+ * or `year` for the three cadences the frequency map names, `period` otherwise.
+ */
+export function planDurationUnit(bd: { billing_interval: number | null; billing_unit: string | null }):
+  'month' | 'four_weeks' | 'year' | 'period' {
+  const { billing_interval: interval, billing_unit: unit } = bd;
+  if (interval === 1 && unit === 'month') return 'month';
+  if (interval === 4 && unit === 'week') return 'four_weeks';
+  if (interval === 1 && unit === 'year') return 'year';
+  return 'period';
+}
+
 /** The catalogue price, formatted; `null` for a plan with no price (reads `—`). */
 export function planPriceText(plan: Pick<MemberPlanOffer, 'price_incl_tax'>, gym?: GymFormatSettings, currency = 'EUR'): string | null {
   return plan.price_incl_tax == null ? null : formatPaymentAmount(plan.price_incl_tax, currency, gym);
