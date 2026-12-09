@@ -1,5 +1,7 @@
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import type { InvoiceLine, TaxBreakdown } from '../domain/billingInvoice';
+import type { InvoiceLanguage } from '../domain/billingInvoice';
+import { receiptLabels, type ReceiptPaymentMethod } from '../domain/receiptDocument';
 import { formatTaxRate } from './invoice-pdf';
 
 export interface ReceiptData {
@@ -17,6 +19,10 @@ export interface ReceiptData {
   lines: InvoiceLine[];
   totals: TaxBreakdown;
   currency: string;
+  /** #4151: the member's language (`invoiceLanguage()`), as for the invoices. */
+  lang: InvoiceLanguage;
+  /** #4151: how the event's completed Payment Transaction was paid (`receiptPaymentMethod()`). */
+  paymentMethod: ReceiptPaymentMethod;
 }
 
 function formatCurrency(amount: number, currency: string): string {
@@ -31,6 +37,7 @@ function formatDate(d: Date): string {
 }
 
 export async function generateReceiptPdf(data: ReceiptData): Promise<Buffer> {
+  const t = receiptLabels(data.lang);
   const doc = await PDFDocument.create();
   const page = doc.addPage([595, 842]); // A4
 
@@ -43,7 +50,7 @@ export async function generateReceiptPdf(data: ReceiptData): Promise<Buffer> {
   let y = height - margin;
 
   const drawText = (text: string, x: number, yPos: number, size: number, bold = false, color = rgb(0, 0, 0)) => {
-    page.drawText(text, {
+    page.drawText(safe(text), {
       x,
       y: yPos,
       size,
@@ -83,19 +90,19 @@ export async function generateReceiptPdf(data: ReceiptData): Promise<Buffer> {
   y -= 20;
 
   // --- Document title and number ---
-  drawText('FACTURA SIMPLIFICADA', margin, y, 13, true);
+  drawText(t.title, margin, y, 13, true);
   y -= 18;
   drawText(`Nº ${data.receiptNumber}`, margin, y, 11);
-  drawText(`Fecha: ${formatDate(data.issuedAt)}`, width - margin - 150, y, 11);
+  drawText(`${t.date}: ${formatDate(data.issuedAt)}`, width - margin - 150, y, 11);
   y -= 14;
-  drawText('Pagado en efectivo', margin, y, 10, false, rgb(0.2, 0.6, 0.2));
+  drawText(t.method[data.paymentMethod], margin, y, 10, false, rgb(0.2, 0.6, 0.2));
 
   y -= 24;
   drawHLine(y);
   y -= 20;
 
   // --- Member ---
-  drawText('Cliente:', margin, y, 10, false, rgb(0.4, 0.4, 0.4));
+  drawText(`${t.customer}:`, margin, y, 10, false, rgb(0.4, 0.4, 0.4));
   y -= 14;
   drawText(data.memberName, margin, y, 11, true);
 
@@ -105,17 +112,17 @@ export async function generateReceiptPdf(data: ReceiptData): Promise<Buffer> {
 
   // --- Line table (#2884: each line states its own rate and tax) ---
   const col = { qty: 0.42, rate: 0.5, tax: 0.6, amount: 0.8 };
-  drawText('Concepto', margin, y, 10, true);
-  drawText('Cant.', margin + contentWidth * col.qty, y, 10, true);
-  drawText('% IVA', margin + contentWidth * col.rate, y, 10, true);
-  drawText('Cuota IVA', margin + contentWidth * col.tax, y, 10, true);
-  drawText('Importe', margin + contentWidth * col.amount, y, 10, true);
+  drawText(t.concept, margin, y, 10, true);
+  drawText(t.qty, margin + contentWidth * col.qty, y, 10, true);
+  drawText(t.rate, margin + contentWidth * col.rate, y, 10, true);
+  drawText(t.lineTax, margin + contentWidth * col.tax, y, 10, true);
+  drawText(t.amount, margin + contentWidth * col.amount, y, 10, true);
   y -= 14;
   drawHLine(y, 1);
   y -= 16;
 
   for (const l of data.lines) {
-    drawText(safe(l.name).slice(0, 34), margin, y, 10);
+    drawText(l.name.slice(0, 34), margin, y, 10);
     drawText(String(l.quantity), margin + contentWidth * col.qty, y, 10);
     drawText(formatTaxRate(l.rate), margin + contentWidth * col.rate, y, 10);
     drawText(formatCurrency(l.tax, data.currency), margin + contentWidth * col.tax, y, 10);
@@ -128,13 +135,13 @@ export async function generateReceiptPdf(data: ReceiptData): Promise<Buffer> {
   y -= 18;
 
   // --- Totals: net, tax (the sum of the lines' tax) and grand total ---
-  drawText('Base imponible', margin + contentWidth * col.tax, y, 10);
+  drawText(t.net, margin + contentWidth * col.tax, y, 10);
   drawText(formatCurrency(data.totals.net, data.currency), margin + contentWidth * col.amount, y, 10);
   y -= 16;
-  drawText('IVA', margin + contentWidth * col.tax, y, 10);
+  drawText(t.tax, margin + contentWidth * col.tax, y, 10);
   drawText(formatCurrency(data.totals.tax, data.currency), margin + contentWidth * col.amount, y, 10);
   y -= 18;
-  drawText('TOTAL', margin + contentWidth * col.tax, y, 11, true);
+  drawText(t.total, margin + contentWidth * col.tax, y, 11, true);
   drawText(formatCurrency(data.totals.total, data.currency), margin + contentWidth * col.amount, y, 11, true);
 
   y -= 40;
@@ -143,7 +150,7 @@ export async function generateReceiptPdf(data: ReceiptData): Promise<Buffer> {
 
   // --- Footer ---
   drawText(
-    'Este documento es una factura simplificada conforme al RD 1619/2012.',
+    t.footer,
     margin,
     y,
     8,

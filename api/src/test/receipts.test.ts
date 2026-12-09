@@ -438,3 +438,75 @@ describe('receipt lines carry their own tax (#2884)', () => {
     }
   });
 });
+
+// ── #4151: a receipt is a receipt, and it names how it was actually paid ──────
+
+describe('receipt document type and payment method (#4151)', () => {
+  let gymId: string;
+
+  function drawnText(pdf: Buffer): string {
+    const raw = pdf.toString('latin1');
+    const out: string[] = [];
+    const re = /stream\r?\n/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(raw))) {
+      const start = m.index + m[0].length;
+      const end = raw.indexOf('endstream', start);
+      try { out.push(inflateSync(pdf.subarray(start, end)).toString('latin1')); } catch { /* not flate */ }
+    }
+    return out.join('\n').replace(/<([0-9A-F]+)>/g, (_, h) => Buffer.from(h, 'hex').toString('latin1'));
+  }
+
+  beforeAll(async () => {
+    gymId = await createTestGym('Receipt Method Gym');
+    await createTestMembership(gymId, 'admin');
+  });
+
+  /** A paid event whose one completed attempt carries the given method and source. */
+  async function paidEvent(locale: string | null, method: string, source: string): Promise<number> {
+    const memberId = await createMember(gymId);
+    await db.query('UPDATE members SET preferred_locale = ? WHERE id = ?', [locale, memberId]);
+    const umId = await createAssignment(gymId, memberId);
+    const eventId = await createEvent({ gymId, memberId, umId }, 'recurring_payment');
+    await db.query(
+      `INSERT INTO payment_requests
+         (gym_id, anchor_plan_snapshot_id, member_id, amount, currency, charge_type_id, billing_event_id,
+          status, provider, provider_order, source, method, created_at, completed_at)
+       VALUES (?, ?, ?, '29.99', 'EUR', ?, ?, 'completed', 'monei', ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())`,
+      [gymId, umId, memberId, await chargeTypeId(), eventId, `order-${uniq()}`, source, method],
+    );
+    return eventId;
+  }
+
+  async function receiptText(eventId: number): Promise<string> {
+    expect((await postReceipt(gymId, eventId)).status).toBe(200);
+    const res = await getReceipt(gymId, eventId)
+      .buffer(true)
+      .parse((r, cb) => { const c: Buffer[] = []; r.on('data', (d: Buffer) => c.push(d)); r.on('end', () => cb(null, Buffer.concat(c))); });
+    expect(res.status).toBe(200);
+    return drawnText(res.body as Buffer);
+  }
+
+  it('an Automated (stored-card) payment reads as a receipt paid by automatic card charge, never cash', async () => {
+    const text = await receiptText(await paidEvent('es', 'provider', 'billing_run'));
+    expect(text).toContain('RECIBO');
+    expect(text).toContain('Pagado con tarjeta (cobro autom');
+    expect(text).not.toContain('FACTURA SIMPLIFICADA');
+    expect(text).not.toContain('efectivo');
+  });
+
+  it('a cash payment still reads Pagado en efectivo', async () => {
+    const text = await receiptText(await paidEvent('es', 'cash', 'admin'));
+    expect(text).toContain('RECIBO');
+    expect(text).toContain('Pagado en efectivo');
+  });
+
+  it("follows the member's language", async () => {
+    const en = await receiptText(await paidEvent('en', 'provider', 'customer'));
+    expect(en).toContain('RECEIPT');
+    expect(en).toContain('Paid by card (online)');
+    const ca = await receiptText(await paidEvent('ca', 'card_terminal', 'admin'));
+    expect(ca).toContain('REBUT');
+    expect(ca).toContain('Pagat amb targeta (TPV)');
+  });
+});
