@@ -109,6 +109,29 @@ export interface PendingAttempt {
   status: string;
   pageToken: string | null;
   pageTokenExpiresAt: Date | null;
+  /** #4168: the provider order the attempt was raised under (null = never sent to the provider). */
+  providerOrder?: string | null;
+  providerRef?: string | null;
+  method?: string | null;
+  source?: string | null;
+}
+
+/**
+ * #4168 — a Members App **hand-off**: the pending attempt staff raise with Pay
+ * now → *Members App*. No provider call is made for it (no provider order, no
+ * reference, no page token), so it cannot have collected anything: it only puts
+ * the event in front of the member, whose own Pay turns this same attempt into
+ * the hosted checkout. Staff choosing another method close it like a link
+ * nobody opened, and a repeated hand-off reuses it.
+ */
+export function isHandedOffAttempt(a: PendingAttempt): boolean {
+  return a.status === 'pending' && a.pageToken == null && a.providerOrder == null && a.providerRef == null
+    && (a.method == null || a.method === 'provider') && a.source === 'admin';
+}
+
+/** The hand-off attempts of an event (newest first). */
+export function handedOffAttempts(attempts: readonly PendingAttempt[]): PendingAttempt[] {
+  return attempts.filter(isHandedOffAttempt).sort((a, b) => b.id - a.id);
 }
 
 export function reusableCheckout(attempts: readonly PendingAttempt[], now: Date): PendingAttempt | null {
@@ -123,4 +146,13 @@ export function unopenedPendingAttempts(attempts: readonly PendingAttempt[], now
     .filter((a) => a.status === 'pending' && a.pageToken != null)
     .filter((a) => opts.includeLive || a.pageTokenExpiresAt == null || a.pageTokenExpiresAt.getTime() <= now.getTime())
     .map((a) => a.id);
+}
+
+/**
+ * #4168: what staff close before collecting the event another way (Cash, Card,
+ * Automated): every never-opened link and every Members App hand-off — none of
+ * them was submitted to the provider, so none can have collected the money.
+ */
+export function closableBeforeCollecting(attempts: readonly PendingAttempt[], now: Date): number[] {
+  return [...unopenedPendingAttempts(attempts, now, { includeLive: true }), ...handedOffAttempts(attempts).map((a) => a.id)];
 }

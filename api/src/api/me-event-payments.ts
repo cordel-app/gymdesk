@@ -13,9 +13,10 @@
  *
  *   GET  /                 the events awaiting the member's payment, with their
  *                          persisted lines (never re-priced)
- *   POST /:eventId/pay     a link to pay it: the open one when still valid, else a
- *                          new attempt on the same event (`payNowMembersApp()`,
- *                          the Admin's own writer, under its lock and charge guard)
+ *   POST /:eventId/pay     a link to pay it: the open one when still valid, else
+ *                          (#4168) the staff hand-off attempt turned into the
+ *                          checkout, else a new attempt on the same event
+ *                          (`payNowMembersApp()`, under its lock and charge guard)
  *   POST /:eventId/cancel  ends the payment request, never the obligation: the
  *                          provider is asked first, a settled or in-flight
  *                          payment refuses, and the open attempts close as
