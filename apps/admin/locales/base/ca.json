@@ -5974,6 +5974,10 @@
     "mandatory_item_tag": "Obligatori",
     "already_owned_tag": "Ja adquirit",
     "remove_optional_line": "Elimina {product}",
+    "col_included": "Inclòs",
+    "optional_product_on": "Sí",
+    "optional_product_off": "No",
+    "optional_product_included": "{product} inclòs",
     "direct_discount_invalid": "El descompte directe (%) ha de ser un número entre 0 i 100.",
     "fee_member_family": "Família"
   },

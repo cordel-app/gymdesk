@@ -5947,6 +5947,10 @@
     "mandatory_item_tag": "Obligatorio",
     "already_owned_tag": "Ya adquirido",
     "remove_optional_line": "Eliminar {product}",
+    "col_included": "Incluido",
+    "optional_product_on": "Sí",
+    "optional_product_off": "No",
+    "optional_product_included": "{product} incluido",
     "direct_discount_invalid": "El descuento directo (%) debe ser un número entre 0 y 100.",
     "fee_member_family": "Familia"
   },

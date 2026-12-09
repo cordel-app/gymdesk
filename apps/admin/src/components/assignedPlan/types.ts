@@ -1,3 +1,4 @@
+import type { OptionalPlanOffer } from './optionalProducts';
 import type { PlanAccessEntry } from '@/lib/planAccess';
 import type { ProductBenefitAction } from '@/lib/productBenefitActions';
 import type { SessionBenefitFrequency } from '@/lib/sessionBenefitFrequency';
@@ -101,6 +102,11 @@ export interface AssignedPlanSnapshot {
   session_benefits: AssignedPlanSnapshotBenefit[];
   oneoff_benefits: AssignedPlanSnapshotBenefit[];
   periodical_benefits: AssignedPlanSnapshotBenefit[];
+  /**
+   * #4158 — the Plan's Optional lines this Draft does not hold, per section, drawn with their
+   * toggle off. Empty (or absent) once the plan is committed.
+   */
+  optional_offers?: Partial<Record<'oneoff' | 'session' | 'periodical', OptionalPlanOffer[]>>;
   /**
    * #772 — the assignment's own Personal Membership Fee Benefit. Not part of
    * the frozen snapshot and not part of `snapshot_captured`: it is agreed with
