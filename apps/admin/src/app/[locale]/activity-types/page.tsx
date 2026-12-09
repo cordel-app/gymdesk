@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { useLocale } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useApiClient } from '@/lib/apiClient';
-import { formatGymDate, formatGymDateTime } from '@/lib/gymFormat';
+import { formatGymDate, formatGymDateOnly, formatGymDateTime } from '@/lib/gymFormat';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { useGym } from '@/context/GymContext';
 import { useModuleAccess } from '@/lib/useModuleAccess';
@@ -43,6 +43,7 @@ import { EventLocationRadios } from '../../../components/EventLocationRadios';
 import { centerForLocation, eventLocationLabelKey, spaceForLocation, toEventLocationType, type EventLocationType } from '../../../lib/eventLocation';
 import { intensityText, selectionsForCenter, type ActivityGeneralField, type ActivityGeneralFieldSpec } from './activityProfile';
 import { detailCollectionState, detailIdsToRefetch } from './activityDetailCache';
+import { cardScheduleSummary, DEFAULT_ACTIVITY_STATUS_FILTER, matchesActivityStatusFilter, type CardScheduleEntry } from './activityCardSummary';
 import { MultilingualTextControl } from '@/components/MultilingualTextControl';
 import {
   localizedText, pickTextLocale, rowTextValues, textValues, toMultilingualTexts, toTranslationsPayload,
@@ -77,6 +78,8 @@ interface ActivityType {
   created_at: string;
   created_by: string | null;
   modified_at: string | null;
+  // #4153: the list read carries the rules so the Cards view can summarise them.
+  schedule_rules?: ScheduleRule[];
   modified_by: string | null;
   deleted_at: string | null;
   deleted_by: string | null;
@@ -229,6 +232,7 @@ export default function ActivityTypesPage() {
   const tStatus = useTranslations('status');
   const tCommon = useTranslations('common');
   const tWeekday = useTranslations('weekday');
+  const tWeekdayShort = useTranslations('weekday_short');
   const locale = useLocale();
   // #4062: Name and Description show, and the forms edit, the staff member's
   // language (else English, else the first with text, `pickTextLocale()`); the
@@ -264,7 +268,8 @@ export default function ActivityTypesPage() {
   const [trainers, setTrainers] = useState<Trainer[]>([]);
   const [professionalServices, setProfessionalServices] = useState<ProfessionalService[]>([]);
   const [loading, setLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState('');
+  // #4153: a fresh load shows Active activities; `''` (All) stays one choice away.
+  const [statusFilter, setStatusFilter] = useState<string>(DEFAULT_ACTIVITY_STATUS_FILTER);
   const [centerFilter, setCenterFilter] = useState('');
   const [spaceFilter, setSpaceFilter] = useState('');
   const [trainerFilter, setTrainerFilter] = useState('');
@@ -1193,6 +1198,42 @@ export default function ActivityTypesPage() {
 
   // ─── Card header (Cards view, #1389) ─────────────────────────────────────────
 
+  /** #4153: one card schedule entry in words (weekday, ordinal and times as stored). */
+  function cardScheduleText(e: CardScheduleEntry): string {
+    if (e.kind === 'weekly') return `${e.weekdays.map((d) => tWeekdayShort(String(d))).join(', ') || '—'} ${e.time}`;
+    if (e.kind === 'monthly') {
+      const ord = e.ordinal ? ts(`ordinal_${e.ordinal}`) : '';
+      const day = e.weekday != null ? tWeekdayShort(String(e.weekday)) : '';
+      return `${[ord, day].filter(Boolean).join(' ')} ${e.time}`;
+    }
+    return `${formatGymDateOnly(e.date, gymFmt)} ${e.time}`;
+  }
+
+  /**
+   * #4153: Duration (the class itself, never its buffer) and a compact Schedule
+   * summary, between the card's image and its title. No rule → no Schedule item.
+   */
+  function renderCardTimingRow(row: ActivityType) {
+    const summary = cardScheduleSummary(rulesMap.get(row.id) ?? row.schedule_rules);
+    const itemStyle: React.CSSProperties = { display: 'inline-flex', gap: 4, alignItems: 'center', minWidth: 0 };
+    return (
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', fontSize: 13, color: 'var(--gd-text-secondary, #666)' }}>
+        <span style={itemStyle} title={t('card_duration_label')}>
+          <ActivityMetaIcon name="clock" />{`${row.duration_minutes} min`}
+        </span>
+        {summary && (
+          <span style={{ ...itemStyle, alignItems: 'flex-start' }} title={t('card_schedule_label')}>
+            <span style={{ paddingTop: 2 }}><ActivityMetaIcon name="calendar" /></span>
+            <span style={{ overflowWrap: 'anywhere' }}>
+              {summary.entries.map(cardScheduleText).join(' · ')}
+              {summary.more > 0 && ` ${t('card_schedule_more', { count: summary.more })}`}
+            </span>
+          </span>
+        )}
+      </div>
+    );
+  }
+
   // The closed card. The expanded and edit bodies below it are the list row's
   // own, so the two views cannot drift. The colour is the activity's saved
   // `color`, the field the Calendar paints its events with.
@@ -1209,6 +1250,7 @@ export default function ActivityTypesPage() {
           imageButton(row, <CardSquareImage src={row.image_url} alt={activityName(row)} version={row.modified_at} placeholder={null} />, { width: '100%' })
         )}
         <div style={{ padding: '12px 16px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {renderCardTimingRow(row)}
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             {!row.image_url && <MemberAvatar name={activityName(row)} imageUrl={row.image_url} stamp={row.modified_at} size={40} />}
             <div style={{ flex: 1, minWidth: 0, fontWeight: 600, fontSize: 16, overflowWrap: 'anywhere' }}>{activityName(row)}</div>
@@ -1680,7 +1722,7 @@ export default function ActivityTypesPage() {
 
   const needle = search.trim().toLowerCase();
   const visibleRows = rows.filter((r) =>
-    (!statusFilter || r.status === statusFilter)
+    matchesActivityStatusFilter(r.status, statusFilter)
     && (!centerFilter || String(r.default_center_id) === centerFilter)
     && (!spaceFilter || String(r.default_space_id) === spaceFilter)
     && (!trainerFilter || String(r.default_trainer_membership_id) === trainerFilter)

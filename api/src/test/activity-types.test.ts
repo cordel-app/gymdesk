@@ -135,6 +135,31 @@ describe('GET /activity-types', () => {
     expect(res.body.length).toBeGreaterThanOrEqual(1);
   });
 
+  it('carries each activity\'s schedule rules for the Cards view summary (#4153)', async () => {
+    const created = await request
+      .post(BASE)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({ name: 'Scheduled Pilates', duration_minutes: 50, max_capacity: 10, status: 'active' });
+    expect(created.status).toBe(201);
+    const year = new Date().getUTCFullYear() + 1;
+    const rule = await request
+      .post(`${BASE}/${created.body.id}/schedule-rules`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({ type: 'weekly', start_date: `${year}-01-05`, end_date: `${year}-01-31`, weekdays: [1, 3], start_time: '18:00', end_time: '18:50' });
+    expect(rule.status).toBe(201);
+
+    const res = await request.get(BASE).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+    expect(res.status).toBe(200);
+    const scheduled = res.body.find((r: any) => r.id === created.body.id);
+    expect(scheduled.duration_minutes).toBe(50);
+    expect(scheduled.schedule_rules).toHaveLength(1);
+    expect(scheduled.schedule_rules[0]).toMatchObject({ type: 'weekly', weekdays: [1, 3], start_time: '18:00', end_time: '18:50' });
+    const plain = res.body.find((r: any) => r.id === activityTypeId);
+    expect(plain.schedule_rules).toEqual([]);
+  });
+
   it('returns 400 for invalid status query param', async () => {
     const res = await request
       .get(`${BASE}?status=invalid`)

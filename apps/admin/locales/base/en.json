@@ -4460,7 +4460,10 @@
     "translations_title": "Translations: {field}",
     "translations_save": "Save",
     "translations_cancel": "Cancel",
-    "translations_close": "Close"
+    "translations_close": "Close",
+    "card_schedule_more": "+{count} more",
+    "card_duration_label": "Duration",
+    "card_schedule_label": "Schedule"
   },
   "weekday": {
     "0": "Sunday",
@@ -7264,5 +7267,14 @@
     "title": "No access to the Admin app",
     "message": "Your account does not work in any gym. If you are a member, use the Members app. If you are staff, ask your gym administrator to give you access.",
     "sign_out": "Log out"
+  },
+  "weekday_short": {
+    "0": "Sun",
+    "1": "Mon",
+    "2": "Tue",
+    "3": "Wed",
+    "4": "Thu",
+    "5": "Fri",
+    "6": "Sat"
   }
 }
