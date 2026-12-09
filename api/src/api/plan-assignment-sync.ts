@@ -378,7 +378,8 @@ export async function deleteUnlinkedPlanSnapshots(exec: Exec, gymId: string, pla
         WHERE s.gym_id = ? AND s.id IN (${marks})
           AND NOT EXISTS (SELECT 1 FROM product_set_plan_snapshots j WHERE j.plan_snapshot_id = s.id)
           AND NOT EXISTS (SELECT 1 FROM plan_snapshots o WHERE o.anchor_plan_snapshot_id = s.id AND o.id <> s.id)
-          AND NOT EXISTS (SELECT 1 FROM plan_snapshots h WHERE h.promotions_plan_snapshot_id = s.id)`,
+          AND NOT EXISTS (SELECT 1 FROM plan_snapshots h WHERE h.promotions_plan_snapshot_id = s.id)
+          AND NOT EXISTS (SELECT 1 FROM plan_merchandise_grants g WHERE g.anchor_plan_snapshot_id = s.id)`,
       [gymId, ...planSnapshotIds]);
     const ids = rows.map((r) => Number(r.id));
     if (ids.length === 0) return;
