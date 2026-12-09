@@ -57,7 +57,7 @@ export interface DeliverySummary {
   remaining_quantity: number;
 }
 
-function summary(status: DeliveryStatus, purchased: number, delivered: number): DeliverySummary {
+export function deliverySummary(status: DeliveryStatus, purchased: number, delivered: number): DeliverySummary {
   return {
     delivery_status: status,
     purchased_quantity: purchased,
@@ -100,7 +100,7 @@ export async function recordDelivery(
     [gymId, state.snapshotId, decision.quantity, actor],
   );
   await setStatus(tx, state.snapshotId, decision.nextStatus, actor);
-  return { ok: true, summary: summary(decision.nextStatus, state.purchased, decision.deliveredAfter) };
+  return { ok: true, summary: deliverySummary(decision.nextStatus, state.purchased, decision.deliveredAfter) };
 }
 
 /** Close Delivery: one `closure` entry naming the units left undelivered, then `closed`. */
@@ -116,7 +116,7 @@ export async function closeDelivery(
   });
   if (!decision.ok) return decision;
   await closeLocked(tx, gymId, state, decision.undelivered, actor);
-  return { ok: true, summary: summary('closed', state.purchased, state.delivered) };
+  return { ok: true, summary: deliverySummary('closed', state.purchased, state.delivered) };
 }
 
 async function closeLocked(tx: Conn, gymId: string, state: DeliveryState, undelivered: number, actor: string | null) {
@@ -172,7 +172,7 @@ export async function loadDeliveryHistory(
     [gymId, state.snapshotId],
   );
   return {
-    ...summary(state.deliveryStatus as DeliveryStatus, state.purchased, state.delivered),
+    ...deliverySummary(state.deliveryStatus as DeliveryStatus, state.purchased, state.delivered),
     entries: rows.map((r: any) => ({
       id: Number(r.id),
       entry_type: r.entry_type,
@@ -196,7 +196,7 @@ export async function loadDeliverySummaries(
     [gymId, memberId],
   );
   return new Map(rows.map((r: any) => [Number(r.source_id), {
-    ...summary(r.delivery_status, Number(r.quantity) || 1, Number(r.delivered) || 0),
+    ...deliverySummary(r.delivery_status, Number(r.quantity) || 1, Number(r.delivered) || 0),
     ended_at: isOpenDeliveryStatus(r.delivery_status) || !r.last_entry_at ? null : new Date(r.last_entry_at).toISOString(),
   }]));
 }

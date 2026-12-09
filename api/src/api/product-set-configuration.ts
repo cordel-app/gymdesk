@@ -1161,6 +1161,10 @@ export async function activateWithEvents(tx: Tx, input: {
   // M6b-6: the predecessor first, for the reason `activate()` gives.
   if (previousId != null) await syncPlanSnapshot(tx, input.gymId, previousId);
   await syncPlanSnapshot(tx, input.gymId, input.productSetId);
+  // #4206 stage 3: the Merchandise the set's running plans include is granted now (idempotent),
+  // one delivery instance per member a line names.
+  const { grantPlanMerchandise } = await import('./plan-merchandise-grants');
+  await grantPlanMerchandise(tx, input.gymId, input.productSetId, input.actor ?? SYSTEM_ACTOR);
   return { ...moved, eventsCreated: created, eventsReplaced: replaced };
 }
 

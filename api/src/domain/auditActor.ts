@@ -141,6 +141,7 @@ export function auditActorField(stored: string | null | undefined): string | nul
  */
 export const AUDITED_TABLES: readonly string[] = [
   'families',
+  'plan_merchandise_grants',
   'purchases',
   'activity_types',
   'calendar_events',
