@@ -5,6 +5,7 @@ import { getTenantContext, requireRole } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { handleDupEntry } from '../infra/db-helpers';
 import { materializeScheduleRule } from '../domain/scheduleEngine';
+import { parseBufferMinutesInput } from '../domain/activityBuffer';
 import {
   alertActivityDiscontinued,
   countDiscontinuationImpact,
@@ -62,6 +63,8 @@ function formatRule(r: any) {
 
 const SELECT = `
   SELECT at.*,
+    -- #4152: Total Reserved Time is derived, never stored.
+    (at.duration_minutes + at.buffer_minutes) AS total_reserved_minutes,
     sp.name   AS default_space_name,
     ctr.name  AS default_center_name,
     gm.name   AS default_trainer_name,
@@ -218,6 +221,8 @@ function validate(body: any) {
   if (duration !== null && (isNaN(duration) || duration <= 0)) return 'duration_minutes must be a positive integer';
   if (capacity !== null && (isNaN(capacity) || capacity <= 0)) return 'max_capacity must be a positive integer';
   if (intensity !== null && (isNaN(intensity) || intensity < 1 || intensity > 5)) return 'intensity_level must be between 1 and 5';
+  const buffer = parseBufferMinutesInput(body);
+  if ('error' in buffer) return buffer.error;
   if (body.status && !STATUSES.includes(body.status)) return `status must be one of: ${STATUSES.join(', ')}`;
   if (body.waitlist_mode && !WAITLIST_MODES.includes(body.waitlist_mode)) return `waitlist_mode must be one of: ${WAITLIST_MODES.join(', ')}`;
   if ('is_shareable' in body && body.is_shareable !== undefined && typeof body.is_shareable !== 'boolean' && body.is_shareable !== 0 && body.is_shareable !== 1) return 'is_shareable must be a boolean';
@@ -304,12 +309,14 @@ activityTypesRouter.post('/', requireRole('admin'), async (req, res, next) => {
     const insertId = await db.transaction(async (tx) => {
     const { insertId } = await tx.query(
       `INSERT INTO activity_types
-       (gym_id, name, description, duration_minutes, intensity_level, max_capacity, status,
+       (gym_id, name, description, duration_minutes, buffer_minutes, intensity_level, max_capacity, status,
         default_space_id, default_trainer_membership_id, default_center_id, location_type, color, is_shareable, public_event,
         waitlist_mode, professional_service_id, created_by)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [gymId, name.trim(), description ?? null,
        parseInt(duration_minutes, 10),
+       // #4152: Buffer Time defaults to 0 (validated by validate()).
+       (parseBufferMinutesInput(req.body) as { value?: number }).value ?? 0,
        intensity_level != null && intensity_level !== '' ? parseInt(intensity_level, 10) : null,
        parseInt(max_capacity, 10),
        status ?? 'active',
@@ -565,6 +572,7 @@ activityTypesRouter.put('/:id', requireRole('admin'), async (req, res, next) => 
           name                           = COALESCE(?, name),
           description                    = IF(?, ?, description),
           duration_minutes               = COALESCE(?, duration_minutes),
+          buffer_minutes                 = COALESCE(?, buffer_minutes),
           intensity_level                = IF(?, ?, intensity_level),
           max_capacity                   = COALESCE(?, max_capacity),
           status                         = COALESCE(?, status),
@@ -584,6 +592,7 @@ activityTypesRouter.put('/:id', requireRole('admin'), async (req, res, next) => 
           name?.trim() ?? null,
           'description' in req.body ? 1 : 0, description ?? null,
           duration_minutes != null ? parseInt(duration_minutes, 10) : null,
+          (parseBufferMinutesInput(req.body) as { value?: number }).value ?? null,
           'intensity_level' in req.body ? 1 : 0, intensity_level != null && intensity_level !== '' ? parseInt(intensity_level, 10) : null,
           max_capacity != null ? parseInt(max_capacity, 10) : null,
           status ?? null,
@@ -774,11 +783,11 @@ activityTypesRouter.post('/:id/duplicate', requireRole('admin'), async (req, res
   const newId = await db.transaction(async (tx) => {
     const { insertId } = await tx.query(
       `INSERT INTO activity_types
-       (gym_id, name, description, duration_minutes, intensity_level, max_capacity, status,
+       (gym_id, name, description, duration_minutes, buffer_minutes, intensity_level, max_capacity, status,
         default_space_id, default_trainer_membership_id, default_center_id, location_type, color, waitlist_mode,
         professional_service_id, created_by)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      [gymId, `${src.name} (copy)`, src.description, src.duration_minutes,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [gymId, `${src.name} (copy)`, src.description, src.duration_minutes, src.buffer_minutes ?? 0,
        src.intensity_level, src.max_capacity, 'active',
        src.default_space_id, src.default_trainer_membership_id, src.default_center_id, src.location_type, src.color,
        src.waitlist_mode,

@@ -15,6 +15,8 @@ export type ActivityGeneralField =
   | 'name'
   | 'description'
   | 'duration_minutes'
+  | 'buffer_minutes'
+  | 'total_reserved_minutes'
   | 'intensity_level'
   | 'color'
   | 'default_center'
@@ -30,6 +32,8 @@ export interface ActivityGeneralFieldSpec {
   fullWidth?: boolean;
   /** The form marks it required. */
   required?: boolean;
+  /** #4152: derived, so the Edit form shows it as a value, never a control. */
+  readOnly?: boolean;
 }
 
 export const ACTIVITY_GENERAL_FIELDS: readonly ActivityGeneralFieldSpec[] = [
@@ -38,6 +42,10 @@ export const ACTIVITY_GENERAL_FIELDS: readonly ActivityGeneralFieldSpec[] = [
   // in the expanded card's top-right corner (`StatusToggle`).
   { key: 'description', labelKey: 'label_description', fullWidth: true },
   { key: 'duration_minutes', labelKey: 'label_duration', required: true },
+  // #4152: Buffer Time immediately beside Duration, then the derived Total
+  // Reserved Time (read-only in both halves: it is never submitted).
+  { key: 'buffer_minutes', labelKey: 'label_buffer_time' },
+  { key: 'total_reserved_minutes', labelKey: 'label_total_reserved_time', readOnly: true },
   { key: 'intensity_level', labelKey: 'label_intensity' },
   { key: 'color', labelKey: 'label_color' },
   // #3742: Physical center or Online, above the Center and the Space it
@@ -47,6 +55,35 @@ export const ACTIVITY_GENERAL_FIELDS: readonly ActivityGeneralFieldSpec[] = [
   { key: 'default_space', labelKey: 'label_default_space' },
   { key: 'default_trainer', labelKey: 'label_default_trainer' },
 ];
+
+// ─── Buffer Time (#4152) ───────────────────────────────────────────────────────
+
+/**
+ * #4152: a form's Buffer Time as the number the API takes. Blank is 0 (the
+ * default); anything but a non-negative whole number is `null`, which the
+ * form refuses before saving. The API judges the value again
+ * (`parseBufferMinutesInput()`), so this only spares a round trip.
+ */
+export function bufferFormValue(value: string | number | null | undefined): number | null {
+  const s = String(value ?? '').trim();
+  if (s === '') return 0;
+  return /^\d+$/.test(s) ? Number(s) : null;
+}
+
+/**
+ * #4152: Total Reserved Time = Duration + Buffer Time, recomputed from whatever
+ * the form holds now. `null` while Duration is not a positive whole number or
+ * Buffer Time is invalid, which reads as `—` rather than a half-sum.
+ */
+export function totalReservedMinutes(
+  duration: string | number | null | undefined,
+  buffer: string | number | null | undefined,
+): number | null {
+  const d = String(duration ?? '').trim();
+  if (!/^\d+$/.test(d) || Number(d) <= 0) return null;
+  const b = bufferFormValue(buffer);
+  return b == null ? null : Number(d) + b;
+}
 
 // ─── Intensity ────────────────────────────────────────────────────────────────
 
