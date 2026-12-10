@@ -45,17 +45,13 @@ const locales = Object.fromEntries(LOCALE_CODES.map((c) => [c, loadLocale(c)])) 
   Messages
 >;
 
-const EXPECTED_ACTION_LABEL: Record<(typeof LOCALE_CODES)[number], string> = {
-  en: 'Cancel',
-  es: 'Cancelar',
-  ca: 'Cancel·la',
-};
-
 describe('Assigned Plans: "Close" renamed to "Cancel" (#630)', () => {
   const source = stripComments(readFileSync(EXPANDED_ROW, 'utf-8'));
 
-  it.each(LOCALE_CODES)('labels the context-menu action "Cancel" in %s.json', (code) => {
-    expect(assignedPlansKey(locales[code], 'action_close')).toBe(EXPECTED_ACTION_LABEL[code]);
+  // #4257 stage 6: the ⋮ Cancel item is gone — Cancelled is a segment of the
+  // status toggle, labelled by the shared status vocabulary — so its key is too.
+  it.each(LOCALE_CODES)('carries no menu label for Cancel in %s.json', (code) => {
+    expect(assignedPlansKey(locales[code], 'action_close')).toBeUndefined();
   });
 
   it('no longer describes the action as closing in the English confirmations', () => {
@@ -77,10 +73,7 @@ describe('Assigned Plans: "Close" renamed to "Cancel" (#630)', () => {
     }
   });
 
-  it('renders the menu action from action_close and the dialogs from the dedicated labels', () => {
-    // #4073: the menu is the collapsed row's, so its label key is declared there.
-    const table = readFileSync(join(__dirname, '..', 'components', 'assignedPlan', 'AssignedPlansTable.tsx'), 'utf-8');
-    expect(table).toContain("close: 'action_close'");
+  it('renders the dialogs from the dedicated labels', () => {
     expect(source).toContain("confirmLabel={t('action_close_confirm')}");
     expect(source).toContain("cancelLabel={t('action_close_dismiss')}");
     // The generic "cancel" label belongs to the edit form, never to these dialogs.

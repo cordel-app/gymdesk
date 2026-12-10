@@ -159,7 +159,7 @@ export function AssignedPlansTable<T extends AssignedPlanTableRow>({
   const gymFmt = useGymFormatSettings();
   const locale = useLocale();
   const router = useRouter();
-  const { canWrite: canWritePayments, isAdmin, readOnlyTitle } = useModuleAccess('PAYMENTS');
+  const { canWrite: canWritePayments, readOnlyTitle } = useModuleAccess('PAYMENTS');
   const focusedRowRef = useRef<number | null>(null);
   const [sort, setSort] = useState<AssignedPlanSort>(defaultSort);
   const sortedRows = useMemo(
@@ -228,15 +228,11 @@ export function AssignedPlansTable<T extends AssignedPlanTableRow>({
     save_and_pay: 'action_save_and_pay',
     record_cash_payment: 'action_record_cash_payment',
     send_payment_link: 'action_send_payment_link',
-    pause: 'action_pause',
-    reactivate: 'action_reactivate',
-    close: 'action_close',
   };
   /** The plan's own `⋮` (gym scope): the same items, labels and gates the body's menu had. */
   function planActionItems(row: T): ContextMenuItem[] {
     const editing = editingIds.has(row.id);
     const write = { disabled: !canWritePayments, title: readOnlyTitle };
-    const adminOnly = { disabled: !isAdmin, title: isAdmin ? undefined : readOnlyTitle };
     return assignedPlanActionKeys(row.status ?? '', { editing, embedded }).map((key) => {
       const label = key === 'edit' && editing ? t('action_done_editing') : t(PLAN_ACTION_LABELS[key] as never);
       const onClick = () => requestAction(row, key);
@@ -244,7 +240,6 @@ export function AssignedPlansTable<T extends AssignedPlanTableRow>({
         case 'edit': return { kind: 'edit' as const, label, onClick, ...write };
         case 'details': return { kind: 'details' as const, label, onClick };
         case 'view_billing_events': return { label, onClick };
-        case 'close': return { label, onClick, danger: true, ...adminOnly };
         default: return { label, onClick, ...write };
       }
     });

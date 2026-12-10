@@ -10,8 +10,8 @@ const table = read('components/assignedPlan/AssignedPlansTable.tsx');
 const body = read('components/assignedPlan/AssignedPlanExpandedRow.tsx');
 
 describe('#4073 which actions a row offers', () => {
-  it('offers a Draft Edit, Details, its Billing Events, Save & Pay and Cancel', () => {
-    expect(assignedPlanActionKeys('in_cart')).toEqual(['edit', 'details', 'view_billing_events', 'save_and_pay', 'close']);
+  it('offers a Draft Edit, Details, its Billing Events and Save & Pay', () => {
+    expect(assignedPlanActionKeys('in_cart')).toEqual(['edit', 'details', 'view_billing_events', 'save_and_pay']);
   });
   it('drops Edit on a Draft already being edited, and Save & Pay when embedded', () => {
     expect(assignedPlanActionKeys('in_cart', { editing: true })).not.toContain('edit');
@@ -22,12 +22,12 @@ describe('#4073 which actions a row offers', () => {
   });
   it('offers the two payments on a Pending Payment plan and no Edit', () => {
     expect(assignedPlanActionKeys('pending_payment')).toEqual(
-      ['details', 'view_billing_events', 'record_cash_payment', 'send_payment_link', 'close'],
+      ['details', 'view_billing_events', 'record_cash_payment', 'send_payment_link'],
     );
   });
-  it('offers Pause on an active plan and Reactivate on a paused one', () => {
-    expect(assignedPlanActionKeys('active')).toEqual(['edit', 'details', 'view_billing_events', 'pause', 'close']);
-    expect(assignedPlanActionKeys('paused')).toEqual(['edit', 'details', 'view_billing_events', 'reactivate', 'close']);
+  it('offers no status move on an active or paused plan (#4257 stage 6: the toggle\'s)', () => {
+    expect(assignedPlanActionKeys('active')).toEqual(['edit', 'details', 'view_billing_events']);
+    expect(assignedPlanActionKeys('paused')).toEqual(['edit', 'details', 'view_billing_events']);
   });
   it('offers only Details and Billing Events on a cancelled plan', () => {
     expect(assignedPlanActionKeys('cancelled')).toEqual(['details', 'view_billing_events']);
