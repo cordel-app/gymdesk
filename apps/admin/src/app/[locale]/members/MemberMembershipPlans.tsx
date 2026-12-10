@@ -65,6 +65,7 @@ import { primaryBtnSmall } from '@/components/ui';
 import type { MemberPlanRow, ProductSetRow } from './membershipConfiguration';
 import { addedCartPlans, addedPlanEditTarget, addedPlanRemovePath, canEditLivePlan, pastPlans, pendingPaymentPlanSets, planImmediateCancellationAction, planReactivationAction, visiblePlans } from './membershipPlansView';
 import { PendingPaymentPlans } from './PendingPaymentPlans';
+import { focusPlanGrantFromSearch } from '@/lib/merchandiseDelivery';
 import { AddedCartPlanEditor } from './AddedCartPlanEditor';
 
 
@@ -114,6 +115,19 @@ export function MemberMembershipPlans({
   const [detailsPlanId, setDetailsPlanId] = useState<number | null>(null);
   // #1107: Past plans is a collapsible card, collapsed whenever the section mounts.
   const [pastOpen, setPastOpen] = useState(false);
+  // #4206 stage 4: Home → Merchandise's View on a plan grant names the parent plan and the grant
+  // (`?member=&plan=&grant=`): that plan's row expands (Past opens if it is there) and the
+  // beneficiary's Merchandise row is focused. Read once per member.
+  const [focusPlan, setFocusPlan] = useState<{ planId: number; grantId: number | null } | null>(null);
+  const focusedFor = useRef<number | null>(null);
+  useEffect(() => {
+    if (focusedFor.current === memberId || typeof window === 'undefined') return;
+    const focus = focusPlanGrantFromSearch(window.location.search, memberId);
+    if (focus && !plans.some((p) => p.id === focus.planId)) return; // not loaded yet (or not this member's)
+    focusedFor.current = memberId;
+    setFocusPlan(focus);
+    if (focus && !plans.some((p) => p.id === focus.planId && p.is_live)) setPastOpen(true);
+  }, [memberId, plans]);
 
   // #3818: staff may assign any Active plan, Public or Staff Only. The server
   // enforces the same rule on assignment, so this filter only keeps the picker
@@ -280,6 +294,7 @@ export function MemberMembershipPlans({
           viewAsMemberId={memberId}
           rowActions={rowActions}
           openInEditId={newDraftId}
+          focusPlan={focusPlan}
         />
       )}
 
@@ -355,6 +370,7 @@ export function MemberMembershipPlans({
               embedded
               viewAsMemberId={memberId}
               rowActions={rowActions}
+              focusPlan={focusPlan}
             />
           )}
         </div>

@@ -38,6 +38,9 @@ export const ASSIGNED_PLAN_SECTION_ORDER = [
   // Benefits (a Promotion applies to the whole plan, #2478 repeated it under
   // every Product it granted).
   'section_plan_promotions',
+  // #4206 stage 4 — the Merchandise the plan includes, one delivery instance per
+  // beneficiary (operational, not configuration, so outside the snapshot slice).
+  'section_merchandise',
   // §7 then §8: one row per billing *period* about the Membership Fee, then one
   // group per billing *date* listing every line that falls on it. Same order as
   // the Plan card's Example Timeline and Billing Event Simulation, and neither

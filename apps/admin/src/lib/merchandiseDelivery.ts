@@ -120,3 +120,51 @@ export interface DeliveryHistory extends DeliveryQuantities {
   purchased_quantity: number;
   entries: DeliveryEntry[];
 }
+
+// ── #4206 stage 4: Merchandise a Membership Plan includes (one grant per beneficiary) ──
+
+/** A bought purchase's delivery routes. */
+export function purchaseDeliveryPath(memberId: number, purchaseId: number): string {
+  return `/members/${memberId}/product-purchases/${purchaseId}`;
+}
+
+/** A plan grant's delivery routes (`/plan-merchandise/:id`). */
+export function planGrantDeliveryPath(grantId: number): string {
+  return `/plan-merchandise/${grantId}`;
+}
+
+/** One Merchandise grant of a plan assignment, as `GET /plan-merchandise?user_membership_id=` reports it. */
+export interface PlanMerchandiseGrant extends DeliveryQuantities {
+  id: number;
+  user_membership_id: number;
+  member_id: number;
+  member_name: string | null;
+  product_id: number;
+  product_name: string;
+  granted_at: string | null;
+  delivery_status: string;
+  purchased_quantity: number;
+}
+
+/**
+ * Home → Merchandise's View for a plan grant: the plan **owner's** Products tab, with the parent plan
+ * expanded and the grant (the beneficiary's own entitlement) focused inside it.
+ */
+export function planMerchandiseHref(ownerMemberId: number, assignmentId: number, grantId: number, locale: string): string {
+  return `/${locale}/members?member=${ownerMemberId}&tab=products_services&plan=${assignmentId}&grant=${grantId}`;
+}
+
+/**
+ * The plan and grant a link asks the Products tab to focus (`?member=&plan=&grant=`). Only for the
+ * Member the URL names; a missing or unusable plan is `null`, a missing grant only focuses the plan.
+ */
+export function focusPlanGrantFromSearch(
+  search: string, memberId: number | string,
+): { planId: number; grantId: number | null } | null {
+  const params = new URLSearchParams(search);
+  if (String(params.get('member') ?? '') !== String(memberId)) return null;
+  const planId = Number(params.get('plan'));
+  if (!Number.isInteger(planId) || planId <= 0) return null;
+  const grantId = Number(params.get('grant'));
+  return { planId, grantId: Number.isInteger(grantId) && grantId > 0 ? grantId : null };
+}

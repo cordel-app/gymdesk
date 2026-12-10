@@ -5980,6 +5980,7 @@
     "promo_detail_no_plans": "Sin planes de membresía.",
     "promo_detail_included_products": "Productos",
     "section_plan_promotions": "Promociones",
+    "section_merchandise": "Merchandising",
     "no_plan_promotions": "No hay promociones aplicadas a este plan.",
     "assigned_line_edit_hint": "Las líneas acordadas son de solo lectura: solo puede cambiarse su Descuento directo (%), y solo una línea Opcional puede eliminarse.",
     "col_direct_discount_percent": "Descuento directo (%)",
@@ -6618,9 +6619,10 @@
     "mass_error": "No se pudo enviar la comunicación.",
     "mass_in_progress": "Esta comunicación ya se está enviando.",
     "merchandise_title": "Merchandising",
-    "merchandise_sub": "Compras de merchandising pendientes de entrega.",
+    "merchandise_sub": "Merchandising comprado o incluido en un plan, pendiente de entrega.",
     "merchandise_empty": "No hay merchandising pendiente de entrega.",
     "merchandise_origin_purchase": "Compra",
+    "merchandise_origin_plan": "Plan",
     "merchandise_quantity_title": "Entregados / total"
   },
   "base_products": {

@@ -87,6 +87,8 @@ describe('#924 stage 5: the section order is a declaration, not the JSX', () => 
       'benefits_period',
       // #2657 — the plan's Promotions, each drawn once below Period Benefits.
       'section_plan_promotions',
+      // #4206 stage 4 — the Merchandise the plan includes and its delivery.
+      'section_merchandise',
       'section_fee_simulation',
       'section_billing_forecast',
     ]);
