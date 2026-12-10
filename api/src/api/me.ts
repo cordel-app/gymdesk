@@ -92,7 +92,7 @@ import { localizedExerciseNameExpr } from '../domain/exerciseTranslations';
 import { getRequestLocale } from '../infra/locale';
 import { localizedTranslationSql } from './product-translations';
 import { attachProductTranslations } from './product-translations';
-import { parseMemberPreferredLocaleInput, toMemberPreferredLocale } from '../domain/memberPreferredLocale';
+import { newMemberPreferredLocale, parseMemberPreferredLocaleInput, toMemberPreferredLocale } from '../domain/memberPreferredLocale';
 import { parseDeviceRegistration } from '../domain/deviceTokens';
 import { themeLogoUrl } from '../domain/themeLogo';
 import { themeLogoSymbolUrl } from '../domain/themeLogoSymbol';
@@ -149,6 +149,7 @@ import type { ProductBenefitCategory } from '../domain/productClassification';
 import { NUTRITION_GOAL_IMAGE_JOIN_SQL } from './nutrition-goal-illustration';
 import { memberLocationOptions, memberLocationScope } from './plan-center-access';
 import { locationFilterSql } from '../domain/memberLocationScope';
+import { gymDefaultMemberLocale } from './gym-localization';
 
 const clerkClient = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY! });
 
@@ -515,19 +516,26 @@ async function createSelfRegisteredMember(
   gymId: string,
   userId: string,
   email: string,
-  signup: { name?: string },
+  signup: { name?: string; locale?: string },
   clerkUser: { firstName?: string | null; lastName?: string | null },
 ): Promise<Record<string, unknown> | null> {
   const clerkName = [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(' ');
   const name = (signup.name?.trim() || clerkName || email).slice(0, 255);
+  // An unsupported or malformed `locale` in the metadata names no language (it is
+  // server-set, so it is never a client's 400 to answer).
+  const named = newMemberPreferredLocale({ preferred_locale: signup.locale }, null);
+  const language = named.locale ?? (await gymDefaultMemberLocale(db, gymId));
 
   try {
     const insertId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
         // #1182: a self-registration is the new member's own act, so the
         // creator recorded is their own name.
-        'INSERT INTO members (name, email, gym_id, clerk_user_id, enrolled_at, created_by) VALUES (?, ?, ?, ?, UTC_TIMESTAMP(), ?)',
-        [name, email, gymId, userId, name],
+        // #4218: the language the website registration named explicitly, else the
+        // gym's Default Language (NULL when the gym configured none).
+        `INSERT INTO members (name, email, gym_id, clerk_user_id, enrolled_at, created_by, preferred_locale)
+         VALUES (?, ?, ?, ?, UTC_TIMESTAMP(), ?, ?)`,
+        [name, email, gymId, userId, name, language],
       );
       // #2670: every Member belongs to a Family — a new one owns a family of their own.
       await createSoloFamily(tx, gymId, insertId, name, name);
@@ -617,7 +625,7 @@ meLinkRouter.post('/', async (req: Request, res: Response, next: NextFunction) =
     // invitation carried `gym_signup`, which Clerk copied onto this user. It is
     // server-set metadata, so it proves our backend invited this email to this gym.
     const signup = (clerkUser.publicMetadata as any)?.gym_signup as
-      { gym_id?: string; name?: string } | undefined;
+      { gym_id?: string; name?: string; locale?: string } | undefined;
     const isSelfRegistration = !memberRows[0] && signup?.gym_id === gymId;
     if (!memberRows[0] && !isSelfRegistration) {
       return res.status(404).json({ error: 'No pending invitation found for this email in this gym.' });

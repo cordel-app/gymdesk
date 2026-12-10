@@ -5,6 +5,14 @@
 // value for now (the payment provider boundary is untouched). The combined
 // "Date & Time Format" is derived from `date_format` + `time_format`, never
 // stored, so the two cannot disagree.
+//
+// #4218: `default_member_locale` is the gym's Default Language — the preferred
+// language a new Member is given when the creation flow names none. NULL means
+// not configured (today's behaviour: no preference). Which locales exist is
+// `SUPPORTED_LOCALES` (#643); the value is judged by `normalizeLocale()`, so
+// what is stored is the allowlist's own string, as `members.preferred_locale` is.
+
+import { normalizeLocale } from '../infra/locale';
 
 export const DATE_FORMATS = ['DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY-MM-DD'] as const;
 export const TIME_FORMATS = ['24h', '12h'] as const;
@@ -20,6 +28,8 @@ export interface GymLocalization {
   date_format: string;
   time_format: string;
   number_format: string;
+  /** #4218: the Default Language for new members; null = not configured. */
+  default_member_locale: string | null;
 }
 
 export const DEFAULT_GYM_LOCALIZATION: GymLocalization = {
@@ -29,6 +39,7 @@ export const DEFAULT_GYM_LOCALIZATION: GymLocalization = {
   date_format: 'DD/MM/YYYY',
   time_format: '24h',
   number_format: 'comma_decimal',
+  default_member_locale: null,
 };
 
 export function isValidTimeZone(value: unknown): value is string {
@@ -69,6 +80,17 @@ export function parseGymLocalizationInput(body: unknown): LocalizationParse {
       return { ok: false, error: 'first_day_of_week is invalid' };
     }
     changes.first_day_of_week = n;
+  }
+  // #4218: absent keeps, null/'' clears (back to "not configured"), a supported
+  // locale sets the allowlist's own string, anything else is a 400.
+  if (b.default_member_locale !== undefined) {
+    if (b.default_member_locale === null || b.default_member_locale === '') {
+      changes.default_member_locale = null;
+    } else {
+      const locale = normalizeLocale(b.default_member_locale);
+      if (!locale) return { ok: false, error: 'default_member_locale is not a supported language' };
+      changes.default_member_locale = locale;
+    }
   }
   for (const [key, allowed] of [
     ['currency', CURRENCIES],
