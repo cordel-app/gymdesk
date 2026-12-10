@@ -3,6 +3,7 @@
 import React from 'react';
 import { useTranslations } from 'next-intl';
 import { overlayStyle, modalStyle, btnStyle } from '@/components/ui';
+import { secondaryTextColor } from '@/components/formChrome';
 import { exerciseDisplayValue, formatExerciseTimestamp } from '@/components/exercises/exerciseForm';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import type { ProgressSummary } from './progressView';
@@ -20,7 +21,7 @@ export function ProgressExerciseDetailsModal({ exercise, onClose }: { exercise: 
   if (!exercise) return null;
   const row = (label: string, value: string) => (
     <div style={{ display: 'flex', gap: 12, padding: '4px 0', fontSize: 14 }}>
-      <span style={{ width: 160, color: '#666', flexShrink: 0 }}>{label}</span>
+      <span style={{ width: 160, color: secondaryTextColor, flexShrink: 0 }}>{label}</span>
       <span>{value}</span>
     </div>
   );
@@ -28,7 +29,7 @@ export function ProgressExerciseDetailsModal({ exercise, onClose }: { exercise: 
     <div style={overlayStyle} onClick={onClose}>
       <div role="dialog" aria-label={t('progress_details_title')} style={{ ...modalStyle, width: 480, maxHeight: '90vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
         <h2 style={{ margin: '0 0 4px' }}>{t('progress_details_title')}</h2>
-        <p style={{ margin: '0 0 16px', color: '#666', fontSize: 14 }}>{exercise.exercise_name}</p>
+        <p style={{ margin: '0 0 16px', color: secondaryTextColor, fontSize: 14 }}>{exercise.exercise_name}</p>
         {row(t('progress_days'), String(exercise.days_exercised))}
         {row(t('progress_created_at'), formatExerciseTimestamp(exercise.created_at ?? null, gym))}
         {row(t('progress_created_by'), exerciseDisplayValue(exercise.created_by ?? null))}

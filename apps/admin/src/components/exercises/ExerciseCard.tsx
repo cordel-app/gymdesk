@@ -6,6 +6,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { CardGrid, CardSquareImage } from '@/components/CardGrid';
 import { ContextMenu, type ContextMenuItem } from '@/components/ContextMenu';
 import { cardSurfaceStyle } from '@/components/ui';
+import { itemDescriptionTextStyle, secondaryTextColor } from '@/components/formChrome';
 import { exerciseName } from '@/lib/exerciseNames';
 import { type ExerciseReadOnlyRow } from './exerciseForm';
 
@@ -90,7 +91,7 @@ export function ExerciseCard({
         </div>
 
         {description && (
-          <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5, color: '#666', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>
+          <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5, color: itemDescriptionTextStyle.color, display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>
             {description}
           </p>
         )}
@@ -99,13 +100,13 @@ export function ExerciseCard({
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {shownChips.map((c) => <span key={c.key} style={{ ...CHIP_BASE, ...c.style }}>{c.label}</span>)}
             {hiddenChips > 0 && (
-              <span style={{ ...CHIP_BASE, background: 'var(--gd-app-bg, #f3f4f6)', color: '#555' }}>{t('card_more_muscles', { count: hiddenChips })}</span>
+              <span style={{ ...CHIP_BASE, background: 'var(--gd-app-bg, #f3f4f6)', color: secondaryTextColor }}>{t('card_more_muscles', { count: hiddenChips })}</span>
             )}
           </div>
         )}
 
         {params.length > 0 && (
-          <p aria-label={t('card_params_label')} style={{ margin: 0, fontSize: 13, fontWeight: 600, color: '#444' }}>
+          <p aria-label={t('card_params_label')} style={{ margin: 0, fontSize: 13, fontWeight: 600, color: secondaryTextColor }}>
             {params.join(' · ')}
           </p>
         )}

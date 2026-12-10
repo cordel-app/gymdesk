@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { useApiClient } from '@/lib/apiClient';
-import { cardSectionLabelStyle, formErrorStyle } from '@/components/formChrome';
+import { cardSectionLabelStyle, formErrorStyle, mutedTextColor } from '@/components/formChrome';
 import { listNameBadgeAccentStyle, listNameBadgeStyle, LIST_DIVIDER_COLOR } from '@/components/listChrome';
 
 /**
@@ -79,9 +79,9 @@ export function MuscleExercisesSection({
           {error ? (
             <p style={{ ...formErrorStyle, margin: 0 }}>{error}</p>
           ) : rows === null ? (
-            <p style={{ fontSize: 13, color: '#888', margin: 0 }}>{labels.loading}</p>
+            <p style={{ fontSize: 13, color: mutedTextColor, margin: 0 }}>{labels.loading}</p>
           ) : rows.length === 0 ? (
-            <p style={{ fontSize: 13, color: '#888', margin: 0 }}>{labels.empty}</p>
+            <p style={{ fontSize: 13, color: mutedTextColor, margin: 0 }}>{labels.empty}</p>
           ) : (
             <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
               {rows.map((ex) => (
@@ -98,7 +98,7 @@ export function MuscleExercisesSection({
                   {ex.is_primary && <span style={listNameBadgeAccentStyle}>{labels.primary}</span>}
                   {ex.is_secondary && <span style={listNameBadgeStyle}>{labels.secondary}</span>}
                   {ex.deleted_at && <span style={listNameBadgeStyle}>{labels.deleted}</span>}
-                  <span style={{ marginLeft: 'auto', fontSize: 13, color: '#888' }}>
+                  <span style={{ marginLeft: 'auto', fontSize: 13, color: mutedTextColor }}>
                     {ex.gym_id == null ? labels.system : (ex.gym_name ?? `#${ex.gym_id}`)}
                   </span>
                 </li>
