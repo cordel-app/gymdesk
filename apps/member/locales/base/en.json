@@ -968,8 +968,15 @@
     "cancel": "Cancel",
     "error_start": "Could not start impersonation.",
     "home_prompt_title": "Support mode",
-    "home_prompt": "Use Impersonate in the bar above to view a member's account. Calendar, bookings, and the rest of the member app stay inactive until then.",
-    "error_profile": "Could not load this member's profile."
+    "home_prompt": "Use Impersonate in the bar above to view a member's account, or Member mode to use your own member account in this gym. Calendar, bookings, and the rest of the member app stay inactive until then.",
+    "error_profile": "Could not load this member's profile.",
+    "button_member_mode": "Member mode",
+    "button_support_mode": "Support mode",
+    "member_mode_label": "Member mode — you are using your own member account.",
+    "member_mode_unavailable_title": "Member mode unavailable",
+    "member_mode_unavailable": "Your account is not linked to a member of this gym, so you stay in Support mode.",
+    "member_mode_error": "Could not switch to Member mode. Try again.",
+    "close": "Close"
   },
   "nutrition": {
     "title": "My Nutrition",

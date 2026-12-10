@@ -968,8 +968,15 @@
     "cancel": "Cancelar",
     "error_start": "No se pudo iniciar la suplantación.",
     "home_prompt_title": "Modo soporte",
-    "home_prompt": "Usa Suplantar en la barra de arriba para ver la cuenta de un miembro. El calendario, las reservas y el resto de la app de miembros permanecen inactivos hasta entonces.",
-    "error_profile": "No se pudo cargar el perfil de este miembro."
+    "home_prompt": "Usa Suplantar en la barra de arriba para ver la cuenta de un miembro, o Modo miembro para usar tu propia cuenta de miembro en este gimnasio. El calendario, las reservas y el resto de la app de miembros permanecen inactivos hasta entonces.",
+    "error_profile": "No se pudo cargar el perfil de este miembro.",
+    "button_member_mode": "Modo miembro",
+    "button_support_mode": "Modo soporte",
+    "member_mode_label": "Modo miembro: estás usando tu propia cuenta de miembro.",
+    "member_mode_unavailable_title": "Modo miembro no disponible",
+    "member_mode_unavailable": "Tu cuenta no está vinculada a ningún miembro de este gimnasio, así que sigues en modo soporte.",
+    "member_mode_error": "No se ha podido cambiar a modo miembro. Inténtalo de nuevo.",
+    "close": "Cerrar"
   },
   "nutrition": {
     "title": "Mi Nutrición",

@@ -13,7 +13,6 @@ import { useTranslations, useLocale } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
 import { ADD_PLAN_PATH, ADD_PRODUCT_PATH, FAMILY_OWNER_ONLY_KEY, MEMBERSHIP_PATH, canAddPlansAndProducts, canViewPayments, membershipPageMode, membershipTabs, type MembershipTab } from '@/lib/membershipPages';
 import { useApp } from '@/context/AppContext';
-import { useImpersonation } from '@/context/ImpersonationContext';
 import { useApiClient } from '@/lib/apiClient';
 import { useFeatureFlags, isFeatureEnabled } from '@/context/FeatureFlagsContext';
 import { myProductsSections, showsBillingEventSimulation } from '@/lib/membersAppFeatures';
@@ -332,8 +331,7 @@ export default function MembershipPage() {
   // #2737 — My Products, Add Plan or Add Product: one component, three routes.
   const mode = membershipPageMode(usePathname());
   const { apiFetch, downloadFetch } = useApiClient();
-  const { isLinked, loading: appLoading, gymName, isSuperadmin, member: appMember, membersAppFeatures, termsConditionsUrl } = useApp();
-  const { isImpersonating } = useImpersonation();
+  const { isLinked, loading: appLoading, gymName, supportMode, member: appMember, membersAppFeatures, termsConditionsUrl } = useApp();
   const { flags: featureFlags } = useFeatureFlags();
 
   const [membership, setMembership] = useState<Membership | null>(null);
@@ -481,7 +479,7 @@ export default function MembershipPage() {
   // #3728 — the optional sections the gym's settings (#4053) and Cordel's Member
   // Web flags allow (both must). A superadmin acting as themselves bypasses the
   // flags, as the API and this page's own guard do, but still sees the gym's choice.
-  const flagBypass = isSuperadmin && !isImpersonating;
+  const flagBypass = supportMode;
   const myProducts = myProductsSections(membersAppFeatures, (key) => flagBypass || isFeatureEnabled(featureFlags, key));
   const tabs = membershipTabs(paymentsVisible, myProducts);
   const paymentsTab = tabs.includes('payments');
@@ -506,7 +504,7 @@ export default function MembershipPage() {
   useEffect(() => {
     if (appLoading) return;
     if (!isLinked) { router.replace(`/${locale}`); return; }
-    if (!(isSuperadmin && !isImpersonating) && !isFeatureEnabled(featureFlags, 'member_web.my_membership')) { router.replace(`/${locale}`); return; }
+    if (!supportMode && !isFeatureEnabled(featureFlags, 'member_web.my_membership')) { router.replace(`/${locale}`); return; }
     let cancelled = false;
     // Read off the address bar rather than `useSearchParams()`, which would
     // need a Suspense boundary around this whole page.
@@ -561,7 +559,7 @@ export default function MembershipPage() {
       }
     })();
     return () => { cancelled = true; };
-  }, [appLoading, isLinked, locale, isSuperadmin, isImpersonating, featureFlags, reloadKey]);
+  }, [appLoading, isLinked, locale, supportMode, featureFlags, reloadKey]);
 
   // #2496 stage 3 — read with the page and after every Draft edit.
   async function loadSetView() {
