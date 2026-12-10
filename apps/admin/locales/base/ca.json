@@ -6110,7 +6110,11 @@
     "card_awaiting_action": "Pagaments fallits pendents d'acció",
     "awaiting_action_oldest": "El més antic: {date}",
     "awaiting_action_none": "Res pendent",
-    "awaiting_action_unit": "esdeveniments de facturació fallits"
+    "awaiting_action_unit": "esdeveniments de facturació fallits",
+    "monthly_billing": "Facturació mensual — propers 18 mesos",
+    "monthly_billing_hint": "Imports d'Esdeveniments de Facturació programats i previstos per mes, començant pel mes actual. Un pagament fet aquest mes per un càrrec que venç aquest mes o més endavant es compta en aquest mes.",
+    "monthly_billing_bars": "Facturació mensual",
+    "monthly_billing_trend": "Tendència"
   },
   "financials_dashboard": {
     "title": "Tauler de finances",
@@ -6119,9 +6123,7 @@
     "assigned_members": "Membres assignats",
     "loading": "Carregant…",
     "empty": "No hi ha plans de membresia per mostrar.",
-    "error_generic": "Alguna cosa ha anat malament. Torna-ho a provar.",
-    "monthly_billing": "Facturació mensual — propers 18 mesos",
-    "monthly_billing_hint": "Imports d'Esdeveniments de Facturació programats i previstos per mes, començant pel mes actual. Un pagament fet aquest mes per un càrrec que venç aquest mes o més endavant es compta en aquest mes."
+    "error_generic": "Alguna cosa ha anat malament. Torna-ho a provar."
   },
   "nutrition_dashboard": {
     "title": "Tauler de nutrició",
