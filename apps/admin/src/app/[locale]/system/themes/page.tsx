@@ -25,11 +25,13 @@ import { useGym } from '@/context/GymContext';
 import { useCenter } from '@/context/CenterContext';
 import { useToast } from '@/components/Toast';
 import { DataTable, Column } from '@/components/DataTable';
-import { CrudModal, FormLabel } from '@/components/CrudModal';
+import { CrudModal } from '@/components/CrudModal';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { StatusBadge } from '@/components/StatusBadge';
 import { StatusFilter } from '@/components/StatusFilter';
+import { StatusToggle } from '@/components/StatusToggle';
+import { THEME_TOGGLE_STATUSES } from '@/lib/themeStatusToggle';
 import { ContextMenu } from '@/components/ContextMenu';
 import { ThemeColorsEditor, ThemeTypographyEditor } from '@/components/ThemeTokensEditor';
 import { ThemeMembersAppEditor } from '@/components/ThemeMembersAppEditor';
@@ -45,7 +47,7 @@ import {
 } from '@/components/ThemeMembersImagesEditor';
 import { btnSmall, primaryBtnSmall, primaryBtnStyle } from '@/components/ui';
 import { DEFAULT_TOKENS, applyTokens, getLiveTokens, tokensEqual, type ThemeTokens } from '@/lib/themeTokens';
-import { formActionsRowStyle, inputControlColors } from '@/components/formChrome';
+import { formActionsRowStyle } from '@/components/formChrome';
 import { listMutedCellTextStyle, listTruncatedCellStyle } from '@/components/listChrome';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime, type GymFormatSettings } from '@/lib/gymFormat';
@@ -84,7 +86,6 @@ interface ThemeDetail extends Theme {
 }
 
 const STATUSES = ['draft', 'active', 'inactive', 'deleted'] as const;
-const EDITABLE_STATUSES = ['draft', 'active', 'inactive'] as const;
 
 // #678 — the same section model as the Custom Themes editor. `Assignments`
 // is the one section that has no platform-level counterpart: a theme is
@@ -150,11 +151,6 @@ function DetailRow({ label, value }: { label: string; value: React.ReactNode }) 
     </div>
   );
 }
-
-const selectStyle: React.CSSProperties = {
-  ...inputControlColors,
-  width: '100%', padding: '10px 12px', fontSize: 15, boxSizing: 'border-box',
-};
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
@@ -693,6 +689,20 @@ export default function ThemesPage() {
   function renderEditForm(id: string, isNew: boolean) {
     return (
       <div style={{ padding: '0 24px 20px', borderTop: '1px solid var(--gd-border, #eee)' }}>
+        {/* #4257 — the Status in the card's top-right corner, in place of the
+            Branding section's Status dropdown. It sets the draft the card's
+            Save sends (`PUT /platform/themes/:id`, or the create `POST`), so a
+            Base Theme's status rules are unchanged. */}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', margin: '12px 0 4px' }}>
+          <StatusToggle
+            tone="theme"
+            ariaLabel={t('label_status')}
+            options={THEME_TOGGLE_STATUSES.map((st) => ({ value: st, label: tStatus(st) }))}
+            value={editForm.status}
+            onChange={(next) => setEditForm({ ...editForm, status: next })}
+            disabled={editSaving}
+          />
+        </div>
         {editError && (
           // #824: `pre-line` because a storage failure is a diagnostic block
           // (operation, path, error, details), not a single sentence.
@@ -748,20 +758,7 @@ export default function ThemesPage() {
                 />
               )}
               autoFocusName={isNew}
-            >
-              {/* Status is platform-only: on the Custom Themes screen a theme's
-                  status is driven from its row menu, not from the editor. */}
-              <FormLabel>{t('label_status')}</FormLabel>
-              <select
-                value={editForm.status}
-                onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
-                style={selectStyle}
-              >
-                {EDITABLE_STATUSES.map((s) => (
-                  <option key={s} value={s}>{tStatus(s)}</option>
-                ))}
-              </select>
-            </ThemeBrandingEditor>
+            />
           ))}
 
           {!isNew && renderSection('colors', t('section_colors'), (
