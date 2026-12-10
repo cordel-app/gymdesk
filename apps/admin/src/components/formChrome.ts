@@ -1,4 +1,5 @@
 import React from 'react';
+import { secondaryActionColors } from './ui';
 
 // #929 — the chrome a card draws around its *fields*, in one place.
 //
@@ -342,11 +343,13 @@ export const modalActionsRowStyle: React.CSSProperties = {
  * action. `primaryBtnStyle()` / `primaryBtnSmall()` (`ui.tsx`, #912) are the
  * other half of the pair; these two only carry the neutral colours, at the same
  * geometry, so the two buttons of a pair are the same height.
+ *
+ * #4237: the colours are the Theme's Secondary Button (background, text and
+ * Border Color — `secondaryActionColors`), so those settings reach every
+ * Cancel. Unset, the border is the Input Border it always drew.
  */
 export const secondaryBtnStyle: React.CSSProperties = {
-  background: 'var(--gd-input-bg, #ffffff)',
-  color: '#444',
-  border: '1px solid var(--gd-input-border, #d1d5db)',
+  ...secondaryActionColors,
   borderRadius: 6,
   padding: '9px 18px',
   cursor: 'pointer',
@@ -356,9 +359,7 @@ export const secondaryBtnStyle: React.CSSProperties = {
 
 /** The same, sized for inside a card or a section. */
 export const secondaryBtnSmall: React.CSSProperties = {
-  background: 'var(--gd-input-bg, #ffffff)',
-  color: '#444',
-  border: '1px solid var(--gd-input-border, #d1d5db)',
+  ...secondaryActionColors,
   borderRadius: 6,
   padding: '6px 12px',
   cursor: 'pointer',

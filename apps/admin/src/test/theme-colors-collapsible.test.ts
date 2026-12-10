@@ -97,8 +97,9 @@ describe('Theme Colors: collapsible groups (#632)', () => {
   it('leaves the existing controls inside each group unchanged', () => {
     // The same three things every group could render before #632.
     expect(colorsEditorSrc, 'the color pickers no longer map over the group fields')
-      .toMatch(/fields\.map\(\(\{ key, labelKey \}\)/);
-    expect(colorsEditorSrc).toContain('tokens.colors[key] ?? DEFAULT_TOKENS.colors[key]');
+      .toMatch(/fields\.map\(\(\{ key, labelKey, subgroup \}, i\)/);
+    // #4237 — the colour in effect, a button colour following its source while unset.
+    expect(colorsEditorSrc).toContain('value={resolveColorValue(tokens, key)}');
     expect(colorsEditorSrc, 'the Header separator height control was dropped')
       .toContain("groupKey === 'group_header'");
     expect(colorsEditorSrc).toContain('headerSeparatorHeight');

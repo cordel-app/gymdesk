@@ -76,7 +76,7 @@ describe('Save is themed, Cancel is the platform secondary (#968 §1, §2)', () 
     // differ, which is what makes the hierarchy read.
     expect(secondaryBtnSmall.padding).toBe(primaryBtnSmall().padding);
     expect(secondaryBtnSmall.fontSize).toBe(primaryBtnSmall().fontSize);
-    expect(secondaryBtnSmall.background).toBe('var(--gd-input-bg, #ffffff)');
+    expect(secondaryBtnSmall.background).toBe('var(--gd-secondary-btn, #ffffff)');
     expect(primaryBtnSmall().background).toBe('var(--gd-primary-btn, #6c63ff)');
   });
 

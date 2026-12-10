@@ -30,9 +30,9 @@ describe('Calendar Event details panel theming (#4230)', () => {
     expect(String(secondaryActionColors.border)).not.toContain('--gd-input');
   });
 
-  it('destructive actions take the Status Error colour', () => {
-    expect(destructiveActionColors.background).toContain('--gd-status-error');
-    expect(destructiveSoftActionColors.color).toContain('--gd-status-error');
+  it('destructive actions take the Danger Button colour (#4237; unset, Status Error)', () => {
+    expect(destructiveActionColors.background).toContain('--gd-danger-btn');
+    expect(destructiveSoftActionColors.color).toContain('--gd-danger-btn');
     expect(destructiveSoftActionColors.background).toContain('--gd-card-bg');
   });
 
