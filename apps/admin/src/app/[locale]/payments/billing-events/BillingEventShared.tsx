@@ -22,6 +22,11 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { CompleteInvoiceModal } from './CompleteInvoiceModal';
 import { menuFullInvoiceBlock, menuReceiptState, extendedStatusKeys, type FullInvoiceForm } from './receiptsInvoicesView';
 import { listNameBadgeStyle } from '@/components/listChrome';
+import {
+  BILLING_EVENTS_TABLE_COLUMNS, billingEventsCellStyle, billingEventsChevronCellStyle, billingEventsEmptyCellStyle,
+  billingEventsHeaderCellStyle, billingEventsHeaderRowStyle, billingEventsMutedCellStyle, billingEventsRowStyle,
+  billingEventsTableStyle, billingEventsInnerDivider,
+} from './billingEventTableChrome';
 import { notifyBillingEventDocumentsChanged } from './documentsChanged';
 import { BillingEventDetailsModal } from './BillingEventDetailsModal';
 import { billingEventStatusLabelKey } from './billingEventStatusLabel';
@@ -102,8 +107,8 @@ export interface BillingEventsTableRow extends BillingEventHeaderRow {
   actor_is_job?: boolean;
 }
 
-/** Columns of the shared table; the expanded row spans them all. */
-export const BILLING_EVENTS_TABLE_COLUMNS = 15;
+// #4259: the table's chrome (and its column count) is the shared list chrome's.
+export { BILLING_EVENTS_TABLE_COLUMNS } from './billingEventTableChrome';
 
 /**
  * #2449 follow-up: the Billing Events **table** — header, rows, chevron and
@@ -134,7 +139,8 @@ export function BillingEventsTable<R extends BillingEventsTableRow>({
   sort?: BillingEventSort;
   onSort?: (key: BillingEventSortKey) => void;
 }) {
-  const th: React.CSSProperties = { padding: '8px 12px' };
+  const th = billingEventsHeaderCellStyle;
+  const td = billingEventsCellStyle;
   // #3638: a header keeps its look; only the triangle says which column sorts and how.
   function header(key: BillingEventSortKey, labelKey: string, style?: React.CSSProperties) {
     const label = t(labelKey as any);
@@ -147,9 +153,9 @@ export function BillingEventsTable<R extends BillingEventsTableRow>({
   }
   return (
     <div style={{ overflowX: 'auto' }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
+      <table style={billingEventsTableStyle}>
         <thead>
-          <tr style={{ borderBottom: '1px solid #e5e7eb', textAlign: 'left' }}>
+          <tr style={billingEventsHeaderRowStyle}>
             <th style={{ ...th, width: 32 }} />
             {header('id', 'billing_events_page.col_id', { textAlign: 'right' })}
             {header('member', 'billing_events_page.col_member')}
@@ -170,7 +176,7 @@ export function BillingEventsTable<R extends BillingEventsTableRow>({
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={BILLING_EVENTS_TABLE_COLUMNS} style={{ padding: '24px 12px', textAlign: 'center', color: '#888' }}>
+              <td colSpan={BILLING_EVENTS_TABLE_COLUMNS} style={billingEventsEmptyCellStyle}>
                 {emptyLabel}
               </td>
             </tr>
@@ -184,48 +190,46 @@ export function BillingEventsTable<R extends BillingEventsTableRow>({
                 <tr
                   id={row.id != null ? `billing-event-${row.id}` : undefined}
                   data-highlighted={highlightedId != null && row.id === highlightedId ? 'true' : undefined}
-                  style={{
-                    borderBottom: isExpanded ? 'none' : '1px solid #f3f4f6',
-                    background: isExpanded ? '#f9fafb' : undefined,
-                    cursor: isExpandable ? 'pointer' : undefined,
-                    ...(highlightedId != null && row.id === highlightedId
-                      ? { outline: '2px solid var(--brand, #6c63ff)', outlineOffset: -2 } : {}),
-                  }}
+                  style={billingEventsRowStyle({
+                    expanded: isExpanded,
+                    expandable: isExpandable,
+                    highlighted: highlightedId != null && row.id === highlightedId,
+                  })}
                   onClick={isExpandable ? () => onToggle(row.id!) : undefined}
                   aria-expanded={isExpandable ? isExpanded : undefined}
                 >
-                  <td style={{ padding: '8px 12px', color: '#9ca3af', fontSize: 12 }}>
+                  <td style={billingEventsChevronCellStyle}>
                     {isExpandable ? (isExpanded ? '▾' : '▸') : null}
                   </td>
-                  <td style={{ padding: '8px 12px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: '#6b7280' }}>
+                  <td style={{ ...billingEventsMutedCellStyle, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
                     {row.id ?? '—'}
                   </td>
-                  <td style={{ padding: '8px 12px', fontWeight: 500 }}>{row.member_name ?? '—'}</td>
-                  <td style={{ padding: '8px 12px', color: '#6b7280' }}>{billingEventDisplayName(row)}</td>
-                  <td style={{ padding: '8px 12px' }}>{row.payment_method_name ?? '—'}</td>
-                  <td style={{ padding: '8px 12px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{row.attempt_count ?? 0}</td>
-                  <td style={{ padding: '8px 12px', whiteSpace: 'nowrap' }}>{fmtDate(row.billing_date, gym)}</td>
-                  <td style={{ padding: '8px 12px', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                  <td style={{ ...td, fontWeight: 500 }}>{row.member_name ?? '—'}</td>
+                  <td style={billingEventsMutedCellStyle}>{billingEventDisplayName(row)}</td>
+                  <td style={td}>{row.payment_method_name ?? '—'}</td>
+                  <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{row.attempt_count ?? 0}</td>
+                  <td style={{ ...td, whiteSpace: 'nowrap' }}>{fmtDate(row.billing_date, gym)}</td>
+                  <td style={{ ...td, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                     {row.last_transaction_at ? fmtDateTime(row.last_transaction_at, gym) : ''}
                   </td>
-                  <td style={{ padding: '8px 12px', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                  <td style={{ ...td, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                     {fmtDateTime(row.created_at, gym)}
                   </td>
-                  <td style={{ padding: '8px 12px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                  <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
                     {billingEventAmountLabel(row)}
                   </td>
-                  <td style={{ padding: '8px 12px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                  <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
                     {billingEventActualAmountLabel(row)}
                   </td>
-                  <td style={{ padding: '8px 12px' }}>
+                  <td style={td}>
                     <BillingEventStatusBadge row={row} t={t} />
                     <BillingEventExtendedStatusChips row={row} t={t} />
                   </td>
-                  <td style={{ padding: '8px 12px' }}>
+                  <td style={td}>
                     <NormalizedPaymentStatusBadge status={row.normalized_payment_status} t={t} />
                   </td>
-                  <td style={{ padding: '8px 12px' }}>{paymentActorLabel(row, t as (k: string) => string)}</td>
-                  <td style={{ padding: '8px 12px' }} onClick={(e) => e.stopPropagation()}>
+                  <td style={td}>{paymentActorLabel(row, t as (k: string) => string)}</td>
+                  <td style={td} onClick={(e) => e.stopPropagation()}>
                     {isExpandable && (() => {
                       // #2836: a row with no applicable action gets no ⋮ at all
                       // rather than one that opens an empty menu.
@@ -237,7 +241,7 @@ export function BillingEventsTable<R extends BillingEventsTableRow>({
                   </td>
                 </tr>
                 {isExpanded && row.id != null && (
-                  <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
+                  <tr style={{ borderBottom: billingEventsInnerDivider }}>
                     <ExpandedRow
                       key={`${row.id}-${row.status}-${row.refunded_amount ?? ''}`}
                       billingEvent={row}
