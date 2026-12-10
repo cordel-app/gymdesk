@@ -19,6 +19,7 @@ import {
   withMembersAppOverride,
   type MembersAppSetting,
 } from '@/lib/membersAppTokens';
+import { inputControlColors } from './formChrome';
 
 /**
  * #833 — the Members App's visual settings, inside the existing Theme editor.
@@ -77,7 +78,8 @@ const SECONDARY: React.CSSProperties = {
 };
 
 const SELECT: React.CSSProperties = {
-  padding: '4px 8px', borderRadius: 4, border: '1px solid #ddd', fontSize: 13, background: '#fff', maxWidth: 160,
+  ...inputControlColors,
+  padding: '4px 8px', fontSize: 13, maxWidth: 160,
 };
 
 export function ThemeMembersAppEditor({ tokens, onChange, t, readOnly, images }: Props) {

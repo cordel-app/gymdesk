@@ -17,7 +17,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ContextMenu } from '@/components/ContextMenu';
 import { weekdayChipStyle, weekdaySelectStyle } from '@/components/workoutChrome';
 import { btnStyle, btnSmall } from '@/components/ui';
-import { alertTextColor } from '@/components/formChrome';
+import { alertTextColor, inputControlColors } from '@/components/formChrome';
 import { createLatestWinsSaver, type LatestWinsSaver } from '@/lib/latestWinsSave';
 import { FoodThumbnail } from '@/components/nutritionLibrary/FoodThumbnail';
 import { FoodDetailsModal, type FoodDetailsRow } from '@/components/nutritionLibrary/FoodDetailsModal';
@@ -1575,9 +1575,9 @@ function GoalsSection({
   );
 }
 
-const selectStyle: React.CSSProperties = { padding: '7px 10px', borderRadius: 6, border: '1px solid #ccc', fontSize: 14, background: '#fff' };
+const selectStyle: React.CSSProperties = { ...inputControlColors, padding: '7px 10px', fontSize: 14 };
 const microLabel: React.CSSProperties = { display: 'block', fontSize: 11, fontWeight: 600, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: 0.3, marginBottom: 3 };
-const microSelect: React.CSSProperties = { padding: '5px 8px', borderRadius: 4, border: '1px solid #ddd', fontSize: 13, background: '#fff' };
+const microSelect: React.CSSProperties = { ...inputControlColors, padding: '5px 8px', fontSize: 13 };
 const sectionStyle: React.CSSProperties = { marginTop: 20, borderTop: '1px solid #e5e7eb', paddingTop: 14 };
 const sectionHeaderStyle: React.CSSProperties = { margin: '0 0 10px', fontSize: 13.5, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: 0.5 };
 const tagRowStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, padding: '5px 0', borderBottom: '1px solid #f3f4f6' };

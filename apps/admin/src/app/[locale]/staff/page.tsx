@@ -46,7 +46,7 @@ import {
   STAFF_ACCESS_ACTION_LABEL_KEYS, afterStaffInviteAttempt, initialStaffAccessState, showFirstInvite, staffAccessMenu,
   type CreatedStaff,
 } from './staffAccessActions';
-import { inlineActionsRowStyle, secondaryBtnSmall, secondaryBtnStyle, alertTextColor } from '@/components/formChrome';
+import { inlineActionsRowStyle, secondaryBtnSmall, secondaryBtnStyle, alertTextColor, inputControlColors } from '@/components/formChrome';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import { MemberImageField } from '@/components/MemberImageField';
 import { CardGrid, CardSquareImage } from '@/components/CardGrid';
@@ -201,16 +201,14 @@ function FormRow({ label, children }: { label: string; children: React.ReactNode
 }
 
 const inputStyle: React.CSSProperties = {
-  border: '1px solid #d0d0d8',
-  borderRadius: 6,
+  ...inputControlColors,
   padding: '7px 10px',
   fontSize: 14,
-  outline: 'none',
   width: '100%',
   boxSizing: 'border-box',
 };
 
-const selectStyle: React.CSSProperties = { ...inputStyle, background: '#fff' };
+const selectStyle: React.CSSProperties = { ...inputStyle };
 
 const subsectionLabelStyle: React.CSSProperties = {
   margin: '0 0 12px 0',

@@ -7,6 +7,7 @@ import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { btnSmall, btnStyle, modalStyle, overlayStyle, primaryBtnStyle } from '@/components/ui';
 import { PlanWorkoutBlocksModal } from './PlanWorkoutBlocksModal';
+import { inputControlColors } from '@/components/formChrome';
 
 interface Workout { id: number; position: number; name: string; description: string | null; scheduled_weekday: number | null }
 
@@ -165,4 +166,4 @@ export function TrainingPlanEditorModal({ memberId, planId, planName, onClose }:
 
 const th: React.CSSProperties = { padding: '8px 10px', fontSize: 13, fontWeight: 600, color: '#555' };
 const td: React.CSSProperties = { padding: '8px 10px', fontSize: 14 };
-const input: React.CSSProperties = { padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc', fontSize: 14, boxSizing: 'border-box' };
+const input: React.CSSProperties = { ...inputControlColors, padding: '8px 10px', fontSize: 14, boxSizing: 'border-box' };

@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { overlayStyle, modalStyle, btnStyle } from '@/components/ui';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { inputControlColors } from '@/components/formChrome';
 
 interface TemplateOption { id: number; name: string }
 interface MemberOption { id: number; name: string }
@@ -109,6 +110,7 @@ function FieldLabel({ children }: { children: React.ReactNode }) {
 }
 
 const inputStyle: React.CSSProperties = {
-  width: '100%', padding: '10px 12px', borderRadius: 6, border: '1px solid #ccc',
-  fontSize: 15, boxSizing: 'border-box', background: '#fff',
+  ...inputControlColors,
+  width: '100%', padding: '10px 12px',
+  fontSize: 15, boxSizing: 'border-box',
 };

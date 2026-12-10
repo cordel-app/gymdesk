@@ -7,6 +7,7 @@ import { useToast } from '@/components/Toast';
 import { StatusBadge } from '@/components/StatusBadge';
 import { btnSmall, btnStyle, modalStyle, overlayStyle, primaryBtnStyle } from '@/components/ui';
 import { TrainingPlanEditorModal } from './TrainingPlanEditorModal';
+import { inputControlColors } from '@/components/formChrome';
 
 interface TemplateOption { id: number; name: string; status: string }
 interface Assignment {
@@ -168,4 +169,4 @@ export function MemberTrainingPlansModal({ memberId, memberName, onClose }: { me
 
 const th: React.CSSProperties = { padding: '8px 10px', fontSize: 13, fontWeight: 600, color: '#555' };
 const td: React.CSSProperties = { padding: '8px 10px', fontSize: 14 };
-const input: React.CSSProperties = { padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc', fontSize: 14, boxSizing: 'border-box' };
+const input: React.CSSProperties = { ...inputControlColors, padding: '8px 10px', fontSize: 14, boxSizing: 'border-box' };

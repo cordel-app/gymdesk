@@ -5,6 +5,7 @@ import type { MultilingualTexts } from '@/lib/multilingualText';
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { CrudModal, FormLabel, FormInput } from '@/components/CrudModal';
+import { inputControlColors } from '@/components/formChrome';
 
 interface ActivityType {
   id: number;
@@ -62,8 +63,8 @@ interface Props {
 const STATUSES = ['draft', 'scheduled', 'completed', 'cancelled'] as const;
 
 const selectStyle: React.CSSProperties = {
-  width: '100%', padding: '10px 12px', borderRadius: 6,
-  border: '1px solid #ccc', fontSize: 15, boxSizing: 'border-box', background: '#fff',
+  ...inputControlColors,
+  width: '100%', padding: '10px 12px', fontSize: 15, boxSizing: 'border-box',
 };
 
 export function CalendarEventModal({

@@ -45,7 +45,7 @@ import {
 } from '@/components/ThemeMembersImagesEditor';
 import { btnSmall, primaryBtnSmall, primaryBtnStyle } from '@/components/ui';
 import { DEFAULT_TOKENS, applyTokens, getLiveTokens, tokensEqual, type ThemeTokens } from '@/lib/themeTokens';
-import { formActionsRowStyle } from '@/components/formChrome';
+import { formActionsRowStyle, inputControlColors } from '@/components/formChrome';
 import { listMutedCellTextStyle, listTruncatedCellStyle } from '@/components/listChrome';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime, type GymFormatSettings } from '@/lib/gymFormat';
@@ -152,8 +152,8 @@ function DetailRow({ label, value }: { label: string; value: React.ReactNode }) 
 }
 
 const selectStyle: React.CSSProperties = {
-  width: '100%', padding: '10px 12px', borderRadius: 6,
-  border: '1px solid #ccc', fontSize: 15, boxSizing: 'border-box', background: '#fff',
+  ...inputControlColors,
+  width: '100%', padding: '10px 12px', fontSize: 15, boxSizing: 'border-box',
 };
 
 // ─── Component ────────────────────────────────────────────────────────────────

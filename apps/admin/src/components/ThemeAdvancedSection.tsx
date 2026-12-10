@@ -3,6 +3,7 @@
 import { useTranslations } from 'next-intl';
 import React from 'react';
 import { ADVANCED_ATTRIBUTES, DEFAULT_ADVANCED, DEFAULT_TOKENS, resolveAdvancedValue, type ThemeTokens } from '@/lib/themeTokens';
+import { inputControlColors } from './formChrome';
 
 interface Props {
   advanced: Record<string, string | number | boolean | null>;
@@ -103,7 +104,7 @@ export function ThemeAdvancedSection({ advanced, onChange, namespace, group, rea
                   value={String(value)}
                   disabled={readOnly}
                   onChange={(e) => set(attr.key, e.target.value)}
-                  style={{ padding: '4px 8px', borderRadius: 4, border: '1px solid #ddd', fontSize: 13, background: '#fff' }}
+                  style={{ ...inputControlColors, padding: '4px 8px', fontSize: 13 }}
                 >
                   {attr.options!.map((o) => <option key={o} value={o}>{o}</option>)}
                 </select>

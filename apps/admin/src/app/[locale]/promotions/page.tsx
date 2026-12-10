@@ -61,7 +61,7 @@ import {
   promotionTargetOrDefault,
   targetsMembershipPlan,
 } from '@/lib/promotionTargets';
-import { inlineActionsRowStyle } from '@/components/formChrome';
+import { inlineActionsRowStyle, inputControlColors } from '@/components/formChrome';
 import { CardGrid, CardSquareImage } from '@/components/CardGrid';
 import { ExerciseViewToggle, useExerciseViewMode } from '@/components/exercises/ExerciseViewToggle';
 
@@ -2270,7 +2270,7 @@ const headerBandSt: React.CSSProperties = {
 };
 const inlineLabelSt: React.CSSProperties = { display: 'block', fontSize: 12, fontWeight: 600, color: '#888', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.04em' };
 const inlineInputSt: React.CSSProperties = { width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc', fontSize: 14, boxSizing: 'border-box', marginBottom: 12 };
-const inlineSelectSt: React.CSSProperties = { width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid #ccc', fontSize: 13, boxSizing: 'border-box', background: '#fff', marginBottom: 8 };
+const inlineSelectSt: React.CSSProperties = { ...inputControlColors, width: '100%', padding: '7px 10px', fontSize: 13, boxSizing: 'border-box', marginBottom: 8 };
 // #1387: a block nested inside a section — grouped by the section's header, no second rule.
 const nestedSt: React.CSSProperties = { paddingTop: 12, marginTop: 12, paddingLeft: 12, borderLeft: '2px solid var(--gd-card-border, #eee)' };
 // #3880: Billing & Duration carries no vertical bar on its left.

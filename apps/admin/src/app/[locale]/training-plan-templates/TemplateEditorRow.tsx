@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { type ContextMenuItem } from '@/components/ContextMenu';
 import { btnSmall, cardSurfaceStyle } from '@/components/ui';
 import { LIST_GRID_ROW_CLASS } from '@/components/listChrome';
-import { inlineActionsRowStyle, secondaryBtnSmall } from '@/components/formChrome';
+import { inlineActionsRowStyle, secondaryBtnSmall, inputControlColors } from '@/components/formChrome';
 import { TrainingPlanTree, type Hierarchy, type TrainingPlanTreeEndpoints } from './TrainingPlanTree';
 import { NUM_DAYS_OPTIONS, type TemplateForm } from './trainingPlanTemplateList';
 import { WorkoutTemplateTextFields } from '../workout-templates/WorkoutTemplateTextFields';
@@ -259,8 +259,9 @@ export const inlineInputStyle: React.CSSProperties = {
   fontSize: 14, boxSizing: 'border-box', background: '#fff',
 };
 export const inlineSelectStyle: React.CSSProperties = {
-  width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc',
-  fontSize: 14, boxSizing: 'border-box', background: '#fff',
+  ...inputControlColors,
+  width: '100%', padding: '8px 10px',
+  fontSize: 14, boxSizing: 'border-box',
 };
 export const errorStyle: React.CSSProperties = {
   color: '#c00', fontSize: 13, margin: '4px 0 0',

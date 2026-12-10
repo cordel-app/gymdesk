@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { overlayStyle, modalStyle, btnStyle } from '@/components/ui';
-import { modalActionsRowStyle } from '@/components/formChrome';
+import { modalActionsRowStyle, inputControlColors } from '@/components/formChrome';
 
 /**
  * #67: the New Training Plan dialog shared by the Training Plans page and the
@@ -195,8 +195,9 @@ function FieldLabel({ children }: { children: React.ReactNode }) {
 }
 
 const inputStyle: React.CSSProperties = {
-  width: '100%', padding: '10px 12px', borderRadius: 6, border: '1px solid #ccc',
-  fontSize: 15, boxSizing: 'border-box', background: '#fff',
+  ...inputControlColors,
+  width: '100%', padding: '10px 12px',
+  fontSize: 15, boxSizing: 'border-box',
 };
 const choiceStyle: React.CSSProperties = {
   display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4,
