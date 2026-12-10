@@ -17,6 +17,7 @@ import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, type ListGridColumn,
   listCellClasses, listScrollerClass,
 } from '@/components/listChrome';
+import { StatusToggle } from '@/components/StatusToggle';
 import { StatusBadge } from '@/components/StatusBadge';
 import { StatusFilter } from '@/components/StatusFilter';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
@@ -213,6 +214,7 @@ export default function CentersPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState<CenterEditFormValues | null>(null);
   const [saving, setSaving] = useState(false);
+  const [statusSavingId, setStatusSavingId] = useState<number | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   // #3342: the description's translations modal (the form) and the thumbnail modal (the list).
@@ -346,6 +348,43 @@ export default function CentersPage() {
     setForm((current) => (current ? { ...current, ...patch } : current));
   }
 
+  // ─── Status toggle (#4257) ───────────────────────────────────────────────────
+  // The expanded card's one Status control, in its top-right corner, in place of
+  // the Settings section's Status dropdown (the Plans/Activities pattern, #4016,
+  // #4063). In Edit mode it sets the draft the card's Save sends; on the
+  // read-only card it persists at once through the existing `PUT /centers/:id`
+  // with a status-only body, so every rule that PUT applies is unchanged.
+  async function handleStatusChange(center: Center, next: CenterStatus) {
+    if (editingId === center.id) { patchForm({ status: next }); return; }
+    setStatusSavingId(center.id);
+    try {
+      await apiFetch(`/centers/${center.id}`, { method: 'PUT', body: JSON.stringify({ status: next }) });
+      load();
+      refreshCenters();
+    } catch (err: any) {
+      toast(err.message ?? t('error_generic'));
+    } finally {
+      setStatusSavingId(null);
+    }
+  }
+
+  function renderStatusToggle(center: Center) {
+    const isEditing = editingId === center.id;
+    return (
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
+        <StatusToggle
+          tone="theme"
+          ariaLabel={t('col_status')}
+          options={CENTER_STATUSES.map((s) => ({ value: s, label: tStatus(s) }))}
+          value={isEditing && form ? form.status : center.status}
+          onChange={(next) => handleStatusChange(center, next as CenterStatus)}
+          disabled={!canWrite || statusSavingId === center.id || (isEditing && saving)}
+          title={!canWrite ? readOnlyTitle : undefined}
+        />
+      </div>
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // Read-only expanded card (#800). Nothing between here and renderInlineEditor
   // writes: no input, select, textarea, checkbox, Save, Cancel or Edit
@@ -364,6 +403,7 @@ export default function CentersPage() {
   function renderReadOnlyProfile(center: Center) {
     return (
       <div style={{ borderTop: '1px solid #eee', padding: 20 }}>
+        {renderStatusToggle(center)}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
           {CENTER_PROFILE_SECTIONS.map((section) => (
             <div key={section.titleKey}>
@@ -399,6 +439,7 @@ export default function CentersPage() {
     if (!form) return null;
     return (
       <div style={{ borderTop: '1px solid #eee', padding: 20 }}>
+        {renderStatusToggle(center)}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
           {CENTER_PROFILE_SECTIONS.map((section) => {
             const fields = section.fields.filter((f) => f.editable);
@@ -514,17 +555,6 @@ export default function CentersPage() {
             value={form.address}
             onChange={(e) => patchForm({ address: e.target.value })}
           />
-        );
-      case 'status':
-        return (
-          <select
-            id={id}
-            style={selectStyle}
-            value={form.status}
-            onChange={(e) => patchForm({ status: e.target.value as CenterStatus })}
-          >
-            {CENTER_STATUSES.map((s) => <option key={s} value={s}>{tStatus(s)}</option>)}
-          </select>
         );
       case 'theme_id':
         return (

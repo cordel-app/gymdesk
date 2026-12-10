@@ -20,6 +20,7 @@ import { CrudModal } from '@/components/CrudModal';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { StatusBadge } from '@/components/StatusBadge';
 import { StatusFilter } from '@/components/StatusFilter';
+import { StatusToggle } from '@/components/StatusToggle';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import { sortableHeaderBandStyle } from '@/components/SortableHeader';
 import { btnSmall, cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
@@ -174,6 +175,7 @@ export default function SpacesPage() {
   const [editForm, setEditForm] = useState<EditForm>(emptyEditForm);
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  const [statusSavingId, setStatusSavingId] = useState<number | null>(null);
 
   // Inline new space
   const [inlineNew, setInlineNew] = useState<InlineNew | null>(null);
@@ -323,6 +325,42 @@ export default function SpacesPage() {
     } finally {
       setEditSaving(false);
     }
+  }
+
+  // ─── Status toggle (#4257) ───────────────────────────────────────────────────
+  // The expanded card's one Status control, in its top-right corner, in place of
+  // the General section's Status dropdown (the Plans/Activities pattern, #4016,
+  // #4063). In Edit mode it sets the draft the card's Save sends; on the
+  // read-only card it persists at once through the existing `PUT /spaces/:id`
+  // with a status-only body, so every rule that PUT applies is unchanged.
+  async function handleStatusChange(space: Space, next: Space['status']) {
+    if (editingId === space.id) { setEditForm((f) => ({ ...f, status: next })); return; }
+    setStatusSavingId(space.id);
+    try {
+      await apiFetch(`/spaces/${space.id}`, { method: 'PUT', body: JSON.stringify({ status: next }) });
+      load();
+    } catch (err: any) {
+      toast(err.message ?? t('error_generic'));
+    } finally {
+      setStatusSavingId(null);
+    }
+  }
+
+  function renderStatusToggle(space: Space) {
+    const isEditing = editingId === space.id;
+    return (
+      <div style={{ display: 'flex', justifyContent: 'flex-end', margin: '12px 0 4px' }}>
+        <StatusToggle
+          tone="theme"
+          ariaLabel={t('label_status')}
+          options={STATUSES.map((s) => ({ value: s, label: tStatus(s) }))}
+          value={isEditing ? editForm.status : space.status}
+          onChange={(next) => handleStatusChange(space, next as Space['status'])}
+          disabled={!canWrite || statusSavingId === space.id || (isEditing && editSaving)}
+          title={!canWrite ? readOnlyTitle : undefined}
+        />
+      </div>
+    );
   }
 
   // ─── Duplicate ───────────────────────────────────────────────────────────────
@@ -514,6 +552,7 @@ export default function SpacesPage() {
         {/* Inline edit form */}
         {isEditing && (
           <div style={{ padding: '16px 20px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
+            {renderStatusToggle(space)}
             {/* General */}
             <SectionHeader title={t('section_general')} />
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
@@ -563,16 +602,6 @@ export default function SpacesPage() {
                 >
                   <option value="">—</option>
                   {centers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-              </div>
-              <div>
-                <label style={inlineLabelStyle}>{t('label_status')}</label>
-                <select
-                  value={editForm.status}
-                  onChange={(e) => setEditForm({ ...editForm, status: e.target.value as Space['status'] })}
-                  style={inlineSelectStyle}
-                >
-                  {STATUSES.map((s) => <option key={s} value={s}>{tStatus(s)}</option>)}
                 </select>
               </div>
             </div>
@@ -639,11 +668,11 @@ export default function SpacesPage() {
         {/* Read-only expanded sections */}
         {isExpanded && !isEditing && (
           <div style={{ padding: '0 20px 16px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
+            {renderStatusToggle(space)}
             <SectionHeader title={t('section_general')} />
             <DetailRow label={t('label_description')} value={space.description ?? '—'} />
             <DetailRow label={t('label_center')} value={space.center_name ?? '—'} />
             <DetailRow label={t('label_capacity')} value={spaceCapacityLabel(space.capacity, t('capacity_unlimited'))} />
-            <DetailRow label={t('label_status')} value={tStatus(space.status)} />
 
             <SectionHeader title={t('section_availability')} />
             <DetailRow label={t('label_opening_time')} value={space.opening_time ?? '—'} />
