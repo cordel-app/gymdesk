@@ -338,6 +338,46 @@ describe('GET /payments/purchases without member_id (#3613)', () => {
     expect(ids(await gymList('&amount_min=20&amount_max=20&from=2026-11-06'))).toEqual([pRefund]);
   });
 
+  it('sorts by a clicked header across the page, by the column\'s real type, ties by id (#4260)', async () => {
+    const scope = `&member_id=${owner}`;
+    const sorted = async (q: string) => ids(await gymList(`${scope}${q}`));
+    const all = (await gymList(scope)).items;
+    // Default: newest first, as before #4260.
+    const newest = [...all].sort((a, b) => (a.created_at === b.created_at ? b.id - a.id : a.created_at < b.created_at ? 1 : -1));
+    expect(await sorted('')).toEqual(newest.map((p) => p.id));
+    // Purchase ID, both directions.
+    const byId = all.map((p) => p.id).sort((a, b) => a - b);
+    expect(await sorted('&sort=id&order=asc')).toEqual(byId);
+    expect(await sorted('&sort=id&order=desc')).toEqual([...byId].reverse());
+    // Created At ascending is chronological.
+    const createdAsc = (await gymList(`${scope}&sort=created_at&order=asc`)).items.map((p) => p.created_at);
+    expect(createdAsc).toEqual([...createdAsc].sort());
+    // Total Amount is numeric (45.50 after 20.00, never as text), no total first ascending, last descending.
+    const totals = (await gymList(`${scope}&sort=total_amount&order=asc`)).items;
+    const nums = totals.map((p) => (p.total_amount == null ? null : Number(p.total_amount)));
+    const firstPriced = nums.findIndex((n) => n !== null);
+    expect(nums.slice(0, firstPriced).every((n) => n === null)).toBe(true);
+    const priced = nums.slice(firstPriced) as number[];
+    expect(priced.every((n) => n !== null)).toBe(true);
+    expect(priced).toEqual([...priced].sort((a, b) => a - b));
+    const desc = (await gymList(`${scope}&sort=total_amount&order=desc`)).items.map((p) => p.total_amount);
+    expect(desc[desc.length - 1]).toBeNull();
+    // Equal values keep one order by id (status: several purchases share one).
+    const byStatus = (await gymList(`${scope}&sort=status&order=asc`)).items;
+    for (let i = 1; i < byStatus.length; i += 1) {
+      const [a, b] = [byStatus[i - 1], byStatus[i]];
+      expect(a.status <= b.status).toBe(true);
+      if (a.status === b.status) expect(a.id).toBeLessThan(b.id);
+    }
+    // Owner sorts the gym-wide list by the owner's name.
+    const owners = (await gymList('&sort=owner&order=asc')).items.map((p) => p.owner.name ?? '');
+    expect(owners).toEqual([...owners].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' })));
+    // The sort applies before the page is cut, and an unknown key keeps the default order.
+    const page = await get(gymA, `/payments/purchases?member_id=${owner}&sort=id&order=desc&limit=2&offset=1`);
+    expect(page.body.items.map((p: any) => p.id)).toEqual([...byId].reverse().slice(1, 3));
+    expect(await sorted('&sort=p.id;DROP')).toEqual(newest.map((p) => p.id));
+  });
+
   it('refuses an unknown status or a malformed date', async () => {
     expect((await get(gymA, '/payments/purchases?status=paid')).status).toBe(400);
     expect((await get(gymA, '/payments/purchases?from=yesterday')).status).toBe(400);

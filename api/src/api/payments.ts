@@ -17,6 +17,8 @@ import { parseQuery, z } from '../infra/validate';
 import { recordAudit } from '../infra/audit';
 import { insertAndFetch } from '../infra/db-helpers';
 import { sourceForRole } from './billing-events';
+import { parseListSort } from '../domain/listSort';
+import { PURCHASE_SORT } from '../domain/purchaseListSort';
 import { BILLING_EVENT_SORT_KEYS, DEFAULT_BILLING_EVENT_SORT, billingEventComparator } from '../domain/billingEventListSort';
 import { actualAmountSql, formatActualAmount } from '../domain/billingEventActualAmount';
 import { auditActorField, resolveRequestActor } from '../domain/auditActor';
@@ -323,6 +325,8 @@ paymentsRouter.get('/purchases', async (req, res, next) => {
     };
     const { items, total } = await loadPurchases(gymId, {
       memberId: q.member_id, purchaseId: q.purchase_id, filter, limit: q.limit, offset: q.offset,
+      // #4260: the clicked header's column, from the route's own declaration (never request SQL).
+      orderBy: parseListSort(req.query as Record<string, unknown>, PURCHASE_SORT).orderBy,
     });
     res.json({ items, total, limit: q.limit, offset: q.offset });
   } catch (err) {

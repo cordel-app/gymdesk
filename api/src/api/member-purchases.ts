@@ -144,6 +144,8 @@ export async function loadMemberPurchases(
  */
 export async function loadPurchases(gymId: string, opts: {
   memberId?: number; purchaseId?: number; filter?: PurchaseListFilter; limit: number; offset: number;
+  /** #4260: the ORDER BY body `parseListSort(…, PURCHASE_SORT)` produced; newest first when absent. */
+  orderBy?: string;
 }): Promise<{ items: MemberPurchase[]; total: number }> {
   // `limit` / `offset` are validated integers, written into the statement (no bound LIMIT).
   const lim = Math.max(1, Math.min(MEMBER_PURCHASES_MAX_LIMIT, Math.trunc(opts.limit)));
@@ -172,7 +174,7 @@ export async function loadPurchases(gymId: string, opts: {
        FROM purchases p
        LEFT JOIN members o ON o.id = p.owner_member_id AND o.gym_id = p.gym_id
       WHERE ${whereSql}
-      ORDER BY p.created_at DESC, p.id DESC
+      ORDER BY ${opts.orderBy ?? 'p.created_at DESC, p.id DESC'}
       LIMIT ${lim} OFFSET ${off}`,
     params as any[],
   );
