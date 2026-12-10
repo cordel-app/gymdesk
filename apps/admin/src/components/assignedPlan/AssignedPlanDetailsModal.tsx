@@ -6,7 +6,7 @@ import { formatGymDate, formatGymDateOnly, type GymFormatSettings } from '@/lib/
 import { BILLING_FREQUENCY_NAMESPACE, cadenceFrequencyLabel } from '@/lib/billingFrequency';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { overlayStyle, modalStyle } from '@/components/ui';
-import { secondaryBtnStyle } from '@/components/formChrome';
+import { bodyTextColor, mutedTextColor, secondaryBtnStyle, secondaryTextColor, separatorColor } from '@/components/formChrome';
 import { ItemOriginChip } from '@/components/ItemOriginChip';
 import { itemOriginKey } from '@/lib/itemOrigin';
 import type { AssignedPlanDetail } from './types';
@@ -34,9 +34,9 @@ export function AssignedPlanDetailsModal({ detail, onClose }: {
   const tFreq = useTranslations(BILLING_FREQUENCY_NAMESPACE);
 
   const field = (label: string, value: string | null | undefined) => (
-    <div style={{ display: 'flex', gap: 12, padding: '10px 0', borderBottom: '1px solid #f5f5f5' }}>
-      <span style={{ width: 170, flexShrink: 0, fontSize: 13, color: '#888', fontWeight: 500 }}>{label}</span>
-      <span style={{ fontSize: 13, color: '#333' }}>{value || t('detail_unknown')}</span>
+    <div style={{ display: 'flex', gap: 12, padding: '10px 0', borderBottom: `1px solid ${separatorColor}` }}>
+      <span style={{ width: 170, flexShrink: 0, fontSize: 13, color: mutedTextColor, fontWeight: 500 }}>{label}</span>
+      <span style={{ fontSize: 13, color: bodyTextColor }}>{value || t('detail_unknown')}</span>
     </div>
   );
 
@@ -46,7 +46,7 @@ export function AssignedPlanDetailsModal({ detail, onClose }: {
     <div style={overlayStyle} onClick={onClose}>
       <div style={{ ...modalStyle, width: 560 }} onClick={(e) => e.stopPropagation()}>
         <h2 style={{ margin: '0 0 4px' }}>{t('detail_title')}</h2>
-        <p style={{ margin: '0 0 20px', color: '#666', fontSize: 14 }}>{detail.plan_name ?? t('detail_unknown')}</p>
+        <p style={{ margin: '0 0 20px', color: secondaryTextColor, fontSize: 14 }}>{detail.plan_name ?? t('detail_unknown')}</p>
 
         {field(t('detail_source_plan'), detail.plan_name)}
         {field(t('detail_members'), memberNames)}
@@ -64,14 +64,14 @@ export function AssignedPlanDetailsModal({ detail, onClose }: {
             tFreq,
           ),
         )}
-        <div style={{ display: 'flex', gap: 12, padding: '10px 0', borderBottom: '1px solid #f5f5f5' }}>
-          <span style={{ width: 170, flexShrink: 0, fontSize: 13, color: '#888', fontWeight: 500 }}>{t('origin_label')}</span>
+        <div style={{ display: 'flex', gap: 12, padding: '10px 0', borderBottom: `1px solid ${separatorColor}` }}>
+          <span style={{ width: 170, flexShrink: 0, fontSize: 13, color: mutedTextColor, fontWeight: 500 }}>{t('origin_label')}</span>
           <ItemOriginChip label={t(itemOriginKey(detail.origin))} />
         </div>
         {detail.discount_reason && field(t('label_discount_reason'), detail.discount_reason)}
 
-        <div style={{ marginTop: 20, paddingTop: 16, borderTop: '2px solid #f0f0f0' }}>
-          <p style={{ margin: '0 0 4px', fontSize: 12, fontWeight: 600, color: '#aaa', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Audit</p>
+        <div style={{ marginTop: 20, paddingTop: 16, borderTop: `2px solid ${separatorColor}` }}>
+          <p style={{ margin: '0 0 4px', fontSize: 12, fontWeight: 600, color: mutedTextColor, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Audit</p>
           {field(t('detail_created_by'), detail.created_by)}
           {field(t('detail_created_at'), fmtDate(detail.created_at, gymFmt))}
           {field(t('detail_modified_by'), detail.modified_by)}

@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { overlayStyle, modalStyle, btnStyle } from '@/components/ui';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { inputControlColors } from '@/components/formChrome';
+import { inputControlColors, secondaryBtnStyle } from '@/components/formChrome';
 
 interface TemplateOption { id: number; name: string }
 interface MemberOption { id: number; name: string }
@@ -85,7 +85,7 @@ export function AssignNutritionPlanDialog({ open, template, onClose, onAssigned 
         {error && <p style={{ color: '#c0392b', margin: '12px 0 0', fontSize: 14 }}>{error}</p>}
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 20 }}>
-          <button onClick={onClose} style={btnStyle('#aaa')} disabled={saving}>{t('nutrition_plans.cancel')}</button>
+          <button onClick={onClose} style={secondaryBtnStyle} disabled={saving}>{t('nutrition_plans.cancel')}</button>
           <button onClick={() => save()} style={btnStyle()} disabled={saving}>
             {saving ? t('nutrition_plans.saving') : t('nutrition_plans.assign')}
           </button>

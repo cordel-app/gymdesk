@@ -48,7 +48,7 @@ export function FoodDetailsModal({ item, onClose }: { item: FoodDetailsRow; onCl
               style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
             />
           ) : (
-            <span style={{ color: 'var(--text-muted, #9ca3af)', fontSize: 12 }}>{t('no_image')}</span>
+            <span style={{ color: 'var(--gd-text-muted, #9ca3af)', fontSize: 12 }}>{t('no_image')}</span>
           )}
         </div>
 
@@ -85,11 +85,11 @@ export type FoodDetailsRow = Pick<NutritionLibraryItemRow, 'id' | 'name' | 'imag
 
 function Row({ icon, label, children, wrap }: { icon: React.ReactNode; label: string; children: React.ReactNode; wrap?: boolean }) {
   return (
-    <div style={{ display: 'flex', gap: 12, padding: '10px 0', borderBottom: '1px solid var(--card-border, #f0f0f0)', alignItems: 'flex-start' }}>
-      <span style={{ color: 'var(--text-muted, #666)', display: 'inline-flex', flexShrink: 0, marginTop: 1 }}>{icon}</span>
+    <div style={{ display: 'flex', gap: 12, padding: '10px 0', borderBottom: '1px solid var(--gd-card-border, #f0f0f0)', alignItems: 'flex-start' }}>
+      <span style={{ color: 'var(--gd-text-muted, #666)', display: 'inline-flex', flexShrink: 0, marginTop: 1 }}>{icon}</span>
       <div style={{ minWidth: 0, flex: 1 }}>
-        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted, #888)', marginBottom: 2 }}>{label}</div>
-        <div style={{ fontSize: 13.5, color: 'var(--gd-text, #333)', overflowWrap: 'anywhere', ...(wrap ? { whiteSpace: 'pre-wrap' } : {}) }}>
+        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--gd-text-muted, #888)', marginBottom: 2 }}>{label}</div>
+        <div style={{ fontSize: 13.5, color: 'var(--gd-color-body, #333)', overflowWrap: 'anywhere', ...(wrap ? { whiteSpace: 'pre-wrap' } : {}) }}>
           {children}
         </div>
       </div>
@@ -103,7 +103,7 @@ const imageFrameStyle: React.CSSProperties = {
   aspectRatio: '1 / 1',
   margin: '0 auto',
   borderRadius: 12,
-  border: '1px solid var(--card-border, #e5e7eb)',
+  border: '1px solid var(--gd-card-border, #e5e7eb)',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',

@@ -104,6 +104,15 @@ export const inlineEditorTitleStyle: React.CSSProperties = {
 export const secondaryTextColor = 'var(--gd-text-secondary, #374151)';
 export const mutedTextColor = 'var(--gd-text-muted, #6b7280)';
 
+/**
+ * #4262 — the remaining roles a modal's own content reads in: Typography's Body
+ * Text Color for a value, the Card Border for a separator, the Status Error
+ * colour for an error line. Each literal is the `var()` fallback, as above.
+ */
+export const bodyTextColor = 'var(--gd-color-body, #333)';
+export const separatorColor = 'var(--gd-card-border, #f0f0f0)';
+export const errorTextColor = 'var(--gd-status-error, #c0392b)';
+
 /** Secondary text: an empty section's sentence, a value's unit, a footnote. */
 export const cardMutedTextStyle: React.CSSProperties = {
   color: '#888',

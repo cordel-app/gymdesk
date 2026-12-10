@@ -4,7 +4,7 @@ import React from 'react';
 import { useTranslations } from 'next-intl';
 import { ViewAuditLogButton, AuditLogScope } from '@/components/ViewAuditLogButton';
 import { overlayStyle, modalStyle } from '@/components/ui';
-import { secondaryBtnStyle } from '@/components/formChrome';
+import { bodyTextColor, mutedTextColor, secondaryBtnStyle, secondaryTextColor } from '@/components/formChrome';
 import { exerciseName } from '@/lib/exerciseNames';
 import {
   exerciseDisplayValue,
@@ -54,7 +54,7 @@ export function ExerciseDetailModal({ exercise, scope = 'gym', onClose }: {
       <div style={{ ...modalStyle, width: 520, maxHeight: '90vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
         <h2 style={{ margin: '0 0 4px' }}>{t('detail_title')}</h2>
         {/* #967: the modal names the exercise in the reader's own language. */}
-        <p style={{ margin: '0 0 20px', color: '#666', fontSize: 14 }}>{exerciseName(exercise)}</p>
+        <p style={{ margin: '0 0 20px', color: secondaryTextColor, fontSize: 14 }}>{exerciseName(exercise)}</p>
 
         <p style={sectionLabelStyle}>{t('section_audit')}</p>
         {/* §12: the internal identifier belongs here and nowhere else — it is the
@@ -82,13 +82,13 @@ export function ExerciseDetailModal({ exercise, scope = 'gym', onClose }: {
 function Field({ label, value }: { label: string; value: string }) {
   return (
     <div style={{ display: 'flex', gap: 12, padding: '10px 0', borderBottom: '1px solid var(--gd-card-border, #f5f5f5)' }}>
-      <span style={{ width: 160, flexShrink: 0, fontSize: 13, color: '#888', fontWeight: 500 }}>{label}</span>
-      <span style={{ fontSize: 13, color: '#333' }}>{value}</span>
+      <span style={{ width: 160, flexShrink: 0, fontSize: 13, color: mutedTextColor, fontWeight: 500 }}>{label}</span>
+      <span style={{ fontSize: 13, color: bodyTextColor }}>{value}</span>
     </div>
   );
 }
 
 const sectionLabelStyle: React.CSSProperties = {
-  margin: '0 0 4px', fontSize: 11, fontWeight: 700, color: '#aaa',
+  margin: '0 0 4px', fontSize: 11, fontWeight: 700, color: mutedTextColor,
   textTransform: 'uppercase', letterSpacing: '0.06em',
 };

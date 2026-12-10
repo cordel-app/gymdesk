@@ -3,7 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
-import { overlayStyle, modalStyle, btnStyle } from '@/components/ui';
+import { overlayStyle, modalStyle } from '@/components/ui';
+import { secondaryBtnStyle } from '@/components/formChrome';
 import { exerciseCategoryLabel } from '@/lib/exerciseCategories';
 import { equipmentLabel } from '@/lib/exerciseEquipment';
 import {
@@ -113,13 +114,13 @@ export function ExerciseInfoModal({ exerciseId, fallbackName, fallbackImageUrl, 
         {imageUrl && !imageBroken ? (
           <img
             src={imageUrl} alt={name} onError={() => setImageBroken(true)}
-            style={{ display: 'block', width: '100%', height: 'auto', maxHeight: '60vh', objectFit: 'contain', borderRadius: 8, background: '#fafafa' }}
+            style={{ display: 'block', width: '100%', height: 'auto', maxHeight: '60vh', objectFit: 'contain', borderRadius: 8, background: 'var(--gd-app-bg, #fafafa)' }}
           />
         ) : showImagePlaceholder({ imageUrl, imageBroken, gender, loaded: info != null }) ? (
           // #3407: a missing or unloadable original reads as a placeholder, never an enlarged thumbnail.
           <div
             data-testid="exercise-info-no-image" role="img" aria-label={t('no_image')}
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', aspectRatio: '1 / 1', maxHeight: '60vh', borderRadius: 8, background: '#fafafa', fontSize: 14, opacity: 0.7 }}
+            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', aspectRatio: '1 / 1', maxHeight: '60vh', borderRadius: 8, background: 'var(--gd-app-bg, #fafafa)', fontSize: 14, opacity: 0.7 }}
           >
             {t('no_image')}
           </div>
@@ -148,7 +149,7 @@ export function ExerciseInfoModal({ exerciseId, fallbackName, fallbackImageUrl, 
         })}
 
         <div style={{ marginTop: 24, display: 'flex', justifyContent: 'flex-end' }}>
-          <button type="button" style={btnStyle('#888')} onClick={onClose}>{t('close')}</button>
+          <button type="button" style={secondaryBtnStyle} onClick={onClose}>{t('close')}</button>
         </div>
       </div>
     </div>

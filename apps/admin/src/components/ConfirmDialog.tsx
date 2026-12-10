@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { overlayStyle, modalStyle, btnStyle, primaryBtnStyle, dangerBtnStyle } from './ui';
+import { overlayStyle, modalStyle, primaryBtnStyle, dangerBtnStyle } from './ui';
 import { secondaryBtnStyle } from './formChrome';
 
 interface ConfirmDialogProps {
@@ -46,8 +46,10 @@ interface ConfirmDialogProps {
 export function ConfirmDialog({ open, title, message, details, question, confirmLabel, cancelLabel, onConfirm, onCancel, secondaryLabel, onSecondary, busy, tone = 'destructive' }: ConfirmDialogProps) {
   if (!open) return null;
   const primary = tone === 'primary';
-  const cancelStyle = primary ? secondaryBtnStyle : btnStyle('#aaa');
-  const secondaryStyle = primary ? secondaryBtnStyle : btnStyle('#2c7be5');
+  // #4262: Cancel is the Theme's Secondary Button in both tones, and a
+  // destructive dialog's non-destructive third answer its Primary Button.
+  const cancelStyle = secondaryBtnStyle;
+  const secondaryStyle = primary ? secondaryBtnStyle : primaryBtnStyle();
   const confirmStyle = primary ? primaryBtnStyle() : dangerBtnStyle();
 
   return (

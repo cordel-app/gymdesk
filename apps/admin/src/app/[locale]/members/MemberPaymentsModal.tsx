@@ -385,7 +385,7 @@ export function MemberPaymentsModal({
               <button onClick={submitCashPayment} style={btnStyle('#1e7e40')} disabled={cashSubmitting}>
                 {cashSubmitting ? t('member_payments.cash_submitting') : t('member_payments.cash_submit')}
               </button>
-              <button onClick={closeCashForm} style={btnStyle('#888')} disabled={cashSubmitting}>
+              <button onClick={closeCashForm} style={secondaryBtnStyle} disabled={cashSubmitting}>
                 {t('member_payments.cash_cancel')}
               </button>
             </div>

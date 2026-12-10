@@ -4,8 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
-import { overlayStyle, modalStyle, btnStyle, primaryBtnSmall, dangerBtnStyle } from '@/components/ui';
-import { secondaryBtnSmall, cardMutedTextStyle, formControlStyle, dashedAddBtnStyle } from '@/components/formChrome';
+import { overlayStyle, modalStyle, primaryBtnSmall, dangerBtnStyle } from '@/components/ui';
+import { secondaryBtnSmall, cardMutedTextStyle, formControlStyle, dashedAddBtnStyle, secondaryBtnStyle } from '@/components/formChrome';
 import { MemberSearchInput, type MemberResult } from '@/app/[locale]/calendar/MemberSearchInput';
 import { addAttendeeBody, classifyAddRefusal, isClassFull, type ServiceOption } from '@/lib/bookingAdd';
 import { holdsPlace } from '@/lib/bookingEntitlement';
@@ -148,7 +148,7 @@ export function HomeClassAttendees({ sessionId, sessionName, mode, hasService, o
 
         {celebrate && rows && pending > 0 && <p style={{ ...cardMutedTextStyle, marginTop: 10 }}>{t('celebrate_pending', { count: pending })}</p>}
         <div style={{ display: 'flex', gap: 10, marginTop: 20, justifyContent: 'flex-end' }}>
-          <button type="button" onClick={onClose} style={btnStyle('#aaa')}>{t('close')}</button>
+          <button type="button" onClick={onClose} style={secondaryBtnStyle}>{t('close')}</button>
           {celebrate && <button type="button" onClick={complete} disabled={completing} style={primaryBtnSmall()} data-testid="home-complete-class">{completing ? t('celebrate_completing') : t('celebrate_complete')}</button>}
         </div>
       </div>
@@ -293,7 +293,7 @@ export function HomeClassCancel({ sessionId, sessionName, hasEnded, onClose, onC
           </>
         )}
         <div style={{ display: 'flex', gap: 10, marginTop: 20, justifyContent: 'flex-end' }}>
-          <button type="button" onClick={onClose} style={btnStyle('#aaa')} disabled={busy}>{t('cancel_keep')}</button>
+          <button type="button" onClick={onClose} style={secondaryBtnStyle} disabled={busy}>{t('cancel_keep')}</button>
           <button type="button" onClick={confirm} style={dangerBtnStyle()} disabled={busy || (!hasEnded && !reason.trim())}>{t('cancel_class')}</button>
         </div>
       </div>

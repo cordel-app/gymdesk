@@ -18,7 +18,7 @@ import {
   listNameBadgeAccentStyle, listRowDividerStyle, listScrollerClass, listSurfaceStyle,
   listTruncatedCellStyle, listMutedCellTextStyle
 } from '@/components/listChrome';
-import { btnStyle, primaryBtnStyle } from '@/components/ui';
+import { primaryBtnStyle } from '@/components/ui';
 import { ContextMenu, ContextMenuItem } from '@/components/ContextMenu';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { MemberExpandedRow } from './MemberExpandedRow';
@@ -51,7 +51,7 @@ import { Tabs } from '@/components/Tabs';
 import { validateDocumentId } from '@/lib/documentId';
 import { EventLocationRadios } from '@/components/EventLocationRadios';
 import { defaultCenterForLocation, isOnlineMember, memberCreationLocationBody, missingDefaultCenter, type MemberLocationType } from './memberLocation';
-import { innerCardStyle, inlineActionsRowStyle, formControlStyle, cardMutedTextStyle } from '@/components/formChrome';
+import { innerCardStyle, inlineActionsRowStyle, formControlStyle, cardMutedTextStyle, secondaryBtnStyle } from '@/components/formChrome';
 import { profileGridStyle, profileFieldLabelStyle, PROFILE_ROW_GAP } from './MemberProfileLayout';
 import { INVITATION_ACTION_LABEL_KEYS, initialInvitationState, invitationMenu, type InvitationActionId } from './membersAppInvitation';
 import {
@@ -1121,7 +1121,7 @@ export default function MembersPage() {
             {error && <p style={{ color: '#c0392b', margin: '8px 0 0', fontSize: 14 }}>{error}</p>}
 
             <div style={{ ...inlineActionsRowStyle, marginTop: 20 }}>
-              <button onClick={closeModal} style={btnStyle('#aaa')} disabled={saving}>{t('members.cancel')}</button>
+              <button onClick={closeModal} style={secondaryBtnStyle} disabled={saving}>{t('members.cancel')}</button>
               <button onClick={handleAdd} style={primaryBtnStyle()} disabled={saving || documentIdShowsError(form.nif_nie_passport)}>
                 {saving ? t('members.saving') : t('members.modal_add')}
               </button>
