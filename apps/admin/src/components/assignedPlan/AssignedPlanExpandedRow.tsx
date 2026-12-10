@@ -15,6 +15,7 @@ import { showsBillingSimulations } from './assignedPlanBillingEvents';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { BillingDurationSummary, billingDurationItems } from '@/components/BillingDurationSummary';
 import { CardSection } from '@/components/CardSection';
+import { PlanMerchandiseSection } from '@/components/merchandise/PlanMerchandiseSection';
 import {
   cardMutedTextStyle,
   cardTextLinkStyle,
@@ -99,7 +100,7 @@ function fmtMoney(v: string | number | null) {
  */
 export function AssignedPlanExpandedRow({
   assignedPlanId, onChanged, embedded = false, viewAsMemberId, startEditing = false, editToken = 0,
-  actionRequest = null, onEditingChange,
+  actionRequest = null, onEditingChange, focusGrantId = null,
 }: {
   assignedPlanId: number;
   onChanged: () => void;
@@ -117,6 +118,8 @@ export function AssignedPlanExpandedRow({
   actionRequest?: AssignedPlanActionRequest | null;
   /** #4073: tells the row whether this body is in Edit mode, so its `⋮` reads Edit or Done Editing. */
   onEditingChange?: (editing: boolean) => void;
+  /** #4206 stage 4: a Merchandise grant a link asked to focus (Home → Merchandise's View). */
+  focusGrantId?: number | null;
 }) {
   const t = useTranslations('assigned_plans_page');
   const tStatus = useTranslations('status');
@@ -478,6 +481,15 @@ export function AssignedPlanExpandedRow({
         membershipPlanId={detail.membership_plan_id}
         ownerMemberId={detail.member_id}
         onChanged={() => { loadDetail(); onChanged(); }}
+      />
+
+      {/* #4206 stage 4 — the Merchandise the plan includes: one delivery
+          instance per beneficiary, delivered and closed here (absent when the
+          plan includes none). */}
+      <PlanMerchandiseSection
+        assignmentId={assignedPlanId}
+        label={t('section_merchandise')}
+        focusGrantId={focusGrantId}
       />
 
       {/* #2478 — there is no separate Promotions section any more: each
