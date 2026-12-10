@@ -83,23 +83,23 @@ export function PlanCard({ plan, menuItems, active, onImageClick, dragHandle, ex
       </div>
       <div>
         <span style={{ fontSize: 26, fontWeight: 700 }}>{plan.priceText}</span>
-        {plan.periodText && <span style={{ fontSize: 13, color: '#888', marginLeft: 6 }}>/ {plan.periodText}</span>}
-        {plan.taxNote && <div style={{ fontSize: 12, color: '#888', marginTop: 2 }}>{plan.taxNote}</div>}
+        {plan.periodText && <span style={{ fontSize: 13, color: 'var(--gd-text-muted, #888)', marginLeft: 6 }}>/ {plan.periodText}</span>}
+        {plan.taxNote && <div style={{ fontSize: 12, color: 'var(--gd-text-muted, #888)', marginTop: 2 }}>{plan.taxNote}</div>}
       </div>
       <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13.5, flex: 1 }}>
         {shown.length === 0
-          ? <li style={{ color: '#888', listStyle: 'none', marginLeft: -18 }}>{t('card_no_benefits')}</li>
+          ? <li style={{ color: 'var(--gd-text-muted, #888)', listStyle: 'none', marginLeft: -18 }}>{t('card_no_benefits')}</li>
           : shown.map((b) => (
               <li key={b.key}>
                 {b.label}
-                {b.frequencyLabel && <span style={{ color: '#888' }}> · {b.frequencyLabel}</span>}
+                {b.frequencyLabel && <span style={{ color: 'var(--gd-text-muted, #888)' }}> · {b.frequencyLabel}</span>}
                 {b.optional && <span style={listNameBadgeStyle}>{t('viewer_optional_tag')}</span>}
               </li>
             ))}
-        {extra > 0 && <li style={{ color: '#888', listStyle: 'none', marginLeft: -18 }}>{t('card_more_benefits', { n: extra })}</li>}
+        {extra > 0 && <li style={{ color: 'var(--gd-text-muted, #888)', listStyle: 'none', marginLeft: -18 }}>{t('card_more_benefits', { n: extra })}</li>}
       </ul>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, borderTop: '1px solid var(--gd-card-border, #eee)', paddingTop: 10 }}>
-        <span style={{ fontSize: 13, color: '#888' }}>{t('members_count', { n: plan.member_count ?? 0 })}</span>
+        <span style={{ fontSize: 13, color: 'var(--gd-text-muted, #888)' }}>{t('members_count', { n: plan.member_count ?? 0 })}</span>
       </div>
       </div>
       {/* #4072: the Product card's expander (ProductCardHeader), same look. */}

@@ -113,7 +113,7 @@ export function benefitTreatmentLabel(
 }
 
 const colHeaderSt: React.CSSProperties = {
-  fontSize: 11, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.04em',
+  fontSize: 11, fontWeight: 600, color: 'var(--gd-text-muted, #888)', textTransform: 'uppercase', letterSpacing: '0.04em',
 };
 const inlineSelectSt: React.CSSProperties = {
   ...inputControlColors,
@@ -121,7 +121,7 @@ const inlineSelectSt: React.CSSProperties = {
 };
 const thSt: React.CSSProperties = {
   textAlign: 'left', padding: '4px 8px 4px 0', fontSize: 11, fontWeight: 600,
-  color: '#888', textTransform: 'uppercase', letterSpacing: '0.04em',
+  color: 'var(--gd-text-muted, #888)', textTransform: 'uppercase', letterSpacing: '0.04em',
 };
 const tdSt: React.CSSProperties = {
   padding: '4px 8px 4px 0', fontSize: 13, verticalAlign: 'top', wordBreak: 'break-word',
@@ -139,20 +139,20 @@ const benefitTableSt: React.CSSProperties = {
 const moneySt: React.CSSProperties = { fontVariantNumeric: 'tabular-nums' };
 /** The line total under a unit price, when the quantity makes them differ. */
 const lineTotalSt: React.CSSProperties = {
-  display: 'block', fontSize: 11, color: '#888', fontVariantNumeric: 'tabular-nums',
+  display: 'block', fontSize: 11, color: 'var(--gd-text-muted, #888)', fontVariantNumeric: 'tabular-nums',
 };
 /** #3694: the line total when it is the cell's primary value — the figure that is charged. */
 const emphasizedMoneySt: React.CSSProperties = { ...moneySt, fontWeight: 600 };
-const mutedValueSt: React.CSSProperties = { color: '#888' };
+const mutedValueSt: React.CSSProperties = { color: 'var(--gd-text-muted, #888)' };
 /**
  * #1135: the derived meaning under a Duration input — `3 months` under `3`. Same
  * secondary voice as the line total under a price, because it is the same kind
  * of thing: what the number above it works out to, never a second field.
  */
 const derivedValueSt: React.CSSProperties = {
-  display: 'block', fontSize: 11, color: '#888', marginTop: 2,
+  display: 'block', fontSize: 11, color: 'var(--gd-text-muted, #888)', marginTop: 2,
 };
-const hintSt: React.CSSProperties = { margin: 0, fontSize: 13, color: '#888' };
+const hintSt: React.CSSProperties = { margin: 0, fontSize: 13, color: 'var(--gd-text-muted, #888)' };
 /** #2624: one value per line, cut with an ellipsis rather than widening its column. */
 const truncatedLineSt: React.CSSProperties = {
   display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
@@ -168,7 +168,7 @@ const truncatedInlineSt: React.CSSProperties = {
  * say nothing at all.
  */
 const valueLabelSt: React.CSSProperties = {
-  display: 'block', fontSize: 10, fontWeight: 600, color: '#888',
+  display: 'block', fontSize: 10, fontWeight: 600, color: 'var(--gd-text-muted, #888)',
   textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 2,
 };
 /**
@@ -179,7 +179,7 @@ const valueLabelSt: React.CSSProperties = {
  * of its own, declaring no colour the Theme cannot move.
  */
 const legacyValueSt: React.CSSProperties = {
-  display: 'block', padding: '6px 0', fontSize: 13, color: '#666',
+  display: 'block', padding: '6px 0', fontSize: 13, color: 'var(--gd-text-secondary, #666)',
 };
 /**
  * #893 §2/§3: the pill that says *why* a row has no Remove control. Same
@@ -187,7 +187,7 @@ const legacyValueSt: React.CSSProperties = {
  * screens read as one visual language.
  */
 export const mandatoryTagStyle: React.CSSProperties = {
-  marginLeft: 6, fontSize: 11, fontWeight: 500, color: '#888', background: '#f0f0f0',
+  marginLeft: 6, fontSize: 11, fontWeight: 500, color: 'var(--gd-text-muted, #888)', background: 'var(--gd-app-bg, #f0f0f0)',
   borderRadius: 4, padding: '1px 5px', verticalAlign: 'middle', whiteSpace: 'nowrap',
 };
 
@@ -462,12 +462,12 @@ function LockedBenefitRow({
       >
         {row.product_name}
         {/* #2657 stage 3: an Individual Product is one line per member, so the row says whose. */}
-        {row.member_name && <span style={{ color: '#666' }}> · {row.member_name}</span>}
+        {row.member_name && <span style={{ color: 'var(--gd-text-secondary, #666)' }}> · {row.member_name}</span>}
         {!optional && <span style={mandatoryTagStyle}>{t('mandatory_item_tag')}</span>}
       </span>
       <span style={cell}>{row.quantity}</span>
       {showFrequency && (
-        <span style={{ ...cell, color: '#666' }}>
+        <span style={{ ...cell, color: 'var(--gd-text-secondary, #666)' }}>
           {frequencyColumn === 'benefit' ? t(sessionFrequencyLabelKey(row.frequency ?? null)) : frequencyLabel}
         </span>
       )}
@@ -711,7 +711,7 @@ export function ProductBenefitEditor({
                   // #3306: a Session Product that names a renewing period decides
                   // the Frequency, so it reads as a value rather than a control.
                   productSessionFrequency(row.product_billing_frequency) ? (
-                    <span style={{ fontSize: 13, color: '#666' }}>
+                    <span style={{ fontSize: 13, color: 'var(--gd-text-secondary, #666)' }}>
                       {t(sessionFrequencyLabelKey(productSessionFrequency(row.product_billing_frequency)))}
                     </span>
                   ) : (
@@ -732,7 +732,7 @@ export function ProductBenefitEditor({
                   </select>
                   )
                 ) : (
-                  <span style={{ fontSize: 13, color: '#666' }}>
+                  <span style={{ fontSize: 13, color: 'var(--gd-text-secondary, #666)' }}>
                     {billingFrequencyLabel(row.product_billing_frequency, tFreq) ?? '—'}
                   </span>
                 ))}

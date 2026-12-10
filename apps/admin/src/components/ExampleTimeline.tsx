@@ -83,12 +83,12 @@ export const TIMELINE_TONE_TEXT: Record<ExampleTimelineTone, string> = {
 
 /** A header cell of a timeline-language table. */
 export const timelineThStyle: CSSProperties = {
-  textAlign: 'left', padding: '6px 8px', color: '#888', fontWeight: 600,
-  borderBottom: '1px solid #eee', fontSize: 12,
+  textAlign: 'left', padding: '6px 8px', color: 'var(--gd-text-muted, #888)', fontWeight: 600,
+  borderBottom: '1px solid var(--gd-card-border, #eee)', fontSize: 12,
 };
 /** A body cell of one — the row density every such table shares. */
 export const timelineTdStyle: CSSProperties = {
-  padding: '6px 8px', borderBottom: '1px solid #f5f5f5', fontSize: 13,
+  padding: '6px 8px', borderBottom: '1px solid var(--gd-card-border, #f5f5f5)', fontSize: 13,
 };
 
 /**
@@ -99,8 +99,8 @@ export const timelineTdStyle: CSSProperties = {
  * of the table, because the ticket's rule is that the cycle marker must not
  * compete with Period, Dates, Status or Billing.
  */
-export const TIMELINE_CYCLE_LINE = '#e5e7eb';
-export const TIMELINE_CYCLE_TEXT = '#b0b0b0';
+export const TIMELINE_CYCLE_LINE = 'var(--gd-card-border, #e5e7eb)';
+export const TIMELINE_CYCLE_TEXT = 'var(--gd-text-muted, #b0b0b0)';
 
 /** The Cycle cell: the number, and the thin line that runs alongside its rows. */
 function CycleCell({ cell }: { cell: ExampleTimelineRowCycleCell | null | undefined }) {
