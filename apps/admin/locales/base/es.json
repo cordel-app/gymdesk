@@ -1273,7 +1273,18 @@
     "delivery_history_empty": "Todavía no se ha entregado nada.",
     "delivery_entry_delivered": "{count, plural, one {# artículo entregado} other {# artículos entregados}}",
     "delivery_entry_closed": "Entrega cerrada · {count, plural, one {# artículo} other {# artículos}} sin entregar",
-    "delivery_totals": "Entregados {delivered} de {purchased} · {remaining} pendientes"
+    "delivery_totals": "Entregados {delivered} de {purchased} · {remaining} pendientes",
+    "bookings_overview_error": "No se ha podido cargar el resumen de reservas.",
+    "bookings_weekly_title": "Reservas y asistencia por semana",
+    "bookings_weekly_booked": "Reservadas",
+    "bookings_weekly_attended": "Asistidas",
+    "bookings_weekly_today": "Hoy",
+    "bookings_weekly_empty": "No hay reservas en estas semanas.",
+    "bookings_weekly_aria": "Reservas por semana en barras, sesiones asistidas por semana en una línea",
+    "bookings_top_activities_title": "Top 10 actividades por asistencia",
+    "bookings_top_activities_share": "{share} del Top 10",
+    "bookings_top_activities_empty": "Todavía no hay sesiones asistidas.",
+    "bookings_top_activities_aria": "Reparto de las sesiones asistidas entre las 10 actividades principales"
   },
   "member_payments": {
     "title": "Pagos del miembro",

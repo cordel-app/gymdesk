@@ -21,6 +21,7 @@ import {
   type MemberBooking, type MemberBookingSortKey, type MemberUpcomingBookingsResponse, type PastBookingFilters,
   type PastBookingOption, type PastBookingRange, type PastBookingsPage,
 } from './bookingsTabView';
+import { MemberBookingsOverview } from './MemberBookingsOverview';
 
 /**
  * #2720 — the Member card's **Bookings** tab. Read-only: the member's bookings
@@ -36,6 +37,9 @@ import {
  * standard sortable headers (the API orders the rows); an upcoming row opens
  * its own occurrence in the Calendar; Past Events adds a From / To date range,
  * the last 60 days on the gym's clock until Staff change it.
+ *
+ * #4217 stage 2 — the tab opens with `MemberBookingsOverview`: the weekly
+ * booked / attended chart and the Top 10 activities by attendance.
  */
 export function MemberBookings({ memberId }: { memberId: number | string }) {
   const t = useTranslations();
@@ -228,6 +232,7 @@ export function MemberBookings({ memberId }: { memberId: number | string }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <MemberBookingsOverview memberId={memberId} />
       <div>
         <div style={cardSectionLabelStyle}>{t('members.bookings_upcoming')}</div>
         <DataTable

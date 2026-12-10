@@ -22,6 +22,7 @@
 export { EChartCanvas } from './EChartCanvas';
 export { LineChart } from './LineChart';
 export { BarChart } from './BarChart';
+export { DonutChart } from './DonutChart';
 export {
   CHART_SERIES_ROLES, CHART_THEME_ROLES, type ChartTheme, type CssVariableReader,
   cssVariableReader, defaultChartTheme, resolveChartTheme, seriesColor,
@@ -29,6 +30,9 @@ export {
 export {
   type ChartOption, type LineChartInput, type ReferenceLine, lineChartOption, tooltipHtml,
 } from './lineChartOption';
-export { type BarChartInput, type ChartBar, type ChartBarGroup, barChartOption } from './barChartOption';
+export {
+  type BarChartInput, type ChartBar, type ChartBarGroup, type ChartBarLine, barChartOption,
+} from './barChartOption';
+export { type ChartSlice, type DonutChartInput, donutChartOption } from './donutChartOption';
 export { type ChartPoint, type ChartPointSymbol, type ChartSeries, segmentPoints } from './series';
 export { type EChartsInstance, type EChartsModule, loadECharts } from './echartsRuntime';

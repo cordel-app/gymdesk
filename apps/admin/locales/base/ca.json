@@ -1274,7 +1274,18 @@
     "delivery_history_empty": "Encara no s'ha lliurat res.",
     "delivery_entry_delivered": "{count, plural, one {# article lliurat} other {# articles lliurats}}",
     "delivery_entry_closed": "Lliurament tancat · {count, plural, one {# article} other {# articles}} sense lliurar",
-    "delivery_totals": "Lliurats {delivered} de {purchased} · {remaining} pendents"
+    "delivery_totals": "Lliurats {delivered} de {purchased} · {remaining} pendents",
+    "bookings_overview_error": "No s'ha pogut carregar el resum de reserves.",
+    "bookings_weekly_title": "Reserves i assistència per setmana",
+    "bookings_weekly_booked": "Reservades",
+    "bookings_weekly_attended": "Assistides",
+    "bookings_weekly_today": "Avui",
+    "bookings_weekly_empty": "No hi ha reserves en aquestes setmanes.",
+    "bookings_weekly_aria": "Reserves per setmana en barres, sessions assistides per setmana en una línia",
+    "bookings_top_activities_title": "Top 10 activitats per assistència",
+    "bookings_top_activities_share": "{share} del Top 10",
+    "bookings_top_activities_empty": "Encara no hi ha sessions assistides.",
+    "bookings_top_activities_aria": "Repartiment de les sessions assistides entre les 10 activitats principals"
   },
   "member_payments": {
     "title": "Pagaments del membre",
