@@ -18,6 +18,7 @@ import { recordAudit } from '../infra/audit';
 import { insertAndFetch } from '../infra/db-helpers';
 import { sourceForRole } from './billing-events';
 import { BILLING_EVENT_SORT_KEYS, DEFAULT_BILLING_EVENT_SORT, billingEventComparator } from '../domain/billingEventListSort';
+import { actualAmountSql, formatActualAmount } from '../domain/billingEventActualAmount';
 import { auditActorField, resolveRequestActor } from '../domain/auditActor';
 import { applyPromotionToMembership } from './membership-promotions';
 import { billingInvoicesRouter } from './billing-invoices';
@@ -453,6 +454,7 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
       membership_status: string | null;
       latest_tx_status: string | null;
       collected_amount: string | null;
+      actual_amount: string | null;
       event_billing_date: Date | string | null; overdue: number | boolean;
       persisted_status: string | null;
       from_product_set: number | boolean;
@@ -500,6 +502,8 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
               (SELECT pr.amount FROM payment_requests pr
                 WHERE pr.billing_event_id = be.id AND pr.transaction_type = 'payment' AND pr.status = 'completed'
                 ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS collected_amount,
+              -- #4221: completed payments less completed refunds, waivers excluded.
+              ${actualAmountSql('be')} AS actual_amount,
               (SELECT pr.provider_status FROM payment_requests pr
                 WHERE pr.billing_event_id = be.id
                 ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS latest_provider_status,
@@ -539,6 +543,8 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
       /** #3251 stage 3: the cart (`purchases`) whose checkout wrote the event; null otherwise. */
       purchase_id: number | null;
       billing_date: string; amount: string | null;
+      /** #4221: the net money collected (`domain/billingEventActualAmount.ts`). */
+      actual_amount: string;
       event_type: string; status: string | null; currency: string | null;
       created_at: string | null; next_payment_date: string | null;
       /** #2565: same value the detail read reports. */
@@ -620,6 +626,7 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
         // #3352: the provider's own status alone; a refund is the event's `status`, never this field.
         normalized_payment_status: normalizePaymentStatus(r.latest_provider_status),
         amount: r.amount,
+        actual_amount: formatActualAmount(r.actual_amount),
         event_type: r.event_type,
         // #3816 stage 3: the status shown is the persisted one (`billing_events.status`).
         status: shownBillingEventStatus(r.persisted_status, refund?.refund_state),

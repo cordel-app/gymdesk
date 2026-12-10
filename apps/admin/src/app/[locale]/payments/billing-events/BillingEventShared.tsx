@@ -42,6 +42,8 @@ export interface BillingEventHeaderRow {
   member_name?: string | null;
   user_membership_id?: number | null;
   amount: string | null;
+  /** #4221: the net money collected (completed payments less completed refunds); the API's figure. */
+  actual_amount?: string | null;
   currency?: string | null;
   event_type: string;
   /** #3332: null when the event type records no payment (no badge). */
@@ -101,7 +103,7 @@ export interface BillingEventsTableRow extends BillingEventHeaderRow {
 }
 
 /** Columns of the shared table; the expanded row spans them all. */
-export const BILLING_EVENTS_TABLE_COLUMNS = 14;
+export const BILLING_EVENTS_TABLE_COLUMNS = 15;
 
 /**
  * #2449 follow-up: the Billing Events **table** — header, rows, chevron and
@@ -158,6 +160,7 @@ export function BillingEventsTable<R extends BillingEventsTableRow>({
             {header('last_transaction', 'billing_events_page.col_last_transaction')}
             {header('created_at', 'billing_events_page.col_created')}
             {header('amount', 'billing_events_page.col_amount', { textAlign: 'right' })}
+            {header('actual_amount', 'billing_events_page.col_actual_amount', { textAlign: 'right' })}
             {header('status', 'billing_events_page.col_status')}
             {header('normalized_payment_status', 'billing_events_page.col_normalized_payment_status')}
             {header('actor', 'billing_events_page.col_actor')}
@@ -210,6 +213,9 @@ export function BillingEventsTable<R extends BillingEventsTableRow>({
                   </td>
                   <td style={{ padding: '8px 12px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
                     {billingEventAmountLabel(row)}
+                  </td>
+                  <td style={{ padding: '8px 12px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                    {billingEventActualAmountLabel(row)}
                   </td>
                   <td style={{ padding: '8px 12px' }}>
                     <BillingEventStatusBadge row={row} t={t} />
@@ -303,6 +309,11 @@ export function NormalizedPaymentStatusBadge({ status, t }: { status: string | n
 
 export function billingEventAmountLabel(row: Pick<BillingEventHeaderRow, 'amount' | 'currency'>): string {
   return `${fmtAmount(row.amount)} ${row.currency ?? ''}`.trim();
+}
+
+/** #4221: the Actual Amount cell, formatted exactly as the Amount beside it. */
+export function billingEventActualAmountLabel(row: Pick<BillingEventHeaderRow, 'actual_amount' | 'currency'>): string {
+  return billingEventAmountLabel({ amount: row.actual_amount ?? null, currency: row.currency });
 }
 
 /**

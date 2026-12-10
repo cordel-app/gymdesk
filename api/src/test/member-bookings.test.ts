@@ -105,8 +105,23 @@ describe('GET /members/:memberId/bookings (#2720)', () => {
 
   it('answers the Upcoming list alone with scope=upcoming (#2731)', async () => {
     const res = await staff(request.get(`/members/${memberId}/bookings?scope=upcoming`)).expect(200);
-    expect(Object.keys(res.body)).toEqual(['upcoming']);
+    expect(Object.keys(res.body)).toEqual(['upcoming', 'sort']);
     expect(res.body.upcoming.map((b: any) => b.id)).toEqual([ids.nearFuture, ids.farFuture]);
+  });
+
+  it('#4217: sorts the Upcoming list by the clicked header, nearest first by default', async () => {
+    const ids_ = (r: any) => r.body.upcoming.map((b: any) => b.id);
+    const byDefault = await staff(request.get(`/members/${memberId}/bookings?scope=upcoming`)).expect(200);
+    expect(ids_(byDefault)).toEqual([ids.nearFuture, ids.farFuture]);
+    expect(byDefault.body.sort).toEqual({ key: 'date', order: 'asc' });
+    const latest = await staff(request.get(`/members/${memberId}/bookings?scope=upcoming&sort=date&order=desc`)).expect(200);
+    expect(ids_(latest)).toEqual([ids.farFuture, ids.nearFuture]);
+    // Status sorts by the label shown: Booked before a waiting-list place.
+    const byStatus = await staff(request.get(`/members/${memberId}/bookings?scope=upcoming&sort=status&order=asc`)).expect(200);
+    expect(ids_(byStatus)).toEqual([ids.farFuture, ids.nearFuture]);
+    // An unknown key falls back to the default order.
+    const unknown = await staff(request.get(`/members/${memberId}/bookings?scope=upcoming&sort=nope`)).expect(200);
+    expect(ids_(unknown)).toEqual([ids.nearFuture, ids.farFuture]);
   });
 
   it('refuses an unknown scope', async () => {
@@ -214,7 +229,53 @@ describe('GET /members/:memberId/bookings/past (#2731)', () => {
     expect(options.statuses).toEqual(['booked', 'present', 'absent', 'waitlisted', 'cancelled']);
   });
 
+  it('#4217: narrows the history to an inclusive date range, combined with the filters', async () => {
+    const tenDays = await past('?from=2020-01-01&to=2020-01-10').expect(200);
+    expect(tenDays.body.total).toBe(10);
+    expect(tenDays.body.rows.every((r: any) => r.starts_at >= '2020-01-01' && r.starts_at < '2020-01-11')).toBe(true);
+    const oneDay = await past('?from=2020-06-01&to=2020-06-01').expect(200);
+    expect(oneDay.body.total).toBe(1);
+    const openEnded = await past(`?from=2020-08-01&activity_type_id=${pilates}`).expect(200);
+    expect(openEnded.body.total).toBe(17);
+    // The options still describe the whole history, not the range.
+    expect(oneDay.body.options.activities.map((o: any) => o.name)).toEqual(['Pilates', 'Yoga']);
+  });
+
+  it('#4217: reads the range as whole days on the gym\'s clock', async () => {
+    // At UTC+14 an event at 10:00 UTC on 1 January starts at 00:00 on 2 January.
+    const { rows } = await db.query('SELECT time_zone FROM gyms WHERE id = ?', [gymId]);
+    await db.query(`UPDATE gyms SET time_zone = 'Pacific/Kiritimati' WHERE id = ?`, [gymId]);
+    try {
+      const res = await past('?from=2020-01-02&to=2020-01-02').expect(200);
+      expect(res.body.total).toBe(1);
+      expect(new Date(res.body.rows[0].starts_at).toISOString()).toBe('2020-01-01T10:00:00.000Z');
+    } finally {
+      await db.query('UPDATE gyms SET time_zone = ? WHERE id = ?', [(rows as any[])[0].time_zone, gymId]);
+    }
+  });
+
+  it('#4217: sorts the history by the clicked header, most recent first by default', async () => {
+    const byDefault = await past().expect(200);
+    expect(byDefault.body.sort).toEqual({ key: 'date', order: 'desc' });
+    const oldest = await past('?sort=date&order=asc').expect(200);
+    expect(new Date(oldest.body.rows[0].starts_at).toISOString()).toBe('2020-01-01T10:00:00.000Z');
+    const byEvent = await past('?sort=event&order=asc').expect(200);
+    expect(byEvent.body.rows[0].event_name).toBe('Pilates');
+    const byEventDesc = await past('?sort=event&order=desc').expect(200);
+    expect(byEventDesc.body.rows[0].event_name).toBe('Yoga');
+    const byService = await past('?sort=professional_service&order=desc').expect(200);
+    expect(byService.body.rows[0].professional_service_name).toBe('Personal Training');
+    // Sorting works with a filter and a range, and pages stay disjoint.
+    const sorted = (page: number) => past(`?sort=location&order=asc&from=2020-05-01&to=2020-06-30&page=${page}`);
+    const [p1, p2] = [await sorted(1).expect(200), await sorted(2).expect(200)];
+    expect(p1.body.total).toBe(61);
+    expect(new Set([...p1.body.rows, ...p2.body.rows].map((r: any) => r.id)).size).toBe(61);
+  });
+
   it('refuses malformed filters and pages', async () => {
+    await past('?from=2020-13-01').expect(400);
+    await past('?to=yesterday').expect(400);
+    await past('?from=2020-02-01&to=2020-01-01').expect(400);
     await past('?page=0').expect(400);
     await past('?center_id=abc').expect(400);
     await past('?status=gone').expect(400);
