@@ -21,7 +21,7 @@ import {
   treeAddBtnStyle, treeBlockCardStyle, treeCellInputStyle,
   treeControlLabelStyle, treeControlUnitStyle, treeDragHandleStyle, treeDraftRemoveBtnStyle,
   treeHeaderInputStyle, treeHeaderSelectStyle, treeNestedEmptyTextStyle, treeRowDragHandleStyle,
-  treeSeparatorTextStyle, treeSummaryTextStyle, treeTableStyle, treeTdStyle, treeThStyle,
+  treeSeparatorTextStyle, treeSummaryTextStyle, treeTableStyle, treeTdStyle, treeThStyle, treeEmptyTextStyle,
 } from '@/components/workoutChrome';
 import { HierBlock, HierExercise } from './summaries';
 import { ExerciseCombobox } from '@/components/ExerciseCombobox';
@@ -772,7 +772,7 @@ export function WorkoutBlockBuilder({
       )}
 
       {localBlocks.length === 0 ? (
-        <p style={{ color: '#888', fontSize: 14, margin: '8px 0 4px' }}>{t('workout_templates.tree_no_blocks')}</p>
+        <p style={treeEmptyTextStyle}>{t('workout_templates.tree_no_blocks')}</p>
       ) : (
         <SortableContext
           items={localBlocks.map((b) => (dragScheme === 'page' ? `block:${workoutKey}:${b.id}` : mkBlockId(workoutKey, b.id)))}
