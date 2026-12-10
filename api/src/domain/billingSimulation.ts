@@ -1894,7 +1894,12 @@ function resolveCoveredCharge(
     // the occurrence promotional: the projection's horizon asks whether a
     // charge differs from the regular one, and this one does not.
     if (action === 'no_benefit') continue;
-    amount = applyPeriodBenefit(amount, action, value);
+    // #4200 stage 3 — the member keeps the better offer: a grant that would price the period
+    // above what it already costs (a Fixed Price over a line the plan waives) is not applied,
+    // so the plan's own treatment stands and the Promotion explains nothing here.
+    const candidate = applyPeriodBenefit(amount, action, value);
+    if (candidate > amount) continue;
+    amount = candidate;
     benefits.push({ source: 'promotion', name: c.promo.name, action, value, period_status: null, ...durationField(grantDuration(c.grant)) });
     promotional = true;
   }
@@ -2204,8 +2209,22 @@ function allocateSessionUnits(
     const units = Math.min(offset + quantity, cursor) - Math.max(offset, start);
     if (units <= 0) continue;
     covered += units;
-    amount += applyLineBenefit(unit, units, c.grant.benefit);
     const { action, value } = c.grant.benefit;
+    // #4200 stage 3 — the units a grant covers take the lower of the grant's price and the
+    // plan's own treatment of them: a Promotion never makes a plan line cost more.
+    const grantPrice = applyLineBenefit(unit, units, c.grant.benefit);
+    const planPrice = applyLineBenefit(unit, units, item.benefit);
+    if (grantPrice > planPrice) {
+      amount += planPrice;
+      if (item.benefit.action !== 'no_benefit' && !benefits.some((b) => b.source === 'membership_plan')) {
+        benefits.push({
+          source: 'membership_plan', name: null,
+          action: item.benefit.action, value: item.benefit.value, period_status: null,
+        });
+      }
+      continue;
+    }
+    amount += grantPrice;
     // A grant that covers units without changing their price explains nothing,
     // and — as in `buildItemStream` — does not make the charge promotional:
     // the horizon asks whether a charge differs from the regular one.
@@ -2217,7 +2236,7 @@ function allocateSessionUnits(
   const remaining = quantity - covered;
   if (remaining > 0) {
     amount += applyLineBenefit(unit, remaining, item.benefit);
-    if (item.benefit.action !== 'no_benefit') {
+    if (item.benefit.action !== 'no_benefit' && !benefits.some((b) => b.source === 'membership_plan')) {
       benefits.push({
         source: 'membership_plan', name: null,
         action: item.benefit.action, value: item.benefit.value, period_status: null,

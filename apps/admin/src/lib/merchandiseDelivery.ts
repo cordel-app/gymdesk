@@ -144,6 +144,16 @@ export interface PlanMerchandiseGrant extends DeliveryQuantities {
   granted_at: string | null;
   delivery_status: string;
   purchased_quantity: number;
+  /** #4206 stage 5: `promotion` when a Promotion applied to the plan granted it (else the plan's line). */
+  grant_origin?: 'plan' | 'promotion';
+  promotion_name?: string | null;
+}
+
+/** Where a Home → Merchandise row comes from, as the Origin label's key (`home` namespace). */
+export type MerchandiseOrigin = 'purchase' | 'plan' | 'promotion';
+
+export function merchandiseOriginLabelKey(origin: MerchandiseOrigin): string {
+  return `merchandise_origin_${origin}`;
 }
 
 /**

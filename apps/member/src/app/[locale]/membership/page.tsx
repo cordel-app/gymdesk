@@ -100,6 +100,9 @@ import {
   declinedBenefitsPayload,
   declinedOptionalKeys,
   toggleOptionalKey,
+  promotionRequirementChanges,
+  promotionsRequiringProduct,
+  confirmsRequiredProducts,
   defaultBeneficiaryIds,
   offersBeneficiaryChoice,
   toggleBeneficiary,
@@ -448,6 +451,14 @@ export default function MembershipPage() {
   const gymOffersPlans = planCatalogue === null || planCatalogue.length > 0;
   const [catalogueLoading, setCatalogueLoading] = useState(false);
   const [appliedPlanPromotions, setAppliedPlanPromotions] = useState<Record<number, number>>({});
+  // #4200 stage 3 / #4225 — a Promotion awaiting the member's confirmation of the Products it
+  // requires, and a required Product whose removal would remove the Promotions requiring it.
+  const [pendingPlanPromotion, setPendingPlanPromotion] = useState<{
+    plan: MemberPlanOffer; promotionId: number; promotionName: string; products: string[]; select: string[];
+  } | null>(null);
+  const [pendingRequiredRemoval, setPendingRequiredRemoval] = useState<{
+    plan: MemberPlanOffer; key: string; product: string; promotions: string[]; fromPlan: boolean;
+  } | null>(null);
   // #2743 — the plan whose Draft is being created; set while the request runs, so
   // a second click (on any plan) does nothing.
   const [choosingPlanId, setChoosingPlanId] = useState<number | null>(null);
@@ -646,6 +657,8 @@ export default function MembershipPage() {
           membership_plan_id: plan.id,
           promotion_ids: applied ? [applied] : [],
           declined_benefits: declinedBenefitsPayload(plan.benefits, new Set(declinedOptionalKeys(plan.benefits, new Set(selectedPlanOptionals[plan.id] ?? [])))),
+          // #4200 stage 3 — the member confirmed the Products the Promotion requires when applying it.
+          ...(confirmsRequiredProducts(plan.promotions.find((p) => p.id === applied)) ? { confirm_required_products: true } : {}),
           ...beneficiaryBody(plan),
         }),
       });
@@ -2021,9 +2034,44 @@ export default function MembershipPage() {
     );
   }
 
+  /**
+   * #4200 stage 3 / #4225 — a Promotion that requires Products the selection does not include asks
+   * first: confirming selects the plan's own optional line for each (reused, never duplicated) and
+   * lets the Promotion bring the ones the plan does not carry. Otherwise it is applied at once.
+   */
   function applyPlanPromotion(plan: MemberPlanOffer, promotionId: number) {
+    const promotion = plan.promotions.find((p) => p.id === promotionId);
+    const changes = promotion
+      ? promotionRequirementChanges(plan.benefits, promotion, new Set(selectedPlanOptionals[plan.id] ?? []))
+      : null;
+    if (promotion && changes && changes.names.length > 0) {
+      setPendingPlanPromotion({ plan, promotionId, promotionName: promotion.name, products: changes.names, select: changes.select });
+      return;
+    }
+    commitPlanPromotion(plan, promotionId, []);
+  }
+
+  function commitPlanPromotion(plan: MemberPlanOffer, promotionId: number, select: readonly string[]) {
+    const current = selectedPlanOptionals[plan.id] ?? [];
+    const selected = [...current, ...select.filter((k) => !current.includes(k))];
+    setSelectedPlanOptionals((prev) => ({ ...prev, [plan.id]: selected }));
     setAppliedPlanPromotions((prev) => ({ ...prev, [plan.id]: promotionId }));
-    requotePlan(plan, selectedPlanOptionals[plan.id] ?? [], promotionId);
+    requotePlan(plan, selected, promotionId);
+  }
+
+  /** #4225 — confirmed: the required Product leaves the selection and so do the Promotions requiring it. */
+  function confirmRequiredRemoval() {
+    if (!pendingRequiredRemoval) return;
+    const { plan, key, fromPlan } = pendingRequiredRemoval;
+    const selected = fromPlan ? (selectedPlanOptionals[plan.id] ?? []).filter((k) => k !== key) : (selectedPlanOptionals[plan.id] ?? []);
+    setSelectedPlanOptionals((prev) => ({ ...prev, [plan.id]: selected }));
+    setAppliedPlanPromotions((prev) => {
+      const next = { ...prev };
+      delete next[plan.id];
+      return next;
+    });
+    requotePlan(plan, selected, null);
+    setPendingRequiredRemoval(null);
   }
 
   /** #4160 — Remove the Promotion the member applied: the plan is priced without one again. */
@@ -2080,6 +2128,8 @@ export default function MembershipPage() {
         body: JSON.stringify({
           promotion_ids: applied ? [applied] : [],
           declined_benefits: declinedBenefitsPayload(plan.benefits, new Set(declinedOptionalKeys(plan.benefits, new Set(selectedPlanOptionals[plan.id] ?? [])))),
+          // #4200 stage 3 — the member confirmed the Products the Promotion requires when applying it.
+          ...(confirmsRequiredProducts(plan.promotions.find((p) => p.id === applied)) ? { confirm_required_products: true } : {}),
           ...beneficiaryBody(plan),
         }),
       });
@@ -2144,12 +2194,25 @@ export default function MembershipPage() {
   }
 
   /** #4042 — one optional Product's Add / Remove state, shared by the summary and the details. */
-  function optionalToggle(plan: MemberPlanOffer, key: string) {
-    const added = (selectedPlanOptionals[plan.id] ?? []).includes(key);
+  function optionalToggle(plan: MemberPlanOffer, key: string, item?: { product_id: number; name: string; promotion_only?: boolean }) {
+    // #4200 stage 3 — a Product the applied Promotion brings is selected for as long as it is applied.
+    const added = (selectedPlanOptionals[plan.id] ?? []).includes(key) || item?.promotion_only === true;
+    const applied = appliedPlanPromotions[plan.id];
     return {
       added,
       label: t(added ? 'membership.plan_optional_remove' : 'membership.plan_optional_add'),
-      onToggle: () => togglePlanBenefit(plan, key),
+      onToggle: () => {
+        // #4225 — removing a Product an applied Promotion requires asks first, naming all three.
+        const requiring = added && item && applied != null
+          ? promotionsRequiringProduct(plan.promotions, [applied], item.product_id) : [];
+        if (requiring.length > 0) {
+          setPendingRequiredRemoval({
+            plan, key, product: item!.name, promotions: requiring.map((p) => p.name), fromPlan: item!.promotion_only !== true,
+          });
+          return;
+        }
+        togglePlanBenefit(plan, key);
+      },
     };
   }
 
@@ -2282,7 +2345,7 @@ export default function MembershipPage() {
             imageUrl: p.image_url ?? null,
             imageFullUrl: p.image_full_url ?? null,
             // #4042 — the same Add / Remove control the optional Products section shows, on one selection.
-            optionalToggle: p.mandatory ? null : optionalToggle(plan, `${p.section}:${p.product_id}`),
+            optionalToggle: p.mandatory ? null : optionalToggle(plan, `${p.section}:${p.product_id}`, p),
           };
         }),
       ],
@@ -2374,7 +2437,7 @@ export default function MembershipPage() {
       const freqLabel = (f: string | null) => (f && ['once', 'week', 'four_weeks', 'month', 'year', 'per_session'].includes(f)
         ? t(`membership.frequency.${f}` as any) : null);
       const optionals = (ov?.products ?? []).filter((p) => !p.mandatory);
-      const selectedOptionals = optionals.filter((p) => optionalToggle(plan, `${p.section}:${p.product_id}`).added);
+      const selectedOptionals = optionals.filter((p) => optionalToggle(plan, `${p.section}:${p.product_id}`, p).added);
       const appliedPromotion = applied != null ? plan.promotions.find((p) => p.id === applied) ?? null : null;
       return {
         key: String(plan.id),
@@ -2438,7 +2501,7 @@ export default function MembershipPage() {
             detail: t(pv.kindKey),
             imageUrl: p.image_url ?? null,
             imageFullUrl: p.image_full_url ?? null,
-            ...optionalToggle(plan, key),
+            ...optionalToggle(plan, key, p),
           };
         }),
         promotionsHeading: t('membership.plan_promotions_heading'),
@@ -2638,6 +2701,63 @@ export default function MembershipPage() {
               )}
               <p style={styles.hintLeft}>{t('membership.cart_add_hint')}</p>
               {purchaseError && <p style={styles.submitError}>{purchaseError}</p>}
+            </MemberDialog>
+          )}
+
+          {/* #4200 stage 3 / #4225 — a Promotion's required Products, confirmed before it is applied. */}
+          {pendingPlanPromotion && (
+            <MemberDialog
+              labelledBy="promotion-requires-title"
+              title={t('membership.promotion_requires_title')}
+              onClose={() => setPendingPlanPromotion(null)}
+              actions={(
+                <>
+                  <button type="button" style={styles.dialogSecondary} onClick={() => setPendingPlanPromotion(null)}>
+                    {t('membership.promotion_requires_cancel')}
+                  </button>
+                  <button
+                    type="button"
+                    style={styles.dialogPrimary}
+                    onClick={() => {
+                      const p = pendingPlanPromotion;
+                      setPendingPlanPromotion(null);
+                      commitPlanPromotion(p.plan, p.promotionId, p.select);
+                    }}
+                  >
+                    {t('membership.promotion_requires_confirm')}
+                  </button>
+                </>
+              )}
+            >
+              <p style={styles.modalBody}>{t('membership.promotion_requires_body', {
+                promotion: pendingPlanPromotion.promotionName,
+                products: pendingPlanPromotion.products.join(', '),
+                plan: pendingPlanPromotion.plan.name,
+              })}</p>
+            </MemberDialog>
+          )}
+
+          {pendingRequiredRemoval && (
+            <MemberDialog
+              labelledBy="required-removal-title"
+              title={t('membership.required_remove_title')}
+              onClose={() => setPendingRequiredRemoval(null)}
+              actions={(
+                <>
+                  <button type="button" style={styles.dialogSecondary} onClick={() => setPendingRequiredRemoval(null)}>
+                    {t('membership.required_remove_cancel')}
+                  </button>
+                  <button type="button" style={styles.dialogPrimary} onClick={confirmRequiredRemoval}>
+                    {t('membership.required_remove_confirm')}
+                  </button>
+                </>
+              )}
+            >
+              <p style={styles.modalBody}>{t('membership.required_remove_body', {
+                product: pendingRequiredRemoval.product,
+                promotions: pendingRequiredRemoval.promotions.join(', '),
+                plan: pendingRequiredRemoval.plan.name,
+              })}</p>
             </MemberDialog>
           )}
 

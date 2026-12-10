@@ -6,7 +6,7 @@ The record of how each ticket landed is `docs/changelog.md` — one entry per sh
 
 ## Status (2026-10-09)
 
-Derived from the GitHub issue state on that date: **1,308 issues closed, 13 open** (4 of those 17 are work already merged whose issue stays open for a later stage or a deployment step — they are named under *Open work*).
+Derived from the GitHub issue state on that date: **1,309 issues closed, 12 open** (4 of those 17 are work already merged whose issue stays open for a later stage or a deployment step — they are named under *Open work*).
 
 | Area | State | Shipped | Open |
 |---|---|---|---|
@@ -33,7 +33,6 @@ Every open issue, with what has merged and what is left. An issue appears once, 
 
 **Products & Members App**
 - [#1121](https://github.com/cordel-app/gymdesk/issues/1121) Additional Products & Services in the Members App. Stage 1 (#1156, the catalogue) and stage 2 (#1159, buying a one-off Product) merged; a recurring purchase and the later stages are open.
-- [#4206](https://github.com/cordel-app/gymdesk/issues/4206) Merchandise delivery tracking and Home → Merchandise. Merged: stage 1 (the API for a bought Merchandise Product: Delivery Status, Delivery History, Deliver, Close Delivery, Cancel closing an open delivery, Home read), stage 2 (the Admin UI for those purchases: the Delivery Status chip, Deliver / Close Delivery, Delivery History, Cancel's confirmation, Home → Merchandise with Deliver and View). Stage 3 (the API for Merchandise a plan includes: one grant per member a plan line names, made when the plan becomes active and carried across edits, Deliver / Close Delivery / History under `/plan-merchandise`, plan cancellation cancelling or closing the open ones, Home's `plan_merchandise_deliveries`, the `merchandise:grant-plans` backfill). In review: stage 4 (the Admin UI for plan grants: a Merchandise section in the Assigned Plan card, one row per beneficiary with Deliver / Close Delivery / History; Home → Merchandise lists one row per beneficiary whose View opens the parent plan in the owner's Products tab, focused on that grant). Left: Merchandise granted by a plan's Promotion.
 - [#1224](https://github.com/cordel-app/gymdesk/issues/1224) My Training Plan and My Progress tabs in the Members App. The owner's answers add a migration (an exercise's own result type) and an Admin change; the revised plan is on the thread awaiting approval.
 
 **Calendar & Professional Services**
