@@ -50,7 +50,7 @@ export function GoalDetailsModal({ goal, kind, scope = 'gym', name, label, onClo
         {/* #2951 §8: the persistent slug is read-only and shown here only — never on the card or in Edit. */}
         <Field label={label('details_slug')} value={displayValue(goal.entity_slug ?? null)} />
 
-        <div style={{ marginTop: 20, paddingTop: 16, borderTop: '2px solid var(--card-border, #f0f0f0)' }}>
+        <div style={{ marginTop: 20, paddingTop: 16, borderTop: '2px solid var(--gd-card-border, #f0f0f0)' }}>
           <p style={sectionLabelStyle}>{label('section_audit')}</p>
           <Field label={label('created_at')} value={formatTimestamp(goal.created_at, gymFmt)} />
           <Field label={label('created_by')} value={displayValue(goal.created_by)} />
@@ -76,9 +76,9 @@ export function GoalDetailsModal({ goal, kind, scope = 'gym', name, label, onClo
 
 function Field({ label, value, wrap }: { label: string; value: string; wrap?: boolean }) {
   return (
-    <div style={{ display: 'flex', gap: 12, padding: '10px 0', borderBottom: '1px solid var(--card-border, #f5f5f5)' }}>
-      <span style={{ width: 150, flexShrink: 0, fontSize: 13, color: 'var(--text-muted, #888)', fontWeight: 500 }}>{label}</span>
-      <span style={{ fontSize: 13, color: 'var(--gd-text, #333)', ...(wrap ? { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } : {}) }}>
+    <div style={{ display: 'flex', gap: 12, padding: '10px 0', borderBottom: '1px solid var(--gd-card-border, #f5f5f5)' }}>
+      <span style={{ width: 150, flexShrink: 0, fontSize: 13, color: 'var(--gd-text-muted, #888)', fontWeight: 500 }}>{label}</span>
+      <span style={{ fontSize: 13, color: 'var(--gd-color-body, #333)', ...(wrap ? { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } : {}) }}>
         {value}
       </span>
     </div>
@@ -86,6 +86,6 @@ function Field({ label, value, wrap }: { label: string; value: string; wrap?: bo
 }
 
 const sectionLabelStyle: React.CSSProperties = {
-  margin: '0 0 4px', fontSize: 11, fontWeight: 700, color: 'var(--text-muted, #aaa)',
+  margin: '0 0 4px', fontSize: 11, fontWeight: 700, color: 'var(--gd-text-muted, #aaa)',
   textTransform: 'uppercase', letterSpacing: '0.06em',
 };

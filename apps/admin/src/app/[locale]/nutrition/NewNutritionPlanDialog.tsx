@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { overlayStyle, modalStyle, btnStyle } from '@/components/ui';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { modalActionsRowStyle, inputControlColors, secondaryTextColor } from '@/components/formChrome';
+import { modalActionsRowStyle, inputControlColors, secondaryTextColor, secondaryBtnStyle } from '@/components/formChrome';
 
 /**
  * #443: the "+ New Nutrition Plan" dialog, mirroring #67's
@@ -118,7 +118,7 @@ export function NewNutritionPlanDialog({ open, onClose, onCreated, initialMember
               </button>
             </div>
             <div style={{ ...modalActionsRowStyle, marginTop: 20 }}>
-              <button onClick={onClose} style={btnStyle('#aaa')}>{t('nutrition_plans.cancel')}</button>
+              <button onClick={onClose} style={secondaryBtnStyle}>{t('nutrition_plans.cancel')}</button>
             </div>
           </>
         ) : (
@@ -152,7 +152,7 @@ export function NewNutritionPlanDialog({ open, onClose, onCreated, initialMember
             {error && <p style={{ color: '#c0392b', margin: '12px 0 0', fontSize: 14 }}>{error}</p>}
 
             <div style={{ ...modalActionsRowStyle, marginTop: 20 }}>
-              <button onClick={onClose} style={btnStyle('#aaa')} disabled={saving}>{t('nutrition_plans.cancel')}</button>
+              <button onClick={onClose} style={secondaryBtnStyle} disabled={saving}>{t('nutrition_plans.cancel')}</button>
               <button onClick={() => save()} style={btnStyle()} disabled={saving}>
                 {saving ? t('nutrition_plans.saving') : t('nutrition_plans.create')}
               </button>

@@ -2,7 +2,8 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { overlayStyle, modalStyle, btnStyle, dangerBtnStyle } from './ui';
+import { overlayStyle, modalStyle, dangerBtnStyle } from './ui';
+import { mutedTextColor, secondaryBtnStyle, separatorColor } from './formChrome';
 
 /**
  * #62: warns before editing/deleting a shared catalog entity that other
@@ -50,23 +51,23 @@ export function DependencyDialog({
 
         <ul style={{
           margin: '14px 0 0', padding: '10px 14px', listStyle: 'none',
-          maxHeight: 220, overflowY: 'auto', background: '#f7f7fa',
-          border: '1px solid #ececf0', borderRadius: 8,
+          maxHeight: 220, overflowY: 'auto', background: 'var(--gd-app-bg, #f7f7fa)',
+          border: `1px solid ${separatorColor}`, borderRadius: 8,
         }}>
           {references.map((r) => (
             <li key={`${r.kind ?? ''}-${r.id}`} style={{ padding: '3px 0', fontSize: 14 }}>
               {referenceHref ? (
-                <Link href={referenceHref} style={{ color: '#4b45c6', textDecoration: 'none' }}>{referenceLabel ? referenceLabel(r) : r.name}</Link>
+                <Link href={referenceHref} style={{ color: 'var(--gd-link, #4b45c6)', textDecoration: 'none' }}>{referenceLabel ? referenceLabel(r) : r.name}</Link>
               ) : (referenceLabel ? referenceLabel(r) : r.name)}
             </li>
           ))}
-          {moreLabel && <li style={{ padding: '3px 0', fontSize: 13, color: '#888' }}>{moreLabel}</li>}
+          {moreLabel && <li style={{ padding: '3px 0', fontSize: 13, color: mutedTextColor }}>{moreLabel}</li>}
         </ul>
 
         <p style={{ margin: '14px 0 0', fontSize: 15 }}>{question}</p>
 
         <div style={{ display: 'flex', gap: 10, marginTop: 24, justifyContent: 'flex-end' }}>
-          <button onClick={onCancel} style={btnStyle('#aaa')} disabled={busy}>{cancelLabel}</button>
+          <button onClick={onCancel} style={secondaryBtnStyle} disabled={busy}>{cancelLabel}</button>
           <button onClick={onConfirm} style={dangerBtnStyle()} disabled={busy}>{confirmLabel}</button>
         </div>
       </div>

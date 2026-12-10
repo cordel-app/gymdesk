@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useState } from 'react';
-import { overlayStyle, modalStyle, btnStyle } from '@/components/ui';
+import { overlayStyle, modalStyle } from '@/components/ui';
 import { ExerciseInfoFieldRow } from '@/components/exercises/ExerciseInfoModal';
+import { secondaryBtnStyle } from '@/components/formChrome';
 
 /**
  * #3342 — opened by a Center's thumbnail in the list: the full-size
@@ -37,7 +38,7 @@ export function CenterImageModal({ name, imageUrl, description, descriptionLabel
           <ExerciseInfoFieldRow id="description" label={descriptionLabel}>{description}</ExerciseInfoFieldRow>
         ) : null}
         <div style={{ marginTop: 24, display: 'flex', justifyContent: 'flex-end' }}>
-          <button type="button" style={btnStyle('#888')} onClick={onClose}>{closeLabel}</button>
+          <button type="button" style={secondaryBtnStyle} onClick={onClose}>{closeLabel}</button>
         </div>
       </div>
     </div>

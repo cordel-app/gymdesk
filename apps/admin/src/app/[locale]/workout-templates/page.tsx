@@ -50,8 +50,8 @@ import {
   WorkoutTemplateRowCells,
 } from './WorkoutTemplateRowCells';
 import {
-  cardMutedTextStyle, formControlStyle, formErrorStyle, formFieldLabelStyle,
-  inlineActionsRowStyle, secondaryBtnSmall,
+  bodyTextColor, cardMutedTextStyle, formControlStyle, formErrorStyle, formFieldLabelStyle,
+  inlineActionsRowStyle, mutedTextColor, secondaryBtnSmall, separatorColor,
 } from '@/components/formChrome';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -758,7 +758,7 @@ export default function WorkoutTemplatesPage() {
             </div>
             <div>
               <span style={detailLabelStyle}>{t('details_description')}</span>
-              <p style={{ margin: '2px 0 0', fontSize: 14, whiteSpace: 'pre-wrap', color: details.description ? '#333' : '#aaa' }}>
+              <p style={{ margin: '2px 0 0', fontSize: 14, whiteSpace: 'pre-wrap', color: details.description ? bodyTextColor : mutedTextColor }}>
                 {details.description ?? '—'}
               </p>
             </div>
@@ -780,12 +780,12 @@ export default function WorkoutTemplatesPage() {
             </div>
             <div>
               <span style={detailLabelStyle}>{t('label_notes_for_member')}</span>
-              <p style={{ margin: '2px 0 0', fontSize: 14, whiteSpace: 'pre-wrap', color: details.notes ? '#333' : '#aaa' }}>
+              <p style={{ margin: '2px 0 0', fontSize: 14, whiteSpace: 'pre-wrap', color: details.notes ? bodyTextColor : mutedTextColor }}>
                 {details.notes ?? '—'}
               </p>
             </div>
 
-            <hr style={{ margin: '4px 0', borderColor: '#eee' }} />
+            <hr style={{ margin: '4px 0', border: 'none', borderTop: `1px solid ${separatorColor}` }} />
             <div style={cardSectionTitleStyle}>Audit</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div>
@@ -850,5 +850,5 @@ const colHeaderStyle: React.CSSProperties = {
 };
 
 const detailLabelStyle: React.CSSProperties = {
-  fontSize: 11, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.04em',
+  fontSize: 11, fontWeight: 600, color: mutedTextColor, textTransform: 'uppercase', letterSpacing: '0.04em',
 };

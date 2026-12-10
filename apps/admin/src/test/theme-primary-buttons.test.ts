@@ -255,8 +255,9 @@ describe('No primary action in the Admin app is hardcoded lilac (#954 §1, §2)'
       expect(src, `${path} lost its neutral Remove button`).toContain("btnSmall('#888')");
     }
     expect(read(join(COMPONENTS, 'ImageUploadField.tsx'))).toContain("btnSmall('#888')");
-    // A modal's Cancel is still grey, and a destructive action still red.
-    expect(read(join(COMPONENTS, 'CrudModal.tsx'))).toContain("btnStyle('#aaa')");
+    // A modal's Cancel is the Theme's Secondary Button (#4262), never primary,
+    // and a destructive action still red.
+    expect(read(join(COMPONENTS, 'CrudModal.tsx'))).toContain('style={secondaryBtnStyle}');
     // Since #4230 the session panel's destructive actions take the Theme's
     // Status Error colour through `destructiveActionColors` — still red, never
     // the primary pair.

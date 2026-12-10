@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { primaryBtnStyle } from '@/components/ui';
 import { filterControlStyle } from '@/components/FilterBar';
-import { modalActionsRowStyle, secondaryBtnStyle } from '@/components/formChrome';
+import { errorTextColor, modalActionsRowStyle, mutedTextColor, secondaryBtnStyle } from '@/components/formChrome';
 
 /**
  * #1850: Import System Personal Goals — pick Base Personal Goals (the
@@ -142,7 +142,7 @@ export function ImportSystemPersonalGoalsModal({ open, onCancel, onImported }: P
           <h2 style={{ margin: 0, fontSize: 18 }}>{t('import_modal_title')}</h2>
         </div>
 
-        <p style={{ margin: 0, padding: '0 22px 10px', fontSize: 13, color: '#777' }}>{t('import_note')}</p>
+        <p style={{ margin: 0, padding: '0 22px 10px', fontSize: 13, color: mutedTextColor }}>{t('import_note')}</p>
 
         <div style={{ padding: '0 22px 10px' }}>
           <input
@@ -169,13 +169,13 @@ export function ImportSystemPersonalGoalsModal({ open, onCancel, onImported }: P
           >
             {allMatchingSelected ? t('import_clear_all_matching') : t('import_select_all_matching')}
           </button>
-          <span style={{ fontSize: 13, color: '#777' }}>{t('import_available_count', { n: importable.length })}</span>
-          <span style={{ fontSize: 13, color: '#777' }}>{t('import_selected_count', { n: selected.size })}</span>
+          <span style={{ fontSize: 13, color: mutedTextColor }}>{t('import_available_count', { n: importable.length })}</span>
+          <span style={{ fontSize: 13, color: mutedTextColor }}>{t('import_selected_count', { n: selected.size })}</span>
         </div>
 
         <div style={{ overflowY: 'auto', padding: '0 22px', flex: 1 }}>
-          {loading && <p style={{ color: '#888', fontSize: 14 }}>{t('loading')}</p>}
-          {!loading && rows.length === 0 && <p style={{ color: '#888', fontSize: 14 }}>{t('import_empty')}</p>}
+          {loading && <p style={{ color: mutedTextColor, fontSize: 14 }}>{t('loading')}</p>}
+          {!loading && rows.length === 0 && <p style={{ color: mutedTextColor, fontSize: 14 }}>{t('import_empty')}</p>}
           {!loading && rows.map((row) => (
             <label
               key={row.id}
@@ -194,7 +194,7 @@ export function ImportSystemPersonalGoalsModal({ open, onCancel, onImported }: P
               />
               <span style={{ flex: 1, fontSize: 14, fontWeight: 500 }}>{row.name}</span>
               {row.imported && (
-                <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 7px', borderRadius: 4, background: '#e8f4fd', color: '#1a6da8' }}>
+                <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 7px', borderRadius: 4, background: 'color-mix(in srgb, var(--gd-status-info, #1a6da8) 12%, var(--gd-card-bg, #ffffff))', color: 'var(--gd-status-info, #1a6da8)' }}>
                   {t('import_already_imported')}
                 </span>
               )}
@@ -202,7 +202,7 @@ export function ImportSystemPersonalGoalsModal({ open, onCancel, onImported }: P
           ))}
         </div>
 
-        {error && <p style={{ color: '#c0392b', margin: 0, padding: '10px 22px 0', fontSize: 14 }}>{error}</p>}
+        {error && <p style={{ color: errorTextColor, margin: 0, padding: '10px 22px 0', fontSize: 14 }}>{error}</p>}
 
         <div style={{ ...modalActionsRowStyle, padding: '16px 22px 20px' }}>
           <button

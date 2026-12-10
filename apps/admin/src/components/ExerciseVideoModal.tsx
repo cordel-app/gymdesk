@@ -2,8 +2,9 @@
 
 import React, { useEffect } from 'react';
 import { useTranslations } from 'next-intl';
-import { btnStyle, modalStyle, overlayStyle } from './ui';
+import { modalStyle, overlayStyle } from './ui';
 import { youtubeVideoId } from './exerciseMedia';
+import { secondaryBtnStyle } from '@/components/formChrome';
 
 /**
  * #2199 — an exercise video plays in a modal over the current page instead of
@@ -55,7 +56,7 @@ export function ExerciseVideoModal({ url, title, onClose }: {
           />
         )}
         <div style={{ display: 'flex', marginTop: 16 }}>
-          <button type="button" onClick={onClose} style={btnStyle('#aaa')}>{t('exercise_media.close_video')}</button>
+          <button type="button" onClick={onClose} style={secondaryBtnStyle}>{t('exercise_media.close_video')}</button>
         </div>
       </div>
     </div>

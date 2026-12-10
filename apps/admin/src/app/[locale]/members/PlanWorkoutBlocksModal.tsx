@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { btnSmall, btnStyle, modalStyle, overlayStyle, primaryBtnStyle, dangerBtnSmall } from '@/components/ui';
+import { btnSmall, modalStyle, overlayStyle, primaryBtnStyle, dangerBtnSmall } from '@/components/ui';
 import {
   BLOCK_TYPES, blockConfigInput, blockConfigPatch, getBlockConfig, resultUnitAfterTypeChange } from '../workout-templates/blockFieldConfig';
 import { PlanBlockExercisesModal } from './PlanBlockExercisesModal';
@@ -176,7 +176,7 @@ export function PlanWorkoutBlocksModal({ memberId, planId, workoutId, workoutNam
             <button onClick={save} style={primaryBtnStyle()} disabled={saving}>
               {saving ? t('workout_template_blocks.saving') : editingId ? t('workout_template_blocks.save_changes') : t('workout_template_blocks.add')}
             </button>
-            {editingId && <button onClick={resetForm} style={btnStyle('#aaa')} disabled={saving}>{t('workout_template_blocks.cancel')}</button>}
+            {editingId && <button onClick={resetForm} style={secondaryBtnStyle} disabled={saving}>{t('workout_template_blocks.cancel')}</button>}
           </div>
           {error && <p style={{ color: '#c0392b', margin: '10px 0 0', fontSize: 14 }}>{error}</p>}
         </div>
