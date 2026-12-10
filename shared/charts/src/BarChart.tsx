@@ -9,7 +9,9 @@ import { type BarChartInput, type ChartBar, type ChartBarGroup, barChartOption }
  * #3574 — **BarChart**, the layer's second chart type: categorical bars with the
  * exact value printed above each one. Props in, `EChartCanvas` out, like `LineChart`.
  */
-export function BarChart({ bars, groups, height, ariaLabel, yRange, valueAxisFormatter, labelPosition, style }: {
+export function BarChart({
+  bars, groups, height, ariaLabel, yRange, valueAxisFormatter, labelPosition, line, barsName, xMarker, showValueLabels, style,
+}: {
   bars: ChartBar[];
   /** #3600 — side-by-side series per category, with a legend. */
   groups?: ChartBarGroup[];
@@ -18,11 +20,21 @@ export function BarChart({ bars, groups, height, ariaLabel, yRange, valueAxisFor
   yRange?: BarChartInput['yRange'];
   valueAxisFormatter?: (value: number) => string;
   labelPosition?: BarChartInput['labelPosition'];
+  /** #4217 stage 2 — a line over the bars. */
+  line?: BarChartInput['line'];
+  barsName?: string;
+  xMarker?: BarChartInput['xMarker'];
+  showValueLabels?: boolean;
   style?: CSSProperties;
 }) {
   const build = useCallback(
-    (theme: ChartTheme) => barChartOption({ bars, groups, yRange, valueAxisFormatter, labelPosition }, theme),
-    [JSON.stringify(bars), JSON.stringify(groups), JSON.stringify(yRange), valueAxisFormatter, labelPosition],
+    (theme: ChartTheme) => barChartOption(
+      { bars, groups, yRange, valueAxisFormatter, labelPosition, line, barsName, xMarker, showValueLabels }, theme,
+    ),
+    [
+      JSON.stringify(bars), JSON.stringify(groups), JSON.stringify(yRange), valueAxisFormatter, labelPosition,
+      JSON.stringify(line), barsName, JSON.stringify(xMarker), showValueLabels,
+    ],
   );
   return <EChartCanvas build={build} height={height} ariaLabel={ariaLabel} style={style} />;
 }

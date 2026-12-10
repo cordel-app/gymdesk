@@ -1273,7 +1273,18 @@
     "delivery_history_empty": "Nothing delivered yet.",
     "delivery_entry_delivered": "{count, plural, one {# item delivered} other {# items delivered}}",
     "delivery_entry_closed": "Delivery closed · {count, plural, one {# item} other {# items}} undelivered",
-    "delivery_totals": "Delivered {delivered} of {purchased} · {remaining} remaining"
+    "delivery_totals": "Delivered {delivered} of {purchased} · {remaining} remaining",
+    "bookings_overview_error": "Could not load the bookings overview.",
+    "bookings_weekly_title": "Weekly bookings and attendance",
+    "bookings_weekly_booked": "Booked",
+    "bookings_weekly_attended": "Attended",
+    "bookings_weekly_today": "Today",
+    "bookings_weekly_empty": "No bookings in these weeks.",
+    "bookings_weekly_aria": "Bookings per week as bars, attended sessions per week as a line",
+    "bookings_top_activities_title": "Top 10 activities by attendance",
+    "bookings_top_activities_share": "{share} of the Top 10",
+    "bookings_top_activities_empty": "No attended sessions yet.",
+    "bookings_top_activities_aria": "Share of attended sessions across the Top 10 activities"
   },
   "member_payments": {
     "title": "Member Payments",

@@ -36,8 +36,12 @@ export function loadECharts(): Promise<EChartsModule> {
         charts.LineChart,
         // #3574 — the Nutrition Progress meal-compliance bars.
         charts.BarChart,
+        // #4217 stage 2 — the Member Bookings tab's Top 10 activities donut.
+        charts.PieChart,
         components.GridComponent,
         components.TooltipComponent,
+        // The legend a grouped bar chart (#3600) and a bar + line chart (#4217) draw.
+        components.LegendComponent,
         components.MarkLineComponent,
         components.DataZoomInsideComponent,
         renderers.CanvasRenderer,

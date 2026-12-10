@@ -11,6 +11,12 @@ import {
   PAST_BOOKING_SORT, UPCOMING_BOOKING_SORT, bookingDateRangeSql, parseBookingDateRange,
 } from '../domain/memberBookingSort';
 import { loadGymTimeZone } from './event-times';
+import { PLACE_HOLDING_STATUSES_SQL } from '../domain/bookingStatus';
+import { resolveTimeZone, todayInZone } from '../domain/homeDashboard';
+import { DEFAULT_GYM_LOCALIZATION } from '../domain/gymLocalization';
+import {
+  analyticsWindow, topActivities, weeklyBookingSeries, type ActivityAttendance,
+} from '../domain/memberBookingAnalytics';
 
 /**
  * #2720 — the Admin Member card's **Bookings** tab, mounted at
@@ -28,6 +34,10 @@ import { loadGymTimeZone } from './event-times';
  * first by default), and `GET /past` takes a `from` / `to` date range read as
  * whole days in the gym's zone. The range narrows the history only: the filter
  * options still come from the member's whole past.
+ *
+ * #4217 stage 2 — `GET /analytics` is the tab's overview: booked / attended per
+ * gym-local week and the Top 10 activities by attendance, both decided by
+ * `domain/memberBookingAnalytics.ts`.
  */
 export const memberBookingsRouter = Router({ mergeParams: true });
 
@@ -74,6 +84,61 @@ async function pastFilterOptions(gymId: string | number, memberId: number) {
     statuses: [...PAST_BOOKING_STATUS_FILTERS],
   };
 }
+
+memberBookingsRouter.get('/analytics', async (req: Request, res: Response, next: NextFunction) => {
+  const { gymId } = getTenantContext(req);
+  try {
+    const memberId = await resolveMember(req, gymId);
+    if (memberId == null) return res.status(404).json({ error: 'Member not found' });
+    const { rows: gym } = await db.query<{ time_zone: string | null; first_day_of_week: number | null }>(
+      'SELECT time_zone, first_day_of_week FROM gyms WHERE id = ?',
+      [gymId],
+    );
+    const zone = resolveTimeZone(gym[0]?.time_zone);
+    const firstDay = Number(gym[0]?.first_day_of_week ?? DEFAULT_GYM_LOCALIZATION.first_day_of_week);
+    const today = todayInZone(zone);
+    const window = analyticsWindow(today, zone, firstDay);
+
+    const [{ rows: weekRows }, { rows: activityRows }] = await Promise.all([
+      db.query(
+        `SELECT ce.starts_at, ceb.status, ceb.attendance_status, ce.status AS session_status
+           FROM calendar_event_bookings ceb
+           JOIN calendar_events ce ON ce.id = ceb.calendar_event_id AND ce.gym_id = ceb.gym_id
+          WHERE ceb.gym_id = ? AND ceb.member_id = ? AND ce.deleted_at IS NULL
+            AND ceb.status IN ${PLACE_HOLDING_STATUSES_SQL}
+            AND ce.starts_at >= ? AND ce.starts_at < ?`,
+        [gymId, memberId, window.from, window.to],
+      ),
+      // The same attendance definition as the weekly line: a place-holding booking
+      // of an occurrence that was not cancelled, marked present.
+      db.query(
+        `SELECT at.id AS activity_type_id, at.name, COUNT(*) AS attended
+           FROM calendar_event_bookings ceb
+           JOIN calendar_events ce ON ce.id = ceb.calendar_event_id AND ce.gym_id = ceb.gym_id
+           JOIN activity_types at ON at.id = ce.activity_type_id
+          WHERE ceb.gym_id = ? AND ceb.member_id = ? AND ce.deleted_at IS NULL
+            AND ceb.status IN ${PLACE_HOLDING_STATUSES_SQL}
+            AND COALESCE(ce.status, '') <> 'cancelled'
+            AND ceb.attendance_status = 'present'
+          GROUP BY at.id, at.name`,
+        [gymId, memberId],
+      ),
+    ]);
+    const top = topActivities((activityRows as any[]).map((r): ActivityAttendance => ({
+      activity_type_id: Number(r.activity_type_id), name: String(r.name ?? ''), attended: Number(r.attended),
+    })));
+    res.json({
+      today,
+      time_zone: zone,
+      first_day_of_week: firstDay,
+      weeks: weeklyBookingSeries(weekRows as any[], today, zone, firstDay),
+      top_activities: top.activities,
+      top_activities_total: top.total,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
 
 memberBookingsRouter.get('/past', async (req: Request, res: Response, next: NextFunction) => {
   const { gymId } = getTenantContext(req);
