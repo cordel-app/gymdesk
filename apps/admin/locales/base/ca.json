@@ -1342,6 +1342,7 @@
     "col_created": "Creat",
     "col_normalized_payment_status": "Estat de pagament normalitzat",
     "col_amount": "Import",
+    "col_actual_amount": "Import real",
     "col_status": "Estat",
     "status_paid": "Pagat",
     "status_failed": "Fallit",

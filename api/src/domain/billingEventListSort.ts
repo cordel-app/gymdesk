@@ -23,6 +23,7 @@ export const BILLING_EVENT_SORT_KEYS = [
   'last_transaction',
   'created_at',
   'amount',
+  'actual_amount',
   'status',
   'normalized_payment_status',
   'actor',
@@ -46,6 +47,8 @@ export interface SortableBillingEventRow {
   last_transaction_at: string | null;
   created_at: string | null;
   amount: string | null;
+  /** #4221: the net money collected; absent on a row built before it (sorts last). */
+  actual_amount?: string | null;
   status: string | null;
   normalized_payment_status: string | null;
   actor: string | null;
@@ -82,6 +85,7 @@ function sortValue(row: SortableBillingEventRow, key: BillingEventSortKey): Sort
     case 'last_transaction': return row.last_transaction_at;
     case 'created_at': return row.created_at;
     case 'amount': return num(row.amount);
+    case 'actual_amount': return num(row.actual_amount);
     case 'status': return text(row.status);
     case 'normalized_payment_status': return text(row.normalized_payment_status);
     case 'actor': return row.actor_is_job ? JOB_ACTOR_SORT_VALUE : text(row.actor);
