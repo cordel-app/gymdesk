@@ -14,6 +14,7 @@ import { CrudModal } from '@/components/CrudModal';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { StatusBadge } from '@/components/StatusBadge';
+import { StatusToggle } from '@/components/StatusToggle';
 import { StatusFilter } from '@/components/StatusFilter';
 import { ContextMenu, type ContextMenuItem } from '@/components/ContextMenu';
 import { SourceChip } from '@/components/SourceChip';
@@ -175,6 +176,7 @@ export default function NutritionPlanTemplatesPage() {
   const [editForm, setEditForm] = useState(emptyForm);
   const [editError, setEditError] = useState<string | null>(null);
   const [editSaving, setEditSaving] = useState(false);
+  const [statusSavingId, setStatusSavingId] = useState<number | null>(null);
 
   // Unsaved-changes guard
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
@@ -358,6 +360,21 @@ export default function NutritionPlanTemplatesPage() {
     } catch (err: any) {
       setEditError(err.message ?? t('nutrition_plan_templates.error_generic'));
     } finally { setEditSaving(false); }
+  }
+
+  // #4257 stage 4: a status chosen on the read-only card, persisted at once
+  // through the existing PUT with a status-only body (every rule it applies holds;
+  // outside Edit mode there is no edit session to checkpoint).
+  async function persistStatus(id: number, next: string) {
+    setStatusSavingId(id);
+    try {
+      await apiFetch(`/nutrition-plan-templates/${id}`, { method: 'PUT', body: JSON.stringify({ status: next }) });
+      load();
+    } catch (err: any) {
+      toast(err.message ?? t('nutrition_plan_templates.error_generic'));
+    } finally {
+      setStatusSavingId(null);
+    }
   }
 
   async function savePendingNew() {
@@ -616,6 +633,9 @@ export default function NutritionPlanTemplatesPage() {
               onSave={saveEdit}
               onCancel={cancelEdit}
               onChanged={() => refetchBranch(row.id)}
+              onStatusChange={(next) => persistStatus(row.id, next)}
+              statusSaving={statusSavingId === row.id}
+              readOnlyTitle={readOnlyTitle}
             />
           ))}
         </div>
@@ -687,6 +707,7 @@ function TemplateCard({
   hierarchy, hierLoading, canWrite, t, menuItems,
   onToggleExpand,
   onEditFormChange, onSave, onCancel, onChanged, textLocales,
+  onStatusChange, statusSaving = false, readOnlyTitle,
 }: {
   template: NutritionPlanTemplate;
   /** #4014: the languages the globes offer; `null` renders no globe. */
@@ -706,9 +727,36 @@ function TemplateCard({
   onSave: () => void;
   onCancel: () => void;
   onChanged: () => void;
+  /**
+   * #4257 stage 4: persists a status chosen on the read-only card (the page's
+   * status-only `PUT`). In Edit mode the toggle sets the draft the Save sends.
+   */
+  onStatusChange: (next: NutritionPlanTemplate['status']) => void;
+  /** A status-only save is in flight for this row. */
+  statusSaving?: boolean;
+  /** Why the toggle is disabled for a read-only role. */
+  readOnlyTitle?: string;
 }) {
   const gymFmt = useGymFormatSettings();
   const system = templateSource(template) === 'system';
+  // #4257 stage 4: the expanded card's one Status control, in its top-right
+  // corner, in place of the Edit form's Status dropdown.
+  const statusToggle = (
+    <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+      <StatusToggle
+        tone="theme"
+        ariaLabel={t('nutrition_plan_templates.label_status')}
+        options={STATUSES.map((s) => ({ value: s, label: t(`status.${s}`) }))}
+        value={editing ? editForm.status : template.status}
+        onChange={(next) => {
+          if (editing) onEditFormChange({ ...editForm, status: next });
+          else onStatusChange(next as NutritionPlanTemplate['status']);
+        }}
+        disabled={!canWrite || statusSaving || (editing && editSaving)}
+        title={!canWrite ? readOnlyTitle : undefined}
+      />
+    </div>
+  );
 
   return (
     <div style={cardStyle(editing)}>
@@ -716,6 +764,7 @@ function TemplateCard({
       {editing ? (
         <div style={{ padding: '16px 16px 0' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {statusToggle}
             <WorkoutTemplateTextFields
               texts={editForm}
               onChange={(next) => onEditFormChange({ ...editForm, ...next })}
@@ -730,18 +779,6 @@ function TemplateCard({
               locales={textLocales}
               label={t('nutrition_plan_templates.label_member_notes')}
             />
-            <div>
-              <label style={inlineLabelStyle}>{t('nutrition_plan_templates.label_status')}</label>
-              <select
-                value={editForm.status}
-                onChange={(e) => onEditFormChange({ ...editForm, status: e.target.value })}
-                style={{ ...inlineInputStyle, width: 'auto' }}
-              >
-                {(['active', 'inactive', 'draft'] as const).map((s) => (
-                  <option key={s} value={s}>{t(`status.${s}`)}</option>
-                ))}
-              </select>
-            </div>
             <NumDaysField value={editForm.num_days} t={t} onChange={(n) => onEditFormChange({ ...editForm, num_days: n })} />
           </div>
         </div>
@@ -780,6 +817,7 @@ function TemplateCard({
       {expanded && (
         <>
           <div style={{ borderTop: '1px solid var(--gd-card-border, #ececf0)' }} />
+          {!editing && <div style={{ padding: '12px 20px 0' }}>{statusToggle}</div>}
           {hierLoading || !hierarchy ? (
             <p style={{ color: 'var(--gd-text-muted, #888)', fontSize: 14, padding: '12px 20px 12px 44px', margin: 0 }}>
               {t('nutrition_plan_templates.loading')}
