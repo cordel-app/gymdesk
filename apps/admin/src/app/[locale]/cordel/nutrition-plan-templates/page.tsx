@@ -7,6 +7,7 @@ import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { CrudModal, FormLabel } from '@/components/CrudModal';
 import { StatusBadge } from '@/components/StatusBadge';
+import { StatusToggle } from '@/components/StatusToggle';
 import { ContextMenu, type ContextMenuItem } from '@/components/ContextMenu';
 import { SourceChip } from '@/components/SourceChip';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
@@ -91,6 +92,9 @@ const LIST_MIN_WIDTH =
   + LIST_COLUMN_GAP * (LIST_COLUMNS.length - 1)
   + ROW_PADDING_X * 2;
 
+/** The statuses a Base template offers, in the order its dropdown listed them. */
+const BASE_STATUSES = ['draft', 'active', 'inactive'] as const;
+
 const BASE_EMPTY_FORM: TemplateForm = { ...EMPTY_TEMPLATE_FORM, status: 'draft' };
 
 export default function CordelNutritionPlanTemplatesPage() {
@@ -122,6 +126,7 @@ export default function CordelNutritionPlanTemplatesPage() {
   const [editForm, setEditForm] = useState<TemplateForm>(BASE_EMPTY_FORM);
 
   const [deleting, setDeleting] = useState<BaseTemplate | null>(null);
+  const [statusSavingId, setStatusSavingId] = useState<number | null>(null);
 
   useEffect(() => {
     const id = setTimeout(() => setNameQuery(nameInput.trim()), 300);
@@ -183,6 +188,20 @@ export default function CordelNutritionPlanTemplatesPage() {
     } finally { setSaving(false); }
   }
 
+  // #4257 stage 4: the expanded card's Status toggle persists at once through the
+  // existing PUT with a status-only body (every rule it applies holds).
+  async function persistStatus(id: number, next: string) {
+    setStatusSavingId(id);
+    try {
+      await apiFetch(`${API_BASE}/${id}`, { method: 'PUT', body: JSON.stringify({ status: next }) });
+      load();
+    } catch (e: any) {
+      toast(e.message ?? t('error_generic'));
+    } finally {
+      setStatusSavingId(null);
+    }
+  }
+
   async function handleDelete() {
     if (!deleting) return;
     try {
@@ -229,6 +248,17 @@ export default function CordelNutritionPlanTemplatesPage() {
         </div>
         {isExpanded && (
           <div style={{ borderTop: '1px solid var(--gd-card-border, #ececf0)' }}>
+            {/* #4257 stage 4: the one Status control, top right of the expanded card. */}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '12px 20px 0' }}>
+              <StatusToggle
+                tone="theme"
+                ariaLabel={t('label_status')}
+                options={BASE_STATUSES.map((s) => ({ value: s, label: tStatus(s) }))}
+                value={tpl.status}
+                onChange={(next) => persistStatus(tpl.id, next)}
+                disabled={statusSavingId === tpl.id}
+              />
+            </div>
             {hierarchyLoading ? (
               <p style={{ fontSize: 13, color: 'var(--gd-text-muted, #9ca3af)', padding: '12px 20px', margin: 0 }}>{t('loading')}</p>
             ) : hierarchy ? (
@@ -248,7 +278,9 @@ export default function CordelNutritionPlanTemplatesPage() {
     );
   }
 
-  function formFields(value: TemplateForm, onChange: (f: TemplateForm) => void) {
+  // #4257 stage 4: only the create form carries a Status field; an existing
+  // template's status is the expanded card's toggle.
+  function formFields(value: TemplateForm, onChange: (f: TemplateForm) => void, withStatus: boolean) {
     return (
       <>
         {/* #4014: the Name, Description and Member Notes carry the shared globe editor. */}
@@ -269,12 +301,14 @@ export default function CordelNutritionPlanTemplatesPage() {
         <select style={formControlStyle} value={value.num_days} onChange={e => onChange({ ...value, num_days: Number(e.target.value) })}>
           {NUM_DAYS_OPTIONS.map((n) => <option key={n} value={n}>{n}</option>)}
         </select>
-        <FormLabel>{t('label_status')}</FormLabel>
-        <select style={formControlStyle} value={value.status} onChange={e => onChange({ ...value, status: e.target.value })}>
-          <option value="draft">{tStatus('draft')}</option>
-          <option value="active">{tStatus('active')}</option>
-          <option value="inactive">{tStatus('inactive')}</option>
-        </select>
+        {withStatus && (
+          <>
+            <FormLabel>{t('label_status')}</FormLabel>
+            <select style={formControlStyle} value={value.status} onChange={e => onChange({ ...value, status: e.target.value })}>
+              {BASE_STATUSES.map((s) => <option key={s} value={s}>{tStatus(s)}</option>)}
+            </select>
+          </>
+        )}
       </>
     );
   }
@@ -342,7 +376,7 @@ export default function CordelNutritionPlanTemplatesPage() {
         cancelLabel={t('cancel')}
         saveLabel={t('create')}
       >
-        {formFields(form, setForm)}
+        {formFields(form, setForm, true)}
       </CrudModal>
 
       <CrudModal
@@ -355,7 +389,7 @@ export default function CordelNutritionPlanTemplatesPage() {
         cancelLabel={t('cancel')}
         saveLabel={t('save_changes')}
       >
-        {formFields(editForm, setEditForm)}
+        {formFields(editForm, setEditForm, false)}
       </CrudModal>
 
       <ConfirmDialog
