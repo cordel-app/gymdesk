@@ -158,3 +158,77 @@ describe('Waive', () => {
     expect(after.body.event_type).toBe('waived_billing');
   });
 });
+
+// #4170: a Scheduled obligation may be waived through the same flow, due or not.
+describe('Waive a Scheduled Billing Event', () => {
+  const futureDate = () => new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
+
+  async function createScheduledEvent(gym: string, billingDate = futureDate()) {
+    const f = await createFailedEvent(gym, 'charge_created');
+    await db.query('DELETE FROM payment_requests WHERE billing_event_id = ?', [f.billingEventId]);
+    await db.query('UPDATE billing_events SET billing_date = ?, notes = NULL WHERE id = ?', [billingDate, f.billingEventId]);
+    const { rows } = await db.query<any>('SELECT status FROM billing_events WHERE id = ?', [f.billingEventId]);
+    expect(rows[0].status).toBe('scheduled');
+    return f;
+  }
+
+  const detail = (id: number) => request.get(`/payments/billing-events/${id}`)
+    .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+  const listRow = async (memberId: number, id: number) => {
+    const res = await request.get(`/payments/billing-events?member_id=${memberId}`)
+      .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+    const rows = res.body.items;
+    return rows.find((r: any) => Number(r.id) === id);
+  };
+
+  it('offers Waive (and only Waive) on a future Scheduled event, in the list and the details', async () => {
+    const f = await createScheduledEvent(gymId);
+    expect(await detail(f.billingEventId).then((r) => r.body)).toMatchObject({
+      can_waive: true, can_retry: false, can_pay_cash: false, can_pay_card: false,
+    });
+    expect(await listRow(f.memberId, f.billingEventId)).toMatchObject({
+      can_waive: true, can_retry: false, can_pay_cash: false, can_pay_card: false,
+    });
+  });
+
+  it('requires a reason and changes nothing without one', async () => {
+    const f = await createScheduledEvent(gymId);
+    expect((await post(f.billingEventId, 'waive', {})).status).toBe(400);
+    expect(await attempts(f.billingEventId)).toEqual([]);
+    const { rows } = await db.query<any>('SELECT event_type, status FROM billing_events WHERE id = ?', [f.billingEventId]);
+    expect(rows[0]).toMatchObject({ event_type: 'charge_created', status: 'scheduled' });
+  });
+
+  it('waives it: zero-amount waive attempt, Waived, no receipt, no provider', async () => {
+    executeRecurring.mockClear(); createPaymentRequest.mockClear();
+    const f = await createScheduledEvent(gymId);
+    const res = await post(f.billingEventId, 'waive', { reason: 'Goodwill' });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ previous_status: 'scheduled', waived_amount: '40.00', reason: 'Goodwill' });
+    expect(await attempts(f.billingEventId)).toEqual([expect.objectContaining({ status: 'completed', method: 'waive', amount: '0.00' })]);
+    const { rows } = await db.query<any>('SELECT event_type, status, receipt_number FROM billing_events WHERE id = ?', [f.billingEventId]);
+    expect(rows[0]).toMatchObject({ event_type: 'waived_billing', status: 'waived', receipt_number: null });
+    expect(executeRecurring).not.toHaveBeenCalled();
+    expect(createPaymentRequest).not.toHaveBeenCalled();
+    expect((await detail(f.billingEventId)).body.can_waive).toBe(false);
+  });
+
+  it('is refused while an earlier attempt is unresolved', async () => {
+    const f = await createScheduledEvent(gymId);
+    const { rows: ct } = await db.query<{ id: number }>("SELECT id FROM charge_types WHERE code = 'membership_fee' LIMIT 1");
+    await db.query(
+      `INSERT INTO payment_requests
+         (gym_id, anchor_plan_snapshot_id, member_id, amount, currency, charge_type_id, billing_event_id,
+          status, provider, provider_order, provider_ref, provider_status, source, created_at)
+       VALUES (?, ?, ?, '40.00', 'EUR', ?, ?, 'expired', 'monei', UUID(), 'pay_in_flight', 'PENDING', 'manual', UTC_TIMESTAMP())`,
+      [gymId, f.membershipId, f.memberId, ct[0].id, f.billingEventId]);
+    // The link lapsed on our side but the provider still holds the payment in flight:
+    // the event stays Scheduled and `chargeGuard()` refuses to give it up.
+    const { rows: st } = await db.query<any>('SELECT status FROM billing_events WHERE id = ?', [f.billingEventId]);
+    expect(st[0].status).toBe('scheduled');
+    expect((await detail(f.billingEventId)).body.can_waive).toBe(true);
+    const res = await post(f.billingEventId, 'waive', { reason: 'x' });
+    expect(res.status).toBe(409);
+    expect((await attempts(f.billingEventId)).some((a: any) => a.method === 'waive')).toBe(false);
+  });
+});

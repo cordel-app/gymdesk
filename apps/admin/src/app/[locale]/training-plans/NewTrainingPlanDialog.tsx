@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { overlayStyle, modalStyle, btnStyle } from '@/components/ui';
-import { modalActionsRowStyle } from '@/components/formChrome';
+import { modalActionsRowStyle, inputControlColors, secondaryTextColor } from '@/components/formChrome';
 
 /**
  * #67: the New Training Plan dialog shared by the Training Plans page and the
@@ -109,15 +109,15 @@ export function NewTrainingPlanDialog({ open, presetTemplate, presetMember, onCl
 
         {mode === null ? (
           <>
-            <p style={{ margin: '0 0 16px', color: '#666', fontSize: 14 }}>{t('training_plans.new_plan_question')}</p>
+            <p style={{ margin: '0 0 16px', color: secondaryTextColor, fontSize: 14 }}>{t('training_plans.new_plan_question')}</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <button onClick={() => setMode('template')} style={choiceStyle}>
                 <span style={{ fontWeight: 600 }}>{t('training_plans.from_template')}</span>
-                <span style={{ color: '#666', fontSize: 13 }}>{t('training_plans.from_template_hint')}</span>
+                <span style={{ color: secondaryTextColor, fontSize: 13 }}>{t('training_plans.from_template_hint')}</span>
               </button>
               <button onClick={() => setMode('scratch')} style={choiceStyle}>
                 <span style={{ fontWeight: 600 }}>{t('training_plans.from_scratch')}</span>
-                <span style={{ color: '#666', fontSize: 13 }}>{t('training_plans.from_scratch_hint')}</span>
+                <span style={{ color: secondaryTextColor, fontSize: 13 }}>{t('training_plans.from_scratch_hint')}</span>
               </button>
             </div>
             <div style={{ ...modalActionsRowStyle, marginTop: 20 }}>
@@ -132,7 +132,7 @@ export function NewTrainingPlanDialog({ open, presetTemplate, presetMember, onCl
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <button onClick={() => save(true)} disabled={saving} style={choiceStyle}>
                 <span style={{ fontWeight: 600, color: '#b26a00' }}>{t('training_plans.conflict_expire')}</span>
-                <span style={{ color: '#666', fontSize: 13 }}>{t('training_plans.conflict_expire_hint')}</span>
+                <span style={{ color: secondaryTextColor, fontSize: 13 }}>{t('training_plans.conflict_expire_hint')}</span>
               </button>
             </div>
             <div style={{ ...modalActionsRowStyle, marginTop: 20 }}>
@@ -191,12 +191,13 @@ export function NewTrainingPlanDialog({ open, presetTemplate, presetMember, onCl
 }
 
 function FieldLabel({ children }: { children: React.ReactNode }) {
-  return <div style={{ fontSize: 13, fontWeight: 600, color: '#555', margin: '12px 0 6px' }}>{children}</div>;
+  return <div style={{ fontSize: 13, fontWeight: 600, color: secondaryTextColor, margin: '12px 0 6px' }}>{children}</div>;
 }
 
 const inputStyle: React.CSSProperties = {
-  width: '100%', padding: '10px 12px', borderRadius: 6, border: '1px solid #ccc',
-  fontSize: 15, boxSizing: 'border-box', background: '#fff',
+  ...inputControlColors,
+  width: '100%', padding: '10px 12px',
+  fontSize: 15, boxSizing: 'border-box',
 };
 const choiceStyle: React.CSSProperties = {
   display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4,

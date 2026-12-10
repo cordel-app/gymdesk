@@ -19,6 +19,7 @@ vi.mock('../payments', async (importOriginal) => ({
 import mysql from 'mysql2/promise';
 import { verifyToken } from '@clerk/backend';
 import { db, establishUtcSession } from '../infra/db';
+import { withMemberPay } from './memberPay';
 import { startCheckoutDeadline } from '../api/checkout-deadline';
 import { selectDueCheckoutEvents } from '../api/checkout-expiry';
 import { executeDueScheduledEvents } from '../api/scheduled-event-execution';
@@ -152,12 +153,16 @@ describe('checkout creation paths store UTC instants (#3952)', () => {
     const before = Date.now();
     const d = await staff(request.post('/product-sets')).send({ member_id: m.id, membership_plan_id: planId, starts_at: TODAY });
     expect(d.status).toBe(201);
-    const sent = await staff(request.post(`/product-sets/${d.body.id}/pay`)).send({ method: 'members_app' });
+    // #4121: the hand-off writes no Billing Event; the member's Pay writes it.
+    const sent = await withMemberPay(await staff(request.post(`/product-sets/${d.body.id}/pay`)).send({ method: 'members_app' }));
     expect(sent.status).toBe(201);
     const eventId = Number(sent.body.billing_event_id);
     const ev = await one('SELECT created_at, expires_at FROM billing_events WHERE id = ?', [eventId]);
     expectNow(ev.created_at, before, Date.now());
-    expect(ev.expires_at.getTime() - ev.created_at.getTime()).toBe(DAY_MS);
+    // The deadline runs from the member's attempt (#3865's reset), which may be
+    // written a second after the event.
+    const attempt = await one('SELECT created_at FROM payment_requests WHERE billing_event_id = ? ORDER BY id DESC', [eventId]);
+    expect(ev.expires_at.getTime() - attempt.created_at.getTime()).toBe(DAY_MS);
 
     const paid = await staff(request.post(`/payments/billing-events/${eventId}/pay-now`)).send({ method: 'cash' });
     expect(paid.status).toBeLessThan(300);

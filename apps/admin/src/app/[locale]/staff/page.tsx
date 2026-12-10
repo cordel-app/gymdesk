@@ -11,7 +11,7 @@ import { CenterScopePicker } from '@/components/CenterScopePicker';
 import { EMPTY_MASS_SELECTION, type MassScopeSelection } from '@/lib/massCommunication';
 import {
   missingDefaultCenter, nextDefaultCenter, staffLocationLabels, staffSelectionFrom, staffSpecificCenterIds,
-  toStaffLocationPayload,
+  staffLocationChanged, toStaffLocationPayload, type StaffLocationPayload,
 } from '@/lib/staffLocations';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -46,7 +46,7 @@ import {
   STAFF_ACCESS_ACTION_LABEL_KEYS, afterStaffInviteAttempt, initialStaffAccessState, showFirstInvite, staffAccessMenu,
   type CreatedStaff,
 } from './staffAccessActions';
-import { inlineActionsRowStyle, secondaryBtnSmall, secondaryBtnStyle, alertTextColor } from '@/components/formChrome';
+import { inlineActionsRowStyle, secondaryBtnSmall, secondaryBtnStyle, alertTextColor, inputControlColors } from '@/components/formChrome';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import { MemberImageField } from '@/components/MemberImageField';
 import { CardGrid, CardSquareImage } from '@/components/CardGrid';
@@ -201,16 +201,14 @@ function FormRow({ label, children }: { label: string; children: React.ReactNode
 }
 
 const inputStyle: React.CSSProperties = {
-  border: '1px solid #d0d0d8',
-  borderRadius: 6,
+  ...inputControlColors,
   padding: '7px 10px',
   fontSize: 14,
-  outline: 'none',
   width: '100%',
   boxSizing: 'border-box',
 };
 
-const selectStyle: React.CSSProperties = { ...inputStyle, background: '#fff' };
+const selectStyle: React.CSSProperties = { ...inputStyle };
 
 const subsectionLabelStyle: React.CSSProperties = {
   margin: '0 0 12px 0',
@@ -306,7 +304,6 @@ export default function StaffPage() {
   const { activeGymId, activeGym, loading: gymLoading } = useGym();
   const { centers } = useCenter();
   const { toast } = useToast();
-  const showCenters = centers.length > 1;
 
   const [rows, setRows] = useState<StaffMember[]>([]);
   const [loading, setLoading] = useState(true);
@@ -330,6 +327,8 @@ export default function StaffPage() {
   /** #3739: the Assigned Centers picker, in the mass communication selector's shape. */
   const [locationSel, setLocationSel] = useState<MassScopeSelection>(EMPTY_MASS_SELECTION);
   const [defaultCenterId, setDefaultCenterId] = useState<number | null>(null);
+  /** #4133: the assignment the Edit form opened with; null while it loads or for a new record. */
+  const [initialLocation, setInitialLocation] = useState<StaffLocationPayload | null>(null);
   /** #798: the expanded card's own centers, with their names, for the read-only view. */
   const [expandedCenters, setExpandedCenters] = useState<StaffCenterAssignment[] | null>(null);
 
@@ -402,6 +401,7 @@ export default function StaffPage() {
     setFormError(null);
     setLocationSel(staffSelectionFrom(false, false, centers.length === 1 ? [centers[0].id] : []));
     setDefaultCenterId(centers.length === 1 ? centers[0].id : null);
+    setInitialLocation(null);
     setTimeout(() => firstNameRef.current?.focus(), 50);
   }
 
@@ -437,12 +437,20 @@ export default function StaffPage() {
     loadClerkStatus(member.id);
     setLocationSel(staffSelectionFrom(member.all_centers, member.online_access, []));
     setDefaultCenterId(null);
+    setInitialLocation(null);
     apiFetch<StaffCenterAssignment[]>(`/staff/${member.id}/centers`)
       .then((assignments) => {
-        setLocationSel(staffSelectionFrom(member.all_centers, member.online_access, assignments.map((a) => a.center_id)));
-        setDefaultCenterId(assignments.find((a) => a.is_default)?.center_id ?? null);
+        // #4133: the picker offers the active centers only, so it is seeded with the held
+        // ones among them; a held center no longer active stays as it is unless edited.
+        const activeIds = new Set(centers.map((c) => c.id));
+        const held = assignments.map((a) => a.center_id).filter((id) => activeIds.has(id));
+        const sel = staffSelectionFrom(member.all_centers, member.online_access, held);
+        const def = assignments.find((a) => a.is_default && activeIds.has(a.center_id))?.center_id ?? null;
+        setLocationSel(sel);
+        setDefaultCenterId(def);
+        setInitialLocation(toStaffLocationPayload(sel, def));
       })
-      .catch(() => { setLocationSel(staffSelectionFrom(member.all_centers, member.online_access, [])); setDefaultCenterId(null); });
+      .catch(() => { setLocationSel(staffSelectionFrom(member.all_centers, member.online_access, [])); setDefaultCenterId(null); setInitialLocation(null); });
     setTimeout(() => firstNameRef.current?.focus(), 50);
   }
 
@@ -454,6 +462,7 @@ export default function StaffPage() {
     setClerkStatus(null);
     setLocationSel(EMPTY_MASS_SELECTION);
     setDefaultCenterId(null);
+    setInitialLocation(null);
   }
 
   /** #3739: a picker change, keeping the Default Center only while it is still a held center. */
@@ -468,7 +477,12 @@ export default function StaffPage() {
       setFormError(t('error_required'));
       return;
     }
-    if (showCenters && missingDefaultCenter(locationSel, defaultCenterId)) {
+    // #4133: an existing record writes its centers only when the picker changed them,
+    // and not at all while its saved assignment could not be read.
+    const writeCenters = editingId === 'new' && !created
+      ? true
+      : initialLocation !== null && staffLocationChanged(initialLocation, locationSel, defaultCenterId);
+    if (writeCenters && missingDefaultCenter(locationSel, defaultCenterId)) {
       setFormError(t('error_default_not_assigned'));
       return;
     }
@@ -480,11 +494,12 @@ export default function StaffPage() {
       const savedId = editingId === 'new' ? created?.id ?? null : editingId;
       if (savedId === null) {
         const body: Record<string, unknown> = { ...form };
-        if (showCenters) Object.assign(body, toStaffLocationPayload(locationSel, defaultCenterId));
+        Object.assign(body, toStaffLocationPayload(locationSel, defaultCenterId));
         // #3858: creating the record sends no invitation. #3953: the form stays open and
         // offers Send Invite as the next step, for the email as saved.
         const row = await apiFetch<{ id: number; first_name?: string; last_name?: string; email?: string }>('/staff', { method: 'POST', body: JSON.stringify(body) });
         toast(t('created'), 'success');
+        setInitialLocation(toStaffLocationPayload(locationSel, defaultCenterId));
         setCreated({
           id: row.id,
           first_name: row.first_name ?? form.first_name ?? '',
@@ -496,11 +511,12 @@ export default function StaffPage() {
         return;
       } else {
         await apiFetch(`/staff/${savedId}`, { method: 'PUT', body: JSON.stringify(form) });
-        if (showCenters) {
+        if (writeCenters) {
           await apiFetch(`/staff/${savedId}/centers`, {
             method: 'PUT',
             body: JSON.stringify(toStaffLocationPayload(locationSel, defaultCenterId)),
           });
+          setInitialLocation(toStaffLocationPayload(locationSel, defaultCenterId));
         }
         // #3858: saving never sends an invitation (a changed email cancels a pending one).
         toast(t('saved'), 'success');
@@ -808,7 +824,6 @@ export default function StaffPage() {
 
 
   function renderCenters() {
-    if (!showCenters) return null;
     return (
       <div>
         <p style={subsectionLabelStyle}>{t('subsection_centers')}</p>
@@ -917,7 +932,6 @@ export default function StaffPage() {
 
   /** Assigned Centers + Default Center. A staff member is allowed zero centers (#440). */
   function renderReadOnlyCenters(member: StaffMember) {
-    if (!showCenters) return null;
     const assignments = expandedCenters;
     const defaultCenter = assignments?.find((c) => c.is_default) ?? null;
     return (

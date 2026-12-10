@@ -28,6 +28,7 @@ import {
   describeSlotRun,
   loadProjection,
   loadSelections,
+  noBalanceRefusal,
   replaceSelections,
 } from './member-personal-training-slots';
 
@@ -240,7 +241,7 @@ async function addAndBook(gymId: string, memberIds: number[], slots: SlotIdentit
       await replaceSelections(gymId, id, [...current, ...added], current, actor);
     }
     const projection = await loadProjection(gymId, id, await loadSelections(gymId, id));
-    const run = await bookSelectedSlots(gymId, id, slots, projection.days, actor);
+    const run = await bookSelectedSlots(gymId, id, slots, projection.days, actor, true);
     created += run.created;
     prebooked += run.prebooked;
     skipped += run.skipped;
@@ -332,6 +333,12 @@ memberScheduleEntriesRouter.post('/', requireModuleWrite('MEMBERS'), async (req,
       const refusal = await judgeMembers(gymId, familyIds, ids.ids, slot);
       if (refusal) return res.status(refusal.status).json(refusal.body);
     }
+    // #4137: a member with no available balance on a slot's service cannot start the
+    // booking; the shortfall warning below (confirmable) is only for a partial balance.
+    for (const id of ids.ids) {
+      const none = await noBalanceRefusal(gymId, id, parsed.slots);
+      if (none) return res.status(409).json(none);
+    }
     if (!balanceWarningAccepted(body.confirm_balance_shortfall)) {
       const warning = await balanceShortfallRefusal(gymId, ids.ids, parsed.slots);
       if (warning) return res.status(warning.status).json(warning.body);
@@ -375,6 +382,10 @@ memberScheduleEntriesRouter.put('/', requireModuleWrite('MEMBERS'), async (req, 
 
     const refusal = await judgeMembers(gymId, familyIds, ids.ids, slot.slot);
     if (refusal) return res.status(refusal.status).json(refusal.body);
+    for (const id of ids.ids) {
+      const none = await noBalanceRefusal(gymId, id, [slot.slot]);
+      if (none) return res.status(409).json(none);
+    }
     if (!balanceWarningAccepted(body.confirm_balance_shortfall)) {
       const warning = await balanceShortfallRefusal(gymId, ids.ids, [slot.slot]);
       if (warning) return res.status(warning.status).json(warning.body);

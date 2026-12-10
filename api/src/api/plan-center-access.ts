@@ -81,6 +81,81 @@ export async function loadMemberCenterAccessInputs(
 }
 
 /**
+ * #4219 — `loadMemberCenterAccessInputs()` for every live Member of a gym at once,
+ * for a read that needs everybody's access (the Organization dashboard). Same
+ * plans (the current, entitling snapshots covering the Member), same plan centers
+ * and the same default-center rule as `memberDefaultCenterId()`, in four queries
+ * instead of two per Member. A Member with no live plan is absent from the map.
+ */
+export async function loadCenterAccessInputsForGym(
+  tx: Queryable,
+  gymId: string,
+): Promise<Map<number, { plans: PlanCenterAccessInput[]; defaultCenterId: number | null }>> {
+  const out = new Map<number, { plans: PlanCenterAccessInput[]; defaultCenterId: number | null }>();
+  const { rows: memberships } = await tx.query(
+    `SELECT DISTINCT m.id AS member_id, pa.membership_plan_id, mp.center_access_mode, mp.online_access
+       FROM members m
+       JOIN plan_snapshots pa ON pa.gym_id = m.gym_id
+       JOIN membership_plans mp ON mp.id = pa.membership_plan_id
+      WHERE m.gym_id = ? AND m.deleted_at IS NULL
+        AND ${entitlingAssignmentSql('pa')}
+        AND ${assignmentCoversMemberSql('pa', 'm.id')}`,
+    [gymId],
+  );
+  if (memberships.length === 0) return out;
+
+  const planIds = [...new Set(memberships.map((m: { membership_plan_id: number }) => Number(m.membership_plan_id)))];
+  const marks = planIds.map(() => '?').join(',');
+  const { rows: centerRows } = await tx.query(
+    `SELECT membership_plan_id, center_id FROM membership_plan_centers
+      WHERE gym_id = ? AND membership_plan_id IN (${marks})`,
+    [gymId, ...planIds],
+  );
+  const centersOf = new Map<number, number[]>();
+  for (const r of centerRows as { membership_plan_id: number; center_id: number }[]) {
+    const list = centersOf.get(Number(r.membership_plan_id)) ?? [];
+    list.push(Number(r.center_id));
+    centersOf.set(Number(r.membership_plan_id), list);
+  }
+
+  for (const m of memberships as { member_id: number; membership_plan_id: number; center_access_mode: string; online_access: number }[]) {
+    const entry = out.get(Number(m.member_id)) ?? { plans: [], defaultCenterId: null };
+    entry.plans.push({
+      online: Number(m.online_access) === 1,
+      mode: (isPlanCenterAccessMode(m.center_access_mode) ? m.center_access_mode : 'specific_centers') as PlanCenterAccessMode,
+      centerIds: centersOf.get(Number(m.membership_plan_id)) ?? [],
+    });
+    out.set(Number(m.member_id), entry);
+  }
+
+  // The default center, only for the Members a plan needs it for (memberDefaultCenterId()'s rule).
+  const needDefault = [...out.entries()].filter(([, v]) => v.plans.some((p) => p.mode === 'member_default_center')).map(([id]) => id);
+  if (needDefault.length > 0) {
+    const dm = needDefault.map(() => '?').join(',');
+    const { rows: centerLinks } = await tx.query(
+      `SELECT member_id, center_id, is_default FROM member_centers
+        WHERE gym_id = ? AND deleted_at IS NULL AND member_id IN (${dm})`,
+      [gymId, ...needDefault],
+    );
+    const { rows: members } = await tx.query(
+      `SELECT id, location_type FROM members WHERE gym_id = ? AND id IN (${dm})`,
+      [gymId, ...needDefault],
+    );
+    const sole = await soleActiveCenterId(gymId);
+    for (const id of needDefault) {
+      const links = (centerLinks as { member_id: number; center_id: number; is_default: number }[])
+        .filter((r) => Number(r.member_id) === id);
+      const def = links.find((r) => Number(r.is_default) === 1);
+      const member = (members as { id: number; location_type: string | null }[]).find((r) => Number(r.id) === id);
+      out.get(id)!.defaultCenterId = def
+        ? Number(def.center_id)
+        : links.length > 0 || isOnlineMember(member) ? null : sole;
+    }
+  }
+  return out;
+}
+
+/**
  * A Member's default center: their `is_default` row, else the gym's sole active center
  * when they hold no center at all and are not an Online Member (#3832), else none.
  */

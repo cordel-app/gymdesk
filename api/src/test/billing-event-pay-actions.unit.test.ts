@@ -18,6 +18,13 @@ describe('paymentActionsFor', () => {
     expect(a.retry && a.waive && a.payCash && a.payCard).toBe(true);
   });
 
+  it('offers Waive (only) on a Scheduled obligation not yet due (#4170)', () => {
+    const a = paymentActionsFor({ ...base, status: 'scheduled' as any, eventType: 'charge_created', scheduledAndDue: false });
+    expect(a).toEqual({ retry: false, waive: true, payCash: false, payCard: false, firstPayment: false });
+    expect(paymentActionsFor({ ...base, status: 'scheduled' as any, eventType: 'charge_created', amount: 0 }).waive).toBe(false);
+    expect(paymentActionsFor({ ...base, status: 'scheduled' as any, eventType: 'charge_created', linked: false }).waive).toBe(false);
+  });
+
   it('offers cash and card (only) on a first payment awaiting payment, through record-payment', () => {
     const a = paymentActionsFor({ ...base, status: 'pending', eventType: 'payment_recorded', membershipStatus: 'pending_payment' });
     expect(a).toEqual({ retry: false, waive: false, payCash: true, payCard: true, firstPayment: true });

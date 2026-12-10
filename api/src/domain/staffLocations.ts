@@ -45,6 +45,9 @@ export function staffLocationConflict(allCenters: boolean, centerIds: unknown): 
  * The staff list's center filter: a staff member is at a center when they hold
  * its row or are assigned to all centers. Binds the center id once.
  */
-export const STAFF_AT_CENTER_SQL = `(s.all_centers = 1 OR EXISTS (
+export const staffAtCenterSql = (centerExpr = '?'): string => `(s.all_centers = 1 OR EXISTS (
   SELECT 1 FROM staff_centers sc
-   WHERE sc.staff_id = s.id AND sc.center_id = ? AND sc.deleted_at IS NULL))`;
+   WHERE sc.staff_id = s.id AND sc.center_id = ${centerExpr} AND sc.deleted_at IS NULL))`;
+
+/** `staffAtCenterSql()` binding the center id once (#4219 passes a column instead). */
+export const STAFF_AT_CENTER_SQL = staffAtCenterSql();

@@ -21,6 +21,7 @@ import {
 } from '@/components/home/HomeParts';
 import { StatusBadge } from '@/components/StatusBadge';
 import { mandatoryStatusKey, mandatoryStatusTone } from '../members/mandatoryProductsView';
+import { billingEventStatusLabelKey } from '../payments/billing-events/billingEventStatusLabel';
 import { InlineStyle } from '@/components/InlineStyle';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useToast } from '@/components/Toast';
@@ -28,8 +29,10 @@ import { secondaryBtnSmall, cardMutedTextStyle as mutedTextStyle } from '@/compo
 import { HomeClassAttendees, HomeClassCancel, type AttendeesMode } from '@/components/home/HomeClassAttendees';
 import { CalendarClockIcon, CheckIcon, ListIcon, XCircleIcon, ClipboardCheckIcon, ContactsIcon, LightningIcon, MegaphoneIcon, UserPlusIcon, WalletIcon, ArrowRightIcon } from '@/components/home/HomeIcons';
 import { CalendarIcon, CreditCardIcon, UsersIcon, DumbbellIcon, BuildingIcon } from '@/components/icons/NavIcons';
+import { DeliverModal, useMerchandiseDelivery } from '@/components/merchandise/MerchandiseDelivery';
+import { deliveredOverTotal, deliveryBadgeStatus, deliveryStatusLabelKey, isDeliveryStatus, merchandiseOriginLabelKey } from '@/lib/merchandiseDelivery';
 import {
-  HomeData, TASK_ACTION_KEY, canStartClass, withoutWelcomedMember, editClassHref, memberHref, orderedTasks, pendingEventHref, quickActionHref, startClassHref, taskHref,
+  HomeData, type HomeMerchandiseRow, homeMerchandiseRows, TASK_ACTION_KEY, canStartClass, withoutWelcomedMember, editClassHref, memberHref, orderedTasks, pendingEventHref, quickActionHref, taskHref, taskSampleHref, taskSampleLabel,
   type HomeTaskKey, type QuickActionKey,
 } from '@/lib/homeDashboard';
 
@@ -45,6 +48,7 @@ const TASK_ICON: Record<HomeTaskKey, ReactNode> = {
   access_to_review: <UsersIcon size={16} />,
   services_not_scheduled: <CalendarClockIcon size={16} />,
   prebookings_released: <CalendarClockIcon size={16} />,
+  prebookings_without_balance: <CalendarClockIcon size={16} />,
   events_with_waitlist: <CalendarClockIcon size={16} />,
   payments_with_issues: <CreditCardIcon size={16} />,
 };
@@ -63,6 +67,7 @@ const TASK_TONE: Record<HomeTaskKey, HomeTone> = {
   access_to_review: 'members',
   services_not_scheduled: 'members',
   prebookings_released: 'members',
+  prebookings_without_balance: 'members',
   events_with_waitlist: 'classes',
   payments_with_issues: 'payments',
 };
@@ -70,6 +75,7 @@ const TASK_TONE: Record<HomeTaskKey, HomeTone> = {
 export default function HomePage() {
   const t = useTranslations('home');
   const tm = useTranslations('members');
+  const tr = useTranslations();
   const locale = useLocale();
   const { apiFetch } = useApiClient();
   const { activeGymId, activeGym, isSuperadmin } = useGym();
@@ -118,6 +124,11 @@ export default function HomePage() {
     || (activeGym?.role != null && canWriteFeature(gymRoles(activeGym), 'MEMBERS', 'membership.staff_communications')))
     && featureFlags['membership.staff_communications'] !== false;
   const [massOpen, setMassOpen] = useState(false);
+  // #4206 stage 2 — Home → Merchandise's Deliver, the same modal and workflow as the member's `⋮`.
+  const deliveryWrites = useMerchandiseDelivery();
+  const [delivering, setDelivering] = useState<HomeMerchandiseRow | null>(null);
+  const [deliveryBusy, setDeliveryBusy] = useState(false);
+  const [deliverError, setDeliverError] = useState<string | null>(null);
   const { user } = useUser();
   const fmt = useGymFormatSettings();
   const [data, setData] = useState<HomeData | null>(null);
@@ -139,6 +150,16 @@ export default function HomePage() {
   }, [activeGymId, apiFetch]);
 
   useEffect(() => { load(); }, [activeGymId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function submitDelivery(body: object) {
+    if (!delivering || deliveryBusy) return;
+    setDeliveryBusy(true);
+    const errKey = await deliveryWrites.deliverAt(delivering.delivery_path, body);
+    setDeliveryBusy(false);
+    if (errKey) { setDeliverError(errKey); if (errKey === 'delivery_error_changed') load(); return; }
+    setDelivering(null);
+    load();
+  }
 
   const name = user?.firstName ?? user?.fullName ?? null;
   const tasks = data ? orderedTasks(data.tasks) : [];
@@ -265,9 +286,9 @@ export default function HomePage() {
                           {task.samples && task.samples.length > 0 && (
                             <div style={{ fontSize: 12, marginTop: 2 }}>
                               {task.samples.map((s, i) => (
-                                <span key={s.id}>
+                                <span key={`${s.id}-${i}`}>
                                   {i > 0 && ', '}
-                                  <Link href={memberHref(s.id, locale)} style={{ color: 'inherit' }}>{s.name}{s.detail ? ` (${s.detail})` : ''}</Link>
+                                  <Link href={taskSampleHref(task.key, s.id, locale)} style={{ color: 'inherit' }}>{taskSampleLabel(s)}</Link>
                                 </span>
                               ))}
                             </div>
@@ -281,41 +302,34 @@ export default function HomePage() {
               ))}
             </Panel>
 
-            {data.pending_payment_members && (
+            {data.problem_billing_events && (
               <Panel title={t('pending_title')} icon={<WalletIcon size={18} />} testId="home-pending-payments"
-                aside={<strong style={{ fontSize: 22 }} data-testid="home-pending-count">{data.pending_payment_members.count}</strong>}
-                footer={data.pending_payment_members.count > data.pending_payment_members.members.length ? (
-                  <Link href={taskHref('payments_with_issues', locale)} className="gd-home-link" style={linkStyle}>{t('pending_view_all', { count: data.pending_payment_members.count })}</Link>
+                aside={<strong style={{ fontSize: 22 }} data-testid="home-pending-count">{data.problem_billing_events.count}</strong>}
+                footer={data.problem_billing_events.count > data.problem_billing_events.events.length ? (
+                  <Link href={taskHref('payments_with_issues', locale)} className="gd-home-link" style={linkStyle}>{t('pending_view_all', { count: data.problem_billing_events.count })}</Link>
                 ) : undefined}>
-                <p style={{ ...mutedTextStyle, margin: '0 0 8px' }}>{t('pending_sub', { count: data.pending_payment_members.count })}</p>
-                {data.pending_payment_members.members.length === 0 ? (
+                <p style={{ ...mutedTextStyle, margin: '0 0 8px' }}>{t('pending_sub', { count: data.problem_billing_events.count })}</p>
+                {data.problem_billing_events.events.length === 0 ? (
                   <p style={{ ...mutedTextStyle, margin: '12px 0 0' }}>{t('pending_empty')}</p>
-                ) : data.pending_payment_members.members.map((m) => (
-                  <div key={m.member_id} className="gd-home-row" style={{ ...row, flexWrap: 'wrap' }} data-testid={`home-pending-${m.member_id}`}>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <Link href={memberHref(m.member_id, locale, 'profile')} style={{ color: 'inherit', fontWeight: 600 }}>{m.name}</Link>
-                      <div style={{ fontSize: 12, color: 'var(--gd-text-muted, #6b7280)' }}>{m.plan_name ?? t('members_plan_none')}</div>
-                    </div>
-                    <strong>{formatGymAmount(m.outstanding_amount, fmt)}</strong>
-                    <StatusBadge status={m.payment_status} label={tm(`payment_status_${m.payment_status}`)} />
-                    {/* #3569: each due, unresolved Billing Event, opening the member's Payments tab at it. */}
-                    {(m.events ?? []).length > 0 && (
-                      <div style={{ flexBasis: '100%', display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
-                        {m.events.map((e) => (
-                          <Link key={e.billing_event_id} href={pendingEventHref(m.member_id, e.billing_event_id, locale)}
-                            aria-label={t('pending_event_open', { id: e.billing_event_id })}
-                            data-testid={`home-pending-event-${e.billing_event_id}`}
-                            style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12, color: 'inherit', textDecoration: 'none' }}>
-                            <StatusBadge status={e.status} label={t(`mandatory_status_${e.status}`)} />
-                            <span style={mutedTextStyle}>#{e.billing_event_id} · {t('pending_event_due', { date: formatGymDateOnly(e.billing_date, fmt) })}</span>
-                            <span style={mutedTextStyle}>{t('pending_event_attempts', { count: e.attempt_count })}</span>
-                            <span style={{ marginLeft: 'auto', fontVariantNumeric: 'tabular-nums' }}>{formatGymAmount(e.amount, fmt)}</span>
-                          </Link>
-                        ))}
+                ) : data.problem_billing_events.events.map((e) => {
+                  // #4208: each problem Billing Event on its own, labelled as the Billing Events area labels it.
+                  const statusKey = billingEventStatusLabelKey({ status: e.status, event_type: '' });
+                  return (
+                    <div key={e.billing_event_id} className="gd-home-row" style={{ ...row, flexWrap: 'wrap' }} data-testid={`home-pending-event-${e.billing_event_id}`}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <Link href={memberHref(e.member_id, locale, 'profile')} style={{ color: 'inherit', fontWeight: 600 }}>{e.member_name ?? `#${e.member_id}`}</Link>
+                        <Link href={pendingEventHref(e.member_id, e.billing_event_id, locale)}
+                          aria-label={t('pending_event_open', { id: e.billing_event_id })}
+                          style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12, color: 'inherit', textDecoration: 'none' }}>
+                          <span style={mutedTextStyle}>#{e.billing_event_id} · {t('pending_event_due', { date: formatGymDateOnly(e.billing_date, fmt) })}</span>
+                          <span style={mutedTextStyle}>{t('pending_event_attempts', { count: e.attempt_count })}</span>
+                        </Link>
                       </div>
-                    )}
-                  </div>
-                ))}
+                      <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{formatGymAmount(e.amount, fmt)}</strong>
+                      {statusKey && <StatusBadge status={e.status} label={tr(statusKey as any)} />}
+                    </div>
+                  );
+                })}
               </Panel>
             )}
 
@@ -348,27 +362,48 @@ export default function HomePage() {
             )}
           </div>
 
-          <div style={panelsGrid}>
-            {data.incomplete_classes && data.incomplete_classes.count > 0 && (
-              <Panel title={t('incomplete_title')} icon={<CalendarClockIcon size={18} />}
-                aside={<strong style={{ fontSize: 22 }} data-testid="home-incomplete-count">{data.incomplete_classes.count}</strong>}>
-                <p style={{ ...mutedTextStyle, margin: '0 0 8px' }}>{t('incomplete_sub')}</p>
-                {data.incomplete_classes.items.map((i) => (
-                  <div key={`${i.event_id}-${i.service_id}`} className="gd-home-row" style={row} data-testid={`home-incomplete-${i.event_id}-${i.service_id}`}>
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontWeight: 600 }}>{i.event_name} · {i.service_name}</div>
-                      <div style={{ fontSize: 12, color: 'var(--gd-text-muted, #6b7280)' }}>
-                        {formatGymDate(i.starts_at, fmt)} {formatGymTime(i.starts_at, fmt)} · {i.participants.join(', ')}
+          {(data.merchandise_deliveries || data.plan_merchandise_deliveries) && (() => {
+            // #4206 stage 4: purchases and plan grants (one row per beneficiary) in one list.
+            const merchRows = homeMerchandiseRows(data, locale);
+            return (
+            <div style={{ marginBottom: 16 }}>
+              <Panel title={t('merchandise_title')} icon={<WalletIcon size={18} />} testId="home-merchandise"
+                aside={<strong style={{ fontSize: 22 }} data-testid="home-merchandise-count">{merchRows.length}</strong>}>
+                <p style={{ ...mutedTextStyle, margin: '0 0 8px' }}>{t('merchandise_sub')}</p>
+                {merchRows.length === 0 ? (
+                  <p style={{ ...mutedTextStyle, margin: '12px 0 0' }}>{t('merchandise_empty')}</p>
+                ) : merchRows.map((d) => {
+                  const statusKey = deliveryStatusLabelKey(d.delivery_status);
+                  return (
+                    <div key={d.key} className="gd-home-row" style={{ ...row, flexWrap: 'wrap' }} data-testid={`home-merchandise-${d.key}`}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <Link href={memberHref(d.member_id, locale)} style={{ color: 'inherit', fontWeight: 600 }}>{d.member_name}</Link>
+                        <div style={{ fontSize: 12, color: 'var(--gd-text-muted, #6b7280)' }}>
+                          {d.product_name} · {t(merchandiseOriginLabelKey(d.origin) as any)}
+                          {d.date ? ` · ${formatGymDate(d.date, fmt)}` : ''}
+                        </div>
                       </div>
-                      <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--gd-warning, #d97706)' }}>
-                        {t('incomplete_occupancy', { occupied: i.occupied, capacity: i.capacity, remaining: i.remaining })}
+                      <strong style={{ fontVariantNumeric: 'tabular-nums' }} title={t('merchandise_quantity_title')}>{deliveredOverTotal(d)}</strong>
+                      {statusKey && isDeliveryStatus(d.delivery_status) && (
+                        <StatusBadge status={deliveryBadgeStatus(d.delivery_status)} label={tm(statusKey as any)} />
+                      )}
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                        {canWriteMembers && (
+                          <button type="button" style={primaryBtnSmall()} data-testid={`home-merchandise-deliver-${d.key}`}
+                            onClick={() => { setDeliverError(null); setDelivering(d); }}>{tm('delivery_deliver_action')}</button>
+                        )}
+                        <Link href={d.view_href} data-testid={`home-merchandise-view-${d.key}`}
+                          style={{ ...secondaryBtnSmall, display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}>{t('action_view')}</Link>
                       </div>
                     </div>
-                    <Link href={startClassHref(i.event_id, locale)} className="gd-home-link" style={linkStyle}>{t('incomplete_open')}</Link>
-                  </div>
-                ))}
+                  );
+                })}
               </Panel>
-            )}
+            </div>
+            );
+          })()}
+
+          <div style={panelsGrid}>
             {data.classes && (
               <Panel title={t('classes_title')} icon={<CalendarClockIcon size={18} />}
                 footer={<Link href={`/${locale}/calendar`} className="gd-home-link" style={linkStyle}>{t('classes_view_all')}</Link>}>
@@ -460,6 +495,15 @@ export default function HomePage() {
           </div>
         </>
       )}
+      <DeliverModal
+        open={delivering !== null}
+        productName={delivering?.product_name ?? ''}
+        quantities={delivering}
+        busy={deliveryBusy}
+        error={deliverError}
+        onCancel={() => { if (!deliveryBusy) setDelivering(null); }}
+        onConfirm={(body) => { void submitDelivery(body); }}
+      />
       {massOpen && <MassCommunicationModal onClose={() => setMassOpen(false)} />}
       {messageClass && (
         <ClassCommunicationModal sessionId={messageClass.id} sessionName={messageClass.name} onClose={() => setMessageClass(null)} />

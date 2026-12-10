@@ -18,7 +18,7 @@ import {
   isPercentageBenefitAction,
 } from '@/lib/productBenefitActions';
 import { PromotionItemRequirement } from '@/lib/promotionItemRequirement';
-import { SessionBenefitFrequency, productSessionFrequency } from '@/lib/sessionBenefitFrequency';
+import { SessionBenefitFrequency, defaultSessionFrequency, productSessionFrequency } from '@/lib/sessionBenefitFrequency';
 
 /** One saved/drafted benefit row. `product_*` is joined server-side, so an
  *  item that has since gone inactive still renders with its real name. */
@@ -236,9 +236,10 @@ export function addBenefitRow(
       action: DEFAULT_BENEFIT_ACTION, value: null,
       ...seed,
       // #3306: a section that configures the Frequency starts the line on the
-      // one its Product decides, when it decides one.
-      ...(seed && 'frequency' in seed && productSessionFrequency(next.billing_frequency)
-        ? { frequency: productSessionFrequency(next.billing_frequency) }
+      // one its Product decides, when it decides one; #4157: a Product billed
+      // once starts on `once` rather than `—`.
+      ...(seed && 'frequency' in seed && defaultSessionFrequency(next.billing_frequency)
+        ? { frequency: defaultSessionFrequency(next.billing_frequency) }
         : {}),
     },
   ]);
@@ -270,8 +271,9 @@ export function updateBenefitRow(
         // #3306: on a row that carries a Session Benefit Frequency, a Product
         // that decides one sets it, and leaving such a Product clears the value
         // it had set rather than keeping it as if the Plan had chosen it.
+        // #4157: a Product billed once starts the line on `once`.
         if ('frequency' in r && !('frequency' in patch)) {
-          const decided = productSessionFrequency(item.billing_frequency);
+          const decided = defaultSessionFrequency(item.billing_frequency);
           if (decided) next.frequency = decided;
           else if (productSessionFrequency(r.product_billing_frequency)) next.frequency = null;
         }

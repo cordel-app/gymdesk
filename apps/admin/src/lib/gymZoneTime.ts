@@ -104,3 +104,15 @@ export function wallToLocalDate(wall: Date): Date {
     wall.getUTCHours(), wall.getUTCMinutes(), wall.getUTCSeconds(),
   );
 }
+
+/**
+ * #4185 — whether the gym-local date of `startsAt` is today or earlier, both dates read in the
+ * gym's zone (never a UTC day boundary). An unusable instant or zone answers `false`.
+ */
+export function hasEventDateArrived(
+  startsAt: Date | string | null | undefined, timeZone: string, now: Date = new Date(),
+): boolean {
+  const eventDay = gymWallIso(startsAt, timeZone).slice(0, 10);
+  const today = gymWallIso(now, timeZone).slice(0, 10);
+  return eventDay !== '' && today !== '' && eventDay <= today;
+}

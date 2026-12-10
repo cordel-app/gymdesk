@@ -1,4 +1,5 @@
 import { resolvedMembersAppFeatures } from '../domain/membersAppFeatures';
+import { storedTermsConditionsUrl } from '../domain/gymTermsConditionsUrl';
 import { holdsPlace } from '../domain/bookingStatus';
 import { effectiveEventCapacitySql } from '../domain/eventCapacity';
 import { paymentDescriptionForEvent } from './purchases';
@@ -13,6 +14,8 @@ import { resolvePayerFor } from './payer-resolution';
 import { recordPaymentAttempt } from './payment-attempt';
 import { parseNutritionPlanDate, planEffectiveOnSql } from '../domain/nutritionPlanDates';
 import { resolveRequestActor } from '../domain/auditActor';
+import { CartCheckoutRefused as HandOffRefused, payHandedOffPurchase, retryPurchaseCheckout } from './cart-checkout';
+import { savedMethodChoiceOfCaller, savedMethodView } from './saved-method-payment';
 import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, OWNED_ASSIGNMENTS_FROM_SQL, OWNED_ASSIGNMENT_IS_CURRENT_SQL, OWNED_ASSIGNMENT_ROWS_SQL, assignmentOfLegacyIdSql, assignmentCoversMemberSql, entitlingAssignmentSql } from '../domain/planAssignments';
 import { primaryPlanSnapshotSql, promotionHolderSql } from './plan-snapshot-lines';
 import { localizeSnapshotPlanNames } from './plan-snapshot-names';
@@ -20,7 +23,7 @@ import { resolveMemberProfessionalServices } from '../domain/memberProfessionalS
 import { payerCheckoutUrl } from './checkout-url';
 import { eventPaymentSql } from '../domain/memberEventPayment';
 import { loadDerivedBilling, withDerivedBilling } from './derived-billing';
-import { createProductSetCheckout, initialCharge } from './product-set-checkout';
+import { commitCharge, createProductSetCheckout } from './product-set-checkout';
 import { openInitialEventForAssignment } from './product-set-bridge';
 import { memberInviteTarget } from '../domain/memberInviteTarget';
 import crypto from 'crypto';
@@ -89,7 +92,7 @@ import { localizedExerciseNameExpr } from '../domain/exerciseTranslations';
 import { getRequestLocale } from '../infra/locale';
 import { localizedTranslationSql } from './product-translations';
 import { attachProductTranslations } from './product-translations';
-import { parseMemberPreferredLocaleInput, toMemberPreferredLocale } from '../domain/memberPreferredLocale';
+import { newMemberPreferredLocale, parseMemberPreferredLocaleInput, toMemberPreferredLocale } from '../domain/memberPreferredLocale';
 import { parseDeviceRegistration } from '../domain/deviceTokens';
 import { themeLogoUrl } from '../domain/themeLogo';
 import { themeLogoSymbolUrl } from '../domain/themeLogoSymbol';
@@ -146,6 +149,7 @@ import type { ProductBenefitCategory } from '../domain/productClassification';
 import { NUTRITION_GOAL_IMAGE_JOIN_SQL } from './nutrition-goal-illustration';
 import { memberLocationOptions, memberLocationScope } from './plan-center-access';
 import { locationFilterSql } from '../domain/memberLocationScope';
+import { gymDefaultMemberLocale } from './gym-localization';
 
 const clerkClient = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY! });
 
@@ -302,7 +306,7 @@ const GYM_THEME_SELECT = `
   t.logo_symbol_object_key AS theme_logo_symbol_object_key, t.modified_at AS theme_modified_at,
   t.logo_contains_gym_name AS theme_logo_contains_gym_name,
   t.tokens AS theme_tokens,
-  g.members_app_features
+  g.members_app_features, g.terms_conditions_url
 `;
 
 function mapGymRow(row: any, memberImages: Map<string, MemberImageRow[]> = new Map()) {
@@ -326,7 +330,15 @@ function mapGymRow(row: any, memberImages: Map<string, MemberImageRow[]> = new M
   } : null;
   // #4053: the gym's Members App feature toggles, every key resolved (its stored
   // value, else its default) — gym-level, so independent of the theme above.
-  return { id: row.id, name: row.name, theme, members_app_features: resolvedMembersAppFeatures(row.members_app_features) };
+  // #4192: the gym's Terms & Conditions URL, which the Members App's payment
+  // consent links to (#4191); null while the gym has none on file.
+  return {
+    id: row.id,
+    name: row.name,
+    theme,
+    members_app_features: resolvedMembersAppFeatures(row.members_app_features),
+    terms_conditions_url: storedTermsConditionsUrl(row.terms_conditions_url),
+  };
 }
 
 /** The Members image rows for the themes these gym rows resolved to (#725). */
@@ -367,7 +379,7 @@ meGymRouter.get('/', async (req: Request, res: Response, next: NextFunction) => 
   t.logo_symbol_object_key AS theme_logo_symbol_object_key, t.modified_at AS theme_modified_at,
                 t.logo_contains_gym_name AS theme_logo_contains_gym_name,
                 t.tokens AS theme_tokens,
-                g.members_app_features
+                g.members_app_features, g.terms_conditions_url
          FROM members m
          JOIN gyms g ON g.id = m.gym_id
          LEFT JOIN themes t ON t.id = g.theme_id AND t.deleted_at IS NULL
@@ -387,7 +399,7 @@ meGymRouter.get('/', async (req: Request, res: Response, next: NextFunction) => 
   t.logo_symbol_object_key AS theme_logo_symbol_object_key, t.modified_at AS theme_modified_at,
                 t.logo_contains_gym_name AS theme_logo_contains_gym_name,
                 t.tokens AS theme_tokens,
-                g.members_app_features
+                g.members_app_features, g.terms_conditions_url
          FROM gym_memberships gm
          JOIN gyms g ON g.id = gm.gym_id
          LEFT JOIN themes t ON t.id = g.theme_id AND t.deleted_at IS NULL
@@ -406,7 +418,7 @@ meGymRouter.get('/', async (req: Request, res: Response, next: NextFunction) => 
   t.logo_symbol_object_key AS theme_logo_symbol_object_key, t.modified_at AS theme_modified_at,
                 t.logo_contains_gym_name AS theme_logo_contains_gym_name,
                 t.tokens AS theme_tokens,
-                g.members_app_features
+                g.members_app_features, g.terms_conditions_url
          FROM members m
          JOIN gym_memberships gm ON gm.gym_id = m.gym_id AND gm.user_id = m.clerk_user_id
          JOIN gyms g ON g.id = m.gym_id
@@ -504,19 +516,26 @@ async function createSelfRegisteredMember(
   gymId: string,
   userId: string,
   email: string,
-  signup: { name?: string },
+  signup: { name?: string; locale?: string },
   clerkUser: { firstName?: string | null; lastName?: string | null },
 ): Promise<Record<string, unknown> | null> {
   const clerkName = [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(' ');
   const name = (signup.name?.trim() || clerkName || email).slice(0, 255);
+  // An unsupported or malformed `locale` in the metadata names no language (it is
+  // server-set, so it is never a client's 400 to answer).
+  const named = newMemberPreferredLocale({ preferred_locale: signup.locale }, null);
+  const language = named.locale ?? (await gymDefaultMemberLocale(db, gymId));
 
   try {
     const insertId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
         // #1182: a self-registration is the new member's own act, so the
         // creator recorded is their own name.
-        'INSERT INTO members (name, email, gym_id, clerk_user_id, enrolled_at, created_by) VALUES (?, ?, ?, ?, UTC_TIMESTAMP(), ?)',
-        [name, email, gymId, userId, name],
+        // #4218: the language the website registration named explicitly, else the
+        // gym's Default Language (NULL when the gym configured none).
+        `INSERT INTO members (name, email, gym_id, clerk_user_id, enrolled_at, created_by, preferred_locale)
+         VALUES (?, ?, ?, ?, UTC_TIMESTAMP(), ?, ?)`,
+        [name, email, gymId, userId, name, language],
       );
       // #2670: every Member belongs to a Family — a new one owns a family of their own.
       await createSoloFamily(tx, gymId, insertId, name, name);
@@ -606,7 +625,7 @@ meLinkRouter.post('/', async (req: Request, res: Response, next: NextFunction) =
     // invitation carried `gym_signup`, which Clerk copied onto this user. It is
     // server-set metadata, so it proves our backend invited this email to this gym.
     const signup = (clerkUser.publicMetadata as any)?.gym_signup as
-      { gym_id?: string; name?: string } | undefined;
+      { gym_id?: string; name?: string; locale?: string } | undefined;
     const isSelfRegistration = !memberRows[0] && signup?.gym_id === gymId;
     if (!memberRows[0] && !isSelfRegistration) {
       return res.status(404).json({ error: 'No pending invitation found for this email in this gym.' });
@@ -2531,7 +2550,7 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
       // member — a plan saved and awaiting its first payment — and its figure is
       // the initial obligation Save & Pay already wrote.
       const { rows: setRowsRaw } = await db.query<any>(
-        `SELECT ps.id, ps.starts_at, mp.name AS plan_name, pss.id AS current_plan_snapshot_id,
+        `SELECT ps.id, ps.starts_at, ps.previous_product_set_id, mp.name AS plan_name, pss.id AS current_plan_snapshot_id,
                 (SELECT be.amount FROM billing_events be
                   WHERE be.product_set_id = ps.id AND be.event_type = 'payment_recorded' AND be.cancelled_at IS NULL
                   ORDER BY be.id DESC LIMIT 1) AS fee,
@@ -2551,7 +2570,11 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
         pending_membership = {
           id: Number(setRows[0].id), starts_at: toDateOnly(setRows[0].starts_at),
           plan_name: setRows[0].plan_name ?? null,
-          membership_fee: setRows[0].fee != null ? Number(setRows[0].fee) : null,
+          // #4121: a version staff handed to the Members App has no initial event until the member's
+          // Pay; its figure is the one that Pay will charge (`commitCharge()`).
+          membership_fee: setRows[0].fee != null
+            ? Number(setRows[0].fee)
+            : (await commitCharge(gymId, setRows[0])).charge?.amount ?? null,
           billing_interval: setRows[0].billing_interval != null ? Number(setRows[0].billing_interval) : null,
           billing_unit: setRows[0].billing_unit ?? null,
           product_set_id: Number(setRows[0].id),
@@ -2915,7 +2938,7 @@ meRouter.get('/payment-requests', requireRole('member'), async (req: Request, re
 });
 
 /** Member self-initiates a payment for their active membership. Stamps consent_given_at. */
-meRouter.post('/payment-requests', requireRole('member'), memberPaymentRateLimit as any, async (req: Request, res: Response, next: NextFunction) => {
+meRouter.post('/payment-requests', requireRole('member'), memberPaymentRateLimit as any, savedMethodChoiceOfCaller, async (req: Request, res: Response, next: NextFunction) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   try {
@@ -2940,15 +2963,17 @@ meRouter.post('/payment-requests', requireRole('member'), memberPaymentRateLimit
     // (a new attempt on it), and the webhook that settles it activates the set.
     if (requestedId === null) {
       const { rows: pendingSets } = await db.query<any>(
-        `SELECT ps.id, ps.starts_at, m.email AS member_email
+        `SELECT ps.id, ps.starts_at, ps.previous_product_set_id, m.email AS member_email
            FROM product_sets ps JOIN members m ON m.id = ps.owner_member_id
           WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ps.status = 'pending_payment'
           ORDER BY ps.id DESC LIMIT 1`,
         [gymId, memberId],
       );
       if (pendingSets[0]) {
-        const startsAt = toDateOnly(pendingSets[0].starts_at);
-        const charge = await initialCharge(gymId, Number(pendingSets[0].id), startsAt);
+        // #4121: an Admin hand-off to the Members App wrote no initial event, so this Pay prices the
+        // version as its commit does (`commitCharge()`: a replacement owes only what is new) and
+        // `createProductSetCheckout()` writes the event; an event already written keeps its amount.
+        const { startsAt, charge } = await commitCharge(gymId, pendingSets[0]);
         if (!charge || !(charge.amount > 0)) {
           return res.status(400).json({ error: 'This membership owes nothing for its current billing cycle' });
         }
@@ -3066,13 +3091,16 @@ meRouter.get('/payment-method', requireRole('member'), async (req: Request, res:
   const { gymId } = ctx;
   try {
     const memberId = await resolveMemberId(gymId, ctx);
-    const [payment_method, removalBlock, last_update] = await Promise.all([
+    const [payment_method, removalBlock, last_update, saved] = await Promise.all([
       loadStoredCard(gymId, memberId),
       loadCardRemovalBlock(gymId, memberId),
       loadLatestCardUpdate(gymId, memberId),
+      savedMethodView(gymId, memberId),
     ]);
     res.json({
       payment_method,
+      // #4124: whether the member may pay a pending payment with this card themselves.
+      usable_for_payment: saved.usable,
       can_remove: payment_method != null && removalBlock == null,
       removal_blocked_reason: payment_method != null ? removalBlock : null,
       last_update,
@@ -3701,6 +3729,7 @@ meRouter.post(
   requireRole('member'),
   requireFeatureEnabled('member_web.my_membership'),
   memberPurchaseRateLimit as any,
+  savedMethodChoiceOfCaller,
   async (req: Request, res: Response, next: NextFunction) => {
     const ctx = getTenantContext(req);
     const { gymId } = ctx;
@@ -3713,9 +3742,34 @@ meRouter.post(
       const result = await reissuePurchaseCheckout({
         gymId, memberId, purchaseId, requestLocale: getRequestLocale(req),
       });
-      if (!result) return res.status(404).json({ error: 'No purchase awaiting payment found' });
-      res.json(result);
+      if (result) return res.json(result);
+      // #4121: a purchase staff handed off to the Members App has no payment yet; this Pay writes
+      // its Billing Event and first payment request (`payHandedOffPurchase()`), once.
+      const { rows: line } = await db.query<{ purchase_id: number | null }>(
+        `SELECT purchase_id FROM product_oneoff_snapshots
+          WHERE gym_id = ? AND member_id = ? AND source_id = ? AND status = 'pending_payment'
+         UNION ALL
+         SELECT purchase_id FROM product_session_snapshots
+          WHERE gym_id = ? AND member_id = ? AND source_id = ? AND status = 'pending_payment'`,
+        [gymId, memberId, purchaseId, gymId, memberId, purchaseId]);
+      const cartId = line[0]?.purchase_id == null ? null : Number(line[0].purchase_id);
+      if (cartId == null) return res.status(404).json({ error: 'No purchase awaiting payment found' });
+      const { rows: m } = await db.query<{ email: string | null; name: string | null }>(
+        'SELECT email, name FROM members WHERE gym_id = ? AND id = ?', [gymId, memberId]);
+      const started = await payHandedOffPurchase({
+        gymId, memberId, cartId, memberEmail: m[0]?.email ?? '',
+        actorName: resolveRequestActor(ctx) ?? m[0]?.name ?? null, requestLocale: getRequestLocale(req),
+      });
+      if (started) return res.json({ checkoutUrl: started.checkoutUrl });
+      // #4124: its last attempt failed (a rejected saved card): a new attempt on the same event.
+      const retried = await retryPurchaseCheckout({
+        gymId, memberId, cartId, memberEmail: m[0]?.email ?? '',
+        actorName: resolveRequestActor(ctx) ?? m[0]?.name ?? null, requestLocale: getRequestLocale(req),
+      });
+      if (!retried) return res.status(404).json({ error: 'No purchase awaiting payment found' });
+      res.json({ checkoutUrl: retried.checkoutUrl });
     } catch (err) {
+      if (err instanceof HandOffRefused) return res.status(err.status).json({ error: err.code, message: err.message });
       next(err);
     }
   },

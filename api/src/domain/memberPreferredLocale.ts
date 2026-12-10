@@ -73,3 +73,21 @@ export function parseMemberPreferredLocaleInput(body: unknown): MemberPreferredL
 export function toMemberPreferredLocale(value: unknown): SupportedLocale | null {
   return normalizeLocale(value);
 }
+
+/**
+ * #4218 — the preferred language a **new** Member is created with. A supported
+ * locale the creation flow names explicitly wins; otherwise the gym's Default
+ * Language (`gyms.default_member_locale`, already narrowed); with neither the
+ * member is created with no preference (NULL), today's behaviour. An absent,
+ * `null` or `''` field names no language, so it falls back to the gym's
+ * default; anything else is a 400, never a coercion.
+ */
+export function newMemberPreferredLocale(
+  body: unknown,
+  gymDefault: SupportedLocale | null,
+): { locale: SupportedLocale | null; error?: undefined } | { locale?: undefined; error: string } {
+  const input = parseMemberPreferredLocaleInput(body);
+  if (input.error) return { error: input.error };
+  if (input.locale) return { locale: input.locale };
+  return { locale: gymDefault };
+}

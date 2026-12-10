@@ -18,6 +18,7 @@ export const BILLING_EVENT_SORT_KEYS = [
   'last_transaction',
   'created_at',
   'amount',
+  'actual_amount',
   'status',
   'normalized_payment_status',
   'actor',

@@ -134,17 +134,24 @@ describe('GET /me/event-payments', () => {
 });
 
 describe('POST /me/event-payments/:id/pay', () => {
-  it('reuses the open link, then raises a new attempt on the same event once it lapsed', async () => {
+  it('turns the staff hand-off into the checkout, reuses it, then raises a new attempt on the same event once it lapsed', async () => {
     const f = await memberWithEvent('failed');
     await staffPayNow(f.eventId);
+    expect(createPaymentRequest).not.toHaveBeenCalled(); // #4168: the hand-off reaches no provider
+    const [handOff] = (await requestsOf(f.eventId)).filter((r) => r.status === 'pending');
     as(f.clerk);
     const first = await request.post(`/me/event-payments/${f.eventId}/pay`).set(h());
-    expect(first.status).toBe(200);
+    expect(first.status).toBe(201);
     expect(first.body.checkoutUrl).toContain('token=');
-    expect(createPaymentRequest).toHaveBeenCalledTimes(1); // the staff call only
+    expect(first.body.id).toBe(handOff.id); // the same attempt, no second row
+    expect(createPaymentRequest).toHaveBeenCalledTimes(1);
     let reqs = await requestsOf(f.eventId);
     expect(reqs.filter((r) => r.status === 'pending')).toHaveLength(1);
     expect(reqs.find((r) => r.status === 'pending').consent_given_at).not.toBeNull();
+    const again = await request.post(`/me/event-payments/${f.eventId}/pay`).set(h());
+    expect(again.status).toBe(200);
+    expect(again.body.id).toBe(handOff.id);
+    expect(createPaymentRequest).toHaveBeenCalledTimes(1);
 
     // The unopened link lapses: a new attempt on this event, the member's own.
     await db.query(`UPDATE payment_requests SET page_token_expires = UTC_TIMESTAMP() - INTERVAL 1 MINUTE
@@ -157,6 +164,56 @@ describe('POST /me/event-payments/:id/pay', () => {
 
     // Still the event card's to show.
     expect((await request.get('/me/event-payments').set(h())).body).toHaveLength(1);
+  });
+});
+
+describe('#4168 hand-off lifecycle', () => {
+  it('the checkout the member opens sends the Billing Event name as the provider description (#3727)', async () => {
+    const f = await memberWithEvent('scheduled');
+    const name = `Gym · April · Locker Rental ${f.eventId}`;
+    await db.query('UPDATE billing_events SET name = ? WHERE id = ?', [name, f.eventId]);
+    await staffPayNow(f.eventId);
+    as(f.clerk);
+    expect((await request.post(`/me/event-payments/${f.eventId}/pay`).set(h())).status).toBe(201);
+    expect(createPaymentRequest).toHaveBeenCalledWith(expect.objectContaining({ description: name }));
+  });
+
+  it('stays in the Members App past the link window, and ends with the 24-hour pending-checkout lifecycle', async () => {
+    const f = await memberWithEvent('scheduled');
+    await staffPayNow(f.eventId);
+    const { runBillingCleanup } = await import('../api/billing-cleanup');
+    const log = { info: () => {}, warn: () => {}, error: () => {}, child: () => log } as any;
+    // Past the 10-minute link window: a hand-off has no link to lapse.
+    await db.query(`UPDATE payment_requests SET created_at = UTC_TIMESTAMP() - INTERVAL 1 HOUR,
+                      page_token_expires = UTC_TIMESTAMP() - INTERVAL 1 HOUR WHERE billing_event_id = ?`, [f.eventId]);
+    await runBillingCleanup(log);
+    as(f.clerk);
+    expect((await request.get('/me/event-payments').set(h())).body).toHaveLength(1);
+
+    // Ignored for a day: expired like an abandoned checkout, and the obligation is scheduled again.
+    await db.query(`UPDATE payment_requests SET page_token_expires = UTC_TIMESTAMP() - INTERVAL 25 HOUR
+                     WHERE billing_event_id = ?`, [f.eventId]);
+    await runBillingCleanup(log);
+    expect((await request.get('/me/event-payments').set(h())).body).toEqual([]);
+    expect((await requestsOf(f.eventId)).every((r) => r.status === 'expired')).toBe(true);
+    staff();
+    expect((await request.get(`/payments/billing-events/${f.eventId}/pay-now`).set(h())).body.status).toBe('scheduled');
+  });
+
+  it('cancel before paying restores Scheduled; staff can hand it off again on the same event', async () => {
+    const f = await memberWithEvent('scheduled');
+    await staffPayNow(f.eventId);
+    staff();
+    expect((await request.get(`/payments/billing-events/${f.eventId}/pay-now`).set(h())).body.status).toBe('pending');
+    as(f.clerk);
+    expect((await request.post(`/me/event-payments/${f.eventId}/cancel`).set(h())).status).toBe(200);
+    expect(getPaymentStatus).not.toHaveBeenCalled(); // nothing was ever sent to the provider
+    staff();
+    expect((await request.get(`/payments/billing-events/${f.eventId}/pay-now`).set(h())).body.status).toBe('scheduled');
+    expect((await staffPayNow(f.eventId)).status).toBe(201);
+    as(f.clerk);
+    expect((await request.get('/me/event-payments').set(h())).body).toHaveLength(1);
+    expect(Number((await db.query<any>('SELECT COUNT(*) AS n FROM billing_events WHERE member_id = ?', [f.memberId])).rows[0].n)).toBe(1);
   });
 });
 

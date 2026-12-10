@@ -21,6 +21,12 @@ export interface MemberPlanOfferPromotion {
   duration_months: number | null;
   /** The first cycle's VAT-inclusive price under this Promotion — the server's figure. */
   final_price_incl_tax: number | null;
+  /** #4160 — the Promotion's own picture (thumbnail, full size) and description; absent from an older API. */
+  description?: string | null;
+  image_url?: string | null;
+  image_full_url?: string | null;
+  /** #4200 stage 3 — the Products the Promotion requires (its mandatory grants); absent from an older API. */
+  required_products?: Array<{ product_id: number; section: string; name: string }>;
 }
 
 /** One Plan benefit line, as `GET /me/membership-plans` reports it. */
@@ -80,7 +86,17 @@ export interface MemberPlanOverviewData {
     recurring?: boolean;
     /** #3504 — the Professional Services the Product gives access to, already localized. */
     access?: Array<{ id: number; name: string }>;
+    /** #4200 stage 2 — the item's line on the first simulated billing event; absent on an older API. */
+    first_charge?: MemberPlanFirstCharge | null;
+    /** #4200 stage 3 — the applied Promotions that require this Product; absent on an older API. */
+    required_by_promotion_ids?: number[];
+    /** #4200 stage 3 — the plan does not include it: the applied Promotion brings it. */
+    promotion_only?: boolean;
   }>;
+  /** #4200 stage 2 — the Membership Fee item; `null` for a plan with no fee, absent on an older API. */
+  membership_fee?: { price: number; scope: 'per_family' | 'per_member'; first_charge: MemberPlanFirstCharge | null } | null;
+  /** #4200 stage 2 — the centers the Membership Fee gives access to; absent on an older API. */
+  center_access?: MemberPlanCenterAccess;
   prepaid_end_date: string | null;
   initial_payment: number | null;
   /** #4042 — the Initial Payment carries a selected optional Product; absent on an older API. */
@@ -94,6 +110,22 @@ export interface MemberPlanOverviewData {
       benefits: Array<{ action?: string }>;
     }> }>;
   };
+}
+
+/** #4200 stage 2 — an item's line on the first simulated billing event (the engine's figures). */
+export interface MemberPlanFirstCharge {
+  regular_price: number;
+  actual_charge: number;
+  proration: { prorated_days: number; period_days: number } | null;
+  adjustments: Array<{ source: 'benefit' | 'promotion'; name: string | null; action: string | null; value: number | null }>;
+}
+
+/** #4200 stage 2 — the plan's center access, as the server reports it. */
+export interface MemberPlanCenterAccess {
+  mode: string;
+  centers: string[];
+  online: boolean;
+  default_center_name: string | null;
 }
 
 /** One plan a member may choose, as `GET /me/membership-plans` reports it. */
@@ -148,6 +180,45 @@ export function planFrequencyKey(plan: Pick<MemberPlanOffer, 'billing_interval' 
   if (interval === 4 && unit === 'week') return 'membership.frequency.four_weeks';
   if (interval === 1 && unit === 'year') return 'membership.frequency.year';
   return null;
+}
+
+/**
+ * #4183 — the parts of a plan's Billing & Duration a member reads, in the order
+ * the cycle runs (Free → Pre-paid → the rest of the Paid Duration → Bonus).
+ * The Pre-paid Duration is the first slice *of* the Paid Duration (#635 stage 13),
+ * so the paid part is what remains after it; a part of 0 is left out, and a plan
+ * with every part at 0 answers an empty list (no summary is shown).
+ * Presentation only: nothing here prices or bills anything.
+ */
+export type PlanDurationPartKind = 'free' | 'prepaid' | 'paid' | 'bonus';
+
+export function planDurationParts(bd: {
+  free_periods: number; paid_periods: number; prepaid_periods: number; bonus_periods: number;
+}): Array<{ kind: PlanDurationPartKind; count: number }> {
+  const whole = (n: number) => (Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
+  const paid = whole(bd.paid_periods);
+  const prepaid = Math.min(whole(bd.prepaid_periods), paid);
+  const parts: Array<{ kind: PlanDurationPartKind; count: number }> = [
+    { kind: 'free', count: whole(bd.free_periods) },
+    { kind: 'prepaid', count: prepaid },
+    { kind: 'paid', count: paid - prepaid },
+    { kind: 'bonus', count: whole(bd.bonus_periods) },
+  ];
+  return parts.filter((p) => p.count > 0);
+}
+
+/**
+ * #4183 — the unit a plan's durations are counted in, from its billing frequency
+ * (#892: each duration is a count of the plan's own periods): `month`, `four_weeks`
+ * or `year` for the three cadences the frequency map names, `period` otherwise.
+ */
+export function planDurationUnit(bd: { billing_interval: number | null; billing_unit: string | null }):
+  'month' | 'four_weeks' | 'year' | 'period' {
+  const { billing_interval: interval, billing_unit: unit } = bd;
+  if (interval === 1 && unit === 'month') return 'month';
+  if (interval === 4 && unit === 'week') return 'four_weeks';
+  if (interval === 1 && unit === 'year') return 'year';
+  return 'period';
 }
 
 /** The catalogue price, formatted; `null` for a plan with no price (reads `—`). */
@@ -229,6 +300,20 @@ export function beneficiaryCountErrorKey(limit: MemberPlanOffer['member_limit'],
   return required != null && selected.length !== required ? `membership.beneficiaries_count_${required}` : null;
 }
 
+/**
+ * #4200 stage 2 — the Beneficiaries field is read-only (every applicable member
+ * ticked, nothing to change) when the member has no family to choose from, or
+ * when the plan covers exactly as many members as the family holds (a family
+ * plan covers them all). The server's rule is unchanged; this only decides
+ * whether the member may change the default selection.
+ */
+export function beneficiariesReadOnly(limit: MemberPlanOffer['member_limit'], family: readonly FamilyMemberOption[] | null | undefined): boolean {
+  const size = family?.length ?? 0;
+  if (size <= 1) return true;
+  const required = requiredBeneficiaries(limit);
+  return required == null || required === size;
+}
+
 /** The picker is offered only to a member with a family to choose from. */
 export function offersBeneficiaryChoice(family: readonly FamilyMemberOption[] | null | undefined): boolean {
   return (family?.length ?? 0) > 1;
@@ -254,4 +339,140 @@ export function planItemProvision(p: { recurring?: boolean; access?: Array<{ nam
     accessKey: names.length > 0 ? 'membership.plan_ov_access' : 'membership.plan_ov_access_none',
     accessNames: names.length > 0 ? names.join(', ') : null,
   };
+}
+
+/**
+ * #4200 — the fallback avatar of an optional Product or a Promotion with no
+ * picture: up to two initials, the first letters of its first two words, or
+ * the first one or two characters of a one-word name. Never more than two
+ * characters, never empty while the name has a letter or digit.
+ */
+export function avatarInitials(name: string | null | undefined): string {
+  const words = String(name ?? '').trim().split(/[\s\-_/·,.]+/u)
+    .map((w) => w.replace(/[^\p{L}\p{N}]/gu, ''))
+    .filter((w) => w.length > 0);
+  if (words.length === 0) return '?';
+  const chars = words.length === 1
+    ? Array.from(words[0]).slice(0, 2)
+    : [Array.from(words[0])[0], Array.from(words[1])[0]];
+  return chars.join('').toLocaleUpperCase();
+}
+
+/**
+ * #4200 — the collapsed card's Initial Payment: the plan's own quote (every
+ * optional Product left out, no Promotion) and, once the member added an
+ * optional or applied a Promotion, the re-quote for that selection. Both are the
+ * engine's figures; this only decides whether the first is struck through
+ * beside the second — when the selection changed the amount.
+ */
+export function initialPaymentDisplay(
+  original: number | null | undefined, updated: number | null | undefined, selectionMade: boolean,
+): { value: number; struck: number | null } | null {
+  if (original == null && updated == null) return null;
+  if (!selectionMade || updated == null || original == null) return { value: (updated ?? original) as number, struck: null };
+  return Math.abs(updated - original) < 0.005 ? { value: updated, struck: null } : { value: updated, struck: original };
+}
+
+/**
+ * #4200 stage 2 — the collapsed card's **Centers** entry: the access the
+ * Membership Fee gives, as a locale key and its values. All centers, the
+ * member's own default center by name (the generic wording only when they have
+ * none), the specific centers by name, Online. `null` when the plan names no
+ * access at all (a Specific-centers plan with no center and no Online).
+ */
+export function planCentersNote(access: MemberPlanCenterAccess | null | undefined): { key: string; values?: Record<string, string> } | null {
+  if (!access) return null;
+  if (access.mode === 'online') return { key: 'membership.plan_centers_online' };
+  if (access.mode === 'all_centers') return { key: 'membership.plan_centers_all' };
+  if (access.mode === 'member_default_center') {
+    return access.default_center_name
+      ? { key: 'membership.plan_centers_named', values: { names: access.default_center_name } }
+      : { key: 'membership.plan_centers_default' };
+  }
+  const names = [...access.centers];
+  if (names.length === 0 && !access.online) return null;
+  if (names.length === 0) return { key: 'membership.plan_centers_online' };
+  return {
+    key: access.online ? 'membership.plan_centers_named_online' : 'membership.plan_centers_named',
+    values: { names: names.join(', ') },
+  };
+}
+
+/**
+ * #4200 stage 2 — the price an included item shows beside its name: the first
+ * billing event's own charge when that event prorates the item or applies a
+ * Promotion to it (the engine's figure), otherwise the plan's final line price.
+ */
+export function includedItemPrice(
+  catalogueFinal: number | null | undefined, first: MemberPlanFirstCharge | null | undefined,
+): number | null {
+  if (first && (first.proration || first.adjustments.some((a) => a.source === 'promotion'))) return first.actual_charge;
+  return catalogueFinal ?? null;
+}
+
+/** #4200 stage 2 — *Prorated 23/31 days*, only for an item the first billing event prorates. */
+export function prorationNote(first: MemberPlanFirstCharge | null | undefined): { key: string; values: { days: number; total: number } } | null {
+  const p = first?.proration;
+  if (!p || !(p.period_days > 0) || p.prorated_days >= p.period_days) return null;
+  return { key: 'membership.plan_item_prorated', values: { days: p.prorated_days, total: p.period_days } };
+}
+
+/**
+ * #4200 stage 2 — the Promotion adjustments of an item's first charge, each
+ * once by name (a Plan benefit is the row's own configured treatment and is
+ * worded from it, so only the Promotion ones are listed here).
+ */
+export function promotionAdjustments(first: MemberPlanFirstCharge | null | undefined): MemberPlanFirstCharge['adjustments'] {
+  const out: MemberPlanFirstCharge['adjustments'] = [];
+  for (const a of first?.adjustments ?? []) {
+    if (a.source !== 'promotion') continue;
+    if (out.some((o) => o.name === a.name && o.action === a.action && o.value === a.value)) continue;
+    out.push(a);
+  }
+  return out;
+}
+
+/**
+ * #4200 stage 3 / #4225 — what applying a Promotion does to the plan's selection, from the
+ * Products it requires: a mandatory plan line needs nothing; an optional plan line is reused and
+ * selected (`select`, the keys not selected yet); a Product the plan does not carry is brought by
+ * the Promotion (`added`). Only when one of the two is non-empty does the member confirm first.
+ */
+export function promotionRequirementChanges(
+  benefits: MemberPlanOfferBenefit[] | undefined,
+  promotion: Pick<MemberPlanOfferPromotion, 'required_products'>,
+  selectedKeys: ReadonlySet<string>,
+): { select: string[]; added: string[]; names: string[] } {
+  const select: string[] = [];
+  const added: string[] = [];
+  const names: string[] = [];
+  for (const r of promotion.required_products ?? []) {
+    const line = (benefits ?? []).find((b) => b.product_id === r.product_id);
+    if (line?.mandatory) continue;
+    if (line) {
+      const key = planBenefitKey(line);
+      if (selectedKeys.has(key)) continue;
+      select.push(key);
+    } else {
+      added.push(r.name);
+    }
+    names.push(r.name);
+  }
+  return { select, added, names };
+}
+
+/**
+ * #4225 — the applied Promotions removing this Product would remove: those that require it. A
+ * Product the plan includes as mandatory is never removable, so it never asks.
+ */
+export function promotionsRequiringProduct(
+  promotions: readonly MemberPlanOfferPromotion[], appliedIds: readonly number[], productId: number,
+): MemberPlanOfferPromotion[] {
+  return promotions.filter((p) => appliedIds.includes(p.id)
+    && (p.required_products ?? []).some((r) => r.product_id === productId));
+}
+
+/** #4200 stage 3 — the assign body's confirmation: sent when the applied Promotion requires Products. */
+export function confirmsRequiredProducts(promotion: Pick<MemberPlanOfferPromotion, 'required_products'> | null | undefined): boolean {
+  return (promotion?.required_products ?? []).length > 0;
 }

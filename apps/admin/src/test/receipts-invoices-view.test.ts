@@ -6,7 +6,7 @@ import en from '../../locales/base/en.json';
 import es from '../../locales/base/es.json';
 import ca from '../../locales/base/ca.json';
 import {
-  DOCUMENT_KINDS, billingDocuments, documentStatusKey, documentTypeKey, fullInvoiceFormError, invoiceLinks, menuFullInvoiceBlock, menuReceiptState, operationChipKeys, receiptPending, refundReceiptMenuEntries,
+  DOCUMENT_KINDS, billingDocuments, documentStatusKey, documentTypeKey, fullInvoiceFormError, invoiceLinks, menuFullInvoiceBlock, menuReceiptState, extendedStatusKeys, receiptPending,
 } from '../app/[locale]/payments/billing-events/receiptsInvoicesView';
 import type { InvoiceRow } from '../app/[locale]/payments/billing-events/verifactuInvoiceView';
 
@@ -27,7 +27,7 @@ describe('Receipts & Invoices section', () => {
 
   it('labels the menu actions, every type, status and block reason in every locale', () => {
     const keys = [
-      'view_receipt', 'receipt_pending', 'receipt_pending_hint', 'generate_full_invoice', 'invoices_empty',
+      'receipt_pending', 'receipt_pending_hint', 'generate_full_invoice', 'invoices_empty',
       ...DOCUMENT_KINDS.map((k) => documentTypeKey(k)), documentStatusKey('issued')!, documentStatusKey('draft')!, documentStatusKey('replaced')!,
       'gen_blocked_exists', 'gen_blocked_no_amount', 'gen_blocked_read_only',
       'full_inv_name_required', 'full_inv_tax_id_required', 'full_inv_address_required',
@@ -105,28 +105,13 @@ describe('Receipts & Invoices section', () => {
   });
 });
 
-describe('refundReceiptMenuEntries (#2935)', () => {
-  it('offers nothing when the event has no Refund Receipt', () => {
-    expect(refundReceiptMenuEntries(undefined)).toEqual([]);
-    expect(refundReceiptMenuEntries([])).toEqual([]);
-  });
-
-  it('offers one plain entry for a single refund and numbered entries for several', () => {
-    expect(refundReceiptMenuEntries([{ id: 7, receipt_number: 'R-2026-0001' }]))
-      .toEqual([{ id: 7, labelKey: 'view_refund_receipt', number: 'R-2026-0001' }]);
-    expect(refundReceiptMenuEntries([
-      { id: 7, receipt_number: 'R-2026-0001' }, { id: 9, receipt_number: 'R-2026-0002' },
-    ]).map((e) => [e.id, e.labelKey])).toEqual([[7, 'view_refund_receipt_numbered'], [9, 'view_refund_receipt_numbered']]);
-  });
-});
-
 // #3298 stage 1 — operation chips and concrete document-type chips.
 describe('Operation and document chips (#3298)', () => {
   it('derives the operation chips from the API answer, payment before refund', () => {
-    expect(operationChipKeys({})).toEqual([]);
-    expect(operationChipKeys({ payment_type: 'full' })).toEqual(['op_full_payment']);
-    expect(operationChipKeys({ payment_type: 'partial', refund_type: 'partial' })).toEqual(['op_partial_payment', 'op_partial_refund']);
-    expect(operationChipKeys({ payment_type: 'full', refund_type: 'full' })).toEqual(['op_full_payment', 'op_full_refund']);
+    expect(extendedStatusKeys({})).toEqual([]);
+    expect(extendedStatusKeys({ payment_type: 'full' })).toEqual(['op_full_payment']);
+    expect(extendedStatusKeys({ payment_type: 'partial', refund_type: 'partial' })).toEqual(['op_partial_payment', 'op_partial_refund']);
+    expect(extendedStatusKeys({ payment_type: 'full', refund_type: 'full' })).toEqual(['op_full_payment', 'op_full_refund']);
   });
 
   it('names a rectifying invoice by the kind it rectifies, and lists Refund Receipts as their own documents', () => {

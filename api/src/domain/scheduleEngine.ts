@@ -3,6 +3,8 @@ import { SYSTEM_ACTOR } from './auditActor';
 import { db } from '../infra/db';
 import { bookMemberOnSession } from '../api/bookings';
 import { toEventLocationType } from './eventLocation';
+import { toBufferMinutes } from './activityBuffer';
+import { holidaySkipReason, type HolidayRow, type HolidaySkipReason } from './operatingHours';
 
 export interface ScheduleRule {
   id: number;
@@ -29,6 +31,13 @@ export interface RuleWindowConfig {
   ordinal: 'first' | 'second' | 'third' | 'fourth' | 'fifth' | 'last' | null;
   start_time: string; // HH:MM
   end_time: string; // HH:MM
+  /**
+   * #4152: the rule's Activity's Buffer Time. A one-off or monthly rule's
+   * occurrence ends at `end_time` and then reserves this many minutes more; a
+   * weekly rule's slots already keep their buffers inside the window
+   * (`computeSlotSegments`). Absent means 0.
+   */
+  buffer_minutes?: number | null;
 }
 
 const ORDINAL_MAP: Record<string, number> = {
@@ -141,11 +150,18 @@ function minutesToTime(minutes: number): string {
  * beyond the configured window. When `durationMinutes` is null/invalid
  * (legacy rows created before the column was mandatory), the whole window is
  * returned as a single segment — the pre-#482 behavior.
+ *
+ * #4152: `bufferMinutes` is the Activity's Buffer Time, reserved *after* each
+ * slot. A slot still ends at start + Duration (what members see), the next one
+ * starts at start + Duration + Buffer, and a slot is generated only when its
+ * whole reserved interval (Duration + Buffer) fits inside the window. With a
+ * buffer of 0 the result is exactly the pre-#4152 one.
  */
 export function computeSlotSegments(
   start: string,
   end: string,
   durationMinutes: number | null,
+  bufferMinutes: number = 0,
 ): Array<{ start: string; end: string }> {
   const startStr = start.slice(0, 5);
   const endStr = end.slice(0, 5);
@@ -153,13 +169,15 @@ export function computeSlotSegments(
     return [{ start: startStr, end: endStr }];
   }
 
+  const buffer = toBufferMinutes(bufferMinutes);
+  const reserved = durationMinutes + buffer;
   const startMin = timeToMinutes(startStr);
   const endMin = timeToMinutes(endStr);
   const segments: Array<{ start: string; end: string }> = [];
   let cursor = startMin;
-  while (cursor + durationMinutes <= endMin) {
+  while (cursor + reserved <= endMin) {
     segments.push({ start: minutesToTime(cursor), end: minutesToTime(cursor + durationMinutes) });
-    cursor += durationMinutes;
+    cursor += reserved;
   }
   return segments;
 }
@@ -338,11 +356,22 @@ export async function cancelOccurrencesByIds(ids: number[], actor: string | null
  * Monday" of the month) but never under-warns. That's the right tradeoff for a
  * non-blocking warning.
  */
+/**
+ * #4152: where a rule's reserved time ends, in minutes after midnight. A weekly
+ * rule's slots keep their buffers inside the window, so its window end is its
+ * reserved end; a one-off or monthly occurrence reserves its Activity's Buffer
+ * Time after `end_time`.
+ */
+export function reservedWindowEndMinutes(c: RuleWindowConfig): number {
+  const end = timeToMinutes(c.end_time);
+  return c.type === 'weekly' ? end : end + toBufferMinutes(c.buffer_minutes);
+}
+
 export function rulesOverlap(a: RuleWindowConfig, b: RuleWindowConfig): boolean {
-  const aStart = a.start_time.slice(0, 5);
-  const aEnd = a.end_time.slice(0, 5);
-  const bStart = b.start_time.slice(0, 5);
-  const bEnd = b.end_time.slice(0, 5);
+  const aStart = timeToMinutes(a.start_time);
+  const aEnd = reservedWindowEndMinutes(a);
+  const bStart = timeToMinutes(b.start_time);
+  const bEnd = reservedWindowEndMinutes(b);
   if (aStart >= bEnd || bStart >= aEnd) return false;
 
   const rangeEnd = (c: RuleWindowConfig) => (c.type === 'one_off' ? c.start_date : (c.end_date ?? '9999-12-31'));
@@ -403,7 +432,7 @@ export async function findOverlappingRules(
 
   const { rows } = await db.query(
     `SELECT r.id, r.activity_type_id, at.name AS activity_type_name,
-            at.default_space_id, at.default_trainer_membership_id,
+            at.default_space_id, at.default_trainer_membership_id, at.buffer_minutes,
             r.type, r.start_date, r.end_date, r.weekday, r.weekdays, r.ordinal, r.start_time, r.end_time
      FROM activity_type_schedule_rules r
      JOIN activity_types at ON at.id = r.activity_type_id AND at.deleted_at IS NULL
@@ -417,7 +446,41 @@ export async function findOverlappingRules(
     activity_type_name: row.activity_type_name,
     default_space_id: row.default_space_id,
     default_trainer_membership_id: row.default_trainer_membership_id,
-    config: rowToWindowConfig(row),
+    config: { ...rowToWindowConfig(row), buffer_minutes: toBufferMinutes(row.buffer_minutes) },
+  }));
+}
+
+/**
+ * #4228: an occurrence the rule would have generated but did not, because the
+ * gym is closed that date or its special opening hours do not contain the
+ * whole occurrence. Gym-local date and times.
+ */
+export interface SkippedOccurrence {
+  date: string; // YYYY-MM-DD, gym-local
+  start_time: string; // HH:MM, gym-local
+  end_time: string;
+  reason: HolidaySkipReason;
+}
+
+export interface MaterializeResult {
+  skipped: SkippedOccurrence[];
+}
+
+/** #4228: the gym's live holiday overrides, in the shape `holidaySkipReason()` reads. */
+async function loadGymHolidays(gymId: string): Promise<HolidayRow[]> {
+  const { rows } = await db.query(
+    `SELECT DATE_FORMAT(date_start, '%Y-%m-%d') AS date_start, DATE_FORMAT(date_end, '%Y-%m-%d') AS date_end,
+            start_time, end_time, is_closed, annual_renewal
+     FROM gym_holiday_hours WHERE gym_id = ? AND deleted_at IS NULL ORDER BY date_start ASC, id ASC`,
+    [gymId],
+  );
+  return rows.map((r: any) => ({
+    date_start: String(r.date_start),
+    date_end: String(r.date_end),
+    start_time: r.start_time == null ? null : String(r.start_time),
+    end_time: r.end_time == null ? null : String(r.end_time),
+    is_closed: Boolean(Number(r.is_closed)),
+    annual_renewal: Boolean(Number(r.annual_renewal)),
   }));
 }
 
@@ -425,18 +488,19 @@ export async function materializeScheduleRule(
   ruleId: number,
   gymTimezone: string,
   actor: string | null = SYSTEM_ACTOR,
-): Promise<void> {
+): Promise<MaterializeResult> {
+  const result: MaterializeResult = { skipped: [] };
   const { rows: ruleRows } = await db.query(
     `SELECT r.*, at.name AS activity_type_name,
             at.default_space_id, at.default_trainer_membership_id, at.color, at.max_capacity,
-            at.default_center_id, at.location_type, at.gym_id, at.duration_minutes, at.professional_service_id,
+            at.default_center_id, at.location_type, at.gym_id, at.duration_minutes, at.buffer_minutes, at.professional_service_id,
             at.intensity_level
      FROM activity_type_schedule_rules r
      JOIN activity_types at ON at.id = r.activity_type_id
      WHERE r.id = ?`,
     [ruleId],
   );
-  if (ruleRows.length === 0) return;
+  if (ruleRows.length === 0) return result;
 
   const raw = ruleRows[0];
   const rule = {
@@ -458,12 +522,18 @@ export async function materializeScheduleRule(
     max_capacity: number;
     gym_id: string;
     duration_minutes: number | null;
+    buffer_minutes: number | null;
     professional_service_id: number | null;
     intensity_level: number | null;
   };
 
   const occurrences = occurrenceDatesForRule(rule);
-  if (occurrences.length === 0) return;
+  if (occurrences.length === 0) return result;
+
+  // #4228: a date the gym is closed, or an occurrence its special opening
+  // hours do not wholly contain, is not generated. Rule dates are gym-local, so
+  // the holiday is matched on the gym's own calendar date.
+  const holidays = await loadGymHolidays(rule.gym_id);
 
   const nowStr = DateTime.utc().toFormat('yyyy-MM-dd HH:mm:ss');
   const rows = occurrences.flatMap(({ date }) => {
@@ -471,10 +541,16 @@ export async function materializeScheduleRule(
     // bookable slots (e.g. Personal Training availability); other rule types keep the
     // existing one-event-per-occurrence behavior.
     const segments = rule.type === 'weekly'
-      ? computeSlotSegments(rule.start_time, rule.end_time, rule.duration_minutes)
+      ? computeSlotSegments(rule.start_time, rule.end_time, rule.duration_minutes, toBufferMinutes(rule.buffer_minutes))
       : [{ start: rule.start_time, end: rule.end_time }];
 
-    return segments.map((seg) => ({
+    const allowed = segments.filter((seg) => {
+      const reason = holidaySkipReason(holidays, date, seg.start, seg.end);
+      if (reason) result.skipped.push({ date, start_time: seg.start, end_time: seg.end, reason });
+      return reason == null;
+    });
+
+    return allowed.map((seg) => ({
       gym_id: rule.gym_id,
       // #3742 stage 2: an Online occurrence belongs to no Center.
       center_id: toEventLocationType(rule.location_type) === 'online' ? null : (rule.default_center_id ?? null),
@@ -502,7 +578,7 @@ export async function materializeScheduleRule(
       modified_at: nowStr,
     }));
   });
-  if (rows.length === 0) return;
+  if (rows.length === 0) return result;
 
   // #482: skip re-generating a slot that already exists as a non-cancelled row for
   // this rule — namely a booked occurrence preserved across a rule edit (see
@@ -514,7 +590,7 @@ export async function materializeScheduleRule(
   );
   const existingStarts = new Set(existingRows.map((r: any) => new Date(r.starts_at).getTime()));
   const newRows = rows.filter((r) => !existingStarts.has(new Date(`${r.starts_at.replace(' ', 'T')}Z`).getTime()));
-  if (newRows.length === 0) return;
+  if (newRows.length === 0) return result;
 
   // Bulk insert in chunks to stay under MySQL max_allowed_packet
   const CHUNK = 200;
@@ -535,6 +611,7 @@ export async function materializeScheduleRule(
   }
 
   await bookAssignedMembersOnNewOccurrences(rule.id, rule.gym_id, newRows.map((r) => r.starts_at), actor);
+  return result;
 }
 
 /**

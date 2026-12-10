@@ -95,6 +95,14 @@ export interface PurchasedProduct {
   /** #3021 — the Product's image, for the thumbnail in the row and the Product modal. */
   product_image_url?: string | null;
   product_image_thumbnail_url?: string | null;
+  /**
+   * #4206 — a paid Merchandise purchase's delivery (absent on every other purchase): its Delivery
+   * Status, separate from `status` and `payment_status`, and the delivered / remaining units.
+   */
+  delivery_status?: string | null;
+  delivered_quantity?: number;
+  remaining_quantity?: number;
+  delivery_ended_at?: string | null;
 }
 
 /** #3021 — `true`/`false` → `yes`/`no`; `null` (no Product row to read) → `null`, rendered `—`. */
@@ -134,6 +142,19 @@ export function formatDirectDiscount(percent: number | null | undefined): string
  */
 export function paymentStatusKey(status: string | null | undefined): string | null {
   return status && (PURCHASE_PAYMENT_STATUSES as readonly string[]).includes(status) ? status : null;
+}
+
+/**
+ * #4164 — the Status cell of a purchase, or `null` for the neutral `—`. A one-time purchase of a
+ * Product billed **Once** has no recurring lifecycle, so its stored `active` is not shown as one:
+ * the Payment Status column already says it was paid. Every other value (In Cart, Pending payment,
+ * a recurring line's lifecycle) is shown as stored. Presentation only — nothing is written.
+ */
+export function purchaseLifecycleStatus(
+  item: Pick<PurchasedProduct, 'status' | 'source' | 'billing_frequency'>,
+): string | null {
+  if (item.source !== 'recurring' && item.billing_frequency === 'once' && item.status === 'active') return null;
+  return item.status || null;
 }
 
 /** Whether *View billing event* has an event to open. */

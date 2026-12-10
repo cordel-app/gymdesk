@@ -49,6 +49,9 @@ const COLORS: Record<string, { bg: string; fg: string }> = {
   // #3358: a cancelling plan the open In Cart cancels today instead.
   to_be_canceled_immediately: { bg: '#fff4e0', fg: '#b26a00' },
   completed:    { bg: '#e6f6ec', fg: '#1e7e40' },
+  // #4206: a Merchandise delivery with some units handed over, and one closed with units left.
+  partially_delivered: { bg: '#fff4e0', fg: '#b26a00' },
+  closed:       { bg: '#f0f0f0', fg: '#666666' },
   failed:       { bg: '#fdeaea', fg: '#c0392b' },
   // #3186: a persisted obligation due and not collected (Home's mandatory-product section).
   overdue:      { bg: '#fdeaea', fg: '#c0392b' },

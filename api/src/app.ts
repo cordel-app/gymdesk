@@ -7,6 +7,7 @@ import { Request, Response, NextFunction } from 'express';
 import { membersRouter } from './api/members';
 import { massCommunicationsRouter } from './api/mass-communications';
 import { memberProductPurchasesRouter } from './api/member-product-purchases';
+import { planMerchandiseRouter } from './api/plan-merchandise-router';
 import { bookingsRouter } from './api/bookings';
 import { userMembershipsRouter } from './api/user-memberships';
 import { productSetsRouter, meProductSetsRouter } from './api/product-sets-router';
@@ -116,6 +117,7 @@ import { meProfileImageRouter } from './api/me-profile-image';
 import { meMembershipPlansRouter } from './api/me-membership-plans';
 import { nutritionDashboardRouter } from './api/nutrition-dashboard';
 import { trainingDashboardRouter } from './api/training-dashboard';
+import { organizationDashboardRouter } from './api/organization-dashboard';
 import { homeDashboardRouter } from './api/home-dashboard';
 import { calendarEventsRouter } from './api/calendar-events';
 import { sharedTrainingRequestsRouter } from './api/shared-training-requests';
@@ -404,6 +406,7 @@ app.use('/members/:memberId/family', requireAuth(), tenantContext, requireModule
 // #3681 — the family-wide Mandatory Products register (read-only).
 app.use('/members/:memberId/mandatory-products', requireAuth(), tenantContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('membership.members'), requireFeatureEnabled('membership.members.products_services'), memberMandatoryProductsRouter);
 app.use('/members/:memberId/product-purchases', requireAuth(), tenantContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('membership.members'), memberProductPurchasesRouter);
+app.use('/plan-merchandise', requireAuth(), tenantContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('membership.members'), planMerchandiseRouter);
 app.use('/members/:memberId/professional-services', requireAuth(), tenantContext, requireModuleAccess('MEMBERS'), requireFeatureEnabled('organization.professional_services'), requireFeatureEnabled('membership.members.professional_services'), memberProfessionalServicesRouter);
 // #647 stage 2: the weekly Personal Training availability projection. Same
 // gating as stage 1 — it is a read of one Member's slots, and it has nothing
@@ -463,6 +466,7 @@ app.use('/member-personal-goals', requireAuth(), tenantContext, requireFeatureAc
 app.use('/dashboard', requireAuth(), tenantContext, homeDashboardRouter);
 app.use('/nutrition/dashboard', requireAuth(), tenantContext, requireModuleAccess('NUTRITION'), requireFeatureEnabled('nutrition'), nutritionDashboardRouter);
 // #2173: Training dashboard, read-only analytics over Assigned Training Plans.
+app.use('/organization/dashboard', requireAuth(), tenantContext, requireModuleAccess('ORGANIZATION'), requireFeatureEnabled('organization'), organizationDashboardRouter);
 app.use('/training/dashboard', requireAuth(), tenantContext, requireModuleAccess('TRAINING'), requireFeatureEnabled('training'), trainingDashboardRouter);
 
 // FINANCIALS module — admin=RW, front_desk/accountant=R, trainer*/nutritionist/member=NONE

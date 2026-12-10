@@ -55,7 +55,6 @@ import {
   formFieldLabelStyle,
   formHelpTextStyle,
   inlineActionsRowStyle,
-  rowRemoveBtnStyle,
   secondaryBtnSmall,
 } from '@/components/formChrome';
 import {
@@ -71,11 +70,15 @@ import {
   isValidDiscountPercent,
   pairLineEntries,
   withEntryDiscount,
-  withoutEntry,
 } from './inlineLineEdit';
 import { clampBenefitValue, saveBenefitSection } from '@/lib/benefitEditing';
 import { billingDurationPayload, durationFormError } from '@/lib/durationEditing';
 import { configurationEndpoints, withoutCadence } from './configurationEndpoints';
+import {
+  offerAsLine, offerViewRow, optionalToggleEnabled, withOptionalProduct, withoutOptionalProduct,
+  type OptionalPlanOffer,
+} from './optionalProducts';
+import { YesNoToggle, YesNoToggleValue } from '@/components/YesNoToggle';
 import type {
   AppliedPromotion,
   AssignedPlanSnapshot,
@@ -477,6 +480,48 @@ export function AssignedPlanConfiguration({
     setEditing('fee_benefit');
   }
 
+  /**
+   * The rows a section's replace-all `PUT` sends for its stored lines: one per member of an
+   * Individual Product (#2657 stage 3), one for a Shared one.
+   */
+  function sectionDraftRows(rows: AssignedPlanSnapshotBenefit[]): ProductBenefitRow[] {
+    return rows.flatMap((b) => {
+      const row = toDraftRow(b);
+      if (b.assigned_member_id != null) return [row];
+      const allocations = memberAllocations(b);
+      if (allocations.every((a) => a.member_id == null)) return [row];
+      return allocations.map((a) => ({ ...row, assigned_member_id: a.member_id, member_name: a.member_name, quantity: a.quantity }));
+    });
+  }
+
+  /**
+   * #4158 — turning an Optional Product on or off is one write of its section: the stored lines
+   * with the Plan's line added, or with every line of that Product removed. The prices that follow
+   * are the server's, re-read through `onChanged()`.
+   */
+  async function toggleOptionalProduct(
+    section: BenefitSection, endpoint: string, rows: AssignedPlanSnapshotBenefit[],
+    productId: number, include: boolean, offer: OptionalPlanOffer | null,
+  ) {
+    const current = sectionDraftRows(rows);
+    const next = include
+      ? (offer ? withOptionalProduct(current, offer) : current)
+      : withoutOptionalProduct(current, productId);
+    setSaving(true);
+    try {
+      await saveBenefitSection({
+        save: async (items) => {
+          await apiFetch(endpoints.benefits(section, endpoint), { method: 'PUT', body: JSON.stringify({ items }) });
+        },
+      }, next);
+      onChanged();
+    } catch (err: any) {
+      toast(err.message ?? t('error_generic'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   function openBenefitEdit(section: BenefitSection, rows: AssignedPlanSnapshotBenefit[]) {
     // #2835: the section keeps its grid; each drawn row is paired with the row
     // its `PUT` sends. #2657 stage 3: an Individual Product is edited one
@@ -484,14 +529,7 @@ export function AssignedPlanConfiguration({
     // its members' rows (the units each holds), exactly the rows the grid
     // already draws, and saving them is what stores one line per member.
     const views = rows.flatMap((b) => toAllocationRows(b, promotionNamesByProduct, promotionBenefitsByProduct, t('fee_member_family')));
-    const drafts = rows.flatMap((b) => {
-      const row = toDraftRow(b);
-      if (b.assigned_member_id != null) return [row];
-      const allocations = memberAllocations(b);
-      if (allocations.every((a) => a.member_id == null)) return [row];
-      return allocations.map((a) => ({ ...row, assigned_member_id: a.member_id, member_name: a.member_name, quantity: a.quantity }));
-    });
-    setLineEntries(pairLineEntries(views, drafts));
+    setLineEntries(pairLineEntries(views, sectionDraftRows(rows)));
     setEditing(section);
   }
 
@@ -816,9 +854,21 @@ export function AssignedPlanConfiguration({
         // #2657 stage 2 — one row per member for an Individual Product, one for a Shared one.
         // #2835: while the section is edited, the draft's rows (a removed line gone,
         // a typed discount on its cell); otherwise the snapshot's.
-        const viewRows = sectionEditing
-          ? lineEntries.map((e) => ({ line: e.line, row: e.view }))
-          : rows.flatMap((r) => toAllocationRows(r, promotionNamesByProduct, promotionBenefitsByProduct, t('fee_member_family')));
+        const heldRows = sectionEditing
+          ? lineEntries.map((e) => ({ line: e.line, row: e.view, offer: null as OptionalPlanOffer | null }))
+          : rows.flatMap((r) => toAllocationRows(r, promotionNamesByProduct, promotionBenefitsByProduct, t('fee_member_family'))
+            .map((v) => ({ ...v, offer: null as OptionalPlanOffer | null })));
+        // #4158: the Plan's Optional Products this Draft does not hold stay on the card, off, at
+        // €0.00, so staff can always turn one back on.
+        const offers = (snapshot.optional_offers?.[section] ?? [])
+          .filter((o) => !heldRows.some((h) => h.row.product_id === o.product_id));
+        const viewRows = [
+          ...heldRows,
+          ...offers.map((o) => ({ line: offerAsLine(o), row: offerViewRow(o), offer: o as OptionalPlanOffer | null })),
+        ];
+        const toggleEnabled = optionalToggleEnabled({
+          cardEditing: editable, canWrite, planStatus, sectionOpen: editing !== null, saving,
+        });
         return (
           <CardSection
             key={section}
@@ -827,7 +877,7 @@ export function AssignedPlanConfiguration({
           >
             {/* #2835: one grid in both modes. Edit keeps every row, column and
                 price where it was; only the Direct Discount (%) cell becomes an
-                input and an Optional line gains a ✕ (#2624 stage 2's rule). */}
+                input. An Optional line carries an Included toggle instead of a ✕ (#4158). */}
               <ProductBenefitView
                 t={(key, values) => t(key as any, values as any)}
                 emptyKey={emptyKey}
@@ -847,20 +897,33 @@ export function AssignedPlanConfiguration({
                     row.product_name,
                   )
                   : undefined)}
-                renderRowAction={(row, idx) => (sectionEditing && canRemoveLine(lineEntries[idx]?.draft ?? row)
-                  ? (
-                    <button
-                      type="button"
-                      onClick={() => setLineEntries((prev) => withoutEntry(prev, idx))}
-                      disabled={saving}
-                      style={rowRemoveBtnStyle}
-                      aria-label={t('remove_optional_line', { product: row.product_name })}
-                      title={t('remove_optional_line', { product: row.product_name })}
-                    >
-                      ✕
-                    </button>
-                  )
-                  : null)}
+                renderRowAction={() => null}
+                renderIncluded={(row, idx) => {
+                  // #4158: an Optional line is a toggle (included, or an offer that is not); a
+                  // Mandatory line has none. Off reads Final Price €0.00 (the offer row's).
+                  if (!canRemoveLine(row)) return null;
+                  const offer = viewRows[idx]?.offer ?? null;
+                  const included = offer == null;
+                  const label = t('optional_product_included', { product: row.product_name });
+                  return toggleEnabled
+                    ? (
+                      <YesNoToggle
+                        checked={included}
+                        onChange={(next) => { void toggleOptionalProduct(section, endpoint, rows, row.product_id, next, offer); }}
+                        yesLabel={t('optional_product_on')}
+                        noLabel={t('optional_product_off')}
+                        ariaLabel={label}
+                      />
+                    )
+                    : (
+                      <YesNoToggleValue
+                        checked={included}
+                        yesLabel={t('optional_product_on')}
+                        noLabel={t('optional_product_off')}
+                        ariaLabel={label}
+                      />
+                    );
+                }}
                 renderItemPrefix={(_row, idx) => {
                   const line = viewRows[idx].line;
                   return (

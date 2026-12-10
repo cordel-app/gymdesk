@@ -188,7 +188,9 @@ publicRegistrationsRouter.post('/', ipLimiter as any, requireWebsiteApiKey, regi
     // Staff already added this person: the row exists, /me/link just links it.
     const publicMetadata = {
       ...lang,
-      ...(member ? {} : { gym_signup: { gym_id: gymId, name: body.name } }),
+      // #4218: a language the site named explicitly becomes the new member's
+      // preferred language; with none, the gym's Default Language applies at /me/link.
+      ...(member ? {} : { gym_signup: { gym_id: gymId, name: body.name, ...(body.locale ? { locale: body.locale } : {}) } }),
     };
 
     try {

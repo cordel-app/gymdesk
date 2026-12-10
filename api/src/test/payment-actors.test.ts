@@ -3,6 +3,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
+import { billingAuditState, recordPaymentOutcomeAudit } from '../api/billing-event-audit';
 import {
   TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request, ensureTestProductSet,
 } from './helpers';
@@ -106,6 +107,63 @@ describe('Billing Event latest transaction and actor (#3605)', () => {
       [gymId, String(id)],
     );
     expect(await listRow(id)).toMatchObject({ actor: null, actor_is_job: true });
+  });
+
+  // #4193: the webhook settling a member's payment is the processor, not the actor.
+  it('a job outcome on a member-initiated attempt keeps the member as the actor', async () => {
+    const id = await insertEvent('2026-11-01 09:00:00', 'Ana');
+    const txId = await insertTx(id, 'customer', 'Xavier Egea Vila', '2026-11-02 10:00:00');
+    await db.query(
+      `INSERT INTO audit_logs (gym_id, actor_name, action, entity_type, entity_id, new_values, source, created_at)
+       VALUES (?, 'System', 'payment_outcome_changed', 'billing_event', ?, ?, 'system', '2026-11-02 10:05:00')`,
+      [gymId, String(id), JSON.stringify({ payment_request_id: txId, system_source: 'webhook' })],
+    );
+    expect(await listRow(id)).toMatchObject({ actor: 'Xavier Egea Vila', actor_is_job: false });
+  });
+
+  it('an attempt made while impersonating names the member and the staff member', async () => {
+    const id = await insertEvent('2026-11-01 09:00:00', 'Ana');
+    const txId = await insertTx(id, 'customer', 'Oscar Segarra (impersonating Xavier Egea Vila)', '2026-11-02 10:00:00');
+    const expected = { actor: 'Xavier Egea Vila (Impersonated by Oscar Segarra)', actor_is_job: false };
+    expect(await listRow(id)).toMatchObject(expected);
+    await db.query(
+      `INSERT INTO audit_logs (gym_id, actor_name, action, entity_type, entity_id, new_values, source, created_at)
+       VALUES (?, 'System', 'payment_outcome_changed', 'billing_event', ?, ?, 'system', '2026-11-02 10:05:00')`,
+      [gymId, String(id), JSON.stringify({ payment_request_id: txId, system_source: 'webhook' })],
+    );
+    expect(await listRow(id)).toMatchObject(expected);
+    const tx = await request.get(`/payments/billing-events/${id}/transactions`)
+      .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+    expect(tx.body.items[0]).toMatchObject(expected);
+  });
+
+  it('a job outcome on a billing-run attempt stays the job', async () => {
+    const id = await insertEvent('2026-11-01 09:00:00', 'Ana');
+    const txId = await insertTx(id, 'billing_run', 'System', '2026-11-02 03:00:00');
+    await db.query(
+      `INSERT INTO audit_logs (gym_id, actor_name, action, entity_type, entity_id, new_values, source, created_at)
+       VALUES (?, 'System', 'payment_outcome_changed', 'billing_event', ?, ?, 'system', '2026-11-02 03:05:00')`,
+      [gymId, String(id), JSON.stringify({ payment_request_id: txId, system_source: 'webhook' })],
+    );
+    expect(await listRow(id)).toMatchObject({ actor: null, actor_is_job: true });
+  });
+
+  it('the outcome entry a job writes records the attempt\'s initiator', async () => {
+    const id = await insertEvent('2026-11-01 09:00:00', 'Ana');
+    const txId = await insertTx(id, 'customer', 'Xavier Egea Vila', '2026-11-02 10:00:00');
+    await db.transaction(async (tx) => {
+      const before = await billingAuditState(tx, txId);
+      await tx.query(`UPDATE payment_requests SET status = 'completed', provider_status = 'SUCCEEDED' WHERE id = ?`, [txId]);
+      await recordPaymentOutcomeAudit(tx, txId, before, 'webhook');
+    });
+    const { rows } = await db.query<{ actor_name: string; source: string; new_values: any }>(
+      `SELECT actor_name, source, new_values FROM audit_logs
+        WHERE gym_id = ? AND entity_type = 'billing_event' AND entity_id = ? AND action = 'payment_outcome_changed'`,
+      [gymId, String(id)]);
+    const next = typeof rows[0].new_values === 'string' ? JSON.parse(rows[0].new_values) : rows[0].new_values;
+    expect(rows[0]).toMatchObject({ actor_name: 'System', source: 'system' });
+    expect(next).toMatchObject({ system_source: 'webhook', initiated_by: 'Xavier Egea Vila', payment_request_id: txId });
+    expect(await listRow(id)).toMatchObject({ actor: 'Xavier Egea Vila', actor_is_job: false });
   });
 
   it("another gym's audit rows never reach the event", async () => {

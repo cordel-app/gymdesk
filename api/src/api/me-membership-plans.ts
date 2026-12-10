@@ -11,8 +11,13 @@ import { recordAudit } from '../infra/audit';
 import { resolveMemberId } from './me';
 import { computePriceFields } from './products';
 import { enrichPlan } from './membership-plans';
-import { buildMemberPlanOverview } from '../domain/memberPlanOverview';
+import { loadPreviewPlanPromotion } from './plan-promotion-preview';
+import { loadPlanPromotionGrants } from './plan-promotion-required-lines';
+import { missingPlanPromotionProducts } from '../domain/planPromotionRequiredProducts';
+import type { SimulationPromotion } from '../domain/billingSimulation';
+import { buildMemberPlanOverview, withPromotionRequiredProducts } from '../domain/memberPlanOverview';
 import { attachPlanItemAccess } from './member-plan-item-access';
+import { memberDefaultCenterId } from './plan-center-access';
 import { getRequestLocale } from '../infra/locale';
 import { selectPlanTaxRates } from '../domain/planTaxRate';
 import {
@@ -33,6 +38,7 @@ import {
   PLAN_PROMOTION_TARGET, firstCycleFinalPrice, isOfferableFeeBenefit,
 } from '../domain/memberPlanCatalogue';
 import { assignmentCoversMemberSql, isCurrentAssignmentSnapshotSql, productSetAssignmentSql } from '../domain/planAssignments';
+import { promotionWindowSql } from '../domain/promotionWindow';
 
 /**
  * #1122 §1–§6 — the Members App's **Add Plan**.
@@ -74,6 +80,7 @@ interface PlanRow {
 
 interface PromotionRow {
   id: number; name: string; membership_plan_id: number;
+  description: string | null; image_url: string | null; image_thumbnail_url: string | null;
   only_applicable_for_new_members: number;
   enabled: number | null; action: string | null; value: string | null; duration_months: number | null;
 }
@@ -89,14 +96,15 @@ async function loadCompatiblePromotions(gymId: string, planIds: number[], isNewM
   if (planIds.length === 0) return new Map<number, PromotionRow[]>();
   const marks = planIds.map(() => '?').join(',');
   const { rows } = await db.query<PromotionRow>(
-    `SELECT p.id, p.name, pmp.membership_plan_id, p.only_applicable_for_new_members,
+    `SELECT p.id, p.name, p.description, p.image_url, p.image_thumbnail_url,
+            pmp.membership_plan_id, p.only_applicable_for_new_members,
             b.enabled, b.action, b.value, b.duration_months
        FROM promotions p
        JOIN promotion_membership_plans pmp ON pmp.promotion_id = p.id AND pmp.gym_id = p.gym_id
        LEFT JOIN promotion_membership_fee_benefits b ON b.promotion_id = p.id
       WHERE p.gym_id = ? AND p.applies_to = ? AND p.lifecycle_status = 'active'
         AND p.enrollment_status = 'public'
-        AND p.starts_at <= UTC_TIMESTAMP() AND p.ends_at >= UTC_TIMESTAMP()
+        AND ${promotionWindowSql('p')}
         AND pmp.membership_plan_id IN (${marks})
       ORDER BY p.name ASC`,
     [gymId, PLAN_PROMOTION_TARGET, ...planIds],
@@ -110,6 +118,26 @@ async function loadCompatiblePromotions(gymId: string, planIds: number[], isNewM
     byPlan.set(Number(row.membership_plan_id), list);
   }
   return byPlan;
+}
+
+/**
+ * #4200 stage 2 — a plan whose access is the member's default center names that
+ * center: the member's own (`memberDefaultCenterId()`, the booking gate's rule),
+ * read once per request. Nothing else about the access is decided here.
+ */
+async function attachDefaultCenterName<T extends { center_access: { mode: string; default_center_name: string | null } } | null>(
+  overview: T, gymId: string, memberId: number, cache: { name?: string | null },
+): Promise<T> {
+  if (!overview || overview.center_access.mode !== 'member_default_center') return overview;
+  if (cache.name === undefined) {
+    const centerId = await memberDefaultCenterId(db, gymId, memberId);
+    const { rows } = centerId != null
+      ? await db.query<{ name: string }>('SELECT name FROM centers WHERE id = ? AND gym_id = ? AND deleted_at IS NULL', [centerId, gymId])
+      : { rows: [] as Array<{ name: string }> };
+    cache.name = rows[0]?.name ?? null;
+  }
+  overview.center_access.default_center_name = cache.name;
+  return overview;
 }
 
 meMembershipPlansRouter.get('/', async (req, res, next) => {
@@ -138,6 +166,17 @@ meMembershipPlansRouter.get('/', async (req, res, next) => {
     const promotions = await loadCompatiblePromotions(gymId, plans.map((p) => Number(p.id)), isNewMember);
 
     const benefitsByPlan = await loadNamedPlanBenefitLines(gymId, plans.map((p) => Number(p.id)));
+    // #4200 stage 3 — each offered Promotion's required Products (its mandatory grants), so the
+    // card can ask the member to confirm them before applying it.
+    const offeredIds = [...new Set([...promotions.values()].flat().map((p) => Number(p.id)))];
+    const requiredByPromotion = new Map<number, Array<{ product_id: number; section: string; name: string }>>();
+    const offeredGrants = await loadPlanPromotionGrants(db, gymId, offeredIds);
+    for (const id of offeredIds) {
+      requiredByPromotion.set(id, missingPlanPromotionProducts(
+        offeredGrants.filter((g) => Number(g.promotion_id) === id), new Set())
+        .map((r) => ({ product_id: r.id, section: r.category, name: r.name })));
+    }
+    const defaultCenter: { name?: string | null } = {};
     const items = [];
     for (const plan of plans) {
       // #2426: the overview is the plan's own enriched read (the engine's
@@ -148,9 +187,9 @@ meMembershipPlansRouter.get('/', async (req, res, next) => {
       // first quote declines every optional line of the plan.
       const optionalKeys = new Set((benefitsByPlan.get(Number(plan.id)) ?? [])
         .filter((b) => !b.mandatory).map((b) => `${b.section}:${b.product_id}`));
-      const overview = await attachPlanItemAccess(fullPlan[0]
+      const overview = await attachDefaultCenterName(await attachPlanItemAccess(fullPlan[0]
         ? buildMemberPlanOverview(await enrichPlan(fullPlan[0], gymId, { declined: optionalKeys }), today)
-        : null, gymId, getRequestLocale(req));
+        : null, gymId, getRequestLocale(req)), gymId, memberId, defaultCenter);
       const eff = await currentPlanPrice(Number(plan.id), gymId, today);
       const { effective: taxRate } = selectPlanTaxRates(taxRateRows, plan.tax_rate_id);
       const priceFields = computePriceFields({
@@ -179,9 +218,14 @@ meMembershipPlansRouter.get('/', async (req, res, next) => {
         promotions: (promotions.get(Number(plan.id)) ?? []).map((p) => ({
           id: Number(p.id),
           name: p.name,
+          // #4160: the Add Plan card draws each Promotion with its own picture.
+          description: p.description ?? null,
+          image_url: p.image_thumbnail_url ?? p.image_url ?? null,
+          image_full_url: p.image_url ?? null,
           benefit: { action: p.action, value: p.value != null ? Number(p.value) : null },
           duration_months: p.duration_months != null ? Number(p.duration_months) : null,
           final_price_incl_tax: priceInclTax != null ? firstCycleFinalPrice(priceInclTax, p) : null,
+          required_products: requiredByPromotion.get(Number(p.id)) ?? [],
         })),
       });
     }
@@ -246,28 +290,42 @@ export async function judgeMemberPlanChoice(
   // be applied — the same validation the staff editor runs. A Promotion
   // about a Product, or one for new members only when this member is not
   // one, is refused here rather than silently dropped.
-  const selectionError = await validatePromotionSelection(gymId, planId, promotionIds, memberId);
+  const selectionError = await memberPromotionSelectionError(gymId, planId, promotionIds, memberId);
   if (selectionError) return fail(selectionError.status, { error: selectionError.error });
-  if (promotionIds.length > 0) {
-    const marks = promotionIds.map(() => '?').join(',');
-    const { rows: targets } = await db.query<{ id: number }>(
-      `SELECT id FROM promotions WHERE id IN (${marks}) AND gym_id = ? AND applies_to = ?`,
-      [...promotionIds, gymId, PLAN_PROMOTION_TARGET],
-    );
-    if (targets.length !== promotionIds.length) {
-      return fail(400, { error: 'One or more promotions are not about a Membership Plan' });
-    }
-    // #3620: a Staff Only Promotion is applied by staff only, never by the member.
-    if ((await staffOnlyPromotionIds(gymId, promotionIds)).length > 0) {
-      return fail(400, { error: 'One or more promotions are not available in the Members App' });
-    }
-  }
 
   // #1184 stage 3: the same rule the staff paths run — a mandatory benefit
   // cannot be declined and an unknown Product cannot be injected.
   const declinedResult = await resolveDeclinedBenefits(gymId, planId, declinedRaw);
   if (declinedResult.error !== undefined) return fail(400, { error: declinedResult.error });
   return { startsAt, eff, declinedResult: { declined: declinedResult.declined ?? [] } };
+}
+
+/**
+ * §4/§5 (#1122): only a Promotion compatible with this plan, for this member, may
+ * be applied — the same validation the staff editor runs. A Promotion about a
+ * Product, or one for new members only when this member is not one, is refused
+ * rather than silently dropped; a Staff Only Promotion (#3620) is staff's alone.
+ * Shared by the plan choice and its priced preview (#4200), so the two can never
+ * accept different Promotions.
+ */
+export async function memberPromotionSelectionError(
+  gymId: string, planId: number, promotionIds: number[], memberId: number,
+): Promise<{ status: number; error: string } | null> {
+  const selectionError = await validatePromotionSelection(gymId, planId, promotionIds, memberId);
+  if (selectionError) return selectionError;
+  if (promotionIds.length === 0) return null;
+  const marks = promotionIds.map(() => '?').join(',');
+  const { rows: targets } = await db.query<{ id: number }>(
+    `SELECT id FROM promotions WHERE id IN (${marks}) AND gym_id = ? AND applies_to = ?`,
+    [...promotionIds, gymId, PLAN_PROMOTION_TARGET],
+  );
+  if (targets.length !== promotionIds.length) {
+    return { status: 400, error: 'One or more promotions are not about a Membership Plan' };
+  }
+  if ((await staffOnlyPromotionIds(gymId, promotionIds)).length > 0) {
+    return { status: 400, error: 'One or more promotions are not available in the Members App' };
+  }
+  return null;
 }
 
 export function parseIds(raw: unknown): number[] | null {
@@ -286,6 +344,10 @@ export function parseIds(raw: unknown): number[] | null {
 // un-ticked (`?declined=section:product_id,…`). Read-only: nothing is created,
 // and the figures are the engine's (`enrichPlan` + the simulation), never the
 // browser's. A mandatory line named here is simply kept.
+// #4200 — and for the Promotion the member applied on the card
+// (`?promotion_id=`), judged by the plan choice's own rule
+// (`memberPromotionSelectionError()`) and priced live by the engine, so the
+// Initial Payment the card shows is the one the Promotion makes of it.
 meMembershipPlansRouter.get('/:id/overview', async (req, res, next) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
@@ -300,8 +362,13 @@ meMembershipPlansRouter.get('/:id/overview', async (req, res, next) => {
       declined.add(part);
     }
   }
+  let promotionId: number | null = null;
+  if (req.query.promotion_id !== undefined) {
+    promotionId = Number(req.query.promotion_id);
+    if (!Number.isInteger(promotionId) || promotionId <= 0) return res.status(400).json({ error: 'Invalid promotion_id' });
+  }
   try {
-    await resolveMemberId(gymId, ctx);
+    const memberId = await resolveMemberId(gymId, ctx);
     const { rows } = await db.query<any>(
       `SELECT * FROM membership_plans
         WHERE id = ? AND gym_id = ? AND deleted_at IS NULL
@@ -310,8 +377,21 @@ meMembershipPlansRouter.get('/:id/overview', async (req, res, next) => {
     );
     if (!rows[0]) return res.status(404).json({ error: 'Plan not found' });
     const today = new Date().toISOString().slice(0, 10);
-    res.json({ overview: await attachPlanItemAccess(
-      buildMemberPlanOverview(await enrichPlan(rows[0], gymId, { declined }), today), gymId, getRequestLocale(req)) });
+    const promotions: SimulationPromotion[] = [];
+    if (promotionId != null) {
+      const refusal = await memberPromotionSelectionError(gymId, planId, [promotionId], memberId);
+      if (refusal) return res.status(refusal.status).json({ error: refusal.error });
+      const promotion = await loadPreviewPlanPromotion(gymId, promotionId, today);
+      if (promotion) promotions.push(promotion);
+    }
+    // #4200 stage 3 — the applied Promotion's required Products: reused where the plan carries
+    // them, added as the Promotion's own optional items where it does not.
+    const requiredGrants = promotionId != null ? await loadPlanPromotionGrants(db, gymId, [promotionId]) : [];
+    res.json({ overview: await attachDefaultCenterName(await attachPlanItemAccess(
+      withPromotionRequiredProducts(
+        buildMemberPlanOverview(await enrichPlan(rows[0], gymId, { declined, promotions }), today), requiredGrants),
+      gymId, getRequestLocale(req)),
+    gymId, memberId, {}) });
   } catch (err) { next(err); }
 });
 
@@ -375,6 +455,7 @@ meMembershipPlansRouter.post('/:id/assign', async (req, res, next) => {
         membershipPlanId: planId, membershipFeePrice: eff.plan_price_id != null ? eff.price : null,
         declinedBenefits: declinedResult.declined, promotionIds, actor: actor.name,
         beneficiaryIds: picked.ids, startsAt,
+        confirmRequiredProducts: req.body?.confirm_required_products === true,
       });
       if (!('ok' in added)) throw Object.assign(new Error('refused'), { refusal: added });
       await syncPlanSnapshot(tx, gymId, draft.id);
@@ -420,6 +501,9 @@ meMembershipPlansRouter.post('/:id/assign', async (req, res, next) => {
       payment_required: (charge?.amount ?? 0) > 0,
     });
   } catch (err: any) {
+    // #4200 stage 3: a refusal that carries its own body (`409 promotion_requires_products`, with
+    // the Products) is answered with it, so the app can ask the member to confirm them.
+    if (err.status && err.body) return res.status(err.status).json(err.body);
     if (err.status) return res.status(err.status).json({ error: err.message });
     next(err);
   }

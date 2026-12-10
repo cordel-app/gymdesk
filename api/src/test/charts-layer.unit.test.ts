@@ -12,6 +12,7 @@ import {
 import { lineChartOption, tooltipHtml } from '../../../shared/charts/src/lineChartOption';
 import { segmentPoints } from '../../../shared/charts/src/series';
 import { barChartOption } from '../../../shared/charts/src/barChartOption';
+import { donutChartOption } from '../../../shared/charts/src/donutChartOption';
 
 // #1037 stage 4 — `@gymdesk/charts`, the shared charting layer, and the rules
 // that keep it the *only* charting implementation in the repository.
@@ -485,5 +486,51 @@ describe('#3600 — grouped bars and grouped x-axis labels', () => {
     expect(row.axisLabel.formatter(4)).toBe('10/2026');
     // Without groups the axis is the single object it always was.
     expect(Array.isArray((lineChartOption({ series: [] }, THEME) as any).xAxis)).toBe(false);
+  });
+});
+
+describe('#4217 stage 2 — bars with a line over them, a Today marker, and a donut', () => {
+  const combo = barChartOption({
+    bars: [{ category: 'W1', value: 3 }, { category: 'W2', value: 0 }, { category: 'W3', value: 2 }],
+    barsName: 'Booked',
+    line: { id: 'attended', name: 'Attended', colorIndex: 2, points: [{ value: 2, valueLabel: '2' }, { value: 0 }, { value: 0 }] },
+    xMarker: { index: 1, label: 'Today' },
+    showValueLabels: false,
+  }, THEME) as any;
+
+  it('draws the line on the bars\' categories, in its own colour, with a legend for both', () => {
+    expect(combo.series.map((s: any) => s.type)).toEqual(['bar', 'line']);
+    expect(combo.legend.data).toEqual(['Booked', 'Attended']);
+    expect(combo.series[1].data.map((d: any) => d.value)).toEqual([2, 0, 0]);
+    expect(combo.series[1].lineStyle.color).toBe(THEME.series[2]);
+    expect(combo.series[0].label.show).toBe(false);
+  });
+
+  it('marks Today on its category, dashed in the text colour', () => {
+    const mark = combo.series[0].markLine;
+    expect(mark.data).toEqual([{ xAxis: 1 }]);
+    expect(mark.lineStyle).toMatchObject({ type: 'dashed', color: THEME.text });
+    expect(mark.label.formatter).toBe('Today');
+    expect(mark.silent).toBe(true);
+  });
+
+  it('draws no marker outside the categories and no legend without a line', () => {
+    const plain = barChartOption({ bars: [{ category: 'W1', value: 1 }], xMarker: { index: 5 } }, THEME) as any;
+    expect(plain.series[0].markLine).toBeUndefined();
+    expect(plain.legend).toBeUndefined();
+  });
+
+  it('draws a ring of slices in the theme palette, cycling it, with the page\'s tooltip', () => {
+    const slices = Array.from({ length: 6 }, (_, i) => ({ id: String(i), name: `A${i}`, value: i + 1, valueLabel: `${i + 1} (x %)` }));
+    const o = donutChartOption({ slices }, THEME) as any;
+    const pie = o.series[0];
+    expect(pie.type).toBe('pie');
+    expect(pie.radius[0]).not.toBe('0%');
+    expect(pie.data[THEME.series.length].itemStyle.color).toBe(pie.data[0].itemStyle.color);
+    expect(pie.data[1].itemStyle.color).toBe(THEME.series[1]);
+    expect(o.tooltip.formatter({ data: pie.data[2] })).toContain('3 (x %)');
+    const hexes = JSON.stringify(o, (_k, v) => (typeof v === 'function' ? undefined : v)).match(/#[0-9a-fA-F]{3,8}/g) ?? [];
+    const allowed = new Set([...THEME.series, THEME.text, THEME.textMuted, THEME.axisLine, THEME.surface, THEME.surfaceBorder]);
+    for (const hex of hexes) expect(allowed).toContain(hex);
   });
 });

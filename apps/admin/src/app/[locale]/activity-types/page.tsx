@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { useLocale } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useApiClient } from '@/lib/apiClient';
-import { formatGymDate, formatGymDateTime } from '@/lib/gymFormat';
+import { formatGymDate, formatGymDateOnly, formatGymDateTime } from '@/lib/gymFormat';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { useGym } from '@/context/GymContext';
 import { useModuleAccess } from '@/lib/useModuleAccess';
@@ -34,15 +34,16 @@ import { MemberAvatar } from '@/components/MemberAvatar';
 import { CardGrid, CardSquareImage } from '@/components/CardGrid';
 import { PromotionImageModal as ActivityImageModal } from '../promotions/PromotionImageModal';
 import { ExerciseViewToggle, useExerciseViewMode } from '@/components/exercises/ExerciseViewToggle';
-import { dashedAddBtnStyle, formControlStyle, inlineActionsRowStyle, rowRemoveBtnStyle, secondaryBtnSmall } from '@/components/formChrome';
+import { dashedAddBtnStyle, formControlStyle, inlineActionsRowStyle, rowRemoveBtnStyle, secondaryBtnSmall, inputControlColors } from '@/components/formChrome';
 import { bookingAccessLabelKey } from './bookingAccess';
 import { ActivityGeneralLayout } from './ActivityGeneralLayout';
 import { StatusToggle } from '@/components/StatusToggle';
 import { IntensitySlider } from './IntensitySlider';
 import { EventLocationRadios } from '../../../components/EventLocationRadios';
 import { centerForLocation, eventLocationLabelKey, spaceForLocation, toEventLocationType, type EventLocationType } from '../../../lib/eventLocation';
-import { intensityText, selectionsForCenter, type ActivityGeneralField, type ActivityGeneralFieldSpec } from './activityProfile';
+import { bufferFormValue, intensityText, selectionsForCenter, totalReservedMinutes, type ActivityGeneralField, type ActivityGeneralFieldSpec } from './activityProfile';
 import { detailCollectionState, detailIdsToRefetch } from './activityDetailCache';
+import { cardScheduleSummary, DEFAULT_ACTIVITY_STATUS_FILTER, matchesActivityStatusFilter, type CardScheduleEntry } from './activityCardSummary';
 import { MultilingualTextControl } from '@/components/MultilingualTextControl';
 import {
   localizedText, pickTextLocale, rowTextValues, textValues, toMultilingualTexts, toTranslationsPayload,
@@ -59,6 +60,8 @@ interface ActivityType {
   /** #4062: Name and Description in the other languages (`{ es: { name, description } }`). */
   translations?: TextTranslations | null;
   duration_minutes: number;
+  /** #4152: minutes reserved after each session; not part of the class. */
+  buffer_minutes?: number | null;
   intensity_level: number | null;
   max_capacity: number;
   default_space_id: number | null;
@@ -77,6 +80,8 @@ interface ActivityType {
   created_at: string;
   created_by: string | null;
   modified_at: string | null;
+  // #4153: the list read carries the rules so the Cards view can summarise them.
+  schedule_rules?: ScheduleRule[];
   modified_by: string | null;
   deleted_at: string | null;
   deleted_by: string | null;
@@ -123,6 +128,7 @@ const emptyEditForm = {
   /** #4062: the other languages of Name and Description. */
   tr: toMultilingualTexts('', '', null).tr,
   duration_minutes: '',
+  buffer_minutes: '0',
   max_capacity: '',
   intensity_level: '',
   status: 'active' as ActivityType['status'],
@@ -156,6 +162,8 @@ type InlineNew = {
   description: string;
   tr: MultilingualTexts['tr'];
   duration_minutes: string;
+  /** #4152 */
+  buffer_minutes: string;
   max_capacity: string;
   color: string;
   /** #3742 */
@@ -229,6 +237,7 @@ export default function ActivityTypesPage() {
   const tStatus = useTranslations('status');
   const tCommon = useTranslations('common');
   const tWeekday = useTranslations('weekday');
+  const tWeekdayShort = useTranslations('weekday_short');
   const locale = useLocale();
   // #4062: Name and Description show, and the forms edit, the staff member's
   // language (else English, else the first with text, `pickTextLocale()`); the
@@ -264,7 +273,8 @@ export default function ActivityTypesPage() {
   const [trainers, setTrainers] = useState<Trainer[]>([]);
   const [professionalServices, setProfessionalServices] = useState<ProfessionalService[]>([]);
   const [loading, setLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState('');
+  // #4153: a fresh load shows Active activities; `''` (All) stays one choice away.
+  const [statusFilter, setStatusFilter] = useState<string>(DEFAULT_ACTIVITY_STATUS_FILTER);
   const [centerFilter, setCenterFilter] = useState('');
   const [spaceFilter, setSpaceFilter] = useState('');
   const [trainerFilter, setTrainerFilter] = useState('');
@@ -458,7 +468,7 @@ export default function ActivityTypesPage() {
 
   function openInlineNew() {
     const texts = toMultilingualTexts('', '', null);
-    setInlineNew({ ...texts, duration_minutes: '', max_capacity: '', color: '', location_type: 'physical', image: null, saving: false, error: null });
+    setInlineNew({ ...texts, duration_minutes: '', buffer_minutes: '0', max_capacity: '', color: '', location_type: 'physical', image: null, saving: false, error: null });
     setNewTextLocale(pickTextLocale(textValues(texts, 'name'), locale));
     setTimeout(() => newNameRef.current?.focus(), 50);
   }
@@ -469,6 +479,10 @@ export default function ActivityTypesPage() {
       setInlineNew({ ...inlineNew, error: t('error_required') });
       return;
     }
+    if (bufferFormValue(inlineNew.buffer_minutes) == null) {
+      setInlineNew({ ...inlineNew, error: t('error_buffer_time') });
+      return;
+    }
     setInlineNew({ ...inlineNew, saving: true, error: null });
     try {
       const created = await apiFetch<ActivityType>('/activity-types', {
@@ -477,6 +491,7 @@ export default function ActivityTypesPage() {
           name: inlineNew.name.trim(),
           translations: toTranslationsPayload(inlineNew.tr),
           duration_minutes: parseInt(inlineNew.duration_minutes, 10),
+          buffer_minutes: bufferFormValue(inlineNew.buffer_minutes),
           max_capacity: parseInt(inlineNew.max_capacity, 10),
           color: inlineNew.color || null,
           location_type: inlineNew.location_type,
@@ -524,6 +539,7 @@ export default function ActivityTypesPage() {
       description: row.description ?? '',
       tr: texts.tr,
       duration_minutes: String(row.duration_minutes),
+      buffer_minutes: String(row.buffer_minutes ?? 0),
       max_capacity: String(row.max_capacity),
       intensity_level: row.intensity_level ? String(row.intensity_level) : '',
       status: row.status,
@@ -591,6 +607,9 @@ export default function ActivityTypesPage() {
     if (!editForm.name.trim() || !editForm.duration_minutes.trim() || !editForm.max_capacity.trim()) {
       setEditError(t('error_required')); return;
     }
+    if (bufferFormValue(editForm.buffer_minutes) == null) {
+      setEditError(t('error_buffer_time')); return;
+    }
     if (editForm.booking_type === 'services' && editSelectedServices.size === 0) {
       setEditError(t('error_services_required')); return;
     }
@@ -603,6 +622,7 @@ export default function ActivityTypesPage() {
           description: editForm.description.trim() || null,
           translations: toTranslationsPayload(editForm.tr),
           duration_minutes: parseInt(editForm.duration_minutes, 10),
+          buffer_minutes: bufferFormValue(editForm.buffer_minutes),
           max_capacity: parseInt(editForm.max_capacity, 10),
           intensity_level: editForm.intensity_level ? parseInt(editForm.intensity_level, 10) : null,
           status: editForm.status,
@@ -763,8 +783,12 @@ export default function ActivityTypesPage() {
   // activity's duration, or it overlaps another rule's space/trainer) —
   // surfaced as info toasts rather than blocking the save.
   // The overlap advisory is now a confirmation modal before the save (#2292).
-  function showRuleWarnings(saved: { slot_warning?: string | null }) {
+  // #4228: occurrences a gym closure or special opening hours kept out are
+  // reported by the API and only counted here.
+  function showRuleWarnings(saved: { slot_warning?: string | null; skipped_occurrences?: unknown[] | null }) {
     if (saved.slot_warning) toast(saved.slot_warning, 'info');
+    const skipped = saved.skipped_occurrences?.length ?? 0;
+    if (skipped > 0) toast(ts('skipped_occurrences_notice', { count: skipped }), 'info');
   }
 
   async function saveAddRule(actId: number, confirmOverlaps = false) {
@@ -774,7 +798,7 @@ export default function ActivityTypesPage() {
     }
     setRuleSaving(true); setRuleError(null);
     try {
-      const saved = await apiFetch<{ slot_warning: string | null; overlap_warning: string | null }>(`/activity-types/${actId}/schedule-rules`, {
+      const saved = await apiFetch<{ slot_warning: string | null; overlap_warning: string | null; skipped_occurrences?: unknown[] }>(`/activity-types/${actId}/schedule-rules`, {
         method: 'POST',
         body: JSON.stringify({
           type: addRuleForm.type,
@@ -845,7 +869,7 @@ export default function ActivityTypesPage() {
     }
     setRuleSaving(true); setRuleError(null);
     try {
-      const saved = await apiFetch<{ slot_warning: string | null; overlap_warning: string | null }>(`/activity-types/${actId}/schedule-rules/${ruleId}`, {
+      const saved = await apiFetch<{ slot_warning: string | null; overlap_warning: string | null; skipped_occurrences?: unknown[] }>(`/activity-types/${actId}/schedule-rules/${ruleId}`, {
         method: 'PUT',
         body: JSON.stringify({
           type: editRuleForm.type,
@@ -1193,6 +1217,42 @@ export default function ActivityTypesPage() {
 
   // ─── Card header (Cards view, #1389) ─────────────────────────────────────────
 
+  /** #4153: one card schedule entry in words (weekday, ordinal and times as stored). */
+  function cardScheduleText(e: CardScheduleEntry): string {
+    if (e.kind === 'weekly') return `${e.weekdays.map((d) => tWeekdayShort(String(d))).join(', ') || '—'} ${e.time}`;
+    if (e.kind === 'monthly') {
+      const ord = e.ordinal ? ts(`ordinal_${e.ordinal}`) : '';
+      const day = e.weekday != null ? tWeekdayShort(String(e.weekday)) : '';
+      return `${[ord, day].filter(Boolean).join(' ')} ${e.time}`;
+    }
+    return `${formatGymDateOnly(e.date, gymFmt)} ${e.time}`;
+  }
+
+  /**
+   * #4153: Duration (the class itself, never its buffer) and a compact Schedule
+   * summary, between the card's image and its title. No rule → no Schedule item.
+   */
+  function renderCardTimingRow(row: ActivityType) {
+    const summary = cardScheduleSummary(rulesMap.get(row.id) ?? row.schedule_rules);
+    const itemStyle: React.CSSProperties = { display: 'inline-flex', gap: 4, alignItems: 'center', minWidth: 0 };
+    return (
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', fontSize: 13, color: 'var(--gd-text-secondary, #666)' }}>
+        <span style={itemStyle} title={t('card_duration_label')}>
+          <ActivityMetaIcon name="clock" />{`${row.duration_minutes} min`}
+        </span>
+        {summary && (
+          <span style={{ ...itemStyle, alignItems: 'flex-start' }} title={t('card_schedule_label')}>
+            <span style={{ paddingTop: 2 }}><ActivityMetaIcon name="calendar" /></span>
+            <span style={{ overflowWrap: 'anywhere' }}>
+              {summary.entries.map(cardScheduleText).join(' · ')}
+              {summary.more > 0 && ` ${t('card_schedule_more', { count: summary.more })}`}
+            </span>
+          </span>
+        )}
+      </div>
+    );
+  }
+
   // The closed card. The expanded and edit bodies below it are the list row's
   // own, so the two views cannot drift. The colour is the activity's saved
   // `color`, the field the Calendar paints its events with.
@@ -1209,6 +1269,7 @@ export default function ActivityTypesPage() {
           imageButton(row, <CardSquareImage src={row.image_url} alt={activityName(row)} version={row.modified_at} placeholder={null} />, { width: '100%' })
         )}
         <div style={{ padding: '12px 16px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {renderCardTimingRow(row)}
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             {!row.image_url && <MemberAvatar name={activityName(row)} imageUrl={row.image_url} stamp={row.modified_at} size={40} />}
             <div style={{ flex: 1, minWidth: 0, fontWeight: 600, fontSize: 16, overflowWrap: 'anywhere' }}>{activityName(row)}</div>
@@ -1272,6 +1333,11 @@ export default function ActivityTypesPage() {
   // One declaration (`ACTIVITY_GENERAL_FIELDS`), two cell renderers: the Edit
   // form's controls and the read-only view's values, in the same grid.
 
+  /** #4152: a Total Reserved Time as the cell reads it (`—` while not computable). */
+  function reservedText(total: number | null): string {
+    return total == null ? '—' : `${total} min`;
+  }
+
   function renderEditField(
     row: ActivityType,
     key: ActivityGeneralField,
@@ -1294,6 +1360,17 @@ export default function ActivityTypesPage() {
           labels={textLabels('description')} rows={2} inputStyle={inlineInputStyle} /></>;
       case 'duration_minutes':
         return <>{label}<input id={id} type="number" min="1" step="1" value={editForm.duration_minutes} onChange={(e) => setEditForm({ ...editForm, duration_minutes: e.target.value })} style={inlineInputStyle} /></>;
+      case 'buffer_minutes':
+        return <>{label}<input id={id} type="number" min="0" step="1" value={editForm.buffer_minutes} onChange={(e) => setEditForm({ ...editForm, buffer_minutes: e.target.value })} style={inlineInputStyle} /></>;
+      case 'total_reserved_minutes': {
+        // #4152: derived from the two inputs above, updated as they change.
+        return <>
+          <span id={id} style={inlineLabelStyle}>{t(spec.labelKey as any)}</span>
+          <div aria-labelledby={id} aria-live="polite" style={{ fontSize: 14, color: 'var(--gd-text, #111)', padding: '8px 0' }}>
+            {reservedText(totalReservedMinutes(editForm.duration_minutes, editForm.buffer_minutes))}
+          </div>
+        </>;
+      }
       case 'intensity_level':
         return <>{label}<IntensitySlider
           id={id}
@@ -1343,6 +1420,10 @@ export default function ActivityTypesPage() {
       case 'name': value = activityName(row); break;
       case 'description': value = activityDescription(row) ?? '—'; break;
       case 'duration_minutes': value = `${row.duration_minutes} min`; break;
+      case 'buffer_minutes': value = `${row.buffer_minutes ?? 0} min`; break;
+      case 'total_reserved_minutes':
+        value = reservedText(totalReservedMinutes(row.duration_minutes, row.buffer_minutes ?? 0));
+        break;
       case 'intensity_level': value = intensityText(row.intensity_level, t('intensity_na')); break;
       case 'color':
         value = row.color ? (
@@ -1631,6 +1712,16 @@ export default function ActivityTypesPage() {
               <input type="number" min="1" step="1" value={inlineNew.duration_minutes} onChange={(e) => setInlineNew({ ...inlineNew, duration_minutes: e.target.value })} style={inlineInputStyle} />
             </div>
             <div>
+              <label style={inlineLabelStyle}>{t('label_buffer_time')}</label>
+              <input type="number" min="0" step="1" value={inlineNew.buffer_minutes} onChange={(e) => setInlineNew({ ...inlineNew, buffer_minutes: e.target.value })} style={inlineInputStyle} />
+            </div>
+            <div>
+              <span style={inlineLabelStyle}>{t('label_total_reserved_time')}</span>
+              <div aria-live="polite" style={{ fontSize: 14, color: 'var(--gd-text, #111)', padding: '8px 0' }}>
+                {reservedText(totalReservedMinutes(inlineNew.duration_minutes, inlineNew.buffer_minutes))}
+              </div>
+            </div>
+            <div>
               <label style={inlineLabelStyle}>{t('label_capacity')} *</label>
               <input type="number" min="1" step="1" value={inlineNew.max_capacity} onChange={(e) => setInlineNew({ ...inlineNew, max_capacity: e.target.value })} style={inlineInputStyle} />
             </div>
@@ -1680,7 +1771,7 @@ export default function ActivityTypesPage() {
 
   const needle = search.trim().toLowerCase();
   const visibleRows = rows.filter((r) =>
-    (!statusFilter || r.status === statusFilter)
+    matchesActivityStatusFilter(r.status, statusFilter)
     && (!centerFilter || String(r.default_center_id) === centerFilter)
     && (!spaceFilter || String(r.default_space_id) === spaceFilter)
     && (!trainerFilter || String(r.default_trainer_membership_id) === trainerFilter)
@@ -1819,6 +1910,8 @@ export default function ActivityTypesPage() {
             <div style={detailSectionLabelStyle}>{t('section_general')}</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <ModalDetail label={t('label_duration')} value={`${details.duration_minutes} min`} />
+              <ModalDetail label={t('label_buffer_time')} value={`${details.buffer_minutes ?? 0} min`} />
+              <ModalDetail label={t('label_total_reserved_time')} value={reservedText(totalReservedMinutes(details.duration_minutes, details.buffer_minutes ?? 0))} />
               <ModalDetail label={t('label_capacity')} value={String(details.max_capacity)} />
               <ModalDetail label={t('label_intensity')} value={intensityText(details.intensity_level, t('intensity_na'))} />
               <div>
@@ -2096,8 +2189,9 @@ const inlineInputStyle: React.CSSProperties = {
 };
 
 const inlineSelectStyle: React.CSSProperties = {
-  width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc',
-  fontSize: 14, boxSizing: 'border-box', background: '#fff',
+  ...inputControlColors,
+  width: '100%', padding: '8px 10px',
+  fontSize: 14, boxSizing: 'border-box',
 };
 
 const detailLabelStyle: React.CSSProperties = {

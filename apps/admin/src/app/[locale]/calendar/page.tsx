@@ -8,13 +8,14 @@ import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
 import interactionPlugin from '@fullcalendar/interaction';
 import { useApiClient } from '@/lib/apiClient';
+import { calendarLocale } from '@/lib/calendarLocale';
 import { useGym } from '@/context/GymContext';
 import { useCenter } from '@/context/CenterContext';
 import { useToast } from '@/components/Toast';
 import { primaryBtnStyle } from '@/components/ui';
 import { CalendarSectionTabs } from '@/components/CalendarSectionTabs';
 import { useModuleAccess } from '@/lib/useModuleAccess';
-import { nextHalfHour } from '@/lib/homeDashboard';
+import { nextHalfHour, parseCalendarDateParam } from '@/lib/homeDashboard';
 import { EMPTY_FORM, type CalendarEventForm } from './CalendarEventModal';
 import { localizedText, rowTextValues, toMultilingualTexts, toTranslationsPayload } from '@/lib/multilingualText';
 import { allDayDate, gymInputValue, gymWallIso, toWallDate, wallInputValue, wallIso, wallToInstant, wallToLocalDate } from '@/lib/gymZoneTime';
@@ -269,10 +270,13 @@ function CalendarPageContent() {
   // HH:00/HH:30 for one hour (nothing is created until it is saved) and
   // `?session=<id>` opens that class's panel, attendance included.
   const homeIntentRef = useRef<{ create: boolean; session: number | null; edit?: boolean } | null>(null);
+  const initialDateRef = useRef<string | null>(null);
   if (homeIntentRef.current === null) {
     const q = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
     const sid = Number(q.get('session'));
     homeIntentRef.current = { create: q.get('new') === '1', session: Number.isInteger(sid) && sid > 0 ? sid : null, edit: q.get('edit') === '1' };
+    // #4209: `&date=YYYY-MM-DD` opens the grid on that occurrence's day.
+    initialDateRef.current = parseCalendarDateParam(q.get('date'));
   }
   useEffect(() => {
     const intent = homeIntentRef.current;
@@ -605,8 +609,11 @@ function CalendarPageContent() {
             ref={calendarRef}
             plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
             initialView="timeGridDay"
+            initialDate={initialDateRef.current ?? undefined}
             // #3951 stage 2: the grid is in the gym's local time (see `lib/gymZoneTime.ts`).
             timeZone="UTC"
+            // #4186: month and weekday labels in the Admin language.
+            locale={calendarLocale(locale)}
             now={() => gymWallIso(new Date(), gymZone)}
             firstDay={gymFormat.first_day_of_week}
             slotLabelFormat={{ hour: '2-digit', minute: '2-digit', hour12: gymFormat.time_format === '12h' }}

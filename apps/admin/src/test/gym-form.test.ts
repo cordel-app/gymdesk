@@ -20,8 +20,20 @@ describe('gymForm', () => {
     const errors = gymFormErrors(emptyGymForm(null));
     expect(Object.keys(errors).sort()).toEqual([
       'cif', 'contact_first_name', 'contact_last_name', 'contact_phone', 'contact_tax_id',
-      'country_code', 'fiscal_address', 'legal_name', 'name', 'payment_provider_id',
+      'country_code', 'fiscal_address', 'legal_name', 'name', 'payment_provider_id', 'terms_conditions_url',
     ]);
+  });
+
+  // #4192
+  it('requires a valid Terms & Conditions URL for a new gym, not for an existing one without terms', () => {
+    const f = emptyGymForm(1);
+    expect(gymFormErrors({ ...f, terms_conditions_url: 'ftp://gym.example/terms' }).terms_conditions_url).toBe('error_terms_conditions_url_invalid');
+    expect(gymFormErrors({ ...f, terms_conditions_url: 'gym.example/terms' }).terms_conditions_url).toBe('error_terms_conditions_url_invalid');
+    expect(gymFormErrors({ ...f, terms_conditions_url: 'https://gym.example/terms' }).terms_conditions_url).toBeUndefined();
+    expect(gymFormErrors(f, { requireTermsUrl: false }).terms_conditions_url).toBeUndefined();
+    expect(toGymPayload(f)).not.toHaveProperty('terms_conditions_url');
+    expect(toGymPayload({ ...f, terms_conditions_url: ' https://gym.example/terms ' }).terms_conditions_url).toBe('https://gym.example/terms');
+    expect(gymToForm({ name: 'G', terms_conditions_url: 'https://g.example/t' }, 1).terms_conditions_url).toBe('https://g.example/t');
   });
 
   it('copies the contact address onto the fiscal address as an independent copy', () => {

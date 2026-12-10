@@ -162,6 +162,25 @@ describe('GET /me/membership-plans', () => {
     expect(plan.promotions[0].benefit).toEqual({ action: 'percentage_discount', value: 50 });
     expect(plan.promotions[0].duration_months).toBe(3);
     expect(plan.promotions[0].final_price_incl_tax).toBe(20);
+    // #4160: no picture stored reads null, so the card draws its placeholder.
+    expect(plan.promotions[0].image_url).toBeNull();
+    expect(plan.promotions[0].image_full_url).toBeNull();
+  });
+
+  it('reports each Promotion\'s own picture and description for the Add Plan card (#4160)', async () => {
+    const member = await createMember();
+    const planId = await createPlan({ price: 30 });
+    const promoId = await createPromotion(planId);
+    await db.query(
+      'UPDATE promotions SET description = ?, image_url = ?, image_thumbnail_url = ? WHERE id = ?',
+      ['Half price for three months', 'https://cdn.test/p.webp', 'https://cdn.test/p-thumbnail.webp', promoId],
+    );
+    const res = await list(member.userId);
+    expect(res.status).toBe(200);
+    const promo = res.body.plans.find((p: any) => p.id === planId).promotions.find((p: any) => p.id === promoId);
+    expect(promo.image_url).toBe('https://cdn.test/p-thumbnail.webp');
+    expect(promo.image_full_url).toBe('https://cdn.test/p.webp');
+    expect(promo.description).toBe('Half price for three months');
   });
 
   it('hides a new-members-only Promotion from a member who holds a live plan', async () => {
@@ -355,7 +374,9 @@ describe('a ProductSet plan paid through the webhook is the member\'s plan', () 
     expect(before.body.membership).toBeNull();
     expect(Number(before.body.pending_membership.membership_fee)).toBe(proratedToNextFirst(40));
 
-    // Pay now on a pending set is a new attempt on the same initial event.
+    // Pay now on a pending set is a new attempt on the same initial event once the first page was
+    // opened (#4121: an unopened one is handed back instead).
+    await db.query('UPDATE payment_requests SET page_token = NULL WHERE billing_event_id = ?', [paid.body.billing_event_id]);
     asMember(member.userId);
     const payNow = await request.post('/me/payment-requests').set(h()).send({});
     expect(payNow.status).toBe(201);

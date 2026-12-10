@@ -1,4 +1,5 @@
 import React from 'react';
+import { secondaryActionColors } from './ui';
 
 // #929 — the chrome a card draws around its *fields*, in one place.
 //
@@ -95,6 +96,14 @@ export const inlineEditorTitleStyle: React.CSSProperties = {
   marginBottom: 8,
 };
 
+/**
+ * #4234 — the Theme's Secondary and Muted Text Colors (Global Style → Text), for
+ * a text whose geometry is its own. The literal is the `var()` fallback for the
+ * frames before `applyTokens()` has run, never a second source of truth.
+ */
+export const secondaryTextColor = 'var(--gd-text-secondary, #374151)';
+export const mutedTextColor = 'var(--gd-text-muted, #6b7280)';
+
 /** Secondary text: an empty section's sentence, a value's unit, a footnote. */
 export const cardMutedTextStyle: React.CSSProperties = {
   color: '#888',
@@ -149,6 +158,23 @@ export const formFieldLabelStyle: React.CSSProperties = {
 };
 
 /**
+ * #4231 — the Theme's Inputs section as an inline style: the colours, border and
+ * radius every text control and dropdown wears, and nothing about its size.
+ *
+ * A control whose geometry is its own (a compact table select, a dialog's
+ * larger field) spreads this and keeps its own padding and font size, so it
+ * follows Input Background / Text / Border / Border Width / Border Radius
+ * instead of spelling `#fff` and `#ccc`. Focus and disabled are states, which an
+ * inline style cannot express: `FORM_CONTROL_THEME_CSS` below paints them.
+ */
+export const inputControlColors: React.CSSProperties = {
+  borderRadius: 'var(--gd-input-radius, 6px)',
+  border: 'var(--gd-input-border-width, 1px) solid var(--gd-input-border, #d1d5db)',
+  background: 'var(--gd-input-bg, #ffffff)',
+  color: 'var(--gd-input-text, #111827)',
+};
+
+/**
  * The one control box: `<input>`, `<select>` and `<textarea>` all wear it, so a
  * form's controls line up with each other and with every other screen's.
  */
@@ -156,10 +182,7 @@ export const formControlStyle: React.CSSProperties = {
   width: '100%',
   boxSizing: 'border-box',
   padding: '8px 10px',
-  borderRadius: 'var(--gd-input-radius, 6px)',
-  border: 'var(--gd-input-border-width, 1px) solid var(--gd-input-border, #d1d5db)',
-  background: 'var(--gd-input-bg, #ffffff)',
-  color: 'var(--gd-input-text, #111827)',
+  ...inputControlColors,
   fontSize: 14,
 };
 
@@ -328,11 +351,13 @@ export const modalActionsRowStyle: React.CSSProperties = {
  * action. `primaryBtnStyle()` / `primaryBtnSmall()` (`ui.tsx`, #912) are the
  * other half of the pair; these two only carry the neutral colours, at the same
  * geometry, so the two buttons of a pair are the same height.
+ *
+ * #4237: the colours are the Theme's Secondary Button (background, text and
+ * Border Color — `secondaryActionColors`), so those settings reach every
+ * Cancel. Unset, the border is the Input Border it always drew.
  */
 export const secondaryBtnStyle: React.CSSProperties = {
-  background: 'var(--gd-input-bg, #ffffff)',
-  color: '#444',
-  border: '1px solid var(--gd-input-border, #d1d5db)',
+  ...secondaryActionColors,
   borderRadius: 6,
   padding: '9px 18px',
   cursor: 'pointer',
@@ -342,9 +367,7 @@ export const secondaryBtnStyle: React.CSSProperties = {
 
 /** The same, sized for inside a card or a section. */
 export const secondaryBtnSmall: React.CSSProperties = {
-  background: 'var(--gd-input-bg, #ffffff)',
-  color: '#444',
-  border: '1px solid var(--gd-input-border, #d1d5db)',
+  ...secondaryActionColors,
   borderRadius: 6,
   padding: '6px 12px',
   cursor: 'pointer',

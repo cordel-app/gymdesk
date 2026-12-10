@@ -77,6 +77,29 @@ export interface ExecuteRecurringResult {
   providerStatus?: string | null;
 }
 
+/**
+ * #4124 — a customer-present payment with the payer's stored token: the payment the hosted
+ * checkout already created (`providerRef`, our `payment_requests.provider_ref`) is confirmed
+ * with the token instead of with a card typed on the hosted page. It is the same provider
+ * payment, so it can be collected once whatever is retried.
+ */
+export interface ConfirmWithSavedMethodParams {
+  providerRef: string;
+  paymentToken: string;
+}
+
+export interface ConfirmWithSavedMethodResult {
+  /** The provider's own status after the confirmation, verbatim. */
+  providerStatus: string | null;
+  /**
+   * Where the payer must be sent to authenticate (3-D Secure). Set only while the provider
+   * still reports the payment in flight; `null` once it has an outcome.
+   */
+  redirectUrl: string | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+}
+
 export interface PaymentMethodToken {
   paymentToken: string;
   sequenceId: string;

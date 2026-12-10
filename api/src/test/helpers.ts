@@ -19,7 +19,7 @@ export const TEST_AUTH_HEADER = 'Bearer test-token';
 
 /**
  * #3931: what `POST /platform/gyms` requires besides the name — the Contact
- * Person and a complete Tax Profile. Spread into a creation body.
+ * Person, a complete Tax Profile and (#4192) the Terms & Conditions URL. Spread into a creation body.
  */
 export const GYM_REGISTRATION_FIELDS = {
   contact_first_name: 'Ana',
@@ -31,6 +31,8 @@ export const GYM_REGISTRATION_FIELDS = {
   tax_id_type: 'nif',
   cif: 'B12345678',
   fiscal_address: 'Carrer Major 1',
+  // #4192: a new gym names its Terms & Conditions URL.
+  terms_conditions_url: 'https://gym.example/terms',
 } as const;
 
 // Track gym IDs per worker so concurrent test files don't cross-contaminate cleanup.

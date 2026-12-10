@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { overlayStyle, modalStyle, btnStyle } from '@/components/ui';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { modalActionsRowStyle } from '@/components/formChrome';
+import { modalActionsRowStyle, inputControlColors, secondaryTextColor } from '@/components/formChrome';
 
 /**
  * #443: the "+ New Nutrition Plan" dialog, mirroring #67's
@@ -106,15 +106,15 @@ export function NewNutritionPlanDialog({ open, onClose, onCreated, initialMember
 
         {mode === null ? (
           <>
-            <p style={{ margin: '0 0 16px', color: '#666', fontSize: 14 }}>{t('nutrition_plans.new_plan_question')}</p>
+            <p style={{ margin: '0 0 16px', color: secondaryTextColor, fontSize: 14 }}>{t('nutrition_plans.new_plan_question')}</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <button onClick={() => setMode('template')} style={choiceStyle}>
                 <span style={{ fontWeight: 600 }}>{t('nutrition_plans.from_template')}</span>
-                <span style={{ color: '#666', fontSize: 13 }}>{t('nutrition_plans.from_template_hint')}</span>
+                <span style={{ color: secondaryTextColor, fontSize: 13 }}>{t('nutrition_plans.from_template_hint')}</span>
               </button>
               <button onClick={() => setMode('scratch')} style={choiceStyle}>
                 <span style={{ fontWeight: 600 }}>{t('nutrition_plans.from_scratch')}</span>
-                <span style={{ color: '#666', fontSize: 13 }}>{t('nutrition_plans.from_scratch_hint')}</span>
+                <span style={{ color: secondaryTextColor, fontSize: 13 }}>{t('nutrition_plans.from_scratch_hint')}</span>
               </button>
             </div>
             <div style={{ ...modalActionsRowStyle, marginTop: 20 }}>
@@ -175,12 +175,13 @@ export function NewNutritionPlanDialog({ open, onClose, onCreated, initialMember
 }
 
 function FieldLabel({ children }: { children: React.ReactNode }) {
-  return <div style={{ fontSize: 13, fontWeight: 600, color: '#555', margin: '12px 0 6px' }}>{children}</div>;
+  return <div style={{ fontSize: 13, fontWeight: 600, color: secondaryTextColor, margin: '12px 0 6px' }}>{children}</div>;
 }
 
 const inputStyle: React.CSSProperties = {
-  width: '100%', padding: '10px 12px', borderRadius: 6, border: '1px solid #ccc',
-  fontSize: 15, boxSizing: 'border-box', background: '#fff',
+  ...inputControlColors,
+  width: '100%', padding: '10px 12px',
+  fontSize: 15, boxSizing: 'border-box',
 };
 const choiceStyle: React.CSSProperties = {
   display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4,

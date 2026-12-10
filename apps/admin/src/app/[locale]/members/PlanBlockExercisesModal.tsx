@@ -6,8 +6,9 @@ import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ExerciseMediaThumbnails } from '@/components/ExerciseMediaThumbnails';
-import { btnSmall, btnStyle, modalStyle, overlayStyle, primaryBtnStyle } from '@/components/ui';
+import { btnSmall, btnStyle, modalStyle, overlayStyle, primaryBtnStyle, dangerBtnSmall } from '@/components/ui';
 import { exerciseMatchesQuery, exerciseName } from '@/lib/exerciseNames';
+import { inputControlColors } from '@/components/formChrome';
 
 interface ExerciseOption {
   id: number; name: string;
@@ -143,7 +144,7 @@ export function PlanBlockExercisesModal({ memberId, planId, workoutId, blockId, 
                     <button onClick={() => move(idx, -1)} style={btnSmall('#888')} disabled={idx === 0}>↑</button>
                     <button onClick={() => move(idx, 1)} style={btnSmall('#888')} disabled={idx === items.length - 1}>↓</button>
                     <button onClick={() => startEdit(i)} style={btnSmall('#444')}>{t('block_exercises.edit')}</button>
-                    <button onClick={() => setDeleting(i)} style={btnSmall('#c0392b')}>{t('block_exercises.delete')}</button>
+                    <button onClick={() => setDeleting(i)} style={dangerBtnSmall()}>{t('block_exercises.delete')}</button>
                   </td>
                 </tr>
               ))}
@@ -220,4 +221,4 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 const th: React.CSSProperties = { padding: '8px 10px', fontSize: 13, fontWeight: 600, color: '#555' };
 const td: React.CSSProperties = { padding: '8px 10px', fontSize: 14 };
-const input: React.CSSProperties = { padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc', fontSize: 14, boxSizing: 'border-box', width: '100%' };
+const input: React.CSSProperties = { ...inputControlColors, padding: '8px 10px', fontSize: 14, boxSizing: 'border-box', width: '100%' };

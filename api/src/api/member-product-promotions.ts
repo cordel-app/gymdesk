@@ -6,6 +6,8 @@ import { toItemOrigin, type ItemOrigin } from '../domain/itemOrigin';
 import { DateTime } from 'luxon';
 import { purchaseValidityState } from '../domain/productValidity';
 import { memberProductSection, pastPurchaseEndDate } from '../domain/pastMemberProducts';
+import { deliverySection } from '../domain/merchandiseDelivery';
+import { loadDeliverySummaries } from './merchandise-deliveries';
 import { resolveTimeZone } from '../domain/homeDashboard';
 // #1118 — the I/O half of a Promotion on a member's Product: which offers a
 // catalogue read carries, what an applied one reads back as, and the write that
@@ -36,6 +38,7 @@ import {
   shapeAppliedPromotion,
   shapePromotionOffer,
 } from '../domain/memberProductPromotion';
+import { promotionWindowSql } from '../domain/promotionWindow';
 
 /** A catalogue row as the offer query needs it: its category and its price. */
 export interface OfferableProduct {
@@ -56,7 +59,7 @@ export interface OfferableProduct {
  *
  * The window is the one every apply path already enforces
  * (`validatePromotionSelection()`): `lifecycle_status = 'active'` and
- * `starts_at <= now <= ends_at`, compared in SQL so no DATETIME crosses a
+ * `promotionWindowSql()` (#4155: inclusive days), compared in SQL so no DATETIME crosses a
  * timezone conversion — the same comparison `promotionExpiryWhereSql()` makes
  * (#900), which is what keeps "offered to the member" and "accepted by the
  * server" one answer rather than two.
@@ -138,8 +141,7 @@ export async function loadPromotionOffersDetailed(
          AND b.product_id IN (${items.map(() => '?').join(',')})
          AND p.lifecycle_status = 'active'
          AND p.applies_to = ?
-         AND p.starts_at <= UTC_TIMESTAMP()
-         AND p.ends_at >= UTC_TIMESTAMP()${opts.memberFacing ? " AND p.enrollment_status = 'public'" : ''}`);
+         AND ${promotionWindowSql('p')}${opts.memberFacing ? " AND p.enrollment_status = 'public'" : ''}`);
     params.push(gymId, ...items.map((i) => i.id), PRODUCT_PROMOTION_TARGET);
   }
 
@@ -418,6 +420,16 @@ export interface MemberPurchasedProduct {
   /** #3021 — the Product's image (live read, like the rest of its configuration): opens the Product modal from the row. */
   product_image_url?: string | null;
   product_image_thumbnail_url?: string | null;
+  /**
+   * #4206 — a paid Merchandise purchase's delivery (`api/merchandise-deliveries.ts`): its Delivery
+   * Status, separate from `status` and `payment_status`, and its delivered / remaining units.
+   * Absent on every other purchase.
+   */
+  delivery_status?: string | null;
+  delivered_quantity?: number;
+  remaining_quantity?: number;
+  /** #4206 — when a delivery that is no longer open ended (its last history entry), UTC ISO. */
+  delivery_ended_at?: string | null;
 }
 
 /**
@@ -459,7 +471,9 @@ export async function loadMemberPurchases(
   const { rows: gymRows } = await db.query<any>('SELECT time_zone FROM gyms WHERE id = ?', [gymId]);
   const today = DateTime.now().setZone(resolveTimeZone(gymRows[0]?.time_zone)).toISODate()!;
   const promotions = await loadAppliedPromotionLists(gymId, rows.map((r: any) => Number(r.id)));
+  const deliveries = await loadDeliverySummaries(gymId, memberId);
   const oneOff: MemberPurchasedProduct[] = rows.map((row: any) => {
+    const delivery = deliveries.get(Number(row.id));
     const applied = promotions.get(Number(row.id)) ?? [];
     const promotion = applied[0] ?? null;
     const amount = Number(row.amount);
@@ -512,6 +526,12 @@ export async function loadMemberPurchases(
       assigned_member_id: row.assigned_member_id == null ? null : Number(row.assigned_member_id),
       assigned_member_name: row.assigned_member_name ?? null,
       product_notes: row.snapshot_notes ?? null,
+      ...(delivery ? {
+        delivery_status: delivery.delivery_status,
+        delivered_quantity: delivery.delivered_quantity,
+        remaining_quantity: delivery.remaining_quantity,
+        delivery_ended_at: delivery.ended_at,
+      } : {}),
     };
   });
   const recurring = await loadRecurringPurchases(gymId, memberId);
@@ -543,6 +563,16 @@ export async function loadMemberProductLists(
     // A recurring line read here is still entitled (#3539's bound): always current.
     if (item.source === 'recurring') { items.push(item); continue; }
     const row = { status: item.status, valid_until: item.valid_until ?? null, cancelled_on: item.cancelled_on ?? null };
+    // #4206: a Merchandise purchase's section is its delivery's (open → current, ended → past).
+    const deliveryPlace = deliverySection(item.delivery_status);
+    if (deliveryPlace === 'current') { items.push(item); continue; }
+    if (deliveryPlace === 'past') {
+      const ended = item.delivery_ended_at
+        ? DateTime.fromISO(item.delivery_ended_at).setZone(resolveTimeZone(gymRows[0]?.time_zone)).toISODate()!
+        : item.cancelled_on ?? '';
+      past.push({ item, end: ended });
+      continue;
+    }
     const section = memberProductSection(row, today);
     if (section === 'past') past.push({ item, end: pastPurchaseEndDate(row, today)! });
     else if (section === 'current') items.push(item);

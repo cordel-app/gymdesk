@@ -108,7 +108,7 @@ import {
   toPlanGeneralUpdatePayload,
 } from './planProfile';
 import { ApplyPriceResult, applyPriceRefusedList } from './applyPriceResult';
-import { formActionsRowStyle, formErrorStyle, inlineActionsRowStyle, secondaryBtnSmall } from '@/components/formChrome';
+import { formActionsRowStyle, formErrorStyle, inlineActionsRowStyle, secondaryBtnSmall, inputControlColors } from '@/components/formChrome';
 import {
   MEMBERSHIP_FEE_SCOPES, membershipFeeScopeLabelKey, toMembershipFeeScope,
 } from '@/lib/membershipFeeScope';
@@ -2368,8 +2368,9 @@ const inlineInputStyle: React.CSSProperties = {
 };
 
 const inlineSelectStyle: React.CSSProperties = {
-  width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc',
-  fontSize: 14, boxSizing: 'border-box', background: '#fff',
+  ...inputControlColors,
+  width: '100%', padding: '8px 10px',
+  fontSize: 14, boxSizing: 'border-box',
 };
 
 const dangerLinkBtn: React.CSSProperties = {

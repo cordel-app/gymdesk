@@ -15,7 +15,7 @@
 
 import { AttemptMethod } from './paymentAttemptMethod';
 import { isNonObligationEvent } from './billingEventStatus';
-import { ProviderStatusClass, classifyProviderStatus, normaliseProviderStatus } from './providerPaymentStatus';
+import { ProviderStatusClass, classifyProviderStatus, normaliseProviderStatus, paymentStatusOf } from './providerPaymentStatus';
 
 export interface LatestAttempt {
   /** `provider` attempts carry a provider status; `cash`/`waive` do not. */
@@ -65,7 +65,8 @@ function reasonFor(event: LockEvent): BlockReason | null {
   if (attempt.method === 'waive') return attempt.status === 'completed' ? null : 'in_flight';
   if (attempt.method === 'cash' || attempt.method === 'card_terminal') return attempt.status === 'completed' ? null : 'in_flight';
 
-  const providerStatus = normaliseProviderStatus(attempt.providerStatus);
+  // #4140: an error status is no payment status.
+  const providerStatus = normaliseProviderStatus(paymentStatusOf(attempt.providerStatus));
   // #2811: a provider attempt we recorded as completed but whose raw status was never
   // stored is money received (the Payments tab reads it `paid`), not an unknown outcome.
   // A raw status, when there is one, still decides.

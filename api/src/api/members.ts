@@ -31,6 +31,8 @@ import { loadMemberProductLists, withProductConfiguration } from './member-produ
 import { expireCarts } from './cart-expiry';
 import { loadMemberTabCounts } from './member-tab-counts';
 import { createAccountLink, loadAccountLinkHistory } from './member-account-links';
+import { gymDefaultMemberLocale } from './gym-localization';
+import { newMemberPreferredLocale } from '../domain/memberPreferredLocale';
 // A Member's profile image (#1374): the key and the bytes are
 // `domain/memberImages.ts`'s, the upload, the clear, the sweep and the rename
 // migration are `member-image-storage.ts`'s, shared with the Member's own
@@ -360,13 +362,19 @@ membersRouter.get('/:id/clerk-status', async (req, res, next) => {
   // "Not enrolled" beside an Active badge.
   // #1574: whether a reusable payment token is stored, from `payment_methods` itself
   // (never from payment history). Only the boolean leaves the API.
+  // #4127: off-session (Gymdesk-initiated) charges need the token **and** the MONEI
+  // sequence id, the pair the nightly run asks for (`decideScheduledEventCharge()`);
+  // only the derived boolean leaves the API, never either credential.
   const { rows: tokenRows } = await db.query<any>(
-    `SELECT 1 AS present FROM payment_methods
-      WHERE gym_id = ? AND member_id = ? AND payment_token IS NOT NULL AND payment_token <> '' LIMIT 1`,
+    `SELECT (sequence_id IS NOT NULL AND sequence_id <> '') AS recurring
+       FROM payment_methods
+      WHERE gym_id = ? AND member_id = ? AND payment_token IS NOT NULL AND payment_token <> ''
+      ORDER BY recurring DESC LIMIT 1`,
     [gymId, req.params.id],
   );
   const dates = {
     has_payment_token: !!tokenRows[0],
+    recurring_payments_enabled: !!Number(tokenRows[0]?.recurring ?? 0),
     invited_at: invited_at ?? null,
     enrolled_at: enrolled_at ?? null,
     has_pending_invitation: pendingInvitation,
@@ -415,15 +423,20 @@ membersRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =>
   const docCheck = validateDocumentId(nif_nie_passport);
   if (!docCheck.valid) return res.status(400).json({ error: docCheck.message });
 
+  // #4218: an explicit language wins; otherwise the gym's Default Language.
+  const language = newMemberPreferredLocale(req.body, await gymDefaultMemberLocale(db, gymId));
+  if (language.error) return res.status(400).json({ error: language.error });
+
   try {
     const insertId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
         `INSERT INTO members (name, email, phone, gym_id, created_by, nif_nie_passport, location_type,
-                              date_of_birth, gender, address, emergency_contact, notes, welcomed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${welcomed === true ? 'UTC_TIMESTAMP()' : 'NULL'})`,
+                              date_of_birth, gender, address, emergency_contact, notes, preferred_locale, welcomed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${welcomed === true ? 'UTC_TIMESTAMP()' : 'NULL'})`,
         [
           name, email, phone ?? null, gymId, resolveRequestActor(tenantCtx), docCheck.normalized, location.value,
           date_of_birth || null, gender || null, address || null, emergency_contact || null, notes || null,
+          language.locale,
         ],
       );
       // #2670: every Member belongs to a Family — a new one owns a family of their own.

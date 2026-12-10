@@ -164,9 +164,11 @@ describe('Save-time balance warning', () => {
     const [first, second] = await slotsOf(m);
 
     must(await saveRule(m, [first]), 'first rule');
+    // #4137: the first rule reserved the only unit, so nothing is available and
+    // the save is refused outright rather than warned about.
     const res = await saveRule(m, [second]);
     expect(res.status).toBe(409);
-    expect(res.body.shortfalls).toEqual([expect.objectContaining({ member_id: m, needed: 1, available: 0, shortfall: 1 })]);
+    expect(res.body.code).toBe('no_available_balance');
     expect((await written(m)).pattern).toBe(1);
   });
 

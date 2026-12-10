@@ -11,6 +11,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { StatusBadge } from '@/components/StatusBadge';
 import { DataTable, Column } from '@/components/DataTable';
 import { cardSurfaceStyle, primaryBtnStyle } from '@/components/ui';
+import { itemDescriptionTextStyle, secondaryTextColor, mutedTextColor } from '@/components/formChrome';
 import { listNameBadgeStyle } from '@/components/listChrome';
 import { ExerciseGenderMedia } from '@/components/exercises/ExerciseGenderMedia';
 import {
@@ -43,7 +44,6 @@ import {
 } from '@/components/exercises/exerciseListSort';
 import { nextSort, type ListSort } from '@/lib/listSort';
 import { SortableHeaderLabel } from '@/components/SortableHeader';
-import { itemDescriptionTextStyle } from '@/components/formChrome';
 import {
   formatExerciseDate,
   exerciseDisplayValue,
@@ -445,7 +445,7 @@ export default function CordelExercisesPage() {
       // expanded body.
       render: (row) => (row.display_short_description ?? row.display_description ?? row.description)
         // #1383: at most two lines with an ellipsis; `title` carries it for a hover.
-        ? <span title={row.display_short_description ?? row.display_description ?? row.description ?? undefined} style={{ ...itemDescriptionTextStyle, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{row.display_short_description ?? row.display_description ?? row.description}</span>
+        ? <span title={row.display_short_description ?? row.display_description ?? row.description ?? undefined} style={{ color: itemDescriptionTextStyle.color, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{row.display_short_description ?? row.display_description ?? row.description}</span>
         : <span style={{ color: 'var(--text-muted, #9ca3af)' }}>—</span>,
     },
     {
@@ -456,10 +456,10 @@ export default function CordelExercisesPage() {
       mobile: 'secondary',
       render: (row) => <ExercisePrimaryMuscles muscles={row.muscles} muscleLabel={muscleLabel} />,
     },
-    { header: t('col_created_at'), sortKey: exerciseColumnSortKey('created_at', 'base') ?? undefined, width: 120, mobile: 'secondary', render: (row) => <span style={{ color: '#888' }}>{formatExerciseDate(row.created_at)}</span> },
+    { header: t('col_created_at'), sortKey: exerciseColumnSortKey('created_at', 'base') ?? undefined, width: 120, mobile: 'secondary', render: (row) => <span style={{ color: mutedTextColor }}>{formatExerciseDate(row.created_at)}</span> },
     {
       header: t('col_created_by'), sortKey: exerciseColumnSortKey('created_by', 'base') ?? undefined, width: 150, mobile: 'secondary',
-      render: (row) => <span style={{ color: '#555' }}>{exerciseDisplayValue(row.created_by)}</span>,
+      render: (row) => <span style={{ color: secondaryTextColor }}>{exerciseDisplayValue(row.created_by)}</span>,
     },
     { header: t('col_status'), sortKey: exerciseColumnSortKey('status', 'base') ?? undefined, width: 100, mobile: 'keep', render: (row) => <StatusBadge status={row.status} label={tStatus(row.status)} /> },
     {
@@ -528,13 +528,13 @@ export default function CordelExercisesPage() {
       )}
 
       {viewMode === 'cards' && (
-        loading ? <p style={{ color: '#888' }}>{t('loading')}</p>
-        : rows.length === 0 ? <p style={{ color: '#888' }}>No base exercises yet.</p>
+        loading ? <p style={{ color: mutedTextColor }}>{t('loading')}</p>
+        : rows.length === 0 ? <p style={{ color: mutedTextColor }}>No base exercises yet.</p>
         : (
           <>
           {/* #3697: the card view has no header row, so it keeps the list's
               sort choice as a row of the same labels. */}
-          <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12, fontSize: 13, color: '#666' }}>
+          <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12, fontSize: 13, color: secondaryTextColor }}>
             {exerciseSortKeys('base').map((key) => (
               <SortableHeaderLabel key={key} label={t(`col_${key}`)} sortKey={key} sort={sort} onSort={toggleSort} />
             ))}

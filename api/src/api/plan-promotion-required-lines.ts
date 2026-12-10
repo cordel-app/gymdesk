@@ -31,14 +31,15 @@ const GRANT_TABLE: Record<ProductBenefitCategory, string> = {
 };
 
 /** Every grant of the chosen Plan Promotions, in section then Product-name order. */
-async function loadPlanPromotionGrants(exec: Exec, gymId: string, promotionIds: readonly number[]): Promise<PlanPromotionGrantRef[]> {
+export async function loadPlanPromotionGrants(exec: Exec, gymId: string, promotionIds: readonly number[]): Promise<PlanPromotionGrantRef[]> {
+  if (promotionIds.length === 0) return [];
   const marks = promotionIds.map(() => '?').join(',');
   const grants: PlanPromotionGrantRef[] = [];
   for (const category of PLAN_LINE_CATEGORIES) {
     const { rows } = await exec.query<any>(
       `SELECT b.promotion_id, b.product_id, b.quantity, b.requirement, pr.name AS product_name,
               pr.one_per_member, pr.description AS product_description, pr.image_url AS product_image_url,
-              pr.image_thumbnail_url AS product_image_thumbnail_url,
+              pr.image_thumbnail_url AS product_image_thumbnail_url, pr.billing_frequency AS product_billing_frequency,
               p.name AS promotion_name, p.description AS promotion_description,
               p.image_url AS promotion_image_url, p.image_thumbnail_url AS promotion_image_thumbnail_url
          FROM ${GRANT_TABLE[category]} b

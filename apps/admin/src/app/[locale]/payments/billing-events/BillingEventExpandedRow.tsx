@@ -17,6 +17,9 @@ import { receiptPending } from './receiptsInvoicesView';
 import { useBillingEventDocumentsChanged } from './documentsChanged';
 import { billingEventStatusLabelKey, transactionStatusLabelKey } from './billingEventStatusLabel';
 import { paymentActorLabel } from './paymentActorLabel';
+import { NormalizedPaymentStatusBadge } from './BillingEventShared';
+import { refreshStatusErrorKey, refreshStatusPath } from './paymentStatusRefresh';
+import { formErrorStyle, secondaryBtnSmall } from '@/components/formChrome';
 
 export interface Transaction {
   id: number;
@@ -32,6 +35,8 @@ export interface Transaction {
   failure_message: string | null;
   notes: string | null;
   created_at: string;
+  /** #4123: Last Updated — the last time the transaction's data was created or changed. */
+  updated_at?: string | null;
   completed_at: string | null;
   member_name: string | null;
   plan_name: string | null;
@@ -48,6 +53,8 @@ export interface Transaction {
   /** #3605: the staff member who recorded it, or `actor_is_job` for an automated one. */
   actor?: string | null;
   actor_is_job?: boolean;
+  /** #4122: a provider transaction whose status may be read back from the provider. */
+  can_refresh_status?: boolean;
 }
 
 export /** #640 §2 — the read-only Billing Event details view. */
@@ -83,6 +90,8 @@ interface BillingEventDetails {
   can_record_manual_payment: boolean;
   /** #787: the event represents money received, so a receipt may be issued for it. */
   can_issue_receipt: boolean;
+  /** #4122: the latest Payment Transaction when it is a provider one (refreshable), else null. */
+  refresh_status_transaction_id?: number | null;
 }
 
 
@@ -223,6 +232,9 @@ export function ExpandedRow({
   const [details, setDetails] = useState<BillingEventDetails | null>(null);
   const [rows, setRows] = useState<Transaction[] | null>(null);
   const [loading, setLoading] = useState(true);
+  /** #4122: which refresh is running (`'event'` or a transaction id) and the last refusal. */
+  const [refreshing, setRefreshing] = useState<'event' | number | null>(null);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
 
   /** `quiet`: re-read in place (#2885), without unmounting the sections behind a loading line. */
   const load = useCallback(async (quiet = false) => {
@@ -246,6 +258,33 @@ export function ExpandedRow({
   }, [billingEventId]);
 
   useEffect(() => { load(); }, [load]);
+
+  /** #4122: asks the provider again; the rows shown are re-read from the API, never patched here. */
+  const refreshStatus = async (key: 'event' | number) => {
+    setRefreshing(key);
+    setRefreshError(null);
+    try {
+      await apiFetch(refreshStatusPath(key === 'event' ? { billingEventId } : { transactionId: key }), { method: 'POST' });
+      await load(true);
+      onChanged();
+    } catch (err) {
+      setRefreshError(t(`billing_events_page.${refreshStatusErrorKey(err)}` as any));
+    } finally {
+      setRefreshing(null);
+    }
+  };
+  const refreshButton = (key: 'event' | number) => (
+    <button
+      type="button"
+      style={{ ...secondaryBtnSmall, opacity: refreshing != null ? 0.6 : 1, cursor: refreshing != null ? 'wait' : 'pointer' }}
+      disabled={refreshing != null}
+      aria-busy={refreshing === key}
+      onClick={() => refreshStatus(key)}
+    >
+      {refreshing === key ? t('billing_events_page.refresh_status_running') : t('billing_events_page.refresh_status')}
+    </button>
+  );
+  const showTxActions = canWrite && (rows ?? []).some((tx) => tx.can_refresh_status);
   // #2885: a receipt issued from the ⋮ menu shows its number here without a reload.
   useBillingEventDocumentsChanged(billingEventId, () => { load(true); });
 
@@ -310,6 +349,11 @@ export function ExpandedRow({
                 <DetailField label={t('billing_events_page.det_notes')}>{details.notes}</DetailField>
               )}
             </div>
+            {canWrite && details.refresh_status_transaction_id != null && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
+                {refreshButton('event')}
+              </div>
+            )}
             {/* #3300: View Audit Log lives in the ⋮ → Details modal. */}
           </CollapsibleSection>
         )}
@@ -369,6 +413,7 @@ export function ExpandedRow({
         />
 
         {/* ── Payment transactions ── */}
+        {refreshError && <p role="alert" style={{ ...formErrorStyle, margin: '0 0 12px' }}>{refreshError}</p>}
         <CollapsibleSection title={t('billing_events_page.transactions_heading')} defaultOpen={false}>
         {rows && rows.length === 0 ? (
           <p style={{ margin: 0, color: '#6b7280', fontSize: 13 }}>{t('billing_events_page.transactions_empty')}</p>
@@ -376,17 +421,23 @@ export function ExpandedRow({
           <table style={{ borderCollapse: 'collapse', fontSize: 13, width: '100%' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
-                {(['col_tx_date', 'col_tx_status', 'col_tx_provider_status', 'col_tx_amount', 'col_tx_source', 'col_tx_actor', 'col_tx_attempt', 'col_tx_method', 'col_tx_card', 'col_tx_ref', 'col_tx_reason'] as const).map((k) => (
+                {(['col_tx_date', 'col_tx_updated_at', 'col_tx_status', 'col_tx_provider_status', 'col_tx_amount', 'col_tx_source', 'col_tx_actor', 'col_tx_attempt', 'col_tx_method', 'col_tx_card', 'col_tx_ref', 'col_tx_reason'] as const).map((k) => (
                   <th key={k} style={{ padding: '4px 10px', textAlign: 'left', fontWeight: 600, color: '#374151' }}>
                     {t(`billing_events_page.${k}`)}
                   </th>
                 ))}
+                {showTxActions && (
+                  <th style={{ padding: '4px 10px', textAlign: 'left', fontWeight: 600, color: '#374151' }}>
+                    {t('billing_events_page.col_tx_actions')}
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
               {rows?.map((tx) => (
                 <tr key={tx.id} style={{ borderBottom: '1px solid #f3f4f6' }}>
                   <td style={{ padding: '6px 10px', whiteSpace: 'nowrap' }}>{fmtDate(tx.created_at, gymFmt)}</td>
+                  <td style={{ padding: '6px 10px', whiteSpace: 'nowrap' }}>{fmtDateTime(tx.updated_at ?? tx.created_at, gymFmt)}</td>
                   <td style={{ padding: '6px 10px' }}>
                     {tx.transaction_type === 'refund' && (
                       <span style={{ marginRight: 6, padding: '1px 6px', borderRadius: 10, fontSize: 11, fontWeight: 600, background: '#ede9fe', color: '#5b21b6' }}>
@@ -401,7 +452,11 @@ export function ExpandedRow({
                     {(() => { const k = transactionStatusLabelKey(tx.status); return k ? t(k) : tx.status; })()}
                   </td>
                   <td style={{ padding: '6px 10px' }}>
-                    {tx.provider_status ?? '—'}{tx.normalized_payment_status ? ` (${tx.normalized_payment_status})` : ''}
+                    {tx.provider_status ?? '—'}{tx.normalized_payment_status && tx.normalized_payment_status !== 'error' ? ` (${tx.normalized_payment_status})` : ''}
+                    {/* #4140: the provider answered the call with an explicit error. */}
+                    {tx.normalized_payment_status === 'error' && (
+                      <span style={{ marginLeft: 6 }}><NormalizedPaymentStatusBadge status="error" t={t} /></span>
+                    )}
                   </td>
                   <td style={{ padding: '6px 10px', fontVariantNumeric: 'tabular-nums' }}>
                     {tx.transaction_type === 'refund' ? '−' : ''}{fmtAmount(tx.amount)} {tx.currency ?? ''}
@@ -419,6 +474,11 @@ export function ExpandedRow({
                   <td style={{ padding: '6px 10px', color: tx.failure_code ? '#991b1b' : '#6b7280' }}>
                     {[tx.failure_code, tx.failure_message].filter(Boolean).join(': ') || tx.notes || '—'}
                   </td>
+                  {showTxActions && (
+                    <td style={{ padding: '6px 10px', whiteSpace: 'nowrap' }}>
+                      {tx.can_refresh_status ? refreshButton(tx.id) : null}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

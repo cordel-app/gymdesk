@@ -1,4 +1,5 @@
 import { assignmentOfLegacyIdSql, productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
+import { savedMethodChoiceOfCaller } from './saved-method-payment';
 import { loadPendingInitialPayment } from './pending-initial-payment';
 import { centerAccessWarnings } from './plan-center-access';
 import { cartExpiresAtIso, setCartExpiredSql, setCartExpiresAtSql } from '../domain/cartExpiry';
@@ -39,17 +40,20 @@ import {
   activateWithEvents, loadProductSetSimulationAssignment, snapshotProductSetFromPlan,
 } from './product-set-configuration';
 import {
-  createProductSetCheckout, ensureInitialEvent, writeAwaitingMemberInitialEvent, commitCharge, loadEditLock,
+  createProductSetCheckout, ensureInitialEvent, commitCharge, loadEditLock,
 } from './product-set-checkout';
 import { payFlowFor } from '../domain/productSetPayment';
 import { chargeGuard, EarlierAttempt } from '../domain/chargeGuard';
 import { classifyProviderStatus, normaliseProviderStatus } from '../domain/providerPaymentStatus';
 import { loadPaymentMethodOptions } from './payment-method-options';
+import { recordProviderCallError } from './provider-call-error';
 import { getPaymentProvider } from '../payments';
+import type { ExecuteRecurringResult } from '../payments/types';
 import { toMinorUnits } from '../payments/money';
 import { getRequestLocale } from '../infra/locale';
 import crypto from 'crypto';
 import { linkPurchaseToSet, loadSetPurchases, removeSetPurchase } from './set-purchases';
+import { lockPurchase } from './purchase-writer';
 import { cartPurchasesForCharge } from './cart-checkout';
 import { AWAITING_STAFF_SETUP, awaitsStaffSetup, cartChangeCount, cartCounts } from '../domain/shoppingCart';
 import { refuseIfStaffPreparesCart } from './staff-cart';
@@ -319,6 +323,16 @@ async function saveAndPayHandler(req: any, res: any, opts: { member?: boolean } 
       if (!fresh.charge || !sameAmount(fresh.charge.amount, charge.amount)) {
         return { kind: 'amount_changed' as const, amount: fresh.charge?.amount ?? 0 };
       }
+      // #4121: a hand-off to the Members App writes no initial event, so the owner's standalone cart
+      // purchases this charge includes cannot be joined to one (#2949 stage 5). They become the
+      // set's own one-time Products instead (#2746), so they move with it — to Pending Payment now,
+      // and onto the initial event the member's Pay writes.
+      if (!opts.member) {
+        for (const p of fresh.charge.cartPurchases ?? []) {
+          if (!(await lockPurchase(tx, gymId, Number(set.owner_member_id), p.id))) return { kind: 'cart_changed' as const };
+          await linkPurchaseToSet(tx, gymId, p.id, Number(set.id));
+        }
+      }
       const out = await submitForPayment(tx, gymId, Number(set.id));
       // The Admin's Draft assignment is a cache of this version (#1325 PR
       // 3e-1), so it moves with it: left `draft`, the Member card's plan row
@@ -332,16 +346,14 @@ async function saveAndPayHandler(req: any, res: any, opts: { member?: boolean } 
     if (moved.kind !== 'ok') return res.status(409).json({ error: moved.kind });
   }
   if (!opts.member) {
-    // #3609: staff sending the cart to the Members App only leave it awaiting the member's decision.
-    // The initial event is written (the cart's Pay shows its amount) and nothing else: no payment
-    // request, no provider call. The member's Pay creates the attempt and the checkout.
-    const billingEventId = await db.transaction((tx) => writeAwaitingMemberInitialEvent(tx, {
-      gymId, productSetId: Number(set.id), memberId: Number(set.owner_member_id), startsAt, charge, actor: actorOf(req).name,
-    }));
+    // #3609 / #4121: staff sending the cart to the Members App only leave it awaiting the member's
+    // decision — no Billing Event, no payment request, no provider call. The member's Pay
+    // (`POST /me/payment-requests` → `createProductSetCheckout()`) creates the initial event and its
+    // first attempt, once.
     recordAudit(req, { action: 'save_and_pay', entityType: 'product_set', entityId: set.id, next: { status: 'pending_payment' } });
     return res.status(201).json({
       product_set_id: Number(set.id), status: 'pending_payment',
-      payment_request_id: null, billing_event_id: billingEventId, checkout_url: null, amount: charge.amount,
+      payment_request_id: null, billing_event_id: null, checkout_url: null, amount: charge.amount,
     });
   }
   const { rows: m } = await db.query<{ email: string | null }>('SELECT email FROM members WHERE id = ? AND gym_id = ?', [set.owner_member_id, gymId]);
@@ -493,13 +505,24 @@ productSetsRouter.post('/:id/pay', requireModuleWrite('PAYMENTS'), async (req, r
 
     // Monei — the provider is called outside any transaction; the attempt row exists first.
     let outcome: 'paid' | 'failed' | 'pending' | 'unknown' = 'unknown';
+    let answer: ExecuteRecurringResult | null = null;
     try {
-      const result = await getPaymentProvider().executeRecurring({
+      answer = await getPaymentProvider().executeRecurring({
         orderId, amount: toMinorUnits(charge.amount), currency: 'EUR',
         paymentToken: token!.payment_token, sequenceId: token!.sequence_id,
         // #3727: the initial event's name (its purchase's, #3287) is MONEI's description.
         description: await paymentDescriptionForEvent(db, gymId, eventId, 'Membership'),
       });
+    } catch (err) {
+      // #4126: the provider threw or never answered. The attempt stays pending with no provider
+      // status — the charge may have been processed — and the error is recorded for staff.
+      await recordProviderCallError({
+        gymId, paymentRequestId: attemptId, billingEventId: eventId, orderId, err,
+        secrets: [token!.payment_token, token!.sequence_id], actor, context: 'save-and-pay', log: req.log,
+      });
+    }
+    const result = answer;
+    if (result) try {
       // #3289: only the provider's own status is stored; an answer with none is
       // still decided by its success flag.
       const raw = normaliseProviderStatus(result.providerStatus ?? null);
@@ -520,9 +543,11 @@ productSetsRouter.post('/:id/pay', requireModuleWrite('PAYMENTS'), async (req, r
       });
       outcome = internal === 'completed' ? 'paid' : internal === 'pending' ? 'pending' : 'failed';
       if (outcome === 'paid') ensurePaidEventDocumentsLater(gymId, eventId, req.log);
-    } catch {
-      // Provider threw or never answered: the attempt stays pending with no provider status —
+    } catch (err) {
+      // The provider answered but recording its answer failed: the attempt stays pending —
       // an unknown outcome the charge guard treats as unresolved. Never reported as paid.
+      req.log?.error({ paymentRequestId: attemptId, billingEventId: eventId, err: (err as Error).message },
+        'save-and-pay: recording the provider answer failed');
       outcome = 'unknown';
     }
     recordAudit(req, { action: 'save_and_pay', entityType: 'product_set', entityId: set.id, next: { status: outcome === 'paid' ? 'active' : 'pending_payment', method: code, outcome } });
@@ -1055,8 +1080,12 @@ meProductSetsRouter.get('/:id', async (req, res, next) => {
     const purchases = purchaseRows.map((p) => ({ ...p, promotions: purchasePromotions.get(p.id) ?? [] }));
     // #2746 stage 3: a version awaiting payment says what the cart's Pay charges —
     // the initial event Save & Pay wrote, never a figure re-priced for the read.
+    // #4121: a version staff handed to the Members App has no initial event until the member's Pay,
+    // so its figure is the one that Pay charges (`commitCharge()`, the commit's own pricing).
     const pending_amount = isOwner && owned.set.status === 'pending_payment'
-      ? await loadPendingInitialAmount(gymId, Number(owned.set.id)) : null;
+      ? (await loadPendingInitialAmount(gymId, Number(owned.set.id))
+        ?? (await commitCharge(gymId, owned.set)).charge?.amount ?? null)
+      : null;
     // #2949 stage 6: the owner's standalone one-time purchases this version's checkout pays or
     // is paying (stage 5) — linked to no Product Set, so outside `purchases` and `cart`.
     const cart_purchases = isOwner && (owned.set.status === 'in_cart' || owned.set.status === 'pending_payment')
@@ -1138,7 +1167,7 @@ meProductSetsRouter.get('/:id/review', async (req, res, next) => {
  * handlers, same `commitCharge()` figure the review showed; the member is the
  * session's and must own the Draft, and the body names nothing.
  */
-meProductSetsRouter.post('/:id/save-and-pay', async (req, res, next) => {
+meProductSetsRouter.post('/:id/save-and-pay', savedMethodChoiceOfCaller, async (req, res, next) => {
   try {
     if (!(await writableOwnedSet(req, res))) return;
     return await saveAndPayHandler(req, res, { member: true });
@@ -1216,6 +1245,7 @@ meProductSetsRouter.post('/:id/plans', async (req, res, next) => {
       membershipFeePrice: choice.eff.plan_price_id != null ? choice.eff.price : null,
       declinedBenefits: choice.declinedResult.declined,
       promotionIds, actor, startsAt: choice.startsAt,
+      confirmRequiredProducts: req.body?.confirm_required_products === true,
     }), next, { add_plan: planId, promotion_ids: promotionIds, declined_benefits: choice.declinedResult.declined, source: 'members_app' });
   } catch (err) { next(err); }
 });

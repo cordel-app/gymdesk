@@ -20,7 +20,7 @@ import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, type ListGridColumn,
   listCellClasses, listScrollerClass,
 } from '@/components/listChrome';
-import { inlineActionsRowStyle } from '@/components/formChrome';
+import { inlineActionsRowStyle, inputControlColors } from '@/components/formChrome';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDate, type GymFormatSettings } from '@/lib/gymFormat';
 
@@ -709,8 +709,9 @@ const inlineLabelStyle: React.CSSProperties = {
 };
 
 const inlineInputStyle: React.CSSProperties = {
-  width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc',
-  fontSize: 14, boxSizing: 'border-box', background: '#fff',
+  ...inputControlColors,
+  width: '100%', padding: '8px 10px',
+  fontSize: 14, boxSizing: 'border-box',
 };
 
 const inlineSelectStyle: React.CSSProperties = { ...inlineInputStyle };

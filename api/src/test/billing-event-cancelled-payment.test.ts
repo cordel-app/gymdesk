@@ -114,9 +114,9 @@ describe('after an administrative cancellation', () => {
 
   it('a failed payment leaves the event cancelled, out of the failed queue', async () => {
     const e = await pendingEvent();
-    // Reopen the attempt the cancellation expired, as an in-flight payment would be.
+    // #4188: an attempt submitted to the provider stays pending through the cancellation.
+    await db.query("UPDATE payment_requests SET provider_ref = 'pay_inflight' WHERE provider_order = ?", [e.orderId]);
     expect((await cancel(e.eventId)).status).toBe(200);
-    await db.query("UPDATE payment_requests SET status = 'pending' WHERE provider_order = ?", [e.orderId]);
     await settlePaymentRequest(payload(e.orderId, 'failed', 'FAILED'), { via: 'webhook', log });
 
     const d = await detail(e.eventId);

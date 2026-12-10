@@ -17,6 +17,7 @@
 // server-side from the Product's id, so the UI is never the enforcement.
 
 import { lockPurchase, updatePurchase } from './purchase-writer';
+import { closeDelivery, closeDeliveryOnCancel, loadDeliveryHistory, openDeliveryRemaining, recordDelivery } from './merchandise-deliveries';
 import { expireCarts } from './cart-expiry';
 import { MEMBER_PURCHASE_SNAPSHOTS_SQL, memberPurchaseSnapshotParams } from './purchase-snapshots';
 import { Router } from 'express';
@@ -757,6 +758,8 @@ memberProductPurchasesRouter.post('/checkout', requireModuleWrite('MEMBERS'), as
       purchaseIds, requestLocale: getRequestLocale(req), method: methodRaw ?? null,
       // #3845: a cart a Promotion or discount took to €0.00 is confirmed, not refused.
       completeWhenFree: true,
+      // #4121: Members App is a hand-off — the member's Pay writes the Billing Event and the payment.
+      handOff: true,
     });
     recordAudit(req, {
       action: 'update', entityType: 'member', entityId: memberId,
@@ -1014,23 +1017,123 @@ memberProductPurchasesRouter.post('/:id/cancel', requireModuleWrite('MEMBERS'), 
       if (!row) return { status: 404 as const };
       if (row.status !== 'active') return { status: 409 as const };
       if (row.cancelled_on) return { status: 200 as const, changed: false, row };
+      // #4206: a paid Merchandise purchase still awaiting delivery is cancelled only with the staff
+      // member's confirmation that its remaining units will not be delivered; its delivery is
+      // then Closed in the same transaction (nothing about its payment moves).
+      const remaining = await openDeliveryRemaining(tx, gymId, memberId, id);
+      if (remaining != null && req.body?.confirm_close_delivery !== true) {
+        return { status: 'confirm' as const, remaining };
+      }
       const today = DateTime.now().setZone(resolveTimeZone(row.time_zone)).toISODate()!;
       const validUntil = endDateOnCancel(row.valid_until, today);
       const actor = resolveRequestActor(tenantCtx) ?? member.name;
       await updatePurchase(
         tx, gymId, id, { cancelledOn: today, validUntil }, actor, { whenNotCancelled: true });
-      return { status: 200 as const, changed: true, row: { cancelled_on: today, valid_until: validUntil } };
+      const undelivered = remaining == null ? null : await closeDeliveryOnCancel(tx, gymId, memberId, id, actor);
+      return {
+        status: 200 as const, changed: true,
+        row: { cancelled_on: today, valid_until: validUntil, delivery_status: undelivered == null ? undefined : 'closed', undelivered },
+      };
     });
     if (result.status === 404) return res.status(404).json({ error: 'Purchase not found' });
     if (result.status === 409) return res.status(409).json({ error: 'not_active', message: 'Only a completed purchase can be cancelled' });
+    if (result.status === 'confirm') {
+      return res.status(409).json({
+        error: 'delivery_close_confirmation_required', code: 'delivery_close_confirmation_required',
+        message: `${result.remaining} item(s) are still pending delivery; cancelling closes the delivery`,
+        remaining_quantity: result.remaining,
+      });
+    }
     if (result.changed) {
       recordAudit(req, {
         action: 'cancel', entityType: 'member', entityId: memberId,
-        next: { product_purchase: id, cancelled_on: result.row.cancelled_on, valid_until: result.row.valid_until },
+        next: {
+          product_purchase: id, cancelled_on: result.row.cancelled_on, valid_until: result.row.valid_until,
+          ...(result.row.delivery_status ? { delivery_status: 'closed', undelivered_quantity: result.row.undelivered } : {}),
+        },
       });
     }
-    res.json({ id, cancelled_on: result.row.cancelled_on, valid_until: result.row.valid_until });
+    res.json({
+      id, cancelled_on: result.row.cancelled_on, valid_until: result.row.valid_until,
+      ...('delivery_status' in result.row && result.row.delivery_status ? { delivery_status: result.row.delivery_status } : {}),
+    });
   } catch (err) {
     next(err);
   }
+});
+
+/**
+ * #4206 — GET /members/:memberId/product-purchases/:id/deliveries
+ *
+ * A Merchandise purchase's Delivery History (oldest first) with its summary: purchased, delivered
+ * (the sum of its delivery entries) and remaining. 404 for a purchase that has no delivery.
+ */
+memberProductPurchasesRouter.get('/:id/deliveries', async (req, res, next) => {
+  const { gymId } = getTenantContext(req);
+  const memberId = memberIdOf(req);
+  const id = parseInt(String(req.params.id), 10);
+  try {
+    if (!(await loadMember(gymId, memberId))) return res.status(404).json({ error: 'Member not found' });
+    if (!Number.isInteger(id) || id <= 0) return res.status(404).json({ error: 'Purchase not found' });
+    const history = await loadDeliveryHistory(gymId, memberId, id);
+    if (!history) return res.status(404).json({ error: 'No delivery for this purchase', code: 'not_deliverable' });
+    res.json(history);
+  } catch (err) { next(err); }
+});
+
+/**
+ * #4206 — POST /members/:memberId/product-purchases/:id/deliveries
+ *
+ * Deliver: `{ mode: 'complete' | 'partial', quantity?, expected_delivered_quantity }`. Records one
+ * delivery entry and moves the Delivery Status (`decideDelivery()`); a stale or repeated submission
+ * (`expected_delivered_quantity` no longer the delivered quantity) is a 409 and records nothing.
+ */
+memberProductPurchasesRouter.post('/:id/deliveries', requireModuleWrite('MEMBERS'), async (req, res, next) => {
+  const tenantCtx = getTenantContext(req);
+  const { gymId } = tenantCtx;
+  const memberId = memberIdOf(req);
+  const id = parseInt(String(req.params.id), 10);
+  try {
+    const member = await loadMember(gymId, memberId);
+    if (!member) return res.status(404).json({ error: 'Member not found' });
+    if (!Number.isInteger(id) || id <= 0) return res.status(404).json({ error: 'Purchase not found' });
+    const actor = resolveRequestActor(tenantCtx) ?? member.name;
+    const body = req.body ?? {};
+    const outcome = await db.transaction((tx) => recordDelivery(tx, gymId, memberId, id, {
+      mode: body.mode, quantity: body.quantity, expected_delivered_quantity: body.expected_delivered_quantity,
+    }, actor));
+    if (!outcome.ok) return res.status(outcome.http).json({ error: outcome.message, code: outcome.code });
+    recordAudit(req, {
+      action: 'deliver', entityType: 'member', entityId: memberId,
+      next: { product_purchase: id, ...outcome.summary },
+    });
+    res.status(201).json({ id, ...outcome.summary });
+  } catch (err) { next(err); }
+});
+
+/**
+ * #4206 — POST /members/:memberId/product-purchases/:id/delivery/close
+ *
+ * Close Delivery: `{ expected_delivered_quantity }`. Records a closure entry naming the units left
+ * undelivered and sets the Delivery Status to Closed. Touches no payment, Billing Event or refund.
+ */
+memberProductPurchasesRouter.post('/:id/delivery/close', requireModuleWrite('MEMBERS'), async (req, res, next) => {
+  const tenantCtx = getTenantContext(req);
+  const { gymId } = tenantCtx;
+  const memberId = memberIdOf(req);
+  const id = parseInt(String(req.params.id), 10);
+  try {
+    const member = await loadMember(gymId, memberId);
+    if (!member) return res.status(404).json({ error: 'Member not found' });
+    if (!Number.isInteger(id) || id <= 0) return res.status(404).json({ error: 'Purchase not found' });
+    const actor = resolveRequestActor(tenantCtx) ?? member.name;
+    const outcome = await db.transaction((tx) =>
+      closeDelivery(tx, gymId, memberId, id, req.body?.expected_delivered_quantity, actor));
+    if (!outcome.ok) return res.status(outcome.http).json({ error: outcome.message, code: outcome.code });
+    recordAudit(req, {
+      action: 'close_delivery', entityType: 'member', entityId: memberId,
+      next: { product_purchase: id, ...outcome.summary },
+    });
+    res.json({ id, ...outcome.summary });
+  } catch (err) { next(err); }
 });

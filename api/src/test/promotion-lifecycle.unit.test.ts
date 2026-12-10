@@ -34,8 +34,8 @@ describe('promotionExpiryWhereSql', () => {
     expect(sql).toContain('p.ends_at IS NOT NULL');
   });
 
-  it('compares the end date against the database clock, not the API process', () => {
-    expect(sql).toContain('p.ends_at < UTC_TIMESTAMP()');
+  it('compares the end date\'s day against the database clock, not the API process (#4155)', () => {
+    expect(sql).toContain('DATE(p.ends_at) < UTC_DATE()');
     expect(sql).not.toMatch(/\?/); // no parameters: nothing is bound from Node
   });
 
@@ -43,7 +43,7 @@ describe('promotionExpiryWhereSql', () => {
     const aliased = promotionExpiryWhereSql('promo');
     expect(aliased).toContain('promo.lifecycle_status');
     expect(aliased).toContain('promo.ends_at IS NOT NULL');
-    expect(aliased).toContain('promo.ends_at < UTC_TIMESTAMP()');
+    expect(aliased).toContain('DATE(promo.ends_at) < UTC_DATE()');
   });
 });
 

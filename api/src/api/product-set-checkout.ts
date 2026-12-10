@@ -458,7 +458,11 @@ export async function ensureInitialEvent(tx: Tx, input: {
  */
 /** The amount of the version's open (uncancelled, unpaid) initial event, or `null` when it has none. */
 async function openInitialEvent(gymId: string, productSetId: number): Promise<{ id: number; amount: number } | null> {
-  const { rows } = await db.query<{ id: number; amount: string | number }>(
+  return openInitialEventIn(db, gymId, productSetId);
+}
+
+async function openInitialEventIn(exec: Exec, gymId: string, productSetId: number): Promise<{ id: number; amount: number } | null> {
+  const { rows } = await exec.query<{ id: number; amount: string | number }>(
     `SELECT be.id, be.amount FROM billing_events be
       WHERE be.gym_id = ? AND be.product_set_id = ? AND be.event_type = 'payment_recorded'
         AND be.cancelled_at IS NULL
@@ -466,19 +470,6 @@ async function openInitialEvent(gymId: string, productSetId: number): Promise<{ 
       ORDER BY be.id DESC LIMIT 1`,
     [gymId, productSetId]);
   return rows[0] ? { id: Number(rows[0].id), amount: Number(rows[0].amount) } : null;
-}
-
-/**
- * #3609 — the Admin's *Send to Members App*: the version (already `pending_payment`) gets its
- * initial event, so the Members App cart shows what its Pay charges, and nothing else. No payment
- * request, no provider call, no attempt count: the member's Pay (`POST /me/payment-requests`)
- * creates the first attempt through `createProductSetCheckout()`.
- */
-export async function writeAwaitingMemberInitialEvent(tx: Tx, input: {
-  gymId: string; productSetId: number; memberId: number; startsAt: string; charge: InitialCharge; actor: string | null;
-}): Promise<number> {
-  const { rows: ct } = await tx.query<{ id: number }>("SELECT id FROM charge_types WHERE code = 'membership_fee' LIMIT 1");
-  return ensureInitialEvent(tx, { ...input, chargeTypeId: ct[0]?.id ?? null });
 }
 
 export async function createProductSetCheckout(input: {
@@ -490,11 +481,22 @@ export async function createProductSetCheckout(input: {
 }): Promise<{ paymentRequestId: number; billingEventId: number; checkoutUrl: string }> {
   const { rows: ct } = await db.query<{ id: number }>("SELECT id FROM charge_types WHERE code = 'membership_fee' LIMIT 1");
   const chargeTypeId = ct[0]?.id ?? null;
-  // #3609: Save & Pay to the Members App writes the version's initial event and no attempt; the
-  // member's Pay is the first attempt on it and charges that event's amount — the figure the cart
-  // showed (`pending_amount`), never one re-priced for the click.
+  // #4121: Save & Pay to the Members App writes no initial event; the member's Pay creates it (below,
+  // under the version's lock) with its first attempt. An event that already exists — the member's
+  // earlier Pay — is charged at its own amount, never one re-priced for the click.
   const open = await openInitialEvent(input.gymId, input.productSetId);
   const charge: InitialCharge = open != null ? { ...input.charge, amount: open.amount } : input.charge;
+  // #4121: a Pay repeated before the hosted page was opened reuses that attempt rather than raising a
+  // second payment request (and a second provider order) on the same event.
+  if (open != null) {
+    const reused = await reusablePendingAttempt(db, input.gymId, open.id);
+    if (reused) {
+      return {
+        paymentRequestId: reused.paymentRequestId, billingEventId: reused.billingEventId,
+        checkoutUrl: await payerCheckoutUrl({ gymId: input.gymId, memberId: input.memberId, pageToken: reused.pageToken, requestLocale: input.requestLocale }),
+      };
+    }
+  }
 
   const orderId = crypto.randomUUID();
   const pageToken = crypto.randomUUID();
@@ -520,6 +522,14 @@ export async function createProductSetCheckout(input: {
   });
 
   const out = await db.transaction(async (tx) => {
+    // #4121: the version's row lock serialises two Pays, so the initial event an Admin hand-off to the
+    // Members App left unwritten is created exactly once (the second Pay finds and reuses it).
+    await tx.query('SELECT id FROM product_sets WHERE id = ? AND gym_id = ? FOR UPDATE', [input.productSetId, input.gymId]);
+    const existing = await openInitialEventIn(tx, input.gymId, input.productSetId);
+    if (existing != null) {
+      const reused = await reusablePendingAttempt(tx, input.gymId, existing.id);
+      if (reused) return { paymentRequestId: reused.paymentRequestId, billingEventId: reused.billingEventId, reusedToken: reused.pageToken };
+    }
     const billingEventId = await ensureInitialEvent(tx, {
       gymId: input.gymId, productSetId: input.productSetId, memberId: input.memberId,
       startsAt: input.startsAt, charge, chargeTypeId, actor: input.actor,
@@ -536,13 +546,29 @@ export async function createProductSetCheckout(input: {
     );
     await recordPaymentAttempt(tx, insertId);
     await tx.query('UPDATE product_sets SET payment_request_id = ? WHERE id = ?', [insertId, input.productSetId]);
-    return { paymentRequestId: Number(insertId), billingEventId };
+    return { paymentRequestId: Number(insertId), billingEventId, reusedToken: null as string | null };
   });
 
   const checkoutUrl = await payerCheckoutUrl({
-    gymId: input.gymId, memberId: input.memberId, pageToken, requestLocale: input.requestLocale,
+    gymId: input.gymId, memberId: input.memberId, pageToken: out.reusedToken ?? pageToken, requestLocale: input.requestLocale,
   });
-  return { ...out, checkoutUrl };
+  return { paymentRequestId: out.paymentRequestId, billingEventId: out.billingEventId, checkoutUrl };
+}
+
+/**
+ * #4121 — the pending hosted-page attempt on an initial event whose link has not been opened yet
+ * (`page_token` is cleared when the page is opened, #789) and has not expired: a repeated Pay hands
+ * the member that same page instead of writing a second payment request.
+ */
+async function reusablePendingAttempt(exec: Exec, gymId: string, billingEventId: number)
+  : Promise<{ paymentRequestId: number; billingEventId: number; pageToken: string } | null> {
+  const { rows } = await exec.query<{ id: number; page_token: string }>(
+    `SELECT id, page_token FROM payment_requests
+      WHERE gym_id = ? AND billing_event_id = ? AND transaction_type = 'payment' AND status = 'pending'
+        AND method = 'provider' AND page_token IS NOT NULL AND page_token_expires > UTC_TIMESTAMP()
+      ORDER BY id DESC LIMIT 1`,
+    [gymId, billingEventId]);
+  return rows[0] ? { paymentRequestId: Number(rows[0].id), billingEventId, pageToken: String(rows[0].page_token) } : null;
 }
 
 /**

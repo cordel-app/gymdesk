@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
-  dayWindow, weekWindow, parseDashboardDate, completedWeekWindows, attendanceKpis, homeAccess, visibleTasks, groupPendingPaymentEvents, pendingPaymentEventStatus, resolveTimeZone, unpaidMandatoryStatus,
+  dayWindow, weekWindow, parseDashboardDate, completedWeekWindows, attendanceKpis, homeAccess, visibleTasks, listProblemBillingEvents, problemBillingEventStatus, resolveTimeZone, unpaidMandatoryStatus,
 } from '../domain/homeDashboard';
 
 describe('parseDashboardDate', () => {
@@ -75,52 +75,46 @@ describe('route wiring', () => {
   });
 });
 
-describe('pendingPaymentEventStatus (#3569, #3816 stage 4)', () => {
-  const today = '2026-11-29';
+describe('problemBillingEventStatus (#4208)', () => {
   const base = {
     billing_event_id: 1, member_id: 1, event_type: 'recurring_payment', status: 'failed' as string | null,
     billing_date: '2026-11-20', created_at: '2026-11-01T00:00:00Z', attempt_count: 1, amount: '10.00',
   };
-  it('lists a due failed, pending or overdue event from its persisted status', () => {
-    expect(pendingPaymentEventStatus({ ...base, status: 'failed' }, today)).toBe('failed');
-    expect(pendingPaymentEventStatus({ ...base, status: 'pending' }, today)).toBe('pending');
-    expect(pendingPaymentEventStatus({ ...base, status: 'overdue' }, today)).toBe('overdue');
-    // A due scheduled obligation is overdue, attempted before or not.
-    expect(pendingPaymentEventStatus({ ...base, status: 'scheduled', attempt_count: 0 }, today)).toBe('overdue');
-    expect(pendingPaymentEventStatus({ ...base, status: 'scheduled', billing_date: today }, today)).toBe('overdue');
+  it('lists an event whose own persisted status is overdue or failed, with that status', () => {
+    expect(problemBillingEventStatus({ ...base, status: 'failed' })).toBe('failed');
+    expect(problemBillingEventStatus({ ...base, status: 'overdue' })).toBe('overdue');
   });
-  it('excludes paid, cancelled, waived, status-less, non-obligation and future-due events', () => {
-    expect(pendingPaymentEventStatus({ ...base, status: 'paid' }, today)).toBeNull();
-    expect(pendingPaymentEventStatus({ ...base, status: 'cancelled' }, today)).toBeNull();
-    expect(pendingPaymentEventStatus({ ...base, status: 'waived' }, today)).toBeNull();
-    expect(pendingPaymentEventStatus({ ...base, status: null }, today)).toBeNull();
-    expect(pendingPaymentEventStatus({ ...base, event_type: 'product_purchase' }, today)).toBeNull();
-    expect(pendingPaymentEventStatus({ ...base, status: 'scheduled', billing_date: '2026-12-01' }, today)).toBeNull();
-    expect(pendingPaymentEventStatus({ ...base, status: 'pending', billing_date: '2026-12-01' }, today)).toBeNull();
+  it('excludes pending, scheduled (due or not), expired 24h, paid, waived, cancelled and status-less events', () => {
+    for (const status of ['pending', 'scheduled', 'expired_24h', 'paid', 'waived', 'cancelled', null]) {
+      expect(problemBillingEventStatus({ ...base, status })).toBeNull();
+    }
+    expect(problemBillingEventStatus({ ...base, status: 'scheduled', billing_date: '2026-01-01' })).toBeNull();
+  });
+  it('excludes a non-obligation event and an event with no member', () => {
+    expect(problemBillingEventStatus({ ...base, event_type: 'product_purchase' })).toBeNull();
+    expect(problemBillingEventStatus({ ...base, member_id: null })).toBeNull();
   });
 });
 
-describe('groupPendingPaymentEvents (#1466, #3569)', () => {
-  it('counts a member once, keeps each event, sums their amounts and leads with the most overdue', () => {
+describe('listProblemBillingEvents (#4208)', () => {
+  it('keeps one entry per event, a member with several included, oldest due first', () => {
     const row = (id: number, member: number | null, amount: string | number, due: string, status: string | null = 'failed') => ({
       billing_event_id: id, member_id: member, event_type: 'recurring_payment', status,
       billing_date: due, created_at: due, attempt_count: 2, amount,
     });
-    const g = groupPendingPaymentEvents([
+    const list = listProblemBillingEvents([
       row(10, 2, '10.10', '2026-10-05'),
-      row(11, 1, 20, '2026-10-01', 'pending'),
+      row(11, 1, 20, '2026-10-01', 'overdue'),
       row(12, 2, 5.2, '2026-09-20'),
       row(13, 2, 99, '2026-09-10', 'paid'),
+      row(15, 2, 99, '2026-09-11', 'pending'),
       row(14, null, 99, '2026-09-01'),
-    ], '2026-11-29');
-    expect(g.map((x) => x.member_id)).toEqual([2, 1]);
-    expect(g[0].outstanding_amount).toBe(15.3);
-    expect(g[0].oldest_due).toBe('2026-09-20');
-    expect(g[0].events).toEqual([
-      { billing_event_id: 12, status: 'failed', billing_date: '2026-09-20', attempt_count: 2, amount: 5.2 },
-      { billing_event_id: 10, status: 'failed', billing_date: '2026-10-05', attempt_count: 2, amount: 10.1 },
     ]);
-    expect(g[1].events[0].status).toBe('pending');
+    expect(list).toEqual([
+      { billing_event_id: 12, member_id: 2, status: 'failed', billing_date: '2026-09-20', attempt_count: 2, amount: 5.2 },
+      { billing_event_id: 11, member_id: 1, status: 'overdue', billing_date: '2026-10-01', attempt_count: 2, amount: 20 },
+      { billing_event_id: 10, member_id: 2, status: 'failed', billing_date: '2026-10-05', attempt_count: 2, amount: 10.1 },
+    ]);
   });
 });
 

@@ -5,7 +5,7 @@ import React from 'react';
  * space (#1556). One stroke style in `currentColor`, so the caller's text colour
  * is the only colour they ever wear; the shapes alone tell them apart.
  */
-export type ActivityMetaIconName = 'center' | 'trainer' | 'space' | 'capacity' | 'service';
+export type ActivityMetaIconName = 'center' | 'trainer' | 'space' | 'capacity' | 'service' | 'clock' | 'calendar';
 
 const PATHS: Record<ActivityMetaIconName, React.ReactNode> = {
   center: (
@@ -31,6 +31,19 @@ const PATHS: Record<ActivityMetaIconName, React.ReactNode> = {
     <>
       <rect x="4" y="7" width="16" height="12" rx="2" />
       <path d="M9 7V5h6v2M4 13h16" />
+    </>
+  ),
+  // #4153: the card's Duration and Schedule.
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="8" />
+      <path d="M12 8v4l3 2" />
+    </>
+  ),
+  calendar: (
+    <>
+      <rect x="4" y="5" width="16" height="15" rx="2" />
+      <path d="M4 10h16M9 3v4M15 3v4" />
     </>
   ),
   space: (

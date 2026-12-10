@@ -9,7 +9,7 @@ import { useToast } from '@/components/Toast';
 import { DataTable, Column } from '@/components/DataTable';
 import { CrudModal, FormLabel, FormInput } from '@/components/CrudModal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { btnStyle, btnSmall } from '@/components/ui';
+import { btnStyle, dangerBtnSmall } from '@/components/ui';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDate } from '@/lib/gymFormat';
@@ -128,7 +128,7 @@ export default function SystemUsersPage() {
       width: 140,
       mobile: 'actions',
       render: (r) => (
-        <button onClick={() => setRevoking(r)} style={btnSmall('#c0392b')}>{t('revoke')}</button>
+        <button onClick={() => setRevoking(r)} style={dangerBtnSmall()}>{t('revoke')}</button>
       ),
     },
   ];

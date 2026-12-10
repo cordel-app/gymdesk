@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // #4232 — an Exercise description is body text: it takes the Theme's
-// Typography body colour (`itemDescriptionTextStyle`), never a hardcoded grey,
+// Typography body colour (`itemDescriptionTextStyle.color`), never a hardcoded grey,
 // in the gym list, Cordel's Base list and the card view alike.
 const ROOT = join(__dirname, '..');
 const FILES = [
@@ -21,7 +21,7 @@ describe('exercise description colour (#4232)', () => {
       for (const line of lines) {
         expect(line).not.toContain("'#666'");
       }
-      expect(lines.some((l) => l.includes('...itemDescriptionTextStyle'))).toBe(true);
+      expect(lines.some((l) => l.includes('color: itemDescriptionTextStyle.color'))).toBe(true);
     });
   }
 });

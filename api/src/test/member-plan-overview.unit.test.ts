@@ -105,3 +105,38 @@ describe('selected optional Products in the totals (#4042)', () => {
     expect(o.initial_includes_optionals).toBe(true);
   });
 });
+
+describe('the Membership Fee item, first charges and center access (#4200 stage 2)', () => {
+  const enriched = {
+    amount_incl_tax: 40, membership_fee_scope: 'per_member', center_access_mode: 'specific_centers', online_access: 1,
+    centers: [{ id: 2, name: 'South' }, { id: 1, name: 'North' }],
+    oneoff_benefits: [{ product_id: 3, product_name: 'Towel', quantity: 1, mandatory: 1, product_billing_frequency: 'once' }],
+    periodical_benefits: [{ product_id: 4, product_name: 'Locker', quantity: 1, mandatory: 1, product_billing_frequency: 'month' }],
+    session_benefits: [],
+    billing_event_simulation: { available: true, dates: [{ date: '2026-12-09', total: 50, lines: [
+      { kind: 'membership_fee', product_id: null, regular_price: 40, actual_charge: 20,
+        fee_split: { prorated: { days: 23, period_days: 31, start: '2026-12-09', end: '2026-12-31', amount: 20 }, prepaid: null },
+        benefits: [{ source: 'promotion', name: 'Summer', action: 'percentage_discount', value: 50 }, { source: 'membership_plan', action: 'no_benefit' }] },
+      { kind: 'product', product_id: 4, regular_price: 5, actual_charge: 3.71, proration: { prorated_days: 23, period_days: 31 }, benefits: [] },
+    ] }] },
+  };
+  const o = buildMemberPlanOverview(enriched, '2026-12-09');
+  it('reports the fee, its scope and its first charge with the proration basis and the promotion', () => {
+    expect(o.membership_fee).toEqual({
+      price: 40, scope: 'per_member',
+      first_charge: { regular_price: 40, actual_charge: 20, proration: { prorated_days: 23, period_days: 31 },
+        adjustments: [{ source: 'promotion', name: 'Summer', action: 'percentage_discount', value: 50 }] },
+    });
+  });
+  it("gives a Product its own first-date line, and nothing to an item the first date does not charge", () => {
+    const locker = o.products.find((p) => p.product_id === 4)!;
+    expect(locker.first_charge).toMatchObject({ actual_charge: 3.71, proration: { prorated_days: 23, period_days: 31 } });
+    expect(o.products.find((p) => p.product_id === 3)!.first_charge).toBeNull();
+  });
+  it("reports the plan's centers in name order, with Online", () => {
+    expect(o.center_access).toEqual({ mode: 'specific_centers', centers: ['North', 'South'], online: true, default_center_name: null });
+  });
+  it('has no fee item for a plan with no fee', () => {
+    expect(buildMemberPlanOverview({ billing_event_simulation: { available: false, dates: [] } }, '2026-12-09').membership_fee).toBeNull();
+  });
+});

@@ -3,6 +3,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
   SESSION_BENEFIT_FREQUENCIES,
+  defaultSessionFrequency,
   productSessionFrequency,
   sessionFrequencyLabelKey,
   toSessionBenefitFrequency,
@@ -187,12 +188,33 @@ describe('#3306 — the Session Product decides the Frequency', () => {
     expect(draft[0]).toMatchObject({ product_id: 1, frequency: 'month' });
   });
 
-  it('configured → unconfigured clears the value the Product had set', () => {
+  it('configured → a Once Product starts the line on Once (#4157)', () => {
     const draft = run(
       [row({ product_id: 1, product_billing_frequency: 'month', frequency: 'month' })],
       (setDraft) => updateBenefitRow(setDraft, catalogue, 0, { product_id: 2 }),
     );
-    expect(draft[0]).toMatchObject({ product_id: 2, frequency: null });
+    expect(draft[0]).toMatchObject({ product_id: 2, frequency: 'once' });
+  });
+
+  it('configured → a Product with no frequency clears the value the Product had set', () => {
+    const draft = run(
+      [row({ product_id: 1, product_billing_frequency: 'month', frequency: 'month' })],
+      (setDraft) => updateBenefitRow(setDraft, [...catalogue,
+        { id: 3, name: 'Legacy', type: 'sessions', billing_frequency: 'per_session', status: 'active', benefit_category: 'session' }],
+      0, { product_id: 3 }),
+    );
+    expect(draft[0]).toMatchObject({ product_id: 3, frequency: null });
+  });
+
+  it('starts a new line for a Once Product on Once (#4157)', () => {
+    const draft = run([], (setDraft) => addBenefitRow(setDraft, [catalogue[1]], [], { frequency: null }));
+    expect(draft[0]).toMatchObject({ product_id: 2, frequency: 'once' });
+  });
+
+  it('defaultSessionFrequency: Once → once, renewing → itself, else none', () => {
+    expect(defaultSessionFrequency('once')).toBe('once');
+    expect(defaultSessionFrequency('month')).toBe('month');
+    for (const f of ['per_session', null, undefined]) expect(defaultSessionFrequency(f)).toBeNull();
   });
 
   it('unconfigured → configured takes the Product\'s frequency over the chosen one', () => {

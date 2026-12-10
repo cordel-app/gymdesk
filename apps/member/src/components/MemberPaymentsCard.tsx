@@ -1,6 +1,6 @@
 'use client';
 
-import { type CSSProperties, type ReactNode, useEffect, useState } from 'react';
+import { Children, type CSSProperties, type ReactNode, useEffect, useState } from 'react';
 import { memberTheme, rowDividerStyle, sectionCardStyle, statusPillStyle } from '@/lib/memberChrome';
 
 /**
@@ -57,9 +57,22 @@ export interface BillingEventCardLine {
  * inside a collapsed `MemberCollapsibleCard` on the Plans & Products tab; the
  * tab is now the section, so a card that had to be opened before anything
  * showed would be a second step for nothing.
+ *
+ * #4154 — the three sections are not cards either: no Section Card border, no
+ * background, just spacing and a hairline between one section and the next.
+ * #4196 — each payment *inside* a section is one: the entry wears the Members
+ * App's standard Section Card (`eventCard`, `pastEvent`: the `sectionCardStyle`
+ * the Plan and Product cards spread), so the sections stay plain and the entries
+ * read as separate cards with the Plan/Product list's spacing.
  */
 export function PaymentsSection({ children }: { children: ReactNode }) {
-  return <div style={styles.subcards}>{children}</div>;
+  return (
+    <div style={styles.subcards}>
+      {Children.toArray(children).map((child, index) => (
+        <div key={index} style={index === 0 ? undefined : styles.subcardDivider}>{child}</div>
+      ))}
+    </div>
+  );
 }
 
 /**
@@ -150,20 +163,15 @@ export function BillingEventCard({
   );
 }
 
-/** #3299 — several pills (status, payment type, refund type) as one card badge. */
-export function BillingEventBadges({ children }: { children: ReactNode }) {
-  return <span style={styles.eventBadges}>{children}</span>;
-}
-
 /**
  * #2937 — one **past** Billing Event: a compact header (at most two lines:
  * title and amount, then the issued date and the status) that expands into the
  * event's own lines and its payment details.
  *
  * It is one container and nothing is nested in it: the lines are rows of that
- * container separated by hairlines, never cards of their own, and nothing here
- * wears the Section Card border (whose themed edge is what drew a coloured bar
- * beside every line). Each row keeps its own open state, so opening one never
+ * container separated by hairlines, never cards of their own. Since #4196 the
+ * container itself is the standard Section Card, one per payment, never one
+ * around a whole section. Each row keeps its own open state, so opening one never
  * moves another, and opening fetches nothing (#955). The header is one button
  * whose state is `aria-expanded`; a row with nothing to show has no button.
  */
@@ -319,19 +327,19 @@ const styles: Record<string, CSSProperties> = {
   toggleRight: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' },
   summary: { fontSize: 12.5, color: memberTheme.textMuted },
   caret: { fontSize: 12, color: memberTheme.textMuted },
-  subcards: { display: 'flex', flexDirection: 'column', gap: 10 },
-  subcard: { ...sectionCardStyle },
+  // #4154 — no card: the sections are separated by spacing and a hairline.
+  subcards: { display: 'flex', flexDirection: 'column' },
+  subcardDivider: { ...rowDividerStyle, marginTop: 6, paddingTop: 6 },
+  subcard: {},
   subcardToggle: {
     display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
-    width: '100%', padding: '11px 12px', background: 'none', border: 'none',
+    width: '100%', padding: '11px 0', background: 'none', border: 'none',
     cursor: 'pointer', textAlign: 'left', font: 'inherit',
   },
   subcardTitle: { fontSize: 13.5, fontWeight: 600, color: memberTheme.title3, fontFamily: memberTheme.title3Font },
-  subcardBody: {
-    ...rowDividerStyle,
-    display: 'flex', flexDirection: 'column', gap: 10, padding: '12px',
-  },
-  eventCard: { padding: '0' },
+  // #4196 — the entries are separate cards, spaced as the Plan and Product lists are.
+  subcardBody: { display: 'flex', flexDirection: 'column', gap: 8, padding: '0 0 12px' },
+  eventCard: { ...sectionCardStyle, padding: '12px 14px' },
   eventCardHighlighted: { outline: `2px solid ${memberTheme.primaryButton}`, outlineOffset: 2 },
   eventHead: {
     display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -380,12 +388,11 @@ const styles: Record<string, CSSProperties> = {
     background: memberTheme.surface, color: memberTheme.link, cursor: 'pointer', padding: 0,
   },
   docDownloadBusy: { opacity: 0.5, cursor: 'progress' },
-  // #2937 — a past event's row. One hairline-bordered container in the
-  // separator colour, never `sectionCardStyle` (whose themed edges repeated a
-  // coloured bar on every nested card).
-  pastEvent: { overflow: 'hidden' },
+  // #4196 — a payment entry is its own standard card (reversing #4154's hairline
+  // rows); what is inside it (the lines) is never a nested card.
+  pastEvent: { ...sectionCardStyle, padding: '0 14px' },
   pastHeader: {
-    display: 'flex', flexDirection: 'column', gap: 3, width: '100%', padding: '9px 12px',
+    display: 'flex', flexDirection: 'column', gap: 3, width: '100%', padding: '12px 0',
     background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', font: 'inherit', color: 'inherit',
   },
   pastRow1: { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, minWidth: 0 },
@@ -397,7 +404,7 @@ const styles: Record<string, CSSProperties> = {
   pastRow2: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, fontSize: 12, flexWrap: 'wrap' },
   pastDate: { fontSize: 12, color: memberTheme.textMuted, whiteSpace: 'nowrap' },
   pastCaret: { marginLeft: 'auto', fontSize: 12, color: memberTheme.textMuted },
-  pastBody: { ...rowDividerStyle, padding: '4px 12px 10px' },
+  pastBody: { padding: '0 0 10px' },
   pastLineList: { listStyle: 'none', margin: 0, padding: 0 },
   pastLine: { display: 'flex', padding: '7px 0' },
   pastDocuments: { paddingTop: 4 },
@@ -407,7 +414,6 @@ const styles: Record<string, CSSProperties> = {
     fontSize: 13.5, fontWeight: 600, color: memberTheme.text, marginBottom: 2,
     overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
   },
-  eventBadges: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
   eventDocuments: { ...rowDividerStyle, marginTop: 10, paddingTop: 2 },
   eventDetails: {
     ...rowDividerStyle, marginTop: 10, paddingTop: 8,

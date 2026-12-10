@@ -151,7 +151,7 @@ describe('inherited Activity service on an occurrence with no singular service',
     expect(res.body.created).toBeGreaterThan(0);
     const { rows } = await db.query<{ professional_service_id: number | null }>(
       `SELECT professional_service_id FROM calendar_event_bookings
-        WHERE gym_id = ? AND member_id = ? AND status = 'booked'`, [gymId, memberId]);
+        WHERE gym_id = ? AND member_id = ? AND status IN ('booked','pre_booked')`, [gymId, memberId]);
     expect(rows.length).toBe(res.body.created);
     expect(rows.every((r) => Number(r.professional_service_id) === svc)).toBe(true);
     expect(rows.length).toBeLessThanOrEqual(eventIds.length);

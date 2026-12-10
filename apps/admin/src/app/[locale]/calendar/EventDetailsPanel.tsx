@@ -5,7 +5,7 @@ import { formatGymDateTime, type GymFormatSettings } from '@/lib/gymFormat';
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { FormLabel, FormInput } from '@/components/CrudModal';
-import { primaryActionColors } from '@/components/ui';
+import { destructiveActionColors, primaryActionColors } from '@/components/ui';
 import { toDateTimeLocal, EVENT_TYPES, type CalendarEventForm } from './CalendarEventModal';
 import { EventImageControl } from './EventImageControl';
 import { EventPanelHeader, eventPanelSurfaceStyle } from './EventPanelChrome';
@@ -20,6 +20,7 @@ import {
   localizedText, pickTextLocale, textValues, toMultilingualTexts,
   type MultilingualField, type MultilingualLocale, type MultilingualTexts,
 } from '@/lib/multilingualText';
+import { inputControlColors } from '@/components/formChrome';
 
 /** #4062: a form's Name (`title`) and Description as the multilingual texts they are. */
 function formTexts(form: CalendarEventForm): MultilingualTexts {
@@ -78,8 +79,8 @@ const STATUSES = ['draft', 'scheduled', 'completed', 'cancelled'] as const;
 type DeleteState = 'idle' | 'confirming' | 'deleting';
 
 const selectStyle: React.CSSProperties = {
-  width: '100%', padding: '10px 12px', borderRadius: 6,
-  border: '1px solid #ccc', fontSize: 14, boxSizing: 'border-box',
+  ...inputControlColors,
+  width: '100%', padding: '10px 12px', fontSize: 14, boxSizing: 'border-box',
   background: 'var(--gd-input-bg, #fff)',
   color: 'var(--gd-text, inherit)',
 };
@@ -322,7 +323,7 @@ export function EventDetailsPanel({
               </button>
               <button
                 onClick={handleConfirmDelete}
-                style={{ flex: 1, padding: '7px 0', borderRadius: 6, border: 'none', background: '#dc2626', color: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+                style={{ flex: 1, padding: '7px 0', borderRadius: 6, border: 'none', ...destructiveActionColors, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
               >
                 {t('delete')}
               </button>

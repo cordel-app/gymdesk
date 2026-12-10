@@ -5,9 +5,16 @@
  * Staff collect an existing Failed, Pending payment or Scheduled event now, with
  * a method chosen in the modal:
  *
- *   members_app   a hosted checkout raised as an attempt on **this** event (a
- *                 still-valid unopened link is reused rather than duplicated);
- *                 the provider's webhook settles it, never this call.
+ *   members_app   (#4168) a hand-off to the member's Members App: one pending
+ *                 attempt on **this** event, no provider call, no link shown
+ *                 to staff; the member's own Pay turns it into the hosted
+ *                 checkout (`payNowHandOff()`, `payNowMembersApp()`); the
+ *                 provider's webhook settles it, never this call.
+ *   monei         (#4167) Automated: an immediate charge of the payer's stored
+ *                 MONEI token and sequence id on this event. The attempt row is
+ *                 written (and the event locked) before the provider is called,
+ *                 so a second submission meets an unresolved attempt and is
+ *                 refused; an in-flight answer stays pending for the webhook.
  *   cash / card   a staff-confirmed settlement on this event, no provider call:
  *                 a scheduled obligation leaves the schedule as paid, and the
  *                 initial event of a Pending Payment Product Set activates it in
@@ -29,7 +36,8 @@ import { persistedStatusOf } from '../domain/billingEventPersistedStatus';
 import { BillingEventStatus } from '../domain/billingEventStatus';
 import { purchaseCartExpiredSql } from '../domain/cartExpiry';
 import {
-  PayNowBlock, PendingAttempt, payNowBlock, payNowOffered, reusableCheckout, unopenedPendingAttempts,
+  PayNowBlock, PendingAttempt, closableBeforeCollecting, handedOffAttempts, isHandedOffAttempt, payNowBlock, payNowOffered,
+  reusableCheckout, unopenedPendingAttempts,
 } from '../domain/billingEventPayNow';
 import { recordPaymentAttempt } from './payment-attempt';
 import { resolvePayerFor } from './payer-resolution';
@@ -37,6 +45,11 @@ import { payerCheckoutUrl } from './checkout-url';
 import { paymentDescriptionForEvent } from './purchases';
 import { activateWithEvents } from './product-set-configuration';
 import { syncBillingEventStatuses, syncBillingEventStatusesForRequests } from './billing-event-persisted-status';
+import { billingAuditState, recordPaymentOutcomeAudit } from './billing-event-audit';
+import { recordProviderCallError } from './provider-call-error';
+import { classifyProviderStatus, normaliseProviderStatus } from '../domain/providerPaymentStatus';
+import { payNowDefaultMethodCode } from '../domain/billingEventPayNow';
+import type { ExecuteRecurringResult } from '../payments/types';
 
 export interface PayNowFailure { status: number; error: string; message?: string }
 
@@ -130,7 +143,7 @@ function refusal(ev: PayNowContext | null): PayNowFailure | null {
 
 async function loadAttempts(exec: Pick<Tx, 'query'>, billingEventId: number) {
   const { rows } = await exec.query<any>(
-    `SELECT id, method, provider_status, provider_ref, status, attempt, page_token, page_token_expires
+    `SELECT id, method, provider_status, provider_ref, provider_order, source, status, attempt, page_token, page_token_expires
        FROM payment_requests WHERE billing_event_id = ? FOR UPDATE`, [billingEventId]);
   return rows;
 }
@@ -138,6 +151,8 @@ async function loadAttempts(exec: Pick<Tx, 'query'>, billingEventId: number) {
 const pendingView = (rows: any[]): PendingAttempt[] => rows.map((a) => ({
   id: Number(a.id), status: String(a.status), pageToken: a.page_token ?? null,
   pageTokenExpiresAt: a.page_token_expires ? new Date(a.page_token_expires) : null,
+  providerOrder: a.provider_order ?? null, providerRef: a.provider_ref ?? null,
+  method: a.method ?? null, source: a.source ?? null,
 }));
 
 const guardView = (rows: any[], excluded: readonly number[]) => rows
@@ -147,12 +162,16 @@ const guardView = (rows: any[], excluded: readonly number[]) => rows
     providerStatus: a.provider_status ?? null, providerRef: a.provider_ref ?? null, status: String(a.status),
   }));
 
-/** Closes never-opened pending links as `expired` (#789: nothing can have been collected on them). */
+/**
+ * Closes never-opened pending links, and (#4168) Members App hand-offs never
+ * sent to the provider, as `expired` (#789: nothing can have been collected on them).
+ */
 async function expireAttempts(tx: Tx, ids: readonly number[], actor: string | null): Promise<void> {
   if (ids.length === 0) return;
   await tx.query(
     `UPDATE payment_requests SET status = 'expired', page_token = NULL, modified_at = UTC_TIMESTAMP(), modified_by = ?
-      WHERE id IN (${ids.map(() => '?').join(',')}) AND status = 'pending' AND page_token IS NOT NULL`,
+      WHERE id IN (${ids.map(() => '?').join(',')}) AND status = 'pending'
+        AND (page_token IS NOT NULL OR (provider_order IS NULL AND provider_ref IS NULL))`,
     [actor, ...ids],
   );
   await syncBillingEventStatusesForRequests(tx, ids);
@@ -164,12 +183,180 @@ async function chargeTypeIdFor(ev: PayNowContext): Promise<number | null> {
   return rows[0]?.id ?? null;
 }
 
-/** Read for the modal: the block (re-checked) and nothing else; the methods are the router's. */
-export async function payNowState(gymId: string, billingEventId: number): Promise<PayNowFailure | { ok: true; amount: string; status: BillingEventStatus | null }> {
+/** #4167: the payer's stored MONEI credentials (both halves), never returned to a client. */
+interface StoredCredentials { payment_token: string; sequence_id: string; provider: string | null }
+
+async function loadPayerCredentials(exec: Pick<Tx, 'query'>, gymId: string, payerMemberId: number): Promise<StoredCredentials | null> {
+  const { rows } = await exec.query<StoredCredentials>(
+    `SELECT payment_token, sequence_id, provider FROM payment_methods
+      WHERE gym_id = ? AND member_id = ? AND payment_token IS NOT NULL AND payment_token <> ''
+        AND sequence_id IS NOT NULL AND sequence_id <> ''
+      ORDER BY COALESCE(updated_at, created_at) DESC, id DESC LIMIT 1`, [gymId, payerMemberId]);
+  return rows[0] ?? null;
+}
+
+export interface PayNowStateResult {
+  ok: true;
+  amount: string;
+  status: BillingEventStatus | null;
+  /** #4167: the payer holds both a MONEI token and a sequence id (Automated is available). */
+  has_monei_token: boolean;
+  /** #4167: the catalogue code of the payer's effective Default Payment Method. */
+  default_method: string;
+}
+
+/** Read for the modal: the block (re-checked), the payer's default and whether Automated can run; the methods are the router's. */
+export async function payNowState(gymId: string, billingEventId: number): Promise<PayNowFailure | PayNowStateResult> {
   const ev = await loadContext(db, gymId, billingEventId);
   const failure = refusal(ev);
   if (failure) return failure;
-  return { ok: true, amount: ev!.amount!, status: statusOf(ev!) };
+  const payer = await resolvePayerFor(db, gymId, ev!.member_id);
+  const { rows } = await db.query<{ default_payment_method: string | null }>(
+    'SELECT default_payment_method FROM members WHERE id = ? AND gym_id = ?', [payer.payerMemberId, gymId]);
+  const credentials = await loadPayerCredentials(db, gymId, payer.payerMemberId);
+  return {
+    ok: true, amount: ev!.amount!, status: statusOf(ev!),
+    has_monei_token: credentials != null,
+    default_method: payNowDefaultMethodCode(rows[0]?.default_payment_method ?? null),
+  };
+}
+
+export interface PayNowAutomatedResult {
+  billing_event_id: number;
+  payment_request_id: number;
+  previous_status: BillingEventStatus | null;
+  /** `paid`, `failed`, or `pending` (in flight, or an unknown outcome the webhook will settle). */
+  outcome: 'paid' | 'failed' | 'pending';
+  amount: string;
+}
+
+/**
+ * #4167 — Automated: an immediate MONEI charge of the payer's stored token and
+ * sequence id, as an attempt on **this** event.
+ *
+ * Phase 1 (event row lock): eligibility, the duplicate-charge guard, the
+ * credentials, never-opened hosted links expired (they could otherwise collect
+ * the same event again), and the `pending` attempt written. Phase 2: the
+ * provider, outside any transaction. Phase 3: the answer recorded — a settled
+ * charge closes the event as paid (or activates its Pending Payment set), a
+ * rejection fails the attempt, an in-flight or unknown answer leaves it pending
+ * for the webhook. A second submission meets the pending attempt in phase 1 and
+ * is refused by `chargeGuard()`, so the payer is never charged twice.
+ */
+export async function payNowAutomated(
+  gymId: string, billingEventId: number, actor: string | null,
+  log?: { error: (obj: object, msg: string) => void },
+): Promise<{ failure: PayNowFailure } | { result: PayNowAutomatedResult }> {
+  const staged = await db.transaction(async (tx) => {
+    await tx.query('SELECT id FROM billing_events WHERE id = ? AND gym_id = ? FOR UPDATE', [billingEventId, gymId]);
+    const ev = await loadContext(tx, gymId, billingEventId);
+    const failure = refusal(ev);
+    if (failure) return { failure };
+    const event = ev!;
+    const payer = await resolvePayerFor(tx, gymId, event.member_id);
+    const credentials = await loadPayerCredentials(tx, gymId, payer.payerMemberId);
+    if (!credentials) {
+      return { failure: { status: 409, error: 'monei_token_missing', message: 'The payer has no stored MONEI payment token and sequence id; choose another payment method.' } };
+    }
+    const attempts = await loadAttempts(tx, event.id);
+    const unopened = closableBeforeCollecting(pendingView(attempts), new Date());
+    const guard = chargeGuard(guardView(attempts, unopened));
+    if (!guard.allowed) {
+      return { failure: { status: 409, error: 'payment_unresolved', message: `This billing event cannot be charged now (${guard.reason}); reconcile the earlier attempt first.` } };
+    }
+    await expireAttempts(tx, unopened, actor);
+
+    const amount = parseFloat(event.amount!);
+    const orderId = `PAYNOW-${gymId.slice(0, 8)}-${event.id}-${crypto.randomUUID().slice(0, 8)}`;
+    const attempt = attempts.reduce((n: number, a: any) => Math.max(n, Number(a.attempt ?? 0)), 0) + 1;
+    const { insertId } = await tx.query(
+      `INSERT INTO payment_requests
+         (gym_id, anchor_plan_snapshot_id, member_id, payer_member_id, amount, currency, charge_type_id, billing_event_id,
+          status, provider, provider_order, source, attempt, method, created_by, created_at)
+       VALUES (?, ${ANCHOR_PLAN_SNAPSHOT_VALUE_SQL}, ?, ?, ?, 'EUR', ?, ?, 'pending', ?, ?, 'admin', ?, 'provider', ?, UTC_TIMESTAMP())`,
+      [gymId, event.user_membership_id, gymId, event.member_id, payer.payerMemberId, amount.toFixed(2),
+        await chargeTypeIdFor(event), event.id, credentials.provider ?? 'monei', orderId, attempt, actor],
+    );
+    await recordPaymentAttempt(tx, insertId, null, { methodCode: 'monei' });
+    return {
+      staged: {
+        event, credentials, orderId, amount, attemptId: Number(insertId), previousStatus: statusOf(event),
+      },
+    };
+  });
+  if ('failure' in staged && staged.failure) return { failure: staged.failure };
+  const { event, credentials, orderId, amount, attemptId, previousStatus } = (staged as any).staged as {
+    event: PayNowContext; credentials: StoredCredentials; orderId: string; amount: number; attemptId: number;
+    previousStatus: BillingEventStatus | null;
+  };
+  const base = { billing_event_id: event.id, payment_request_id: attemptId, previous_status: previousStatus, amount: amount.toFixed(2) };
+
+  let answer: ExecuteRecurringResult | null = null;
+  try {
+    answer = await getPaymentProvider().executeRecurring({
+      orderId, amount: toMinorUnits(amount), currency: 'EUR',
+      paymentToken: credentials.payment_token, sequenceId: credentials.sequence_id,
+      description: await paymentDescriptionForEvent(db, gymId, event.id, 'Membership fee'),
+    });
+  } catch (err) {
+    // The provider threw or never answered: the charge may have been taken, so
+    // the attempt stays pending with no provider status (an unknown outcome).
+    await recordProviderCallError({
+      gymId, paymentRequestId: attemptId, billingEventId: event.id, orderId, err,
+      secrets: [credentials.payment_token, credentials.sequence_id], actor, context: 'pay now (automated)',
+      ...(log ? { log } : {}),
+    });
+    return { result: { ...base, outcome: 'pending' } };
+  }
+
+  // #3289: only the provider's own status is stored; an answer with none is
+  // decided by its success flag.
+  const raw = normaliseProviderStatus(answer.providerStatus ?? null);
+  const cls = classifyProviderStatus(raw ?? (answer.success ? 'SUCCEEDED' : 'FAILED'));
+  const internal: 'completed' | 'pending' | 'failed' =
+    answer.success === true && cls === 'settled' ? 'completed' : cls === 'in_flight' ? 'pending' : 'failed';
+  const result = answer;
+  try {
+    await db.transaction(async (tx) => {
+      await tx.query('SELECT id FROM billing_events WHERE id = ? AND gym_id = ? FOR UPDATE', [event.id, gymId]);
+      const before = await billingAuditState(tx, attemptId);
+      const { rowCount: affectedRows } = await tx.query(
+        `UPDATE payment_requests SET status = ?, provider_ref = ?, provider_status = COALESCE(?, provider_status),
+                failure_code = ?, failure_message = ?,
+                completed_at = ${internal === 'completed' ? 'UTC_TIMESTAMP()' : 'NULL'},
+                modified_at = UTC_TIMESTAMP(), modified_by = ?
+          WHERE id = ? AND status = 'pending'`,
+        [internal, result.providerRef ?? null, raw, result.errorCode ?? null, result.errorMessage?.slice(0, 500) ?? null, actor, attemptId]);
+      // The webhook settled it first: its answer stands.
+      if (!affectedRows) return;
+      if (internal === 'completed') {
+        const { rows } = await tx.query<{ status: string | null; cancelled: number }>(
+          `SELECT ps.status, (be.cancelled_at IS NOT NULL) AS cancelled FROM billing_events be
+             LEFT JOIN product_sets ps ON ps.id = be.product_set_id AND ps.gym_id = be.gym_id
+            WHERE be.id = ? AND be.gym_id = ?`, [event.id, gymId]);
+        if (Number(rows[0]?.cancelled ?? 0) === 1) {
+          // Cancelled meanwhile: the money is recorded and nothing is activated (#2533 stage 2).
+        } else if (rows[0]?.status === 'pending_payment' && event.event_type === 'payment_recorded') {
+          const a = await activateWithEvents(tx, {
+            gymId, productSetId: Number(event.product_set_id), today: new Date().toISOString().slice(0, 10), actor,
+          });
+          if (a.kind !== 'ok') throw new Error(a.kind);
+        } else {
+          await closeAsPaid(tx, gymId, event.id, actor);
+        }
+      }
+      await recordPaymentOutcomeAudit(tx, attemptId, before);
+      await tx.query('UPDATE billing_events SET modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id = ?',
+        [actor, event.id, gymId]);
+    });
+  } catch (err) {
+    // The provider answered but recording the answer failed: the attempt stays
+    // pending — an unknown outcome the charge guard keeps unresolved. Never paid.
+    log?.error({ paymentRequestId: attemptId, billingEventId: event.id, err: (err as Error).message },
+      'pay now (automated): recording the provider answer failed');
+    return { result: { ...base, outcome: 'pending' } };
+  }
+  return { result: { ...base, outcome: internal === 'completed' ? 'paid' : internal === 'failed' ? 'failed' : 'pending' } };
 }
 
 export interface PayNowManualResult {
@@ -194,7 +381,7 @@ export async function payNowManual(
     const event = ev!;
 
     const attempts = await loadAttempts(tx, event.id);
-    const unopened = unopenedPendingAttempts(pendingView(attempts), new Date(), { includeLive: true });
+    const unopened = closableBeforeCollecting(pendingView(attempts), new Date());
     const guard = chargeGuard(guardView(attempts, unopened));
     if (!guard.allowed) {
       return { failure: { status: 409, error: 'payment_unresolved', message: `This payment cannot be recorded (${guard.reason}); reconcile the earlier attempt first.` } };
@@ -260,6 +447,62 @@ export async function closeAsPaid(exec: Pick<Tx, 'query'>, gymId: string, billin
   await syncBillingEventStatuses(exec, [billingEventId]);
 }
 
+export interface PayNowHandOffResult {
+  billing_event_id: number;
+  payment_request_id: number;
+  /** An earlier hand-off (or a still-valid link) on this event was kept rather than duplicated. */
+  reused: boolean;
+}
+
+/**
+ * #4168 — Pay now → *Members App*: hand the event to the member's Members App.
+ * Staff see no link and nothing reaches the provider here: one pending attempt
+ * is written on **this** event (no provider order, no page token — `isHandedOffAttempt()`),
+ * which is what `eventPaymentSql()` lists on the member's cart card. The member's
+ * Pay (`payNowMembersApp()`) turns that same attempt into the hosted checkout;
+ * their Cancel closes it and the event reads what it read before. A repeated
+ * hand-off reuses the open one, and an earlier attempt the provider may still
+ * settle refuses (`chargeGuard()`), all under the event's row lock.
+ *
+ * An ignored hand-off ends with the pending-checkout lifecycle: `page_token_expires`
+ * is stamped now, so `POST /billing/cleanup`'s abandoned window (#789, 24 h)
+ * expires it like a checkout nobody finished.
+ */
+export async function payNowHandOff(
+  gymId: string, billingEventId: number, actor: string | null,
+): Promise<{ failure: PayNowFailure } | { result: PayNowHandOffResult }> {
+  return db.transaction(async (tx) => {
+    await tx.query('SELECT id FROM billing_events WHERE id = ? AND gym_id = ? FOR UPDATE', [billingEventId, gymId]);
+    const ev = await loadContext(tx, gymId, billingEventId);
+    const failure = refusal(ev);
+    if (failure) return { failure };
+    const event = ev!;
+    const attempts = await loadAttempts(tx, event.id);
+    const view = pendingView(attempts);
+    const now = new Date();
+    const open = handedOffAttempts(view)[0] ?? reusableCheckout(view, now);
+    if (open) return { result: { billing_event_id: event.id, payment_request_id: open.id, reused: true } };
+    const lapsed = unopenedPendingAttempts(view, now, { includeLive: false });
+    const guard = chargeGuard(guardView(attempts, lapsed));
+    if (!guard.allowed) {
+      return { failure: { status: 409, error: 'payment_unresolved', message: `A payment for this billing event is still in progress (${guard.reason}).` } };
+    }
+    await expireAttempts(tx, lapsed, actor);
+    const payer = await resolvePayerFor(tx, gymId, event.member_id);
+    const attempt = attempts.reduce((n: number, a: any) => Math.max(n, Number(a.attempt ?? 0)), 0) + 1;
+    const { insertId } = await tx.query(
+      `INSERT INTO payment_requests
+         (gym_id, anchor_plan_snapshot_id, member_id, payer_member_id, amount, currency, charge_type_id, billing_event_id,
+          status, provider, page_token_expires, created_by, source, attempt, method)
+       VALUES (?, ${ANCHOR_PLAN_SNAPSHOT_VALUE_SQL}, ?, ?, ?, 'EUR', ?, ?, 'pending', 'monei', UTC_TIMESTAMP(), ?, 'admin', ?, 'provider')`,
+      [gymId, event.user_membership_id, gymId, event.member_id, payer.payerMemberId, parseFloat(event.amount!).toFixed(2),
+        await chargeTypeIdFor(event), event.id, actor, attempt],
+    );
+    await recordPaymentAttempt(tx, insertId);
+    return { result: { billing_event_id: event.id, payment_request_id: Number(insertId), reused: false } };
+  });
+}
+
 export interface PayNowCheckoutResult {
   billing_event_id: number;
   payment_request_id: number;
@@ -268,60 +511,65 @@ export interface PayNowCheckoutResult {
 }
 
 /**
- * Members App: a hosted checkout on this event. A still-valid link nobody has
- * opened is reused; a lapsed unopened one is expired; anything the provider
- * may still settle refuses. The provider is called outside the lock, and the
- * insert re-checks under it, so two concurrent submissions leave one link.
+ * #3498 stage 2 / #4168: the member paying from the Members App, never named by
+ * the request. The event is refused (404) unless that member is its payer.
  */
 export interface PayNowMembersAppOptions {
-  /**
-   * #3498 stage 2: the member paying from the Members App, never named by the
-   * request. The event is refused (404) unless that member is its payer, the
-   * attempt is the member's own (`source = 'customer'`, consent stamped) and
-   * the link is localised from their request.
-   */
-  payerMemberId?: number;
+  payerMemberId: number;
   requestLocale?: string | null;
 }
 
+/**
+ * The member's Pay on an event staff handed off: a hosted checkout on this
+ * event. A still-valid link nobody has opened is reused; otherwise the staff
+ * hand-off attempt becomes the checkout in place (#4168: one attempt, no second
+ * row), or a new attempt is raised when none is open; a lapsed unopened link is
+ * expired; anything the provider may still settle refuses. The provider is
+ * called outside the lock, and the write re-checks under it, so two concurrent
+ * submissions leave one link.
+ */
 export async function payNowMembersApp(
-  gymId: string, billingEventId: number, actor: string | null, opts: PayNowMembersAppOptions = {},
+  gymId: string, billingEventId: number, actor: string | null, opts: PayNowMembersAppOptions,
 ): Promise<{ failure: PayNowFailure } | { result: PayNowCheckoutResult }> {
-  const byMember = opts.payerMemberId != null;
-  // Phase 1 — decide (reuse, or go to the provider).
-  const decided = await db.transaction(async (tx) => {
+  /** Re-checked under the lock in phases 1 and 3: the reusable link, else what may be written. */
+  const decide = async (tx: Tx) => {
     await tx.query('SELECT id FROM billing_events WHERE id = ? AND gym_id = ? FOR UPDATE', [billingEventId, gymId]);
     const ev = await loadContext(tx, gymId, billingEventId);
     const failure = refusal(ev);
     if (failure) return { failure };
     const attempts = await loadAttempts(tx, billingEventId);
-    const reuse = reusableCheckout(pendingView(attempts), new Date());
-    if (reuse) return { reuse: { id: reuse.id, pageToken: reuse.pageToken! }, ev: ev! };
-    const lapsed = unopenedPendingAttempts(pendingView(attempts), new Date(), { includeLive: false });
-    const guard = chargeGuard(guardView(attempts, lapsed));
+    const view = pendingView(attempts);
+    const now = new Date();
+    const reuse = reusableCheckout(view, now);
+    if (reuse) return { ev: ev!, attempts, reuse: { id: reuse.id, pageToken: reuse.pageToken! } };
+    const handOff = handedOffAttempts(view)[0] ?? null;
+    const lapsed = unopenedPendingAttempts(view, now, { includeLive: false });
+    const guard = chargeGuard(guardView(attempts, [...lapsed, ...handedOffAttempts(view).map((a) => a.id)]));
     if (!guard.allowed) {
-      return { failure: { status: 409, error: 'payment_unresolved', message: `A payment for this billing event is still in progress (${guard.reason}).` } };
+      return { failure: { status: 409, error: 'payment_unresolved', message: `A payment for this billing event is still in progress (${guard.reason}).` } as PayNowFailure };
     }
-    return { ev: ev! };
-  });
+    return { ev: ev!, attempts, handOff, lapsed };
+  };
+
+  // Phase 1 — decide (reuse, or go to the provider).
+  const decided = await db.transaction(decide);
   if ('failure' in decided && decided.failure) return { failure: decided.failure };
   const ev = (decided as any).ev as PayNowContext;
   const payer = await resolvePayerFor(db, gymId, ev.member_id);
-  if (byMember && payer.payerMemberId !== opts.payerMemberId) {
+  if (payer.payerMemberId !== opts.payerMemberId) {
     return { failure: { status: 404, error: 'Billing event not found' } };
   }
   const linkFor = (pageToken: string) => payerCheckoutUrl({
-    gymId, memberId: payer.payerMemberId, pageToken, requestLocale: byMember ? opts.requestLocale ?? null : undefined,
+    gymId, memberId: payer.payerMemberId, pageToken, requestLocale: opts.requestLocale ?? null,
   });
+  // Opening the link from the Members App is the member's consent to this charge.
+  const consent = (id: number) => db.query(
+    `UPDATE payment_requests SET consent_given_at = COALESCE(consent_given_at, UTC_TIMESTAMP()),
+            modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id = ?`,
+    [actor, id, gymId]);
   if ((decided as any).reuse) {
     const r = (decided as any).reuse as { id: number; pageToken: string };
-    if (byMember) {
-      // Opening the link from the Members App is the member's consent to this charge.
-      await db.query(
-        `UPDATE payment_requests SET consent_given_at = COALESCE(consent_given_at, UTC_TIMESTAMP()),
-                modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id = ?`,
-        [actor, r.id, gymId]);
-    }
+    await consent(r.id);
     return { result: { billing_event_id: ev.id, payment_request_id: r.id, reused: true, checkoutUrl: await linkFor(r.pageToken) } };
   }
 
@@ -339,38 +587,45 @@ export async function payNowMembersApp(
     notificationUrl: process.env.PAYMENT_NOTIFICATION_URL ?? '',
   });
 
-  // Phase 3 — record the attempt, re-checked under the lock.
-  return db.transaction(async (tx) => {
-    await tx.query('SELECT id FROM billing_events WHERE id = ? AND gym_id = ? FOR UPDATE', [billingEventId, gymId]);
-    const again = await loadContext(tx, gymId, billingEventId);
-    const failure = refusal(again);
-    if (failure) return { failure };
-    const attempts = await loadAttempts(tx, billingEventId);
-    const reuse = reusableCheckout(pendingView(attempts), new Date());
-    if (reuse) {
+  // Phase 3 — record the checkout, re-checked under the lock.
+  const written = await db.transaction(async (tx) => {
+    const again = await decide(tx);
+    if ('failure' in again && again.failure) return { failure: again.failure };
+    const a = again as any;
+    if (a.reuse) {
       // Another submission raised a link meanwhile: that one is the link.
-      return { result: { billing_event_id: ev.id, payment_request_id: reuse.id, reused: true, checkoutUrl: await linkFor(reuse.pageToken!) } };
+      return { result: { id: Number(a.reuse.id), pageToken: String(a.reuse.pageToken), reused: true } };
     }
-    const lapsed = unopenedPendingAttempts(pendingView(attempts), new Date(), { includeLive: false });
-    const guard = chargeGuard(guardView(attempts, lapsed));
-    if (!guard.allowed) {
-      return { failure: { status: 409, error: 'payment_unresolved', message: `A payment for this billing event is still in progress (${guard.reason}).` } };
-    }
-    await expireAttempts(tx, lapsed, actor);
+    await expireAttempts(tx, a.lapsed as number[], actor);
     const pageToken = crypto.randomUUID();
     const pageTokenExpires = new Date(Date.now() + 10 * 60 * 1000);
-    const attempt = attempts.reduce((n: number, a: any) => Math.max(n, Number(a.attempt ?? 0)), 0) + 1;
+    const handOff = a.handOff as PendingAttempt | null;
+    if (handOff && isHandedOffAttempt(handOff)) {
+      // #4168: the staff hand-off becomes this checkout — the same attempt, no second row.
+      const { rowCount } = await tx.query(
+        `UPDATE payment_requests
+            SET provider_order = ?, provider_ref = ?, page_token = ?, page_token_expires = ?,
+                consent_given_at = COALESCE(consent_given_at, UTC_TIMESTAMP()),
+                modified_at = UTC_TIMESTAMP(), modified_by = ?
+          WHERE id = ? AND gym_id = ? AND status = 'pending' AND provider_order IS NULL AND provider_ref IS NULL`,
+        [orderId, created.providerOrderId, pageToken, pageTokenExpires, actor, handOff.id, gymId]);
+      if (rowCount) return { result: { id: handOff.id, pageToken, reused: false } };
+    }
+    const attempt = (a.attempts as any[]).reduce((n: number, r: any) => Math.max(n, Number(r.attempt ?? 0)), 0) + 1;
     const { insertId } = await tx.query(
       `INSERT INTO payment_requests
          (gym_id, anchor_plan_snapshot_id, member_id, payer_member_id, amount, currency, charge_type_id, billing_event_id,
           status, provider, provider_order, provider_ref, page_token, page_token_expires,
           created_by, source, attempt, consent_given_at)
-       VALUES (?, ${ANCHOR_PLAN_SNAPSHOT_VALUE_SQL}, ?, ?, ?, 'EUR', ?, ?, 'pending', 'monei', ?, ?, ?, ?, ?, ?, ?,
-               ${byMember ? 'UTC_TIMESTAMP()' : 'NULL'})`,
+       VALUES (?, ${ANCHOR_PLAN_SNAPSHOT_VALUE_SQL}, ?, ?, ?, 'EUR', ?, ?, 'pending', 'monei', ?, ?, ?, ?, ?, 'customer', ?, UTC_TIMESTAMP())`,
       [gymId, ev.user_membership_id, gymId, ev.member_id, payer.payerMemberId, amount.toFixed(2), await chargeTypeIdFor(ev), ev.id,
-        orderId, created.providerOrderId, pageToken, pageTokenExpires, actor, byMember ? 'customer' : 'admin', attempt],
+        orderId, created.providerOrderId, pageToken, pageTokenExpires, actor, attempt],
     );
     await recordPaymentAttempt(tx, insertId);
-    return { result: { billing_event_id: ev.id, payment_request_id: Number(insertId), reused: false, checkoutUrl: await linkFor(pageToken) } };
+    return { result: { id: Number(insertId), pageToken, reused: false } };
   });
+  if ('failure' in written && written.failure) return { failure: written.failure };
+  const w = (written as any).result as { id: number; pageToken: string; reused: boolean };
+  if (w.reused) await consent(w.id);
+  return { result: { billing_event_id: ev.id, payment_request_id: w.id, reused: w.reused, checkoutUrl: await linkFor(w.pageToken) } };
 }

@@ -5,6 +5,8 @@ import type { MultilingualTexts } from '@/lib/multilingualText';
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { CrudModal, FormLabel, FormInput } from '@/components/CrudModal';
+import { inputControlColors } from '@/components/formChrome';
+import { destructiveActionColors } from '@/components/ui';
 
 interface ActivityType {
   id: number;
@@ -62,8 +64,8 @@ interface Props {
 const STATUSES = ['draft', 'scheduled', 'completed', 'cancelled'] as const;
 
 const selectStyle: React.CSSProperties = {
-  width: '100%', padding: '10px 12px', borderRadius: 6,
-  border: '1px solid #ccc', fontSize: 15, boxSizing: 'border-box', background: '#fff',
+  ...inputControlColors,
+  width: '100%', padding: '10px 12px', fontSize: 15, boxSizing: 'border-box',
 };
 
 export function CalendarEventModal({
@@ -138,7 +140,7 @@ export function CalendarEventModal({
         <button
           onClick={handleDelete}
           disabled={deleting}
-          style={{ marginRight: 'auto', padding: '8px 16px', background: '#c0392b', color: '#fff', border: 'none', borderRadius: 6, cursor: 'pointer', fontSize: 14 }}
+          style={{ marginRight: 'auto', padding: '8px 16px', border: 'none', ...destructiveActionColors, borderRadius: 6, cursor: 'pointer', fontSize: 14 }}
         >
           {deleting ? t('deleting') : t('delete')}
         </button>

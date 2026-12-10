@@ -1,5 +1,6 @@
 // #1367 — the Home dashboard's pure UI rules: where each task and quick action
 // leads. JSX-free so it can be asserted without a browser.
+import { merchandisePurchaseHref, planGrantDeliveryPath, planMerchandiseHref, purchaseDeliveryPath, type MerchandiseOrigin } from './merchandiseDelivery';
 
 export type HomeTaskKey =
   | 'events_without_space'
@@ -8,6 +9,7 @@ export type HomeTaskKey =
   | 'access_to_review'
   | 'services_not_scheduled'
   | 'prebookings_released'
+  | 'prebookings_without_balance'
   | 'events_with_waitlist'
   | 'payments_with_issues';
 
@@ -47,6 +49,22 @@ export function startClassHref(sessionId: number, locale: string): string {
   return `/${locale}/calendar?session=${sessionId}`;
 }
 
+/**
+ * #4209: opens the Calendar on `date` (gym-local YYYY-MM-DD) with that exact
+ * occurrence's panel open — the Professional Services Schedule's date links.
+ */
+export function calendarEventOnDateHref(sessionId: number, date: string, locale: string): string {
+  return `/${locale}/calendar?session=${sessionId}&date=${date}`;
+}
+
+/** #4209: the `date` deep-link value, or null when it is not a real YYYY-MM-DD. */
+export function parseCalendarDateParam(value: string | null): string | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const [y, m, d] = value.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d ? value : null;
+}
+
 /** #3096: the calendar icon opens the occurrence directly in Edit details. */
 export function editClassHref(sessionId: number, locale: string): string {
   return `/${locale}/calendar?session=${sessionId}&edit=1`;
@@ -74,6 +92,7 @@ export function taskHref(key: HomeTaskKey, locale: string): string {
       return `/${locale}/members?access_rights=to_be_reviewed`;
     case 'services_not_scheduled':
     case 'prebookings_released':
+    case 'prebookings_without_balance':
       return `/${locale}/members`;
     case 'payments_with_issues':
       return `/${locale}/payments/billing-events?status=failed`;
@@ -83,6 +102,22 @@ export function taskHref(key: HomeTaskKey, locale: string): string {
 /** A member's record on the Members page, on the tab their services live in. */
 export function memberHref(id: number, locale: string, tab = 'products_services'): string {
   return `/${locale}/members?member=${id}&tab=${tab}`;
+}
+
+/**
+ * #4138: where a task's member sample opens. A member whose pre-booked sessions have
+ * no balance is resolved on their Professional Services tab (balance and schedule).
+ */
+export function taskSampleHref(key: HomeTaskKey, memberId: number, locale: string): string {
+  return key === 'prebookings_without_balance'
+    ? memberHref(memberId, locale, 'professional_services')
+    : memberHref(memberId, locale);
+}
+
+/** #4138: a sample's label — the name, then its detail and session count when it has them. */
+export function taskSampleLabel(s: { name: string; detail?: string | null; sessions?: number }): string {
+  if (!s.detail) return s.name;
+  return s.sessions ? `${s.name} (${s.detail} × ${s.sessions})` : `${s.name} (${s.detail})`;
 }
 
 /**
@@ -101,6 +136,7 @@ export const TASK_ACTION_KEY: Record<HomeTaskKey, 'action_review' | 'action_welc
   access_to_review: 'action_review',
   services_not_scheduled: 'action_view',
   prebookings_released: 'action_view',
+  prebookings_without_balance: 'action_review',
   payments_with_issues: 'action_review',
 };
 
@@ -112,6 +148,7 @@ export const TASK_ORDER: readonly HomeTaskKey[] = [
   'access_to_review',
   'services_not_scheduled',
   'prebookings_released',
+  'prebookings_without_balance',
   'events_with_waitlist',
   'payments_with_issues',
 ];
@@ -120,7 +157,7 @@ export interface HomeTask {
   key: HomeTaskKey;
   count: number;
   secondary?: number;
-  samples?: { id: number; name: string; detail?: string | null; image_url?: string | null; image_thumbnail_url?: string | null }[];
+  samples?: { id: number; name: string; detail?: string | null; image_url?: string | null; image_thumbnail_url?: string | null; sessions?: number }[];
 }
 
 /** Server tasks in A–F order, with any zero-count one dropped (defence in depth). */
@@ -159,12 +196,15 @@ export interface HomeData {
     attendance?: { top_trainers: number; average_classes_per_member_per_week: number; weeks: number };
     outstanding_payments?: { count: number; amount: number; paid_count: number; currency: string };
   };
-  pending_payment_members?: {
+  /**
+   * #4208: the gym's problem Billing Events (persisted Overdue or Failed), one entry per event,
+   * oldest due first; `count` is every such event, `events` the first few.
+   */
+  problem_billing_events?: {
     count: number;
-    members: {
-      member_id: number; name: string; outstanding_amount: number; plan_name: string | null; payment_status: string;
-      /** #3569: each due, unresolved Billing Event of the member, oldest due first. */
-      events: { billing_event_id: number; status: 'pending' | 'overdue' | 'failed'; billing_date: string; attempt_count: number; amount: number }[];
+    events: {
+      billing_event_id: number; member_id: number; member_name: string | null;
+      status: 'overdue' | 'failed'; billing_date: string; attempt_count: number; amount: number;
     }[];
   };
   /**
@@ -192,4 +232,102 @@ export interface HomeData {
     items: { event_id: number; event_name: string; starts_at: string; service_id: number; service_name: string; occupied: number; capacity: number; remaining: number; participants: string[] }[];
   };
   latest_members?: { id: number; name: string; image_url: string | null; created_at: string; plan_name: string | null }[];
+  /**
+   * #4206: every paid Merchandise purchase still awaiting delivery (Pending or Partially
+   * Delivered), oldest purchase first; absent without the Members read.
+   */
+  merchandise_deliveries?: HomeMerchandiseDelivery[];
+  /**
+   * #4206 stage 3/4: every Merchandise a running plan includes still awaiting delivery, one row
+   * per beneficiary (each its own grant); absent without the Members read.
+   */
+  plan_merchandise_deliveries?: HomePlanMerchandiseDelivery[];
+}
+
+export interface HomePlanMerchandiseDelivery {
+  id: number;
+  user_membership_id: number;
+  member_id: number;
+  member_name: string | null;
+  product_id: number;
+  product_name: string;
+  granted_at: string | null;
+  delivery_status: string;
+  purchased_quantity: number;
+  delivered_quantity: number;
+  remaining_quantity: number;
+  origin: 'plan';
+  /** #4206 stage 5: a Promotion applied to the plan granted it. */
+  grant_origin?: 'plan' | 'promotion';
+  /** The plan's owner, whose Products tab holds the parent plan (the View target). */
+  plan_owner_member_id: number;
+}
+
+/** One row of Home → Merchandise, whether it comes from a purchase or from a plan grant. */
+export interface HomeMerchandiseRow {
+  /** Unique across both origins (`purchase-<id>` / `plan-<id>`), the row's key and test id. */
+  key: string;
+  origin: MerchandiseOrigin;
+  member_id: number;
+  member_name: string;
+  product_name: string;
+  /** The purchase date or the date the plan granted it. */
+  date: string | null;
+  delivery_status: string;
+  purchased_quantity: number;
+  delivered_quantity: number;
+  remaining_quantity: number;
+  /** The resource's delivery routes (Deliver posts to `<path>/deliveries`). */
+  delivery_path: string;
+  /** View: the purchase in the member's Products tab, or the parent plan in its owner's. */
+  view_href: string;
+}
+
+/**
+ * #4206 stage 4 — Home → Merchandise's rows: the purchases first (oldest first, as the API orders
+ * them), then each plan grant (oldest grant first), so a family plan granting three members a
+ * T-shirt reads as three rows, one per beneficiary.
+ */
+export function homeMerchandiseRows(data: Pick<HomeData, 'merchandise_deliveries' | 'plan_merchandise_deliveries'>, locale: string): HomeMerchandiseRow[] {
+  const purchases = (data.merchandise_deliveries ?? []).map((d): HomeMerchandiseRow => ({
+    key: `purchase-${d.purchase_id}`,
+    origin: 'purchase',
+    member_id: d.member_id,
+    member_name: d.member_name,
+    product_name: d.product_name,
+    date: d.purchased_at,
+    delivery_status: d.delivery_status,
+    purchased_quantity: d.purchased_quantity,
+    delivered_quantity: d.delivered_quantity,
+    remaining_quantity: d.remaining_quantity,
+    delivery_path: purchaseDeliveryPath(d.member_id, d.purchase_id),
+    view_href: merchandisePurchaseHref(d.member_id, d.purchase_id, locale),
+  }));
+  const grants = (data.plan_merchandise_deliveries ?? []).map((g): HomeMerchandiseRow => ({
+    key: `plan-${g.id}`,
+    origin: g.grant_origin === 'promotion' ? 'promotion' : 'plan',
+    member_id: g.member_id,
+    member_name: g.member_name ?? '—',
+    product_name: g.product_name,
+    date: g.granted_at,
+    delivery_status: g.delivery_status,
+    purchased_quantity: g.purchased_quantity,
+    delivered_quantity: g.delivered_quantity,
+    remaining_quantity: g.remaining_quantity,
+    delivery_path: planGrantDeliveryPath(g.id),
+    view_href: planMerchandiseHref(g.plan_owner_member_id, g.user_membership_id, g.id, locale),
+  }));
+  return [...purchases, ...grants];
+}
+
+export interface HomeMerchandiseDelivery {
+  purchase_id: number;
+  member_id: number;
+  member_name: string;
+  product_name: string;
+  purchased_at: string | null;
+  delivery_status: string;
+  purchased_quantity: number;
+  delivered_quantity: number;
+  remaining_quantity: number;
 }

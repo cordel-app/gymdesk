@@ -53,9 +53,13 @@ export function btnSmall(bg?: string): React.CSSProperties {
  * looks different until a gym themes it. This module is the only place they
  * are spelled — `SectionEditButton` derives from `primaryBtnSmall()`.
  */
-export const primaryActionColors: Pick<React.CSSProperties, 'background' | 'color'> = {
+export const primaryActionColors: Pick<React.CSSProperties, 'background' | 'color' | 'boxShadow'> = {
   background: 'var(--gd-primary-btn, #6c63ff)',
   color: 'var(--gd-primary-btn-text, #ffffff)',
+  // #4237 — the Primary Button's Border Color, drawn as a 1px inset ring so a
+  // button that declared `border: none` keeps its exact size. Unset, it is
+  // the button's own background, so nothing changes until a gym sets it.
+  boxShadow: 'inset 0 0 0 1px var(--gd-primary-btn-border, #6c63ff)',
 };
 
 /** A primary action in a page's own chrome — `btnStyle` geometry, themed colours. */
@@ -67,3 +71,53 @@ export function primaryBtnStyle(): React.CSSProperties {
 export function primaryBtnSmall(): React.CSSProperties {
   return { ...btnSmall(), ...primaryActionColors };
 }
+
+/**
+ * #4230 — a secondary action's themed colours, the other half of
+ * `primaryActionColors`.
+ *
+ * `secondaryButton` / `secondaryButtonText` are existing Global Style settings
+ * and `applyTokens` writes `--gd-secondary-btn` / `--gd-secondary-btn-text`
+ * from them, and since #4237 its Border Color writes `--gd-secondary-btn-border`
+ * (unset: the Input Border every Cancel already wore). The literals are the
+ * `var()` fallbacks (`DEFAULT_TOKENS`), never a second source of truth.
+ */
+export const secondaryActionColors: Pick<React.CSSProperties, 'background' | 'color' | 'border'> = {
+  background: 'var(--gd-secondary-btn, #ffffff)',
+  color: 'var(--gd-secondary-btn-text, #374151)',
+  border: '1px solid var(--gd-secondary-btn-border, #d1d5db)',
+};
+
+/**
+ * #4230 / #4237 — a destructive action that commits (Delete, Remove, Revoke,
+ * a destructive confirmation): the Theme's Danger Button. Unset, its
+ * background is the Status Error colour, its text white and its border its own
+ * background — what these buttons drew before the setting existed. The border
+ * is an inset ring for `primaryActionColors`' reason.
+ */
+export const destructiveActionColors: Pick<React.CSSProperties, 'background' | 'color' | 'boxShadow'> = {
+  background: 'var(--gd-danger-btn, #dc2626)',
+  color: 'var(--gd-danger-btn-text, #ffffff)',
+  boxShadow: 'inset 0 0 0 1px var(--gd-danger-btn-border, #dc2626)',
+};
+
+/** A destructive action in a page's own chrome or a dialog footer — `btnStyle` geometry. */
+export function dangerBtnStyle(): React.CSSProperties {
+  return { ...btnStyle(), ...destructiveActionColors };
+}
+
+/** A destructive action inside a card or a section — `btnSmall` geometry. */
+export function dangerBtnSmall(): React.CSSProperties {
+  return { ...btnSmall(), ...destructiveActionColors };
+}
+
+/**
+ * #4230 — a destructive action that only opens its confirmation (Cancel
+ * event, Remove): the Danger Button colour (#4237; unset, Status Error) as text over a tint of itself mixed
+ * into the Card Background, so it follows both settings in light and dark
+ * themes.
+ */
+export const destructiveSoftActionColors: Pick<React.CSSProperties, 'background' | 'color'> = {
+  background: 'color-mix(in srgb, var(--gd-danger-btn, #dc2626) 10%, var(--gd-card-bg, #ffffff))',
+  color: 'var(--gd-danger-btn, #dc2626)',
+};

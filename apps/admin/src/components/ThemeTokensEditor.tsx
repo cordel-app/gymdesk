@@ -1,14 +1,18 @@
 'use client';
 
-import { useState } from 'react';
+import React, { useState } from 'react';
 import { ThemeAdvancedSection } from '@/components/ThemeAdvancedSection';
 import { checkCalendarContrast } from '@/lib/calendarContrast';
-import { ADVANCED_ATTRIBUTES, DEFAULT_TOKENS, FONT_STACKS, type ThemeTokens } from '@/lib/themeTokens';
+import { ADVANCED_ATTRIBUTES, DEFAULT_TOKENS, FONT_STACKS, resolveColorValue, type ThemeTokens } from '@/lib/themeTokens';
+import { inputControlColors, secondaryTextColor, mutedTextColor } from './formChrome';
 
 // Shared by the Custom Themes (`[locale]/themes`) and Base Themes
 // (`[locale]/system/themes`) editors (#492) — both edit the same
 // `ThemeTokens` shape and previously duplicated this rendering byte-for-byte.
-export const COLOR_GROUPS: { groupKey: string; fields: { key: keyof ThemeTokens['colors']; labelKey: string }[] }[] = [
+// #4237 — a field's `subgroup` draws a heading above the first field of each
+// run (`adv_subgroup_<subgroup>`): Buttons shows Primary, Secondary and Danger
+// Button, each with its background, text and Border Color.
+export const COLOR_GROUPS: { groupKey: string; fields: { key: keyof ThemeTokens['colors']; labelKey: string; subgroup?: string }[] }[] = [
   {
     groupKey: 'group_application',
     fields: [
@@ -73,10 +77,15 @@ export const COLOR_GROUPS: { groupKey: string; fields: { key: keyof ThemeTokens[
   {
     groupKey: 'group_buttons',
     fields: [
-      { key: 'primaryButton', labelKey: 'label_primary_btn' },
-      { key: 'primaryButtonText', labelKey: 'label_primary_btn_text' },
-      { key: 'secondaryButton', labelKey: 'label_secondary_btn' },
-      { key: 'secondaryButtonText', labelKey: 'label_secondary_btn_text' },
+      { key: 'primaryButton', labelKey: 'label_primary_btn', subgroup: 'primary_button' },
+      { key: 'primaryButtonText', labelKey: 'label_primary_btn_text', subgroup: 'primary_button' },
+      { key: 'primaryButtonBorder', labelKey: 'label_primary_btn_border', subgroup: 'primary_button' },
+      { key: 'secondaryButton', labelKey: 'label_secondary_btn', subgroup: 'secondary_button' },
+      { key: 'secondaryButtonText', labelKey: 'label_secondary_btn_text', subgroup: 'secondary_button' },
+      { key: 'secondaryButtonBorder', labelKey: 'label_secondary_btn_border', subgroup: 'secondary_button' },
+      { key: 'dangerButton', labelKey: 'label_danger_btn', subgroup: 'danger_button' },
+      { key: 'dangerButtonText', labelKey: 'label_danger_btn_text', subgroup: 'danger_button' },
+      { key: 'dangerButtonBorder', labelKey: 'label_danger_btn_border', subgroup: 'danger_button' },
     ],
   },
   {
@@ -186,8 +195,8 @@ function CalendarContrastReport({ tokens, t }: { tokens: ThemeTokens; t: (key: a
 }
 
 const selectStyle: React.CSSProperties = {
-  width: '100%', padding: '10px 12px', borderRadius: 6,
-  border: '1px solid #ccc', fontSize: 15, boxSizing: 'border-box', background: '#fff',
+  ...inputControlColors,
+  width: '100%', padding: '10px 12px', fontSize: 15, boxSizing: 'border-box',
 };
 
 interface EditorProps {
@@ -238,12 +247,18 @@ export function ThemeColorsEditor({ tokens, onChange, namespace, t, readOnly }: 
               style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '10px 12px', background: 'var(--gd-card-bg, #ffffff)', border: 'none', cursor: 'pointer', textAlign: 'left', fontSize: 11, fontWeight: 700, color: 'var(--gd-section-heading-text, #888888)', textTransform: 'uppercase', letterSpacing: '0.06em', fontFamily: 'inherit' }}
             >
               {t(groupKey)}
-              <span style={{ fontSize: 12, color: '#aaa', flexShrink: 0, display: 'inline-block', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }}>▾</span>
+              <span style={{ fontSize: 12, color: mutedTextColor, flexShrink: 0, display: 'inline-block', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }}>▾</span>
             </button>
             {open && (
               <div style={{ padding: '12px 12px 4px', borderTop: '1px solid var(--gd-border, #eee)' }}>
-                {fields.map(({ key, labelKey }) => (
-                  <div key={key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+                {fields.map(({ key, labelKey, subgroup }, i) => (
+                  <React.Fragment key={key}>
+                  {subgroup !== undefined && fields[i - 1]?.subgroup !== subgroup && (
+                    <div style={{ margin: i === 0 ? '0 0 8px' : '14px 0 8px', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--gd-section-heading-text, #888888)' }}>
+                      {t(`adv_subgroup_${subgroup}`)}
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
                     <span style={{ fontSize: 14, fontWeight: 500 }}>{t(labelKey)}</span>
                     <input
                       type="color"
@@ -254,11 +269,14 @@ export function ThemeColorsEditor({ tokens, onChange, namespace, t, readOnly }: 
                       // a controlled input showing the color actually in effect,
                       // rather than rendering blank — matches applyTokens()'s own
                       // `?? DEFAULT_TOKENS.colors.x` fallbacks.
-                      value={(tokens.colors[key] ?? DEFAULT_TOKENS.colors[key]) as string}
+                      // #4237 — a Border Color or Danger Button colour shows the
+                      // colour it follows while unset (resolveColorValue).
+                      value={resolveColorValue(tokens, key)}
                       onChange={(e) => onChange({ ...tokens, colors: { ...tokens.colors, [key]: e.target.value } })}
                       style={{ width: 48, height: 36, border: '1px solid #ccc', borderRadius: 4, cursor: readOnly ? 'default' : 'pointer', padding: 2 }}
                     />
                   </div>
+                  </React.Fragment>
                 ))}
                 {groupKey === 'group_header' && (
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
@@ -298,9 +316,9 @@ export function ThemeColorsEditor({ tokens, onChange, namespace, t, readOnly }: 
 export function ThemeTypographyEditor({ tokens, onChange, t, readOnly }: Omit<EditorProps, 'namespace'>) {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '80px 1fr 100px', gap: '8px 12px', alignItems: 'center' }}>
-      <span style={{ fontSize: 12, fontWeight: 600, color: '#666' }}>{t('typography_level')}</span>
-      <span style={{ fontSize: 12, fontWeight: 600, color: '#666' }}>{t('typography_font')}</span>
-      <span style={{ fontSize: 12, fontWeight: 600, color: '#666' }}>{t('typography_color')}</span>
+      <span style={{ fontSize: 12, fontWeight: 600, color: secondaryTextColor }}>{t('typography_level')}</span>
+      <span style={{ fontSize: 12, fontWeight: 600, color: secondaryTextColor }}>{t('typography_font')}</span>
+      <span style={{ fontSize: 12, fontWeight: 600, color: secondaryTextColor }}>{t('typography_color')}</span>
       {TYPO_LEVELS.map((lv) => {
         const typo = tokens.typography[lv];
         return (

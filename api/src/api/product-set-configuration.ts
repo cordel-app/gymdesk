@@ -13,7 +13,7 @@ import { SYSTEM_ACTOR } from '../domain/auditActor';
 import { toPersonalFeeBenefit } from '../domain/personalFeeBenefit';
 import { toPlanDuration, toPlanDurationCadence, toPlanDurationRepeats } from '../domain/planDuration';
 import { toProductBenefit } from '../domain/productBenefitActions';
-import { effectiveSessionFrequencySql, toSessionBenefitFrequency } from '../domain/sessionBenefitFrequency';
+import { alignsToFourWeekGrid, effectiveSessionFrequencySql, isRenewingSessionFrequency, toSessionBenefitFrequency } from '../domain/sessionBenefitFrequency';
 import {
   BillingUnit, ProductFrequency, SimulationAssignment, SimulationLine, SimulationPlanBenefit,
   SimulationService, computeBillingSimulation,
@@ -46,6 +46,9 @@ import { toPlanMemberLimit } from '../domain/planBeneficiaries';
 import { scheduledEventNameFor } from './billing-event-name';
 import { recordBillingEventCreatedAudit } from './billing-event-audit';
 import { onScheduleSql } from '../domain/billingEventPersistedStatus';
+import {
+  FOUR_WEEK_GRID_CADENCE, SessionScheduleCandidate, fourWeekGridScheduleKey, isFourWeekCadence, sessionLineScheduleKey,
+} from '../domain/sessionAllowanceSchedule';
 
 // #3306: a Session Product that decides its renewal Frequency decides the copy's too.
 const SESSION_FREQUENCY_COPY_SQL = effectiveSessionFrequencySql('gc.billing_frequency', 'b.frequency');
@@ -431,6 +434,31 @@ export async function allocateItemSchedules(tx: Tx, gymId: string, productSetId:
     planScheduleId: r.plan_schedule_id != null ? Number(r.plan_schedule_id) : null,
   })), 'plan_periodical_snapshots');
 
+  // #4132 — a plan's Session Benefit renewing every 4 weeks on the gym's grid (#3687) bills on a
+  // 4-week schedule anchored on that grid. A plan billed every 4 weeks already has one (its own); any
+  // other plan joins an existing grid schedule of the owner, else one is opened. The line itself
+  // stores no schedule: the planner finds it by its cadence and grid (`sessionLineScheduleKey()`).
+  const { rows: gridSessions } = await tx.query<any>(
+    `SELECT l.frequency, ps.starts_at, ps.recurring_billing_interval, ps.recurring_billing_unit
+       FROM plan_session_snapshots l
+       JOIN plan_snapshots ps ON ps.id = l.plan_snapshot_id
+      WHERE l.gym_id = ? AND l.frequency = 'four_weeks'
+        AND l.plan_snapshot_id IN (SELECT plan_snapshot_id FROM product_set_plan_snapshots WHERE product_set_id = ? AND entitlement_only = 0)`,
+    [gymId, productSetId]);
+  for (const r of gridSessions as any[]) {
+    const startsAt = r.starts_at ? toDateOnly(r.starts_at) : setStart;
+    if (!alignsToFourWeekGrid(startsAt, 'four_weeks')) continue;
+    if (isFourWeekCadence(r.recurring_billing_interval, r.recurring_billing_unit)) continue;
+    if (fourWeekGridScheduleKey(schedules) != null) continue;
+    const allocation = allocateSchedule({ cadence: FOUR_WEEK_GRID_CADENCE, purchaseDate: startsAt, schedules, ownCalendar: true });
+    if (allocation.kind !== 'new') continue;
+    const scheduleId = await ensureSchedule(tx, {
+      gymId, productSetId, key: allocation.key, anchorDate: allocation.anchorDate,
+      cadenceInterval: FOUR_WEEK_GRID_CADENCE.interval, cadenceUnit: FOUR_WEEK_GRID_CADENCE.unit,
+    });
+    schedules.push({ id: scheduleId, key: allocation.key, anchorDate: allocation.anchorDate, cadence: { ...FOUR_WEEK_GRID_CADENCE } });
+  }
+
   // #2126 stage 3t — the version's recurring Product lines are read from
   // `product_periodical_snapshots`, written by its one writer (`recurring-line-writer.ts`,
   // stage 5c), which also writes the schedule, keyed by the snapshot's `source_id`.
@@ -691,6 +719,30 @@ export async function planScheduledEvents(
     [gymId, productSetId, gymId, productSetId],
   );
   const keyByProduct = new Map<number, string>((scheduled as any[]).map((r) => [Number(r.product_id), String(r.schedule_key)]));
+  // #4132 — the owner's schedules, for a renewing Session Benefit on the 4-week grid.
+  const { rows: ownerSchedules } = await exec.query(
+    `SELECT schedule_key, anchor_date, cadence_interval, cadence_unit
+       FROM product_set_schedules WHERE ${scheduleOwnerOfSetSql()}`, [productSetId]);
+  const sessionSchedules: SessionScheduleCandidate[] = (ownerSchedules as any[]).map((r) => ({
+    key: String(r.schedule_key), anchorDate: toDateOnly(r.anchor_date),
+    cadence: { interval: Number(r.cadence_interval), unit: String(r.cadence_unit) },
+  }));
+  // #4132 — a plan's Session Benefit line is a one-off unless its allowance renews; a renewing one
+  // bills on the plan's schedule (or the 4-week grid's), never as one unscheduled event per renewal.
+  const sessionKeyFor = (assignment: SimulationAssignment, scheduleKey: string, productId: number | null) => {
+    if (productId == null) return null;
+    const benefit = assignment.planBenefits.find((b) => b.category === 'session' && b.productId === productId
+      && isRenewingSessionFrequency(b.sessionFrequency));
+    if (!benefit) return null;
+    return sessionLineScheduleKey({
+      frequency: benefit.sessionFrequency,
+      planStartsAt: assignment.startsAt,
+      planCadence: assignment.recurringInterval != null && assignment.recurringUnit != null
+        ? { interval: Number(assignment.recurringInterval), unit: assignment.recurringUnit } : null,
+      planScheduleKey: scheduleKey,
+      schedules: sessionSchedules,
+    });
+  };
   const project = (engineCycles: number): PlannedEvent[] => {
   const buckets = new Map<string, PlannedEvent>();
   for (const { assignment, scheduleKey, result } of runsFor(engineCycles)) {
@@ -702,7 +754,8 @@ export async function planScheduledEvents(
           let key: string | null;
           if (line.kind === 'membership_fee') key = hasPlanSchedule ? scheduleKey : null;
           else if (line.product_id != null && keyByProduct.has(line.product_id)) key = keyByProduct.get(line.product_id)!;
-          else if (section.section === 'one_off' || section.section === 'session' || section.section === 'other') key = null;
+          else if (section.section === 'session') key = sessionKeyFor(assignment, scheduleKey, line.product_id);
+          else if (section.section === 'one_off' || section.section === 'other') key = null;
           else key = hasPlanSchedule && cadenceForFrequency(section.section) != null ? scheduleKey : null;
           const bucketKey = `${key ?? '~'}|${event.date}`;
           let bucket = buckets.get(bucketKey);
@@ -1108,6 +1161,10 @@ export async function activateWithEvents(tx: Tx, input: {
   // M6b-6: the predecessor first, for the reason `activate()` gives.
   if (previousId != null) await syncPlanSnapshot(tx, input.gymId, previousId);
   await syncPlanSnapshot(tx, input.gymId, input.productSetId);
+  // #4206 stage 3: the Merchandise the set's running plans include is granted now (idempotent),
+  // one delivery instance per member a line names.
+  const { grantPlanMerchandise } = await import('./plan-merchandise-grants');
+  await grantPlanMerchandise(tx, input.gymId, input.productSetId, input.actor ?? SYSTEM_ACTOR);
   return { ...moved, eventsCreated: created, eventsReplaced: replaced };
 }
 

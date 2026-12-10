@@ -71,6 +71,30 @@ export function prebookingStillDue(
   return expectsRenewedCredit(grants, requiredServiceIds, bookingServiceId);
 }
 
+/**
+ * #4137: when a Pre-booked session is released. Never while its credit is still due
+ * (`prebookingStillDue()`: a renewing source of the service is held — a temporary zero
+ * balance before the next renewal keeps it). Otherwise it is released once it has
+ * entered the booking horizon without a unit being available for it (the confirmation
+ * pass runs first, so a row still Pre-booked there found none), or earlier when the
+ * member holds no balance at all on the service any more. A pre-booking from a
+ * one-off source outside the horizon, while balance remains, is kept: it is not
+ * released merely because its source does not renew.
+ */
+export function prebookingReleasable(p: { stillDue: boolean; insideHorizon: boolean; remaining: number }): boolean {
+  if (p.stillDue) return false;
+  return p.insideHorizon || p.remaining <= 0;
+}
+
+/**
+ * #4137: the manual staff Book of recurring slots starts only when the member has a
+ * positive available balance on every Professional Service it books (any source: a
+ * package counts as much as a plan). Answers the services that have none.
+ */
+export function servicesWithoutBalance(available: Map<number, { available: number }>, serviceIds: number[]): number[] {
+  return [...new Set(serviceIds.map(Number))].filter((id) => (available.get(id)?.available ?? 0) <= 0);
+}
+
 export type BookingEntitlementState = 'booked' | 'pre_booked';
 
 /**
@@ -94,8 +118,9 @@ export function bookingEntitlementStateSql(alias: string): string {
  * #3895 stage 2: the rolling **booking horizon** of a recurring slot. A staff
  * recurring-slot booking (the manual Book and the nightly run) reserves a unit only
  * for an occurrence inside it; a later occurrence is kept Pre-booked, even while the
- * member has balance left, whenever the member holds a renewing source of the
- * service, and `confirmPrebookings()` books it once its date enters the horizon. The
+ * member has balance left — on the manual Book whatever the source of that balance
+ * (#4137), on the nightly run when the member holds a renewing source of the
+ * service — and `confirmPrebookings()` books it once its date enters the horizon. The
  * horizon is the gym-local day the run happens on and the six days after it.
  */
 export const RECURRING_BOOKING_HORIZON_DAYS = 7;
@@ -114,4 +139,51 @@ export function isWithinBookingHorizon(localDate: string, horizonEnd: string): b
 /** The gym-local date (`yyyy-MM-dd`) of a UTC instant. */
 export function gymLocalDate(instant: Date, timezone: string): string {
   return DateTime.fromJSDate(instant).setZone(timezone).toFormat('yyyy-MM-dd');
+}
+
+function dateOnly(v: string | Date): string {
+  return (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10);
+}
+
+/**
+ * #4138: whether a regular purchase is expected to replenish a service before a
+ * session on `onDate` (gym-local `yyyy-MM-dd`). The renewing sources are the ones
+ * booking pre-books on (`RENEWING_GRANT_KINDS`, held by the wallet — so a plan whose
+ * charge is pending or being retried still counts, as it does for the release), kept
+ * only while the source still grants on that date: a cancelling plan or recurring
+ * line stops at its `ends_at`, and a plan that does not auto-renew (`ends_after_cycle`)
+ * is not counted as a renewal to come (`renews_until` = today).
+ */
+export function replenishmentExpected(
+  grants: Pick<ProfessionalServiceGrantRow, 'kind' | 'professional_service_id' | 'renews_until'>[],
+  serviceId: number,
+  onDate: string,
+): boolean {
+  return grants.some(
+    (g) => RENEWING_GRANT_KINDS.includes(g.kind)
+      && Number(g.professional_service_id) === serviceId
+      && (g.renews_until == null || dateOnly(g.renews_until) >= onDate),
+  );
+}
+
+/**
+ * #4138: how many of a member's upcoming Pre-booked sessions of one service have
+ * neither an available unit nor an expected renewal. `available` units go to the
+ * earliest sessions first (the order `confirmPrebookings()` reserves in); a later
+ * session counts only when no renewing source still grants on its date. `localDates`
+ * are the sessions' gym-local dates, any order.
+ */
+export function unfundedPrebookingCount(
+  localDates: string[],
+  available: number,
+  grants: Pick<ProfessionalServiceGrantRow, 'kind' | 'professional_service_id' | 'renews_until'>[],
+  serviceId: number,
+): number {
+  let free = Math.max(0, Math.floor(available));
+  let unfunded = 0;
+  for (const date of [...localDates].sort()) {
+    if (free > 0) { free -= 1; continue; }
+    if (!replenishmentExpected(grants, serviceId, date)) unfunded += 1;
+  }
+  return unfunded;
 }

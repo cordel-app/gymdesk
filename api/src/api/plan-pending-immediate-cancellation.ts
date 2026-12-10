@@ -1,3 +1,4 @@
+import { settlePlanMerchandiseOnCancel } from './plan-merchandise-grants';
 import type { Tx } from '../infra/db';
 import {
   CANCELS_AT_PERIOD_END_STATUS, PENDING_IMMEDIATE_CANCELLATION_STATUS,
@@ -147,6 +148,8 @@ export async function commitPendingImmediateCancellations(
          JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
         WHERE j.product_set_id = ? AND j.entitlement_only = 1 AND s.gym_id = ? AND s.anchor_plan_snapshot_id = ?`,
       [input.productSetId, input.gymId, id]);
+    // #4206 stage 3: its Merchandise still awaiting delivery ends with it.
+    await settlePlanMerchandiseOnCancel(tx, input.gymId, id, input.actor);
     await recordStatusChange(tx, {
       gymId: input.gymId, userMembershipId: id, memberId: ownerId,
       previousStatus: CANCELS_AT_PERIOD_END_STATUS, newStatus: 'cancelled', source: 'system', actorUserId: null,

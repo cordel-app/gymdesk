@@ -63,6 +63,7 @@ export function GymForm({
   options,
   generalExtra,
   idPrefix,
+  termsUrlRequired = true,
 }: {
   values: GymFormValues;
   onChange: (next: GymFormValues) => void;
@@ -71,6 +72,8 @@ export function GymForm({
   options: TaxProfileOptions | null;
   generalExtra?: ReactNode;
   idPrefix: string;
+  /** #4192: whether the Terms & Conditions URL is marked required (see `gymFormErrors()`). */
+  termsUrlRequired?: boolean;
 }) {
   const t = useTranslations('system_gyms');
   const tTax = useTranslations('tax_compliance');
@@ -194,6 +197,23 @@ export function GymForm({
           {fieldError('payment_provider_id')}
         </div>
         {generalExtra}
+        {/* #4192: the page the Members App's payment consent links to. */}
+        {cell(
+          'terms_conditions_url',
+          `${idPrefix}-terms`,
+          t('label_terms_conditions_url'),
+          termsUrlRequired,
+          <input
+            id={`${idPrefix}-terms`}
+            style={formControlStyle}
+            type="url"
+            inputMode="url"
+            placeholder="https://"
+            value={values.terms_conditions_url}
+            onChange={(e) => onChange({ ...values, terms_conditions_url: e.target.value })}
+          />,
+          true,
+        )}
         <div style={{ gridColumn: '1 / -1' }}>
           {label(`${idPrefix}-description`, t('label_description'), false)}
           <textarea

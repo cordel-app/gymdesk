@@ -7,6 +7,12 @@
  * no Billing Event behaviour is touched. Gated by the `payments.dashboard`
  * feature flag — the sidebar hides the entry and the API 403s, and this page
  * bounces a direct URL so the Dashboard is genuinely unreachable when it is off.
+ *
+ * #4220: below the counters, the 18-month monthly billing chart (#3576, moved here
+ * from Finance → Dashboard) with a trend line over its bars. It keeps its own read
+ * and its own permission — `GET /financials/dashboard/monthly-billing`, FINANCIALS
+ * read and the `financials` flag — so it is drawn only for a user who could see it
+ * before the move.
  */
 
 import { formatGymDate } from '@/lib/gymFormat';
@@ -23,6 +29,10 @@ import { useToast } from '@/components/Toast';
 import { cardSurfaceStyle } from '@/components/ui';
 import Link from 'next/link';
 import { failedPaymentsQueueHref } from '@/lib/failedPaymentsAttention';
+import { BarChart } from '@gymdesk/charts';
+import {
+  type MonthlyBillingChart, euroAxisLabel, monthlyBillingBars, monthlyBillingTrendLine,
+} from './monthlyBillingView';
 
 interface PaymentsDashboardSummary {
   current_month_start: string;
@@ -46,15 +56,21 @@ export default function PaymentsDashboard() {
   const { isImpersonating } = useImpersonation();
   const { flags, loading: flagsLoading } = useFeatureFlags();
   const { canRead } = useModuleAccess('PAYMENTS');
+  const { canRead: canReadFinancials } = useModuleAccess('FINANCIALS');
   const { toast } = useToast();
 
   const [summary, setSummary] = useState<PaymentsDashboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [billing, setBilling] = useState<MonthlyBillingChart | null>(null);
 
   // Same rule the sidebar applies (#439): the superadmin flag bypass only holds
   // in native capacity — while impersonating, the impersonated user's flags win.
   const flagEnabled = (isSuperadmin && !isImpersonating)
     || (flags['payments'] !== false && flags['payments.dashboard'] !== false);
+  // #4220: the chart's own gate, unchanged by the move (`/financials/dashboard` is
+  // mounted behind FINANCIALS and the `financials` group flag).
+  const showBillingChart = canReadFinancials
+    && ((isSuperadmin && !isImpersonating) || flags['financials'] !== false);
 
   useEffect(() => {
     if (gymLoading || flagsLoading) return;
@@ -69,7 +85,14 @@ export default function PaymentsDashboard() {
     if (!activeGymId) { setLoading(false); return; }
     setLoading(true);
     try {
-      setSummary(await apiFetch<PaymentsDashboardSummary>('/payments/dashboard/summary'));
+      const [counts, chart] = await Promise.all([
+        apiFetch<PaymentsDashboardSummary>('/payments/dashboard/summary'),
+        showBillingChart
+          ? apiFetch<MonthlyBillingChart>('/financials/dashboard/monthly-billing')
+          : Promise.resolve(null),
+      ]);
+      setSummary(counts);
+      setBilling(chart);
     } catch (err: any) {
       toast(err.message ?? t('error_generic'));
     } finally {
@@ -139,6 +162,26 @@ export default function PaymentsDashboard() {
           })}
         </div>
       )}
+
+      {showBillingChart && (<>
+        <h2 style={{ ...sectionTitleStyle, marginTop: 24 }}>{t('monthly_billing')}</h2>
+        <div style={cardStyle}>
+          <p style={{ margin: '0 0 12px', color: 'var(--gd-text-muted, #6b7280)', fontSize: 13 }}>{t('monthly_billing_hint')}</p>
+          {loading || !billing ? (
+            <p style={{ color: 'var(--gd-text-muted, #6b7280)', fontSize: 14 }}>{t('loading')}</p>
+          ) : (
+            <BarChart
+              bars={monthlyBillingBars(billing, gymFmt)}
+              barsName={t('monthly_billing_bars')}
+              line={monthlyBillingTrendLine(billing, gymFmt, t('monthly_billing_trend'))}
+              height={320}
+              labelPosition="insideTop"
+              ariaLabel={t('monthly_billing')}
+              valueAxisFormatter={(v) => euroAxisLabel(v, gymFmt)}
+            />
+          )}
+        </div>
+      </>)}
     </div>
   );
 }

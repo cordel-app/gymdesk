@@ -5,11 +5,12 @@ import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { btnSmall, btnStyle, modalStyle, overlayStyle, primaryBtnStyle } from '@/components/ui';
+import { btnSmall, btnStyle, modalStyle, overlayStyle, primaryBtnStyle, dangerBtnSmall } from '@/components/ui';
 import {
   BLOCK_TYPES, blockConfigInput, blockConfigPatch, getBlockConfig, resultUnitAfterTypeChange,
 } from '../workout-templates/blockFieldConfig';
 import { PlanBlockExercisesModal } from './PlanBlockExercisesModal';
+import { inputControlColors } from '@/components/formChrome';
 
 interface Block {
   id: number; position: number; name: string | null; type: string;
@@ -142,7 +143,7 @@ export function PlanWorkoutBlocksModal({ memberId, planId, workoutId, workoutNam
                     <button onClick={() => move(i, -1)} style={btnSmall('#888')} disabled={i === 0}>↑</button>
                     <button onClick={() => move(i, 1)} style={btnSmall('#888')} disabled={i === blocks.length - 1}>↓</button>
                     <button onClick={() => startEdit(b)} style={btnSmall('#444')}>{t('workout_template_blocks.edit')}</button>
-                    <button onClick={() => setDeleting(b)} style={btnSmall('#c0392b')}>{t('workout_template_blocks.delete')}</button>
+                    <button onClick={() => setDeleting(b)} style={dangerBtnSmall()}>{t('workout_template_blocks.delete')}</button>
                   </td>
                 </tr>
               ))}
@@ -217,4 +218,4 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 const th: React.CSSProperties = { padding: '8px 10px', fontSize: 13, fontWeight: 600, color: '#555' };
 const td: React.CSSProperties = { padding: '8px 10px', fontSize: 14 };
-const input: React.CSSProperties = { padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc', fontSize: 14, boxSizing: 'border-box', width: '100%' };
+const input: React.CSSProperties = { ...inputControlColors, padding: '8px 10px', fontSize: 14, boxSizing: 'border-box', width: '100%' };

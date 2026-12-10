@@ -69,3 +69,17 @@ export function productSessionFrequency(
       return null;
   }
 }
+
+/**
+ * #4157 — the Frequency a Session line starts on when its Product is chosen:
+ * the one a renewing Product decides (#3306), `once` for a Product billed
+ * once (a one-time allowance, still editable), and `null` (`—`) otherwise. It
+ * is only a default the editor seeds when a Product is picked; a stored line
+ * is never re-derived from it.
+ */
+export function defaultSessionFrequency(
+  productBillingFrequency: string | null | undefined,
+): SessionBenefitFrequency | null {
+  if (productBillingFrequency === 'once') return 'once';
+  return productSessionFrequency(productBillingFrequency);
+}

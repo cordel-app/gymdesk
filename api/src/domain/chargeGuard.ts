@@ -16,7 +16,7 @@
  */
 
 import { AttemptMethod } from './paymentAttemptMethod';
-import { classifyProviderStatus, normaliseProviderStatus } from './providerPaymentStatus';
+import { classifyProviderStatus, normaliseProviderStatus, paymentStatusOf } from './providerPaymentStatus';
 
 export interface EarlierAttempt {
   id: number;
@@ -47,12 +47,14 @@ export function chargeGuard(attempts: readonly EarlierAttempt[]): ChargeGuardDec
       if (a.status === 'completed') settled.push(a.id);
       continue;
     }
-    const cls = classifyProviderStatus(normaliseProviderStatus(a.providerStatus));
+    // #4140: an error status (an HTTP error answered instead of a payment) is read as no status.
+    const raw = paymentStatusOf(a.providerStatus);
+    const cls = classifyProviderStatus(normaliseProviderStatus(raw));
     if (cls === 'settled') settled.push(a.id);
     else if (cls === 'in_flight') inFlight.push(a.id);
     else if (cls === 'returned') returned.push(a.id);
     else if (cls === 'unknown') {
-      if (a.providerStatus === null || a.providerStatus === undefined) {
+      if (raw === null) {
         // No raw status was stored. An attempt written before the provider's own
         // status was kept (or one whose outcome never came back) is read off the
         // internal outcome it does carry: completed settled it, failed / expired
