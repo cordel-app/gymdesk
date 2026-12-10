@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { btnSmall, btnStyle, modalStyle, overlayStyle, primaryBtnStyle } from '@/components/ui';
+import { btnSmall, btnStyle, modalStyle, overlayStyle, primaryBtnStyle, dangerBtnSmall } from '@/components/ui';
 import {
   BLOCK_TYPES, blockConfigInput, blockConfigPatch, getBlockConfig, resultUnitAfterTypeChange } from '../workout-templates/blockFieldConfig';
 import { PlanBlockExercisesModal } from './PlanBlockExercisesModal';
@@ -142,7 +142,7 @@ export function PlanWorkoutBlocksModal({ memberId, planId, workoutId, workoutNam
                     <button onClick={() => move(i, -1)} style={btnSmall('#888')} disabled={i === 0}>↑</button>
                     <button onClick={() => move(i, 1)} style={btnSmall('#888')} disabled={i === blocks.length - 1}>↓</button>
                     <button onClick={() => startEdit(b)} style={secondaryBtnSmall}>{t('workout_template_blocks.edit')}</button>
-                    <button onClick={() => setDeleting(b)} style={btnSmall('#c0392b')}>{t('workout_template_blocks.delete')}</button>
+                    <button onClick={() => setDeleting(b)} style={dangerBtnSmall()}>{t('workout_template_blocks.delete')}</button>
                   </td>
                 </tr>
               ))}

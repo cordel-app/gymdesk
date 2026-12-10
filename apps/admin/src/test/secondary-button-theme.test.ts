@@ -38,7 +38,7 @@ describe('secondary buttons follow the Global Style Secondary Button', () => {
   it('leaves no hard-coded #444 neutral button in the admin app', () => {
     const offenders = sources(SRC).filter((file) => {
       const src = readFileSync(file, 'utf8');
-      return /btn(Style|Small)\(\s*['"]#444(444)?['"]\s*\)/.test(src)
+      return /btn(Style|Small)\([^)]*['"]#444(444)?['"][^)]*\)/.test(src)
         || /const cancelBtnStyle\b/.test(src);
     });
     expect(offenders).toEqual([]);

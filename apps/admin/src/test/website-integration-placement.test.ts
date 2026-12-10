@@ -148,8 +148,8 @@ describe('#1052: the section keeps the existing functionality', () => {
     expect(sectionSrc).toContain('primaryBtnSmall()');
     expect(sectionSrc).not.toContain('#6c63ff');
     expect(sectionSrc).not.toContain("btnStyle(");
-    // Destructive keeps its own colour, as every other Revoke/Remove does.
-    expect(sectionSrc).toContain("btnSmall('#c0392b')");
+    // Destructive is the Theme's Danger Button (#4237), as every other Revoke/Remove is.
+    expect(sectionSrc).toContain('dangerBtnSmall()');
   });
 
   it('keeps every string a key of the one namespace, in all three languages', () => {

@@ -7,7 +7,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { btnSmall, btnStyle, modalStyle, overlayStyle, primaryBtnStyle } from '@/components/ui';
 import { formatGymDate, formatGymDateOnly } from '@/lib/gymFormat';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
-import { inputControlColors, secondaryBtnStyle } from '@/components/formChrome';
+import { inputControlColors, secondaryBtnSmall, secondaryBtnStyle } from '@/components/formChrome';
 
 interface PaymentRequest {
   id: number;
@@ -444,7 +444,7 @@ export function MemberPaymentsModal({
               <p style={{ margin: '0 0 8px', fontSize: 13, color: '#555' }}>{t(linkPurpose === 'card_update' ? 'member_payments.card_link_label' : 'member_payments.link_label')}</p>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 <code style={{ fontSize: 12, wordBreak: 'break-all', flex: 1, color: '#333' }}>{checkoutUrl}</code>
-                <button onClick={copyLink} style={btnSmall(copied ? '#1e7e40' : '#444')}>
+                <button onClick={copyLink} style={copied ? btnSmall('#1e7e40') : secondaryBtnSmall}>
                   {copied ? t('member_payments.copied') : t('member_payments.copy_button')}
                 </button>
               </div>

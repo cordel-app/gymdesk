@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
 import { StatusBadge } from '@/components/StatusBadge';
-import { btnSmall, modalStyle, overlayStyle, primaryBtnStyle } from '@/components/ui';
+import { btnSmall, modalStyle, overlayStyle, primaryBtnStyle, dangerBtnSmall } from '@/components/ui';
 import { TrainingPlanEditorModal } from './TrainingPlanEditorModal';
 import { inputControlColors, secondaryBtnSmall, secondaryBtnStyle } from '@/components/formChrome';
 
@@ -109,7 +109,7 @@ export function MemberTrainingPlansModal({ memberId, memberName, onClose }: { me
                     {a.status === 'active' && (
                       <>
                         <button onClick={() => setStatus(a, 'completed')} style={secondaryBtnSmall}>{t('member_training_plans.mark_completed')}</button>
-                        <button onClick={() => setStatus(a, 'cancelled')} style={btnSmall('#c0392b')}>{t('member_training_plans.mark_cancelled')}</button>
+                        <button onClick={() => setStatus(a, 'cancelled')} style={dangerBtnSmall()}>{t('member_training_plans.mark_cancelled')}</button>
                       </>
                     )}
                   </td>

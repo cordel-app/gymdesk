@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { overlayStyle, modalStyle, btnStyle, primaryBtnStyle } from './ui';
+import { overlayStyle, modalStyle, btnStyle, primaryBtnStyle, dangerBtnStyle } from './ui';
 import { secondaryBtnStyle } from './formChrome';
 
 interface ConfirmDialogProps {
@@ -48,7 +48,7 @@ export function ConfirmDialog({ open, title, message, details, question, confirm
   const primary = tone === 'primary';
   const cancelStyle = primary ? secondaryBtnStyle : btnStyle('#aaa');
   const secondaryStyle = primary ? secondaryBtnStyle : btnStyle('#2c7be5');
-  const confirmStyle = primary ? primaryBtnStyle() : btnStyle('#c0392b');
+  const confirmStyle = primary ? primaryBtnStyle() : dangerBtnStyle();
 
   return (
     <div style={overlayStyle} onClick={onCancel}>

@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { FormLabel } from '@/components/CrudModal';
-import { btnSmall, readOnlyStyle } from '@/components/ui';
+import { readOnlyStyle, dangerBtnSmall } from '@/components/ui';
 import { secondaryBtnSmall } from '@/components/formChrome';
 import { useApiClient, apiErrorMessage } from '@/lib/apiClient';
 
@@ -86,7 +86,7 @@ export function ThemeLogoSymbolField({ basePath, themeId, url, readOnly = false,
               type="button"
               disabled={disabled}
               onClick={() => void run(() => apiFetch(`${basePath}/${themeId}/logo-symbol`, { method: 'DELETE' }))}
-              style={readOnlyStyle(btnSmall('#c0392b'), disabled)}
+              style={readOnlyStyle(dangerBtnSmall(), disabled)}
             >
               {t('logo_symbol_clear')}
             </button>

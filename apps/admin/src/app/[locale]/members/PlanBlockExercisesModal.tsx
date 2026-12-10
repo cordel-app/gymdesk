@@ -6,7 +6,7 @@ import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ExerciseMediaThumbnails } from '@/components/ExerciseMediaThumbnails';
-import { btnSmall, btnStyle, modalStyle, overlayStyle, primaryBtnStyle } from '@/components/ui';
+import { btnSmall, btnStyle, modalStyle, overlayStyle, primaryBtnStyle, dangerBtnSmall } from '@/components/ui';
 import { exerciseMatchesQuery, exerciseName } from '@/lib/exerciseNames';
 import { inputControlColors, secondaryBtnSmall, secondaryBtnStyle } from '@/components/formChrome';
 
@@ -144,7 +144,7 @@ export function PlanBlockExercisesModal({ memberId, planId, workoutId, blockId, 
                     <button onClick={() => move(idx, -1)} style={btnSmall('#888')} disabled={idx === 0}>↑</button>
                     <button onClick={() => move(idx, 1)} style={btnSmall('#888')} disabled={idx === items.length - 1}>↓</button>
                     <button onClick={() => startEdit(i)} style={secondaryBtnSmall}>{t('block_exercises.edit')}</button>
-                    <button onClick={() => setDeleting(i)} style={btnSmall('#c0392b')}>{t('block_exercises.delete')}</button>
+                    <button onClick={() => setDeleting(i)} style={dangerBtnSmall()}>{t('block_exercises.delete')}</button>
                   </td>
                 </tr>
               ))}

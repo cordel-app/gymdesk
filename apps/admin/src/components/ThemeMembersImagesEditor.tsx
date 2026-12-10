@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef } from 'react';
-import { btnSmall, readOnlyStyle } from '@/components/ui';
+import { readOnlyStyle, dangerBtnSmall } from '@/components/ui';
 import { secondaryBtnSmall } from '@/components/formChrome';
 import type { GymStorageBlock } from '@/lib/gymStorageReadiness';
 import type { ThemeTokens } from '@/lib/themeTokens';
@@ -195,7 +195,7 @@ function MemberImageSlotField({
               {t('members_image_upload')}
             </button>
             {preview && (
-              <button type="button" onClick={() => onRemove(slot)} style={btnSmall('#c0392b')}>
+              <button type="button" onClick={() => onRemove(slot)} style={dangerBtnSmall()}>
                 {t('members_image_remove')}
               </button>
             )}

@@ -1,4 +1,5 @@
 import React from 'react';
+import { secondaryActionColors } from './ui';
 
 // #929 — the chrome a card draws around its *fields*, in one place.
 //
@@ -23,7 +24,7 @@ import React from 'react';
 // with the pre-token literal as the `var()` fallback for the frames before
 // `applyTokens()` has run — never as a second source of truth.
 
-import { cardSurfaceStyle, secondaryActionColors } from './ui';
+import { cardSurfaceStyle } from './ui';
 
 /** A section header inside a card — `PROFILE`, `MEMBERSHIP PLANS`. */
 export const cardSectionLabelStyle: React.CSSProperties = {
@@ -351,11 +352,11 @@ export const modalActionsRowStyle: React.CSSProperties = {
  * other half of the pair; these two only carry the neutral colours, at the same
  * geometry, so the two buttons of a pair are the same height.
  *
- * #4235: the colours are Global Style → Buttons → Secondary Button
- * (`secondaryActionColors`, `ui.tsx`), never a literal of their own, so a dark
- * theme's Secondary Button reaches every Cancel / Close / neutral action. A
- * neutral button anywhere in the app spreads one of these two rather than
- * a `btnStyle()` / `btnSmall()` given a grey of its own (`secondary-button-theme.test.ts`).
+ * #4237: the colours are the Theme's Secondary Button (background, text and
+ * Border Color — `secondaryActionColors`), so those settings reach every
+ * Cancel. Unset, the border is the Input Border it always drew. #4235: every
+ * neutral button spreads one of these two rather than a `btnStyle()` /
+ * `btnSmall()` given a grey of its own (`secondary-button-theme.test.ts`).
  */
 export const secondaryBtnStyle: React.CSSProperties = {
   ...secondaryActionColors,

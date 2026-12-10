@@ -8,7 +8,7 @@ import { useGym } from '@/context/GymContext';
 import { useToast } from '@/components/Toast';
 import { DataTable, Column } from '@/components/DataTable';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { btnSmall } from '@/components/ui';
+import { dangerBtnSmall } from '@/components/ui';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDate, type GymFormatSettings } from '@/lib/gymFormat';
 
@@ -127,7 +127,7 @@ export default function OrphanedAccountsPage() {
           onClick={() => setDeleting(r)}
           disabled={!r.deletable}
           title={r.deletable ? undefined : t('in_progress_hint')}
-          style={{ ...btnSmall('#c0392b'), ...(r.deletable ? {} : { opacity: 0.4, cursor: 'not-allowed' }) }}
+          style={{ ...dangerBtnSmall(), ...(r.deletable ? {} : { opacity: 0.4, cursor: 'not-allowed' }) }}
         >
           {t('delete')}
         </button>
