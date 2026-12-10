@@ -421,7 +421,8 @@ jobs:
     # `mobile-v*` tag or a manual run that asks for it builds a release, as
     # `android-release` does.
     if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/mobile-v') || inputs.release)
-    runs-on: macos-latest
+    # Xcode 27 ships only on this image; macos-latest has Xcode 26 (ITMS-90725).
+    runs-on: xcode-27
     environment: ${{ inputs.environment || 'dev' }}
     timeout-minutes: 60
     env:
@@ -636,7 +637,8 @@ jobs:
 
   ios-simulator:
     name: iOS simulator build (ad-hoc signed)
-    runs-on: macos-latest
+    # Xcode 27 ships only on this image; macos-latest has Xcode 26 (ITMS-90725).
+    runs-on: xcode-27
     environment: ${{ inputs.environment || 'dev' }}
     timeout-minutes: 45
     env:

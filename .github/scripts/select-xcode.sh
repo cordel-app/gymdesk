@@ -4,7 +4,8 @@
 # default Xcode: App Store Connect requires a minimum SDK (ITMS-90725: from April 2027,
 # the iOS 27 SDK, Xcode 27), and the default moves on the image's schedule, not ours.
 # Failing here is the point: a build on an old SDK must not reach App Store Connect
-# silently. To move to the next Xcode, change the major version both jobs pass in.
+# silently. The jobs run on the `xcode-27` runner label, the image GitHub ships Xcode 27
+# on. To move to the next Xcode, change that label and the major version both jobs pass in.
 #
 # Usage: select-xcode.sh <major version>   e.g. select-xcode.sh 27
 set -euo pipefail
