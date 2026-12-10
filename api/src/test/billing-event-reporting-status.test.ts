@@ -120,15 +120,15 @@ describe('the Payments dashboard', () => {
 });
 
 describe('Home', () => {
-  it('reads outstanding payments and pending-payment members from the persisted status', async () => {
+  it('reads outstanding payments and problem Billing Events from the persisted status', async () => {
     const res = await asStaff('/dashboard/home');
     expect(res.status).toBe(200);
     expect(res.body.cards.outstanding_payments).toMatchObject({ count: 1, amount: 20 });
 
-    const members = res.body.pending_payment_members.members;
-    const rita = members.find((m: any) => m.member_id === rejectedMemberId);
-    expect(rita.events.map((e: any) => [e.billing_event_id, e.status])).toEqual([[failedId, 'failed']]);
-    const dario = members.find((m: any) => m.member_id === dueMemberId);
-    expect(dario.events.map((e: any) => [e.billing_event_id, e.status])).toEqual([[dueScheduledId, 'overdue']]);
+    // #4208: only persisted Overdue and Failed are problems; a due Scheduled obligation is not.
+    const events = res.body.problem_billing_events.events;
+    expect(events.filter((e: any) => e.member_id === rejectedMemberId).map((e: any) => [e.billing_event_id, e.status]))
+      .toEqual([[failedId, 'failed']]);
+    expect(events.filter((e: any) => e.member_id === dueMemberId)).toEqual([]);
   });
 });
