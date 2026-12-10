@@ -4529,6 +4529,7 @@
       "error_end_date_before_start": "La data fi no pot ser anterior a la data inici.",
       "error_end_date_max_one_year": "La data fi no pot ser més d'un any després de la data inici.",
       "error_weekday_required": "Has de seleccionar almenys un dia.",
+      "skipped_occurrences_notice": "{count, plural, one {No s'ha creat # sessió} other {No s'han creat # sessions}} perquè el gimnàs és tancat o el seu horari especial no la cobreix.",
       "error_ordinal_required": "L'ocurrència i el dia són obligatoris per a regles mensuals.",
       "error_end_time_after_start": "L'hora de fi ha de ser posterior a l'hora d'inici."
     },

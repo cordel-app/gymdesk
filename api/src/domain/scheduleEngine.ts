@@ -4,6 +4,7 @@ import { db } from '../infra/db';
 import { bookMemberOnSession } from '../api/bookings';
 import { toEventLocationType } from './eventLocation';
 import { toBufferMinutes } from './activityBuffer';
+import { holidaySkipReason, type HolidayRow, type HolidaySkipReason } from './operatingHours';
 
 export interface ScheduleRule {
   id: number;
@@ -449,11 +450,46 @@ export async function findOverlappingRules(
   }));
 }
 
+/**
+ * #4228: an occurrence the rule would have generated but did not, because the
+ * gym is closed that date or its special opening hours do not contain the
+ * whole occurrence. Gym-local date and times.
+ */
+export interface SkippedOccurrence {
+  date: string; // YYYY-MM-DD, gym-local
+  start_time: string; // HH:MM, gym-local
+  end_time: string;
+  reason: HolidaySkipReason;
+}
+
+export interface MaterializeResult {
+  skipped: SkippedOccurrence[];
+}
+
+/** #4228: the gym's live holiday overrides, in the shape `holidaySkipReason()` reads. */
+async function loadGymHolidays(gymId: string): Promise<HolidayRow[]> {
+  const { rows } = await db.query(
+    `SELECT DATE_FORMAT(date_start, '%Y-%m-%d') AS date_start, DATE_FORMAT(date_end, '%Y-%m-%d') AS date_end,
+            start_time, end_time, is_closed, annual_renewal
+     FROM gym_holiday_hours WHERE gym_id = ? AND deleted_at IS NULL ORDER BY date_start ASC, id ASC`,
+    [gymId],
+  );
+  return rows.map((r: any) => ({
+    date_start: String(r.date_start),
+    date_end: String(r.date_end),
+    start_time: r.start_time == null ? null : String(r.start_time),
+    end_time: r.end_time == null ? null : String(r.end_time),
+    is_closed: Boolean(Number(r.is_closed)),
+    annual_renewal: Boolean(Number(r.annual_renewal)),
+  }));
+}
+
 export async function materializeScheduleRule(
   ruleId: number,
   gymTimezone: string,
   actor: string | null = SYSTEM_ACTOR,
-): Promise<void> {
+): Promise<MaterializeResult> {
+  const result: MaterializeResult = { skipped: [] };
   const { rows: ruleRows } = await db.query(
     `SELECT r.*, at.name AS activity_type_name,
             at.default_space_id, at.default_trainer_membership_id, at.color, at.max_capacity,
@@ -464,7 +500,7 @@ export async function materializeScheduleRule(
      WHERE r.id = ?`,
     [ruleId],
   );
-  if (ruleRows.length === 0) return;
+  if (ruleRows.length === 0) return result;
 
   const raw = ruleRows[0];
   const rule = {
@@ -492,7 +528,12 @@ export async function materializeScheduleRule(
   };
 
   const occurrences = occurrenceDatesForRule(rule);
-  if (occurrences.length === 0) return;
+  if (occurrences.length === 0) return result;
+
+  // #4228: a date the gym is closed, or an occurrence its special opening
+  // hours do not wholly contain, is not generated. Rule dates are gym-local, so
+  // the holiday is matched on the gym's own calendar date.
+  const holidays = await loadGymHolidays(rule.gym_id);
 
   const nowStr = DateTime.utc().toFormat('yyyy-MM-dd HH:mm:ss');
   const rows = occurrences.flatMap(({ date }) => {
@@ -503,7 +544,13 @@ export async function materializeScheduleRule(
       ? computeSlotSegments(rule.start_time, rule.end_time, rule.duration_minutes, toBufferMinutes(rule.buffer_minutes))
       : [{ start: rule.start_time, end: rule.end_time }];
 
-    return segments.map((seg) => ({
+    const allowed = segments.filter((seg) => {
+      const reason = holidaySkipReason(holidays, date, seg.start, seg.end);
+      if (reason) result.skipped.push({ date, start_time: seg.start, end_time: seg.end, reason });
+      return reason == null;
+    });
+
+    return allowed.map((seg) => ({
       gym_id: rule.gym_id,
       // #3742 stage 2: an Online occurrence belongs to no Center.
       center_id: toEventLocationType(rule.location_type) === 'online' ? null : (rule.default_center_id ?? null),
@@ -531,7 +578,7 @@ export async function materializeScheduleRule(
       modified_at: nowStr,
     }));
   });
-  if (rows.length === 0) return;
+  if (rows.length === 0) return result;
 
   // #482: skip re-generating a slot that already exists as a non-cancelled row for
   // this rule — namely a booked occurrence preserved across a rule edit (see
@@ -543,7 +590,7 @@ export async function materializeScheduleRule(
   );
   const existingStarts = new Set(existingRows.map((r: any) => new Date(r.starts_at).getTime()));
   const newRows = rows.filter((r) => !existingStarts.has(new Date(`${r.starts_at.replace(' ', 'T')}Z`).getTime()));
-  if (newRows.length === 0) return;
+  if (newRows.length === 0) return result;
 
   // Bulk insert in chunks to stay under MySQL max_allowed_packet
   const CHUNK = 200;
@@ -564,6 +611,7 @@ export async function materializeScheduleRule(
   }
 
   await bookAssignedMembersOnNewOccurrences(rule.id, rule.gym_id, newRows.map((r) => r.starts_at), actor);
+  return result;
 }
 
 /**
