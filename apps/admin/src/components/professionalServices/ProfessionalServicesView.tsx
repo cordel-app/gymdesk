@@ -15,6 +15,7 @@ import {
 import { CrudModal } from '@/components/CrudModal';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { StatusBadge } from '@/components/StatusBadge';
+import { StatusToggle } from '@/components/StatusToggle';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import { sortableHeaderBandStyle } from '@/components/SortableHeader';
 import { cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
@@ -69,6 +70,9 @@ interface ListColumn extends ListGridColumn {
 }
 
 /** #1011 — one declaration for the header band and the rows. */
+/** The two per-gym availability states the activate/deactivate routes set. */
+const PS_STATUSES = ['active', 'inactive'] as const;
+
 const LIST_COLUMNS: ListColumn[] = [
   { key: 'name', labelKey: 'col_name', width: 180, grow: 2, mobile: 'name' },
   { key: 'status', labelKey: 'col_status', width: 100, mobile: 'keep' },
@@ -116,6 +120,7 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
   const [details, setDetails] = useState<PsRow | null>(null);
   const [imageOf, setImageOf] = useState<PsRow | null>(null);
   const [deleting, setDeleting] = useState<PsRow | null>(null);
+  const [statusSavingId, setStatusSavingId] = useState<number | null>(null);
   // #2129: the server refuses a delete while records still reference the service.
   const [inUse, setInUse] = useState<{ activities: number; calendar_events: number; product_snapshots: number } | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -181,7 +186,7 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
     }
   }
 
-  async function action(item: PsRow, verb: 'activate' | 'deactivate' | 'duplicate') {
+  async function action(item: PsRow, verb: 'duplicate') {
     try {
       await apiFetch(`${cfg.apiRoot}/${item.id}/${verb}`, { method: 'POST' });
       load();
@@ -199,8 +204,6 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
     }
   }
 
-  const handleActivate = (item: PsRow) => action(item, 'activate');
-  const handleDeactivate = (item: PsRow) => action(item, 'deactivate');
   const handleDuplicate = (item: PsRow) => action(item, 'duplicate');
 
   async function handleDelete() {
@@ -244,6 +247,7 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
     const item = form.id == null ? null : items.find((r) => r.id === form.id) ?? null;
     return (
       <div style={inlineEditorStyle}>
+        {item && renderStatusToggle(item)}
         <label style={formFieldLabelStyle}>{t('label_name')} *</label>
         <div style={globeRow}>
           <input
@@ -319,11 +323,48 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
     );
   }
 
+  // ─── Status toggle (#4257) ─────────────────────────────────────────────────
+  // A gym service's one Status control, in the top-right corner of its expanded
+  // card (read-only and Edit mode alike), in place of the ⋮ menu's Activate /
+  // Deactivate. The editor never carried a status, so the toggle persists at
+  // once in both halves, through the existing `POST …/:id/activate|deactivate`
+  // routes, which keep deciding the gym's own availability row (#2010). A Base
+  // service has no status, so it has no toggle.
+  async function handleStatusChange(item: PsRow, next: string) {
+    setStatusSavingId(item.id);
+    try {
+      await apiFetch(`${cfg.apiRoot}/${item.id}/${next === 'active' ? 'activate' : 'deactivate'}`, { method: 'POST' });
+      load();
+    } catch (err: any) {
+      toast(err.message ?? t('error_generic'));
+    } finally {
+      setStatusSavingId(null);
+    }
+  }
+
+  function renderStatusToggle(item: PsRow) {
+    if (!cfg.hasStatus || !item.status) return null;
+    return (
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
+        <StatusToggle
+          tone="theme"
+          ariaLabel={t('label_status')}
+          options={PS_STATUSES.map((s) => ({ value: s, label: tStatus(s) }))}
+          value={item.status}
+          onChange={(next) => handleStatusChange(item, next)}
+          disabled={!canWrite || statusSavingId === item.id || saving}
+          title={!canWrite ? readOnlyTitle : undefined}
+        />
+      </div>
+    );
+  }
+
   // ─── Read-only expanded body ───────────────────────────────────────────────
 
   function renderExpanded(item: PsRow) {
     return (
       <div style={{ padding: '12px 20px 16px', borderTop: '1px solid var(--gd-border, #eee)' }}>
+        {renderStatusToggle(item)}
         <DetailRow role="name" label={t('label_name')} value={item.name || dash} globe={() => setLangModal({ field: 'name', row: item })} globeLabel={t('translations_open', { field: fieldLabel('name') })} />
         <DetailRow role="description" label={t('label_description')} value={item.description || t('no_description')} globe={() => setLangModal({ field: 'description', row: item })} globeLabel={t('translations_open', { field: fieldLabel('description') })} />
         <DetailRow label={t('label_max_capacity')} value={capacityText(item)} />
@@ -387,16 +428,13 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
     const isEditing = form?.id === item.id;
 
     // #3347: Edit first, Delete penultimate, Details last (the shared menu
-    // orders by `kind`); between them #802's Duplicate, then the Deactivate ·
-    // Activate slot (the destructive one carries `danger`). A read-only
+    // orders by `kind`); between them #802's Duplicate. Status is the expanded
+    // card's top-right toggle since #4257, never a menu item. A read-only
     // definition hides Edit and Delete; a Base service has no status, so it
     // keeps just Edit / Delete / Details.
     const menuItems: ContextMenuItem[] = [
       ...(!isSystem ? [{ kind: 'edit' as const, label: t('edit'), onClick: () => openEdit(item), disabled: !canWrite, title: readOnlyTitle }] : []),
       ...(cfg.hasStatus ? [{ label: t('duplicate'), onClick: () => handleDuplicate(item), disabled: !canWrite, title: readOnlyTitle }] : []),
-      ...(cfg.hasStatus ? [item.status === 'active'
-        ? { label: t('deactivate'), onClick: () => handleDeactivate(item), danger: true, disabled: !canWrite, title: readOnlyTitle }
-        : { label: t('activate'), onClick: () => handleActivate(item), disabled: !canWrite, title: readOnlyTitle }] : []),
       ...(cfg.hasStatus && item.base_professional_service_id
         ? [{ label: t('update_system_data'), onClick: () => handleUpdateSystemData(item), disabled: !canWrite, title: readOnlyTitle }] : []),
       ...(!isSystem ? [{ kind: 'delete' as const, label: t('delete'), onClick: () => setDeleting(item), danger: true, disabled: !canWrite, title: readOnlyTitle }] : []),

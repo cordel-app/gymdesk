@@ -12,6 +12,7 @@ import { formatGymDate, type GymFormatSettings } from '@/lib/gymFormat';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ContextMenu, ContextMenuItem } from '@/components/ContextMenu';
+import { StatusToggle } from '@/components/StatusToggle';
 import { CrudModal } from '@/components/CrudModal';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -163,6 +164,7 @@ export default function TaxesPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editForm, setEditForm] = useState<EditForm | null>(null);
   const [editSaving, setEditSaving] = useState(false);
+  const [statusSavingId, setStatusSavingId] = useState<number | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const [pendingImpact, setPendingImpact] = useState<{ item: TaxRate; impact: TaxImpact } | null>(null);
 
@@ -325,6 +327,46 @@ export default function TaxesPage() {
     } catch (err: any) { toast(err.message ?? t('error_generic')); }
   }
 
+  // ─── Status toggle (#4257) ───────────────────────────────────────────────────
+  // The expanded card's one Status control, in its top-right corner, in place of
+  // the Edit form's Status dropdown and the ⋮ menu's Activate / Deactivate. In
+  // Edit mode it sets the draft the card's Save sends; on the read-only card it
+  // persists at once through the existing activate / deactivate routes. The
+  // default rate cannot be deactivated (#3615), so its Inactive segment is
+  // disabled with the reason, exactly as the menu used to hide the action.
+  async function handleStatusChange(item: TaxRate, next: TaxStatus) {
+    if (editingId === item.id) { setEditForm((f) => (f ? { ...f, status: next } : f)); return; }
+    setStatusSavingId(item.id);
+    try {
+      if (next === 'active') await handleActivate(item);
+      else await handleDeactivate(item);
+    } finally {
+      setStatusSavingId(null);
+    }
+  }
+
+  function renderStatusToggle(item: TaxRate) {
+    const isEditing = editingId === item.id;
+    const isDefault = Number(item.is_default) === 1;
+    return (
+      <div style={{ display: 'flex', justifyContent: 'flex-end', margin: '12px 0 4px' }}>
+        <StatusToggle
+          tone="theme"
+          ariaLabel={t('label_status')}
+          options={STATUSES.map((s) => ({
+            value: s,
+            label: tStatus(s),
+            ...(s === 'inactive' && isDefault ? { disabled: true, title: t('error_default_inactive') } : {}),
+          }))}
+          value={isEditing && editForm ? editForm.status : item.status}
+          onChange={(next) => handleStatusChange(item, next as TaxStatus)}
+          disabled={!canWrite || statusSavingId === item.id || (isEditing && editSaving)}
+          title={!canWrite ? readOnlyTitle : undefined}
+        />
+      </div>
+    );
+  }
+
   // ─── Delete ──────────────────────────────────────────────────────────────────
 
   async function handleDelete() {
@@ -430,9 +472,6 @@ export default function TaxesPage() {
       ...(!isDefault && item.status === 'active'
         ? [{ label: t('set_default'), onClick: () => handleSetDefault(item), disabled: !canWrite, title: readOnlyTitle }]
         : []),
-      ...(isDefault ? [] : [item.status === 'active'
-        ? { label: t('deactivate'), onClick: () => handleDeactivate(item), danger: true, disabled: !canWrite, title: readOnlyTitle }
-        : { label: t('activate'), onClick: () => handleActivate(item), disabled: !canWrite, title: readOnlyTitle }]),
       ...(!isSystem && !isDefault ? [{ kind: 'delete' as const, label: t('delete'), onClick: () => setDeleting(item), danger: true, disabled: !canWrite, title: readOnlyTitle }] : []),
     ];
 
@@ -475,7 +514,8 @@ export default function TaxesPage() {
         {/* Inline edit */}
         {isEditing && editForm && (
           <div style={{ padding: '16px 20px', borderTop: '1px solid var(--gd-border, #eee)' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: 12, marginBottom: 12 }}>
+            {renderStatusToggle(item)}
+            <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 12, marginBottom: 12 }}>
               <div>
                 <label style={inlineLabelStyle}>{t('label_name')} *</label>
                 <input
@@ -493,16 +533,6 @@ export default function TaxesPage() {
                   onChange={(e) => setEditForm({ ...editForm, rate_percent: e.target.value })}
                   style={inlineInputStyle}
                 />
-              </div>
-              <div>
-                <label style={inlineLabelStyle}>{t('label_status')}</label>
-                <select
-                  value={editForm.status}
-                  onChange={(e) => setEditForm({ ...editForm, status: e.target.value as TaxStatus })}
-                  style={inlineSelectStyle}
-                >
-                  {STATUSES.map((s) => <option key={s} value={s}>{tStatus(s)}</option>)}
-                </select>
               </div>
             </div>
             <div style={{ marginBottom: 12 }}>
@@ -534,6 +564,7 @@ export default function TaxesPage() {
         {/* Read-only expanded */}
         {isExpanded && !isEditing && (
           <div style={{ padding: '0 20px 16px', borderTop: '1px solid var(--gd-border, #eee)' }}>
+            {renderStatusToggle(item)}
             <DetailRow label={t('label_description')} value={item.description ?? t('no_description')} />
             <DetailRow label={t('label_default')} value={isDefault ? t('yes') : t('no')} />
           </div>

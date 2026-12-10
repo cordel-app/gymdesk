@@ -239,7 +239,7 @@ describe('Centers: inline editing (#800)', () => {
 
     it('orders the editable fields the way the ticket specifies', () => {
       expect(CENTER_EDITABLE_FIELDS.map((f) => f.key)).toEqual([
-        'name', 'description', 'email', 'phone', 'address', 'status', 'theme_id',
+        'name', 'description', 'email', 'phone', 'address', 'theme_id',
       ]);
     });
 
@@ -325,11 +325,11 @@ describe('Centers: inline editing (#800)', () => {
         .toBe('Base');
     });
 
-    it('translates Status with the keys the form’s select uses', () => {
-      for (const status of CENTER_STATUSES) {
-        expect(formatCenterField({ status } as any, field('status'), translateStatus, inherited))
-          .toBe(`t:${status}`);
-      }
+    it('draws Status as the card's top-right toggle, not as a field (#4257)', () => {
+      expect(CENTER_PROFILE_FIELDS.map((f) => f.key)).not.toContain('status');
+      expect(pageSrc).toContain('<StatusToggle');
+      expect(readOnlySrc).toContain('renderStatusToggle(center)');
+      expect(editorSrc).toContain('renderStatusToggle(center)');
     });
 
     it('reads the Theme as the Center’s own, or the gym’s marked inherited', () => {

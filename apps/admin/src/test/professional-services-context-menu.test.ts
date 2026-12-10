@@ -7,6 +7,10 @@ import { orderContextMenuItems, type ContextMenuItemKind } from '../components/C
 // Duplicate → Deactivate → … → Details, and Deactivate carries the shared
 // destructive style.
 //
+// #4257 — Activate and Deactivate left the menu: the status is the expanded
+// card's top-right StatusToggle, persisted through the same activate/deactivate
+// routes. The assertions below pin that.
+//
 // The ticket describes the menu it saw as "Details / Deactivate / Duplicate",
 // which is exactly what a **System** professional service renders, since Edit and
 // Delete are hidden for those rows. So the three named actions are pinned to
@@ -67,7 +71,7 @@ function displayed(items: { key: string; kind?: ContextMenuItemKind }[]): string
 describe('#802/#3347 Professional Services context menu — ordering', () => {
   it('declares exactly the existing actions, and no new one', () => {
     expect([...order].sort()).toEqual(
-      ['activate', 'deactivate', 'delete', 'details', 'duplicate', 'edit', 'update_system_data'].sort(),
+      ['delete', 'details', 'duplicate', 'edit', 'update_system_data'].sort(),
     );
   });
 
@@ -76,40 +80,30 @@ describe('#802/#3347 Professional Services context menu — ordering', () => {
     expect(kinds.edit).toBe('edit');
     expect(kinds.delete).toBe('delete');
     expect(kinds.details).toBe('details');
-    for (const key of ['duplicate', 'deactivate', 'activate', 'update_system_data']) expect(kinds[key]).toBeUndefined();
+    for (const key of ['duplicate', 'update_system_data']) expect(kinds[key]).toBeUndefined();
   });
 
-  it('displays Edit first, Duplicate and the status pair next, then Delete, then Details', () => {
+  it('displays Edit first, Duplicate next, then Delete, then Details', () => {
     expect(displayed(labelledItems(block))).toEqual(
-      ['edit', 'duplicate', 'deactivate', 'activate', 'update_system_data', 'delete', 'details'],
+      ['edit', 'duplicate', 'update_system_data', 'delete', 'details'],
     );
   });
 
-  it('leaves a System professional service with exactly Duplicate / Deactivate / Details', () => {
+  it('leaves a System professional service with exactly Duplicate / Details', () => {
     // Edit and Delete are the only two gated on !isSystem, so dropping them is
     // what a System row renders.
     const systemGated = [...block.matchAll(/\.\.\.\(!isSystem \? \[\{ kind: '[a-z]+' as const, label: t\('([a-z_]+)'\)/g)]
       .map((m) => m[1]);
     expect(systemGated.sort()).toEqual(['delete', 'edit']);
-    const rest = labelledItems(block).filter((i) => !systemGated.includes(i.key) && !['activate', 'update_system_data'].includes(i.key));
-    expect(displayed(rest)).toEqual(['duplicate', 'deactivate', 'details']);
+    const rest = labelledItems(block).filter((i) => !systemGated.includes(i.key) && i.key !== 'update_system_data');
+    expect(displayed(rest)).toEqual(['duplicate', 'details']);
   });
 });
 
 describe('#802 Professional Services context menu — destructive styling', () => {
-  it('marks Deactivate as danger', () => {
-    expect(block).toMatch(/label: t\('deactivate'\)[^}]*danger: true/);
-  });
-
-  it('does not mark Activate as danger', () => {
-    const activate = block.slice(block.indexOf("t('activate')"));
-    const item = activate.slice(0, activate.indexOf('}'));
-    expect(item).not.toContain('danger');
-  });
-
   it('keeps Delete marked as danger, and marks nothing else', () => {
     expect(block).toMatch(/label: t\('delete'\)[^}]*danger: true/);
-    expect((block.match(/danger: true/g) ?? []).length).toBe(2);
+    expect((block.match(/danger: true/g) ?? []).length).toBe(1);
     for (const key of ['duplicate', 'edit', 'details']) {
       const from = block.slice(block.indexOf(`t('${key}')`));
       expect(from.slice(0, from.indexOf('}'))).not.toContain('danger');
@@ -133,7 +127,7 @@ describe('#802 Professional Services context menu — destructive styling', () =
   it('does not communicate the action by colour alone', () => {
     // The label is a real translated string and the item stays a role="menuitem"
     // button, so colour is decoration on top of both (§9).
-    expect(block).toContain("label: t('deactivate')");
+    expect(block).toContain("label: t('delete')");
     expect(contextMenuSrc).toContain('role="menuitem"');
   });
 });
@@ -141,15 +135,13 @@ describe('#802 Professional Services context menu — destructive styling', () =
 describe('#802 Professional Services context menu — behaviour is unchanged', () => {
   it('keeps each action wired to the same handler', () => {
     expect(block).toMatch(/t\('duplicate'\), onClick: \(\) => handleDuplicate\(item\)/);
-    expect(block).toMatch(/t\('deactivate'\), onClick: \(\) => handleDeactivate\(item\)/);
-    expect(block).toMatch(/t\('activate'\), onClick: \(\) => handleActivate\(item\)/);
     expect(block).toMatch(/t\('edit'\), onClick: \(\) => openEdit\(item\)/);
     expect(block).toMatch(/t\('delete'\), onClick: \(\) => setDeleting\(item\)/);
     expect(block).toMatch(/t\('details'\), onClick: \(\) => setDetails\(item\)/);
   });
 
   it('keeps each write action gated on canWrite with the read-only tooltip', () => {
-    for (const key of ['duplicate', 'deactivate', 'activate', 'edit', 'delete']) {
+    for (const key of ['duplicate', 'edit', 'delete']) {
       const from = block.slice(block.indexOf(`t('${key}')`));
       const item = from.slice(0, from.indexOf('}'));
       expect(item, `${key} stays gated`).toContain('disabled: !canWrite');
@@ -163,11 +155,30 @@ describe('#802 Professional Services context menu — behaviour is unchanged', (
   });
 
   it('calls the same endpoints', () => {
-    expect(page).toContain("verb: 'activate' | 'deactivate' | 'duplicate'");
     expect(page).toContain('`${cfg.apiRoot}/${item.id}/${verb}`, { method: \'POST\' }');
     expect(page).toContain("action(item, 'duplicate')");
-    expect(page).toContain("action(item, 'deactivate')");
-    expect(page).toContain("action(item, 'activate')");
+    expect(page).toContain("`${cfg.apiRoot}/${item.id}/${next === 'active' ? 'activate' : 'deactivate'}`, { method: 'POST' }");
+  });
+});
+
+describe('#4257 Professional Services status — the top-right toggle', () => {
+  it('draws the shared StatusToggle in both halves of the card', () => {
+    expect(pageSrc).toMatch(/import \{ StatusToggle \} from '@\/components\/StatusToggle'/);
+    const expanded = page.slice(page.indexOf('function renderExpanded('));
+    expect(expanded.slice(0, expanded.indexOf('function renderCardHeader('))).toContain('renderStatusToggle(item)');
+    const editor = page.slice(page.indexOf('function renderEditor('));
+    expect(editor.slice(0, editor.indexOf('function renderStatusToggle('))).toContain('item && renderStatusToggle(item)');
+  });
+
+  it('draws no toggle for a Base service, which has no status', () => {
+    expect(page).toContain('if (!cfg.hasStatus || !item.status) return null;');
+  });
+
+  it('keeps the toggle gated on canWrite with the read-only tooltip', () => {
+    const toggle = page.slice(page.indexOf('<StatusToggle'));
+    const item = toggle.slice(0, toggle.indexOf('/>'));
+    expect(item).toContain('disabled={!canWrite');
+    expect(item).toContain('title={!canWrite ? readOnlyTitle : undefined}');
   });
 
   it('still opens the existing Details modal, with its View Audit Log button', () => {
@@ -187,7 +198,7 @@ describe('#802 Professional Services context menu — labels', () => {
     for (const code of LOCALE_CODES) {
       const messages = JSON.parse(readFileSync(join(LOCALES_DIR, `${code}.json`), 'utf-8'));
       const ns = messages['professional_services'] as Record<string, unknown>;
-      for (const key of ['duplicate', 'deactivate', 'activate', 'edit', 'delete', 'details']) {
+      for (const key of ['duplicate', 'edit', 'delete', 'details']) {
         expect(typeof ns[key], `${code}.professional_services.${key}`).toBe('string');
         expect((ns[key] as string).length).toBeGreaterThan(0);
       }

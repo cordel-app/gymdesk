@@ -71,7 +71,8 @@ export interface CenterProfileSection {
 
 /**
  * Sections in the order both halves render them: Name → Description → Email →
- * Phone → Address → Status → Theme, then the Media section (#3342).
+ * Phone → Address → Theme, then the Media section (#3342). Status is not a
+ * field of either half since #4257: it is the card's top-right toggle.
  */
 export const CENTER_PROFILE_SECTIONS: CenterProfileSection[] = [
   {
@@ -92,7 +93,6 @@ export const CENTER_PROFILE_SECTIONS: CenterProfileSection[] = [
   {
     titleKey: 'section_settings',
     fields: [
-      { key: 'status', labelKey: 'col_status', format: 'status', editable: true },
       { key: 'theme_id', labelKey: 'label_theme', format: 'theme', editable: true },
     ],
   },
