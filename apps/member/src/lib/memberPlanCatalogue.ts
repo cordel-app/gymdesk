@@ -25,6 +25,8 @@ export interface MemberPlanOfferPromotion {
   description?: string | null;
   image_url?: string | null;
   image_full_url?: string | null;
+  /** #4200 stage 3 — the Products the Promotion requires (its mandatory grants); absent from an older API. */
+  required_products?: Array<{ product_id: number; section: string; name: string }>;
 }
 
 /** One Plan benefit line, as `GET /me/membership-plans` reports it. */
@@ -86,6 +88,10 @@ export interface MemberPlanOverviewData {
     access?: Array<{ id: number; name: string }>;
     /** #4200 stage 2 — the item's line on the first simulated billing event; absent on an older API. */
     first_charge?: MemberPlanFirstCharge | null;
+    /** #4200 stage 3 — the applied Promotions that require this Product; absent on an older API. */
+    required_by_promotion_ids?: number[];
+    /** #4200 stage 3 — the plan does not include it: the applied Promotion brings it. */
+    promotion_only?: boolean;
   }>;
   /** #4200 stage 2 — the Membership Fee item; `null` for a plan with no fee, absent on an older API. */
   membership_fee?: { price: number; scope: 'per_family' | 'per_member'; first_charge: MemberPlanFirstCharge | null } | null;
@@ -424,4 +430,49 @@ export function promotionAdjustments(first: MemberPlanFirstCharge | null | undef
     out.push(a);
   }
   return out;
+}
+
+/**
+ * #4200 stage 3 / #4225 — what applying a Promotion does to the plan's selection, from the
+ * Products it requires: a mandatory plan line needs nothing; an optional plan line is reused and
+ * selected (`select`, the keys not selected yet); a Product the plan does not carry is brought by
+ * the Promotion (`added`). Only when one of the two is non-empty does the member confirm first.
+ */
+export function promotionRequirementChanges(
+  benefits: MemberPlanOfferBenefit[] | undefined,
+  promotion: Pick<MemberPlanOfferPromotion, 'required_products'>,
+  selectedKeys: ReadonlySet<string>,
+): { select: string[]; added: string[]; names: string[] } {
+  const select: string[] = [];
+  const added: string[] = [];
+  const names: string[] = [];
+  for (const r of promotion.required_products ?? []) {
+    const line = (benefits ?? []).find((b) => b.product_id === r.product_id);
+    if (line?.mandatory) continue;
+    if (line) {
+      const key = planBenefitKey(line);
+      if (selectedKeys.has(key)) continue;
+      select.push(key);
+    } else {
+      added.push(r.name);
+    }
+    names.push(r.name);
+  }
+  return { select, added, names };
+}
+
+/**
+ * #4225 — the applied Promotions removing this Product would remove: those that require it. A
+ * Product the plan includes as mandatory is never removable, so it never asks.
+ */
+export function promotionsRequiringProduct(
+  promotions: readonly MemberPlanOfferPromotion[], appliedIds: readonly number[], productId: number,
+): MemberPlanOfferPromotion[] {
+  return promotions.filter((p) => appliedIds.includes(p.id)
+    && (p.required_products ?? []).some((r) => r.product_id === productId));
+}
+
+/** #4200 stage 3 — the assign body's confirmation: sent when the applied Promotion requires Products. */
+export function confirmsRequiredProducts(promotion: Pick<MemberPlanOfferPromotion, 'required_products'> | null | undefined): boolean {
+  return (promotion?.required_products ?? []).length > 0;
 }

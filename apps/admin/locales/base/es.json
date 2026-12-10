@@ -1175,6 +1175,7 @@
     "training_progress_week_of": "Semana del {date}",
     "booking_status_pre_booked": "Prerreservado",
     "pt_slots_status_pre_booked": "Prerreservada",
+    "pt_slots_open_calendar": "Abrir en el calendario",
     "pt_slots_prebooked_count": "{count} prerreservadas",
     "section_mandatory_products": "Productos obligatorios",
     "mandatory_col_product": "Producto",
@@ -1262,6 +1263,7 @@
     "delivery_close_back": "Volver",
     "delivery_cancel_confirm": "Cancelar y cerrar la entrega",
     "delivery_history_title": "Historial de entregas",
+    "delivery_granted_by_promotion": "Promoción: {name}",
     "delivery_history_loading": "Cargando el historial de entregas…",
     "delivery_history_error": "No se ha podido cargar el historial de entregas.",
     "delivery_history_empty": "Todavía no se ha entregado nada.",
@@ -6623,6 +6625,7 @@
     "merchandise_empty": "No hay merchandising pendiente de entrega.",
     "merchandise_origin_purchase": "Compra",
     "merchandise_origin_plan": "Plan",
+    "merchandise_origin_promotion": "Promoción",
     "merchandise_quantity_title": "Entregados / total"
   },
   "base_products": {

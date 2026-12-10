@@ -10,9 +10,13 @@
  *    plan of the set whose assignment is running, one grant per Merchandise line of the plan snapshot,
  *    for the line's member (`assigned_member_id`, so an Individual line split per beneficiary is one
  *    grant each) or, for a line no member is named on (a Shared / Family one), the plan's owner. A
- *    line the member already owns (`already_owned`, One per Member) grants nothing.
+ *    line the member already owns (`already_owned`, One per Member) grants nothing. Since stage 5 a
+ *    Merchandise Product a standing Promotion of the plan grants (its application's
+ *    `plan_promotion_oneoff_product_snapshots` row, read through `promotionHolderSql()`) and the
+ *    plan carries no line for is one grant too, to the plan's owner, recording its `promotion_id`;
+ *    a Product the plan has a line for stays that line's single grant.
  *  - **A grant is idempotent and follows its plan across edits**: `UNIQUE (assignment, product,
- *    member)` makes a repeated activation add nothing, and when an edit opens a new assignment on a
+ *    member, grant_source_key)` (the Promotion, 0 for the plan's line) makes a repeated activation add nothing, and when an edit opens a new assignment on a
  *    copy of the plan snapshot, the grant of the plan it was copied from (`copied_from_plan_snapshot_id`)
  *    is moved onto the new assignment rather than granted again, history and all. A different plan, or
  *    the same plan added a second time, is a new grant.
@@ -30,6 +34,7 @@ import {
   decideClose, decideDelivery, isOpenDeliveryStatus, MERCHANDISE_PRODUCT_TYPE, remainingQuantity,
   type DeliveryRefusal, type DeliveryStatus,
 } from '../domain/merchandiseDelivery';
+import { promotionHolderSql } from './plan-snapshot-lines';
 import { deliverySummary, type DeliveryEntry, type DeliverySummary } from './merchandise-deliveries';
 
 type Conn = Pick<Tx, 'query'>;
@@ -50,6 +55,8 @@ interface GrantLine {
   item_name: string;
   quantity: number;
   member_id: number;
+  /** #4206 stage 5: the Promotion that granted it, `null` for the plan's own line. */
+  promotion_id: number | null;
 }
 
 /** The plan snapshots `snapshotId` was copied from, nearest first. */
@@ -74,9 +81,9 @@ async function lineageOf(conn: Conn, gymId: string, snapshotId: number): Promise
 export async function grantPlanMerchandise(
   tx: Conn, gymId: string, productSetId: number, actor: string | null,
 ): Promise<number> {
-  const { rows } = await tx.query<any>(
+  const { rows: planRows } = await tx.query<any>(
     `SELECT s.id AS snapshot_id, s.anchor_plan_snapshot_id AS anchor_id, l.product_id, l.item_name, l.quantity,
-            COALESCE(l.assigned_member_id, s.member_id) AS member_id
+            COALESCE(l.assigned_member_id, s.member_id) AS member_id, NULL AS promotion_id
        FROM product_set_plan_snapshots psj
        JOIN plan_snapshots s ON s.id = psj.plan_snapshot_id AND s.gym_id = ?
        JOIN plan_snapshots a ON a.id = s.anchor_plan_snapshot_id
@@ -86,23 +93,44 @@ export async function grantPlanMerchandise(
         AND l.item_type = '${MERCHANDISE_PRODUCT_TYPE}' AND l.already_owned = 0
       ORDER BY psj.id, l.id`,
     [gymId, productSetId]);
+  // #4206 stage 5: a Merchandise Product a standing Promotion of the plan grants and the plan
+  // carries no line for — an item the member receives only through the Promotion. One grant, to the
+  // plan's owner, at the grant's own quantity (what the billing engine bills for it: one item, no
+  // member). A Product the plan has a line for is that line's grant (the Promotion prices it).
+  const { rows: promoRows } = await tx.query<any>(
+    `SELECT s.id AS snapshot_id, s.anchor_plan_snapshot_id AS anchor_id, g.product_id, g.product_name AS item_name,
+            g.quantity, s.member_id, pps.promotion_id
+       FROM product_set_plan_snapshots psj
+       JOIN plan_snapshots s ON s.id = psj.plan_snapshot_id AND s.gym_id = ?
+       JOIN plan_snapshots a ON a.id = s.anchor_plan_snapshot_id
+       JOIN plan_promotion_snapshots pps
+         ON pps.plan_snapshot_id = ${promotionHolderSql('s.id')} AND pps.gym_id = s.gym_id AND pps.status = 'applied'
+       JOIN plan_promotion_oneoff_product_snapshots g ON g.plan_promotion_snapshot_id = pps.id
+      WHERE psj.product_set_id = ? AND psj.entitlement_only = 0
+        AND a.assignment_status IN (${RUNNING_ASSIGNMENT_STATUSES_SQL})
+        AND g.item_type = '${MERCHANDISE_PRODUCT_TYPE}' AND g.product_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM plan_oneoff_snapshots l
+                         WHERE l.plan_snapshot_id = s.id AND l.product_id = g.product_id)
+      ORDER BY psj.id, pps.id, g.id`,
+    [gymId, productSetId]);
   let granted = 0;
-  for (const raw of rows) {
+  for (const raw of [...planRows, ...promoRows]) {
     const line: GrantLine = {
       snapshot_id: Number(raw.snapshot_id), anchor_id: Number(raw.anchor_id), product_id: Number(raw.product_id),
       item_name: String(raw.item_name), quantity: Math.max(1, Number(raw.quantity) || 1), member_id: Number(raw.member_id),
+      promotion_id: raw.promotion_id != null ? Number(raw.promotion_id) : null,
     };
     const { rows: existing } = await tx.query<{ id: number }>(
       `SELECT id FROM plan_merchandise_grants
-        WHERE gym_id = ? AND anchor_plan_snapshot_id = ? AND product_id = ? AND member_id = ?`,
-      [gymId, line.anchor_id, line.product_id, line.member_id]);
+        WHERE gym_id = ? AND anchor_plan_snapshot_id = ? AND product_id = ? AND member_id = ? AND grant_source_key = ?`,
+      [gymId, line.anchor_id, line.product_id, line.member_id, line.promotion_id ?? 0]);
     if (existing[0]) continue;
     if (await carryOver(tx, gymId, line, actor)) { granted++; continue; }
     const { rows: inserted } = await tx.query<any>(
       `INSERT IGNORE INTO plan_merchandise_grants
-         (gym_id, anchor_plan_snapshot_id, member_id, product_id, product_name, quantity, delivery_status, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`,
-      [gymId, line.anchor_id, line.member_id, line.product_id, line.item_name, line.quantity, actor]);
+         (gym_id, anchor_plan_snapshot_id, member_id, product_id, promotion_id, product_name, quantity, delivery_status, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+      [gymId, line.anchor_id, line.member_id, line.product_id, line.promotion_id, line.item_name, line.quantity, actor]);
     if (Number((inserted as any)?.affectedRows ?? 0) > 0) granted++;
   }
   return granted;
@@ -118,10 +146,11 @@ async function carryOver(tx: Conn, gymId: string, line: GrantLine, actor: string
   const marks = lineage.map(() => '?').join(', ');
   const { rows } = await tx.query<{ id: number }>(
     `SELECT g.id FROM plan_merchandise_grants g
-      WHERE g.gym_id = ? AND g.product_id = ? AND g.member_id = ? AND g.anchor_plan_snapshot_id <> ?
+      WHERE g.gym_id = ? AND g.product_id = ? AND g.member_id = ? AND g.grant_source_key = ?
+        AND g.anchor_plan_snapshot_id <> ?
         AND g.anchor_plan_snapshot_id IN (SELECT ps.anchor_plan_snapshot_id FROM plan_snapshots ps WHERE ps.id IN (${marks}))
       ORDER BY g.id DESC LIMIT 1 FOR UPDATE`,
-    [gymId, line.product_id, line.member_id, line.anchor_id, ...lineage]);
+    [gymId, line.product_id, line.member_id, line.promotion_id ?? 0, line.anchor_id, ...lineage]);
   if (!rows[0]) return false;
   await tx.query(
     `UPDATE plan_merchandise_grants SET anchor_plan_snapshot_id = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
@@ -244,13 +273,19 @@ export interface PlanMerchandiseGrant extends DeliverySummary {
   product_id: number;
   product_name: string;
   granted_at: string | null;
+  /** #4206 stage 5: `promotion` when a Promotion applied to the plan granted it, else `plan`. */
+  grant_origin: 'plan' | 'promotion';
+  promotion_id: number | null;
+  promotion_name: string | null;
 }
 
 const GRANT_SELECT = `
   SELECT g.id, g.anchor_plan_snapshot_id, g.member_id, m.name AS member_name, g.product_id, g.product_name,
+         g.promotion_id, pr.name AS promotion_name,
          g.quantity, g.delivery_status, g.granted_at, ${planGrantDeliveredSql('g.id')} AS delivered
     FROM plan_merchandise_grants g
-    LEFT JOIN members m ON m.id = g.member_id AND m.gym_id = g.gym_id`;
+    LEFT JOIN members m ON m.id = g.member_id AND m.gym_id = g.gym_id
+    LEFT JOIN promotions pr ON pr.id = g.promotion_id`;
 
 function toGrant(r: any): PlanMerchandiseGrant {
   const purchased = Number(r.quantity) || 1;
@@ -262,6 +297,9 @@ function toGrant(r: any): PlanMerchandiseGrant {
     product_id: Number(r.product_id),
     product_name: r.product_name,
     granted_at: r.granted_at ? new Date(r.granted_at).toISOString() : null,
+    grant_origin: r.promotion_id != null ? 'promotion' : 'plan',
+    promotion_id: r.promotion_id != null ? Number(r.promotion_id) : null,
+    promotion_name: r.promotion_name ?? null,
     ...deliverySummary(r.delivery_status, purchased, Number(r.delivered) || 0),
   };
 }

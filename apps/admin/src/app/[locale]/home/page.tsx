@@ -30,7 +30,7 @@ import { HomeClassAttendees, HomeClassCancel, type AttendeesMode } from '@/compo
 import { CalendarClockIcon, CheckIcon, ListIcon, XCircleIcon, ClipboardCheckIcon, ContactsIcon, LightningIcon, MegaphoneIcon, UserPlusIcon, WalletIcon, ArrowRightIcon } from '@/components/home/HomeIcons';
 import { CalendarIcon, CreditCardIcon, UsersIcon, DumbbellIcon, BuildingIcon } from '@/components/icons/NavIcons';
 import { DeliverModal, useMerchandiseDelivery } from '@/components/merchandise/MerchandiseDelivery';
-import { deliveredOverTotal, deliveryBadgeStatus, deliveryStatusLabelKey, isDeliveryStatus } from '@/lib/merchandiseDelivery';
+import { deliveredOverTotal, deliveryBadgeStatus, deliveryStatusLabelKey, isDeliveryStatus, merchandiseOriginLabelKey } from '@/lib/merchandiseDelivery';
 import {
   HomeData, type HomeMerchandiseRow, homeMerchandiseRows, TASK_ACTION_KEY, canStartClass, withoutWelcomedMember, editClassHref, memberHref, orderedTasks, pendingEventHref, quickActionHref, taskHref, taskSampleHref, taskSampleLabel,
   type HomeTaskKey, type QuickActionKey,
@@ -379,7 +379,7 @@ export default function HomePage() {
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <Link href={memberHref(d.member_id, locale)} style={{ color: 'inherit', fontWeight: 600 }}>{d.member_name}</Link>
                         <div style={{ fontSize: 12, color: 'var(--gd-text-muted, #6b7280)' }}>
-                          {d.product_name} · {t(d.origin === 'plan' ? 'merchandise_origin_plan' : 'merchandise_origin_purchase')}
+                          {d.product_name} · {t(merchandiseOriginLabelKey(d.origin) as any)}
                           {d.date ? ` · ${formatGymDate(d.date, fmt)}` : ''}
                         </div>
                       </div>
