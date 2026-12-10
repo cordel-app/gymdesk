@@ -81,12 +81,18 @@ interface DataTableProps<T> {
    * sortable table already takes) for a table whose columns do not sort.
    */
   referenceHeader?: boolean;
+  /**
+   * #4258: lay the columns out from their declared `width`s alone
+   * (`table-layout: fixed`), so two instances of one column declaration line up
+   * whatever their contents are.
+   */
+  fixedLayout?: boolean;
 }
 
 export function DataTable<T>({
   columns, rows, rowKey, loading, loadingText, emptyText,
   renderExpanded, expandedRowKeys, onToggleExpand, clickRowToExpand, draftRow, draftRowPosition = 'top', renderNested, alignTop,
-  sort, onSort, referenceHeader,
+  sort, onSort, referenceHeader, fixedLayout,
 }: DataTableProps<T>) {
   if (loading) return <p style={{ color: 'var(--gd-text-muted, #6b7280)' }}>{loadingText}</p>;
   if (rows.length === 0 && !draftRow) return <p style={{ color: 'var(--gd-text-muted, #6b7280)' }}>{emptyText}</p>;
@@ -124,7 +130,7 @@ export function DataTable<T>({
 
   return (
     <div className={scroller}>
-      <table style={tableStyle}>
+      <table style={fixedLayout ? { ...tableStyle, tableLayout: 'fixed' } : tableStyle}>
         <thead>
           <tr style={bandHeader ? sortableHeaderRowStyle : listHeaderRowStyle}>
             {expandable && <th style={{ ...headTh, width: 44 }} aria-hidden />}

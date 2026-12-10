@@ -43,7 +43,7 @@
  * second place deciding what a column is called.
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useModuleAccess } from '@/lib/useModuleAccess';
@@ -58,6 +58,25 @@ import {
   assignedPlanActionKeys, type AssignedPlanActionKey, type AssignedPlanActionRequest,
 } from '@/components/assignedPlan/assignedPlanActions';
 import { viewBillingEventsPath } from '@/components/assignedPlan/assignedPlanBillingEvents';
+import {
+  ACTIVE_PLANS_DEFAULT_SORT, sortAssignedPlans, type AssignedPlanSort, type AssignedPlanSortKey,
+} from '@/components/assignedPlan/assignedPlanSort';
+import { nextSort } from '@/lib/listSort';
+
+/**
+ * #4258: the member-scoped list's column widths, declared once. Active Plans and
+ * Past Plans are two instances of this table, and `fixedLayout` lays each one
+ * out from these widths alone, so their columns line up vertically whatever
+ * their rows hold. The leading chevron column is DataTable's own 44px.
+ */
+export const MEMBER_PLAN_COLUMN_WIDTHS = {
+  plan: '30%',
+  relationship: '14%',
+  starts_at: '15%',
+  ends_at: '15%',
+  status: '18%',
+  actions: 56,
+} as const;
 
 /** Which list this is, and therefore which column identifies a row. */
 export type AssignedPlansScope = 'gym' | 'member';
@@ -116,6 +135,12 @@ interface Props<T extends AssignedPlanTableRow> {
    * only, and the Merchandise grant named is focused inside it.
    */
   focusPlan?: { planId: number; grantId: number | null } | null;
+  /**
+   * #4258: the order the member-scoped list opens in (its headers sort the rows
+   * the page holds, `assignedPlanSort.ts`). Past Plans opens on End Date
+   * descending; Active Plans keeps the API's order until a header is clicked.
+   */
+  defaultSort?: AssignedPlanSort;
 }
 
 /** #1725: what a screen's row menu may ask of the table it sits in. */
@@ -127,7 +152,7 @@ export interface AssignedPlanRowHelpers {
 export function AssignedPlansTable<T extends AssignedPlanTableRow>({
   rows, loading, loadingText, emptyText, onChanged,
   scope = 'gym', embedded = false, rowActions, viewAsMemberId, openInEditId = null, referenceHeader = false,
-  focusPlan = null,
+  focusPlan = null, defaultSort = ACTIVE_PLANS_DEFAULT_SORT,
 }: Props<T>) {
   const t = useTranslations('assigned_plans_page');
   const tStatus = useTranslations('status');
@@ -136,6 +161,16 @@ export function AssignedPlansTable<T extends AssignedPlanTableRow>({
   const router = useRouter();
   const { canWrite: canWritePayments, isAdmin, readOnlyTitle } = useModuleAccess('PAYMENTS');
   const focusedRowRef = useRef<number | null>(null);
+  const [sort, setSort] = useState<AssignedPlanSort>(defaultSort);
+  const sortedRows = useMemo(
+    () => (scope === 'member'
+      ? sortAssignedPlans(rows, sort, {
+        relationship: (value) => t(`relationship_${value}`),
+        status: (value) => tStatus(value as never),
+      }, locale)
+      : rows),
+    [rows, sort, scope, t, tStatus, locale],
+  );
   const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set(openInEditId != null ? [openInEditId] : []));
 
   // #1692: a row opened from outside (a plan just assigned) expands even though
@@ -279,21 +314,26 @@ export function AssignedPlansTable<T extends AssignedPlanTableRow>({
       // Scoped to one Member already, so the Plan is what tells two rows apart.
       header: t('col_plan'),
       mobile: 'name',
+      sortKey: 'plan',
+      width: MEMBER_PLAN_COLUMN_WIDTHS.plan,
       title: (row) => row.plan_name ?? undefined,
       render: (row) => <div style={{ fontWeight: 500 }}>{row.plan_name ?? '—'}</div>,
     },
-    { header: t('col_relationship'), mobile: 'secondary', render: relationshipCell },
-    { header: t('col_starts_at'), mobile: 'secondary', render: startsCell },
-    { header: t('col_ends_at'), mobile: 'secondary', render: endsCell },
-    { header: t('col_status'), mobile: 'keep', render: statusCell },
-    { header: '', mobile: 'actions', render: actionsCell },
+    { header: t('col_relationship'), mobile: 'secondary', sortKey: 'relationship', width: MEMBER_PLAN_COLUMN_WIDTHS.relationship, render: relationshipCell },
+    { header: t('col_starts_at'), mobile: 'secondary', sortKey: 'starts_at', width: MEMBER_PLAN_COLUMN_WIDTHS.starts_at, render: startsCell },
+    { header: t('col_ends_at'), mobile: 'secondary', sortKey: 'ends_at', width: MEMBER_PLAN_COLUMN_WIDTHS.ends_at, render: endsCell },
+    { header: t('col_status'), mobile: 'keep', sortKey: 'status', width: MEMBER_PLAN_COLUMN_WIDTHS.status, render: statusCell },
+    { header: '', mobile: 'actions', width: MEMBER_PLAN_COLUMN_WIDTHS.actions, render: actionsCell },
   ];
 
   return (
     <DataTable
       columns={scope === 'member' ? memberColumns : gymColumns}
       referenceHeader={referenceHeader}
-      rows={rows}
+      rows={sortedRows}
+      fixedLayout={scope === 'member'}
+      sort={scope === 'member' ? sort : undefined}
+      onSort={scope === 'member' ? (key) => setSort((s) => nextSort(s, key as AssignedPlanSortKey)) : undefined}
       rowKey={(row) => row.id}
       loading={loading}
       loadingText={loadingText}
