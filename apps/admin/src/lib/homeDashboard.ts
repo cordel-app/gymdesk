@@ -196,12 +196,15 @@ export interface HomeData {
     attendance?: { top_trainers: number; average_classes_per_member_per_week: number; weeks: number };
     outstanding_payments?: { count: number; amount: number; paid_count: number; currency: string };
   };
-  pending_payment_members?: {
+  /**
+   * #4208: the gym's problem Billing Events (persisted Overdue or Failed), one entry per event,
+   * oldest due first; `count` is every such event, `events` the first few.
+   */
+  problem_billing_events?: {
     count: number;
-    members: {
-      member_id: number; name: string; outstanding_amount: number; plan_name: string | null; payment_status: string;
-      /** #3569: each due, unresolved Billing Event of the member, oldest due first. */
-      events: { billing_event_id: number; status: 'pending' | 'overdue' | 'failed'; billing_date: string; attempt_count: number; amount: number }[];
+    events: {
+      billing_event_id: number; member_id: number; member_name: string | null;
+      status: 'overdue' | 'failed'; billing_date: string; attempt_count: number; amount: number;
     }[];
   };
   /**
