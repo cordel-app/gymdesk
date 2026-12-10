@@ -159,7 +159,10 @@ describe('checkout creation paths store UTC instants (#3952)', () => {
     const eventId = Number(sent.body.billing_event_id);
     const ev = await one('SELECT created_at, expires_at FROM billing_events WHERE id = ?', [eventId]);
     expectNow(ev.created_at, before, Date.now());
-    expect(ev.expires_at.getTime() - ev.created_at.getTime()).toBe(DAY_MS);
+    // The deadline runs from the member's attempt (#3865's reset), which may be
+    // written a second after the event.
+    const attempt = await one('SELECT created_at FROM payment_requests WHERE billing_event_id = ? ORDER BY id DESC', [eventId]);
+    expect(ev.expires_at.getTime() - attempt.created_at.getTime()).toBe(DAY_MS);
 
     const paid = await staff(request.post(`/payments/billing-events/${eventId}/pay-now`)).send({ method: 'cash' });
     expect(paid.status).toBeLessThan(300);

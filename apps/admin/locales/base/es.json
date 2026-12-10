@@ -4502,6 +4502,7 @@
       "error_end_date_before_start": "La fecha fin no puede ser anterior a la fecha inicio.",
       "error_end_date_max_one_year": "La fecha fin no puede ser más de un año después de la fecha inicio.",
       "error_weekday_required": "Debes seleccionar al menos un día.",
+      "skipped_occurrences_notice": "{count, plural, one {No se ha creado # sesión} other {No se han creado # sesiones}} porque el gimnasio está cerrado o su horario especial no la cubre.",
       "error_ordinal_required": "La ocurrencia y el día son obligatorios para reglas mensuales.",
       "error_end_time_after_start": "La hora de fin debe ser posterior a la hora de inicio."
     },
