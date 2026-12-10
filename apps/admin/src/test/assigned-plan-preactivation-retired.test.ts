@@ -56,10 +56,9 @@ describe('#786 — no awaiting_payment status in the admin', () => {
 
   it('keeps Pause, Reactivate and Close', () => {
     const row = sources['AssignedPlanExpandedRow.tsx'];
-    expect(row).toContain("runAction('pause')");
-    expect(row).toContain("runAction('reactivate')");
-    // #4073: offered by the collapsed row, performed by the body.
-    expect(row).toContain("setCloseStep('confirm')");
+    // #4257 stage 6: performed from the status toggle's segments.
+    expect(row).toContain('runAction(move)');
+    expect(row).toContain("if (move === 'close') setCloseStep('confirm')");
   });
 
   it.each(LOCALE_CODES)('%s carries no label for the retired status or the Submit action', (code) => {

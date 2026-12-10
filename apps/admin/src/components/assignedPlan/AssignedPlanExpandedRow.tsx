@@ -10,7 +10,8 @@ import { formatGymDate, formatGymDateOnly, type GymFormatSettings } from '@/lib/
 import { useToast } from '@/components/Toast';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { StatusBadge } from '@/components/StatusBadge';
-import { assignedPlanActionKeys, type AssignedPlanActionRequest } from './assignedPlanActions';
+import { assignedPlanActionKeys, assignedPlanStatusToggle, type AssignedPlanActionRequest, type AssignedPlanStatusMove } from './assignedPlanActions';
+import { StatusToggle } from '@/components/StatusToggle';
 import { showsBillingSimulations } from './assignedPlanBillingEvents';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { BillingDurationSummary, billingDurationItems } from '@/components/BillingDurationSummary';
@@ -168,7 +169,7 @@ export function AssignedPlanExpandedRow({
   const [beneficiariesPending, setBeneficiariesPending] = useState(false);
 
   // #613: impersonation-aware; actions that apply to the plan's status are shown, disabled when not permitted.
-  const { canWrite: canWritePayments, readOnlyTitle } = useModuleAccess('PAYMENTS');
+  const { canWrite: canWritePayments, isAdmin, readOnlyTitle } = useModuleAccess('PAYMENTS');
 
   // #4073: perform the action the row's `⋮` asked for, once the detail it acts
   // on has loaded. The row decided from its listed status; the loaded one is
@@ -188,9 +189,6 @@ export function AssignedPlanExpandedRow({
       case 'save_and_pay': startSaveAndPay(); break;
       case 'record_cash_payment': setPaymentStep('confirm_cash'); break;
       case 'send_payment_link': sendPaymentLink(); break;
-      case 'pause': runAction('pause'); break;
-      case 'reactivate': runAction('reactivate'); break;
-      case 'close': setCloseStep('confirm'); break;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [actionRequest, detail]);
@@ -215,6 +213,16 @@ export function AssignedPlanExpandedRow({
     } finally {
       setLoading(false);
     }
+  }
+
+  /**
+   * #4257 stage 6: a segment of the status toggle performs what the `⋮`'s Pause,
+   * Reactivate and Cancel did — the same routes, Cancel behind the same
+   * confirmation (and its access warning), so no transition or rule moved.
+   */
+  function performStatusMove(move: AssignedPlanStatusMove) {
+    if (move === 'close') setCloseStep('confirm');
+    else runAction(move);
   }
 
   async function runAction(action: 'pause' | 'reactivate') {
@@ -365,17 +373,46 @@ export function AssignedPlanExpandedRow({
   // it has not been committed, so it keeps the full body, `⋮` and Edit mode.
   const hostEmbedded = embedded && detail.status !== 'in_cart';
   const editing = !hostEmbedded && isEditing;
+  const statusToggle = assignedPlanStatusToggle(detail.status);
 
   return (
     <div style={panel}>
       {/* #4073: the plan's `⋮` is the collapsed row's (its Actions column), so
           the body draws none; #1725: an embedded body draws no header either. */}
       {!embedded && (
-        <div style={{ marginBottom: 16 }}>
-          <div style={{ fontWeight: 600, fontSize: 15 }}>{detail.plan_name ?? '—'}</div>
-          <div style={{ marginTop: 4 }}>
-            <StatusBadge status={detail.lifecycle_status} label={tStatus(detail.lifecycle_status as any)} />
+        <div style={{ marginBottom: 16, display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+          <div>
+            <div style={{ fontWeight: 600, fontSize: 15 }}>{detail.plan_name ?? '—'}</div>
+            {/* The badge stays only where the toggle selects no segment (In Cart,
+                Pending Payment) or draws none (no transition from here). */}
+            {(!statusToggle || !statusToggle.some((seg) => seg.value === detail.status)) && (
+              <div style={{ marginTop: 4 }}>
+                <StatusBadge status={detail.lifecycle_status} label={tStatus(detail.lifecycle_status as any)} />
+              </div>
+            )}
           </div>
+          {/* #4257 stage 6: the status is the top-right toggle, not ⋮ Pause / Reactivate / Cancel. */}
+          {statusToggle && (
+            <StatusToggle
+              tone="theme"
+              ariaLabel={t('col_status')}
+              value={detail.status}
+              options={statusToggle.map((seg) => {
+                const allowed = seg.move === 'close' ? isAdmin : canWritePayments;
+                return {
+                  value: seg.value,
+                  label: tStatus(seg.value),
+                  disabled: seg.move === null || !allowed,
+                  title: seg.move !== null && !allowed ? readOnlyTitle : undefined,
+                };
+              })}
+              onChange={(next) => {
+                const move = statusToggle.find((seg) => seg.value === next)?.move;
+                if (move) performStatusMove(move);
+              }}
+              disabled={actionBusy}
+            />
+          )}
         </div>
       )}
 
