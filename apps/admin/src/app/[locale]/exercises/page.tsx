@@ -59,6 +59,7 @@ import { ExerciseListThumbnails } from '@/components/exercises/ExerciseListThumb
 import { ExerciseCard, ExerciseCardGrid } from '@/components/exercises/ExerciseCard';
 import { ExerciseViewToggle, useExerciseViewMode } from '@/components/exercises/ExerciseViewToggle';
 import { ImportExercisesModal } from './ImportExercisesModal';
+import { itemDescriptionTextStyle } from '@/components/formChrome';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -695,7 +696,7 @@ export default function ExercisesPage() {
                 the server resolved it, falling back to the base name. */}
             <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ex.display_name ?? ex.name}</span>
           </div>
-          <div className={CELL_CLASS.description} style={{ fontSize: 13, color: '#666', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <div className={CELL_CLASS.description} style={{ fontSize: 13, color: itemDescriptionTextStyle.color, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {truncate(ex.display_short_description ?? ex.display_description ?? ex.description)}
           </div>
           <div className={CELL_CLASS.primary_muscles} style={{ fontSize: 13, color: '#555', minWidth: 0 }}>
