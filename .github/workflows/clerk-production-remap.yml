@@ -1,0 +1,88 @@
+name: Remap Clerk user ids to the production instance (one-off)
+
+# Temporary: delete this workflow after the pro switch to the Clerk Production instance.
+#
+# Clerk Development and Production instances do not share users: every user re-created on the
+# Production instance has a new id. This rewrites the old id to the new one in every column of the
+# pro database that holds it (found at run time in information_schema: text columns whose name ends
+# in `user_id` or contains `clerk`), so each person keeps their members, gym roles and history.
+# Only exact matches of an old id are touched; Clerk ids are unique strings.
+#
+# Runs on the corback runner inside the running `fitness-api` container, which already holds the
+# database environment (no secret is read here). workflow_dispatch only: a pull request must never
+# reach a self-hosted runner (api/src/test/self-hosted-runner-guard.unit.test.ts).
+#
+# Dispatch with execute=false first (counts only, writes nothing), then execute=true.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mapping:
+        description: 'JSON object {"user_old": "user_new", ...}'
+        type: string
+        required: true
+      execute:
+        description: Write the remap (false = dry run only)
+        type: boolean
+        default: false
+
+jobs:
+  remap:
+    name: Remap Clerk user ids
+    runs-on: [self-hosted, corback, pro]
+    environment: pro
+    permissions: {}
+    steps:
+      - name: Remap
+        env:
+          MAPPING: ${{ inputs.mapping }}
+          EXECUTE: ${{ inputs.execute }}
+        run: |
+          set -euo pipefail
+          podman container exists fitness-api
+          # Inputs arrive as environment variables, never spliced into this script.
+          podman exec -i -e MAPPING -e EXECUTE fitness-api node - <<'JS'
+          const { db } = require('/app/api/dist/infra/db.js');
+          (async () => {
+            const map = JSON.parse(process.env.MAPPING || '{}');
+            const ID = /^user_[A-Za-z0-9]{20,40}$/;
+            const pairs = Object.entries(map);
+            if (pairs.length === 0) throw new Error('empty mapping');
+            for (const [o, n] of pairs) {
+              if (!ID.test(o) || !ID.test(n)) throw new Error(`not a Clerk user id: ${o} -> ${n}`);
+            }
+            const execute = process.env.EXECUTE === 'true';
+            const cols = (await db.query(
+              `SELECT c.TABLE_NAME AS t, c.COLUMN_NAME AS c
+                 FROM information_schema.COLUMNS c
+                 JOIN information_schema.TABLES tb ON tb.TABLE_SCHEMA = c.TABLE_SCHEMA AND tb.TABLE_NAME = c.TABLE_NAME
+                WHERE c.TABLE_SCHEMA = DATABASE() AND tb.TABLE_TYPE = 'BASE TABLE'
+                  AND c.DATA_TYPE IN ('varchar','char','text')
+                  AND (c.COLUMN_NAME LIKE '%user\\_id' OR c.COLUMN_NAME LIKE '%clerk%')`)).rows;
+            const olds = pairs.map(([o]) => o);
+            let total = 0;
+            const plan = [];
+            for (const { t, c } of cols) {
+              const r = (await db.query(
+                `SELECT COUNT(*) AS n FROM \`${t}\` WHERE \`${c}\` IN (${olds.map(() => '?').join(',')})`, olds)).rows[0];
+              if (Number(r.n) > 0) { plan.push({ t, c }); total += Number(r.n); console.log(`${t}.${c}: ${r.n} row(s)`); }
+            }
+            console.log(`${cols.length} candidate column(s), ${total} row(s) to remap`);
+            if (!execute) { console.log('Dry run: nothing written.'); return db.end(); }
+            await db.transaction(async (tx) => {
+              for (const { t, c } of plan) {
+                for (const [o, n] of pairs) {
+                  await tx.query(`UPDATE \`${t}\` SET \`${c}\` = ? WHERE \`${c}\` = ?`, [n, o]);
+                }
+              }
+            });
+            let left = 0;
+            for (const { t, c } of plan) {
+              left += Number((await db.query(
+                `SELECT COUNT(*) AS n FROM \`${t}\` WHERE \`${c}\` IN (${olds.map(() => '?').join(',')})`, olds)).rows[0].n);
+            }
+            console.log(`Remapped. Old ids left: ${left}`);
+            await db.end();
+            if (left !== 0) process.exit(1);
+          })().catch((e) => { console.error(e); process.exit(1); });
+          JS
