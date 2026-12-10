@@ -10,6 +10,7 @@ import {
   BLOCK_TYPES, blockConfigInput, blockConfigPatch, getBlockConfig, resultUnitAfterTypeChange,
 } from '../workout-templates/blockFieldConfig';
 import { PlanBlockExercisesModal } from './PlanBlockExercisesModal';
+import { inputControlColors } from '@/components/formChrome';
 
 interface Block {
   id: number; position: number; name: string | null; type: string;
@@ -217,4 +218,4 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 const th: React.CSSProperties = { padding: '8px 10px', fontSize: 13, fontWeight: 600, color: '#555' };
 const td: React.CSSProperties = { padding: '8px 10px', fontSize: 14 };
-const input: React.CSSProperties = { padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc', fontSize: 14, boxSizing: 'border-box', width: '100%' };
+const input: React.CSSProperties = { ...inputControlColors, padding: '8px 10px', fontSize: 14, boxSizing: 'border-box', width: '100%' };

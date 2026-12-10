@@ -149,6 +149,23 @@ export const formFieldLabelStyle: React.CSSProperties = {
 };
 
 /**
+ * #4231 — the Theme's Inputs section as an inline style: the colours, border and
+ * radius every text control and dropdown wears, and nothing about its size.
+ *
+ * A control whose geometry is its own (a compact table select, a dialog's
+ * larger field) spreads this and keeps its own padding and font size, so it
+ * follows Input Background / Text / Border / Border Width / Border Radius
+ * instead of spelling `#fff` and `#ccc`. Focus and disabled are states, which an
+ * inline style cannot express: `FORM_CONTROL_THEME_CSS` below paints them.
+ */
+export const inputControlColors: React.CSSProperties = {
+  borderRadius: 'var(--gd-input-radius, 6px)',
+  border: 'var(--gd-input-border-width, 1px) solid var(--gd-input-border, #d1d5db)',
+  background: 'var(--gd-input-bg, #ffffff)',
+  color: 'var(--gd-input-text, #111827)',
+};
+
+/**
  * The one control box: `<input>`, `<select>` and `<textarea>` all wear it, so a
  * form's controls line up with each other and with every other screen's.
  */
@@ -156,10 +173,7 @@ export const formControlStyle: React.CSSProperties = {
   width: '100%',
   boxSizing: 'border-box',
   padding: '8px 10px',
-  borderRadius: 'var(--gd-input-radius, 6px)',
-  border: 'var(--gd-input-border-width, 1px) solid var(--gd-input-border, #d1d5db)',
-  background: 'var(--gd-input-bg, #ffffff)',
-  color: 'var(--gd-input-text, #111827)',
+  ...inputControlColors,
   fontSize: 14,
 };
 

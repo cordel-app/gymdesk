@@ -12,7 +12,7 @@ import { primaryBtnSmall } from '@/components/ui';
 // #968: the form's own actions wear the platform's chrome — the left-aligned
 // inline row, the themed primary and the neutral secondary — rather than a
 // right-aligned pair with a grey Cancel of this form's own.
-import { formErrorStyle, inlineActionsRowStyle, secondaryBtnSmall } from '@/components/formChrome';
+import { formErrorStyle, inlineActionsRowStyle, secondaryBtnSmall, inputControlColors } from '@/components/formChrome';
 import { FieldTranslationsModal, GlobeButton, translationValues, type TranslatedField } from './FieldTranslationsModal';
 import { localeLabel } from '@/lib/localeLabels';
 import {
@@ -339,9 +339,9 @@ export function ExerciseEditor({
 // five sections at the same sizes. What stays here is the two **control** boxes,
 // which only a form has.
 const inlineLabelSt = exerciseFieldLabelStyle;
-const inlineInputSt: React.CSSProperties = { width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc', fontSize: 14, boxSizing: 'border-box', marginBottom: 12 };
+const inlineInputSt: React.CSSProperties = { ...inputControlColors, width: '100%', padding: '8px 10px', fontSize: 14, boxSizing: 'border-box', marginBottom: 12 };
 const descriptionAreaSt: React.CSSProperties = { ...inlineInputSt, fontFamily: 'inherit', resize: 'vertical', minHeight: 96, overflowY: 'auto' };
-const inlineSelectSt: React.CSSProperties = { width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid #ccc', fontSize: 13, boxSizing: 'border-box', background: '#fff', marginBottom: 8 };
+const inlineSelectSt: React.CSSProperties = { ...inputControlColors, width: '100%', padding: '7px 10px', fontSize: 13, boxSizing: 'border-box', marginBottom: 8 };
 const globeRowSt: React.CSSProperties = { display: 'flex', alignItems: 'flex-start', gap: 6 };
 const subSectionSt = exerciseSubSectionStyle;
 const sectionLabelSt = exerciseSectionLabelStyle;

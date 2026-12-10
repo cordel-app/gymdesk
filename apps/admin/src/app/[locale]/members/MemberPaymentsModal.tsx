@@ -7,6 +7,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { btnSmall, btnStyle, modalStyle, overlayStyle, primaryBtnStyle } from '@/components/ui';
 import { formatGymDate, formatGymDateOnly } from '@/lib/gymFormat';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
+import { inputControlColors } from '@/components/formChrome';
 
 interface PaymentRequest {
   id: number;
@@ -462,4 +463,4 @@ export function MemberPaymentsModal({
 const th: React.CSSProperties = { padding: '8px 10px', fontSize: 13, fontWeight: 600, color: '#555' };
 const td: React.CSSProperties = { padding: '8px 10px', fontSize: 14 };
 const labelStyle: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, color: '#444' };
-const inputStyle: React.CSSProperties = { padding: '6px 8px', borderRadius: 6, border: '1px solid #d0d0d0', fontSize: 14, width: '100%', boxSizing: 'border-box' };
+const inputStyle: React.CSSProperties = { ...inputControlColors, padding: '6px 8px', fontSize: 14, width: '100%', boxSizing: 'border-box' };

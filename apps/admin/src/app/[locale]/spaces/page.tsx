@@ -23,7 +23,7 @@ import { StatusFilter } from '@/components/StatusFilter';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import { sortableHeaderBandStyle } from '@/components/SortableHeader';
 import { btnSmall, cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
-import { formCheckboxLabelStyle, inlineActionsRowStyle } from '@/components/formChrome';
+import { formCheckboxLabelStyle, inlineActionsRowStyle, inputControlColors } from '@/components/formChrome';
 import { spaceCapacityFormValues, spaceCapacityLabel, spaceCapacityPayload } from './spaceCapacity';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import { MemberImageField } from '@/components/MemberImageField';
@@ -898,8 +898,9 @@ const inlineInputStyle: React.CSSProperties = {
 };
 
 const inlineSelectStyle: React.CSSProperties = {
-  width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc',
-  fontSize: 14, boxSizing: 'border-box', background: '#fff',
+  ...inputControlColors,
+  width: '100%', padding: '8px 10px',
+  fontSize: 14, boxSizing: 'border-box',
 };
 
 const detailLabelStyle: React.CSSProperties = {

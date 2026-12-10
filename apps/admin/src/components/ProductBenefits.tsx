@@ -30,7 +30,7 @@ import {
   billingFrequencyLabel,
 } from '@/lib/billingFrequency';
 import { primaryBtnSmall } from '@/components/ui';
-import { rowRemoveBtnStyle } from '@/components/formChrome';
+import { rowRemoveBtnStyle, inputControlColors } from '@/components/formChrome';
 import {
   DEFAULT_BENEFIT_ACTION,
   ProductBenefitAction,
@@ -116,7 +116,8 @@ const colHeaderSt: React.CSSProperties = {
   fontSize: 11, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.04em',
 };
 const inlineSelectSt: React.CSSProperties = {
-  padding: '5px 8px', borderRadius: 4, border: '1px solid #ccc', fontSize: 12, background: '#fff',
+  ...inputControlColors,
+  padding: '5px 8px', fontSize: 12,
 };
 const thSt: React.CSSProperties = {
   textAlign: 'left', padding: '4px 8px 4px 0', fontSize: 11, fontWeight: 600,

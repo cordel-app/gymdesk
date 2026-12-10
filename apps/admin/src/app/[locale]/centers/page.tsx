@@ -37,7 +37,7 @@ import {
   toCenterEditFormValues,
   toCenterUpdatePayload,
 } from './centerProfile';
-import { inlineActionsRowStyle } from '@/components/formChrome';
+import { inlineActionsRowStyle, inputControlColors } from '@/components/formChrome';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import { MemberImageField, MemberImagePreview, memberImagePreviewSrc } from '@/components/MemberImageField';
 import { FieldTranslationsModal, GlobeButton } from '@/components/exercises/FieldTranslationsModal';
@@ -74,11 +74,11 @@ interface Center extends CenterProfile {
 interface Theme { id: string; name: string }
 
 const inputStyle: React.CSSProperties = {
-  width: '100%', padding: '8px 10px', borderRadius: 6,
-  border: '1px solid #ddd', fontSize: 14, boxSizing: 'border-box',
+  ...inputControlColors,
+  width: '100%', padding: '8px 10px', fontSize: 14, boxSizing: 'border-box',
 };
 
-const selectStyle: React.CSSProperties = { ...inputStyle, background: '#fff', cursor: 'pointer' };
+const selectStyle: React.CSSProperties = { ...inputStyle, cursor: 'pointer' };
 
 /** A thumbnail is a button that opens the image modal (#3342); it draws no chrome of its own. */
 const thumbButtonStyle: React.CSSProperties = {

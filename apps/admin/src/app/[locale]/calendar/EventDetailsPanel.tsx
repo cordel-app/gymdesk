@@ -20,6 +20,7 @@ import {
   localizedText, pickTextLocale, textValues, toMultilingualTexts,
   type MultilingualField, type MultilingualLocale, type MultilingualTexts,
 } from '@/lib/multilingualText';
+import { inputControlColors } from '@/components/formChrome';
 
 /** #4062: a form's Name (`title`) and Description as the multilingual texts they are. */
 function formTexts(form: CalendarEventForm): MultilingualTexts {
@@ -78,8 +79,8 @@ const STATUSES = ['draft', 'scheduled', 'completed', 'cancelled'] as const;
 type DeleteState = 'idle' | 'confirming' | 'deleting';
 
 const selectStyle: React.CSSProperties = {
-  width: '100%', padding: '10px 12px', borderRadius: 6,
-  border: '1px solid #ccc', fontSize: 14, boxSizing: 'border-box',
+  ...inputControlColors,
+  width: '100%', padding: '10px 12px', fontSize: 14, boxSizing: 'border-box',
   background: 'var(--gd-input-bg, #fff)',
   color: 'var(--gd-text, inherit)',
 };

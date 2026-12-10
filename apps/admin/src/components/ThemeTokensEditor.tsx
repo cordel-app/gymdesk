@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { ThemeAdvancedSection } from '@/components/ThemeAdvancedSection';
 import { checkCalendarContrast } from '@/lib/calendarContrast';
 import { ADVANCED_ATTRIBUTES, DEFAULT_TOKENS, FONT_STACKS, type ThemeTokens } from '@/lib/themeTokens';
+import { inputControlColors } from './formChrome';
 
 // Shared by the Custom Themes (`[locale]/themes`) and Base Themes
 // (`[locale]/system/themes`) editors (#492) — both edit the same
@@ -186,8 +187,8 @@ function CalendarContrastReport({ tokens, t }: { tokens: ThemeTokens; t: (key: a
 }
 
 const selectStyle: React.CSSProperties = {
-  width: '100%', padding: '10px 12px', borderRadius: 6,
-  border: '1px solid #ccc', fontSize: 15, boxSizing: 'border-box', background: '#fff',
+  ...inputControlColors,
+  width: '100%', padding: '10px 12px', fontSize: 15, boxSizing: 'border-box',
 };
 
 interface EditorProps {
