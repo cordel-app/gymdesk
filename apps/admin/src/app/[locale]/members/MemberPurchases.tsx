@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import type { ListSort } from '@/lib/listSort';
+import { nextSort, type ListSort } from '@/lib/listSort';
 import { useLocale, useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useApiClient } from '@/lib/apiClient';
@@ -24,6 +24,7 @@ import {
   beneficiaryNameIfOther, otherBeneficiaryNames, productTypeLabelKey, purchaseChannelLabelKey, purchaseDisplayName,
   purchaseCancelErrorKey, purchaseCanCancel, purchaseEventPath, purchaseIsEmpty, purchaseTotalValue, type MemberPurchase, type PurchaseBillingEvent,
 } from './purchasesTabView';
+import { DEFAULT_PURCHASE_SORT, appendPurchaseApiSort, isPurchaseSortKey, type PurchaseSort } from '../payments/purchases/purchaseSort';
 
 /**
  * #3273 — the Member card's **Purchases** tab: one row per `purchases` row the Member owns or
@@ -38,17 +39,30 @@ export function MemberPurchases({ memberId }: { memberId: number | string }) {
   const { apiFetch } = useApiClient();
   const [items, setItems] = useState<MemberPurchase[] | null>(null);
   const [failed, setFailed] = useState(false);
+  // #4260: the clicked header's sort, as Payments → Purchases keeps it; the API orders the rows.
+  const [sort, setSort] = useState<PurchaseSort>(DEFAULT_PURCHASE_SORT);
 
   const load = useCallback(() => {
-    apiFetch<{ items: MemberPurchase[] }>(`/payments/purchases?member_id=${memberId}&limit=200`)
+    const p = new URLSearchParams({ member_id: String(memberId), limit: '200' });
+    appendPurchaseApiSort(p, sort);
+    apiFetch<{ items: MemberPurchase[] }>(`/payments/purchases?${p}`)
       .then((r) => { setItems(r.items ?? []); setFailed(false); })
       .catch(() => setFailed(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [memberId]);
+  }, [memberId, sort]);
   useEffect(() => { load(); }, [load]);
 
   if (failed) return <p style={formErrorStyle}>{t('members.purchases_error')}</p>;
-  return <PurchasesTable items={items} onChanged={load} emptyText={t('members.purchases_empty')} />;
+  return (
+    <PurchasesTable
+      items={items}
+      onChanged={load}
+      emptyText={t('members.purchases_empty')}
+      sort={sort}
+      onSort={(key) => { if (isPurchaseSortKey(key)) setSort((s) => nextSort(s, key)); }}
+      transparentHeader
+    />
+  );
 }
 
 /**
