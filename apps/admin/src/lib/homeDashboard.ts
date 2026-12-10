@@ -48,6 +48,22 @@ export function startClassHref(sessionId: number, locale: string): string {
   return `/${locale}/calendar?session=${sessionId}`;
 }
 
+/**
+ * #4209: opens the Calendar on `date` (gym-local YYYY-MM-DD) with that exact
+ * occurrence's panel open — the Professional Services Schedule's date links.
+ */
+export function calendarEventOnDateHref(sessionId: number, date: string, locale: string): string {
+  return `/${locale}/calendar?session=${sessionId}&date=${date}`;
+}
+
+/** #4209: the `date` deep-link value, or null when it is not a real YYYY-MM-DD. */
+export function parseCalendarDateParam(value: string | null): string | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const [y, m, d] = value.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d ? value : null;
+}
+
 /** #3096: the calendar icon opens the occurrence directly in Edit details. */
 export function editClassHref(sessionId: number, locale: string): string {
   return `/${locale}/calendar?session=${sessionId}&edit=1`;
