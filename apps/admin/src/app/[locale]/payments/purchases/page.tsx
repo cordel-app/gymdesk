@@ -16,6 +16,10 @@ import { PurchasesTable } from '../../members/MemberPurchases';
 import type { MemberPurchase } from '../../members/purchasesTabView';
 import { purchaseStatusKey } from '@/lib/purchaseName';
 import { PURCHASE_STATUS_VALUES, appendPurchaseApiFilters, purchaseStatuses } from './purchaseFilters';
+import { nextSort } from '@/lib/listSort';
+import {
+  appendPurchaseApiSort, appendPurchaseSortToUrl, purchaseSortFromUrl, type PurchaseSort, type PurchaseSortKey,
+} from './purchaseSort';
 
 /**
  * #3613 — Payments & Billing → **Purchases**: every purchase of the gym (`GET /payments/purchases`
@@ -45,6 +49,8 @@ export default function PurchasesPage() {
     const f = filtersFromUrl(searchParams);
     return { ...f, userMembershipId: null, planName: '', status: purchaseStatuses(f.status) };
   });
+  // #4260: the clicked header's sort, kept in the URL beside the filters; the API orders every page.
+  const [sort, setSort] = useState<PurchaseSort>(() => purchaseSortFromUrl(searchParams));
   const [draft, setDraft] = useState({ id: filters.id, product: filters.product, amountMin: filters.amountMin, amountMax: filters.amountMax });
   const [options, setOptions] = useState<FilterOptions>({ processed_by: [], payment_methods: [] });
   const idFilter = billingEventIdFilter(filters.id);
@@ -53,10 +59,19 @@ export default function PurchasesPage() {
   const [total, setTotal] = useState(0);
   const [error, setError] = useState(false);
 
+  function replaceUrl(nextFilters: BillingEventFilters, nextSortState: PurchaseSort) {
+    const p = filtersToUrl(nextFilters);
+    appendPurchaseSortToUrl(p, nextSortState);
+    router.replace(`/${locale}/payments/purchases${p.toString() ? '?' + p.toString() : ''}`, { scroll: false });
+  }
   function applyFilters(next: BillingEventFilters) {
     setFilters(next);
-    const p = filtersToUrl(next);
-    router.replace(`/${locale}/payments/purchases${p.toString() ? '?' + p.toString() : ''}`, { scroll: false });
+    replaceUrl(next, sort);
+  }
+  function applySort(key: PurchaseSortKey) {
+    const next = nextSort(sort, key);
+    setSort(next);
+    replaceUrl(filters, next);
   }
   function patchFilters(patch: Partial<BillingEventFilters>) {
     applyFilters({ ...filters, ...patch });
@@ -85,6 +100,7 @@ export default function PurchasesPage() {
     try {
       const p = new URLSearchParams({ limit: String(DEFAULT_LIMIT), offset: String(off) });
       appendPurchaseApiFilters(p, filters);
+      appendPurchaseApiSort(p, sort);
       const data = await apiFetch<PageResult>(`/payments/purchases?${p}`);
       setItems(data.items ?? []);
       setTotal(data.total);
@@ -94,7 +110,7 @@ export default function PurchasesPage() {
       setItems([]);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeGymId, filters]);
+  }, [activeGymId, filters, sort]);
 
   useEffect(() => { if (!gymLoading) load(0); }, [gymLoading, load]);
   const reloadCurrentPage = useCallback(() => { load(offset); }, [load, offset]);
@@ -215,7 +231,9 @@ export default function PurchasesPage() {
         emptyText={t('purchases_page.empty')}
         showPurchaseId
         showMember
-        referenceHeader
+        sort={sort}
+        onSort={(key) => applySort(key as PurchaseSortKey)}
+        transparentHeader
       />
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 16, fontSize: 13, color: '#6b7280' }}>

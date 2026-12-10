@@ -87,12 +87,18 @@ interface DataTableProps<T> {
    * whatever their contents are.
    */
   fixedLayout?: boolean;
+  /**
+   * #4260: the header row off the table's surface, on the page itself as a
+   * card list's header band sits (Promotions): the table drops its own fill and
+   * shadow and the body carries the surface instead.
+   */
+  transparentHeader?: boolean;
 }
 
 export function DataTable<T>({
   columns, rows, rowKey, loading, loadingText, emptyText,
   renderExpanded, expandedRowKeys, onToggleExpand, clickRowToExpand, draftRow, draftRowPosition = 'top', renderNested, alignTop,
-  sort, onSort, referenceHeader, fixedLayout,
+  sort, onSort, referenceHeader, fixedLayout, transparentHeader,
 }: DataTableProps<T>) {
   if (loading) return <p style={{ color: 'var(--gd-text-muted, #6b7280)' }}>{loadingText}</p>;
   if (rows.length === 0 && !draftRow) return <p style={{ color: 'var(--gd-text-muted, #6b7280)' }}>{emptyText}</p>;
@@ -130,7 +136,7 @@ export function DataTable<T>({
 
   return (
     <div className={scroller}>
-      <table style={fixedLayout ? { ...tableStyle, tableLayout: 'fixed' } : tableStyle}>
+      <table style={{ ...(transparentHeader ? offSurfaceTableStyle : tableStyle), ...(fixedLayout ? { tableLayout: 'fixed' } : null) }}>
         <thead>
           <tr style={bandHeader ? sortableHeaderRowStyle : listHeaderRowStyle}>
             {expandable && <th style={{ ...headTh, width: 44 }} aria-hidden />}
@@ -148,7 +154,7 @@ export function DataTable<T>({
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody style={transparentHeader ? offSurfaceBodyStyle : undefined}>
           {draftRowPosition === 'top' && draftRowNode}
           {rows.map((row) => {
             const key = rowKey(row);
@@ -220,6 +226,12 @@ export function DataTable<T>({
 // listChrome (#724), so a card list can wear the same chrome without copying it.
 const tableStyle: React.CSSProperties = { width: '100%', borderCollapse: 'collapse', ...listSurfaceStyle };
 const th: React.CSSProperties = listHeaderCellStyle;
+/**
+ * #4260: a table whose header sits on the page (`transparentHeader`): no fill,
+ * shadow or rounding of its own, the surface moved onto the body.
+ */
+const offSurfaceTableStyle: React.CSSProperties = { width: '100%', borderCollapse: 'collapse' };
+const offSurfaceBodyStyle: React.CSSProperties = { background: listSurfaceStyle.background };
 /** #3697: a sortable table's header row, as Billing Events draws it — no band, a hairline under it. */
 const sortableHeaderRowStyle: React.CSSProperties = { textAlign: 'left', borderBottom: `1px solid ${LIST_DIVIDER_COLOR}` };
 const td: React.CSSProperties = listCellStyle;

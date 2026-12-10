@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import type { ListSort } from '@/lib/listSort';
 import { useLocale, useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useApiClient } from '@/lib/apiClient';
@@ -57,7 +58,10 @@ export function MemberPurchases({ memberId }: { memberId: number | string }) {
  * differs, so a purchase reads the same on both screens. It fetches nothing: `onChanged` is the
  * caller's reload after a cancel.
  */
-export function PurchasesTable({ items, onChanged, emptyText, showPurchaseId = false, showMember = false, referenceHeader = false }: {
+export function PurchasesTable({
+  items, onChanged, emptyText, showPurchaseId = false, showMember = false, referenceHeader = false,
+  sort, onSort, transparentHeader = false,
+}: {
   items: MemberPurchase[] | null;
   onChanged: () => void;
   emptyText: string;
@@ -65,6 +69,14 @@ export function PurchasesTable({ items, onChanged, emptyText, showPurchaseId = f
   showMember?: boolean;
   /** #3932: the Nutrition Plan Templates header band (Payments → Purchases). */
   referenceHeader?: boolean;
+  /**
+   * #4260: Payments → Purchases' header sort (#3697). Each data column names the key
+   * `GET /payments/purchases` orders by; the API sorts, this table compares no rows.
+   */
+  sort?: ListSort<string>;
+  onSort?: (key: string) => void;
+  /** #4260: the header off the table's surface, as Promotions draws it. */
+  transparentHeader?: boolean;
 }) {
   const t = useTranslations();
   const { apiFetch } = useApiClient();
@@ -107,23 +119,23 @@ export function PurchasesTable({ items, onChanged, emptyText, showPurchaseId = f
 
   const columns: Column<MemberPurchase>[] = [
     ...(showPurchaseId ? [{
-      key: 'id', header: t('members.purchases_details_id'), mobile: 'secondary', width: 100,
+      key: 'id', sortKey: 'id', header: t('members.purchases_details_id'), mobile: 'secondary', width: 100,
       render: (p: MemberPurchase) => <span data-purchase-id>{`#${p.id}`}</span>,
     } as Column<MemberPurchase>] : []),
     {
-      key: 'purchase', header: t('members.purchases_col_purchase'), mobile: 'name',
+      key: 'purchase', sortKey: 'purchase', header: t('members.purchases_col_purchase'), mobile: 'name',
       title: (p) => purchaseDisplayName(p),
       render: (p) => <strong data-purchase-name>{purchaseDisplayName(p)}</strong>,
     },
     ...(showMember ? [{
-      key: 'member', header: t('members.purchases_details_owner'), mobile: 'secondary',
+      key: 'member', sortKey: 'owner', header: t('members.purchases_details_owner'), mobile: 'secondary',
       render: (p: MemberPurchase) => p.owner.name ?? `#${p.owner.id}`,
     } as Column<MemberPurchase>] : []),
-    { key: 'created_by', mobile: 'secondary', header: t('members.purchases_col_created_by'), render: (p) => p.created_by ?? dash },
-    { key: 'created_at', mobile: 'secondary', header: t('members.purchases_col_created_at'), render: (p) => when(p.created_at) },
-    { key: 'modified_at', mobile: 'secondary', header: t('members.purchases_col_modified_at'), render: (p) => when(p.modified_at) },
-    { key: 'total', mobile: 'secondary', header: t('members.purchases_col_total'), render: (p) => <span style={{ whiteSpace: 'nowrap' }}>{total(p)}</span> },
-    { key: 'status', header: t('members.purchases_col_status'), mobile: 'keep', render: (p) => <span data-purchase-status={p.status}>{status(p)}</span> },
+    { key: 'created_by', sortKey: 'created_by', mobile: 'secondary', header: t('members.purchases_col_created_by'), render: (p) => p.created_by ?? dash },
+    { key: 'created_at', sortKey: 'created_at', mobile: 'secondary', header: t('members.purchases_col_created_at'), render: (p) => when(p.created_at) },
+    { key: 'modified_at', sortKey: 'modified_at', mobile: 'secondary', header: t('members.purchases_col_modified_at'), render: (p) => when(p.modified_at) },
+    { key: 'total', sortKey: 'total_amount', mobile: 'secondary', header: t('members.purchases_col_total'), render: (p) => <span style={{ whiteSpace: 'nowrap' }}>{total(p)}</span> },
+    { key: 'status', sortKey: 'status', header: t('members.purchases_col_status'), mobile: 'keep', render: (p) => <span data-purchase-status={p.status}>{status(p)}</span> },
     {
       key: 'actions', header: '', width: 48, mobile: 'actions',
       render: (p) => (
@@ -147,6 +159,9 @@ export function PurchasesTable({ items, onChanged, emptyText, showPurchaseId = f
       <DataTable
         columns={columns}
         referenceHeader={referenceHeader}
+        sort={sort}
+        onSort={onSort}
+        transparentHeader={transparentHeader}
         rows={items ?? []}
         rowKey={(p) => p.id}
         loading={items === null}
