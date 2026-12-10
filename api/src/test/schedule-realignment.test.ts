@@ -22,8 +22,13 @@ const day = (offset: number) => {
   const d = new Date(); d.setUTCDate(d.getUTCDate() + offset); return d.toISOString().slice(0, 10);
 };
 const TODAY = day(0);
-// A start well in the past and never on the 1st, so its legacy anchor is off the grid.
-const START = day(-40).endsWith('-01') ? day(-41) : day(-40);
+// A start well in the past, never on the 1st (so its legacy anchor is off the grid)
+// and never after the 28th (a 29th-31st anchor rolls onto a later month's 1st).
+const midMonthDayBefore = (offset: number): string => {
+  const dom = Number(day(offset).slice(8, 10));
+  return dom >= 2 && dom <= 28 ? day(offset) : midMonthDayBefore(offset - 1);
+};
+const START = midMonthDayBefore(-40);
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10);
 
 async function legacyChain() {
@@ -126,7 +131,7 @@ describe('realigning an existing monthly schedule onto the 1st (#2125 M5c)', () 
 
   it('moves two monthly schedules of one chain and consolidates them into one (#2125 M5c-2)', async () => {
     const { setId, memberId } = await legacyChain();
-    const otherAnchor = day(-20).endsWith('-01') ? day(-21) : day(-20);
+    const otherAnchor = midMonthDayBefore(-20);
     const { insertId: s1 } = await db.query(
       `INSERT INTO product_set_schedules (gym_id, opened_by_product_set_id, owner_member_id, schedule_key, anchor_date, cadence_interval, cadence_unit)
        SELECT ?, ?, owner_member_id, 's1', ?, 1, 'month' FROM product_sets WHERE id = ?`, [gymId, setId, otherAnchor, setId]);

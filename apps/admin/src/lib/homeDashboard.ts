@@ -1,5 +1,6 @@
 // #1367 — the Home dashboard's pure UI rules: where each task and quick action
 // leads. JSX-free so it can be asserted without a browser.
+import { merchandisePurchaseHref, planGrantDeliveryPath, planMerchandiseHref, purchaseDeliveryPath } from './merchandiseDelivery';
 
 export type HomeTaskKey =
   | 'events_without_space'
@@ -233,6 +234,85 @@ export interface HomeData {
    * Delivered), oldest purchase first; absent without the Members read.
    */
   merchandise_deliveries?: HomeMerchandiseDelivery[];
+  /**
+   * #4206 stage 3/4: every Merchandise a running plan includes still awaiting delivery, one row
+   * per beneficiary (each its own grant); absent without the Members read.
+   */
+  plan_merchandise_deliveries?: HomePlanMerchandiseDelivery[];
+}
+
+export interface HomePlanMerchandiseDelivery {
+  id: number;
+  user_membership_id: number;
+  member_id: number;
+  member_name: string | null;
+  product_id: number;
+  product_name: string;
+  granted_at: string | null;
+  delivery_status: string;
+  purchased_quantity: number;
+  delivered_quantity: number;
+  remaining_quantity: number;
+  origin: 'plan';
+  /** The plan's owner, whose Products tab holds the parent plan (the View target). */
+  plan_owner_member_id: number;
+}
+
+/** One row of Home → Merchandise, whether it comes from a purchase or from a plan grant. */
+export interface HomeMerchandiseRow {
+  /** Unique across both origins (`purchase-<id>` / `plan-<id>`), the row's key and test id. */
+  key: string;
+  origin: 'purchase' | 'plan';
+  member_id: number;
+  member_name: string;
+  product_name: string;
+  /** The purchase date or the date the plan granted it. */
+  date: string | null;
+  delivery_status: string;
+  purchased_quantity: number;
+  delivered_quantity: number;
+  remaining_quantity: number;
+  /** The resource's delivery routes (Deliver posts to `<path>/deliveries`). */
+  delivery_path: string;
+  /** View: the purchase in the member's Products tab, or the parent plan in its owner's. */
+  view_href: string;
+}
+
+/**
+ * #4206 stage 4 — Home → Merchandise's rows: the purchases first (oldest first, as the API orders
+ * them), then each plan grant (oldest grant first), so a family plan granting three members a
+ * T-shirt reads as three rows, one per beneficiary.
+ */
+export function homeMerchandiseRows(data: Pick<HomeData, 'merchandise_deliveries' | 'plan_merchandise_deliveries'>, locale: string): HomeMerchandiseRow[] {
+  const purchases = (data.merchandise_deliveries ?? []).map((d): HomeMerchandiseRow => ({
+    key: `purchase-${d.purchase_id}`,
+    origin: 'purchase',
+    member_id: d.member_id,
+    member_name: d.member_name,
+    product_name: d.product_name,
+    date: d.purchased_at,
+    delivery_status: d.delivery_status,
+    purchased_quantity: d.purchased_quantity,
+    delivered_quantity: d.delivered_quantity,
+    remaining_quantity: d.remaining_quantity,
+    delivery_path: purchaseDeliveryPath(d.member_id, d.purchase_id),
+    view_href: merchandisePurchaseHref(d.member_id, d.purchase_id, locale),
+  }));
+  const grants = (data.plan_merchandise_deliveries ?? []).map((g): HomeMerchandiseRow => ({
+    key: `plan-${g.id}`,
+    origin: 'plan',
+    member_id: g.member_id,
+    member_name: g.member_name ?? '—',
+    product_name: g.product_name,
+    date: g.granted_at,
+    delivery_status: g.delivery_status,
+    purchased_quantity: g.purchased_quantity,
+    delivered_quantity: g.delivered_quantity,
+    remaining_quantity: g.remaining_quantity,
+    delivery_path: planGrantDeliveryPath(g.id),
+    view_href: planMerchandiseHref(g.plan_owner_member_id, g.user_membership_id, g.id, locale),
+  }));
+  return [...purchases, ...grants];
 }
 
 export interface HomeMerchandiseDelivery {

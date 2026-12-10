@@ -6008,6 +6008,7 @@
     "promo_detail_no_plans": "Sense plans de membresia.",
     "promo_detail_included_products": "Productes",
     "section_plan_promotions": "Promocions",
+    "section_merchandise": "Marxandatge",
     "no_plan_promotions": "No hi ha promocions aplicades a aquest pla.",
     "assigned_line_edit_hint": "Les línies acordades són de només lectura: només se'n pot canviar el Descompte directe (%), i només una línia Opcional es pot eliminar.",
     "col_direct_discount_percent": "Descompte directe (%)",
@@ -6646,9 +6647,10 @@
     "mass_error": "No s'ha pogut enviar la comunicació.",
     "mass_in_progress": "Aquesta comunicació ja s'està enviant.",
     "merchandise_title": "Marxandatge",
-    "merchandise_sub": "Compres de marxandatge pendents de lliurar.",
+    "merchandise_sub": "Marxandatge comprat o inclòs en un pla, pendent de lliurar.",
     "merchandise_empty": "No hi ha marxandatge pendent de lliurar.",
     "merchandise_origin_purchase": "Compra",
+    "merchandise_origin_plan": "Pla",
     "merchandise_quantity_title": "Lliurats / total"
   },
   "base_products": {
