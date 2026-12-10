@@ -89,7 +89,7 @@ import {
   withProductBenefitPrices,
 } from './product-benefit-pricing';
 import { GYM_ASSIGNMENT_ROWS_SQL, isCurrentAssignmentSnapshotSql } from '../domain/planAssignments';
-import { DEFAULT_MEMBERSHIP_FEE_SCOPE, parseMembershipFeeScopeInput, toMembershipFeeScope } from '../domain/membershipFeeScope';
+import { DEFAULT_MEMBERSHIP_FEE_SCOPE, membershipFeeUnits, parseMembershipFeeScopeInput, toMembershipFeeScope } from '../domain/membershipFeeScope';
 import { parsePlanRecommendedInput } from '../domain/planRecommended';
 import { parseListSort } from '../domain/listSort';
 import { emptySpecificCentersRefused, parsePlanCreationLocation, parsePlanLocationFilter, planLocationChangeError, planLocationFilterSql } from '../domain/planLocation';
@@ -334,9 +334,10 @@ export async function enrichPlan(
   // show them struck through, and leave only the Billing Event Simulation.
   /**
    * `declined` — optional lines a member un-ticked (#2495); `promotions` — #4200's
-   * previewed Promotion, which only the Billing Event Simulation reads.
+   * previewed Promotion, which only the Billing Event Simulation reads; `beneficiaries` —
+   * #4255's count of the members the card ticked, which sets the simulated Membership Fee units.
    */
-  opts: { declined?: ReadonlySet<string>; promotions?: SimulationPromotion[] } = {},
+  opts: { declined?: ReadonlySet<string>; promotions?: SimulationPromotion[]; beneficiaries?: number } = {},
 ): Promise<object> {
   const [prices, bpRows, centers, memberCount, products, taxRateRows, promotionCount,
          sessionBenefits, oneoffBenefits, periodicalBenefits] = await Promise.all([
@@ -532,6 +533,9 @@ export async function enrichPlan(
       { category: 'periodical', rows: withoutDeclined('periodical', periodicalSection, opts.declined) },
     ], products),
     promotions: opts.promotions,
+    // #4255 — the Members App's preview for the beneficiaries ticked on the card.
+    membershipFeeUnits: opts.beneficiaries != null
+      ? membershipFeeUnits(toMembershipFeeScope(plan.membership_fee_scope), opts.beneficiaries) : 1,
   }));
 
   // #3983: the Plan's Name and Description in every language, and the request locale's.
