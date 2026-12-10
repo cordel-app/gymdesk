@@ -117,6 +117,7 @@ import { meProfileImageRouter } from './api/me-profile-image';
 import { meMembershipPlansRouter } from './api/me-membership-plans';
 import { nutritionDashboardRouter } from './api/nutrition-dashboard';
 import { trainingDashboardRouter } from './api/training-dashboard';
+import { organizationDashboardRouter } from './api/organization-dashboard';
 import { homeDashboardRouter } from './api/home-dashboard';
 import { calendarEventsRouter } from './api/calendar-events';
 import { sharedTrainingRequestsRouter } from './api/shared-training-requests';
@@ -465,6 +466,7 @@ app.use('/member-personal-goals', requireAuth(), tenantContext, requireFeatureAc
 app.use('/dashboard', requireAuth(), tenantContext, homeDashboardRouter);
 app.use('/nutrition/dashboard', requireAuth(), tenantContext, requireModuleAccess('NUTRITION'), requireFeatureEnabled('nutrition'), nutritionDashboardRouter);
 // #2173: Training dashboard, read-only analytics over Assigned Training Plans.
+app.use('/organization/dashboard', requireAuth(), tenantContext, requireModuleAccess('ORGANIZATION'), requireFeatureEnabled('organization'), organizationDashboardRouter);
 app.use('/training/dashboard', requireAuth(), tenantContext, requireModuleAccess('TRAINING'), requireFeatureEnabled('training'), trainingDashboardRouter);
 
 // FINANCIALS module — admin=RW, front_desk/accountant=R, trainer*/nutritionist/member=NONE
