@@ -7,7 +7,7 @@ import { useApiClient } from '@/lib/apiClient';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDate, formatGymTime } from '@/lib/gymFormat';
 import { gymWallIso } from '@/lib/gymZoneTime';
-import { startClassHref } from '@/lib/homeDashboard';
+import { calendarEventOnDateHref } from '@/lib/homeDashboard';
 import type { ListSort } from '@/lib/listSort';
 import { DataTable, type Column } from '@/components/DataTable';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -189,7 +189,7 @@ export function MemberBookings({ memberId }: { memberId: number | string }) {
     },
   ];
   const pastColumns = columns;
-  // #4217 §4 — an upcoming row opens its own occurrence in the Calendar (`?session=<id>`).
+  // #4217 §4 — an upcoming row opens its own occurrence in the Calendar (`?session=<id>&date=<gym-local day>`, #4209's link).
   const calendarColumn: Column<MemberBooking> = {
     key: 'actions',
     header: '',
@@ -197,7 +197,7 @@ export function MemberBookings({ memberId }: { memberId: number | string }) {
     mobile: 'actions',
     render: (b) => (b.calendar_event_id ? (
       <Link
-        href={startClassHref(b.calendar_event_id, locale)}
+        href={calendarEventOnDateHref(b.calendar_event_id, gymWallIso(b.starts_at, gym.time_zone).slice(0, 10), locale)}
         style={{ ...secondaryBtnSmall, display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}
         title={t('members.bookings_open_calendar')}
         aria-label={t('members.bookings_open_calendar')}
