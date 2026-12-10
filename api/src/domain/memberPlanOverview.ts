@@ -17,6 +17,7 @@
 import { advanceBillingDate, type BillingDateUnit } from './billingDate';
 import type { BillingEventDate } from './billingEventSimulation';
 import { isRecurringFrequency } from './productClassification';
+import { missingPlanPromotionProducts, type PlanPromotionGrantRef } from './planPromotionRequiredProducts';
 
 export interface MemberPlanOverviewProduct {
   section: 'session' | 'oneoff' | 'periodical';
@@ -56,6 +57,16 @@ export interface MemberPlanOverviewProduct {
    * on the first date (a declined optional, a later-dated Product).
    */
   first_charge: MemberPlanFirstCharge | null;
+  /**
+   * #4200 stage 3 — the applied Promotions that require this Product (a mandatory grant, #959):
+   * removing it removes them. Empty for a Product no applied Promotion requires.
+   */
+  required_by_promotion_ids: number[];
+  /**
+   * #4200 stage 3 — the plan does not include this Product: the applied Promotion requires it, and
+   * confirming adds it to the plan as an optional line (#3651's `ensurePlanPromotionRequiredLines()`).
+   */
+  promotion_only: boolean;
 }
 
 /** #4200 stage 2 — one item's line on the first simulated billing event. */
@@ -234,6 +245,8 @@ export function buildMemberPlanOverview(enriched: any, startsAt: string): Member
         image_full_url: r.product_image_url ?? null,
         access: [],
         first_charge: null,
+        required_by_promotion_ids: [],
+        promotion_only: false,
       });
       const last = products[products.length - 1];
       last.declined = !last.mandatory && declinedKeys.has(`${section}:${last.product_id}`);
@@ -299,4 +312,58 @@ export function buildMemberPlanOverview(enriched: any, startsAt: string): Member
     recurring_total_incl_optionals: recurringTotal,
     simulation: { available: Boolean(sim.available), tax_included: Boolean(sim.tax_included), dates },
   };
+}
+
+/** A grant row of an applied Plan Promotion, with the Product's own billing frequency. */
+export interface OverviewPromotionGrant extends PlanPromotionGrantRef {
+  product_billing_frequency?: string | null;
+}
+
+/**
+ * #4200 stage 3 — the overview with the applied Promotions' required Products reconciled against
+ * the plan: a Product the plan already carries (mandatory or optional) is reused and only marked
+ * with the Promotions that require it; one it does not carry is added once, as an optional item
+ * the Promotion brings, priced by the engine's own first billing event (the simulation bills a
+ * grant-only item already). Nothing is priced here, and an optional grant is never added.
+ */
+export function withPromotionRequiredProducts(
+  overview: MemberPlanOverview, grants: readonly OverviewPromotionGrant[],
+): MemberPlanOverview {
+  const mandatory = grants.filter((g) => g.requirement === 'mandatory');
+  if (mandatory.length === 0) return overview;
+  const products = overview.products.map((p) => {
+    const ids = [...new Set(mandatory.filter((g) => Number(g.product_id) === p.product_id).map((g) => Number(g.promotion_id)))];
+    return ids.length > 0 ? { ...p, required_by_promotion_ids: ids } : p;
+  });
+  const present = new Set(products.map((p) => p.product_id));
+  const firstLines: any[] = overview.simulation.available && Array.isArray(overview.simulation.dates[0]?.lines)
+    ? overview.simulation.dates[0].lines : [];
+  for (const r of missingPlanPromotionProducts(mandatory, present)) {
+    const frequency = mandatory.find((g) => Number(g.product_id) === r.id)?.product_billing_frequency ?? null;
+    const first = firstChargeOf(firstLines.find((l) => l.kind === 'product' && l.product_id != null && Number(l.product_id) === r.id));
+    const unit = (total: number | null) => (total == null || r.quantity <= 0 ? null : round2(total / r.quantity));
+    products.push({
+      section: r.category,
+      product_id: r.id,
+      name: r.name,
+      quantity: r.quantity,
+      frequency,
+      recurring: isRecurringFrequency(frequency),
+      mandatory: false,
+      action: null,
+      value: null,
+      original_price_incl_tax: unit(first?.regular_price ?? null),
+      final_price_incl_tax: unit(first?.actual_charge ?? null),
+      original_line_price_incl_tax: first?.regular_price ?? null,
+      final_line_price_incl_tax: first?.actual_charge ?? null,
+      declined: false,
+      image_url: r.image_thumbnail_url ?? r.image_url ?? null,
+      image_full_url: r.image_url ?? null,
+      access: [],
+      first_charge: first,
+      required_by_promotion_ids: r.required_by.map((p) => p.id),
+      promotion_only: true,
+    });
+  }
+  return { ...overview, products };
 }
