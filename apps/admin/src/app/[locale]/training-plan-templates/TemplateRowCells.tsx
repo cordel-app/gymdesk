@@ -6,6 +6,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { ContextMenu, type ContextMenuItem } from '@/components/ContextMenu';
 import { SourceChip } from '@/components/SourceChip';
 import { listCellClasses, type ListGridColumn } from '@/components/listChrome';
+import { mutedTextColor, secondaryTextColor } from '@/components/formChrome';
 import { templateSource, toNumDays } from './trainingPlanTemplateList';
 
 // ─── List columns ─────────────────────────────────────────────────────────────
@@ -89,16 +90,16 @@ export function TemplateRowCells({
       <span className={CELL_CLASS.name} title={template.display_name || template.name} style={{ fontWeight: 600, fontSize: 15, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
         {template.display_name || template.name}
       </span>
-      <span className={CELL_CLASS.description} title={(template.display_description ?? template.description) ?? undefined} style={{ fontSize: 13.5, color: '#888', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      <span className={CELL_CLASS.description} title={(template.display_description ?? template.description) ?? undefined} style={{ fontSize: 13.5, color: mutedTextColor, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
         {(template.display_description ?? template.description) || '—'}
       </span>
-      <span className={CELL_CLASS.days} style={{ fontSize: 13, color: '#555' }}>
+      <span className={CELL_CLASS.days} style={{ fontSize: 13, color: secondaryTextColor }}>
         {toNumDays(template.num_days)}
       </span>
-      <span className={CELL_CLASS.created_at} style={{ fontSize: 13, color: '#888' }}>
+      <span className={CELL_CLASS.created_at} style={{ fontSize: 13, color: mutedTextColor }}>
         {template.created_at ? fmtDate(template.created_at) : '—'}
       </span>
-      <span className={CELL_CLASS.created_by} style={{ fontSize: 13, color: '#888', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      <span className={CELL_CLASS.created_by} style={{ fontSize: 13, color: mutedTextColor, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
         {template.created_by ?? '—'}
       </span>
       <span className={CELL_CLASS.source}>
@@ -107,7 +108,7 @@ export function TemplateRowCells({
       <span className={CELL_CLASS.status}>
         <StatusBadge status={template.status} label={tStatus(template.status as any)} />
       </span>
-      <span className={CELL_CLASS.expand} style={{ fontSize: 13, color: '#aaa', display: 'inline-block', transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }}>
+      <span className={CELL_CLASS.expand} style={{ fontSize: 13, color: mutedTextColor, display: 'inline-block', transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }}>
         {expanded === null ? null : '▾'}
       </span>
       <span className={CELL_CLASS.actions} onClick={(e) => e.stopPropagation()}>
