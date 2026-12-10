@@ -14,28 +14,37 @@ import { formatGymDateTime } from '@/lib/gymFormat';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { cardMutedTextStyle, cardSubLabelStyle, formControlStyle, formErrorStyle, formFieldLabelStyle } from '@/components/formChrome';
 import {
-  deliveryErrorKey, deliveryRequestBody, type DeliveryHistory, type DeliveryMode, type DeliveryQuantities,
+  deliveryErrorKey, deliveryRequestBody, purchaseDeliveryPath, type DeliveryHistory, type DeliveryMode, type DeliveryQuantities,
 } from '@/lib/merchandiseDelivery';
 
-/** The two delivery writes; each answers `null` on success or the `members` key of the refusal. */
+/**
+ * The two delivery writes; each answers `null` on success or the `members` key of the refusal.
+ * `deliverAt` / `closeAt` take the resource's delivery path (`purchaseDeliveryPath()` for a bought
+ * purchase, `planGrantDeliveryPath()` for a plan grant, #4206 stage 4) — the bodies and the refusals
+ * are the same for both.
+ */
 export function useMerchandiseDelivery() {
   const { apiFetch } = useApiClient();
-  const base = (memberId: number, purchaseId: number) => `/members/${memberId}/product-purchases/${purchaseId}`;
+  async function deliverAt(path: string, body: object): Promise<string | null> {
+    try {
+      await apiFetch(`${path}/deliveries`, { method: 'POST', body: JSON.stringify(body) });
+      return null;
+    } catch (e: any) { return deliveryErrorKey(e?.body?.code); }
+  }
+  async function closeAt(path: string, expectedDelivered: number): Promise<string | null> {
+    try {
+      await apiFetch(`${path}/delivery/close`, {
+        method: 'POST', body: JSON.stringify({ expected_delivered_quantity: expectedDelivered }),
+      });
+      return null;
+    } catch (e: any) { return deliveryErrorKey(e?.body?.code); }
+  }
   return {
-    async deliver(memberId: number, purchaseId: number, body: object): Promise<string | null> {
-      try {
-        await apiFetch(`${base(memberId, purchaseId)}/deliveries`, { method: 'POST', body: JSON.stringify(body) });
-        return null;
-      } catch (e: any) { return deliveryErrorKey(e?.body?.code); }
-    },
-    async close(memberId: number, purchaseId: number, expectedDelivered: number): Promise<string | null> {
-      try {
-        await apiFetch(`${base(memberId, purchaseId)}/delivery/close`, {
-          method: 'POST', body: JSON.stringify({ expected_delivered_quantity: expectedDelivered }),
-        });
-        return null;
-      } catch (e: any) { return deliveryErrorKey(e?.body?.code); }
-    },
+    deliverAt,
+    closeAt,
+    deliver: (memberId: number, purchaseId: number, body: object) => deliverAt(purchaseDeliveryPath(memberId, purchaseId), body),
+    close: (memberId: number, purchaseId: number, expectedDelivered: number) =>
+      closeAt(purchaseDeliveryPath(memberId, purchaseId), expectedDelivered),
   };
 }
 
@@ -138,8 +147,13 @@ export function CloseDeliveryDialog({
   );
 }
 
-/** The Delivery History of one purchase: its entries oldest first, then delivered / remaining. */
-export function DeliveryHistorySection({ memberId, purchaseId, reloadKey }: { memberId: number; purchaseId: number; reloadKey?: unknown }) {
+/**
+ * The Delivery History of one purchase or plan grant: its entries oldest first, then delivered /
+ * remaining. A bought purchase is named by `memberId` + `purchaseId`; a plan grant by its `path`.
+ */
+export function DeliveryHistorySection({ memberId, purchaseId, path, reloadKey }: {
+  memberId?: number; purchaseId?: number; path?: string; reloadKey?: unknown;
+}) {
   const t = useTranslations('members');
   const { apiFetch } = useApiClient();
   const fmt = useGymFormatSettings();
@@ -148,12 +162,13 @@ export function DeliveryHistorySection({ memberId, purchaseId, reloadKey }: { me
   useEffect(() => {
     let live = true;
     setFailed(false);
-    apiFetch<DeliveryHistory>(`/members/${memberId}/product-purchases/${purchaseId}/deliveries`)
+    const base = path ?? purchaseDeliveryPath(memberId ?? 0, purchaseId ?? 0);
+    apiFetch<DeliveryHistory>(`${base}/deliveries`)
       .then((h) => { if (live) setHistory(h); })
       .catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [memberId, purchaseId, reloadKey]);
+  }, [memberId, purchaseId, path, reloadKey]);
   const when = (iso: string | null) => (iso ? formatGymDateTime(iso, fmt) : '—');
   return (
     <div style={{ padding: '6px 16px 10px' }} data-delivery-history>
@@ -189,3 +204,6 @@ export function DeliveryHistorySection({ memberId, purchaseId, reloadKey }: { me
     </div>
   );
 }
+
+/** The outline a Merchandise row wears when a link (Home → Merchandise's View) focused it. */
+export const merchandiseFocusOutline: React.CSSProperties = { outline: '2px solid var(--brand, #6c63ff)', outlineOffset: -2, borderRadius: 6 };

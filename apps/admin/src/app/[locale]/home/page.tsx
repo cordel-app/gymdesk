@@ -29,9 +29,9 @@ import { HomeClassAttendees, HomeClassCancel, type AttendeesMode } from '@/compo
 import { CalendarClockIcon, CheckIcon, ListIcon, XCircleIcon, ClipboardCheckIcon, ContactsIcon, LightningIcon, MegaphoneIcon, UserPlusIcon, WalletIcon, ArrowRightIcon } from '@/components/home/HomeIcons';
 import { CalendarIcon, CreditCardIcon, UsersIcon, DumbbellIcon, BuildingIcon } from '@/components/icons/NavIcons';
 import { DeliverModal, useMerchandiseDelivery } from '@/components/merchandise/MerchandiseDelivery';
-import { deliveredOverTotal, deliveryBadgeStatus, deliveryStatusLabelKey, isDeliveryStatus, merchandisePurchaseHref } from '@/lib/merchandiseDelivery';
+import { deliveredOverTotal, deliveryBadgeStatus, deliveryStatusLabelKey, isDeliveryStatus } from '@/lib/merchandiseDelivery';
 import {
-  HomeData, type HomeMerchandiseDelivery, TASK_ACTION_KEY, canStartClass, withoutWelcomedMember, editClassHref, memberHref, orderedTasks, pendingEventHref, quickActionHref, taskHref, taskSampleHref, taskSampleLabel,
+  HomeData, type HomeMerchandiseRow, homeMerchandiseRows, TASK_ACTION_KEY, canStartClass, withoutWelcomedMember, editClassHref, memberHref, orderedTasks, pendingEventHref, quickActionHref, taskHref, taskSampleHref, taskSampleLabel,
   type HomeTaskKey, type QuickActionKey,
 } from '@/lib/homeDashboard';
 
@@ -124,7 +124,7 @@ export default function HomePage() {
   const [massOpen, setMassOpen] = useState(false);
   // #4206 stage 2 — Home → Merchandise's Deliver, the same modal and workflow as the member's `⋮`.
   const deliveryWrites = useMerchandiseDelivery();
-  const [delivering, setDelivering] = useState<HomeMerchandiseDelivery | null>(null);
+  const [delivering, setDelivering] = useState<HomeMerchandiseRow | null>(null);
   const [deliveryBusy, setDeliveryBusy] = useState(false);
   const [deliverError, setDeliverError] = useState<string | null>(null);
   const { user } = useUser();
@@ -152,7 +152,7 @@ export default function HomePage() {
   async function submitDelivery(body: object) {
     if (!delivering || deliveryBusy) return;
     setDeliveryBusy(true);
-    const errKey = await deliveryWrites.deliver(delivering.member_id, delivering.purchase_id, body);
+    const errKey = await deliveryWrites.deliverAt(delivering.delivery_path, body);
     setDeliveryBusy(false);
     if (errKey) { setDeliverError(errKey); if (errKey === 'delivery_error_changed') load(); return; }
     setDelivering(null);
@@ -367,22 +367,25 @@ export default function HomePage() {
             )}
           </div>
 
-          {data.merchandise_deliveries && (
+          {(data.merchandise_deliveries || data.plan_merchandise_deliveries) && (() => {
+            // #4206 stage 4: purchases and plan grants (one row per beneficiary) in one list.
+            const merchRows = homeMerchandiseRows(data, locale);
+            return (
             <div style={{ marginBottom: 16 }}>
               <Panel title={t('merchandise_title')} icon={<WalletIcon size={18} />} testId="home-merchandise"
-                aside={<strong style={{ fontSize: 22 }} data-testid="home-merchandise-count">{data.merchandise_deliveries.length}</strong>}>
+                aside={<strong style={{ fontSize: 22 }} data-testid="home-merchandise-count">{merchRows.length}</strong>}>
                 <p style={{ ...mutedTextStyle, margin: '0 0 8px' }}>{t('merchandise_sub')}</p>
-                {data.merchandise_deliveries.length === 0 ? (
+                {merchRows.length === 0 ? (
                   <p style={{ ...mutedTextStyle, margin: '12px 0 0' }}>{t('merchandise_empty')}</p>
-                ) : data.merchandise_deliveries.map((d) => {
+                ) : merchRows.map((d) => {
                   const statusKey = deliveryStatusLabelKey(d.delivery_status);
                   return (
-                    <div key={d.purchase_id} className="gd-home-row" style={{ ...row, flexWrap: 'wrap' }} data-testid={`home-merchandise-${d.purchase_id}`}>
+                    <div key={d.key} className="gd-home-row" style={{ ...row, flexWrap: 'wrap' }} data-testid={`home-merchandise-${d.key}`}>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <Link href={memberHref(d.member_id, locale)} style={{ color: 'inherit', fontWeight: 600 }}>{d.member_name}</Link>
                         <div style={{ fontSize: 12, color: 'var(--gd-text-muted, #6b7280)' }}>
-                          {d.product_name} · {t('merchandise_origin_purchase')}
-                          {d.purchased_at ? ` · ${formatGymDate(d.purchased_at, fmt)}` : ''}
+                          {d.product_name} · {t(d.origin === 'plan' ? 'merchandise_origin_plan' : 'merchandise_origin_purchase')}
+                          {d.date ? ` · ${formatGymDate(d.date, fmt)}` : ''}
                         </div>
                       </div>
                       <strong style={{ fontVariantNumeric: 'tabular-nums' }} title={t('merchandise_quantity_title')}>{deliveredOverTotal(d)}</strong>
@@ -391,10 +394,10 @@ export default function HomePage() {
                       )}
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                         {canWriteMembers && (
-                          <button type="button" style={primaryBtnSmall()} data-testid={`home-merchandise-deliver-${d.purchase_id}`}
+                          <button type="button" style={primaryBtnSmall()} data-testid={`home-merchandise-deliver-${d.key}`}
                             onClick={() => { setDeliverError(null); setDelivering(d); }}>{tm('delivery_deliver_action')}</button>
                         )}
-                        <Link href={merchandisePurchaseHref(d.member_id, d.purchase_id, locale)} data-testid={`home-merchandise-view-${d.purchase_id}`}
+                        <Link href={d.view_href} data-testid={`home-merchandise-view-${d.key}`}
                           style={{ ...secondaryBtnSmall, display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}>{t('action_view')}</Link>
                       </div>
                     </div>
@@ -402,7 +405,8 @@ export default function HomePage() {
                 })}
               </Panel>
             </div>
-          )}
+            );
+          })()}
 
           <div style={panelsGrid}>
             {data.classes && (
