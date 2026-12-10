@@ -25,7 +25,7 @@ import React from 'react';
 // Templates tree had kept its own copy of all of them, so #971's sweep had
 // reached one of the two trees and not the other.
 
-import { dashedAddBtnStyle } from './formChrome';
+import { dashedAddBtnStyle, inputControlColors } from './formChrome';
 import { cardSurfaceStyle } from './ui';
 
 /**
@@ -97,9 +97,11 @@ export const treeAddBtnStyle: React.CSSProperties = {
  * `formControlStyle` does (#971 §1).
  */
 export const treeControlBox: React.CSSProperties = {
-  borderRadius: 5,
-  border: '1px solid var(--gd-input-border, #ddd)',
-  background: 'var(--gd-input-bg, #fafafa)',
+  // #4261 — the Theme's Inputs section (background, text, border, border width,
+  // radius) through the one shared object, so a dark Theme's Sets / Target /
+  // Rest cells take its Input Background and Text instead of a light `#fafafa`
+  // fallback and the browser's own text colour.
+  ...inputControlColors,
 };
 
 /** A block's name, and its configuration number beside it. */

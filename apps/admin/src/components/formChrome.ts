@@ -139,12 +139,14 @@ export const cardDetailRowStyle: React.CSSProperties = {
 export const cardDetailLabelStyle: React.CSSProperties = {
   width: 200,
   flexShrink: 0,
-  color: '#888',
+  // #4261 — the Theme's muted text colour, the label role of a read-only row.
+  color: 'var(--gd-text-muted, #888)',
 };
 
 /** And its value. */
 export const cardDetailValueStyle: React.CSSProperties = {
-  color: '#222',
+  // #4261 — a value is body text: Typography's Body Text Color, as `formValueStyle`.
+  color: 'var(--gd-color-body, #222)',
   flex: 1,
 };
 
@@ -153,7 +155,8 @@ export const formFieldLabelStyle: React.CSSProperties = {
   display: 'block',
   fontSize: 12.5,
   fontWeight: 600,
-  color: '#555',
+  // #4261 — the Theme's secondary text colour rather than a fixed grey.
+  color: 'var(--gd-text-secondary, #555)',
   marginBottom: 4,
 };
 

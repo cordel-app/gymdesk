@@ -486,10 +486,13 @@ function ExerciseRow({ workoutKey, blocksUrl, block, exercise, canWrite, exercis
       min="0"
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      onBlur={onBlur}
+      onBlur={canWrite ? onBlur : undefined}
       onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
       style={{ ...treeCellInputStyle, width }}
-      disabled={!canWrite}
+      // #4261 — read-only, not disabled: a disabled control takes the Theme's
+      // Input Disabled Background (`!important`, `FORM_CONTROL_THEME_CSS`), which
+      // painted the read-only Sets / Target / Rest cells light on a dark Theme.
+      readOnly={!canWrite}
     />
   );
 
