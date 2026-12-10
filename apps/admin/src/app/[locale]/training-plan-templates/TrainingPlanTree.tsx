@@ -17,7 +17,10 @@ import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ContextMenu } from '@/components/ContextMenu';
 import { primaryBtnStyle } from '@/components/ui';
-import { weekdayChipStyle } from '@/components/workoutChrome';
+import {
+  weekdayChipStyle, treeBlockCardStyle, treeDragHandleStyle, treeEmptyTextStyle, treeNestedEmptyTextStyle,
+} from '@/components/workoutChrome';
+import { inputControlColors } from '@/components/formChrome';
 import type { HierBlock } from '../workout-templates/summaries';
 import { WorkoutBlockBuilder } from '../workout-templates/WorkoutBlockBuilder';
 
@@ -191,7 +194,7 @@ export function TrainingPlanTree({
       )}
 
       {workouts.length === 0 ? (
-        <p style={{ color: '#888', fontSize: 14, margin: '4px 0' }}>{t('training_plan_templates.tree_no_workouts')}</p>
+        <p style={{ ...treeEmptyTextStyle, margin: '4px 0' }}>{t('training_plan_templates.tree_no_workouts')}</p>
       ) : (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext items={workouts.map((w) => w.id)} strategy={verticalListSortingStrategy}>
@@ -240,11 +243,9 @@ function WorkoutRow({
     transform: CSS.Transform.toString(transform),
     transition,
     opacity: isDragging ? 0.6 : 1,
-    background: '#fff',
-    border: '1px solid #ececf0',
-    borderRadius: 8,
-    padding: '10px 14px',
-    marginBottom: 10,
+    // #4264 — the tree's themed block card (the app's card surface) rather
+    // than a white box with a border colour of its own.
+    ...treeBlockCardStyle,
   };
 
   const blocks = workout.blocks ?? [];
@@ -257,7 +258,7 @@ function WorkoutRow({
             {...attributes}
             {...listeners}
             aria-label={t('training_plan_templates.tree_drag_handle')}
-            style={{ cursor: 'grab', color: '#bbb', fontSize: 16, userSelect: 'none' }}
+            style={treeDragHandleStyle}
           >
             ⠿
           </span>
@@ -295,7 +296,7 @@ function WorkoutRow({
 
       <div style={{ marginTop: blocks.length ? 10 : 0, paddingLeft: canWrite ? 26 : 0 }}>
         {blocks.length === 0 ? (
-          <p style={{ color: '#aaa', fontSize: 13, margin: '2px 0' }}>{t('training_plan_templates.tree_no_blocks')}</p>
+          <p style={{ ...treeNestedEmptyTextStyle, fontSize: 13, margin: '2px 0' }}>{t('training_plan_templates.tree_no_blocks')}</p>
         ) : (
           /* #2226: the one shared workout renderer, read-only — the blocks belong to
            * the Workout Template this plan links to, edited from its own page. */
@@ -312,9 +313,10 @@ function WorkoutRow({
   );
 }
 
+// #4264 — the Theme's Inputs section (text, border width and radius included),
+// not just its border and background.
 const selectStyle: React.CSSProperties = {
-  padding: '7px 10px', borderRadius: 6, fontSize: 14,
-  border: '1px solid var(--gd-input-border, #ccc)', background: 'var(--gd-input-bg, #ffffff)',
+  ...inputControlColors, padding: '7px 10px', fontSize: 14,
 };
 // #971: the weekday chip this page used to declare for itself — the same pill
 // the Assigned Training Plans card had, both in a lilac (`#eef0ff` /

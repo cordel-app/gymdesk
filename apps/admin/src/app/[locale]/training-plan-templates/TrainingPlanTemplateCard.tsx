@@ -6,6 +6,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { ContextMenu, type ContextMenuItem } from '@/components/ContextMenu';
 import { SourceChip } from '@/components/SourceChip';
 import { cardSurfaceStyle } from '@/components/ui';
+import { bodyTextColor, secondaryTextColor } from '@/components/formChrome';
 import { templateSource, toNumDays } from './trainingPlanTemplateList';
 
 export interface TrainingPlanTemplateCardRow {
@@ -51,11 +52,11 @@ export function TrainingPlanTemplateCard({
           <ContextMenu ariaLabel={t('col_actions')} items={menuItems} />
         </div>
         {(template.display_description ?? template.description) && (
-          <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5, color: '#666', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>
+          <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5, color: secondaryTextColor, display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>
             {template.display_description ?? template.description}
           </p>
         )}
-        <p style={{ margin: 0, marginTop: 'auto', fontSize: 13, fontWeight: 600, color: '#444' }}>
+        <p style={{ margin: 0, marginTop: 'auto', fontSize: 13, fontWeight: 600, color: bodyTextColor }}>
           {t('days_count', { n: toNumDays(template.num_days) })}
         </p>
       </div>
