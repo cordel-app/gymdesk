@@ -22,9 +22,10 @@ import {
   cardTextLinkStyle,
   formErrorStyle,
   inlineActionsRowStyle,
+  mutedTextColor,
   secondaryBtnSmall,
 } from '@/components/formChrome';
-import { primaryBtnSmall } from '@/components/ui';
+import { cardSurfaceStyle, primaryBtnSmall } from '@/components/ui';
 import { AssignedPlanDetailsModal } from './AssignedPlanDetailsModal';
 import { AssignedPlanConfiguration } from './AssignedPlanConfiguration';
 import { ExampleTimeline } from '@/components/ExampleTimeline';
@@ -425,7 +426,7 @@ export function AssignedPlanExpandedRow({
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 24px', fontSize: 14 }}>
           {detail.members.map((m) => (
             <span key={m.member_id}>
-              {m.name} {m.is_owner ? <span style={{ color: '#888', fontSize: 12 }}>({t('label_owner')})</span> : null}
+              {m.name} {m.is_owner ? <span style={{ color: mutedTextColor, fontSize: 12 }}>({t('label_owner')})</span> : null}
             </span>
           ))}
         </div>
@@ -556,7 +557,7 @@ export function AssignedPlanExpandedRow({
             onClick={(e) => { e.stopPropagation(); setFeeSimOpen((o) => !o); }}
             aria-expanded={feeSimOpen}
             aria-label={t('section_fee_simulation')}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#aaa', fontSize: 13 }}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: mutedTextColor, fontSize: 13 }}
           >
             {feeSimOpen ? '▾' : '▸'}
           </button>
@@ -625,7 +626,7 @@ export function AssignedPlanExpandedRow({
                 return note ? t(ASSIGNED_PLAN_TIMELINE_CYCLE_NOTE_KEYS[note] as any) : null;
               })()}
               footnotes={
-                <p style={{ margin: '8px 0 0', fontSize: 11, color: '#aaa', fontStyle: 'italic' }}>
+                <p style={{ margin: '8px 0 0', fontSize: 11, color: mutedTextColor, fontStyle: 'italic' }}>
                   {t('timeline_disclaimer')}
                 </p>
               }
@@ -763,7 +764,11 @@ export function AssignedPlanExpandedRow({
   );
 }
 
-const panel: React.CSSProperties = { padding: '16px 24px' };
+// #4268 — the expanded body is the app's themed card (Global Style → Card
+// Background, Border, Border Width and Radius), set inside the DataTable's
+// recessed expanded row rather than drawn on its `--gd-app-bg`. Only this body
+// wears it: other DataTable expansions keep `listExpandedStyle` as they were.
+const panel: React.CSSProperties = { ...cardSurfaceStyle, margin: '12px 16px', padding: '16px 24px' };
 
 // #929/#924 stage 5: the card's chrome comes from `components/formChrome.ts`,
 // so nothing here restates a muted sentence, a text link or an error line.

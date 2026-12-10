@@ -30,7 +30,8 @@ import { cardSurfaceStyle } from './ui';
 export const cardSectionLabelStyle: React.CSSProperties = {
   fontSize: 11,
   fontWeight: 700,
-  color: '#888',
+  // #4268 — the Theme's muted text colour (Global Style → Text), same fallback grey.
+  color: 'var(--gd-text-muted, #888)',
   textTransform: 'uppercase',
   letterSpacing: '0.07em',
   marginBottom: 8,
@@ -44,7 +45,7 @@ export const cardSectionLabelStyle: React.CSSProperties = {
 export const cardSubLabelStyle: React.CSSProperties = {
   fontSize: 11,
   fontWeight: 600,
-  color: '#aaa',
+  color: 'var(--gd-text-muted, #aaa)',
   textTransform: 'uppercase',
   letterSpacing: '0.05em',
   marginBottom: 4,
@@ -115,7 +116,7 @@ export const errorTextColor = 'var(--gd-status-error, #c0392b)';
 
 /** Secondary text: an empty section's sentence, a value's unit, a footnote. */
 export const cardMutedTextStyle: React.CSSProperties = {
-  color: '#888',
+  color: 'var(--gd-text-muted, #888)',
   fontSize: 13,
   margin: 0,
 };
@@ -454,5 +455,5 @@ export const cardExpandToggleStyle: React.CSSProperties = {
 
 /** The caret inside {@link cardExpandToggleStyle}. */
 export const cardExpandCaretStyle: React.CSSProperties = {
-  color: '#888', fontSize: 11,
+  color: 'var(--gd-text-muted, #888)', fontSize: 11,
 };
