@@ -4067,6 +4067,7 @@
     "action_activate": "Activar",
     "action_set_draft": "Volver a borrador",
     "action_set_inactive": "Marcar como inactivo",
+    "status_activate_first": "Activa primero el tema",
     "read_only_hint": "Tema del sistema — solo lectura",
     "badge_system": "System",
     "badge_mine": "Mío",
