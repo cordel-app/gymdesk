@@ -67,3 +67,40 @@ export function primaryBtnStyle(): React.CSSProperties {
 export function primaryBtnSmall(): React.CSSProperties {
   return { ...btnSmall(), ...primaryActionColors };
 }
+
+/**
+ * #4230 — a secondary action's themed colours, the other half of
+ * `primaryActionColors`.
+ *
+ * `secondaryButton` / `secondaryButtonText` are existing Global Style settings
+ * and `applyTokens` writes `--gd-secondary-btn` / `--gd-secondary-btn-text`
+ * from them. The Theme has no Secondary Button border setting, so the outline
+ * is the Card Border (the surface such a button sits on) — never the Input
+ * Border, which is a form control's setting, not a button's. The literals are
+ * the `var()` fallbacks (`DEFAULT_TOKENS`), never a second source of truth.
+ */
+export const secondaryActionColors: Pick<React.CSSProperties, 'background' | 'color' | 'border'> = {
+  background: 'var(--gd-secondary-btn, #ffffff)',
+  color: 'var(--gd-secondary-btn-text, #374151)',
+  border: '1px solid var(--gd-card-border, #e2e2e6)',
+};
+
+/**
+ * #4230 — a destructive action that commits (the confirmation's button):
+ * filled in the Theme's Status Error colour.
+ */
+export const destructiveActionColors: Pick<React.CSSProperties, 'background' | 'color'> = {
+  background: 'var(--gd-status-error, #dc2626)',
+  color: '#ffffff',
+};
+
+/**
+ * #4230 — a destructive action that only opens its confirmation (Cancel
+ * event, Remove): the Status Error colour as text over a tint of itself mixed
+ * into the Card Background, so it follows both settings in light and dark
+ * themes.
+ */
+export const destructiveSoftActionColors: Pick<React.CSSProperties, 'background' | 'color'> = {
+  background: 'color-mix(in srgb, var(--gd-status-error, #dc2626) 10%, var(--gd-card-bg, #ffffff))',
+  color: 'var(--gd-status-error, #dc2626)',
+};
