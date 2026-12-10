@@ -6,6 +6,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { CardGrid, CardSquareImage } from '@/components/CardGrid';
 import { ContextMenu, type ContextMenuItem } from '@/components/ContextMenu';
 import { cardSurfaceStyle } from '@/components/ui';
+import { itemDescriptionTextStyle } from '@/components/formChrome';
 import { exerciseName } from '@/lib/exerciseNames';
 import { type ExerciseReadOnlyRow } from './exerciseForm';
 
@@ -90,7 +91,7 @@ export function ExerciseCard({
         </div>
 
         {description && (
-          <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5, color: '#666', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>
+          <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5, ...itemDescriptionTextStyle, display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>
             {description}
           </p>
         )}

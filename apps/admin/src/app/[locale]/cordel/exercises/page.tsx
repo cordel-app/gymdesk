@@ -43,6 +43,7 @@ import {
 } from '@/components/exercises/exerciseListSort';
 import { nextSort, type ListSort } from '@/lib/listSort';
 import { SortableHeaderLabel } from '@/components/SortableHeader';
+import { itemDescriptionTextStyle } from '@/components/formChrome';
 import {
   formatExerciseDate,
   exerciseDisplayValue,
@@ -444,7 +445,7 @@ export default function CordelExercisesPage() {
       // expanded body.
       render: (row) => (row.display_short_description ?? row.display_description ?? row.description)
         // #1383: at most two lines with an ellipsis; `title` carries it for a hover.
-        ? <span title={row.display_short_description ?? row.display_description ?? row.description ?? undefined} style={{ color: '#666', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{row.display_short_description ?? row.display_description ?? row.description}</span>
+        ? <span title={row.display_short_description ?? row.display_description ?? row.description ?? undefined} style={{ ...itemDescriptionTextStyle, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{row.display_short_description ?? row.display_description ?? row.description}</span>
         : <span style={{ color: 'var(--text-muted, #9ca3af)' }}>—</span>,
     },
     {
