@@ -31,6 +31,8 @@ import { loadMemberProductLists, withProductConfiguration } from './member-produ
 import { expireCarts } from './cart-expiry';
 import { loadMemberTabCounts } from './member-tab-counts';
 import { createAccountLink, loadAccountLinkHistory } from './member-account-links';
+import { gymDefaultMemberLocale } from './gym-localization';
+import { newMemberPreferredLocale } from '../domain/memberPreferredLocale';
 // A Member's profile image (#1374): the key and the bytes are
 // `domain/memberImages.ts`'s, the upload, the clear, the sweep and the rename
 // migration are `member-image-storage.ts`'s, shared with the Member's own
@@ -421,15 +423,20 @@ membersRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =>
   const docCheck = validateDocumentId(nif_nie_passport);
   if (!docCheck.valid) return res.status(400).json({ error: docCheck.message });
 
+  // #4218: an explicit language wins; otherwise the gym's Default Language.
+  const language = newMemberPreferredLocale(req.body, await gymDefaultMemberLocale(db, gymId));
+  if (language.error) return res.status(400).json({ error: language.error });
+
   try {
     const insertId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
         `INSERT INTO members (name, email, phone, gym_id, created_by, nif_nie_passport, location_type,
-                              date_of_birth, gender, address, emergency_contact, notes, welcomed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${welcomed === true ? 'UTC_TIMESTAMP()' : 'NULL'})`,
+                              date_of_birth, gender, address, emergency_contact, notes, preferred_locale, welcomed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${welcomed === true ? 'UTC_TIMESTAMP()' : 'NULL'})`,
         [
           name, email, phone ?? null, gymId, resolveRequestActor(tenantCtx), docCheck.normalized, location.value,
           date_of_birth || null, gender || null, address || null, emergency_contact || null, notes || null,
+          language.locale,
         ],
       );
       // #2670: every Member belongs to a Family — a new one owns a family of their own.

@@ -8,6 +8,15 @@ import { canWriteModule, gymRoles } from '@/config/permissions';
 import { formControlStyle, formFieldLabelStyle, secondaryBtnSmall } from '@/components/formChrome';
 import { primaryBtnSmall } from '@/components/ui';
 import { formatGymAmount, formatGymDateTime, type GymFormatSettings } from '@/lib/gymFormat';
+import { localeLabel } from '@/lib/localeLabels';
+
+// #4218: the gym's Default Language for new members rides on the same read and
+// write. `null` is "not configured" (the selector's `—` option); the languages
+// offered are the API's `supported_locales`, never a list in this page.
+type LocalizationSettings = GymFormatSettings & {
+  default_member_locale: string | null;
+  supported_locales?: string[];
+};
 
 // #1246 stage 1: the gym's Time & Localization settings. The accepted values
 // are the API's (`api/src/domain/gymLocalization.ts`); the options below only
@@ -25,11 +34,12 @@ function timeZones(): string[] {
 
 export default function LocalizationPage() {
   const t = useTranslations('localization');
+  const tRoot = useTranslations();
   const { apiFetch } = useApiClient();
   const { activeGym, isSuperadmin } = useGym();
   const canWrite = isSuperadmin || (activeGym?.role != null && canWriteModule(gymRoles(activeGym), 'SYSTEM'));
-  const [saved, setSaved] = useState<GymFormatSettings | null>(null);
-  const [draft, setDraft] = useState<GymFormatSettings | null>(null);
+  const [saved, setSaved] = useState<LocalizationSettings | null>(null);
+  const [draft, setDraft] = useState<LocalizationSettings | null>(null);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +47,7 @@ export default function LocalizationPage() {
   useEffect(() => {
     (async () => {
       try {
-        setSaved((await apiFetch('/system/localization')) as GymFormatSettings);
+        setSaved((await apiFetch('/system/localization')) as LocalizationSettings);
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
       }
@@ -49,7 +59,8 @@ export default function LocalizationPage() {
     setSaving(true);
     setError(null);
     try {
-      const next = (await apiFetch('/system/localization', { method: 'PUT', body: JSON.stringify(draft) })) as GymFormatSettings;
+      const { supported_locales: _offered, ...body } = draft;
+      const next = (await apiFetch('/system/localization', { method: 'PUT', body: JSON.stringify(body) })) as LocalizationSettings;
       setSaved(next);
       setEditing(false);
     } catch (e) {
@@ -61,22 +72,30 @@ export default function LocalizationPage() {
 
   if (!saved) return <div style={{ padding: 24 }}>{error ?? '…'}</div>;
   const view = editing && draft ? draft : saved;
-  const set = (k: keyof GymFormatSettings, v: string | number) => setDraft({ ...(draft ?? saved), [k]: v });
+  const set = (k: keyof LocalizationSettings, v: string | number | null) => setDraft({ ...(draft ?? saved), [k]: v });
+  const languageOptions = [
+    { value: '', label: t('default_member_locale_none') },
+    ...(saved.supported_locales ?? []).map((l) => ({ value: l, label: localeLabel(l, (key) => tRoot(key as any)) })),
+  ];
 
-  const field = (key: keyof GymFormatSettings, label: string, options: { value: string | number; label: string }[]) => (
+  const field = (key: 'time_zone' | 'first_day_of_week' | 'date_format' | 'time_format' | 'number_format' | 'currency' | 'default_member_locale', label: string, options: { value: string | number; label: string }[]) => (
     <div>
       <label style={formFieldLabelStyle}>{label}</label>
       {editing ? (
         <select
           style={formControlStyle}
-          value={String(view[key])}
-          onChange={(e) => set(key, key === 'first_day_of_week' ? Number(e.target.value) : e.target.value)}
+          value={String(view[key] ?? '')}
+          onChange={(e) => set(
+            key,
+            key === 'first_day_of_week' ? Number(e.target.value)
+              : key === 'default_member_locale' ? (e.target.value || null) : e.target.value,
+          )}
         >
           {options.map((o) => <option key={o.value} value={String(o.value)}>{o.label}</option>)}
         </select>
       ) : (
         <div style={{ padding: '8px 10px', fontSize: 14, border: '1px solid transparent' }}>
-          {options.find((o) => String(o.value) === String(view[key]))?.label ?? String(view[key])}
+          {options.find((o) => String(o.value) === String(view[key] ?? ''))?.label ?? String(view[key])}
         </div>
       )}
     </div>
@@ -92,7 +111,9 @@ export default function LocalizationPage() {
         {field('time_format', t('time_format'), TIME_FORMATS.map((f) => ({ value: f, label: t(`time_format_${f}`) })))}
         {field('number_format', t('number_format'), NUMBER_FORMATS.map((f) => ({ value: f, label: t(`number_format_${f}`) })))}
         {field('currency', t('currency'), CURRENCIES.map((c) => ({ value: c, label: c })))}
+        {field('default_member_locale', t('default_member_locale'), languageOptions)}
       </div>
+      <p style={{ color: '#666', fontSize: 13, marginBottom: 0 }}>{t('default_member_locale_help')}</p>
       <p style={{ color: '#666', fontSize: 13 }}>
         {t('preview')}: {formatGymDateTime(new Date(), view)} · {formatGymAmount(1234.5, view)}
       </p>

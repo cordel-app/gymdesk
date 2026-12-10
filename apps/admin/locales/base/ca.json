@@ -6426,7 +6426,10 @@
     "weekday_3": "Dimecres",
     "weekday_4": "Dijous",
     "weekday_5": "Divendres",
-    "weekday_6": "Dissabte"
+    "weekday_6": "Dissabte",
+    "default_member_locale": "Idioma predeterminat",
+    "default_member_locale_none": "— Sense configurar —",
+    "default_member_locale_help": "L'idioma que rep un membre nou quan no se'n tria cap en crear-lo. Canviar-lo no afecta els membres existents."
   },
   "muscles_page": {
     "title": "Músculs",
