@@ -4506,6 +4506,7 @@
       "error_end_date_before_start": "Until date must not be before start date.",
       "error_end_date_max_one_year": "Until date cannot be more than one year after start date.",
       "error_weekday_required": "At least one day must be selected.",
+      "skipped_occurrences_notice": "{count, plural, one {# occurrence was not created} other {# occurrences were not created}} because the gym is closed or its special opening hours do not cover it.",
       "error_ordinal_required": "Occurrence and day are required for monthly rules.",
       "error_end_time_after_start": "End time must be after start time."
     },

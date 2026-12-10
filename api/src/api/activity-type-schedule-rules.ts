@@ -396,7 +396,9 @@ activityTypeScheduleRulesRouter.post('/', requireRole('admin'), async (req, res)
   }
 
   const gymTimezone = await getGymTimezone(gymId);
-  await materializeScheduleRule(insertId, gymTimezone, resolveRequestActor(getTenantContext(req)));
+  // #4228: the occurrences a closure or special opening hours kept out are
+  // reported, never a reason to refuse the rule.
+  const { skipped: skipped_occurrences } = await materializeScheduleRule(insertId, gymTimezone, resolveRequestActor(getTenantContext(req)));
 
   const { rows } = await db.query('SELECT * FROM activity_type_schedule_rules WHERE id = ?', [insertId]);
   const slot_warning = computeSlotWarning(type, start_time, end_time, activityType.duration_minutes, activityType.buffer_minutes);
@@ -410,7 +412,7 @@ activityTypeScheduleRulesRouter.post('/', requireRole('admin'), async (req, res)
     start_time: start_time.slice(0, 5),
     end_time: end_time.slice(0, 5),
   });
-  res.status(201).json({ ...formatRule(rows[0]), member_ids: memberIds ?? [], slot_warning, overlap_warning });
+  res.status(201).json({ ...formatRule(rows[0]), member_ids: memberIds ?? [], slot_warning, overlap_warning, skipped_occurrences });
 });
 
 // PUT /activity-types/:activityTypeId/schedule-rules/:ruleId
@@ -573,7 +575,7 @@ activityTypeScheduleRulesRouter.put('/:ruleId', requireRole('admin'), async (req
       resolveRequestActor(getTenantContext(req)),
     );
   }
-  await materializeScheduleRule(Number(ruleId), gymTimezone, resolveRequestActor(getTenantContext(req)));
+  const { skipped: skipped_occurrences } = await materializeScheduleRule(Number(ruleId), gymTimezone, resolveRequestActor(getTenantContext(req)));
 
   if (impacted.length > 0) {
     notifyImpactedOccurrences(
@@ -586,7 +588,7 @@ activityTypeScheduleRulesRouter.put('/:ruleId', requireRole('admin'), async (req
   const currentMemberIds = memberIds ?? (await getRuleMemberIdsByRule([Number(ruleId)])).get(Number(ruleId)) ?? [];
   const slot_warning = computeSlotWarning(type, start_time, end_time, activityType.duration_minutes, activityType.buffer_minutes);
   const overlap_warning = await computeOverlapWarning(gymId, Number(ruleId), activityType, newConfig);
-  res.json({ ...formatRule(rows[0]), member_ids: currentMemberIds, slot_warning, overlap_warning });
+  res.json({ ...formatRule(rows[0]), member_ids: currentMemberIds, slot_warning, overlap_warning, skipped_occurrences });
 });
 
 // DELETE /activity-types/:activityTypeId/schedule-rules/:ruleId

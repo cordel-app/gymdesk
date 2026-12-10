@@ -783,8 +783,12 @@ export default function ActivityTypesPage() {
   // activity's duration, or it overlaps another rule's space/trainer) —
   // surfaced as info toasts rather than blocking the save.
   // The overlap advisory is now a confirmation modal before the save (#2292).
-  function showRuleWarnings(saved: { slot_warning?: string | null }) {
+  // #4228: occurrences a gym closure or special opening hours kept out are
+  // reported by the API and only counted here.
+  function showRuleWarnings(saved: { slot_warning?: string | null; skipped_occurrences?: unknown[] | null }) {
     if (saved.slot_warning) toast(saved.slot_warning, 'info');
+    const skipped = saved.skipped_occurrences?.length ?? 0;
+    if (skipped > 0) toast(ts('skipped_occurrences_notice', { count: skipped }), 'info');
   }
 
   async function saveAddRule(actId: number, confirmOverlaps = false) {
@@ -794,7 +798,7 @@ export default function ActivityTypesPage() {
     }
     setRuleSaving(true); setRuleError(null);
     try {
-      const saved = await apiFetch<{ slot_warning: string | null; overlap_warning: string | null }>(`/activity-types/${actId}/schedule-rules`, {
+      const saved = await apiFetch<{ slot_warning: string | null; overlap_warning: string | null; skipped_occurrences?: unknown[] }>(`/activity-types/${actId}/schedule-rules`, {
         method: 'POST',
         body: JSON.stringify({
           type: addRuleForm.type,
@@ -865,7 +869,7 @@ export default function ActivityTypesPage() {
     }
     setRuleSaving(true); setRuleError(null);
     try {
-      const saved = await apiFetch<{ slot_warning: string | null; overlap_warning: string | null }>(`/activity-types/${actId}/schedule-rules/${ruleId}`, {
+      const saved = await apiFetch<{ slot_warning: string | null; overlap_warning: string | null; skipped_occurrences?: unknown[] }>(`/activity-types/${actId}/schedule-rules/${ruleId}`, {
         method: 'PUT',
         body: JSON.stringify({
           type: editRuleForm.type,

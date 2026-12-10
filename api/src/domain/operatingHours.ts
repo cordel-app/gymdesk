@@ -118,3 +118,36 @@ export function resolveEffectiveHours(
 export function isConfigured(weeklyHours: WeeklyHoursRow[]): boolean {
   return weeklyHours.length > 0;
 }
+
+/**
+ * #4228: why a generated occurrence may not be held on `localDate` because of
+ * the gym's holidays, special opening hours and full-day closures
+ * (`gym_holiday_hours`), or null when nothing stops it.
+ *
+ * Only a holiday override decides here: on a date no holiday covers, schedule
+ * materialization keeps its pre-#4228 behaviour (it never checked the regular
+ * weekly hours, and this ticket does not start to). A closed holiday skips
+ * every occurrence of the date; a holiday with special hours keeps an
+ * occurrence only when its whole interval (`localStart`–`localEnd`, gym-local
+ * `HH:MM`) fits inside the permitted window — an occurrence partly outside it
+ * is skipped, never shortened or moved. The date is the gym-local calendar
+ * date, which is what annual-renewal holidays are matched against.
+ */
+export type HolidaySkipReason = 'closed' | 'outside_special_hours';
+
+export function holidaySkipReason(
+  holidays: HolidayRow[],
+  localDate: string,
+  localStart: string,
+  localEnd: string,
+): HolidaySkipReason | null {
+  if (holidays.length === 0) return null;
+  // No weekly hours: only a matching holiday can restrict the date.
+  const effective = resolveEffectiveHours([], holidays, localDate, 0);
+  if (!effective.isHolidayOverride) return null;
+  if (effective.closed) return 'closed';
+  const start = truncateTime(localStart);
+  const end = truncateTime(localEnd);
+  const fits = effective.windows.some((w) => start >= w.start_time && end <= w.end_time);
+  return fits ? null : 'outside_special_hours';
+}
