@@ -130,6 +130,12 @@ export interface PlanBillingEventSimulationInput {
    * everywhere else: a Plan's own preview carries no Promotion (see below).
    */
   promotions?: SimulationPromotion[];
+  /**
+   * #4255 — how many Membership Fees the previewed enrolment owes per cycle
+   * (`membershipFeeUnits()` of the plan's scope and the beneficiaries the member
+   * ticked on the Add Plan card). Defaults to 1, every other preview's answer.
+   */
+  membershipFeeUnits?: number;
   /** Passed through to the engine's safety cap — tests only. */
   maxMonths?: number;
 }
@@ -185,8 +191,10 @@ export function computePlanBillingEventSimulation(
     // #892 — the durations count periods of the very cadence the fee is billed at.
     planDuration: withDurationCadence(input.duration, cadence),
     personalFeeBenefit: NO_PERSONAL_FEE_BENEFIT,
-    // #2834 — a hypothetical assignment has one beneficiary, so one fee whatever the scope.
-    membershipFeeUnits: 1,
+    // #2834 — a hypothetical assignment has one beneficiary, so one fee whatever the scope;
+    // #4255 — unless the Members App's preview names its beneficiaries' units.
+    membershipFeeUnits: Number.isInteger(input.membershipFeeUnits) && (input.membershipFeeUnits as number) > 1
+      ? (input.membershipFeeUnits as number) : 1,
   };
 
   // #1130 stage 3 — the cycle the Membership Fee Simulation above this section

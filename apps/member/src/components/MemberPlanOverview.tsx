@@ -19,20 +19,19 @@ export interface PlanOverviewProduct {
   key: string;
   name: string;
   /**
-   * #4200 stage 2 — the final VAT-inclusive price, drawn right-aligned on the
-   * name's own line; `null` draws `—`.
+   * #4200 stage 2 / #4255 — the item's VAT-inclusive line price, drawn right-aligned on the
+   * name's own line; `null` draws `—`. Never struck through and never a promotional or prorated
+   * figure: an item describes the benefit, the summary carries the charge.
    */
   price: string | null;
-  /** #4200 stage 2 — the base price, drawn struck through beside `price` when an adjustment moved it. */
-  regular?: string | null;
   /** *2 × · Monthly* — the quantity and frequency, pre-composed. */
   detail: string;
   /**
    * #4200 stage 2 — further lines below the detail, already worded: who it is
-   * for, *Prorated 23/31 days*, the centers of the Membership Fee.
+   * for and the centers the Membership Fee gives access to.
    */
   notes?: string[];
-  /** #4200 stage 2 — each Benefit and Promotion adjustment of this item, one line each. */
+  /** #4200 stage 2 / #4255 — each Benefit and Promotion of this item, described in one line each. */
   adjustments?: string[];
   /** #2495 — circular thumbnail; `null` draws the name's initials. */
   imageUrl?: string | null;
@@ -105,8 +104,8 @@ export function PlanOverviewDuration({ view, divided = true }: { view: PlanOverv
 
 /**
  * #4200 — *Included Products and Services*, one row per item the plan carries.
- * #4200 stage 2: the final price on the name's line, the adjustments and the
- * proration below it; no Mandatory / Optional label and no separate final-price line.
+ * #4200 stage 2: the price on the name's line and the adjustments below it; no
+ * Mandatory / Optional label. #4255: no struck price and no proration line.
  */
 export function PlanOverviewProducts({ view, divided = true }: { view: PlanOverviewView; divided?: boolean }) {
   if (view.products.length === 0) return null;
@@ -127,7 +126,6 @@ export function PlanOverviewProducts({ view, divided = true }: { view: PlanOverv
             <div style={styles.nameRow}>
               <span style={{ ...styles.strong, minWidth: 0 }}>{p.name}</span>
               <span style={styles.priceCell} data-plan-item-price>
-                {p.regular && <s style={styles.struck}>{p.regular}</s>}
                 <span style={styles.strong}>{p.price ?? '—'}</span>
               </span>
             </div>
@@ -195,7 +193,6 @@ function blockStyle(divided: boolean): CSSProperties {
 const styles: Record<string, CSSProperties> = {
   nameRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 },
   priceCell: { display: 'inline-flex', alignItems: 'baseline', gap: 6, flexShrink: 0, textAlign: 'right' },
-  struck: { color: memberTheme.textMuted, fontVariantNumeric: 'tabular-nums', fontSize: 12 },
   block: { display: 'flex', flexDirection: 'column', gap: 4, marginTop: 10, paddingTop: 10, borderTop: `1px solid ${memberTheme.separator}`, fontSize: 13, color: memberTheme.text },
   heading: { fontSize: 11, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase', color: memberTheme.textMuted },
   row: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' },

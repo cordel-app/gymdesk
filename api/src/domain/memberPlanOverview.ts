@@ -17,6 +17,7 @@
 import { advanceBillingDate, type BillingDateUnit } from './billingDate';
 import type { BillingEventDate } from './billingEventSimulation';
 import { isRecurringFrequency } from './productClassification';
+import { membershipFeeUnits } from './membershipFeeScope';
 import { missingPlanPromotionProducts, type PlanPromotionGrantRef } from './planPromotionRequiredProducts';
 
 export interface MemberPlanOverviewProduct {
@@ -75,13 +76,24 @@ export interface MemberPlanFirstCharge {
   actual_charge: number;
   proration: { prorated_days: number; period_days: number } | null;
   /** Each benefit the engine applied, in order: `benefit` (the plan's own) or `promotion`. */
-  adjustments: Array<{ source: 'benefit' | 'promotion'; name: string | null; action: string | null; value: number | null }>;
+  adjustments: Array<{
+    source: 'benefit' | 'promotion'; name: string | null; action: string | null; value: number | null;
+    /** #4255 — how long the Promotion lasts (the engine's `duration`), so the card can word it; absent otherwise. */
+    duration?: { count: number; unit: string } | null;
+  }>;
 }
 
 /** #4200 stage 2 — the Membership Fee, the first item of *Included Products and Services*. */
 export interface MemberPlanOverviewFee {
-  /** The plan's VAT-inclusive fee per billing period. */
+  /** The plan's VAT-inclusive fee per billing period — one fee. */
   price: number;
+  /**
+   * #4255 — how many fees the previewed enrolment owes per period (`membershipFeeUnits()`:
+   * one per beneficiary for `per_member`, 1 for `per_family`), and their total. The engine's
+   * `first_charge` is already for these units; nothing else multiplies the fee.
+   */
+  units: number;
+  line_price: number;
   /** `per_family` (one fee) or `per_member` (one per beneficiary), the plan's own scope. */
   scope: 'per_family' | 'per_member';
   first_charge: MemberPlanFirstCharge | null;
@@ -205,11 +217,18 @@ export function firstChargeOf(line: any | null | undefined): MemberPlanFirstChar
       name: b.name ?? null,
       action: b.action ?? null,
       value: numOrNull(b.value),
+      ...(b.duration && Number(b.duration.count) > 0 && b.duration.unit
+        ? { duration: { count: num(b.duration.count), unit: String(b.duration.unit) } } : {}),
     }));
   return { regular_price: num(line.regular_price), actual_charge: num(line.actual_charge), proration, adjustments };
 }
 
-export function buildMemberPlanOverview(enriched: any, startsAt: string): MemberPlanOverview {
+/**
+ * #4255 — `beneficiaries` is how many members the preview covers (the Add Plan
+ * card's ticked count, 1 when not named); it must match the units `enrichPlan()`
+ * simulated the fee with, so the fee's figures and the simulation agree.
+ */
+export function buildMemberPlanOverview(enriched: any, startsAt: string, beneficiaries = 1): MemberPlanOverview {
   const policy = enriched.billing_policy ?? null;
   const interval = policy ? numOrNull(policy.recurring_billing_interval) : null;
   const unit = policy ? (policy.recurring_billing_unit as string | null) : null;
@@ -263,9 +282,13 @@ export function buildMemberPlanOverview(enriched: any, startsAt: string): Member
       (l) => l.kind === 'product' && l.product_id != null && Number(l.product_id) === p.product_id));
   }
   const feePrice = numOrNull(enriched.amount_incl_tax) ?? numOrNull(enriched.current_price);
+  const feeScope = enriched.membership_fee_scope === 'per_member' ? 'per_member' as const : 'per_family' as const;
+  const feeUnits = membershipFeeUnits(feeScope, beneficiaries);
   const membershipFee: MemberPlanOverviewFee | null = feePrice == null ? null : {
     price: feePrice,
-    scope: enriched.membership_fee_scope === 'per_member' ? 'per_member' : 'per_family',
+    units: feeUnits,
+    line_price: round2(feePrice * feeUnits),
+    scope: feeScope,
     first_charge: firstChargeOf(firstDateLines.find((l) => l.kind === 'membership_fee')),
   };
   const centerAccess: MemberPlanCenterAccess = {
@@ -286,7 +309,7 @@ export function buildMemberPlanOverview(enriched: any, startsAt: string): Member
     (l) => l.kind === 'product' && l.product_id != null && selectedIds.has(Number(l.product_id)));
   const matching = selectedOptionals.filter((p) => optionalFrequencyMatchesPlan(p, interval, unit)
     && p.final_line_price_incl_tax != null);
-  const fee = numOrNull(enriched.amount_incl_tax) ?? numOrNull(enriched.current_price);
+  const fee = feePrice;
   const recurringTotal = matching.length > 0 && fee != null
     ? round2(matching.reduce((sum, p) => sum + (p.final_line_price_incl_tax as number), fee))
     : null;

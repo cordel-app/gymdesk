@@ -94,7 +94,11 @@ export interface MemberPlanOverviewData {
     promotion_only?: boolean;
   }>;
   /** #4200 stage 2 — the Membership Fee item; `null` for a plan with no fee, absent on an older API. */
-  membership_fee?: { price: number; scope: 'per_family' | 'per_member'; first_charge: MemberPlanFirstCharge | null } | null;
+  membership_fee?: {
+    price: number; scope: 'per_family' | 'per_member'; first_charge: MemberPlanFirstCharge | null;
+    /** #4255 — the fees the previewed beneficiaries owe and their total; absent on an older API. */
+    units?: number; line_price?: number;
+  } | null;
   /** #4200 stage 2 — the centers the Membership Fee gives access to; absent on an older API. */
   center_access?: MemberPlanCenterAccess;
   prepaid_end_date: string | null;
@@ -117,7 +121,11 @@ export interface MemberPlanFirstCharge {
   regular_price: number;
   actual_charge: number;
   proration: { prorated_days: number; period_days: number } | null;
-  adjustments: Array<{ source: 'benefit' | 'promotion'; name: string | null; action: string | null; value: number | null }>;
+  adjustments: Array<{
+    source: 'benefit' | 'promotion'; name: string | null; action: string | null; value: number | null;
+    /** #4255 — how long the Promotion lasts; absent on an older API and for a Plan benefit. */
+    duration?: { count: number; unit: string } | null;
+  }>;
 }
 
 /** #4200 stage 2 — the plan's center access, as the server reports it. */
@@ -399,22 +407,50 @@ export function planCentersNote(access: MemberPlanCenterAccess | null | undefine
 }
 
 /**
- * #4200 stage 2 — the price an included item shows beside its name: the first
- * billing event's own charge when that event prorates the item or applies a
- * Promotion to it (the engine's figure), otherwise the plan's final line price.
+ * #4255 — the price the Membership Fee item shows: the total for every fee the
+ * previewed beneficiaries owe (`line_price`, the server's `price × units`), the
+ * plan's one fee from an older API that reports none. Nothing is multiplied here.
  */
-export function includedItemPrice(
-  catalogueFinal: number | null | undefined, first: MemberPlanFirstCharge | null | undefined,
-): number | null {
-  if (first && (first.proration || first.adjustments.some((a) => a.source === 'promotion'))) return first.actual_charge;
-  return catalogueFinal ?? null;
+export function membershipFeeItemPrice(
+  fee: Pick<NonNullable<MemberPlanOverviewData['membership_fee']>, 'price' | 'line_price'>,
+): number {
+  return fee.line_price ?? fee.price;
 }
 
-/** #4200 stage 2 — *Prorated 23/31 days*, only for an item the first billing event prorates. */
-export function prorationNote(first: MemberPlanFirstCharge | null | undefined): { key: string; values: { days: number; total: number } } | null {
-  const p = first?.proration;
-  if (!p || !(p.period_days > 0) || p.prorated_days >= p.period_days) return null;
-  return { key: 'membership.plan_item_prorated', values: { days: p.prorated_days, total: p.period_days } };
+/** #4255 — how many fees the Membership Fee item stands for (1 from an older API). */
+export function membershipFeeItemUnits(fee: Pick<NonNullable<MemberPlanOverviewData['membership_fee']>, 'units'>): number {
+  return fee.units != null && fee.units > 0 ? fee.units : 1;
+}
+
+/** #4255 — the collapsed card's `· Member` / `· Family` beside the plan's frequency. */
+export function planFeeScopeLabelKey(scope: 'per_family' | 'per_member' | null | undefined): string | null {
+  if (scope === 'per_member') return 'membership.plan_scope_member';
+  if (scope === 'per_family') return 'membership.plan_scope_family';
+  return null;
+}
+
+/**
+ * #4255 — the one place a plan item may be struck through: an optional Product
+ * the member has not added, whose regular line price differs from the price on
+ * offer. Every other item shows its price alone.
+ */
+export function optionalItemStruckPrice(
+  p: Pick<MemberPlanOverviewData['products'][number], 'original_line_price_incl_tax' | 'final_line_price_incl_tax'>,
+  added: boolean,
+): number | null {
+  if (added) return null;
+  const regular = p.original_line_price_incl_tax;
+  const offered = p.final_line_price_incl_tax;
+  if (regular == null || offered == null || Math.abs(regular - offered) < 0.005) return null;
+  return regular;
+}
+
+/** #4255 — *for 3 months*: a Promotion's duration as the engine reported it, or `null`. */
+export function adjustmentDurationNote(
+  d: { count: number; unit: string } | null | undefined,
+): { key: string; values: { count: number } } | null {
+  if (!d || !(d.count > 0) || !['week', 'four_weeks', 'month', 'year'].includes(d.unit)) return null;
+  return { key: `membership.plan_adj_duration_${d.unit}`, values: { count: d.count } };
 }
 
 /**

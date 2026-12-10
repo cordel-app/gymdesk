@@ -348,6 +348,9 @@ export function parseIds(raw: unknown): number[] | null {
 // (`?promotion_id=`), judged by the plan choice's own rule
 // (`memberPromotionSelectionError()`) and priced live by the engine, so the
 // Initial Payment the card shows is the one the Promotion makes of it.
+/** #4255 — the largest beneficiary count a preview takes (a family is never larger). */
+const MAX_PREVIEW_BENEFICIARIES = 50;
+
 meMembershipPlansRouter.get('/:id/overview', async (req, res, next) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
@@ -360,6 +363,14 @@ meMembershipPlansRouter.get('/:id/overview', async (req, res, next) => {
     for (const part of raw.split(',').filter(Boolean)) {
       if (!/^(session|oneoff|periodical):\d+$/.test(part)) return res.status(400).json({ error: 'Invalid declined entry' });
       declined.add(part);
+    }
+  }
+  // #4255 — how many members the card ticked, so a `per_member` fee is previewed for all of them.
+  let beneficiaries = 1;
+  if (req.query.beneficiaries !== undefined) {
+    beneficiaries = Number(req.query.beneficiaries);
+    if (!Number.isInteger(beneficiaries) || beneficiaries < 1 || beneficiaries > MAX_PREVIEW_BENEFICIARIES) {
+      return res.status(400).json({ error: `beneficiaries must be an integer from 1 to ${MAX_PREVIEW_BENEFICIARIES}` });
     }
   }
   let promotionId: number | null = null;
@@ -389,7 +400,8 @@ meMembershipPlansRouter.get('/:id/overview', async (req, res, next) => {
     const requiredGrants = promotionId != null ? await loadPlanPromotionGrants(db, gymId, [promotionId]) : [];
     res.json({ overview: await attachDefaultCenterName(await attachPlanItemAccess(
       withPromotionRequiredProducts(
-        buildMemberPlanOverview(await enrichPlan(rows[0], gymId, { declined, promotions }), today), requiredGrants),
+        buildMemberPlanOverview(await enrichPlan(rows[0], gymId, { declined, promotions, beneficiaries }), today, beneficiaries),
+        requiredGrants),
       gymId, getRequestLocale(req)),
     gymId, memberId, {}) });
   } catch (err) { next(err); }

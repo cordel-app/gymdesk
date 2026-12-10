@@ -43,6 +43,11 @@ export interface MemberPlanOptionalProduct extends OptionalToggle {
   name: string;
   /** *€5.00 / Monthly*, already formatted; `null` omits the line. */
   price?: string | null;
+  /**
+   * #4255 — the regular price struck through before `price`: the only struck price a
+   * plan card draws, and only for an optional Product the member has not added.
+   */
+  struck?: string | null;
   /** One-off / Recurring and the access it gives, already worded. */
   detail?: string | null;
   imageUrl?: string | null;
@@ -359,7 +364,12 @@ export function MemberPlanOfferCard({ item }: { item: MemberPlanCardItem }) {
                   <OfferThumb src={o.imageUrl} full={o.imageFullUrl} alt={o.name} title={o.name} size={44} round />
                   <div style={styles.offerItemText}>
                     <span style={styles.promotionName}>{o.name}</span>
-                    {o.price && <span style={styles.promotionBenefit}>{o.price}</span>}
+                    {o.price && (
+                      <span style={styles.promotionBenefit}>
+                        {o.struck && <><s style={styles.struck} data-optional-struck>{o.struck}</s>{' '}</>}
+                        {o.price}
+                      </span>
+                    )}
                     {o.detail && <span style={styles.promotionBenefit}>{o.detail}</span>}
                   </div>
                   <OptionalToggleButton toggle={o} />

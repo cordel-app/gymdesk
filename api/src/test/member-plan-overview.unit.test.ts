@@ -123,7 +123,7 @@ describe('the Membership Fee item, first charges and center access (#4200 stage 
   const o = buildMemberPlanOverview(enriched, '2026-12-09');
   it('reports the fee, its scope and its first charge with the proration basis and the promotion', () => {
     expect(o.membership_fee).toEqual({
-      price: 40, scope: 'per_member',
+      price: 40, scope: 'per_member', units: 1, line_price: 40,
       first_charge: { regular_price: 40, actual_charge: 20, proration: { prorated_days: 23, period_days: 31 },
         adjustments: [{ source: 'promotion', name: 'Summer', action: 'percentage_discount', value: 50 }] },
     });
@@ -135,6 +135,23 @@ describe('the Membership Fee item, first charges and center access (#4200 stage 
   });
   it("reports the plan's centers in name order, with Online", () => {
     expect(o.center_access).toEqual({ mode: 'specific_centers', centers: ['North', 'South'], online: true, default_center_name: null });
+  });
+  it('quotes a per-member fee for every beneficiary, a per-family fee once (#4255)', () => {
+    // The issue's regression: two members at 30.00 each is 60.00.
+    expect(buildMemberPlanOverview({ ...enriched, amount_incl_tax: 30 }, '2026-12-09', 2).membership_fee)
+      .toMatchObject({ price: 30, units: 2, line_price: 60 });
+    expect(buildMemberPlanOverview({ ...enriched, amount_incl_tax: 30 }, '2026-12-09', 1).membership_fee)
+      .toMatchObject({ price: 30, units: 1, line_price: 30 });
+    expect(buildMemberPlanOverview({ ...enriched, amount_incl_tax: 30, membership_fee_scope: 'per_family' }, '2026-12-09', 3).membership_fee)
+      .toMatchObject({ price: 30, scope: 'per_family', units: 1, line_price: 30 });
+  });
+  it("carries a Promotion's duration onto its adjustment (#4255)", () => {
+    const withDuration = { ...enriched, billing_event_simulation: { available: true, dates: [{ date: '2026-12-09', total: 20, lines: [
+      { kind: 'membership_fee', product_id: null, regular_price: 40, actual_charge: 20,
+        benefits: [{ source: 'promotion', name: 'Promotion 1', action: 'percentage_discount', value: 50, duration: { count: 3, unit: 'month' } }] },
+    ] }] } };
+    expect(buildMemberPlanOverview(withDuration, '2026-12-09').membership_fee!.first_charge!.adjustments)
+      .toEqual([{ source: 'promotion', name: 'Promotion 1', action: 'percentage_discount', value: 50, duration: { count: 3, unit: 'month' } }]);
   });
   it('has no fee item for a plan with no fee', () => {
     expect(buildMemberPlanOverview({ billing_event_simulation: { available: false, dates: [] } }, '2026-12-09').membership_fee).toBeNull();
