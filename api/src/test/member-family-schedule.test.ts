@@ -113,4 +113,32 @@ describe('Professional Services Schedule (family scope)', () => {
     // The outsider's own schedule is theirs alone.
     expect(scheduledStarts((await read(gymId, outsider)).body)).toEqual([`${weekday}@12:00`]);
   });
+
+  // #4209: each date of the family schedule names who in the family holds it.
+  it('names, per date, the family members who hold a place on that occurrence', async () => {
+    const before = await read(gymId, a);
+    const slot = before.body.schedule_days.find((d: any) => d.weekday === weekday).slots.find((s: any) => s.start_time === '10:00');
+    const dated = slot.dates.filter((d: any) => d.calendar_event_id != null);
+    const [first, second] = dated;
+    await db.query(
+      `INSERT INTO calendar_event_bookings (gym_id, member_id, calendar_event_id, status, booked_at, created_by)
+       VALUES (?, ?, ?, 'booked', UTC_TIMESTAMP(), 'Test'), (?, ?, ?, 'booked', UTC_TIMESTAMP(), 'Test'),
+              (?, ?, ?, 'booked', UTC_TIMESTAMP(), 'Test'), (?, ?, ?, 'cancelled', NULL, 'Test')`,
+      [gymId, b, first.calendar_event_id, gymId, outsider, first.calendar_event_id,
+       gymId, a, second.calendar_event_id, gymId, b, second.calendar_event_id],
+    );
+    await db.query('UPDATE members SET name = ? WHERE id = ?', ['Bea', b]);
+    await db.query('UPDATE members SET name = ? WHERE id = ?', ['Ana', a]);
+
+    const res = await read(gymId, a);
+    const dates = res.body.schedule_days.find((d: any) => d.weekday === weekday)
+      .slots.find((s: any) => s.start_time === '10:00').dates;
+    const byEvent = (id: number) => dates.find((d: any) => d.calendar_event_id === id).booked_members;
+    // The outsider is not family; a cancelled booking holds no place.
+    expect(byEvent(first.calendar_event_id)).toEqual([{ member_id: b, name: 'Bea' }]);
+    expect(byEvent(second.calendar_event_id)).toEqual([{ member_id: a, name: 'Ana' }]);
+    // The availability `days` carry no names.
+    const avail = res.body.days.flatMap((d: any) => d.slots).flatMap((s: any) => s.dates);
+    expect(avail.every((d: any) => d.booked_members === undefined)).toBe(true);
+  });
 });

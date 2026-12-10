@@ -1180,6 +1180,7 @@
     "training_progress_week_of": "Setmana del {date}",
     "booking_status_pre_booked": "Prereservat",
     "pt_slots_status_pre_booked": "Prereservada",
+    "pt_slots_open_calendar": "Obrir al calendari",
     "pt_slots_prebooked_count": "{count} prereservades",
     "section_mandatory_products": "Productes obligatoris",
     "mandatory_col_product": "Producte",

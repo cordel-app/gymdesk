@@ -13,6 +13,7 @@ import { weeklyAllowanceByService } from '../domain/weeklySlotAllowance';
 import { resolveActivityTypeEligibility } from './activity-eligibility';
 import { bookMemberOnSession } from './bookings';
 import { ownerFamilyMemberIds } from './owner-family';
+import { PLACE_HOLDING_STATUSES_SQL } from '../domain/bookingStatus';
 import {
   BookingResult,
   SlotIdentity,
@@ -25,6 +26,8 @@ import {
   chronologicalOccurrences,
   projectWeeklySlots,
   familyScheduleDays,
+  withDateBookedMembers,
+  type SlotDateBookedMember,
   slotIdentityKey,
   occurrenceServiceKey,
 } from '../domain/personalTrainingSlots';
@@ -242,6 +245,44 @@ async function loadFamilySlotKeys(gymId: string, memberId: number): Promise<Set<
     professional_service_id: Number(r.professional_service_id),
     center_id: r.center_id == null ? null : Number(r.center_id),
   })));
+}
+
+/**
+ * #4209: per occurrence of the family schedule, the family members who hold a
+ * place on it (Booked or Pre-booked), ordered by name.
+ */
+async function loadFamilyBookingsByEvent(
+  gymId: string,
+  memberId: number,
+  days: WeeklySlotDay[],
+): Promise<Map<number, SlotDateBookedMember[]>> {
+  const eventIds = [...new Set(days.flatMap((d) => d.slots.flatMap((s) => s.dates
+    .map((x) => x.calendar_event_id)
+    .filter((id): id is number => id != null))))];
+  const byEvent = new Map<number, SlotDateBookedMember[]>();
+  if (eventIds.length === 0) return byEvent;
+  const familyIds = await ownerFamilyMemberIds(db, gymId, memberId);
+  const { rows } = await db.query<{ calendar_event_id: number; member_id: number; name: string | null }>(
+    `SELECT ceb.calendar_event_id, m.id AS member_id, m.name
+       FROM calendar_event_bookings ceb
+       JOIN members m ON m.id = ceb.member_id AND m.gym_id = ceb.gym_id AND m.deleted_at IS NULL
+      WHERE ceb.gym_id = ?
+        AND ceb.status IN ${PLACE_HOLDING_STATUSES_SQL}
+        AND ceb.member_id IN (${familyIds.map(() => '?').join(',')})
+        AND ceb.calendar_event_id IN (${eventIds.map(() => '?').join(',')})
+      ORDER BY m.name ASC, m.id ASC`,
+    [gymId, ...familyIds, ...eventIds],
+  );
+  for (const r of rows) {
+    const eventId = Number(r.calendar_event_id);
+    const name = String(r.name ?? '').trim();
+    const list = byEvent.get(eventId) ?? [];
+    if (!list.some((m) => m.member_id === Number(r.member_id))) {
+      list.push({ member_id: Number(r.member_id), name });
+    }
+    byEvent.set(eventId, list);
+  }
+  return byEvent;
 }
 
 /**
@@ -473,7 +514,11 @@ memberPersonalTrainingSlotsRouter.get('/', async (req, res, next) => {
       // What the member could take: the availability `+ Add Schedule Rule` offers.
       days,
       // #4093: what the family holds — the Professional Services Schedule grid.
-      schedule_days: familyScheduleDays(days, await loadFamilySlotKeys(gymId, memberId)),
+      // #4209: each date names the family members holding a place on it.
+      schedule_days: await (async () => {
+        const scheduleDays = familyScheduleDays(days, await loadFamilySlotKeys(gymId, memberId));
+        return withDateBookedMembers(scheduleDays, await loadFamilyBookingsByEvent(gymId, memberId, scheduleDays));
+      })(),
     });
   } catch (err) { next(err); }
 });

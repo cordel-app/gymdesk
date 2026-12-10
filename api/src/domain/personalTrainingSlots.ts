@@ -129,6 +129,12 @@ export interface SlotDate {
    */
   entitlement_state?: Extract<BookingEntitlementState, 'pre_booked'>;
   /**
+   * #4209: on the family schedule (`schedule_days`) only, the members of the
+   * family who hold a place (Booked or Pre-booked) on this date's occurrence,
+   * by name. Absent on the availability `days`.
+   */
+  booked_members?: SlotDateBookedMember[];
+  /**
    * #3895 stage 3: on an `available` date, the places still free for this row's
    * service on the occurrence (the lower of the event's and the service's free
    * places); `null` when nothing limits it. Absent on every other date.
@@ -149,6 +155,11 @@ export interface SlotIdentity {
   activity_type_id: number;
   professional_service_id: number;
   center_id: number | null;
+}
+
+export interface SlotDateBookedMember {
+  member_id: number;
+  name: string;
 }
 
 export interface WeeklySlot extends SlotIdentity {
@@ -724,5 +735,27 @@ export function familyScheduleDays(days: WeeklySlotDay[], familySlotKeys: Set<st
   return days.map((day) => ({
     weekday: day.weekday,
     slots: day.slots.filter((slot) => familySlotKeys.has(slotIdentityKey(slot))),
+  }));
+}
+
+/**
+ * #4209: name, on every date of the family schedule, the family members who
+ * hold a place on that date's occurrence. Returns new day, slot and date
+ * objects, so the availability `days` the schedule was filtered from are left
+ * untouched; a date with no occurrence or no family booking gets an empty list.
+ */
+export function withDateBookedMembers(
+  days: WeeklySlotDay[],
+  bookedByEvent: Map<number, SlotDateBookedMember[]>,
+): WeeklySlotDay[] {
+  return days.map((day) => ({
+    weekday: day.weekday,
+    slots: day.slots.map((slot) => ({
+      ...slot,
+      dates: slot.dates.map((d) => ({
+        ...d,
+        booked_members: d.calendar_event_id == null ? [] : (bookedByEvent.get(d.calendar_event_id) ?? []),
+      })),
+    })),
   }));
 }

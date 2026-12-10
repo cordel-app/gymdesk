@@ -27,7 +27,10 @@
 // weekly availability table.
 
 import React, { useEffect, useRef, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import Link from 'next/link';
+import { useLocale, useTranslations } from 'next-intl';
+import { CalendarIcon } from '@/components/icons/NavIcons';
+import { calendarEventOnDateHref } from '@/lib/homeDashboard';
 import { useApiClient } from '@/lib/apiClient';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import {
@@ -48,6 +51,8 @@ interface SlotDate {
   status: SlotDateStatus;
   /** #3648 stage 3: `pre_booked` on a date the Member holds before its credit arrived. */
   entitlement_state?: 'pre_booked';
+  /** #4209: the family members holding a place on this date (schedule only). */
+  booked_members?: { member_id: number; name: string }[];
 }
 
 interface SlotIdentity {
@@ -130,6 +135,7 @@ function slotKey(s: SlotIdentity): string {
 export function MemberPersonalTrainingSlots({ memberId }: { memberId: number }) {
   const t = useTranslations('members');
   const tWeekday = useTranslations('weekday');
+  const locale = useLocale();
   const { apiFetch } = useApiClient();
   // The API gates the schedule writes on requireModuleWrite('MEMBERS'); a
   // read-only role still sees the grid and the rules, with no write control.
@@ -185,43 +191,7 @@ export function MemberPersonalTrainingSlots({ memberId }: { memberId: number }) 
 
   return (
     <div>
-      <p style={dim}>
-        {t('pt_slots_window', { from: fmtShortDay(data.window.from), to: fmtShortDay(data.window.to) })}
-        {' · '}
-        {data.professional_services.map((s) => `${s.name} (${s.sessions})`).join(', ')}
-      </p>
-
-
-      {unmatched.length > 0 && (
-        <p style={warn}>
-          {t('pt_slots_unmatched', {
-            count: unmatched.length,
-            slots: unmatched
-              .map((s) => `${tWeekday(weekdayKey(s.weekday))} ${s.start_time}`)
-              .join(', '),
-          })}
-        </p>
-      )}
-
-      {/* #3090 stage 5: the schedule as entries the admin adds, edits and deletes. */}
-      <MemberScheduleEntries
-        memberId={memberId}
-        days={data.days}
-        services={data.professional_services}
-        windowMonths={data.window.months}
-        family={family}
-        canWrite={canWrite}
-        onChanged={async () => {
-          apply(await apiFetch<PersonalTrainingSlots>(`/members/${memberId}/personal-training-slots`));
-        }}
-      />
-
-      {overAllowance.map((o) => (
-        <p key={o.professional_service_id} style={warn} role="status" data-testid="pt-slots-over-allowance">
-          {t('pt_slots_over_allowance', { service: o.name, scheduled: o.scheduled, included: o.included })}
-        </p>
-      ))}
-
+      {/* #4209: the family's booking summary comes first, right under the heading. */}
       {!hasAnySlot ? (
         <p style={dim} data-testid="pt-slots-no-family-schedule">{t('pt_slots_no_family_schedule')}</p>
       ) : (
@@ -269,11 +239,29 @@ export function MemberPersonalTrainingSlots({ memberId }: { memberId: number }) 
                         {isOpen && (
                           <ul style={dateList}>
                             {slot.dates.map((d) => (
-                              <li key={d.date} style={dateRow}>
-                                <span>{fmtShortDay(d.date)}</span>
-                                <span style={d.status === 'available' ? dateOk : dateBlocked}>
-                                  {isPreBooked(d) ? t('pt_slots_status_pre_booked') : t(`pt_slots_status_${d.status}`)}
+                              <li key={d.date} style={dateRow} data-testid={`pt-slots-date-${d.date}`}>
+                                <span style={dateHead}>
+                                  <span>{fmtShortDay(d.date)}</span>
+                                  {d.calendar_event_id != null && (
+                                    <Link
+                                      href={calendarEventOnDateHref(d.calendar_event_id, d.date, locale)}
+                                      style={calendarLink}
+                                      title={t('pt_slots_open_calendar')}
+                                      aria-label={t('pt_slots_open_calendar')}
+                                      data-testid={`pt-slots-calendar-${d.calendar_event_id}`}
+                                    >
+                                      <CalendarIcon size={12} />
+                                    </Link>
+                                  )}
+                                  <span style={d.status === 'available' ? dateOk : dateBlocked}>
+                                    {isPreBooked(d) ? t('pt_slots_status_pre_booked') : t(`pt_slots_status_${d.status}`)}
+                                  </span>
                                 </span>
+                                {(d.booked_members ?? []).length > 0 && (
+                                  <span style={dateMembers}>
+                                    {(d.booked_members ?? []).map((m) => m.name).join(', ')}
+                                  </span>
+                                )}
                               </li>
                             ))}
                           </ul>
@@ -288,6 +276,44 @@ export function MemberPersonalTrainingSlots({ memberId }: { memberId: number }) 
 
         </>
       )}
+
+      <p style={dim}>
+        {t('pt_slots_window', { from: fmtShortDay(data.window.from), to: fmtShortDay(data.window.to) })}
+        {' · '}
+        {data.professional_services.map((s) => `${s.name} (${s.sessions})`).join(', ')}
+      </p>
+
+
+      {unmatched.length > 0 && (
+        <p style={warn}>
+          {t('pt_slots_unmatched', {
+            count: unmatched.length,
+            slots: unmatched
+              .map((s) => `${tWeekday(weekdayKey(s.weekday))} ${s.start_time}`)
+              .join(', '),
+          })}
+        </p>
+      )}
+
+      {/* #3090 stage 5: the schedule as entries the admin adds, edits and deletes. */}
+      <MemberScheduleEntries
+        memberId={memberId}
+        days={data.days}
+        services={data.professional_services}
+        windowMonths={data.window.months}
+        family={family}
+        canWrite={canWrite}
+        onChanged={async () => {
+          apply(await apiFetch<PersonalTrainingSlots>(`/members/${memberId}/personal-training-slots`));
+        }}
+      />
+
+      {overAllowance.map((o) => (
+        <p key={o.professional_service_id} style={warn} role="status" data-testid="pt-slots-over-allowance">
+          {t('pt_slots_over_allowance', { service: o.name, scheduled: o.scheduled, included: o.included })}
+        </p>
+      ))}
+
     </div>
   );
 }
@@ -298,7 +324,7 @@ const dim: React.CSSProperties = { ...cardMutedTextStyle, margin: '0 0 8px' };
 const warn: React.CSSProperties = { color: '#a06000', fontSize: 12, margin: '0 0 8px' };
 const grid: React.CSSProperties = {
   display: 'grid', gridTemplateColumns: 'repeat(7, minmax(120px, 1fr))',
-  gap: 8, overflowX: 'auto',
+  gap: 8, overflowX: 'auto', marginBottom: 12,
 };
 const column: React.CSSProperties = { minWidth: 120 };
 const columnHeader: React.CSSProperties = { ...cardSubLabelStyle, marginBottom: 6, textAlign: 'center' };
@@ -320,7 +346,12 @@ const dateList: React.CSSProperties = {
   listStyle: 'none', margin: 0, padding: '0 8px 8px', borderTop: '1px solid var(--gd-card-border, #e8e8ed)',
 };
 const dateRow: React.CSSProperties = {
-  display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 11, padding: '2px 0',
+  display: 'flex', flexDirection: 'column', gap: 1, fontSize: 11, padding: '2px 0',
 };
+const dateHead: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 6 };
+const calendarLink: React.CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', color: 'var(--gd-link, #555)', textDecoration: 'none',
+};
+const dateMembers: React.CSSProperties = { color: '#555', overflowWrap: 'anywhere' };
 const dateOk: React.CSSProperties = { color: '#2e7d32' };
 const dateBlocked: React.CSSProperties = { color: '#888' };
