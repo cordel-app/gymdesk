@@ -6393,7 +6393,10 @@
     "weekday_3": "Miércoles",
     "weekday_4": "Jueves",
     "weekday_5": "Viernes",
-    "weekday_6": "Sábado"
+    "weekday_6": "Sábado",
+    "default_member_locale": "Idioma predeterminado",
+    "default_member_locale_none": "— Sin configurar —",
+    "default_member_locale_help": "El idioma que recibe un miembro nuevo cuando no se elige ninguno al crearlo. Cambiarlo no afecta a los miembros existentes."
   },
   "muscles_page": {
     "title": "Músculos",

@@ -152,6 +152,29 @@ describe('POST /me/link — website self-registration (#599)', () => {
     expect(clerk.updateUserMetadata).toHaveBeenCalledWith(TEST_USER_ID, { publicMetadata: { gym_signup: null, lang: null } });
   });
 
+  it("#4218: takes the gym's Default Language when the registration named none", async () => {
+    await db.query("UPDATE gyms SET default_member_locale = 'ca' WHERE id = ?", [gymId]);
+    clerk.getUser.mockResolvedValue(clerkUser(uniqueEmail('lang-default'), { gym_id: gymId, name: 'Web Person' }));
+    const res = await link(gymId);
+    expect(res.status).toBe(201);
+    expect((await membersOf(gymId))[0].preferred_locale).toBe('ca');
+  });
+
+  it('#4218: a language the registration named outranks the gym default', async () => {
+    await db.query("UPDATE gyms SET default_member_locale = 'ca' WHERE id = ?", [gymId]);
+    clerk.getUser.mockResolvedValue(clerkUser(uniqueEmail('lang-explicit'), { gym_id: gymId, name: 'Web Person', locale: 'en' }));
+    const res = await link(gymId);
+    expect(res.status).toBe(201);
+    expect((await membersOf(gymId))[0].preferred_locale).toBe('en');
+  });
+
+  it('#4218: with no gym default, the member gets no preferred language (existing behaviour)', async () => {
+    clerk.getUser.mockResolvedValue(clerkUser(uniqueEmail('lang-none'), { gym_id: gymId, name: 'Web Person' }));
+    const res = await link(gymId);
+    expect(res.status).toBe(201);
+    expect((await membersOf(gymId))[0].preferred_locale).toBeNull();
+  });
+
   it("falls back to the Clerk name when the metadata carries no name", async () => {
     const email = uniqueEmail('noname');
     clerk.getUser.mockResolvedValue(clerkUser(email, { gym_id: gymId }));

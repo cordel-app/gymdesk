@@ -6406,7 +6406,10 @@
     "weekday_3": "Wednesday",
     "weekday_4": "Thursday",
     "weekday_5": "Friday",
-    "weekday_6": "Saturday"
+    "weekday_6": "Saturday",
+    "default_member_locale": "Default Language",
+    "default_member_locale_none": "— Not configured —",
+    "default_member_locale_help": "The language a new member is given when none is chosen at creation. Changing it does not affect existing members."
   },
   "muscles_page": {
     "title": "Muscles",

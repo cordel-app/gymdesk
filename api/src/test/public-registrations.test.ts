@@ -277,6 +277,14 @@ describe('POST /public/gyms/:gymRef/registrations — happy path', () => {
     expect(arg.redirectUrl.endsWith(`/${locale}/link?gym_id=${gymId}`)).toBe(true);
     expect(arg.publicMetadata.lang).toEqual({ [locale]: true });
     expect(arg.publicMetadata.gym_signup).toMatchObject({ gym_id: gymId, name: 'Ana' });
+    // #4218: the explicitly named language becomes the new member's preferred language at /me/link.
+    expect(arg.publicMetadata.gym_signup.locale).toBe(locale);
+  });
+
+  it('#4218: a registration naming no locale carries none, so the gym default applies at /me/link', async () => {
+    const res = await register(ref, apiKey, { name: 'Ana', email: uniqueEmail('nolocale') });
+    expect(res.status).toBe(202);
+    expect(clerk.createInvitation.mock.calls[0][0].publicMetadata.gym_signup).not.toHaveProperty('locale');
   });
 
 });
