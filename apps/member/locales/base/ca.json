@@ -1192,6 +1192,7 @@
     "signing_in": "Iniciant sessió…",
     "google_failed": "No s'ha pogut iniciar la sessió amb Google. Torna-ho a provar.",
     "apple_failed": "No s'ha pogut iniciar la sessió amb Apple. Torna-ho a provar.",
+    "apple_not_invited": "Aquest compte d'Apple no està vinculat a cap membre d'un gimnàs. Fes servir la invitació que t'ha enviat el teu gimnàs o inicia la sessió amb el teu correu.",
     "pull_to_refresh": "Llisca per actualitzar",
     "refreshing": "Actualitzant…"
   },
