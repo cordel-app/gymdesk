@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useClerk } from '@clerk/nextjs';
-import { appleIdToken, appleNativeConfig, googleSignInNonce, isSignUpRestricted, nativePlatform, signInErrorDetail } from '@/lib/native';
+import { appleIdToken, appleNativeConfig, googleSignInNonce, isAppleSheetCancelled, isSignUpRestricted, nativePlatform, signInErrorDetail } from '@/lib/native';
 import { signInWithAppleToken } from '@/lib/nativeSignIn';
 import { loadSocialLogin } from '@/lib/nativePlugins';
 import { useIsNative } from '@/lib/useIsNative';
@@ -66,6 +66,8 @@ export function NativeAppleButton() {
       if (!token) return;
       await signInWithAppleToken(clerk, token, () => window.location.assign(`/${locale}`));
     } catch (err) {
+      // A dismissed sheet arrives as error 1001: nothing happened, so no notice.
+      if (isAppleSheetCancelled(err)) return;
       // Same notice for every cause; the cause is logged and kept beside it, as
       // the Google flow does, because the device test is where it is first read.
       console.error('Native Apple sign-in failed', err);
