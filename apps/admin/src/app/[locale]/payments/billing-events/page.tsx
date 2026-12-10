@@ -338,7 +338,7 @@ export default function BillingEventsPage() {
       </FilterBar>
 
       {/* Table */}
-      {loading && <p style={{ color: '#888', fontSize: 14 }}>{t('billing_events_page.loading')}</p>}
+      {loading && <p style={{ color: 'var(--gd-text-muted, #6b7280)', fontSize: 14 }}>{t('billing_events_page.loading')}</p>}
       {error && <p style={{ color: 'red', fontSize: 14 }}>{error}</p>}
 
       {!loading && !error && (

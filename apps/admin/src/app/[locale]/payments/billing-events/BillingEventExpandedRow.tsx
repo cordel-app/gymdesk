@@ -20,6 +20,10 @@ import { paymentActorLabel } from './paymentActorLabel';
 import { NormalizedPaymentStatusBadge } from './BillingEventShared';
 import { refreshStatusErrorKey, refreshStatusPath } from './paymentStatusRefresh';
 import { formErrorStyle, secondaryBtnSmall } from '@/components/formChrome';
+import {
+  BILLING_EVENTS_MUTED_TEXT, BILLING_EVENTS_TABLE_COLUMNS, billingEventsExpandedCellStyle,
+  billingEventsInnerDivider, billingEventsInnerHeaderCellStyle,
+} from './billingEventTableChrome';
 
 export interface Transaction {
   id: number;
@@ -157,7 +161,7 @@ export function StatusBadge({ status, label }: { status: string; label: string }
 
 // ── Expanded row: Details + Manual payment card + Transactions ────────────────
 
-const detailLabelStyle: React.CSSProperties = { color: '#6b7280', fontSize: 12 };
+const detailLabelStyle: React.CSSProperties = { color: BILLING_EVENTS_MUTED_TEXT, fontSize: 12 };
 const detailValueStyle: React.CSSProperties = { fontSize: 13, fontWeight: 500 };
 
 export function CollapsibleSection({ title, defaultOpen, actions, open: controlledOpen, onOpenChange, children }: {
@@ -290,11 +294,11 @@ export function ExpandedRow({
 
   if (loading) {
     return asCell ? (
-      <td colSpan={13} style={{ padding: '12px 16px', fontSize: 13, color: '#6b7280' }}>
+      <td colSpan={BILLING_EVENTS_TABLE_COLUMNS} style={{ ...billingEventsExpandedCellStyle, padding: '12px 16px', fontSize: 13, color: BILLING_EVENTS_MUTED_TEXT }}>
         {t('billing_events_page.loading')}
       </td>
     ) : (
-      <div style={{ padding: '12px 16px', fontSize: 13, color: '#6b7280' }}>{t('billing_events_page.loading')}</div>
+      <div style={{ padding: '12px 16px', fontSize: 13, color: BILLING_EVENTS_MUTED_TEXT }}>{t('billing_events_page.loading')}</div>
     );
   }
 
@@ -363,9 +367,9 @@ export function ExpandedRow({
           <CollapsibleSection title={t('billing_events_page.lines_heading')} defaultOpen>
             <table style={{ borderCollapse: 'collapse', fontSize: 13, width: '100%', marginBottom: 16 }}>
               <thead>
-                <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
+                <tr style={{ borderBottom: billingEventsInnerDivider }}>
                   {(['col_line_item', 'col_line_source', 'col_line_quantity', 'col_line_unit', 'col_line_total'] as const).map((k) => (
-                    <th key={k} style={{ padding: '4px 10px', textAlign: 'left', fontWeight: 600, color: '#374151' }}>
+                    <th key={k} style={billingEventsInnerHeaderCellStyle}>
                       {t(`billing_events_page.${k}`)}
                     </th>
                   ))}
@@ -373,15 +377,15 @@ export function ExpandedRow({
               </thead>
               <tbody>
                 {details.lines.map((l) => (
-                  <tr key={l.id} style={{ borderBottom: '1px solid #f3f4f6' }}>
+                  <tr key={l.id} style={{ borderBottom: billingEventsInnerDivider }}>
                     <td style={{ padding: '6px 10px' }}>
                       {l.item_name}
                       {(l.reasons ?? []).length === 0
-                        ? l.promotion_name && <span style={{ color: '#6b7280' }}> ({l.promotion_name})</span>
+                        ? l.promotion_name && <span style={{ color: BILLING_EVENTS_MUTED_TEXT }}> ({l.promotion_name})</span>
                         : discountEntries({ discount: 0, promotion_name: null, treatment_action: null, treatment_value: null, reasons: l.reasons } as any)
                           // #3284 — the treatments Save & Pay persisted on the line, typed as the Initial Payment showed them.
                           .map((e, k) => (
-                            <span key={k} data-line-reason={e.typeKey ?? ''} style={{ color: '#6b7280', display: 'block', fontSize: 12 }}>
+                            <span key={k} data-line-reason={e.typeKey ?? ''} style={{ color: BILLING_EVENTS_MUTED_TEXT, display: 'block', fontSize: 12 }}>
                               <LineReasonText entry={e} translate={(k, v) => t(`members.${k}`, v as any)} />
                             </span>
                           ))}
@@ -416,18 +420,18 @@ export function ExpandedRow({
         {refreshError && <p role="alert" style={{ ...formErrorStyle, margin: '0 0 12px' }}>{refreshError}</p>}
         <CollapsibleSection title={t('billing_events_page.transactions_heading')} defaultOpen={false}>
         {rows && rows.length === 0 ? (
-          <p style={{ margin: 0, color: '#6b7280', fontSize: 13 }}>{t('billing_events_page.transactions_empty')}</p>
+          <p style={{ margin: 0, color: BILLING_EVENTS_MUTED_TEXT, fontSize: 13 }}>{t('billing_events_page.transactions_empty')}</p>
         ) : (
           <table style={{ borderCollapse: 'collapse', fontSize: 13, width: '100%' }}>
             <thead>
-              <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
+              <tr style={{ borderBottom: billingEventsInnerDivider }}>
                 {(['col_tx_date', 'col_tx_updated_at', 'col_tx_status', 'col_tx_provider_status', 'col_tx_amount', 'col_tx_source', 'col_tx_actor', 'col_tx_attempt', 'col_tx_method', 'col_tx_card', 'col_tx_ref', 'col_tx_reason'] as const).map((k) => (
-                  <th key={k} style={{ padding: '4px 10px', textAlign: 'left', fontWeight: 600, color: '#374151' }}>
+                  <th key={k} style={billingEventsInnerHeaderCellStyle}>
                     {t(`billing_events_page.${k}`)}
                   </th>
                 ))}
                 {showTxActions && (
-                  <th style={{ padding: '4px 10px', textAlign: 'left', fontWeight: 600, color: '#374151' }}>
+                  <th style={billingEventsInnerHeaderCellStyle}>
                     {t('billing_events_page.col_tx_actions')}
                   </th>
                 )}
@@ -435,7 +439,7 @@ export function ExpandedRow({
             </thead>
             <tbody>
               {rows?.map((tx) => (
-                <tr key={tx.id} style={{ borderBottom: '1px solid #f3f4f6' }}>
+                <tr key={tx.id} style={{ borderBottom: billingEventsInnerDivider }}>
                   <td style={{ padding: '6px 10px', whiteSpace: 'nowrap' }}>{fmtDate(tx.created_at, gymFmt)}</td>
                   <td style={{ padding: '6px 10px', whiteSpace: 'nowrap' }}>{fmtDateTime(tx.updated_at ?? tx.created_at, gymFmt)}</td>
                   <td style={{ padding: '6px 10px' }}>
@@ -445,7 +449,7 @@ export function ExpandedRow({
                       </span>
                     )}
                     {tx.refund_receipt_number && (
-                      <span style={{ marginRight: 6, color: '#6b7280', fontSize: 12 }}>
+                      <span style={{ marginRight: 6, color: BILLING_EVENTS_MUTED_TEXT, fontSize: 12 }}>
                         {t('billing_events_page.tx_refund_receipt', { number: tx.refund_receipt_number })}
                       </span>
                     )}
@@ -468,10 +472,10 @@ export function ExpandedRow({
                   <td style={{ padding: '6px 10px' }}>
                     {tx.card_brand && tx.card_last4 ? `${tx.card_brand} ···${tx.card_last4}` : '—'}
                   </td>
-                  <td style={{ padding: '6px 10px', color: '#6b7280', fontFamily: 'monospace', fontSize: 12 }}>
+                  <td style={{ padding: '6px 10px', color: BILLING_EVENTS_MUTED_TEXT, fontFamily: 'monospace', fontSize: 12 }}>
                     {(tx.transaction_type === 'refund' ? tx.provider_refund_ref : tx.provider_ref) ?? '—'}
                   </td>
-                  <td style={{ padding: '6px 10px', color: tx.failure_code ? '#991b1b' : '#6b7280' }}>
+                  <td style={{ padding: '6px 10px', color: tx.failure_code ? '#991b1b' : BILLING_EVENTS_MUTED_TEXT }}>
                     {[tx.failure_code, tx.failure_message].filter(Boolean).join(': ') || tx.notes || '—'}
                   </td>
                   {showTxActions && (
@@ -487,6 +491,6 @@ export function ExpandedRow({
         </CollapsibleSection>
       </div>
   );
-  return asCell ? <td colSpan={13} style={{ padding: '0 0 0 48px', background: '#f9fafb' }}>{body}</td> : body;
+  return asCell ? <td colSpan={BILLING_EVENTS_TABLE_COLUMNS} style={billingEventsExpandedCellStyle}>{body}</td> : body;
 }
 
