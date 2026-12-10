@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { PROFESSIONAL_SERVICE_ORDER_SQL } from './professional-service-display-order';
 import { db } from '../infra/db';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { attachTranslations } from './professional-service-translations';
@@ -79,7 +80,7 @@ memberProfessionalServicesRouter.get('/wallet', async (req, res, next) => {
          JOIN gym_professional_services gps
            ON gps.professional_service_id = ps.id AND gps.gym_id = ? AND gps.status = 'active'
         WHERE ps.gym_id = ? AND ps.deleted_at IS NULL
-        ORDER BY ps.name ASC`,
+        ORDER BY ${PROFESSIONAL_SERVICE_ORDER_SQL('ps')}`,
       [gymId, gymId],
     );
     const balances = new Map(
