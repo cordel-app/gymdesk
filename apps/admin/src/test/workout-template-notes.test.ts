@@ -23,20 +23,19 @@ describe('Workout Templates: Notes for member (#3467)', () => {
     }
   });
 
-  it('places the field right after Status in both halves of the gym card', () => {
+  it('places the field in the General section of both halves of the gym card', () => {
     expect(gymSrc).not.toContain("t('section_notes')");
-    // Edit: the Status select, then the notes textarea, then Description.
+    // #4257 stage 3: Status is the top-right toggle, drawn before the General section.
     const edit = gymSrc.slice(gymSrc.indexOf('{/* Inline edit form */}'), gymSrc.indexOf('{/* Read-only expanded sections */}'));
-    expect(after(edit, "t('label_status')", "t('label_notes_for_member')")).toBe(true);
+    expect(after(edit, '{renderStatusToggle(wt)}', "t('label_notes_for_member')")).toBe(true);
     expect(after(edit, "t('label_notes_for_member')", 'editForm.notes')).toBe(true);
-    // Read-only: the Status row, then the notes row, both in General.
     const ro = gymSrc.slice(gymSrc.indexOf('{/* Read-only expanded sections */}'));
     const general = ro.slice(0, ro.indexOf("t('section_workout_structure')"));
-    expect(after(general, "label={t('label_status')}", "label={t('label_notes_for_member')}")).toBe(true);
+    expect(after(general, '{renderStatusToggle(wt)}', "label={t('label_notes_for_member')}")).toBe(true);
   });
 
-  it('edits the same notes field on Base Workout Templates, below Status', () => {
-    expect(after(baseSrc, "t('label_status')", "t('label_notes_for_member')")).toBe(true);
+  it('edits the same notes field on Base Workout Templates, below the Status toggle', () => {
+    expect(after(baseSrc, '{renderStatusToggle(tpl)}', "t('label_notes_for_member')")).toBe(true);
     expect(baseSrc).toContain('notes: f.notes.trim() || null');
     expect(baseSrc).toContain("notes: tpl.notes ?? ''");
   });

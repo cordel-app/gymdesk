@@ -390,21 +390,20 @@ export function initialPaymentDisplay(
 }
 
 /**
- * #4200 stage 2 — the collapsed card's **Centers** entry: the access the
- * Membership Fee gives, as a locale key and its values. All centers, the
- * member's own default center by name (the generic wording only when they have
- * none), the specific centers by name, Online. `null` when the plan names no
- * access at all (a Specific-centers plan with no center and no Online).
+ * #4200 stage 2 / #4272 stage 2 — the collapsed card's **Centers** entry: the access
+ * scope configured on the plan, as a locale key and its values. *All centers (no
+ * restriction)*, the specific centers by name, *Online*, or the neutral *Default
+ * center* for a plan that resolves each member's own — never a member's name or
+ * their own center. `null` when the plan names no access at all (a
+ * Specific-centers plan with no center and no Online).
  */
 export function planCentersNote(access: MemberPlanCenterAccess | null | undefined): { key: string; values?: Record<string, string> } | null {
   if (!access) return null;
   if (access.mode === 'online') return { key: 'membership.plan_centers_online' };
   if (access.mode === 'all_centers') return { key: 'membership.plan_centers_all' };
-  if (access.mode === 'member_default_center') {
-    return access.default_center_name
-      ? { key: 'membership.plan_centers_named', values: { names: access.default_center_name } }
-      : { key: 'membership.plan_centers_default' };
-  }
+  // #4272 stage 2 — the plan-level scope only: never a member's own default center,
+  // which is the Beneficiaries list's (`memberCentersNote()`).
+  if (access.mode === 'member_default_center') return { key: 'membership.plan_centers_default_other' };
   const names = [...access.centers];
   if (names.length === 0 && !access.online) return null;
   if (names.length === 0) return { key: 'membership.plan_centers_online' };
@@ -430,21 +429,6 @@ export function memberCentersNote(
   const name = member.default_center_name !== undefined ? member.default_center_name : (self ? access.default_center_name : null);
   if (name) return { key: 'membership.plan_centers_named', values: { names: name } };
   return { key: self ? 'membership.plan_centers_default' : 'membership.plan_centers_default_other' };
-}
-
-/**
- * #4272 — one line per member for the Membership Fee (and the collapsed card's Centers):
- * the member and the centers they reach, never one line per member and center. The
- * members are the ticked beneficiaries in the family's order; `selfId` is the caller.
- */
-export function memberCenterLines(
-  access: MemberPlanCenterAccess | null | undefined,
-  members: readonly FamilyMemberOption[],
-  selfId: number | null,
-): Array<{ member_id: number; name: string; note: { key: string; values?: Record<string, string> } | null }> {
-  return members.map((m) => ({
-    member_id: m.member_id, name: m.name, note: memberCentersNote(access, m, m.member_id === selfId),
-  }));
 }
 
 /**
@@ -488,19 +472,28 @@ export function planFeeScopeLabelKey(scope: 'per_family' | 'per_member' | null |
 }
 
 /**
- * #4255 — the one place a plan item may be struck through: an optional Product
- * the member has not added, whose regular line price differs from the price on
- * offer. Every other item shows its price alone.
+ * #4272 stage 2 — what an optional Product shows: always its **full** line price
+ * (never a prorated or promotional first-charge figure), except that a permanent
+ * plan benefit (`permanentBenefitStruckPrice()`) shows the final price with the
+ * regular one struck through and the benefit to name below it. A Product only a
+ * Promotion brings reports the engine's first charge, so its regular price is
+ * scaled back to the whole period when that charge was prorated.
  */
-export function optionalItemStruckPrice(
-  p: Pick<MemberPlanOverviewData['products'][number], 'original_line_price_incl_tax' | 'final_line_price_incl_tax'>,
-  added: boolean,
-): number | null {
-  if (added) return null;
-  const regular = p.original_line_price_incl_tax;
-  const offered = p.final_line_price_incl_tax;
-  if (regular == null || offered == null || Math.abs(regular - offered) < 0.005) return null;
-  return regular;
+export function optionalItemPrice(
+  p: Pick<MemberPlanOverviewData['products'][number],
+    'action' | 'value' | 'original_line_price_incl_tax' | 'final_line_price_incl_tax' | 'first_charge'>
+    & { promotion_only?: boolean },
+): { price: number | null; struck: number | null; benefit: { action: string; value: number | null } | null } {
+  const struck = permanentBenefitStruckPrice(p);
+  if (struck != null) {
+    return { price: p.final_line_price_incl_tax, struck, benefit: { action: p.action as string, value: p.value ?? null } };
+  }
+  let full = p.original_line_price_incl_tax ?? p.final_line_price_incl_tax;
+  const pr = p.promotion_only ? p.first_charge?.proration : null;
+  if (full != null && pr && pr.prorated_days > 0 && pr.period_days > pr.prorated_days) {
+    full = Math.round((full * pr.period_days / pr.prorated_days) * 100) / 100;
+  }
+  return { price: full ?? null, struck: null, benefit: null };
 }
 
 /** #4255 — *for 3 months*: a Promotion's duration as the engine reported it, or `null`. */

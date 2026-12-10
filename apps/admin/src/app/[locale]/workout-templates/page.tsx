@@ -18,6 +18,7 @@ import { CrudModal } from '@/components/CrudModal';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { StatusBadge } from '@/components/StatusBadge';
+import { StatusToggle } from '@/components/StatusToggle';
 import { StatusFilter } from '@/components/StatusFilter';
 import { type ContextMenuItem } from '@/components/ContextMenu';
 import { cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
@@ -135,6 +136,7 @@ export default function WorkoutTemplatesPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editForm, setEditForm] = useState<EditForm>(emptyEditForm);
   const [editSaving, setEditSaving] = useState(false);
+  const [statusSavingId, setStatusSavingId] = useState<number | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
 
   // Inline new row
@@ -298,6 +300,42 @@ export default function WorkoutTemplatesPage() {
     } finally {
       setEditSaving(false);
     }
+  }
+
+  // ─── Status toggle (#4257 stage 3) ─────────────────────────────────────────
+  // The expanded card's one Status control, in its top-right corner, in place of
+  // the General section's Status dropdown (the Spaces / Centers pattern, stage 1).
+  // In Edit mode it sets the draft the card's Save sends; on the read-only card it
+  // persists at once through the existing `PUT /workout-templates/:id` with a
+  // status-only body, so every rule that PUT applies is unchanged.
+  async function handleStatusChange(wt: WorkoutTemplate, next: WorkoutTemplate['status']) {
+    if (editingId === wt.id) { setEditForm((f) => ({ ...f, status: next })); return; }
+    setStatusSavingId(wt.id);
+    try {
+      await apiFetch(`/workout-templates/${wt.id}`, { method: 'PUT', body: JSON.stringify({ status: next }) });
+      load();
+    } catch (err: any) {
+      toast(err.message ?? t('error_generic'));
+    } finally {
+      setStatusSavingId(null);
+    }
+  }
+
+  function renderStatusToggle(wt: WorkoutTemplate) {
+    const isEditing = editingId === wt.id;
+    return (
+      <div style={{ display: 'flex', justifyContent: 'flex-end', margin: '0 0 4px' }}>
+        <StatusToggle
+          tone="theme"
+          ariaLabel={t('label_status')}
+          options={STATUSES.map((s) => ({ value: s, label: tStatus(s) }))}
+          value={isEditing ? editForm.status : wt.status}
+          onChange={(next) => handleStatusChange(wt, next as WorkoutTemplate['status'])}
+          disabled={!canWrite || statusSavingId === wt.id || (isEditing && editSaving)}
+          title={!canWrite ? readOnlyTitle : undefined}
+        />
+      </div>
+    );
   }
 
   // ─── Resync with System (#3335, the Exercises' #2302) ─────────────────────
@@ -509,6 +547,7 @@ export default function WorkoutTemplatesPage() {
         {/* Inline edit form */}
         {isEditing && (
           <div style={{ padding: '16px 20px 20px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
+            {renderStatusToggle(wt)}
             <CardSection label={t('section_general')} first>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <WorkoutTemplateTextFields
@@ -519,16 +558,6 @@ export default function WorkoutTemplatesPage() {
                   multilineDescription
                   wideDescription
                 />
-                <div>
-                  <label style={formFieldLabelStyle}>{t('label_status')}</label>
-                  <select
-                    value={editForm.status}
-                    onChange={(e) => setEditForm({ ...editForm, status: e.target.value as WorkoutTemplate['status'] })}
-                    style={formControlStyle}
-                  >
-                    {STATUSES.map((s) => <option key={s} value={s}>{tStatus(s)}</option>)}
-                  </select>
-                </div>
                 <div style={{ gridColumn: '1 / -1' }}>
                   <label style={formFieldLabelStyle}>{t('label_notes_for_member')}</label>
                   <textarea
@@ -568,6 +597,7 @@ export default function WorkoutTemplatesPage() {
         {/* Read-only expanded sections */}
         {isExpanded && !isEditing && (
           <div style={{ padding: '16px 20px 20px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
+            {renderStatusToggle(wt)}
             <CardSection label={t('section_general')} first>
               <CardDetailRow
                 label={t('label_name')}
@@ -577,7 +607,6 @@ export default function WorkoutTemplatesPage() {
                 label={t('label_description')}
                 value={<ReadOnlyTranslatedValue field="description" value={(wt.display_description ?? wt.description) || '—'} texts={textsFromRow(wt)} locales={textLocales} />}
               />
-              <CardDetailRow label={t('label_status')} value={tStatus(wt.status)} />
               <CardDetailRow
                 label={t('label_notes_for_member')}
                 value={<span style={{ whiteSpace: 'pre-wrap' }}>{wt.notes || '—'}</span>}
