@@ -13,6 +13,7 @@ import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterB
 import { CardGrid } from '@/components/CardGrid';
 import { ExerciseViewToggle, useExerciseViewMode } from '@/components/exercises/ExerciseViewToggle';
 import { cardSurfaceStyle, primaryBtnStyle } from '@/components/ui';
+import { formControlStyle } from '@/components/formChrome';
 import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, type ListGridColumn,
   listCellClasses, listScrollerClass,
@@ -215,21 +216,21 @@ export default function CordelNutritionPlanTemplatesPage() {
       <div key={tpl.id} style={rowCardStyle}>
         <div className={LIST_GRID_ROW_CLASS} style={rowStyle} onClick={() => expand(tpl.id)}>
           <span className={CELL_CLASS.name} title={tpl.display_name ?? tpl.name} style={{ fontWeight: 600, fontSize: 15, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tpl.display_name ?? tpl.name}</span>
-          <span className={CELL_CLASS.description} style={{ fontSize: 13, color: '#666', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{(tpl.display_description ?? tpl.description) || '—'}</span>
-          <span className={CELL_CLASS.days} style={{ fontSize: 13, color: '#555' }}>{toNumDays(tpl.num_days)}</span>
-          <span className={CELL_CLASS.created_at} style={{ fontSize: 13, color: '#888' }}>{tpl.created_at?.slice(0, 10) ?? '—'}</span>
-          <span className={CELL_CLASS.created_by} style={{ fontSize: 13, color: '#555', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tpl.created_by ?? '—'}</span>
+          <span className={CELL_CLASS.description} style={{ fontSize: 13, color: 'var(--gd-text-secondary, #666)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{(tpl.display_description ?? tpl.description) || '—'}</span>
+          <span className={CELL_CLASS.days} style={{ fontSize: 13, color: 'var(--gd-text-secondary, #555)' }}>{toNumDays(tpl.num_days)}</span>
+          <span className={CELL_CLASS.created_at} style={{ fontSize: 13, color: 'var(--gd-text-muted, #888)' }}>{tpl.created_at?.slice(0, 10) ?? '—'}</span>
+          <span className={CELL_CLASS.created_by} style={{ fontSize: 13, color: 'var(--gd-text-secondary, #555)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tpl.created_by ?? '—'}</span>
           <span className={CELL_CLASS.source}><SourceChip system label={t('source_system')} /></span>
           <span className={CELL_CLASS.status}><StatusBadge status={tpl.status} label={tStatus(tpl.status as any)} /></span>
-          <span className={CELL_CLASS.expand} style={{ fontSize: 13, color: '#aaa', display: 'inline-block', transform: isExpanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }}>▾</span>
+          <span className={CELL_CLASS.expand} style={{ fontSize: 13, color: 'var(--gd-text-muted, #aaa)', display: 'inline-block', transform: isExpanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }}>▾</span>
           <span className={CELL_CLASS.actions} onClick={(e) => e.stopPropagation()}>
             <ContextMenu ariaLabel={t('col_actions')} items={menuItems(tpl)} />
           </span>
         </div>
         {isExpanded && (
-          <div style={{ borderTop: '1px solid var(--card-border, #ececf0)' }}>
+          <div style={{ borderTop: '1px solid var(--gd-card-border, #ececf0)' }}>
             {hierarchyLoading ? (
-              <p style={{ fontSize: 13, color: '#9ca3af', padding: '12px 20px', margin: 0 }}>{t('loading')}</p>
+              <p style={{ fontSize: 13, color: 'var(--gd-text-muted, #9ca3af)', padding: '12px 20px', margin: 0 }}>{t('loading')}</p>
             ) : hierarchy ? (
               <NutritionPlanTree
                 templateId={tpl.id}
@@ -239,7 +240,7 @@ export default function CordelNutritionPlanTemplatesPage() {
                 apiBase={API_BASE}
               />
             ) : (
-              <p style={{ fontSize: 13, color: '#9ca3af', padding: '12px 20px', margin: 0 }}>{t('hierarchy_failed')}</p>
+              <p style={{ fontSize: 13, color: 'var(--gd-text-muted, #9ca3af)', padding: '12px 20px', margin: 0 }}>{t('hierarchy_failed')}</p>
             )}
           </div>
         )}
@@ -265,11 +266,11 @@ export default function CordelNutritionPlanTemplatesPage() {
           label={t('label_member_notes')}
         />
         <FormLabel>{t('label_num_days')}</FormLabel>
-        <select className="form-input" value={value.num_days} onChange={e => onChange({ ...value, num_days: Number(e.target.value) })}>
+        <select style={formControlStyle} value={value.num_days} onChange={e => onChange({ ...value, num_days: Number(e.target.value) })}>
           {NUM_DAYS_OPTIONS.map((n) => <option key={n} value={n}>{n}</option>)}
         </select>
         <FormLabel>{t('label_status')}</FormLabel>
-        <select className="form-input" value={value.status} onChange={e => onChange({ ...value, status: e.target.value })}>
+        <select style={formControlStyle} value={value.status} onChange={e => onChange({ ...value, status: e.target.value })}>
           <option value="draft">{tStatus('draft')}</option>
           <option value="active">{tStatus('active')}</option>
           <option value="inactive">{tStatus('inactive')}</option>
@@ -302,9 +303,9 @@ export default function CordelNutritionPlanTemplatesPage() {
       </FilterBar>
 
       {loading ? (
-        <p style={{ color: '#888' }}>{t('loading')}</p>
+        <p style={{ color: 'var(--gd-text-muted, #888)' }}>{t('loading')}</p>
       ) : templates.length === 0 ? (
-        <p style={{ color: '#9ca3af' }}>{t('base_empty')}</p>
+        <p style={{ color: 'var(--gd-text-muted, #9ca3af)' }}>{t('base_empty')}</p>
       ) : viewMode === 'cards' ? (
         <CardGrid>
           {templates.map((tpl) => (

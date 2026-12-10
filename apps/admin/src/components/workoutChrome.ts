@@ -45,7 +45,7 @@ export const weekdayChipStyle: React.CSSProperties = {
   whiteSpace: 'nowrap',
   border: '1px solid var(--gd-input-border, #d1d5db)',
   background: 'var(--gd-input-bg, #ffffff)',
-  color: '#444',
+  color: 'var(--gd-input-text, #444)',
 };
 
 /** The same pill as the control that changes it. */
@@ -129,13 +129,13 @@ export const treeBlockCardStyle: React.CSSProperties = {
 
 /** The `⠿` that reorders a block. */
 export const treeDragHandleStyle: React.CSSProperties = {
-  cursor: 'grab', color: '#bbb', fontSize: 16,
+  cursor: 'grab', color: 'var(--gd-text-muted, #bbb)', fontSize: 16,
   userSelect: 'none', touchAction: 'none', flexShrink: 0,
 };
 
 /** The same handle one level down, on an exercise row. */
 export const treeRowDragHandleStyle: React.CSSProperties = {
-  ...treeDragHandleStyle, color: '#ccc', fontSize: 13,
+  ...treeDragHandleStyle, color: 'var(--gd-text-muted, #ccc)', fontSize: 13,
 };
 
 /** The exercise table inside a block. */
@@ -145,7 +145,7 @@ export const treeTableStyle: React.CSSProperties = {
 
 /** Its column headers. */
 export const treeThStyle: React.CSSProperties = {
-  textAlign: 'left', padding: '4px 8px 6px', color: '#888', fontSize: 12,
+  textAlign: 'left', padding: '4px 8px 6px', color: 'var(--gd-text-muted, #888)', fontSize: 12,
   borderBottom: '1px solid var(--gd-card-border, #eee)', fontWeight: 500, whiteSpace: 'nowrap',
 };
 
@@ -163,11 +163,11 @@ export const treeComboTriggerStyle: React.CSSProperties = {
 };
 
 /** The prompt inside it while nothing is picked. */
-export const treeComboPlaceholderStyle: React.CSSProperties = { color: '#aaa' };
+export const treeComboPlaceholderStyle: React.CSSProperties = { color: 'var(--gd-text-muted, #aaa)' };
 
 /** Its `▾`. */
 export const treeComboCaretStyle: React.CSSProperties = {
-  marginLeft: 4, fontSize: 10, color: '#888',
+  marginLeft: 4, fontSize: 10, color: 'var(--gd-text-muted, #888)',
 };
 
 /** The panel it opens. */
@@ -197,7 +197,7 @@ export const treeComboItemStyle: React.CSSProperties = {
 
 /** And the line a search with no match reads. */
 export const treeComboItemEmptyStyle: React.CSSProperties = {
-  padding: '7px 12px', color: '#aaa', fontSize: 13,
+  padding: '7px 12px', color: 'var(--gd-text-muted, #aaa)', fontSize: 13,
 };
 
 /**
@@ -215,38 +215,38 @@ export const TREE_COMBO_ITEM_SELECTED_BG = 'var(--gd-app-bg, #f0f0f0)';
  * nothing has been written for yet.
  */
 export const treeDraftRemoveBtnStyle: React.CSSProperties = {
-  background: 'none', border: 'none', color: '#aaa',
+  background: 'none', border: 'none', color: 'var(--gd-text-muted, #aaa)',
   cursor: 'pointer', fontSize: 14, padding: '2px 6px',
 };
 
 /** The sentence a block list with no blocks reads. */
 export const treeEmptyTextStyle: React.CSSProperties = {
-  color: '#888', fontSize: 14, margin: '8px 0 4px',
+  color: 'var(--gd-text-muted, #888)', fontSize: 14, margin: '8px 0 4px',
 };
 
 /** The quieter one a block with no exercises reads. */
 export const treeNestedEmptyTextStyle: React.CSSProperties = {
-  color: '#bbb', fontSize: 12.5, margin: '4px 0 4px',
+  color: 'var(--gd-text-muted, #bbb)', fontSize: 12.5, margin: '4px 0 4px',
 };
 
 /** The label a configuration input is named by — `Rounds`, `Minutes`. */
 export const treeControlLabelStyle: React.CSSProperties = {
-  color: '#666', fontSize: 13,
+  color: 'var(--gd-text-secondary, #666)', fontSize: 13,
 };
 
 /** The unit after one — `min`. */
 export const treeControlUnitStyle: React.CSSProperties = {
-  color: '#888', fontSize: 12,
+  color: 'var(--gd-text-muted, #888)', fontSize: 12,
 };
 
 /** The `•` and the `–` that separate two controls on a row. */
 export const treeSeparatorTextStyle: React.CSSProperties = {
-  color: '#aaa', fontSize: 13,
+  color: 'var(--gd-text-muted, #aaa)', fontSize: 13,
 };
 
 /** A block's configuration, summarised beside its name outside Edit mode. */
 export const treeSummaryTextStyle: React.CSSProperties = {
-  fontWeight: 400, color: '#888', fontSize: 12.5, marginLeft: 6,
+  fontWeight: 400, color: 'var(--gd-text-muted, #888)', fontSize: 12.5, marginLeft: 6,
 };
 
 /**

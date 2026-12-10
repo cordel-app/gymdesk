@@ -20,7 +20,7 @@ import { SourceChip } from '@/components/SourceChip';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import { CardGrid } from '@/components/CardGrid';
 import { ExerciseViewToggle, useExerciseViewMode } from '@/components/exercises/ExerciseViewToggle';
-import { btnStyle, cardSurfaceStyle, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
+import { cardSurfaceStyle, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
 import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, type ListGridColumn,
   listCellClasses, listScrollerClass,
@@ -548,7 +548,7 @@ export default function NutritionPlanTemplatesPage() {
       {/* #3697: the list view sorts from its headers; the card view has no
           header row, so it keeps the same choice as a row of the same labels. */}
       {viewMode === 'cards' && (
-        <div style={{ display: 'flex', gap: 16, alignItems: 'center', marginBottom: 12, fontSize: 13, color: '#666' }}>
+        <div style={{ display: 'flex', gap: 16, alignItems: 'center', marginBottom: 12, fontSize: 13, color: 'var(--gd-text-secondary, #666)' }}>
           {(['name', 'status', 'created_at'] as const).map((key) => (
             <SortableHeaderLabel key={key} label={t(`nutrition_plan_templates.col_${key}`)} sortKey={key} sort={sort} onSort={toggleSort} />
           ))}
@@ -557,9 +557,9 @@ export default function NutritionPlanTemplatesPage() {
 
       {/* Template list */}
       {loading ? (
-        <p style={{ color: '#888' }}>{t('nutrition_plan_templates.loading')}</p>
+        <p style={{ color: 'var(--gd-text-muted, #888)' }}>{t('nutrition_plan_templates.loading')}</p>
       ) : rows.length === 0 && !pendingNew ? (
-        <p style={{ color: '#888' }}>{t('nutrition_plan_templates.empty')}</p>
+        <p style={{ color: 'var(--gd-text-muted, #888)' }}>{t('nutrition_plan_templates.empty')}</p>
       ) : viewMode === 'cards' ? (
         <CardGrid>
           {rows.map((row) => (
@@ -626,7 +626,7 @@ export default function NutritionPlanTemplatesPage() {
       {/* Pagination */}
       {total > 0 && (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 12, marginTop: 16 }}>
-          <span style={{ color: '#666', fontSize: 14 }}>{pageStart}–{pageEnd} / {total}</span>
+          <span style={{ color: 'var(--gd-text-secondary, #666)', fontSize: 14 }}>{pageStart}–{pageEnd} / {total}</span>
           <button onClick={() => setOffset(Math.max(0, offset - LIMIT))} disabled={offset === 0} style={pagerStyle(offset === 0)}>‹</button>
           <button onClick={() => setOffset(offset + LIMIT)} disabled={pageEnd >= total} style={pagerStyle(pageEnd >= total)}>›</button>
         </div>
@@ -756,11 +756,11 @@ function TemplateCard({
         >
           <span className={CELL_CLASS.name} title={template.display_name ?? template.name} style={nameCellStyle}>{template.display_name ?? template.name}</span>
           <span className={CELL_CLASS.description} style={descCellStyle}>{(template.display_description ?? template.description) || '—'}</span>
-          <span className={CELL_CLASS.days} style={{ fontSize: 13, color: '#555' }}>{toNumDays(template.num_days)}</span>
-          <span className={CELL_CLASS.created_at} style={{ fontSize: 13, color: '#666', whiteSpace: 'nowrap' }}>
+          <span className={CELL_CLASS.days} style={{ fontSize: 13, color: 'var(--gd-text-secondary, #555)' }}>{toNumDays(template.num_days)}</span>
+          <span className={CELL_CLASS.created_at} style={{ fontSize: 13, color: 'var(--gd-text-secondary, #666)', whiteSpace: 'nowrap' }}>
             {formatDate(template.created_at, gymFmt)}
           </span>
-          <span className={CELL_CLASS.created_by} style={{ fontSize: 13, color: '#666', whiteSpace: 'nowrap', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          <span className={CELL_CLASS.created_by} style={{ fontSize: 13, color: 'var(--gd-text-secondary, #666)', whiteSpace: 'nowrap', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {template.created_by ?? '—'}
           </span>
           <span className={CELL_CLASS.source}>
@@ -769,7 +769,7 @@ function TemplateCard({
           <span className={CELL_CLASS.status}>
             <StatusBadge status={template.status} label={t(`status.${template.status}`)} />
           </span>
-          <span className={CELL_CLASS.expand} style={{ fontSize: 13, color: '#aaa', display: 'inline-block', transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s', userSelect: 'none' }}>▾</span>
+          <span className={CELL_CLASS.expand} style={{ fontSize: 13, color: 'var(--gd-text-muted, #aaa)', display: 'inline-block', transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s', userSelect: 'none' }}>▾</span>
           <span className={CELL_CLASS.actions} onClick={(e) => e.stopPropagation()}>
             <ContextMenu ariaLabel={t('nutrition_plan_templates.col_actions')} items={menuItems} />
           </span>
@@ -779,9 +779,9 @@ function TemplateCard({
       {/* Expanded nutrition tree */}
       {expanded && (
         <>
-          <div style={{ borderTop: '1px solid #ececf0' }} />
+          <div style={{ borderTop: '1px solid var(--gd-card-border, #ececf0)' }} />
           {hierLoading || !hierarchy ? (
-            <p style={{ color: '#888', fontSize: 14, padding: '12px 20px 12px 44px', margin: 0 }}>
+            <p style={{ color: 'var(--gd-text-muted, #888)', fontSize: 14, padding: '12px 20px 12px 44px', margin: 0 }}>
               {t('nutrition_plan_templates.loading')}
             </p>
           ) : (
@@ -800,7 +800,7 @@ function TemplateCard({
       {editing && (
         <div style={editorActionsRowStyle}>
           <button onClick={onCancel} style={secondaryBtnStyle}>{t('nutrition_plan_templates.cancel')}</button>
-          <button onClick={onSave} disabled={editSaving} style={btnStyle()}>
+          <button onClick={onSave} disabled={editSaving} style={primaryBtnStyle()}>
             {editSaving ? t('nutrition_plan_templates.saving') : t('nutrition_plan_templates.save_changes')}
           </button>
         </div>
@@ -825,7 +825,7 @@ function PendingNewCard({
   onCancel: () => void;
 }) {
   return (
-    <div style={{ ...cardSurfaceStyle, border: '1.5px solid #4b45c6', overflow: 'hidden' }}>
+    <div style={{ ...cardSurfaceStyle, border: '1.5px solid var(--gd-input-focus-border, #4b45c6)', overflow: 'hidden' }}>
       <div style={{ padding: '16px 16px 0' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <WorkoutTemplateTextFields
@@ -860,7 +860,7 @@ function PendingNewCard({
       </div>
       <div style={editorActionsRowStyle}>
         <button onClick={onCancel} style={secondaryBtnStyle}>{t('nutrition_plan_templates.cancel')}</button>
-        <button onClick={onSave} disabled={saving} style={btnStyle()}>
+        <button onClick={onSave} disabled={saving} style={primaryBtnStyle()}>
           {saving ? t('nutrition_plan_templates.saving') : t('nutrition_plan_templates.save_changes')}
         </button>
       </div>
@@ -900,7 +900,7 @@ function DetailsDialog({
         <DetailRow label={t('nutrition_plan_templates.label_status')} value={<StatusBadge status={template.status} label={t(`status.${template.status}`)} />} />
         <DetailRow label={t('nutrition_plan_templates.label_num_days')} value={toNumDays(template.num_days)} />
         <DetailRow label={t('nutrition_plan_templates.col_source')} value={templateSource(template) === 'system' ? t('nutrition_plan_templates.source_system') : t('nutrition_plan_templates.source_custom')} />
-        <hr style={{ border: 'none', borderTop: '1px solid #eee', margin: '4px 0' }} />
+        <hr style={{ border: 'none', borderTop: '1px solid var(--gd-card-border, #eee)', margin: '4px 0' }} />
         <DetailRow label={t('nutrition_plan_templates.label_created_at')} value={formatDate(template.created_at, gymFmt)} />
         <DetailRow label={t('nutrition_plan_templates.label_created_by')} value={template.created_by ?? '—'} />
         {template.modified_at && (
@@ -933,7 +933,7 @@ function NumDaysField({ value, t, onChange }: {
 function DetailRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div style={{ display: 'flex', gap: 12 }}>
-      <span style={{ color: '#888', fontSize: 13.5, width: 140, flexShrink: 0 }}>{label}</span>
+      <span style={{ color: 'var(--gd-text-muted, #888)', fontSize: 13.5, width: 140, flexShrink: 0 }}>{label}</span>
       <span style={{ fontSize: 13.5 }}>{value}</span>
     </div>
   );
@@ -950,12 +950,12 @@ const headerBandStyle: React.CSSProperties = {
   ...sortableHeaderBandStyle,
 };
 const pagerStyle = (disabled: boolean): React.CSSProperties => ({
-  background: '#fff', border: '1px solid #ccc', borderRadius: 6, padding: '4px 12px',
-  cursor: disabled ? 'default' : 'pointer', color: disabled ? '#bbb' : '#333', fontSize: 16,
+  background: 'var(--gd-card-bg, #fff)', border: '1px solid var(--gd-input-border, #ccc)', borderRadius: 6, padding: '4px 12px',
+  cursor: disabled ? 'default' : 'pointer', color: disabled ? 'var(--gd-text-muted, #bbb)' : 'var(--gd-text-secondary, #333)', fontSize: 16,
 });
 const cardStyle = (editing: boolean): React.CSSProperties => ({
   ...cardSurfaceStyle,
-  ...(editing ? { border: '1.5px solid #4b45c6' } : {}),
+  ...(editing ? { border: '1.5px solid var(--gd-input-focus-border, #4b45c6)' } : {}),
   overflow: 'hidden',
 });
 const headerRowStyle: React.CSSProperties = {
@@ -968,10 +968,10 @@ const nameCellStyle: React.CSSProperties = {
   overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
 };
 const descCellStyle: React.CSSProperties = {
-  color: '#888', fontSize: 13.5, minWidth: 0,
+  color: 'var(--gd-text-muted, #888)', fontSize: 13.5, minWidth: 0,
   overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
 };
-const inlineLabelStyle: React.CSSProperties = { display: 'block', fontSize: 12.5, fontWeight: 600, color: '#555', marginBottom: 4 };
+const inlineLabelStyle: React.CSSProperties = { display: 'block', fontSize: 12.5, fontWeight: 600, color: 'var(--gd-text-secondary, #555)', marginBottom: 4 };
 const inlineInputStyle: React.CSSProperties = { ...inputControlColors, width: '100%', padding: '8px 10px', fontSize: 14, boxSizing: 'border-box' };
 // #3473: the editor's Cancel/Save pair is the app's card-level action row (Cancel, then Save,
 // left-aligned), padded to the card's own inset.

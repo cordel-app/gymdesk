@@ -166,13 +166,13 @@ export function ImportNutritionPlanTemplatesModal({ open, onCancel, onImported }
           >
             {allMatchingSelected ? t('import_clear_all_matching') : t('import_select_all_matching')}
           </button>
-          <span style={{ fontSize: 13, color: '#777' }}>{t('import_available_count', { n: importable.length })}</span>
-          <span style={{ fontSize: 13, color: '#777' }}>{t('import_selected_count', { n: selected.size })}</span>
+          <span style={{ fontSize: 13, color: 'var(--gd-text-muted, #777)' }}>{t('import_available_count', { n: importable.length })}</span>
+          <span style={{ fontSize: 13, color: 'var(--gd-text-muted, #777)' }}>{t('import_selected_count', { n: selected.size })}</span>
         </div>
 
         <div style={{ overflowY: 'auto', padding: '0 22px', flex: 1 }}>
-          {loading && <p style={{ color: '#888', fontSize: 14 }}>{t('loading')}</p>}
-          {!loading && rows.length === 0 && <p style={{ color: '#888', fontSize: 14 }}>{t('import_empty')}</p>}
+          {loading && <p style={{ color: 'var(--gd-text-muted, #888)', fontSize: 14 }}>{t('loading')}</p>}
+          {!loading && rows.length === 0 && <p style={{ color: 'var(--gd-text-muted, #888)', fontSize: 14 }}>{t('import_empty')}</p>}
           {!loading && rows.map((row) => {
             const imported = row.imported_template_id != null;
             return (
@@ -193,9 +193,9 @@ export function ImportNutritionPlanTemplatesModal({ open, onCancel, onImported }
               />
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ display: 'block', fontSize: 14, fontWeight: 500 }}>{row.name}</span>
-                {row.description && <span style={{ display: 'block', fontSize: 12.5, color: '#888' }}>{row.description}</span>}
+                {row.description && <span style={{ display: 'block', fontSize: 12.5, color: 'var(--gd-text-muted, #888)' }}>{row.description}</span>}
               </span>
-              <span style={{ fontSize: 12.5, color: '#666', whiteSpace: 'nowrap' }}>{t('days_count', { n: Number(row.num_days ?? 0) })}</span>
+              <span style={{ fontSize: 12.5, color: 'var(--gd-text-secondary, #666)', whiteSpace: 'nowrap' }}>{t('days_count', { n: Number(row.num_days ?? 0) })}</span>
               {imported && (
                 <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 7px', borderRadius: 4, background: '#e8f4fd', color: '#1a6da8' }}>
                   {t('import_already_imported')}
