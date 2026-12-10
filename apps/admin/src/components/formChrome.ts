@@ -95,6 +95,14 @@ export const inlineEditorTitleStyle: React.CSSProperties = {
   marginBottom: 8,
 };
 
+/**
+ * #4234 — the Theme's Secondary and Muted Text Colors (Global Style → Text), for
+ * a text whose geometry is its own. The literal is the `var()` fallback for the
+ * frames before `applyTokens()` has run, never a second source of truth.
+ */
+export const secondaryTextColor = 'var(--gd-text-secondary, #374151)';
+export const mutedTextColor = 'var(--gd-text-muted, #6b7280)';
+
 /** Secondary text: an empty section's sentence, a value's unit, a footnote. */
 export const cardMutedTextStyle: React.CSSProperties = {
   color: '#888',

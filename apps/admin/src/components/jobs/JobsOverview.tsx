@@ -5,7 +5,7 @@ import { useApiClient } from '@/lib/apiClient';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime } from '@/lib/gymFormat';
 import { primaryBtnSmall } from '@/components/ui';
-import { secondaryBtnSmall } from '@/components/formChrome';
+import { secondaryBtnSmall, secondaryTextColor, mutedTextColor } from '@/components/formChrome';
 import { FilterField, filterControlStyle } from '@/components/FilterBar';
 import { sortableHeaderBandStyle } from '@/components/SortableHeader';
 import type { JobRunMode } from '@/lib/jobReport';
@@ -91,7 +91,7 @@ export function JobsOverview({ t }: { t: (k: string, v?: any) => string }) {
   }
 
   if (failed) return <p role="alert" style={{ color: '#b42318' }}>{t('load_failed')}</p>;
-  if (!items) return <p style={{ color: '#888' }}>{t('loading')}</p>;
+  if (!items) return <p style={{ color: mutedTextColor }}>{t('loading')}</p>;
 
   return (
     <div style={{ overflowX: 'auto' }}>
@@ -107,7 +107,7 @@ export function JobsOverview({ t }: { t: (k: string, v?: any) => string }) {
             {gyms.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
           </select>
         </FilterField>
-        <span style={{ color: '#888', fontSize: 12.5, maxWidth: 320 }}>{t('gym_scope_hint')}</span>
+        <span style={{ color: mutedTextColor, fontSize: 12.5, maxWidth: 320 }}>{t('gym_scope_hint')}</span>
       </div>
       <div style={{ minWidth: 980 }}>
         <div role="row" style={{
@@ -140,9 +140,9 @@ export function JobsOverview({ t }: { t: (k: string, v?: any) => string }) {
                 >
                   <span aria-hidden="true">{expanded ? '▾' : '▸'} </span>{label}
                 </button>
-                <span style={{ color: '#888', fontSize: 12.5 }}>{descKey ? t(descKey) : ''}</span>
-                <span style={{ color: '#666', fontSize: 13 }}>{scheduleLabel(item.schedule, t)}</span>
-                <span style={{ color: '#666', fontSize: 13 }}>{run ? started : t('never_run')}</span>
+                <span style={{ color: mutedTextColor, fontSize: 12.5 }}>{descKey ? t(descKey) : ''}</span>
+                <span style={{ color: secondaryTextColor, fontSize: 13 }}>{scheduleLabel(item.schedule, t)}</span>
+                <span style={{ color: secondaryTextColor, fontSize: 13 }}>{run ? started : t('never_run')}</span>
                 <span style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
                   {/* #3808: every job shows [Sandbox ▶] [Debug ▶] ▶. Sandbox and Debug are offered
                       only by a job whose diagnostic path exists; ▶ is the plain run of all gyms. */}
@@ -187,7 +187,7 @@ export function JobsOverview({ t }: { t: (k: string, v?: any) => string }) {
                 <div style={{ padding: '0 14px 14px 38px', fontSize: 13.5 }}>
                   {run
                     ? <JobRunLog run={run} t={t} started={started} />
-                    : <p style={{ margin: 0, color: '#888' }}>{t('never_run_log')}</p>}
+                    : <p style={{ margin: 0, color: mutedTextColor }}>{t('never_run_log')}</p>}
                 </div>
               )}
             </div>
