@@ -88,6 +88,7 @@ export default function CordelTrainingPlanTemplatesPage() {
   const [editForm, setEditForm] = useState<TemplateForm>(EMPTY_TEMPLATE_FORM);
   const [editError, setEditError] = useState<string | null>(null);
   const [editSaving, setEditSaving] = useState(false);
+  const [statusSavingId, setStatusSavingId] = useState<number | null>(null);
 
   // Row expansion + per-template lazy-loaded workout tree (the gym page's).
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
@@ -143,6 +144,20 @@ export default function CordelTrainingPlanTemplatesPage() {
     setEditError(null);
     setExpanded((prev) => new Set([...prev, tpl.id]));
     loadHierarchy(tpl.id);
+  }
+
+  // #4257 stage 3: a status chosen on the read-only card, persisted at once
+  // through the existing PUT with a status-only body (every rule it applies holds).
+  async function persistStatus(id: number, next: string) {
+    setStatusSavingId(id);
+    try {
+      await apiFetch(`${API_BASE}/${id}`, { method: 'PUT', body: JSON.stringify({ status: next }) });
+      load();
+    } catch (err: any) {
+      toast(err.message ?? t('error_generic'));
+    } finally {
+      setStatusSavingId(null);
+    }
   }
 
   async function saveEdit() {
@@ -249,6 +264,8 @@ export default function CordelTrainingPlanTemplatesPage() {
         onSave={saveEdit}
         onCancel={() => { setEditingId(null); setEditError(null); }}
         onChanged={() => refetchBranch(tpl.id)}
+        onStatusChange={(next) => persistStatus(tpl.id, next)}
+        statusSaving={statusSavingId === tpl.id}
         treeEndpoints={BASE_TREE_ENDPOINTS}
       />
     );

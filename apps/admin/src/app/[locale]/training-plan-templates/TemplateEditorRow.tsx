@@ -3,11 +3,12 @@
 import React from 'react';
 import { useTranslations } from 'next-intl';
 import { type ContextMenuItem } from '@/components/ContextMenu';
+import { StatusToggle } from '@/components/StatusToggle';
 import { btnSmall, cardSurfaceStyle } from '@/components/ui';
 import { LIST_GRID_ROW_CLASS } from '@/components/listChrome';
 import { inlineActionsRowStyle, secondaryBtnSmall, inputControlColors } from '@/components/formChrome';
 import { TrainingPlanTree, type Hierarchy, type TrainingPlanTreeEndpoints } from './TrainingPlanTree';
-import { NUM_DAYS_OPTIONS, type TemplateForm } from './trainingPlanTemplateList';
+import { NUM_DAYS_OPTIONS, type TemplateForm, type TemplateStatus } from './trainingPlanTemplateList';
 import { WorkoutTemplateTextFields } from '../workout-templates/WorkoutTemplateTextFields';
 import { MemberNotesField } from '@/components/MemberNotesField';
 import type { WorkoutTemplateLocales } from '../workout-templates/workoutTemplateTranslations';
@@ -52,6 +53,7 @@ export function TemplateCard({
   hierarchy, hierLoading, hierError, canWrite, locale, t, tStatus, fmtDate, menuItems,
   onToggleExpand,
   onEditFormChange, onSave, onCancel, onChanged, onRetryHierarchy, treeEndpoints, textLocales,
+  onStatusChange, statusSaving = false, readOnlyTitle,
 }: {
   template: TemplateRowData;
   expanded: boolean;
@@ -78,7 +80,34 @@ export function TemplateCard({
   treeEndpoints?: TrainingPlanTreeEndpoints;
   /** #4011: the languages the globe offers, from the page's router; `null` renders no globe. */
   textLocales: WorkoutTemplateLocales | null;
+  /**
+   * #4257 stage 3: persists a status chosen on the read-only card (the page's
+   * status-only `PUT`). In Edit mode the toggle sets the draft the Save sends.
+   */
+  onStatusChange: (next: TemplateStatus) => void;
+  /** A status-only save is in flight for this row. */
+  statusSaving?: boolean;
+  /** Why the toggle is disabled for a read-only role. */
+  readOnlyTitle?: string;
 }) {
+  // #4257 stage 3: the expanded card's one Status control, in its top-right
+  // corner, in place of the General section's Status dropdown.
+  const statusToggle = (
+    <div style={{ display: 'flex', justifyContent: 'flex-end', margin: '12px 0 0' }}>
+      <StatusToggle
+        tone="theme"
+        ariaLabel={t('label_status')}
+        options={TEMPLATE_STATUSES.map((s) => ({ value: s, label: tStatus(s) }))}
+        value={editing ? editForm.status : template.status}
+        onChange={(next) => {
+          if (editing) onEditFormChange({ ...editForm, status: next as TemplateStatus });
+          else onStatusChange(next as TemplateStatus);
+        }}
+        disabled={!canWrite || statusSaving || (editing && editSaving)}
+        title={!canWrite ? readOnlyTitle : undefined}
+      />
+    </div>
+  );
   return (
     <div style={cardStyle(editing)}>
       {/* Collapsed header — always visible */}
@@ -96,6 +125,7 @@ export function TemplateCard({
       {/* Inline edit form — shown when editing */}
       {editing && (
         <div style={{ padding: '0 20px 4px', borderTop: '1px solid var(--gd-card-border, #ececf0)' }}>
+          {statusToggle}
           <SectionHeader title={t('section_general')} />
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <WorkoutTemplateTextFields
@@ -106,18 +136,6 @@ export function TemplateCard({
               multilineDescription
               wideDescription
             />
-            <div>
-              <label style={inlineLabelStyle}>{t('label_status')}</label>
-              <select
-                value={editForm.status}
-                onChange={(e) => onEditFormChange({ ...editForm, status: e.target.value as TemplateForm['status'] })}
-                style={inlineSelectStyle}
-              >
-                {(['active', 'inactive', 'draft'] as const).map((s) => (
-                  <option key={s} value={s}>{tStatus(s)}</option>
-                ))}
-              </select>
-            </div>
             <NumDaysField
               value={editForm.num_days}
               label={t('label_num_days')}
@@ -144,6 +162,7 @@ export function TemplateCard({
       {/* Expanded workout tree — shown when expanded (editing or read-only) */}
       {expanded && (
         <div style={{ borderTop: '1px solid var(--gd-card-border, #ececf0)' }}>
+          {!editing && <div style={{ padding: '0 20px' }}>{statusToggle}</div>}
           {hierarchy ? (
             <TrainingPlanTree
               templateId={template.id}
@@ -170,6 +189,9 @@ export function TemplateCard({
   );
 }
 
+
+/** The statuses a template's toggle offers, as its dropdown did. */
+const TEMPLATE_STATUSES = ['active', 'inactive', 'draft'] as const;
 
 /* ---- InlineNewTemplateCard ---- */
 
