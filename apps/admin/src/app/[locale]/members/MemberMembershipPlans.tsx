@@ -59,6 +59,7 @@ import { addPurchaseAction, PENDING_PURCHASE_BLOCKED_KEY } from './pendingPurcha
 import type { ContextMenuItem } from '@/components/ContextMenu';
 import { AssignPlanToMembersEditor } from '../plans/AssignPlanToMembersEditor';
 import { AssignedPlansTable, type AssignedPlanRowHelpers } from '@/components/assignedPlan/AssignedPlansTable';
+import { PAST_PLANS_DEFAULT_SORT } from '@/components/assignedPlan/assignedPlanSort';
 import { AssignedPlanDetailsDialog } from '@/components/assignedPlan/AssignedPlanDetailsDialog';
 import { cardSubLabelStyle } from '@/components/formChrome';
 import { primaryBtnSmall } from '@/components/ui';
@@ -371,6 +372,7 @@ export function MemberMembershipPlans({
               viewAsMemberId={memberId}
               rowActions={rowActions}
               focusPlan={focusPlan}
+              defaultSort={PAST_PLANS_DEFAULT_SORT}
             />
           )}
         </div>
