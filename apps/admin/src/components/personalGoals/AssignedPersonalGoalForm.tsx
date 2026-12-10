@@ -9,6 +9,7 @@ import {
   inlineActionsRowStyle, secondaryBtnSmall,
 } from '@/components/formChrome';
 import { primaryBtnSmall } from '@/components/ui';
+import { StatusToggle } from '@/components/StatusToggle';
 
 export interface GoalOption {
   id: number;
@@ -74,6 +75,19 @@ export function AssignedPersonalGoalForm({
 
   return (
     <div style={{ padding: '16px 20px' }}>
+      {/* #4257 stage 5 — in edit mode the Status is the card's top-right toggle,
+          setting the draft the Save sends, in place of a Status dropdown. Both
+          screens that edit an assignment render this form, so both get it. */}
+      {mode === 'edit' && (
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
+          <AssignedGoalStatusToggle
+            value={form.status}
+            onChange={(status) => set({ status })}
+            disabled={saving}
+            label={label}
+          />
+        </div>
+      )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
         {mode === 'create' ? (
           <>
@@ -170,7 +184,9 @@ export function AssignedPersonalGoalForm({
             style={formControlStyle}
           />
         </Field>
-        <Field label={label('label_status')}>
+        {/* Create keeps its Status field (#4257 left creation alone). */}
+        {mode === 'create' && (
+          <Field label={label('label_status')}>
           <select
             value={form.status}
             onChange={(e) => set({ status: e.target.value as AssignedPersonalGoalFormValues['status'] })}
@@ -182,7 +198,8 @@ export function AssignedPersonalGoalForm({
               <option key={s} value={s}>{label(`status_${s}`)}</option>
             ))}
           </select>
-        </Field>
+          </Field>
+        )}
       </div>
 
       <div style={{ marginTop: 12 }}>
@@ -238,5 +255,31 @@ function Field({ label: fieldLabel, help, children }: { label: string; help?: st
           form and never beside a read-only value (#797). */}
       {help && <span style={formHelpTextStyle}>{help}</span>}
     </div>
+  );
+}
+
+/**
+ * #4257 stage 5 — an assignment's progress status as the shared `StatusToggle`
+ * (Theme tone): the three values the API accepts, mirrored once in
+ * `assignedPersonalGoalProfile.ts`. It decides nothing; the caller says what a
+ * choice does (set a draft, or persist it at once).
+ */
+export function AssignedGoalStatusToggle({ value, onChange, disabled = false, title, label }: {
+  value: string;
+  onChange: (status: AssignedPersonalGoalFormValues['status']) => void;
+  disabled?: boolean;
+  title?: string;
+  label: (key: string) => string;
+}) {
+  return (
+    <StatusToggle
+      tone="theme"
+      ariaLabel={label('label_status')}
+      options={ASSIGNED_GOAL_STATUSES.map((s) => ({ value: s, label: label(`status_${s}`) }))}
+      value={value}
+      onChange={(next) => onChange(next as AssignedPersonalGoalFormValues['status'])}
+      disabled={disabled}
+      title={title}
+    />
   );
 }
