@@ -6,7 +6,7 @@ import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ExerciseMediaThumbnails } from '@/components/ExerciseMediaThumbnails';
-import { btnSmall, btnStyle, modalStyle, overlayStyle, primaryBtnStyle, dangerBtnSmall } from '@/components/ui';
+import { btnSmall, modalStyle, overlayStyle, primaryBtnStyle, dangerBtnSmall } from '@/components/ui';
 import { exerciseMatchesQuery, exerciseName } from '@/lib/exerciseNames';
 import { inputControlColors, secondaryBtnSmall, secondaryBtnStyle } from '@/components/formChrome';
 
@@ -188,7 +188,7 @@ export function PlanBlockExercisesModal({ memberId, planId, workoutId, blockId, 
             <button onClick={save} style={primaryBtnStyle()} disabled={saving}>
               {saving ? t('block_exercises.saving') : editingId ? t('block_exercises.save_changes') : t('block_exercises.add')}
             </button>
-            {editingId && <button onClick={resetForm} style={btnStyle('#aaa')} disabled={saving}>{t('block_exercises.cancel')}</button>}
+            {editingId && <button onClick={resetForm} style={secondaryBtnStyle} disabled={saving}>{t('block_exercises.cancel')}</button>}
           </div>
           {error && <p style={{ color: '#c0392b', margin: '10px 0 0', fontSize: 14 }}>{error}</p>}
         </div>

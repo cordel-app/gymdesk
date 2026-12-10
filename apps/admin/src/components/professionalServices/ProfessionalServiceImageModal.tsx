@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { overlayStyle, modalStyle } from '@/components/ui';
-import { secondaryBtnStyle } from '@/components/formChrome';
+import { secondaryBtnStyle, secondaryTextColor } from '@/components/formChrome';
 import { SAFE_IMAGE_SRC } from '@/lib/exerciseImageUpload';
 
 export interface ProfessionalServiceImageTarget {
@@ -57,7 +57,7 @@ export function ProfessionalServiceImageModal({ target, onClose, closeLabel, noI
             alt={target.name} onError={() => setBroken(true)}
             style={{ display: 'block', width: '100%', maxWidth: 1080, height: 'auto', margin: '0 auto' }} />
         ) : (
-          <p style={{ color: '#666', fontSize: 14 }}>{noImageLabel}</p>
+          <p style={{ color: secondaryTextColor, fontSize: 14 }}>{noImageLabel}</p>
         )}
         {(target.description?.trim() || noDescriptionLabel != null) && (
           <p style={{ margin: '16px 0 0', fontSize: 14, whiteSpace: 'pre-wrap' }}>

@@ -36,7 +36,7 @@ describe('Draft Save dialog (#3477)', () => {
 
   it('the dialog follows the theme: no blue or red button in the primary tone', () => {
     expect(page).toMatch(/tone="primary"/);
-    expect(dialog).toMatch(/const secondaryStyle = primary \? secondaryBtnStyle : btnStyle\('#2c7be5'\)/);
+    expect(dialog).toMatch(/const secondaryStyle = primary \? secondaryBtnStyle : primaryBtnStyle\(\)/);
     expect(dialog).toMatch(/const confirmStyle = primary \? primaryBtnStyle\(\) : dangerBtnStyle\(\)/);
   });
 

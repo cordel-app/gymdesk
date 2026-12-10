@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { btnSmall, btnStyle, modalStyle, overlayStyle, primaryBtnStyle, dangerBtnSmall } from '@/components/ui';
+import { btnSmall, modalStyle, overlayStyle, primaryBtnStyle, dangerBtnSmall } from '@/components/ui';
 import { PlanWorkoutBlocksModal } from './PlanWorkoutBlocksModal';
 import { inputControlColors, secondaryBtnSmall, secondaryBtnStyle } from '@/components/formChrome';
 
@@ -135,7 +135,7 @@ export function TrainingPlanEditorModal({ memberId, planId, planName, onClose }:
             <button onClick={save} style={primaryBtnStyle()} disabled={saving}>
               {saving ? t('training_plan_editor.saving') : editingId ? t('training_plan_editor.save_changes') : t('training_plan_editor.add')}
             </button>
-            {editingId && <button onClick={resetForm} style={btnStyle('#aaa')} disabled={saving}>{t('training_plan_editor.cancel')}</button>}
+            {editingId && <button onClick={resetForm} style={secondaryBtnStyle} disabled={saving}>{t('training_plan_editor.cancel')}</button>}
           </div>
           {error && <p style={{ color: '#c0392b', margin: '10px 0 0', fontSize: 14 }}>{error}</p>}
         </div>

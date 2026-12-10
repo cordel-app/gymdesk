@@ -1,8 +1,8 @@
 'use client';
 
 import React, { ReactNode } from 'react';
-import { btnStyle, modalStyle, overlayStyle, primaryBtnStyle } from './ui';
-import { modalActionsRowStyle } from './formChrome';
+import { modalStyle, overlayStyle, primaryBtnStyle } from './ui';
+import { errorTextColor, modalActionsRowStyle, secondaryBtnStyle } from './formChrome';
 
 interface CrudModalProps {
   open: boolean;
@@ -39,7 +39,7 @@ export function CrudModal({ open, title, error, saving, saveDisabled, hideSave, 
 
         {children}
 
-        {error && <p style={{ color: '#c0392b', margin: '8px 0 0', fontSize: 14 }}>{error}</p>}
+        {error && <p style={{ color: errorTextColor, margin: '8px 0 0', fontSize: 14 }}>{error}</p>}
 
         {/*
           * #1028: a form's action group is left-aligned, from the one shared
@@ -54,7 +54,7 @@ export function CrudModal({ open, title, error, saving, saveDisabled, hideSave, 
           */}
         <div style={hideSave ? { ...modalActionsRowStyle, justifyContent: 'flex-end' } : modalActionsRowStyle}>
           {extraFooter}
-          <button onClick={onCancel} style={btnStyle('#aaa')} disabled={saving}>{cancelLabel}</button>
+          <button onClick={onCancel} style={secondaryBtnStyle} disabled={saving}>{cancelLabel}</button>
           {!hideSave && <button onClick={onSave} style={primaryBtnStyle()} disabled={saving || saveDisabled}>{saveLabel}</button>}
         </div>
       </div>
