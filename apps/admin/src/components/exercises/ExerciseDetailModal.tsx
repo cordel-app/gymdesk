@@ -3,13 +3,13 @@
 import React from 'react';
 import { useTranslations } from 'next-intl';
 import { ViewAuditLogButton, AuditLogScope } from '@/components/ViewAuditLogButton';
-import { overlayStyle, modalStyle, btnStyle } from '@/components/ui';
+import { overlayStyle, modalStyle } from '@/components/ui';
+import { secondaryBtnStyle } from '@/components/formChrome';
 import { exerciseName } from '@/lib/exerciseNames';
 import {
   exerciseDisplayValue,
   formatExerciseTimestamp,
-  type ExerciseAuditRow,
-} from './exerciseForm';
+  type ExerciseAuditRow } from './exerciseForm';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 
 /**
@@ -72,7 +72,7 @@ export function ExerciseDetailModal({ exercise, scope = 'gym', onClose }: {
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 20 }}>
           {/* #675: the shared deep link, filtered to this exercise — never a hand-rolled one. */}
           <ViewAuditLogButton entityType="exercise" entityId={exercise.id} scope={scope} onNavigate={onClose} />
-          <button type="button" onClick={onClose} style={btnStyle('#444')}>{t('close')}</button>
+          <button type="button" onClick={onClose} style={secondaryBtnStyle}>{t('close')}</button>
         </div>
       </div>
     </div>

@@ -358,7 +358,7 @@ describe('the card\'s buttons follow the Theme (#974 §4/§5)', () => {
     // #912/#954: no colour of its own, on either button.
     expect(pageSrc).not.toContain("btnSmall('#888')");
     expect(pageSrc).not.toContain('#6c63ff');
-    expect(secondaryBtnSmall.border).toBe('1px solid var(--gd-input-border, #d1d5db)');
+    expect(secondaryBtnSmall.border).toBe('1px solid var(--gd-secondary-btn-border, #d1d5db)');
   });
 
   it('takes its controls from formChrome rather than respelling them (#929)', () => {

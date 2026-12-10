@@ -5,9 +5,9 @@ import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
 import { StatusBadge } from '@/components/StatusBadge';
-import { btnSmall, btnStyle, modalStyle, overlayStyle, primaryBtnStyle, dangerBtnSmall } from '@/components/ui';
+import { btnSmall, modalStyle, overlayStyle, primaryBtnStyle, dangerBtnSmall } from '@/components/ui';
 import { TrainingPlanEditorModal } from './TrainingPlanEditorModal';
-import { inputControlColors } from '@/components/formChrome';
+import { inputControlColors, secondaryBtnSmall, secondaryBtnStyle } from '@/components/formChrome';
 
 interface TemplateOption { id: number; name: string; status: string }
 interface Assignment {
@@ -108,7 +108,7 @@ export function MemberTrainingPlansModal({ memberId, memberName, onClose }: { me
                     <button onClick={() => setEditingPlan(a)} style={btnSmall('#1e7e40')}>{t('member_training_plans.view_edit')}</button>
                     {a.status === 'active' && (
                       <>
-                        <button onClick={() => setStatus(a, 'completed')} style={btnSmall('#444')}>{t('member_training_plans.mark_completed')}</button>
+                        <button onClick={() => setStatus(a, 'completed')} style={secondaryBtnSmall}>{t('member_training_plans.mark_completed')}</button>
                         <button onClick={() => setStatus(a, 'cancelled')} style={dangerBtnSmall()}>{t('member_training_plans.mark_cancelled')}</button>
                       </>
                     )}
@@ -151,7 +151,7 @@ export function MemberTrainingPlansModal({ memberId, memberName, onClose }: { me
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 24 }}>
-          <button onClick={onClose} style={btnStyle('#444')}>{t('member_training_plans.close')}</button>
+          <button onClick={onClose} style={secondaryBtnStyle}>{t('member_training_plans.close')}</button>
         </div>
 
         {editingPlan && (

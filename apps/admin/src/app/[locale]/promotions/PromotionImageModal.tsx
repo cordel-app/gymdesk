@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { overlayStyle, modalStyle, btnStyle } from '@/components/ui';
+import { overlayStyle, modalStyle } from '@/components/ui';
+import { secondaryBtnStyle } from '@/components/formChrome';
 import { SAFE_IMAGE_SRC } from '@/lib/exerciseImageUpload';
 
 /**
@@ -45,7 +46,7 @@ export function PromotionImageModal({ name, imageUrl, version, onClose, closeLab
         )}
         <div style={{ marginTop: 16 }}>{children}</div>
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 20 }}>
-          <button type="button" onClick={onClose} style={btnStyle('#444')}>{closeLabel}</button>
+          <button type="button" onClick={onClose} style={secondaryBtnStyle}>{closeLabel}</button>
         </div>
       </div>
     </div>

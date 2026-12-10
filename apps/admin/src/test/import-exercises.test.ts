@@ -253,7 +253,7 @@ describe('Exercises: Import System Exercises button and modal Cancel (#803)', ()
   it('gives Cancel an enabled look, not the washed-out grey (AC4)', () => {
     const footer = modal.slice(modal.indexOf('onClick={onCancel}'));
     const button = footer.slice(0, footer.indexOf('</button>'));
-    expect(button).toContain("btnStyle('#444')");
+    expect(button).toContain('secondaryBtnStyle');
     // `#aaa` behind white text is what read as disabled; no page-local colour either.
     expect(button).not.toContain("'#aaa'");
     expect(button).not.toContain("btnStyle('#1e7e40')");

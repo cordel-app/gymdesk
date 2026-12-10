@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
-import { overlayStyle, modalStyle, btnStyle } from '@/components/ui';
+import { overlayStyle, modalStyle } from '@/components/ui';
+import { secondaryBtnStyle } from '@/components/formChrome';
 
 interface MemberDetail {
   id: number;
@@ -80,7 +81,7 @@ export function MemberDetailModal({ memberId, memberName, onClose }: {
           {/* #642/#675: deep-link to the Audit Log filtered to this member by entity
               id — never by name, which is neither unique nor stable. */}
           <ViewAuditLogButton entityType="member" entityId={memberId} onNavigate={onClose} />
-          <button onClick={onClose} style={btnStyle('#444')}>{t('cancel')}</button>
+          <button onClick={onClose} style={secondaryBtnStyle}>{t('cancel')}</button>
         </div>
       </div>
     </div>

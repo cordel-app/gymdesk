@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
-import { primaryBtnStyle, btnStyle } from '@/components/ui';
+import { primaryBtnStyle } from '@/components/ui';
 import { filterControlStyle } from '@/components/FilterBar';
-import { modalActionsRowStyle } from '@/components/formChrome';
+import { modalActionsRowStyle, secondaryBtnStyle } from '@/components/formChrome';
 
 /**
  * #1851: Import System Products — pick Base Products (the `base_products`
@@ -209,7 +209,7 @@ export function ImportSystemProductsModal({ open, onCancel, onImported }: Props)
           <button
             onClick={onCancel}
             disabled={importing}
-            style={{ ...btnStyle('#444'), opacity: importing ? 0.45 : 1, cursor: importing ? 'not-allowed' : 'pointer' }}
+            style={{ ...secondaryBtnStyle, opacity: importing ? 0.45 : 1, cursor: importing ? 'not-allowed' : 'pointer' }}
           >
             {t('cancel')}
           </button>

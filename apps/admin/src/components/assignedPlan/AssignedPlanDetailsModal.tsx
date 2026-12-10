@@ -5,7 +5,8 @@ import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDate, formatGymDateOnly, type GymFormatSettings } from '@/lib/gymFormat';
 import { BILLING_FREQUENCY_NAMESPACE, cadenceFrequencyLabel } from '@/lib/billingFrequency';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
-import { overlayStyle, modalStyle, btnStyle } from '@/components/ui';
+import { overlayStyle, modalStyle } from '@/components/ui';
+import { secondaryBtnStyle } from '@/components/formChrome';
 import { ItemOriginChip } from '@/components/ItemOriginChip';
 import { itemOriginKey } from '@/lib/itemOrigin';
 import type { AssignedPlanDetail } from './types';
@@ -79,7 +80,7 @@ export function AssignedPlanDetailsModal({ detail, onClose }: {
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 20 }}>
           <ViewAuditLogButton entityType="user_membership" entityId={detail.id} onNavigate={onClose} />
-          <button onClick={onClose} style={btnStyle('#444')}>{t('close')}</button>
+          <button onClick={onClose} style={secondaryBtnStyle}>{t('close')}</button>
         </div>
       </div>
     </div>

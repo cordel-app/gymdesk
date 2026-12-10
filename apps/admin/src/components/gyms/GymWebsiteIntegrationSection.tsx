@@ -5,7 +5,8 @@ import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { btnSmall, primaryBtnSmall, dangerBtnSmall } from '@/components/ui';
+import { primaryBtnSmall, dangerBtnSmall } from '@/components/ui';
+import { secondaryBtnSmall } from '@/components/formChrome';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime } from '@/lib/gymFormat';
 
@@ -149,7 +150,7 @@ export function GymWebsiteIntegrationSection({ gymId, canWrite = true }: { gymId
         <div style={labelStyle}>{t('endpoint_label')}</div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <code style={codeStyle}>POST {endpoint}</code>
-          <button onClick={() => copy(endpoint)} style={btnSmall('#444')}>{t('copy')}</button>
+          <button onClick={() => copy(endpoint)} style={secondaryBtnSmall}>{t('copy')}</button>
         </div>
         {!status.endpoint_url && <p style={{ ...mutedStyle, marginTop: 6 }}>{t('endpoint_path_only')}</p>}
       </div>
@@ -162,7 +163,7 @@ export function GymWebsiteIntegrationSection({ gymId, canWrite = true }: { gymId
             <p style={{ fontSize: 13, fontWeight: 600, margin: '0 0 8px' }}>{t('key_shown_once')}</p>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <code style={codeStyle}>{newKey}</code>
-              <button onClick={() => copy(newKey)} style={btnSmall('#444')}>{t('copy')}</button>
+              <button onClick={() => copy(newKey)} style={secondaryBtnSmall}>{t('copy')}</button>
             </div>
           </div>
         )}

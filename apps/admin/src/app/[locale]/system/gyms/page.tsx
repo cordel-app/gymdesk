@@ -27,14 +27,12 @@ import {
   gymToForm,
   toGymPayload,
   type GymFormField,
-  type GymFormValues,
-} from '@/components/gyms/gymForm';
-import { formControlStyle, formFieldLabelStyle } from '@/components/formChrome';
+  type GymFormValues } from '@/components/gyms/gymForm';
+import { formControlStyle, formFieldLabelStyle, secondaryBtnSmall } from '@/components/formChrome';
 import { btnSmall, cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle } from '@/components/ui';
 import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, type ListGridColumn,
-  listCellClasses, listScrollerClass,
-} from '@/components/listChrome';
+  listCellClasses, listScrollerClass } from '@/components/listChrome';
 import { inlineActionsRowStyle } from '@/components/formChrome';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDate, formatGymDateTime } from '@/lib/gymFormat';
@@ -651,7 +649,7 @@ export default function SystemGymsPage() {
               <button
                 onClick={() => handleInitializeStorage(gym)}
                 disabled={initializingStorageId === gym.id}
-                style={btnSmall('#444')}
+                style={secondaryBtnSmall}
               >
                 {initializingStorageId === gym.id ? t('initializing_storage') : t('btn_initialize_storage')}
               </button>
@@ -961,7 +959,7 @@ function StorageFailurePanel({
       <div style={{ marginTop: 10 }}>
         <button
           onClick={() => { navigator.clipboard?.writeText(report).then(onCopied, () => undefined); }}
-          style={btnSmall('#444')}
+          style={secondaryBtnSmall}
         >
           {t('btn_copy_storage_report')}
         </button>
