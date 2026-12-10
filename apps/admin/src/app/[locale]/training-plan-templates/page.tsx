@@ -123,6 +123,7 @@ export default function TrainingPlanTemplatesPage() {
   const [editForm, setEditForm] = useState<EditForm>(emptyEditForm);
   const [editError, setEditError] = useState<string | null>(null);
   const [editSaving, setEditSaving] = useState(false);
+  const [statusSavingId, setStatusSavingId] = useState<number | null>(null);
 
   // Details dialog
   const [detailsTemplate, setDetailsTemplate] = useState<TrainingPlanTemplate | null>(null);
@@ -241,6 +242,20 @@ export default function TrainingPlanTemplatesPage() {
   function cancelEdit() {
     setEditingId(null);
     setEditError(null);
+  }
+
+  // #4257 stage 3: a status chosen on the read-only card, persisted at once
+  // through the existing PUT with a status-only body (every rule it applies holds).
+  async function persistStatus(id: number, next: string) {
+    setStatusSavingId(id);
+    try {
+      await apiFetch(`${'/training-plan-templates'}/${id}`, { method: 'PUT', body: JSON.stringify({ status: next }) });
+      load();
+    } catch (err: any) {
+      toast(err.message ?? t('error_generic'));
+    } finally {
+      setStatusSavingId(null);
+    }
   }
 
   async function saveEdit() {
@@ -516,6 +531,9 @@ export default function TrainingPlanTemplatesPage() {
               onSave={saveEdit}
               onCancel={cancelEdit}
               onChanged={() => refetchBranch(row.id)}
+              onStatusChange={(next) => persistStatus(row.id, next)}
+              statusSaving={statusSavingId === row.id}
+              readOnlyTitle={readOnlyTitle}
             />
           ))}
         </div>
