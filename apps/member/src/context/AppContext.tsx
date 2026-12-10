@@ -9,6 +9,7 @@ import { GYM_MAINTENANCE_EVENT, readGymMaintenance, type GymMaintenance } from '
 import { UNREAD_COUNT_POLL_MS } from '@/lib/unreadAlertBadge';
 import type { MembersAppFeatures } from '@/lib/membersAppFeatures';
 import { paymentTermsUrl } from '@/lib/paymentTerms';
+import { enterMemberModeOutcome, isMemberModeUnavailable, isSupportMode, setMemberModeActive, useMemberModeActive, withMemberModeHeader, type EnterMemberModeOutcome } from '@/lib/memberMode';
 
 const ACTIVE_GYM_KEY = 'activeGymId';
 
@@ -124,6 +125,22 @@ interface AppContextValue {
   /** #4191: the active gym's Terms & Conditions URL, linked from the payment consent. */
   termsConditionsUrl: string | null;
   isSuperadmin: boolean;
+  /**
+   * #4291: a superadmin acting as nobody — neither impersonating nor in Member
+   * mode. Every "is this the support view" question asks this, never
+   * `isSuperadmin` alone.
+   */
+  supportMode: boolean;
+  /** #4291: a superadmin acting as their own linked member of this gym. */
+  memberMode: boolean;
+  /**
+   * #4291: asks the API to act as the signed-in user's own linked member of the
+   * current gym. Refused (`unavailable`) when no live member is linked to the
+   * account here, which keeps Support Mode.
+   */
+  enterMemberMode: () => Promise<EnterMemberModeOutcome>;
+  /** #4291: back to Support Mode, without signing out. */
+  exitMemberMode: () => void;
   unreadNotifications: number;
   refreshUnreadCount: () => void;
 }
@@ -149,6 +166,10 @@ const AppContext = createContext<AppContextValue>({
   membersAppFeatures: null,
   termsConditionsUrl: null,
   isSuperadmin: false,
+  supportMode: false,
+  memberMode: false,
+  enterMemberMode: async () => 'error',
+  exitMemberMode: () => {},
   unreadNotifications: 0,
   refreshUnreadCount: () => {},
 });
@@ -159,6 +180,12 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
   const { session: impersonationSession, ready: impersonationReady } = useImpersonation();
   const impersonateAs = impersonationSession?.effectiveUserId ?? null;
   const isSuperadmin = user?.publicMetadata?.platform_role === 'superadmin';
+  // #4291: Member mode only means anything for a superadmin who is not
+  // impersonating; the flag lives in memory, so every app entry starts in
+  // Support Mode.
+  const memberModeFlag = useMemberModeActive();
+  const memberMode = isSuperadmin && !impersonateAs && memberModeFlag;
+  const supportMode = isSupportMode({ isSuperadmin, impersonating: !!impersonateAs, memberMode });
 
   const [gyms, setGyms] = useState<GymOption[]>([]);
   const [gymId, setGymId] = useState<string | null>(null);
@@ -186,8 +213,8 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
   const buildHeaders = useCallback((token: string, resolvedGymId: string) => {
     const headers: Record<string, string> = { Authorization: `Bearer ${token}`, 'x-gym-id': resolvedGymId };
     if (impersonateAs) headers['x-impersonate-as'] = impersonateAs;
-    return headers;
-  }, [impersonateAs]);
+    return withMemberModeHeader(headers, memberMode);
+  }, [impersonateAs, memberMode]);
 
   const loadCenters = useCallback(async (token: string, resolvedGymId: string) => {
     const centersRes = await fetch('/api/proxy/me/centers', {
@@ -208,8 +235,11 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
     });
     if (res.status === 429 && !isCancelled?.()) setRateLimited(true);
     if (res.status === 403 && !isCancelled?.()) {
-      const revocation = readAccessRevocation(res.status, await res.json().catch(() => null));
+      const body = await res.json().catch(() => null);
+      const revocation = readAccessRevocation(res.status, body);
       if (revocation) setAccessRevoked(revocation);
+      // #4291: the linked member went away while in Member mode — back to Support.
+      if (isMemberModeUnavailable(res.status, body)) setMemberModeActive(false);
     }
     if (res.status === 503 && !isCancelled?.()) {
       const maintenance = readGymMaintenance(res.status, await res.json().catch(() => null));
@@ -252,7 +282,7 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
       return;
     }
 
-    const loadKey = `${user.id}|${impersonateAs ?? ''}|${reloadKey}`;
+    const loadKey = `${user.id}|${impersonateAs ?? ''}|${memberMode ? 'member' : ''}|${reloadKey}`;
     const background = loadedFor.current === loadKey;
     loadedFor.current = loadKey;
 
@@ -314,8 +344,9 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
         setTermsConditionsUrl(paymentTermsUrl(defaultGym.terms_conditions_url));
 
         // Bare superadmins have no member identity — /me/profile is requireRole('member')
-        // and returns 403. Skip it until they impersonate a member.
-        if (impersonateAs || !isSuperadmin) {
+        // and returns 403. Skip it until they impersonate a member or enter
+        // Member mode (#4291).
+        if (!supportMode) {
           await loadMemberData(token, defaultGym.id, () => cancelled);
         }
       } catch {
@@ -331,7 +362,7 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
     return () => {
       cancelled = true;
     };
-  }, [impersonationReady, isLoaded, isSignedIn, user?.id, impersonateAs, impersonationSession?.gymId, isSuperadmin, reloadKey]);
+  }, [impersonationReady, isLoaded, isSignedIn, user?.id, impersonateAs, impersonationSession?.gymId, isSuperadmin, memberMode, supportMode, reloadKey]);
 
   // #2681: a request refused as revoked while the app is open replaces the app
   // with the revoked-access screen at once, not on the next full load.
@@ -379,9 +410,35 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
 
     if (typeof window !== 'undefined') localStorage.setItem(ACTIVE_GYM_KEY, id);
 
+    // #4291: Member mode is the current gym's; another gym starts in Support
+    // Mode (the load re-runs for the new identity and picks the saved gym).
+    if (memberMode) {
+      setMemberModeActive(false);
+      return;
+    }
+
     const token = await getToken();
-    if (token && (impersonateAs || !isSuperadmin)) await loadMemberData(token, id);
-  }, [gyms, getToken, loadMemberData, impersonateAs, isSuperadmin]);
+    if (token && !supportMode) await loadMemberData(token, id);
+  }, [gyms, getToken, loadMemberData, memberMode, supportMode]);
+
+  const enterMemberMode = useCallback(async (): Promise<EnterMemberModeOutcome> => {
+    if (!isSuperadmin || impersonateAs || !gymId) return 'error';
+    try {
+      const token = await getToken();
+      if (!token) return 'error';
+      const res = await fetch('/api/proxy/me/profile', {
+        headers: withMemberModeHeader({ Authorization: `Bearer ${token}`, 'x-gym-id': gymId }, true),
+      });
+      const body = res.ok ? null : await res.json().catch(() => null);
+      const outcome = enterMemberModeOutcome(res.status, body);
+      if (outcome === 'entered') setMemberModeActive(true);
+      return outcome;
+    } catch {
+      return 'error';
+    }
+  }, [isSuperadmin, impersonateAs, gymId, getToken]);
+
+  const exitMemberMode = useCallback(() => setMemberModeActive(false), []);
 
   const fetchUnreadCount = useCallback(async () => {
     if (!gymId) return;
@@ -423,7 +480,7 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
   }
 
   return (
-    <AppContext.Provider value={{ gymId, gymName, gyms, switchGym, member, updateMember: setMember, isLinked, loading, loadError, rateLimited, reload, accessRevoked, gymMaintenance, centers, activeCenterId, setActiveCenterId, theme, membersAppFeatures, termsConditionsUrl, isSuperadmin, unreadNotifications, refreshUnreadCount: fetchUnreadCount }}>
+    <AppContext.Provider value={{ gymId, gymName, gyms, switchGym, member, updateMember: setMember, isLinked, loading, loadError, rateLimited, reload, accessRevoked, gymMaintenance, centers, activeCenterId, setActiveCenterId, theme, membersAppFeatures, termsConditionsUrl, isSuperadmin, supportMode, memberMode, enterMemberMode, exitMemberMode, unreadNotifications, refreshUnreadCount: fetchUnreadCount }}>
       {children}
     </AppContext.Provider>
   );

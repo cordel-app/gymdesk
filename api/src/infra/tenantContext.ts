@@ -19,6 +19,7 @@ import { resolveRequestActor } from '../domain/auditActor';
 import { getRequestLocale } from './locale';
 import { ROLES_OF_MEMBERSHIP_SQL, membershipRoles } from '../domain/staffProfiles';
 import { membersAppActsAsMember } from '../domain/membersAppRole';
+import { MEMBER_MODE_HEADER, isMemberModeRequest, memberModeUnavailableBody } from '../domain/membersAppMemberMode';
 
 /** Gym-scoped role stored in gym_memberships.role. */
 export type GymRole = AppRole;
@@ -182,6 +183,36 @@ async function resolveTenantContext(req: Request, res: Response, next: NextFunct
         effectiveType: 'staff',
       };
       await applyMembersAppRole(req);
+      return enforceGymMaintenance(req, res, next);
+    }
+
+    // #4291: Member mode — the superadmin acts as their own linked Member of
+    // this gym, with exactly a plain member's context (never superadmin or staff
+    // capabilities). The header names nobody: the member is the one whose
+    // `clerk_user_id` is the authenticated user, or the request is refused.
+    if (isMemberModeRequest(req.headers[MEMBER_MODE_HEADER])) {
+      const { rows: linked } = await db.query<{ id: number; membership_id: number | null }>(
+        `SELECT m.id, gm.id AS membership_id
+           FROM members m
+           JOIN gyms g ON g.id = m.gym_id
+           LEFT JOIN gym_memberships gm ON gm.gym_id = m.gym_id AND gm.user_id = m.clerk_user_id
+          WHERE m.gym_id = ? AND m.clerk_user_id = ? AND m.deleted_at IS NULL
+            AND (g.deleted_at IS NULL OR g.deleted_at > UTC_TIMESTAMP())
+          LIMIT 1`,
+        [gymId, userId],
+      );
+      if (!linked[0]) return res.status(403).json(memberModeUnavailableBody());
+      req.tenantCtx = {
+        userId,
+        gymId,
+        role: 'member',
+        roles: ['member'],
+        gymMembershipId: linked[0].membership_id ?? null,
+        isSuperadmin: false,
+        actorName,
+        effectiveUserId: userId,
+        effectiveType: null,
+      };
       return enforceGymMaintenance(req, res, next);
     }
 

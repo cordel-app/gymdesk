@@ -5,6 +5,7 @@ import { useApp } from '@/context/AppContext';
 import { MEMBER_ACCESS_REVOKED_EVENT, readAccessRevocation } from '@/lib/memberAccessRevoked';
 import { GYM_MAINTENANCE_EVENT, readGymMaintenance } from '@/lib/gymMaintenance';
 import { trackRequest } from '@/lib/requestActivity';
+import { withMemberModeHeader } from '@/lib/memberMode';
 
 const IMPERSONATION_KEY = 'impersonation_session';
 
@@ -48,6 +49,8 @@ export function useApiClient() {
         if (session?.effectiveUserId) headers['x-impersonate-as'] = session.effectiveUserId;
       }
     } catch {}
+    // #4291: a superadmin in Member mode acts as their own linked member.
+    withMemberModeHeader(headers);
 
     // #2683: counted so pull-to-refresh knows when the page's reads settled.
     const res = await trackRequest(() => fetch(`/api/proxy${path}`, { ...options, headers }));
@@ -98,6 +101,8 @@ export function useApiClient() {
         if (session?.effectiveUserId) headers['x-impersonate-as'] = session.effectiveUserId;
       }
     } catch {}
+    // #4291: a superadmin in Member mode acts as their own linked member.
+    withMemberModeHeader(headers);
 
     const res = await trackRequest(() => fetch(`/api/proxy${path}`, { method: 'POST', headers, body: file }));
     if (!res.ok) {
@@ -128,6 +133,8 @@ export function useApiClient() {
         if (session?.effectiveUserId) headers['x-impersonate-as'] = session.effectiveUserId;
       }
     } catch {}
+    // #4291: a superadmin in Member mode acts as their own linked member.
+    withMemberModeHeader(headers);
 
     const res = await trackRequest(() => fetch(`/api/proxy${path}`, { headers }));
     if (!res.ok) {

@@ -6,7 +6,6 @@ import { useEffect, useState } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useApp } from '@/context/AppContext';
-import { useImpersonation } from '@/context/ImpersonationContext';
 import { useApiClient } from '@/lib/apiClient';
 import { useFeatureFlags, isFeatureEnabled } from '@/context/FeatureFlagsContext';
 import { NutritionFoodCarousel } from '@/components/NutritionFoodCarousel';
@@ -65,8 +64,7 @@ export default function NutritionPage() {
   const locale = useLocale();
   const router = useRouter();
   const { apiFetch } = useApiClient();
-  const { isLinked, loading: appLoading, isSuperadmin } = useApp();
-  const { isImpersonating } = useImpersonation();
+  const { isLinked, loading: appLoading, supportMode } = useApp();
   const { flags: featureFlags } = useFeatureFlags();
 
   const [plan, setPlan] = useState<NutritionPlan | null | undefined>(undefined);
@@ -95,7 +93,7 @@ export default function NutritionPage() {
   useEffect(() => {
     if (appLoading) return;
     if (!isLinked) { router.replace(`/${locale}`); return; }
-    if (!(isSuperadmin && !isImpersonating) && !isFeatureEnabled(featureFlags, 'member_web.my_nutrition')) { router.replace(`/${locale}`); return; }
+    if (!supportMode && !isFeatureEnabled(featureFlags, 'member_web.my_nutrition')) { router.replace(`/${locale}`); return; }
     let cancelled = false;
     (async () => {
       try {
@@ -117,7 +115,7 @@ export default function NutritionPage() {
       }
     })();
     return () => { cancelled = true; };
-  }, [appLoading, isLinked, locale, isSuperadmin, isImpersonating, featureFlags]);
+  }, [appLoading, isLinked, locale, supportMode, featureFlags]);
 
   useEffect(() => {
     if (!plan) return;

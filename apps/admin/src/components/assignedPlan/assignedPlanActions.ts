@@ -28,10 +28,7 @@ export type AssignedPlanActionKey =
   | 'view_billing_events'
   | 'save_and_pay'
   | 'record_cash_payment'
-  | 'send_payment_link'
-  | 'pause'
-  | 'reactivate'
-  | 'close';
+  | 'send_payment_link';
 
 /** An action the row asked the expanded body to perform; `seq` makes a repeat distinct. */
 export interface AssignedPlanActionRequest {
@@ -56,8 +53,46 @@ export function assignedPlanActionKeys(
   keys.push('details', 'view_billing_events');
   if (status === 'in_cart' && !embedded) keys.push('save_and_pay');
   if (status === 'pending_payment') keys.push('record_cash_payment', 'send_payment_link');
-  if (status === 'active') keys.push('pause');
-  if (status === 'paused') keys.push('reactivate');
-  if (CLOSEABLE_STATUSES.includes(status)) keys.push('close');
+  // #4257 stage 6: Pause, Reactivate and Cancel are the status toggle's
+  // (`assignedPlanStatusToggle()` below), never menu items.
   return keys;
+}
+
+/** #4257 stage 6 — the segments of an Assigned Plan's status toggle, in order. */
+export const ASSIGNED_PLAN_TOGGLE_STATUSES = ['active', 'paused', 'cancelled'] as const;
+export type AssignedPlanToggleStatus = (typeof ASSIGNED_PLAN_TOGGLE_STATUSES)[number];
+
+/** What choosing a segment does: the existing route it calls, or the close confirmation. */
+export type AssignedPlanStatusMove = 'pause' | 'reactivate' | 'close';
+
+export interface AssignedPlanStatusToggleSegment {
+  value: AssignedPlanToggleStatus;
+  /** The move choosing it performs, or `null` when the current status cannot move there. */
+  move: AssignedPlanStatusMove | null;
+}
+
+/**
+ * #4257 stage 6 — the status toggle an Assigned Plan's expanded card carries in
+ * its top-right corner, in place of the `⋮`'s Pause, Reactivate and Cancel.
+ *
+ * It allows exactly the transitions those three items allowed: Paused from an
+ * active plan (`POST /:id/pause`), Active from a paused one (`POST /:id/reactivate`)
+ * and Cancelled from any `CLOSEABLE_STATUSES` (`POST /:id/close`, behind the same
+ * confirmation). A status no segment names (In Cart, Pending Payment) selects
+ * none, as an Expired Promotion's does. A status the toggle has no transition
+ * from and no segment for (an expiry, a pending cancellation) answers `null`:
+ * the card keeps its read-only badge, because a control with nothing to do is
+ * not one.
+ */
+export function assignedPlanStatusToggle(status: string): AssignedPlanStatusToggleSegment[] | null {
+  const closeable = CLOSEABLE_STATUSES.includes(status);
+  const named = (ASSIGNED_PLAN_TOGGLE_STATUSES as readonly string[]).includes(status);
+  if (!closeable && !named) return null;
+  const moveTo = (target: AssignedPlanToggleStatus): AssignedPlanStatusMove | null => {
+    if (target === 'paused' && status === 'active') return 'pause';
+    if (target === 'active' && status === 'paused') return 'reactivate';
+    if (target === 'cancelled' && closeable) return 'close';
+    return null;
+  };
+  return ASSIGNED_PLAN_TOGGLE_STATUSES.map((value) => ({ value, move: moveTo(value) }));
 }
