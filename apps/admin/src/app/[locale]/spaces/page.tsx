@@ -24,7 +24,7 @@ import { StatusToggle } from '@/components/StatusToggle';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import { sortableHeaderBandStyle } from '@/components/SortableHeader';
 import { btnSmall, cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
-import { formCheckboxLabelStyle, inlineActionsRowStyle, inputControlColors } from '@/components/formChrome';
+import { formCheckboxLabelStyle, formControlStyle, inlineActionsRowStyle } from '@/components/formChrome';
 import { spaceCapacityFormValues, spaceCapacityLabel, spaceCapacityPayload } from './spaceCapacity';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import { MemberImageField } from '@/components/MemberImageField';
@@ -921,16 +921,13 @@ const inlineLabelStyle: React.CSSProperties = {
   display: 'block', fontSize: 12.5, fontWeight: 600, color: '#555', marginBottom: 4,
 };
 
-const inlineInputStyle: React.CSSProperties = {
-  width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc',
-  fontSize: 14, boxSizing: 'border-box', background: '#fff',
-};
+// #4263: every text control of the Space form (create and edit) wears the one
+// control box, so its background, text, border, border width and radius are
+// Global Style → Inputs; the focus ring and the disabled background come from
+// the app-wide FORM_CONTROL_THEME_CSS. The geometry is the one it already had.
+const inlineInputStyle: React.CSSProperties = formControlStyle;
 
-const inlineSelectStyle: React.CSSProperties = {
-  ...inputControlColors,
-  width: '100%', padding: '8px 10px',
-  fontSize: 14, boxSizing: 'border-box',
-};
+const inlineSelectStyle: React.CSSProperties = formControlStyle;
 
 const detailLabelStyle: React.CSSProperties = {
   fontSize: 11, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.04em',
