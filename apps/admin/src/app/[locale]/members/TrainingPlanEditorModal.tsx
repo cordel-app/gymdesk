@@ -7,7 +7,7 @@ import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { btnSmall, btnStyle, modalStyle, overlayStyle, primaryBtnStyle, dangerBtnSmall } from '@/components/ui';
 import { PlanWorkoutBlocksModal } from './PlanWorkoutBlocksModal';
-import { inputControlColors } from '@/components/formChrome';
+import { inputControlColors, secondaryBtnSmall, secondaryBtnStyle } from '@/components/formChrome';
 
 interface Workout { id: number; position: number; name: string; description: string | null; scheduled_weekday: number | null }
 
@@ -112,7 +112,7 @@ export function TrainingPlanEditorModal({ memberId, planId, planName, onClose }:
                     <button onClick={() => setBlocksFor(w)} style={btnSmall('#1e7e40')}>{t('training_plan_editor.blocks')}</button>
                     <button onClick={() => move(idx, -1)} style={btnSmall('#888')} disabled={idx === 0}>↑</button>
                     <button onClick={() => move(idx, 1)} style={btnSmall('#888')} disabled={idx === workouts.length - 1}>↓</button>
-                    <button onClick={() => startEdit(w)} style={btnSmall('#444')}>{t('training_plan_editor.edit')}</button>
+                    <button onClick={() => startEdit(w)} style={secondaryBtnSmall}>{t('training_plan_editor.edit')}</button>
                     <button onClick={() => setDeleting(w)} style={dangerBtnSmall()}>{t('training_plan_editor.delete')}</button>
                   </td>
                 </tr>
@@ -141,7 +141,7 @@ export function TrainingPlanEditorModal({ memberId, planId, planName, onClose }:
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 24 }}>
-          <button onClick={onClose} style={btnStyle('#444')}>{t('training_plan_editor.close')}</button>
+          <button onClick={onClose} style={secondaryBtnStyle}>{t('training_plan_editor.close')}</button>
         </div>
 
         <ConfirmDialog

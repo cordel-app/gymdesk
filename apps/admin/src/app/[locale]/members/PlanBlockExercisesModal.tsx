@@ -8,7 +8,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ExerciseMediaThumbnails } from '@/components/ExerciseMediaThumbnails';
 import { btnSmall, btnStyle, modalStyle, overlayStyle, primaryBtnStyle, dangerBtnSmall } from '@/components/ui';
 import { exerciseMatchesQuery, exerciseName } from '@/lib/exerciseNames';
-import { inputControlColors } from '@/components/formChrome';
+import { inputControlColors, secondaryBtnSmall, secondaryBtnStyle } from '@/components/formChrome';
 
 interface ExerciseOption {
   id: number; name: string;
@@ -143,7 +143,7 @@ export function PlanBlockExercisesModal({ memberId, planId, workoutId, blockId, 
                   <td style={{ ...td, display: 'flex', gap: 6 }}>
                     <button onClick={() => move(idx, -1)} style={btnSmall('#888')} disabled={idx === 0}>↑</button>
                     <button onClick={() => move(idx, 1)} style={btnSmall('#888')} disabled={idx === items.length - 1}>↓</button>
-                    <button onClick={() => startEdit(i)} style={btnSmall('#444')}>{t('block_exercises.edit')}</button>
+                    <button onClick={() => startEdit(i)} style={secondaryBtnSmall}>{t('block_exercises.edit')}</button>
                     <button onClick={() => setDeleting(i)} style={dangerBtnSmall()}>{t('block_exercises.delete')}</button>
                   </td>
                 </tr>
@@ -194,7 +194,7 @@ export function PlanBlockExercisesModal({ memberId, planId, workoutId, blockId, 
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 24 }}>
-          <button onClick={onClose} style={btnStyle('#444')}>{t('block_exercises.close')}</button>
+          <button onClick={onClose} style={secondaryBtnStyle}>{t('block_exercises.close')}</button>
         </div>
 
         <ConfirmDialog

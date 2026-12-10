@@ -7,7 +7,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { btnSmall, btnStyle, modalStyle, overlayStyle, primaryBtnStyle } from '@/components/ui';
 import { formatGymDate, formatGymDateOnly } from '@/lib/gymFormat';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
-import { inputControlColors } from '@/components/formChrome';
+import { inputControlColors, secondaryBtnSmall, secondaryBtnStyle } from '@/components/formChrome';
 
 interface PaymentRequest {
   id: number;
@@ -430,7 +430,7 @@ export function MemberPaymentsModal({
             )}
             <button
               onClick={requestCardReplacement}
-              style={btnStyle('#444')}
+              style={secondaryBtnStyle}
               disabled={requesting}
             >
               {t('member_payments.card_replace_button')}
@@ -444,7 +444,7 @@ export function MemberPaymentsModal({
               <p style={{ margin: '0 0 8px', fontSize: 13, color: '#555' }}>{t(linkPurpose === 'card_update' ? 'member_payments.card_link_label' : 'member_payments.link_label')}</p>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 <code style={{ fontSize: 12, wordBreak: 'break-all', flex: 1, color: '#333' }}>{checkoutUrl}</code>
-                <button onClick={copyLink} style={btnSmall(copied ? '#1e7e40' : '#444')}>
+                <button onClick={copyLink} style={copied ? btnSmall('#1e7e40') : secondaryBtnSmall}>
                   {copied ? t('member_payments.copied') : t('member_payments.copy_button')}
                 </button>
               </div>
@@ -453,7 +453,7 @@ export function MemberPaymentsModal({
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 24 }}>
-          <button onClick={onClose} style={btnStyle('#444')}>{t('member_payments.close')}</button>
+          <button onClick={onClose} style={secondaryBtnStyle}>{t('member_payments.close')}</button>
         </div>
       </div>
     </div>

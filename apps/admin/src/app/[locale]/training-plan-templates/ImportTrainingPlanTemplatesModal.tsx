@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
-import { primaryBtnStyle, btnStyle } from '@/components/ui';
+import { primaryBtnStyle } from '@/components/ui';
 import { filterControlStyle } from '@/components/FilterBar';
-import { modalActionsRowStyle } from '@/components/formChrome';
+import { modalActionsRowStyle, secondaryBtnStyle } from '@/components/formChrome';
 import { cascadeSections, type CascadeImportResult, type CascadePreview } from './cascadeImportPreview';
 
 /**
@@ -198,7 +198,7 @@ export function ImportTrainingPlanTemplatesModal({ open, onCancel, onImported }:
               <button
                 onClick={onCancel}
                 disabled={importing}
-                style={{ ...btnStyle('#444'), opacity: importing ? 0.45 : 1, cursor: importing ? 'not-allowed' : 'pointer' }}
+                style={{ ...secondaryBtnStyle, opacity: importing ? 0.45 : 1, cursor: importing ? 'not-allowed' : 'pointer' }}
               >
                 {t('cancel')}
               </button>
@@ -288,7 +288,7 @@ export function ImportTrainingPlanTemplatesModal({ open, onCancel, onImported }:
           <button
             onClick={onCancel}
             disabled={busy}
-            style={{ ...btnStyle('#444'), opacity: busy ? 0.45 : 1, cursor: busy ? 'not-allowed' : 'pointer' }}
+            style={{ ...secondaryBtnStyle, opacity: busy ? 0.45 : 1, cursor: busy ? 'not-allowed' : 'pointer' }}
           >
             {t('cancel')}
           </button>

@@ -15,8 +15,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
-import { overlayStyle, modalStyle, btnStyle } from '@/components/ui';
-import { cardMutedTextStyle, cardTextLinkStyle, formErrorStyle } from '@/components/formChrome';
+import { overlayStyle, modalStyle } from '@/components/ui';
+import { cardMutedTextStyle, cardTextLinkStyle, formErrorStyle, secondaryBtnStyle } from '@/components/formChrome';
 import { AssignedPlanDetailsModal } from './AssignedPlanDetailsModal';
 import type { AssignedPlanDetail } from './types';
 
@@ -69,7 +69,7 @@ export function AssignedPlanDetailsDialog({ assignedPlanId, viewAsMemberId, onCl
           <p style={{ ...cardMutedTextStyle, margin: 0 }}>{t('expanded_loading')}</p>
         )}
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 20 }}>
-          <button onClick={onClose} style={btnStyle('#444')}>{t('close')}</button>
+          <button onClick={onClose} style={secondaryBtnStyle}>{t('close')}</button>
         </div>
       </div>
     </div>

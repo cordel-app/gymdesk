@@ -354,7 +354,9 @@ export const modalActionsRowStyle: React.CSSProperties = {
  *
  * #4237: the colours are the Theme's Secondary Button (background, text and
  * Border Color — `secondaryActionColors`), so those settings reach every
- * Cancel. Unset, the border is the Input Border it always drew.
+ * Cancel. Unset, the border is the Input Border it always drew. #4235: every
+ * neutral button spreads one of these two rather than a `btnStyle()` /
+ * `btnSmall()` given a grey of its own (`secondary-button-theme.test.ts`).
  */
 export const secondaryBtnStyle: React.CSSProperties = {
   ...secondaryActionColors,

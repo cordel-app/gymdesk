@@ -110,13 +110,13 @@ describe('Custom Themes: uploads are disabled while storage is unavailable (#823
     expect((logoBlock.match(/disabled=\{storageBlock !== null\}/g) ?? []).length).toBe(2);
     expect(logoBlock).toContain('title={storageBlock ? t(`logo_upload_${storageBlock}`) : undefined}');
     // Disabled reads as disabled: the shared `readOnlyStyle()` treatment.
-    expect(logoBlock).toContain("readOnlyStyle(btnSmall('#444'), storageBlock !== null)");
+    expect(logoBlock).toContain("readOnlyStyle(secondaryBtnSmall, storageBlock !== null)");
   });
 
   it('disables every Members App slot and its file input', () => {
     expect((membersEditor.match(/disabled=\{storageBlock !== null\}/g) ?? []).length).toBe(2);
     expect(membersEditor).toContain('title={storageBlock ? t(`members_image_upload_${storageBlock}`) : undefined}');
-    expect(membersEditor).toContain("readOnlyStyle(btnSmall('#444'), storageBlock !== null)");
+    expect(membersEditor).toContain("readOnlyStyle(secondaryBtnSmall, storageBlock !== null)");
     // One decision for the section, passed down to each slot.
     expect(membersEditor).toMatch(/<MemberImageSlotField[\s\S]*?storageBlock=\{storageBlock\}/);
   });

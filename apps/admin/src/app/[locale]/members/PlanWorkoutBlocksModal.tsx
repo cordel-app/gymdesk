@@ -7,10 +7,9 @@ import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { btnSmall, btnStyle, modalStyle, overlayStyle, primaryBtnStyle, dangerBtnSmall } from '@/components/ui';
 import {
-  BLOCK_TYPES, blockConfigInput, blockConfigPatch, getBlockConfig, resultUnitAfterTypeChange,
-} from '../workout-templates/blockFieldConfig';
+  BLOCK_TYPES, blockConfigInput, blockConfigPatch, getBlockConfig, resultUnitAfterTypeChange } from '../workout-templates/blockFieldConfig';
 import { PlanBlockExercisesModal } from './PlanBlockExercisesModal';
-import { inputControlColors } from '@/components/formChrome';
+import { inputControlColors, secondaryBtnSmall, secondaryBtnStyle } from '@/components/formChrome';
 
 interface Block {
   id: number; position: number; name: string | null; type: string;
@@ -142,7 +141,7 @@ export function PlanWorkoutBlocksModal({ memberId, planId, workoutId, workoutNam
                     <button onClick={() => setExercisesFor(b)} style={btnSmall('#1e7e40')}>{t('workout_template_blocks.exercises')}</button>
                     <button onClick={() => move(i, -1)} style={btnSmall('#888')} disabled={i === 0}>↑</button>
                     <button onClick={() => move(i, 1)} style={btnSmall('#888')} disabled={i === blocks.length - 1}>↓</button>
-                    <button onClick={() => startEdit(b)} style={btnSmall('#444')}>{t('workout_template_blocks.edit')}</button>
+                    <button onClick={() => startEdit(b)} style={secondaryBtnSmall}>{t('workout_template_blocks.edit')}</button>
                     <button onClick={() => setDeleting(b)} style={dangerBtnSmall()}>{t('workout_template_blocks.delete')}</button>
                   </td>
                 </tr>
@@ -183,7 +182,7 @@ export function PlanWorkoutBlocksModal({ memberId, planId, workoutId, workoutNam
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 24 }}>
-          <button onClick={onClose} style={btnStyle('#444')}>{t('workout_template_blocks.close')}</button>
+          <button onClick={onClose} style={secondaryBtnStyle}>{t('workout_template_blocks.close')}</button>
         </div>
 
         <ConfirmDialog

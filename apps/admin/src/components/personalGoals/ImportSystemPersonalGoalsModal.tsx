@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
-import { primaryBtnStyle, btnStyle } from '@/components/ui';
+import { primaryBtnStyle } from '@/components/ui';
 import { filterControlStyle } from '@/components/FilterBar';
-import { modalActionsRowStyle } from '@/components/formChrome';
+import { modalActionsRowStyle, secondaryBtnStyle } from '@/components/formChrome';
 
 /**
  * #1850: Import System Personal Goals — pick Base Personal Goals (the
@@ -208,7 +208,7 @@ export function ImportSystemPersonalGoalsModal({ open, onCancel, onImported }: P
           <button
             onClick={onCancel}
             disabled={importing}
-            style={{ ...btnStyle('#444'), opacity: importing ? 0.45 : 1, cursor: importing ? 'not-allowed' : 'pointer' }}
+            style={{ ...secondaryBtnStyle, opacity: importing ? 0.45 : 1, cursor: importing ? 'not-allowed' : 'pointer' }}
           >
             {t('cancel')}
           </button>

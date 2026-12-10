@@ -13,8 +13,8 @@ import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterB
 import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
 import { appendListSortParams, nextSort, type ListSort } from '@/lib/listSort';
 import { MuscleExercisesSection } from '@/components/muscles/MuscleExercisesSection';
-import { cardSurfaceStyle, primaryBtnStyle, primaryBtnSmall, overlayStyle, modalStyle, btnStyle } from '@/components/ui';
-import { formControlStyle, formFieldLabelStyle, inlineActionsRowStyle, secondaryBtnSmall, formErrorStyle } from '@/components/formChrome';
+import { cardSurfaceStyle, primaryBtnStyle, primaryBtnSmall, overlayStyle, modalStyle } from '@/components/ui';
+import { formControlStyle, formFieldLabelStyle, inlineActionsRowStyle, secondaryBtnSmall, formErrorStyle, secondaryBtnStyle } from '@/components/formChrome';
 import { formatExerciseTimestamp, exerciseDisplayValue } from '@/components/exercises/exerciseForm';
 import { SAFE_IMAGE_SRC } from '@/lib/exerciseImageUpload';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
@@ -420,7 +420,7 @@ export default function CordelMusclesPage() {
             ))}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 20 }}>
               <ViewAuditLogButton entityType="muscle" entityId={details.id} scope="platform" onNavigate={() => setDetails(null)} />
-              <button type="button" onClick={() => setDetails(null)} style={btnStyle('#444')}>{t('close')}</button>
+              <button type="button" onClick={() => setDetails(null)} style={secondaryBtnStyle}>{t('close')}</button>
             </div>
           </div>
         </div>

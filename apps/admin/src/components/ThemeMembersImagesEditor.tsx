@@ -1,7 +1,8 @@
 'use client';
 
 import { useRef } from 'react';
-import { btnSmall, readOnlyStyle, dangerBtnSmall } from '@/components/ui';
+import { readOnlyStyle, dangerBtnSmall } from '@/components/ui';
+import { secondaryBtnSmall } from '@/components/formChrome';
 import type { GymStorageBlock } from '@/lib/gymStorageReadiness';
 import type { ThemeTokens } from '@/lib/themeTokens';
 import { isSectionBackgroundEnabled, isSectionBackgroundSlot, withSectionBackground } from '@/lib/membersSectionBackgrounds';
@@ -189,7 +190,7 @@ function MemberImageSlotField({
               onClick={() => fileInputRef.current?.click()}
               disabled={storageBlock !== null}
               title={storageBlock ? t(`members_image_upload_${storageBlock}`) : undefined}
-              style={readOnlyStyle(btnSmall('#444'), storageBlock !== null)}
+              style={readOnlyStyle(secondaryBtnSmall, storageBlock !== null)}
             >
               {t('members_image_upload')}
             </button>

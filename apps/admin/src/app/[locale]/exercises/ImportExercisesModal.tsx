@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { btnStyle } from '@/components/ui';
+import { secondaryBtnStyle } from '@/components/formChrome';
 // #969 stage 2: the Import modal is the second of the ticket's three screens, so
 // it renders the *same* toolbar over the *same* filter-state declaration as the
 // two list pages (§19) rather than its own name box and single muscle select.
@@ -317,7 +318,7 @@ export function ImportExercisesModal({ open, muscleKeys, muscleLabel, onCancel, 
           <button
             onClick={onCancel}
             disabled={importing}
-            style={{ ...btnStyle('#444'), opacity: importing ? 0.45 : 1, cursor: importing ? 'not-allowed' : 'pointer' }}
+            style={{ ...secondaryBtnStyle, opacity: importing ? 0.45 : 1, cursor: importing ? 'not-allowed' : 'pointer' }}
           >
             {t('cancel')}
           </button>

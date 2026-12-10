@@ -3,11 +3,11 @@
 import React from 'react';
 import { useLocale } from 'next-intl';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
-import { overlayStyle, modalStyle, btnStyle } from '@/components/ui';
+import { overlayStyle, modalStyle } from '@/components/ui';
+import { secondaryBtnStyle } from '@/components/formChrome';
 import { displayValue, formatTimestamp } from '@/components/nutritionLibrary/nutritionItemProfile';
 import {
-  ASSIGNED_PERSONAL_GOAL_AUDIT_ENTITY, AssignedPersonalGoalRow, formatGoalDate, formatTarget,
-} from './assignedPersonalGoalProfile';
+  ASSIGNED_PERSONAL_GOAL_AUDIT_ENTITY, AssignedPersonalGoalRow, formatGoalDate, formatTarget } from './assignedPersonalGoalProfile';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 
 /**
@@ -59,7 +59,7 @@ export function AssignedPersonalGoalDetailsModal({ row, goalName, label, onClose
             entityId={row.id}
             onNavigate={onClose}
           />
-          <button type="button" onClick={onClose} style={btnStyle('#444')}>{label('close')}</button>
+          <button type="button" onClick={onClose} style={secondaryBtnStyle}>{label('close')}</button>
         </div>
       </div>
     </div>
