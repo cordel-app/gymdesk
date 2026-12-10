@@ -1,6 +1,6 @@
 // #1367 — the Home dashboard's pure UI rules: where each task and quick action
 // leads. JSX-free so it can be asserted without a browser.
-import { merchandisePurchaseHref, planGrantDeliveryPath, planMerchandiseHref, purchaseDeliveryPath } from './merchandiseDelivery';
+import { merchandisePurchaseHref, planGrantDeliveryPath, planMerchandiseHref, purchaseDeliveryPath, type MerchandiseOrigin } from './merchandiseDelivery';
 
 export type HomeTaskKey =
   | 'events_without_space'
@@ -238,6 +238,8 @@ export interface HomePlanMerchandiseDelivery {
   delivered_quantity: number;
   remaining_quantity: number;
   origin: 'plan';
+  /** #4206 stage 5: a Promotion applied to the plan granted it. */
+  grant_origin?: 'plan' | 'promotion';
   /** The plan's owner, whose Products tab holds the parent plan (the View target). */
   plan_owner_member_id: number;
 }
@@ -246,7 +248,7 @@ export interface HomePlanMerchandiseDelivery {
 export interface HomeMerchandiseRow {
   /** Unique across both origins (`purchase-<id>` / `plan-<id>`), the row's key and test id. */
   key: string;
-  origin: 'purchase' | 'plan';
+  origin: MerchandiseOrigin;
   member_id: number;
   member_name: string;
   product_name: string;
@@ -284,7 +286,7 @@ export function homeMerchandiseRows(data: Pick<HomeData, 'merchandise_deliveries
   }));
   const grants = (data.plan_merchandise_deliveries ?? []).map((g): HomeMerchandiseRow => ({
     key: `plan-${g.id}`,
-    origin: 'plan',
+    origin: g.grant_origin === 'promotion' ? 'promotion' : 'plan',
     member_id: g.member_id,
     member_name: g.member_name ?? '—',
     product_name: g.product_name,

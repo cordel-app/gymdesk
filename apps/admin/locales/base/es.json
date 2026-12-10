@@ -1262,6 +1262,7 @@
     "delivery_close_back": "Volver",
     "delivery_cancel_confirm": "Cancelar y cerrar la entrega",
     "delivery_history_title": "Historial de entregas",
+    "delivery_granted_by_promotion": "Promoción: {name}",
     "delivery_history_loading": "Cargando el historial de entregas…",
     "delivery_history_error": "No se ha podido cargar el historial de entregas.",
     "delivery_history_empty": "Todavía no se ha entregado nada.",
@@ -6623,6 +6624,7 @@
     "merchandise_empty": "No hay merchandising pendiente de entrega.",
     "merchandise_origin_purchase": "Compra",
     "merchandise_origin_plan": "Plan",
+    "merchandise_origin_promotion": "Promoción",
     "merchandise_quantity_title": "Entregados / total"
   },
   "base_products": {
