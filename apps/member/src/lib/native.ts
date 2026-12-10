@@ -365,6 +365,19 @@ export function isSignUpRestricted(err: unknown): boolean {
 }
 
 /**
+ * Whether a native Apple sign-in failed only because the member closed the
+ * sheet. Apple answers a dismissed sheet with `ASAuthorizationError.canceled`
+ * (code 1001), and the plugin rejects with it rather than resolving without a
+ * token, so the button must not read it as a failure.
+ */
+export function isAppleSheetCancelled(err: unknown): boolean {
+  const e = err as { code?: unknown; message?: unknown } | null;
+  if (e && (e.code === 1001 || e.code === '1001')) return true;
+  const text = typeof e?.message === 'string' ? e.message : typeof err === 'string' ? err : '';
+  return /AuthorizationError(?: error)? 1001\b/.test(text) || /\b1001\b.*cancel|cancel.*\b1001\b/i.test(text);
+}
+
+/**
  * #1285 — the nonce a native Google sign-in asks the token to carry.
  *
  * Clerk's own Android SDK always requests the ID token with a fresh random nonce
