@@ -116,6 +116,8 @@ import {
   planFeeScopeLabelKey,
   adjustmentDurationNote,
   planCentersNote,
+  memberCenterLines,
+  permanentBenefitStruckPrice,
   promotionAdjustments,
   type MemberPlanFirstCharge,
   planDurationParts,
@@ -2276,6 +2278,21 @@ export default function MembershipPage() {
   }
 
   /**
+   * #4272 — one line per ticked beneficiary: the member's name and the centers the plan
+   * gives *them* (their own default center on a Default-center plan). Empty when the
+   * family list is not loaded, so the caller keeps the plan-level wording.
+   */
+  function planMemberCenterLines(plan: MemberPlanOffer): string[] {
+    const o = overviewOverrides[plan.id] ?? plan.overview;
+    const selected = beneficiariesOf(plan);
+    const members = planFamily.filter((m) => selected.includes(m.member_id));
+    return memberCenterLines(o?.center_access, members, appMember?.id != null ? Number(appMember.id) : null)
+      .map((l) => (l.note
+        ? t('membership.plan_member_centers', { name: l.name, centers: t(l.note.key as any, l.note.values) })
+        : l.name));
+  }
+
+  /**
    * #4200 stage 2 / #4255 — the Membership Fee as the first included item, described as a
    * benefit: the plan's picture, who it is for, quantity and frequency, the centers it gives
    * access to, its price for every fee owed (the server's `line_price`) and a line per Benefit /
@@ -2291,18 +2308,16 @@ export default function MembershipPage() {
     const frequency = frequencyKey ? t(frequencyKey as any)
       : (plan.billing_interval != null && plan.billing_unit ? formatInterval(plan.billing_interval, plan.billing_unit, t) : null);
     const centers = planCentersText(plan);
-    const forWhom = fee.scope === 'per_family' && names.length > 1
-      ? t('membership.plan_fee_family')
-      : names.length > 0 ? names.join(', ') : null;
+    // #4272 — one line per member, with the centers that member reaches on the same line.
+    const memberLines = planMemberCenterLines(plan);
     return {
       key: 'membership_fee',
       name: t('membership.plan_fee_item'),
       price: money(membershipFeeItemPrice(fee)),
       detail: [`${units} ×`, frequency].filter(Boolean).join(' · '),
-      notes: [
-        ...(forWhom ? [t(fee.scope === 'per_member' ? 'membership.plan_fee_for_each' : 'membership.plan_fee_for', { names: forWhom })] : []),
-        ...(centers ? [t('membership.plan_fee_access', { count: Math.max(1, names.length), centers })] : []),
-      ],
+      notes: memberLines.length > 0
+        ? memberLines
+        : (centers ? [t('membership.plan_fee_access', { count: Math.max(1, names.length), centers })] : []),
       adjustments: [
         ...(first?.adjustments ?? []).filter((a) => a.source === 'benefit').map((a) => {
           const note = a.action ? promotionBenefitNote(a.action, a.value, forecast.currency, gymFmt) : null;
@@ -2364,6 +2379,8 @@ export default function MembershipPage() {
             key: `${p.section}:${p.product_id}`,
             name: p.name,
             price: money(p.final_line_price_incl_tax),
+            // #4272 — a permanent (plan) benefit strikes the regular price through; a Promotion never.
+            struck: (() => { const r = permanentBenefitStruckPrice(p); return r != null ? money(r) : null; })(),
                   // #4042 — the frequency beside the quantity; #4200: the kind only when no frequency is named.
             detail: [`${p.quantity} ×`, freq(p.frequency) ?? t(planItemProvision(p).kindKey)].filter(Boolean).join(' · '),
             notes: [],
@@ -2491,7 +2508,9 @@ export default function MembershipPage() {
         included: ov?.products.filter((p) => p.mandatory).map((p) => p.name).join(', ') || null,
         // #4200 stage 2 — the access the Membership Fee gives, as its own Centers entry.
         centersLabel: t('membership.plan_centers_label'),
-        centers: planCentersText(plan),
+        // #4272 — with several beneficiaries, each member beside the centers they reach.
+        centers: (() => { const lines = planMemberCenterLines(plan); return lines.length > 1 ? null : planCentersText(plan); })(),
+        centersByMember: (() => { const lines = planMemberCenterLines(plan); return lines.length > 1 ? lines : []; })(),
         // #4200 stage 2 — chips below the picture; `plan.promotions` is already the
         // member's eligible set (window, Public, new-member rule). A zero count is left out.
         chips: [

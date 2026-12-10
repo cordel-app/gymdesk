@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   adjustmentDurationNote, avatarInitials, beneficiariesReadOnly, initialPaymentDisplay, membershipFeeItemPrice,
-  membershipFeeItemUnits, optionalItemStruckPrice, planCentersNote, planFeeScopeLabelKey,
+  membershipFeeItemUnits, memberCenterLines, memberCentersNote, optionalItemStruckPrice, permanentBenefitStruckPrice,
+  planCentersNote, planFeeScopeLabelKey,
   promotionAdjustments, type MemberPlanFirstCharge,
 } from '../../../apps/member/src/lib/memberPlanCatalogue';
 
@@ -169,9 +170,7 @@ describe('the Add Plan card (#4200)', () => {
     expect(page).toContain('beneficiaries=${count}');
   });
 
-  it('shows no proration, no struck price and no "Who is this plan for?" on the plan items (#4255)', () => {
-    const overview = read('apps/member/src/components/MemberPlanOverview.tsx');
-    expect(overview).not.toContain('<s ');
+  it('shows no proration and no "Who is this plan for?" on the plan items (#4255)', () => {
     expect(page).not.toContain('prorationNote');
     expect(page).not.toContain('beneficiaries_title');
     expect(page).not.toContain('fee.price * units');
@@ -185,11 +184,49 @@ describe('the Add Plan card (#4200)', () => {
         'plan_adj_promotion', 'plan_adj_promotion_name', 'plan_adj_promotion_for', 'plan_adj_duration_week',
         'plan_adj_duration_four_weeks', 'plan_adj_duration_month', 'plan_adj_duration_year', 'plan_fee_access',
         'plan_scope_member', 'plan_scope_family', 'plan_centers_label', 'plan_centers_all', 'plan_centers_online',
-        'plan_centers_default', 'plan_centers_named', 'plan_centers_named_online']) {
+        'plan_centers_default', 'plan_centers_named', 'plan_centers_named_online',
+        'plan_centers_default_other', 'plan_member_centers']) {
         expect(m[k]).toBeTruthy();
       }
       expect(m.beneficiaries_title).toBeUndefined();
       expect(m.plan_item_prorated).toBeUndefined();
     }
+  });
+});
+
+describe('#4272 — permanent benefits and per-member centers', () => {
+  const item = (o: Partial<Parameters<typeof permanentBenefitStruckPrice>[0]> = {}) => ({
+    action: 'percentage_discount', original_line_price_incl_tax: 20, final_line_price_incl_tax: 15, ...o,
+  });
+  it("strikes the regular price through for the plan's own benefit", () => {
+    expect(permanentBenefitStruckPrice(item())).toBe(20);
+    expect(permanentBenefitStruckPrice(item({ action: 'waive', final_line_price_incl_tax: 0 }))).toBe(20);
+  });
+  it('never strikes a Promotion (temporary) or an item with no plan benefit', () => {
+    expect(permanentBenefitStruckPrice(item({ promotion_only: true }))).toBeNull();
+    expect(permanentBenefitStruckPrice(item({ action: null }))).toBeNull();
+    expect(permanentBenefitStruckPrice(item({ action: 'no_benefit' }))).toBeNull();
+    expect(permanentBenefitStruckPrice(item({ final_line_price_incl_tax: 20 }))).toBeNull();
+    expect(permanentBenefitStruckPrice(item({ original_line_price_incl_tax: null }))).toBeNull();
+  });
+
+  const access = (o: Record<string, unknown>) => ({ mode: 'specific_centers', centers: [], online: false, default_center_name: null, ...o }) as any;
+  it("names each member's own default center on a Default-center plan", () => {
+    const a = access({ mode: 'member_default_center', default_center_name: 'North' });
+    expect(memberCentersNote(a, { default_center_name: 'South' }, false))
+      .toEqual({ key: 'membership.plan_centers_named', values: { names: 'South' } });
+    expect(memberCentersNote(a, { default_center_name: null }, false)?.key).toBe('membership.plan_centers_default_other');
+    expect(memberCentersNote(a, { default_center_name: null }, true)?.key).toBe('membership.plan_centers_default');
+    // An older API reports no per-member center: the caller keeps the plan's own.
+    expect(memberCentersNote(a, {}, true)?.values).toEqual({ names: 'North' });
+    expect(memberCentersNote(a, {}, false)?.key).toBe('membership.plan_centers_default_other');
+  });
+  it('gives every member the same centers on any other plan, one line per member', () => {
+    const lines = memberCenterLines(access({ centers: ['North', 'South'] }), [
+      { member_id: 1, name: 'Ana' }, { member_id: 2, name: 'Bea' },
+    ], 1);
+    expect(lines).toHaveLength(2);
+    expect(lines.map((l) => l.name)).toEqual(['Ana', 'Bea']);
+    expect(lines.every((l) => l.note?.values?.names === 'North, South')).toBe(true);
   });
 });

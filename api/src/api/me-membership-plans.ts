@@ -236,8 +236,21 @@ meMembershipPlansRouter.get('/', async (req, res, next) => {
         `SELECT id, name FROM members WHERE gym_id = ? AND deleted_at IS NULL AND id IN (${familyIds.map(() => '?').join(',')})`,
         [gymId, ...familyIds])
       : { rows: [] as Array<{ id: number; name: string }> };
-    const family = famRows.map((m) => ({ member_id: Number(m.id), name: m.name }))
-      .sort((a, b) => (a.member_id === memberId ? -1 : b.member_id === memberId ? 1 : a.name.localeCompare(b.name)));
+    // #4272 — each family member's own default center, so a `member_default_center` plan's
+    // Membership Fee can name the center every beneficiary gets (`memberDefaultCenterId()`,
+    // the booking gate's rule). Presentation only: nothing is decided from it here.
+    const { rows: centerRows } = await db.query<{ id: number; name: string }>(
+      'SELECT id, name FROM centers WHERE gym_id = ? AND deleted_at IS NULL', [gymId]);
+    const centerNames = new Map(centerRows.map((c) => [Number(c.id), c.name]));
+    const family = [];
+    for (const m of famRows) {
+      const centerId = await memberDefaultCenterId(db, gymId, m.id);
+      family.push({
+        member_id: Number(m.id), name: m.name,
+        default_center_name: centerId != null ? centerNames.get(Number(centerId)) ?? null : null,
+      });
+    }
+    family.sort((a, b) => (a.member_id === memberId ? -1 : b.member_id === memberId ? 1 : a.name.localeCompare(b.name)));
     res.json({ plans: items, is_new_member: isNewMember, family_members: family });
   } catch (err: any) {
     if (err.status) return res.status(err.status).json({ error: err.message });

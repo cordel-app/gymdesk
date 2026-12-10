@@ -748,6 +748,8 @@
     "plan_centers_default": "El teu centre per defecte",
     "plan_centers_named": "{names}",
     "plan_centers_named_online": "{names} i serveis en línia",
+    "plan_centers_default_other": "Centre per defecte",
+    "plan_member_centers": "{name}: {centers}",
     "plan_chip_optionals": "{count, plural, one {# producte opcional} other {# productes opcionals}}",
     "plan_chip_promotions": "{count, plural, one {# promoció disponible} other {# promocions disponibles}}",
     "promotion_requires_title": "Aquesta promoció requereix un producte",

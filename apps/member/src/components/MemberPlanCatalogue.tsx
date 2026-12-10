@@ -90,6 +90,11 @@ export interface MemberPlanCardItem {
   centersLabel?: string;
   centers?: string | null;
   /**
+   * #4272 — with several beneficiaries, one line per member and the centers that member
+   * reaches (drawn under the Centers label instead of `centers`); empty otherwise.
+   */
+  centersByMember?: string[];
+  /**
    * #4200 stage 2 — the collapsed card's chips below the plan picture
    * (*2 Optional Products*, *1 Eligible Promotion*); a zero count is left out by the page.
    */
@@ -334,6 +339,12 @@ export function MemberPlanOfferCard({ item }: { item: MemberPlanCardItem }) {
             </span>
             {item.included && <span style={styles.line}><b>{item.includedLabel}</b> {item.included}</span>}
             {item.centers && <span style={styles.line} data-plan-centers><b>{item.centersLabel}</b> {item.centers}</span>}
+            {!item.centers && (item.centersByMember ?? []).length > 0 && (
+              <span style={styles.line} data-plan-centers>
+                <b>{item.centersLabel}</b>
+                {(item.centersByMember ?? []).map((line, i) => <span key={i} style={{ display: 'block' }} data-plan-member-centers>{line}</span>)}
+              </span>
+            )}
             {!showImage && chips.length > 0 && <PlanChips chips={chips} />}
             {item.selection && <span style={styles.line} data-plan-selection>{item.selection}</span>}
             {item.initial && (
