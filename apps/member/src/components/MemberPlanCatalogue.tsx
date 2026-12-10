@@ -44,10 +44,12 @@ export interface MemberPlanOptionalProduct extends OptionalToggle {
   /** *€5.00 / Monthly*, already formatted; `null` omits the line. */
   price?: string | null;
   /**
-   * #4255 — the regular price struck through before `price`: the only struck price a
-   * plan card draws, and only for an optional Product the member has not added.
+   * #4272 stage 2 — the regular price struck through before `price`, only when a
+   * permanent plan benefit lowers it (`optionalItemPrice()`).
    */
   struck?: string | null;
+  /** #4272 stage 2 — *Benefit: 10% discount*, below the price beside a struck one; `null` otherwise. */
+  benefit?: string | null;
   /** One-off / Recurring and the access it gives, already worded. */
   detail?: string | null;
   imageUrl?: string | null;
@@ -89,11 +91,6 @@ export interface MemberPlanCardItem {
    */
   centersLabel?: string;
   centers?: string | null;
-  /**
-   * #4272 — with several beneficiaries, one line per member and the centers that member
-   * reaches (drawn under the Centers label instead of `centers`); empty otherwise.
-   */
-  centersByMember?: string[];
   /**
    * #4200 stage 2 — the collapsed card's chips below the plan picture
    * (*2 Optional Products*, *1 Eligible Promotion*); a zero count is left out by the page.
@@ -339,12 +336,6 @@ export function MemberPlanOfferCard({ item }: { item: MemberPlanCardItem }) {
             </span>
             {item.included && <span style={styles.line}><b>{item.includedLabel}</b> {item.included}</span>}
             {item.centers && <span style={styles.line} data-plan-centers><b>{item.centersLabel}</b> {item.centers}</span>}
-            {!item.centers && (item.centersByMember ?? []).length > 0 && (
-              <span style={styles.line} data-plan-centers>
-                <b>{item.centersLabel}</b>
-                {(item.centersByMember ?? []).map((line, i) => <span key={i} style={{ display: 'block' }} data-plan-member-centers>{line}</span>)}
-              </span>
-            )}
             {!showImage && chips.length > 0 && <PlanChips chips={chips} />}
             {item.selection && <span style={styles.line} data-plan-selection>{item.selection}</span>}
             {item.initial && (
@@ -381,6 +372,7 @@ export function MemberPlanOfferCard({ item }: { item: MemberPlanCardItem }) {
                         {o.price}
                       </span>
                     )}
+                    {o.benefit && <span style={styles.promotionBenefit} data-optional-benefit>{o.benefit}</span>}
                     {o.detail && <span style={styles.promotionBenefit}>{o.detail}</span>}
                   </div>
                   <OptionalToggleButton toggle={o} />
