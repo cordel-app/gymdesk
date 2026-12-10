@@ -4,9 +4,12 @@ import React from 'react';
 import { useTranslations } from 'next-intl';
 import { type ContextMenuItem } from '@/components/ContextMenu';
 import { StatusToggle } from '@/components/StatusToggle';
-import { btnSmall, cardSurfaceStyle } from '@/components/ui';
+import { cardSurfaceStyle, primaryBtnSmall } from '@/components/ui';
 import { LIST_GRID_ROW_CLASS } from '@/components/listChrome';
-import { inlineActionsRowStyle, secondaryBtnSmall, inputControlColors } from '@/components/formChrome';
+import {
+  inlineActionsRowStyle, secondaryBtnSmall, inputControlColors, formControlStyle, formFieldLabelStyle,
+  cardSectionLabelStyle, mutedTextColor, separatorColor, errorTextColor,
+} from '@/components/formChrome';
 import { TrainingPlanTree, type Hierarchy, type TrainingPlanTreeEndpoints } from './TrainingPlanTree';
 import { NUM_DAYS_OPTIONS, type TemplateForm, type TemplateStatus } from './trainingPlanTemplateList';
 import { WorkoutTemplateTextFields } from '../workout-templates/WorkoutTemplateTextFields';
@@ -124,7 +127,7 @@ export function TemplateCard({
 
       {/* Inline edit form — shown when editing */}
       {editing && (
-        <div style={{ padding: '0 20px 4px', borderTop: '1px solid var(--gd-card-border, #ececf0)' }}>
+        <div style={{ padding: '0 20px 4px', borderTop: `1px solid ${separatorColor}` }}>
           {statusToggle}
           <SectionHeader title={t('section_general')} />
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
@@ -151,8 +154,8 @@ export function TemplateCard({
           </div>
           {editError && <p style={errorStyle}>{editError}</p>}
           <div style={{ ...inlineActionsRowStyle, marginTop: 12, marginBottom: 12 }}>
-            <button onClick={onCancel} style={btnSmall('#888')}>{t('cancel')}</button>
-            <button onClick={onSave} disabled={editSaving} style={btnSmall()}>
+            <button onClick={onCancel} style={secondaryBtnSmall}>{t('cancel')}</button>
+            <button onClick={onSave} disabled={editSaving} style={primaryBtnSmall()}>
               {editSaving ? t('saving') : t('save_changes')}
             </button>
           </div>
@@ -161,7 +164,7 @@ export function TemplateCard({
 
       {/* Expanded workout tree — shown when expanded (editing or read-only) */}
       {expanded && (
-        <div style={{ borderTop: '1px solid var(--gd-card-border, #ececf0)' }}>
+        <div style={{ borderTop: `1px solid ${separatorColor}` }}>
           {!editing && <div style={{ padding: '0 20px' }}>{statusToggle}</div>}
           {hierarchy ? (
             <TrainingPlanTree
@@ -172,7 +175,7 @@ export function TemplateCard({
               endpoints={treeEndpoints}
             />
           ) : hierLoading || !hierError ? (
-            <p style={{ color: '#888', fontSize: 14, padding: '12px 20px 12px 44px', margin: 0 }}>
+            <p style={{ color: mutedTextColor, fontSize: 14, padding: '12px 20px 12px 44px', margin: 0 }}>
               {t('loading')}
             </p>
           ) : (
@@ -229,8 +232,8 @@ export function InlineNewTemplateCard({
         </div>
         {error && <p style={errorStyle}>{error}</p>}
         <div style={inlineActionsRowStyle}>
-          <button onClick={onCancel} style={btnSmall('#888')}>{t('cancel')}</button>
-          <button onClick={onSave} disabled={saving} style={btnSmall()}>
+          <button onClick={onCancel} style={secondaryBtnSmall}>{t('cancel')}</button>
+          <button onClick={onSave} disabled={saving} style={primaryBtnSmall()}>
             {saving ? t('saving') : t('save_changes')}
           </button>
         </div>
@@ -243,7 +246,7 @@ export function InlineNewTemplateCard({
 
 export function SectionHeader({ title }: { title: string }) {
   return (
-    <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: '#888', margin: '16px 0 10px' }}>
+    <div style={{ ...cardSectionLabelStyle, color: mutedTextColor, letterSpacing: '0.06em', margin: '16px 0 10px' }}>
       {title}
     </div>
   );
@@ -265,7 +268,7 @@ export function NumDaysField({ value, label, onChange }: { value: number; label:
 
 export const cardStyle = (editing: boolean): React.CSSProperties => ({
   ...cardSurfaceStyle,
-  ...(editing ? { border: '1.5px solid #4b45c6' } : {}),
+  ...(editing ? { border: '1.5px solid var(--gd-input-focus-border, #4b45c6)' } : {}),
   overflow: 'hidden',
 });
 export const headerRowStyle: React.CSSProperties = {
@@ -273,18 +276,15 @@ export const headerRowStyle: React.CSSProperties = {
   alignItems: 'center', gap: LIST_COLUMN_GAP, padding: `12px ${ROW_PADDING_X}px`,
   cursor: 'pointer', userSelect: 'none',
 };
-export const inlineLabelStyle: React.CSSProperties = {
-  display: 'block', fontSize: 12.5, fontWeight: 600, color: '#555', marginBottom: 4,
-};
-export const inlineInputStyle: React.CSSProperties = {
-  width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc',
-  fontSize: 14, boxSizing: 'border-box', background: '#fff',
-};
+// #4264 — the form chrome's own label and control box, so both template pages'
+// fields take the Theme's Inputs section and secondary text colour.
+export const inlineLabelStyle: React.CSSProperties = formFieldLabelStyle;
+export const inlineInputStyle: React.CSSProperties = formControlStyle;
 export const inlineSelectStyle: React.CSSProperties = {
   ...inputControlColors,
   width: '100%', padding: '8px 10px',
   fontSize: 14, boxSizing: 'border-box',
 };
 export const errorStyle: React.CSSProperties = {
-  color: '#c00', fontSize: 13, margin: '4px 0 0',
+  color: errorTextColor, fontSize: 13, margin: '4px 0 0',
 };
