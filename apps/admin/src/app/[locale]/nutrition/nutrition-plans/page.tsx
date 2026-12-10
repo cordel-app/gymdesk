@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { formActionsRowStyle } from '@/components/formChrome';
+import { formActionsRowStyle, secondaryBtnStyle } from '@/components/formChrome';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useApiClient } from '@/lib/apiClient';
 import { formatGymDate, formatGymDateOnly, type GymFormatSettings } from '@/lib/gymFormat';
@@ -739,7 +739,7 @@ function PlanCard({
 
       {editing && (
         <div style={editorActionsRowStyle}>
-          <button onClick={onCancel} style={cancelBtnStyle}>{t('nutrition_plans.cancel')}</button>
+          <button onClick={onCancel} style={secondaryBtnStyle}>{t('nutrition_plans.cancel')}</button>
           <button onClick={onSave} disabled={editSaving} style={btnStyle()}>
             {editSaving ? t('nutrition_plans.saving') : t('nutrition_plans.save_changes')}
           </button>
@@ -848,4 +848,3 @@ const inlineInputStyle: React.CSSProperties = { width: '100%', padding: '8px 10p
 // #3473: the editor's Cancel/Save pair is the app's card-level action row (Cancel, then Save,
 // left-aligned), padded to the card's own inset.
 const editorActionsRowStyle: React.CSSProperties = { ...formActionsRowStyle, alignItems: 'center', marginTop: 12, padding: '12px 16px 14px' };
-const cancelBtnStyle: React.CSSProperties = { background: '#f4f4f6', color: '#444', border: '1px solid #ddd', borderRadius: 6, padding: '9px 18px', cursor: 'pointer', fontSize: 15, fontWeight: 500 };

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
-import { formActionsRowStyle, inputControlColors } from '@/components/formChrome';
+import { formActionsRowStyle, inputControlColors, secondaryBtnStyle } from '@/components/formChrome';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useApiClient } from '@/lib/apiClient';
 import { formatGymDate, type GymFormatSettings } from '@/lib/gymFormat';
@@ -799,7 +799,7 @@ function TemplateCard({
       {/* Save / Cancel footer (edit mode) */}
       {editing && (
         <div style={editorActionsRowStyle}>
-          <button onClick={onCancel} style={cancelBtnStyle}>{t('nutrition_plan_templates.cancel')}</button>
+          <button onClick={onCancel} style={secondaryBtnStyle}>{t('nutrition_plan_templates.cancel')}</button>
           <button onClick={onSave} disabled={editSaving} style={btnStyle()}>
             {editSaving ? t('nutrition_plan_templates.saving') : t('nutrition_plan_templates.save_changes')}
           </button>
@@ -859,7 +859,7 @@ function PendingNewCard({
         </div>
       </div>
       <div style={editorActionsRowStyle}>
-        <button onClick={onCancel} style={cancelBtnStyle}>{t('nutrition_plan_templates.cancel')}</button>
+        <button onClick={onCancel} style={secondaryBtnStyle}>{t('nutrition_plan_templates.cancel')}</button>
         <button onClick={onSave} disabled={saving} style={btnStyle()}>
           {saving ? t('nutrition_plan_templates.saving') : t('nutrition_plan_templates.save_changes')}
         </button>
@@ -976,4 +976,3 @@ const inlineInputStyle: React.CSSProperties = { ...inputControlColors, width: '1
 // #3473: the editor's Cancel/Save pair is the app's card-level action row (Cancel, then Save,
 // left-aligned), padded to the card's own inset.
 const editorActionsRowStyle: React.CSSProperties = { ...formActionsRowStyle, alignItems: 'center', marginTop: 12, padding: '12px 16px 14px' };
-const cancelBtnStyle: React.CSSProperties = { background: '#f4f4f6', color: '#444', border: '1px solid #ddd', borderRadius: 6, padding: '9px 18px', cursor: 'pointer', fontSize: 15, fontWeight: 500 };

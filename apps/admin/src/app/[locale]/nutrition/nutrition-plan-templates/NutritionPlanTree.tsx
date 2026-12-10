@@ -17,7 +17,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ContextMenu } from '@/components/ContextMenu';
 import { weekdayChipStyle, weekdaySelectStyle } from '@/components/workoutChrome';
 import { btnStyle, btnSmall } from '@/components/ui';
-import { alertTextColor, inputControlColors } from '@/components/formChrome';
+import { alertTextColor, inputControlColors, secondaryBtnSmall } from '@/components/formChrome';
 import { createLatestWinsSaver, type LatestWinsSaver } from '@/lib/latestWinsSave';
 import { FoodThumbnail } from '@/components/nutritionLibrary/FoodThumbnail';
 import { FoodDetailsModal, type FoodDetailsRow } from '@/components/nutritionLibrary/FoodDetailsModal';
@@ -1553,7 +1553,7 @@ function GoalsSection({
             <span style={{ flex: 1 }} />
             <button
               onClick={() => { setAddForm(emptyGoalForm); setAddOpen(false); }}
-              style={cancelBtnStyle}
+              style={secondaryBtnSmall}
             >
               {t('nutrition_plan_templates.cancel')}
             </button>
@@ -1582,5 +1582,4 @@ const sectionStyle: React.CSSProperties = { marginTop: 20, borderTop: '1px solid
 const sectionHeaderStyle: React.CSSProperties = { margin: '0 0 10px', fontSize: 13.5, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: 0.5 };
 const tagRowStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, padding: '5px 0', borderBottom: '1px solid #f3f4f6' };
 const removeBtnStyle: React.CSSProperties = { background: 'none', border: 'none', cursor: 'pointer', color: '#d1d5db', fontSize: 18, padding: '0 4px', marginLeft: 'auto', lineHeight: 1, fontWeight: 300 };
-const cancelBtnStyle: React.CSSProperties = { background: '#f4f4f6', color: '#444', border: '1px solid #ddd', borderRadius: 6, padding: '6px 14px', cursor: 'pointer', fontSize: 14 };
 const retryLinkStyle: React.CSSProperties = { background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'inherit', textDecoration: 'underline', fontSize: 'inherit' };

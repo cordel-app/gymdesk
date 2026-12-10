@@ -2,7 +2,8 @@
 
 import React from 'react';
 import { ViewAuditLogButton, AuditLogScope } from '@/components/ViewAuditLogButton';
-import { overlayStyle, modalStyle, btnStyle } from '@/components/ui';
+import { overlayStyle, modalStyle } from '@/components/ui';
+import { secondaryBtnStyle } from '@/components/formChrome';
 import { displayValue, formatTimestamp } from '@/components/nutritionLibrary/nutritionItemProfile';
 import { GOAL_AUDIT_ENTITIES, GoalKind, GoalRow, isSystemOriginGoal } from './goalProfile';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
@@ -66,7 +67,7 @@ export function GoalDetailsModal({ goal, kind, scope = 'gym', name, label, onClo
             scope={scope}
             onNavigate={onClose}
           />
-          <button type="button" onClick={onClose} style={btnStyle('#444')}>{label('close')}</button>
+          <button type="button" onClick={onClose} style={secondaryBtnStyle}>{label('close')}</button>
         </div>
       </div>
     </div>

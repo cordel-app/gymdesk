@@ -2,8 +2,8 @@
 
 import React from 'react';
 import { useTranslations } from 'next-intl';
-import { overlayStyle, modalStyle, btnStyle } from '@/components/ui';
-import { secondaryTextColor } from '@/components/formChrome';
+import { overlayStyle, modalStyle } from '@/components/ui';
+import { secondaryTextColor, secondaryBtnStyle } from '@/components/formChrome';
 import { exerciseDisplayValue, formatExerciseTimestamp } from '@/components/exercises/exerciseForm';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import type { ProgressSummary } from './progressView';
@@ -36,7 +36,7 @@ export function ProgressExerciseDetailsModal({ exercise, onClose }: { exercise: 
         {row(t('progress_modified_at'), formatExerciseTimestamp(exercise.modified_at ?? null, gym))}
         {row(t('progress_modified_by'), exerciseDisplayValue(exercise.modified_by ?? null))}
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 20 }}>
-          <button type="button" onClick={onClose} style={btnStyle('#444')}>{t('progress_close')}</button>
+          <button type="button" onClick={onClose} style={secondaryBtnStyle}>{t('progress_close')}</button>
         </div>
       </div>
     </div>

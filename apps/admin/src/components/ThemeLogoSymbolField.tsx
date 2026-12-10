@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { FormLabel } from '@/components/CrudModal';
 import { btnSmall, readOnlyStyle } from '@/components/ui';
+import { secondaryBtnSmall } from '@/components/formChrome';
 import { useApiClient, apiErrorMessage } from '@/lib/apiClient';
 
 // #2157 — a Theme's logo symbol (the favicon). Unlike the full logo, which is
@@ -76,7 +77,7 @@ export function ThemeLogoSymbolField({ basePath, themeId, url, readOnly = false,
             type="button"
             onClick={() => inputRef.current?.click()}
             disabled={disabled}
-            style={readOnlyStyle(btnSmall('#444'), disabled)}
+            style={readOnlyStyle(secondaryBtnSmall, disabled)}
           >
             {t('logo_symbol_upload')}
           </button>

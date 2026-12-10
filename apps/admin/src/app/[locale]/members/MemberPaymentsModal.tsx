@@ -7,7 +7,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { btnSmall, btnStyle, modalStyle, overlayStyle, primaryBtnStyle } from '@/components/ui';
 import { formatGymDate, formatGymDateOnly } from '@/lib/gymFormat';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
-import { inputControlColors } from '@/components/formChrome';
+import { inputControlColors, secondaryBtnStyle } from '@/components/formChrome';
 
 interface PaymentRequest {
   id: number;
@@ -430,7 +430,7 @@ export function MemberPaymentsModal({
             )}
             <button
               onClick={requestCardReplacement}
-              style={btnStyle('#444')}
+              style={secondaryBtnStyle}
               disabled={requesting}
             >
               {t('member_payments.card_replace_button')}
@@ -453,7 +453,7 @@ export function MemberPaymentsModal({
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 24 }}>
-          <button onClick={onClose} style={btnStyle('#444')}>{t('member_payments.close')}</button>
+          <button onClick={onClose} style={secondaryBtnStyle}>{t('member_payments.close')}</button>
         </div>
       </div>
     </div>

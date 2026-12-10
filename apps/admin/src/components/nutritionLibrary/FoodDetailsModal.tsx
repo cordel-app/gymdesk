@@ -2,7 +2,8 @@
 
 import React from 'react';
 import { useTranslations } from 'next-intl';
-import { overlayStyle, modalStyle, btnStyle } from '@/components/ui';
+import { overlayStyle, modalStyle } from '@/components/ui';
+import { secondaryBtnStyle } from '@/components/formChrome';
 import { NutritionLibraryItemRow, displayValue } from './nutritionItemProfile';
 import { StatusBadge } from '@/components/StatusBadge';
 
@@ -71,7 +72,7 @@ export function FoodDetailsModal({ item, onClose }: { item: FoodDetailsRow; onCl
         )}
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 20 }}>
-          <button type="button" onClick={onClose} style={btnStyle('#444')}>{t('close')}</button>
+          <button type="button" onClick={onClose} style={secondaryBtnStyle}>{t('close')}</button>
         </div>
       </div>
     </div>

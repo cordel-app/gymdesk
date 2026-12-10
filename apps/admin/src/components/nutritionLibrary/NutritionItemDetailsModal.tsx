@@ -3,7 +3,8 @@
 import React from 'react';
 import { useTranslations } from 'next-intl';
 import { ViewAuditLogButton, AuditLogScope } from '@/components/ViewAuditLogButton';
-import { overlayStyle, modalStyle, btnStyle } from '@/components/ui';
+import { overlayStyle, modalStyle } from '@/components/ui';
+import { secondaryBtnStyle } from '@/components/formChrome';
 import { NutritionLibraryItemRow, displayValue, formatTimestamp } from './nutritionItemProfile';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 
@@ -64,7 +65,7 @@ export function NutritionItemDetailsModal({ item, scope = 'gym', onClose }: {
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 20 }}>
           {/* #675: the shared deep link, filtered to this item — never a hand-rolled one. */}
           <ViewAuditLogButton entityType="nutrition_library_item" entityId={item.id} scope={scope} onNavigate={onClose} />
-          <button type="button" onClick={onClose} style={btnStyle('#444')}>{t('close')}</button>
+          <button type="button" onClick={onClose} style={secondaryBtnStyle}>{t('close')}</button>
         </div>
       </div>
     </div>

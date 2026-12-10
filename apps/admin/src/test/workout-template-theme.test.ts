@@ -223,7 +223,7 @@ describe('The Workout Templates page\'s own form is formChrome (#1031)', () => {
     expect(pageSrc).not.toContain("btnSmall('#888')");
     expect(pageSrc).not.toContain('btnStyle()');
     expect(primaryBtnStyle().background).toBe(primaryBtnSmall().background);
-    expect(secondaryBtnSmall.background).toBe('var(--gd-input-bg, #ffffff)');
+    expect(secondaryBtnSmall.background).toBe('var(--gd-secondary-btn, #ffffff)');
   });
 
   it('renders its sections and read-only rows through the shared components', () => {
