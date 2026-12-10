@@ -2,8 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  avatarInitials, beneficiariesReadOnly, includedItemPrice, initialPaymentDisplay, planCentersNote,
-  promotionAdjustments, prorationNote, type MemberPlanFirstCharge,
+  adjustmentDurationNote, avatarInitials, beneficiariesReadOnly, initialPaymentDisplay, membershipFeeItemPrice,
+  membershipFeeItemUnits, optionalItemStruckPrice, planCentersNote, planFeeScopeLabelKey,
+  promotionAdjustments, type MemberPlanFirstCharge,
 } from '../../../apps/member/src/lib/memberPlanCatalogue';
 
 // #4200 — the Members App's Add Plan card: initials for an item with no picture,
@@ -83,20 +84,36 @@ describe('planCentersNote() (#4200 stage 2)', () => {
   });
 });
 
-describe('included item price, proration and promotions (#4200 stage 2)', () => {
+describe('plan items describe benefits (#4255)', () => {
   const first = (over: Partial<MemberPlanFirstCharge>): MemberPlanFirstCharge =>
     ({ regular_price: 10, actual_charge: 10, proration: null, adjustments: [], ...over });
-  it("shows the plan's final price unless the first charge is prorated or promoted", () => {
-    expect(includedItemPrice(10, null)).toBe(10);
-    expect(includedItemPrice(10, first({ actual_charge: 0, adjustments: [{ source: 'benefit', name: null, action: 'waive', value: null }] }))).toBe(10);
-    expect(includedItemPrice(10, first({ actual_charge: 7.42, proration: { prorated_days: 23, period_days: 31 } }))).toBe(7.42);
-    expect(includedItemPrice(10, first({ actual_charge: 5, adjustments: [{ source: 'promotion', name: 'P', action: 'percentage_discount', value: 50 }] }))).toBe(5);
+  it("prices the Membership Fee item at the server's total for every fee owed", () => {
+    // The screenshot's case: two members at 30.00 each read 60.00, never one member's 30.00.
+    expect(membershipFeeItemPrice({ price: 30, line_price: 60 })).toBe(60);
+    expect(membershipFeeItemPrice({ price: 30, line_price: 30 })).toBe(30);
+    // An older API reports no total: the one fee, never multiplied here.
+    expect(membershipFeeItemPrice({ price: 30 })).toBe(30);
+    expect(membershipFeeItemUnits({ units: 2 })).toBe(2);
+    expect(membershipFeeItemUnits({})).toBe(1);
   });
-  it('words the actual proration basis, and nothing for a full period', () => {
-    expect(prorationNote(first({ proration: { prorated_days: 23, period_days: 31 } })))
-      .toEqual({ key: 'membership.plan_item_prorated', values: { days: 23, total: 31 } });
-    expect(prorationNote(first({ proration: { prorated_days: 31, period_days: 31 } }))).toBeNull();
-    expect(prorationNote(first({}))).toBeNull();
+  it('words whom the collapsed price is for', () => {
+    expect(planFeeScopeLabelKey('per_member')).toBe('membership.plan_scope_member');
+    expect(planFeeScopeLabelKey('per_family')).toBe('membership.plan_scope_family');
+    expect(planFeeScopeLabelKey(undefined)).toBeNull();
+  });
+  it('strikes a price through only on an optional Product not added yet', () => {
+    const p = { original_line_price_incl_tax: 20, final_line_price_incl_tax: 15 };
+    expect(optionalItemStruckPrice(p, false)).toBe(20);
+    expect(optionalItemStruckPrice(p, true)).toBeNull();
+    expect(optionalItemStruckPrice({ original_line_price_incl_tax: 15, final_line_price_incl_tax: 15 }, false)).toBeNull();
+    expect(optionalItemStruckPrice({ original_line_price_incl_tax: null, final_line_price_incl_tax: 15 }, false)).toBeNull();
+  });
+  it("words a Promotion's duration in its own unit, and nothing without one", () => {
+    expect(adjustmentDurationNote({ count: 3, unit: 'month' })).toEqual({ key: 'membership.plan_adj_duration_month', values: { count: 3 } });
+    expect(adjustmentDurationNote({ count: 2, unit: 'four_weeks' })?.key).toBe('membership.plan_adj_duration_four_weeks');
+    expect(adjustmentDurationNote({ count: 0, unit: 'month' })).toBeNull();
+    expect(adjustmentDurationNote({ count: 3, unit: 'session' })).toBeNull();
+    expect(adjustmentDurationNote(null)).toBeNull();
   });
   it('lists each Promotion adjustment once, never a Plan benefit', () => {
     const p = { source: 'promotion' as const, name: 'Summer', action: 'percentage_discount', value: 50 };
@@ -147,19 +164,32 @@ describe('the Add Plan card (#4200)', () => {
     expect(rows).not.toContain('data-plan-item-access');
   });
 
-  it('re-quotes the plan with the applied Promotion', () => {
+  it('re-quotes the plan with the applied Promotion and the ticked beneficiaries', () => {
     expect(page).toContain('promotion_id=${promotionId}');
+    expect(page).toContain('beneficiaries=${count}');
+  });
+
+  it('shows no proration, no struck price and no "Who is this plan for?" on the plan items (#4255)', () => {
+    const overview = read('apps/member/src/components/MemberPlanOverview.tsx');
+    expect(overview).not.toContain('<s ');
+    expect(page).not.toContain('prorationNote');
+    expect(page).not.toContain('beneficiaries_title');
+    expect(page).not.toContain('fee.price * units');
   });
 
   it('locale keys exist in en/es/ca', () => {
     for (const l of ['en', 'es', 'ca']) {
       const m = JSON.parse(read(`apps/member/locales/base/${l}.json`)).membership;
       for (const k of ['plan_chip_optionals', 'plan_chip_promotions', 'plan_beneficiaries_heading', 'plan_expand', 'plan_collapse',
-        'plan_fee_item', 'plan_fee_family', 'plan_fee_for', 'plan_fee_for_each', 'plan_item_prorated', 'plan_adj_benefit',
-        'plan_adj_promotion', 'plan_adj_promotion_name', 'plan_centers_label', 'plan_centers_all', 'plan_centers_online',
+        'plan_fee_item', 'plan_fee_family', 'plan_fee_for', 'plan_fee_for_each', 'plan_adj_benefit',
+        'plan_adj_promotion', 'plan_adj_promotion_name', 'plan_adj_promotion_for', 'plan_adj_duration_week',
+        'plan_adj_duration_four_weeks', 'plan_adj_duration_month', 'plan_adj_duration_year', 'plan_fee_access',
+        'plan_scope_member', 'plan_scope_family', 'plan_centers_label', 'plan_centers_all', 'plan_centers_online',
         'plan_centers_default', 'plan_centers_named', 'plan_centers_named_online']) {
         expect(m[k]).toBeTruthy();
       }
+      expect(m.beneficiaries_title).toBeUndefined();
+      expect(m.plan_item_prorated).toBeUndefined();
     }
   });
 });
