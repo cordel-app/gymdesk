@@ -106,7 +106,7 @@ describe('Assigned Nutrition Plans: rename and card header (#810)', () => {
     expect(pageSrc).toMatch(/import \{ StatusBadge \} from '@\/components\/StatusBadge'/);
     // Created At keeps the page's own date formatter, and the metadata cells
     // share one style rather than restating a size and a colour each.
-    expect(pageSrc).toMatch(/const metaCellStyle: React\.CSSProperties = \{\s*\n\s*fontSize: 13, color: 'var\(--gd-text-muted, #888\)'/);
+    expect(pageSrc).toMatch(/const metaCellStyle: React\.CSSProperties = \{\s*\n\s*fontSize: 13, color: mutedTextColor/);
     expect([...collapsedHeaderSrc.matchAll(/metaCellStyle/g)].length).toBeGreaterThanOrEqual(3);
   });
 

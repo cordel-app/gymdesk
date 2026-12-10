@@ -2,7 +2,10 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { formActionsRowStyle, inputControlColors, secondaryBtnStyle } from '@/components/formChrome';
+import {
+  errorTextColor, formActionsRowStyle, inputControlColors, inputFocusBorderColor, mutedTextColor,
+  secondaryBtnStyle, secondaryTextColor, separatorColor,
+} from '@/components/formChrome';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useApiClient } from '@/lib/apiClient';
 import { formatGymDate, formatGymDateOnly, type GymFormatSettings } from '@/lib/gymFormat';
@@ -12,7 +15,6 @@ import { useModuleAccess, useReadOnlyTitle } from '@/lib/useModuleAccess';
 import { useToast } from '@/components/Toast';
 import { CrudModal } from '@/components/CrudModal';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
-import { AssignedPlanDateFields } from '@/components/AssignedPlanDateFields';
 import { assignedPlanDateTexts } from '@/lib/assignedPlanDates';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -455,9 +457,9 @@ export default function NutritionPlansPage() {
       </FilterBar>
 
       {loading ? (
-        <p style={{ color: 'var(--gd-text-muted, #888)' }}>{t('nutrition_plans.loading')}</p>
+        <p style={{ color: mutedTextColor }}>{t('nutrition_plans.loading')}</p>
       ) : rows.length === 0 ? (
-        <p style={{ color: 'var(--gd-text-muted, #888)' }}>{t('nutrition_plans.empty')}</p>
+        <p style={{ color: mutedTextColor }}>{t('nutrition_plans.empty')}</p>
       ) : (
         /* The cards share LIST_GRID_COLUMNS and scroll together, so a narrow
            viewport scrolls the list instead of the page (#1011). */
@@ -626,8 +628,9 @@ function PlanCard({
   // It replaces `⋮ → Activate` / `⋮ → Complete`, offers only the current status and the one
   // move the one-way lifecycle allows from it, and moves only through those existing flows.
   const statusOptions = nutritionPlanStatusOptions(plan.status);
-  const statusToggleRow = statusOptions.length > 0 ? (
-    <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '12px 16px 0' }}>
+  // #4265: it sits in the expanded row's separator band, the hairline that opens the
+  // expanded content, rather than on a row of its own above it.
+  const statusToggle = statusOptions.length > 0 ? (
       <StatusToggle
         tone="theme"
         ariaLabel={t('nutrition_plans.label_status')}
@@ -641,12 +644,10 @@ function PlanCard({
           else if (move === 'complete') onComplete();
         }}
       />
-    </div>
   ) : null;
 
   return (
     <div style={cardStyle(editing)}>
-      {editing && statusToggleRow}
       {editing ? (
         <div style={{ padding: '16px 16px 0' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -658,7 +659,7 @@ function PlanCard({
               autoFocus
               multilineDescription
             />
-            {editError && <p style={{ color: '#c00', fontSize: 13, margin: 0 }}>{editError}</p>}
+            {editError && <p style={{ color: errorTextColor, fontSize: 13, margin: 0 }}>{editError}</p>}
             <MemberNotesField
               texts={editForm}
               onChange={(next) => onEditFormChange({ ...editForm, ...next })}
@@ -686,7 +687,7 @@ function PlanCard({
           tabIndex={0}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onToggleExpand(); }}
         >
-          <span className={CELL_CLASS.expand} style={{ fontSize: 12, color: 'var(--gd-text-muted, #aaa)', userSelect: 'none' }}>{expanded ? '▼' : '▶'}</span>
+          <span className={CELL_CLASS.expand} style={{ fontSize: 12, color: mutedTextColor, userSelect: 'none' }}>{expanded ? '▼' : '▶'}</span>
           <span className={CELL_CLASS.name} title={`${plan.display_name || plan.name} · ${plan.member_name}`} style={nameCellStyle}>{plan.display_name || plan.name}</span>
           {/* #810: the assigned member reads at the plan name's own size and weight. */}
           <span className={CELL_CLASS.member} title={plan.member_name} style={memberCellStyle}>{plan.member_name}</span>
@@ -710,19 +711,11 @@ function PlanCard({
         </div>
       )}
 
-      {!editing && expanded && statusToggleRow}
-
       {expanded && (
         <>
-          <div style={{ borderTop: '1px solid var(--gd-card-border, #ececf0)' }} />
-          <AssignedPlanDateFields
-            startLabel={t('nutrition_plans.label_start_date')}
-            endLabel={t('nutrition_plans.label_end_date')}
-            start={dates.start}
-            end={dates.end}
-          />
+          <div style={statusToggle ? separatorBandStyle : { borderTop: `1px solid ${separatorColor}` }}>{statusToggle}</div>
           {hierLoading || !hierarchy ? (
-            <p style={{ color: 'var(--gd-text-muted, #888)', fontSize: 14, padding: '12px 20px 12px 44px', margin: 0 }}>
+            <p style={{ color: mutedTextColor, fontSize: 14, padding: '12px 20px 12px 44px', margin: 0 }}>
               {t('nutrition_plans.loading')}
             </p>
           ) : (
@@ -782,7 +775,7 @@ function DetailsDialog({
         <DetailRow label={t('nutrition_plans.label_status')} value={<StatusBadge status={plan.status} label={t(`status.${plan.status}`)} />} />
         <DetailRow label={t('nutrition_plans.label_start_date')} value={plan.start_date ? formatGymDateOnly(plan.start_date, gymFmt) : '—'} />
         <DetailRow label={t('nutrition_plans.label_end_date')} value={plan.end_date ? formatGymDateOnly(plan.end_date, gymFmt) : t('nutrition_plans.open_ended')} />
-        <hr style={{ border: 'none', borderTop: '1px solid var(--gd-card-border, #eee)', margin: '4px 0' }} />
+        <hr style={{ border: 'none', borderTop: `1px solid ${separatorColor}`, margin: '4px 0' }} />
         <DetailRow label={t('nutrition_plans.label_created_at')} value={formatDate(plan.created_at, gymFmt)} />
         <DetailRow label={t('nutrition_plans.label_created_by')} value={plan.created_by ?? '—'} />
         {plan.modified_at && (
@@ -799,7 +792,7 @@ function DetailsDialog({
 function DetailRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div style={{ display: 'flex', gap: 12 }}>
-      <span style={{ color: 'var(--gd-text-muted, #888)', fontSize: 13.5, width: 140, flexShrink: 0 }}>{label}</span>
+      <span style={{ color: mutedTextColor, fontSize: 13.5, width: 140, flexShrink: 0 }}>{label}</span>
       <span style={{ fontSize: 13.5 }}>{value}</span>
     </div>
   );
@@ -807,9 +800,15 @@ function DetailRow({ label, value }: { label: string; value: React.ReactNode }) 
 
 const cardStyle = (editing: boolean): React.CSSProperties => ({
   ...cardSurfaceStyle,
-  ...(editing ? { border: '1.5px solid var(--gd-input-focus-border, #4b45c6)' } : {}),
+  ...(editing ? { border: `1.5px solid ${inputFocusBorderColor}` } : {}),
   overflow: 'hidden',
 });
+// #4265: the hairline that opens the expanded content, carrying the Status toggle on its right.
+const separatorBandStyle: React.CSSProperties = {
+  borderTop: `1px solid ${separatorColor}`,
+  display: 'flex', justifyContent: 'flex-end', alignItems: 'center',
+  padding: '8px 16px',
+};
 const headerRowStyle: React.CSSProperties = {
   display: 'grid', gridTemplateColumns: LIST_GRID_COLUMNS,
   alignItems: 'center', gap: LIST_COLUMN_GAP, padding: `14px ${ROW_PADDING_X}px`,
@@ -841,9 +840,9 @@ const colHeaderCellStyle: React.CSSProperties = {
 };
 /** The end date under the start date, as in Assigned Training Plans. */
 const metaCellStyle: React.CSSProperties = {
-  fontSize: 13, color: 'var(--gd-text-muted, #888)', whiteSpace: 'nowrap',
+  fontSize: 13, color: mutedTextColor, whiteSpace: 'nowrap',
 };
-const inlineLabelStyle: React.CSSProperties = { display: 'block', fontSize: 12.5, fontWeight: 600, color: 'var(--gd-text-secondary, #555)', marginBottom: 4 };
+const inlineLabelStyle: React.CSSProperties = { display: 'block', fontSize: 12.5, fontWeight: 600, color: secondaryTextColor, marginBottom: 4 };
 const inlineInputStyle: React.CSSProperties = { ...inputControlColors, width: '100%', padding: '8px 10px', fontSize: 14, boxSizing: 'border-box' };
 // #3473: the editor's Cancel/Save pair is the app's card-level action row (Cancel, then Save,
 // left-aligned), padded to the card's own inset.
