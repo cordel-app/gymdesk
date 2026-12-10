@@ -353,6 +353,18 @@ export function signInErrorDetail(err: unknown): string {
 }
 
 /**
+ * Whether a refused native sign-in was refused because the identity has no
+ * account here and the instance accepts sign-ups by invitation only (Clerk's
+ * `sign_up_mode_restricted`). Members are invited by their gym, so an Apple ID
+ * that matches nobody is not a failure of the button: the member is told to use
+ * their gym's invitation or their email, and no technical detail is shown.
+ */
+export function isSignUpRestricted(err: unknown): boolean {
+  const errors = (err as { errors?: Array<{ code?: unknown }> } | null)?.errors;
+  return Array.isArray(errors) && errors.some((e) => e?.code === 'sign_up_mode_restricted');
+}
+
+/**
  * #1285 — the nonce a native Google sign-in asks the token to carry.
  *
  * Clerk's own Android SDK always requests the ID token with a fresh random nonce
