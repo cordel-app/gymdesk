@@ -5,7 +5,7 @@ import { formatGymDateTime, type GymFormatSettings } from '@/lib/gymFormat';
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { FormLabel, FormInput } from '@/components/CrudModal';
-import { primaryActionColors } from '@/components/ui';
+import { destructiveActionColors, primaryActionColors } from '@/components/ui';
 import { toDateTimeLocal, EVENT_TYPES, type CalendarEventForm } from './CalendarEventModal';
 import { EventImageControl } from './EventImageControl';
 import { EventPanelHeader, eventPanelSurfaceStyle } from './EventPanelChrome';
@@ -323,7 +323,7 @@ export function EventDetailsPanel({
               </button>
               <button
                 onClick={handleConfirmDelete}
-                style={{ flex: 1, padding: '7px 0', borderRadius: 6, border: 'none', background: '#dc2626', color: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+                style={{ flex: 1, padding: '7px 0', borderRadius: 6, border: 'none', ...destructiveActionColors, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
               >
                 {t('delete')}
               </button>

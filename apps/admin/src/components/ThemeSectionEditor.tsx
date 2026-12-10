@@ -3,7 +3,7 @@
 import { resolveHeaderLogo } from '@/lib/headerLogo';
 import { useRef, useState } from 'react';
 import { FormLabel, FormInput } from '@/components/CrudModal';
-import { btnSmall, readOnlyStyle } from '@/components/ui';
+import { btnSmall, readOnlyStyle, dangerBtnSmall } from '@/components/ui';
 import type { GymStorageBlock } from '@/lib/gymStorageReadiness';
 
 // Shared expanded-card editor chrome for the two Theme screens (#678):
@@ -236,7 +236,7 @@ export function ThemeBrandingEditor({
                   {t('logo_upload')}
                 </button>
                 {logoPreview && (
-                  <button type="button" onClick={onLogoRemove} style={btnSmall('#c0392b')}>{t('logo_clear')}</button>
+                  <button type="button" onClick={onLogoRemove} style={dangerBtnSmall()}>{t('logo_clear')}</button>
                 )}
               </div>
               <input ref={fileInputRef} type="file" accept="image/png,image/svg+xml,image/jpeg,image/webp" style={{ display: 'none' }} disabled={storageBlock !== null} onChange={handleFileChange} />

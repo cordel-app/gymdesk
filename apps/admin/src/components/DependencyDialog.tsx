@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { overlayStyle, modalStyle, btnStyle } from './ui';
+import { overlayStyle, modalStyle, btnStyle, dangerBtnStyle } from './ui';
 
 /**
  * #62: warns before editing/deleting a shared catalog entity that other
@@ -67,7 +67,7 @@ export function DependencyDialog({
 
         <div style={{ display: 'flex', gap: 10, marginTop: 24, justifyContent: 'flex-end' }}>
           <button onClick={onCancel} style={btnStyle('#aaa')} disabled={busy}>{cancelLabel}</button>
-          <button onClick={onConfirm} style={btnStyle('#c0392b')} disabled={busy}>{confirmLabel}</button>
+          <button onClick={onConfirm} style={dangerBtnStyle()} disabled={busy}>{confirmLabel}</button>
         </div>
       </div>
     </div>

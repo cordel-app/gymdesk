@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { FormLabel } from '@/components/CrudModal';
-import { btnSmall, readOnlyStyle } from '@/components/ui';
+import { btnSmall, readOnlyStyle, dangerBtnSmall } from '@/components/ui';
 import { useApiClient, apiErrorMessage } from '@/lib/apiClient';
 
 // #2287 — a Theme's Home Image (the Home Dashboard banner). Like the logo
@@ -85,7 +85,7 @@ export function ThemeHomeImageField({ basePath, themeId, url, readOnly = false, 
               type="button"
               disabled={disabled}
               onClick={() => void run(() => apiFetch(`${basePath}/${themeId}/home-image`, { method: 'DELETE' }))}
-              style={readOnlyStyle(btnSmall('#c0392b'), disabled)}
+              style={readOnlyStyle(dangerBtnSmall(), disabled)}
             >
               {t('home_image_clear')}
             </button>

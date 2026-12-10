@@ -44,6 +44,13 @@ export interface ThemeTokens {
     primaryButtonText: string;
     secondaryButton: string;
     secondaryButtonText: string;
+    // #4237 — optional: a theme saved before these settings existed carries
+    // none, and each follows its source colour (BUTTON_COLOR_SOURCES) until set.
+    primaryButtonBorder?: string;
+    secondaryButtonBorder?: string;
+    dangerButton?: string;
+    dangerButtonText?: string;
+    dangerButtonBorder?: string;
     // Status
     statusSuccess: string;
     statusWarning: string;
@@ -387,6 +394,68 @@ export const ADVANCED_COLOR_SOURCES: Record<string, keyof ThemeTokens['colors']>
   cellTextColor:                 'textColor',
 };
 
+/**
+ * #4237 — the Border Color of each button and the three Danger Button colours.
+ * None is stored until an administrator sets it: an unset one follows the
+ * colour the button already drew with, so a theme saved before these settings
+ * keeps its look — a Primary Button's border is its own background (no visible
+ * border), a Secondary Button's the Input Border every Cancel already wore, a
+ * Danger Button the Status Error colour the destructive actions were filled
+ * with, its text white, and its border its own background.
+ */
+export const BUTTON_COLOR_KEYS = [
+  'primaryButtonBorder', 'secondaryButtonBorder',
+  'dangerButton', 'dangerButtonText', 'dangerButtonBorder',
+] as const;
+export type ButtonColorKey = typeof BUTTON_COLOR_KEYS[number];
+
+export const BUTTON_COLOR_SOURCES: Record<ButtonColorKey, keyof ThemeTokens['colors'] | null> = {
+  primaryButtonBorder:   'primaryButton',
+  secondaryButtonBorder: 'inputBorderColor',
+  dangerButton:          'statusError',
+  dangerButtonText:      null,
+  dangerButtonBorder:    'dangerButton',
+};
+
+/** What a button colour with no usable value and no source resolves to. */
+export const BUTTON_COLOR_DEFAULTS: Record<ButtonColorKey, string> = {
+  primaryButtonBorder:   '#6c63ff',
+  secondaryButtonBorder: '#d1d5db',
+  dangerButton:          '#dc2626',
+  dangerButtonText:      '#ffffff',
+  dangerButtonBorder:    '#dc2626',
+};
+
+/** #4237 — the CSS variable each button colour writes (applyTokens). */
+export const BUTTON_COLOR_VARS: Record<ButtonColorKey, string> = {
+  primaryButtonBorder:   '--gd-primary-btn-border',
+  secondaryButtonBorder: '--gd-secondary-btn-border',
+  dangerButton:          '--gd-danger-btn',
+  dangerButtonText:      '--gd-danger-btn-text',
+  dangerButtonBorder:    '--gd-danger-btn-border',
+};
+
+export function isButtonColorKey(key: string): key is ButtonColorKey {
+  return (BUTTON_COLOR_KEYS as readonly string[]).includes(key);
+}
+
+/**
+ * #4237 — the colour one of the colours settings is in effect with: its own
+ * usable value, else (a button colour) its source's resolved value, else the
+ * default. The editor's picker and applyTokens() both read this, so the colour
+ * shown is the colour painted.
+ */
+export function resolveColorValue(tokens: ThemeTokens, key: keyof ThemeTokens['colors']): string {
+  const own = (tokens.colors as Record<string, unknown>)[key];
+  if (isHexColor(own)) return own;
+  if (isButtonColorKey(key)) {
+    const source = BUTTON_COLOR_SOURCES[key];
+    return source ? resolveColorValue(tokens, source) : BUTTON_COLOR_DEFAULTS[key];
+  }
+  const fallback = (DEFAULT_TOKENS.colors as Record<string, unknown>)[key];
+  return typeof own === 'string' && own !== '' ? own : String(fallback);
+}
+
 /** #4028 — what an unset Cell Font Size writes: the inherited size. */
 export const CELL_FONT_SIZE_INHERITED = '1em';
 
@@ -621,6 +690,11 @@ export function applyTokens(tokens: ThemeTokens) {
   el.style.setProperty('--gd-primary-btn-text',     c.primaryButtonText);
   el.style.setProperty('--gd-secondary-btn',        c.secondaryButton);
   el.style.setProperty('--gd-secondary-btn-text',   c.secondaryButtonText);
+  // #4237 — the three Border Colors and the Danger Button, each following its
+  // source colour while unset (resolveColorValue).
+  for (const key of BUTTON_COLOR_KEYS) {
+    el.style.setProperty(BUTTON_COLOR_VARS[key], resolveColorValue(tokens, key));
+  }
   // Status
   el.style.setProperty('--gd-status-success',       c.statusSuccess);
   el.style.setProperty('--gd-status-warning',       c.statusWarning);

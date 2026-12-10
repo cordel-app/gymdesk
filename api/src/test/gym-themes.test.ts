@@ -154,6 +154,43 @@ describe('Semantic color tokens (#489)', () => {
   });
 });
 
+// ─── Button settings (#4237) ─────────────────────────────────────────────────
+
+describe('Button Border Colors and Danger Button (#4237)', () => {
+  it('persists every new button colour and returns it after reload', async () => {
+    const buttons = {
+      primaryButtonBorder: '#101010',
+      secondaryButtonBorder: '#202020',
+      dangerButton: '#b91c1c',
+      dangerButtonText: '#fefefe',
+      dangerButtonBorder: '#7f1d1d',
+    };
+    const res = await request
+      .put(`/system/themes/${customThemeId}`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({ tokens: { ...defaultTokensFixture(), colors: { ...defaultTokensFixture().colors, ...buttons } } });
+    expect(res.status).toBe(200);
+
+    const reread = await request
+      .get('/system/themes')
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId);
+    expect(reread.status).toBe(200);
+    const theme = reread.body.find((row: { id: string }) => row.id === customThemeId);
+    expect(theme.tokens.colors).toMatchObject(buttons);
+  });
+
+  it('refuses a button colour that is not a hex colour', async () => {
+    const res = await request
+      .put(`/system/themes/${customThemeId}`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', gymId)
+      .send({ tokens: { colors: { dangerButtonBorder: 'crimson' } } });
+    expect(res.status).toBe(400);
+  });
+});
+
 // ─── Members App feature toggles (#3565) ─────────────────────────────────────
 
 describe('Members App feature toggles (#3565)', () => {

@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { btnSmall, btnStyle, modalStyle, overlayStyle, primaryBtnStyle } from '@/components/ui';
+import { btnSmall, btnStyle, modalStyle, overlayStyle, primaryBtnStyle, dangerBtnSmall } from '@/components/ui';
 import { PlanWorkoutBlocksModal } from './PlanWorkoutBlocksModal';
 import { inputControlColors } from '@/components/formChrome';
 
@@ -113,7 +113,7 @@ export function TrainingPlanEditorModal({ memberId, planId, planName, onClose }:
                     <button onClick={() => move(idx, -1)} style={btnSmall('#888')} disabled={idx === 0}>↑</button>
                     <button onClick={() => move(idx, 1)} style={btnSmall('#888')} disabled={idx === workouts.length - 1}>↓</button>
                     <button onClick={() => startEdit(w)} style={btnSmall('#444')}>{t('training_plan_editor.edit')}</button>
-                    <button onClick={() => setDeleting(w)} style={btnSmall('#c0392b')}>{t('training_plan_editor.delete')}</button>
+                    <button onClick={() => setDeleting(w)} style={dangerBtnSmall()}>{t('training_plan_editor.delete')}</button>
                   </td>
                 </tr>
               ))}

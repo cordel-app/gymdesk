@@ -96,6 +96,15 @@ export const CALENDAR_COLOR_FIELDS = [
   'calendarNavButtonBackground', 'calendarNavButtonText',
 ];
 
+// #4237 — each button's Border Color and the Danger Button's three colours.
+// Not in defaultTokens(): a new theme stores none, so each keeps following its
+// source colour (apps/admin/src/lib/themeTokens.ts, BUTTON_COLOR_SOURCES) until
+// an administrator sets it.
+export const BUTTON_COLOR_FIELDS = [
+  'primaryButtonBorder', 'secondaryButtonBorder',
+  'dangerButton', 'dangerButtonText', 'dangerButtonBorder',
+];
+
 export const MOTIVATIONAL_SENTENCE_MAX = 200;
 
 export function validateTokens(tokens: any): string | null {
@@ -128,6 +137,8 @@ export function validateTokens(tokens: any): string | null {
       'sidebarSelectedItemBackground', 'sidebarSelectedItemText', 'sidebarHoverBackground',
       'dropdownBackground', 'dropdownText', 'dropdownHoverBackground',
       'primaryButton', 'primaryButtonText', 'secondaryButton', 'secondaryButtonText',
+      // #4237 — optional; absent follows its source colour in the apps.
+      ...BUTTON_COLOR_FIELDS,
       'statusSuccess', 'statusWarning', 'statusError', 'statusInfo',
       'linkColor', 'linkHoverColor',
       ...CALENDAR_COLOR_FIELDS,

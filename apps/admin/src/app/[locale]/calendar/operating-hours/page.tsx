@@ -11,7 +11,7 @@ import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateOnly } from '@/lib/gymFormat';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { btnSmall, cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
+import { btnSmall, cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle, readOnlyStyle, dangerBtnSmall } from '@/components/ui';
 import { inlineActionsRowStyle } from '@/components/formChrome';
 import { CalendarSectionTabs } from '@/components/CalendarSectionTabs';
 
@@ -302,7 +302,7 @@ export default function OperatingHoursPage() {
                             disabled={!canWrite}
                             style={inlineInputStyle}
                           />
-                          <button onClick={() => removeShift(s._idx)} disabled={!canWrite} title={readOnlyTitle} style={readOnlyStyle(btnSmall('#c0392b'), !canWrite)}>{t('remove_shift')}</button>
+                          <button onClick={() => removeShift(s._idx)} disabled={!canWrite} title={readOnlyTitle} style={readOnlyStyle(dangerBtnSmall(), !canWrite)}>{t('remove_shift')}</button>
                         </div>
                       ))}
                       <div>
@@ -378,7 +378,7 @@ export default function OperatingHoursPage() {
                       <div style={{ flex: 2, minWidth: 140, fontSize: 13, color: '#666' }}>{h.label ?? '—'}</div>
                       <div style={{ display: 'flex', gap: 8, marginLeft: 'auto' }}>
                         <button onClick={() => openEdit(h)} disabled={!canWrite} title={readOnlyTitle} style={readOnlyStyle(primaryBtnSmall(), !canWrite)}>{t('edit_holiday')}</button>
-                        <button onClick={() => setDeleting(h)} disabled={!canWrite} title={readOnlyTitle} style={readOnlyStyle(btnSmall('#c0392b'), !canWrite)}>{t('delete_holiday')}</button>
+                        <button onClick={() => setDeleting(h)} disabled={!canWrite} title={readOnlyTitle} style={readOnlyStyle(dangerBtnSmall(), !canWrite)}>{t('delete_holiday')}</button>
                       </div>
                     </div>
                   )}

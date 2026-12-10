@@ -131,7 +131,7 @@ describe('Custom Themes: uploads are disabled while storage is unavailable (#823
     // or the supported formats/size limits": the block gates the upload only.
     expect(brandingEditor).toContain("t('use_in_header')");
     expect(brandingEditor).toContain('accept="image/png,image/svg+xml,image/jpeg,image/webp"');
-    expect(brandingEditor).toMatch(/onClick=\{onLogoRemove\} style=\{btnSmall\('#c0392b'\)\}/);
+    expect(brandingEditor).toMatch(/onClick=\{onLogoRemove\} style=\{dangerBtnSmall\(\)\}/);
     expect(membersEditor).toContain("t('members_image_remove')");
     expect(membersEditor).toContain('MEMBER_IMAGE_ACCEPT');
     expect(membersEditor).toContain('MEMBER_IMAGE_MAX_BYTES');

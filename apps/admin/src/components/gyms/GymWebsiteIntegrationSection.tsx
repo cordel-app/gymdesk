@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { btnSmall, primaryBtnSmall } from '@/components/ui';
+import { btnSmall, primaryBtnSmall, dangerBtnSmall } from '@/components/ui';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime } from '@/lib/gymFormat';
 
@@ -180,7 +180,7 @@ export function GymWebsiteIntegrationSection({ gymId, canWrite = true }: { gymId
             {status.configured ? (
               <>
                 <button onClick={() => setPending('rotate')} disabled={busy} style={primaryBtnSmall()}>{t('rotate')}</button>
-                <button onClick={() => setPending('revoke')} disabled={busy} style={btnSmall('#c0392b')}>{t('revoke')}</button>
+                <button onClick={() => setPending('revoke')} disabled={busy} style={dangerBtnSmall()}>{t('revoke')}</button>
               </>
             ) : (
               <button onClick={generate} disabled={busy} style={primaryBtnSmall()}>{t('generate')}</button>
