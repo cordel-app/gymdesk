@@ -182,3 +182,84 @@ describe('Merchandise a plan includes (#4206 stage 3)', () => {
     expect((await staff('get', '/plan-merchandise')).status).toBe(400);
   });
 });
+
+describe('Merchandise a Promotion applied to the plan grants (#4206 stage 5)', () => {
+  /** A free-period Promotion targeting the plan, granting each Product at its quantity. */
+  async function promotion(planId: number, grants: Array<[number, number]>): Promise<number> {
+    const { insertId } = await db.query(
+      `INSERT INTO promotions
+         (gym_id, name, starts_at, ends_at, lifecycle_status, stackable,
+          only_applicable_for_new_members, free_months, paid_months, bonus_months)
+       VALUES (?, ?, '2026-01-01', '2099-12-31', 'active', 1, 0, 1, 0, 0)`,
+      [gymId, `Merch Promo ${uniq()}`]);
+    await db.query('INSERT INTO promotion_membership_plans (gym_id, promotion_id, membership_plan_id) VALUES (?, ?, ?)',
+      [gymId, insertId, planId]);
+    for (const [productId, qty] of grants) {
+      await db.query(
+        `INSERT INTO promotion_oneoff (gym_id, promotion_id, product_id, quantity, \`action\`) VALUES (?, ?, ?, ?, 'waive')`,
+        [gymId, insertId, productId, qty]);
+    }
+    return Number(insertId);
+  }
+
+  it('grants a Merchandise item only the Promotion gives — to the plan\'s owner, as its own instance', async () => {
+    const m = await member();
+    const shirt = await product('merchandise');
+    const cap = await product('merchandise');
+    const other = await product('other');
+    const planId = await plan([[shirt, 1]]);
+    // The Promotion also grants the plan's own shirt: that stays the plan line's single grant.
+    const promoId = await promotion(planId, [[cap, 2], [shirt, 1], [other, 1]]);
+    const umId = await createTestDraftAssignment(gymId, m, planId);
+    const applied = await staff('post', `/user-memberships/${umId}/promotions`).send({ promotion_id: promoId });
+    expect(applied.status).toBeLessThan(300);
+    await activateTestAssignment(gymId, umId);
+
+    const grants = await grantsOf(umId);
+    expect(grants).toHaveLength(2);
+    expect(grants.find((g) => g.product_id === shirt)).toMatchObject({ grant_origin: 'plan', promotion_id: null });
+    const capGrant = grants.find((g) => g.product_id === cap);
+    expect(capGrant).toMatchObject({
+      grant_origin: 'promotion', promotion_id: promoId, member_id: m,
+      purchased_quantity: 2, delivery_status: 'pending',
+    });
+    expect(capGrant.promotion_name).toMatch(/^Merch Promo/);
+
+    const home = await staff('get', '/dashboard/home');
+    expect(home.body.plan_merchandise_deliveries.find((r: any) => r.id === capGrant.id))
+      .toMatchObject({ grant_origin: 'promotion', plan_owner_member_id: m });
+
+    // Idempotent: the set's activation run again grants nothing.
+    const { rows } = await db.query<{ id: number }>(
+      "SELECT id FROM product_sets WHERE gym_id = ? AND owner_member_id = ? AND status = 'active'", [gymId, m]);
+    expect(await db.transaction((tx) => grantPlanMerchandise(tx, gymId, Number(rows[0].id), 'Test'))).toBe(0);
+
+    // Deliver works on it, and cancelling the plan closes it like a plan line's.
+    expect((await staff('post', `/plan-merchandise/${capGrant.id}/deliveries`)
+      .send({ mode: 'partial', quantity: 1, expected_delivered_quantity: 0 })).status).toBe(201);
+    expect((await staff('delete', `/user-memberships/${umId}`)).status).toBeLessThan(300);
+    const after = await grantsOf(umId);
+    expect(after.find((g) => g.product_id === cap)).toMatchObject({ delivery_status: 'closed', delivered_quantity: 1 });
+    expect(after.find((g) => g.product_id === shirt)).toMatchObject({ delivery_status: 'canceled' });
+  });
+
+  it('follows the plan across an edit, with its Promotion, instead of granting again', async () => {
+    const m = await member();
+    const cap = await product('merchandise');
+    const planId = await plan([]);
+    const promoId = await promotion(planId, [[cap, 1]]);
+    const umId = await createTestDraftAssignment(gymId, m, planId);
+    expect((await staff('post', `/user-memberships/${umId}/promotions`).send({ promotion_id: promoId })).status).toBeLessThan(300);
+    await activateTestAssignment(gymId, umId);
+    const [grant] = await grantsOf(umId);
+    expect(grant).toMatchObject({ grant_origin: 'promotion', product_id: cap });
+
+    const edit = await staff('post', `/user-memberships/${umId}/edit-draft`);
+    expect(edit.status).toBe(201);
+    const newUm = Number(edit.body.id);
+    await activateTestAssignment(gymId, newUm);
+    const moved = await grantsOf(newUm);
+    expect(moved).toHaveLength(1);
+    expect(moved[0]).toMatchObject({ id: grant.id, grant_origin: 'promotion', promotion_id: promoId });
+  });
+});

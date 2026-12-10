@@ -25,9 +25,9 @@ import { latestEnrollmentStatusSql } from '../domain/memberEnrollment';
 import { loadMemberProfessionalServiceGrants, resolveMemberProfessionalServices } from '../domain/memberProfessionalServices';
 import {
   dayWindow, weekWindow, nowSql, todayInZone, resolveTimeZone, completedWeekWindows,
-  attendanceKpis, FOUR_WEEKS, homeAccess, visibleTasks, groupPendingPaymentEvents, PENDING_PAYMENT_MEMBER_LIMIT,
+  attendanceKpis, FOUR_WEEKS, homeAccess, visibleTasks, listProblemBillingEvents, PROBLEM_BILLING_EVENT_LIMIT, PROBLEM_BILLING_EVENT_STATUSES,
   UNPAID_MANDATORY_PRODUCT_LIMIT,
-  type HomeTask, type PendingPaymentEventRow, type UtcWindow,
+  type HomeTask, type ProblemBillingEventRow, type UtcWindow,
 } from '../domain/homeDashboard';
 import { memberPaymentStatusSql } from '../domain/memberPaymentStatus';
 import { PAYMENT_PROBLEM_STATUSES } from '../domain/memberAccessRights';
@@ -161,57 +161,28 @@ async function loadPayments(gymId: string, day: UtcWindow) {
 }
 
 /**
- * #1466 / #3569: members with a due, unresolved Billing Event, one row each,
- * carrying every such event (status, due date, attempts, amount). Eligibility is
- * `pendingPaymentEventStatus()` — pending, overdue or failed, due today or
- * earlier — over the gym's events; the SQL only narrows the candidates to those
- * that could qualify. The member status shown beside them stays the member's own
- * aggregated Payment Status (#2574).
+ * #1466 / #3569 / #4208: the gym's problem Billing Events, one entry each:
+ * `listProblemBillingEvents()` — persisted `overdue` or `failed`, an obligation,
+ * of a live member — with the event's own status, amount, due date and attempts
+ * beside its member. The SQL only narrows the candidates; no member-level status
+ * is read, so an unrelated Paid event of the member cannot relabel one.
  */
-async function loadPendingPaymentMembers(gymId: string) {
-  const { rows: candidates } = await db.query<PendingPaymentEventRow>(
+async function loadProblemBillingEvents(gymId: string) {
+  const { rows: candidates } = await db.query<ProblemBillingEventRow & { member_name: string }>(
     `SELECT be.id AS billing_event_id, be.member_id, be.event_type, be.status,
-            be.billing_date, be.created_at, be.attempt_count, be.amount
+            be.billing_date, be.created_at, be.attempt_count, be.amount,
+            m.name AS member_name
        FROM billing_events be
+       JOIN members m ON m.id = be.member_id AND m.gym_id = be.gym_id AND m.deleted_at IS NULL
       WHERE be.gym_id = ?
-        AND be.member_id IS NOT NULL
-        AND be.event_type NOT IN ('product_purchase', 'card_verification')
-        AND COALESCE(be.billing_date, DATE(be.created_at)) <= UTC_DATE()
-        AND be.status IN ('scheduled', 'pending', 'failed', 'overdue')`,
+        AND be.status IN (${PROBLEM_BILLING_EVENT_STATUSES.map((s) => `'${s}'`).join(', ')})`,
     [gymId],
   );
-  const today = new Date().toISOString().slice(0, 10);
-  const all = groupPendingPaymentEvents(candidates, today);
-  if (all.length === 0) return { count: 0, members: [] as unknown[] };
-  // A soft-deleted member is gone from every screen, so is not counted either.
-  const { rows: live } = await db.query<{ id: number }>(
-    `SELECT id FROM members WHERE gym_id = ? AND deleted_at IS NULL AND id IN (${all.map(() => '?').join(',')})`,
-    [gymId, ...all.map((g) => g.member_id)],
-  );
-  const liveIds = new Set(live.map((r) => Number(r.id)));
-  const groups = all.filter((g) => liveIds.has(g.member_id));
-  const top = groups.slice(0, PENDING_PAYMENT_MEMBER_LIMIT);
-  if (top.length === 0) return { count: 0, members: [] as unknown[] };
-  const { rows } = await db.query<any>(
-    `SELECT m.id, m.name,
-            ${memberPaymentStatusSql('m')} AS payment_status,
-            ${MEMBER_PLAN_NAMES_SQL} AS plan_name
-       FROM members m
-      WHERE m.gym_id = ? AND m.deleted_at IS NULL AND m.id IN (${top.map(() => '?').join(',')})`,
-    [gymId, ...top.map((g) => g.member_id)],
-  );
-  const byId = new Map(rows.map((r: any) => [Number(r.id), r]));
-  const members = top
-    .filter((g) => byId.has(g.member_id))
-    .map((g) => {
-      const r: any = byId.get(g.member_id);
-      return {
-        member_id: g.member_id, name: r.name, outstanding_amount: g.outstanding_amount,
-        plan_name: r.plan_name ?? null, payment_status: r.payment_status ?? g.events[0].status,
-        events: g.events,
-      };
-    });
-  return { count: groups.length, members };
+  const names = new Map(candidates.map((r) => [Number(r.member_id), r.member_name]));
+  const all = listProblemBillingEvents(candidates);
+  const events = all.slice(0, PROBLEM_BILLING_EVENT_LIMIT)
+    .map((e) => ({ ...e, member_name: names.get(e.member_id) ?? null }));
+  return { count: all.length, events };
 }
 
 /**
@@ -633,7 +604,7 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
       const p = await loadPayments(gymId, day);
       cards.outstanding_payments = { count: p.outstandingCount, amount: p.outstandingAmount, paid_count: p.paidOnDay, currency: 'EUR' };
       tasks.push({ key: 'payments_with_issues', count: p.outstandingCount });
-      out.pending_payment_members = await loadPendingPaymentMembers(gymId);
+      out.problem_billing_events = await loadProblemBillingEvents(gymId);
       out.unpaid_mandatory_products = await loadMandatoryProductCard(gymId);
     }
 
