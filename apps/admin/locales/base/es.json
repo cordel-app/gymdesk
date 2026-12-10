@@ -1343,6 +1343,7 @@
     "col_created": "Creado",
     "col_normalized_payment_status": "Estado de pago normalizado",
     "col_amount": "Importe",
+    "col_actual_amount": "Importe real",
     "col_status": "Estado",
     "status_paid": "Pagado",
     "status_failed": "Fallido",

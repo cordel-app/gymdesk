@@ -1343,6 +1343,7 @@
     "col_created": "Created",
     "col_normalized_payment_status": "Normalized payment status",
     "col_amount": "Amount",
+    "col_actual_amount": "Actual Amount",
     "col_status": "Status",
     "status_paid": "Paid",
     "status_failed": "Failed",
