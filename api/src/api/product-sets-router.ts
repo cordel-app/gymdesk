@@ -1245,6 +1245,7 @@ meProductSetsRouter.post('/:id/plans', async (req, res, next) => {
       membershipFeePrice: choice.eff.plan_price_id != null ? choice.eff.price : null,
       declinedBenefits: choice.declinedResult.declined,
       promotionIds, actor, startsAt: choice.startsAt,
+      confirmRequiredProducts: req.body?.confirm_required_products === true,
     }), next, { add_plan: planId, promotion_ids: promotionIds, declined_benefits: choice.declinedResult.declined, source: 'members_app' });
   } catch (err) { next(err); }
 });

@@ -12,8 +12,10 @@ import { resolveMemberId } from './me';
 import { computePriceFields } from './products';
 import { enrichPlan } from './membership-plans';
 import { loadPreviewPlanPromotion } from './plan-promotion-preview';
+import { loadPlanPromotionGrants } from './plan-promotion-required-lines';
+import { missingPlanPromotionProducts } from '../domain/planPromotionRequiredProducts';
 import type { SimulationPromotion } from '../domain/billingSimulation';
-import { buildMemberPlanOverview } from '../domain/memberPlanOverview';
+import { buildMemberPlanOverview, withPromotionRequiredProducts } from '../domain/memberPlanOverview';
 import { attachPlanItemAccess } from './member-plan-item-access';
 import { memberDefaultCenterId } from './plan-center-access';
 import { getRequestLocale } from '../infra/locale';
@@ -164,6 +166,16 @@ meMembershipPlansRouter.get('/', async (req, res, next) => {
     const promotions = await loadCompatiblePromotions(gymId, plans.map((p) => Number(p.id)), isNewMember);
 
     const benefitsByPlan = await loadNamedPlanBenefitLines(gymId, plans.map((p) => Number(p.id)));
+    // #4200 stage 3 — each offered Promotion's required Products (its mandatory grants), so the
+    // card can ask the member to confirm them before applying it.
+    const offeredIds = [...new Set([...promotions.values()].flat().map((p) => Number(p.id)))];
+    const requiredByPromotion = new Map<number, Array<{ product_id: number; section: string; name: string }>>();
+    const offeredGrants = await loadPlanPromotionGrants(db, gymId, offeredIds);
+    for (const id of offeredIds) {
+      requiredByPromotion.set(id, missingPlanPromotionProducts(
+        offeredGrants.filter((g) => Number(g.promotion_id) === id), new Set())
+        .map((r) => ({ product_id: r.id, section: r.category, name: r.name })));
+    }
     const defaultCenter: { name?: string | null } = {};
     const items = [];
     for (const plan of plans) {
@@ -213,6 +225,7 @@ meMembershipPlansRouter.get('/', async (req, res, next) => {
           benefit: { action: p.action, value: p.value != null ? Number(p.value) : null },
           duration_months: p.duration_months != null ? Number(p.duration_months) : null,
           final_price_incl_tax: priceInclTax != null ? firstCycleFinalPrice(priceInclTax, p) : null,
+          required_products: requiredByPromotion.get(Number(p.id)) ?? [],
         })),
       });
     }
@@ -371,8 +384,13 @@ meMembershipPlansRouter.get('/:id/overview', async (req, res, next) => {
       const promotion = await loadPreviewPlanPromotion(gymId, promotionId, today);
       if (promotion) promotions.push(promotion);
     }
+    // #4200 stage 3 — the applied Promotion's required Products: reused where the plan carries
+    // them, added as the Promotion's own optional items where it does not.
+    const requiredGrants = promotionId != null ? await loadPlanPromotionGrants(db, gymId, [promotionId]) : [];
     res.json({ overview: await attachDefaultCenterName(await attachPlanItemAccess(
-      buildMemberPlanOverview(await enrichPlan(rows[0], gymId, { declined, promotions }), today), gymId, getRequestLocale(req)),
+      withPromotionRequiredProducts(
+        buildMemberPlanOverview(await enrichPlan(rows[0], gymId, { declined, promotions }), today), requiredGrants),
+      gymId, getRequestLocale(req)),
     gymId, memberId, {}) });
   } catch (err) { next(err); }
 });
@@ -437,6 +455,7 @@ meMembershipPlansRouter.post('/:id/assign', async (req, res, next) => {
         membershipPlanId: planId, membershipFeePrice: eff.plan_price_id != null ? eff.price : null,
         declinedBenefits: declinedResult.declined, promotionIds, actor: actor.name,
         beneficiaryIds: picked.ids, startsAt,
+        confirmRequiredProducts: req.body?.confirm_required_products === true,
       });
       if (!('ok' in added)) throw Object.assign(new Error('refused'), { refusal: added });
       await syncPlanSnapshot(tx, gymId, draft.id);
@@ -482,6 +501,9 @@ meMembershipPlansRouter.post('/:id/assign', async (req, res, next) => {
       payment_required: (charge?.amount ?? 0) > 0,
     });
   } catch (err: any) {
+    // #4200 stage 3: a refusal that carries its own body (`409 promotion_requires_products`, with
+    // the Products) is answered with it, so the app can ask the member to confirm them.
+    if (err.status && err.body) return res.status(err.status).json(err.body);
     if (err.status) return res.status(err.status).json({ error: err.message });
     next(err);
   }

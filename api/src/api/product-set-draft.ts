@@ -14,6 +14,7 @@ import { isAcceptedPlanCadence, describeAcceptedPlanCadences } from '../domain/p
 import { touchDraft } from './product-sets';
 import { ownPlanSnapshot, ownPrimaryPlanSnapshot } from './plan-snapshot-ownership';
 import { deleteUnlinkedPlanSnapshots } from './plan-assignment-sync';
+import { ensurePlanPromotionRequiredLines } from './plan-promotion-required-lines';
 import { PLAN_LINE_CATEGORIES, PLAN_LINE_TABLE, planSnapshotInheritedSql, planSnapshotOfAssignment, planSnapshotSharedSql, primaryPlanSnapshotId, primaryPlanSnapshotSql, setOwnerIsBeneficiary } from './plan-snapshot-lines';
 import { allocateItemSchedules } from './product-set-configuration';
 import { recurringLineCancellationEnd } from './cancellation-entitlement';
@@ -1006,7 +1007,17 @@ export async function addMemberPlanToDraft(tx: Tx, draft: LockedDraft, input: {
   beneficiaryIds?: readonly number[];
   /** #3312: the start date of a plan added beside another (the member's choice date). */
   startsAt?: string;
+  /**
+   * #4200 stage 3: the member confirmed the Products the chosen Promotions require and the plan
+   * does not include. Unconfirmed, a missing one throws `409 promotion_requires_products`
+   * (`ensurePlanPromotionRequiredLines()`, #3651's rule), which rolls the whole add back.
+   */
+  confirmRequiredProducts?: boolean;
 }): Promise<{ ok: true; plan_snapshot_id: number } | DraftRefusal> {
+  const requireLines = (planSnapshotId: number) => ensurePlanPromotionRequiredLines(tx, {
+    gymId: draft.gym_id, planSnapshotId, promotionIds: [...new Set(input.promotionIds.map(Number))],
+    confirmed: input.confirmRequiredProducts === true,
+  });
   const existing = await primaryPlanSnapshotId(tx, draft.gym_id, draft.id);
   if (draft.membership_plan_id != null || existing != null) {
     const added = await addStaffPlanToDraft(tx, draft, {
@@ -1016,6 +1027,7 @@ export async function addMemberPlanToDraft(tx: Tx, draft: LockedDraft, input: {
       beneficiaryIds: input.beneficiaryIds ?? [draft.owner_member_id],
     });
     if (!('ok' in added)) return added;
+    await requireLines(added.plan_snapshot_id);
     const { applyPromotionToProductSet } = await import('./membership-promotions');
     for (const promotionId of input.promotionIds) {
       await applyPromotionToProductSet(tx, draft.gym_id, input.actor, draft.id, promotionId,
@@ -1035,6 +1047,8 @@ export async function addMemberPlanToDraft(tx: Tx, draft: LockedDraft, input: {
   await addCoverage(tx, { gymId: draft.gym_id, productSetId: draft.id, memberId: draft.owner_member_id, isOwner: true });
   const { applyMemberBeneficiaries } = await import('./member-plan-beneficiaries');
   await applyMemberBeneficiaries(tx, draft.gym_id, draft.id, draft.owner_member_id, input.beneficiaryIds);
+  const firstSnapshot = await primaryPlanSnapshotId(tx, draft.gym_id, draft.id);
+  if (firstSnapshot != null) await requireLines(Number(firstSnapshot));
   const { applyPromotionToProductSet } = await import('./membership-promotions');
   for (const promotionId of input.promotionIds) {
     await applyPromotionToProductSet(tx, draft.gym_id, input.actor, draft.id, promotionId);
