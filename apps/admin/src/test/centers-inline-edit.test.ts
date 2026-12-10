@@ -325,7 +325,7 @@ describe('Centers: inline editing (#800)', () => {
         .toBe('Base');
     });
 
-    it('draws Status as the card's top-right toggle, not as a field (#4257)', () => {
+    it('draws Status as the card top-right toggle, not as a field (#4257)', () => {
       expect(CENTER_PROFILE_FIELDS.map((f) => f.key)).not.toContain('status');
       expect(pageSrc).toContain('<StatusToggle');
       expect(readOnlySrc).toContain('renderStatusToggle(center)');

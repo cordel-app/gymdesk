@@ -89,10 +89,13 @@ describe('#801 — what the Space form still does (AC7)', () => {
   );
 
   it('still edits through the one PUT /spaces/:id call (§19, AC14)', () => {
+    // Save issues exactly one request, where it used to issue two. #4257's
+    // status toggle is the only other caller of the same route, with a
+    // status-only body.
     const puts = page.match(/apiFetch\(`\/spaces\/\$\{space\.id\}`/g) ?? [];
-    expect(puts.length).toBe(1);
-    // …and Save issues exactly that one request, where it used to issue two.
-    expect((page.match(/method: 'PUT'/g) ?? []).length).toBe(1);
+    expect(puts.length).toBe(2);
+    expect((page.match(/method: 'PUT'/g) ?? []).length).toBe(2);
+    expect(page).toContain("apiFetch(`/spaces/${space.id}`, { method: 'PUT', body: JSON.stringify({ status: next }) })");
   });
 
   it('keeps Edit behind the context menu and the write gate (AC13)', () => {
