@@ -4094,6 +4094,7 @@
     "action_activate": "Activar",
     "action_set_draft": "Tornar a esborrany",
     "action_set_inactive": "Marcar com a inactiu",
+    "status_activate_first": "Activa primer el tema",
     "read_only_hint": "Tema del sistema — només lectura",
     "badge_system": "System",
     "badge_mine": "Meu",

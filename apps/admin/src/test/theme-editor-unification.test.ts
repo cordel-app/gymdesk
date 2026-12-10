@@ -140,7 +140,8 @@ describe('Base Theme editor unified with the Custom Theme editor (#678)', () => 
     expect(basePage).toContain("method: 'PUT'");
     expect(basePage).toContain('tokens: editForm.tokens');
     expect(basePage, 'the Status control left the editor').toContain("t('label_status')");
-    expect(basePage).toContain('EDITABLE_STATUSES.map');
+    // #4257: the status control is the top-right StatusToggle over the same draft.
+    expect(basePage).toContain('THEME_TOGGLE_STATUSES.map');
     expect(basePage, 'the live preview of a draft was dropped').toContain('applyTokens');
     expect(basePage, 'the unsaved-changes guard was dropped').toContain('guardUnsaved');
   });

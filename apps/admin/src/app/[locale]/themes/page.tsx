@@ -15,6 +15,8 @@ import { CrudModal, FormLabel, FormInput } from '@/components/CrudModal';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { StatusBadge } from '@/components/StatusBadge';
 import { StatusFilter } from '@/components/StatusFilter';
+import { StatusToggle } from '@/components/StatusToggle';
+import { customThemeStatusOptions, THEME_TOGGLE_STATUSES } from '@/lib/themeStatusToggle';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import { sortableHeaderBandStyle } from '@/components/SortableHeader';
 import { ThemeColorsEditor, ThemeTypographyEditor } from '@/components/ThemeTokensEditor';
@@ -241,6 +243,7 @@ export default function GymThemesPage() {
   const initialExpandDoneRef = useRef(false);
   const [editForm, setEditForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [statusSavingId, setStatusSavingId] = useState<string | null>(null);
   // #828: the Theme whose bucket initialization is in flight, so the menu item
   // cannot be fired twice while R2 is being written to.
   const [initializingBucketId, setInitializingBucketId] = useState<string | null>(null);
@@ -410,13 +413,44 @@ export default function GymThemesPage() {
     }
   }, [openSections, expandedId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // #4257 — the expanded card's Status toggle persists at once through the
+  // existing status-only `PUT /system/themes/:id` (the card's Save never carried
+  // a status), so the API's refusals (a Gym Default or assigned Theme cannot
+  // leave Active) are reported exactly as the retired `⋮` items reported them.
   async function handleStatusChange(theme: Theme, newStatus: string) {
+    setStatusSavingId(theme.id);
     try {
       await apiFetch(`/system/themes/${theme.id}`, { method: 'PUT', body: JSON.stringify({ status: newStatus }) });
       load();
     } catch (err: any) {
       toast(err.message ?? t('error_generic'));
+    } finally {
+      setStatusSavingId(null);
     }
+  }
+
+  /**
+   * #4257 — the Status control in the expanded card's top-right corner, in
+   * place of the `⋮` Activate / Set Draft / Set Inactive items. A Base Theme's
+   * status is the platform's, so its toggle reflects it and is disabled.
+   */
+  function renderStatusToggle(theme: Theme) {
+    const options = theme.is_base
+      ? THEME_TOGGLE_STATUSES.map((s) => ({ value: s, label: tStatus(s) }))
+      : customThemeStatusOptions(theme.status, (s) => tStatus(s), t('status_activate_first'));
+    return (
+      <div style={{ display: 'flex', justifyContent: 'flex-end', margin: '12px 0 4px' }}>
+        <StatusToggle
+          tone="theme"
+          ariaLabel={t('col_status')}
+          options={options}
+          value={theme.status}
+          onChange={(next) => handleStatusChange(theme, next)}
+          disabled={theme.is_base || statusSavingId === theme.id || saving}
+          title={theme.is_base ? t('read_only_hint') : undefined}
+        />
+      </div>
+    );
   }
 
   async function handleSetDefault(themeId: string) {
@@ -894,6 +928,7 @@ export default function GymThemesPage() {
 
     return (
       <div style={{ padding: '0 24px 20px', borderTop: '1px solid var(--gd-border, #eee)' }}>
+        {renderStatusToggle(theme)}
         {isBase && <p style={{ margin: '12px 0 0', fontSize: 12, color: '#888', fontStyle: 'italic' }}>{t('read_only_hint')}</p>}
         {editError && (
           // #824: `pre-line` because a storage failure is a diagnostic block
@@ -1059,13 +1094,6 @@ export default function GymThemesPage() {
       },
     ];
     if (!isDeleted && !theme.is_base) {
-      if (theme.status === 'draft' || theme.status === 'inactive') {
-        menuItems.push({ label: t('action_activate'), onClick: () => handleStatusChange(theme, 'active') });
-      }
-      if (theme.status === 'active') {
-        menuItems.push({ label: t('action_set_draft'), onClick: () => handleStatusChange(theme, 'draft') });
-        menuItems.push({ label: t('action_set_inactive'), onClick: () => handleStatusChange(theme, 'inactive') });
-      }
       // #828: the Theme's *own* storage structure, manually and repeatably. A
       // Base Theme is excluded: its objects are the platform's (`cordel/…`) and
       // are initialized from the Base Themes page, not from a gym's.

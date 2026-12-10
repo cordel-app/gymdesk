@@ -4080,6 +4080,7 @@
     "action_activate": "Activate",
     "action_set_draft": "Set to Draft",
     "action_set_inactive": "Set to Inactive",
+    "status_activate_first": "Activate the theme first",
     "read_only_hint": "System theme — read only",
     "badge_system": "System",
     "badge_mine": "Mine",
