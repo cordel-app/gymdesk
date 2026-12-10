@@ -5,7 +5,10 @@ import { serviceOccupancyLabel, serviceNameWithCapacity, type ServiceCapacityRow
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
-import { cardSurfaceStyle, primaryActionColors, primaryBtnSmall } from '@/components/ui';
+import {
+  cardSurfaceStyle, destructiveActionColors, destructiveSoftActionColors, primaryActionColors, primaryBtnSmall,
+  secondaryActionColors,
+} from '@/components/ui';
 import {
   formControlStyle, formErrorStyle, formFieldLabelStyle, formHelpTextStyle, inlineActionsRowStyle,
   secondaryBtnSmall,
@@ -151,15 +154,18 @@ const sectionLabel: React.CSSProperties = {
   textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 8,
 };
 
+// #4230: the Theme's Card Background (`cardSurfaceStyle`), never `--gd-bg`.
 const cardStyle: React.CSSProperties = {
   ...cardSurfaceStyle,
-  background: 'var(--gd-bg, #f9fafb)',
   padding: '12px 14px',
 };
 
 const btnBase: React.CSSProperties = {
   padding: '7px 14px', borderRadius: 6, fontSize: 13,
-  fontWeight: 600, cursor: 'pointer', border: 'none',
+  fontWeight: 600, cursor: 'pointer',
+  // #4230: a transparent 1px border so a filled action and a Secondary one (which
+  // carries a visible border) are the same height side by side.
+  border: '1px solid transparent',
 };
 
 // #481: staff-override-able access-hook rejections (eligibility + entitlement).
@@ -774,7 +780,7 @@ export function ClassSessionDetailPanel({
               !showCommunication ? (
                 <button
                   onClick={() => { setShowCommunication(true); setCommError(null); }}
-                  style={{ ...btnBase, background: '#f3f4f6', color: '#374151', textAlign: 'left' }}
+                  style={{ ...btnBase, ...secondaryActionColors, textAlign: 'left' }}
                 >
                   {t('send_communication')}
                 </button>
@@ -816,7 +822,7 @@ export function ClassSessionDetailPanel({
                     <button
                       onClick={() => { setShowCommunication(false); setCommError(null); }}
                       disabled={sendingComm}
-                      style={{ ...btnBase, background: '#f3f4f6', color: '#374151' }}
+                      style={{ ...btnBase, ...secondaryActionColors }}
                     >
                       {t('cancel')}
                     </button>
@@ -1174,7 +1180,7 @@ export function ClassSessionDetailPanel({
                   {canWrite && !isCancelled && !hasStarted && (
                     <button
                       onClick={() => setRemovingBooking(b)}
-                      style={{ ...btnBase, background: '#fef2f2', color: '#dc2626', padding: '4px 10px', fontSize: 12 }}
+                      style={{ ...btnBase, ...destructiveSoftActionColors, padding: '4px 10px', fontSize: 12 }}
                     >
                       Remove
                     </button>
@@ -1223,7 +1229,7 @@ export function ClassSessionDetailPanel({
                     </button>
                     <button
                       onClick={() => { setSelectedMember(null); setAddConfirmMsg(null); setAddOverCapacity(false); }}
-                      style={{ ...btnBase, background: '#f3f4f6', color: '#374151' }}
+                      style={{ ...btnBase, ...secondaryActionColors }}
                     >
                       Cancel
                     </button>
@@ -1232,7 +1238,7 @@ export function ClassSessionDetailPanel({
                 {addConfirmMsg && !addOverCapacity && (
                   <button
                     onClick={() => { setSelectedMember(null); setAddConfirmMsg(null); }}
-                    style={{ ...btnBase, background: '#f3f4f6', color: '#374151' }}
+                    style={{ ...btnBase, ...secondaryActionColors }}
                   >
                     OK
                   </button>
@@ -1242,7 +1248,7 @@ export function ClassSessionDetailPanel({
             {!selectedMember && (
               <button
                 onClick={() => setAddMode('none')}
-                style={{ ...btnBase, background: '#f3f4f6', color: '#374151' }}
+                style={{ ...btnBase, ...secondaryActionColors }}
               >
                 Cancel
               </button>
@@ -1267,7 +1273,7 @@ export function ClassSessionDetailPanel({
                 {canWrite && !isCancelled && !hasStarted && (
                   <button
                     onClick={() => setRemovingBooking(b)}
-                    style={{ ...btnBase, background: '#fef2f2', color: '#dc2626', padding: '4px 10px', fontSize: 12 }}
+                    style={{ ...btnBase, ...destructiveSoftActionColors, padding: '4px 10px', fontSize: 12 }}
                   >
                     Remove
                   </button>
@@ -1284,7 +1290,7 @@ export function ClassSessionDetailPanel({
         {canWrite && !isCancelled && waitlistOpen && addMode !== 'waitlist' && (
           <button
             onClick={() => { setAddMode('waitlist'); setSelectedMember(null); setAddConfirmMsg(null); setAddOverCapacity(false); }}
-            style={{ ...btnBase, background: '#f3f4f6', color: '#374151', marginTop: 10, width: '100%' }}
+            style={{ ...btnBase, ...secondaryActionColors, marginTop: 10, width: '100%' }}
           >
             + Add to waiting list
           </button>
@@ -1316,7 +1322,7 @@ export function ClassSessionDetailPanel({
                     </button>
                     <button
                       onClick={() => { setSelectedMember(null); setAddConfirmMsg(null); }}
-                      style={{ ...btnBase, background: '#f3f4f6', color: '#374151' }}
+                      style={{ ...btnBase, ...secondaryActionColors }}
                     >
                       Cancel
                     </button>
@@ -1325,7 +1331,7 @@ export function ClassSessionDetailPanel({
                 {addConfirmMsg && (
                   <button
                     onClick={() => { setSelectedMember(null); setAddConfirmMsg(null); }}
-                    style={{ ...btnBase, background: '#f3f4f6', color: '#374151' }}
+                    style={{ ...btnBase, ...secondaryActionColors }}
                   >
                     OK
                   </button>
@@ -1335,7 +1341,7 @@ export function ClassSessionDetailPanel({
             {!selectedMember && (
               <button
                 onClick={() => setAddMode('none')}
-                style={{ ...btnBase, background: '#f3f4f6', color: '#374151' }}
+                style={{ ...btnBase, ...secondaryActionColors }}
               >
                 Cancel
               </button>
@@ -1391,7 +1397,7 @@ export function ClassSessionDetailPanel({
                     <button
                       onClick={() => { setShowReactivateConfirm(false); setReactivateError(null); }}
                       disabled={reactivating}
-                      style={{ ...btnBase, background: '#f3f4f6', color: '#374151' }}
+                      style={{ ...btnBase, ...secondaryActionColors }}
                     >
                       {t('cancel')}
                     </button>
@@ -1408,7 +1414,7 @@ export function ClassSessionDetailPanel({
             {!editingDetails && (
               <button
                 onClick={openEditDetails}
-                style={{ ...btnBase, background: '#f3f4f6', color: '#374151', textAlign: 'left' }}
+                style={{ ...btnBase, ...secondaryActionColors, textAlign: 'left' }}
               >
                 {t('edit_details')}
               </button>
@@ -1418,7 +1424,7 @@ export function ClassSessionDetailPanel({
             {!showChangeTime ? (
               <button
                 onClick={openChangeTime}
-                style={{ ...btnBase, background: '#f3f4f6', color: '#374151', textAlign: 'left' }}
+                style={{ ...btnBase, ...secondaryActionColors, textAlign: 'left' }}
               >
                 Change time
               </button>
@@ -1453,7 +1459,7 @@ export function ClassSessionDetailPanel({
                   </button>
                   <button
                     onClick={() => setShowChangeTime(false)}
-                    style={{ ...btnBase, background: '#f3f4f6', color: '#374151' }}
+                    style={{ ...btnBase, ...secondaryActionColors }}
                   >
                     Cancel
                   </button>
@@ -1467,7 +1473,7 @@ export function ClassSessionDetailPanel({
             {!showCancelConfirm ? (
               <button
                 onClick={() => setShowCancelConfirm(true)}
-                style={{ ...btnBase, background: '#fef2f2', color: '#dc2626', textAlign: 'left' }}
+                style={{ ...btnBase, ...destructiveSoftActionColors, textAlign: 'left' }}
               >
                 {hasEnded ? 'Mark as cancelled' : 'Cancel event'}
               </button>
@@ -1496,13 +1502,13 @@ export function ClassSessionDetailPanel({
                   <button
                     onClick={handleCancel}
                     disabled={(!hasEnded && !cancelReason.trim()) || cancelling}
-                    style={{ ...btnBase, background: '#dc2626', color: '#fff', flex: 1, opacity: ((!hasEnded && !cancelReason.trim()) || cancelling) ? 0.6 : 1 }}
+                    style={{ ...btnBase, ...destructiveActionColors, flex: 1, opacity: ((!hasEnded && !cancelReason.trim()) || cancelling) ? 0.6 : 1 }}
                   >
                     {cancelling ? 'Cancelling…' : hasEnded ? 'Mark as cancelled' : 'Cancel event'}
                   </button>
                   <button
                     onClick={() => { setShowCancelConfirm(false); setCancelReason(''); }}
-                    style={{ ...btnBase, background: '#f3f4f6', color: '#374151' }}
+                    style={{ ...btnBase, ...secondaryActionColors }}
                   >
                     Keep event
                   </button>
@@ -1553,7 +1559,7 @@ export function ClassSessionDetailPanel({
                     <button
                       onClick={() => { setShowCompleteConfirm(false); setCompleteError(null); }}
                       disabled={completing}
-                      style={{ ...btnBase, background: '#f3f4f6', color: '#374151' }}
+                      style={{ ...btnBase, ...secondaryActionColors }}
                     >
                       {t('cancel')}
                     </button>
@@ -1590,13 +1596,13 @@ export function ClassSessionDetailPanel({
               <button
                 onClick={confirmRemove}
                 disabled={removing}
-                style={{ ...btnBase, background: '#dc2626', color: '#fff', flex: 1, opacity: removing ? 0.6 : 1 }}
+                style={{ ...btnBase, ...destructiveActionColors, flex: 1, opacity: removing ? 0.6 : 1 }}
               >
                 {removing ? 'Removing…' : 'Remove'}
               </button>
               <button
                 onClick={() => setRemovingBooking(null)}
-                style={{ ...btnBase, background: '#f3f4f6', color: '#374151', flex: 1 }}
+                style={{ ...btnBase, ...secondaryActionColors, flex: 1 }}
               >
                 Keep member
               </button>
@@ -1652,7 +1658,7 @@ export function ClassSessionDetailPanel({
               <button
                 onClick={() => { setAccessOverrideError(null); setSelectedServiceId(null); }}
                 disabled={overriding}
-                style={{ ...btnBase, background: '#f3f4f6', color: '#374151', flex: 1 }}
+                style={{ ...btnBase, ...secondaryActionColors, flex: 1 }}
               >
                 Cancel
               </button>

@@ -22,8 +22,9 @@ import { eventDetailRows, eventTimeLines, type CalendarEventView } from './calen
 const STATUS_KEYS = ['scheduled', 'not_used', 'completed', 'cancelled', 'draft', 'full'];
 
 const cardStyle: React.CSSProperties = {
+  // #4230: the Theme's Card Background (`--gd-card-bg`, through
+  // `cardSurfaceStyle`), never `--gd-bg`.
   ...cardSurfaceStyle,
-  background: 'var(--gd-bg, #f9fafb)',
   padding: '12px 14px',
 };
 
