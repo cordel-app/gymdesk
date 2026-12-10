@@ -107,6 +107,6 @@ export function BillingEventSimulationChart({
   );
 }
 
-const hint: React.CSSProperties = { color: '#888', fontSize: 13, margin: '6px 0 0' };
+const hint: React.CSSProperties = { color: 'var(--gd-text-muted, #888)', fontSize: 13, margin: '6px 0 0' };
 const detailCard: React.CSSProperties = { ...innerCardStyle, padding: 8, marginTop: 8 };
 const detailTitle: React.CSSProperties = { margin: '0 0 6px', fontSize: 13, fontWeight: 600 };

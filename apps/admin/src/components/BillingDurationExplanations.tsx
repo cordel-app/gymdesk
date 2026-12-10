@@ -32,4 +32,4 @@ export function BillingDurationExplanations({ config }: { config: BillingDuratio
 const listStyle: React.CSSProperties = {
   listStyle: 'none', margin: '8px 0 0', padding: 0, display: 'flex', flexDirection: 'column', gap: 4,
 };
-const itemStyle: React.CSSProperties = { fontSize: 11.5, lineHeight: 1.45, color: '#888' };
+const itemStyle: React.CSSProperties = { fontSize: 11.5, lineHeight: 1.45, color: 'var(--gd-text-muted, #888)' };

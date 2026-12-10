@@ -1411,7 +1411,7 @@ export default function PlansPage() {
                 number box and the unit list are gone, and the pair
                 they used to spell out is derived on save. */}
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 4 }}>
-              <label htmlFor={`plan-${plan.id}-billing-frequency`} style={{ width: 160, flexShrink: 0, fontSize: 13, color: '#555' }}>{t('plans.label_billing_frequency')}</label>
+              <label htmlFor={`plan-${plan.id}-billing-frequency`} style={{ width: 160, flexShrink: 0, fontSize: 13, color: 'var(--gd-text-secondary, #555)' }}>{t('plans.label_billing_frequency')}</label>
               <select
                 id={`plan-${plan.id}-billing-frequency`}
                 value={durationForm.billing_frequency}
@@ -1429,7 +1429,7 @@ export default function PlansPage() {
                 the selected one, so it is said out loud rather than
                 happening quietly behind an unchanged-looking form. */}
             {durationForm.legacy_cadence && (
-              <div style={{ ...fieldDescStyle, marginLeft: 168, marginTop: -6, marginBottom: 10, color: '#8a6d1f' }}>
+              <div style={{ ...fieldDescStyle, marginLeft: 168, marginTop: -6, marginBottom: 10, color: 'var(--gd-status-warning, #8a6d1f)' }}>
                 {t('plans.billing_frequency_legacy_notice', { current: durationForm.legacy_cadence })}
               </div>
             )}
@@ -1673,7 +1673,7 @@ export default function PlansPage() {
         {plan.example_timeline?.available ? (
           <>
             {plan.example_timeline.anchorDate && (
-              <p style={{ margin: '0 0 8px', fontSize: 12, color: '#666' }}>
+              <p style={{ margin: '0 0 8px', fontSize: 12, color: 'var(--gd-text-secondary, #666)' }}>
                 {t('plans.timeline_example_note', {
                   date: fmtTimelineDate(plan.example_timeline.anchorDate, gymFmt),
                 })}
@@ -1728,13 +1728,13 @@ export default function PlansPage() {
               })()}
               footnotes={
                 <>
-                  <p style={{ margin: '8px 0 0', fontSize: 11, color: '#aaa', fontStyle: 'italic' }}>
+                  <p style={{ margin: '8px 0 0', fontSize: 11, color: 'var(--gd-text-muted, #aaa)', fontStyle: 'italic' }}>
                     {t('plans.timeline_disclaimer')}
                   </p>
-                  <p style={{ margin: '4px 0 0', fontSize: 11, color: '#aaa', fontStyle: 'italic' }}>
+                  <p style={{ margin: '4px 0 0', fontSize: 11, color: 'var(--gd-text-muted, #aaa)', fontStyle: 'italic' }}>
                     {t('plans.timeline_duration_disclaimer')}
                   </p>
-                  <p style={{ margin: '4px 0 0', fontSize: 11, color: '#aaa', fontStyle: 'italic' }}>
+                  <p style={{ margin: '4px 0 0', fontSize: 11, color: 'var(--gd-text-muted, #aaa)', fontStyle: 'italic' }}>
                     {t('plans.timeline_promotions_disclaimer')}
                   </p>
                 </>
@@ -1797,7 +1797,7 @@ export default function PlansPage() {
 
         {isEditing && (
           <div style={{ marginTop: 16 }}>
-            {editError && <p style={{ color: '#c0392b', fontSize: 13, margin: '0 0 8px' }}>{editError}</p>}
+            {editError && <p style={{ color: 'var(--gd-status-error, #c0392b)', fontSize: 13, margin: '0 0 8px' }}>{editError}</p>}
             <div style={formActionsRowStyle}>
               <button onClick={cancelEdit} style={btnSmall('#888')}>{t('plans.cancel')}</button>
               <button onClick={() => handleInlineSave(plan)} disabled={editSaving} style={btnSmall()}>
@@ -1883,7 +1883,7 @@ export default function PlansPage() {
               billing: tFreq(PLAN_BILLING_FREQUENCY_OPTIONS[DEFAULT_PLAN_BILLING_FREQUENCY].labelKey),
             })}
           </p>
-          {inlineNew.error && <p style={{ color: '#c0392b', fontSize: 13, margin: '0 0 8px' }}>{inlineNew.error}</p>}
+          {inlineNew.error && <p style={{ color: 'var(--gd-status-error, #c0392b)', fontSize: 13, margin: '0 0 8px' }}>{inlineNew.error}</p>}
           <div style={inlineActionsRowStyle}>
             <button onClick={cancelInlineNew} style={btnSmall('#888')}>{t('plans.cancel')}</button>
             <button onClick={saveInlineNew} disabled={inlineNew.saving} style={btnSmall()}>
@@ -1976,11 +1976,11 @@ export default function PlansPage() {
       </FilterBar>
 
       {loading ? (
-        <p style={{ color: '#888' }}>{t('plans.loading')}</p>
+        <p style={{ color: 'var(--gd-text-muted, #888)' }}>{t('plans.loading')}</p>
       ) : plans.length === 0 && !inlineNew ? (
         <>
           {renderInlineNewRow()}
-          <p style={{ color: '#888' }}>{nameFilter || statusFilter || locationFilter ? t('plans.no_matches') : t('plans.empty')}</p>
+          <p style={{ color: 'var(--gd-text-muted, #888)' }}>{nameFilter || statusFilter || locationFilter ? t('plans.no_matches') : t('plans.empty')}</p>
         </>
       ) : (
         /* The header band and the cards share LIST_GRID_COLUMNS and scroll
@@ -2090,16 +2090,16 @@ export default function PlansPage() {
                     )}
                     <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownName}</span>
                   </div>
-                  <div className={CELL_CLASS.description} style={{ fontSize: 13.5, color: '#888', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <div className={CELL_CLASS.description} style={{ fontSize: 13.5, color: 'var(--gd-text-muted, #888)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {descText}
                   </div>
-                  <div className={CELL_CLASS.center} style={{ fontSize: 13, color: '#888', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={locationText(plan)}>
+                  <div className={CELL_CLASS.center} style={{ fontSize: 13, color: 'var(--gd-text-muted, #888)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={locationText(plan)}>
                     {locationText(plan)}
                   </div>
-                  <div className={CELL_CLASS.created_by} style={{ fontSize: 13, color: '#888', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <div className={CELL_CLASS.created_by} style={{ fontSize: 13, color: 'var(--gd-text-muted, #888)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {plan.created_by ?? '—'}
                   </div>
-                  <div className={CELL_CLASS.created_at} style={{ fontSize: 13, color: '#888' }}>
+                  <div className={CELL_CLASS.created_at} style={{ fontSize: 13, color: 'var(--gd-text-muted, #888)' }}>
                     {fmtDate(plan.created_at, gymFmt)}
                   </div>
                   <div className={CELL_CLASS.status}>
@@ -2111,7 +2111,7 @@ export default function PlansPage() {
                       label={t(`status.${plan.enrollment_status}`)}
                     />
                   </div>
-                  <span className={CELL_CLASS.expand} style={{ fontSize: 13, color: '#aaa', display: 'inline-block', transform: isExpanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }}>▾</span>
+                  <span className={CELL_CLASS.expand} style={{ fontSize: 13, color: 'var(--gd-text-muted, #aaa)', display: 'inline-block', transform: isExpanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }}>▾</span>
                   <div className={CELL_CLASS.actions} onClick={(e) => e.stopPropagation()}>
                     <ContextMenu items={menuItems} ariaLabel={`Actions for ${plan.name}`} />
                   </div>
@@ -2261,7 +2261,7 @@ function CollapsibleCard({ title, open, onToggle, children }: {
         <span
           aria-hidden="true"
           style={{
-            fontSize: 13, color: '#aaa', display: 'inline-block',
+            fontSize: 13, color: 'var(--gd-text-muted, #aaa)', display: 'inline-block',
             transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s',
           }}
         >
@@ -2296,7 +2296,7 @@ function DetailRow({ label, value, description }: { label: string; value: React.
 // (existing rows keep a plain border while being edited).
 const cardStyle = (highlighted: boolean): React.CSSProperties => ({
   ...cardSurfaceStyle,
-  ...(highlighted ? { border: '1px solid #6c63ff' } : {}),
+  ...(highlighted ? { border: '1px solid var(--gd-primary-btn, #6c63ff)' } : {}),
   overflow: 'hidden',
 });
 
@@ -2318,11 +2318,11 @@ const detailRowStyle: React.CSSProperties = {
 };
 
 const labelStyle: React.CSSProperties = {
-  width: 200, flexShrink: 0, color: '#888',
+  width: 200, flexShrink: 0, color: 'var(--gd-text-muted, #888)',
 };
 
 const valueStyle: React.CSSProperties = {
-  color: '#222', flex: 1,
+  color: 'var(--gd-color-body, #222)', flex: 1,
 };
 
 // "Benefit"-style rows (Session / One-off / Period Benefits, Price History): name left, muted value trailing —
@@ -2333,16 +2333,16 @@ const benefitRowStyle: React.CSSProperties = {
 };
 
 const benefitNameStyle: React.CSSProperties = {
-  fontWeight: 600, fontSize: 14, color: '#222', flex: 1, minWidth: 0,
+  fontWeight: 600, fontSize: 14, color: 'var(--gd-color-body, #222)', flex: 1, minWidth: 0,
   overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
 };
 
 const benefitValueStyle: React.CSSProperties = {
-  fontSize: 12.5, color: '#888', flexShrink: 0,
+  fontSize: 12.5, color: 'var(--gd-text-muted, #888)', flexShrink: 0,
 };
 
 const inlineLabelStyle: React.CSSProperties = {
-  display: 'block', fontSize: 12, fontWeight: 600, color: '#888', marginBottom: 4,
+  display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--gd-text-muted, #888)', marginBottom: 4,
   textTransform: 'uppercase', letterSpacing: '0.04em',
 };
 
@@ -2351,7 +2351,7 @@ const subSectionSt: React.CSSProperties = { paddingTop: 16, marginTop: 16, borde
 // #963: the same heading `CardSectionHeader` renders, so the collapsible Price
 // History card inside PRICING and the section headers above it cannot drift.
 const sectionLabelSt: React.CSSProperties = cardSectionTitleStyle;
-const hintSt: React.CSSProperties = { color: '#aaa', fontSize: 13, margin: 0 };
+const hintSt: React.CSSProperties = { color: 'var(--gd-text-muted, #aaa)', fontSize: 13, margin: 0 };
 
 // #881: a card nested inside a section (Price History inside PRICING). It reuses
 // the plan card's own themed border, radius and background rather than declaring
@@ -2359,12 +2359,13 @@ const hintSt: React.CSSProperties = { color: '#aaa', fontSize: 13, margin: 0 };
 const nestedCardSt: React.CSSProperties = { ...cardSurfaceStyle, margin: '10px 0 4px', overflow: 'hidden' };
 
 const fieldDescStyle: React.CSSProperties = {
-  fontSize: 12, color: '#888', marginTop: 2, marginBottom: 6,
+  fontSize: 12, color: 'var(--gd-text-muted, #888)', marginTop: 2, marginBottom: 6,
 };
 
 const inlineInputStyle: React.CSSProperties = {
-  width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc',
-  fontSize: 14, boxSizing: 'border-box', background: '#fff',
+  ...inputControlColors,
+  width: '100%', padding: '8px 10px',
+  fontSize: 14, boxSizing: 'border-box',
 };
 
 const inlineSelectStyle: React.CSSProperties = {
@@ -2374,5 +2375,5 @@ const inlineSelectStyle: React.CSSProperties = {
 };
 
 const dangerLinkBtn: React.CSSProperties = {
-  background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, color: '#c0392b', padding: '0 2px',
+  background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, color: 'var(--gd-status-error, #c0392b)', padding: '0 2px',
 };

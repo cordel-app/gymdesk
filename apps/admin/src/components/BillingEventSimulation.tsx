@@ -206,10 +206,10 @@ export function BillingEventTable({
                   {/* #832/#894 — a Mandatory item is part of every Plan, and the
                       line says so rather than looking like an optional extra. */}
                   {line.mandatory && (
-                    <span style={{ color: '#888', fontWeight: 400 }}> ({t('simulation_mandatory')})</span>
+                    <span style={{ color: 'var(--gd-text-muted, #888)', fontWeight: 400 }}> ({t('simulation_mandatory')})</span>
                   )}
                   {line.quantity > 1 && (
-                    <span style={{ color: '#888', fontWeight: 400 }}> ×{line.quantity}</span>
+                    <span style={{ color: 'var(--gd-text-muted, #888)', fontWeight: 400 }}> ×{line.quantity}</span>
                   )}
                 </td>
                 <td style={timelineTdStyle}>{statusCell(line, t, tFreq as any)}</td>
@@ -359,7 +359,7 @@ export function BillingEventSimulation({
       )}
       {(simulation.anchor_date || simulation.tax_included || showGlobalToggle) && (
         <div style={toolbar}>
-          <p style={{ margin: 0, fontSize: 12, color: '#666' }}>
+          <p style={{ margin: 0, fontSize: 12, color: 'var(--gd-text-secondary, #666)' }}>
             {simulation.anchor_date && t('simulation_example_note', { date: formatDate(simulation.anchor_date) })}
             {simulation.anchor_date && simulation.tax_included && ' · '}
             {/* Said once for the whole section: every amount below it, in a
@@ -440,7 +440,7 @@ const mainGrid: React.CSSProperties = {
   columnGap: 8, alignItems: 'start',
 };
 const mainCell: React.CSSProperties = { minWidth: 0, overflowWrap: 'anywhere', textAlign: 'left' };
-const mainHead: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: '#666', letterSpacing: '0.04em' };
+const mainHead: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: 'var(--gd-text-secondary, #666)', letterSpacing: '0.04em' };
 // #3057 — Product / Plan has a fixed width and Remarks takes the leftover space, so the two read
 // together instead of Remarks drifting to the far right of a wide table.
 const COL_WIDTHS = { date: 120, product: 260, status: 100, amount: 90 } as const;
@@ -450,7 +450,7 @@ const tableStyle: React.CSSProperties = {
 const zeroToggleStyle: React.CSSProperties = {
   display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, marginBottom: 8, cursor: 'pointer',
 };
-const hint: React.CSSProperties = { color: '#888', fontSize: 13, margin: 0 };
+const hint: React.CSSProperties = { color: 'var(--gd-text-muted, #888)', fontSize: 13, margin: 0 };
 const toolbar: React.CSSProperties = {
   display: 'flex', alignItems: 'center', justifyContent: 'space-between',
   flexWrap: 'wrap', gap: 8, marginBottom: 8,
@@ -467,7 +467,7 @@ const periodTableWrap: React.CSSProperties = {
   overflowX: 'auto', padding: '0 4px 4px',
   borderTop: '1px solid var(--gd-card-border, #e8e8ed)',
 };
-const chevron: React.CSSProperties = { color: '#888', fontSize: 11, width: 10 };
+const chevron: React.CSSProperties = { color: 'var(--gd-text-muted, #888)', fontSize: 11, width: 10 };
 const footnote: React.CSSProperties = {
-  color: '#aaa', fontSize: 11, fontStyle: 'italic', margin: '4px 0 0',
+  color: 'var(--gd-text-muted, #aaa)', fontSize: 11, fontStyle: 'italic', margin: '4px 0 0',
 };
