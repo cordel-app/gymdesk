@@ -9,6 +9,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { CrudModal } from '@/components/CrudModal';
 import { DataTable, Column } from '@/components/DataTable';
 import { StatusBadge } from '@/components/StatusBadge';
+import { StatusToggle } from '@/components/StatusToggle';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import { listNameBadgeStyle } from '@/components/listChrome';
 import {
@@ -118,6 +119,7 @@ export function GoalLibrarySection({
   const [deleting, setDeleting] = useState<GoalRow | null>(null);
 
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [availabilitySavingId, setAvailabilitySavingId] = useState<number | null>(null);
   const [editForm, setEditForm] = useState<GoalFormValues>(emptyGoalForm());
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
@@ -290,13 +292,41 @@ export function GoalLibrarySection({
    * and still another gym's, and an existing assignment of it stands.
    */
   async function setAvailability(goal: GoalRow, action: 'activate' | 'deactivate') {
+    setAvailabilitySavingId(goal.id);
     try {
       const updated = await apiFetch<GoalRow>(`${basePath}/${goal.id}/${action}`, { method: 'POST' });
       applyGoalChange(updated);
       toast(label(action === 'activate' ? 'activated' : 'deactivated'));
     } catch (e: any) {
       toast(e.message ?? label('error_generic'));
+    } finally {
+      setAvailabilitySavingId(null);
     }
+  }
+
+  /**
+   * #4257 stage 5 — the gym's availability state as the expanded card's top-right
+   * toggle, in place of the `⋮` Activate / Deactivate items. It persists at once
+   * through the same two routes in both halves (the goal's Save never carried the
+   * state: the per-gym row is the activate/deactivate routes' own), like the
+   * Professional Services toggle (#4257 stage 1). Only a configurable library
+   * (a gym's Personal Goals) has one.
+   */
+  function availabilityToggle(goal: GoalRow) {
+    if (!configurable) return null;
+    return (
+      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+        <StatusToggle
+          tone="theme"
+          ariaLabel={label('col_status')}
+          options={(['active', 'inactive'] as const).map((s) => ({ value: s, label: label(`status_${s}`) }))}
+          value={goalAvailability(goal)}
+          onChange={(next) => setAvailability(goal, next === 'active' ? 'activate' : 'deactivate')}
+          disabled={!canWrite || availabilitySavingId === goal.id}
+          title={!canWrite ? readOnlyTitle : undefined}
+        />
+      </div>
+    );
   }
 
   const [deleteBlockedCount, setDeleteBlockedCount] = useState<number | null>(null);
@@ -367,6 +397,7 @@ export function GoalLibrarySection({
   ) {
     return (
       <div style={{ padding: '16px 20px' }}>
+        {goal && configurable && <div style={{ marginBottom: 12 }}>{availabilityToggle(goal)}</div>}
         <div style={{ marginBottom: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
             <label style={formFieldLabelStyle}>{label('label_name')} *</label>
@@ -475,6 +506,7 @@ export function GoalLibrarySection({
   function renderReadOnly(goal: GoalRow) {
     return (
       <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {availabilityToggle(goal)}
         <ReadOnlyField role="name" label={label('label_name')} value={nameOf(goal)} extra={globe('name', goal, false)} />
         {measurable && <ReadOnlyField label={label('label_target')} value={formatGoalTarget(goal)} />}
         {hasWebpImage && (
@@ -513,15 +545,8 @@ export function GoalLibrarySection({
             ...(configurable ? [
               { label: label('duplicate'), onClick: () => duplicate(goal), disabled: !canWrite, title: readOnlyTitle },
             ] : []),
-            // #1181 — the gym's own availability state. Deactivate takes the
-            // shared danger styling (it removes the goal from what members and
-            // staff may pick), Activate the normal one — the Professional
-            // Services pattern.
-            ...(configurable ? [
-              available
-                ? { label: label('deactivate'), onClick: () => setAvailability(goal, 'deactivate'), disabled: !canWrite, title: readOnlyTitle, danger: true }
-                : { label: label('activate'), onClick: () => setAvailability(goal, 'activate'), disabled: !canWrite, title: readOnlyTitle },
-            ] : []),
+            // #4257 stage 5 — Activate / Deactivate left the menu: the gym's
+            // availability is the expanded card's top-right toggle.
             // #2258 — only a gym copy of a Base Personal Goal carries the link.
             ...(configurable && goal.base_personal_goal_id ? [
               { label: label('resync_with_system'), onClick: () => resyncWithSystem(goal), disabled: !canWrite, title: readOnlyTitle },
