@@ -249,7 +249,7 @@ export default function TrainingPlanTemplatesPage() {
   async function persistStatus(id: number, next: string) {
     setStatusSavingId(id);
     try {
-      await apiFetch(`${'/training-plan-templates'}/${id}`, { method: 'PUT', body: JSON.stringify({ status: next }) });
+      await apiFetch(`/training-plan-templates/${id}`, { method: 'PUT', body: JSON.stringify({ status: next }) });
       load();
     } catch (err: any) {
       toast(err.message ?? t('error_generic'));
