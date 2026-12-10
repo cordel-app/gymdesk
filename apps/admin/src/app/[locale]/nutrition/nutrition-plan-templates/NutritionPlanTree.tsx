@@ -17,7 +17,9 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ContextMenu } from '@/components/ContextMenu';
 import { weekdayChipStyle, weekdaySelectStyle } from '@/components/workoutChrome';
 import { primaryBtnStyle, primaryBtnSmall } from '@/components/ui';
-import { alertTextColor, inputControlColors, secondaryBtnSmall } from '@/components/formChrome';
+import {
+  cardBackgroundColor, errorTextColor, inputControlColors, mutedTextColor, secondaryBtnSmall, separatorColor,
+} from '@/components/formChrome';
 import { createLatestWinsSaver, type LatestWinsSaver } from '@/lib/latestWinsSave';
 import { FoodThumbnail } from '@/components/nutritionLibrary/FoodThumbnail';
 import { FoodDetailsModal, type FoodDetailsRow } from '@/components/nutritionLibrary/FoodDetailsModal';
@@ -382,7 +384,7 @@ export function NutritionPlanTree({
       )}
 
       {days.length === 0 ? (
-        <p style={{ color: 'var(--gd-text-muted, #888)', fontSize: 14, margin: '4px 0' }}>{t('nutrition_plan_templates.tree_no_days')}</p>
+        <p style={{ color: mutedTextColor, fontSize: 14, margin: '4px 0' }}>{t('nutrition_plan_templates.tree_no_days')}</p>
       ) : (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDayDragEnd}>
           <SortableContext items={days.map((d) => d.id)} strategy={verticalListSortingStrategy}>
@@ -532,6 +534,8 @@ function DayRow({
     transform: CSS.Transform.toString(transform),
     transition,
     opacity: isDragging ? 0.6 : 1,
+    // #4265: the day's surface is the Theme's App Background on purpose — the
+    // expanded plan's recessed panel — and is kept exactly as it is themed.
     background: 'var(--gd-app-bg, #f9fafb)',
     border: 'var(--gd-card-border-width, 1px) solid var(--gd-card-border, #e5e7eb)',
     borderRadius: 8,
@@ -545,7 +549,7 @@ function DayRow({
     <div ref={setNodeRef} style={style}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
         {canWrite && (
-          <span {...attributes} {...listeners} style={{ cursor: 'grab', color: 'var(--gd-text-muted, #bbb)', fontSize: 16, userSelect: 'none' }}>⠿</span>
+          <span {...attributes} {...listeners} style={{ cursor: 'grab', color: mutedTextColor, fontSize: 16, userSelect: 'none' }}>⠿</span>
         )}
         {/* #3488: the same pill as Assigned Training Plans (#971) — a `<select>`
             while editing, the value itself while reading. */}
@@ -577,7 +581,7 @@ function DayRow({
 
       <div style={{ paddingLeft: canWrite ? 26 : 0 }}>
         {meals.length === 0 && (
-          <p style={{ color: 'var(--gd-text-muted, #aaa)', fontSize: 13, margin: '0 0 8px' }}>{t('nutrition_plan_templates.tree_no_meals')}</p>
+          <p style={{ color: mutedTextColor, fontSize: 13, margin: '0 0 8px' }}>{t('nutrition_plan_templates.tree_no_meals')}</p>
         )}
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onMealDragEnd}>
           <SortableContext items={meals.map((m) => m.id)} strategy={verticalListSortingStrategy}>
@@ -691,8 +695,8 @@ function MealRow({
     transform: CSS.Transform.toString(transform),
     transition,
     opacity: isDragging ? 0.6 : 1,
-    background: 'var(--gd-card-bg, #fff)',
-    border: 'var(--gd-card-border-width, 1px) solid var(--gd-card-border, #ececf0)',
+    background: cardBackgroundColor,
+    border: `var(--gd-card-border-width, 1px) solid ${separatorColor}`,
     borderRadius: 6,
     marginBottom: 8,
     overflow: 'hidden',
@@ -708,11 +712,11 @@ function MealRow({
         {canWrite && (
           <span
             {...attributes} {...listeners}
-            style={{ cursor: 'grab', color: 'var(--gd-text-muted, #bbb)', fontSize: 14, flexShrink: 0 }}
+            style={{ cursor: 'grab', color: mutedTextColor, fontSize: 14, flexShrink: 0 }}
             onClick={(e) => e.stopPropagation()}
           >⠿</span>
         )}
-        <span style={{ color: 'var(--gd-text-muted, #9ca3af)', fontSize: 11, flexShrink: 0 }}>{expanded ? '▼' : '▶'}</span>
+        <span style={{ color: mutedTextColor, fontSize: 11, flexShrink: 0 }}>{expanded ? '▼' : '▶'}</span>
         {/* #3328 stage 2: a meal's avatar is its Base Meal's image, opening the one shared meal modal. */}
         <MealThumbnail meal={mealImageTarget(meal, mealLabel(meal))} size={TREE_AVATAR_SIZE} />
         <span style={{ fontWeight: 600, fontSize: 14, flexShrink: 0 }}>
@@ -720,7 +724,7 @@ function MealRow({
           {mealLabel(meal)}
         </span>
         {!expanded && compactSummary && (
-          <span style={{ fontSize: 12.5, color: 'var(--gd-text-muted, #6b7280)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <span style={{ fontSize: 12.5, color: mutedTextColor, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {' · '}{compactSummary}
           </span>
         )}
@@ -738,19 +742,19 @@ function MealRow({
 
       {/* Expanded, read-only (no write access) */}
       {expanded && !canWrite && meal.items.length > 0 && (
-        <div style={{ borderTop: '1px solid var(--gd-card-border, #ececf0)', padding: '8px 12px 10px' }}>
+        <div style={{ borderTop: `1px solid ${separatorColor}`, padding: '8px 12px 10px' }}>
           <ItemsReadView items={meal.items} libraryItems={libraryItems} t={t} />
         </div>
       )}
       {expanded && !canWrite && meal.items.length === 0 && (
-        <div style={{ borderTop: '1px solid var(--gd-card-border, #ececf0)', padding: '8px 12px' }}>
-          <p style={{ color: 'var(--gd-text-muted, #aaa)', fontSize: 12.5, margin: 0 }}>{t('nutrition_plan_templates.tree_no_items')}</p>
+        <div style={{ borderTop: `1px solid ${separatorColor}`, padding: '8px 12px' }}>
+          <p style={{ color: mutedTextColor, fontSize: 12.5, margin: 0 }}>{t('nutrition_plan_templates.tree_no_items')}</p>
         </div>
       )}
 
       {/* Expanded, editable: the meal opens straight into its editor (#2661) */}
       {expanded && canWrite && (
-        <div style={{ borderTop: '1px solid var(--gd-card-border, #ececf0)', padding: '12px 12px 14px' }}>
+        <div style={{ borderTop: `1px solid ${separatorColor}`, padding: '12px 12px 14px' }}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 10, marginBottom: 10 }}>
             <div>
               <span style={microLabel}>{t('nutrition_plan_templates.tree_label_meal_type')}</span>
@@ -851,14 +855,14 @@ function AutosaveStatus({ state, onRetry, t }: { state: AutosaveState; onRetry: 
   if (state === 'idle') return null;
   if (state === 'error') {
     return (
-      <span role="alert" style={{ fontSize: 11.5, color: alertTextColor, whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()}>
+      <span role="alert" style={{ fontSize: 11.5, color: errorTextColor, whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()}>
         {t('nutrition_plan_templates.autosave_failed')}{' '}
         <button type="button" onClick={onRetry} style={retryLinkStyle}>{t('nutrition_plan_templates.autosave_retry')}</button>
       </span>
     );
   }
   return (
-    <span aria-live="polite" style={{ fontSize: 11.5, color: 'var(--gd-text-muted, #9ca3af)', whiteSpace: 'nowrap' }}>
+    <span aria-live="polite" style={{ fontSize: 11.5, color: mutedTextColor, whiteSpace: 'nowrap' }}>
       {state === 'saving' ? t('nutrition_plan_templates.saving') : t('nutrition_plan_templates.autosave_saved')}
     </span>
   );
@@ -885,11 +889,11 @@ function ItemsReadView({
                 <QualityBadge key={slug} slug={slug} t={t} />
               ))}
               <span style={{ flex: 1 }} />
-              <span style={{ fontSize: 11.5, color: 'var(--gd-text-muted, #9ca3af)' }}>
+              <span style={{ fontSize: 11.5, color: mutedTextColor }}>
                 {foodTypeLabel(item.component_type, t)}
               </span>
               {item.quantity != null && (
-                <span style={{ fontSize: 12.5, color: 'var(--gd-text-muted, #6b7280)' }}>{item.quantity}{item.unit ?? ''}</span>
+                <span style={{ fontSize: 12.5, color: mutedTextColor }}>{item.quantity}{item.unit ?? ''}</span>
               )}
             </div>
           </React.Fragment>
@@ -915,7 +919,7 @@ function SortableItem({ id, enabled, children }: { id: number; enabled: boolean;
 
 function ItemDragHandle() {
   const handleProps = React.useContext(ItemDragContext);
-  return <span {...(handleProps ?? {})} style={{ cursor: 'grab', color: 'var(--gd-text-muted, #bbb)', fontSize: 14, flexShrink: 0 }}>⠿</span>;
+  return <span {...(handleProps ?? {})} style={{ cursor: 'grab', color: mutedTextColor, fontSize: 14, flexShrink: 0 }}>⠿</span>;
 }
 
 /** One ingredient row's editable fields, as the inputs hold them (#2661). */
@@ -1043,10 +1047,10 @@ function MealItemsEditor({
   }
 
   return (
-    <div style={{ borderTop: '1px solid var(--gd-card-border, #f0f0f5)', paddingTop: 10 }}>
+    <div style={{ borderTop: `1px solid ${separatorColor}`, paddingTop: 10 }}>
       <span style={microLabel}>{t('nutrition_plan_templates.tree_label_items')}</span>
       {items.length === 0 && (
-        <p style={{ color: 'var(--gd-text-muted, #aaa)', fontSize: 12.5, margin: '4px 0 8px' }}>{t('nutrition_plan_templates.tree_no_items')}</p>
+        <p style={{ color: mutedTextColor, fontSize: 12.5, margin: '4px 0 8px' }}>{t('nutrition_plan_templates.tree_no_items')}</p>
       )}
 
       {/* Items list */}
@@ -1070,7 +1074,7 @@ function MealItemsEditor({
 
       {/* Add form */}
       {canWrite && (
-        <div style={{ marginTop: 10, background: 'var(--gd-card-bg, #f9fafb)', border: '1px solid var(--gd-card-border, #ececf0)', borderRadius: 5, padding: '8px' }}>
+        <div style={{ marginTop: 10, background: cardBackgroundColor, border: `1px solid ${separatorColor}`, borderRadius: 5, padding: '8px' }}>
           <div style={ITEM_ROW_STYLE}>
             <span aria-hidden="true" style={ITEM_IDENTITY_COL} />
             <div style={ITEM_FOOD_TYPE_COL}>
@@ -1225,7 +1229,7 @@ function ItemEditRow({
   const incomplete = !draft.foodType || !draft.itemId;
 
   return (
-    <div style={{ background: 'var(--gd-card-bg, #f8f8ff)', border: '1px solid var(--gd-card-border, #e0e0f0)', borderRadius: 4, padding: '8px', marginBottom: 4 }}>
+    <div style={{ background: cardBackgroundColor, border: `1px solid ${separatorColor}`, borderRadius: 4, padding: '8px', marginBottom: 4 }}>
       <div style={{ ...ITEM_ROW_STYLE, padding: '4px 0' }}>
         <span style={ITEM_IDENTITY_COL}>
           <ItemDragHandle />
@@ -1281,7 +1285,7 @@ function ItemEditRow({
         </div>
         <span style={ITEM_TRAILING_COL}>
           {incomplete
-            ? <span style={{ fontSize: 11.5, color: 'var(--gd-text-muted, #9ca3af)' }}>{t('nutrition_plan_templates.tree_item_choose_food')}</span>
+            ? <span style={{ fontSize: 11.5, color: mutedTextColor }}>{t('nutrition_plan_templates.tree_item_choose_food')}</span>
             : <AutosaveStatus state={save.state} onRetry={save.retry} t={t} />}
           <button
             type="button"
@@ -1374,12 +1378,12 @@ function RestrictionsSection({
     <div style={sectionStyle}>
       <h3 style={sectionHeaderStyle}>{t('nutrition_plan_templates.tree_section_restrictions')}</h3>
       {restrictions.length === 0 && (
-        <p style={{ color: 'var(--gd-text-muted, #aaa)', fontSize: 13, margin: '0 0 8px' }}>{t('nutrition_plan_templates.tree_no_restrictions')}</p>
+        <p style={{ color: mutedTextColor, fontSize: 13, margin: '0 0 8px' }}>{t('nutrition_plan_templates.tree_no_restrictions')}</p>
       )}
       {restrictions.map((r) => (
         <div key={r.id} style={{ ...tagRowStyle, display: 'flex', alignItems: 'center', gap: 8 }}>
           <FoodLink id={r.nutrition_library_item_id} name={r.item_name} imageUrl={r.item_image_url} nameStyle={{ fontSize: 13.5, fontWeight: 500 }} />
-          <span style={{ fontSize: 11.5, color: 'var(--gd-text-muted, #9ca3af)', marginLeft: 6 }}>{r.item_category}</span>
+          <span style={{ fontSize: 11.5, color: mutedTextColor, marginLeft: 6 }}>{r.item_category}</span>
           {canWrite && (
             <button onClick={() => setRemovingId(r.id)} style={removeBtnStyle}>×</button>
           )}
@@ -1478,7 +1482,7 @@ function GoalsSection({
     <div style={sectionStyle}>
       <h3 style={sectionHeaderStyle}>{t('nutrition_plan_templates.tree_section_goals')}</h3>
       {goals.length === 0 && (
-        <p style={{ color: 'var(--gd-text-muted, #aaa)', fontSize: 13, margin: '0 0 8px' }}>{t('nutrition_plan_templates.tree_no_goals')}</p>
+        <p style={{ color: mutedTextColor, fontSize: 13, margin: '0 0 8px' }}>{t('nutrition_plan_templates.tree_no_goals')}</p>
       )}
       {goals.map((g) => (
         <div key={g.id} style={tagRowStyle}>
@@ -1489,7 +1493,7 @@ function GoalsSection({
           <span style={{ fontSize: 13.5, fontWeight: 500, marginLeft: 8 }}>
             {t(`nutrition_plan_templates.tree_goal_name_${g.item_name}`, { defaultValue: g.item_name })}
           </span>
-          <span style={{ fontSize: 12.5, color: 'var(--gd-text-muted, #6b7280)', marginLeft: 8 }}>{g.quantity} {g.unit} · {g.frequency}</span>
+          <span style={{ fontSize: 12.5, color: mutedTextColor, marginLeft: 8 }}>{g.quantity} {g.unit} · {g.frequency}</span>
           {canWrite && (
             <button onClick={() => setRemovingId(g.id)} style={removeBtnStyle}>×</button>
           )}
@@ -1501,7 +1505,7 @@ function GoalsSection({
         </button>
       )}
       {canWrite && addOpen && (
-        <div style={{ marginTop: 8, background: 'var(--gd-card-bg, #f9fafb)', border: '1px solid var(--gd-card-border, #e5e7eb)', borderRadius: 6, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ marginTop: 8, background: cardBackgroundColor, border: `1px solid ${separatorColor}`, borderRadius: 6, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 8 }}>
             <div>
               <span style={microLabel}>{t('nutrition_plan_templates.tree_goal_item_name')}</span>
@@ -1576,10 +1580,10 @@ function GoalsSection({
 }
 
 const selectStyle: React.CSSProperties = { ...inputControlColors, padding: '7px 10px', fontSize: 14 };
-const microLabel: React.CSSProperties = { display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--gd-text-muted, #9ca3af)', textTransform: 'uppercase', letterSpacing: 0.3, marginBottom: 3 };
+const microLabel: React.CSSProperties = { display: 'block', fontSize: 11, fontWeight: 600, color: mutedTextColor, textTransform: 'uppercase', letterSpacing: 0.3, marginBottom: 3 };
 const microSelect: React.CSSProperties = { ...inputControlColors, padding: '5px 8px', fontSize: 13 };
-const sectionStyle: React.CSSProperties = { marginTop: 20, borderTop: '1px solid var(--gd-card-border, #e5e7eb)', paddingTop: 14 };
-const sectionHeaderStyle: React.CSSProperties = { margin: '0 0 10px', fontSize: 13.5, fontWeight: 600, color: 'var(--gd-text-muted, #6b7280)', textTransform: 'uppercase', letterSpacing: 0.5 };
-const tagRowStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, padding: '5px 0', borderBottom: '1px solid var(--gd-card-border, #f3f4f6)' };
-const removeBtnStyle: React.CSSProperties = { background: 'none', border: 'none', cursor: 'pointer', color: 'var(--gd-text-muted, #d1d5db)', fontSize: 18, padding: '0 4px', marginLeft: 'auto', lineHeight: 1, fontWeight: 300 };
+const sectionStyle: React.CSSProperties = { marginTop: 20, borderTop: `1px solid ${separatorColor}`, paddingTop: 14 };
+const sectionHeaderStyle: React.CSSProperties = { margin: '0 0 10px', fontSize: 13.5, fontWeight: 600, color: mutedTextColor, textTransform: 'uppercase', letterSpacing: 0.5 };
+const tagRowStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, padding: '5px 0', borderBottom: `1px solid ${separatorColor}` };
+const removeBtnStyle: React.CSSProperties = { background: 'none', border: 'none', cursor: 'pointer', color: mutedTextColor, fontSize: 18, padding: '0 4px', marginLeft: 'auto', lineHeight: 1, fontWeight: 300 };
 const retryLinkStyle: React.CSSProperties = { background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'inherit', textDecoration: 'underline', fontSize: 'inherit' };

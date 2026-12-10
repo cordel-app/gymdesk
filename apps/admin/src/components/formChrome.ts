@@ -114,6 +114,14 @@ export const bodyTextColor = 'var(--gd-color-body, #333)';
 export const separatorColor = 'var(--gd-card-border, #f0f0f0)';
 export const errorTextColor = 'var(--gd-status-error, #c0392b)';
 
+/**
+ * #4265 — the Card Background for a nested panel whose geometry is its own,
+ * and the Input Focus Border Color for a card that marks itself as being edited
+ * (the same fallback `FORM_CONTROL_THEME_CSS` paints a focused control with).
+ */
+export const cardBackgroundColor = 'var(--gd-card-bg, #ffffff)';
+export const inputFocusBorderColor = 'var(--gd-input-focus-border, #6c63ff)';
+
 /** Secondary text: an empty section's sentence, a value's unit, a footnote. */
 export const cardMutedTextStyle: React.CSSProperties = {
   color: 'var(--gd-text-muted, #888)',
