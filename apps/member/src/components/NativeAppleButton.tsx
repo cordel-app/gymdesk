@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useClerk } from '@clerk/nextjs';
-import { appleIdToken, appleNativeConfig, googleSignInNonce, nativePlatform, signInErrorDetail } from '@/lib/native';
+import { appleIdToken, appleNativeConfig, googleSignInNonce, isSignUpRestricted, nativePlatform, signInErrorDetail } from '@/lib/native';
 import { signInWithAppleToken } from '@/lib/nativeSignIn';
 import { loadSocialLogin } from '@/lib/nativePlugins';
 import { useIsNative } from '@/lib/useIsNative';
@@ -36,6 +36,7 @@ export function NativeAppleButton() {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [detail, setDetail] = useState<string | null>(null);
+  const [notInvited, setNotInvited] = useState(false);
 
   const platform = native ? nativePlatform() : null;
   const config = appleNativeConfig(
@@ -49,6 +50,7 @@ export function NativeAppleButton() {
     if (busy) return;
     setFailed(false);
     setDetail(null);
+    setNotInvited(false);
     setBusy(true);
     try {
       const socialLogin = (await loadSocialLogin())?.plugin ?? null;
@@ -67,7 +69,12 @@ export function NativeAppleButton() {
       // Same notice for every cause; the cause is logged and kept beside it, as
       // the Google flow does, because the device test is where it is first read.
       console.error('Native Apple sign-in failed', err);
-      setDetail(signInErrorDetail(err));
+      if (isSignUpRestricted(err)) {
+        // An Apple ID that matches no member: not a fault, so no technical detail.
+        setNotInvited(true);
+      } else {
+        setDetail(signInErrorDetail(err));
+      }
       setFailed(true);
     } finally {
       setBusy(false);
@@ -94,8 +101,8 @@ export function NativeAppleButton() {
       </button>
       {failed && (
         <p style={{ ...noticeStyle('error'), margin: 0 }}>
-          {t('apple_failed')}
-          {detail ? <span style={{ display: 'block', fontSize: 12, marginTop: 4 }}>{detail}</span> : null}
+          {notInvited ? t('apple_not_invited') : t('apple_failed')}
+          {!notInvited && detail ? <span style={{ display: 'block', fontSize: 12, marginTop: 4 }}>{detail}</span> : null}
         </p>
       )}
     </div>

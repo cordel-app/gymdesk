@@ -1192,6 +1192,7 @@
     "signing_in": "Signing in…",
     "google_failed": "Google sign-in didn't work. Please try again.",
     "apple_failed": "Apple sign-in didn't work. Please try again.",
+    "apple_not_invited": "This Apple account isn't linked to a member of any gym. Use the invitation your gym sent you, or sign in with your email.",
     "pull_to_refresh": "Pull to refresh",
     "refreshing": "Refreshing…"
   },
