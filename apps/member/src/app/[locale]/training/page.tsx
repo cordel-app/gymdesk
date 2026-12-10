@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useApp } from '@/context/AppContext';
-import { useImpersonation } from '@/context/ImpersonationContext';
 import { useApiClient } from '@/lib/apiClient';
 import { useFeatureFlags, isFeatureEnabled } from '@/context/FeatureFlagsContext';
 import { MemberProgress } from '@/components/MemberProgress';
@@ -98,8 +97,7 @@ export default function TrainingPage() {
   const locale = useLocale();
   const router = useRouter();
   const { apiFetch } = useApiClient();
-  const { isLinked, loading: appLoading, isSuperadmin } = useApp();
-  const { isImpersonating } = useImpersonation();
+  const { isLinked, loading: appLoading, supportMode } = useApp();
   const { flags: featureFlags } = useFeatureFlags();
 
   const [plans, setPlans] = useState<TrainingPlan[]>([]);
@@ -140,7 +138,7 @@ export default function TrainingPage() {
   // whose flag is off is neither drawn nor read. A superadmin acting as
   // themselves sees every tab, as with the page's own flag.
   const visibleTabs = visibleFlaggedTabs(TRAINING_TABS, MY_TRAINING_TAB_FLAGS,
-    (key) => (isSuperadmin && !isImpersonating) || isFeatureEnabled(featureFlags, key));
+    (key) => supportMode || isFeatureEnabled(featureFlags, key));
   const tab = resolveFlaggedTab(selectedTab, visibleTabs);
   const planVisible = visibleTabs.includes('plan');
 
@@ -158,9 +156,9 @@ export default function TrainingPage() {
   useEffect(() => {
     if (appLoading) return;
     if (!isLinked) { router.replace(`/${locale}`); return; }
-    if (!(isSuperadmin && !isImpersonating) && !isFeatureEnabled(featureFlags, 'member_web.my_products')) { router.replace(`/${locale}`); return; }
+    if (!supportMode && !isFeatureEnabled(featureFlags, 'member_web.my_products')) { router.replace(`/${locale}`); return; }
     loadPlans();
-  }, [appLoading, isLinked, locale, isSuperadmin, isImpersonating, featureFlags]);
+  }, [appLoading, isLinked, locale, supportMode, featureFlags]);
 
   // #3494: each block's credit on the selected date (Fully Done 1, Partially Done 0.5).
   const doneBlocks = useMemo(() => blockCredits(allBlockLogs, selectedDate), [allBlockLogs, selectedDate]);

@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useApp } from '@/context/AppContext';
-import { useImpersonation } from '@/context/ImpersonationContext';
 import { useApiClient } from '@/lib/apiClient';
 import { useFeatureFlags, isFeatureEnabled } from '@/context/FeatureFlagsContext';
 import { MemberDialog } from '@/components/MemberDialog';
@@ -70,8 +69,7 @@ export default function GoalsPage() {
   const locale = useLocale();
   const router = useRouter();
   const { apiFetch } = useApiClient();
-  const { isLinked, loading: appLoading, isSuperadmin } = useApp();
-  const { isImpersonating } = useImpersonation();
+  const { isLinked, loading: appLoading, supportMode } = useApp();
   const { flags: featureFlags } = useFeatureFlags();
 
   const [goals, setGoals] = useState<MemberGoal[]>([]);
@@ -124,7 +122,7 @@ export default function GoalsPage() {
     if (!isLinked) { router.replace(`/${locale}`); return; }
     // Superadmins bypass member_web.* flags only in their native capacity —
     // while impersonating, visibility must reflect that member's flags (#439).
-    if (!(isSuperadmin && !isImpersonating) && !isFeatureEnabled(featureFlags, 'member_web.my_goals')) {
+    if (!supportMode && !isFeatureEnabled(featureFlags, 'member_web.my_goals')) {
       router.replace(`/${locale}`);
       return;
     }
@@ -139,7 +137,7 @@ export default function GoalsPage() {
       }
     })();
     return () => { cancelled = true; };
-  }, [appLoading, isLinked, locale, isSuperadmin, isImpersonating, featureFlags]);
+  }, [appLoading, isLinked, locale, supportMode, featureFlags]);
 
   /**
    * §3 — the dialog that records a measurement, and §21's that moves the

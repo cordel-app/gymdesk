@@ -60,7 +60,7 @@ export default function ProfilePage() {
     isLinked, loading: appLoading,
     gyms, gymId, switchGym,
     centers, activeCenterId,
-    isSuperadmin,
+    supportMode,
     member, updateMember,
   } = useApp();
   const { isImpersonating } = useImpersonation();
@@ -84,7 +84,7 @@ export default function ProfilePage() {
   useEffect(() => {
     if (appLoading) return;
     if (!isLinked) { router.replace(`/${locale}`); return; }
-    if (!(isSuperadmin && !isImpersonating) && !isFeatureEnabled(featureFlags, 'member_web.profile')) { router.replace(`/${locale}`); return; }
+    if (!supportMode && !isFeatureEnabled(featureFlags, 'member_web.profile')) { router.replace(`/${locale}`); return; }
     let cancelled = false;
     (async () => {
       try {
@@ -106,7 +106,7 @@ export default function ProfilePage() {
       }
     })();
     return () => { cancelled = true; };
-  }, [appLoading, isLinked, locale, isSuperadmin, isImpersonating, featureFlags]);
+  }, [appLoading, isLinked, locale, supportMode, featureFlags]);
 
   async function changeLanguage(next: string) {
     setSavingLocale(true);

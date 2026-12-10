@@ -121,12 +121,12 @@ export default function HomePage() {
   const eventFormat = useEventFormatSettings();
   const hasProductsImage = useSectionImageUrl('membership') !== null;
   const { apiFetch } = useApiClient();
-  const { isLinked, loading: appLoading, member, isSuperadmin, membersAppFeatures } = useApp();
+  const { isLinked, loading: appLoading, member, supportMode, membersAppFeatures } = useApp();
   const { isImpersonating } = useImpersonation();
   const { flags: featureFlags } = useFeatureFlags();
   // Superadmins bypass member_web.* flags only in their native capacity — while
   // impersonating a member, visibility must reflect that member's own flags (#439).
-  const featureEnabled = (key: string) => (isSuperadmin && !isImpersonating) || isFeatureEnabled(featureFlags, key);
+  const featureEnabled = (key: string) => supportMode || isFeatureEnabled(featureFlags, key);
 
   const [nextBooking, setNextBooking] = useState<UpcomingBooking | null | undefined>(undefined);
   const [sameDayMore, setSameDayMore] = useState(0);
@@ -276,7 +276,7 @@ export default function HomePage() {
 
   // Superadmin with no impersonation target has no member identity — /me/profile
   // is 403 and widgets would spin forever. Prompt them to impersonate instead (#415).
-  if (isSuperadmin && !isImpersonating) {
+  if (supportMode) {
     return (
       <main style={styles.container}>
         <h1 style={styles.greeting}>{t('impersonation.home_prompt_title')}</h1>

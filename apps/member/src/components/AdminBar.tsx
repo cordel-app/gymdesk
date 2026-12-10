@@ -4,10 +4,11 @@ import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApp } from '@/context/AppContext';
 import { useImpersonation } from '@/context/ImpersonationContext';
-import { withSafeArea } from '@/lib/memberChrome';
+import { secondaryButtonStyle, withSafeArea } from '@/lib/memberChrome';
 import { ImpersonationBanner } from './ImpersonationBanner';
 import { LogoutConfirmDialog } from './LogoutConfirmDialog';
 import { MemberImpersonationDialog } from './MemberImpersonationDialog';
+import { MemberDialog } from './MemberDialog';
 
 /**
  * #983 — the one surface in this app that deliberately does **not** follow the
@@ -17,13 +18,29 @@ import { MemberImpersonationDialog } from './MemberImpersonationDialog';
  * the gym designed, and the member whose account is open would be the only clue
  * left. Every member-facing surface reads `lib/memberChrome.ts` instead.
  */
+const barButtonStyle = {
+  padding: '4px 12px', fontSize: 12, fontWeight: 600, borderRadius: 4, cursor: 'pointer',
+  background: 'rgba(255,255,255,0.12)', border: '1px solid rgba(255,255,255,0.3)',
+  color: '#fff',
+} as const;
+
 export function AdminBar() {
   const t = useTranslations('impersonation');
   const tNav = useTranslations('nav');
-  const { isSuperadmin } = useApp();
+  const { isSuperadmin, memberMode, enterMemberMode, exitMemberMode } = useApp();
   const { isImpersonating } = useImpersonation();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
+  // #4291: the refusal (or failure) of a switch to Member mode, explained in a dialog.
+  const [memberModeRefusal, setMemberModeRefusal] = useState<'unavailable' | 'error' | null>(null);
+  const [switching, setSwitching] = useState(false);
+
+  async function switchToMemberMode() {
+    setSwitching(true);
+    const outcome = await enterMemberMode();
+    setSwitching(false);
+    if (outcome !== 'entered') setMemberModeRefusal(outcome);
+  }
 
   // Only render anything for superadmins
   if (!isSuperadmin) return null;
@@ -51,17 +68,28 @@ export function AdminBar() {
         gap: 12,
         fontSize: 13,
       }}>
-        <span style={{ color: 'rgba(255,255,255,0.5)', fontSize: 12 }}>{t('home_prompt_title')}</span>
-        <button
-          onClick={() => setDialogOpen(true)}
-          style={{
-            padding: '4px 12px', fontSize: 12, fontWeight: 600, borderRadius: 4, cursor: 'pointer',
-            background: 'rgba(255,255,255,0.12)', border: '1px solid rgba(255,255,255,0.3)',
-            color: '#fff',
-          }}
-        >
-          {t('button_impersonate')}
-        </button>
+        {memberMode ? (
+          <>
+            <span style={{ color: 'rgba(255,255,255,0.7)', fontSize: 12 }}>{t('member_mode_label')}</span>
+            <button onClick={exitMemberMode} style={barButtonStyle}>
+              {t('button_support_mode')}
+            </button>
+          </>
+        ) : (
+          <>
+            <span style={{ color: 'rgba(255,255,255,0.5)', fontSize: 12 }}>{t('home_prompt_title')}</span>
+            <button onClick={() => setDialogOpen(true)} style={barButtonStyle}>
+              {t('button_impersonate')}
+            </button>
+            <button
+              onClick={switchToMemberMode}
+              disabled={switching}
+              style={{ ...barButtonStyle, opacity: switching ? 0.6 : 1, cursor: switching ? 'default' : 'pointer' }}
+            >
+              {t('button_member_mode')}
+            </button>
+          </>
+        )}
         <button
           onClick={() => setLogoutOpen(true)}
           style={{
@@ -75,6 +103,22 @@ export function AdminBar() {
       </div>
       {logoutOpen && <LogoutConfirmDialog onClose={() => setLogoutOpen(false)} />}
       {dialogOpen && <MemberImpersonationDialog onClose={() => setDialogOpen(false)} />}
+      {memberModeRefusal && (
+        <MemberDialog
+          title={t('member_mode_unavailable_title')}
+          labelledBy="member-mode-refusal-title"
+          onClose={() => setMemberModeRefusal(null)}
+          actions={(
+            <button onClick={() => setMemberModeRefusal(null)} style={secondaryButtonStyle}>
+              {t('close')}
+            </button>
+          )}
+        >
+          <p style={{ margin: 0 }}>
+            {t(memberModeRefusal === 'unavailable' ? 'member_mode_unavailable' : 'member_mode_error')}
+          </p>
+        </MemberDialog>
+      )}
     </>
   );
 }
