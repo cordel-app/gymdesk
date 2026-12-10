@@ -6096,7 +6096,11 @@
     "card_awaiting_action": "Failed Payments Awaiting Action",
     "awaiting_action_oldest": "Oldest: {date}",
     "awaiting_action_none": "Nothing awaiting action",
-    "awaiting_action_unit": "failed billing events"
+    "awaiting_action_unit": "failed billing events",
+    "monthly_billing": "Monthly Billing — next 18 months",
+    "monthly_billing_hint": "Scheduled and forecasted Billing Event amounts per month, starting with the current month. A payment made this month for a charge due this month or later is counted in this month.",
+    "monthly_billing_bars": "Monthly billing",
+    "monthly_billing_trend": "Trend"
   },
   "financials_dashboard": {
     "title": "Finance Dashboard",
@@ -6105,9 +6109,7 @@
     "assigned_members": "Assigned Members",
     "loading": "Loading…",
     "empty": "No membership plans to show.",
-    "error_generic": "Something went wrong. Please try again.",
-    "monthly_billing": "Monthly Billing — next 18 months",
-    "monthly_billing_hint": "Scheduled and forecasted Billing Event amounts per month, starting with the current month. A payment made this month for a charge due this month or later is counted in this month."
+    "error_generic": "Something went wrong. Please try again."
   },
   "nutrition_dashboard": {
     "title": "Nutrition Dashboard",

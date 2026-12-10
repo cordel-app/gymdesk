@@ -6083,7 +6083,11 @@
     "card_awaiting_action": "Pagos fallidos pendientes de acción",
     "awaiting_action_oldest": "El más antiguo: {date}",
     "awaiting_action_none": "Nada pendiente",
-    "awaiting_action_unit": "eventos de facturación fallidos"
+    "awaiting_action_unit": "eventos de facturación fallidos",
+    "monthly_billing": "Facturación mensual — próximos 18 meses",
+    "monthly_billing_hint": "Importes de Eventos de Facturación programados y previstos por mes, empezando por el mes actual. Un pago realizado este mes por un cargo que vence este mes o más adelante se cuenta en este mes.",
+    "monthly_billing_bars": "Facturación mensual",
+    "monthly_billing_trend": "Tendencia"
   },
   "financials_dashboard": {
     "title": "Panel de finanzas",
@@ -6092,9 +6096,7 @@
     "assigned_members": "Miembros asignados",
     "loading": "Cargando…",
     "empty": "No hay planes de membresía que mostrar.",
-    "error_generic": "Algo ha salido mal. Inténtalo de nuevo.",
-    "monthly_billing": "Facturación mensual — próximos 18 meses",
-    "monthly_billing_hint": "Importes de Eventos de Facturación programados y previstos por mes, empezando por el mes actual. Un pago realizado este mes por un cargo que vence este mes o más adelante se cuenta en este mes."
+    "error_generic": "Algo ha salido mal. Inténtalo de nuevo."
   },
   "nutrition_dashboard": {
     "title": "Panel de nutrición",
