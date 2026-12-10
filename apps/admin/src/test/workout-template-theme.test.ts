@@ -10,6 +10,7 @@ import {
 import { cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle } from '@/components/ui';
 import {
   dashedAddBtnStyle, formControlStyle, formFieldLabelStyle, secondaryBtnSmall,
+  inputControlColors, cardDetailLabelStyle, cardDetailValueStyle,
 } from '@/components/formChrome';
 import { filterControlStyle } from '@/components/FilterBar';
 import { DEFAULT_TOKENS, applyTokens } from '@/lib/themeTokens';
@@ -116,8 +117,8 @@ describe('Every control follows the Theme, not a colour of its own (#1031)', () 
   });
 
   it('dresses the one control box from the Theme\'s input pair', () => {
-    expect(treeControlBox.border).toBe('1px solid var(--gd-input-border, #ddd)');
-    expect(treeControlBox.background).toBe('var(--gd-input-bg, #fafafa)');
+    // #4261: the box is the Theme's Inputs section, through `inputControlColors`.
+    expect(treeControlBox).toEqual(inputControlColors);
     for (const control of [treeHeaderInputStyle, treeHeaderSelectStyle, treeCellInputStyle, treeComboTriggerStyle]) {
       expect(control.border).toBe(treeControlBox.border);
       expect(control.background).toBe(treeControlBox.background);
@@ -132,7 +133,6 @@ describe('Every control follows the Theme, not a colour of its own (#1031)', () 
     expect(treeHeaderInputStyle.padding).toBe('4px 8px');
     expect(treeHeaderInputStyle.fontSize).toBe(13.5);
     expect(formControlStyle.padding).toBe('8px 10px');
-    expect(treeControlBox.border).not.toBe(formControlStyle.border);
     expect(String(treeControlBox.border)).toContain('var(--gd-input-border,');
     expect(String(formControlStyle.border)).toContain('var(--gd-input-border,');
   });
@@ -346,5 +346,29 @@ describe('One workout renderer in all three contexts (#2226)', () => {
     for (const src of [planTreeSrc, treeSrc, tptSrc]) {
       expect(src).not.toMatch(/function (BlockRow|ExerciseRow|ExerciseTable)\(/);
     }
+  });
+});
+
+// #4261 — a dark Theme's Workout Template rendered the Sets / Target / Rest
+// cells light (the read-only cells were `disabled`, which takes the Input
+// Disabled Background), and the General section's labels and values in fixed
+// greys rather than the Theme's text colours.
+describe('Workout Template follows the Global Style text and input tokens (#4261)', () => {
+  it('renders the read-only number cells as readOnly, never disabled', () => {
+    expect(builderSrc).toContain('readOnly={!canWrite}');
+    expect(builderSrc).not.toContain('disabled={!canWrite}');
+    expect(builderSrc).toContain('onBlur={canWrite ? onBlur : undefined}');
+  });
+
+  it('gives the tree controls the Theme input text colour and no light fallback of its own', () => {
+    expect(treeCellInputStyle.color).toBe('var(--gd-input-text, #111827)');
+    expect(treeCellInputStyle.background).toBe('var(--gd-input-bg, #ffffff)');
+    expect(chromeSrc).not.toContain('#fafafa');
+  });
+
+  it('takes the General labels and values from the Theme text colours', () => {
+    expect(cardDetailLabelStyle.color).toBe('var(--gd-text-muted, #888)');
+    expect(cardDetailValueStyle.color).toBe('var(--gd-color-body, #222)');
+    expect(formFieldLabelStyle.color).toBe('var(--gd-text-secondary, #555)');
   });
 });

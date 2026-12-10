@@ -4,7 +4,8 @@ import { join } from 'path';
 import {
   treeAddBtnStyle, treeControlBox, weekdayChipStyle, weekdaySelectStyle,
 } from '@/components/workoutChrome';
-import { dashedAddBtnStyle } from '@/components/formChrome';
+import { dashedAddBtnStyle, inputControlColors
+} from '@/components/formChrome';
 import { DEFAULT_TOKENS, applyTokens } from '@/lib/themeTokens';
 
 // #971 — the Training Plan editor followed no Theme and was always an editor.
@@ -174,8 +175,8 @@ describe('WorkoutBlockBuilder carries no colour of its own (#971 §1, §2)', () 
     // intent is unchanged and is now asserted one level up: the shared box
     // names the two variables, and the builder spreads the shared controls
     // rather than declaring any of its own.
-    expect(treeControlBox.border).toBe('1px solid var(--gd-input-border, #ddd)');
-    expect(treeControlBox.background).toBe('var(--gd-input-bg, #fafafa)');
+    // #4261: the box is the Theme's Inputs section, through `inputControlColors`.
+    expect(treeControlBox).toEqual(inputControlColors);
     for (const name of [
       'treeHeaderInputStyle', 'treeHeaderSelectStyle', 'treeCellInputStyle', 'treeComboTriggerStyle',
     ] as const) {
