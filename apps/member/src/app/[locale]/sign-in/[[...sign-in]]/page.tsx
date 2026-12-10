@@ -2,7 +2,6 @@
 
 import { SignIn } from '@clerk/nextjs';
 import { NativeAppleButton } from '@/components/NativeAppleButton';
-import { appleNativeConfig, nativePlatform } from '@/lib/native';
 import { useNativeGoogleSignIn } from '@/lib/useNativeGoogleSignIn';
 import { memberTheme, noticeStyle, safeArea } from '@/lib/memberChrome';
 import { useTranslations } from 'next-intl';
@@ -22,13 +21,16 @@ const NO_NATIVE_GOOGLE_ELEMENTS = {
   dividerRow: { display: 'none' },
 } as const;
 
-/** Clerk's own Apple button, hidden only where the native one takes its place. */
+/**
+ * Clerk's own Apple button, hidden everywhere inside the app: on iOS the native
+ * button takes its place, and on Android there is no native Apple sheet, so Clerk's
+ * redirect would leave the app for the browser and the session would never come
+ * back. The web keeps it, since a redirect works there.
+ */
 const NATIVE_APPLE_ELEMENTS = {
   socialButtonsBlockButton__apple: { display: 'none' },
   socialButtonsIconButton__apple: { display: 'none' },
 } as const;
-
-const APPLE_NATIVE_ENABLED = process.env.NEXT_PUBLIC_APPLE_SIGN_IN;
 
 /**
  * #1073 (mobile app WP2), #1077: inside the native shell a tap on Clerk's own
@@ -42,13 +44,9 @@ export default function SignInPage() {
   const t = useTranslations('native');
   const google = useNativeGoogleSignIn();
   const native = google.native;
-  const appleOn = appleNativeConfig(
-    { NEXT_PUBLIC_APPLE_SIGN_IN: APPLE_NATIVE_ENABLED },
-    native ? nativePlatform() : null,
-  );
   const nativeElements = {
     ...(google.available ? {} : NO_NATIVE_GOOGLE_ELEMENTS),
-    ...(appleOn ? NATIVE_APPLE_ELEMENTS : {}),
+    ...NATIVE_APPLE_ELEMENTS,
   };
 
   function swapGoogleForNative(e: React.MouseEvent<HTMLDivElement>) {

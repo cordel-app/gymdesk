@@ -387,11 +387,14 @@ describe('appleIdToken() (#1075)', () => {
 });
 
 describe('Sign in with Apple wiring (#1075)', () => {
-  it('mounts the button beside Google and hides Clerk’s own Apple one only when native is on', () => {
+  it('mounts the button beside Google and hides Clerk’s own Apple one everywhere in the app', () => {
     const page = read('app', '[locale]', 'sign-in', '[[...sign-in]]', 'page.tsx');
     expect(page).toContain('<NativeAppleButton />');
     expect(page).toContain('socialButtonsBlockButton__apple');
-    expect(page).toContain('appleNativeConfig(');
+    // Android has no native Apple sheet and Clerk's redirect leaves the app, so
+    // the button is hidden whatever the platform, never only where native Apple is on.
+    expect(page).toContain('...NATIVE_APPLE_ELEMENTS,');
+    expect(page).not.toContain('appleOn ? NATIVE_APPLE_ELEMENTS');
   });
 
   it('keeps the Clerk exchange in the one function the spike may change', () => {
