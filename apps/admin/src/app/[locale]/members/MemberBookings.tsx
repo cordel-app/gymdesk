@@ -1,18 +1,25 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import Link from 'next/link';
+import { useLocale, useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDate, formatGymTime } from '@/lib/gymFormat';
+import { gymWallIso } from '@/lib/gymZoneTime';
+import { startClassHref } from '@/lib/homeDashboard';
+import type { ListSort } from '@/lib/listSort';
 import { DataTable, type Column } from '@/components/DataTable';
-import { cardMutedTextStyle, cardSectionLabelStyle, formErrorStyle } from '@/components/formChrome';
+import { StatusBadge } from '@/components/StatusBadge';
+import { CalendarIcon } from '@/components/icons/NavIcons';
+import { cardMutedTextStyle, cardSectionLabelStyle, formErrorStyle, secondaryBtnSmall } from '@/components/formChrome';
 import { FilterBar, FilterField, filterButtonStyle, filterControlStyle } from '@/components/FilterBar';
 import {
-  EMPTY_PAST_BOOKING_FILTERS, bookingLocation, bookingStatusKey, eventCancelled, hasPastBookingFilters,
-  pastBookingsPageCount, pastBookingsQuery, pastStatusFilterKey,
-  type MemberBooking, type MemberUpcomingBookingsResponse, type PastBookingFilters, type PastBookingOption,
-  type PastBookingsPage,
+  DEFAULT_PAST_SORT, DEFAULT_UPCOMING_SORT, EMPTY_PAST_BOOKING_FILTERS, bookingLocation, bookingStatusKey,
+  bookingStatusTone, defaultPastRange, eventCancelled, hasPastBookingFilters, nextBookingSort,
+  pastBookingsPageCount, pastBookingsQuery, pastRangeInvalid, pastStatusFilterKey, upcomingBookingsQuery,
+  type MemberBooking, type MemberBookingSortKey, type MemberUpcomingBookingsResponse, type PastBookingFilters,
+  type PastBookingOption, type PastBookingRange, type PastBookingsPage,
 } from './bookingsTabView';
 
 /**
@@ -23,6 +30,12 @@ import {
  * #2731 — Past is a collapsed *Past Events* section, read from
  * `GET /members/:id/bookings/past` only once it is first opened, filtered and
  * paginated (100 per page) by the API; collapsing it keeps the page loaded.
+ *
+ * #4217 stage 1 — both tables show the same columns (Event, Date, Time,
+ * Status as a chip, Location, Trainer, Professional Service) under the
+ * standard sortable headers (the API orders the rows); an upcoming row opens
+ * its own occurrence in the Calendar; Past Events adds a From / To date range,
+ * the last 60 days on the gym's clock until Staff change it.
  */
 export function MemberBookings({ memberId }: { memberId: number | string }) {
   const t = useTranslations();
@@ -35,6 +48,14 @@ export function MemberBookings({ memberId }: { memberId: number | string }) {
   const [pastOpen, setPastOpen] = useState(false);
   const [filters, setFilters] = useState<PastBookingFilters>(EMPTY_PAST_BOOKING_FILTERS);
   const [page, setPage] = useState(1);
+  const locale = useLocale();
+  // #4217 — today on the gym's clock, so the default range is the gym's last 60 days.
+  const todayInGym = () => gymWallIso(new Date(), gym.time_zone).slice(0, 10) || new Date().toISOString().slice(0, 10);
+  const [range, setRange] = useState<PastBookingRange>(() => defaultPastRange(todayInGym()));
+  // Whether Staff changed the range in this view; until then a late gym time zone re-seeds the default.
+  const rangeTouched = useRef(false);
+  const [upcomingSort, setUpcomingSort] = useState<ListSort<MemberBookingSortKey>>(DEFAULT_UPCOMING_SORT);
+  const [pastSort, setPastSort] = useState<ListSort<MemberBookingSortKey>>(DEFAULT_PAST_SORT);
   const [past, setPast] = useState<PastBookingsPage | null>(null);
   const [pastLoading, setPastLoading] = useState(false);
   const [pastFailed, setPastFailed] = useState(false);
@@ -42,21 +63,42 @@ export function MemberBookings({ memberId }: { memberId: number | string }) {
 
   useEffect(() => {
     let live = true;
-    apiFetch<MemberUpcomingBookingsResponse>(`/members/${memberId}/bookings?scope=upcoming`)
+    apiFetch<MemberUpcomingBookingsResponse>(`/members/${memberId}/bookings?${upcomingBookingsQuery(upcomingSort)}`)
       .then((r) => { if (live) { setData(r); setFailed(false); } })
       .catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [memberId, upcomingSort]);
+
+  useEffect(() => {
     setPastOpen(false);
     setPast(null);
     setFilters(EMPTY_PAST_BOOKING_FILTERS);
     setPage(1);
-    return () => { live = false; };
+    setPastSort(DEFAULT_PAST_SORT);
+    rangeTouched.current = false;
+    setRange(defaultPastRange(todayInGym()));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [memberId]);
 
-  function loadPast(nextFilters: PastBookingFilters, nextPage: number) {
+  // The gym's settings arrive after the first render: re-seed the default on its
+  // zone unless Staff already chose a range or the history is already loaded.
+  useEffect(() => {
+    if (rangeTouched.current || past !== null || pastLoading) return;
+    setRange(defaultPastRange(todayInGym()));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gym.time_zone]);
+
+  function loadPast(
+    nextFilters: PastBookingFilters,
+    nextPage: number,
+    nextRange: PastBookingRange = range,
+    nextSort: ListSort<MemberBookingSortKey> = pastSort,
+  ) {
+    if (pastRangeInvalid(nextRange)) return;
     const seq = ++pastRequest.current;
     setPastLoading(true);
-    apiFetch<PastBookingsPage>(`/members/${memberId}/bookings/past?${pastBookingsQuery(nextFilters, nextPage)}`)
+    apiFetch<PastBookingsPage>(`/members/${memberId}/bookings/past?${pastBookingsQuery(nextFilters, nextPage, nextRange, nextSort)}`)
       .then((r) => { if (seq === pastRequest.current) { setPast(r); setPastFailed(false); } })
       .catch(() => { if (seq === pastRequest.current) setPastFailed(true); })
       .finally(() => { if (seq === pastRequest.current) setPastLoading(false); });
@@ -86,16 +128,37 @@ export function MemberBookings({ memberId }: { memberId: number | string }) {
     loadPast(filters, next);
   }
 
+  function changeRange(key: keyof PastBookingRange, value: string) {
+    rangeTouched.current = true;
+    const next = { ...range, [key]: value };
+    setRange(next);
+    setPage(1);
+    loadPast(filters, 1, next);
+  }
+
+  function sortPast(key: string) {
+    const next = nextBookingSort(pastSort, key);
+    setPastSort(next);
+    setPage(1);
+    loadPast(filters, 1, range, next);
+  }
+
+  function sortUpcoming(key: string) {
+    setUpcomingSort((current) => nextBookingSort(current, key));
+  }
+
   const columns: Column<MemberBooking>[] = [
     {
       header: t('members.bookings_col_event'),
+      sortKey: 'event',
       mobile: 'name',
       render: (b) => b.event_name || '—',
       title: (b) => b.event_name ?? undefined,
     },
-    { header: t('members.bookings_col_date'), mobile: 'secondary', render: (b) => formatGymDate(b.starts_at, gym) },
+    { header: t('members.bookings_col_date'), sortKey: 'date', mobile: 'secondary', render: (b) => formatGymDate(b.starts_at, gym) },
     {
       header: t('members.bookings_col_time'),
+      sortKey: 'time',
       mobile: 'secondary',
       render: (b) => b.ends_at
         ? `${formatGymTime(b.starts_at, gym)} – ${formatGymTime(b.ends_at, gym)}`
@@ -103,25 +166,48 @@ export function MemberBookings({ memberId }: { memberId: number | string }) {
     },
     {
       header: t('members.bookings_col_status'),
+      sortKey: 'status',
       mobile: 'keep',
       render: (b) => (
         <span>
-          {t(bookingStatusKey(b))}
-          {b.status === 'waitlisted' && b.waitlist_position != null ? ` #${b.waitlist_position}` : ''}
+          <StatusBadge
+            status={bookingStatusTone(b)}
+            label={`${t(bookingStatusKey(b))}${b.status === 'waitlisted' && b.waitlist_position != null ? ` #${b.waitlist_position}` : ''}`}
+          />
           {eventCancelled(b) && <span style={cardMutedTextStyle}> · {t('members.booking_event_cancelled')}</span>}
         </span>
       ),
     },
-    { header: t('members.bookings_col_location'), mobile: 'secondary', render: (b) => bookingLocation(b) ?? '—' },
-    { header: t('members.bookings_col_trainer'), mobile: 'secondary', render: (b) => b.trainer_name || '—' },
+    { header: t('members.bookings_col_location'), sortKey: 'location', mobile: 'secondary', render: (b) => bookingLocation(b) ?? '—' },
+    { header: t('members.bookings_col_trainer'), sortKey: 'trainer', mobile: 'secondary', render: (b) => b.trainer_name || '—' },
+    // #2731 §4 / #4217 §4 — both tables show the booking's own Professional Service.
+    {
+      header: t('members.bookings_col_professional_service'),
+      sortKey: 'professional_service',
+      mobile: 'secondary',
+      render: (b) => b.professional_service_name || '—',
+    },
   ];
-  // #2731 §4 — the Past table adds the booking's own Professional Service.
-  const serviceColumn: Column<MemberBooking> = {
-    header: t('members.bookings_col_professional_service'),
-    mobile: 'secondary',
-    render: (b) => b.professional_service_name || '—',
+  const pastColumns = columns;
+  // #4217 §4 — an upcoming row opens its own occurrence in the Calendar (`?session=<id>`).
+  const calendarColumn: Column<MemberBooking> = {
+    key: 'actions',
+    header: '',
+    width: 48,
+    mobile: 'actions',
+    render: (b) => (b.calendar_event_id ? (
+      <Link
+        href={startClassHref(b.calendar_event_id, locale)}
+        style={{ ...secondaryBtnSmall, display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}
+        title={t('members.bookings_open_calendar')}
+        aria-label={t('members.bookings_open_calendar')}
+        data-testid={`member-booking-calendar-${b.id}`}
+      >
+        <CalendarIcon size={16} />
+      </Link>
+    ) : null),
   };
-  const pastColumns = [...columns, serviceColumn];
+  const upcomingColumns = [...columns, calendarColumn];
 
   const optionSelect = (key: keyof PastBookingFilters, label: string, options: PastBookingOption[]) => (
     <FilterField label={label} htmlFor={`past-${key}-${memberId}`}>
@@ -145,8 +231,10 @@ export function MemberBookings({ memberId }: { memberId: number | string }) {
       <div>
         <div style={cardSectionLabelStyle}>{t('members.bookings_upcoming')}</div>
         <DataTable
-          columns={columns}
+          columns={upcomingColumns}
           rows={data?.upcoming ?? []}
+          sort={upcomingSort}
+          onSort={sortUpcoming}
           rowKey={(b) => b.id}
           loading={data === null}
           loadingText={t('members.bookings_loading')}
@@ -171,6 +259,26 @@ export function MemberBookings({ memberId }: { memberId: number | string }) {
           <div style={{ marginTop: 8 }}>
             {past && (
               <FilterBar>
+                <FilterField label={t('members.bookings_filter_from')} htmlFor={`past-from-${memberId}`}>
+                  <input
+                    id={`past-from-${memberId}`}
+                    type="date"
+                    style={filterControlStyle}
+                    value={range.from}
+                    max={range.to || undefined}
+                    onChange={(e) => changeRange('from', e.target.value)}
+                  />
+                </FilterField>
+                <FilterField label={t('members.bookings_filter_to')} htmlFor={`past-to-${memberId}`}>
+                  <input
+                    id={`past-to-${memberId}`}
+                    type="date"
+                    style={filterControlStyle}
+                    value={range.to}
+                    min={range.from || undefined}
+                    onChange={(e) => changeRange('to', e.target.value)}
+                  />
+                </FilterField>
                 {optionSelect('activity_type_id', t('members.bookings_filter_activity'), past.options.activities)}
                 {optionSelect('center_id', t('members.bookings_filter_center'), past.options.centers)}
                 {optionSelect('trainer_membership_id', t('members.bookings_filter_trainer'), past.options.trainers)}
@@ -193,12 +301,15 @@ export function MemberBookings({ memberId }: { memberId: number | string }) {
                 )}
               </FilterBar>
             )}
+            {pastRangeInvalid(range) && <p style={formErrorStyle}>{t('members.bookings_range_invalid')}</p>}
             {pastFailed ? (
               <p style={formErrorStyle}>{t('members.bookings_error')}</p>
             ) : (
               <DataTable
                 columns={pastColumns}
                 rows={past?.rows ?? []}
+                sort={pastSort}
+                onSort={sortPast}
                 rowKey={(b) => b.id}
                 loading={pastLoading && past === null}
                 loadingText={t('members.bookings_loading')}
