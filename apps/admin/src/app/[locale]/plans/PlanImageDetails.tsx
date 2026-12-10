@@ -26,9 +26,9 @@ export interface PlanImageDetailsPlan {
 }
 
 const sectionTitle: React.CSSProperties = {
-  margin: '20px 0 6px', fontSize: 12, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.05em',
+  margin: '20px 0 6px', fontSize: 12, fontWeight: 600, color: 'var(--gd-text-muted, #888)', textTransform: 'uppercase', letterSpacing: '0.05em',
 };
-const rowStyle: React.CSSProperties = { display: 'flex', gap: 12, padding: '6px 0', borderBottom: '1px solid #f5f5f5', fontSize: 14 };
+const rowStyle: React.CSSProperties = { display: 'flex', gap: 12, padding: '6px 0', borderBottom: '1px solid var(--gd-card-border, #f5f5f5)', fontSize: 14 };
 
 /**
  * #2408 — what the plan image viewer shows under the image (after the
@@ -59,8 +59,8 @@ export function PlanImageDetails({ plan }: { plan: PlanImageDetailsPlan }) {
   const waived = all.filter((r) => r.action === 'waive');
   const kv = (label: string, value: string) => (
     <div style={rowStyle} key={label}>
-      <span style={{ width: 170, flexShrink: 0, color: '#888' }}>{label}</span>
-      <span style={{ color: '#333' }}>{value}</span>
+      <span style={{ width: 170, flexShrink: 0, color: 'var(--gd-text-muted, #888)' }}>{label}</span>
+      <span style={{ color: 'var(--gd-color-body, #333)' }}>{value}</span>
     </div>
   );
   const sections: [string, ProductBenefitRow[]][] = [
@@ -85,7 +85,7 @@ export function PlanImageDetails({ plan }: { plan: PlanImageDetailsPlan }) {
       {waived.length > 0 && kv(t('viewer_waived_benefits'), waived.map((r) => r.product_name).join(', '))}
 
       <div style={sectionTitle}>{t('viewer_section_products')}</div>
-      {all.length === 0 && <p style={{ margin: 0, fontSize: 14, color: '#888' }}>{t('viewer_no_products')}</p>}
+      {all.length === 0 && <p style={{ margin: 0, fontSize: 14, color: 'var(--gd-text-muted, #888)' }}>{t('viewer_no_products')}</p>}
       {sections.map(([title, rows]) => rows.length === 0 ? null : (
         <div key={title} style={{ marginBottom: 10 }}>
           <div style={{ fontSize: 13, fontWeight: 600, margin: '8px 0 2px' }}>{title}</div>
@@ -99,8 +99,8 @@ export function PlanImageDetails({ plan }: { plan: PlanImageDetailsPlan }) {
             return (
               <div key={`${r.product_id}-${title}`} style={rowStyle}>
                 <span style={{ flex: 1, minWidth: 0 }}>{r.product_name}</span>
-                <span style={{ color: '#666', fontSize: 13 }}>{parts.join(' · ')}</span>
-                <span style={{ fontSize: 12, color: mandatory ? '#333' : '#888', fontWeight: 600 }}>
+                <span style={{ color: 'var(--gd-text-secondary, #666)', fontSize: 13 }}>{parts.join(' · ')}</span>
+                <span style={{ fontSize: 12, color: mandatory ? 'var(--gd-color-body, #333)' : 'var(--gd-text-muted, #888)', fontWeight: 600 }}>
                   {mandatory ? t('mandatory_item_tag') : t('viewer_optional_tag')}
                 </span>
               </div>

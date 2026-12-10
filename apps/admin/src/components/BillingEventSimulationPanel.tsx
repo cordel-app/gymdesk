@@ -55,7 +55,7 @@ export function BillingEventSimulationPanel({
           onClick={() => setOpen((o) => !o)}
           style={{ all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
         >
-          <span aria-hidden="true" style={{ color: '#888', fontSize: 11, width: 10 }}>{open ? '▾' : '▸'}</span>
+          <span aria-hidden="true" style={{ color: 'var(--gd-text-muted, #888)', fontSize: 11, width: 10 }}>{open ? '▾' : '▸'}</span>
           <CardSectionHeader title={detailsTitle} />
         </button>
       </div>}
