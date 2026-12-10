@@ -276,3 +276,21 @@ describe('#924 stage 5: expanding reads, ⋮ → Edit writes (#797/#897)', () =>
     expect(configSrc).toMatch(/if \(!cardEditing\) cancelEdit\(\)/);
   });
 });
+
+// #4268 — the expanded body is the themed card surface, not the DataTable's
+// `--gd-app-bg` expanded row, and its text reads the Theme's text roles.
+describe('#4268: the expanded Assigned Plan is a themed card', () => {
+  it('wraps the body in the shared card surface', () => {
+    expect(rowSrc).toMatch(/const panel: React\.CSSProperties = \{ \.\.\.cardSurfaceStyle/);
+    expect(rowSrc).not.toContain('--gd-app-bg');
+  });
+
+  it('spells no fixed text colour in the card files or the Draft beneficiaries editor', () => {
+    const files = [...sources.values(), read('DraftBeneficiariesEditor.tsx')];
+    for (const src of files) expect(src).not.toMatch(/color: '#[0-9a-fA-F]{3,6}'/);
+  });
+
+  it('reads the card section heading and muted text from the Theme', () => {
+    expect(cardSectionLabelStyle.color).toBe('var(--gd-text-muted, #888)');
+  });
+});

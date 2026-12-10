@@ -19,6 +19,7 @@ import {
   formErrorStyle,
   formFieldLabelStyle,
   inlineActionsRowStyle,
+  mutedTextColor,
   secondaryBtnSmall,
 } from '@/components/formChrome';
 import { primaryBtnSmall } from '@/components/ui';
@@ -152,8 +153,8 @@ export function DraftBeneficiariesEditor({
                 onChange={() => setSelectedIds((prev) => toggleBeneficiary(prev, m.member_id, saved.member_limit))}
               />
               <span style={{ fontWeight: 600 }}>{m.name}</span>
-              {m.email && <span style={{ color: '#888' }}>{m.email}</span>}
-              {m.member_id === ownerId && <span style={{ color: '#888', fontSize: 12 }}>({t('plans.assign_owner_badge')})</span>}
+              {m.email && <span style={{ color: mutedTextColor }}>{m.email}</span>}
+              {m.member_id === ownerId && <span style={{ color: mutedTextColor, fontSize: 12 }}>({t('plans.assign_owner_badge')})</span>}
             </label>
           );
         })}

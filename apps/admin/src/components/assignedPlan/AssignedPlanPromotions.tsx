@@ -31,7 +31,7 @@ import { CardDetailRow } from '@/components/CardDetailRow';
 import { NavIcon } from '@/components/icons/NavIcons';
 import type { NavIconName } from '@/components/icons/navIconNames';
 import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
-import { cardMutedTextStyle, cardSubLabelStyle } from '@/components/formChrome';
+import { cardMutedTextStyle, cardSubLabelStyle, mutedTextColor, secondaryTextColor } from '@/components/formChrome';
 import {
   ProductBenefitRow,
   ProductBenefitView,
@@ -299,7 +299,7 @@ function DetailSection({ icon, title, children }: {
   return (
     <section style={{ marginTop: 18 }}>
       <div style={sectionHeadSt}>
-        <span aria-hidden="true" style={{ display: 'inline-flex', color: '#666' }}><NavIcon name={icon} /></span>
+        <span aria-hidden="true" style={{ display: 'inline-flex', color: secondaryTextColor }}><NavIcon name={icon} /></span>
         <span style={subLabelSt}>{title}</span>
       </div>
       {children}
@@ -465,14 +465,14 @@ const nameBtnSt: React.CSSProperties = {
   // #2624 §7: truncate rather than wrap a long Promotion name.
   maxWidth: 320, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
 };
-const metaSt: React.CSSProperties = { color: '#888', fontSize: 12 };
+const metaSt: React.CSSProperties = { color: mutedTextColor, fontSize: 12 };
 const planRowSt: React.CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '6px 0',
 };
 const sectionHeadSt: React.CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6,
 };
-const grantTitleSt: React.CSSProperties = { fontSize: 12, color: '#666', margin: '6px 0 2px' };
+const grantTitleSt: React.CSSProperties = { fontSize: 12, color: secondaryTextColor, margin: '6px 0 2px' };
 const listSt: React.CSSProperties = { margin: '0 0 8px', paddingLeft: 18, fontSize: 13 };
 const dimSt = cardMutedTextStyle;
 const subLabelSt = cardSubLabelStyle;
