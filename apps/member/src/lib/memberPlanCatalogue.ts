@@ -281,7 +281,15 @@ export function assignErrorKey(message: string | null | undefined): string {
  * The server (`beneficiarySelectionError()`) is the enforcement; these only
  * seed the selection, keep the count honest on screen and shape the payload. */
 
-export interface FamilyMemberOption { member_id: number; name: string }
+export interface FamilyMemberOption {
+  member_id: number;
+  name: string;
+  /**
+   * #4272 — the member's own default center's name (`null`: none); absent from an
+   * older API, where the plan's own `default_center_name` (the caller's) is used.
+   */
+  default_center_name?: string | null;
+}
 
 /** How many beneficiaries a plan requires, or `null` for a family plan (any count ≥ 1). */
 export function requiredBeneficiaries(limit: MemberPlanOffer['member_limit']): number | null {
@@ -404,6 +412,56 @@ export function planCentersNote(access: MemberPlanCenterAccess | null | undefine
     key: access.online ? 'membership.plan_centers_named_online' : 'membership.plan_centers_named',
     values: { names: names.join(', ') },
   };
+}
+
+/**
+ * #4272 — the centers one member reaches through the plan: the plan's access, with a
+ * `member_default_center` plan naming that member's own default center. Only the
+ * caller (`self`) may read *Your default center*; another member with none reads the
+ * neutral *Default center*. `null` when the plan names no access.
+ */
+export function memberCentersNote(
+  access: MemberPlanCenterAccess | null | undefined,
+  member: Pick<FamilyMemberOption, 'default_center_name'>,
+  self: boolean,
+): { key: string; values?: Record<string, string> } | null {
+  if (!access) return null;
+  if (access.mode !== 'member_default_center') return planCentersNote(access);
+  const name = member.default_center_name !== undefined ? member.default_center_name : (self ? access.default_center_name : null);
+  if (name) return { key: 'membership.plan_centers_named', values: { names: name } };
+  return { key: self ? 'membership.plan_centers_default' : 'membership.plan_centers_default_other' };
+}
+
+/**
+ * #4272 — one line per member for the Membership Fee (and the collapsed card's Centers):
+ * the member and the centers they reach, never one line per member and center. The
+ * members are the ticked beneficiaries in the family's order; `selfId` is the caller.
+ */
+export function memberCenterLines(
+  access: MemberPlanCenterAccess | null | undefined,
+  members: readonly FamilyMemberOption[],
+  selfId: number | null,
+): Array<{ member_id: number; name: string; note: { key: string; values?: Record<string, string> } | null }> {
+  return members.map((m) => ({
+    member_id: m.member_id, name: m.name, note: memberCentersNote(access, m, m.member_id === selfId),
+  }));
+}
+
+/**
+ * #4272 — the regular line price struck through beside an included item's price when the
+ * plan's own benefit (`waive`, `% Discount`: permanent, it applies for the life of the
+ * plan) lowers it. A Promotion is temporary and never struck here; an item only a
+ * Promotion brings carries no plan benefit. `null` shows the price alone.
+ */
+export function permanentBenefitStruckPrice(
+  p: Pick<MemberPlanOverviewData['products'][number], 'action' | 'original_line_price_incl_tax' | 'final_line_price_incl_tax'>
+    & { promotion_only?: boolean },
+): number | null {
+  if (p.promotion_only || !p.action || p.action === 'no_benefit') return null;
+  const regular = p.original_line_price_incl_tax;
+  const final = p.final_line_price_incl_tax;
+  if (regular == null || final == null || !(regular - final >= 0.005)) return null;
+  return regular;
 }
 
 /**

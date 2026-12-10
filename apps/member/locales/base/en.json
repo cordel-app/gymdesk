@@ -748,6 +748,8 @@
     "plan_centers_default": "Your default center",
     "plan_centers_named": "{names}",
     "plan_centers_named_online": "{names} and online services",
+    "plan_centers_default_other": "Default center",
+    "plan_member_centers": "{name}: {centers}",
     "plan_chip_optionals": "{count, plural, one {# Optional Product} other {# Optional Products}}",
     "plan_chip_promotions": "{count, plural, one {# Eligible Promotion} other {# Eligible Promotions}}",
     "promotion_requires_title": "This promotion requires a product",

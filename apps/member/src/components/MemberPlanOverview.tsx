@@ -20,10 +20,15 @@ export interface PlanOverviewProduct {
   name: string;
   /**
    * #4200 stage 2 / #4255 — the item's VAT-inclusive line price, drawn right-aligned on the
-   * name's own line; `null` draws `—`. Never struck through and never a promotional or prorated
-   * figure: an item describes the benefit, the summary carries the charge.
+   * name's own line; `null` draws `—`. Never a promotional or prorated figure: an item
+   * describes the benefit, the summary carries the charge.
    */
   price: string | null;
+  /**
+   * #4272 — the regular line price, struck through before `price`, when the plan's own
+   * (permanent) benefit lowers it; never for a Promotion, which is temporary.
+   */
+  struck?: string | null;
   /** *2 × · Monthly* — the quantity and frequency, pre-composed. */
   detail: string;
   /**
@@ -105,7 +110,8 @@ export function PlanOverviewDuration({ view, divided = true }: { view: PlanOverv
 /**
  * #4200 — *Included Products and Services*, one row per item the plan carries.
  * #4200 stage 2: the price on the name's line and the adjustments below it; no
- * Mandatory / Optional label. #4255: no struck price and no proration line.
+ * Mandatory / Optional label. #4255: no proration line. #4272: a permanent
+ * benefit's regular price struck through beside the price (`struck`).
  */
 export function PlanOverviewProducts({ view, divided = true }: { view: PlanOverviewView; divided?: boolean }) {
   if (view.products.length === 0) return null;
@@ -126,6 +132,7 @@ export function PlanOverviewProducts({ view, divided = true }: { view: PlanOverv
             <div style={styles.nameRow}>
               <span style={{ ...styles.strong, minWidth: 0 }}>{p.name}</span>
               <span style={styles.priceCell} data-plan-item-price>
+                {p.struck && <s style={styles.struck} data-plan-item-regular>{p.struck}</s>}
                 <span style={styles.strong}>{p.price ?? '—'}</span>
               </span>
             </div>
@@ -204,5 +211,6 @@ const styles: Record<string, CSSProperties> = {
   muted: { color: memberTheme.textSecondary },
   wrapMuted: { color: memberTheme.textSecondary, overflowWrap: 'anywhere' },
   strong: { fontWeight: 600, fontVariantNumeric: 'tabular-nums' },
+  struck: { color: memberTheme.textMuted, fontVariantNumeric: 'tabular-nums' },
   toggle: { display: 'flex', justifyContent: 'space-between', gap: 10, width: '100%', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 13, color: memberTheme.text, textAlign: 'left' },
 };
