@@ -8,6 +8,7 @@ import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { useToast } from '@/components/Toast';
 import { type ContextMenuItem } from '@/components/ContextMenu';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { StatusToggle } from '@/components/StatusToggle';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import { CardGrid } from '@/components/CardGrid';
 import { ExerciseViewToggle, useExerciseViewMode } from '@/components/exercises/ExerciseViewToggle';
@@ -98,6 +99,7 @@ export default function CordelWorkoutTemplatesPage() {
   const toggleSort = (key: WorkoutTemplateSortKey) => setSort((current) => nextSort(current, key));
 
   const [saving, setSaving] = useState(false);
+  const [statusSavingId, setStatusSavingId] = useState<number | null>(null);
 
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editForm, setEditForm] = useState<BaseForm>(EMPTY_FORM);
@@ -253,6 +255,40 @@ export default function CordelWorkoutTemplatesPage() {
     );
   }
 
+  // ─── Status toggle (#4257 stage 3) ─────────────────────────────────────────
+  // The expanded card's one Status control, top right, in place of the General
+  // section's Status dropdown. In Edit mode it sets the draft the card's Save
+  // sends; on the read-only card it persists at once through the existing
+  // `PUT /platform/workout-templates/:id` with a status-only body.
+  async function handleStatusChange(tpl: BaseTemplate, next: BaseStatus) {
+    if (editingId === tpl.id) { setEditForm((f) => ({ ...f, status: next })); return; }
+    setStatusSavingId(tpl.id);
+    try {
+      await apiFetch(`${API_BASE}/${tpl.id}`, { method: 'PUT', body: JSON.stringify({ status: next }) });
+      load();
+    } catch (e: any) {
+      toast(e.message ?? t('error_generic'));
+    } finally {
+      setStatusSavingId(null);
+    }
+  }
+
+  function renderStatusToggle(tpl: BaseTemplate) {
+    const isEditing = editingId === tpl.id;
+    return (
+      <div style={{ display: 'flex', justifyContent: 'flex-end', margin: '0 0 4px' }}>
+        <StatusToggle
+          tone="theme"
+          ariaLabel={t('label_status')}
+          options={(['active', 'inactive'] as const).map((s) => ({ value: s, label: tStatus(s) }))}
+          value={isEditing ? editForm.status : tpl.status}
+          onChange={(next) => handleStatusChange(tpl, next as BaseStatus)}
+          disabled={statusSavingId === tpl.id || (isEditing && saving)}
+        />
+      </div>
+    );
+  }
+
   function renderRow(tpl: BaseTemplate) {
     const isExpanded = expanded.has(tpl.id);
     const isEditing = editingId === tpl.id;
@@ -271,6 +307,7 @@ export default function CordelWorkoutTemplatesPage() {
 
         {isEditing && (
           <div style={expandedBodyStyle}>
+            {renderStatusToggle(tpl)}
             <CardSection label={t('section_general')} first>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <WorkoutTemplateTextFields
@@ -281,13 +318,6 @@ export default function CordelWorkoutTemplatesPage() {
                   multilineDescription
                   wideDescription
                 />
-                <div>
-                  <label style={formFieldLabelStyle}>{t('label_status')}</label>
-                  <select value={editForm.status} onChange={(e) => setEditForm({ ...editForm, status: e.target.value as BaseStatus })} style={formControlStyle}>
-                    <option value="active">{tStatus('active')}</option>
-                    <option value="inactive">{tStatus('inactive')}</option>
-                  </select>
-                </div>
                 <div style={{ gridColumn: '1 / -1' }}>
                   <label style={formFieldLabelStyle}>{t('label_notes_for_member')}</label>
                   <textarea value={editForm.notes} onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })} rows={3} placeholder={t('notes_placeholder')} style={{ ...formControlStyle, resize: 'vertical' }} />
@@ -307,6 +337,7 @@ export default function CordelWorkoutTemplatesPage() {
 
         {isExpanded && !isEditing && (
           <div style={expandedBodyStyle}>
+            {renderStatusToggle(tpl)}
             <CardSection label={t('section_general')} first>
               <CardDetailRow
                 label={t('label_name')}
@@ -316,7 +347,6 @@ export default function CordelWorkoutTemplatesPage() {
                 label={t('label_description')}
                 value={<ReadOnlyTranslatedValue field="description" value={(tpl.display_description ?? tpl.description) || '—'} texts={textsFromRow(tpl)} locales={textLocales} />}
               />
-              <CardDetailRow label={t('label_status')} value={tStatus(tpl.status)} />
               <CardDetailRow label={t('label_notes_for_member')} value={<span style={{ whiteSpace: 'pre-wrap' }}>{tpl.notes || '—'}</span>} />
             </CardSection>
             <CardSection label={t('section_workout_structure')}>{renderTree(tpl, false)}</CardSection>

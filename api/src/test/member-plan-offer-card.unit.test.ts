@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   adjustmentDurationNote, avatarInitials, beneficiariesReadOnly, initialPaymentDisplay, membershipFeeItemPrice,
-  membershipFeeItemUnits, memberCenterLines, memberCentersNote, optionalItemStruckPrice, permanentBenefitStruckPrice,
+  membershipFeeItemUnits, memberCentersNote, optionalItemPrice, permanentBenefitStruckPrice,
   planCentersNote, planFeeScopeLabelKey,
   promotionAdjustments, type MemberPlanFirstCharge,
 } from '../../../apps/member/src/lib/memberPlanCatalogue';
@@ -74,10 +74,10 @@ describe('planCentersNote() (#4200 stage 2)', () => {
       .toEqual({ key: 'membership.plan_centers_named', values: { names: 'North, South' } });
     expect(planCentersNote(access({ centers: ['North'], online: true }))?.key).toBe('membership.plan_centers_named_online');
   });
-  it("names the member's own default center, the generic wording only without one", () => {
+  it("never names a member's own default center: the plan-level scope only (#4272 stage 2)", () => {
     expect(planCentersNote(access({ mode: 'member_default_center', default_center_name: 'Downtown' })))
-      .toEqual({ key: 'membership.plan_centers_named', values: { names: 'Downtown' } });
-    expect(planCentersNote(access({ mode: 'member_default_center' }))?.key).toBe('membership.plan_centers_default');
+      .toEqual({ key: 'membership.plan_centers_default_other' });
+    expect(planCentersNote(access({ mode: 'member_default_center' }))?.key).toBe('membership.plan_centers_default_other');
   });
   it('answers nothing for a plan naming no access', () => {
     expect(planCentersNote(access({}))).toBeNull();
@@ -102,12 +102,17 @@ describe('plan items describe benefits (#4255)', () => {
     expect(planFeeScopeLabelKey('per_family')).toBe('membership.plan_scope_family');
     expect(planFeeScopeLabelKey(undefined)).toBeNull();
   });
-  it('strikes a price through only on an optional Product not added yet', () => {
-    const p = { original_line_price_incl_tax: 20, final_line_price_incl_tax: 15 };
-    expect(optionalItemStruckPrice(p, false)).toBe(20);
-    expect(optionalItemStruckPrice(p, true)).toBeNull();
-    expect(optionalItemStruckPrice({ original_line_price_incl_tax: 15, final_line_price_incl_tax: 15 }, false)).toBeNull();
-    expect(optionalItemStruckPrice({ original_line_price_incl_tax: null, final_line_price_incl_tax: 15 }, false)).toBeNull();
+  it('shows an optional Product at its full price, struck only for a permanent benefit (#4272 stage 2)', () => {
+    const p = (o: object = {}) => ({ action: null, value: null, original_line_price_incl_tax: 20, final_line_price_incl_tax: 20, first_charge: null, ...o }) as any;
+    expect(optionalItemPrice(p())).toEqual({ price: 20, struck: null, benefit: null });
+    expect(optionalItemPrice(p({ action: 'percentage_discount', value: 10, final_line_price_incl_tax: 18 })))
+      .toEqual({ price: 18, struck: 20, benefit: { action: 'percentage_discount', value: 10 } });
+    // A Promotion is temporary: never struck, and its prorated first charge is scaled back to the whole period.
+    expect(optionalItemPrice(p({
+      promotion_only: true, original_line_price_incl_tax: 10, final_line_price_incl_tax: 5,
+      first_charge: { regular_price: 10, actual_charge: 5, proration: { prorated_days: 15, period_days: 30 }, adjustments: [] },
+    }))).toEqual({ price: 20, struck: null, benefit: null });
+    expect(optionalItemPrice(p({ original_line_price_incl_tax: null, final_line_price_incl_tax: 15 })).price).toBe(15);
   });
   it("words a Promotion's duration in its own unit, and nothing without one", () => {
     expect(adjustmentDurationNote({ count: 3, unit: 'month' })).toEqual({ key: 'membership.plan_adj_duration_month', values: { count: 3 } });
@@ -185,7 +190,7 @@ describe('the Add Plan card (#4200)', () => {
         'plan_adj_duration_four_weeks', 'plan_adj_duration_month', 'plan_adj_duration_year', 'plan_fee_access',
         'plan_scope_member', 'plan_scope_family', 'plan_centers_label', 'plan_centers_all', 'plan_centers_online',
         'plan_centers_default', 'plan_centers_named', 'plan_centers_named_online',
-        'plan_centers_default_other', 'plan_member_centers']) {
+        'plan_centers_default_other', 'plan_beneficiary_access']) {
         expect(m[k]).toBeTruthy();
       }
       expect(m.beneficiaries_title).toBeUndefined();
@@ -221,12 +226,15 @@ describe('#4272 — permanent benefits and per-member centers', () => {
     expect(memberCentersNote(a, {}, true)?.values).toEqual({ names: 'North' });
     expect(memberCentersNote(a, {}, false)?.key).toBe('membership.plan_centers_default_other');
   });
-  it('gives every member the same centers on any other plan, one line per member', () => {
-    const lines = memberCenterLines(access({ centers: ['North', 'South'] }), [
-      { member_id: 1, name: 'Ana' }, { member_id: 2, name: 'Bea' },
-    ], 1);
-    expect(lines).toHaveLength(2);
-    expect(lines.map((l) => l.name)).toEqual(['Ana', 'Bea']);
-    expect(lines.every((l) => l.note?.values?.names === 'North, South')).toBe(true);
+  it('gives every member the plan-level centers on any other plan', () => {
+    expect(memberCentersNote(access({ centers: ['North', 'South'] }), { default_center_name: 'East' }, false)?.values)
+      .toEqual({ names: 'North, South' });
+  });
+  it('keeps member names and centers out of the Membership Fee and the card summary (#4272 stage 2)', () => {
+    const page = read('apps/member/src/app/[locale]/membership/page.tsx');
+    const fee = page.slice(page.indexOf('function membershipFeeItem('), page.indexOf('function membershipFeeItem(') + 2500);
+    expect(fee).toContain('notes: []');
+    expect(page).not.toContain('centersByMember');
+    expect(page).toContain("t('membership.plan_beneficiary_access'");
   });
 });

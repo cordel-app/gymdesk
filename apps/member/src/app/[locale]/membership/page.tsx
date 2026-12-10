@@ -112,11 +112,11 @@ import {
   beneficiariesReadOnly,
   membershipFeeItemPrice,
   membershipFeeItemUnits,
-  optionalItemStruckPrice,
   planFeeScopeLabelKey,
   adjustmentDurationNote,
   planCentersNote,
-  memberCenterLines,
+  memberCentersNote,
+  optionalItemPrice,
   permanentBenefitStruckPrice,
   promotionAdjustments,
   type MemberPlanFirstCharge,
@@ -2026,6 +2026,17 @@ export default function MembershipPage() {
   function beneficiaryErrorKey(plan: MemberPlanOffer): string | null {
     return offersBeneficiaryChoice(planFamily) ? beneficiaryCountErrorKey(plan.member_limit, beneficiariesOf(plan)) : null;
   }
+  /**
+   * #4272 stage 2 — a beneficiary's name followed by the centers the plan gives *them*
+   * (their own default center on a Default-center plan), on one line.
+   */
+  function beneficiaryLabel(plan: MemberPlanOffer, m: { member_id: number; name: string; default_center_name?: string | null }) {
+    const self = m.member_id === selfMemberId;
+    const name = self ? t('membership.beneficiaries_you', { name: m.name }) : m.name;
+    const o = overviewOverrides[plan.id] ?? plan.overview;
+    const note = memberCentersNote(o?.center_access, m, self);
+    return note ? t('membership.plan_beneficiary_access', { name, centers: t(note.key as any, note.values) }) : name;
+  }
   function renderBeneficiaries(plan: MemberPlanOffer) {
     // #4200 stage 2 — shown to every member (read-only when there is nothing to
     // choose); an older API that lists no family draws nothing.
@@ -2046,7 +2057,7 @@ export default function MembershipPage() {
               disabled={readOnly}
               onChange={() => changePlanBeneficiaries(plan, toggleBeneficiary(selected, m.member_id))}
             />
-            <span>{m.member_id === selfMemberId ? t('membership.beneficiaries_you', { name: m.name }) : m.name}</span>
+            <span>{beneficiaryLabel(plan, m)}</span>
           </label>
         ))}
         {errorKey && <span role="alert" style={{ fontSize: 12.5 }}>{t(errorKey as any)}</span>}
@@ -2278,21 +2289,6 @@ export default function MembershipPage() {
   }
 
   /**
-   * #4272 — one line per ticked beneficiary: the member's name and the centers the plan
-   * gives *them* (their own default center on a Default-center plan). Empty when the
-   * family list is not loaded, so the caller keeps the plan-level wording.
-   */
-  function planMemberCenterLines(plan: MemberPlanOffer): string[] {
-    const o = overviewOverrides[plan.id] ?? plan.overview;
-    const selected = beneficiariesOf(plan);
-    const members = planFamily.filter((m) => selected.includes(m.member_id));
-    return memberCenterLines(o?.center_access, members, appMember?.id != null ? Number(appMember.id) : null)
-      .map((l) => (l.note
-        ? t('membership.plan_member_centers', { name: l.name, centers: t(l.note.key as any, l.note.values) })
-        : l.name));
-  }
-
-  /**
    * #4200 stage 2 / #4255 — the Membership Fee as the first included item, described as a
    * benefit: the plan's picture, who it is for, quantity and frequency, the centers it gives
    * access to, its price for every fee owed (the server's `line_price`) and a line per Benefit /
@@ -2301,23 +2297,18 @@ export default function MembershipPage() {
   function membershipFeeItem(plan: MemberPlanOffer, o: NonNullable<MemberPlanOffer['overview']>) {
     const fee = o.membership_fee!;
     const first = fee.first_charge;
-    const selected = beneficiariesOf(plan);
-    const names = planFamily.filter((m) => selected.includes(m.member_id)).map((m) => m.name);
     const units = membershipFeeItemUnits(fee);
     const frequencyKey = planFrequencyKey(plan);
     const frequency = frequencyKey ? t(frequencyKey as any)
       : (plan.billing_interval != null && plan.billing_unit ? formatInterval(plan.billing_interval, plan.billing_unit, t) : null);
-    const centers = planCentersText(plan);
-    // #4272 — one line per member, with the centers that member reaches on the same line.
-    const memberLines = planMemberCenterLines(plan);
     return {
       key: 'membership_fee',
       name: t('membership.plan_fee_item'),
       price: money(membershipFeeItemPrice(fee)),
       detail: [`${units} ×`, frequency].filter(Boolean).join(' · '),
-      notes: memberLines.length > 0
-        ? memberLines
-        : (centers ? [t('membership.plan_fee_access', { count: Math.max(1, names.length), centers })] : []),
+      // #4272 stage 2 — no member names and no centers here: who the plan covers and the
+      // centers each one reaches are the Beneficiaries list's, the plan's scope the card's Centers.
+      notes: [],
       adjustments: [
         ...(first?.adjustments ?? []).filter((a) => a.source === 'benefit').map((a) => {
           const note = a.action ? promotionBenefitNote(a.action, a.value, forecast.currency, gymFmt) : null;
@@ -2508,9 +2499,8 @@ export default function MembershipPage() {
         included: ov?.products.filter((p) => p.mandatory).map((p) => p.name).join(', ') || null,
         // #4200 stage 2 — the access the Membership Fee gives, as its own Centers entry.
         centersLabel: t('membership.plan_centers_label'),
-        // #4272 — with several beneficiaries, each member beside the centers they reach.
-        centers: (() => { const lines = planMemberCenterLines(plan); return lines.length > 1 ? null : planCentersText(plan); })(),
-        centersByMember: (() => { const lines = planMemberCenterLines(plan); return lines.length > 1 ? lines : []; })(),
+        // #4272 stage 2 — the plan-level access scope only, never a member or their own center.
+        centers: planCentersText(plan),
         // #4200 stage 2 — chips below the picture; `plan.promotions` is already the
         // member's eligible set (window, Public, new-member rule). A zero count is left out.
         chips: [
@@ -2543,16 +2533,18 @@ export default function MembershipPage() {
         // #4042 / #4160 — one row per optional Product: picture, price, provision and Add / Remove.
         optionalProducts: optionals.map((p) => {
           const key = `${p.section}:${p.product_id}`;
-          const price = money(p.final_line_price_incl_tax);
+          // #4272 stage 2 — the full price; a permanent plan benefit strikes the regular one
+          // through and is named below it. Never a prorated or temporary (Promotion) figure.
+          const shown = optionalItemPrice(p);
           const pv = planItemProvision(p);
           const toggle = optionalToggle(plan, key, p);
-          // #4255 — the one exception: a not-yet-added optional may show its regular price struck.
-          const struck = optionalItemStruckPrice(p, toggle.added);
+          const benefitNote = shown.benefit ? promotionBenefitNote(shown.benefit.action, shown.benefit.value, forecast.currency, gymFmt) : null;
           return {
             key,
             name: p.name,
-            price: [price, freqLabel(p.frequency)].filter(Boolean).join(' / ') || null,
-            struck: struck != null ? money(struck) : null,
+            price: [money(shown.price), freqLabel(p.frequency)].filter(Boolean).join(' / ') || null,
+            struck: shown.struck != null ? money(shown.struck) : null,
+            benefit: benefitNote ? t('membership.plan_adj_benefit', { benefit: t(benefitNote.key as any, benefitNote.values) }) : null,
             // #4200 stage 2 — access is the Membership Fee's (the Centers entry), never a Product's.
             detail: t(pv.kindKey),
             imageUrl: p.image_url ?? null,
