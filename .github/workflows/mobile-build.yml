@@ -466,6 +466,11 @@ jobs:
       - uses: actions/checkout@v7
         if: steps.apple.outputs.ready == 'true'
 
+      # ITMS-90725: App Store Connect requires the iOS 27 SDK from April 2027.
+      - name: Select Xcode 27
+        if: steps.apple.outputs.ready == 'true'
+        run: .github/scripts/select-xcode.sh 27
+
       - uses: actions/setup-node@v6
         if: steps.apple.outputs.ready == 'true'
         with:
@@ -641,6 +646,10 @@ jobs:
       MOBILE_ALLOW_NAVIGATION_VAR: ${{ vars.MOBILE_ALLOW_NAVIGATION }}
     steps:
       - uses: actions/checkout@v7
+
+      # The same Xcode as the release, so this check builds what is uploaded.
+      - name: Select Xcode 27
+        run: .github/scripts/select-xcode.sh 27
 
       - uses: actions/setup-node@v6
         with:
