@@ -422,14 +422,11 @@ describe('read-only expanded row, editing behind the context menu (#797–#800)'
       expect(sectionSrc).not.toMatch(/kind === 'personal'/);
     });
 
-    it('offers Duplicate first and the availability toggle second, in the shared danger styling for Deactivate only', () => {
-      expect(menu.indexOf("label('duplicate')")).toBeLessThan(menu.indexOf("label('deactivate')"));
-      expect(menu.indexOf("label('deactivate')")).toBeLessThan(menu.indexOf("label('edit')"));
-      const toggle = slice("available\n", "] : []),", menu);
-      expect(toggle).toContain("label('deactivate')");
-      expect(toggle).toContain("label('activate')");
-      expect(slice("label('deactivate')", "}", toggle)).toContain('danger: true');
-      expect(slice("label('activate')", "}", toggle)).not.toContain('danger');
+    it('offers Duplicate in the menu and the availability as the top-right toggle (#4257 stage 5)', () => {
+      expect(sectionSrc).toContain("{ label: label('duplicate'), onClick: () => duplicate(goal)");
+      expect(sectionSrc).not.toContain("label: label('deactivate')");
+      expect(sectionSrc).not.toContain("label: label('activate')");
+      expect(sectionSrc).toContain("onChange={(next) => setAvailability(goal, next === 'active' ? 'activate' : 'deactivate')}");
       // Immediate, no confirmation dialog.
       expect(sectionSrc).toContain("await apiFetch(`${basePath}/${goal.id}/duplicate`, { method: 'POST' });");
       expect(slice('async function duplicate(', 'async function setAvailability(', sectionSrc)).not.toContain('ConfirmDialog');

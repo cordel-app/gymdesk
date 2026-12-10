@@ -22,7 +22,7 @@ import { GoalReadingChart } from './GoalReadingChart';
 import { GoalReadingHoverProvider } from './GoalReadingHover';
 import { GoalReadingHistory } from './GoalReadingHistory';
 import { GoalReadingsResponse, ReadingKind, formatProgress } from './goalReadings';
-import { AssignedPersonalGoalForm, GoalOption, MemberOption } from './AssignedPersonalGoalForm';
+import { AssignedGoalStatusToggle, AssignedPersonalGoalForm, GoalOption, MemberOption } from './AssignedPersonalGoalForm';
 import {
   ASSIGNED_GOAL_STATUSES, ASSIGNED_PERSONAL_GOALS_ROOT, AssignedGoalStatus,
   AssignedPersonalGoalFormValues, AssignedPersonalGoalListResponse, AssignedPersonalGoalRow,
@@ -96,6 +96,7 @@ export function AssignedPersonalGoalsSection({
   const [reading, setReading] = useState<{ row: AssignedPersonalGoalRow; kind: ReadingKind } | null>(null);
 
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [statusSavingId, setStatusSavingId] = useState<number | null>(null);
   const [editForm, setEditForm] = useState<AssignedPersonalGoalFormValues>(emptyAssignedPersonalGoalForm());
   const [editError, setEditError] = useState<string | null>(null);
   const [editSaving, setEditSaving] = useState(false);
@@ -242,6 +243,24 @@ export function AssignedPersonalGoalsSection({
   }
 
   /**
+   * #4257 stage 5 — a status chosen on the read-only card, persisted at once
+   * through the existing partial `PUT` with a status-only body (every rule the
+   * route applies, `end_date` included, holds).
+   */
+  async function persistStatus(row: AssignedPersonalGoalRow, status: AssignedGoalStatus) {
+    setStatusSavingId(row.id);
+    try {
+      await apiFetch(`${ASSIGNED_PERSONAL_GOALS_ROOT}/${row.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ status }),
+      });
+      load();
+    } catch (e: any) {
+      toast(e.message ?? label('error_generic'));
+    } finally { setStatusSavingId(null); }
+  }
+
+  /**
    * `⋮ → Add reading` expands the row it was launched from, so the header, the
    * history and the figure that just changed are all on screen when the dialog
    * closes — the same reason `⋮ → Edit` expands its row (#797).
@@ -305,6 +324,16 @@ export function AssignedPersonalGoalsSection({
   function renderReadOnly(row: AssignedPersonalGoalRow) {
     return (
       <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {/* #4257 stage 5 — the Status is the card's top-right toggle. */}
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <AssignedGoalStatusToggle
+            value={row.status}
+            onChange={(status) => persistStatus(row, status)}
+            disabled={!canWrite || statusSavingId === row.id}
+            title={!canWrite ? readOnlyTitle : undefined}
+            label={label}
+          />
+        </div>
         <GoalReadingHeader
           goalName={nameOfGoal(row)}
           target={formatTarget(row)}
@@ -315,7 +344,6 @@ export function AssignedPersonalGoalsSection({
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
           <ReadOnlyField label={label('label_member')} value={row.member_name} />
           <ReadOnlyField label={label('label_period')} value={formatGoalPeriod(row, locale, gymFmt)} />
-          <ReadOnlyField label={label('label_status')} value={label(`status_${row.status}`)} />
           <div style={{ gridColumn: '1 / -1' }}>
             <ReadOnlyField label={label('label_notes')} value={row.notes ?? '—'} wrap />
           </div>
