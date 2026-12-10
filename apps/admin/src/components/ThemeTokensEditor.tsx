@@ -3,8 +3,8 @@
 import React, { useState } from 'react';
 import { ThemeAdvancedSection } from '@/components/ThemeAdvancedSection';
 import { checkCalendarContrast } from '@/lib/calendarContrast';
-import { ADVANCED_ATTRIBUTES, FONT_STACKS, resolveColorValue, type ThemeTokens } from '@/lib/themeTokens';
-import { inputControlColors } from './formChrome';
+import { ADVANCED_ATTRIBUTES, DEFAULT_TOKENS, FONT_STACKS, resolveColorValue, type ThemeTokens } from '@/lib/themeTokens';
+import { inputControlColors, secondaryTextColor, mutedTextColor } from './formChrome';
 
 // Shared by the Custom Themes (`[locale]/themes`) and Base Themes
 // (`[locale]/system/themes`) editors (#492) — both edit the same
@@ -247,7 +247,7 @@ export function ThemeColorsEditor({ tokens, onChange, namespace, t, readOnly }: 
               style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '10px 12px', background: 'var(--gd-card-bg, #ffffff)', border: 'none', cursor: 'pointer', textAlign: 'left', fontSize: 11, fontWeight: 700, color: 'var(--gd-section-heading-text, #888888)', textTransform: 'uppercase', letterSpacing: '0.06em', fontFamily: 'inherit' }}
             >
               {t(groupKey)}
-              <span style={{ fontSize: 12, color: '#aaa', flexShrink: 0, display: 'inline-block', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }}>▾</span>
+              <span style={{ fontSize: 12, color: mutedTextColor, flexShrink: 0, display: 'inline-block', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }}>▾</span>
             </button>
             {open && (
               <div style={{ padding: '12px 12px 4px', borderTop: '1px solid var(--gd-border, #eee)' }}>
@@ -316,9 +316,9 @@ export function ThemeColorsEditor({ tokens, onChange, namespace, t, readOnly }: 
 export function ThemeTypographyEditor({ tokens, onChange, t, readOnly }: Omit<EditorProps, 'namespace'>) {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '80px 1fr 100px', gap: '8px 12px', alignItems: 'center' }}>
-      <span style={{ fontSize: 12, fontWeight: 600, color: '#666' }}>{t('typography_level')}</span>
-      <span style={{ fontSize: 12, fontWeight: 600, color: '#666' }}>{t('typography_font')}</span>
-      <span style={{ fontSize: 12, fontWeight: 600, color: '#666' }}>{t('typography_color')}</span>
+      <span style={{ fontSize: 12, fontWeight: 600, color: secondaryTextColor }}>{t('typography_level')}</span>
+      <span style={{ fontSize: 12, fontWeight: 600, color: secondaryTextColor }}>{t('typography_font')}</span>
+      <span style={{ fontSize: 12, fontWeight: 600, color: secondaryTextColor }}>{t('typography_color')}</span>
       {TYPO_LEVELS.map((lv) => {
         const typo = tokens.typography[lv];
         return (

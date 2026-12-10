@@ -7,6 +7,7 @@ import { useApiClient } from '@/lib/apiClient';
 import { useGym } from '@/context/GymContext';
 import { useToast } from '@/components/Toast';
 import { btnStyle } from '@/components/ui';
+import { secondaryTextColor, mutedTextColor } from '@/components/formChrome';
 import { FilterBar, FilterField, filterButtonStyle, filterControlStyle } from '@/components/FilterBar';
 import { sortableHeaderTextStyle } from '@/components/SortableHeader';
 import { LIST_DIVIDER_COLOR, listHeaderCellStyle, listSurfaceStyle } from '@/components/listChrome';
@@ -190,10 +191,10 @@ export default function AuditLogView({ scope }: { scope: 'gym' | 'all' }) {
                     <td style={td}>{r.actor_name ?? t('audit.unknown_user')}</td>
                     <td style={td}>{t(`audit.action.${r.action}`, { fallback: r.action })}</td>
                     <td style={td}>
-                      <span style={{ fontSize: 11, color: '#888', fontFamily: 'monospace' }}>
+                      <span style={{ fontSize: 11, color: mutedTextColor, fontFamily: 'monospace' }}>
                         {r.entity_type}#{r.entity_id ?? '—'}
                       </span>
-                      <div style={{ fontSize: 13, marginTop: 2, color: r.entity_name ? undefined : '#999' }}>
+                      <div style={{ fontSize: 13, marginTop: 2, color: r.entity_name ? undefined : mutedTextColor }}>
                         {r.entity_name ?? t('audit.unknown')}
                       </div>
                     </td>
@@ -218,7 +219,7 @@ export default function AuditLogView({ scope }: { scope: 'gym' | 'all' }) {
                             <pre style={diffCode}>{JSON.stringify(r.new_values ?? null, null, 2)}</pre>
                           </div>
                         </div>
-                        <div style={{ marginTop: 8, fontSize: 12, color: '#666', display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+                        <div style={{ marginTop: 8, fontSize: 12, color: secondaryTextColor, display: 'flex', gap: 16, flexWrap: 'wrap' }}>
                           {r.ip && <span>IP: {r.ip}</span>}
                           {r.source && <span>{t('audit.col_source')}: {r.source}</span>}
                           {r.actor_user_id && <span style={{ fontFamily: 'monospace' }}>uid: {r.actor_user_id}</span>}
@@ -234,7 +235,7 @@ export default function AuditLogView({ scope }: { scope: 'gym' | 'all' }) {
       )}
 
       <div style={{ marginTop: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span style={{ fontSize: 13, color: '#666' }}>
+        <span style={{ fontSize: 13, color: secondaryTextColor }}>
           {t('audit.page_info', { start: offset + 1, end: Math.min(offset + PAGE, total), total })}
         </span>
         <div style={{ display: 'flex', gap: 8 }}>
@@ -250,5 +251,5 @@ export default function AuditLogView({ scope }: { scope: 'gym' | 'all' }) {
 // with the reference type (14px bold, not uppercased) under one hairline.
 const th: React.CSSProperties = { ...listHeaderCellStyle, ...sortableHeaderTextStyle };
 const td: React.CSSProperties = { padding: '10px 16px', fontSize: 13, fontVariantNumeric: 'tabular-nums' };
-const diffHead: React.CSSProperties = { fontSize: 11, fontWeight: 600, color: '#666', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 };
+const diffHead: React.CSSProperties = { fontSize: 11, fontWeight: 600, color: secondaryTextColor, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 };
 const diffCode: React.CSSProperties = { background: '#fff', padding: 8, borderRadius: 4, fontSize: 11, overflow: 'auto', maxHeight: 300, margin: 0 };
