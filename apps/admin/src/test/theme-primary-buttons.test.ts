@@ -257,7 +257,10 @@ describe('No primary action in the Admin app is hardcoded lilac (#954 §1, §2)'
     expect(read(join(COMPONENTS, 'ImageUploadField.tsx'))).toContain("btnSmall('#888')");
     // A modal's Cancel is still grey, and a destructive action still red.
     expect(read(join(COMPONENTS, 'CrudModal.tsx'))).toContain("btnStyle('#aaa')");
-    expect(read(join(APP, '[locale]', 'calendar', 'ClassSessionDetailPanel.tsx'))).toContain("background: '#dc2626'");
+    // Since #4230 the session panel's destructive actions take the Theme's
+    // Status Error colour through `destructiveActionColors` — still red, never
+    // the primary pair.
+    expect(read(join(APP, '[locale]', 'calendar', 'ClassSessionDetailPanel.tsx'))).toContain('...destructiveActionColors');
   });
 });
 
