@@ -21,6 +21,7 @@ import {
 } from '@/components/home/HomeParts';
 import { StatusBadge } from '@/components/StatusBadge';
 import { mandatoryStatusKey, mandatoryStatusTone } from '../members/mandatoryProductsView';
+import { billingEventStatusLabelKey } from '../payments/billing-events/billingEventStatusLabel';
 import { InlineStyle } from '@/components/InlineStyle';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useToast } from '@/components/Toast';
@@ -29,7 +30,7 @@ import { HomeClassAttendees, HomeClassCancel, type AttendeesMode } from '@/compo
 import { CalendarClockIcon, CheckIcon, ListIcon, XCircleIcon, ClipboardCheckIcon, ContactsIcon, LightningIcon, MegaphoneIcon, UserPlusIcon, WalletIcon, ArrowRightIcon } from '@/components/home/HomeIcons';
 import { CalendarIcon, CreditCardIcon, UsersIcon, DumbbellIcon, BuildingIcon } from '@/components/icons/NavIcons';
 import { DeliverModal, useMerchandiseDelivery } from '@/components/merchandise/MerchandiseDelivery';
-import { deliveredOverTotal, deliveryBadgeStatus, deliveryStatusLabelKey, isDeliveryStatus } from '@/lib/merchandiseDelivery';
+import { deliveredOverTotal, deliveryBadgeStatus, deliveryStatusLabelKey, isDeliveryStatus, merchandiseOriginLabelKey } from '@/lib/merchandiseDelivery';
 import {
   HomeData, type HomeMerchandiseRow, homeMerchandiseRows, TASK_ACTION_KEY, canStartClass, withoutWelcomedMember, editClassHref, memberHref, orderedTasks, pendingEventHref, quickActionHref, taskHref, taskSampleHref, taskSampleLabel,
   type HomeTaskKey, type QuickActionKey,
@@ -74,6 +75,7 @@ const TASK_TONE: Record<HomeTaskKey, HomeTone> = {
 export default function HomePage() {
   const t = useTranslations('home');
   const tm = useTranslations('members');
+  const tr = useTranslations();
   const locale = useLocale();
   const { apiFetch } = useApiClient();
   const { activeGymId, activeGym, isSuperadmin } = useGym();
@@ -300,41 +302,34 @@ export default function HomePage() {
               ))}
             </Panel>
 
-            {data.pending_payment_members && (
+            {data.problem_billing_events && (
               <Panel title={t('pending_title')} icon={<WalletIcon size={18} />} testId="home-pending-payments"
-                aside={<strong style={{ fontSize: 22 }} data-testid="home-pending-count">{data.pending_payment_members.count}</strong>}
-                footer={data.pending_payment_members.count > data.pending_payment_members.members.length ? (
-                  <Link href={taskHref('payments_with_issues', locale)} className="gd-home-link" style={linkStyle}>{t('pending_view_all', { count: data.pending_payment_members.count })}</Link>
+                aside={<strong style={{ fontSize: 22 }} data-testid="home-pending-count">{data.problem_billing_events.count}</strong>}
+                footer={data.problem_billing_events.count > data.problem_billing_events.events.length ? (
+                  <Link href={taskHref('payments_with_issues', locale)} className="gd-home-link" style={linkStyle}>{t('pending_view_all', { count: data.problem_billing_events.count })}</Link>
                 ) : undefined}>
-                <p style={{ ...mutedTextStyle, margin: '0 0 8px' }}>{t('pending_sub', { count: data.pending_payment_members.count })}</p>
-                {data.pending_payment_members.members.length === 0 ? (
+                <p style={{ ...mutedTextStyle, margin: '0 0 8px' }}>{t('pending_sub', { count: data.problem_billing_events.count })}</p>
+                {data.problem_billing_events.events.length === 0 ? (
                   <p style={{ ...mutedTextStyle, margin: '12px 0 0' }}>{t('pending_empty')}</p>
-                ) : data.pending_payment_members.members.map((m) => (
-                  <div key={m.member_id} className="gd-home-row" style={{ ...row, flexWrap: 'wrap' }} data-testid={`home-pending-${m.member_id}`}>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <Link href={memberHref(m.member_id, locale, 'profile')} style={{ color: 'inherit', fontWeight: 600 }}>{m.name}</Link>
-                      <div style={{ fontSize: 12, color: 'var(--gd-text-muted, #6b7280)' }}>{m.plan_name ?? t('members_plan_none')}</div>
-                    </div>
-                    <strong>{formatGymAmount(m.outstanding_amount, fmt)}</strong>
-                    <StatusBadge status={m.payment_status} label={tm(`payment_status_${m.payment_status}`)} />
-                    {/* #3569: each due, unresolved Billing Event, opening the member's Payments tab at it. */}
-                    {(m.events ?? []).length > 0 && (
-                      <div style={{ flexBasis: '100%', display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
-                        {m.events.map((e) => (
-                          <Link key={e.billing_event_id} href={pendingEventHref(m.member_id, e.billing_event_id, locale)}
-                            aria-label={t('pending_event_open', { id: e.billing_event_id })}
-                            data-testid={`home-pending-event-${e.billing_event_id}`}
-                            style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12, color: 'inherit', textDecoration: 'none' }}>
-                            <StatusBadge status={e.status} label={t(`mandatory_status_${e.status}`)} />
-                            <span style={mutedTextStyle}>#{e.billing_event_id} · {t('pending_event_due', { date: formatGymDateOnly(e.billing_date, fmt) })}</span>
-                            <span style={mutedTextStyle}>{t('pending_event_attempts', { count: e.attempt_count })}</span>
-                            <span style={{ marginLeft: 'auto', fontVariantNumeric: 'tabular-nums' }}>{formatGymAmount(e.amount, fmt)}</span>
-                          </Link>
-                        ))}
+                ) : data.problem_billing_events.events.map((e) => {
+                  // #4208: each problem Billing Event on its own, labelled as the Billing Events area labels it.
+                  const statusKey = billingEventStatusLabelKey({ status: e.status, event_type: '' });
+                  return (
+                    <div key={e.billing_event_id} className="gd-home-row" style={{ ...row, flexWrap: 'wrap' }} data-testid={`home-pending-event-${e.billing_event_id}`}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <Link href={memberHref(e.member_id, locale, 'profile')} style={{ color: 'inherit', fontWeight: 600 }}>{e.member_name ?? `#${e.member_id}`}</Link>
+                        <Link href={pendingEventHref(e.member_id, e.billing_event_id, locale)}
+                          aria-label={t('pending_event_open', { id: e.billing_event_id })}
+                          style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12, color: 'inherit', textDecoration: 'none' }}>
+                          <span style={mutedTextStyle}>#{e.billing_event_id} · {t('pending_event_due', { date: formatGymDateOnly(e.billing_date, fmt) })}</span>
+                          <span style={mutedTextStyle}>{t('pending_event_attempts', { count: e.attempt_count })}</span>
+                        </Link>
                       </div>
-                    )}
-                  </div>
-                ))}
+                      <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{formatGymAmount(e.amount, fmt)}</strong>
+                      {statusKey && <StatusBadge status={e.status} label={tr(statusKey as any)} />}
+                    </div>
+                  );
+                })}
               </Panel>
             )}
 
@@ -384,7 +379,7 @@ export default function HomePage() {
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <Link href={memberHref(d.member_id, locale)} style={{ color: 'inherit', fontWeight: 600 }}>{d.member_name}</Link>
                         <div style={{ fontSize: 12, color: 'var(--gd-text-muted, #6b7280)' }}>
-                          {d.product_name} · {t(d.origin === 'plan' ? 'merchandise_origin_plan' : 'merchandise_origin_purchase')}
+                          {d.product_name} · {t(merchandiseOriginLabelKey(d.origin) as any)}
                           {d.date ? ` · ${formatGymDate(d.date, fmt)}` : ''}
                         </div>
                       </div>

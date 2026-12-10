@@ -108,46 +108,20 @@ describe('PUT /members/:id/welcomed', () => {
   });
 });
 
-describe('GET /dashboard/home — pending payment members (#1466)', () => {
-  it('lists a member once with summed amount, ignores resolved events, and is tenant-scoped', async () => {
-    const gym = await createTestGym('Home Pending');
-    await createTestMembership(gym, 'admin');
-    const email = `pending-${Date.now()}@example.com`;
-    const { insertId: memberId } = await db.query(
-      'INSERT INTO members (gym_id, name, email) VALUES (?, ?, ?)', [gym, 'Pending Member', email],
-    );
-    const setId = await ensureTestProductSet(gym, Number(memberId));
-    for (const [type, amount] of [['failed_billing', '30.00'], ['failed_billing', '12.50'], ['waived_billing', '99.00']]) {
-      await db.query(
-        `INSERT INTO billing_events (gym_id, product_set_id, member_id, event_type, amount, source, billing_date)
-         VALUES (?, ?, ?, ?, ?, 'system', UTC_DATE())`,
-        [gym, setId, memberId, type, amount],
-      );
-    }
-    const res = await get(gym);
-    expect(res.status).toBe(200);
-    const section = res.body.pending_payment_members;
-    expect(section.count).toBe(1);
-    expect(section.members).toHaveLength(1);
-    expect(section.members[0]).toMatchObject({ member_id: Number(memberId), name: 'Pending Member', outstanding_amount: 42.5 });
-
-    // Another gym never sees it.
-    const other = await get(gymB);
-    expect(other.body.pending_payment_members.count).toBe(0);
-  });
-
-  it('lists each due pending, overdue or failed event of a member, counted once (#3569)', async () => {
-    const gym = await createTestGym('Home Pending Events');
+describe('GET /dashboard/home — problem Billing Events (#1466, #4208)', () => {
+  it('lists each overdue or failed event with its own status, and is tenant-scoped', async () => {
+    const gym = await createTestGym('Home Problem Events');
     await createTestMembership(gym, 'admin');
     const { insertId: memberId } = await db.query(
       'INSERT INTO members (gym_id, name, email) VALUES (?, ?, ?)', [gym, 'Events Member', `ev-${Date.now()}@example.com`],
     );
     const setId = await ensureTestProductSet(gym, Number(memberId));
-    const event = async (fields: { type?: string; amount: string; due: string; scheduled?: number; attempts?: number; overdue?: boolean; cancelled?: boolean }) => {
+    const event = async (fields: { type?: string; amount: string; due: string; scheduled?: number; attempts?: number; overdue?: boolean; cancelled?: boolean; expired?: boolean }) => {
       const r = await db.query(
         `INSERT INTO billing_events (gym_id, product_set_id, member_id, event_type, amount, source, billing_date,
-                                     attempt_count, overdue_at, cancelled_at)
-         VALUES (?, ?, ?, ?, ?, 'system', ${fields.due}, ?, ${fields.overdue ? 'UTC_TIMESTAMP()' : 'NULL'}, ${fields.cancelled ? 'UTC_TIMESTAMP()' : 'NULL'})`,
+                                     attempt_count, overdue_at, cancelled_at, expired_at)
+         VALUES (?, ?, ?, ?, ?, 'system', ${fields.due}, ?, ${fields.overdue ? 'UTC_TIMESTAMP()' : 'NULL'},
+                 ${fields.cancelled || fields.expired ? 'UTC_TIMESTAMP()' : 'NULL'}, ${fields.expired ? 'UTC_TIMESTAMP()' : 'NULL'})`,
         // #3816 stage 6: a scheduled obligation is a `charge_created` row the run has not attempted.
         [gym, setId, memberId, fields.scheduled ? 'charge_created' : (fields.type ?? 'recurring_payment'), fields.amount, fields.attempts ?? 0],
       );
@@ -161,30 +135,46 @@ describe('GET /dashboard/home — pending payment members (#1466)', () => {
     const failed = await event({ amount: '20.00', due: 'DATE_SUB(UTC_DATE(), INTERVAL 5 DAY)', attempts: 2 });
     await attempt(failed, 'failed');
     const overdue = await event({ amount: '15.00', due: 'DATE_SUB(UTC_DATE(), INTERVAL 3 DAY)', scheduled: 1, overdue: true });
+    const failedAgain = await event({ amount: '12.50', due: 'DATE_SUB(UTC_DATE(), INTERVAL 1 DAY)', type: 'failed_billing' });
+    // Excluded: a pending attempt, a due and a future scheduled obligation, a paid one,
+    // a cancelled one, a waived one and a 24-hour expired checkout.
     const pending = await event({ amount: '7.50', due: 'UTC_DATE()', attempts: 1 });
     await attempt(pending, 'pending');
-    // Excluded: a paid one, a cancelled one, a waived one and a future obligation.
+    await event({ amount: '9.00', due: 'UTC_DATE()', scheduled: 1 });
+    await event({ amount: '80.00', due: 'DATE_ADD(UTC_DATE(), INTERVAL 5 DAY)', scheduled: 1 });
     const paid = await event({ amount: '50.00', due: 'DATE_SUB(UTC_DATE(), INTERVAL 10 DAY)', attempts: 1 });
     await attempt(paid, 'completed');
     const cancelled = await event({ amount: '60.00', due: 'DATE_SUB(UTC_DATE(), INTERVAL 2 DAY)', cancelled: true });
     await attempt(cancelled, 'failed');
     await event({ type: 'waived_billing', amount: '70.00', due: 'DATE_SUB(UTC_DATE(), INTERVAL 2 DAY)' });
-    await event({ amount: '80.00', due: 'DATE_ADD(UTC_DATE(), INTERVAL 5 DAY)', scheduled: 1 });
+    const expired = await event({ type: 'payment_recorded', amount: '90.00', due: 'DATE_SUB(UTC_DATE(), INTERVAL 4 DAY)', expired: true, attempts: 1 });
+    await attempt(expired, 'expired_24h');
 
     const res = await get(gym);
     expect(res.status).toBe(200);
-    const section = res.body.pending_payment_members;
-    expect(section.count).toBe(1);
-    expect(section.members).toHaveLength(1);
-    const m = section.members[0];
-    expect(m.member_id).toBe(Number(memberId));
-    expect(m.outstanding_amount).toBe(42.5);
-    expect(m.events.map((e: any) => [e.billing_event_id, e.status, e.attempt_count, e.amount])).toEqual([
-      [failed, 'failed', 2, 20],
-      [overdue, 'overdue', 0, 15],
-      [pending, 'pending', 1, 7.5],
+    const section = res.body.problem_billing_events;
+    expect(res.body.pending_payment_members).toBeUndefined();
+    expect(section.count).toBe(3);
+    // One entry per event, the member's Paid event relabelling none of them.
+    expect(section.events.map((e: any) => [e.billing_event_id, e.member_id, e.member_name, e.status, e.amount])).toEqual([
+      [failed, Number(memberId), 'Events Member', 'failed', 20],
+      [overdue, Number(memberId), 'Events Member', 'overdue', 15],
+      [failedAgain, Number(memberId), 'Events Member', 'failed', 12.5],
     ]);
-    expect(m.events[0].billing_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(section.events[0].billing_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(section.events[0].attempt_count).toBe(2);
+
+    // The label is the one the Billing Events area shows for each event.
+    for (const e of section.events) {
+      const detail = await request.get(`/payments/billing-events/${e.billing_event_id}`)
+        .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gym);
+      expect(detail.status).toBe(200);
+      expect(detail.body.status).toBe(e.status);
+    }
+
+    // Another gym never sees them.
+    const other = await get(gymB);
+    expect(other.body.problem_billing_events.count).toBe(0);
   });
 
   it('is absent for a role that cannot read payments', async () => {
@@ -192,7 +182,7 @@ describe('GET /dashboard/home — pending payment members (#1466)', () => {
     await createTestMembership(gym, 'trainer_performance');
     const res = await get(gym);
     expect(res.status).toBe(200);
-    expect(res.body.pending_payment_members).toBeUndefined();
+    expect(res.body.problem_billing_events).toBeUndefined();
   });
 });
 

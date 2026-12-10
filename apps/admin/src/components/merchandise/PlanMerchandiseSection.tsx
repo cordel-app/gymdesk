@@ -115,7 +115,10 @@ export function PlanMerchandiseSection({ assignmentId, label, focusGrantId = nul
                 </button>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 600 }}>{g.product_name}</div>
-                  <div style={cardMutedTextStyle}>{g.member_name ?? '—'}</div>
+                  <div style={cardMutedTextStyle}>
+                    {g.member_name ?? '—'}
+                    {g.grant_origin === 'promotion' && ` · ${t('delivery_granted_by_promotion', { name: g.promotion_name ?? '—' })}`}
+                  </div>
                 </div>
                 <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{deliveredOverTotal(g)}</strong>
                 {statusKey && isDeliveryStatus(g.delivery_status) && (
