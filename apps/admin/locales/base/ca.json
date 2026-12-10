@@ -1264,6 +1264,7 @@
     "delivery_close_back": "Tornar",
     "delivery_cancel_confirm": "Cancel·lar i tancar el lliurament",
     "delivery_history_title": "Historial de lliuraments",
+    "delivery_granted_by_promotion": "Promoció: {name}",
     "delivery_history_loading": "Carregant l'historial de lliuraments…",
     "delivery_history_error": "No s'ha pogut carregar l'historial de lliuraments.",
     "delivery_history_empty": "Encara no s'ha lliurat res.",
@@ -6651,6 +6652,7 @@
     "merchandise_empty": "No hi ha marxandatge pendent de lliurar.",
     "merchandise_origin_purchase": "Compra",
     "merchandise_origin_plan": "Pla",
+    "merchandise_origin_promotion": "Promoció",
     "merchandise_quantity_title": "Lliurats / total"
   },
   "base_products": {
