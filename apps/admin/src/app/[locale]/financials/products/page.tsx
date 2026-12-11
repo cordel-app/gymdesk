@@ -1289,9 +1289,9 @@ export default function ProductsPage() {
         <>
           {renderInlineNewRow()}
           {loading ? (
-            <p style={{ color: '#888' }}>{t('loading')}</p>
+            <p style={{ color: cardMutedTextStyle.color }}>{t('loading')}</p>
           ) : items.length === 0 && !inlineNew ? (
-            <p style={{ color: '#888' }}>{t('empty')}</p>
+            <p style={{ color: cardMutedTextStyle.color }}>{t('empty')}</p>
           ) : (
             <>
               <ProductSortLabels t={t as any} list="gym" sort={sort} onSort={toggleSort} />
@@ -1308,9 +1308,9 @@ export default function ProductsPage() {
 
         {/* List */}
         {loading ? (
-          <p style={{ color: '#888' }}>{t('loading')}</p>
+          <p style={{ color: cardMutedTextStyle.color }}>{t('loading')}</p>
         ) : items.length === 0 && !inlineNew ? (
-          <p style={{ color: '#888' }}>{t('empty')}</p>
+          <p style={{ color: cardMutedTextStyle.color }}>{t('empty')}</p>
         ) : (
           <SortableItems ids={items.map((p) => p.id)} layout="list" onReorder={handleReorder}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

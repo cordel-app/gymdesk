@@ -55,12 +55,16 @@ describe('#4265 Assigned Nutrition Plans theme chrome', () => {
   it('spells no colour in the page', () => {
     expect(hexes(page)).toEqual([]);
   });
-  it('keeps only the quality badges and the day surface as fixed colours in the tree', () => {
+  it('keeps only the quality badges as fixed colours in the tree', () => {
     const allowed = new Set([
       '#eff6ff', '#bfdbfe', '#1d4ed8', '#f0fdf4', '#bbf7d0', '#15803d', '#faf5ff', '#ddd6fe', '#7e22ce',
-      '#f9fafb', '#e5e7eb',
     ]);
     expect(hexes(tree).filter((h) => !allowed.has(h.toLowerCase()))).toEqual([]);
-    expect(tree).toContain("background: 'var(--gd-app-bg, #f9fafb)'");
+  });
+  it('draws each day on the Theme card surface, never the App Background (#4306)', () => {
+    const daySurface = code(tree).match(/const style: React\.CSSProperties = \{[\s\S]*?\};/)?.[0] ?? '';
+    expect(daySurface).toContain('...cardSurfaceStyle');
+    expect(daySurface).not.toContain('background');
+    expect(code(tree)).not.toContain('--gd-app-bg');
   });
 });

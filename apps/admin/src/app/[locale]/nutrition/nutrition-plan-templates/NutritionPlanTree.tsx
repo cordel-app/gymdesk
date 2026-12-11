@@ -16,7 +16,7 @@ import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ContextMenu } from '@/components/ContextMenu';
 import { weekdayChipStyle, weekdaySelectStyle } from '@/components/workoutChrome';
-import { primaryBtnStyle, primaryBtnSmall } from '@/components/ui';
+import { cardSurfaceStyle, primaryBtnStyle, primaryBtnSmall } from '@/components/ui';
 import {
   cardBackgroundColor, errorTextColor, inputControlColors, mutedTextColor, secondaryBtnSmall, separatorColor,
 } from '@/components/formChrome';
@@ -534,11 +534,10 @@ function DayRow({
     transform: CSS.Transform.toString(transform),
     transition,
     opacity: isDragging ? 0.6 : 1,
-    // #4265: the day's surface is the Theme's App Background on purpose — the
-    // expanded plan's recessed panel — and is kept exactly as it is themed.
-    background: 'var(--gd-app-bg, #f9fafb)',
-    border: 'var(--gd-card-border-width, 1px) solid var(--gd-card-border, #e5e7eb)',
-    borderRadius: 8,
+    // #4306 (reversing #4265's recessed panel): the day is the Theme's card
+    // surface — Card Background, Card Border, its width and radius — so no
+    // App Background band shows between the plan card and its meal cards.
+    ...cardSurfaceStyle,
     padding: '12px 14px',
     marginBottom: 12,
   };
