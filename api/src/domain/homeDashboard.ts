@@ -50,6 +50,15 @@ export function dayWindow(date: string, zone: string): UtcWindow {
 }
 
 /**
+ * #4281: the `days` gym-local calendar days ending with `today` (today included),
+ * as one UTC window — the New members card's "latest 30 days".
+ */
+export function recentDaysWindow(today: string, zone: string, days: number): UtcWindow {
+  const end = DateTime.fromISO(today, { zone }).startOf('day').plus({ days: 1 });
+  return toWindow(end.minus({ days: Math.max(1, days) }), end);
+}
+
+/**
  * The gym-local week containing `date`. `firstDayOfWeek` uses the project's
  * weekday base (0 = Sunday … 6 = Saturday), like `gyms.first_day_of_week`.
  */
