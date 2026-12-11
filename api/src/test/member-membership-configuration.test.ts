@@ -282,6 +282,26 @@ describe('GET /user-memberships/member/:memberId/configuration — happy path', 
     expect(res.body).toEqual({ plans: [], services: [], product_sets: [], current_product_set: null, past_product_sets: [], cancelled_product_sets: [], paid_cart: null, has_pending_payment_purchase: false }); // #1325 PR 3b (#2747 stage 2: cancelled plan sets): in-flight versions ride beside the plans
   });
 
+  it("reports each plan's thumbnail, the full image when it has none (#4283)", async () => {
+    const memberId = await createMember(gymId);
+    const withThumb = await createPlan(gymId, `Thumb ${uniq()}`);
+    const imageOnly = await createPlan(gymId, `Image ${uniq()}`);
+    const noImage = await createPlan(gymId, `None ${uniq()}`);
+    await db.query('UPDATE membership_plans SET image_url = ?, image_thumbnail_url = ? WHERE id = ?',
+      ['https://cdn.test/a.webp', 'https://cdn.test/a-thumbnail.webp', withThumb]);
+    await db.query('UPDATE membership_plans SET image_url = ? WHERE id = ?', ['https://cdn.test/b.webp', imageOnly]);
+    const a = await createAssignment(gymId, memberId, withThumb, { status: 'active' });
+    const b = await createAssignment(gymId, memberId, imageOnly, { status: 'active' });
+    const c = await createAssignment(gymId, memberId, noImage, { status: 'active' });
+
+    const res = await getConfiguration(gymId, memberId);
+    expect(res.status).toBe(200);
+    const byId = new Map(res.body.plans.map((p: any) => [p.id, p.plan_image_thumbnail_url]));
+    expect(byId.get(a)).toBe('https://cdn.test/a-thumbnail.webp');
+    expect(byId.get(b)).toBe('https://cdn.test/b.webp');
+    expect(byId.get(c)).toBeNull();
+  });
+
   it('returns the plan and its services, and never its promotions (#931)', async () => {
     const memberId = await createMember(gymId);
     const planId = await createPlan(gymId, 'Shape Standard');

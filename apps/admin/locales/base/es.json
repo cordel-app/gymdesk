@@ -1284,7 +1284,21 @@
     "bookings_top_activities_title": "Top 10 actividades por asistencia",
     "bookings_top_activities_share": "{share} del Top 10",
     "bookings_top_activities_empty": "Todavía no hay sesiones asistidas.",
-    "bookings_top_activities_aria": "Reparto de las sesiones asistidas entre las 10 actividades principales"
+    "bookings_top_activities_aria": "Reparto de las sesiones asistidas entre las 10 actividades principales",
+    "deactivate_member": "Desactivar miembro",
+    "deactivate_review_title": "Desactivar miembro",
+    "deactivate_review_intro": "Este miembro aún tiene los siguientes servicios activos:",
+    "deactivate_loading": "Cargando servicios activos…",
+    "deactivate_no_active_services": "Este miembro no tiene servicios activos.",
+    "deactivate_group_recurring_products": "Productos recurrentes",
+    "deactivate_group_plans": "Planes",
+    "deactivate_group_professional_services": "Servicios profesionales",
+    "deactivate_quantity": "Cantidad: {count}",
+    "deactivate_remaining_sessions": "{count, plural, one {# sesión restante} other {# sesiones restantes}}",
+    "deactivate_end_date": "Finaliza el {date}",
+    "deactivate_no_end_date": "Sin fecha de fin",
+    "deactivate_cancel": "Cancelar",
+    "deactivate_accept": "Aceptar"
   },
   "member_payments": {
     "title": "Pagos del miembro",

@@ -101,6 +101,7 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
             um.modified_at, um.modified_by, um.deleted_at, um.deleted_by,
             um.member_id AS owner_member_id,
             p.name AS plan_name, um.current_plan_snapshot_id,
+            COALESCE(p.image_thumbnail_url, p.image_url) AS plan_image_thumbnail_url,
             ${LIFECYCLE_STATUS_SQL} AS lifecycle_status,
             um.status IN (${LIVE_STATUSES.map(() => '?').join(',')}) AS is_live,
             (um.status IN ('active_cancel_at_period_end', 'to_be_reactivated', 'to_be_canceled_immediately', 'cancelled') AND um.ends_at IS NOT NULL AND um.ends_at >= UTC_DATE()) AS is_cancelled_valid,
@@ -369,6 +370,8 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
       id: p.id,
       membership_plan_id: p.membership_plan_id,
       plan_name: p.plan_name,
+      // #4283: the Membership Plan's thumbnail, for the Deactivate member review.
+      plan_image_thumbnail_url: p.plan_image_thumbnail_url ?? null,
       status: p.status,
       // #1051 — the Member's plans are shown with the Assigned Plans page's own
       // table, so they carry the same date-aware projection of `status` that

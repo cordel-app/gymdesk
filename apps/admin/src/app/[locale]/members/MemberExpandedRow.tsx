@@ -57,6 +57,7 @@ import {
   type MemberProfile,
 } from './memberProfile';
 import { MemberCenterAccess } from './MemberCenterAccess';
+import { MemberDeactivateButton } from './MemberDeactivateReview';
 import { isOnlineMember } from './memberLocation';
 import { MemberProfileLayout, NewMemberValue, WelcomedValue, profileValueStyle } from './MemberProfileLayout';
 import { PaymentMethodValue } from './MemberDefaultPaymentMethod';
@@ -453,10 +454,19 @@ export function MemberExpandedRow({
             <Section label={t('members.section_profile')} divider={false}>
               {/* #1428: the Profile's own Edit button replaces the Member
                   menu's `⋮ → Edit`; absent for a role that cannot write. */}
-              {onEditProfile && (
-                <div style={{ marginBottom: 8 }}>
+              {/* #4283: "Deactivate member" sits at the Profile's top-right and only
+                  opens a read-only review of the Member's active services. */}
+              {(onEditProfile || canWriteMembers) && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+                {onEditProfile && (
                   <SectionEditButton label={t('members.edit')} onClick={onEditProfile} />
-                </div>
+                )}
+                {canWriteMembers && (
+                  <div style={{ marginLeft: 'auto' }}>
+                    <MemberDeactivateButton memberId={memberId} />
+                  </div>
+                )}
+              </div>
               )}
               <div style={card}>
                 <MemberProfileLayout
