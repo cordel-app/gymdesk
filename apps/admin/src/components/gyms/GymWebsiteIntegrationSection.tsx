@@ -6,7 +6,9 @@ import { useApiClient } from '@/lib/apiClient';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { primaryBtnSmall, dangerBtnSmall } from '@/components/ui';
-import { secondaryBtnSmall } from '@/components/formChrome';
+import {
+  bodyTextColor, cardBackgroundColor, mutedTextColor, secondaryBtnSmall, secondaryTextColor,
+} from '@/components/formChrome';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime } from '@/lib/gymFormat';
 
@@ -192,7 +194,7 @@ export function GymWebsiteIntegrationSection({ gymId, canWrite = true }: { gymId
 
       <div style={blockStyle}>
         <div style={labelStyle}>{t('how_label')}</div>
-        <ol style={{ fontSize: 13, lineHeight: 1.6, paddingLeft: 18, margin: 0, color: '#444' }}>
+        <ol style={{ fontSize: 13, lineHeight: 1.6, paddingLeft: 18, margin: 0, color: secondaryTextColor }}>
           <li>{t('how_1')}</li>
           <li>{t('how_2')}</li>
           <li>{t('how_3')}</li>
@@ -218,23 +220,26 @@ export function GymWebsiteIntegrationSection({ gymId, canWrite = true }: { gymId
 // The gym card's own voice: the label treatment of the sections around it and
 // the monospace block the endpoint and the key were already shown in.
 
-const mutedStyle: React.CSSProperties = { fontSize: 12.5, color: '#888', margin: 0 };
+/** #4287: the Theme's Status Warning colour, for the once-only key's notice. */
+const warningColor = 'var(--gd-status-warning, #e0b100)';
+
+const mutedStyle: React.CSSProperties = { fontSize: 12.5, color: mutedTextColor, margin: 0 };
 
 const blockStyle: React.CSSProperties = { marginTop: 12 };
 
 const labelStyle: React.CSSProperties = {
-  fontSize: 11, fontWeight: 600, color: '#888', textTransform: 'uppercase',
+  fontSize: 11, fontWeight: 600, color: mutedTextColor, textTransform: 'uppercase',
   letterSpacing: '0.04em', marginBottom: 6,
 };
 
 const codeStyle: React.CSSProperties = {
   flex: 1, minWidth: 220,
   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 12.5,
-  background: 'rgba(0,0,0,0.05)', borderRadius: 6, padding: '8px 10px', overflowWrap: 'anywhere',
+  background: 'var(--gd-app-bg, #f0f0f0)', color: bodyTextColor, borderRadius: 6, padding: '8px 10px', overflowWrap: 'anywhere',
 };
 
 /** The once-only key: the same warning tint the old page showed it in. */
 const newKeyStyle: React.CSSProperties = {
-  border: '1px solid #e0b100', background: 'rgba(224,177,0,0.08)',
+  border: `1px solid ${warningColor}`, background: `color-mix(in srgb, ${warningColor} 8%, ${cardBackgroundColor})`,
   borderRadius: 8, padding: 12, marginBottom: 12,
 };

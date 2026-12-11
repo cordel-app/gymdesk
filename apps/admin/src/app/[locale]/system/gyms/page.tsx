@@ -28,8 +28,11 @@ import {
   toGymPayload,
   type GymFormField,
   type GymFormValues } from '@/components/gyms/gymForm';
-import { formControlStyle, formFieldLabelStyle, secondaryBtnSmall } from '@/components/formChrome';
-import { btnSmall, cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle } from '@/components/ui';
+import {
+  bodyTextColor, cardBackgroundColor, errorTextColor, formControlStyle, formFieldLabelStyle,
+  mutedTextColor, secondaryBtnSmall, separatorColor,
+} from '@/components/formChrome';
+import { cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle } from '@/components/ui';
 import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, type ListGridColumn,
   listCellClasses, listScrollerClass } from '@/components/listChrome';
@@ -472,7 +475,7 @@ export default function SystemGymsPage() {
           />
           {inlineNew.error && <p style={errorStyle}>{inlineNew.error}</p>}
           <div style={inlineActionsRowStyle}>
-            <button onClick={cancelInlineNew} style={btnSmall('#888')}>{t('cancel')}</button>
+            <button onClick={cancelInlineNew} style={secondaryBtnSmall}>{t('cancel')}</button>
             <button onClick={saveInlineNew} disabled={inlineNew.saving} style={primaryBtnSmall()}>
               {inlineNew.saving ? t('saving') : t('save_changes')}
             </button>
@@ -513,7 +516,7 @@ export default function SystemGymsPage() {
     const isEditing = editingId === gym.id;
     const value = isEditing ? editForm.status : gym.status;
     return (
-      <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '12px 20px 0', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '12px 20px 0', borderTop: `1px solid ${separatorColor}` }}>
         <StatusToggle
           tone="theme"
           ariaLabel={t('label_status')}
@@ -548,19 +551,19 @@ export default function SystemGymsPage() {
           <div className={CELL_CLASS.name} title={gym.name} style={{ fontWeight: 600, fontSize: 15, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {gym.name}
           </div>
-          <div className={CELL_CLASS.description} style={{ fontSize: 13, color: '#666', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <div className={CELL_CLASS.description} style={{ fontSize: 13, color: mutedTextColor, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {descText}
           </div>
-          <div className={CELL_CLASS.created} style={{ fontSize: 13, color: '#888' }}>
+          <div className={CELL_CLASS.created} style={{ fontSize: 13, color: mutedTextColor }}>
             {fmtDate(gym.created_at)}
           </div>
-          <div className={CELL_CLASS.created_by} style={{ fontSize: 13, color: '#888', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <div className={CELL_CLASS.created_by} style={{ fontSize: 13, color: mutedTextColor, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {gym.created_by ?? '—'}
           </div>
           <div className={CELL_CLASS.status}>
             <StatusBadge status={gym.status} label={tStatus(gym.status)} />
           </div>
-          <span className={CELL_CLASS.expand} style={{ fontSize: 14, color: '#aaa', transform: isExpanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }}>▾</span>
+          <span className={CELL_CLASS.expand} style={{ fontSize: 14, color: mutedTextColor, transform: isExpanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }}>▾</span>
           <div className={CELL_CLASS.actions} onClick={(e) => e.stopPropagation()}>
             <ContextMenu items={menuItems} ariaLabel={`Actions for ${gym.name}`} />
           </div>
@@ -598,7 +601,7 @@ export default function SystemGymsPage() {
                         onChange={(e) => setEditForm({ ...editForm, maintenance_until: e.target.value })}
                         style={formControlStyle}
                       />
-                      <p style={{ margin: '4px 0 0', fontSize: 12, color: '#888' }}>{t('maintenance_until_help')}</p>
+                      <p style={{ margin: '4px 0 0', fontSize: 12, color: mutedTextColor }}>{t('maintenance_until_help')}</p>
                     </div>
                   )}
                 </>
@@ -607,7 +610,7 @@ export default function SystemGymsPage() {
 
             {editError && <p style={errorStyle}>{editError}</p>}
             <div style={{ ...inlineActionsRowStyle, marginTop: 16 }}>
-              <button onClick={cancelEdit} style={btnSmall('#888')}>{t('cancel')}</button>
+              <button onClick={cancelEdit} style={secondaryBtnSmall}>{t('cancel')}</button>
               <button onClick={() => handleSave(gym)} disabled={editSaving} style={primaryBtnSmall()}>
                 {editSaving ? t('saving') : t('save_changes')}
               </button>
@@ -643,7 +646,7 @@ export default function SystemGymsPage() {
               </>
             )}
             {!gym.storage_configured && (
-              <p style={{ margin: '8px 0 0', fontSize: 13, color: '#c0392b' }}>{t('storage_not_configured')}</p>
+              <p style={{ margin: '8px 0 0', fontSize: 13, color: errorTextColor }}>{t('storage_not_configured')}</p>
             )}
             <div style={{ marginTop: 8 }}>
               <button
@@ -686,7 +689,7 @@ export default function SystemGymsPage() {
             <GymWebsiteIntegrationSection gymId={gym.id} />
 
             <SectionHeader title={t('section_notes')} />
-            <p style={{ margin: '4px 0 0', fontSize: 13, color: '#aaa', fontStyle: 'italic' }}>{t('notes_placeholder')}</p>
+            <p style={{ margin: '4px 0 0', fontSize: 13, color: mutedTextColor, fontStyle: 'italic' }}>{t('notes_placeholder')}</p>
           </div>
         )}
       </div>
@@ -722,11 +725,11 @@ export default function SystemGymsPage() {
 
       {/* Gym list */}
       {loading ? (
-        <p style={{ color: '#888' }}>{t('loading')}</p>
+        <p style={{ color: mutedTextColor }}>{t('loading')}</p>
       ) : gyms.length === 0 && !inlineNew ? (
         <>
           {renderInlineNewRow()}
-          <p style={{ color: '#888' }}>{t('empty')}</p>
+          <p style={{ color: mutedTextColor }}>{t('empty')}</p>
         </>
       ) : (
         /* The header band and the cards share LIST_GRID_COLUMNS and scroll
@@ -775,7 +778,7 @@ export default function SystemGymsPage() {
             </div>
             <div>
               <span style={detailLabelStyle}>{t('details_description')}</span>
-              <p style={{ margin: '2px 0 0', fontSize: 14, whiteSpace: 'pre-wrap', color: details.description ? '#333' : '#aaa' }}>
+              <p style={{ margin: '2px 0 0', fontSize: 14, whiteSpace: 'pre-wrap', color: details.description ? bodyTextColor : mutedTextColor }}>
                 {details.description ?? '—'}
               </p>
             </div>
@@ -786,7 +789,7 @@ export default function SystemGymsPage() {
               </div>
             </div>
 
-            <hr style={{ margin: '4px 0', borderColor: '#eee' }} />
+            <hr style={{ margin: '4px 0', borderColor: separatorColor }} />
             <div style={detailSectionLabelStyle}>{t('section_configuration')}</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div>
@@ -807,7 +810,7 @@ export default function SystemGymsPage() {
               </div>
             </div>
 
-            <hr style={{ margin: '4px 0', borderColor: '#eee' }} />
+            <hr style={{ margin: '4px 0', borderColor: separatorColor }} />
             <div style={detailSectionLabelStyle}>Audit</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div>
@@ -856,8 +859,8 @@ export default function SystemGymsPage() {
 
 function SectionHeader({ title }: { title: string }) {
   return (
-    <div style={{ borderBottom: '1px solid var(--gd-card-border, #eee)', margin: '16px 0 8px', paddingBottom: 4 }}>
-      <span style={{ fontSize: 12, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{title}</span>
+    <div style={{ borderBottom: `1px solid ${separatorColor}`, margin: '16px 0 8px', paddingBottom: 4 }}>
+      <span style={{ fontSize: 12, fontWeight: 600, color: mutedTextColor, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{title}</span>
     </div>
   );
 }
@@ -865,8 +868,8 @@ function SectionHeader({ title }: { title: string }) {
 function DetailRow({ label, value }: { label: string; value: string }) {
   return (
     <div style={{ display: 'flex', gap: 8, padding: '3px 0', fontSize: 13 }}>
-      <span style={{ width: 160, flexShrink: 0, color: '#666' }}>{label}</span>
-      <span style={{ color: '#111', flex: 1 }}>{value}</span>
+      <span style={{ width: 160, flexShrink: 0, color: mutedTextColor }}>{label}</span>
+      <span style={{ color: bodyTextColor, flex: 1 }}>{value}</span>
     </div>
   );
 }
@@ -896,19 +899,19 @@ function StorageFailurePanel({
     <div
       style={{
         marginTop: 10,
-        border: '1px solid #e6b0aa',
+        border: `1px solid ${errorTextColor}`,
         borderRadius: 8,
-        background: '#fdf3f2',
+        background: `color-mix(in srgb, ${errorTextColor} 8%, ${cardBackgroundColor})`,
         padding: '10px 12px',
         fontSize: 13,
       }}
     >
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-        <strong style={{ color: '#c0392b', flex: 1 }}>{t('storage_failure_title')}</strong>
-        <button onClick={onDismiss} style={btnSmall('#888')}>{t('btn_dismiss')}</button>
+        <strong style={{ color: errorTextColor, flex: 1 }}>{t('storage_failure_title')}</strong>
+        <button onClick={onDismiss} style={secondaryBtnSmall}>{t('btn_dismiss')}</button>
       </div>
 
-      <p style={{ margin: '6px 0 0', color: '#7b241c', wordBreak: 'break-word' }}>{failure.message}</p>
+      <p style={{ margin: '6px 0 0', color: errorTextColor, wordBreak: 'break-word' }}>{failure.message}</p>
 
       <div style={{ marginTop: 8 }}>
         <DetailRow label={t('storage_failure_http_status')} value={failure.status != null ? String(failure.status) : '—'} />
@@ -950,7 +953,7 @@ function StorageFailurePanel({
               value={g.missingConfig.length > 0 ? g.missingConfig.join(', ') : t('storage_failure_missing_none')}
             />
             {g.endpointPath && (
-              <p style={{ margin: '6px 0 0', color: '#b9770e' }}>{t('storage_failure_endpoint_path_hint')}</p>
+              <p style={{ margin: '6px 0 0', color: 'var(--gd-status-warning, #b9770e)' }}>{t('storage_failure_endpoint_path_hint')}</p>
             )}
           </>
         )}
@@ -987,13 +990,13 @@ const colHeaderStyle: React.CSSProperties = {
 };
 
 const detailLabelStyle: React.CSSProperties = {
-  fontSize: 11, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.04em',
+  fontSize: 11, fontWeight: 600, color: mutedTextColor, textTransform: 'uppercase', letterSpacing: '0.04em',
 };
 
 const detailSectionLabelStyle: React.CSSProperties = {
-  fontSize: 11, fontWeight: 700, color: '#888', textTransform: 'uppercase', letterSpacing: '0.06em',
+  fontSize: 11, fontWeight: 700, color: mutedTextColor, textTransform: 'uppercase', letterSpacing: '0.06em',
 };
 
 const errorStyle: React.CSSProperties = {
-  margin: '8px 0 0', fontSize: 13, color: '#c0392b',
+  margin: '8px 0 0', fontSize: 13, color: errorTextColor,
 };
