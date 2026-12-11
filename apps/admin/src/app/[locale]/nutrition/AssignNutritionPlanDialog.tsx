@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
-import { overlayStyle, modalStyle, btnStyle } from '@/components/ui';
+import { overlayStyle, modalStyle, primaryBtnStyle } from '@/components/ui';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { inputControlColors, secondaryBtnStyle } from '@/components/formChrome';
 
@@ -86,7 +86,7 @@ export function AssignNutritionPlanDialog({ open, template, onClose, onAssigned 
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 20 }}>
           <button onClick={onClose} style={secondaryBtnStyle} disabled={saving}>{t('nutrition_plans.cancel')}</button>
-          <button onClick={() => save()} style={btnStyle()} disabled={saving}>
+          <button onClick={() => save()} style={primaryBtnStyle()} disabled={saving}>
             {saving ? t('nutrition_plans.saving') : t('nutrition_plans.assign')}
           </button>
         </div>

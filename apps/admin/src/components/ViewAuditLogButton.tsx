@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useGym } from '@/context/GymContext';
 import { useFeatureFlags } from '@/context/FeatureFlagsContext';
-import { btnStyle, btnSmall } from './ui';
+import { primaryBtnStyle, primaryBtnSmall } from './ui';
 
 /**
  * #675: "View Audit Log" is offered from every entity's Details view, deep-linking
@@ -56,7 +56,6 @@ export function ViewAuditLogButton({
   entityId,
   onNavigate,
   scope = 'gym',
-  color,
   size = 'default',
 }: {
   entityType: string;
@@ -64,7 +63,6 @@ export function ViewAuditLogButton({
   /** Called before navigating — typically the Details modal's own onClose. */
   onNavigate?: () => void;
   scope?: AuditLogScope;
-  color?: string;
   /** 'small' matches the inline controls of an expanded row; 'default' a modal footer. */
   size?: 'default' | 'small';
 }) {
@@ -77,7 +75,8 @@ export function ViewAuditLogButton({
     <button
       type="button"
       onClick={() => openAuditLog(entityType, entityId, onNavigate)}
-      style={size === 'small' ? btnSmall(color) : btnStyle(color)}
+      // #4307: the Theme's Primary Button, never the generic `--brand` default.
+      style={size === 'small' ? primaryBtnSmall() : primaryBtnStyle()}
     >
       {t('action_view_audit_log')}
     </button>
