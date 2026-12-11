@@ -1,0 +1,160 @@
+name: Compare DEV and PRO databases (read-only)
+
+# Reads the schema of the `dev` and `pro` databases (applied migrations, tables, columns,
+# indexes, constraints, views), the feature flags and every table's row count, and reports
+# the differences in the run summary. It reads metadata and counts only: no row content
+# other than `feature_flags` leaves the host, and nothing is written.
+#
+# Each snapshot runs on that environment's corback runner inside the running `fitness-api`
+# container, which already holds the database environment (no secret is read here), and is
+# handed to the comparing job as a gzipped job output. workflow_dispatch only: a pull request
+# must never reach a self-hosted runner (api/src/test/self-hosted-runner-guard.unit.test.ts).
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  snapshot-dev:
+    name: Snapshot dev
+    runs-on: [self-hosted, corback, dev]
+    environment: dev
+    env:
+      ENV_NAME: dev
+    outputs:
+      data: ${{ steps.snap.outputs.data }}
+    steps: &snapshot-steps
+      - name: Read schema, feature flags and row counts
+        id: snap
+        run: |
+          set -euo pipefail
+          podman container exists fitness-api
+          data="$(podman exec -i fitness-api node - <<'JS'
+          const zlib = require('zlib');
+          const { db } = require('/app/api/dist/infra/db.js');
+          (async () => {
+            const q = async (sql) => (await db.query(sql)).rows;
+            const [{ s }] = await q('SELECT DATABASE() AS s');
+            // The schema name differs per environment; take it out of every definition.
+            const norm = (v) => (v == null ? v : String(v)
+              .split(`\`${s}\`.`).join('')
+              .split(`${s}.`).join(''));
+            const snap = {};
+            snap.migrations = (await q('SELECT name FROM knex_migrations ORDER BY id')).map((r) => r.name);
+            snap.tables = await q(`SELECT TABLE_NAME AS t, TABLE_TYPE AS type
+              FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME`);
+            snap.columns = (await q(`SELECT TABLE_NAME AS t, COLUMN_NAME AS c, ORDINAL_POSITION AS pos,
+                COLUMN_TYPE AS type, IS_NULLABLE AS nullable, COLUMN_DEFAULT AS def, EXTRA AS extra,
+                GENERATION_EXPRESSION AS gen, COLLATION_NAME AS coll
+              FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+              ORDER BY TABLE_NAME, ORDINAL_POSITION`)).map((r) => ({ ...r, gen: norm(r.gen) }));
+            snap.indexes = (await q(`SELECT TABLE_NAME AS t, INDEX_NAME AS i, NON_UNIQUE AS nonUnique,
+                SEQ_IN_INDEX AS seq, COLUMN_NAME AS c, EXPRESSION AS expr
+              FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE()
+              ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX`)).map((r) => ({ ...r, expr: norm(r.expr) }));
+            snap.checks = (await q(`SELECT tc.TABLE_NAME AS t, cc.CONSTRAINT_NAME AS n, cc.CHECK_CLAUSE AS clause
+              FROM information_schema.CHECK_CONSTRAINTS cc
+              JOIN information_schema.TABLE_CONSTRAINTS tc
+                ON tc.CONSTRAINT_SCHEMA = cc.CONSTRAINT_SCHEMA AND tc.CONSTRAINT_NAME = cc.CONSTRAINT_NAME
+               AND tc.CONSTRAINT_TYPE = 'CHECK'
+              WHERE cc.CONSTRAINT_SCHEMA = DATABASE() ORDER BY tc.TABLE_NAME, cc.CONSTRAINT_NAME`))
+              .map((r) => ({ ...r, clause: norm(r.clause) }));
+            snap.foreignKeys = await q(`SELECT rc.TABLE_NAME AS t, rc.CONSTRAINT_NAME AS n,
+                rc.REFERENCED_TABLE_NAME AS ref, rc.DELETE_RULE AS onDelete, rc.UPDATE_RULE AS onUpdate,
+                GROUP_CONCAT(CONCAT(k.COLUMN_NAME, '->', k.REFERENCED_COLUMN_NAME) ORDER BY k.ORDINAL_POSITION) AS cols
+              FROM information_schema.REFERENTIAL_CONSTRAINTS rc
+              JOIN information_schema.KEY_COLUMN_USAGE k
+                ON k.CONSTRAINT_SCHEMA = rc.CONSTRAINT_SCHEMA AND k.CONSTRAINT_NAME = rc.CONSTRAINT_NAME
+               AND k.TABLE_NAME = rc.TABLE_NAME
+              WHERE rc.CONSTRAINT_SCHEMA = DATABASE()
+              GROUP BY rc.TABLE_NAME, rc.CONSTRAINT_NAME, rc.REFERENCED_TABLE_NAME, rc.DELETE_RULE, rc.UPDATE_RULE
+              ORDER BY rc.TABLE_NAME, rc.CONSTRAINT_NAME`);
+            snap.views = (await q(`SELECT TABLE_NAME AS t, VIEW_DEFINITION AS def
+              FROM information_schema.VIEWS WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME`))
+              .map((r) => ({ ...r, def: norm(r.def) }));
+            snap.featureFlags = await q('SELECT feature_key AS k, enabled AS v FROM feature_flags ORDER BY feature_key');
+            snap.rowCounts = {};
+            for (const { t, type } of snap.tables) {
+              if (type !== 'BASE TABLE') continue;
+              // Table names come from information_schema, never from input.
+              const [{ n }] = await q(`SELECT COUNT(*) AS n FROM \`${t.replace(/`/g, '``')}\``);
+              snap.rowCounts[t] = Number(n);
+            }
+            process.stdout.write(zlib.gzipSync(JSON.stringify(snap)).toString('base64'));
+            process.exit(0);
+          })().catch((e) => { console.error(e.message); process.exit(1); });
+          JS
+          )"
+          echo "Snapshot of ${ENV_NAME} (base64): ${#data} bytes"
+          echo "data=${data}" >> "$GITHUB_OUTPUT"
+
+  snapshot-pro:
+    name: Snapshot pro
+    runs-on: [self-hosted, corback, pro]
+    environment: pro
+    env:
+      ENV_NAME: pro
+    outputs:
+      data: ${{ steps.snap.outputs.data }}
+    steps: *snapshot-steps
+
+  compare:
+    name: Compare
+    needs: [snapshot-dev, snapshot-pro]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Report the differences
+        env:
+          DEV: ${{ needs.snapshot-dev.outputs.data }}
+          PRO: ${{ needs.snapshot-pro.outputs.data }}
+        run: |
+          set -euo pipefail
+          [ -n "$DEV" ] && [ -n "$PRO" ] || { echo "A snapshot is missing"; exit 1; }
+          node - <<'JS' | tee -a "$GITHUB_STEP_SUMMARY"
+          const zlib = require('zlib');
+          const read = (v) => JSON.parse(zlib.gunzipSync(Buffer.from(v, 'base64')).toString());
+          const dev = read(process.env.DEV), pro = read(process.env.PRO);
+          const out = [];
+          const p = (s = '') => out.push(s);
+          const keyed = (rows, key) => new Map(rows.map((r) => [key(r), JSON.stringify(r)]));
+          const section = (title, devRows, proRows, key) => {
+            const a = keyed(devRows, key), b = keyed(proRows, key);
+            const onlyDev = [...a.keys()].filter((k) => !b.has(k));
+            const onlyPro = [...b.keys()].filter((k) => !a.has(k));
+            const changed = [...a.keys()].filter((k) => b.has(k) && a.get(k) !== b.get(k));
+            p(`### ${title}`);
+            if (!onlyDev.length && !onlyPro.length && !changed.length) { p('Identical.'); p(); return 0; }
+            for (const k of onlyDev) p(`- only in DEV: \`${k}\``);
+            for (const k of onlyPro) p(`- only in PRO: \`${k}\``);
+            for (const k of changed) { p(`- differs: \`${k}\``); p(`  - DEV: \`${a.get(k)}\``); p(`  - PRO: \`${b.get(k)}\``); }
+            p();
+            return onlyDev.length + onlyPro.length + changed.length;
+          };
+          p('## DEV vs PRO database comparison');
+          p();
+          p(`Migrations applied: DEV ${dev.migrations.length}, PRO ${pro.migrations.length}.`);
+          p();
+          let total = 0;
+          total += section('Migrations', dev.migrations.map((name) => ({ name })), pro.migrations.map((name) => ({ name })), (r) => r.name);
+          total += section('Tables and views', dev.tables, pro.tables, (r) => r.t);
+          total += section('Columns', dev.columns, pro.columns, (r) => `${r.t}.${r.c}`);
+          total += section('Indexes', dev.indexes, pro.indexes, (r) => `${r.t}.${r.i}#${r.seq}`);
+          total += section('CHECK constraints', dev.checks, pro.checks, (r) => `${r.t}.${r.n}`);
+          total += section('Foreign keys', dev.foreignKeys, pro.foreignKeys, (r) => `${r.t}.${r.n}`);
+          total += section('Views', dev.views, pro.views, (r) => r.t);
+          total += section('Feature flags', dev.featureFlags, pro.featureFlags, (r) => r.k);
+          p(`**Schema and feature flag differences: ${total}.**`);
+          p();
+          p('### Row counts (tables with rows in either database)');
+          p();
+          p('| Table | DEV | PRO |');
+          p('|---|---:|---:|');
+          const tables = [...new Set([...Object.keys(dev.rowCounts), ...Object.keys(pro.rowCounts)])].sort();
+          for (const t of tables) {
+            const a = dev.rowCounts[t] ?? '—', b = pro.rowCounts[t] ?? '—';
+            if (a === 0 && b === 0) continue;
+            p(`| ${t} | ${a} | ${b} |`);
+          }
+          console.log(out.join('\n'));
+          JS
