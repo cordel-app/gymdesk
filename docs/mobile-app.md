@@ -370,8 +370,10 @@ package).
   the fallback, so invitations issued before this carry no metadata and behave as before; the
   staff-collision guard applies to the ticket path too. A relay-address sign-in now links.
 - **Stage 2a — built, behind a flag, unverified.** The code half needs no Apple account:
-  `appleNativeConfig()` / `appleIdToken()` (`lib/native.ts`), `NativeAppleButton` beside Google's
-  on the sign-in page, Clerk's own Apple button hidden only when the native one is on, and the
+  `appleNativeConfig()` / `appleIdToken()` (`lib/native.ts`), `useNativeAppleSignIn()` behind
+  Clerk's own Apple button on the sign-in page (a tap runs the native sheet, as for Google; the
+  button is hidden in the app only where the sheet cannot run — App Review refused a separate
+  Apple button below the card under guideline 4, 2026-12-10), and the
   `com.apple.developer.applesignin` entitlement written by `profile:apply` only when the profile
   (or `MOBILE_APPLE_SIGN_IN`) enables it. `NEXT_PUBLIC_APPLE_SIGN_IN` is the Members App's switch
   and is off by default (a build without the capability must show no button). The Clerk exchange
