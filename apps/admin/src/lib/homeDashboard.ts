@@ -191,7 +191,8 @@ export interface HomeData {
   access: { members: boolean; classes: boolean; payments: boolean };
   cards: {
     active_members?: { count: number; joined_this_week: number };
-    new_members?: { count: number };
+    /** #4281: registered in the latest `days` gym-local days. */
+    new_members?: { count: number; days: number };
     classes_today?: { count: number; total: number; waitlist_total: number };
     attendance?: { top_trainers: number; average_classes_per_member_per_week: number; weeks: number };
     outstanding_payments?: { count: number; amount: number; paid_count: number; currency: string };
@@ -330,4 +331,66 @@ export interface HomeMerchandiseDelivery {
   purchased_quantity: number;
   delivered_quantity: number;
   remaining_quantity: number;
+}
+
+// #4281 — the New members card's chart. The API decides every number
+// (`GET /dashboard/home/membership-trends`); this only turns its months into the
+// shared BarChart's bars, the secondary-coloured departures and the active line.
+
+export interface MembershipTrendMonth {
+  month: string;
+  registrations: number;
+  departures: number;
+  active_on: string;
+  active_members: number;
+}
+
+export interface MembershipTrends {
+  today: string;
+  time_zone: string;
+  months: MembershipTrendMonth[];
+}
+
+export interface TrendLabels {
+  registrations: string;
+  departures: string;
+  active: string;
+  registrationsTip: (count: string) => string;
+  departuresTip: (count: string) => string;
+  activeTip: (count: string, date: string) => string;
+}
+
+/** `2026-10` as `10/2026`, or `2026-10` when the gym writes dates year first. */
+export function trendMonthLabel(month: string, dateFormat: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(month);
+  if (!m) return month;
+  return dateFormat === 'YYYY-MM-DD' ? month : `${m[2]}/${m[1]}`;
+}
+
+export function membershipTrendChart(
+  months: MembershipTrendMonth[],
+  labels: TrendLabels,
+  format: { month: (m: string) => string; number: (n: number) => string; date: (d: string) => string },
+) {
+  const category = (m: MembershipTrendMonth) => format.month(m.month);
+  return {
+    groups: [
+      {
+        id: 'registrations', name: labels.registrations, colorIndex: 0,
+        bars: months.map((m) => ({ category: category(m), value: m.registrations, label: category(m), valueLabel: labels.registrationsTip(format.number(m.registrations)) })),
+      },
+      {
+        id: 'departures', name: labels.departures, appearance: 'secondary' as const,
+        bars: months.map((m) => ({ category: category(m), value: m.departures, label: category(m), valueLabel: labels.departuresTip(format.number(m.departures)) })),
+      },
+    ],
+    line: {
+      id: 'active', name: labels.active, colorIndex: 1,
+      points: months.map((m) => ({
+        value: m.active_members,
+        label: format.date(m.active_on),
+        valueLabel: labels.activeTip(format.number(m.active_members), format.date(m.active_on)),
+      })),
+    },
+  };
 }

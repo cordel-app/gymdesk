@@ -72,7 +72,7 @@ layer starts resolving locale keys.
 
 An **area** chart is `LineChart` with `area`, because that is what an area chart
 is. A scatter chart is the four steps above; a bar chart is `BarChart` (#3574),
-with an optional `line` overlay and a *Today* `xMarker` on a category (#4217);
+with an optional `line` overlay and a *Today* `xMarker` on a category (#4217) and a group that wears the Theme's secondary colour (`appearance: 'secondary'`, #4281);
 a donut is `DonutChart` (#4217).
 
 ## Why the source is TypeScript and not a build

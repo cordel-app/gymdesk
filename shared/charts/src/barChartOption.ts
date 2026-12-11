@@ -31,6 +31,11 @@ export interface ChartBarGroup {
   name: string;
   /** A palette index, so a group keeps its colour whichever groups are drawn. */
   colorIndex?: number;
+  /**
+   * #4281 — `secondary` paints the group in the Theme's secondary colour, outlined in
+   * its border, instead of a palette entry (`colorIndex` is then ignored).
+   */
+  appearance?: 'palette' | 'secondary';
   bars: ChartBar[];
 }
 
@@ -134,13 +139,16 @@ export function barChartOption(input: BarChartInput, theme: ChartTheme): ChartOp
       splitLine: { show: true, lineStyle: { color: theme.axisLine, type: 'solid' } },
     },
     series: [...groups.map((group, index) => {
-      const color = seriesColor(theme, group.colorIndex ?? index);
+      const secondary = group.appearance === 'secondary';
+      const color = secondary ? theme.secondary : seriesColor(theme, group.colorIndex ?? index);
       return {
         id: group.id,
         ...(withLegend ? { name: group.name } : {}),
         type: 'bar',
         barMaxWidth: grouped ? 28 : 48,
-        itemStyle: { color, borderRadius: [4, 4, 0, 0] },
+        itemStyle: secondary
+          ? { color, borderRadius: [4, 4, 0, 0], borderColor: theme.secondaryBorder, borderWidth: 1 }
+          : { color, borderRadius: [4, 4, 0, 0] },
         label: {
           show: showValueLabels,
           position: input.labelPosition === 'insideTop' ? 'insideTop' : 'top',

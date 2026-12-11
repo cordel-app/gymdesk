@@ -294,11 +294,14 @@ export const formCheckboxLabelStyle: React.CSSProperties = {
   cursor: 'pointer',
 };
 
-/** The sentence under an input explaining how to fill it in. */
+/**
+ * The sentence under an input explaining how to fill it in. #4269 — the Theme's
+ * muted text colour (Global Style → Text), the same fallback grey.
+ */
 export const formHelpTextStyle: React.CSSProperties = {
   margin: '4px 0 0',
   fontSize: 12,
-  color: '#888',
+  color: 'var(--gd-text-muted, #888)',
 };
 
 /**
