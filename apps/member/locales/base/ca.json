@@ -979,6 +979,8 @@
     "member_mode_unavailable_title": "Mode membre no disponible",
     "member_mode_unavailable": "El teu compte no està vinculat a cap membre d'aquest gimnàs, així que continues en mode suport.",
     "member_mode_error": "No s'ha pogut canviar a mode membre. Torna-ho a provar.",
+    "member_mode_not_eligible": "El teu compte no està vinculat a cap membre d'aquest gimnàs.",
+    "member_mode_checking": "Comprovant si el teu compte és membre d'aquest gimnàs…",
     "close": "Tanca"
   },
   "nutrition": {

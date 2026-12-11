@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useApp } from '@/context/AppContext';
 import { useImpersonation } from '@/context/ImpersonationContext';
 import { secondaryButtonStyle, withSafeArea } from '@/lib/memberChrome';
+import { memberModeButtonEnabled } from '@/lib/memberMode';
 import { ImpersonationBanner } from './ImpersonationBanner';
 import { LogoutConfirmDialog } from './LogoutConfirmDialog';
 import { MemberImpersonationDialog } from './MemberImpersonationDialog';
@@ -27,7 +28,7 @@ const barButtonStyle = {
 export function AdminBar() {
   const t = useTranslations('impersonation');
   const tNav = useTranslations('nav');
-  const { isSuperadmin, memberMode, enterMemberMode, exitMemberMode } = useApp();
+  const { isSuperadmin, memberMode, memberModeEligible, enterMemberMode, exitMemberMode } = useApp();
   const { isImpersonating } = useImpersonation();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
@@ -35,7 +36,15 @@ export function AdminBar() {
   const [memberModeRefusal, setMemberModeRefusal] = useState<'unavailable' | 'error' | null>(null);
   const [switching, setSwitching] = useState(false);
 
+  // #4328: offered only when the API says this account is a live member of the
+  // current gym; disabled while that is loading or cannot be determined.
+  const memberModeEnabled = memberModeButtonEnabled(memberModeEligible, switching);
+  const memberModeTitle = memberModeEligible === true
+    ? undefined
+    : t(memberModeEligible === false ? 'member_mode_not_eligible' : 'member_mode_checking');
+
   async function switchToMemberMode() {
+    if (!memberModeEnabled) return;
     setSwitching(true);
     const outcome = await enterMemberMode();
     setSwitching(false);
@@ -83,8 +92,10 @@ export function AdminBar() {
             </button>
             <button
               onClick={switchToMemberMode}
-              disabled={switching}
-              style={{ ...barButtonStyle, opacity: switching ? 0.6 : 1, cursor: switching ? 'default' : 'pointer' }}
+              disabled={!memberModeEnabled}
+              aria-disabled={!memberModeEnabled}
+              title={memberModeTitle}
+              style={{ ...barButtonStyle, opacity: memberModeEnabled ? 1 : 0.5, cursor: memberModeEnabled ? 'pointer' : 'not-allowed' }}
             >
               {t('button_member_mode')}
             </button>

@@ -9,7 +9,7 @@ import { GYM_MAINTENANCE_EVENT, readGymMaintenance, type GymMaintenance } from '
 import { UNREAD_COUNT_POLL_MS } from '@/lib/unreadAlertBadge';
 import type { MembersAppFeatures } from '@/lib/membersAppFeatures';
 import { paymentTermsUrl } from '@/lib/paymentTerms';
-import { enterMemberModeOutcome, isMemberModeUnavailable, isSupportMode, setMemberModeActive, useMemberModeActive, withMemberModeHeader, type EnterMemberModeOutcome } from '@/lib/memberMode';
+import { enterMemberModeOutcome, isMemberModeUnavailable, isSupportMode, readMemberModeEligibility, setMemberModeActive, useMemberModeActive, withMemberModeHeader, type EnterMemberModeOutcome } from '@/lib/memberMode';
 
 const ACTIVE_GYM_KEY = 'activeGymId';
 
@@ -139,6 +139,13 @@ interface AppContextValue {
    * account here, which keeps Support Mode.
    */
   enterMemberMode: () => Promise<EnterMemberModeOutcome>;
+  /**
+   * #4328: whether the signed-in superadmin's account is linked to a live
+   * member of the current gym, as the API answers it in Support Mode. `null`
+   * while loading or when it cannot be determined; the Member mode button is
+   * enabled only for `true`. A UX hint — the API checks every request itself.
+   */
+  memberModeEligible: boolean | null;
   /** #4291: back to Support Mode, without signing out. */
   exitMemberMode: () => void;
   unreadNotifications: number;
@@ -169,6 +176,7 @@ const AppContext = createContext<AppContextValue>({
   supportMode: false,
   memberMode: false,
   enterMemberMode: async () => 'error',
+  memberModeEligible: null,
   exitMemberMode: () => {},
   unreadNotifications: 0,
   refreshUnreadCount: () => {},
@@ -201,6 +209,11 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
   const [accessRevoked, setAccessRevoked] = useState<MemberAccessRevocation | null>(null);
   const [gymMaintenance, setGymMaintenance] = useState<GymMaintenance | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [memberModeEligible, setMemberModeEligible] = useState<boolean | null>(null);
+  // #4328: the gym the app is on now, so a Member mode entry that answers after
+  // a gym switch is not applied to the new gym.
+  const currentGymId = useRef<string | null>(null);
+  currentGymId.current = gymId;
   const [centers, setCenters] = useState<MemberCenter[]>([]);
   const [activeCenterId, setActiveCenterIdState] = useState<number | null>(null);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
@@ -421,17 +434,43 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
     if (token && !supportMode) await loadMemberData(token, id);
   }, [gyms, getToken, loadMemberData, memberMode, supportMode]);
 
+  // #4328: re-evaluated for every gym and every reload while in Support Mode;
+  // reset to "unknown" first, so a previous gym's answer never enables the button.
+  useEffect(() => {
+    setMemberModeEligible(null);
+    if (!supportMode || !gymId || !isLoaded || !isSignedIn) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = await getToken();
+        if (!token || cancelled) return;
+        const res = await fetch('/api/proxy/me/member-mode/eligibility', {
+          headers: { Authorization: `Bearer ${token}`, 'x-gym-id': gymId },
+        });
+        const body = await res.json().catch(() => null);
+        if (!cancelled) setMemberModeEligible(readMemberModeEligibility(res.status, body));
+      } catch {
+        if (!cancelled) setMemberModeEligible(null);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [supportMode, gymId, isLoaded, isSignedIn, getToken, reloadKey]);
+
   const enterMemberMode = useCallback(async (): Promise<EnterMemberModeOutcome> => {
     if (!isSuperadmin || impersonateAs || !gymId) return 'error';
+    const requestedGymId = gymId;
     try {
       const token = await getToken();
       if (!token) return 'error';
       const res = await fetch('/api/proxy/me/profile', {
-        headers: withMemberModeHeader({ Authorization: `Bearer ${token}`, 'x-gym-id': gymId }, true),
+        headers: withMemberModeHeader({ Authorization: `Bearer ${token}`, 'x-gym-id': requestedGymId }, true),
       });
-      const body = res.ok ? null : await res.json().catch(() => null);
+      const body = await res.json().catch(() => null);
       const outcome = enterMemberModeOutcome(res.status, body);
-      if (outcome === 'entered') setMemberModeActive(true);
+      if (outcome !== 'entered') return outcome;
+      // The answer is about the gym it was asked for; a switch in between enters nothing.
+      if (currentGymId.current !== requestedGymId) return 'error';
+      setMemberModeActive(true);
       return outcome;
     } catch {
       return 'error';
@@ -480,7 +519,7 @@ export function AppProvider({ children }: { children: ReactNode; gymId?: string 
   }
 
   return (
-    <AppContext.Provider value={{ gymId, gymName, gyms, switchGym, member, updateMember: setMember, isLinked, loading, loadError, rateLimited, reload, accessRevoked, gymMaintenance, centers, activeCenterId, setActiveCenterId, theme, membersAppFeatures, termsConditionsUrl, isSuperadmin, supportMode, memberMode, enterMemberMode, exitMemberMode, unreadNotifications, refreshUnreadCount: fetchUnreadCount }}>
+    <AppContext.Provider value={{ gymId, gymName, gyms, switchGym, member, updateMember: setMember, isLinked, loading, loadError, rateLimited, reload, accessRevoked, gymMaintenance, centers, activeCenterId, setActiveCenterId, theme, membersAppFeatures, termsConditionsUrl, isSuperadmin, supportMode, memberMode, enterMemberMode, memberModeEligible, exitMemberMode, unreadNotifications, refreshUnreadCount: fetchUnreadCount }}>
       {children}
     </AppContext.Provider>
   );

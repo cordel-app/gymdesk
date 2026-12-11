@@ -64,16 +64,40 @@ export function isSupportMode(opts: { isSuperadmin: boolean; impersonating: bool
 export type EnterMemberModeOutcome = 'entered' | 'unavailable' | 'error';
 
 /**
- * How the probe answer of an "enter Member mode" request is read: refused as
- * not linked keeps Support Mode; any other answer the API gave about the member
- * (their profile, a revoked access, a gym in maintenance) is the member's own
- * experience, so the mode is entered and the app shows it as for any member;
- * a server error or no answer at all enters nothing.
+ * #4328: how the probe answer of an "enter Member mode" request is read. Only a
+ * successful answer carrying the linked member (the server ran the Member mode
+ * check and returned that member's profile) enters the mode; the refusal as not
+ * linked keeps Support Mode as `unavailable`; every other answer — any other
+ * 403 (a revoked access included), a 503 maintenance, 401, 429, a server error
+ * or no answer at all — enters nothing.
  */
 export function enterMemberModeOutcome(status: number | null, body: unknown): EnterMemberModeOutcome {
-  if (status === null || status >= 500 || status === 401 || status === 429) return 'error';
+  if (status === null) return 'error';
   if (isMemberModeUnavailable(status, body)) return 'unavailable';
-  if (status >= 200 && status < 300) return 'entered';
-  if (status === 403 || status === 503) return 'entered';
+  if (status >= 200 && status < 300 && confirmsLinkedMember(body)) return 'entered';
   return 'error';
+}
+
+/** Whether a successful answer names a member (the profile the server resolved). */
+function confirmsLinkedMember(body: unknown): boolean {
+  if (typeof body !== 'object' || body === null) return false;
+  const id = (body as { id?: unknown }).id;
+  return typeof id === 'number' && Number.isInteger(id) && id > 0;
+}
+
+/**
+ * #4328: the Support bar's Member mode eligibility, read from
+ * `GET /me/member-mode/eligibility`. `true` only for a successful answer saying
+ * eligible; `false` for one saying not; `null` (cannot be determined) for
+ * anything else. The button is enabled only for `true`.
+ */
+export function readMemberModeEligibility(status: number | null, body: unknown): boolean | null {
+  if (status !== 200 || typeof body !== 'object' || body === null) return null;
+  const eligible = (body as { eligible?: unknown }).eligible;
+  return typeof eligible === 'boolean' ? eligible : null;
+}
+
+/** Whether the Member mode button may be pressed. */
+export function memberModeButtonEnabled(eligibility: boolean | null, switching: boolean): boolean {
+  return eligibility === true && !switching;
 }

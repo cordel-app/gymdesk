@@ -171,3 +171,74 @@ describe('Member mode (#4291)', () => {
     expect(res.body.code).toBe('member_mode_unavailable');
   });
 });
+
+describe('Member mode eligibility (#4328)', () => {
+  let eligibleGym: string;
+  let otherGym: string;
+  let deletedGym: string;
+  let staffGym: string;
+
+  beforeAll(async () => {
+    eligibleGym = await createTestGym('Member Mode Eligible Gym');
+    await insertMember(eligibleGym, 'Eligible Own', TEST_USER_ID);
+
+    // A member of another gym is no evidence for this one.
+    otherGym = await createTestGym('Member Mode Not A Member Gym');
+    await insertMember(otherGym, 'Someone Here', 'someone-else-clerk');
+
+    deletedGym = await createTestGym('Member Mode Deleted Gym');
+    const deletedId = await insertMember(deletedGym, 'Deleted Own', TEST_USER_ID);
+    await db.query('UPDATE members SET deleted_at = UTC_TIMESTAMP() WHERE id = ?', [deletedId]);
+
+    staffGym = await createTestGym('Member Mode Plain User Gym');
+    await insertMember(staffGym, 'Plain Own', TEST_USER_ID);
+    await db.query(
+      `INSERT INTO gym_memberships (user_id, gym_id, role) VALUES (?, ?, 'member')`,
+      [TEST_USER_ID, staffGym],
+    );
+  });
+
+  const eligibility = (gymId: string) => request
+    .get('/me/member-mode/eligibility')
+    .set('Authorization', TEST_AUTH_HEADER)
+    .set('x-gym-id', gymId);
+
+  it('is eligible where the account is linked to a live member of that gym', async () => {
+    const res = await eligibility(eligibleGym);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ eligible: true });
+  });
+
+  it('is not eligible in a gym where the account is no member, whatever other gyms say', async () => {
+    const res = await eligibility(otherGym);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ eligible: false });
+  });
+
+  it('a deleted member row does not qualify', async () => {
+    const res = await eligibility(deletedGym);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ eligible: false });
+  });
+
+  it('Member mode itself is refused in a gym the account is no member of', async () => {
+    const res = await request
+      .get('/me/profile')
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', otherGym)
+      .set('x-member-mode', 'self');
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('member_mode_unavailable');
+  });
+
+  it('answers only a superadmin in Support Mode', async () => {
+    mockGetUser.mockResolvedValue({ publicMetadata: {}, fullName: 'Plain', firstName: 'Plain', lastName: 'User' });
+    const res = await eligibility(staffGym);
+    expect(res.status).toBe(403);
+  });
+
+  it('requires authentication', async () => {
+    const res = await request.get('/me/member-mode/eligibility').set('x-gym-id', eligibleGym);
+    expect(res.status).toBe(401);
+  });
+});

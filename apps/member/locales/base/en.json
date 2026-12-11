@@ -979,6 +979,8 @@
     "member_mode_unavailable_title": "Member mode unavailable",
     "member_mode_unavailable": "Your account is not linked to a member of this gym, so you stay in Support mode.",
     "member_mode_error": "Could not switch to Member mode. Try again.",
+    "member_mode_not_eligible": "Your account is not linked to a member of this gym.",
+    "member_mode_checking": "Checking whether your account is a member of this gym…",
     "close": "Close"
   },
   "nutrition": {

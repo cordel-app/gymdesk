@@ -979,6 +979,8 @@
     "member_mode_unavailable_title": "Modo miembro no disponible",
     "member_mode_unavailable": "Tu cuenta no está vinculada a ningún miembro de este gimnasio, así que sigues en modo soporte.",
     "member_mode_error": "No se ha podido cambiar a modo miembro. Inténtalo de nuevo.",
+    "member_mode_not_eligible": "Tu cuenta no está vinculada a ningún miembro de este gimnasio.",
+    "member_mode_checking": "Comprobando si tu cuenta es miembro de este gimnasio…",
     "close": "Cerrar"
   },
   "nutrition": {
