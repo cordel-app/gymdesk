@@ -6662,6 +6662,7 @@
     "mass_error": "No se pudo enviar la comunicación.",
     "mass_in_progress": "Esta comunicación ya se está enviando.",
     "merchandise_title": "Merchandising",
+    "card_drag_handle": "Arrastra para reordenar esta tarjeta",
     "merchandise_sub": "Merchandising comprado o incluido en un plan, pendiente de entrega.",
     "merchandise_empty": "No hay merchandising pendiente de entrega.",
     "merchandise_origin_purchase": "Compra",

@@ -133,18 +133,31 @@ export function SummaryCard({ label, value, sub, href, onClick, hint, tone, icon
 }
 
 export const cardsGrid: CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 16, marginBottom: 24, gridAutoRows: '1fr' };
-export const panelsGrid: CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, alignItems: 'stretch' };
+/**
+ * #4279: Home's rearrangeable cards. At most three columns (each at least
+ * 340px, or the full width on a phone), so the default order puts Today's
+ * classes, Merchandise and Latest members on one desktop row.
+ */
+export const homeCardsGrid: CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, max(340px, calc((100% - 32px) / 3))), 1fr))',
+  gap: 16,
+  alignItems: 'stretch',
+};
+
 export const rowStyle: CSSProperties = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '12px 8px', margin: '0 -8px', borderTop: '1px solid var(--gd-card-border, #e5e7eb)', borderRadius: 6 };
 export const linkStyle: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--gd-link, #2563eb)', fontSize: 13, fontWeight: 600, textDecoration: 'none', whiteSpace: 'nowrap' };
 
-export function Panel({ title, icon, aside, children, footer, testId, ariaLabel }: {
+export function Panel({ title, icon, aside, children, footer, testId, ariaLabel, handle }: {
   title: string; icon?: ReactNode; aside?: ReactNode; children: ReactNode; footer?: ReactNode; testId?: string; ariaLabel?: string;
+  /** #4279: the drag grip of a rearrangeable card, drawn before its title. */
+  handle?: ReactNode;
 }) {
   return (
-    <section aria-label={ariaLabel ?? title} data-testid={testId} style={{ ...cardSurfaceStyle, padding: 20, display: 'flex', flexDirection: 'column', boxSizing: 'border-box' }}>
+    <section aria-label={ariaLabel ?? title} data-testid={testId} style={{ ...cardSurfaceStyle, padding: 20, display: 'flex', flexDirection: 'column', boxSizing: 'border-box', flex: 1, minWidth: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10 }}>
         <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 10 }}>
-          {icon && <ToneIcon tone="neutral" size={32}>{icon}</ToneIcon>}{title}
+          {handle}{icon && <ToneIcon tone="neutral" size={32}>{icon}</ToneIcon>}{title}
         </h2>
         {aside}
       </div>
