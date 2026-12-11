@@ -46,6 +46,8 @@ export default function ProfessionalServicesPage() {
         title={t('title')}
         addLabel={t('add')}
         emptyLabel={t('empty')}
+        // #4303: only an admin may save the order (the route's own role check).
+        orderPath={isAdmin ? '/professional-services/order' : undefined}
         headerActions={() => isAdmin && (
           <button onClick={() => setImportOpen(true)} title={readOnlyTitle} style={readOnlyStyle(primaryBtnStyle(), !canWrite)} disabled={!canWrite}>{t('import_services')}</button>
         )}

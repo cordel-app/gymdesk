@@ -115,6 +115,7 @@ describe('gate: audited tables', () => {
     { file: 'api/promotion-image-storage.ts', table: 'promotions', why: 'image_url re-point after a rename; the PUT that triggered it already recorded modified_by' },
     { file: 'api/gym-default-personal-goals.ts', table: 'personal_goals', why: 'image references written right after the same import inserted the row (which carries created_by)' },
     { file: 'api/product-display-order.ts', table: 'products', why: '#3990: the display position staff set by dragging a Product; a sort key, not an edit of the product' },
+    { file: 'api/professional-service-display-order.ts', table: 'professional_services', why: '#4303: the display position staff set by dragging a Professional Service; a sort key, not an edit of the service' },
     { file: 'api/plan-display-order.ts', table: 'membership_plans', why: '#3989: the display position staff set by dragging a Plan; a sort key, not an edit of the plan' },
     { file: 'api/plan-image-storage.ts', table: 'membership_plans', why: 'image_url re-point after a rename; the PUT that triggered it already recorded modified_by' },
     { file: 'api/professional-service-image-storage.ts', table: 'professional_services', why: 'image references re-point after a rename; the PUT that triggered it already recorded modified_by' },
