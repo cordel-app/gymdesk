@@ -759,7 +759,9 @@
     "required_remove_title": "Treure també la promoció?",
     "required_remove_body": "Si treus {product} també es traurà la promoció {promotions}, perquè aquesta promoció requereix que {product} estigui inclòs al pla {plan}. Vols continuar?",
     "required_remove_confirm": "Treure",
-    "required_remove_cancel": "Mantenir"
+    "required_remove_cancel": "Mantenir",
+    "viewer_payments_of": "Estàs veient els pagaments familiars de {name}.",
+    "viewer_purchases_of": "Estàs veient les compres familiars de {name}."
   },
   "payments": {
     "title": "Pagaments",
@@ -1267,7 +1269,11 @@
   "family": {
     "title": "La meva família",
     "loading": "Carregant…",
-    "empty": "No hi ha membres de la família per mostrar."
+    "empty": "No hi ha membres de la família per mostrar.",
+    "viewer": "Lector",
+    "viewer_toggle": "Rol de lector per a {name}",
+    "viewer_help": "Un lector pot veure els pagaments i les compres de la teva família, però no pot comprar ni pagar.",
+    "viewer_error": "No s'ha pogut desar el rol de lector. Torna-ho a provar."
   },
   "payment_gateway": {
     "title": "Registra el teu mètode de pagament",

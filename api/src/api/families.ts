@@ -194,7 +194,8 @@ familiesRouter.put('/owner', requireModuleWrite('MEMBERS'), handle(async (req, r
       // Two statements inside the transaction: clear first so the one-owner key never collides.
       // No stored card, billing event or payment record moves with the ownership.
       await tx.query('UPDATE family_members SET is_owner = 0 WHERE family_id = ? AND gym_id = ?', [family.id, gymId]);
-      await tx.query('UPDATE family_members SET is_owner = 1 WHERE family_id = ? AND gym_id = ? AND member_id = ?',
+      // #4309: the new owner is no longer a Viewer (an owner reads everything already).
+      await tx.query('UPDATE family_members SET is_owner = 1, is_viewer = 0 WHERE family_id = ? AND gym_id = ? AND member_id = ?',
         [family.id, gymId, newOwnerId]);
       await tx.query('UPDATE families SET modified_at = UTC_TIMESTAMP(), modified_by = ? WHERE id = ? AND gym_id = ?',
         [actor, family.id, gymId]);

@@ -16,6 +16,8 @@ export interface FamilyMenuMember {
   member_id: number;
   name: string;
   is_owner: boolean;
+  /** #4309: the Family Owner gave this member read access to the family's Payments and Purchases. */
+  is_viewer?: boolean;
   image_url: string | null;
   image_thumbnail_url: string | null;
   modified_at?: string | null;
@@ -49,6 +51,19 @@ export function familySectionMembers(body: unknown): FamilyMenuMember[] {
   return members.filter((m): m is FamilyMenuMember =>
     !!m && typeof m === 'object' && Number.isInteger((m as FamilyMenuMember).member_id)
     && typeof (m as FamilyMenuMember).name === 'string');
+}
+
+/**
+ * #4309 — whether the caller manages the other members' Viewer role (the Family
+ * Owner, as `GET /me/family`'s `can_manage_viewers` says; the API refuses anyone else).
+ */
+export function canManageFamilyViewers(body: unknown): boolean {
+  return (body as { can_manage_viewers?: unknown } | null)?.can_manage_viewers === true;
+}
+
+/** #4309 — whether a member's row offers the Viewer switch: never the owner's. */
+export function offersViewerToggle(manage: boolean, m: Pick<FamilyMenuMember, 'is_owner'>): boolean {
+  return manage && !m.is_owner;
 }
 
 /** The 1080 × 1080 master the enlarged preview shows (never the thumbnail); null = nothing to enlarge. */
