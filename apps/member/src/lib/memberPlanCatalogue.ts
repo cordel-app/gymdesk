@@ -166,6 +166,27 @@ export function planRecommendedChipKey(plan: Pick<MemberPlanOffer, 'recommended'
   return plan.recommended === true ? 'membership.plan_recommended' : null;
 }
 
+/**
+ * #4273 — the Promotion chips below an Add Plan card's picture. While no
+ * Promotion is applied the card shows the eligible count (`count`); once one or
+ * more are applied it shows one chip per applied Promotion, named, and the
+ * count is gone. Only applied ids are named, never a merely eligible Promotion,
+ * and an applied id the plan no longer offers is ignored.
+ */
+export type PlanPromotionChips =
+  | { kind: 'count'; count: number }
+  | { kind: 'applied'; names: string[] }
+  | null;
+
+export function planPromotionChips(
+  promotions: ReadonlyArray<Pick<MemberPlanOfferPromotion, 'id' | 'name'>>,
+  appliedIds: ReadonlyArray<number>,
+): PlanPromotionChips {
+  const names = promotions.filter((p) => appliedIds.includes(p.id)).map((p) => p.name);
+  if (names.length > 0) return { kind: 'applied', names };
+  return promotions.length > 0 ? { kind: 'count', count: promotions.length } : null;
+}
+
 /** The member's plan awaiting its first payment, as `GET /me/membership` reports it. */
 export interface MemberPendingPlan {
   id: number;

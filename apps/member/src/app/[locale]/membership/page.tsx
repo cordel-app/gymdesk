@@ -126,7 +126,7 @@ import {
   planPriceText,
   planPromotionBenefitNote,
   planPromotionDurationNote,
-  planRecommendedChipKey,
+  planRecommendedChipKey, planPromotionChips,
 } from '@/lib/memberPlanCatalogue';
 import { PastPlansAndProductsCard } from '@/components/PastPlansAndProductsCard';
 import {
@@ -2508,10 +2508,16 @@ export default function MembershipPage() {
         centers: planCentersText(plan),
         // #4200 stage 2 — chips below the picture; `plan.promotions` is already the
         // member's eligible set (window, Public, new-member rule). A zero count is left out.
-        chips: [
-          optionals.length > 0 ? t('membership.plan_chip_optionals', { count: optionals.length }) : null,
-          plan.promotions.length > 0 ? t('membership.plan_chip_promotions', { count: plan.promotions.length }) : null,
-        ].filter((c): c is string => c != null),
+        // #4273 — once a Promotion is applied its name replaces the eligible count.
+        chips: (() => {
+          const promo = planPromotionChips(plan.promotions, applied != null ? [applied] : []);
+          return [
+            optionals.length > 0 ? t('membership.plan_chip_optionals', { count: optionals.length }) : null,
+            ...(promo?.kind === 'applied'
+              ? promo.names.map((name) => ({ label: name, accent: true }))
+              : promo?.kind === 'count' ? [t('membership.plan_chip_promotions', { count: promo.count })] : []),
+          ].filter((c): c is NonNullable<typeof c> => c != null);
+        })(),
         beneficiariesHeading: t('membership.plan_beneficiaries_heading'),
         expandLabel: t('membership.plan_expand', { name: plan.name }),
         collapseLabel: t('membership.plan_collapse', { name: plan.name }),

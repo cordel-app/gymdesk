@@ -94,8 +94,9 @@ export interface MemberPlanCardItem {
   /**
    * #4200 stage 2 — the collapsed card's chips below the plan picture
    * (*2 Optional Products*, *1 Eligible Promotion*); a zero count is left out by the page.
+   * #4273 — an `accent` chip names an applied Promotion and wears the Theme's brand tint.
    */
-  chips?: string[];
+  chips?: Array<string | PlanCardChip>;
   /** #4200 — the heading of the expanded card's Beneficiaries section. */
   beneficiariesHeading?: string;
   expandLabel?: string;
@@ -408,11 +409,22 @@ export function MemberPlanOfferCard({ item }: { item: MemberPlanCardItem }) {
   );
 }
 
-/** #4200 stage 2 — the collapsed card's count chips; they wrap on a narrow card. */
-function PlanChips({ chips }: { chips: string[] }) {
+/** #4273 — a chip below the plan picture; `accent` marks an applied Promotion's name. */
+export interface PlanCardChip {
+  label: string;
+  accent?: boolean;
+}
+
+/** #4200 stage 2 — the collapsed card's chips; they wrap on a narrow card. */
+function PlanChips({ chips }: { chips: Array<string | PlanCardChip> }) {
   return (
     <div style={styles.chips} data-plan-chips>
-      {chips.map((c) => <span key={c} style={styles.chip} data-plan-chip>{c}</span>)}
+      {chips.map((c, i) => {
+        const chip = typeof c === 'string' ? { label: c } : c;
+        return chip.accent
+          ? <span key={`a${i}`} style={styles.accentChip} data-plan-chip data-plan-chip-applied>{chip.label}</span>
+          : <span key={`c${i}`} style={styles.chip} data-plan-chip>{chip.label}</span>;
+      })}
     </div>
   );
 }
@@ -488,6 +500,12 @@ const styles: Record<string, CSSProperties> = {
   chip: {
     display: 'inline-block', padding: '2px 8px', borderRadius: 999, fontSize: 11.5, fontWeight: 600,
     color: memberTheme.textSecondary, border: `1px solid ${memberTheme.separator}`, whiteSpace: 'nowrap',
+  },
+  // #4273 — an applied Promotion's name: the Recommended chip's brand tint, wrapping
+  // rather than overflowing a narrow picture column when the name is long.
+  accentChip: {
+    ...recommendedChipStyle, display: 'inline-block', fontSize: 11.5, whiteSpace: 'normal',
+    maxWidth: '100%', overflowWrap: 'anywhere', lineHeight: 1.3,
   },
   offerBody: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6, padding: '12px 14px 0' },
   offerNameRow: { display: 'flex', alignItems: 'flex-start', gap: 8 },
