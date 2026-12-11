@@ -177,25 +177,39 @@ describe('Member mode eligibility (#4328)', () => {
   let otherGym: string;
   let deletedGym: string;
   let staffGym: string;
+  let eligibleId: number;
+  let deletedId: number;
+  let staffId: number;
+
+  // `members.clerk_user_id` is unique across gyms, so the test account is
+  // linked to one member row at a time: each case links the row it is about.
+  async function linkOnly(memberId: number) {
+    await db.query('UPDATE members SET clerk_user_id = NULL WHERE clerk_user_id = ?', [TEST_USER_ID]);
+    await db.query('UPDATE members SET clerk_user_id = ? WHERE id = ?', [TEST_USER_ID, memberId]);
+  }
 
   beforeAll(async () => {
     eligibleGym = await createTestGym('Member Mode Eligible Gym');
-    await insertMember(eligibleGym, 'Eligible Own', TEST_USER_ID);
+    eligibleId = await insertMember(eligibleGym, 'Eligible Own', null);
 
     // A member of another gym is no evidence for this one.
     otherGym = await createTestGym('Member Mode Not A Member Gym');
     await insertMember(otherGym, 'Someone Here', 'someone-else-clerk');
 
     deletedGym = await createTestGym('Member Mode Deleted Gym');
-    const deletedId = await insertMember(deletedGym, 'Deleted Own', TEST_USER_ID);
+    deletedId = await insertMember(deletedGym, 'Deleted Own', null);
     await db.query('UPDATE members SET deleted_at = UTC_TIMESTAMP() WHERE id = ?', [deletedId]);
 
     staffGym = await createTestGym('Member Mode Plain User Gym');
-    await insertMember(staffGym, 'Plain Own', TEST_USER_ID);
+    staffId = await insertMember(staffGym, 'Plain Own', null);
     await db.query(
       `INSERT INTO gym_memberships (user_id, gym_id, role) VALUES (?, ?, 'member')`,
       [TEST_USER_ID, staffGym],
     );
+  });
+
+  beforeEach(async () => {
+    await linkOnly(eligibleId);
   });
 
   const eligibility = (gymId: string) => request
@@ -216,6 +230,7 @@ describe('Member mode eligibility (#4328)', () => {
   });
 
   it('a deleted member row does not qualify', async () => {
+    await linkOnly(deletedId);
     const res = await eligibility(deletedGym);
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ eligible: false });
@@ -232,6 +247,7 @@ describe('Member mode eligibility (#4328)', () => {
   });
 
   it('answers only a superadmin in Support Mode', async () => {
+    await linkOnly(staffId);
     mockGetUser.mockResolvedValue({ publicMetadata: {}, fullName: 'Plain', firstName: 'Plain', lastName: 'User' });
     const res = await eligibility(staffGym);
     expect(res.status).toBe(403);
