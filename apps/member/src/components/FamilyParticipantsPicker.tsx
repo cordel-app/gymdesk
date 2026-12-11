@@ -82,7 +82,7 @@ export function FamilyParticipantsPicker({ bookerId, family, partnerIds, self, m
 }
 
 /** One family member's on/off switch, in the theme's primary button colour. */
-function Toggle({ on, disabled, label, title, onToggle }: {
+export function Toggle({ on, disabled, label, title, onToggle }: {
   on: boolean; disabled?: boolean; label: string; title?: string; onToggle?: () => void;
 }) {
   return (

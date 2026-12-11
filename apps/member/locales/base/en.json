@@ -759,7 +759,9 @@
     "required_remove_title": "Remove the promotion too?",
     "required_remove_body": "Removing {product} will also remove promotion {promotions}, because this promotion requires {product} to be included in plan {plan}. Do you want to continue?",
     "required_remove_confirm": "Remove",
-    "required_remove_cancel": "Keep"
+    "required_remove_cancel": "Keep",
+    "viewer_payments_of": "You are viewing the family payments of {name}.",
+    "viewer_purchases_of": "You are viewing the family purchases of {name}."
   },
   "payments": {
     "title": "Payments",
@@ -1267,7 +1269,11 @@
   "family": {
     "title": "My family",
     "loading": "Loading…",
-    "empty": "No family members to show."
+    "empty": "No family members to show.",
+    "viewer": "Viewer",
+    "viewer_toggle": "Viewer role for {name}",
+    "viewer_help": "A Viewer can see your family's payments and purchases, but cannot buy or pay.",
+    "viewer_error": "The Viewer role could not be saved. Try again."
   },
   "payment_gateway": {
     "title": "Register your payment method",

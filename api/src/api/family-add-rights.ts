@@ -1,6 +1,7 @@
 import { db, Tx } from '../infra/db';
 import { familyOwnerOnlyBody, familyOwnerOnlyPaymentsBody, mayAddPlansAndProducts, mayViewPayments } from '../domain/familyAddRights';
 import { loadFamilyOwnerId } from './payer-resolution';
+import { isFamilyViewer, paymentsReadSubject } from '../domain/familyViewer';
 
 type Q = Pick<Tx, 'query'> | typeof db;
 
@@ -26,13 +27,33 @@ export async function memberMayViewPayments(q: Q, gymId: string, memberId: numbe
 }
 
 /**
- * #2776: answers `403 family_owner_only` and returns `true` when the Member may
- * not see Payments; called by the two reads the Payments tab draws from
- * (`GET /me/billing-events`, `GET /me/billing-event-forecast`), so hiding the
- * tab is never the only enforcement.
+ * #4309: whose Payments and Purchases this Member reads — their own (#2776: the
+ * Family Owner, or a Member with no family), the Family Owner's when they are a
+ * Viewer, else `null`.
  */
-export async function refuseUnlessMayViewPayments(res: any, gymId: string, memberId: number): Promise<boolean> {
-  if (await memberMayViewPayments(db, gymId, memberId)) return false;
+export async function memberPaymentsReadSubject(q: Q, gymId: string, memberId: number): Promise<number | null> {
+  const { rows } = await q.query<{ owner_id: number | null; is_owner: number; is_viewer: number }>(
+    `SELECT fo.member_id AS owner_id, fm.is_owner, fm.is_viewer
+       FROM family_members fm
+       LEFT JOIN family_members fo ON fo.family_id = fm.family_id AND fo.is_owner = 1
+      WHERE fm.member_id = ? AND fm.gym_id = ?`,
+    [memberId, gymId]);
+  const row = rows[0];
+  if (!row) return paymentsReadSubject(memberId, null, false);
+  return paymentsReadSubject(memberId, row.owner_id == null ? null : Number(row.owner_id), isFamilyViewer(row));
+}
+
+/**
+ * #2776 / #4309: answers `403 family_owner_only` and returns `null` when the Member
+ * may not see Payments; otherwise returns the Member whose Payments and Purchases
+ * are read (the caller, or the Family Owner for a Viewer). Called by every read the
+ * Payments and Purchases tabs draw from, so hiding a tab is never the only
+ * enforcement. A read only: every pay, cancel or add route keeps scoping to the
+ * caller, so a Viewer reaches none of the owner's writes.
+ */
+export async function paymentsSubjectOrRefuse(res: any, gymId: string, memberId: number): Promise<number | null> {
+  const subject = await memberPaymentsReadSubject(db, gymId, memberId);
+  if (subject != null) return subject;
   res.status(403).json(familyOwnerOnlyPaymentsBody());
-  return true;
+  return null;
 }

@@ -80,3 +80,12 @@ export function membershipTabs(
 export const FAMILY_OWNER_ONLY = 'family_owner_only';
 /** Its locale key. */
 export const FAMILY_OWNER_ONLY_KEY = 'membership.family_owner_only';
+
+/**
+ * #4309 — whose Payments and Purchases a family Viewer reads: `GET /me/membership`'s
+ * `payments_owner_name` (the Family Owner's name, null for the member's own). The
+ * tabs only say so; the API decided whose data it returned.
+ */
+export function viewerOwnerName(name: string | null | undefined): string | null {
+  return typeof name === 'string' && name.trim() ? name : null;
+}

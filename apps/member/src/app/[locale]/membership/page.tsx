@@ -11,7 +11,7 @@ import { useSavedMethodPay } from '@/components/SavedMethodPrompt';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
-import { ADD_PLAN_PATH, ADD_PRODUCT_PATH, FAMILY_OWNER_ONLY_KEY, MEMBERSHIP_PATH, canAddPlansAndProducts, canViewPayments, membershipPageMode, membershipTabs, type MembershipTab } from '@/lib/membershipPages';
+import { ADD_PLAN_PATH, ADD_PRODUCT_PATH, FAMILY_OWNER_ONLY_KEY, MEMBERSHIP_PATH, canAddPlansAndProducts, canViewPayments, viewerOwnerName, membershipPageMode, membershipTabs, type MembershipTab } from '@/lib/membershipPages';
 import { useApp } from '@/context/AppContext';
 import { useApiClient } from '@/lib/apiClient';
 import { useFeatureFlags, isFeatureEnabled } from '@/context/FeatureFlagsContext';
@@ -445,6 +445,8 @@ export default function MembershipPage() {
   const [canAdd, setCanAdd] = useState(true);
   // #2776 — the Payments tab is the Family Owner's; the API decides.
   const [paymentsVisible, setPaymentsVisible] = useState(true);
+  // #4309: a family Viewer reads the Family Owner's Payments and Purchases; the owner's name, else null.
+  const [paymentsOwnerName, setPaymentsOwnerName] = useState<string | null>(null);
   const [planCatalogue, setPlanCatalogue] = useState<MemberPlanOffer[] | null>(null);
   // #3091 — who a plan covers, chosen while contracting (the member's own family, themselves first).
   const [planFamily, setPlanFamily] = useState<FamilyMemberOption[]>([]);
@@ -514,7 +516,7 @@ export default function MembershipPage() {
     (async () => {
       try {
         const [mship, ledger, pkgs, promos, prs, projection, catalogue, plansRes, serviceRes, ownRes, assigneeRes] = await Promise.all([
-          apiFetch<{ membership: Membership | null; other_memberships?: MemberPastPlan[]; past_memberships?: MemberPastPlan[]; pending_membership?: MemberPendingPlan | null; can_add_plans_and_products?: boolean; can_view_payments?: boolean }>('/me/membership'),
+          apiFetch<{ membership: Membership | null; other_memberships?: MemberPastPlan[]; past_memberships?: MemberPastPlan[]; pending_membership?: MemberPendingPlan | null; can_add_plans_and_products?: boolean; can_view_payments?: boolean; payments_owner_name?: string | null }>('/me/membership'),
           // #2776: a family member who is not the owner is refused (403); the tab is then hidden.
           apiFetch<{ items: BillingEvent[] }>('/me/billing-events?limit=50').catch(() => ({ items: [] as BillingEvent[] })),
           apiFetch<UserPackage[]>('/me/class-packages').catch(() => []),
@@ -538,6 +540,7 @@ export default function MembershipPage() {
         setCanAdd(canAddPlansAndProducts(mship.can_add_plans_and_products));
         const showPayments = canViewPayments(mship.can_view_payments);
         setPaymentsVisible(showPayments);
+        setPaymentsOwnerName(viewerOwnerName(mship.payments_owner_name));
         setEvents(ledger.items);
         setPackages(pkgs);
         setPromotions(promos);
@@ -1423,6 +1426,7 @@ export default function MembershipPage() {
   function renderPurchasesTab() {
     return (
       <>
+      {paymentsOwnerName && <p style={styles.viewerNote}>{t('membership.viewer_purchases_of', { name: paymentsOwnerName })}</p>}
       {cancelPurchaseError && <p role="alert" style={styles.submitError}>{cancelPurchaseError}</p>}
       <PurchaseHistoryList
         load={apiFetch}
@@ -1489,6 +1493,8 @@ export default function MembershipPage() {
     const focusedPlanned = focusedPayment != null
       && sections.planned.some((e) => paymentScheduledDate(e) === focusedPayment);
     return (
+      <>
+      {paymentsOwnerName && <p style={styles.viewerNote}>{t('membership.viewer_payments_of', { name: paymentsOwnerName })}</p>}
       <PaymentsSection>
         <PaymentsSubcard title={t('payments.next_heading')} defaultOpen>
           {nearest ? (
@@ -1545,6 +1551,7 @@ export default function MembershipPage() {
           />
         </PaymentsSubcard>
       </PaymentsSection>
+      </>
     );
   }
 
@@ -3120,6 +3127,7 @@ const styles: Record<string, React.CSSProperties> = {
   modalTitle: { margin: '0 0 12px', fontSize: 18, fontWeight: 700, color: memberTheme.title2, fontFamily: memberTheme.title2Font },
   modalBody: { margin: '0 0 16px', fontSize: 14, color: memberTheme.textSecondary, lineHeight: 1.6 },
   checkLabel: { display: 'flex', alignItems: 'flex-start', fontSize: 13, color: memberTheme.text, cursor: 'pointer', marginBottom: 16 },
+  viewerNote: { margin: '0 0 12px', fontSize: 13, color: memberTheme.textSecondary },
   submitError: { margin: '0 0 12px', fontSize: 13, color: memberTheme.statusError },
   modalActions: { display: 'flex', gap: 10, justifyContent: 'flex-end' },
   cancelBtn: { ...secondaryButtonStyle, padding: '10px 16px', fontSize: 14 },

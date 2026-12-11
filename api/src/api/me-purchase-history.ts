@@ -9,14 +9,14 @@
  * internal line and attempt ids) are left out.
  *
  * A purchase carries money (its total, its payments), so the tab is the Family Owner's, exactly as
- * Payments is (#2776, `refuseUnlessMayViewPayments()`).
+ * Payments is (#2776, `paymentsSubjectOrRefuse()`).
  */
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { getTenantContext, requireRole } from '../infra/tenantContext';
 import { requireFeatureEnabled } from '../infra/featureFlags';
 import { resolveMemberId } from './me';
 import { savedMethodChoiceOfCaller } from './saved-method-payment';
-import { refuseUnlessMayViewPayments } from './family-add-rights';
+import { paymentsSubjectOrRefuse } from './family-add-rights';
 import { loadMemberPurchases, type MemberPurchase } from './member-purchases';
 import { db } from '../infra/db';
 import { commitCharge } from './product-set-checkout';
@@ -179,13 +179,16 @@ mePurchaseHistoryRouter.get('/', requireRole('member'), requireFeatureEnabled(MY
     const parsed = parsePurchaseHistoryQuery(req.query as Record<string, unknown>);
     if (!parsed.ok) return res.status(400).json({ error: parsed.error });
     try {
-      const memberId = await resolveMemberId(gymId, ctx);
-      if (await refuseUnlessMayViewPayments(res, gymId, memberId)) return;
+      const callerId = await resolveMemberId(gymId, ctx);
+      // #4309: a Viewer reads the Family Owner's.
+      const memberId = await paymentsSubjectOrRefuse(res, gymId, callerId);
+      if (memberId == null) return;
       const { items, total } = await loadMemberPurchases(gymId, memberId, parsed.limit, parsed.offset);
       const withSet = await purchasesWithProductSet(gymId, items.filter((p) => p.status === 'pending_payment').map((p) => p.id));
       const views = await Promise.all(items.map(async (p) => {
         const view = toMemberPurchaseView(p);
-        const settle = memberMaySettlePendingPurchase(pendingFacts(p, withSet.has(p.id)), memberId);
+        // #4309: only the caller's own purchase is theirs to pay or cancel, never the owner's a Viewer reads.
+        const settle = memberMaySettlePendingPurchase(pendingFacts(p, withSet.has(p.id)), callerId);
         view.can_pay = settle;
         view.can_cancel = settle;
         if (p.status === 'in_cart') view.initial_payment_amount = await cartInitialPayment(gymId, p.owner.id, p.id);
