@@ -761,6 +761,7 @@
     "required_remove_confirm": "Remove",
     "required_remove_cancel": "Keep",
     "viewer_payments_of": "You are viewing the family payments of {name}.",
+    "viewer_products_of": "You are also viewing the family plans and products of {name}.",
     "viewer_purchases_of": "You are viewing the family purchases of {name}."
   },
   "payments": {

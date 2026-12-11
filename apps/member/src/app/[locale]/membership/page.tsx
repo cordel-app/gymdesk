@@ -1423,6 +1423,11 @@ export default function MembershipPage() {
   }
 
   /** #3443 — the member's purchases, read a page at a time; Payments' sibling. */
+  /** #4309 stage 2 — a family Viewer reads the Family Owner's plans and products too; say so. */
+  function renderViewerProductsNote() {
+    return paymentsOwnerName ? <p style={styles.viewerNote}>{t('membership.viewer_products_of', { name: paymentsOwnerName })}</p> : null;
+  }
+
   function renderPurchasesTab() {
     return (
       <>
@@ -2992,6 +2997,7 @@ export default function MembershipPage() {
       <main style={styles.container}>
         {renderTabs()}
         {tab === 'services' && tabs.includes('services') ? renderServicesTab() : tab === 'payments' && tabs.includes('payments') ? renderPaymentsTab() : tab === 'purchases' && tabs.includes('purchases') ? renderPurchasesTab() : (<>
+        {renderViewerProductsNote()}
         {renderCart()}
         {renderSetSummary()}
         {renderPlansHeader()}
@@ -3009,6 +3015,7 @@ export default function MembershipPage() {
     <main style={styles.container}>
       {renderTabs()}
       {tab === 'services' && tabs.includes('services') ? renderServicesTab() : tab === 'payments' && tabs.includes('payments') ? renderPaymentsTab() : tab === 'purchases' && tabs.includes('purchases') ? renderPurchasesTab() : (<>
+      {renderViewerProductsNote()}
       {/* #2746 stage 2 — the cart, at the top of My Products. */}
       {renderCart()}
       {/* #2894 — the Summary, collapsible, before My Plans and My Products. */}

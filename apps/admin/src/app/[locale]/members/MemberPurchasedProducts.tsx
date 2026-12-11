@@ -49,7 +49,7 @@ import { formatGymDate, formatGymDateOnly, type GymFormatSettings } from '@/lib/
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { billingFrequencyLabel } from '@/lib/billingFrequency';
 import { benefitTreatmentLabel } from '@/components/ProductBenefits';
-import { cardMutedTextStyle, cardSubLabelStyle, formErrorStyle } from '@/components/formChrome';
+import { cardMutedTextStyle, cardSectionLabelStyle, cardSubLabelStyle, formErrorStyle } from '@/components/formChrome';
 import { addPurchaseAction, PENDING_PURCHASE_BLOCKED_KEY } from './pendingPurchaseBlock';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useModuleAccess } from '@/lib/useModuleAccess';
@@ -880,7 +880,8 @@ function ExpandedProductFacts({ item, gymFmt }: { item: PurchasedProduct; gymFmt
     return k ? t(`purchase_exp_${k}` as any) : dash;
   };
   const sharing = sharingTypeKey(item.product_sharing_type);
-  const sectionTitle = { fontSize: 11, fontWeight: 700, textTransform: 'uppercase' as const, margin: '0 0 2px', opacity: 0.7 };
+  // #4277 — the card's section heading, in the Theme's muted text colour; no opacity, which cut its contrast.
+  const sectionTitle: React.CSSProperties = { ...cardSectionLabelStyle, margin: '0 0 2px' };
   // #3160 — the stored amount is VAT-inclusive; say so only where a rate was stored (no claim of a
   // tax that is not configured, #1121), and give the rate a row of its own.
   const appliedTax = formatAppliedTax(item.tax_rate_percent);
