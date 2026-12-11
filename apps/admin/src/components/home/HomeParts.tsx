@@ -99,8 +99,11 @@ export function HomeHeader({ greeting, intro, sentence, imageUrl }: { greeting: 
   );
 }
 
-export function SummaryCard({ label, value, sub, href, hint, tone, icon }: {
-  label: string; value: string; sub: string; href?: string; hint?: string; tone: HomeTone; icon: ReactNode;
+export function SummaryCard({ label, value, sub, href, onClick, hint, tone, icon }: {
+  label: string; value: string; sub: string; href?: string;
+  /** #4281: the card opens something on the page (a modal) instead of navigating. */
+  onClick?: () => void;
+  hint?: string; tone: HomeTone; icon: ReactNode;
 }) {
   const body = (
     <div className="gd-home-card" title={hint} style={{
@@ -116,6 +119,14 @@ export function SummaryCard({ label, value, sub, href, hint, tone, icon }: {
       <div style={{ fontSize: 12, color: 'var(--gd-text-muted, #6b7280)', marginTop: 'auto' }}>{sub}</div>
     </div>
   );
+  if (onClick) {
+    return (
+      <button type="button" onClick={onClick} className="gd-home-card" aria-label={hint ? `${label}. ${hint}` : label}
+        style={{ all: 'unset', cursor: 'pointer', display: 'block', textAlign: 'left', borderRadius: 'var(--gd-card-radius, 8px)', color: 'inherit' }}>
+        {body}
+      </button>
+    );
+  }
   return href
     ? <Link href={href} className="gd-home-card" style={{ textDecoration: 'none', color: 'inherit', display: 'block', borderRadius: 'var(--gd-card-radius, 8px)' }}>{body}</Link>
     : body;

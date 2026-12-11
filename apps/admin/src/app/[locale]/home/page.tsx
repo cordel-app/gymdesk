@@ -12,6 +12,7 @@ import { canWriteFeature, canWriteModule, gymRoles } from '@/config/permissions'
 import { MemberCommunicationModal, type CommunicationDraft } from '../members/MemberCommunicationModal';
 import { ClassCommunicationModal } from '../calendar/ClassCommunicationModal';
 import { MassCommunicationModal } from './MassCommunicationModal';
+import { MembershipTrendsModal } from '@/components/home/MembershipTrendsModal';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { formatGymAmount, formatGymDate, formatGymDateOnly, formatGymNumber, formatGymTime } from '@/lib/gymFormat';
@@ -124,6 +125,9 @@ export default function HomePage() {
     || (activeGym?.role != null && canWriteFeature(gymRoles(activeGym), 'MEMBERS', 'membership.staff_communications')))
     && featureFlags['membership.staff_communications'] !== false;
   const [massOpen, setMassOpen] = useState(false);
+  // #4281: the New members card opens the monthly membership trend.
+  const [trendsOpen, setTrendsOpen] = useState(false);
+  const closeTrends = useCallback(() => setTrendsOpen(false), []);
   // #4206 stage 2 — Home → Merchandise's Deliver, the same modal and workflow as the member's `⋮`.
   const deliveryWrites = useMerchandiseDelivery();
   const [delivering, setDelivering] = useState<HomeMerchandiseRow | null>(null);
@@ -197,7 +201,8 @@ export default function HomePage() {
             )}
             {c?.new_members && (
               <SummaryCard {...METRIC_ICONS.new_members} label={t('card_new_members')} value={String(c.new_members.count)}
-                sub={t('card_new_members_sub')} hint={t('card_new_members_hint')} href={`/${locale}/members`} />
+                sub={t('card_new_members_sub', { days: c.new_members.days })} hint={t('card_new_members_hint', { days: c.new_members.days })}
+                onClick={() => setTrendsOpen(true)} />
             )}
             {c?.classes_today && (
               <SummaryCard {...METRIC_ICONS.classes} label={t('card_classes')} value={`${c.classes_today.count} / ${c.classes_today.total}`}
@@ -505,6 +510,7 @@ export default function HomePage() {
         onConfirm={(body) => { void submitDelivery(body); }}
       />
       {massOpen && <MassCommunicationModal onClose={() => setMassOpen(false)} />}
+      <MembershipTrendsModal open={trendsOpen} onClose={closeTrends} />
       {messageClass && (
         <ClassCommunicationModal sessionId={messageClass.id} sessionName={messageClass.name} onClose={() => setMessageClass(null)} />
       )}
