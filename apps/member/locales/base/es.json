@@ -759,7 +759,9 @@
     "required_remove_title": "¿Quitar también la promoción?",
     "required_remove_body": "Si quitas {product} también se quitará la promoción {promotions}, porque esta promoción requiere que {product} esté incluido en el plan {plan}. ¿Quieres continuar?",
     "required_remove_confirm": "Quitar",
-    "required_remove_cancel": "Mantener"
+    "required_remove_cancel": "Mantener",
+    "viewer_payments_of": "Estás viendo los pagos familiares de {name}.",
+    "viewer_purchases_of": "Estás viendo las compras familiares de {name}."
   },
   "payments": {
     "title": "Pagos",
@@ -1267,7 +1269,11 @@
   "family": {
     "title": "Mi familia",
     "loading": "Cargando…",
-    "empty": "No hay miembros de la familia que mostrar."
+    "empty": "No hay miembros de la familia que mostrar.",
+    "viewer": "Lector",
+    "viewer_toggle": "Rol de lector para {name}",
+    "viewer_help": "Un lector puede ver los pagos y las compras de tu familia, pero no puede comprar ni pagar.",
+    "viewer_error": "No se ha podido guardar el rol de lector. Inténtalo de nuevo."
   },
   "payment_gateway": {
     "title": "Registra tu método de pago",
