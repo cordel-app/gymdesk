@@ -158,14 +158,18 @@ export interface MemberProductSetPlan {
  * lines that are theirs (assigned to them) or the family's (`sharing_type =
  * 'shared'`), so another member's Individual Product is never exposed.
  */
-export interface MemberProductSetViewer { memberId: number; ownerMemberId: number }
+export interface MemberProductSetViewer {
+  memberId: number; ownerMemberId: number;
+  /** #4309 stage 2: a family Viewer of the owner reads the whole version, as the owner does. */
+  familyViewer?: boolean;
+}
 
 export async function loadMemberProductSetView(
   gymId: string,
   set: { id: number; status: string; previous_product_set_id: number | null; user_membership_id?: number | null },
   viewer?: MemberProductSetViewer,
 ) {
-  const isOwnerView = !viewer || viewer.memberId === viewer.ownerMemberId;
+  const isOwnerView = !viewer || viewer.memberId === viewer.ownerMemberId || viewer.familyViewer === true;
   const allLines = await linesOf(gymId, Number(set.id), 'ps.owner_member_id');
   const lines = isOwnerView ? allLines : allLines.filter((r) =>
     r.sharing_type === 'shared' || Number(r.assigned_member_id) === viewer!.memberId);

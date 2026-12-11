@@ -11,7 +11,7 @@ import { CANCELLED_PLAN_SET_SQL } from './cancelled-plan-sets';
 import { PRIVATE_EVENT_CODE, memberCanSeeOccurrenceSql, privateOccurrenceSql } from '../domain/privateEventVisibility';
 import { isFamilyViewer, parseViewerInput } from '../domain/familyViewer';
 import { setFamilyViewer } from './family-viewer';
-import { memberMayAddPlansAndProducts, memberPaymentsReadSubject, refuseUnlessMayAdd, paymentsSubjectOrRefuse } from './family-add-rights';
+import { familyViewOwnerId, memberMayAddPlansAndProducts, memberPaymentsReadSubject, refuseUnlessMayAdd, paymentsSubjectOrRefuse } from './family-add-rights';
 import { resolvePayerFor } from './payer-resolution';
 import { recordPaymentAttempt } from './payment-attempt';
 import { parseNutritionPlanDate, planEffectiveOnSql } from '../domain/nutritionPlanDates';
@@ -2468,62 +2468,71 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
   const { gymId } = ctx;
   try {
     const memberId = await resolveMemberId(gymId, ctx);
-    const { rows: mshipsRaw } = await db.query(
-      `SELECT um.id, um.member_id, um.membership_plan_id,
-              ${assignmentConfig('base_price')} AS base_price, ${assignmentConfig('discount_reason')} AS discount_reason, ${assignmentConfig('discount_expires_at')} AS discount_expires_at,
-              um.starts_at, um.ends_at, um.status, um.created_at,
-              ${LIFECYCLE_STATUS_SQL} AS lifecycle_status,
-              ${assignmentConfig('membership_fee_price')} AS membership_fee_price,
-              ${assignmentConfig('free_periods')} AS free_periods, ${assignmentConfig('paid_periods')} AS paid_periods, ${assignmentConfig('bonus_periods')} AS bonus_periods, ${assignmentConfig('pay_beforehand_periods')} AS pay_beforehand_periods,
-              ${assignmentConfig('personal_fee_benefit_action')} AS personal_fee_benefit_action, ${assignmentConfig('personal_fee_benefit_value')} AS personal_fee_benefit_value,
-              p.free_periods AS plan_free_periods,
-              p.paid_periods AS plan_paid_periods,
-              p.bonus_periods AS plan_bonus_periods,
-              p.pay_beforehand_periods AS plan_pay_beforehand_periods,
-              p.name AS plan_name, p.description AS plan_description, um.current_plan_snapshot_id,
-              ${ASSIGNMENT_CADENCE.interval()} AS billing_interval,
-              ${ASSIGNMENT_CADENCE.unit()} AS billing_unit,
-              ${ASSIGNMENT_AUTO_RENEW()} AS duration_repeats,
-  ${ASSIGNMENT_ENDS_AFTER_CYCLE()} AS duration_ends_after_cycle,
-              um.closed_at,
-              (${assignmentConfig('free_periods')} IS NOT NULL OR ${assignmentConfig('paid_periods')} IS NOT NULL OR ${assignmentConfig('pay_beforehand_periods')} IS NOT NULL
-               OR ${assignmentConfig('bonus_periods')} IS NOT NULL OR cfg.recurring_billing_interval IS NOT NULL
-               OR cfg.recurring_billing_unit IS NOT NULL OR ${assignmentConfig('membership_fee_price')} IS NOT NULL
-              ) AS has_billing_snapshot
-       FROM ${OWNED_ASSIGNMENT_ROWS_SQL} um${ASSIGNMENT_CONFIG_JOIN()}
-       LEFT JOIN membership_plans p ON p.id = um.membership_plan_id
-       LEFT JOIN billing_policies bp ON bp.membership_plan_id = um.membership_plan_id AND bp.gym_id = um.gym_id
-       WHERE TRUE
-       ${MEMBER_CURRENT_ASSIGNMENT_FILTER}
-       ${MEMBER_CURRENT_ASSIGNMENT_ORDER}
-       LIMIT ${MEMBER_PLAN_HISTORY_LIMIT}`,
-      [gymId, memberId],
-    );
-    // #3985: each plan's Name and Description as its snapshot froze them, in the member's language.
-    const mships = await localizeSnapshotPlanNames(mshipsRaw as any[]);
-    // #1122 §7 — the member's own plan history, which is the tail of that one
-    // ordering rather than a second read with a rule of its own: the row the
-    // card above is about can then never also appear in the history under it.
-    // The limit is a declared constant written into the statement, never a bound
-    // parameter — `db.query` is a prepared statement and MySQL refuses `LIMIT ?`.
-    const { current, also_live: liveOthers, past: assignmentHistory } = splitMemberPlanHistory(mships as any[]);
-    // #2747 stage 2: a plan the member chose and then cancelled while it awaited
-    // its first payment never had an assignment, so the history above cannot
-    // see it; the kept `cancelled` Product Set is what it reads as instead.
-    const { rows: cancelledSetRowsRaw } = await db.query<any>(
-      `SELECT ps.id, ps.membership_plan_id, mp.name AS plan_name, ps.starts_at, ps.cancelled_at,
-              ${primaryPlanSnapshotSql('ps.id', 'ps.gym_id')} AS current_plan_snapshot_id
-         FROM product_sets ps
-         LEFT JOIN membership_plans mp ON mp.id = ps.membership_plan_id
-        WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ${CANCELLED_PLAN_SET_SQL}
-        ORDER BY ps.id DESC
-        LIMIT ${MEMBER_PLAN_HISTORY_LIMIT}`,
-      [gymId, memberId],
-    );
-    const cancelledSetRows = await localizeSnapshotPlanNames(cancelledSetRowsRaw as any[]);
-    // #2779: each past plan carries the Product lines and Promotions it was agreed
-    // with, read from its snapshots only (`attachPastPlanDetails()`).
-    const past_memberships = await attachPastPlanDetails(gymId, withCancelledPlanSets(assignmentHistory, cancelledSetRows));
+    // #4309 stage 2: one member's plan history (current, other live, past), read for the caller
+    // and, for a family Viewer, for the Family Owner, whose past plans are listed read-only too.
+    const planHistoryOf = async (subjectId: number) => {
+      const { rows: mshipsRaw } = await db.query(
+        `SELECT um.id, um.member_id, um.membership_plan_id,
+                ${assignmentConfig('base_price')} AS base_price, ${assignmentConfig('discount_reason')} AS discount_reason, ${assignmentConfig('discount_expires_at')} AS discount_expires_at,
+                um.starts_at, um.ends_at, um.status, um.created_at,
+                ${LIFECYCLE_STATUS_SQL} AS lifecycle_status,
+                ${assignmentConfig('membership_fee_price')} AS membership_fee_price,
+                ${assignmentConfig('free_periods')} AS free_periods, ${assignmentConfig('paid_periods')} AS paid_periods, ${assignmentConfig('bonus_periods')} AS bonus_periods, ${assignmentConfig('pay_beforehand_periods')} AS pay_beforehand_periods,
+                ${assignmentConfig('personal_fee_benefit_action')} AS personal_fee_benefit_action, ${assignmentConfig('personal_fee_benefit_value')} AS personal_fee_benefit_value,
+                p.free_periods AS plan_free_periods,
+                p.paid_periods AS plan_paid_periods,
+                p.bonus_periods AS plan_bonus_periods,
+                p.pay_beforehand_periods AS plan_pay_beforehand_periods,
+                p.name AS plan_name, p.description AS plan_description, um.current_plan_snapshot_id,
+                ${ASSIGNMENT_CADENCE.interval()} AS billing_interval,
+                ${ASSIGNMENT_CADENCE.unit()} AS billing_unit,
+                ${ASSIGNMENT_AUTO_RENEW()} AS duration_repeats,
+    ${ASSIGNMENT_ENDS_AFTER_CYCLE()} AS duration_ends_after_cycle,
+                um.closed_at,
+                (${assignmentConfig('free_periods')} IS NOT NULL OR ${assignmentConfig('paid_periods')} IS NOT NULL OR ${assignmentConfig('pay_beforehand_periods')} IS NOT NULL
+                 OR ${assignmentConfig('bonus_periods')} IS NOT NULL OR cfg.recurring_billing_interval IS NOT NULL
+                 OR cfg.recurring_billing_unit IS NOT NULL OR ${assignmentConfig('membership_fee_price')} IS NOT NULL
+                ) AS has_billing_snapshot
+         FROM ${OWNED_ASSIGNMENT_ROWS_SQL} um${ASSIGNMENT_CONFIG_JOIN()}
+         LEFT JOIN membership_plans p ON p.id = um.membership_plan_id
+         LEFT JOIN billing_policies bp ON bp.membership_plan_id = um.membership_plan_id AND bp.gym_id = um.gym_id
+         WHERE TRUE
+         ${MEMBER_CURRENT_ASSIGNMENT_FILTER}
+         ${MEMBER_CURRENT_ASSIGNMENT_ORDER}
+         LIMIT ${MEMBER_PLAN_HISTORY_LIMIT}`,
+        [gymId, subjectId],
+      );
+      // #3985: each plan's Name and Description as its snapshot froze them, in the member's language.
+      const mships = await localizeSnapshotPlanNames(mshipsRaw as any[]);
+      // #1122 §7 — the member's own plan history, which is the tail of that one
+      // ordering rather than a second read with a rule of its own: the row the
+      // card above is about can then never also appear in the history under it.
+      // The limit is a declared constant written into the statement, never a bound
+      // parameter — `db.query` is a prepared statement and MySQL refuses `LIMIT ?`.
+      const { current, also_live: liveOthers, past: assignmentHistory } = splitMemberPlanHistory(mships as any[]);
+      // #2747 stage 2: a plan the member chose and then cancelled while it awaited
+      // its first payment never had an assignment, so the history above cannot
+      // see it; the kept `cancelled` Product Set is what it reads as instead.
+      const { rows: cancelledSetRowsRaw } = await db.query<any>(
+        `SELECT ps.id, ps.membership_plan_id, mp.name AS plan_name, ps.starts_at, ps.cancelled_at,
+                ${primaryPlanSnapshotSql('ps.id', 'ps.gym_id')} AS current_plan_snapshot_id
+           FROM product_sets ps
+           LEFT JOIN membership_plans mp ON mp.id = ps.membership_plan_id
+          WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ${CANCELLED_PLAN_SET_SQL}
+          ORDER BY ps.id DESC
+          LIMIT ${MEMBER_PLAN_HISTORY_LIMIT}`,
+        [gymId, subjectId],
+      );
+      const cancelledSetRows = await localizeSnapshotPlanNames(cancelledSetRowsRaw as any[]);
+      // #2779: each past plan carries the Product lines and Promotions it was agreed
+      // with, read from its snapshots only (`attachPastPlanDetails()`).
+      const past_memberships = await attachPastPlanDetails(gymId, withCancelledPlanSets(assignmentHistory, cancelledSetRows));
+      return { mships, current, liveOthers, past_memberships };
+    };
+    const { mships, current, liveOthers, past_memberships: ownPast } = await planHistoryOf(memberId);
+    const viewOwnerId = await familyViewOwnerId(db, gymId, memberId);
+    const past_memberships = viewOwnerId == null ? ownPast
+      : [...ownPast, ...(await planHistoryOf(viewOwnerId)).past_memberships];
     // #2660: the member's Draft assignments are listed beside their live plans
     // under the Admin's own status (`in_cart`), never as the member's plan — the
     // ordering and filter above still decide `membership` without them.
@@ -3762,9 +3771,16 @@ meRouter.get(
     try {
       const memberId = await resolveMemberId(gymId, ctx);
       // #3539: `past_items` feeds *Past Plans and Products*; `items` stays the current list.
-      const [items, pastItems] = await Promise.all([
-        loadOwnPurchases(gymId, memberId), loadPastOwnPurchases(gymId, memberId),
-      ]);
+      // #4309 stage 2: a family Viewer also reads the Family Owner's (each listed once). The
+      // list carries no action — Pay and Cancel are the Purchases tab's, scoped to the caller.
+      const viewOwnerId = await familyViewOwnerId(db, gymId, memberId);
+      const subjects = viewOwnerId == null ? [memberId] : [memberId, viewOwnerId];
+      const read = await Promise.all(subjects.map((id) => Promise.all([
+        loadOwnPurchases(gymId, id), loadPastOwnPurchases(gymId, id),
+      ])));
+      const items = uniqueBy(read.flatMap(([own]) => own), (p: any) => `${p.source ?? ''}-${p.id}`);
+      const pastItems = uniqueBy(read.flatMap(([, past]) => past), (p) => p.id)
+        .sort((a, b) => b.end_date.localeCompare(a.end_date) || a.id.localeCompare(b.id));
       res.json({ items, past_items: pastItems });
     } catch (err) {
       next(err);
@@ -3930,3 +3946,9 @@ meRouter.get('/refund-receipts/:id/pdf', requireRole('member'), requireFeatureEn
     next(err);
   }
 });
+
+/** #4309 stage 2 — the rows of `rows` with a distinct key, first occurrence kept. */
+function uniqueBy<T>(rows: T[], key: (row: T) => string): T[] {
+  const seen = new Set<string>();
+  return rows.filter((row) => { const k = key(row); if (seen.has(k)) return false; seen.add(k); return true; });
+}
