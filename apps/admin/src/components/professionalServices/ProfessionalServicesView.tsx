@@ -31,6 +31,7 @@ import { CardGrid, CardSquareImage } from '@/components/CardGrid';
 import { ExerciseViewToggle, useExerciseViewMode } from '@/components/exercises/ExerciseViewToggle';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime } from '@/lib/gymFormat';
+import { SortableItems, SortableItem } from '@/components/SortableItems';
 import {
   PS_LOCALES, PS_BOOKING_TYPES, bookingTypeLabelKey, type PsBookingType, applyTextValues, emptyForm, formErrorKey, formFor, matchesSearch, textValuesOf, textsOfRow, toPayload, type PsTextField, type Form, type Loc, type PsRow,
 } from './psModel';
@@ -61,6 +62,12 @@ export interface ProfessionalServicesConfig {
   emptyLabel: string;
   /** Extra header buttons (the gym page's Import), given the reload function. */
   headerActions?: (reload: () => void) => React.ReactNode;
+  /**
+   * #4303: the route a drag-and-drop order is saved to (the gym page's
+   * `/professional-services/order`). Absent = the list has no custom order (a
+   * Base service is listed by no gym), so no drag handle is drawn.
+   */
+  orderPath?: string;
 }
 
 interface ListColumn extends ListGridColumn {
@@ -73,10 +80,18 @@ interface ListColumn extends ListGridColumn {
 /** The two per-gym availability states the activate/deactivate routes set. */
 const PS_STATUSES = ['active', 'inactive'] as const;
 
+// #4303: the columns in the issue's order. The headers are labels only — the
+// list is shown in the order staff set by dragging, so no header sorts it — and
+// the row itself (not a chevron cell) expands the read-only view.
 const LIST_COLUMNS: ListColumn[] = [
-  { key: 'name', labelKey: 'col_name', width: 180, grow: 2, mobile: 'name' },
+  { key: 'drag', width: 18, mobile: 'keep' },
+  { key: 'thumbnail', width: 36, mobile: 'secondary' },
+  { key: 'name', labelKey: 'col_name', width: 160, grow: 2, mobile: 'name' },
+  { key: 'description', labelKey: 'col_description', width: 160, grow: 2, mobile: 'secondary' },
+  { key: 'created_by', labelKey: 'col_created_by', width: 120, mobile: 'secondary' },
+  { key: 'created_at', labelKey: 'col_created_at', width: 140, mobile: 'secondary' },
+  { key: 'booking_type', labelKey: 'col_booking_type', width: 120, mobile: 'secondary' },
   { key: 'status', labelKey: 'col_status', width: 100, mobile: 'keep' },
-  { key: 'expand', width: 14, mobile: 'keep' },
   { key: 'actions', width: 44, mobile: 'actions' },
 ];
 const CELL_CLASS = listCellClasses(LIST_COLUMNS);
@@ -95,8 +110,10 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
   const { toast } = useToast();
   const { canWrite, readOnlyTitle } = cfg;
 
-  // A Base service carries no status, so its list has no status column.
-  const columns = cfg.hasStatus ? LIST_COLUMNS : LIST_COLUMNS.filter((c) => c.key !== 'status');
+  // A Base service carries no status, so its list has no status column; a list
+  // with no custom order (`orderPath` absent) has no drag column.
+  const columns = LIST_COLUMNS.filter((c) =>
+    (c.key !== 'status' || cfg.hasStatus) && (c.key !== 'drag' || Boolean(cfg.orderPath)));
   const columnsCss = gridColumns(columns);
   const rowStyle: React.CSSProperties = {
     display: 'grid', gridTemplateColumns: columnsCss, alignItems: 'center', gap: LIST_COLUMN_GAP,
@@ -239,6 +256,27 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
   const dash = '—';
   const when = (v: string | null | undefined) => (v ? formatGymDateTime(v, fmt) : dash);
   const capacityText = (item: PsRow) => (item.max_capacity == null ? t('no_max_capacity') : String(item.max_capacity));
+  const truncatedCell: React.CSSProperties = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13 };
+
+  // ─── Display order (#4303) ─────────────────────────────────────────────────
+  // The order staff set by dragging, persisted by the API and read by the
+  // Members App and Members → Professional Services. The page shows the new
+  // order at once and re-reads the list if the save is refused. A searched view
+  // sends only the rows it shows; the API reorders them inside their own slots.
+  const reorderable = Boolean(cfg.orderPath) && canWrite;
+  async function handleReorder(orderedIds: number[]) {
+    if (!cfg.orderPath) return;
+    const moved = new Set(orderedIds);
+    const byId = new Map(items.map((r) => [r.id, r]));
+    const queue = orderedIds.map((id) => byId.get(id)!).filter(Boolean);
+    setItems((prev) => prev.map((r) => (moved.has(r.id) ? queue.shift() ?? r : r)));
+    try {
+      await apiFetch(cfg.orderPath, { method: 'PUT', body: JSON.stringify({ order: orderedIds }) });
+    } catch (err: any) {
+      toast(err.message ?? t('error_generic'));
+      await load();
+    }
+  }
 
   // ─── Editor (create and edit share it) ─────────────────────────────────────
 
@@ -387,7 +425,7 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
 
   // ─── Card header (Cards view, #2010) ───────────────────────────────────────
 
-  function renderCardHeader(item: PsRow, menuItems: ContextMenuItem[]) {
+  function renderCardHeader(item: PsRow, menuItems: ContextMenuItem[], dragHandle: React.ReactNode) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column' }}>
         {item.image_url && (
@@ -399,6 +437,7 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
         )}
         <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 8, cursor: 'pointer' }} onClick={() => toggleExpand(item.id)}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {dragHandle}
             <div style={{ flex: 1, minWidth: 0, fontWeight: 600, fontSize: 16, overflowWrap: 'anywhere' }}>
               {item.display_name}
               {Boolean(item.is_system) && cfg.hasStatus && <span style={listNameBadgeStyle}>{t('system_badge')}</span>}
@@ -422,7 +461,7 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
     );
   }
 
-  function renderRow(item: PsRow) {
+  function renderRow(item: PsRow, dragHandle: React.ReactNode = null) {
     const isSystem = cfg.isReadOnlyDefinition(item);
     const isExpanded = expanded.has(item.id);
     const isEditing = form?.id === item.id;
@@ -443,9 +482,10 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
 
     return (
       <div key={item.id} style={{ ...cardSurfaceStyle, overflow: 'hidden' }}>
-        {view === 'cards' ? renderCardHeader(item, menuItems) : (
-          <div className={LIST_GRID_ROW_CLASS} style={rowStyle} onClick={() => toggleExpand(item.id)}>
-            <div className={CELL_CLASS.name} title={item.display_name} style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 10 }}>
+        {view === 'cards' ? renderCardHeader(item, menuItems, dragHandle) : (
+          <div className={LIST_GRID_ROW_CLASS} style={rowStyle} onClick={() => toggleExpand(item.id)} aria-expanded={isExpanded}>
+            {cfg.orderPath && <div className={CELL_CLASS.drag} onClick={(e) => e.stopPropagation()}>{dragHandle}</div>}
+            <div className={CELL_CLASS.thumbnail}>
               {/* No image → no thumbnail at all, not an empty placeholder (#2110). */}
               {(item.image_thumbnail_url ?? item.image_url) && (
                 <span role="button" tabIndex={0} aria-label={item.display_name} style={{ cursor: 'zoom-in', display: 'inline-flex' }}
@@ -454,24 +494,23 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
                   <MemberAvatar name={item.display_name} imageUrl={item.image_thumbnail_url ?? item.image_url ?? null} stamp={item.modified_at} size={36} />
                 </span>
               )}
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{ fontWeight: 600, fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {item.display_name}
-                  {Boolean(item.is_system) && cfg.hasStatus && <span style={listNameBadgeStyle}>{t('system_badge')}</span>}
-                </div>
-                {item.display_description && (
-                  <div style={{ fontSize: 12.5, color: '#888', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: 1 }}>
-                    {item.display_description}
-                  </div>
-                )}
-              </div>
             </div>
-            {cfg.hasStatus && item.status && (
+            <div className={CELL_CLASS.name} title={item.display_name} style={{ minWidth: 0, fontWeight: 600, fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {item.display_name}
+              {Boolean(item.is_system) && cfg.hasStatus && <span style={listNameBadgeStyle}>{t('system_badge')}</span>}
+            </div>
+            {/* Truncated here; the whole text is the expanded view's and the editor's. */}
+            <div className={CELL_CLASS.description} title={item.display_description ?? undefined} style={{ ...truncatedCell, color: 'var(--gd-text-secondary, #888)' }}>
+              {item.display_description || dash}
+            </div>
+            <div className={CELL_CLASS.created_by} title={item.created_by ?? undefined} style={truncatedCell}>{item.created_by ?? dash}</div>
+            <div className={CELL_CLASS.created_at} style={truncatedCell}>{when(item.created_at)}</div>
+            <div className={CELL_CLASS.booking_type} style={truncatedCell}>{t(bookingTypeLabelKey(item.booking_type))}</div>
+            {cfg.hasStatus && (
               <div className={CELL_CLASS.status}>
-                <StatusBadge status={item.status} label={tStatus(item.status)} />
+                {item.status && <StatusBadge status={item.status} label={tStatus(item.status)} />}
               </div>
             )}
-            <span className={CELL_CLASS.expand} style={{ fontSize: 14, color: '#aaa', transform: isExpanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }}>▾</span>
             <div className={CELL_CLASS.actions} onClick={(e) => e.stopPropagation()}>
               <ContextMenu items={menuItems} ariaLabel={`Actions for ${item.display_name}`} />
             </div>
@@ -487,6 +526,12 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
   // ─── Render ────────────────────────────────────────────────────────────────
 
   const visible = items.filter((s) => matchesSearch(s, q));
+  const visibleIds = visible.map((r) => r.id);
+  const renderSortableRow = (item: PsRow) => (
+    <SortableItem key={item.id} id={item.id} enabled={reorderable} label={t('drag_to_reorder')} style={{ minWidth: 0 }}>
+      {(handle) => renderRow(item, handle)}
+    </SortableItem>
+  );
   const newEditor = form?.id === null ? <div style={{ marginBottom: 12 }}>{renderEditor()}</div> : null;
 
   return (
@@ -524,7 +569,11 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
       ) : visible.length === 0 ? (
         form?.id === null ? null : <p style={{ color: '#888' }}>{cfg.emptyLabel}</p>
       ) : view === 'cards' ? (
-        <CardGrid>{visible.map(renderRow)}</CardGrid>
+        cfg.orderPath ? (
+          <SortableItems ids={visibleIds} layout="grid" onReorder={handleReorder}>
+            <CardGrid>{visible.map(renderSortableRow)}</CardGrid>
+          </SortableItems>
+        ) : <CardGrid>{visible.map((r) => renderRow(r))}</CardGrid>
       ) : (
         <div className={listScrollerClass('collapse')} style={{ overflowX: 'auto' }}>
           <div className={LIST_MIN_WIDTH_CLASS} style={{ minWidth: minWidth(columns) }}>
@@ -533,7 +582,13 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
                 <div key={col.key} className={CELL_CLASS[col.key]}>{col.labelKey ? t(col.labelKey) : null}</div>
               ))}
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>{visible.map(renderRow)}</div>
+            {cfg.orderPath ? (
+              <SortableItems ids={visibleIds} layout="list" onReorder={handleReorder}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>{visible.map(renderSortableRow)}</div>
+              </SortableItems>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>{visible.map((r) => renderRow(r))}</div>
+            )}
           </div>
         </div>
       )}

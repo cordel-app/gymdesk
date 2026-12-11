@@ -1195,8 +1195,6 @@
     "rate_limited_title": "Demasiadas peticiones",
     "rate_limited_body": "Has hecho muchas peticiones en poco tiempo. Espera unos minutos e inténtalo de nuevo.",
     "continue_with_google": "Continuar con Google",
-    "continue_with_apple": "Continuar con Apple",
-    "signing_in": "Iniciando sesión…",
     "google_failed": "No se ha podido iniciar sesión con Google. Inténtalo de nuevo.",
     "apple_failed": "No se ha podido iniciar sesión con Apple. Inténtalo de nuevo.",
     "apple_not_invited": "Esta cuenta de Apple no está vinculada a ningún miembro de un gimnasio. Usa la invitación que te envió tu gimnasio o inicia sesión con tu correo.",

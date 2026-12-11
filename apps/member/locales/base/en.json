@@ -1195,8 +1195,6 @@
     "rate_limited_title": "Too many requests",
     "rate_limited_body": "You've made a lot of requests in a short time. Wait a few minutes and try again.",
     "continue_with_google": "Continue with Google",
-    "continue_with_apple": "Continue with Apple",
-    "signing_in": "Signing in…",
     "google_failed": "Google sign-in didn't work. Please try again.",
     "apple_failed": "Apple sign-in didn't work. Please try again.",
     "apple_not_invited": "This Apple account isn't linked to a member of any gym. Use the invitation your gym sent you, or sign in with your email.",
