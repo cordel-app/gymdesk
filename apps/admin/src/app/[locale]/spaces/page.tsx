@@ -669,17 +669,17 @@ export default function SpacesPage() {
         {isExpanded && !isEditing && (
           <div style={{ padding: '0 20px 16px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
             {renderStatusToggle(space)}
-            <SectionHeader title={t('section_general')} />
+            <SectionHeader title={t('section_general')} themed />
             <DetailRow label={t('label_description')} value={space.description ?? '—'} />
             <DetailRow label={t('label_center')} value={space.center_name ?? '—'} />
             <DetailRow label={t('label_capacity')} value={spaceCapacityLabel(space.capacity, t('capacity_unlimited'))} />
 
-            <SectionHeader title={t('section_availability')} />
+            <SectionHeader title={t('section_availability')} themed />
             <DetailRow label={t('label_opening_time')} value={space.opening_time ?? '—'} />
             <DetailRow label={t('label_closing_time')} value={space.closing_time ?? '—'} />
 
-            <SectionHeader title={t('section_notes')} />
-            <p style={{ margin: '4px 0 0', fontSize: 13, color: space.notes ? '#333' : '#aaa', whiteSpace: 'pre-wrap' }}>
+            <SectionHeader title={t('section_notes')} themed />
+            <p style={{ margin: '4px 0 0', fontSize: 13, color: space.notes ? READ_ONLY_VALUE_COLOR : READ_ONLY_EMPTY_COLOR, whiteSpace: 'pre-wrap' }}>
               {space.notes ?? '—'}
             </p>
           </div>
@@ -882,19 +882,30 @@ export default function SpacesPage() {
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
-function SectionHeader({ title }: { title: string }) {
+// #4298: the expanded read-only row reads its headings, labels, values and
+// empty values in the Theme's own colours (Global Style → Text and Typography),
+// each keeping its old grey as the fallback. The Edit form's headings are left
+// as they were (`themed` is passed by the read-only half only).
+const READ_ONLY_HEADING_COLOR = 'var(--gd-text-muted, #888)';
+const READ_ONLY_LABEL_COLOR = 'var(--gd-text-muted, #666)';
+const READ_ONLY_VALUE_COLOR = 'var(--gd-color-body, #333)';
+const READ_ONLY_DETAIL_VALUE_COLOR = 'var(--gd-color-body, #111)';
+const READ_ONLY_EMPTY_COLOR = 'var(--gd-text-muted, #aaa)';
+
+function SectionHeader({ title, themed = false }: { title: string; themed?: boolean }) {
   return (
     <div style={{ borderBottom: '1px solid var(--gd-card-border, #eee)', margin: '16px 0 8px', paddingBottom: 4 }}>
-      <span style={{ fontSize: 12, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{title}</span>
+      <span style={{ fontSize: 12, fontWeight: 600, color: themed ? READ_ONLY_HEADING_COLOR : '#888', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{title}</span>
     </div>
   );
 }
 
 function DetailRow({ label, value }: { label: string; value: string }) {
+  const empty = value === '—';
   return (
     <div style={{ display: 'flex', gap: 8, padding: '3px 0', fontSize: 13 }}>
-      <span style={{ width: 160, flexShrink: 0, color: '#666' }}>{label}</span>
-      <span style={{ color: '#111', flex: 1 }}>{value}</span>
+      <span style={{ width: 160, flexShrink: 0, color: READ_ONLY_LABEL_COLOR }}>{label}</span>
+      <span style={{ color: empty ? READ_ONLY_EMPTY_COLOR : READ_ONLY_DETAIL_VALUE_COLOR, flex: 1 }}>{value}</span>
     </div>
   );
 }
