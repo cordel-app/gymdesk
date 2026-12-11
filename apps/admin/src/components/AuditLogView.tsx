@@ -7,10 +7,10 @@ import { useApiClient } from '@/lib/apiClient';
 import { useGym } from '@/context/GymContext';
 import { useToast } from '@/components/Toast';
 import { btnStyle } from '@/components/ui';
-import { secondaryTextColor, mutedTextColor } from '@/components/formChrome';
+import { secondaryTextColor, mutedTextColor, cardBackgroundColor } from '@/components/formChrome';
 import { FilterBar, FilterField, filterButtonStyle, filterControlStyle } from '@/components/FilterBar';
 import { sortableHeaderTextStyle } from '@/components/SortableHeader';
-import { LIST_DIVIDER_COLOR, listHeaderCellStyle, listSurfaceStyle } from '@/components/listChrome';
+import { LIST_DIVIDER_COLOR, LIST_HEADER_BACKGROUND, listHeaderCellStyle, listSurfaceStyle } from '@/components/listChrome';
 
 interface AuditRow {
   id: number;
@@ -208,7 +208,7 @@ export default function AuditLogView({ scope }: { scope: 'gym' | 'all' }) {
                   </tr>
                   {expanded === r.id && (
                     <tr>
-                      <td colSpan={cols} style={{ padding: 12, background: '#fafafa' }}>
+                      <td colSpan={cols} style={{ padding: 12, background: cardBackgroundColor }}>
                         <div style={{ display: 'flex', gap: 12 }}>
                           <div style={{ flex: 1 }}>
                             <div style={diffHead}>{t('audit.previous')}</div>
@@ -252,4 +252,7 @@ export default function AuditLogView({ scope }: { scope: 'gym' | 'all' }) {
 const th: React.CSSProperties = { ...listHeaderCellStyle, ...sortableHeaderTextStyle };
 const td: React.CSSProperties = { padding: '10px 16px', fontSize: 13, fontVariantNumeric: 'tabular-nums' };
 const diffHead: React.CSSProperties = { fontSize: 11, fontWeight: 600, color: secondaryTextColor, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 };
-const diffCode: React.CSSProperties = { background: '#fff', padding: 8, borderRadius: 4, fontSize: 11, overflow: 'auto', maxHeight: 300, margin: 0 };
+// #4308: the expanded row is the card's own surface and its two JSON panels the
+// Theme's app background (the list header band's tone), so neither is a white
+// block on a dark Theme. Text inherits the card's colour.
+const diffCode: React.CSSProperties = { background: LIST_HEADER_BACKGROUND, padding: 8, borderRadius: 4, fontSize: 11, overflow: 'auto', maxHeight: 300, margin: 0 };
