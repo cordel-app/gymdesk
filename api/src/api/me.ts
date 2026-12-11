@@ -9,11 +9,14 @@ import { splitPastBookingAttendees, type PastBookingAttendees } from '../domain/
 import { familyWalletOf } from './family-wallet';
 import { CANCELLED_PLAN_SET_SQL } from './cancelled-plan-sets';
 import { PRIVATE_EVENT_CODE, memberCanSeeOccurrenceSql, privateOccurrenceSql } from '../domain/privateEventVisibility';
-import { memberMayAddPlansAndProducts, memberMayViewPayments, refuseUnlessMayAdd, refuseUnlessMayViewPayments } from './family-add-rights';
+import { isFamilyViewer, parseViewerInput } from '../domain/familyViewer';
+import { setFamilyViewer } from './family-viewer';
+import { memberMayAddPlansAndProducts, memberPaymentsReadSubject, refuseUnlessMayAdd, paymentsSubjectOrRefuse } from './family-add-rights';
 import { resolvePayerFor } from './payer-resolution';
 import { recordPaymentAttempt } from './payment-attempt';
 import { parseNutritionPlanDate, planEffectiveOnSql } from '../domain/nutritionPlanDates';
 import { resolveRequestActor } from '../domain/auditActor';
+import { recordAudit } from '../infra/audit';
 import { CartCheckoutRefused as HandOffRefused, payHandedOffPurchase, retryPurchaseCheckout } from './cart-checkout';
 import { savedMethodChoiceOfCaller, savedMethodView } from './saved-method-payment';
 import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, OWNED_ASSIGNMENTS_FROM_SQL, OWNED_ASSIGNMENT_IS_CURRENT_SQL, OWNED_ASSIGNMENT_ROWS_SQL, assignmentOfLegacyIdSql, assignmentCoversMemberSql, entitlingAssignmentSql } from '../domain/planAssignments';
@@ -1278,24 +1281,55 @@ meRouter.get('/family', requireRole('member'), async (req: Request, res: Respons
   try {
     const memberId = await resolveMemberId(ctx.gymId, ctx);
     const { rows } = await db.query<any>(
-      `SELECT fm.member_id, m.name, fm.is_owner, m.image_url, m.image_thumbnail_url, m.modified_at
+      `SELECT fm.member_id, m.name, fm.is_owner, fm.is_viewer, m.image_url, m.image_thumbnail_url, m.modified_at
          FROM family_members me
          JOIN family_members fm ON fm.family_id = me.family_id AND fm.gym_id = me.gym_id
          JOIN members m ON m.id = fm.member_id AND m.gym_id = fm.gym_id AND m.deleted_at IS NULL
         WHERE me.gym_id = ? AND me.member_id = ?
         ORDER BY fm.is_owner DESC, m.name ASC, fm.member_id ASC`,
       [ctx.gymId, memberId]);
+    const callerIsOwner = rows.some((r: any) => Number(r.member_id) === memberId && Number(r.is_owner) === 1);
     res.json({
       member_id: memberId,
+      // #4309: the Family Owner manages the other members' Viewer role.
+      can_manage_viewers: callerIsOwner && rows.length > 1,
       members: rows.map((r: any) => ({
         member_id: Number(r.member_id),
         name: r.name,
         is_owner: Number(r.is_owner) === 1,
+        is_viewer: isFamilyViewer(r),
         image_url: r.image_url ?? null,
         image_thumbnail_url: r.image_thumbnail_url ?? null,
         modified_at: r.modified_at ?? null,
       })),
     });
+  } catch (err) { next(err); }
+});
+
+/**
+ * PUT /me/family/members/:memberId/viewer — #4309. The Family Owner gives
+ * (`{ is_viewer: true }`) or removes (`false`) another family member's Viewer
+ * role: read access to the family's Payments and Purchases, no purchase or
+ * payment right. Only the owner (403 `family_owner_only`), only a member of the
+ * caller's own family (404), never the owner (400). Audited against the family.
+ */
+meRouter.put('/family/members/:memberId/viewer', requireRole('member'), async (req: Request, res: Response, next: NextFunction) => {
+  const ctx = getTenantContext(req);
+  const targetId = Number(req.params.memberId);
+  if (!Number.isInteger(targetId) || targetId <= 0) return res.status(400).json({ error: 'Invalid member id' });
+  const parsed = parseViewerInput(req.body);
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+  try {
+    const memberId = await resolveMemberId(ctx.gymId, ctx);
+    const out = await setFamilyViewer(ctx.gymId, memberId, targetId, parsed.isViewer, resolveRequestActor(ctx));
+    if (!out.ok) return res.status(out.refusal.status).json({ error: out.refusal.code, message: out.refusal.message });
+    if (out.previous !== parsed.isViewer) {
+      recordAudit(req, {
+        action: parsed.isViewer ? 'grant_viewer' : 'remove_viewer', entityType: 'family', entityId: out.familyId,
+        previous: { member_id: targetId, is_viewer: out.previous }, next: { member_id: targetId, is_viewer: parsed.isViewer },
+      });
+    }
+    res.json({ member_id: targetId, is_viewer: parsed.isViewer });
   } catch (err) { next(err); }
 });
 
@@ -2604,10 +2638,16 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
     // #2770: whether this member may add Plans and Products (the Family Owner); the
     // add routes refuse anyone else, this only lets the app hide the actions.
     const can_add_plans_and_products = await memberMayAddPlansAndProducts(db, gymId, memberId);
-    // #2776: whether this member sees the Payments tab (the Family Owner); the two
+    // #2776: whether this member sees the Payments tab (the Family Owner); the
     // reads it draws from refuse anyone else, this only lets the app hide the tab.
-    const can_view_payments = await memberMayViewPayments(db, gymId, memberId);
-    if (!current) return res.json({ membership: null, other_memberships: also_live, past_memberships, pending_membership, active_products_count, professional_service_sessions, can_add_plans_and_products, can_view_payments });
+    // #4309: a Viewer sees it too, reading the Family Owner's, named in
+    // `payments_owner_name` so the tab can say whose it is (null = the member's own).
+    const paymentsSubject = await memberPaymentsReadSubject(db, gymId, memberId);
+    const can_view_payments = paymentsSubject != null;
+    const payments_owner_name = paymentsSubject != null && paymentsSubject !== memberId
+      ? ((await db.query<{ name: string }>('SELECT name FROM members WHERE id = ? AND gym_id = ?', [paymentsSubject, gymId])).rows[0]?.name ?? null)
+      : null;
+    if (!current) return res.json({ membership: null, other_memberships: also_live, past_memberships, pending_membership, active_products_count, professional_service_sessions, can_add_plans_and_products, can_view_payments, payments_owner_name });
 
     // #1325: the next billing date (and so the upcoming payments below) of a plan
     // a ProductSet bills is read off its ledger, not the legacy column.
@@ -2691,6 +2731,7 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
       professional_service_sessions,
       can_add_plans_and_products,
       can_view_payments,
+      payments_owner_name,
     });
   } catch (err) {
     next(err);
@@ -3390,8 +3431,10 @@ meRouter.get('/billing-events/past', requireRole('member'), requireFeatureEnable
   if (!parsed.ok) return res.status(400).json({ error: parsed.error });
   const { query } = parsed;
   try {
-    const memberId = await resolveMemberId(gymId, ctx);
-    if (await refuseUnlessMayViewPayments(res, gymId, memberId)) return;
+    const callerId = await resolveMemberId(gymId, ctx);
+    // #4309: a Viewer reads the Family Owner's.
+    const memberId = await paymentsSubjectOrRefuse(res, gymId, callerId);
+    if (memberId == null) return;
     const { sql, params } = pastPaymentsConditions(query);
     // One row beyond the page says whether another page exists. `limit` is a
     // validated integer, written into the statement (no bound LIMIT).
@@ -3416,8 +3459,10 @@ meRouter.get('/billing-events/past/products', requireRole('member'), requireFeat
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   try {
-    const memberId = await resolveMemberId(gymId, ctx);
-    if (await refuseUnlessMayViewPayments(res, gymId, memberId)) return;
+    const callerId = await resolveMemberId(gymId, ctx);
+    // #4309: a Viewer reads the Family Owner's.
+    const memberId = await paymentsSubjectOrRefuse(res, gymId, callerId);
+    if (memberId == null) return;
     const { rows } = await db.query<any>(
       `SELECT bel.product_id,
               SUBSTRING_INDEX(GROUP_CONCAT(bel.item_name ORDER BY bel.id DESC SEPARATOR '\n'), '\n', 1) AS name
@@ -3442,9 +3487,11 @@ meRouter.get('/billing-events', requireRole('member'), requireFeatureEnabled(MY_
   const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? 50), 10) || 50, 1), 200);
   const offset = Math.max(parseInt(String(req.query.offset ?? 0), 10) || 0, 0);
   try {
-    const memberId = await resolveMemberId(gymId, ctx);
+    const callerId = await resolveMemberId(gymId, ctx);
     // #2776: the Payments tab is the Family Owner's.
-    if (await refuseUnlessMayViewPayments(res, gymId, memberId)) return;
+    // #4309: a Viewer reads the Family Owner's.
+    const memberId = await paymentsSubjectOrRefuse(res, gymId, callerId);
+    if (memberId == null) return;
     const { rows: countRows } = await db.query(
       `SELECT COUNT(*) AS total FROM billing_events be
         WHERE be.gym_id = ? AND be.member_id = ? AND be.event_type <> 'card_verification'`,
@@ -3474,9 +3521,11 @@ meRouter.get('/billing-event-forecast', requireRole('member'), requireFeatureEna
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   try {
-    const memberId = await resolveMemberId(gymId, ctx);
+    const callerId = await resolveMemberId(gymId, ctx);
     // #2776: the Payments tab is the Family Owner's.
-    if (await refuseUnlessMayViewPayments(res, gymId, memberId)) return;
+    // #4309: a Viewer reads the Family Owner's.
+    const memberId = await paymentsSubjectOrRefuse(res, gymId, callerId);
+    if (memberId == null) return;
     res.json(await memberBillingEventForecast(gymId, memberId));
   } catch (err) {
     next(err);
@@ -3782,9 +3831,11 @@ meRouter.get('/receipts/:billingEventId', requireRole('member'), requireFeatureE
   if (!billingEventId) return res.status(400).json({ error: 'Invalid id' });
 
   try {
-    const memberId = await resolveMemberId(gymId, ctx);
+    const callerId = await resolveMemberId(gymId, ctx);
     // #2936: documents are part of the Payments tab, which is the Family Owner's (#2776).
-    if (await refuseUnlessMayViewPayments(res, gymId, memberId)) return;
+    // #4309: a Viewer reads the Family Owner's.
+    const memberId = await paymentsSubjectOrRefuse(res, gymId, callerId);
+    if (memberId == null) return;
     const { rows: evRows } = await db.query<any>(
       `SELECT be.id, be.event_type, be.amount, be.receipt_number, be.receipt_issued_at,
               ct.code AS charge_type_code, m.name AS member_name
@@ -3828,8 +3879,10 @@ meRouter.get('/invoices/:id/pdf', requireRole('member'), requireFeatureEnabled('
   const invoiceId = parseInt(String(req.params.id), 10);
   if (!invoiceId) return res.status(400).json({ error: 'Invalid id' });
   try {
-    const memberId = await resolveMemberId(gymId, ctx);
-    if (await refuseUnlessMayViewPayments(res, gymId, memberId)) return;
+    const callerId = await resolveMemberId(gymId, ctx);
+    // #4309: a Viewer reads the Family Owner's.
+    const memberId = await paymentsSubjectOrRefuse(res, gymId, callerId);
+    if (memberId == null) return;
     const event = await ownEventOfDocument(gymId, memberId, 'invoices', invoiceId);
     if (!event) return res.status(404).json({ error: 'Not found' });
     const offered = (await loadMemberPaymentDocuments(gymId, [event])).get(event.id) ?? [];
@@ -3858,8 +3911,10 @@ meRouter.get('/refund-receipts/:id/pdf', requireRole('member'), requireFeatureEn
   const refundReceiptId = parseInt(String(req.params.id), 10);
   if (!refundReceiptId) return res.status(400).json({ error: 'Invalid id' });
   try {
-    const memberId = await resolveMemberId(gymId, ctx);
-    if (await refuseUnlessMayViewPayments(res, gymId, memberId)) return;
+    const callerId = await resolveMemberId(gymId, ctx);
+    // #4309: a Viewer reads the Family Owner's.
+    const memberId = await paymentsSubjectOrRefuse(res, gymId, callerId);
+    if (memberId == null) return;
     const event = await ownEventOfDocument(gymId, memberId, 'refund_receipts', refundReceiptId);
     if (!event) return res.status(404).json({ error: 'Not found' });
     const offered = (await loadMemberPaymentDocuments(gymId, [event])).get(event.id) ?? [];
