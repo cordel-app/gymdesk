@@ -9,6 +9,7 @@
 // #2605 stage 3: `booked` is the units the member's future bookings hold
 // (`reserved` rows) and `available` is remaining - booked, the figure the
 // booking sheet offers and the gate refuses on (`loadServiceBalanceViews()`).
+import { PROFESSIONAL_SERVICE_ORDER_SQL } from './professional-service-display-order';
 import { db } from '../infra/db';
 import { attachTranslations } from './professional-service-translations';
 import { loadServiceBalanceViews } from './service-reservation';
@@ -34,7 +35,7 @@ export async function memberServiceBalances(gymId: string, memberId: number, loc
        JOIN gym_professional_services gps
          ON gps.professional_service_id = ps.id AND gps.gym_id = ? AND gps.status = 'active'
       WHERE ps.gym_id = ? AND ps.deleted_at IS NULL
-      ORDER BY ps.name ASC`,
+      ORDER BY ${PROFESSIONAL_SERVICE_ORDER_SQL('ps')}`,
     [gymId, gymId],
   );
   // #2425: name and description in the request's locale (the member's language,

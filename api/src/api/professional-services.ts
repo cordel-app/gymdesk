@@ -19,6 +19,9 @@ import {
   copyBaseProfessionalServiceImage,
   storeProfessionalServiceImage,
 } from './professional-service-image-storage';
+import {
+  PROFESSIONAL_SERVICE_ORDER_SQL, nextProfessionalServicePosition, reorderProfessionalServices,
+} from './professional-service-display-order';
 
 export const professionalServicesRouter = Router();
 
@@ -37,6 +40,7 @@ const SELECT = `
     ps.image_url,
     ps.image_thumbnail_url,
     ps.base_professional_service_id,
+    ps.position,
     ps.deleted_at,
     ps.created_at,
     ps.created_by,
@@ -75,7 +79,8 @@ professionalServicesRouter.get('/', async (req, res, next) => {
          WHERE t.professional_service_id = ps.id AND (t.name LIKE ? OR t.description LIKE ?)))`;
       params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
     }
-    sql += ' ORDER BY ps.is_system DESC, ps.name ASC';
+    // #4303: the order staff set by dragging, the same one the member-facing lists read.
+    sql += ` ORDER BY ${PROFESSIONAL_SERVICE_ORDER_SQL('ps')}`;
     const { rows } = await db.query(sql, params);
     res.json(await attachTranslations(rows, getRequestLocale(req)));
   } catch (err) { next(err); }
@@ -150,9 +155,10 @@ professionalServicesRouter.post('/import', requireRole('admin'), async (req, res
           const slug = await allocateProfessionalServiceSlug(gymId, { name: base.name, carried: base.slug }, tx);
           const { insertId: serviceId } = await tx.query(
             `INSERT INTO professional_services
-               (gym_id, name, slug, description, is_system, system_key, max_capacity, min_participants, booking_type, base_professional_service_id, created_by)
-             VALUES (?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?)`,
-            [gymId, base.name, slug, base.description, base.max_capacity, base.min_participants, base.booking_type, base.id, actor],
+               (gym_id, name, slug, description, is_system, system_key, max_capacity, min_participants, booking_type, base_professional_service_id, created_by, position)
+             VALUES (?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?, ?)`,
+            [gymId, base.name, slug, base.description, base.max_capacity, base.min_participants, base.booking_type, base.id, actor,
+              await nextProfessionalServicePosition(tx, gymId)],
           );
           await tx.query(
             `INSERT INTO gym_professional_services (gym_id, professional_service_id, status, created_by)
@@ -229,9 +235,10 @@ professionalServicesRouter.post('/', requireRole('admin'), async (req, res, next
       const slug = await allocateProfessionalServiceSlug(gymId, { name: name.trim() }, tx);
       const { insertId: serviceId } = await tx.query(
         `INSERT INTO professional_services
-           (gym_id, name, slug, description, is_system, system_key, max_capacity, min_participants, booking_type, created_by)
-         VALUES (?, ?, ?, ?, 0, NULL, ?, ?, ?, ?)`,
-        [gymId, name.trim(), slug, description?.trim() || null, capacity.value, minParticipants.value, bookingType.value, actor],
+           (gym_id, name, slug, description, is_system, system_key, max_capacity, min_participants, booking_type, created_by, position)
+         VALUES (?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?)`,
+        [gymId, name.trim(), slug, description?.trim() || null, capacity.value, minParticipants.value, bookingType.value, actor,
+          await nextProfessionalServicePosition(tx, gymId)],
       );
       await writeTranslations(tx, serviceId, translations);
       await tx.query(
@@ -254,6 +261,31 @@ professionalServicesRouter.post('/', requireRole('admin'), async (req, res, next
   } catch (err: any) {
     handleDupEntry(err, res, next, 'A professional service with this name already exists.');
   }
+});
+
+// ─── PUT /order — display order (#4303) ──────────────────────────────────────
+
+/**
+ * #4303: staff drag a service to a new place in the Professional Services
+ * section (#3990's Products order, one table over). `order` is the ids of the
+ * gym's services the page shows, in their new order (a searched view sends
+ * only what it shows); `reorderPositions()` writes that order into the slots
+ * those services already hold, so a service the view hides never moves.
+ * Registered before `PUT /:id`, which would read `order` as an id. Answers the
+ * gym's live services' `{ id, position }` in the new order.
+ */
+professionalServicesRouter.put('/order', requireRole('admin'), async (req, res, next) => {
+  const { gymId } = getTenantContext(req);
+  try {
+    const result = await db.transaction((tx) => reorderProfessionalServices(tx, gymId, req.body?.order));
+    if (result.kind === 'error') return res.status(400).json({ error: result.error });
+    const { rows } = await db.query<{ id: number; position: number }>(
+      `SELECT id, position FROM professional_services ps WHERE gym_id = ? AND deleted_at IS NULL
+        ORDER BY ${PROFESSIONAL_SERVICE_ORDER_SQL('ps')}`,
+      [gymId],
+    );
+    res.json(rows);
+  } catch (err) { next(err); }
 });
 
 // ─── PUT /:id — edit a custom Professional Service ───────────────────────────
@@ -488,11 +520,12 @@ professionalServicesRouter.post('/:id/duplicate', requireRole('admin'), async (r
       const slug = await allocateProfessionalServiceSlug(gymId, { name: newName }, tx);
       const { insertId: serviceId } = await tx.query(
         `INSERT INTO professional_services
-           (gym_id, name, slug, description, is_system, system_key, max_capacity, min_participants, booking_type, image_url, image_thumbnail_url, created_by)
-         VALUES (?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?, ?)`,
+           (gym_id, name, slug, description, is_system, system_key, max_capacity, min_participants, booking_type, image_url, image_thumbnail_url, created_by, position)
+         VALUES (?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?)`,
         // #2010: the copy inherits the source's image *references*. No object is
         // copied or re-processed, so one object may be referenced by several rows.
-        [gymId, newName, slug, src.description, src.max_capacity, src.min_participants, src.booking_type, src.image_url ?? null, src.image_thumbnail_url ?? null, actor],
+        [gymId, newName, slug, src.description, src.max_capacity, src.min_participants, src.booking_type, src.image_url ?? null, src.image_thumbnail_url ?? null, actor,
+          await nextProfessionalServicePosition(tx, gymId)],
       );
       await tx.query(
         `INSERT INTO gym_professional_services (gym_id, professional_service_id, status, created_by)
