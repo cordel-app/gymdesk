@@ -18,7 +18,7 @@ import { useModuleAccess } from '@/lib/useModuleAccess';
 import { formatGymAmount, formatGymDate, formatGymDateOnly, formatGymNumber, formatGymTime } from '@/lib/gymFormat';
 import { primaryBtnSmall } from '@/components/ui';
 import {
-  Avatar, CountBadge, HomeHeader, HomeTone, METRIC_ICONS, Panel, SummaryCard, ToneIcon, cardsGrid, homeFocusCss, linkStyle, panelsGrid, rowStyle as row,
+  Avatar, CountBadge, HomeHeader, HomeTone, METRIC_ICONS, Panel, SummaryCard, ToneIcon, cardsGrid, homeCardsGrid, homeFocusCss, linkStyle, rowStyle as row,
 } from '@/components/home/HomeParts';
 import { StatusBadge } from '@/components/StatusBadge';
 import { mandatoryStatusKey, mandatoryStatusTone } from '../members/mandatoryProductsView';
@@ -31,6 +31,10 @@ import { HomeClassAttendees, HomeClassCancel, type AttendeesMode } from '@/compo
 import { CalendarClockIcon, CheckIcon, ListIcon, XCircleIcon, ClipboardCheckIcon, ContactsIcon, LightningIcon, MegaphoneIcon, UserPlusIcon, WalletIcon, ArrowRightIcon } from '@/components/home/HomeIcons';
 import { CalendarIcon, CreditCardIcon, UsersIcon, DumbbellIcon, BuildingIcon } from '@/components/icons/NavIcons';
 import { DeliverModal, useMerchandiseDelivery } from '@/components/merchandise/MerchandiseDelivery';
+import { SortableItem, SortableItems } from '@/components/SortableItems';
+import {
+  DEFAULT_HOME_CARD_ORDER, type HomeCardKey, applyVisibleOrder, homeCardId, homeCardKeyOf, homeCardOrderStorageKey, readHomeCardOrder, writeHomeCardOrder,
+} from '@/lib/homeCardOrder';
 import { deliveredOverTotal, deliveryBadgeStatus, deliveryStatusLabelKey, isDeliveryStatus, merchandiseOriginLabelKey } from '@/lib/merchandiseDelivery';
 import {
   HomeData, type HomeMerchandiseRow, homeMerchandiseRows, TASK_ACTION_KEY, canStartClass, withoutWelcomedMember, editClassHref, memberHref, orderedTasks, pendingEventHref, quickActionHref, taskHref, taskSampleHref, taskSampleLabel,
@@ -134,6 +138,12 @@ export default function HomePage() {
   const [deliveryBusy, setDeliveryBusy] = useState(false);
   const [deliverError, setDeliverError] = useState<string | null>(null);
   const { user } = useUser();
+  // #4279: the user's own card order, per gym, kept in this browser.
+  const cardOrderKey = user?.id && activeGymId ? homeCardOrderStorageKey(user.id, activeGymId) : null;
+  const [cardOrder, setCardOrder] = useState<HomeCardKey[]>([...DEFAULT_HOME_CARD_ORDER]);
+  useEffect(() => {
+    setCardOrder(cardOrderKey ? readHomeCardOrder(cardOrderKey) : [...DEFAULT_HOME_CARD_ORDER]);
+  }, [cardOrderKey]);
   const fmt = useGymFormatSettings();
   const [data, setData] = useState<HomeData | null>(null);
   const [error, setError] = useState(false);
@@ -178,73 +188,28 @@ export default function HomePage() {
   const classMinutes = (k: { starts_at: string; ends_at: string }) =>
     Math.max(1, Math.round((new Date(k.ends_at).getTime() - new Date(k.starts_at).getTime()) / 60000));
 
-  return (
-    <div style={{ padding: 24 }}>
-      <InlineStyle css={homeFocusCss} />
-      <HomeHeader
-        greeting={name ? t('greeting', { name }) : t('greeting_anonymous')}
-        intro={t('intro')}
-        sentence={sentence}
-        imageUrl={data?.welcome_image_url ?? null}
-      />
-
-      {error && <p style={mutedTextStyle}>{t('error')}</p>}
-      {!data && loading && <p style={mutedTextStyle}>{t('loading')}</p>}
-
-      {data && (
-        <>
-          <div style={cardsGrid}>
-            {c?.active_members && (
-              <SummaryCard {...METRIC_ICONS.active_members} label={t('card_active_members')} value={String(c.active_members.count)}
-                sub={t('card_active_members_sub', { count: c.active_members.joined_this_week })}
-                href={`/${locale}/members?enrollment_status=active`} />
-            )}
-            {c?.new_members && (
-              <SummaryCard {...METRIC_ICONS.new_members} label={t('card_new_members')} value={String(c.new_members.count)}
-                sub={t('card_new_members_sub', { days: c.new_members.days })} hint={t('card_new_members_hint', { days: c.new_members.days })}
-                onClick={() => setTrendsOpen(true)} />
-            )}
-            {c?.classes_today && (
-              <SummaryCard {...METRIC_ICONS.classes} label={t('card_classes')} value={`${c.classes_today.count} / ${c.classes_today.total}`}
-                sub={t('card_classes_sub', { count: c.classes_today.waitlist_total })} href={`/${locale}/calendar`} />
-            )}
-            {c?.outstanding_payments && (
-              <SummaryCard {...METRIC_ICONS.payments} label={t('card_payments')} value={formatGymAmount(c.outstanding_payments.amount, fmt)}
-                sub={t('card_payments_sub', { count: c.outstanding_payments.count, paid: c.outstanding_payments.paid_count })}
-                href={taskHref('payments_with_issues', locale)} />
-            )}
-            {c?.attendance && (
-              <>
-                <SummaryCard {...METRIC_ICONS.trainers} label={t('card_top_trainers')} value={String(c.attendance.top_trainers)}
-                  sub={t('card_top_trainers_sub', { weeks: c.attendance.weeks })} hint={t('card_top_trainers_hint', { weeks: c.attendance.weeks })} />
-                <SummaryCard {...METRIC_ICONS.average} label={t('card_avg_classes')}
-                  value={formatGymNumber(c.attendance.average_classes_per_member_per_week, fmt)}
-                  sub={t('card_avg_classes_sub', { weeks: c.attendance.weeks })} hint={t('card_avg_classes_hint', { weeks: c.attendance.weeks })} />
-              </>
-            )}
-          </div>
-
-          <div style={{ marginBottom: 24 }}>
-            <Panel title={t('quick_title')} icon={<LightningIcon size={18} />} testId="home-quick-actions">
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
-                {quickActions.map((qa) => (
-                  <Link key={qa.key} href={quickActionHref(qa.key, locale)} data-testid={`home-quick-${qa.key}`}
-                    style={{ ...primaryBtnSmall(), textDecoration: 'none', textAlign: 'center', display: 'block', boxSizing: 'border-box', padding: '10px 12px' }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>{QUICK_ICON[qa.key]}{t(`quick_${qa.key}`)}</span>
-                  </Link>
-                ))}
-                {data.access.members && canMassMessage && (
-                  <button type="button" onClick={() => setMassOpen(true)} data-testid="home-quick-mass_communication"
-                    style={{ ...primaryBtnSmall(), textAlign: 'center', display: 'block', width: '100%', boxSizing: 'border-box', padding: '10px 12px' }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}><MegaphoneIcon size={16} />{t('quick_mass_communication')}</span>
-                  </button>
-                )}
-              </div>
-            </Panel>
-          </div>
-
-          <div style={{ ...panelsGrid, marginBottom: 16 }}>
-            <Panel title={t('tasks_title')} icon={<ClipboardCheckIcon size={18} />} ariaLabel={t('tasks_title')}
+  // #4279: Home's rearrangeable cards, keyed so the stored order decides where each one renders.
+  const merchandiseVisible = !!(data && (data.merchandise_deliveries || data.plan_merchandise_deliveries));
+  const cardVisible: Record<HomeCardKey, boolean> = {
+    tasks: !!data,
+    pending_payments: !!data?.problem_billing_events,
+    unpaid_mandatory: !!data?.unpaid_mandatory_products,
+    classes: !!data?.classes,
+    merchandise: merchandiseVisible,
+    latest_members: !!data?.latest_members,
+  };
+  const visibleCards = cardOrder.filter((key) => cardVisible[key]);
+  const visibleCardIds = visibleCards.map(homeCardId);
+  const reorderCards = (ids: number[]) => {
+    const next = applyVisibleOrder(cardOrder, ids.map(homeCardKeyOf).filter((k): k is HomeCardKey => k !== null));
+    setCardOrder(next);
+    if (cardOrderKey) writeHomeCardOrder(cardOrderKey, next);
+  };
+  const renderCard = (key: HomeCardKey, handle: ReactNode): ReactNode => {
+    if (!data) return null;
+    switch (key) {
+      case 'tasks': return (
+            <Panel handle={handle} title={t('tasks_title')} icon={<ClipboardCheckIcon size={18} />} ariaLabel={t('tasks_title')}
               aside={<span data-testid="home-task-count"><CountBadge count={tasks.length} tone={tasks.length ? 'payments' : 'growth'} /><span style={{ ...mutedTextStyle, marginLeft: 8 }}>{t('tasks_count', { count: tasks.length })}</span></span>}>
               {tasks.length === 0 ? (
                 <p style={{ ...mutedTextStyle, margin: 0, display: 'flex', alignItems: 'center', gap: 10 }} data-testid="home-all-clear">
@@ -306,9 +271,9 @@ export default function HomePage() {
                 </div>
               ))}
             </Panel>
-
-            {data.problem_billing_events && (
-              <Panel title={t('pending_title')} icon={<WalletIcon size={18} />} testId="home-pending-payments"
+      );
+      case 'pending_payments': return data.problem_billing_events && (
+              <Panel handle={handle} title={t('pending_title')} icon={<WalletIcon size={18} />} testId="home-pending-payments"
                 aside={<strong style={{ fontSize: 22 }} data-testid="home-pending-count">{data.problem_billing_events.count}</strong>}
                 footer={data.problem_billing_events.count > data.problem_billing_events.events.length ? (
                   <Link href={taskHref('payments_with_issues', locale)} className="gd-home-link" style={linkStyle}>{t('pending_view_all', { count: data.problem_billing_events.count })}</Link>
@@ -336,10 +301,9 @@ export default function HomePage() {
                   );
                 })}
               </Panel>
-            )}
-
-            {data.unpaid_mandatory_products && (
-              <Panel title={t('mandatory_title')} icon={<WalletIcon size={18} />} testId="home-unpaid-mandatory"
+      );
+      case 'unpaid_mandatory': return data.unpaid_mandatory_products && (
+              <Panel handle={handle} title={t('mandatory_title')} icon={<WalletIcon size={18} />} testId="home-unpaid-mandatory"
                 aside={<strong style={{ fontSize: 22 }} data-testid="home-unpaid-mandatory-count">{data.unpaid_mandatory_products.count}</strong>}>
                 <p style={{ ...mutedTextStyle, margin: '0 0 8px' }}>{t('mandatory_sub', { count: data.unpaid_mandatory_products.count })}</p>
                 {data.unpaid_mandatory_products.items.length === 0 ? (
@@ -364,15 +328,12 @@ export default function HomePage() {
                   </div>
                 ))}
               </Panel>
-            )}
-          </div>
-
-          {(data.merchandise_deliveries || data.plan_merchandise_deliveries) && (() => {
-            // #4206 stage 4: purchases and plan grants (one row per beneficiary) in one list.
-            const merchRows = homeMerchandiseRows(data, locale);
-            return (
-            <div style={{ marginBottom: 16 }}>
-              <Panel title={t('merchandise_title')} icon={<WalletIcon size={18} />} testId="home-merchandise"
+      );
+      case 'merchandise': {
+        // #4206 stage 4: purchases and plan grants (one row per beneficiary) in one list.
+        const merchRows = homeMerchandiseRows(data, locale);
+        return (
+              <Panel handle={handle} title={t('merchandise_title')} icon={<WalletIcon size={18} />} testId="home-merchandise"
                 aside={<strong style={{ fontSize: 22 }} data-testid="home-merchandise-count">{merchRows.length}</strong>}>
                 <p style={{ ...mutedTextStyle, margin: '0 0 8px' }}>{t('merchandise_sub')}</p>
                 {merchRows.length === 0 ? (
@@ -404,13 +365,10 @@ export default function HomePage() {
                   );
                 })}
               </Panel>
-            </div>
-            );
-          })()}
-
-          <div style={panelsGrid}>
-            {data.classes && (
-              <Panel title={t('classes_title')} icon={<CalendarClockIcon size={18} />}
+        );
+      }
+      case 'classes': return data.classes && (
+              <Panel handle={handle} title={t('classes_title')} icon={<CalendarClockIcon size={18} />}
                 footer={<Link href={`/${locale}/calendar`} className="gd-home-link" style={linkStyle}>{t('classes_view_all')}</Link>}>
                 {data.classes.length === 0 ? (
                   <p style={{ ...mutedTextStyle, margin: 0 }}>{t('classes_empty')}</p>
@@ -479,9 +437,9 @@ export default function HomePage() {
                   );
                 })}
               </Panel>
-            )}
-            {data.latest_members && (
-              <Panel title={t('members_title')} icon={<ContactsIcon size={18} />}
+      );
+      case 'latest_members': return data.latest_members && (
+              <Panel handle={handle} title={t('members_title')} icon={<ContactsIcon size={18} />}
                 footer={<Link href={`/${locale}/members`} className="gd-home-link" style={linkStyle}>{t('members_view_all')}</Link>}>
                 {data.latest_members.length === 0 ? (
                   <p style={{ ...mutedTextStyle, margin: 0 }}>{t('members_empty')}</p>
@@ -496,8 +454,85 @@ export default function HomePage() {
                   </div>
                 ))}
               </Panel>
+      );
+      default: return null;
+    }
+  };
+
+  return (
+    <div style={{ padding: 24 }}>
+      <InlineStyle css={homeFocusCss} />
+      <HomeHeader
+        greeting={name ? t('greeting', { name }) : t('greeting_anonymous')}
+        intro={t('intro')}
+        sentence={sentence}
+        imageUrl={data?.welcome_image_url ?? null}
+      />
+
+      {error && <p style={mutedTextStyle}>{t('error')}</p>}
+      {!data && loading && <p style={mutedTextStyle}>{t('loading')}</p>}
+
+      {data && (
+        <>
+          <div style={cardsGrid}>
+            {c?.active_members && (
+              <SummaryCard {...METRIC_ICONS.active_members} label={t('card_active_members')} value={String(c.active_members.count)}
+                sub={t('card_active_members_sub', { count: c.active_members.joined_this_week })}
+                href={`/${locale}/members?enrollment_status=active`} />
+            )}
+            {c?.new_members && (
+              <SummaryCard {...METRIC_ICONS.new_members} label={t('card_new_members')} value={String(c.new_members.count)}
+                sub={t('card_new_members_sub', { days: c.new_members.days })} hint={t('card_new_members_hint', { days: c.new_members.days })}
+                onClick={() => setTrendsOpen(true)} />
+            )}
+            {c?.classes_today && (
+              <SummaryCard {...METRIC_ICONS.classes} label={t('card_classes')} value={`${c.classes_today.count} / ${c.classes_today.total}`}
+                sub={t('card_classes_sub', { count: c.classes_today.waitlist_total })} href={`/${locale}/calendar`} />
+            )}
+            {c?.outstanding_payments && (
+              <SummaryCard {...METRIC_ICONS.payments} label={t('card_payments')} value={formatGymAmount(c.outstanding_payments.amount, fmt)}
+                sub={t('card_payments_sub', { count: c.outstanding_payments.count, paid: c.outstanding_payments.paid_count })}
+                href={taskHref('payments_with_issues', locale)} />
+            )}
+            {c?.attendance && (
+              <>
+                <SummaryCard {...METRIC_ICONS.trainers} label={t('card_top_trainers')} value={String(c.attendance.top_trainers)}
+                  sub={t('card_top_trainers_sub', { weeks: c.attendance.weeks })} hint={t('card_top_trainers_hint', { weeks: c.attendance.weeks })} />
+                <SummaryCard {...METRIC_ICONS.average} label={t('card_avg_classes')}
+                  value={formatGymNumber(c.attendance.average_classes_per_member_per_week, fmt)}
+                  sub={t('card_avg_classes_sub', { weeks: c.attendance.weeks })} hint={t('card_avg_classes_hint', { weeks: c.attendance.weeks })} />
+              </>
             )}
           </div>
+
+          <div style={{ marginBottom: 24 }}>
+            <Panel title={t('quick_title')} icon={<LightningIcon size={18} />} testId="home-quick-actions">
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+                {quickActions.map((qa) => (
+                  <Link key={qa.key} href={quickActionHref(qa.key, locale)} data-testid={`home-quick-${qa.key}`}
+                    style={{ ...primaryBtnSmall(), textDecoration: 'none', textAlign: 'center', display: 'block', boxSizing: 'border-box', padding: '10px 12px' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>{QUICK_ICON[qa.key]}{t(`quick_${qa.key}`)}</span>
+                  </Link>
+                ))}
+                {data.access.members && canMassMessage && (
+                  <button type="button" onClick={() => setMassOpen(true)} data-testid="home-quick-mass_communication"
+                    style={{ ...primaryBtnSmall(), textAlign: 'center', display: 'block', width: '100%', boxSizing: 'border-box', padding: '10px 12px' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}><MegaphoneIcon size={16} />{t('quick_mass_communication')}</span>
+                  </button>
+                )}
+              </div>
+            </Panel>
+          </div>
+
+          <SortableItems ids={visibleCardIds} layout="grid" onReorder={reorderCards}>
+            <div style={homeCardsGrid} data-testid="home-cards">
+              {visibleCards.map((key) => (
+                <SortableItem key={key} id={homeCardId(key)} enabled label={t('card_drag_handle')} style={{ display: 'flex', minWidth: 0 }}>
+                  {(handle) => renderCard(key, handle)}
+                </SortableItem>
+              ))}
+            </div>
+          </SortableItems>
         </>
       )}
       <DeliverModal

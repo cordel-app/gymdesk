@@ -6689,6 +6689,7 @@
     "mass_error": "No s'ha pogut enviar la comunicació.",
     "mass_in_progress": "Aquesta comunicació ja s'està enviant.",
     "merchandise_title": "Marxandatge",
+    "card_drag_handle": "Arrossega per reordenar aquesta targeta",
     "merchandise_sub": "Marxandatge comprat o inclòs en un pla, pendent de lliurar.",
     "merchandise_empty": "No hi ha marxandatge pendent de lliurar.",
     "merchandise_origin_purchase": "Compra",

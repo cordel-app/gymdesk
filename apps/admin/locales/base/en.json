@@ -6675,6 +6675,7 @@
     "mass_error": "Could not send the communication.",
     "mass_in_progress": "This communication is already being sent.",
     "merchandise_title": "Merchandise",
+    "card_drag_handle": "Drag to reorder this card",
     "merchandise_sub": "Merchandise purchased or included in a plan, awaiting delivery.",
     "merchandise_empty": "No Merchandise awaiting delivery.",
     "merchandise_origin_purchase": "Purchase",

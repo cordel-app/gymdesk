@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { DEFAULT_HOME_CARD_ORDER } from '@/lib/homeCardOrder';
 import { navigationGroups, filterNavGroups } from '@/config/navigationGroups';
 import { nextHalfHour, quickActionHref, startClassHref, editClassHref, canStartClass, taskHref, orderedTasks, memberHref, pendingEventHref, TASK_ORDER, TASK_ACTION_KEY, withoutWelcomedMember } from '@/lib/homeDashboard';
 
@@ -113,8 +114,11 @@ describe('Home class actions (#1877)', () => {
   it('Quick actions now precede the pending payments panel', () => {
     const src = readFileSync(join(__dirname, '..', 'app', '[locale]', 'home', 'page.tsx'), 'utf-8');
     expect(src.indexOf('home-quick-actions')).toBeGreaterThan(-1);
-    expect(src.indexOf('home-quick-actions')).toBeLessThan(src.indexOf('home-pending-payments'));
-    expect(src.indexOf('home-pending-payments')).toBeGreaterThan(src.indexOf('tasks_title'));
+    // #4279: the cards render in the (user-ordered) grid after Quick actions,
+    // and by default pending payments follows the tasks.
+    const body = src.slice(src.indexOf('  return (\n    <div style={{ padding: 24 }}>'));
+    expect(body.indexOf('home-quick-actions')).toBeLessThan(body.indexOf('home-cards'));
+    expect(DEFAULT_HOME_CARD_ORDER.indexOf('pending_payments')).toBeGreaterThan(DEFAULT_HOME_CARD_ORDER.indexOf('tasks'));
   });
   it('actions are icon buttons with accessible labels', () => {
     const src = readFileSync(join(__dirname, '..', 'app', '[locale]', 'home', 'page.tsx'), 'utf-8');
