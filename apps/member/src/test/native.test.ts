@@ -294,7 +294,7 @@ describe('which sign-in button renders', () => {
   it('keeps Clerk’s Google button, so the app and the web look the same (#1077)', () => {
     // Clerk's button stays — logo, label and place — and a tap on it is swapped for
     // the native sheet. It is hidden only where the sheet cannot work.
-    expect(page).toContain('onClickCapture={swapGoogleForNative}');
+    expect(page).toContain('onClickCapture={swapForNative}');
     expect(page).toContain('.cl-socialButtonsBlockButton__google');
     expect(page).toContain('...(google.available ? {} : NO_NATIVE_GOOGLE_ELEMENTS)');
     expect(page).toContain('appearance={native ? { elements: nativeElements } : undefined}');
@@ -303,7 +303,9 @@ describe('which sign-in button renders', () => {
 
   it('swaps the action only in the app, and only when the sheet can work', () => {
     expect(hook).toContain('const available = native && config !== null;');
-    expect(page).toContain('if (!google.available) return;');
+    expect(page).toContain("google.available && target?.closest?.('.cl-socialButtonsBlockButton__google");
+    expect(page).toContain("apple.available && target?.closest?.('.cl-socialButtonsBlockButton__apple");
+    expect(read('lib', 'useNativeAppleSignIn.ts')).toContain('const available = native && config !== null;');
   });
 
   it('resolves “native” after mount rather than during render', () => {
@@ -387,18 +389,18 @@ describe('appleIdToken() (#1075)', () => {
 });
 
 describe('Sign in with Apple wiring (#1075)', () => {
-  it('mounts the button beside Google and hides Clerk’s own Apple one everywhere in the app', () => {
+  it('keeps Clerk’s own Apple button where the native sheet works, and draws no second one (App Review, guideline 4)', () => {
     const page = read('app', '[locale]', 'sign-in', '[[...sign-in]]', 'page.tsx');
-    expect(page).toContain('<NativeAppleButton />');
-    expect(page).toContain('socialButtonsBlockButton__apple');
-    // Android has no native Apple sheet and Clerk's redirect leaves the app, so
-    // the button is hidden whatever the platform, never only where native Apple is on.
-    expect(page).toContain('...NATIVE_APPLE_ELEMENTS,');
-    expect(page).not.toContain('appleOn ? NATIVE_APPLE_ELEMENTS');
+    // A separate Apple button below the card is what App Review refused.
+    expect(page).not.toContain('NativeAppleButton');
+    // Hidden only where the native sheet cannot run (Android, or the build turned it off).
+    expect(page).toContain('...(apple.available ? {} : NATIVE_APPLE_ELEMENTS),');
+    // A tap on Clerk's Apple button runs the native sheet instead of the redirect.
+    expect(page).toContain('.cl-socialButtonsBlockButton__apple, .cl-socialButtonsIconButton__apple');
   });
 
   it('keeps the Clerk exchange in the one function the spike may change', () => {
-    expect(read('components', 'NativeAppleButton.tsx')).toContain('signInWithAppleToken(clerk, token, ');
+    expect(read('lib', 'useNativeAppleSignIn.ts')).toContain('signInWithAppleToken(clerk, token, ');
     expect(read('lib', 'nativeSignIn.ts')).toContain('oauth_token_apple');
   });
 });
@@ -420,7 +422,7 @@ describe('plugin loaders never resolve a bare plugin (#1077)', () => {
     expect(read('components', 'NativeShell.tsx')).toContain('loadedApp?.plugin');
     expect(read('components', 'NativeShell.tsx')).toContain('loadedPush?.plugin');
     expect(read('lib', 'useNativeGoogleSignIn.ts')).toContain('(await loadSocialLogin())?.plugin');
-    expect(read('components', 'NativeAppleButton.tsx')).toContain('(await loadSocialLogin())?.plugin');
+    expect(read('lib', 'useNativeAppleSignIn.ts')).toContain('(await loadSocialLogin())?.plugin');
   });
 });
 
