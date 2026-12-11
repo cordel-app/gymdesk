@@ -9,7 +9,7 @@ import { commitWaivedInitialPayment, isWaivedToZero } from './waived-initial-pay
 import { initialPaymentWaiveHandler } from './initial-payment-waive';
 import { Router } from 'express';
 import { ensurePaidEventDocumentsLater } from './paid-event-documents';
-import { refuseUnlessMayAdd } from './family-add-rights';
+import { familyViewOwnerId, refuseUnlessMayAdd } from './family-add-rights';
 import { recordPaymentAttempt } from './payment-attempt';
 import { db, type Tx } from '../infra/db';
 import { recordStatusChange } from './billing-events';
@@ -925,18 +925,21 @@ meProductSetsRouter.get('/', async (req, res) => {
   const ctx = getTenantContext(req);
   let memberId: number;
   try { memberId = await resolveMemberId(ctx.gymId, ctx); } catch { return res.json([]); }
+  // #4309 stage 2: a family Viewer also reads the Family Owner's committed versions.
+  const viewOwnerId = await familyViewOwnerId(db, ctx.gymId, memberId);
   const { rows } = await db.query<any>(
     `SELECT ps.*, ${setCartExpiredSql('ps')} AS stale, ${setCartExpiresAtSql('ps')} AS cart_expires_at
        FROM product_sets ps
       WHERE ps.gym_id = ?
         AND (ps.owner_member_id = ?
+             OR ps.owner_member_id = ?
              OR ps.owner_member_id IN (
                   SELECT ps2.owner_member_id FROM plan_snapshot_beneficiaries b
                     JOIN product_set_plan_snapshots j2 ON j2.plan_snapshot_id = b.plan_snapshot_id
                     JOIN product_sets ps2 ON ps2.id = j2.product_set_id
                    WHERE b.gym_id = ? AND b.member_id = ?))
       ORDER BY ps.id DESC`,
-    [ctx.gymId, memberId, ctx.gymId, memberId]);
+    [ctx.gymId, memberId, viewOwnerId ?? 0, ctx.gymId, memberId]);
   // #2663: `own` says whose version a row is, so the Members App prefers the
   // member's own version over a family version they are only covered by.
   res.json(rows.filter((r) => r.status !== 'in_cart' || Number(r.owner_member_id) === memberId)
@@ -1069,7 +1072,7 @@ meProductSetsRouter.get('/:id', async (req, res, next) => {
     const view = await loadMemberProductSetView(gymId, {
       id: Number(owned.set.id), status: String(owned.set.status),
       previous_product_set_id: owned.set.previous_product_set_id != null ? Number(owned.set.previous_product_set_id) : null,
-    }, { memberId: owned.memberId, ownerMemberId: Number(owned.set.owner_member_id) });
+    }, { memberId: owned.memberId, ownerMemberId: Number(owned.set.owner_member_id), familyViewer: owned.familyViewer });
     // #2746: the one-time Products in the cart, and what the cart holds, for the owner only.
     const isOwner = Number(owned.set.owner_member_id) === owned.memberId;
     const purchaseRows = isOwner ? (await loadSetPurchases(db, gymId, Number(owned.set.id))).map(({ snapshot_id, snapshot_table, member_id, validity_days, ...p }) => p) : [];
@@ -1136,7 +1139,7 @@ async function loadPendingInitialAmount(gymId: string, productSetId: number): Pr
  * show a beneficiary the family's version. It reads only: every write keeps
  * `ownedSet()`, and the view itself narrows what a non-owner sees.
  */
-async function readableSet(req: any, res: any): Promise<{ memberId: number; set: any } | null> {
+async function readableSet(req: any, res: any): Promise<{ memberId: number; set: any; familyViewer?: boolean } | null> {
   const ctx = getTenantContext(req);
   let memberId: number;
   try { memberId = await resolveMemberId(ctx.gymId, ctx); } catch { res.status(404).json({ error: 'ProductSet not found' }); return null; }
@@ -1150,6 +1153,12 @@ async function readableSet(req: any, res: any): Promise<{ memberId: number; set:
         WHERE j.product_set_id = ? AND b.gym_id = ? AND b.member_id = ? LIMIT 1`,
       [Number(set.id), ctx.gymId, memberId]);
     if (rows.length > 0) return { memberId, set };
+    // #4309 stage 2: a family Viewer reads every committed version of their Family Owner, whole
+    // (every plan and line), as the owner reads it — the route still answers no cart or amount.
+    if (set.status !== 'pending_payment'
+        && (await familyViewOwnerId(db, ctx.gymId, memberId)) === Number(set.owner_member_id)) {
+      return { memberId, set, familyViewer: true };
+    }
   }
   res.status(404).json({ error: 'ProductSet not found' });
   return null;

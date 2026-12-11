@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
-import { overlayStyle, modalStyle, btnStyle } from '@/components/ui';
+import { overlayStyle, modalStyle, primaryBtnStyle } from '@/components/ui';
 import { modalActionsRowStyle, inputControlColors, secondaryTextColor, secondaryBtnStyle } from '@/components/formChrome';
 
 /**
@@ -179,7 +179,7 @@ export function NewTrainingPlanDialog({ open, presetTemplate, presetMember, onCl
 
             <div style={{ ...modalActionsRowStyle, marginTop: 20 }}>
               <button onClick={onClose} style={secondaryBtnStyle} disabled={saving}>{t('training_plans.cancel')}</button>
-              <button onClick={() => save()} style={btnStyle()} disabled={saving}>
+              <button onClick={() => save()} style={primaryBtnStyle()} disabled={saving}>
                 {saving ? t('training_plans.saving') : t('training_plans.create')}
               </button>
             </div>

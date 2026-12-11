@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
-import { overlayStyle, modalStyle, btnStyle } from '@/components/ui';
+import { overlayStyle, modalStyle, primaryBtnStyle } from '@/components/ui';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { modalActionsRowStyle, inputControlColors, secondaryTextColor, secondaryBtnStyle } from '@/components/formChrome';
 
@@ -153,7 +153,7 @@ export function NewNutritionPlanDialog({ open, onClose, onCreated, initialMember
 
             <div style={{ ...modalActionsRowStyle, marginTop: 20 }}>
               <button onClick={onClose} style={secondaryBtnStyle} disabled={saving}>{t('nutrition_plans.cancel')}</button>
-              <button onClick={() => save()} style={btnStyle()} disabled={saving}>
+              <button onClick={() => save()} style={primaryBtnStyle()} disabled={saving}>
                 {saving ? t('nutrition_plans.saving') : t('nutrition_plans.create')}
               </button>
             </div>

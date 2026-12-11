@@ -57,3 +57,14 @@ export async function paymentsSubjectOrRefuse(res: any, gymId: string, memberId:
   res.status(403).json(familyOwnerOnlyPaymentsBody());
   return null;
 }
+
+/**
+ * #4309 stage 2 — the Family Owner whose plans and products this Member reads as a Viewer
+ * (My Products' Products tab and Past Plans and Products), else `null` (the Member reads
+ * only their own, as before). The same rule as Payments (`memberPaymentsReadSubject()`):
+ * only a Viewer reads someone else's. A read only: no write route consults it.
+ */
+export async function familyViewOwnerId(q: Q, gymId: string, memberId: number): Promise<number | null> {
+  const subject = await memberPaymentsReadSubject(q, gymId, memberId);
+  return subject != null && subject !== memberId ? subject : null;
+}
