@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { StatusBadge } from '@/components/StatusBadge';
-import { btnSmall, btnStyle, modalStyle, overlayStyle, primaryBtnStyle } from '@/components/ui';
+import { modalStyle, overlayStyle, primaryBtnSmall, primaryBtnStyle } from '@/components/ui';
 import { formatGymDate, formatGymDateOnly } from '@/lib/gymFormat';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { inputControlColors, secondaryBtnSmall, secondaryBtnStyle } from '@/components/formChrome';
@@ -318,7 +318,7 @@ export function MemberPaymentsModal({
                         {ev.receipt_number ? (
                           <button
                             onClick={() => downloadReceipt(ev.id)}
-                            style={btnSmall('#1e7e40')}
+                            style={primaryBtnSmall()}
                           >
                             {ev.receipt_number} ↓
                           </button>
@@ -382,7 +382,7 @@ export function MemberPaymentsModal({
             </div>
             {cashError && <p style={{ color: '#c0392b', margin: '10px 0 0', fontSize: 14 }}>{cashError}</p>}
             <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-              <button onClick={submitCashPayment} style={btnStyle('#1e7e40')} disabled={cashSubmitting}>
+              <button onClick={submitCashPayment} style={primaryBtnStyle()} disabled={cashSubmitting}>
                 {cashSubmitting ? t('member_payments.cash_submitting') : t('member_payments.cash_submit')}
               </button>
               <button onClick={closeCashForm} style={secondaryBtnStyle} disabled={cashSubmitting}>
@@ -422,7 +422,7 @@ export function MemberPaymentsModal({
             {!showCashForm && (
               <button
                 onClick={openCashForm}
-                style={btnStyle('#2d7a2d')}
+                style={secondaryBtnStyle}
                 disabled={!activeMembership}
               >
                 {t('member_payments.cash_button')}
@@ -444,7 +444,7 @@ export function MemberPaymentsModal({
               <p style={{ margin: '0 0 8px', fontSize: 13, color: '#555' }}>{t(linkPurpose === 'card_update' ? 'member_payments.card_link_label' : 'member_payments.link_label')}</p>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 <code style={{ fontSize: 12, wordBreak: 'break-all', flex: 1, color: '#333' }}>{checkoutUrl}</code>
-                <button onClick={copyLink} style={copied ? btnSmall('#1e7e40') : secondaryBtnSmall}>
+                <button onClick={copyLink} style={copied ? primaryBtnSmall() : secondaryBtnSmall}>
                   {copied ? t('member_payments.copied') : t('member_payments.copy_button')}
                 </button>
               </div>

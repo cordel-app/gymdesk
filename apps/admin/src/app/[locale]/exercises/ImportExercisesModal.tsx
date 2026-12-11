@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
-import { btnStyle } from '@/components/ui';
+import { primaryBtnStyle } from '@/components/ui';
 import { secondaryBtnStyle } from '@/components/formChrome';
 // #969 stage 2: the Import modal is the second of the ticket's three screens, so
 // it renders the *same* toolbar over the *same* filter-state declaration as the
@@ -325,7 +325,7 @@ export function ImportExercisesModal({ open, muscleKeys, muscleLabel, onCancel, 
           <button
             onClick={handleImport}
             disabled={importing || selected.size === 0}
-            style={{ ...btnStyle(), opacity: importing || selected.size === 0 ? 0.45 : 1 }}
+            style={{ ...primaryBtnStyle(), opacity: importing || selected.size === 0 ? 0.45 : 1 }}
           >
             {importing ? t('import_importing') : t('import')}
           </button>
