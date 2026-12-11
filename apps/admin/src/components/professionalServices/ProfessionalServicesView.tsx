@@ -23,6 +23,7 @@ import {
   cardSectionLabelStyle, formControlStyle, formErrorStyle, formFieldLabelStyle, formHelpTextStyle,
   inlineActionsRowStyle, inlineEditorStyle, secondaryBtnSmall,
   itemNameTextStyle, itemDescriptionTextStyle,
+  bodyTextColor, mutedTextColor, separatorColor,
 } from '@/components/formChrome';
 import { ProfessionalServiceImageModal } from './ProfessionalServiceImageModal';
 import { MemberAvatar } from '@/components/MemberAvatar';
@@ -363,7 +364,7 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
 
   function renderExpanded(item: PsRow) {
     return (
-      <div style={{ padding: '12px 20px 16px', borderTop: '1px solid var(--gd-border, #eee)' }}>
+      <div style={{ padding: '12px 20px 16px', borderTop: `1px solid ${separatorColor}` }}>
         {renderStatusToggle(item)}
         <DetailRow role="name" label={t('label_name')} value={item.name || dash} globe={() => setLangModal({ field: 'name', row: item })} globeLabel={t('translations_open', { field: fieldLabel('name') })} />
         <DetailRow role="description" label={t('label_description')} value={item.description || t('no_description')} globe={() => setLangModal({ field: 'description', row: item })} globeLabel={t('translations_open', { field: fieldLabel('description') })} />
@@ -379,7 +380,7 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
             <CardSquareImage src={item.image_url} alt={item.display_name} version={item.modified_at} placeholder={null} />
           </div>
         ) : (
-          <div style={{ fontSize: 13, color: '#111' }}>{dash}</div>
+          <div style={{ fontSize: 13, color: mutedTextColor }}>{dash}</div>
         )}
       </div>
     );
@@ -409,13 +410,13 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
           </div>
           <div
             title={item.display_description ?? undefined}
-            style={{ fontSize: 13, color: '#888', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
+            style={{ fontSize: 13, color: mutedTextColor, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
           >
             {item.display_description || dash}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             {item.status ? <StatusBadge status={item.status} label={tStatus(item.status)} /> : <span />}
-            <span style={{ fontSize: 13, color: '#888' }}>{t('label_max_capacity')}: {item.max_capacity ?? dash}</span>
+            <span style={{ fontSize: 13, color: mutedTextColor }}>{t('label_max_capacity')}: {item.max_capacity ?? dash}</span>
           </div>
         </div>
       </div>
@@ -460,7 +461,7 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
                   {Boolean(item.is_system) && cfg.hasStatus && <span style={listNameBadgeStyle}>{t('system_badge')}</span>}
                 </div>
                 {item.display_description && (
-                  <div style={{ fontSize: 12.5, color: '#888', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: 1 }}>
+                  <div style={{ fontSize: 12.5, color: mutedTextColor, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: 1 }}>
                     {item.display_description}
                   </div>
                 )}
@@ -626,8 +627,8 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
 function DetailRow({ label, value, globe, globeLabel, role }: { label: string; value: string; globe?: () => void; globeLabel?: string; role?: 'name' | 'description' }) {
   return (
     <div style={{ display: 'flex', gap: 8, padding: '3px 0', fontSize: 13, alignItems: 'center' }}>
-      <span style={{ width: 160, flexShrink: 0, color: '#666' }}>{label}</span>
-      <span style={{ color: '#111', ...(role === 'name' ? itemNameTextStyle : role === 'description' ? itemDescriptionTextStyle : {}), flex: 1, whiteSpace: 'pre-wrap' }}>{value}</span>
+      <span style={{ width: 160, flexShrink: 0, color: mutedTextColor }}>{label}</span>
+      <span style={{ color: bodyTextColor, ...(role === 'name' ? itemNameTextStyle : role === 'description' ? itemDescriptionTextStyle : {}), flex: 1, whiteSpace: 'pre-wrap' }}>{value}</span>
       {globe && <GlobeButton label={globeLabel ?? ''} onClick={globe} />}
     </div>
   );
