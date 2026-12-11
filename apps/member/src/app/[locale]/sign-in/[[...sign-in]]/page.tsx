@@ -1,7 +1,7 @@
 'use client';
 
 import { SignIn } from '@clerk/nextjs';
-import { NativeAppleButton } from '@/components/NativeAppleButton';
+import { useNativeAppleSignIn } from '@/lib/useNativeAppleSignIn';
 import { useNativeGoogleSignIn } from '@/lib/useNativeGoogleSignIn';
 import { memberTheme, noticeStyle, safeArea } from '@/lib/memberChrome';
 import { useTranslations } from 'next-intl';
@@ -22,10 +22,13 @@ const NO_NATIVE_GOOGLE_ELEMENTS = {
 } as const;
 
 /**
- * Clerk's own Apple button, hidden everywhere inside the app: on iOS the native
- * button takes its place, and on Android there is no native Apple sheet, so Clerk's
- * redirect would leave the app for the browser and the session would never come
- * back. The web keeps it, since a redirect works there.
+ * Clerk's own Apple button, hidden inside the app **when the native Apple sheet is
+ * not available** (Android, or an iOS build without `NEXT_PUBLIC_APPLE_SIGN_IN`):
+ * Clerk's redirect would leave the app for the browser and the session would never
+ * come back. Where the sheet is available the button stays and a tap on it runs the
+ * sheet (`swapForNative` below): App Review refused a separate Apple button below
+ * the card, because Sign in with Apple must look equivalent to the other login
+ * buttons (guideline 4). The web keeps it, since a redirect works there.
  */
 const NATIVE_APPLE_ELEMENTS = {
   socialButtonsBlockButton__apple: { display: 'none' },
@@ -43,20 +46,24 @@ const NATIVE_APPLE_ELEMENTS = {
 export default function SignInPage() {
   const t = useTranslations('native');
   const google = useNativeGoogleSignIn();
+  const apple = useNativeAppleSignIn();
   const native = google.native;
   const nativeElements = {
     ...(google.available ? {} : NO_NATIVE_GOOGLE_ELEMENTS),
-    ...NATIVE_APPLE_ELEMENTS,
+    ...(apple.available ? {} : NATIVE_APPLE_ELEMENTS),
   };
 
-  function swapGoogleForNative(e: React.MouseEvent<HTMLDivElement>) {
-    if (!google.available) return;
+  function swapForNative(e: React.MouseEvent<HTMLDivElement>) {
     const target = e.target as HTMLElement | null;
-    if (target?.closest?.('.cl-socialButtonsBlockButton__google, .cl-socialButtonsIconButton__google')) {
-      e.preventDefault();
-      e.stopPropagation();
-      void google.signIn();
-    }
+    const provider = google.available && target?.closest?.('.cl-socialButtonsBlockButton__google, .cl-socialButtonsIconButton__google')
+      ? google
+      : apple.available && target?.closest?.('.cl-socialButtonsBlockButton__apple, .cl-socialButtonsIconButton__apple')
+        ? apple
+        : null;
+    if (!provider) return;
+    e.preventDefault();
+    e.stopPropagation();
+    void provider.signIn();
   }
 
   return (
@@ -74,7 +81,7 @@ export default function SignInPage() {
         background: memberTheme.pageBackground,
       }}
     >
-      <div style={{ display: 'contents' }} onClickCapture={swapGoogleForNative}>
+      <div style={{ display: 'contents' }} onClickCapture={swapForNative}>
         <SignIn appearance={native ? { elements: nativeElements } : undefined} />
       </div>
       <div style={{ width: '100%', maxWidth: 400, display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -87,7 +94,14 @@ export default function SignInPage() {
             )}
           </p>
         )}
-        <NativeAppleButton />
+        {apple.failed && (
+          <p style={{ ...noticeStyle('error'), margin: 0 }}>
+            {apple.notInvited ? t('apple_not_invited') : t('apple_failed')}
+            {!apple.notInvited && apple.detail && (
+              <small style={{ display: 'block', marginTop: 6, opacity: 0.8, wordBreak: 'break-word' }}>{apple.detail}</small>
+            )}
+          </p>
+        )}
       </div>
     </main>
   );
