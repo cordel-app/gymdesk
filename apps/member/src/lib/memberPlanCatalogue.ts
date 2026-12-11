@@ -406,8 +406,40 @@ export function initialPaymentDisplay(
   original: number | null | undefined, updated: number | null | undefined, selectionMade: boolean,
 ): { value: number; struck: number | null } | null {
   if (original == null && updated == null) return null;
-  if (!selectionMade || updated == null || original == null) return { value: (updated ?? original) as number, struck: null };
+  // #4330 — with every adjustment removed the fixed reference is the amount payable,
+  // whatever re-quote is still on screen or in flight.
+  if (!selectionMade && original != null) return { value: original, struck: null };
+  if (updated == null || original == null) return { value: (updated ?? original) as number, struck: null };
   return Math.abs(updated - original) < 0.005 ? { value: updated, struck: null } : { value: updated, struck: original };
+}
+
+/**
+ * #4330 — which unadjusted quote is the Initial Payment's fixed reference: a
+ * per-member fee is quoted for the members ticked, so each beneficiary count has a
+ * reference of its own; any other plan has one, the catalogue's own quote (key 1).
+ */
+export function referenceQuoteKey(scope: string | null | undefined, beneficiaryCount: number): number {
+  return scope === 'per_member' ? Math.max(1, beneficiaryCount) : 1;
+}
+
+/**
+ * #4330 — the fixed reference amount: the plan's catalogue quote (no optional
+ * Product added, no Promotion, one member) for key 1, else the unadjusted re-quote
+ * stored for that beneficiary count. `undefined` while that quote has not arrived,
+ * so nothing is struck through against a reference for another selection.
+ */
+export function referenceInitialPayment(
+  catalogueInitial: number | null | undefined,
+  storedReferences: Readonly<Record<number, number | null>> | undefined,
+  key: number,
+): number | null | undefined {
+  if (key === 1) return catalogueInitial;
+  return storedReferences?.[key];
+}
+
+/** #4330 — a re-quote with no optional Product added and no Promotion is a reference quote. */
+export function isReferenceSelection(selectedOptionals: readonly string[], promotionId: number | null): boolean {
+  return selectedOptionals.length === 0 && promotionId == null;
 }
 
 /**
