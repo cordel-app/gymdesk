@@ -81,8 +81,9 @@ jobs:
               const [{ n }] = await q(`SELECT COUNT(*) AS n FROM \`${t.replace(/`/g, '``')}\``);
               snap.rowCounts[t] = Number(n);
             }
-            process.stdout.write(zlib.gzipSync(JSON.stringify(snap)).toString('base64'));
-            process.exit(0);
+            // Exit only once the whole snapshot is written: exiting right after write()
+            // cuts a piped stdout at 64 KB.
+            process.stdout.write(zlib.gzipSync(JSON.stringify(snap)).toString('base64'), () => process.exit(0));
           })().catch((e) => { console.error(e.message); process.exit(1); });
           JS
           )"
