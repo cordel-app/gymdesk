@@ -1285,7 +1285,21 @@
     "bookings_top_activities_title": "Top 10 activitats per assistència",
     "bookings_top_activities_share": "{share} del Top 10",
     "bookings_top_activities_empty": "Encara no hi ha sessions assistides.",
-    "bookings_top_activities_aria": "Repartiment de les sessions assistides entre les 10 activitats principals"
+    "bookings_top_activities_aria": "Repartiment de les sessions assistides entre les 10 activitats principals",
+    "deactivate_member": "Desactivar membre",
+    "deactivate_review_title": "Desactivar membre",
+    "deactivate_review_intro": "Aquest membre encara té els serveis actius següents:",
+    "deactivate_loading": "Carregant serveis actius…",
+    "deactivate_no_active_services": "Aquest membre no té serveis actius.",
+    "deactivate_group_recurring_products": "Productes recurrents",
+    "deactivate_group_plans": "Plans",
+    "deactivate_group_professional_services": "Serveis professionals",
+    "deactivate_quantity": "Quantitat: {count}",
+    "deactivate_remaining_sessions": "{count, plural, one {# sessió restant} other {# sessions restants}}",
+    "deactivate_end_date": "Finalitza el {date}",
+    "deactivate_no_end_date": "Sense data de fi",
+    "deactivate_cancel": "Cancel·lar",
+    "deactivate_accept": "Acceptar"
   },
   "member_payments": {
     "title": "Pagaments del membre",
