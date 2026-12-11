@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  adjustmentDurationNote, avatarInitials, beneficiariesReadOnly, initialPaymentDisplay, membershipFeeItemPrice,
+  adjustmentDurationNote, avatarInitials, beneficiariesReadOnly, initialPaymentDisplay, isReferenceSelection, membershipFeeItemPrice,
+  referenceInitialPayment, referenceQuoteKey,
   membershipFeeItemUnits, memberCentersNote, optionalItemPrice, permanentBenefitStruckPrice,
   planCentersNote, planFeeScopeLabelKey,
   promotionAdjustments, type MemberPlanFirstCharge,
@@ -45,6 +46,47 @@ describe('initialPaymentDisplay()', () => {
   });
   it('answers nothing without a quote', () => {
     expect(initialPaymentDisplay(null, null, true)).toBeNull();
+  });
+});
+
+// #4330 — the original Initial Payment is a fixed reference; a selection only moves
+// the member-adjusted amount beside it.
+describe('fixed Initial Payment reference (#4330)', () => {
+  it('keeps the original fixed while a Promotion or an optional Product changes the re-quote', () => {
+    const original = 700;
+    // Promotion applied (only the fee is eligible), then an optional added on top.
+    expect(initialPaymentDisplay(original, 600, true)).toEqual({ value: 600, struck: 700 });
+    expect(initialPaymentDisplay(original, 640, true)).toEqual({ value: 640, struck: 700 });
+    // Promotion removed, optional kept: still struck against the same 700.
+    expect(initialPaymentDisplay(original, 740, true)).toEqual({ value: 740, struck: 700 });
+  });
+  it('restores the original once every adjustment is removed, even with a stale re-quote on screen', () => {
+    expect(initialPaymentDisplay(700, 640, false)).toEqual({ value: 700, struck: null });
+  });
+  it('a Promotion that changes no eligible line strikes nothing through', () => {
+    expect(initialPaymentDisplay(700, 700, true)).toEqual({ value: 700, struck: null });
+  });
+  it('keys a per-member fee\'s reference by the members ticked, any other plan by one', () => {
+    expect(referenceQuoteKey('per_member', 3)).toBe(3);
+    expect(referenceQuoteKey('per_member', 0)).toBe(1);
+    expect(referenceQuoteKey('per_family', 3)).toBe(1);
+    expect(referenceQuoteKey(undefined, 2)).toBe(1);
+  });
+  it('reads the catalogue quote for one member and the stored unadjusted quote for more', () => {
+    expect(referenceInitialPayment(200, { 3: 600 }, 1)).toBe(200);
+    expect(referenceInitialPayment(200, { 3: 600 }, 3)).toBe(600);
+    // Not read yet: no reference, so nothing is struck against the one-member quote.
+    expect(referenceInitialPayment(200, {}, 2)).toBeUndefined();
+    expect(initialPaymentDisplay(referenceInitialPayment(200, {}, 2), 380, true)).toEqual({ value: 380, struck: null });
+  });
+  it('treats only a selection with no optional and no Promotion as a reference quote', () => {
+    expect(isReferenceSelection([], null)).toBe(true);
+    expect(isReferenceSelection(['oneoff:4'], null)).toBe(false);
+    expect(isReferenceSelection([], 9)).toBe(false);
+  });
+  it('the card passes the reference, never the latest re-quote, as the original', () => {
+    const page = read('apps/member/src/app/[locale]/membership/page.tsx');
+    expect(page).toMatch(/initialPaymentDisplay\(\s*referenceInitialPayment\(/);
   });
 });
 

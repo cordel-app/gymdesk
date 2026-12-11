@@ -108,6 +108,9 @@ import {
   type FamilyMemberOption,
   planBenefitKey,
   initialPaymentDisplay,
+  isReferenceSelection,
+  referenceInitialPayment,
+  referenceQuoteKey,
   beneficiariesReadOnly,
   membershipFeeItemPrice,
   membershipFeeItemUnits,
@@ -474,6 +477,9 @@ export default function MembershipPage() {
   const [overviewOverrides, setOverviewOverrides] = useState<Record<number, MemberPlanOffer['overview']>>({});
   // #4200 — the latest re-quote asked for each plan, so a slower earlier answer never overwrites it.
   const planQuoteSeq = useRef<Record<number, number>>({});
+  // #4330 — the Initial Payment's fixed reference per plan and beneficiary count: the
+  // unadjusted quote (no optional added, no Promotion), never overwritten by a re-quote.
+  const [referenceQuotes, setReferenceQuotes] = useState<Record<number, Record<number, number | null>>>({});
   const [reloadKey, setReloadKey] = useState(0);
   // #1779 — the Professional Services tab. `null` = the read failed.
   const [serviceBalances, setServiceBalances] = useState<MemberServiceBalanceItem[] | null>([]);
@@ -2150,12 +2156,31 @@ export default function MembershipPage() {
     ].filter(Boolean).join('&');
     const seq = (planQuoteSeq.current[plan.id] ?? 0) + 1;
     planQuoteSeq.current[plan.id] = seq;
+    const refKey = referenceQuoteKey((overviewOverrides[plan.id] ?? plan.overview)?.membership_fee?.scope, count);
+    const isReference = isReferenceSelection(selected, promotionId);
     apiFetch<{ overview: MemberPlanOffer['overview'] }>(
       `/me/membership-plans/${plan.id}/overview${query ? `?${query}` : ''}`,
     ).then((res) => {
+      if (isReference && refKey !== 1) storeReferenceQuote(plan.id, refKey, res.overview?.initial_payment ?? null);
       if (planQuoteSeq.current[plan.id] !== seq) return;
       setOverviewOverrides((prev) => ({ ...prev, [plan.id]: res.overview }));
     }).catch(() => { /* keep the last quote; the purchase still sends the selection */ });
+    // #4330 — an adjusted selection for a beneficiary count with no reference yet:
+    // the unadjusted quote for that count is read once, beside it, as the fixed reference.
+    if (!isReference && refKey !== 1 && referenceQuotes[plan.id]?.[refKey] === undefined) {
+      const allOptionals = declinedOptionalKeys(plan.benefits, new Set());
+      const refQuery = [allOptionals.length ? `declined=${allOptionals.join(',')}` : null, `beneficiaries=${count}`]
+        .filter(Boolean).join('&');
+      apiFetch<{ overview: MemberPlanOffer['overview'] }>(`/me/membership-plans/${plan.id}/overview?${refQuery}`)
+        .then((res) => storeReferenceQuote(plan.id, refKey, res.overview?.initial_payment ?? null))
+        .catch(() => { /* no reference: the re-quote is shown without a struck amount */ });
+    }
+  }
+
+  function storeReferenceQuote(planId: number, key: number, amount: number | null) {
+    // First quote wins: a reference, once read, is never overwritten.
+    setReferenceQuotes((prev) => (prev[planId]?.[key] !== undefined
+      ? prev : { ...prev, [planId]: { ...(prev[planId] ?? {}), [key]: amount } }));
   }
 
   /** #4255 — a beneficiary toggled: the selection, then a re-quote of a per-member fee for it. */
@@ -2534,8 +2559,11 @@ export default function MembershipPage() {
         // #4200 — the plan's own Initial Payment struck through beside the re-quote
         // once an added optional or an applied Promotion changed it (both the engine's).
         initial: (() => {
+          // #4330 — the reference is the unadjusted quote for the members ticked, fixed once read.
+          const refKey = referenceQuoteKey(ov?.membership_fee?.scope, beneficiariesOf(plan).length);
           const shown = initialPaymentDisplay(
-            plan.overview?.initial_payment, ov?.initial_payment, selectedOptionals.length > 0 || appliedPromotion != null);
+            referenceInitialPayment(plan.overview?.initial_payment, referenceQuotes[plan.id], refKey),
+            ov?.initial_payment, selectedOptionals.length > 0 || appliedPromotion != null);
           if (!shown) return null;
           return {
             label: t('membership.plan_ov_initial'), value: money(shown.value) ?? '—',
