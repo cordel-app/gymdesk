@@ -79,8 +79,12 @@ describe('planCentersNote() (#4200 stage 2)', () => {
       .toEqual({ key: 'membership.plan_centers_default_other' });
     expect(planCentersNote(access({ mode: 'member_default_center' }))?.key).toBe('membership.plan_centers_default_other');
   });
-  it('answers nothing for a plan naming no access', () => {
-    expect(planCentersNote(access({}))).toBeNull();
+  it('reads a Specific-centers plan with no center as no restriction, as the booking gate does (#4272 stage 3)', () => {
+    expect(planCentersNote(access({}))?.key).toBe('membership.plan_centers_all');
+    expect(memberCentersNote(access({}), { default_center_name: 'East' }, false)?.key).toBe('membership.plan_centers_all');
+    expect(memberCentersNote(access({}), {}, true)?.key).toBe('membership.plan_centers_all');
+  });
+  it('answers nothing when there is no access to describe', () => {
     expect(planCentersNote(undefined)).toBeNull();
   });
 });

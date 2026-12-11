@@ -394,8 +394,9 @@ export function initialPaymentDisplay(
  * scope configured on the plan, as a locale key and its values. *All centers (no
  * restriction)*, the specific centers by name, *Online*, or the neutral *Default
  * center* for a plan that resolves each member's own — never a member's name or
- * their own center. `null` when the plan names no access at all (a
- * Specific-centers plan with no center and no Online).
+ * their own center. A Specific-centers plan with no center and no Online keeps its
+ * legacy meaning of no restriction (#2383, `resolveCenterAccess()`), so it reads *All
+ * centers (no restriction)* (#4272 stage 3). `null` only when there is no access at all.
  */
 export function planCentersNote(access: MemberPlanCenterAccess | null | undefined): { key: string; values?: Record<string, string> } | null {
   if (!access) return null;
@@ -405,7 +406,9 @@ export function planCentersNote(access: MemberPlanCenterAccess | null | undefine
   // which is the Beneficiaries list's (`memberCentersNote()`).
   if (access.mode === 'member_default_center') return { key: 'membership.plan_centers_default_other' };
   const names = [...access.centers];
-  if (names.length === 0 && !access.online) return null;
+  // #4272 stage 3 — the booking gate reads a Specific-centers plan with no rows as no
+  // restriction (#2383); saying nothing hid the Centers line and every beneficiary's centers.
+  if (names.length === 0 && !access.online) return { key: 'membership.plan_centers_all' };
   if (names.length === 0) return { key: 'membership.plan_centers_online' };
   return {
     key: access.online ? 'membership.plan_centers_named_online' : 'membership.plan_centers_named',
@@ -417,7 +420,7 @@ export function planCentersNote(access: MemberPlanCenterAccess | null | undefine
  * #4272 — the centers one member reaches through the plan: the plan's access, with a
  * `member_default_center` plan naming that member's own default center. Only the
  * caller (`self`) may read *Your default center*; another member with none reads the
- * neutral *Default center*. `null` when the plan names no access.
+ * neutral *Default center*. `null` only when there is no access to describe.
  */
 export function memberCentersNote(
   access: MemberPlanCenterAccess | null | undefined,
