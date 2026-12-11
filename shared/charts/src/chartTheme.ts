@@ -43,6 +43,13 @@ export interface ChartTheme {
   surface: string;
   /** The tooltip's border. */
   surfaceBorder: string;
+  /**
+   * #4281 — the Theme's secondary colour (the Secondary Button) and its border, for a
+   * series a page asks to wear the secondary colour beside the primary one. The
+   * border is drawn too, because a secondary fill may be the card's own white.
+   */
+  secondary: string;
+  secondaryBorder: string;
   /** §23/§24 — one colour per period, cycled. Never empty. */
   series: string[];
 }
@@ -64,6 +71,8 @@ export const CHART_THEME_ROLES: Record<Exclude<keyof ChartTheme, 'series'>, Role
   axisLine:      { variable: '--gd-border',      fallback: '#e5e7eb' },
   surface:       { variable: '--gd-card-bg',     fallback: '#ffffff' },
   surfaceBorder: { variable: '--gd-card-border', fallback: '#e5e7eb' },
+  secondary:     { variable: '--gd-secondary-btn', fallback: '#ffffff' },
+  secondaryBorder: { variable: '--gd-secondary-btn-border', fallback: '#d1d5db' },
 };
 
 /**
@@ -105,6 +114,8 @@ export function resolveChartTheme(read: CssVariableReader): ChartTheme {
     axisLine: usable(read(CHART_THEME_ROLES.axisLine.variable), CHART_THEME_ROLES.axisLine.fallback),
     surface: usable(read(CHART_THEME_ROLES.surface.variable), CHART_THEME_ROLES.surface.fallback),
     surfaceBorder: usable(read(CHART_THEME_ROLES.surfaceBorder.variable), CHART_THEME_ROLES.surfaceBorder.fallback),
+    secondary: usable(read(CHART_THEME_ROLES.secondary.variable), CHART_THEME_ROLES.secondary.fallback),
+    secondaryBorder: usable(read(CHART_THEME_ROLES.secondaryBorder.variable), CHART_THEME_ROLES.secondaryBorder.fallback),
     series: CHART_SERIES_ROLES.map((role) => usable(read(role.variable), role.fallback)),
   };
 }

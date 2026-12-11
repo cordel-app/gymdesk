@@ -46,6 +46,8 @@ const THEME: ChartTheme = {
   axisLine: '#dddddd',
   surface: '#fefefe',
   surfaceBorder: '#cccccc',
+  secondary: '#fafafa',
+  secondaryBorder: '#999999',
   series: ['#111111', '#222222', '#333333'],
 };
 
@@ -68,6 +70,8 @@ describe('the theme a chart is painted with', () => {
       axisLine: '#eeeeee',
       surface: '#fdfdfd',
       surfaceBorder: '#dcdcdc',
+      secondary: CHART_THEME_ROLES.secondary.fallback,
+      secondaryBorder: CHART_THEME_ROLES.secondaryBorder.fallback,
       series: ['#ff00ff', '#0000ff', '#00ff00', '#ffaa00'],
     });
   });
@@ -486,6 +490,22 @@ describe('#3600 — grouped bars and grouped x-axis labels', () => {
     expect(row.axisLabel.formatter(4)).toBe('10/2026');
     // Without groups the axis is the single object it always was.
     expect(Array.isArray((lineChartOption({ series: [] }, THEME) as any).xAxis)).toBe(false);
+  });
+});
+
+describe('#4281 — a bar group in the Theme\'s secondary colour', () => {
+  it('fills it with the secondary colour, outlined in its border, beside a primary group', () => {
+    const o = barChartOption({
+      bars: [],
+      groups: [
+        { id: 'reg', name: 'Registrations', colorIndex: 0, bars: [{ category: 'Jan', value: 3 }] },
+        { id: 'dep', name: 'Departures', appearance: 'secondary', bars: [{ category: 'Jan', value: 1 }] },
+      ],
+      line: { id: 'active', name: 'Active', colorIndex: 1, points: [{ value: 10 }] },
+    }, THEME) as any;
+    expect(o.series[0].itemStyle.color).toBe(THEME.series[0]);
+    expect(o.series[1].itemStyle).toMatchObject({ color: THEME.secondary, borderColor: THEME.secondaryBorder, borderWidth: 1 });
+    expect(o.series[2].lineStyle.color).toBe(THEME.series[1]);
   });
 });
 

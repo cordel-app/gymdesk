@@ -24,7 +24,7 @@ import { getTenantContext } from '../infra/tenantContext';
 import { latestEnrollmentStatusSql } from '../domain/memberEnrollment';
 import { loadMemberProfessionalServiceGrants, resolveMemberProfessionalServices } from '../domain/memberProfessionalServices';
 import {
-  dayWindow, weekWindow, nowSql, todayInZone, resolveTimeZone, completedWeekWindows,
+  dayWindow, weekWindow, recentDaysWindow, nowSql, todayInZone, resolveTimeZone, completedWeekWindows,
   attendanceKpis, FOUR_WEEKS, homeAccess, visibleTasks, listProblemBillingEvents, PROBLEM_BILLING_EVENT_LIMIT, PROBLEM_BILLING_EVENT_STATUSES,
   UNPAID_MANDATORY_PRODUCT_LIMIT,
   type HomeTask, type ProblemBillingEventRow, type UtcWindow,
@@ -39,6 +39,9 @@ import { incompleteServiceRows, type IncompleteServiceRow } from '../domain/inco
 import { bookingHorizonEndDate, gymLocalDate, unfundedPrebookingCount } from '../domain/prebooking';
 import { loadServiceBalanceViews } from './service-reservation';
 import { loadRequiredServices } from './activity-eligibility';
+import { DateTime } from 'luxon';
+import { memberLeaveDate, memberPlanLeaveDateSql } from '../domain/memberLeaveDate';
+import { NEW_MEMBERS_WINDOW_DAYS, membershipTrendMonths, type MemberSpan } from '../domain/membershipTrends';
 
 export const homeDashboardRouter = Router();
 
@@ -427,6 +430,47 @@ async function loadAttendanceKpis(gymId: string, today: string, zone: string, ac
   );
 }
 
+/** A UTC instant (as mysql2 hands it back) as its gym-local calendar day. */
+function localDay(value: Date | string, zone: string): string {
+  return DateTime.fromJSDate(new Date(value)).setZone(zone).toISODate()!;
+}
+
+/**
+ * #4281: every Member of the gym — soft-deleted ones included, since they were
+ * members until they were deleted — as a span of gym-local dates.
+ */
+async function loadMemberSpans(gymId: string, zone: string): Promise<MemberSpan[]> {
+  const { rows } = await db.query<{ created_at: Date | string; deleted_at: Date | string | null; plan_leave_date: string | null }>(
+    `SELECT m.created_at, m.deleted_at, ${memberPlanLeaveDateSql('m')} AS plan_leave_date
+       FROM members m
+      WHERE m.gym_id = ?`,
+    [gymId],
+  );
+  return rows.map((r) => ({
+    registered_on: localDay(r.created_at, zone),
+    leave_date: memberLeaveDate(r.plan_leave_date ?? null, r.deleted_at ? localDay(r.deleted_at, zone) : null),
+  }));
+}
+
+/**
+ * GET /dashboard/home/membership-trends — #4281: the New members card's chart.
+ * The last twelve gym-local months: registrations, departures and the members
+ * active on the month's last day (today for the current month). Members data,
+ * so it needs what Home's members section needs.
+ */
+homeDashboardRouter.get('/home/membership-trends', async (req, res, next) => {
+  const { gymId, roles: role, isSuperadmin } = getTenantContext(req);
+  try {
+    if (!homeAccess(role, isSuperadmin).members) return res.status(403).json({ error: 'Forbidden' });
+    const { zone } = await loadGymClock(gymId);
+    const today = todayInZone(zone);
+    const spans = await loadMemberSpans(gymId, zone);
+    res.json({ today, time_zone: zone, months: membershipTrendMonths(spans, today) });
+  } catch (err) {
+    next(err);
+  }
+});
+
 /**
  * GET /dashboard/home — always today (#1754: no date navigation).
  */
@@ -446,14 +490,15 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
     const cards: Record<string, unknown> = {};
 
     if (access.members) {
-      const [active, joinedThisWeek, newOnDay] = await Promise.all([
+      const [active, joinedThisWeek, newRecently] = await Promise.all([
         countMembers(gymId, null, true),
         // The only reliably historical figure: members who joined this week and are active now.
         countMembers(gymId, week, true),
-        countMembers(gymId, day, false),
+        // #4281: registered in the latest 30 gym-local days (today included).
+        countMembers(gymId, recentDaysWindow(today, zone, NEW_MEMBERS_WINDOW_DAYS), false),
       ]);
       cards.active_members = { count: active, joined_this_week: joinedThisWeek };
-      cards.new_members = { count: newOnDay };
+      cards.new_members = { count: newRecently, days: NEW_MEMBERS_WINDOW_DAYS };
       cards.attendance = await loadAttendanceKpis(gymId, today, zone, active);
 
       const { rows: welcome } = await db.query<{ id: number; name: string; image_url: string | null; image_thumbnail_url: string | null }>(

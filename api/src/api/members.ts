@@ -25,6 +25,7 @@ import { handleDupEntry } from '../infra/db-helpers';
 import { validateDocumentId, maskDocumentId } from '../domain/documentId';
 import { classifyAccount, loadAccountLinksFor } from '../infra/clerk-account-links';
 import { memberPaymentStatusSql } from '../domain/memberPaymentStatus';
+import { memberPlanLeaveDateSql } from '../domain/memberLeaveDate';
 import { latestEnrollmentStatusSql } from '../domain/memberEnrollment';
 import { isNewMemberStatus, newMemberStatusByMember } from './new-member-eligibility';
 import { loadMemberProductLists, withProductConfiguration } from './member-product-promotions';
@@ -224,7 +225,8 @@ async function loadMemberDetail(gymId: string, id: number | string): Promise<Rec
   const isNewMember = await isNewMemberStatus(db, gymId, Number(rows[0].id));
   const { rows: ps } = await db.query(
     `SELECT ${memberPaymentStatusSql('m')} AS payment_status,
-            ${latestEnrollmentStatusSql('m')} AS enrollment_status
+            ${latestEnrollmentStatusSql('m')} AS enrollment_status,
+            ${memberPlanLeaveDateSql('m')} AS leave_date
        FROM members m WHERE m.id = ? AND m.gym_id = ?`,
     [rows[0].id, gymId],
   );
@@ -233,6 +235,8 @@ async function loadMemberDetail(gymId: string, id: number | string): Promise<Rec
     ...rows[0],
     // #3281: the header's Membership Plan Status, from the list's own rule.
     enrollment_status: ps[0]?.enrollment_status ?? null,
+    // #4281: the last day the Member was a member, derived from their plans (null while they still are).
+    leave_date: ps[0]?.leave_date ?? null,
     is_new_member: isNewMember,
     payment_status: paymentStatus,
     access_rights_stored: rows[0].access_rights,

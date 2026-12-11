@@ -15,7 +15,7 @@ import { listNameBadgeStyle } from '@/components/listChrome';
 import {
   cardSectionLabelStyle, formControlStyle, formErrorStyle, formFieldLabelStyle, formHelpTextStyle,
   formValueStyle, inlineActionsRowStyle, secondaryBtnSmall,
-  itemNameTextStyle, itemDescriptionTextStyle,
+  itemNameTextStyle, itemDescriptionTextStyle, cardMutedTextStyle, mutedTextColor, separatorColor,
 } from '@/components/formChrome';
 import { cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
 import { displayValue, formatTimestamp } from '@/components/nutritionLibrary/nutritionItemProfile';
@@ -720,7 +720,7 @@ export function GoalLibrarySection({
           <div
             title={description ?? undefined}
             style={{
-              fontSize: 13, color: '#888', display: '-webkit-box', WebkitLineClamp: 2,
+              fontSize: 13, color: mutedTextColor, display: '-webkit-box', WebkitLineClamp: 2,
               WebkitBoxOrient: 'vertical', overflow: 'hidden',
             }}
           >
@@ -728,7 +728,7 @@ export function GoalLibrarySection({
           </div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <StatusBadge status={status} label={label(`status_${status}`)} />
-            {measurable && <span style={{ fontSize: 13, color: '#888' }}>{formatGoalTarget(goal)}</span>}
+            {measurable && <span style={{ fontSize: 13, color: mutedTextColor }}>{formatGoalTarget(goal)}</span>}
           </div>
         </div>
         <button
@@ -738,7 +738,7 @@ export function GoalLibrarySection({
           style={{
             display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%',
             padding: '10px 16px', background: 'none', border: 'none', cursor: 'pointer', fontSize: 13,
-            borderTop: '1px solid var(--gd-card-border, #eee)', color: 'inherit',
+            borderTop: `1px solid ${separatorColor}`, color: 'inherit',
           }}
         >
           <span>{isExpanded ? label('hide_all_attributes') : label('show_all_attributes')}</span>
@@ -795,9 +795,9 @@ export function GoalLibrarySection({
 
       {view === 'cards' ? (
         loading ? (
-          <p style={{ color: '#888' }}>{label('loading')}</p>
+          <p style={cardMutedTextStyle}>{label('loading')}</p>
         ) : goals.length === 0 ? (
-          <p style={{ color: '#888' }}>{kindLabel('empty')}</p>
+          <p style={cardMutedTextStyle}>{kindLabel('empty')}</p>
         ) : (
           <CardGrid>{goals.map(renderCard)}</CardGrid>
         )
@@ -826,7 +826,7 @@ export function GoalLibrarySection({
 
       {total > 0 && (
         <div style={{ marginTop: 16, display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 12 }}>
-          <span style={{ fontSize: 13, color: 'var(--gd-text-muted, #666)' }}>{pageStart}–{pageEnd} / {total}</span>
+          <span style={{ fontSize: 13, color: mutedTextColor }}>{pageStart}–{pageEnd} / {total}</span>
           <button type="button" onClick={() => setOffset(Math.max(0, offset - LIMIT))} disabled={offset === 0} style={secondaryBtnSmall}>‹</button>
           <button type="button" onClick={() => setOffset(offset + LIMIT)} disabled={pageEnd >= total} style={secondaryBtnSmall}>›</button>
         </div>
