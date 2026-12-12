@@ -13,6 +13,8 @@ import { useFeatureFlags, isFeatureEnabled } from '@/context/FeatureFlagsContext
 import { MEMBER_LOCALES, isMemberLocale, memberLocaleLabel } from '@/lib/memberLocale';
 import { MemberPhotoField } from '@/components/MemberPhotoField';
 import { ImagePreviewButton } from '@/components/ImagePreview';
+import { DeleteAccountSection } from '@/components/DeleteAccountSection';
+import { offersAccountDeletion } from '@/lib/accountDeletion';
 import {
   DEFAULT_PAYMENT_METHOD_PATH,
   defaultPaymentMethodDisplay,
@@ -266,6 +268,9 @@ export default function ProfilePage() {
           </p>
         </div>
       </div>
+
+      {/* #4342: App Store guideline 5.1.1(v) — the member deletes their own account. */}
+      {offersAccountDeletion({ isImpersonating, supportMode }) && <DeleteAccountSection />}
     </main>
   );
 }

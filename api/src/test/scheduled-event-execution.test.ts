@@ -84,6 +84,14 @@ describe('executing persisted Billing Events (#1325 PR 2c)', () => {
     expect(provider.calls).toContainEqual(expect.objectContaining({ amount: 3100, description: name }));
   });
 
+  it('#4342: never charges an obligation whose payer is a deleted member', async () => {
+    const { eventId, memberId } = await setup({ amount: 42 });
+    await db.query('UPDATE members SET deleted_at = UTC_TIMESTAMP() WHERE id = ?', [memberId]);
+    await executeDueScheduledEvents({ today: TODAY });
+    expect(provider.calls.some((c) => c.amount === 4200)).toBe(false);
+    expect(await attempts(eventId)).toEqual([]);
+  });
+
   it('is idempotent: a second pass the same day charges nothing', async () => {
     const { eventId } = await setup();
     await executeDueScheduledEvents({ today: TODAY });

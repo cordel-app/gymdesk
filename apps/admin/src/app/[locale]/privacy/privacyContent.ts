@@ -60,7 +60,8 @@ const en: PrivacyContent = {
       id: PRIVACY_DELETE_ACCOUNT_ID,
       heading: 'Delete your account',
       paragraphs: [
-        `To delete your Cordel Fitness account and its personal data, email ${PRIVACY_CONTACT_EMAIL} from the address you sign in with, with the subject "Delete my account" and the name of your gym, or ask your gym to do it.`,
+        'In the app, open Profile and choose Delete my account: your sign-in account is deleted at once and you are signed out.',
+        `You can also delete your Cordel Fitness account and its personal data by emailing ${PRIVACY_CONTACT_EMAIL} from the address you sign in with, with the subject "Delete my account" and the name of your gym, or ask your gym to do it.`,
         'We delete the account and its personal data within 30 days. Records the law requires us to keep, such as invoices and payment records, are kept for the legal period and then deleted. Signing out of the app removes its notification token straight away.',
       ],
     },
@@ -119,7 +120,8 @@ const es: PrivacyContent = {
       id: PRIVACY_DELETE_ACCOUNT_ID,
       heading: 'Eliminar tu cuenta',
       paragraphs: [
-        `Para eliminar tu cuenta de Cordel Fitness y sus datos personales, escribe a ${PRIVACY_CONTACT_EMAIL} desde la dirección con la que inicias sesión, con el asunto "Eliminar mi cuenta" y el nombre de tu gimnasio, o pídeselo a tu gimnasio.`,
+        'En la app, abre Perfil y elige Eliminar mi cuenta: tu cuenta de acceso se elimina al momento y se cierra la sesión.',
+        `También puedes eliminar tu cuenta de Cordel Fitness y sus datos personales escribiendo a ${PRIVACY_CONTACT_EMAIL} desde la dirección con la que inicias sesión, con el asunto "Eliminar mi cuenta" y el nombre de tu gimnasio, o pídeselo a tu gimnasio.`,
         'Eliminamos la cuenta y sus datos personales en un plazo de 30 días. Los registros que la ley nos obliga a conservar, como las facturas y los registros de pago, se guardan durante el plazo legal y después se eliminan. Al cerrar sesión en la app se elimina al momento su identificador de notificaciones.',
       ],
     },
@@ -178,7 +180,8 @@ const ca: PrivacyContent = {
       id: PRIVACY_DELETE_ACCOUNT_ID,
       heading: 'Eliminar el teu compte',
       paragraphs: [
-        `Per eliminar el teu compte de Cordel Fitness i les seves dades personals, escriu a ${PRIVACY_CONTACT_EMAIL} des de l'adreça amb què inicies sessió, amb l'assumpte "Eliminar el meu compte" i el nom del teu gimnàs, o demana-ho al teu gimnàs.`,
+        "A l'app, obre Perfil i tria Eliminar el meu compte: el teu compte d'accés s'elimina al moment i es tanca la sessió.",
+        `També pots eliminar el teu compte de Cordel Fitness i les seves dades personals escrivint a ${PRIVACY_CONTACT_EMAIL} des de l'adreça amb què inicies sessió, amb l'assumpte "Eliminar el meu compte" i el nom del teu gimnàs, o demana-ho al teu gimnàs.`,
         "Eliminem el compte i les seves dades personals en un termini de 30 dies. Els registres que la llei ens obliga a conservar, com les factures i els registres de pagament, es guarden durant el termini legal i després s'eliminen. En tancar la sessió a l'app se n'elimina al moment l'identificador de notificacions.",
       ],
     },

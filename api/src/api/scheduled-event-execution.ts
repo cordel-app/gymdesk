@@ -133,6 +133,7 @@ export type ExecutedEventOutcome =
 /**
  * The due events' columns, over a `WHERE` the caller supplies (the run's persisted
  * selection, or a Sandbox's derived one) and an optional gym scope applied in the query.
+ * An event whose payer is a soft-deleted member is never loaded (#4342).
  */
 async function loadDueEvents(where: string, params: unknown[], gymId: string | null): Promise<DueEvent[]> {
   const { rows } = await db.query<DueEvent>(
@@ -144,6 +145,11 @@ async function loadDueEvents(where: string, params: unknown[], gymId: string | n
        FROM billing_events be
        LEFT JOIN payment_methods pm ON pm.member_id = ${payerMemberSql('be.member_id', 'be.gym_id')} AND pm.gym_id = be.gym_id
       WHERE ${where} ${gymId ? 'AND be.gym_id = ?' : ''}
+        -- #4342: a deleted member (staff delete or their own account deletion)
+        -- is never charged: an obligation whose payer is deleted is not selected.
+        AND NOT EXISTS (SELECT 1 FROM members dm
+                         WHERE dm.id = ${payerMemberSql('be.member_id', 'be.gym_id')}
+                           AND dm.deleted_at IS NOT NULL)
       ORDER BY be.billing_date ASC, be.id ASC`,
     gymId ? [...params, gymId] : params,
   );

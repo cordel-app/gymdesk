@@ -23,7 +23,7 @@ import { resolveRequestActor } from '../domain/auditActor';
 import { deriveAccessRights } from '../domain/memberAccessRights';
 import { handleDupEntry } from '../infra/db-helpers';
 import { validateDocumentId, maskDocumentId } from '../domain/documentId';
-import { classifyAccount, loadAccountLinksFor } from '../infra/clerk-account-links';
+import { ClerkLoginRemovalError, removeLoginIfUnlinked } from './member-login-removal';
 import { memberPaymentStatusSql } from '../domain/memberPaymentStatus';
 import { memberPlanLeaveDateSql } from '../domain/memberLeaveDate';
 import { latestEnrollmentStatusSql } from '../domain/memberEnrollment';
@@ -966,27 +966,12 @@ membersRouter.delete('/:id', requireRole('admin'), async (req, res, next) => {
     let unlinkLogin = false;
     let clerkAccountDeleted = false;
     if (clerkUserId) {
-      let clerkUser: any = null;
       try {
-        clerkUser = await clerkClient.users.getUser(clerkUserId);
+        ({ unlinkLogin, clerkAccountDeleted } = await removeLoginIfUnlinked(clerkUserId, [gymId]));
       } catch (err: any) {
-        if (err.status !== 404) throw err;
-      }
-      if (!clerkUser) {
-        unlinkLogin = true; // already gone in Clerk
-      } else {
-        const links = await loadAccountLinksFor(clerkUserId);
-        links.activeMemberGyms = links.activeMemberGyms.filter((g) => g.gym_id !== gymId);
-        if (!classifyAccount(clerkUser, links).linked) {
-          try {
-            await clerkClient.users.deleteUser(clerkUserId);
-          } catch (err: any) {
-            console.error('Failed to delete Clerk user on member delete:', { memberId: req.params.id, error: err.message });
-            return res.status(502).json({ error: 'Failed to delete the member\'s login in Clerk. The member was not deleted.' });
-          }
-          clerkAccountDeleted = true;
-          unlinkLogin = true;
-        }
+        if (!(err instanceof ClerkLoginRemovalError)) throw err;
+        console.error('Failed to delete Clerk user on member delete:', { memberId: req.params.id, error: err.message });
+        return res.status(502).json({ error: 'Failed to delete the member\'s login in Clerk. The member was not deleted.' });
       }
       if (unlinkLogin) {
         await db.query(
