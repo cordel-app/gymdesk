@@ -115,6 +115,7 @@ import { memberMandatoryProductsRouter } from './api/member-mandatory-products';
 import { memberTrainingProgressRouter } from './api/member-training-progress';
 import { memberBookingsRouter } from './api/member-bookings';
 import { meProfileImageRouter } from './api/me-profile-image';
+import { meAccountRouter } from './api/me-account';
 import { meMembershipPlansRouter } from './api/me-membership-plans';
 import { nutritionDashboardRouter } from './api/nutrition-dashboard';
 import { trainingDashboardRouter } from './api/training-dashboard';
@@ -364,6 +365,7 @@ app.use('/me/standalone-exercises', requireAuth(), tenantContext, centerContext,
 // #2333 stage 4: muscle names for the Members App, in the request's language.
 app.use('/me/muscles', requireAuth(), tenantContext, centerContext, meMusclesRouter);
 // #1375: the member's own profile image. Mounted BEFORE /me for the same reason.
+app.use('/me/account', requireAuth(), tenantContext, meAccountRouter);
 app.use('/me/profile/image', requireAuth(), tenantContext, centerContext, meProfileImageRouter);
 // #1122: the Members App's Add Plan — the member's own Draft, Promotions and Save & Pay.
 app.use('/me/membership-plans', requireAuth(), tenantContext, centerContext, meMembershipPlansRouter);

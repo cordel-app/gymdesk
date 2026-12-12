@@ -218,7 +218,20 @@
     "clerk_invitation_none": "None",
     "clerk_invitation_accepted_on": "Accepted · {date}",
     "clerk_invitation_accepted": "Accepted",
-    "clerk_invitation_cancelled": "Cancelled"
+    "clerk_invitation_cancelled": "Cancelled",
+    "delete_account_title": "Delete account",
+    "delete_account_description": "Permanently delete your Members App account. You will be signed out and will no longer be able to sign in with it.",
+    "delete_account_button": "Delete my account",
+    "delete_account_confirm_title": "Delete your account?",
+    "delete_account_confirm_body": "Your sign-in account will be deleted and you will be signed out on every device. This cannot be undone.",
+    "delete_account_retention": "Your gym keeps the payment, invoice and tax records it is required by law to keep. Plans and products are not refunded or cancelled automatically; contact your gym about them.",
+    "delete_account_type_word": "To confirm, type {word}",
+    "delete_account_confirm_word": "DELETE",
+    "delete_account_cancel": "Cancel",
+    "delete_account_confirm": "Delete account",
+    "delete_account_deleting": "Deleting…",
+    "delete_account_error": "Your account could not be deleted. Nothing was changed. Try again later.",
+    "delete_account_error_staff": "This sign-in account is also used to manage a gym, so it cannot be deleted here. Contact your gym."
   },
   "packages": {
     "title": "My packages",

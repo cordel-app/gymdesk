@@ -218,7 +218,20 @@
     "clerk_invitation_none": "Cap",
     "clerk_invitation_accepted_on": "Acceptada · {date}",
     "clerk_invitation_accepted": "Acceptada",
-    "clerk_invitation_cancelled": "Cancel·lada"
+    "clerk_invitation_cancelled": "Cancel·lada",
+    "delete_account_title": "Eliminar el compte",
+    "delete_account_description": "Elimina de manera permanent el teu compte de l'app. Es tancarà la sessió i ja no hi podràs iniciar sessió.",
+    "delete_account_button": "Eliminar el meu compte",
+    "delete_account_confirm_title": "Vols eliminar el teu compte?",
+    "delete_account_confirm_body": "El teu compte d'accés s'eliminarà i es tancarà la sessió a tots els teus dispositius. No es pot desfer.",
+    "delete_account_retention": "El teu gimnàs conserva els registres de pagaments, factures i fiscals que la llei l’obliga a guardar. Els plans i productes no es reemborsen ni es cancel·len automàticament; consulta-ho amb el teu gimnàs.",
+    "delete_account_type_word": "Per confirmar, escriu {word}",
+    "delete_account_confirm_word": "ELIMINAR",
+    "delete_account_cancel": "Cancel·lar",
+    "delete_account_confirm": "Eliminar el compte",
+    "delete_account_deleting": "Eliminant…",
+    "delete_account_error": "No s'ha pogut eliminar el teu compte. No s'ha canviat res. Torna-ho a provar més tard.",
+    "delete_account_error_staff": "Aquest compte d'accés també s'utilitza per gestionar un gimnàs, així que no es pot eliminar aquí. Contacta amb el teu gimnàs."
   },
   "packages": {
     "title": "Els meus bons",

@@ -218,7 +218,20 @@
     "clerk_invitation_none": "Ninguna",
     "clerk_invitation_accepted_on": "Aceptada · {date}",
     "clerk_invitation_accepted": "Aceptada",
-    "clerk_invitation_cancelled": "Cancelada"
+    "clerk_invitation_cancelled": "Cancelada",
+    "delete_account_title": "Eliminar cuenta",
+    "delete_account_description": "Elimina de forma permanente tu cuenta de la app. Se cerrará tu sesión y ya no podrás iniciar sesión con ella.",
+    "delete_account_button": "Eliminar mi cuenta",
+    "delete_account_confirm_title": "¿Eliminar tu cuenta?",
+    "delete_account_confirm_body": "Tu cuenta de acceso se eliminará y se cerrará la sesión en todos tus dispositivos. No se puede deshacer.",
+    "delete_account_retention": "Tu gimnasio conserva los registros de pagos, facturas y fiscales que la ley le obliga a guardar. Los planes y productos no se reembolsan ni se cancelan automáticamente; consúltalo con tu gimnasio.",
+    "delete_account_type_word": "Para confirmar, escribe {word}",
+    "delete_account_confirm_word": "ELIMINAR",
+    "delete_account_cancel": "Cancelar",
+    "delete_account_confirm": "Eliminar cuenta",
+    "delete_account_deleting": "Eliminando…",
+    "delete_account_error": "No se ha podido eliminar tu cuenta. No se ha cambiado nada. Inténtalo más tarde.",
+    "delete_account_error_staff": "Esta cuenta de acceso también se usa para gestionar un gimnasio, así que no se puede eliminar aquí. Contacta con tu gimnasio."
   },
   "packages": {
     "title": "Mis bonos",
