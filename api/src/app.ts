@@ -157,7 +157,7 @@ import { requestLogger } from './middleware/requestLogger';
 import { internalRunRateLimitConfig, spendsInternalRunBudget } from './domain/internalRunRateLimit';
 import { API_RATE_LIMIT_WINDOW_MS, apiRateLimitKey, apiRateLimitMax } from './domain/apiRateLimit';
 import { internalRunClientKey, trustProxyHops } from './domain/forwardedClient';
-import { httpErrorStatus, publicErrorMessage } from './domain/httpErrorResponse';
+import { httpErrorBody, httpErrorStatus } from './domain/httpErrorResponse';
 
 export const app = express();
 
@@ -538,7 +538,8 @@ app.use('/recycle-bin',      requireAuth(), tenantContext, requireModuleAccess('
 // `domain/httpErrorResponse.ts`'s decision — a deliberate status keeps its own
 // message, anything else is a generic 500 — so a driver message such as
 // `Unknown column 'b.result_type' in 'field list'` never reaches a toast.
+// #4341: a payment provider's HTTP refusal is a `502 provider_error` there too.
 app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
   console.error(err);
-  res.status(httpErrorStatus(err)).json({ error: publicErrorMessage(err) });
+  res.status(httpErrorStatus(err)).json(httpErrorBody(err));
 });

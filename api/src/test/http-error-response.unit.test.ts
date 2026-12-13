@@ -6,8 +6,9 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
-  INTERNAL_ERROR_MESSAGE, httpErrorStatus, publicErrorMessage,
+  INTERNAL_ERROR_MESSAGE, PROVIDER_ERROR_MESSAGE, httpErrorBody, httpErrorStatus, publicErrorMessage,
 } from '../domain/httpErrorResponse';
+import { ProviderHttpError } from '../domain/providerCallError';
 
 const API_SRC = join(__dirname, '..');
 
@@ -76,11 +77,32 @@ describe('publicErrorMessage', () => {
   });
 });
 
+describe('a payment provider refusal (#4341)', () => {
+  it('is a 502 provider_error carrying the provider status, not its body', () => {
+    const err = new ProviderHttpError('Monei', 400, JSON.stringify({ status: 'BadRequestError', message: 'token tok_abc123secret invalid' }));
+    expect(httpErrorStatus(err)).toBe(502);
+    const body = httpErrorBody(err);
+    expect(body).toEqual({ error: PROVIDER_ERROR_MESSAGE, code: 'provider_error', provider_status: 'BadRequestError' });
+    expect(JSON.stringify(body)).not.toContain('tok_abc123secret');
+  });
+
+  it('reports no provider status when the body names none', () => {
+    const err = new ProviderHttpError('Monei', 503, 'upstream unavailable');
+    expect(httpErrorStatus(err)).toBe(502);
+    expect(httpErrorBody(err).provider_status).toBeNull();
+  });
+
+  it('leaves every other error to the #966 rule', () => {
+    expect(httpErrorBody(new Error('ECONNRESET'))).toEqual({ error: INTERNAL_ERROR_MESSAGE });
+    expect(httpErrorBody(Object.assign(new Error('nope'), { status: 409 }))).toEqual({ error: 'nope' });
+  });
+});
+
 describe('app.ts wiring', () => {
   const app = readFileSync(join(API_SRC, 'app.ts'), 'utf8');
 
   it('answers through the shared decision, not err.message', () => {
-    expect(app).toContain('res.status(httpErrorStatus(err)).json({ error: publicErrorMessage(err) })');
+    expect(app).toContain('res.status(httpErrorStatus(err)).json(httpErrorBody(err))');
     expect(app).not.toContain("err?.message || 'Internal server error'");
   });
 
