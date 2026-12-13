@@ -12,6 +12,13 @@ import { formatGymAmount, formatGymDateOnly } from '@/lib/gymFormat';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { StaffOnlyMandatoryConflictDialog } from '@/components/StaffOnlyMandatoryConflictDialog';
+import { DefaultPromotionConflictDialog } from '@/components/DefaultPromotionConflictDialog';
+import {
+  defaultConflictsPath,
+  defaultPromotionConflictsOf,
+  keptDefaultPlanIds,
+  type ConflictingDefaultPromotion,
+} from '@/lib/defaultPromotionConflict';
 import {
   PROMOTION_ENROLLMENT_STATUSES,
   promotionEnrollmentOrDefault,
@@ -169,7 +176,7 @@ interface MembershipPlan {
   current_price?: string | number | null;
   enrollment_status?: string | null;
 }
-interface AssociatedPlan { id: number; name: string }
+interface AssociatedPlan { id: number; name: string; /** #4331 */ apply_by_default?: boolean }
 interface Product {
   id: number;
   name: string;
@@ -403,6 +410,11 @@ export default function PromotionsPage() {
 
   const [editForm, setEditForm] = useState<EditForm>(emptyEditForm());
   const [plansDraft, setPlansDraft] = useState<number[]>([]);
+  // #4331: the selected Plans this Promotion applies by default for, the Plan whose
+  // checkbox is being checked against the other defaults, and the refusal shown.
+  const [defaultPlansDraft, setDefaultPlansDraft] = useState<number[]>([]);
+  const [checkingDefaultPlanId, setCheckingDefaultPlanId] = useState<number | null>(null);
+  const [defaultConflicts, setDefaultConflicts] = useState<ConflictingDefaultPromotion[] | null>(null);
   const [mfDraft, setMfDraft] = useState<MembershipFeeBenefit | null>(null);
   const [sessionDraft, setSessionDraft] = useState<ProductBenefit[]>([]);
   const [oneoffDraft, setOneoffDraft] = useState<ProductBenefit[]>([]);
@@ -660,6 +672,7 @@ export default function PromotionsPage() {
     // Membership Fee Benefit.
     const { ap } = await loadSubResources(promo.id);
     setPlansDraft(ap.map((p) => p.id));
+    setDefaultPlansDraft(ap.filter((p) => p.apply_by_default).map((p) => p.id));
     setTimeout(() => nameInputRef.current?.focus(), 60);
     // The row exists in List view by now: bring it into view even when it was
     // far down the list.
@@ -713,6 +726,7 @@ export default function PromotionsPage() {
     setSectionError(null);
     setEditForm(emptyEditForm());
     setPlansDraft([]);
+    setDefaultPlansDraft([]);
     setMfDraft(defaultMfDraft());
     setSessionDraft([]);
     setOneoffDraft([]);
@@ -802,7 +816,7 @@ export default function PromotionsPage() {
       if (forPlan) {
         await apiFetch(`/promotions/${id}/plans`, {
           method: 'PUT',
-          body: JSON.stringify({ membership_plan_ids: plansDraft }),
+          body: JSON.stringify({ membership_plan_ids: plansDraft, default_plan_ids: keptDefaultPlanIds(defaultPlansDraft, plansDraft) }),
         });
       }
 
@@ -838,7 +852,9 @@ export default function PromotionsPage() {
       setStagedImage(null);
     } catch (err: any) {
       const conflicts = staffOnlyMandatoryConflictsOf(err);
+      const defaults = defaultPromotionConflictsOf(err);
       if (conflicts) setEnrollmentConflicts(conflicts);
+      else if (defaults) setDefaultConflicts(defaults);
       else setEditError(err.message ?? t('error_generic'));
     } finally {
       setEditSaving(false);
@@ -863,7 +879,7 @@ export default function PromotionsPage() {
       if (targetsMembershipPlan(editForm.applies_to)) {
         await apiFetch(`/promotions/${promoId}/plans`, {
           method: 'PUT',
-          body: JSON.stringify({ membership_plan_ids: plansDraft }),
+          body: JSON.stringify({ membership_plan_ids: plansDraft, default_plan_ids: keptDefaultPlanIds(defaultPlansDraft, plansDraft) }),
         });
       }
       // #897: saving leaves Edit mode but keeps the card open, so the staff
@@ -876,7 +892,9 @@ export default function PromotionsPage() {
       const conflicts = staffOnlyMandatoryConflictsOf(err);
       // #4033: an activation refused for its Products is a red toast naming them.
       const blocked = inactiveProductsMessage(err, 'promotion', tDeps);
+      const defaults = defaultPromotionConflictsOf(err);
       if (conflicts) setEnrollmentConflicts(conflicts);
+      else if (defaults) setDefaultConflicts(defaults);
       else if (blocked) { toast(blocked, 'error'); setEditError(blocked); }
       else setEditError(err.message ?? t('error_generic'));
     } finally {
@@ -1020,7 +1038,31 @@ export default function PromotionsPage() {
   }, [somePlansSelected, expandedId, editingId]);
 
   function toggleSelectAllPlans(checked: boolean) {
-    setPlansDraft((prev) => toggleSelectAll(prev, activePlanIds, checked));
+    setPlansDraft((prev) => {
+      const next = toggleSelectAll(prev, activePlanIds, checked);
+      setDefaultPlansDraft((d) => keptDefaultPlanIds(d, next));
+      return next;
+    });
+  }
+
+  // #4331: ticking Apply by default asks the API first; a Promotion that does not
+  // stack with another default of the Plan stays unticked and the dialog says why.
+  async function toggleApplyByDefault(planId: number, checked: boolean) {
+    if (!checked) { setDefaultPlansDraft((prev) => prev.filter((id) => id !== planId)); return; }
+    setCheckingDefaultPlanId(planId);
+    try {
+      const res = await apiFetch<{ conflicts: ConflictingDefaultPromotion[] }>(defaultConflictsPath({
+        membershipPlanId: planId,
+        stackable: editForm.stackable,
+        promotionId: editingId != null && editingId !== NEW_ID ? editingId : null,
+      }));
+      if (res.conflicts.length > 0) setDefaultConflicts(res.conflicts);
+      else setDefaultPlansDraft((prev) => (prev.includes(planId) ? prev : [...prev, planId]));
+    } catch {
+      toast(t('default_conflict_check_failed'), 'error');
+    } finally {
+      setCheckingDefaultPlanId(null);
+    }
   }
 
   function formatPlanSecondaryInfo(p: MembershipPlan): string | null {
@@ -1405,15 +1447,33 @@ export default function PromotionsPage() {
               {plans.map((p) => {
                 const secondary = formatPlanSecondaryInfo(p);
                 return (
-                  <label key={p.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, cursor: 'pointer' }}>
+                  <div key={p.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, flexWrap: 'wrap' }}>
+                  <label style={{ display: 'flex', gap: 8, alignItems: 'center', cursor: 'pointer' }}>
                     <input
                       type="checkbox"
                       checked={plansDraft.includes(p.id)}
-                      onChange={(e) => setPlansDraft((prev) => e.target.checked ? [...prev, p.id] : prev.filter((id) => id !== p.id))}
+                      onChange={(e) => {
+                        const on = e.target.checked;
+                        setPlansDraft((prev) => on ? [...prev, p.id] : prev.filter((id) => id !== p.id));
+                        if (!on) setDefaultPlansDraft((prev) => prev.filter((id) => id !== p.id));
+                      }}
                     />
                     <span>{p.name}</span>
                     {secondary && <span style={{ color: '#999', fontSize: 12 }}>({secondary})</span>}
                   </label>
+                    {/* #4331: each selected Plan has its own Apply by default. */}
+                    {plansDraft.includes(p.id) && (
+                      <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', marginLeft: 'auto', fontSize: 12, cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={defaultPlansDraft.includes(p.id)}
+                          disabled={checkingDefaultPlanId === p.id}
+                          onChange={(e) => { void toggleApplyByDefault(p.id, e.target.checked); }}
+                        />
+                        {checkingDefaultPlanId === p.id ? t('apply_by_default_checking') : t('apply_by_default')}
+                      </label>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -1928,7 +1988,10 @@ export default function PromotionsPage() {
             // active-only `plans` list, so a plan that has since gone
             // inactive still shows its real name instead of "#<id>" (#554).
             : associatedPlans.map((p) => (
-                <p key={p.id} style={{ margin: '2px 0', fontSize: 13 }}>{p.name}</p>
+                <p key={p.id} style={{ margin: '2px 0', fontSize: 13 }}>
+                  {p.name}
+                  {p.apply_by_default && <span style={{ color: '#999', fontSize: 12 }}> ({t('applies_by_default')})</span>}
+                </p>
               ))}
         </div>
         )}
@@ -2204,6 +2267,15 @@ export default function PromotionsPage() {
       )}
 
       <StaffOnlyMandatoryConflictDialog conflicts={enrollmentConflicts} onClose={() => setEnrollmentConflicts(null)} />
+
+      <DefaultPromotionConflictDialog
+        conflicts={defaultConflicts}
+        onClose={() => setDefaultConflicts(null)}
+        onOpenPromotion={(p) => {
+          setDefaultConflicts(null);
+          setDetailFor(rows.find((r) => r.id === p.id) ?? ({ id: p.id, name: p.name } as Promo));
+        }}
+      />
 
       <ConfirmDialog
         open={deleting !== null}

@@ -133,6 +133,7 @@ import {
   planPromotionBenefitNote,
   planPromotionDurationNote,
   planRecommendedChipKey, planPromotionChips,
+  defaultPlanPromotionId,
 } from '@/lib/memberPlanCatalogue';
 import { PastPlansAndProductsCard } from '@/components/PastPlansAndProductsCard';
 import {
@@ -2016,6 +2017,23 @@ export default function MembershipPage() {
       perMemberQuoted.current.add(plan.id);
       const selected = beneficiariesOf(plan);
       if (selected.length > 1) requotePlan(plan, selectedPlanOptionals[plan.id] ?? [], appliedPlanPromotions[plan.id] ?? null, selected);
+    }
+  }, [planCatalogue, planFamily]);
+
+  // #4331 — a plan's default Promotion starts applied, once per plan per visit: a Promotion
+  // the member removed stays removed. Declared after the per-member re-quote so its quote wins.
+  const defaultPromotionsApplied = useRef<Set<number>>(new Set());
+  useEffect(() => {
+    if (!planCatalogue) return;
+    for (const plan of planCatalogue) {
+      if (defaultPromotionsApplied.current.has(plan.id)) continue;
+      defaultPromotionsApplied.current.add(plan.id);
+      if (appliedPlanPromotions[plan.id] != null) continue;
+      const selected = selectedPlanOptionals[plan.id] ?? [];
+      const promotionId = defaultPlanPromotionId(plan, new Set(selected));
+      if (promotionId == null) continue;
+      setAppliedPlanPromotions((prev) => (prev[plan.id] != null ? prev : { ...prev, [plan.id]: promotionId }));
+      requotePlan(plan, selected, promotionId);
     }
   }, [planCatalogue, planFamily]);
 
