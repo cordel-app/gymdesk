@@ -901,14 +901,15 @@ export function setCommitAction(review: MemberSetReview | null): SetCommitAction
 }
 
 /**
- * The discount a charge line carries off its regular price (promotion or benefit), or `null` for none.
- * #2890: `regular_unit_price` is the engine's regular price of the **whole line**
- * (`unit × quantity`) despite its name, so it is compared with the charge as it stands.
+ * #4371 — the regular price struck through beside a line's Initial Payment amount: the engine's
+ * regular price of the **whole line** (`regular_unit_price`, unit × quantity despite its name, #2890)
+ * when it differs from the amount due, else `null`. Display only; nothing is priced here.
  */
-export function reviewLineDiscount(line: MemberSetReviewLine): number | null {
+export function reviewLineStruckPrice(line: MemberSetReviewLine): number | null {
   if (line.regular_unit_price == null) return null;
-  const off = Math.round((line.regular_unit_price - line.amount) * 100) / 100;
-  return off > 0 ? off : null;
+  const regular = Math.round(Number(line.regular_unit_price) * 100) / 100;
+  const amount = Math.round(Number(line.amount) * 100) / 100;
+  return regular !== amount ? regular : null;
 }
 
 /** #3434 — the label a reason is read under, in the `membership` namespace. */
@@ -918,7 +919,7 @@ export const SUMMARY_REASON_TYPE_KEYS: Record<MemberLineReason['type'], string> 
   manual_adjustment: 'membership.summary_reason_type_manual_adjustment',
 };
 
-/** #3282 — a Promotion's name read with its duration, by the duration's unit. */
+/** #4371 — a Promotion's duration by its unit; a Promotion reason stating none reads `once`. */
 export const SUMMARY_PROMOTION_DURATION_KEYS: Record<string, string> = {
   week: 'membership.summary_reason_duration_week',
   four_weeks: 'membership.summary_reason_duration_four_weeks',
@@ -939,7 +940,39 @@ export interface SummaryLineReason {
   text?: string;
   key?: string;
   values?: Record<string, string | number>;
+  /** #4371 — values of `key` that are themselves translated (a Promotion's benefit and duration). */
+  parts?: Record<string, { key: string; values?: Record<string, string | number> }>;
   percent: number | null;
+}
+
+/** #4371 — what a Promotion grants on the line, by the action the engine applied (the Admin's words). */
+export function promotionBenefitPart(action: string, value: number | null): { key: string; values?: Record<string, string | number> } {
+  if (action === 'waive' || action === 'included') return { key: 'membership.summary_reason_promotion_benefit_free' };
+  if (action === 'percentage_discount' && value != null) {
+    return Number(value) >= 100
+      ? { key: 'membership.summary_reason_promotion_benefit_free' }
+      : { key: 'membership.summary_reason_promotion_benefit_percent', values: { percent: Number(value) } };
+  }
+  if (action === 'fixed_discount') return { key: 'membership.summary_reason_promotion_benefit_fixed_discount' };
+  if (action === 'fixed_price') return { key: 'membership.summary_reason_promotion_benefit_fixed_price' };
+  return { key: 'membership.summary_reason_promotion_benefit_discount' };
+}
+
+/** #4371 — how long a Promotion lasts; `once` when its reason states no duration (a one-off or session grant). */
+export function promotionDurationPart(duration: { count: number; unit: string } | null | undefined): { key: string; values?: Record<string, string | number> } {
+  const key = duration && Number.isInteger(duration.count) && duration.count > 0 ? SUMMARY_PROMOTION_DURATION_KEYS[duration.unit] : undefined;
+  return key ? { key, values: { count: duration!.count } } : { key: 'membership.summary_reason_duration_once' };
+}
+
+/** #4371 — a reason's detail in the active language, its translated parts resolved first. */
+export function summaryReasonText(
+  reason: Pick<SummaryLineReason, 'text' | 'key' | 'values' | 'parts'>,
+  translate: (key: string, values?: Record<string, string | number>) => string,
+): string {
+  if (!reason.key) return reason.text ?? '';
+  const values: Record<string, string | number> = { ...(reason.values ?? {}) };
+  for (const [name, part] of Object.entries(reason.parts ?? {})) values[name] = translate(part.key, part.values);
+  return translate(reason.key, values);
 }
 
 /**
@@ -971,10 +1004,12 @@ export function reviewLineReasons(line: MemberSetReviewLine): SummaryLineReason[
     }
     const typeKey = SUMMARY_REASON_TYPE_KEYS[r.type] ?? SUMMARY_REASON_TYPE_KEYS.discount;
     if (r.type === 'discount' && r.name) {
-      const d = r.duration;
-      const durationKey = d && Number.isInteger(d.count) && d.count > 0 ? SUMMARY_PROMOTION_DURATION_KEYS[d.unit] : undefined;
-      if (durationKey) return { typeKey, key: durationKey, values: { name: r.name, count: d!.count }, percent };
-      return { typeKey, text: r.name, percent };
+      // #4371 — `Promoción Camiseta — Free (once)`: the name, what it grants and how long it lasts.
+      return {
+        typeKey, key: 'membership.summary_reason_promotion', values: { name: r.name },
+        parts: { benefit: promotionBenefitPart(r.action, r.value), duration: promotionDurationPart(r.duration) },
+        percent: null,
+      };
     }
     if (r.action === 'waive') return { typeKey, key: 'membership.summary_reason_waive', percent: null };
     if (percent != null) {
@@ -1001,6 +1036,23 @@ export function reviewLineProration(line: MemberSetReviewLine): { days: number; 
   const period = line.period_days != null ? Number(line.period_days) : null;
   if (days == null || period == null || !(days > 0) || !(period > 0) || days >= period) return null;
   return { days, period };
+}
+
+/**
+ * #4371 — every reason an Initial Payment line is shown with, one per row: the server's treatments in
+ * the order applied (`reviewLineReasons()`), then the proration of a partial first period. Nothing
+ * that does not apply is listed, so a line charged at its regular price has none.
+ */
+export function reviewLineAllReasons(line: MemberSetReviewLine): SummaryLineReason[] {
+  const out = reviewLineReasons(line);
+  const proration = reviewLineProration(line);
+  if (proration) {
+    out.push({
+      typeKey: 'membership.summary_reason_type_proration', key: 'membership.summary_reason_proration',
+      values: { days: proration.days, period: proration.period }, percent: null,
+    });
+  }
+  return out;
 }
 
 const ALLOWANCE_FREQUENCIES = ['week', 'four_weeks', 'month', 'year'];

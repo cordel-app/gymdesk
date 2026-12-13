@@ -13,9 +13,9 @@ import { memberTheme } from '@/lib/memberChrome';
 import {
   reviewFrequencyKey,
   reviewBeneficiary,
-  reviewLineDiscount,
-  reviewLineProration,
-  reviewLineReasons,
+  reviewLineAllReasons,
+  reviewLineStruckPrice,
+  summaryReasonText,
   reviewLineSessionAllowance,
   reviewSections,
   reviewContractedGroups,
@@ -128,27 +128,28 @@ export function CartSummary({ review, defaultOpen = false }: { review: MemberSet
           </div>
           <ul style={S.list} data-summary-initial-lines>
             {review.immediate_lines.map((l, n) => {
-              const discount = reviewLineDiscount(l);
+              const struck = reviewLineStruckPrice(l);
               const prepaidKey = prepaidPaymentKey(l.prepaid_periods, l.prepaid_cadence);
-              const proration = reviewLineProration(l);
-              const reasons = reviewLineReasons(l);
+              // #4371 — every treatment that applies, the proration among them, one per row.
+              const reasons = reviewLineAllReasons(l);
               const allowance = reviewLineSessionAllowance(l);
               const facts = [
                 l.regular_unit_price != null ? t('membership.summary_line_regular', { amount: money(l.regular_unit_price) }) : null,
-                // #3165 stage 2 — the partial first period, by the Product's own billing calendar.
-                proration ? t('membership.summary_line_prorated', { days: proration.days, period: proration.period }) : null,
                 // #2883 — a Membership Fee collecting a Pre-paid Duration says how many periods it covers.
                 prepaidKey ? t(`payments.${prepaidKey}` as any, { count: l.prepaid_periods as number }) : null,
               ].filter(Boolean) as string[];
               const totals = [
-                discount != null ? t('membership.summary_line_discount', { amount: money(discount) }) : null,
                 l.tax_rate_percent != null ? t('membership.summary_line_tax', { rate: l.tax_rate_percent }) : null,
               ].filter(Boolean) as string[];
               return (
                 <li key={`l-${n}`} style={S.line} data-summary-line>
                   <div style={S.row}>
                     <span style={{ ...S.text, fontWeight: 600 }}>{l.item_name ?? '—'}</span>
-                    <span style={S.amount} data-summary-line-amount>{money(l.amount)}</span>
+                    <span style={S.amount} data-summary-line-amount>
+                      {/* #4371 — the regular price struck through beside the amount due, when they differ. */}
+                      {struck != null && <><s data-summary-line-regular style={S.struck}>{money(struck)}</s>{' → '}</>}
+                      {money(l.amount)}
+                    </span>
                   </div>
                   <div style={S.sub}>{t('membership.summary_line_quantity', { quantity: l.quantity })}</div>
                   {allowance && (
@@ -164,7 +165,7 @@ export function CartSummary({ review, defaultOpen = false }: { review: MemberSet
                   {reasons.map((r, m) => (
                     <div key={`l-${n}-r-${m}`} style={S.reason} data-summary-reason>
                       <span style={{ fontWeight: 600 }}>{t(r.typeKey as any)}:</span>{' '}
-                      <span>{r.text ?? t(r.key as any, r.values as any)}</span>
+                      <span>{summaryReasonText(r, (k, v) => t(k as any, v as any))}</span>
                       {r.percent != null && <span>{' · '}{t('membership.summary_reason_off', { percent: r.percent })}</span>}
                     </div>
                   ))}
@@ -198,5 +199,6 @@ const S: Record<string, CSSProperties> = {
   amount: { fontSize: 13, fontVariantNumeric: 'tabular-nums', color: memberTheme.text, whiteSpace: 'nowrap', flexShrink: 0 },
   sub: { fontSize: 11.5, color: memberTheme.textMuted, marginTop: 2 },
   total: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 8 },
+  struck: { color: memberTheme.textMuted, fontWeight: 400 },
   row: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 },
 };

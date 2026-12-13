@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import type { DiscountEntry } from './productsWorkflowView';
+import { reasonDetailText, type DiscountEntry } from './productsWorkflowView';
 
 /**
  * #3284 — one reason of a Billing Event Line: its label in bold, then the detail in normal text
@@ -14,7 +14,7 @@ export function LineReasonText({ entry, translate }: {
   entry: DiscountEntry;
   translate: (key: string, values?: Record<string, string | number>) => string;
 }) {
-  const detail = entry.key ? translate(entry.key, entry.values) : entry.text;
+  const detail = reasonDetailText(entry, translate);
   if (!entry.typeKey) return <>{detail}</>;
   return (
     <>
