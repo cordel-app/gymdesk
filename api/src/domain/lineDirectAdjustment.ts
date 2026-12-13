@@ -25,7 +25,12 @@ import type { SimulationBenefit } from './billingSimulation';
 export const DIRECT_ADJUSTMENT_ACTIONS = ['waive', 'percentage_discount', 'fixed_discount', 'fixed_price'] as const;
 export type DirectAdjustmentAction = (typeof DIRECT_ADJUSTMENT_ACTIONS)[number];
 
-/** What a request may send for "no adjustment" (the column stores NULL). */
+/**
+ * What a request may send for "no adjustment" (a line column stores NULL). #4338: on
+ * `plan_snapshot_beneficiaries.fee_direct_adjustment_action` this word *is* stored, meaning "none for
+ * this fee" as opposed to NULL "follow the shared benefit"; read that column only through
+ * `toFeeMemberDiscount()`.
+ */
 export const NO_ADJUSTMENT = 'no_adjustment';
 
 export interface DirectAdjustment {
