@@ -23,6 +23,8 @@ import { resolveTimeZone } from '../domain/homeDashboard';
 // or on a purchase already resolved from them).
 
 import { db } from '../infra/db';
+import { currentRequestLocale } from '../infra/requestChannel';
+import { localizedTranslationSql } from './product-translations';
 import { isNewMemberStatus } from './new-member-eligibility';
 import { type ProductBenefitCategory } from '../domain/productClassification';
 import { toProductBenefit } from '../domain/productBenefitActions';
@@ -588,7 +590,7 @@ export async function loadMemberProductLists(
   return { items, past_items: past.map((p) => p.item) };
 }
 
-/** #3021 — attach each row's Product configuration (one query for the whole list); the staff read only, never `/me`. #3541: the Notes are the snapshot's own (`loadMemberPurchases()`), never read here; the image stays the live Product's. */
+/** #3021 — attach each row's Product configuration (one query for the whole list); the staff read only, never `/me`. #3541: the Notes are the snapshot's own (`loadMemberPurchases()`), never read here; the image stays the live Product's. #4364: the description is the live Product's in the request locale, else its base text (`localizedTranslationSql()`), as the thumbnail's modal shows it. */
 export async function withProductConfiguration(
   gymId: string,
   items: MemberPurchasedProduct[],
@@ -596,7 +598,7 @@ export async function withProductConfiguration(
   const ids = [...new Set(items.map((i) => i.product_id).filter((id) => Number.isInteger(id) && id > 0))];
   if (ids.length === 0) return items;
   const { rows } = await db.query<any>(
-    `SELECT id, description, mandatory, one_time_purchase, one_per_member, sharing_type, image_url, image_thumbnail_url
+    `SELECT id, ${localizedTranslationSql('product', 'description', 'products.id', currentRequestLocale(), 'description')} AS description, mandatory, one_time_purchase, one_per_member, sharing_type, image_url, image_thumbnail_url
        FROM products WHERE gym_id = ? AND id IN (${ids.map(() => '?').join(',')})`,
     [gymId, ...ids],
   );
