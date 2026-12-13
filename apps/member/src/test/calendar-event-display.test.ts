@@ -6,8 +6,13 @@ import {
   eventBackgroundColor,
   memberEventStatusLine,
   readableEventTextColor,
+  coloredEventTextColor,
+  eventInteriorBackground,
+  EVENT_SURFACE_OVERLAY_PERCENT,
+  EVENT_TEXT_COLORS,
   type MemberEventDisplayInput,
 } from '../lib/calendarEventDisplay';
+import { CALENDAR_THEME_CSS } from '../components/CalendarThemeStyles';
 
 // #976 — in the Members app a calendar event's colour is the *event's*, and
 // the member's own booking state is text.
@@ -177,7 +182,8 @@ describe('the member calendar page (#976)', () => {
 
   it('asks the shared module for the colour, the foreground and the status', () => {
     expect(pageSrc).toContain('eventBackgroundColor(s)');
-    expect(pageSrc).toContain('readableEventTextColor(background)');
+    expect(pageSrc).toContain('coloredEventTextColor(background, surface)');
+    expect(pageSrc).not.toContain('readableEventTextColor(');
     expect(pageSrc).toContain('memberEventStatusLine(s)');
   });
 
@@ -252,5 +258,63 @@ describe('#1669 separate event and member chips', () => {
   });
   it('shows no member chip without a booking', () => {
     expect(memberStatusChip({ my_booking_status: null, status: 'scheduled' })).toBeNull();
+  });
+});
+
+// #4358 — a coloured event's body is the calendar surface laid over the
+// configured colour; the configured colour survives only as the left accent.
+// The foreground must be scored against that body.
+describe('a coloured event’s text reads against its rendered interior (#4358)', () => {
+  it('composites the surface at the CSS’s share over the event colour', () => {
+    // 88% white over pure black → 0.88 * 255 = 224.4 → 0xe0.
+    expect(eventInteriorBackground('#000000', '#ffffff')).toBe('#e0e0e0');
+    // 88% black over white → 0.12 * 255 = 30.6 → 0x1f.
+    expect(eventInteriorBackground('#ffffff', '#000000')).toBe('#1f1f1f');
+    // The surface as a computed style reports it.
+    expect(eventInteriorBackground('#000000', ' rgb(255, 255, 255)')).toBe('#e0e0e0');
+  });
+
+  it('falls back to the CSS’s own white surface for an unusable value', () => {
+    expect(eventInteriorBackground('#000000', '')).toBe('#e0e0e0');
+    expect(eventInteriorBackground('#000000', null)).toBe('#e0e0e0');
+    expect(eventInteriorBackground('#000000', 'var(--x)')).toBe('#e0e0e0');
+  });
+
+  it('keeps the share in step with CALENDAR_THEME_CSS', () => {
+    const rule = CALENDAR_THEME_CSS.slice(
+      CALENDAR_THEME_CSS.indexOf('.gd-event-colored:not(.fc-bg-event) {'),
+    );
+    expect(rule).toContain(
+      `var(--gd-calendar-surface-bg, #ffffff) ${EVENT_SURFACE_OVERLAY_PERCENT}%, transparent`,
+    );
+  });
+
+  it('picks dark text for a dark event on a light surface, which the raw colour would not', () => {
+    for (const color of ['#111827', '#1e3a8a', '#6c63ff', '#7f1d1d']) {
+      // Against the raw configured colour the answer was white…
+      expect(readableEventTextColor(color)).toBe(EVENT_TEXT_COLORS.light);
+      // …but the member reads it on a near-white body.
+      expect(coloredEventTextColor(color, '#ffffff')).toBe(EVENT_TEXT_COLORS.dark);
+    }
+  });
+
+  it('picks white text for any event colour on a dark surface', () => {
+    for (const color of ['#fde68a', '#ffffff', '#22c55e', '#111827']) {
+      expect(coloredEventTextColor(color, '#111827')).toBe(EVENT_TEXT_COLORS.light);
+    }
+  });
+
+  it('follows a change of surface for the same event colour', () => {
+    expect(coloredEventTextColor('#3b82f6', '#ffffff')).toBe(EVENT_TEXT_COLORS.dark);
+    expect(coloredEventTextColor('#3b82f6', '#0f172a')).toBe(EVENT_TEXT_COLORS.light);
+  });
+
+  it('scores each answer at least as well as the other candidate against the interior', () => {
+    for (const surface of ['#ffffff', '#f3f4f6', '#1f2937', '#000000']) {
+      for (const color of ['#000000', '#ffffff', '#3b82f6', '#fde68a', '#6c63ff', '#22c55e']) {
+        const interior = eventInteriorBackground(color, surface);
+        expect(coloredEventTextColor(color, surface)).toBe(readableEventTextColor(interior));
+      }
+    }
   });
 });
