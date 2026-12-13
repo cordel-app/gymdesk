@@ -2931,7 +2931,14 @@
     "item_duration_hint": "Duration is the number of the promoted Product's own billing periods the promotion applies to. When it ends the Product continues at its regular price.",
     "simulation_initial_payment": "Initial payment",
     "image_open": "View image of {name}",
-    "label_enrollment_status": "Enrollment Status"
+    "label_enrollment_status": "Enrollment Status",
+    "apply_by_default": "Apply by default",
+    "apply_by_default_checking": "Checking…",
+    "applies_by_default": "applied by default",
+    "default_conflict_title": "Cannot apply by default",
+    "default_conflict_message": "This Promotion cannot be applied by default because it is incompatible with the following Promotion(s), already applied by default to this Plan:",
+    "default_conflict_open": "Open {name}",
+    "default_conflict_check_failed": "Could not check the other default Promotions. Try again."
   },
   "audit": {
     "title": "Audit log",

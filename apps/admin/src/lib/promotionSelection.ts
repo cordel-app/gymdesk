@@ -34,6 +34,23 @@ export function revalidateSelection(selectedIds: readonly number[], offered: rea
   return kept.length > 1 && chosen.some((p) => !p.stackable) ? [kept[0]] : kept;
 }
 
+/**
+ * #4331 — the Promotions a newly chosen Plan starts with: those configured to
+ * Apply by default for it that the member may take, in the order offered, each
+ * kept only while the selection still stacks (`promotionBlock()`). Staff may
+ * untick any of them; nothing here re-adds one.
+ */
+export function defaultPromotionSelection(
+  offered: ReadonlyArray<SelectablePromotion & { applyByDefault: boolean; eligible: boolean }>,
+): number[] {
+  const selected: number[] = [];
+  for (const p of offered) {
+    if (!p.applyByDefault || !p.eligible) continue;
+    if (promotionBlock(p, offered, selected) === null) selected.push(p.id);
+  }
+  return selected;
+}
+
 export interface PromotionBenefitInput {
   action: string;
   value: number | null;

@@ -203,3 +203,25 @@ describe('Assigned Plan configuration: locales', () => {
     }
   });
 });
+
+// #4337 — the Membership Fee Benefit grid and the three Product sections are one
+// table read in four parts: every prop that adds or removes a column of the shared
+// `ProductBenefitView` grid must be the same on both calls, or the fee grid's columns
+// sit at other positions than the sections' below it.
+describe('Assigned Plan: benefit grids share one column set (#4337)', () => {
+  const COLUMN_PROPS = [
+    'showFrequency', 'benefitContext', 'showPrices', 'showBreakdown', 'showMember',
+    'showDirectDiscount', 'showRequirement', 'showPlanMandatory', 'showSharingType',
+    'renderIncluded', 'renderRowAction',
+  ] as const;
+  const calls = src.split('<ProductBenefitView').slice(1).map((chunk) => chunk.slice(0, chunk.indexOf('/>')));
+
+  it('renders the fee grid and the section grid', () => {
+    expect(calls).toHaveLength(2);
+  });
+
+  it.each(COLUMN_PROPS)('passes %s to both grids or to neither', (prop) => {
+    const present = calls.map((c) => new RegExp(`\\b${prop}\\b`).test(c));
+    expect(present[0], `${prop} differs between the fee grid and the sections`).toBe(present[1]);
+  });
+});

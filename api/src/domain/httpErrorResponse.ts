@@ -20,7 +20,26 @@
  * decisions are unit-testable without an Express app or a database.
  */
 
+import { ProviderHttpError } from './providerCallError';
+
 export const INTERNAL_ERROR_MESSAGE = 'Internal server error';
+
+/**
+ * #4341: a payment provider that answered a call with an HTTP error is a
+ * provider failure, not an internal one, so it is answered `502` with this
+ * sentence, `code: 'provider_error'` and the provider's own error status word
+ * (`BadRequestError`, else null). The provider's body — which can name an
+ * account id or echo a token — stays in the server log, never in the response.
+ */
+export const PROVIDER_ERROR_MESSAGE = 'The payment provider refused the request';
+export const PROVIDER_ERROR_CODE = 'provider_error';
+export const PROVIDER_ERROR_HTTP_STATUS = 502;
+
+export interface HttpErrorBody {
+  error: string;
+  code?: string;
+  provider_status?: string | null;
+}
 
 /** True when the thrower named an HTTP status, i.e. the error is an answer. */
 function hasDeliberateStatus(err: any): boolean {
@@ -30,6 +49,7 @@ function hasDeliberateStatus(err: any): boolean {
 
 /** The status to answer with: the thrower's, or 500. */
 export function httpErrorStatus(err: any): number {
+  if (!hasDeliberateStatus(err) && err instanceof ProviderHttpError) return PROVIDER_ERROR_HTTP_STATUS;
   return hasDeliberateStatus(err) ? (err.status as number) : 500;
 }
 
@@ -41,4 +61,15 @@ export function publicErrorMessage(err: any): string {
   if (!hasDeliberateStatus(err)) return INTERNAL_ERROR_MESSAGE;
   const message = typeof err?.message === 'string' ? err.message.trim() : '';
   return message === '' ? INTERNAL_ERROR_MESSAGE : message;
+}
+
+/**
+ * The whole JSON body the global handler answers with. A deliberate status
+ * still wins over the provider shape, so a route that chose an answer keeps it.
+ */
+export function httpErrorBody(err: any): HttpErrorBody {
+  if (!hasDeliberateStatus(err) && err instanceof ProviderHttpError) {
+    return { error: PROVIDER_ERROR_MESSAGE, code: PROVIDER_ERROR_CODE, provider_status: err.providerStatus };
+  }
+  return { error: publicErrorMessage(err) };
 }

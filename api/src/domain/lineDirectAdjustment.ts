@@ -100,7 +100,7 @@ export function parseDirectAdjustmentInput(body: unknown): DirectAdjustmentInput
 
 /**
  * A stored adjustment (mysql2 reads DECIMAL as a string) as a usable one, or `null`. A row with no
- * action but a legacy `direct_discount_percent` (written before migration 563's backfill reached
+ * action but a legacy `direct_discount_percent` (written before migration 564's backfill reached
  * it) reads as that percentage.
  */
 export function toDirectAdjustment(action: unknown, value: unknown, legacyPercent?: unknown): DirectAdjustment | null {

@@ -27,6 +27,8 @@ export interface MemberPlanOfferPromotion {
   image_full_url?: string | null;
   /** #4200 stage 3 — the Products the Promotion requires (its mandatory grants); absent from an older API. */
   required_products?: Array<{ product_id: number; section: string; name: string }>;
+  /** #4331 — the gym configured it to apply by default for this plan; absent from an older API. */
+  apply_by_default?: boolean;
 }
 
 /** One Plan benefit line, as `GET /me/membership-plans` reports it. */
@@ -679,4 +681,22 @@ export function promotionsRequiringProduct(
 /** #4200 stage 3 — the assign body's confirmation: sent when the applied Promotion requires Products. */
 export function confirmsRequiredProducts(promotion: Pick<MemberPlanOfferPromotion, 'required_products'> | null | undefined): boolean {
   return (promotion?.required_products ?? []).length > 0;
+}
+
+/**
+ * #4331 — the Promotion an Add Plan card starts with applied: the first one the
+ * gym configured to apply by default for the plan (the catalogue's order), the
+ * card applying one Promotion per plan. A default that would first ask the
+ * member to add Products it requires (#4225) is left for the member to apply.
+ * `null` when there is none. Applied once per plan; a removal is never undone.
+ */
+export function defaultPlanPromotionId(
+  plan: Pick<MemberPlanOffer, 'promotions' | 'benefits'>, selectedKeys: ReadonlySet<string>,
+): number | null {
+  for (const p of plan.promotions) {
+    if (!p.apply_by_default) continue;
+    if (promotionRequirementChanges(plan.benefits, p, selectedKeys).names.length > 0) continue;
+    return p.id;
+  }
+  return null;
 }

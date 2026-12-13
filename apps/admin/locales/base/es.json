@@ -2918,7 +2918,14 @@
     "item_duration_hint": "La duración es el número de periodos de facturación del propio Producto a los que se aplica la promoción. Cuando termina, el Producto continúa a su precio habitual.",
     "simulation_initial_payment": "Pago inicial",
     "image_open": "Ver la imagen de {name}",
-    "label_enrollment_status": "Estado de inscripción"
+    "label_enrollment_status": "Estado de inscripción",
+    "apply_by_default": "Aplicar por defecto",
+    "apply_by_default_checking": "Comprobando…",
+    "applies_by_default": "aplicada por defecto",
+    "default_conflict_title": "No se puede aplicar por defecto",
+    "default_conflict_message": "Esta Promoción no se puede aplicar por defecto porque es incompatible con las siguientes Promociones, ya aplicadas por defecto a este Plan:",
+    "default_conflict_open": "Abrir {name}",
+    "default_conflict_check_failed": "No se han podido comprobar las otras Promociones por defecto. Inténtalo de nuevo."
   },
   "audit": {
     "title": "Registro de auditoría",
