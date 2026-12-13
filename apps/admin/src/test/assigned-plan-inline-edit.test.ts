@@ -1,17 +1,16 @@
 // #2835 stage 1 — the Assigned Plan breakdown edited in place: which line may be
-// removed, how a typed Direct Discount (%) lands on both halves of an entry,
-// and how the Membership Fee's discount becomes its Personal Fee Benefit.
+// removed and how a chosen Direct Adjustment (#4338 stage 2) lands on both halves
+// of an entry.
 import { describe, expect, it } from 'vitest';
 import {
   canRemoveLine,
-  feeDiscountPayload,
-  feeDiscountValue,
-  isValidDiscountPercent,
+  entriesAdjustmentsValid,
   pairLineEntries,
-  withEntryDiscount,
+  rowAdjustment,
+  withEntryAdjustment,
   withoutEntry,
 } from '@/components/assignedPlan/inlineLineEdit';
-import type { ProductBenefitRow } from '@/lib/benefitEditing';
+import { toBenefitItems, type ProductBenefitRow } from '@/lib/benefitEditing';
 
 const row = (over: Partial<ProductBenefitRow> = {}): ProductBenefitRow => ({
   product_id: 1, quantity: 1, product_name: 'Towel', product_type: 'fee',
@@ -19,8 +18,8 @@ const row = (over: Partial<ProductBenefitRow> = {}): ProductBenefitRow => ({
 });
 
 function entries() {
-  const optional = row({ product_id: 1, mandatory: false, direct_discount_percent: null });
-  const mandatory = row({ product_id: 2, mandatory: true, direct_discount_percent: 10 });
+  const optional = row({ product_id: 1, mandatory: false, direct_adjustment_action: 'no_adjustment', direct_adjustment_value: null });
+  const mandatory = row({ product_id: 2, mandatory: true, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: '10' });
   return pairLineEntries(
     [{ line: 'a', row: { ...optional, final_price_incl_tax: 5 } }, { line: 'b', row: mandatory }],
     [optional, mandatory],
@@ -42,41 +41,42 @@ describe('removing a line (§3)', () => {
   });
 });
 
-describe('Direct Discount (%) inline (§2)', () => {
-  it('keeps the drawn row beside its draft and carries the draft discount onto it', () => {
+describe('Direct Adjustment inline (#4338 stage 2)', () => {
+  it('keeps the drawn row beside its draft and carries the draft adjustment onto it', () => {
     const e = entries();
-    expect(e[1].view.direct_discount_percent).toBe(10);
+    expect(rowAdjustment(e[1].view)).toEqual({ action: 'percentage_discount', value: '10' });
     // The rest of the drawn row is untouched: prices stay the server's.
     expect(e[0].view.final_price_incl_tax).toBe(5);
   });
 
-  it('sets the typed value on both halves of one entry only', () => {
-    const e = withEntryDiscount(entries(), 0, '15');
-    expect(e[0].draft.direct_discount_percent).toBe('15');
-    expect(e[0].view.direct_discount_percent).toBe('15');
-    expect(e[1].draft.direct_discount_percent).toBe(10);
+  it('sets the chosen adjustment on both halves of one entry only', () => {
+    const e = withEntryAdjustment(entries(), 0, { action: 'fixed_price', value: '12.5' });
+    expect(rowAdjustment(e[0].draft)).toEqual({ action: 'fixed_price', value: '12.5' });
+    expect(rowAdjustment(e[0].view)).toEqual({ action: 'fixed_price', value: '12.5' });
+    expect(rowAdjustment(e[1].draft)).toEqual({ action: 'percentage_discount', value: '10' });
+  });
+
+  it('sends the pair, never the legacy percentage, once an adjustment is chosen', () => {
+    const legacy = pairLineEntries([{ line: 'a', row: row({ direct_discount_percent: 15 }) }], [row({ direct_discount_percent: 15 })]);
+    const e = withEntryAdjustment(legacy, 0, { action: 'waive', value: '' });
+    expect(toBenefitItems([e[0].draft])[0]).toEqual({
+      product_id: 1, quantity: 1, direct_adjustment_action: 'waive', direct_adjustment_value: null,
+    });
+    const none = withEntryAdjustment(legacy, 0, { action: '', value: '' });
+    expect(toBenefitItems([none[0].draft])[0]).toMatchObject({ direct_adjustment_action: 'no_adjustment', direct_adjustment_value: null });
+  });
+
+  it('reads a legacy percentage as a % Discount', () => {
+    expect(rowAdjustment(row({ direct_discount_percent: 20 }))).toEqual({ action: 'percentage_discount', value: '20' });
   });
 
   it('refuses rows that do not pair one to one', () => {
     expect(() => pairLineEntries([{ line: 'a', row: row() }], [])).toThrow();
   });
 
-  it('accepts empty or 0..100 and nothing else', () => {
-    for (const ok of ['', null, undefined, '0', '12.5', 100]) expect(isValidDiscountPercent(ok)).toBe(true);
-    for (const bad of ['-1', '101', 'abc']) expect(isValidDiscountPercent(bad)).toBe(false);
-  });
-});
-
-describe("the Membership Fee's Direct Discount is its Personal Fee Benefit", () => {
-  it('turns a percentage into percentage_discount and empty or 0 into no_benefit', () => {
-    expect(feeDiscountPayload('20')).toEqual({ action: 'percentage_discount', value: 20 });
-    expect(feeDiscountPayload('')).toEqual({ action: 'no_benefit', value: null });
-    expect(feeDiscountPayload('0')).toEqual({ action: 'no_benefit', value: null });
-    expect(feeDiscountPayload('150')).toBeNull();
-  });
-
-  it('reads the stored benefit back as the cell value', () => {
-    expect(feeDiscountValue({ action: 'percentage_discount', value: 20 })).toBe('20');
-    expect(feeDiscountValue({ action: 'no_benefit', value: null })).toBe('');
+  it('validates every edited line before a save', () => {
+    expect(entriesAdjustmentsValid(entries())).toBe(true);
+    expect(entriesAdjustmentsValid(withEntryAdjustment(entries(), 0, { action: 'percentage_discount', value: '150' }))).toBe(false);
+    expect(entriesAdjustmentsValid(withEntryAdjustment(entries(), 0, { action: 'fixed_discount', value: '' }))).toBe(false);
   });
 });

@@ -53,16 +53,20 @@ describe('#916: one shared column declaration', () => {
     // what the declaration pins is the order, not the length.
     // #2657 stage 2: Member sits right after Product, off unless a caller asks (`showMember`).
     expect(keysOf([...PRODUCT_BENEFIT_COLUMNS])).toEqual([
-      'item', 'member', 'quantity', 'sharing_type', 'frequency', 'action', 'direct_discount_percent', 'requirement',
+      'item', 'member', 'quantity', 'sharing_type', 'frequency', 'action', 'direct_adjustment', 'direct_discount_percent', 'requirement',
       'original_price', 'tax', 'promotion', 'promotion_benefit', 'final_price', 'mandatory',
     ]);
   });
 
-  it('offers a Plan line\'s Direct Discount (%) right after Benefit, only when asked (#2490 stage 3)', () => {
+  it('offers a Plan line\'s Direct Adjustment then its Adjustment Value right after Benefit, only when asked (#2490 stage 3, #4338)', () => {
     const base = { showFrequency: true, showAction: true, showPrices: true };
     expect(keysOf(productBenefitColumns(base))).not.toContain('direct_discount_percent');
-    const keys = keysOf(productBenefitColumns({ ...base, showDirectDiscount: true }));
-    expect(keys[keys.indexOf('action') + 1]).toBe('direct_discount_percent');
+    expect(keysOf(productBenefitColumns(base))).not.toContain('direct_adjustment');
+    const cols = productBenefitColumns({ ...base, showDirectDiscount: true });
+    const keys = keysOf(cols);
+    expect(keys[keys.indexOf('action') + 1]).toBe('direct_adjustment');
+    expect(keys[keys.indexOf('action') + 2]).toBe('direct_discount_percent');
+    expect(cols[keys.indexOf('action') + 2].labelKey).toBe('col_adjustment_value');
   });
 
   it('is not asked for by the Membership Plan catalogue, only by the Assigned Plan card (#2808)', () => {

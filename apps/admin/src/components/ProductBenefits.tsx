@@ -56,6 +56,7 @@ import {
   toSessionBenefitFrequency,
 } from '@/lib/sessionBenefitFrequency';
 import { assignedBenefitPriceDisplay } from '@/lib/benefitPriceDisplay';
+import { adjustmentDraftFrom, adjustmentOptionKey, adjustmentValueText } from '@/lib/directAdjustment';
 
 import {
   ProductBenefitRow,
@@ -214,7 +215,7 @@ export const mandatoryTagStyle: React.CSSProperties = {
 export type ProductBenefitColumnKey =
   'item' | 'member' | 'quantity' | 'sharing_type' | 'frequency' | 'action' | 'requirement' | 'original_price'
   | 'tax' | 'promotion' | 'promotion_benefit' | 'final_price'
-  | 'mandatory' | 'direct_discount_percent' | 'row_action' | 'included';
+  | 'mandatory' | 'direct_adjustment' | 'direct_discount_percent' | 'row_action' | 'included';
 
 export interface ProductBenefitColumn {
   key: ProductBenefitColumnKey;
@@ -243,7 +244,11 @@ export const PRODUCT_BENEFIT_COLUMNS: readonly ProductBenefitColumn[] = [
   // #2490 stage 3: a Membership Plan line's own Direct Discount (%), right after
   // the Benefit it is taken off after. The Assigned Plan card only
   // (`showDirectDiscount`); the Plans catalogue does not show it (#2808).
-  { key: 'direct_discount_percent', labelKey: 'col_direct_discount_percent', width: 120, align: 'right' },
+  // #4338 stage 2: the line's Direct Adjustment (none, Waive, % Discount, Fixed Discount, Fixed Price)
+  // between the Benefit and its value, which is labelled Adjustment Value since then. Both columns
+  // ride on `showDirectDiscount`, so a grid never shows one without the other.
+  { key: 'direct_adjustment', labelKey: 'col_direct_adjustment', width: 150, align: 'left' },
+  { key: 'direct_discount_percent', labelKey: 'col_adjustment_value', width: 130, align: 'right' },
   // #959: Requirement comes after what the line *costs* and before the prices
   // that quote it — it is a property of the line, not a second treatment, and
   // Benefit stays between Frequency and the prices as #916 fixed it.
@@ -361,7 +366,7 @@ export function productBenefitColumns(opts: {
     if (col.key === 'action') return opts.showAction;
     if (col.key === 'requirement') return opts.showRequirement === true;
     if (col.key === 'mandatory') return opts.showPlanMandatory === true;
-    if (col.key === 'direct_discount_percent') return opts.showDirectDiscount === true;
+    if (col.key === 'direct_discount_percent' || col.key === 'direct_adjustment') return opts.showDirectDiscount === true;
     if (col.key === 'original_price' || col.key === 'final_price') return opts.showPrices;
     if (col.key === 'tax' || col.key === 'promotion' || col.key === 'promotion_benefit') {
       return opts.showPrices && opts.showBreakdown === true;
@@ -968,9 +973,14 @@ export function ProductBenefitView({
   showPrices = false, showBreakdown = false, emphasizeLineTotal, frequencyColumn = 'item', quantityColumn = 'quantity',
   showRequirement = false, showPlanMandatory = false, showDirectDiscount = false,
   showMember = false, showLineMandatory = false, renderItemPrefix, renderNestedRow,
-  renderDirectDiscountPercent, renderRowAction, renderIncluded, showOnePerMember = false, showSharingType = false,
+  renderDirectDiscountPercent, renderDirectAdjustment, renderRowAction, renderIncluded, showOnePerMember = false, showSharingType = false,
   showPerMemberQuantity = false,
 }: {
+  /**
+   * #4338 stage 2 — the Direct Adjustment cell's content in place of the stored action (the
+   * selector while the section is edited). `undefined` keeps the read-only label.
+   */
+  renderDirectAdjustment?: (row: ProductBenefitRow, index: number) => React.ReactNode | undefined;
   t: Translate;
   emptyKey: string;
   /**
@@ -1149,13 +1159,19 @@ export function ProductBenefitView({
         return renderRowAction ? renderRowAction(row, index) : null;
       case 'included':
         return renderIncluded ? renderIncluded(row, index) : null;
+      case 'direct_adjustment': {
+        const custom = renderDirectAdjustment?.(row, index);
+        if (custom !== undefined) return custom;
+        // #4338 stage 2: the stored action's label (`—` for none), a legacy percentage included.
+        const draft = adjustmentDraftFrom(row.direct_adjustment_action, row.direct_adjustment_value, row.direct_discount_percent);
+        return draft.action === '' ? '—' : t(adjustmentOptionKey(draft.action));
+      }
       case 'direct_discount_percent': {
         const custom = renderDirectDiscountPercent?.(row, index);
         if (custom !== undefined) return custom;
-        // #2490 stage 3: the stored percentage, or `—` for none.
-        const pct = Number(row.direct_discount_percent);
-        return row.direct_discount_percent != null && row.direct_discount_percent !== '' && pct > 0
-          ? `${pct}%` : '—';
+        // #4338 stage 2: the Adjustment Value — a percentage or an amount, `—` for none and Waive.
+        const draft = adjustmentDraftFrom(row.direct_adjustment_action, row.direct_adjustment_value, row.direct_discount_percent);
+        return adjustmentValueText(draft, formatBenefitPrice) ?? '—';
       }
       case 'mandatory':
         // #1184: a row written before the column reads Yes, which is what it means.
