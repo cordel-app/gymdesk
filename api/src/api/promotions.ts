@@ -624,6 +624,8 @@ promotionsRouter.post('/:id/duplicate', requireRole('admin'), async (req, res, n
         'SELECT * FROM promotion_membership_plans WHERE promotion_id = ? AND gym_id = ?',
         [src.id, gymId],
       );
+      // #4331: the copy keeps the Plans but not Apply by default, which would
+      // put a second (possibly non-stackable) default beside the source's.
       for (const plan of plans) {
         await tx.query(
           'INSERT INTO promotion_membership_plans (gym_id, promotion_id, membership_plan_id) VALUES (?, ?, ?)',
