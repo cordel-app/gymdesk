@@ -991,11 +991,12 @@ export function reviewLineReasons(line: MemberSetReviewLine): SummaryLineReason[
 /**
  * #3165 stage 2 — the proration a line's first charge applied, stated beside the item
  * ("Prorated: 9 of 30 days"): the server's `prorated_days` / `period_days`, only for a genuinely
- * partial period, and never on a Membership Fee whose first charge is split (#2970) — the API's
- * `lineProration()` rule, so both apps state the same lines.
+ * partial period, and never on a Membership Fee whose one line also collects a Pre-paid lump
+ * (#4361) — the API's `lineProration()` rule, so both apps state the same lines.
  */
 export function reviewLineProration(line: MemberSetReviewLine): { days: number; period: number } | null {
-  if (line.fee_split) return null;
+  const split = line.fee_split as { prepaid?: unknown } | null | undefined;
+  if (split && split.prepaid) return null;
   const days = line.prorated_days != null ? Number(line.prorated_days) : null;
   const period = line.period_days != null ? Number(line.period_days) : null;
   if (days == null || period == null || !(days > 0) || !(period > 0) || days >= period) return null;

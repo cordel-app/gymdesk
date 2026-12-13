@@ -306,3 +306,35 @@ describe('#3763 the Initial Payment line kind', () => {
     ]);
   });
 });
+
+// #4361 — a Membership Fee joining its schedule mid-month with no Pre-paid Duration: the engine's
+// line keeps the full-period regular price and carries its prorated stretch in `fee_split`. The
+// Initial Payment read the gap between €100 and €61.29 as a discount.
+describe('a prorated Membership Fee with no fee treatment (#4361)', () => {
+  const stretch = { days: 19, period_days: 31, start: '2026-12-13', end: '2026-12-31', amount: 61.29 };
+  const fee = line({
+    item_name: 'Monthly', kind: 'membership_fee', amount: 61.29, regular_unit_price: 100,
+    prorated_days: 19, period_days: 31, treatment_action: 'no_benefit', tax_rate_percent: 21, amount_excl_tax: 50.65,
+    fee_split: { prorated: stretch, prepaid: null }, reasons: [],
+  });
+
+  it('states only its proration, keeps its charge and counts no discount', () => {
+    const out = initialPaymentBreakdown([fee, line({ item_name: 'Shirt', amount: 0, regular_unit_price: 20, treatment_action: 'waive' })], 61.29);
+    expect(out.lines[0]).toEqual(expect.objectContaining({
+      amount: 61.29, price: 61.29, base_price: 61.29, line_total: 61.29, discount: 0,
+      proration: { days: 19, period_days: 31 }, reasons: [],
+    }));
+    // The free shirt is the only discount of the payment.
+    expect(out.discount_total).toBe(20);
+    expect(out.total).toBe(61.29);
+  });
+
+  it('still reports a Promotion that discounts the prorated fee', () => {
+    const promo = { type: 'discount' as const, source: 'promotion' as const, code: null, action: 'percentage_discount', value: 50, name: 'Half' };
+    const out = initialPaymentBreakdown([{
+      ...fee, amount: 30.65, promotion_name: 'Half', treatment_action: 'percentage_discount', treatment_value: 50, reasons: [promo],
+    }], 30.65);
+    expect(out.lines[0]).toEqual(expect.objectContaining({ base_price: 61.29, discount: 30.64, reasons: [promo] }));
+    expect(out.discount_total).toBe(30.64);
+  });
+});

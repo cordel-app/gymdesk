@@ -38,11 +38,18 @@ describe('allocateSchedule with ownCalendar (#3165 stage 2)', () => {
 });
 
 describe('Initial Payment proration label (#3165 stage 2)', () => {
-  it('states a partial first period, never a full one or a split Membership Fee', () => {
+  it('states a partial first period, never a full one or a fee line that also collects a Pre-paid lump', () => {
     expect(lineProration({ prorated_days: 9, period_days: 30 })).toEqual({ days: 9, period_days: 30 });
     expect(lineProration({ prorated_days: 30, period_days: 30 })).toBeNull();
     expect(lineProration({ prorated_days: null, period_days: null })).toBeNull();
-    expect(lineProration({ prorated_days: 9, period_days: 30, fee_split: {} as any })).toBeNull();
+    const stretch = { days: 9, period_days: 30, start: '2026-11-22', end: '2026-11-30', amount: 9 };
+    const lump = { periods: 2, start: '2026-12-01', end: '2027-01-31', amount: 60 };
+    expect(lineProration({ prorated_days: 9, period_days: 30, fee_split: { prorated: stretch, prepaid: lump } })).toBeNull();
+    // #4361 — a fee whose first charge is only its prorated stretch is an ordinary prorated line.
+    expect(lineProration({ prorated_days: 9, period_days: 30, fee_split: { prorated: stretch, prepaid: null } }))
+      .toEqual({ days: 9, period_days: 30 });
+    expect(lineProration({ prorated_days: null, period_days: null, fee_split: { prorated: stretch, prepaid: null } }))
+      .toEqual({ days: 9, period_days: 30 });
   });
 
   it('carries it on the breakdown line', () => {

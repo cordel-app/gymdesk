@@ -97,7 +97,7 @@ describe('splitPrepaidMembershipFees() (#3440 stage 2)', () => {
     expect(lines.map((l) => l.line_key)).toEqual(['a', 'fee:7:0', 'fee:7:0:prepaid', 'b']);
     const [, prorated, prepaid] = lines;
     expect(prorated).toMatchObject({
-      amount: 9.33, amount_excl_tax: 7.71, regular_unit_price: 9.33, prorated_days: 7, period_days: 30,
+      amount: 9.33, amount_excl_tax: 7.71, regular_unit_price: 40, prorated_days: 7, period_days: 30,
       prepaid_periods: null, fee_split: { prorated: feeSplit.prorated, prepaid: null },
     });
     expect(prepaid).toMatchObject({
