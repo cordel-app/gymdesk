@@ -148,14 +148,18 @@ export function chargeLineView(l: any): ChargeLineLike {
 /**
  * #3165 stage 2 — the proration a line's first charge applied, as the Initial Payment states it
  * beside the item ("Prorated: 9 of 30 days"): the engine's own `prorated_days` / `period_days`,
- * and only for a genuinely partial period. A Membership Fee whose first charge is split
- * (`fee_split`, #2970) already states its prorated stretch, so it gets none here.
+ * and only for a genuinely partial period. #4361 — a Membership Fee's first charge carrying only a
+ * prorated stretch (`fee_split` with no prepayment: a plan joining its schedule with no Pre-paid
+ * Duration, or the prorated half `splitPrepaidMembershipFees()` makes) is an ordinary prorated
+ * line, its regular price one full period. Only a fee whose one line still holds the stretch **and**
+ * a Pre-paid lump gets none here: its regular price is the lump's, never one period's.
  */
 export function lineProration(l: Pick<ChargeLineLike, 'prorated_days' | 'period_days' | 'fee_split'>):
   { days: number; period_days: number } | null {
-  if (l.fee_split) return null;
-  const days = l.prorated_days != null ? Number(l.prorated_days) : null;
-  const period = l.period_days != null ? Number(l.period_days) : null;
+  if (l.fee_split?.prepaid) return null;
+  const stretch = l.fee_split?.prorated ?? null;
+  const days = l.prorated_days != null ? Number(l.prorated_days) : stretch ? Number(stretch.days) : null;
+  const period = l.period_days != null ? Number(l.period_days) : stretch ? Number(stretch.period_days) : null;
   if (days == null || period == null || !(days > 0) || !(period > 0) || days >= period) return null;
   return { days, period_days: period };
 }

@@ -104,7 +104,8 @@ export const PREPAID_FEE_KEY_SUFFIX = ':prepaid';
  * #3440 stage 2 — a Membership Fee whose first charge is a prorated stretch **and** a Pre-paid
  * Duration (`fee_split`, #2970) becomes two lines, so staff can waive either alone:
  *  - the prorated stretch, keeping the line's key, its dates (`fee_split.prorated`) and its
- *    proration, its regular price prorated by those days;
+ *    proration, its regular price one full period (#4361: as every prorated line's is, so the
+ *    Initial Payment scales it by the proration once and never reads the stretch as a discount);
  *  - the prepayment, keyed `<key>:prepaid`, carrying the prepaid periods and their dates
  *    (`fee_split.prepaid`) and the regular price of those periods.
  * The prepayment's amount is the engine's own lump; the prorated line takes the rest of the
@@ -131,12 +132,11 @@ export function splitPrepaidMembershipFees(lines: readonly BillingEventLineRow[]
     const periods = Math.max(1, Number(split.prepaid.periods) || 1);
     const regular = Number(l.regular_unit_price);
     const onePeriod = regular / periods;
-    const { days, period_days: periodDays } = split.prorated;
     const rate = l.tax_rate_percent != null ? Number(l.tax_rate_percent) : null;
     const net = (amount: number) => (l.amount_excl_tax == null || rate == null ? l.amount_excl_tax : roundCents(amount / (1 + rate / 100)));
     out.push({
       ...l,
-      regular_unit_price: periodDays > 0 ? roundCents(onePeriod * days / periodDays) : roundCents(onePeriod),
+      regular_unit_price: roundCents(onePeriod),
       amount: proratedAmount,
       amount_excl_tax: net(proratedAmount),
       prepaid_periods: null,

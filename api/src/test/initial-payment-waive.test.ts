@@ -279,6 +279,9 @@ describe('Initial Payment split of a prorated fee with a prepayment (#3440 stage
     expect(prepaid).toMatchObject({ amount: 80, prepaid_periods: 2, waivable: true, waive_refusal: null });
     expect(prorated).toMatchObject({ waivable: true, waive_refusal: null });
     expect(prorated.amount).toBeGreaterThan(0);
+    // #4361 — the stretch is stated as its proration, never as a discount off a full period.
+    expect(prorated.proration).not.toBeNull();
+    expect(prorated.discount).toBe(0);
     expect(prepaid.line_key).toBe(`${prorated.line_key}:prepaid`);
     expect(before.amount_due).toBeCloseTo(prorated.amount + prepaid.amount, 2);
 
