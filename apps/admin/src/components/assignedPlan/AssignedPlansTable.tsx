@@ -52,6 +52,7 @@ import { formatGymDate, formatGymDateOnly, type GymFormatSettings } from '@/lib/
 import { StatusBadge } from '@/components/StatusBadge';
 import { ContextMenu, type ContextMenuItem } from '@/components/ContextMenu';
 import { DataTable, type Column } from '@/components/DataTable';
+import { listMutedCellTextStyle } from '@/components/listChrome';
 import { AssignedPlanExpandedRow } from '@/components/assignedPlan/AssignedPlanExpandedRow';
 import { displayedEndsAt } from '@/components/assignedPlan/assignedPlanProfile';
 import {
@@ -253,7 +254,8 @@ export function AssignedPlansTable<T extends AssignedPlanTableRow>({
     });
   }
 
-  const planCell = (row: T) => <span style={{ color: '#6b7280' }}>{row.plan_name ?? '—'}</span>;
+  // #4340: a secondary value in the Theme's Muted Cell Text, never a literal grey.
+  const planCell = (row: T) => <span style={listMutedCellTextStyle}>{row.plan_name ?? '—'}</span>;
   const startsCell = (row: T) => (
     <span style={{ whiteSpace: 'nowrap' }}>{row.starts_at ? fmtDate(row.starts_at, gymFmt) : '—'}</span>
   );
@@ -291,7 +293,7 @@ export function AssignedPlansTable<T extends AssignedPlanTableRow>({
       render: (row) => (
         <>
           <div style={{ fontWeight: 500 }}>{row.member_name ?? '—'}</div>
-          <div style={{ fontWeight: 400, fontSize: 12, color: '#6b7280' }}>
+          <div style={{ fontWeight: 400, ...listMutedCellTextStyle }}>
             {t('label_document')}: {row.member_nif_nie_passport || '—'}
           </div>
         </>
@@ -327,6 +329,7 @@ export function AssignedPlansTable<T extends AssignedPlanTableRow>({
       referenceHeader={referenceHeader}
       rows={sortedRows}
       fixedLayout={scope === 'member'}
+      themedCellText
       sort={scope === 'member' ? sort : undefined}
       onSort={scope === 'member' ? (key) => setSort((s) => nextSort(s, key as AssignedPlanSortKey)) : undefined}
       rowKey={(row) => row.id}
