@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useTranslations } from 'next-intl';
 import { apiErrorMessage, useApiClient } from '@/lib/apiClient';
 import { activePlanConflict, conflictChoiceBody, type ActivePlanConflict, type ConflictChoice } from '@/lib/activePlanConflict';
@@ -22,7 +22,7 @@ import {
 import { primaryBtnSmall } from '@/components/ui';
 import { MemberSearchInput, MemberResult } from '../calendar/MemberSearchInput';
 import { PromotionPicker, type PickerPromotion } from '@/components/PromotionPicker';
-import { revalidateSelection } from '@/lib/promotionSelection';
+import { defaultPromotionSelection, revalidateSelection } from '@/lib/promotionSelection';
 import { assignablePromotionsPath, toPickerPromotion, type AssignablePromotion } from '@/lib/assignablePromotions';
 import {
   beneficiarySelectionIssue,
@@ -76,7 +76,11 @@ function todayISO() {
  * (`OPTIONAL_PRODUCTS_START_OFF`, which the server reads as every Optional line
  * of the Plan) and staff turn each on with its toggle on the Draft's card.
  *
- * #2809: Promotions are chosen here and never applied automatically. The
+ * #4331: when a Plan is chosen, the Promotions configured to Apply by default
+ * for it (and the owner may take) start ticked — once per Plan chosen, so one
+ * staff unticked stays unticked when the list is re-read for another owner.
+ *
+ * #2809: Promotions are chosen here (#4331's defaults only preselected). The
  * section lists the active Promotions targeting the Plan, each judged by the
  * server for the owner (`GET /promotions?for_member_id=`), with the stacking
  * rule enforced by `PromotionPicker`; only the selection is sent as
@@ -120,6 +124,8 @@ export function AssignPlanToMembersEditor({ plan: fixedPlan, planOptions, initia
   const [promotions, setPromotions] = useState<AssignablePromotion[]>([]);
   const [promotionsLoading, setPromotionsLoading] = useState(false);
   const [selectedPromotionIds, setSelectedPromotionIds] = useState<number[]>([]);
+  // #4331: the Plan whose default Promotions were last preselected.
+  const defaultsAppliedFor = useRef<number | null>(null);
   const planId = plan?.id ?? null;
   const memberLimit = plan?.member_limit ?? null;
 
@@ -166,7 +172,14 @@ export function AssignPlanToMembersEditor({ plan: fixedPlan, planOptions, initia
         const offered = rows
           .filter((p) => p.member_eligible !== false)
           .map((p) => ({ id: p.id, stackable: !!p.stackable }));
-        setSelectedPromotionIds((prev) => revalidateSelection(prev, offered));
+        if (defaultsAppliedFor.current !== planId) {
+          defaultsAppliedFor.current = planId;
+          setSelectedPromotionIds(defaultPromotionSelection(rows.map((p) => ({
+            id: p.id, stackable: !!p.stackable, applyByDefault: !!p.apply_by_default, eligible: p.member_eligible !== false,
+          }))));
+        } else {
+          setSelectedPromotionIds((prev) => revalidateSelection(prev, offered));
+        }
       })
       .catch(() => { if (!cancelled) { setPromotions([]); setSelectedPromotionIds([]); } })
       .finally(() => { if (!cancelled) setPromotionsLoading(false); });

@@ -32,6 +32,8 @@ import {
   staffOnlyMandatoryConflictBody,
 } from '../domain/promotionEnrollment';
 import { conflictsFromPromotionChange } from './promotion-enrollment-guard';
+import { defaultPromotionConflictBody } from '../domain/promotionDefaultApplication';
+import { defaultPlanIdsOf, findDefaultConflicts } from './promotion-default-application';
 import { parsePromotionDay, promotionWindowParams, promotionWindowSql } from '../domain/promotionWindow';
 
 const MEMBERSHIP_FEE_ACTIONS: PromotionBenefitAction[] = ['no_benefit', 'waive', 'percentage_discount', 'fixed_discount', 'fixed_price'];
@@ -144,13 +146,19 @@ promotionsRouter.get('/', async (req, res, next) => {
               IF(mfb.enabled = 1, mfb.action, NULL) AS fee_benefit_action,
               IF(mfb.enabled = 1, mfb.value, NULL) AS fee_benefit_value,
               IF(mfb.enabled = 1, mfb.duration_months, NULL) AS fee_benefit_duration_months
+              ${membershipPlanId !== null ? `, (SELECT pmpd.apply_by_default FROM promotion_membership_plans pmpd
+                 WHERE pmpd.promotion_id = p.id AND pmpd.membership_plan_id = ? AND pmpd.gym_id = p.gym_id) AS apply_by_default` : ''}
        FROM promotions p
        LEFT JOIN promotion_membership_fee_benefits mfb
          ON mfb.promotion_id = p.id AND mfb.gym_id = p.gym_id
        WHERE ${where.join(' AND ')}
        ORDER BY ${SORT_COLUMNS[sortKey]} ${dir}`,
-      params,
+      [...(membershipPlanId !== null ? [membershipPlanId] : []), ...params],
     );
+    // #4331: narrowed to a Plan, each row says whether it applies by default for it.
+    if (membershipPlanId !== null) {
+      for (const r of rows as any[]) r.apply_by_default = Number(r.apply_by_default) === 1;
+    }
     if (forMemberId === null) return res.json(rows);
 
     const { rows: memberRows } = await db.query(
@@ -244,6 +252,29 @@ promotionsRouter.get('/timeline', async (req, res) => {
   );
   // #3934 — the card shows the cash flow: the Pay Beforehand lump on its first period.
   res.json(promotionCashFlow(result));
+});
+
+// #4331: whether a Promotion may be configured to Apply by default for a Plan —
+// the read the Admin's checkbox asks before ticking it, with the Promotion's
+// stackable flag as the form holds it (`stackable`), and `promotion_id` when it
+// already exists (so it is not compared with itself). The answer lists every
+// conflicting default; `PUT /promotions/:id/plans` re-judges it on save.
+promotionsRouter.get('/default-conflicts', async (req, res, next) => {
+  const { gymId } = getTenantContext(req);
+  const planId = Number(req.query.membership_plan_id);
+  if (!Number.isInteger(planId) || planId <= 0) return res.status(400).json({ error: 'membership_plan_id must be a membership plan id' });
+  const rawPromotion = req.query.promotion_id;
+  const promotionId = rawPromotion == null || rawPromotion === '' ? 0 : Number(rawPromotion);
+  if (!Number.isInteger(promotionId) || promotionId < 0) return res.status(400).json({ error: 'promotion_id must be a promotion id' });
+  const rawStackable = req.query.stackable;
+  if (rawStackable !== 'true' && rawStackable !== 'false' && rawStackable !== '1' && rawStackable !== '0') {
+    return res.status(400).json({ error: 'stackable must be true or false' });
+  }
+  try {
+    const conflicts = await findDefaultConflicts(
+      db, gymId, { id: promotionId, stackable: rawStackable === 'true' || rawStackable === '1' }, [planId]);
+    res.json({ conflicts: conflicts[0]?.promotions ?? [] });
+  } catch (err) { next(err); }
 });
 
 promotionsRouter.get('/:id', async (req, res, next) => {
@@ -341,7 +372,7 @@ promotionsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
           pay_beforehand_months } = req.body;
   try {
     const { rows: existingRows } = await db.query(
-      "SELECT paid_months, pay_beforehand_months, lifecycle_status FROM promotions WHERE id = ? AND gym_id = ? AND lifecycle_status != 'deleted'",
+      "SELECT paid_months, pay_beforehand_months, lifecycle_status, stackable FROM promotions WHERE id = ? AND gym_id = ? AND lifecycle_status != 'deleted'",
       [req.params.id, gymId],
     );
     if (existingRows.length === 0) return res.status(404).json({ error: 'Promotion not found' });
@@ -364,6 +395,18 @@ promotionsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
       applies_to: applies_to ?? null, enrollment_status: enrollment_status ?? null,
     });
     if (conflicts.length > 0) return res.status(409).json(staffOnlyMandatoryConflictBody(conflicts));
+
+    // #4331: making a Promotion applied by default non-stackable, or activating
+    // it, must not leave two incompatible defaults on one of its Plans.
+    const becomesNonStackable = 'stackable' in req.body && !stackable && !!Number(existingRows[0].stackable);
+    const becomesActive = lifecycle_status === 'active' && existingRows[0].lifecycle_status !== 'active';
+    if (becomesNonStackable || becomesActive) {
+      const promotionId = Number(req.params.id);
+      const defaultPlans = await defaultPlanIdsOf(db, gymId, promotionId);
+      const effectiveStackable = 'stackable' in req.body ? !!stackable : !!Number(existingRows[0].stackable);
+      const defaultConflicts = await findDefaultConflicts(db, gymId, { id: promotionId, stackable: effectiveStackable }, defaultPlans);
+      if (defaultConflicts.length > 0) return res.status(409).json(defaultPromotionConflictBody(defaultConflicts));
+    }
 
     const { rowCount } = await db.query(
       `UPDATE promotions SET

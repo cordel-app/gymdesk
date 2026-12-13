@@ -82,6 +82,8 @@ interface PromotionRow {
   id: number; name: string; membership_plan_id: number;
   description: string | null; image_url: string | null; image_thumbnail_url: string | null;
   only_applicable_for_new_members: number;
+  /** #4331: the Promotion applies by default when this Plan is added. */
+  apply_by_default: number;
   enabled: number | null; action: string | null; value: string | null; duration_months: number | null;
 }
 
@@ -97,7 +99,7 @@ async function loadCompatiblePromotions(gymId: string, planIds: number[], isNewM
   const marks = planIds.map(() => '?').join(',');
   const { rows } = await db.query<PromotionRow>(
     `SELECT p.id, p.name, p.description, p.image_url, p.image_thumbnail_url,
-            pmp.membership_plan_id, p.only_applicable_for_new_members,
+            pmp.membership_plan_id, p.only_applicable_for_new_members, pmp.apply_by_default,
             b.enabled, b.action, b.value, b.duration_months
        FROM promotions p
        JOIN promotion_membership_plans pmp ON pmp.promotion_id = p.id AND pmp.gym_id = p.gym_id
@@ -226,6 +228,8 @@ meMembershipPlansRouter.get('/', async (req, res, next) => {
           duration_months: p.duration_months != null ? Number(p.duration_months) : null,
           final_price_incl_tax: priceInclTax != null ? firstCycleFinalPrice(priceInclTax, p) : null,
           required_products: requiredByPromotion.get(Number(p.id)) ?? [],
+          // #4331: preselected when the member adds this plan; removable like any choice.
+          apply_by_default: Number(p.apply_by_default) === 1,
         })),
       });
     }
