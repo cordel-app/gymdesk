@@ -24,7 +24,7 @@
 import { toProductBenefit } from './productBenefitActions';
 import { promotionalPrice } from './memberProductPromotion';
 import {
-  applyDirectAdjustment, legacyDirectDiscountPercent, type DirectAdjustment, type DirectAdjustmentAction,
+  applyDirectAdjustment, type DirectAdjustment, type DirectAdjustmentAction,
 } from './lineDirectAdjustment';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -58,8 +58,6 @@ export interface PurchasePrice {
   /** #4339 — the line's Direct Adjustment (`lineDirectAdjustment.ts`); `null` for none. */
   direct_adjustment_action: DirectAdjustmentAction | null;
   direct_adjustment_value: number | null;
-  /** The legacy percentage, still reported (and written) for a `percentage_discount` only. */
-  direct_discount_percent: number | null;
   /** What the adjustment took off the price after Promotions; `null` when it took nothing. */
   direct_discount_amount: number | null;
   final_price: number;
@@ -95,25 +93,11 @@ export function pricingRefusalResponse(
   }
 }
 
-/**
- * Parses a request's direct discount: absent/`null`/`0` is none, a number
- * strictly between 0 and 100 (at most two decimals) is a percentage, anything
- * else is refused rather than coerced.
- */
-export function parseDirectDiscountPercent(raw: unknown): { percent: number | null } | { error: PricingRefusal } {
-  if (raw == null || raw === '' || raw === 0 || raw === '0') return { percent: null };
-  const n = typeof raw === 'number' ? raw : Number(raw);
-  if (!Number.isFinite(n) || n <= 0 || n >= 100) return { error: 'invalid_direct_discount' };
-  if (Math.abs(n * 100 - Math.round(n * 100)) > 1e-9) return { error: 'invalid_direct_discount' };
-  return { percent: n };
-}
-
 export function priceProductPurchase(input: {
   listPrice: number | null;
   promotions?: readonly PricedPromotion[];
-  /** #4339 — the Direct Adjustment; takes precedence over the legacy `directDiscountPercent`. */
+  /** #4339 — the Direct Adjustment (`null`/absent for none). */
   directAdjustment?: DirectAdjustment | null;
-  directDiscountPercent?: number | null;
 }): PricingResult {
   const list = input.listPrice;
   const promotions = input.promotions ?? [];
@@ -155,9 +139,7 @@ export function priceProductPurchase(input: {
   // Fixed Discount stacks and may not take the price to €0.00 or below (this flow buys by paying,
   // #1521); a Fixed Price is the lower of it and the running price, and Waive / a Fixed Price of
   // €0.00 may make the purchase free (#3082's path completes it with no payment).
-  const adjustment: DirectAdjustment | null = input.directAdjustment !== undefined
-    ? input.directAdjustment
-    : (input.directDiscountPercent != null ? { action: 'percentage_discount', value: input.directDiscountPercent } : null);
+  const adjustment: DirectAdjustment | null = input.directAdjustment ?? null;
   let discountAmount: number | null = null;
   let final = running;
   if (adjustment) {
@@ -181,7 +163,6 @@ export function priceProductPurchase(input: {
       after_promotions: running,
       direct_adjustment_action: adjustment?.action ?? null,
       direct_adjustment_value: adjustment?.value ?? null,
-      direct_discount_percent: legacyDirectDiscountPercent(adjustment),
       direct_discount_amount: discountAmount,
       final_price: final,
     },

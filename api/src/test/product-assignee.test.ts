@@ -225,7 +225,7 @@ describe('editing the assigned member of an In Cart Product', () => {
     const added = await auth(request.post(base(owner))).send({ product_id: towel, draft: true, assigned_member_id: owner });
     expect(added.status).toBe(201);
     const edited = await auth(request.put(`${base(owner)}/${added.body.purchaseId}`))
-      .send({ promotion_ids: [], direct_discount_percent: null, assigned_member_id: kid });
+      .send({ promotion_ids: [], direct_adjustment_action: null, assigned_member_id: kid });
     expect(edited.status).toBe(200);
     const { rows } = await db.query<any>(
       `SELECT assigned_member_id FROM ${TEST_PURCHASES} AS legacy

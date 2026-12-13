@@ -56,8 +56,8 @@ beforeAll(async () => {
   lockerId = await product(`Locker ${uniq()}`, 'fee', 'month', 10);
   towelId = await product(`Towel ${uniq()}`, 'fee', 'once', 5);
   keyId = await product(`Key ${uniq()}`, 'fee', 'once', 3);
-  await db.query(`INSERT INTO membership_plan_periodical (gym_id, membership_plan_id, product_id, quantity, mandatory, direct_discount_percent)
-                  VALUES (?, ?, ?, 2, 0, 10)`, [gymId, planId, lockerId]);
+  await db.query(`INSERT INTO membership_plan_periodical (gym_id, membership_plan_id, product_id, quantity, mandatory, direct_adjustment_action, direct_adjustment_value)
+                  VALUES (?, ?, ?, 2, 0, 'percentage_discount', 10)`, [gymId, planId, lockerId]);
   await db.query(`INSERT INTO membership_plan_oneoff (gym_id, membership_plan_id, product_id, quantity, mandatory)
                   VALUES (?, ?, ?, 1, 0)`, [gymId, planId, towelId]);
   await db.query(`INSERT INTO membership_plan_oneoff (gym_id, membership_plan_id, product_id, quantity, mandatory)
@@ -84,18 +84,18 @@ describe('Optional Products of a Draft assignment (#4158)', () => {
     expect(snapshot.periodical_benefits).toEqual([]);
     expect(ids(snapshot.optional_offers.oneoff)).toEqual([towelId]);
     const locker = snapshot.optional_offers.periodical.find((o: any) => Number(o.product_id) === lockerId);
-    expect(locker).toMatchObject({ quantity: 2, mandatory: false, direct_discount_percent: 10 });
+    expect(locker).toMatchObject({ quantity: 2, mandatory: false, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10 });
     expect(locker.original_price_incl_tax).toBe(10);
   });
 
   it('turns an Optional Product on with the Plan line, and off again without losing it', async () => {
     const on = await request.put(`/user-memberships/${assignmentId}/periodical-benefits`).set(h())
-      .send({ items: [{ product_id: lockerId, quantity: 2, mandatory: false, direct_discount_percent: 10 }] });
+      .send({ items: [{ product_id: lockerId, quantity: 2, mandatory: false, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10 }] });
     expect(on.status).toBeLessThan(300);
     let read = await request.get(`/user-memberships/${assignmentId}`).set(h());
     const held = read.body.snapshot.periodical_benefits;
     expect(ids(held)).toEqual([lockerId]);
-    expect(held[0]).toMatchObject({ quantity: 2, mandatory: false, direct_discount_percent: 10 });
+    expect(held[0]).toMatchObject({ quantity: 2, mandatory: false, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10 });
     expect(Number(held[0].final_line_price_incl_tax)).toBeGreaterThan(0);
     expect(read.body.snapshot.optional_offers.periodical).toEqual([]);
 

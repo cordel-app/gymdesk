@@ -50,6 +50,10 @@ export function adjustmentTakesValue(action: DirectAdjustmentAction | null | und
   return action === 'percentage_discount' || action === 'fixed_discount' || action === 'fixed_price';
 }
 
+/** #4338/#4339 stage 3 — what a request still naming the retired percentage field is told. */
+export const RETIRED_DIRECT_DISCOUNT_ERROR =
+  'direct_discount_percent is no longer accepted; send direct_adjustment_action and direct_adjustment_value';
+
 export type DirectAdjustmentInput =
   | { keep: true; adjustment?: undefined; error?: undefined }
   | { keep: false; adjustment: DirectAdjustment | null; error?: undefined }
@@ -65,10 +69,11 @@ function parseNumber(raw: unknown): number {
  * A request body's adjustment, with #896's three answers: not mentioned keeps what is stored,
  * `null` / `''` / `'no_adjustment'` clears it, anything invalid is an error (never a coercion).
  *
- * `direct_adjustment_action` + `direct_adjustment_value` is the field pair; the legacy
- * `direct_discount_percent` is still read as a `percentage_discount` when the pair is absent
- * (until stage 3 retires it). A percentage or Fixed Discount of 0 is no adjustment; a Fixed Price
- * of 0 is a price (equivalent to Waive).
+ * `direct_adjustment_action` + `direct_adjustment_value` is the field pair. The retired
+ * `direct_discount_percent` (#4338/#4339 stage 3) is refused with a 400 rather than ignored, so a
+ * client still sending it learns the field moved instead of losing the discount silently. A
+ * percentage or Fixed Discount of 0 is no adjustment; a Fixed Price of 0 is a price (equivalent to
+ * Waive).
  */
 export function parseDirectAdjustmentInput(body: unknown): DirectAdjustmentInput {
   const b = (body ?? {}) as Record<string, unknown>;
@@ -92,23 +97,13 @@ export function parseDirectAdjustmentInput(body: unknown): DirectAdjustmentInput
     return { keep: false, adjustment: { action, value } };
   }
   if (Object.prototype.hasOwnProperty.call(b, 'direct_discount_percent') && b.direct_discount_percent !== undefined) {
-    const raw = b.direct_discount_percent;
-    if (raw === null || raw === '') return { keep: false, adjustment: null };
-    const n = parseNumber(raw);
-    if (!Number.isFinite(n) || n < 0 || n > 100) {
-      return { error: 'direct_discount_percent must be a number between 0 and 100' };
-    }
-    return { keep: false, adjustment: n === 0 ? null : { action: 'percentage_discount', value: round2(n) } };
+    return { error: RETIRED_DIRECT_DISCOUNT_ERROR };
   }
   return { keep: true };
 }
 
-/**
- * A stored adjustment (mysql2 reads DECIMAL as a string) as a usable one, or `null`. A row with no
- * action but a legacy `direct_discount_percent` (written before migration 564's backfill reached
- * it) reads as that percentage.
- */
-export function toDirectAdjustment(action: unknown, value: unknown, legacyPercent?: unknown): DirectAdjustment | null {
+/** A stored adjustment (mysql2 reads DECIMAL as a string) as a usable one, or `null`. */
+export function toDirectAdjustment(action: unknown, value: unknown): DirectAdjustment | null {
   if (isDirectAdjustmentAction(action)) {
     if (action === 'waive') return { action, value: null };
     const n = Number(value);
@@ -116,10 +111,6 @@ export function toDirectAdjustment(action: unknown, value: unknown, legacyPercen
     if (action === 'percentage_discount') return n > 0 ? { action, value: Math.min(100, n) } : null;
     if (action === 'fixed_discount' && n === 0) return null;
     return { action, value: round2(n) };
-  }
-  if (legacyPercent != null && legacyPercent !== '') {
-    const n = Number(legacyPercent);
-    if (Number.isFinite(n) && n > 0) return { action: 'percentage_discount', value: Math.min(100, n) };
   }
   return null;
 }
@@ -130,8 +121,12 @@ export function directAdjustmentColumns(adj: DirectAdjustment | null): { action:
   return { action: adj.action, value: adj.value == null ? null : adj.value.toFixed(2) };
 }
 
-/** The legacy `direct_discount_percent` still written beside the pair: a percentage only. */
-export function legacyDirectDiscountPercent(adj: DirectAdjustment | null): number | null {
+/**
+ * The percentage of a `percentage_discount` adjustment, else `null`. A recurring Product line
+ * freezes a percentage on its `unit_price` (#1521), so the engine needs the percentage to state the
+ * line's regular price and the discount as a reason (`SimulationService.directDiscountPercent`).
+ */
+export function directAdjustmentPercent(adj: DirectAdjustment | null): number | null {
   return adj?.action === 'percentage_discount' && adj.value != null && adj.value > 0 ? adj.value : null;
 }
 
@@ -225,7 +220,7 @@ export function adjustmentInStoredBasis(
 }
 
 /**
- * Whether a request body names a Direct Adjustment at all (the legacy percentage included). The
+ * Whether a request body names a Direct Adjustment at all (the retired percentage included). The
  * Members App routes refuse such a body rather than ignore it: an adjustment is a staff tool.
  */
 export function namesDirectAdjustment(body: unknown): boolean {
@@ -269,7 +264,7 @@ export function adjustmentBenefits(
  * treatment (the snapshot never froze a rate).
  */
 export const planLineAdjustmentColumnsSql = (b = 'b') =>
-  `${b}.direct_adjustment_action, ${b}.direct_adjustment_value, ${b}.direct_discount_percent AS adj_legacy_percent,
+  `${b}.direct_adjustment_action, ${b}.direct_adjustment_value,
    (SELECT adjp.tax_behavior FROM products adjp WHERE adjp.id = ${b}.product_id AND adjp.gym_id = ${b}.gym_id) AS adj_tax_behavior,
    (SELECT adjr.rate_percent FROM products adjp JOIN tax_rates adjr ON adjr.id = adjp.tax_rate_id
      WHERE adjp.id = ${b}.product_id AND adjp.gym_id = ${b}.gym_id) AS adj_tax_rate_percent`;
@@ -277,7 +272,7 @@ export const planLineAdjustmentColumnsSql = (b = 'b') =>
 /** A row selected with `planLineAdjustmentColumnsSql()` as the engine's adjustment (stored basis). */
 export function planLineAdjustmentFromRow(row: Record<string, unknown>): DirectAdjustment | null {
   return adjustmentInStoredBasis(
-    toDirectAdjustment(row.direct_adjustment_action, row.direct_adjustment_value, row.adj_legacy_percent),
+    toDirectAdjustment(row.direct_adjustment_action, row.direct_adjustment_value),
     row.adj_tax_behavior as string | null, row.adj_tax_rate_percent as number | null);
 }
 

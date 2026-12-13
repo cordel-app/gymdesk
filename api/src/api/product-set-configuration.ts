@@ -1,6 +1,6 @@
 import { freezePlanSnapshotNames } from './plan-snapshot-names';
 import {
-  adjustmentInStoredBasis, planLineAdjustmentColumnsSql, planLineAdjustmentFromRow, toDirectAdjustment,
+  adjustmentInStoredBasis, directAdjustmentPercent, planLineAdjustmentColumnsSql, planLineAdjustmentFromRow, toDirectAdjustment,
 } from '../domain/lineDirectAdjustment';
 import { productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
 import { writeEventLines } from './billing-event-lines-writer';
@@ -9,7 +9,6 @@ import { commitPendingReactivations } from './plan-pending-reactivation';
 import { commitPendingImmediateCancellations } from './plan-pending-immediate-cancellation';
 import { stampAssignmentId } from './plan-assignment-sync';
 import { stampSnapshotPurchase } from './purchases';
-import { toLineDirectDiscount } from '../domain/lineDirectDiscount';
 import type { ItemOrigin } from '../domain/itemOrigin';
 import { db, Tx } from '../infra/db';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
@@ -338,11 +337,11 @@ export async function snapshotProductSetFromPlan(tx: Tx, input: {
       `INSERT INTO ${target}
          (gym_id, plan_snapshot_id, product_id, quantity,
           item_name, item_type, item_billing_frequency, unit_price, currency, \`action\`, \`value\`,
-          mandatory, direct_discount_percent, direct_adjustment_action, direct_adjustment_value${sessionFrequency ? ', frequency' : ''})
+          mandatory, direct_adjustment_action, direct_adjustment_value${sessionFrequency ? ', frequency' : ''})
        SELECT ?, ?, b.product_id, b.quantity,
               ${ITEM_NAME_EXPR}, ${ITEM_TYPE_EXPR},
               gc.billing_frequency, COALESCE(gc.amount, 0), gc.currency,
-              b.\`action\`, b.\`value\`, b.mandatory, b.direct_discount_percent,
+              b.\`action\`, b.\`value\`, b.mandatory,
               b.direct_adjustment_action, b.direct_adjustment_value${sessionFrequency ? `, ${SESSION_FREQUENCY_COPY_SQL}` : ''}
          FROM ${source} b
          JOIN products gc ON gc.id = b.product_id
@@ -542,7 +541,7 @@ export async function loadProductSetSimulationAssignment(
   const { rows: benefitRows } = await exec.query(
     CATEGORIES.map((category) => `
       SELECT '${category}' AS category, product_id, quantity, item_name, item_billing_frequency,
-             unit_price, \`action\`, \`value\`, direct_discount_percent, assigned_member_id, already_owned,
+             unit_price, \`action\`, \`value\`, assigned_member_id, already_owned,
              ${planLineAdjustmentColumnsSql('b')},
              ${category === 'session' ? 'frequency' : 'NULL'} AS session_frequency
         FROM ${PLAN_LINE_TABLE[category]} b WHERE b.gym_id = ? AND b.plan_snapshot_id = ?`).join(' UNION ALL '),
@@ -557,7 +556,6 @@ export async function loadProductSetSimulationAssignment(
     quantity: Math.max(1, Math.trunc(Number(b.quantity)) || 1),
     sessionFrequency: toSessionBenefitFrequency(b.session_frequency),
     benefit: toProductBenefit('plan', b.action, b.value),
-    directDiscountPercent: toLineDirectDiscount(b.direct_discount_percent),
     directAdjustment: planLineAdjustmentFromRow(b),
     assignedMemberId: b.assigned_member_id != null ? Number(b.assigned_member_id) : null,
     alreadyOwned: Number(b.already_owned) === 1,
@@ -570,7 +568,7 @@ export async function loadProductSetSimulationAssignment(
   const { rows: serviceRows } = await exec.query(
     `SELECT s.source_id AS id, s.line_ref, s.product_id, s.quantity, s.starts_at, s.ends_at,
             s.product_name AS item_name, s.billing_frequency AS item_billing_frequency, s.unit_price,
-            s.list_price, s.direct_discount_percent, s.direct_adjustment_action, s.direct_adjustment_value,
+            s.list_price, s.direct_adjustment_action, s.direct_adjustment_value,
             s.tax_rate_percent, gc.tax_behavior,
             sch.anchor_date AS schedule_anchor
        FROM product_set_periodical_snapshots lnk
@@ -589,7 +587,8 @@ export async function loadProductSetSimulationAssignment(
     billingFrequency: (s.item_billing_frequency ?? null) as ProductFrequency | null,
     unitPrice: s.unit_price != null ? Number(s.unit_price) : 0,
     listUnitPrice: s.list_price != null ? Number(s.list_price) : null,
-    directDiscountPercent: s.direct_discount_percent != null ? Number(s.direct_discount_percent) : null,
+    // #4338/#4339 stage 3 — the percentage frozen on `unit_price` is the pair's, when it is one.
+    directDiscountPercent: directAdjustmentPercent(toDirectAdjustment(s.direct_adjustment_action, s.direct_adjustment_value)),
     // #4339 — a Waive / Fixed Discount / Fixed Price, its VAT-inclusive amount in the line's stored
     // basis (the Product's own tax behaviour, the line's frozen rate): the engine applies it per period.
     directAdjustment: adjustmentInStoredBasis(

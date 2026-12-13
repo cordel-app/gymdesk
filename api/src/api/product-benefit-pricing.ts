@@ -53,9 +53,7 @@ export interface BenefitPricingRow {
   quantity: number | string;
   action?: unknown;
   value?: unknown;
-  /** #2490 stage 3 — a Membership Plan line's own Direct Discount (%), applied after the treatment. */
-  direct_discount_percent?: unknown;
-  /** #4338 — the line's Direct Adjustment pair (`direct_discount_percent` is its legacy fallback). */
+  /** #2490 stage 3 / #4338 — a Membership Plan line's Direct Adjustment pair, applied after the treatment. */
   direct_adjustment_action?: unknown;
   direct_adjustment_value?: unknown;
   product_amount?: string | number | null;
@@ -117,7 +115,7 @@ export function productBenefitPrices(
     Number(row.quantity) || 1,
     toProductBenefit(context, row.action, row.value),
     context === 'plan'
-      ? toDirectAdjustment(row.direct_adjustment_action, row.direct_adjustment_value, row.direct_discount_percent)
+      ? toDirectAdjustment(row.direct_adjustment_action, row.direct_adjustment_value)
       : null,
   );
 }

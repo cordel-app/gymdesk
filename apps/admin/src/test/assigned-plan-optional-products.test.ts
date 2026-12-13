@@ -11,7 +11,7 @@ import type { ProductBenefitRow } from '../lib/benefitEditing';
 
 const offer: OptionalPlanOffer = {
   product_id: 7, quantity: 2, product_name: 'Locker', product_type: 'locker', product_billing_frequency: 'month',
-  action: 'percentage_discount', value: 10, direct_discount_percent: 5,
+  action: 'percentage_discount', value: 10, direct_adjustment_action: 'fixed_price', direct_adjustment_value: 5,
   original_price_incl_tax: 12, original_line_price_incl_tax: 24,
 };
 const row = (id: number, mandatory: boolean, member?: number) => ({
@@ -30,7 +30,7 @@ describe('Optional Product toggles (#4158)', () => {
   it('turning one on sends the Plan line, Optional, beside the stored lines', () => {
     const next = withOptionalProduct([row(1, true)], offer);
     expect(next.map((r) => r.product_id)).toEqual([1, 7]);
-    expect(next[1]).toMatchObject({ quantity: 2, action: 'percentage_discount', value: 10, mandatory: false, direct_discount_percent: 5 });
+    expect(next[1]).toMatchObject({ quantity: 2, action: 'percentage_discount', value: 10, mandatory: false, direct_adjustment_action: 'fixed_price', direct_adjustment_value: 5 });
     expect(withOptionalProduct(next, offer)).toBe(next);
   });
 

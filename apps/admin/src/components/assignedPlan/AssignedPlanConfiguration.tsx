@@ -212,7 +212,6 @@ function adjustmentDraftOf(b: AssignedPlanSnapshotBenefit): AdjustmentDraft {
   return rowAdjustment({
     direct_adjustment_action: b.direct_adjustment_action ?? null,
     direct_adjustment_value: b.direct_adjustment_value ?? null,
-    direct_discount_percent: b.direct_discount_percent ?? null,
   } as ProductBenefitRow);
 }
 
@@ -239,8 +238,8 @@ function toDraftRow(b: AssignedPlanSnapshotBenefit): ProductBenefitRow {
     // #2624 stage 2: whether the line may be removed, and its own Direct
     // Discount, the one thing staff change on an agreed line (§5).
     mandatory: b.mandatory !== false,
-    // #4338 stage 2: the line's Direct Adjustment as the server reports it (a legacy percentage
-    // read as one), so an unedited line round-trips the stored pair and never clears it.
+    // #4338 stage 2: the line's Direct Adjustment as the server reports it, so an unedited line
+    // round-trips the stored pair and never clears it.
     ...(() => {
       const adj = adjustmentDraftOf(b);
       return {
@@ -891,7 +890,7 @@ export function AssignedPlanConfiguration({
           showMember
           showDirectDiscount
           renderDirectAdjustment={(row, idx) => feeAdjustmentCell(row, idx, adjustmentSelect)}
-          renderDirectDiscountPercent={(row, idx) => feeAdjustmentCell(row, idx, adjustmentValueInput)}
+          renderAdjustmentValue={(row, idx) => feeAdjustmentCell(row, idx, adjustmentValueInput)}
           renderRowAction={() => null}
           // #4337: the three Product sections below carry the Included column (#4158), so the
           // fee grid keeps that column too, empty, or its columns sit at other positions (#916).
@@ -954,7 +953,7 @@ export function AssignedPlanConfiguration({
                 renderDirectAdjustment={(row, idx) => (sectionEditing && isGymManager && idx < lineEntries.length
                   ? adjustmentSelect(rowAdjustment(row), (a) => setLineEntries((prev) => withEntryAdjustment(prev, idx, a)), row.product_name)
                   : undefined)}
-                renderDirectDiscountPercent={(row, idx) => (sectionEditing && isGymManager && idx < lineEntries.length
+                renderAdjustmentValue={(row, idx) => (sectionEditing && isGymManager && idx < lineEntries.length
                   ? adjustmentValueInput(rowAdjustment(row), (a) => setLineEntries((prev) => withEntryAdjustment(prev, idx, a)), row.product_name)
                   : undefined)}
                 renderRowAction={() => null}

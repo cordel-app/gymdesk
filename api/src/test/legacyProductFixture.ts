@@ -54,6 +54,15 @@ async function evaluate(conn: Conn, columnsText: string, valuesText: string, par
 
 const opt = (v: Record<string, any>, key: string) => (key in v ? v[key] : null);
 
+/**
+ * #4338/#4339 stage 3 — a legacy-shaped `direct_discount_percent` written as the Direct Adjustment
+ * pair, the only place the snapshot stores it since migration 566.
+ */
+const legacyPercentPair = (v: Record<string, any>): [string | null, unknown] => {
+  const pct = opt(v, 'direct_discount_percent');
+  return pct != null && Number(pct) > 0 ? ['percentage_discount', pct] : [null, null];
+};
+
 async function insertPurchase(conn: Conn, v: Record<string, any>): Promise<number> {
   const { insertId: allocated } = await conn.query('INSERT INTO product_line_ids (gym_id) VALUES (?)', [v.gym_id]);
   const id = Number(allocated);
@@ -62,14 +71,14 @@ async function insertPurchase(conn: Conn, v: Record<string, any>): Promise<numbe
   const { insertId: snapshotId } = await conn.query(
     `INSERT INTO ${table}
        (gym_id, member_id, product_id, source_id, status, product_name, product_type,
-        billing_frequency, units, quantity, currency, unit_price, list_price, direct_discount_percent,
+        billing_frequency, units, quantity, currency, unit_price, list_price, direct_adjustment_action, direct_adjustment_value,
         direct_discount_amount, tax_rate_percent, origin, member_product_id, purchased_at, validity_days,
         valid_until, cancelled_on, created_at, created_by, modified_at, modified_by, assigned_member_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, UTC_TIMESTAMP()), ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, UTC_TIMESTAMP()), ?, ?, ?, ?)`,
     [
       v.gym_id, v.member_id, opt(v, 'product_id'), id, opt(v, 'status') ?? 'pending_payment', v.product_name,
       v.product_type, opt(v, 'billing_frequency'), opt(v, 'units'), opt(v, 'currency') ?? 'EUR', v.amount,
-      opt(v, 'list_price'), opt(v, 'direct_discount_percent'), opt(v, 'direct_discount_amount'),
+      opt(v, 'list_price'), ...legacyPercentPair(v), opt(v, 'direct_discount_amount'),
       opt(v, 'tax_rate_percent'), opt(v, 'origin'), id, opt(v, 'purchased_at'), opt(v, 'validity_days'),
       opt(v, 'valid_until'), opt(v, 'cancelled_on'), opt(v, 'created_at'), opt(v, 'created_by'),
       opt(v, 'modified_at'), opt(v, 'modified_by'), opt(v, 'assigned_member_id'),
@@ -115,16 +124,16 @@ async function insertRecurringLine(conn: Conn, v: Record<string, any>): Promise<
   const { insertId } = await conn.query(
     `INSERT INTO product_periodical_snapshots
        (gym_id, member_id, product_id, source_id, line_ref, status, product_name,
-        product_type, billing_frequency, quantity, currency, unit_price, list_price, direct_discount_percent,
+        product_type, billing_frequency, quantity, currency, unit_price, list_price, direct_adjustment_action, direct_adjustment_value,
         starts_at, ends_at, origin, schedule_id, created_at, assigned_member_id)
      SELECT ps.gym_id, ps.owner_member_id, p.id, NULL, ?, ps.status, COALESCE(?, p.name), COALESCE(?, p.type),
-            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, UTC_TIMESTAMP()), ?
+            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, UTC_TIMESTAMP()), ?
        FROM product_sets ps JOIN products p ON p.id = ?
       WHERE ps.id = ? AND ps.gym_id = ?`,
     [
       opt(v, 'line_ref'), opt(v, 'item_name'), opt(v, 'item_type'),
       opt(v, 'item_billing_frequency'), opt(v, 'quantity') ?? 1, opt(v, 'currency'), opt(v, 'unit_price'),
-      opt(v, 'list_unit_price'), opt(v, 'direct_discount_percent'), v.starts_at, opt(v, 'ends_at'),
+      opt(v, 'list_unit_price'), ...legacyPercentPair(v), v.starts_at, opt(v, 'ends_at'),
       opt(v, 'origin'), opt(v, 'schedule_id'), opt(v, 'created_at'), opt(v, 'assigned_member_id'),
       v.product_id, setId, v.gym_id,
     ]);

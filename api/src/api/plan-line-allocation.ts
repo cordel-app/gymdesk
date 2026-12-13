@@ -19,9 +19,9 @@ import { loadPlanAssigneeContext, type PlanAssigneeContext } from './plan-unit-a
 
 /** Every column a sibling line copies from the line it was split from, besides the id, quantity and member. */
 const COPIED_COLUMNS: Record<ProductBenefitCategory, string> = {
-  session: 'gym_id, plan_snapshot_id, product_id, item_name, item_type, unit_price, item_billing_frequency, currency, `action`, `value`, mandatory, direct_discount_percent, direct_adjustment_action, direct_adjustment_value, frequency',
-  oneoff: 'gym_id, plan_snapshot_id, product_id, item_name, item_type, unit_price, item_billing_frequency, currency, `action`, `value`, mandatory, direct_discount_percent, direct_adjustment_action, direct_adjustment_value',
-  periodical: 'gym_id, plan_snapshot_id, product_id, item_name, item_type, unit_price, item_billing_frequency, currency, `action`, `value`, mandatory, direct_discount_percent, direct_adjustment_action, direct_adjustment_value, schedule_id',
+  session: 'gym_id, plan_snapshot_id, product_id, item_name, item_type, unit_price, item_billing_frequency, currency, `action`, `value`, mandatory, direct_adjustment_action, direct_adjustment_value, frequency',
+  oneoff: 'gym_id, plan_snapshot_id, product_id, item_name, item_type, unit_price, item_billing_frequency, currency, `action`, `value`, mandatory, direct_adjustment_action, direct_adjustment_value',
+  periodical: 'gym_id, plan_snapshot_id, product_id, item_name, item_type, unit_price, item_billing_frequency, currency, `action`, `value`, mandatory, direct_adjustment_action, direct_adjustment_value, schedule_id',
 };
 
 /** Inserts a line for `memberId` copying every agreed fact of `fromLineId` (never its source_id). */

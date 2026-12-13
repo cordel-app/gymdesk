@@ -1,5 +1,5 @@
 import { assignedMemberSql } from '../domain/productAssignee';
-import { adjustmentInStoredBasis, applyDirectAdjustment, toDirectAdjustment, type DirectAdjustment } from '../domain/lineDirectAdjustment';
+import { adjustmentInStoredBasis, applyDirectAdjustment, directAdjustmentPercent, toDirectAdjustment, type DirectAdjustment } from '../domain/lineDirectAdjustment';
 import { IN_CART_PURCHASE_STATUS, purchaseTotal } from '../domain/memberProductPurchase';
 import { cartExpiresAtIso, setCartLiveSql } from '../domain/cartExpiry';
 import { MEMBER_PURCHASE_SNAPSHOTS_SQL, memberPurchaseSnapshotParams } from './purchase-snapshots';
@@ -342,8 +342,7 @@ export interface MemberPurchasedProduct {
   promotions: AppliedPromotion[];
   /** #1521 — the VAT-inclusive list price the purchase started from, when stored. */
   list_price: number | null;
-  /** #1521 — an Admin's direct discount: percentage and resulting amount. */
-  direct_discount_percent: number | null;
+  /** #1521 — what the Admin's Direct Adjustment took off (the adjustment itself is the pair below). */
   direct_discount_amount: number | null;
   /** #4339 — the line's Direct Adjustment as configured (`null` for none); the value is VAT-inclusive. */
   direct_adjustment_action: string | null;
@@ -461,7 +460,7 @@ export async function loadMemberPurchases(
             DATE_FORMAT(mp.valid_until, '%Y-%m-%d') AS valid_until,
             DATE_FORMAT(mp.cancelled_on, '%Y-%m-%d') AS cancelled_on,
             mp.tax_rate_percent, mp.list_price,
-            mp.direct_discount_percent, mp.direct_discount_amount, mp.direct_adjustment_action, mp.direct_adjustment_value,
+            mp.direct_discount_amount, mp.direct_adjustment_action, mp.direct_adjustment_value,
             mp.in_product_set, mp.purchase_id, mp.cart_expires_at, mp.notes AS snapshot_notes,
             pr.status AS payment_status, pr.billing_event_id AS billing_event_id,
             ${assignedMemberSql('mp', 'mp.member_id')} AS assigned_member_id,
@@ -521,7 +520,6 @@ export async function loadMemberPurchases(
       promotion,
       promotions: applied,
       list_price: listPrice,
-      direct_discount_percent: row.direct_discount_percent == null ? null : Number(row.direct_discount_percent),
       direct_discount_amount: row.direct_discount_amount == null ? null : Number(row.direct_discount_amount),
       ...configuredAdjustment(row),
       tax_rate_percent: row.tax_rate_percent == null ? null : Number(row.tax_rate_percent),
@@ -733,19 +731,23 @@ export async function loadRecurringLinePromotions(
  * #1661 — the recurring Products of the member's Active (or Pending Payment)
  * ProductSet, in the purchase shape. A recurring purchase writes no
  * `member_products_oneoff_snapshot` row: it is a line of a ProductSet version,
- * whose own frozen columns (`unit_price`, `list_unit_price`,
- * `direct_discount_percent`) are what is read — never the live catalogue.
+ * whose own frozen columns (`unit_price`, `list_unit_price`, the Direct
+ * Adjustment pair) are what is read — never the live catalogue.
  * Nothing is written; this is a projection.
  *
  * #2126 stage 3g: the lines are read from `product_periodical_snapshots` (kept
  * equal to each version's lines by stage 2's dual-write), with the legacy line
  * id (`source_id`) still reported as each line's `id`.
  */
-/** #4339 — a row's Direct Adjustment as configured (a legacy percentage read as one). */
+/** #4339 — a row's Direct Adjustment as configured. */
 function configuredAdjustment(row: any): { direct_adjustment_action: string | null; direct_adjustment_value: number | null } {
-  const adj = toDirectAdjustment(row.direct_adjustment_action, row.direct_adjustment_value, row.direct_discount_percent);
+  const adj = toDirectAdjustment(row.direct_adjustment_action, row.direct_adjustment_value);
   return { direct_adjustment_action: adj?.action ?? null, direct_adjustment_value: adj?.value ?? null };
 }
+
+/** #4338/#4339 stage 3 — the percentage a recurring line froze on its `unit_price` (#1521), from its pair. */
+const frozenPercent = (row: any): number | null =>
+  directAdjustmentPercent(toDirectAdjustment(row.direct_adjustment_action, row.direct_adjustment_value));
 
 async function loadRecurringPurchases(
   gymId: string,
@@ -761,7 +763,7 @@ async function loadRecurringPurchases(
   const { rows: setRows } = await db.query<any>(
     `SELECT s.source_id AS id, s.product_id, s.quantity, s.product_name AS item_name,
             s.product_type AS item_type, s.unit_price, s.list_price AS list_unit_price,
-            s.direct_discount_percent, s.direct_adjustment_action, s.direct_adjustment_value,
+            s.direct_adjustment_action, s.direct_adjustment_value,
             (SELECT tb.tax_behavior FROM products tb WHERE tb.id = s.product_id AND tb.gym_id = s.gym_id) AS tax_behavior,
             s.billing_frequency AS item_billing_frequency,
             s.currency, s.starts_at, s.ends_at, s.created_at, s.origin, s.purchase_id, s.notes AS snapshot_notes, ps.status AS set_status, ps.id AS set_id,
@@ -803,7 +805,7 @@ async function loadRecurringPurchases(
   const { rows: draftRows } = ended ? { rows: [] as any[] } : await db.query<any>(
     `SELECT s.source_id AS id, s.product_id, s.quantity, s.product_name AS item_name,
             s.product_type AS item_type, s.unit_price, s.list_price AS list_unit_price,
-            s.direct_discount_percent, s.direct_adjustment_action, s.direct_adjustment_value,
+            s.direct_adjustment_action, s.direct_adjustment_value,
             (SELECT tb.tax_behavior FROM products tb WHERE tb.id = s.product_id AND tb.gym_id = s.gym_id) AS tax_behavior,
             s.billing_frequency AS item_billing_frequency,
             s.currency, s.starts_at, s.ends_at, s.created_at, s.origin, s.purchase_id, s.notes AS snapshot_notes, ps.id AS set_id,
@@ -835,7 +837,7 @@ async function loadRecurringPurchases(
     const listUnit = r.list_unit_price == null ? unit : Number(r.list_unit_price);
     return {
       id: Number(r.id), productSetId: Number(r.set_id), productId: Number(r.product_id), listUnit, quantity,
-      pct: r.direct_discount_percent == null ? null : Number(r.direct_discount_percent),
+      pct: frozenPercent(r),
       adjustment: adjustmentInStoredBasis(
         toDirectAdjustment(r.direct_adjustment_action, r.direct_adjustment_value), r.tax_behavior, r.tax_rate_percent),
     };
@@ -854,7 +856,7 @@ async function loadRecurringPurchases(
     // line's Promotions from), so the regular price is never the promoted amount.
     const listUnit = row.list_unit_price == null ? unit : Number(row.list_unit_price);
     const listPrice = Math.round(listUnit * quantity * 100) / 100;
-    const pct = row.direct_discount_percent == null ? null : Number(row.direct_discount_percent);
+    const pct = frozenPercent(row);
     return { amount, listPrice, pct, unit, listUnit, quantity };
   };
   const draftOnly: MemberPurchasedProduct[] = draftRows
@@ -884,7 +886,6 @@ async function loadRecurringPurchases(
         promotion: lp?.promotions[0] ?? null,
         promotions: lp?.promotions ?? [],
         list_price: listPrice,
-        direct_discount_percent: pct,
         direct_discount_amount: pct != null && listPrice != null ? Math.round(((lp ? lp.promotions[lp.promotions.length - 1].final_amount : listPrice) * pct / 100) * 100) / 100 : null,
         ...configuredAdjustment(row),
         tax_rate_percent: row.tax_rate_percent == null ? null : Number(row.tax_rate_percent),
@@ -941,7 +942,6 @@ async function loadRecurringPurchases(
       promotion: lp?.promotions[0] ?? null,
       promotions: lp?.promotions ?? [],
       list_price: listPrice,
-      direct_discount_percent: pct,
       direct_discount_amount: pct != null && listPrice != null ? Math.round(((lp ? lp.promotions[lp.promotions.length - 1].final_amount : listPrice) * pct / 100) * 100) / 100 : null,
         ...configuredAdjustment(row),
       tax_rate_percent: row.tax_rate_percent == null ? null : Number(row.tax_rate_percent),

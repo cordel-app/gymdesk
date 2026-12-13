@@ -79,7 +79,7 @@ export async function loadSetPurchases(exec: Conn, gymId: string, productSetId: 
     const { rows } = await exec.query<any>(
       `SELECT s.source_id AS id, s.id AS snapshot_id, s.member_id, s.product_id, s.product_name, s.product_type,
               s.units, s.status, ROUND(s.unit_price * s.quantity, 2) AS amount, s.unit_price AS unit_amount, s.quantity, s.list_price, s.currency, s.tax_rate_percent,
-              s.direct_adjustment_action, s.direct_adjustment_value, s.direct_discount_percent, s.direct_discount_amount,
+              s.direct_adjustment_action, s.direct_adjustment_value, s.direct_discount_amount,
               s.assigned_member_id, s.validity_days, s.billing_frequency, s.created_at,
               p.description, p.image_url, p.image_thumbnail_url
          FROM ${arm.setJunction} j
@@ -95,7 +95,7 @@ export async function loadSetPurchases(exec: Conn, gymId: string, productSetId: 
         product_name: String(r.product_name), product_type: r.product_type ?? null,
         units: r.units == null ? null : Number(r.units), status: String(r.status),
         amount: Number(r.amount ?? 0), unit_amount: Number(r.unit_amount ?? 0), quantity: Number(r.quantity ?? 1), list_price: r.list_price == null ? null : Number(r.list_price),
-        direct_adjustment: toDirectAdjustment(r.direct_adjustment_action, r.direct_adjustment_value, r.direct_discount_percent),
+        direct_adjustment: toDirectAdjustment(r.direct_adjustment_action, r.direct_adjustment_value),
         direct_discount_amount: r.direct_discount_amount == null ? null : Number(r.direct_discount_amount),
         currency: r.currency ?? null, tax_rate_percent: r.tax_rate_percent == null ? null : Number(r.tax_rate_percent),
         assigned_member_id: r.assigned_member_id == null ? null : Number(r.assigned_member_id),

@@ -99,11 +99,11 @@ describe('Assigned Plan Mandatory lines (#2624 stage 2)', () => {
 
       it('sets the Direct Discount (%) of a Mandatory line', async () => {
         const res = await put(gymId, umId, [
-          { product_id: mandatoryId, quantity: 1, direct_discount_percent: 25 }, { product_id: optionalId, quantity: 1 },
+          { product_id: mandatoryId, quantity: 1, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 25 }, { product_id: optionalId, quantity: 1 },
         ]);
         expect(res.status).toBe(200);
         const locker = (await lines(umId)).find((l) => l.product_id === mandatoryId);
-        expect(locker.direct_discount_percent).toBe(25);
+        expect(locker).toMatchObject({ direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 25 });
         expect(locker.final_price_incl_tax).toBe(15);
       });
 

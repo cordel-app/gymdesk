@@ -21,7 +21,7 @@ import { DEFAULT_GYM_FORMAT } from '../../../apps/member/src/lib/gymFormat';
 const row = (over: Partial<PastPlanLineRow>): PastPlanLineRow => ({
   plan_snapshot_id: 1, category: 'oneoff', product_id: 7, item_name: 'Towel', item_type: 'merchandise',
   item_billing_frequency: 'once', quantity: 1, mandatory: 1, action: 'no_benefit', value: null,
-  direct_discount_percent: null, frequency: null, ...over,
+  direct_adjustment_action: null, direct_adjustment_value: null, frequency: null, ...over,
 });
 
 describe('shapePastPlanLines', () => {
@@ -49,9 +49,11 @@ describe('shapePastPlanLines', () => {
   });
 
   it('reports no value for an action that takes none, and no zero direct discount', () => {
-    const [line] = shapePastPlanLines([row({ action: 'waive', value: '5.00', direct_discount_percent: '0.00' })]);
+    const [line] = shapePastPlanLines([row({
+      action: 'waive', value: '5.00', direct_adjustment_action: 'percentage_discount', direct_adjustment_value: '0.00',
+    })]);
     expect(line.value).toBeNull();
-    expect(line.direct_discount_percent).toBeNull();
+    expect(line.direct_adjustment_action).toBeNull();
     expect(line.mandatory).toBe(true);
   });
 });
@@ -81,7 +83,7 @@ describe('Members App wording (lib/memberPlans.ts)', () => {
   const line: PastPlanLine = {
     category: 'periodical', product_name: 'Locker', product_type: 'service', billing_frequency: 'month',
     session_frequency: null, quantity: 2, mandatory: false, action: 'percentage_discount', value: 50,
-    direct_discount_percent: 10,
+    direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10,
   };
 
   it('lists a line\'s facts in reading order', () => {
@@ -96,9 +98,19 @@ describe('Members App wording (lib/memberPlans.ts)', () => {
   });
 
   it('reads a session line under its renewal frequency', () => {
-    const facts = pastPlanLineFacts({ ...line, category: 'session', session_frequency: 'week', action: 'no_benefit', direct_discount_percent: null });
+    const facts = pastPlanLineFacts({ ...line, category: 'session', session_frequency: 'week', action: 'no_benefit', direct_adjustment_action: null });
     expect(facts.map((f) => f.key)).toContain('membership.frequency.week');
     expect(facts.map((f) => f.key)).not.toContain('membership.promotion_benefit_percentage');
+  });
+
+  it('words each Direct Adjustment action as one fact (#4338 stage 3)', () => {
+    const fact = (direct_adjustment_action: string | null, direct_adjustment_value: number | null) =>
+      pastPlanLineFacts({ ...line, direct_adjustment_action, direct_adjustment_value }).at(-1);
+    expect(fact('fixed_discount', 5)).toEqual({ key: 'membership.past_plan_direct_fixed_discount', values: { value: 5 } });
+    expect(fact('fixed_price', 20)).toEqual({ key: 'membership.past_plan_direct_fixed_price', values: { value: 20 } });
+    expect(fact('waive', null)).toEqual({ key: 'membership.past_plan_direct_waive' });
+    expect(pastPlanLineFacts({ ...line, direct_adjustment_action: null, direct_adjustment_value: null }).map((f) => f.key))
+      .not.toContain('membership.past_plan_direct_discount');
   });
 
   it('words the period from the dates the row carries', () => {
@@ -124,7 +136,8 @@ describe('Members App wording (lib/memberPlans.ts)', () => {
     const fs = await import('fs');
     const path = await import('path');
     const keys = ['past_plan_period', 'past_plan_period_start', 'past_plan_period_end', 'past_plan_fee',
-      'past_plan_quantity', 'past_plan_direct_discount', 'past_plan_promotion_revoked',
+      'past_plan_quantity', 'past_plan_direct_discount', 'past_plan_direct_fixed_discount',
+      'past_plan_direct_fixed_price', 'past_plan_direct_waive', 'past_plan_promotion_revoked',
       ...['fee', 'service', 'sessions', 'merchandise', 'other'].map((t) => `past_plan_type_${t}`)];
     for (const locale of ['en', 'es', 'ca']) {
       const file = path.join(__dirname, '../../../apps/member/locales/base', `${locale}.json`);

@@ -18,10 +18,10 @@ describe('a plan line held per member', () => {
 
   it('sends its member back, and a row with none sends no member', () => {
     const [mine, shared] = toBenefitItems([
-      row({ assigned_member_id: 3, direct_discount_percent: 20 }),
+      row({ assigned_member_id: 3, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 20 }),
       row({ product_id: 8 }),
     ]);
-    expect(mine).toMatchObject({ product_id: 7, assigned_member_id: 3, direct_discount_percent: 20 });
+    expect(mine).toMatchObject({ product_id: 7, assigned_member_id: 3, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 20 });
     expect(shared).not.toHaveProperty('assigned_member_id');
   });
 });

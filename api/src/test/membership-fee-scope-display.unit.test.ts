@@ -61,15 +61,15 @@ describe('Members App — the scope note beside a held plan', () => {
 // #2945 — each per-member fee row reads, prices and saves its own Direct Discount.
 describe('Admin — per-member fee row adjustments (#2945, #4338 stage 2)', () => {
   const ben = [
-    { member_id: 1, name: 'Xavier', fee_direct_discount_percent: '50.00' },
-    { member_id: 2, name: 'Test1', fee_direct_discount_percent: null },
+    { member_id: 1, name: 'Xavier', fee_direct_adjustment_action: 'percentage_discount', fee_direct_adjustment_value: '50.00' },
+    { member_id: 2, name: 'Test1', fee_direct_adjustment_action: null },
     { member_id: 3, name: 'Test2', fee_direct_adjustment_action: 'fixed_price', fee_direct_adjustment_value: '20.00' },
     { member_id: 4, name: 'Test3', fee_direct_adjustment_action: 'no_adjustment', fee_direct_adjustment_value: null },
   ];
   const slots = membershipFeeRowSlots('per_member', ben);
   const shared = { action: 'percentage_discount' as const, value: '10' };
 
-  it('a row reads its own adjustment (a legacy percentage included), else the shared one', () => {
+  it('a row reads its own adjustment, else the shared one', () => {
     expect(slots.map((s) => feeRowAdjustment(s, shared))).toEqual([
       { action: 'percentage_discount', value: '50' }, shared,
       { action: 'fixed_price', value: '20' }, { action: '', value: '' },

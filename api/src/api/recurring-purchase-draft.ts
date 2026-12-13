@@ -30,12 +30,11 @@ import { cloneConfiguration } from './product-set-bridge';
 import { allocateItemSchedules } from './product-set-configuration';
 import { applyPromotionToProductSet } from './membership-promotions';
 import { discountedUnitPrice } from '../domain/productPurchasePricing';
-import { directAdjustmentColumns, legacyDirectDiscountPercent, type DirectAdjustment } from '../domain/lineDirectAdjustment';
+import { directAdjustmentColumns, directAdjustmentPercent, type DirectAdjustment } from '../domain/lineDirectAdjustment';
 
 /**
  * #4339 — what a recurring line stores for its Direct Adjustment, from its list unit price. A
- * percentage is proportional and is frozen on `unit_price` as #1521 did (with
- * `direct_discount_percent` still written), so the charge of every existing line is unchanged. A
+ * percentage is proportional and is frozen on `unit_price` as #1521 did, so the charge of every existing line is unchanged. A
  * Waive, Fixed Discount or Fixed Price keeps `unit_price` at the list price: the engine applies it
  * per billing period, after the line's Promotions (`buildServiceStream()`), because a fixed amount
  * stacked after a Promotion and a Fixed Price that only wins when lower cannot be baked into a price
@@ -43,10 +42,9 @@ import { directAdjustmentColumns, legacyDirectDiscountPercent, type DirectAdjust
  */
 export function recurringAdjustmentPatch(list: number, adj: DirectAdjustment | null): RecurringLinePatch {
   const cols = directAdjustmentColumns(adj);
-  const percent = legacyDirectDiscountPercent(adj);
+  const percent = directAdjustmentPercent(adj);
   return {
     list_unit_price: adj ? list.toFixed(2) : null,
-    direct_discount_percent: percent == null ? null : percent.toFixed(2),
     unit_price: discountedUnitPrice(list, percent).toFixed(2),
     direct_adjustment_action: cols.action,
     direct_adjustment_value: cols.value,

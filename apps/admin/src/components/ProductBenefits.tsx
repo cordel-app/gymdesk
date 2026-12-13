@@ -215,7 +215,7 @@ export const mandatoryTagStyle: React.CSSProperties = {
 export type ProductBenefitColumnKey =
   'item' | 'member' | 'quantity' | 'sharing_type' | 'frequency' | 'action' | 'requirement' | 'original_price'
   | 'tax' | 'promotion' | 'promotion_benefit' | 'final_price'
-  | 'mandatory' | 'direct_adjustment' | 'direct_discount_percent' | 'row_action' | 'included';
+  | 'mandatory' | 'direct_adjustment' | 'direct_adjustment_value' | 'row_action' | 'included';
 
 export interface ProductBenefitColumn {
   key: ProductBenefitColumnKey;
@@ -241,14 +241,12 @@ export const PRODUCT_BENEFIT_COLUMNS: readonly ProductBenefitColumn[] = [
   { key: 'sharing_type', labelKey: 'col_sharing_type', width: 110, align: 'left' },
   { key: 'frequency', labelKey: 'col_frequency', width: 120, align: 'left' },
   { key: 'action', labelKey: 'col_item_action', width: 170, align: 'left' },
-  // #2490 stage 3: a Membership Plan line's own Direct Discount (%), right after
-  // the Benefit it is taken off after. The Assigned Plan card only
-  // (`showDirectDiscount`); the Plans catalogue does not show it (#2808).
-  // #4338 stage 2: the line's Direct Adjustment (none, Waive, % Discount, Fixed Discount, Fixed Price)
-  // between the Benefit and its value, which is labelled Adjustment Value since then. Both columns
-  // ride on `showDirectDiscount`, so a grid never shows one without the other.
+  // #2490 stage 3 / #4338: a Membership Plan line's own Direct Adjustment (none, Waive, % Discount,
+  // Fixed Discount, Fixed Price) and its Adjustment Value, right after the Benefit they are applied
+  // after. The Assigned Plan card only (`showDirectDiscount`); the Plans catalogue does not show them
+  // (#2808). Both columns ride on that flag, so a grid never shows one without the other.
   { key: 'direct_adjustment', labelKey: 'col_direct_adjustment', width: 150, align: 'left' },
-  { key: 'direct_discount_percent', labelKey: 'col_adjustment_value', width: 130, align: 'right' },
+  { key: 'direct_adjustment_value', labelKey: 'col_adjustment_value', width: 130, align: 'right' },
   // #959: Requirement comes after what the line *costs* and before the prices
   // that quote it — it is a property of the line, not a second treatment, and
   // Benefit stays between Frequency and the prices as #916 fixed it.
@@ -366,7 +364,7 @@ export function productBenefitColumns(opts: {
     if (col.key === 'action') return opts.showAction;
     if (col.key === 'requirement') return opts.showRequirement === true;
     if (col.key === 'mandatory') return opts.showPlanMandatory === true;
-    if (col.key === 'direct_discount_percent' || col.key === 'direct_adjustment') return opts.showDirectDiscount === true;
+    if (col.key === 'direct_adjustment_value' || col.key === 'direct_adjustment') return opts.showDirectDiscount === true;
     if (col.key === 'original_price' || col.key === 'final_price') return opts.showPrices;
     if (col.key === 'tax' || col.key === 'promotion' || col.key === 'promotion_benefit') {
       return opts.showPrices && opts.showBreakdown === true;
@@ -441,8 +439,8 @@ export function formatBenefitPrice(amount: number): string {
  * editable row, so the columns stay aligned.
  */
 function LockedBenefitRow({
-  t, row, action, showFrequency, frequencyColumn, benefitContext, showDirectDiscount,
-  showRequirement, showPlanMandatory, frequencyLabel, onDirectDiscount, onRemove,
+  t, row, action, showFrequency, frequencyColumn, benefitContext,
+  showRequirement, showPlanMandatory, frequencyLabel, onRemove,
 }: {
   t: Translate;
   row: ProductBenefitRow;
@@ -450,11 +448,9 @@ function LockedBenefitRow({
   showFrequency: boolean;
   frequencyColumn: BenefitFrequencyColumn;
   benefitContext?: ProductBenefitContext;
-  showDirectDiscount: boolean;
   showRequirement: boolean;
   showPlanMandatory: boolean;
   frequencyLabel: string;
-  onDirectDiscount: (value: string) => void;
   onRemove: () => void;
 }) {
   const optional = row.mandatory === false;
@@ -480,16 +476,6 @@ function LockedBenefitRow({
       {benefitContext && (
         <span style={cell}>{action && benefitActionRequiresValue(action) ? (row.value ?? '—') : ''}</span>
       )}
-      {showDirectDiscount && (
-        <input
-          type="number" min="0" max={100} step="1"
-          value={row.direct_discount_percent ?? ''}
-          onChange={(e) => onDirectDiscount(clampBenefitValue('percentage_discount', e.target.value) as string)}
-          placeholder="0"
-          aria-label={t('col_direct_discount_percent')}
-          style={{ ...inlineSelectSt, width: '100%' }}
-        />
-      )}
       {showRequirement && <span />}
       {showPlanMandatory && <span />}
       {optional ? (
@@ -508,7 +494,7 @@ function LockedBenefitRow({
 export function ProductBenefitEditor({
   t, addKey, draft, setDraft, categoryItems, showFrequency, enforceMandatory = false,
   benefitContext, frequencyColumn = 'item', quantityColumn = 'quantity',
-  showRequirement = false, showPlanMandatory = false, showDirectDiscount = false,
+  showRequirement = false, showPlanMandatory = false,
   lockedProductIds, showOnePerMember = false, showPerMemberQuantity = false,
 }: {
   t: Translate;
@@ -567,11 +553,6 @@ export function ProductBenefitEditor({
    */
   showPlanMandatory?: boolean;
   /**
-   * #2490 stage 3: a **Membership Plan** line's own Direct Discount (%), an
-   * input beside its Benefit. The Plans page only; off by default.
-   */
-  showDirectDiscount?: boolean;
-  /**
    * #2624 stage 2 (§5): the Assigned Plan's lines already agreed. Such a row is
    * read-only except its Direct Discount (%), and it carries the Remove control
    * only when it is Optional (`mandatory === false`) — the API refuses the rest
@@ -612,7 +593,6 @@ export function ProductBenefitEditor({
     benefitEditorQuantityTrackWidth({ quantityColumn, showPerMemberQuantity }),
     ...(showFrequency ? [130] : []),
     ...(benefitContext ? [160, 120] : []),
-    ...(showDirectDiscount ? [110] : []),
     ...(showRequirement ? [130] : []),
     ...(showPlanMandatory ? [110] : []),
     32,
@@ -634,7 +614,6 @@ export function ProductBenefitEditor({
           {showFrequency && <span style={colHeaderSt}>{t('col_frequency')}</span>}
           {benefitContext && <span style={colHeaderSt}>{t('col_item_action')}</span>}
           {benefitContext && <span />}
-          {showDirectDiscount && <span style={colHeaderSt}>{t('col_direct_discount_percent')}</span>}
           {showRequirement && <span style={colHeaderSt}>{t('col_requirement')}</span>}
           {showPlanMandatory && <span style={colHeaderSt}>{t('col_plan_mandatory')}</span>}
           <span />
@@ -651,11 +630,9 @@ export function ProductBenefitEditor({
                   showFrequency={showFrequency}
                   frequencyColumn={frequencyColumn}
                   benefitContext={benefitContext}
-                  showDirectDiscount={showDirectDiscount}
                   showRequirement={showRequirement}
                   showPlanMandatory={showPlanMandatory}
                   frequencyLabel={billingFrequencyLabel(row.product_billing_frequency, tFreq) ?? '—'}
-                  onDirectDiscount={(v) => updateBenefitRow(setDraft, categoryItems, idx, { direct_discount_percent: v })}
                   onRemove={() => setDraft((prev) => prev.filter((_, i) => i !== idx))}
                 />
               );
@@ -797,20 +774,6 @@ export function ProductBenefitEditor({
                     </span>
                   ) : <span />
                 )}
-                {showDirectDiscount && (
-                  // #2490 stage 3: the line's own percentage, clamped as typed
-                  // like the treatment's value; blank means none.
-                  <input
-                    type="number" min="0" max={100} step="1"
-                    value={row.direct_discount_percent ?? ''}
-                    onChange={(e) => updateBenefitRow(setDraft, categoryItems, idx, {
-                      direct_discount_percent: clampBenefitValue('percentage_discount', e.target.value),
-                    })}
-                    placeholder="0"
-                    aria-label={t('col_direct_discount_percent')}
-                    style={{ ...inlineSelectSt, width: '100%' }}
-                  />
-                )}
                 {showRequirement && (
                   // #959: the existing inline select, not a new control — the
                   // ticket asks for the application's own patterns and no custom
@@ -888,7 +851,6 @@ export function ProductBenefitEditor({
             {
               ...(showRequirement ? { requirement: DEFAULT_PROMOTION_ITEM_REQUIREMENT } : {}),
               ...(showPlanMandatory ? { mandatory: true } : {}),
-              ...(showDirectDiscount ? { direct_discount_percent: null } : {}),
               ...(showFrequency && frequencyColumn === 'benefit' ? { frequency: null } : {}),
             },
           )}
@@ -973,7 +935,7 @@ export function ProductBenefitView({
   showPrices = false, showBreakdown = false, emphasizeLineTotal, frequencyColumn = 'item', quantityColumn = 'quantity',
   showRequirement = false, showPlanMandatory = false, showDirectDiscount = false,
   showMember = false, showLineMandatory = false, renderItemPrefix, renderNestedRow,
-  renderDirectDiscountPercent, renderDirectAdjustment, renderRowAction, renderIncluded, showOnePerMember = false, showSharingType = false,
+  renderAdjustmentValue, renderDirectAdjustment, renderRowAction, renderIncluded, showOnePerMember = false, showSharingType = false,
   showPerMemberQuantity = false,
 }: {
   /**
@@ -996,11 +958,11 @@ export function ProductBenefitView({
   showOnePerMember?: boolean;
   rows: ProductBenefitRow[];
   /**
-   * #2835 — the Direct Discount (%) cell's content in place of the stored
+   * #2835 / #4338 — the Adjustment Value cell's content in place of the stored
    * value (an inline input while the section is edited). `undefined` keeps the
    * read-only value, so the grid itself never changes shape.
    */
-  renderDirectDiscountPercent?: (row: ProductBenefitRow, index: number) => React.ReactNode | undefined;
+  renderAdjustmentValue?: (row: ProductBenefitRow, index: number) => React.ReactNode | undefined;
   /**
    * #2835 — a trailing, header-less cell per row (the ✕ of an Optional line
    * while the section is edited). Passing it reserves the column in both modes,
@@ -1060,7 +1022,7 @@ export function ProductBenefitView({
   showRequirement?: boolean;
   /** #1184: the read-only half of the Plan benefit's Mandatory column. */
   showPlanMandatory?: boolean;
-  /** #2490 stage 3: the read-only half of a Plan line's Direct Discount (%) column. */
+  /** #2490 stage 3 / #4338: the read-only half of a Plan line's Direct Adjustment and Adjustment Value columns. */
   showDirectDiscount?: boolean;
   /** #2657 stage 2: the Member column (the row's `member_name`, empty for a Shared Product). */
   showMember?: boolean;
@@ -1162,15 +1124,15 @@ export function ProductBenefitView({
       case 'direct_adjustment': {
         const custom = renderDirectAdjustment?.(row, index);
         if (custom !== undefined) return custom;
-        // #4338 stage 2: the stored action's label (`—` for none), a legacy percentage included.
-        const draft = adjustmentDraftFrom(row.direct_adjustment_action, row.direct_adjustment_value, row.direct_discount_percent);
+        // #4338 stage 2: the stored action's label (`—` for none).
+        const draft = adjustmentDraftFrom(row.direct_adjustment_action, row.direct_adjustment_value);
         return draft.action === '' ? '—' : t(adjustmentOptionKey(draft.action));
       }
-      case 'direct_discount_percent': {
-        const custom = renderDirectDiscountPercent?.(row, index);
+      case 'direct_adjustment_value': {
+        const custom = renderAdjustmentValue?.(row, index);
         if (custom !== undefined) return custom;
         // #4338 stage 2: the Adjustment Value — a percentage or an amount, `—` for none and Waive.
-        const draft = adjustmentDraftFrom(row.direct_adjustment_action, row.direct_adjustment_value, row.direct_discount_percent);
+        const draft = adjustmentDraftFrom(row.direct_adjustment_action, row.direct_adjustment_value);
         return adjustmentValueText(draft, formatBenefitPrice) ?? '—';
       }
       case 'mandatory':

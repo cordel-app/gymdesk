@@ -38,8 +38,8 @@ async function setup() {
     `INSERT INTO products (gym_id, name, type, amount, currency, billing_frequency, status, availability, is_system, tax_behavior)
      VALUES (?, ?, 'service', 20, 'EUR', 'month', 'active', 'available', 0, 'inclusive')`, [gymId, `PRV Locker ${uniq()}`]);
   await db.query(
-    `INSERT INTO membership_plan_periodical (gym_id, membership_plan_id, product_id, quantity, direct_discount_percent)
-     VALUES (?, ?, ?, 1, 10)`, [gymId, planId, locker]);
+    `INSERT INTO membership_plan_periodical (gym_id, membership_plan_id, product_id, quantity, direct_adjustment_action, direct_adjustment_value)
+     VALUES (?, ?, ?, 1, 'percentage_discount', 10)`, [gymId, planId, locker]);
   const { insertId: promoId } = await db.query(
     `INSERT INTO promotions (gym_id, name, starts_at, ends_at, lifecycle_status, stackable, only_applicable_for_new_members, paid_months)
      VALUES (?, ?, '2026-01-01', '2099-12-31', 'active', 1, 0, 6)`, [gymId, `PRV Promo ${uniq()}`]);
@@ -118,7 +118,7 @@ describe('Apply new price to assigned plans through versioning (#3890)', () => {
 
     // The line's Direct Discount travels with the successor.
     const { rows: lines } = await db.query<any>(
-      'SELECT direct_discount_percent FROM plan_periodical_snapshots WHERE plan_snapshot_id = ? AND product_id = ?',
+      `SELECT IF(direct_adjustment_action = 'percentage_discount', direct_adjustment_value, NULL) AS direct_discount_percent FROM plan_periodical_snapshots WHERE plan_snapshot_id = ? AND product_id = ?`,
       [next.snapshot_id, s.locker]);
     expect(Number(lines[0].direct_discount_percent)).toBe(10);
 

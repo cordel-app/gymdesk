@@ -56,15 +56,15 @@ beforeAll(async () => {
 describe('Membership Plan line Direct Discount (%)', () => {
   it('stores an independent discount per line and prices the Final Price with it', async () => {
     const res = await put(gymId, [
-      { product_id: lockerId, quantity: 1, action: 'percentage_discount', value: 50, direct_discount_percent: 10 },
+      { product_id: lockerId, quantity: 1, action: 'percentage_discount', value: 50, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10 },
       { product_id: towelId, quantity: 1 },
     ]);
     expect(res.status).toBe(200);
     const locker = res.body.find((r: any) => r.product_id === lockerId);
     const towel = res.body.find((r: any) => r.product_id === towelId);
-    expect(locker.direct_discount_percent).toBe(10);
+    expect(locker).toMatchObject({ direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10 });
     expect(locker.action).toBe('percentage_discount');
-    expect(towel.direct_discount_percent).toBeNull();
+    expect(towel.direct_adjustment_action).toBe('no_adjustment');
     // The products carry no tax rate, so the gross is the stored amount.
     expect(locker.final_price_incl_tax).toBe(9);
     expect(towel.final_price_incl_tax).toBe(10);
@@ -73,20 +73,20 @@ describe('Membership Plan line Direct Discount (%)', () => {
   it('keeps the stored discount when a save does not mention it', async () => {
     const res = await put(gymId, [{ product_id: lockerId, quantity: 2 }, { product_id: towelId, quantity: 1 }]);
     expect(res.status).toBe(200);
-    expect(res.body.find((r: any) => r.product_id === lockerId).direct_discount_percent).toBe(10);
+    expect(res.body.find((r: any) => r.product_id === lockerId).direct_adjustment_value).toBe(10);
   });
 
   it('refuses a value outside 0..100 and changes nothing', async () => {
-    const res = await put(gymId, [{ product_id: lockerId, quantity: 1, direct_discount_percent: 150 }]);
+    const res = await put(gymId, [{ product_id: lockerId, quantity: 1, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 150 }]);
     expect(res.status).toBe(400);
     const { rows } = await db.query<any>(
-      'SELECT direct_discount_percent FROM membership_plan_periodical WHERE membership_plan_id = ? AND product_id = ?',
+      `SELECT IF(direct_adjustment_action = 'percentage_discount', direct_adjustment_value, NULL) AS direct_discount_percent FROM membership_plan_periodical WHERE membership_plan_id = ? AND product_id = ?`,
       [planId, lockerId]);
     expect(Number(rows[0].direct_discount_percent)).toBe(10);
   });
 
   it('is tenant-isolated', async () => {
-    const res = await put(gymB, [{ product_id: lockerId, quantity: 1, direct_discount_percent: 99 }]);
+    const res = await put(gymB, [{ product_id: lockerId, quantity: 1, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 99 }]);
     expect([400, 404]).toContain(res.status);
   });
 
@@ -95,7 +95,7 @@ describe('Membership Plan line Direct Discount (%)', () => {
       .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
     expect(res.status).toBe(201);
     const { rows } = await db.query<any>(
-      'SELECT direct_discount_percent FROM membership_plan_periodical WHERE membership_plan_id = ? AND product_id = ?',
+      `SELECT IF(direct_adjustment_action = 'percentage_discount', direct_adjustment_value, NULL) AS direct_discount_percent FROM membership_plan_periodical WHERE membership_plan_id = ? AND product_id = ?`,
       [res.body.id, lockerId]);
     expect(Number(rows[0].direct_discount_percent)).toBe(10);
   });
@@ -108,13 +108,13 @@ describe('Membership Plan line Direct Discount (%)', () => {
       .send({ member_id: memberId, membership_plan_id: planId, starts_at: today() });
     expect(res.status).toBe(201);
     const { rows } = await db.query<any>(
-      `SELECT l.direct_discount_percent FROM plan_periodical_snapshots l
+      `SELECT IF(l.direct_adjustment_action = 'percentage_discount', l.direct_adjustment_value, NULL) AS direct_discount_percent FROM plan_periodical_snapshots l
          JOIN plan_snapshots s ON s.id = l.plan_snapshot_id
         WHERE s.gym_id = ? AND s.member_id = ? AND l.product_id = ?`, [gymId, memberId, lockerId]);
     expect(Number(rows[0].direct_discount_percent)).toBe(10);
 
     // A later change of the Plan does not move the agreed line.
-    await put(gymId, [{ product_id: lockerId, quantity: 2, direct_discount_percent: null }, { product_id: towelId, quantity: 1 }]);
+    await put(gymId, [{ product_id: lockerId, quantity: 2, direct_adjustment_action: null }, { product_id: towelId, quantity: 1 }]);
 
     const sim = await request.get(`/user-memberships/${res.body.id}/billing-event-simulation`)
       .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
@@ -127,8 +127,8 @@ describe('Membership Plan line Direct Discount (%)', () => {
   });
 
   it('null clears it', async () => {
-    const res = await put(gymId, [{ product_id: lockerId, quantity: 1, direct_discount_percent: null }]);
+    const res = await put(gymId, [{ product_id: lockerId, quantity: 1, direct_adjustment_action: null }]);
     expect(res.status).toBe(200);
-    expect(res.body.find((r: any) => r.product_id === lockerId).direct_discount_percent).toBeNull();
+    expect(res.body.find((r: any) => r.product_id === lockerId).direct_adjustment_action).toBe('no_adjustment');
   });
 });

@@ -169,7 +169,7 @@ describe('Edit replaces only the draft (#3070)', () => {
     const m = await member();
     const p = await product('Edit draft', '40.00');
     const saved = await auth(request.post(base(m))).send({ product_id: p, draft: true });
-    const edited = await auth(request.put(`${base(m)}/${saved.body.purchaseId}`)).send({ promotion_ids: [], direct_discount_percent: 50 });
+    const edited = await auth(request.put(`${base(m)}/${saved.body.purchaseId}`)).send({ promotion_ids: [], direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 50 });
     expect(edited.status).toBe(200);
     expect(edited.body.kind).toBe('one_time_draft');
     expect(Number(edited.body.amount)).toBe(20);

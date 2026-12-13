@@ -43,7 +43,6 @@ import { lineApplications } from './product-promotion-writer';
 import { shapeMemberProduct, staffProductCatalogueSql } from '../domain/memberProductCatalogue';
 import { isRecurringFrequency } from '../domain/productClassification';
 import {
-  parseDirectDiscountPercent,
   priceProductPurchase,
   pricingRefusalResponse,
   vatPortion,
@@ -87,33 +86,21 @@ async function loadMember(gymId: string, memberId: number) {
  * #4339 — the request's Direct Adjustment, judged against what the line already stores (`stored`,
  * `null` for a new line): not mentioned keeps it, an explicit none clears it, anything invalid is a
  * 400. Only an Admin (Gym Manager) may *change* it (`403 direct_discount_not_allowed`), so another
- * role may still save a quantity on a line an Admin adjusted. The legacy `direct_discount_percent`
- * alone keeps its own strict refusal (`parseDirectDiscountPercent()`).
+ * role may still save a quantity on a line an Admin adjusted. The retired `direct_discount_percent`
+ * (stage 3) is a 400 (`parseDirectAdjustmentInput()`).
  */
 function directAdjustmentFrom(
   req: any, res: any, stored: DirectAdjustment | null = null,
 ): { adjustment: DirectAdjustment | null; mentioned: boolean } | null {
   const body = req.body ?? {};
-  const has = (k: string) => Object.prototype.hasOwnProperty.call(body, k) && body[k] !== undefined;
   let mentioned = false;
   let next: DirectAdjustment | null = stored;
-  if (!has('direct_adjustment_action') && has('direct_discount_percent')) {
-    const parsed = parseDirectDiscountPercent(body.direct_discount_percent);
-    if ('error' in parsed) {
-      const { status, ...rest } = pricingRefusalResponse(parsed.error);
-      res.status(status).json(rest);
-      return null;
-    }
-    mentioned = true;
-    next = parsed.percent == null ? null : { action: 'percentage_discount', value: parsed.percent };
-  } else {
-    const parsed = parseDirectAdjustmentInput(body);
-    if (parsed.error) {
-      res.status(400).json({ error: 'invalid_direct_adjustment', message: parsed.error });
-      return null;
-    }
-    if (!parsed.keep) { mentioned = true; next = parsed.adjustment ?? null; }
+  const parsed = parseDirectAdjustmentInput(body);
+  if (parsed.error) {
+    res.status(400).json({ error: 'invalid_direct_adjustment', message: parsed.error });
+    return null;
   }
+  if (!parsed.keep) { mentioned = true; next = parsed.adjustment ?? null; }
   if (!sameDirectAdjustment(next, stored) && getTenantContext(req).role !== 'admin') {
     res.status(403).json({
       error: 'direct_discount_not_allowed',
@@ -504,7 +491,7 @@ memberProductPurchasesRouter.put('/recurring/:lineId', requireModuleWrite('MEMBE
     const body = req.body ?? {};
     const { rows: lineRows } = await db.query<any>(
       `SELECT s.product_id, ps.id AS product_set_id,
-              s.direct_adjustment_action, s.direct_adjustment_value, s.direct_discount_percent FROM product_sets ps
+              s.direct_adjustment_action, s.direct_adjustment_value FROM product_sets ps
          JOIN product_set_periodical_snapshots lnk ON lnk.product_set_id = ps.id
          JOIN product_periodical_snapshots s ON s.id = lnk.product_periodical_snapshot_id
         WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ps.status = 'in_cart' AND s.source_id = ?`,
@@ -512,8 +499,7 @@ memberProductPurchasesRouter.put('/recurring/:lineId', requireModuleWrite('MEMBE
     if (!lineRows[0]) return res.status(404).json({ error: 'Draft line not found' });
     const productId = Number(lineRows[0].product_id);
     // #4339: judged against what the line stores, so a quantity-only save by another role keeps it.
-    const stored = toDirectAdjustment(lineRows[0].direct_adjustment_action, lineRows[0].direct_adjustment_value,
-      lineRows[0].direct_discount_percent);
+    const stored = toDirectAdjustment(lineRows[0].direct_adjustment_action, lineRows[0].direct_adjustment_value);
     const discount = directAdjustmentFrom(req, res, stored);
     if (!discount) return;
     const hasPromotions = Object.prototype.hasOwnProperty.call(body, 'promotion_ids');
@@ -857,12 +843,12 @@ memberProductPurchasesRouter.post('/:purchaseId/pay', requireModuleWrite('MEMBER
     }
     const { rows } = await db.query<any>(
       // #2126 stage 3c: the saved draft is read from the Product snapshot tables (`source_id` is the purchase id).
-      `SELECT id, product_id, direct_discount_percent, direct_adjustment_action, direct_adjustment_value, assigned_member_id, quantity FROM (
-         SELECT source_id AS id, product_id, direct_discount_percent, direct_adjustment_action, direct_adjustment_value,
+      `SELECT id, product_id, direct_adjustment_action, direct_adjustment_value, assigned_member_id, quantity FROM (
+         SELECT source_id AS id, product_id, direct_adjustment_action, direct_adjustment_value,
                 assigned_member_id, quantity, gym_id, member_id, status
            FROM product_session_snapshots
          UNION ALL
-         SELECT source_id AS id, product_id, direct_discount_percent, direct_adjustment_action, direct_adjustment_value,
+         SELECT source_id AS id, product_id, direct_adjustment_action, direct_adjustment_value,
                 assigned_member_id, quantity, gym_id, member_id, status
            FROM product_oneoff_snapshots
        ) p WHERE id = ? AND gym_id = ? AND member_id = ? AND status = 'in_cart'`,
@@ -878,7 +864,7 @@ memberProductPurchasesRouter.post('/:purchaseId/pay', requireModuleWrite('MEMBER
       memberEmail: member.email ?? '',
       productId: Number(draft.product_id),
       promotionIds: applied.map((p) => p.promotion_id),
-      directAdjustment: toDirectAdjustment(draft.direct_adjustment_action, draft.direct_adjustment_value, draft.direct_discount_percent),
+      directAdjustment: toDirectAdjustment(draft.direct_adjustment_action, draft.direct_adjustment_value),
       staff: { actorName: resolveRequestActor(tenantCtx) ?? member.name },
       fromDraftId: purchaseId,
       // #3020 stage 5: the draft's quantity carries over to the paid purchase.
@@ -932,12 +918,12 @@ memberProductPurchasesRouter.put('/:purchaseId', requireModuleWrite('MEMBERS'), 
       return res.status(410).json({ error: 'purchase_expired', message: 'This product was in the cart for more than two hours and has expired' });
     }
     const { rows } = await db.query<any>(
-      `SELECT id, product_id, assigned_member_id, quantity, direct_adjustment_action, direct_adjustment_value, direct_discount_percent FROM (
+      `SELECT id, product_id, assigned_member_id, quantity, direct_adjustment_action, direct_adjustment_value FROM (
          SELECT source_id AS id, product_id, assigned_member_id, quantity, direct_adjustment_action, direct_adjustment_value,
-                direct_discount_percent, gym_id, member_id, status FROM product_session_snapshots
+                gym_id, member_id, status FROM product_session_snapshots
          UNION ALL
          SELECT source_id AS id, product_id, assigned_member_id, quantity, direct_adjustment_action, direct_adjustment_value,
-                direct_discount_percent, gym_id, member_id, status FROM product_oneoff_snapshots
+                gym_id, member_id, status FROM product_oneoff_snapshots
        ) p WHERE id = ? AND gym_id = ? AND member_id = ? AND status = 'in_cart'`,
       [purchaseId, gymId, memberId],
     );
@@ -945,7 +931,7 @@ memberProductPurchasesRouter.put('/:purchaseId', requireModuleWrite('MEMBERS'), 
     if (!draft) return res.status(404).json({ error: 'Draft not found' });
     // #4339: absent keeps the stored adjustment; only an Admin may change it.
     const discount = directAdjustmentFrom(req, res,
-      toDirectAdjustment(draft.direct_adjustment_action, draft.direct_adjustment_value, draft.direct_discount_percent));
+      toDirectAdjustment(draft.direct_adjustment_action, draft.direct_adjustment_value));
     if (!discount) return;
     const body = req.body ?? {};
     // #3020 stage 5: the quantity may be edited while the purchase is in the cart; absent keeps it.

@@ -5,6 +5,7 @@ import {
   applyDirectAdjustment,
   namesDirectAdjustment,
   parseDirectAdjustmentInput,
+  RETIRED_DIRECT_DISCOUNT_ERROR,
   toDirectAdjustment,
 } from '../domain/lineDirectAdjustment';
 import { priceProductPurchase, type PricedPromotion } from '../domain/productPurchasePricing';
@@ -40,9 +41,10 @@ describe('parseDirectAdjustmentInput', () => {
       .toEqual({ keep: false, adjustment: { action: 'fixed_price', value: 0 } });
   });
 
-  it('reads the legacy percentage when the pair is absent', () => {
+  it('refuses the retired direct_discount_percent rather than ignoring it (#4338/#4339 stage 3)', () => {
     expect(parseDirectAdjustmentInput({ direct_discount_percent: 10 }))
-      .toEqual({ keep: false, adjustment: { action: 'percentage_discount', value: 10 } });
+      .toEqual({ error: RETIRED_DIRECT_DISCOUNT_ERROR });
+    expect(parseDirectAdjustmentInput({ direct_discount_percent: null }).error).toBeTruthy();
   });
 
   it('refuses anything else rather than coercing it', () => {
@@ -63,9 +65,9 @@ describe('parseDirectAdjustmentInput', () => {
 });
 
 describe('toDirectAdjustment', () => {
-  it('reads a legacy percentage row as a percentage_discount', () => {
-    expect(toDirectAdjustment(null, null, '15.00')).toEqual({ action: 'percentage_discount', value: 15 });
-    expect(toDirectAdjustment(null, null, null)).toBeNull();
+  it('reads the stored pair only', () => {
+    expect(toDirectAdjustment('percentage_discount', '15.00')).toEqual({ action: 'percentage_discount', value: 15 });
+    expect(toDirectAdjustment(null, null)).toBeNull();
     expect(toDirectAdjustment('fixed_price', '9.90')).toEqual({ action: 'fixed_price', value: 9.9 });
   });
 });
@@ -102,7 +104,7 @@ describe('priceProductPurchase with a Direct Adjustment', () => {
     });
     expect(r).toMatchObject({ ok: true, price: {
       after_promotions: 50, final_price: 40, direct_discount_amount: 10,
-      direct_adjustment_action: 'fixed_discount', direct_adjustment_value: 10, direct_discount_percent: null,
+      direct_adjustment_action: 'fixed_discount', direct_adjustment_value: 10,
     } });
   });
 
@@ -128,7 +130,7 @@ describe('priceProductPurchase with a Direct Adjustment', () => {
 
   it('keeps an existing percentage meaning exactly what it did', () => {
     const r = priceProductPurchase({ listPrice: 121, directAdjustment: { action: 'percentage_discount', value: 10 } });
-    expect(r).toMatchObject({ ok: true, price: { direct_discount_percent: 10, direct_discount_amount: 12.1, final_price: 108.9 } });
+    expect(r).toMatchObject({ ok: true, price: { direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10, direct_discount_amount: 12.1, final_price: 108.9 } });
   });
 });
 

@@ -296,7 +296,7 @@ describe('#3293 — a past plan\'s items read as an active plan\'s', () => {
   const line = (over: Partial<PastPlanLine>): PastPlanLine => ({
     category: 'oneoff', product_name: 'Towel', product_type: 'merchandise', billing_frequency: 'once',
     session_frequency: null, quantity: 2, mandatory: true, action: 'no_benefit', value: null,
-    direct_discount_percent: null, ...over,
+    direct_adjustment_action: null, direct_adjustment_value: null, ...over,
   });
 
   it('groups a line by its frequency, as My Plans does', () => {

@@ -63,8 +63,6 @@ export interface AssignedPlanSnapshotBenefit {
   frequency: SessionBenefitFrequency | null;
   /** #1184 stage 2 — Mandatory lines cannot be removed from the assignment (#2624 §4). */
   mandatory?: boolean;
-  /** #2490 stage 3 — the line's own Direct Discount (%), `null` for none. */
-  direct_discount_percent?: number | null;
   /** #4338 — the line's Direct Adjustment (`no_adjustment` for none) and its value. */
   direct_adjustment_action?: string | null;
   direct_adjustment_value?: number | string | null;

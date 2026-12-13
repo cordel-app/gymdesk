@@ -97,8 +97,8 @@ describe('GET /me/membership — past plan details (#2779)', () => {
     await legacyChildQuery(
       `INSERT INTO user_membership_periodical
          (gym_id, user_membership_id, product_id, quantity, item_name, item_type, unit_price,
-          item_billing_frequency, currency, mandatory, \`action\`, \`value\`, direct_discount_percent)
-       VALUES (?, ?, ?, 2, 'Locker Rental', 'service', 30, 'month', 'EUR', 0, 'percentage_discount', 50, 10)`,
+          item_billing_frequency, currency, mandatory, \`action\`, \`value\`, direct_adjustment_action, direct_adjustment_value)
+       VALUES (?, ?, ?, 2, 'Locker Rental', 'service', 30, 'month', 'EUR', 0, 'percentage_discount', 50, 'percentage_discount', 10)`,
       [gymId, pastUm, lockerId],
     );
     await legacyChildQuery(
@@ -159,12 +159,12 @@ describe('GET /me/membership — past plan details (#2779)', () => {
     expect(plan.details.lines).toEqual([
       expect.objectContaining({
         category: 'oneoff', product_name: 'Towel', product_type: 'merchandise', quantity: 1,
-        mandatory: true, action: 'no_benefit', value: null, direct_discount_percent: null,
+        mandatory: true, action: 'no_benefit', value: null, direct_adjustment_action: null,
       }),
       expect.objectContaining({
         category: 'periodical', product_name: 'Locker Rental', product_type: 'service', quantity: 2,
         billing_frequency: 'month', mandatory: false, action: 'percentage_discount', value: 50,
-        direct_discount_percent: 10,
+        direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10,
       }),
     ]);
   });

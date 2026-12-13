@@ -56,7 +56,7 @@ describe('GET /members/:id/products — recurring lines (#1661)', () => {
     expect(recurring).toHaveLength(1);
     expect(recurring[0]).toMatchObject({
       product_name: 'Locker Rental', status: 'active', amount: 16, list_price: 20,
-      direct_discount_percent: 20, product_id: productId,
+      direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 20, product_id: productId,
     });
     expect(recurring[0].id).toBeLessThan(0);
   });

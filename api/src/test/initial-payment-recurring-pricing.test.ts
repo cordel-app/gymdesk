@@ -62,7 +62,7 @@ async function addLocker(opts: { quantity: number; promo: boolean; direct: numbe
   }
   const res = await auth(request.post(`/members/${memberId}/product-purchases`)).send({
     product_id: productId, quantity: opts.quantity, promotion_ids: promotionIds,
-    ...(opts.direct != null ? { direct_discount_percent: opts.direct } : {}),
+    ...(opts.direct != null ? { direct_adjustment_action: 'percentage_discount', direct_adjustment_value: opts.direct } : {}),
   });
   expect(res.status).toBe(201);
   return { memberId, name, promoName, setId: Number(res.body.product_set_id) };

@@ -80,12 +80,11 @@ describe('the Membership Plan catalogue line carries the pair (the owner\'s answ
     expect(kept.body.find((r: any) => r.product_id === lockerId).direct_adjustment_action).toBe('fixed_price');
   });
 
-  it('a legacy direct_discount_percent is still read as a percentage', async () => {
+  it('refuses the retired direct_discount_percent and keeps what is stored (#4338 stage 3)', async () => {
     const res = await as('put', `/membership-plans/${planId}/oneoff-benefits`)
       .send({ items: [{ product_id: kitId, quantity: 1, direct_discount_percent: 10 }] });
-    expect(res.status).toBe(200);
-    expect(res.body.find((r: any) => r.product_id === kitId))
-      .toMatchObject({ direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10, direct_discount_percent: 10 });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/direct_discount_percent is no longer accepted/);
   });
 
   it('refuses an unknown action and a missing amount', async () => {

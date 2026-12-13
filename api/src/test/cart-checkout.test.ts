@@ -127,7 +127,7 @@ describe('POST /me/cart/purchases (#2949 stage 4)', () => {
     const monthly = await asMember(m.clerk, 'post', '/purchases').send({ product_id: await product('30.00', 'month') });
     expect(monthly.status).toBe(400);
     expect(monthly.body.error).toBe('recurring_product');
-    const discounted = await asMember(m.clerk, 'post', '/purchases').send({ product_id: await product('5.00'), direct_discount_percent: 10 });
+    const discounted = await asMember(m.clerk, 'post', '/purchases').send({ product_id: await product('5.00'), direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10 });
     expect(discounted.status).toBe(403);
   });
 

@@ -81,7 +81,7 @@ export async function attachPastPlanDetails(
     const { rows: lines } = await db.query<any>(
       PLAN_LINE_CATEGORIES.map((category) => `
         SELECT plan_snapshot_id, '${category}' AS category, product_id, item_name, item_type,
-               item_billing_frequency, quantity, mandatory, \`action\`, \`value\`, direct_discount_percent,
+               item_billing_frequency, quantity, mandatory, \`action\`, \`value\`, direct_adjustment_action, direct_adjustment_value,
                ${category === 'session' ? 'frequency' : 'NULL'} AS frequency
           FROM ${PLAN_LINE_TABLE[category]}
          WHERE gym_id = ? AND plan_snapshot_id IN (${marks(snapshotIds.length)})`).join(' UNION ALL '),

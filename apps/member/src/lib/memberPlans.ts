@@ -90,7 +90,9 @@ export interface PastPlanLine {
   mandatory: boolean;
   action: string;
   value: number | null;
-  direct_discount_percent: number | null;
+  /** #4338 — the line's Direct Adjustment as agreed (`null` for none). */
+  direct_adjustment_action: string | null;
+  direct_adjustment_value: number | null;
 }
 
 export interface PastPlanPromotion {
@@ -161,6 +163,23 @@ export function pastPlanBenefitText(action: string, value: number | null): PastP
   return null;
 }
 
+/** #4338 — the line's Direct Adjustment as one fact, or `null` for none. */
+export function pastPlanAdjustmentText(line: Pick<PastPlanLine, 'direct_adjustment_action' | 'direct_adjustment_value'>): PastPlanText | null {
+  const value = line.direct_adjustment_value;
+  switch (line.direct_adjustment_action) {
+    case 'percentage_discount':
+      return value != null ? { key: 'membership.past_plan_direct_discount', values: { value } } : null;
+    case 'fixed_discount':
+      return value != null ? { key: 'membership.past_plan_direct_fixed_discount', values: { value } } : null;
+    case 'fixed_price':
+      return value != null ? { key: 'membership.past_plan_direct_fixed_price', values: { value } } : null;
+    case 'waive':
+      return { key: 'membership.past_plan_direct_waive' };
+    default:
+      return null;
+  }
+}
+
 /** The facts under a line's name, in reading order. */
 export function pastPlanLineFacts(line: PastPlanLine): PastPlanText[] {
   const facts: PastPlanText[] = [];
@@ -172,9 +191,8 @@ export function pastPlanLineFacts(line: PastPlanLine): PastPlanText[] {
   facts.push({ key: line.mandatory ? 'membership.plan_ov_mandatory' : 'membership.plan_ov_optional' });
   const benefit = pastPlanBenefitText(line.action, line.value);
   if (benefit) facts.push(benefit);
-  if (line.direct_discount_percent != null) {
-    facts.push({ key: 'membership.past_plan_direct_discount', values: { value: line.direct_discount_percent } });
-  }
+  const adjustment = pastPlanAdjustmentText(line);
+  if (adjustment) facts.push(adjustment);
   return facts;
 }
 

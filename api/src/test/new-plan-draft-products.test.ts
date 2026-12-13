@@ -63,7 +63,7 @@ const setsOf = async (memberId: number) => (await db.query<any>(
   'SELECT id, status FROM product_sets WHERE gym_id = ? AND owner_member_id = ? ORDER BY id', [gymId, memberId])).rows;
 
 const draftLines = async (setId: number) => (await db.query<any>(
-  `SELECT s.product_id, s.quantity, s.unit_price, s.direct_discount_percent
+  `SELECT s.product_id, s.quantity, s.unit_price, IF(s.direct_adjustment_action = 'percentage_discount', s.direct_adjustment_value, NULL) AS direct_discount_percent
      FROM product_set_periodical_snapshots lnk
      JOIN product_periodical_snapshots s ON s.id = lnk.product_periodical_snapshot_id
     WHERE lnk.product_set_id = ? AND s.ends_at IS NULL`, [setId])).rows;
@@ -74,7 +74,7 @@ describe('adding a recurring Product to a new-plan Draft (#2891)', () => {
     const productId = await monthlyProduct('20.00');
 
     const res = await auth(request.post(`/members/${memberId}/product-purchases`))
-      .send({ product_id: productId, direct_discount_percent: 10 });
+      .send({ product_id: productId, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10 });
     expect(res.status).toBe(201);
     expect(res.body.product_set_id).toBe(draftId);
 

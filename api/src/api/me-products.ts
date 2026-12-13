@@ -327,12 +327,7 @@ export interface StartPurchaseInput {
    * figure. Takes precedence over `promotionId`.
    */
   promotionIds?: number[];
-  /**
-   * #1521 — an Admin's direct discount, a percentage of the VAT-inclusive
-   * price after Promotions. Only the staff route ever passes it.
-   */
-  directDiscountPercent?: number | null;
-  /** #4339 — the staff Direct Adjustment; takes precedence over `directDiscountPercent`. Staff only. */
+  /** #1521 / #4339 — the staff Direct Adjustment (`lineDirectAdjustment.ts`). Staff only. */
   directAdjustment?: DirectAdjustment | null;
   /** #3020 stage 5 — how many (a Sessions Product: packages); absent = 1. The charge is the unit price times it. */
   quantity?: number;
@@ -482,9 +477,7 @@ async function resolvePurchase(input: StartPurchaseInput, ignoreDraftId?: number
       duration_cycles: o.duration_cycles,
       stackable: o.stackable,
     })),
-    ...(input.directAdjustment !== undefined
-      ? { directAdjustment: input.directAdjustment }
-      : { directDiscountPercent: input.directDiscountPercent ?? null }),
+    directAdjustment: input.directAdjustment ?? null,
   });
   if (!priced.ok) throw new PricingRefused(priced.refusal);
   const price = priced.price;
@@ -539,7 +532,7 @@ export async function writeDraftPurchase(
     billingFrequency: snapshot.billing_frequency, units: snapshot.units,
     amount: snapshot.amount, unitAmount: snapshot.unit_amount, quantity: snapshot.quantity,
           currency: snapshot.currency, taxRatePercent: snapshot.tax_rate_percent,
-    listPrice: price.list_price, directDiscountPercent: price.direct_discount_percent,
+    listPrice: price.list_price,
     directDiscountAmount: price.direct_discount_amount,
     directAdjustmentAction: price.direct_adjustment_action, directAdjustmentValue: price.direct_adjustment_value,
     // #1693: the validity agreed now; a staff draft's `/pay` re-resolves it anyway.
@@ -693,7 +686,7 @@ export async function startProductPurchase(
           billingFrequency: snapshot.billing_frequency, units: snapshot.units,
           amount: snapshot.amount, unitAmount: snapshot.unit_amount, quantity: snapshot.quantity,
           currency: snapshot.currency, taxRatePercent: snapshot.tax_rate_percent,
-          listPrice: price.list_price, directDiscountPercent: price.direct_discount_percent,
+          listPrice: price.list_price,
           directDiscountAmount: price.direct_discount_amount,
     directAdjustmentAction: price.direct_adjustment_action, directAdjustmentValue: price.direct_adjustment_value,
           validityDays: row.validity_days == null ? null : Number(row.validity_days),
@@ -809,7 +802,7 @@ export async function startProductPurchase(
         billingFrequency: snapshot.billing_frequency, units: snapshot.units,
         amount: snapshot.amount, unitAmount: snapshot.unit_amount, quantity: snapshot.quantity,
           currency: snapshot.currency, taxRatePercent: snapshot.tax_rate_percent,
-        listPrice: price.list_price, directDiscountPercent: price.direct_discount_percent,
+        listPrice: price.list_price,
         directDiscountAmount: price.direct_discount_amount,
     directAdjustmentAction: price.direct_adjustment_action, directAdjustmentValue: price.direct_adjustment_value,
         // #1693: the validity agreed at purchase time.
