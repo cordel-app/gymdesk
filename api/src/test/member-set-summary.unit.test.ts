@@ -4,8 +4,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { IntlMessageFormat } from 'intl-messageformat';
 import {
-  reviewFrequencyKey, reviewLineDiscount, reviewLineProration, reviewLineReasons, reviewLineSessionAllowance, reviewSections,
+  reviewFrequencyKey, reviewLineStruckPrice, reviewLineProration, reviewLineReasons, reviewLineAllReasons, summaryReasonText, reviewLineSessionAllowance, reviewSections,
   setCommitAction, setCommitErrorKey,
   type MemberSetReview, type MemberSetReviewItem, type MemberSetReviewLine,
 } from '../../../apps/member/src/lib/memberProducts';
@@ -44,13 +45,13 @@ describe('setCommitAction', () => {
   });
 });
 
-describe('reviewLineDiscount', () => {
+describe('reviewLineStruckPrice (#4371)', () => {
   it("is the line's regular price minus its charge, and null when nothing was taken off", () => {
     const line = { item_name: 'Locker', quantity: 2, amount: 15, regular_unit_price: 20, promotion_name: 'Half',
       treatment_action: null, treatment_value: null, tax_rate_percent: 21, amount_excl_tax: 12.4 };
-    expect(reviewLineDiscount(line)).toBe(5);
-    expect(reviewLineDiscount({ ...line, amount: 20 })).toBeNull();
-    expect(reviewLineDiscount({ ...line, regular_unit_price: null })).toBeNull();
+    expect(reviewLineStruckPrice(line)).toBe(20);
+    expect(reviewLineStruckPrice({ ...line, amount: 20 })).toBeNull();
+    expect(reviewLineStruckPrice({ ...line, regular_unit_price: null })).toBeNull();
   });
 });
 
@@ -90,10 +91,14 @@ describe('reviewLineReasons (#3434)', () => {
       reasons: [{ type: 'discount', source: 'promotion', code: null, action: 'percentage_discount', value: 50, name: 'Todos los productos al 50%' }],
     });
     expect(reviewLineReasons(l)).toEqual([
-      { typeKey: 'membership.summary_reason_type_discount', text: 'Todos los productos al 50%', percent: 50 },
+      {
+        typeKey: 'membership.summary_reason_type_discount', key: 'membership.summary_reason_promotion', values: { name: 'Todos los productos al 50%' },
+        parts: { benefit: { key: 'membership.summary_reason_promotion_benefit_percent', values: { percent: 50 } }, duration: { key: 'membership.summary_reason_duration_once' } },
+        percent: null,
+      },
     ]);
     expect(reviewLineProration(l)).toEqual({ days: 6, period: 30 });
-    expect(reviewLineDiscount(l)).toBe(27);
+    expect(reviewLineStruckPrice(l)).toBe(30);
   });
 
   it('reads a Promotion with its duration, a Plan benefit, a Direct Discount and the staff waive each as its own entry', () => {
@@ -105,7 +110,11 @@ describe('reviewLineReasons (#3434)', () => {
     ] });
     expect(reviewLineReasons(l)).toEqual([
       { typeKey: 'membership.summary_reason_type_benefit', key: 'membership.summary_reason_waive', percent: null },
-      { typeKey: 'membership.summary_reason_type_discount', key: 'membership.summary_reason_duration_month', values: { name: 'Spring', count: 3 }, percent: 50 },
+      {
+        typeKey: 'membership.summary_reason_type_discount', key: 'membership.summary_reason_promotion', values: { name: 'Spring' },
+        parts: { benefit: { key: 'membership.summary_reason_promotion_benefit_percent', values: { percent: 50 } }, duration: { key: 'membership.summary_reason_duration_month', values: { count: 3 } } },
+        percent: null,
+      },
       { typeKey: 'membership.summary_reason_type_manual_adjustment', key: 'membership.summary_reason_direct_percent', values: { percent: 10 }, percent: null },
       { typeKey: 'membership.summary_reason_type_initial_payment', key: 'membership.summary_reason_waive', percent: null },
     ]);
@@ -116,8 +125,8 @@ describe('reviewLineReasons (#3434)', () => {
       line({ item_name: 'Locker Rental', reasons: [{ type: 'discount', source: 'promotion', code: null, action: 'percentage_discount', value: 50, name: 'Half' }] }),
       line({ item_name: 'Towel', reasons: [] }),
     ];
-    expect(lines.map((l) => reviewLineReasons(l).map((r) => r.text))).toEqual([['Half'], []]);
-    expect(reviewLineDiscount(lines[1])).toBeNull();
+    expect(lines.map((l) => reviewLineReasons(l).map((r) => r.values?.name))).toEqual([['Half'], []]);
+    expect(reviewLineStruckPrice(lines[1])).toBeNull();
   });
 
   it("falls back to the line's single treatment when the server sent no reasons", () => {
@@ -134,11 +143,71 @@ describe('reviewLineReasons (#3434)', () => {
       'summary_reason_type_benefit', 'summary_reason_type_discount', 'summary_reason_type_manual_adjustment',
       'summary_reason_type_initial_payment', 'summary_reason_duration_week', 'summary_reason_duration_four_weeks',
       'summary_reason_duration_month', 'summary_reason_duration_year', 'summary_reason_waive', 'summary_reason_percent',
-      'summary_reason_direct_percent', 'summary_reason_discount',
+      'summary_reason_direct_percent', 'summary_reason_discount', 'summary_reason_duration_once', 'summary_reason_promotion',
+      'summary_reason_promotion_benefit_free', 'summary_reason_promotion_benefit_percent', 'summary_reason_promotion_benefit_fixed_discount',
+      'summary_reason_promotion_benefit_fixed_price', 'summary_reason_promotion_benefit_discount', 'summary_reason_type_proration',
+      'summary_reason_proration', 'summary_line_regular',
     ];
     for (const locale of ['en', 'es', 'ca']) {
       const messages = JSON.parse(readFileSync(join(__dirname, `../../../apps/member/locales/base/${locale}.json`), 'utf8'));
       for (const k of keys) expect(typeof messages.membership[k], `${locale}: membership.${k}`).toBe('string');
+    }
+  });
+});
+
+// #4371 — the issue's two examples, rendered in the active language: no monetary Discount line,
+// the regular price struck through beside the amount due, every applicable reason on its own row.
+describe('Initial Payment reasons (#4371)', () => {
+  const words = (locale: string) => {
+    const messages = JSON.parse(readFileSync(join(__dirname, `../../../apps/member/locales/base/${locale}.json`), 'utf8'));
+    return (key: string, values?: Record<string, string | number>) =>
+      String(new IntlMessageFormat(messages.membership[key.replace(/^membership\./, '')], locale).format(values));
+  };
+  const rows = (l: MemberSetReviewLine, locale = 'en') => {
+    const t = words(locale);
+    return reviewLineAllReasons(l).map((r) => `${t(r.typeKey)}: ${summaryReasonText(r, t)}`);
+  };
+
+  it('a waived Registration Fee: €100.00 struck beside €0.00, the Promotion with Free (once) and the Benefit', () => {
+    const l = line({
+      item_name: 'Registration Fee', amount: 0, regular_unit_price: 100,
+      reasons: [
+        { type: 'discount', source: 'promotion', code: null, action: 'waive', value: null, name: 'Promoción Camiseta + matricula gratis' },
+        { type: 'benefit', source: 'membership_plan', code: null, action: 'waive', value: null, name: null },
+      ],
+    });
+    expect(reviewLineStruckPrice(l)).toBe(100);
+    expect(rows(l)).toEqual(['Promotion: Promoción Camiseta + matricula gratis — Free (once)', 'Benefit: waived']);
+    expect(rows(l, 'es')[0]).toBe('Promoción: Promoción Camiseta + matricula gratis — Gratis (una vez)');
+    expect(rows(l, 'ca')[0]).toBe('Promoció: Promoción Camiseta + matricula gratis — Gratuït (un cop)');
+  });
+
+  it('a prorated Membership Fee: €100.00 struck beside €61.29 and Proration as its only reason', () => {
+    const l = line({ item_name: 'Membership Fee', amount: 61.29, regular_unit_price: 100, prorated_days: 19, period_days: 31, reasons: [] });
+    expect(reviewLineStruckPrice(l)).toBe(100);
+    expect(rows(l)).toEqual(['Proration: 19 of 31 days']);
+  });
+
+  it('a Promotion and a proration on one line are both listed, the Promotion with its duration', () => {
+    const l = line({
+      amount: 30.65, regular_unit_price: 100, prorated_days: 19, period_days: 31,
+      reasons: [{ type: 'discount', source: 'promotion', code: null, action: 'percentage_discount', value: 50, name: 'Half', duration: { count: 3, unit: 'month' } }],
+    });
+    expect(rows(l)).toEqual(['Promotion: Half — 50% discount (3 months)', 'Proration: 19 of 31 days']);
+  });
+
+  it('a line charged at its regular price shows no strike and no reason', () => {
+    const l = line({ reasons: [] });
+    expect(reviewLineStruckPrice(l)).toBeNull();
+    expect(reviewLineAllReasons(l)).toEqual([]);
+  });
+
+  it('the Summary no longer spells a monetary Discount line', () => {
+    const src = readFileSync(join(__dirname, '../../../apps/member/src/components/CartSummary.tsx'), 'utf8');
+    expect(src).not.toMatch(/summary_line_discount/);
+    for (const locale of ['en', 'es', 'ca']) {
+      const messages = JSON.parse(readFileSync(join(__dirname, `../../../apps/member/locales/base/${locale}.json`), 'utf8'));
+      expect(messages.membership.summary_line_discount).toBeUndefined();
     }
   });
 });

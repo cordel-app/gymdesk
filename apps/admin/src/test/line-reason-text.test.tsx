@@ -30,7 +30,7 @@ function render(messages: any, locale: string): string[] {
 describe('LineReasonText (#3284)', () => {
   it('bolds only the label and puts the detail after it', () => {
     expect(render(en, 'en')).toEqual([
-      '<strong>Promotion</strong> Black Friday',
+      '<strong>Promotion</strong> Black Friday — 50% discount (once)',
       '<strong>Benefit</strong> waive',
       '<strong>Manual adjustment</strong> Direct discount 50%',
       '<strong>Initial payment</strong>: waived',
@@ -39,13 +39,13 @@ describe('LineReasonText (#3284)', () => {
 
   it('reads the same shape in Spanish and Catalan', () => {
     expect(render(es, 'es')).toEqual([
-      '<strong>Promoción</strong> Black Friday',
+      '<strong>Promoción</strong> Black Friday — 50% de descuento (una vez)',
       '<strong>Beneficio</strong> exención',
       '<strong>Ajuste manual</strong> Descuento directo 50%',
       '<strong>Pago inicial</strong>: exento',
     ]);
     expect(render(ca, 'ca')).toEqual([
-      '<strong>Promoció</strong> Black Friday',
+      '<strong>Promoció</strong> Black Friday — 50% de descompte (un cop)',
       '<strong>Benefici</strong> exempció',
       '<strong>Ajust manual</strong> Descompte directe 50%',
       '<strong>Pagament inicial</strong>: exempt',
@@ -58,7 +58,7 @@ describe('LineReasonText (#3284)', () => {
     expect(html).toBe('waived');
   });
 
-  it('#3282 — a Promotion with a duration reads it beside its name, in every language', () => {
+  it('#3282 / #4371 — a Promotion reads its name, what it grants and its duration, in every language', () => {
     const withDuration = {
       ...line,
       reasons: [
@@ -73,11 +73,27 @@ describe('LineReasonText (#3284)', () => {
       return discountEntries(withDuration).map((entry) => renderToStaticMarkup(createElement(LineReasonText, { entry, translate })));
     };
     expect(out(en, 'en')).toEqual([
-      '<strong>Promotion</strong> Todos los productos al 50% (3 months)',
-      '<strong>Promotion</strong> Uno (1 month)',
-      '<strong>Promotion</strong> Grid (2 × 4 weeks)',
+      '<strong>Promotion</strong> Todos los productos al 50% — 50% discount (3 months)',
+      '<strong>Promotion</strong> Uno — Free (1 month)',
+      '<strong>Promotion</strong> Grid — Free (2 × 4 weeks)',
     ]);
-    expect(out(es, 'es')[0]).toBe('<strong>Promoción</strong> Todos los productos al 50% (3 meses)');
-    expect(out(ca, 'ca')[0]).toBe('<strong>Promoció</strong> Todos los productos al 50% (3 mesos)');
+    expect(out(es, 'es')[0]).toBe('<strong>Promoción</strong> Todos los productos al 50% — 50% de descuento (3 meses)');
+    expect(out(ca, 'ca')[0]).toBe('<strong>Promoció</strong> Todos los productos al 50% — 50% de descompte (3 mesos)');
+  });
+
+  it('#4371 — a one-off grant with no duration reads "Free (once)", and a fixed treatment names itself', () => {
+    const oneOff = {
+      ...line,
+      reasons: [
+        { type: 'discount', source: 'promotion', code: null, action: 'waive', value: null, name: 'Promoción Camiseta + matricula gratis' },
+        { type: 'discount', source: 'promotion', code: null, action: 'fixed_price', value: 10, name: 'Ten' },
+      ],
+    } as any;
+    const translate = (key: string, values?: Record<string, string | number>) =>
+      String(new IntlMessageFormat((en as any).members[key], 'en').format(values));
+    expect(discountEntries(oneOff).map((entry) => renderToStaticMarkup(createElement(LineReasonText, { entry, translate })))).toEqual([
+      '<strong>Promotion</strong> Promoción Camiseta + matricula gratis — Free (once)',
+      '<strong>Promotion</strong> Ten — Fixed price (once)',
+    ]);
   });
 });

@@ -16,7 +16,11 @@ describe('discountEntries (#3284)', () => {
       { type: 'manual_adjustment', source: 'personal', code: 'direct_discount', action: 'percentage_discount', value: 15, name: null },
     ] });
     expect(entries).toEqual([
-      { text: 'November free', typeKey: 'checkout_reason_type_discount', separator: ' ' },
+      {
+        key: 'checkout_reason_promotion', values: { name: 'November free' },
+        parts: { benefit: { key: 'checkout_reason_promotion_benefit_free' }, duration: { key: 'checkout_reason_promotion_duration_once' } },
+        typeKey: 'checkout_reason_type_discount', separator: ' ',
+      },
       { key: 'checkout_discount_percent', values: { percent: 20 }, typeKey: 'checkout_reason_type_benefit', separator: ' ' },
       { key: 'checkout_discount_direct_percent', values: { percent: 15 }, typeKey: 'checkout_reason_type_manual_adjustment', separator: ' ' },
     ]);

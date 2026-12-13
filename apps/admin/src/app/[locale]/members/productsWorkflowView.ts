@@ -266,13 +266,42 @@ export interface LineReasonLike {
   duration?: { count: number; unit: string } | null;
 }
 
-/** #3282 — the locale key a Promotion's name is read with when its duration is known (`members` namespace). */
+/**
+ * #4371 — a Promotion reason reads `{name} — {benefit} ({duration})` (`members` namespace): the
+ * duration by its unit, and `once` for a Promotion reason that states none (a one-off or session
+ * grant counts units, not periods, so it is granted once).
+ */
 export const PROMOTION_DURATION_KEYS: Record<string, string> = {
   week: 'checkout_reason_promotion_duration_week',
   four_weeks: 'checkout_reason_promotion_duration_four_weeks',
   month: 'checkout_reason_promotion_duration_month',
   year: 'checkout_reason_promotion_duration_year',
 };
+
+/** #4371 — what a Promotion grants on the line, by the action the engine applied (`members` namespace). */
+export function promotionBenefitPart(action: string, value: number | null): ReasonPart {
+  if (action === 'waive' || action === 'included') return { key: 'checkout_reason_promotion_benefit_free' };
+  if (action === 'percentage_discount' && value != null) {
+    return Number(value) >= 100
+      ? { key: 'checkout_reason_promotion_benefit_free' }
+      : { key: 'checkout_reason_promotion_benefit_percent', values: { percent: Number(value) } };
+  }
+  if (action === 'fixed_discount') return { key: 'checkout_reason_promotion_benefit_fixed_discount' };
+  if (action === 'fixed_price') return { key: 'checkout_reason_promotion_benefit_fixed_price' };
+  return { key: 'checkout_reason_promotion_benefit_discount' };
+}
+
+/** #4371 — how long a Promotion lasts, as its reason reads it; `once` when it states no duration. */
+export function promotionDurationPart(duration: { count: number; unit: string } | null | undefined): ReasonPart {
+  const key = duration && Number.isInteger(duration.count) && duration.count > 0 ? PROMOTION_DURATION_KEYS[duration.unit] : undefined;
+  return key ? { key, values: { count: duration!.count } } : { key: 'checkout_reason_promotion_duration_once' };
+}
+
+/** #4371 — a locale key and its values, resolved into a value of the entry's own key. */
+export interface ReasonPart {
+  key: string;
+  values?: Record<string, string | number>;
+}
 
 /** #3284 — the locale key of a reason's type label (Benefit / Promotion / Manual adjustment). */
 export const LINE_REASON_TYPE_KEYS: Record<LineReasonLike['type'], string> = {
@@ -286,6 +315,8 @@ export interface DiscountEntry {
   text?: string;
   key?: string;
   values?: Record<string, string | number>;
+  /** #4371 — values of `key` that are themselves translated (a Promotion's benefit and duration). */
+  parts?: Record<string, ReasonPart>;
   /** The locale key of the bold label before the detail, `null` for a line read without reasons (a legacy single treatment). */
   typeKey: string | null;
   /** What goes between the bold label and the detail (#3284: `Initial payment: waived`, `Benefit waive`). */
@@ -312,11 +343,12 @@ export function discountEntries(l: InitialPaymentLike['lines'][number]): Discoun
     }
     const typeKey = LINE_REASON_TYPE_KEYS[r.type] ?? null;
     if (r.type === 'discount' && r.name) {
-      // #3282 — `Todos los productos al 50% (3 months)`: the Promotion's duration beside its name.
-      const durationKey = r.duration && Number.isInteger(r.duration.count) && r.duration.count > 0
-        ? PROMOTION_DURATION_KEYS[r.duration.unit] : undefined;
-      if (durationKey) return { key: durationKey, values: { name: r.name, count: r.duration!.count }, typeKey, separator: ' ' };
-      return { text: r.name, typeKey, separator: ' ' };
+      // #4371 — `Promoción Camiseta — Free (once)`: the Promotion's name, what it grants and how long it lasts.
+      return {
+        key: 'checkout_reason_promotion', values: { name: r.name },
+        parts: { benefit: promotionBenefitPart(r.action, r.value), duration: promotionDurationPart(r.duration) },
+        typeKey, separator: ' ',
+      };
     }
     // #4338 / #4339 stage 2 — a Direct Adjustment names itself; the fixed amounts are not repeated
     // here because a recurring line's reason may hold the line's net basis rather than the figure staff typed.
@@ -333,6 +365,17 @@ export function discountEntries(l: InitialPaymentLike['lines'][number]): Discoun
     }
     return { key: 'checkout_discount_direct', typeKey, separator: ' ' };
   });
+}
+
+/** #4371 — the detail of a reason in the active language, its translated parts resolved first. */
+export function reasonDetailText(
+  entry: Pick<DiscountEntry, 'text' | 'key' | 'values' | 'parts'>,
+  translate: (key: string, values?: Record<string, string | number>) => string,
+): string {
+  if (!entry.key) return entry.text ?? '';
+  const values: Record<string, string | number> = { ...(entry.values ?? {}) };
+  for (const [name, part] of Object.entries(entry.parts ?? {})) values[name] = translate(part.key, part.values);
+  return translate(entry.key, values);
 }
 
 /**
