@@ -12,6 +12,7 @@ import {
   request, seedScheduledEvent, clearScheduledEvents, legacyAssignmentQuery, syncTestAssignmentSnapshots } from './helpers';
 import { syncPlanSnapshotsForAssignment } from '../api/plan-snapshot-sync';
 import { testAssignmentWrite } from './assignmentFixture';
+import { ProviderHttpError } from '../domain/providerCallError';
 
 // A card replacement asks the provider for a zero-amount verification. The stub
 // takes no amount at all — `createCardVerificationRequest` has no such
@@ -336,6 +337,26 @@ describe('POST /me/payment-method/replace-requests', () => {
     );
     expect(rows[0]).toMatchObject({ anchor_plan_snapshot_id: null, source: 'card_update' });
     expect(Number(rows[0].amount)).toBe(0);
+  });
+  it('answers a provider refusal as 502 provider_error, never a bare 500 (#4341)', async () => {
+    // Its own login, so it spends its own card-update budget.
+    const refusedGymId = await createTestGym('Me Payment Method Refused Gym');
+    await createTestMembership(refusedGymId, 'member', 'refused-card-user');
+    await insertMember(refusedGymId, 'Refused Member', 'refused-card-user');
+    vi.mocked(verifyToken).mockResolvedValueOnce({ sub: 'refused-card-user' } as any);
+    createCardVerificationRequest.mockRejectedValueOnce(new ProviderHttpError(
+      'Monei', 401,
+      JSON.stringify({ status: 'UnauthorizedError', message: 'Invalid MONEI-Account-ID acct_secret_partner_9876' }),
+    ));
+    const res = await request
+      .post('/me/payment-method/replace-requests')
+      .set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', refusedGymId);
+    expect(res.status).toBe(502);
+    expect(res.body.code).toBe('provider_error');
+    expect(res.body.provider_status).toBe('UnauthorizedError');
+    // The provider's body stays in the server log.
+    expect(JSON.stringify(res.body)).not.toContain('acct_secret_partner_9876');
   });
 });
 
