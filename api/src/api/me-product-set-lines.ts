@@ -1,5 +1,5 @@
 import { db } from '../infra/db';
-import { adjustmentInStoredBasis, toDirectAdjustment } from '../domain/lineDirectAdjustment';
+import { adjustmentInStoredBasis, directAdjustmentPercent, toDirectAdjustment } from '../domain/lineDirectAdjustment';
 import { cartExpiresInSeconds, setCartExpiresInSecondsSql } from '../domain/cartExpiry';
 import { loadRecurringLinePromotions } from './member-product-promotions';
 import { assignedMemberSql } from '../domain/productAssignee';
@@ -53,7 +53,6 @@ export interface MemberProductSetLine {
   unit_price: number;
   list_unit_price: number | null;
   regular_amount: number;
-  direct_discount_percent: number | null;
   final_amount: number;
   promotions: unknown[];
   change: 'added' | 'inherited';
@@ -70,7 +69,7 @@ export interface MemberProductSetLine {
 
 const LINE_COLUMNS = `s.source_id AS id, s.product_id, s.quantity, s.product_name AS item_name,
   p.sharing_type AS sharing_type,
-  s.product_type AS item_type, s.unit_price, s.list_price AS list_unit_price, s.direct_discount_percent,
+  s.product_type AS item_type, s.unit_price, s.list_price AS list_unit_price,
   s.direct_adjustment_action, s.direct_adjustment_value, s.tax_rate_percent AS line_tax_rate_percent, p.tax_behavior,
   s.billing_frequency AS item_billing_frequency, s.currency,
   s.starts_at, DATE_FORMAT(s.starts_at, '%Y-%m-%d') AS starts_on, DATE_FORMAT(s.ends_at, '%Y-%m-%d') AS ends_on,
@@ -187,7 +186,7 @@ export async function loadMemberProductSetView(
       id: Number(r.id), productSetId: Number(set.id), productId: Number(r.product_id),
       listUnit: r.list_unit_price == null ? unit : Number(r.list_unit_price),
       quantity: Number(r.quantity) || 1,
-      pct: r.direct_discount_percent == null ? null : Number(r.direct_discount_percent),
+      pct: directAdjustmentPercent(toDirectAdjustment(r.direct_adjustment_action, r.direct_adjustment_value)),
       adjustment: adjustmentInStoredBasis(
         toDirectAdjustment(r.direct_adjustment_action, r.direct_adjustment_value), r.tax_behavior, r.line_tax_rate_percent),
     };
@@ -216,7 +215,6 @@ export async function loadMemberProductSetView(
       unit_price: unit,
       list_unit_price: listUnit,
       regular_amount: round2((listUnit ?? unit) * quantity),
-      direct_discount_percent: r.direct_discount_percent == null ? null : Number(r.direct_discount_percent),
       final_amount: lp?.final ?? round2(unit * quantity),
       promotions: lp?.promotions ?? [],
       change,
@@ -281,7 +279,7 @@ export async function loadMemberProductSetView(
     for (const category of PLAN_LINE_CATEGORIES) {
       const { rows: lRows } = await db.query<any>(
         `SELECT l.plan_snapshot_id, l.product_id, l.item_name, l.quantity, l.item_billing_frequency, l.unit_price, l.mandatory,
-                l.action, l.value, l.direct_discount_percent,
+                l.action, l.value, l.direct_adjustment_action, l.direct_adjustment_value,
                 l.assigned_member_id, am.name AS member_name,
                 p.image_url, p.image_thumbnail_url,
                 p.tax_behavior AS product_tax_behavior, tr.rate_percent AS product_tax_rate_percent
@@ -405,7 +403,8 @@ function planLineFinalPrice(r: any): number | null {
     quantity: r.quantity,
     action: benefit.action,
     value: benefit.value,
-    direct_discount_percent: r.direct_discount_percent,
+    direct_adjustment_action: r.direct_adjustment_action,
+    direct_adjustment_value: r.direct_adjustment_value,
     product_amount: r.unit_price,
     product_tax_behavior: r.product_tax_behavior,
     product_tax_rate_percent: r.product_tax_rate_percent,

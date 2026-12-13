@@ -27,6 +27,7 @@
 //    same treatment are merged, quantities summed, so the history reads as the plan
 //    was sold rather than as its internal allocation.
 
+import { toDirectAdjustment, type DirectAdjustmentAction } from './lineDirectAdjustment';
 import type { ProductBenefitCategory } from './productClassification';
 
 export type PastPlanLineCategory = ProductBenefitCategory;
@@ -43,7 +44,8 @@ export interface PastPlanLineRow {
   mandatory: number | boolean | string | null;
   action: string | null;
   value: number | string | null;
-  direct_discount_percent: number | string | null;
+  direct_adjustment_action: string | null;
+  direct_adjustment_value: number | string | null;
   /** Session lines only (#918): how often the allowance renews. */
   frequency?: string | null;
 }
@@ -62,8 +64,12 @@ export interface PastPlanLine {
   action: string;
   /** The treatment's percentage, `null` for an action that takes none. */
   value: number | null;
-  /** The line's own Direct Discount % (#2490 stage 3), `null` when none was agreed. */
-  direct_discount_percent: number | null;
+  /**
+   * The line's own Direct Adjustment (#2490 stage 3, #4338), `null` when none was agreed; the value
+   * is the percentage or the VAT-inclusive amount, `null` for a Waive.
+   */
+  direct_adjustment_action: DirectAdjustmentAction | null;
+  direct_adjustment_value: number | null;
 }
 
 /** A Product a Promotion granted, as its grant snapshot holds it. */
@@ -131,11 +137,10 @@ export function shapePastPlanLines(rows: readonly PastPlanLineRow[]): PastPlanLi
   for (const row of rows) {
     const action = row.action ?? 'no_benefit';
     const value = action === 'no_benefit' || action === 'waive' ? null : numberOrNull(row.value);
-    const discount = numberOrNull(row.direct_discount_percent);
-    const directDiscount = discount != null && discount > 0 ? discount : null;
+    const adjustment = toDirectAdjustment(row.direct_adjustment_action, row.direct_adjustment_value);
     const mandatory = truthy(row.mandatory);
     const quantity = Math.max(0, Number(row.quantity) || 0);
-    const key = [row.category, row.product_id ?? `name:${row.item_name}`, action, value, directDiscount, mandatory,
+    const key = [row.category, row.product_id ?? `name:${row.item_name}`, action, value, adjustment?.action ?? '', adjustment?.value ?? '', mandatory,
       row.frequency ?? ''].join('|');
     const existing = merged.get(key);
     if (existing) {
@@ -152,7 +157,8 @@ export function shapePastPlanLines(rows: readonly PastPlanLineRow[]): PastPlanLi
       mandatory,
       action,
       value,
-      direct_discount_percent: directDiscount,
+      direct_adjustment_action: adjustment?.action ?? null,
+      direct_adjustment_value: adjustment?.value ?? null,
     });
   }
   return [...merged.values()].sort((a, b) =>

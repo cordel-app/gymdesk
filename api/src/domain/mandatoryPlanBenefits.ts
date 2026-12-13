@@ -199,11 +199,6 @@ export interface PlanBenefitWrite {
    * the session section has the column; the other two ignore it.
    */
   frequency?: SessionBenefitFrequency | null;
-  /**
-   * #2490 stage 3 — the line's Direct Discount (%) the request named, with the
-   * same encoding: absent keeps what is stored, `null` clears it.
-   */
-  direct_discount_percent?: number | null;
   /** #4338 — the line's Direct Adjustment the request named: absent keeps what is stored, `null` clears it. */
   direct_adjustment?: import('./lineDirectAdjustment').DirectAdjustment | null;
   /**

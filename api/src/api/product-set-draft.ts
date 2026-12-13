@@ -1,5 +1,5 @@
 import {
-  directAdjustmentColumns, legacyDirectDiscountPercent, parseDirectAdjustmentInput, sameDirectAdjustment,
+  directAdjustmentColumns, parseDirectAdjustmentInput, sameDirectAdjustment,
   toDirectAdjustment, type DirectAdjustment,
 } from '../domain/lineDirectAdjustment';
 import { currentRequestIsGymManager } from '../infra/requestChannel';
@@ -287,10 +287,10 @@ export async function writeBenefitSection(tx: Tx, draft: LockedDraft, category: 
   const { rows: currentRaw } = await tx.query<{
     id: number; product_id: number; assigned_member_id: number | null; mandatory: number; item_name: string;
     sharing_type: string | null; quantity: number; unit_assignees: unknown; one_per_member: number | null;
-    direct_adjustment_action: string | null; direct_adjustment_value: string | null; direct_discount_percent: string | null;
+    direct_adjustment_action: string | null; direct_adjustment_value: string | null;
   }>(
     `SELECT b.id, b.product_id, b.assigned_member_id, b.mandatory, b.item_name, b.quantity, b.unit_assignees, gc.sharing_type,
-            gc.one_per_member, b.direct_adjustment_action, b.direct_adjustment_value, b.direct_discount_percent
+            gc.one_per_member, b.direct_adjustment_action, b.direct_adjustment_value
        FROM ${table} b LEFT JOIN products gc ON gc.id = b.product_id AND gc.gym_id = b.gym_id
       WHERE b.gym_id = ? AND b.plan_snapshot_id = ? ORDER BY b.id`,
     [draft.gym_id, snapshotId]);
@@ -365,7 +365,7 @@ export async function writeBenefitSection(tx: Tx, draft: LockedDraft, category: 
       if (r.direct_adjustment === undefined) continue;
       const line = current.find((c) => c.product_id === r.product_id && c.assigned_member_id === r.memberId);
       const stored = line
-        ? toDirectAdjustment(line.direct_adjustment_action, line.direct_adjustment_value, line.direct_discount_percent)
+        ? toDirectAdjustment(line.direct_adjustment_action, line.direct_adjustment_value)
         : null;
       if (!sameDirectAdjustment(r.direct_adjustment, stored)) return ADJUSTMENT_ADMIN_ONLY;
     }
@@ -429,8 +429,8 @@ export async function writeBenefitSection(tx: Tx, draft: LockedDraft, category: 
     if (p.mandatory !== undefined) { extra.push('mandatory = ?'); extraParams.push(p.mandatory ? 1 : 0); }
     if (p.direct_adjustment !== undefined) {
       const cols = directAdjustmentColumns(p.direct_adjustment);
-      extra.push('direct_adjustment_action = ?', 'direct_adjustment_value = ?', 'direct_discount_percent = ?');
-      extraParams.push(cols.action, cols.value, legacyDirectDiscountPercent(p.direct_adjustment));
+      extra.push('direct_adjustment_action = ?', 'direct_adjustment_value = ?');
+      extraParams.push(cols.action, cols.value);
     }
     if (p.lineId != null) {
       await tx.query(
@@ -606,7 +606,7 @@ export async function setNegotiatedFee(tx: Tx, draft: LockedDraft, body: any, op
 export async function setFeeBenefit(tx: Tx, draft: LockedDraft, body: any, opts?: PlanTargetOpts): Promise<{ ok: true } | DraftRefusal> {
   if (draft.membership_plan_id == null) return { kind: 'invalid', message: 'A ProductSet without a Membership Plan has no Membership Fee' };
   // #2945 — each beneficiary's own fee discount; absent keeps every stored one. A request that
-  // names only `member_discounts` leaves the shared benefit (#772) as it is.
+  // names only `member_adjustments` leaves the shared benefit (#772) as it is.
   const memberDiscounts = parseFeeMemberDiscountsInput(body);
   if (memberDiscounts.kind === 'error') return { kind: 'invalid', message: memberDiscounts.error };
   const sharedNamed = body?.action !== undefined;
@@ -646,11 +646,11 @@ export async function setFeeBenefit(tx: Tx, draft: LockedDraft, body: any, opts?
     if (before.action !== after.action || (before.value ?? null) !== (after.value ?? null)) return ADJUSTMENT_ADMIN_ONLY;
     if (memberDiscounts.kind === 'value' && memberDiscounts.value.length > 0) {
       const { rows: ben } = await tx.query<any>(
-        `SELECT member_id, fee_direct_adjustment_action, fee_direct_adjustment_value, fee_direct_discount_percent
+        `SELECT member_id, fee_direct_adjustment_action, fee_direct_adjustment_value
            FROM plan_snapshot_beneficiaries WHERE gym_id = ? AND plan_snapshot_id = ?`, [draft.gym_id, target]);
       for (const d of memberDiscounts.value) {
         const row = ben.find((b: any) => Number(b.member_id) === d.memberId);
-        const was = row ? toFeeMemberDiscount(row.fee_direct_adjustment_action, row.fee_direct_adjustment_value, row.fee_direct_discount_percent) : null;
+        const was = row ? toFeeMemberDiscount(row.fee_direct_adjustment_action, row.fee_direct_adjustment_value) : null;
         const same = was == null || d.benefit == null
           ? was == null && d.benefit == null
           : was.action === d.benefit.action && (was.value ?? null) === (d.benefit.value ?? null);
@@ -672,7 +672,7 @@ export async function setFeeBenefit(tx: Tx, draft: LockedDraft, body: any, opts?
     const known = new Set(ben.map((b) => Number(b.member_id)));
     const unknown = ids.filter((id) => !known.has(id));
     if (unknown.length > 0) {
-      return { kind: 'invalid', message: `member_discounts names members who are not beneficiaries of this plan: ${unknown.join(', ')}` };
+      return { kind: 'invalid', message: `member_adjustments names members who are not beneficiaries of this plan: ${unknown.join(', ')}` };
     }
   }
   if (sharedNamed) {
@@ -686,9 +686,9 @@ export async function setFeeBenefit(tx: Tx, draft: LockedDraft, body: any, opts?
       const cols = feeMemberColumns(d.benefit);
       await tx.query(
         `UPDATE plan_snapshot_beneficiaries
-            SET fee_direct_adjustment_action = ?, fee_direct_adjustment_value = ?, fee_direct_discount_percent = ?
+            SET fee_direct_adjustment_action = ?, fee_direct_adjustment_value = ?
           WHERE gym_id = ? AND plan_snapshot_id = ? AND member_id = ?`,
-        [cols.action, cols.value, cols.legacyPercent, draft.gym_id, target, d.memberId]);
+        [cols.action, cols.value, draft.gym_id, target, d.memberId]);
     }
   }
   await touch(tx, draft);

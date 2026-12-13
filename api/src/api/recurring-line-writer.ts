@@ -127,7 +127,7 @@ export async function copyRecurringLines(
 const SNAPSHOT_LINE_COLUMNS = `s.id AS snapshot_id, s.source_id AS id, s.product_id, s.quantity, s.starts_at, s.ends_at,
             s.product_name AS item_name, s.product_type AS item_type, s.unit_price,
             s.billing_frequency AS item_billing_frequency, s.currency, s.schedule_id,
-            s.list_price AS list_unit_price, s.direct_discount_percent, s.direct_adjustment_action, s.direct_adjustment_value,
+            s.list_price AS list_unit_price, s.direct_adjustment_action, s.direct_adjustment_value,
             s.assigned_member_id, s.line_ref, s.origin, s.notes`;
 
 /**
@@ -144,15 +144,15 @@ async function copyLine(
     `INSERT INTO product_periodical_snapshots
        (gym_id, member_id, product_id, source_id, status, copied_from_periodical_snapshot_id,
         product_name, product_type,
-        billing_frequency, quantity, currency, unit_price, list_price, direct_discount_percent,
+        billing_frequency, quantity, currency, unit_price, list_price,
         direct_adjustment_action, direct_adjustment_value, starts_at, ends_at,
         origin, schedule_id, line_ref, created_at, assigned_member_id, tax_rate_percent, notes)
      SELECT ps.gym_id, ps.owner_member_id, p.id, NULL, ps.status, ?, COALESCE(?, p.name), COALESCE(?, p.type),
-            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT tax_rate_percent FROM (SELECT tax_rate_percent FROM product_periodical_snapshots WHERE id = ?) t), ?
+            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT tax_rate_percent FROM (SELECT tax_rate_percent FROM product_periodical_snapshots WHERE id = ?) t), ?
        FROM product_sets ps JOIN products p ON p.id = ?
       WHERE ps.id = ? AND ps.gym_id = ?`,
     [Number(r.snapshot_id), r.item_name, r.item_type, r.item_billing_frequency, r.quantity, r.currency, r.unit_price,
-      r.list_unit_price, r.direct_discount_percent, r.direct_adjustment_action ?? null, r.direct_adjustment_value ?? null,
+      r.list_unit_price, r.direct_adjustment_action ?? null, r.direct_adjustment_value ?? null,
       r.starts_at, r.ends_at, r.origin, r.schedule_id, r.line_ref,
       // #3541: the copy keeps its source's Notes (NULL for a legacy line), never the Product's current ones.
       now, assignee, Number(r.snapshot_id), r.notes ?? null, r.product_id, toSetId, gymId]);
@@ -213,7 +213,6 @@ export interface RecurringLinePatch {
   schedule_id?: number | null;
   unit_price?: string;
   list_unit_price?: string | null;
-  direct_discount_percent?: string | null;
   /** #4339 — the line's Direct Adjustment (`lineDirectAdjustment.ts`). */
   direct_adjustment_action?: string | null;
   direct_adjustment_value?: string | null;
@@ -227,7 +226,6 @@ const SNAPSHOT_COLUMN: Record<keyof RecurringLinePatch, string> = {
   schedule_id: 'schedule_id',
   unit_price: 'unit_price',
   list_unit_price: 'list_price',
-  direct_discount_percent: 'direct_discount_percent',
   direct_adjustment_action: 'direct_adjustment_action',
   direct_adjustment_value: 'direct_adjustment_value',
   assigned_member_id: 'assigned_member_id',

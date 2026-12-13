@@ -1,3 +1,4 @@
+import { namesDirectAdjustment } from '../domain/lineDirectAdjustment';
 import { assignmentOfLegacyIdSql, productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
 import { savedMethodChoiceOfCaller } from './saved-method-payment';
 import { loadPendingInitialPayment } from './pending-initial-payment';
@@ -1284,7 +1285,7 @@ meProductSetsRouter.post('/:id/purchases', async (req, res, next) => {
   const body = req.body ?? {};
   const productId = Number(body.product_id);
   if (!Number.isInteger(productId) || productId <= 0) return res.status(400).json({ error: 'product_id must be a positive integer' });
-  if (body.direct_discount_percent != null && body.direct_discount_percent !== '' && Number(body.direct_discount_percent) !== 0) {
+  if (namesDirectAdjustment(body)) {
     return res.status(403).json({ error: 'direct_discount_not_allowed', message: 'A direct discount can only be applied by an Admin' });
   }
   const promotionIds = body.promotion_ids == null ? [] : parseIds(body.promotion_ids);

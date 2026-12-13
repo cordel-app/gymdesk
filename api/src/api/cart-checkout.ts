@@ -114,7 +114,7 @@ export async function loadCartPurchases(exec: Conn, gymId: string, memberId: num
   // before the sweep deleted it.
   const { rows } = await exec.query<any>(
     `SELECT mp.id, mp.product_id, mp.product_name, mp.product_type, mp.amount, mp.unit_amount, mp.quantity, mp.list_price, mp.currency,
-            mp.direct_adjustment_action, mp.direct_adjustment_value, mp.direct_discount_percent, mp.direct_discount_amount,
+            mp.direct_adjustment_action, mp.direct_adjustment_value, mp.direct_discount_amount,
             mp.tax_rate_percent, mp.assigned_member_id, mp.created_at, mp.purchase_id, mp.cart_expires_at
        FROM ${purchaseSnapshotsSql(
          `gym_id = ? AND member_id = ? AND status = ? AND ${lineCartLiveSql('purchase_id')}`,
@@ -149,8 +149,8 @@ function toCartPurchase(r: any): CartPurchase {
     unit_amount: Number(r.unit_amount ?? r.amount ?? 0),
     quantity: Number(r.quantity ?? 1),
     list_price: r.list_price == null ? null : Number(r.list_price),
-    ...(r.direct_adjustment_action !== undefined || r.direct_discount_percent !== undefined ? {
-      direct_adjustment: toDirectAdjustment(r.direct_adjustment_action, r.direct_adjustment_value, r.direct_discount_percent),
+    ...(r.direct_adjustment_action !== undefined ? {
+      direct_adjustment: toDirectAdjustment(r.direct_adjustment_action, r.direct_adjustment_value),
       direct_discount_amount: r.direct_discount_amount == null ? null : Number(r.direct_discount_amount),
     } : {}),
     currency: String(r.currency ?? 'EUR'),
@@ -531,7 +531,7 @@ export async function loadJoinedCartPurchases(exec: Conn, gymId: string, product
       `SELECT DISTINCT s.source_id AS id, s.id AS snapshot_id, s.member_id, s.status, s.product_id, s.product_name,
               s.product_type, s.unit_price AS amount, s.list_price, s.currency, s.tax_rate_percent,
               s.assigned_member_id, s.created_at,
-              s.direct_adjustment_action, s.direct_adjustment_value, s.direct_discount_percent, s.direct_discount_amount
+              s.direct_adjustment_action, s.direct_adjustment_value, s.direct_discount_amount
          FROM ${j.junction} bj
          JOIN billing_events be ON be.id = bj.billing_event_id AND be.gym_id = ? AND be.product_set_id = ?
          JOIN ${j.table} s ON s.id = bj.${j.snapshotCol} AND s.gym_id = be.gym_id
@@ -657,7 +657,7 @@ async function loadHandedOffLines(
       `SELECT s.source_id AS id, s.product_id, s.product_name, s.product_type,
               ROUND(s.unit_price * s.quantity, 2) AS amount, s.unit_price AS unit_amount, s.quantity,
               s.list_price, s.currency, s.tax_rate_percent, s.assigned_member_id, s.created_at,
-              s.direct_adjustment_action, s.direct_adjustment_value, s.direct_discount_percent, s.direct_discount_amount,
+              s.direct_adjustment_action, s.direct_adjustment_value, s.direct_discount_amount,
               EXISTS (SELECT 1 FROM ${j.junction} bj WHERE bj.${j.snapshotCol} = s.id) AS linked
          FROM ${j.table} s
         WHERE s.gym_id = ? AND s.member_id = ? AND s.purchase_id = ? AND s.status = ? AND s.source_id IS NOT NULL

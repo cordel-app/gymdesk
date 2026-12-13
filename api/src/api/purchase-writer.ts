@@ -55,7 +55,6 @@ export interface PurchaseValues {
   currency: string;
   taxRatePercent: number | null;
   listPrice: number | null;
-  directDiscountPercent: number | null;
   directDiscountAmount: number | null;
   /** #4339 — the Direct Adjustment frozen on the purchase (`null` for none); absent writes none. */
   directAdjustmentAction?: string | null;
@@ -97,14 +96,14 @@ export async function insertPurchase(tx: Conn, v: PurchaseValues): Promise<numbe
   const { insertId: snapshotId } = await tx.query(
     `INSERT INTO ${table}
        (gym_id, member_id, product_id, source_id, status, product_name, product_type,
-        billing_frequency, units, quantity, currency, unit_price, list_price, direct_discount_percent,
+        billing_frequency, units, quantity, currency, unit_price, list_price,
         direct_discount_amount, direct_adjustment_action, direct_adjustment_value, tax_rate_percent, origin, member_product_id, validity_days,
         created_at, created_by, assigned_member_id, purchase_id, notes${table === 'product_oneoff_snapshots' ? ', delivery_status' : ''})
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
              (SELECT p.notes FROM products p WHERE p.id = ? AND p.gym_id = ?)${table === 'product_oneoff_snapshots' ? ', ?' : ''})`,
     [
       v.gymId, v.memberId, v.productId, purchaseId, v.status, v.productName, v.productType,
-      v.billingFrequency, v.units, v.quantity ?? 1, v.currency, money(v.unitAmount ?? v.amount), money(v.listPrice), money(v.directDiscountPercent),
+      v.billingFrequency, v.units, v.quantity ?? 1, v.currency, money(v.unitAmount ?? v.amount), money(v.listPrice),
       money(v.directDiscountAmount), v.directAdjustmentAction ?? null, money(v.directAdjustmentValue ?? null), v.taxRatePercent, v.origin, purchaseId, v.validityDays,
       now, v.createdBy, v.assignedMemberId, cartId,
       // #3541: the Product's Notes as they stand now, frozen with the rest of the purchase.

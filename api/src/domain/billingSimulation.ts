@@ -202,10 +202,11 @@ export interface SimulationService {
   billingFrequency: ProductFrequency | null;
   unitPrice: number;
   /**
-   * #3360 — the line's list unit price and the direct discount frozen on `unitPrice` (#1521), when
-   * the line carries one. They change no charge: they let the line state its regular price before
-   * the direct discount and the discount itself as a reason, so a summary never reads the direct
-   * discount as part of the price. Absent or `null` on a line with no direct discount.
+   * #3360 — the line's list unit price and the percentage frozen on `unitPrice` (#1521), when the
+   * line's Direct Adjustment is a `percentage_discount` (`directAdjustmentPercent()` of the stored
+   * pair; stage 3 retired the column of the same name). They change no charge: they let the line
+   * state its regular price before the direct discount and the discount itself as a reason, so a
+   * summary never reads the direct discount as part of the price. Absent or `null` otherwise.
    */
   listUnitPrice?: number | null;
   directDiscountPercent?: number | null;
@@ -269,20 +270,14 @@ export interface SimulationPlanBenefit {
    */
   benefit: ProductBenefit;
   /**
-   * #2490 stage 3 — the line's own Direct Discount (%), frozen with it; `null`
-   * is none. Applied last, after the treatment and every covering Promotion
-   * grant (`lineDirectDiscount.ts`). Required for the reason `benefit` is: a
-   * loader that forgot it would charge the full price for a discounted line.
+   * #2490 stage 3 / #4338 — the line's Direct Adjustment (`lineDirectAdjustment.ts`), frozen with
+   * it, its amount already in the basis `unitPrice` is stored in (`adjustmentInStoredBasis()`);
+   * `null` is none. A percentage and a Fixed Discount stack after the treatment and every covering
+   * grant; a Fixed Price and a Waive win only when lower and then replace the reasons. Required for
+   * the reason `benefit` is: a loader that forgot it would charge the full price for an adjusted
+   * line (stage 3 retired the percentage-only `directDiscountPercent` it once fell back to).
    */
-  directDiscountPercent: number | null;
-  /**
-   * #4338 — the line's Direct Adjustment (`lineDirectAdjustment.ts`), its amount already in the
-   * basis `unitPrice` is stored in (`adjustmentInStoredBasis()`). When present it replaces
-   * `directDiscountPercent`, which stays only for a loader written before #4338; absent falls back
-   * to that percentage. A percentage and a Fixed Discount stack after every covering grant; a
-   * Fixed Price and a Waive win only when lower and then replace the reasons.
-   */
-  directAdjustment?: DirectAdjustment | null;
+  directAdjustment: DirectAdjustment | null;
   /**
    * #2657 stage 3 — the member this line is for when an Individual Product is held
    * as one line per member; `null`/absent for a Shared Product's line and a line not
@@ -2286,13 +2281,9 @@ function allocateSessionUnits(
     withLineDirectAdjustment({ amount: round2(amount), benefits, promotional }, item.directAdjustment, quantity), item);
 }
 
-/** #4338 — a plan line's Direct Adjustment: its own pair, else the legacy percentage. */
-export function planLineAdjustment(
-  benefit: Pick<SimulationPlanBenefit, 'directAdjustment' | 'directDiscountPercent'>,
-): DirectAdjustment | null {
-  if (benefit.directAdjustment !== undefined) return benefit.directAdjustment;
-  const pct = benefit.directDiscountPercent;
-  return pct != null && pct > 0 ? { action: 'percentage_discount', value: Math.min(100, pct) } : null;
+/** #4338 — a plan line's Direct Adjustment (`null` for none). */
+export function planLineAdjustment(benefit: Pick<SimulationPlanBenefit, 'directAdjustment'>): DirectAdjustment | null {
+  return benefit.directAdjustment ?? null;
 }
 
 /**

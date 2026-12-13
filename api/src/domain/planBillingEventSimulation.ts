@@ -103,10 +103,8 @@ export interface PlanSimulationItem {
   sessionFrequency: SessionBenefitFrequency | null;
   /** The Plan benefit row's own `(action, value)` pair (#896). */
   benefit: ProductBenefit;
-  /** #2490 stage 3 — the Plan line's own Direct Discount (%), `null` for none. */
-  directDiscountPercent: number | null;
-  /** #4338 — the line's Direct Adjustment (VAT-inclusive amounts, as the projection is); overrides the percentage. */
-  directAdjustment?: DirectAdjustment | null;
+  /** #4338 — the line's Direct Adjustment (VAT-inclusive amounts, as the projection is); `null` for none. */
+  directAdjustment: DirectAdjustment | null;
   /** `products.mandatory` — the ticket labels such a line "(Mandatory)". */
   mandatory: boolean;
 }
@@ -189,8 +187,7 @@ export function computePlanBillingEventSimulation(
       quantity: item.quantity,
       sessionFrequency: item.sessionFrequency,
       benefit: item.benefit,
-      directDiscountPercent: item.directDiscountPercent,
-      ...(item.directAdjustment !== undefined ? { directAdjustment: item.directAdjustment } : {}),
+      directAdjustment: item.directAdjustment,
     })),
     // #892 — the durations count periods of the very cadence the fee is billed at.
     planDuration: withDurationCadence(input.duration, cadence),

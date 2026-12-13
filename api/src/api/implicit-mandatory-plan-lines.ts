@@ -82,8 +82,8 @@ export async function insertImplicitMandatoryPlanLines(tx: Tx, input: {
       await tx.query(
         `INSERT INTO ${PLAN_LINE_TABLE[category]}
            (gym_id, plan_snapshot_id, product_id, quantity, item_name, item_type, item_billing_frequency,
-            unit_price, currency, \`action\`, \`value\`, mandatory, direct_discount_percent${session ? ', frequency' : ''})
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, NULL${session ? ', ?' : ''})`,
+            unit_price, currency, \`action\`, \`value\`, mandatory${session ? ', frequency' : ''})
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1${session ? ', ?' : ''})`,
         [
           gymId, planSnapshotId, item.id, MANDATORY_BENEFIT_QUANTITY,
           item.name ?? item.charge_type_name ?? `Product #${item.id}`, item.type ?? 'other',
