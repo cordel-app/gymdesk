@@ -2,7 +2,7 @@
 
 import React from 'react';
 import {
-  LIST_NAME_VALUE_CLASS, type ListColumnMobile, listCellClass, listCellStyle,
+  LIST_NAME_VALUE_CLASS, type ListColumnMobile, listCellClass, listCellStyle, listCellTextStyle,
   listExpandedStyle, listHeaderCellStyle, listNestedBlockStyle, listNestedCellStyle, listHeaderRowStyle, listRowDividerStyle,
   listScrollerClass, listSurfaceStyle, LIST_DIVIDER_COLOR,
 } from './listChrome';
@@ -93,12 +93,18 @@ interface DataTableProps<T> {
    * shadow and the body carries the surface instead.
    */
   transparentHeader?: boolean;
+  /**
+   * #4340: body cells take the Theme's Tables section text (Cell Text Color and
+   * Cell Font Size, `listCellTextStyle`), as the Billing Events table does, so
+   * two tables shown side by side read in one type and colour.
+   */
+  themedCellText?: boolean;
 }
 
 export function DataTable<T>({
   columns, rows, rowKey, loading, loadingText, emptyText,
   renderExpanded, expandedRowKeys, onToggleExpand, clickRowToExpand, draftRow, draftRowPosition = 'top', renderNested, alignTop,
-  sort, onSort, referenceHeader, fixedLayout, transparentHeader,
+  sort, onSort, referenceHeader, fixedLayout, transparentHeader, themedCellText,
 }: DataTableProps<T>) {
   if (loading) return <p style={{ color: 'var(--gd-text-muted, #6b7280)' }}>{loadingText}</p>;
   if (rows.length === 0 && !draftRow) return <p style={{ color: 'var(--gd-text-muted, #6b7280)' }}>{emptyText}</p>;
@@ -107,6 +113,11 @@ export function DataTable<T>({
   const sortable = !!sort && !!onSort;
   const bandHeader = sortable || !!referenceHeader;
   const headTh = bandHeader ? { ...th, ...sortableHeaderTextStyle } : th;
+  const td: React.CSSProperties = themedCellText ? themedTd : plainTd;
+  // #2855 — a draft row is a form row: its cells sit at the top, so a taller
+  // cell (the Product dropdown with its Promotions underneath) does not centre
+  // every other column against its whole height.
+  const draftTd: React.CSSProperties = { ...td, verticalAlign: 'top' };
   const totalCols = columns.length + (expandable ? 1 : 0);
   // #1011: a row that expands reads its hidden columns one tap below itself, so
   // they are hidden on a phone; a flat row has nowhere to read them, so they
@@ -234,14 +245,9 @@ const offSurfaceTableStyle: React.CSSProperties = { width: '100%', borderCollaps
 const offSurfaceBodyStyle: React.CSSProperties = { background: listSurfaceStyle.background };
 /** #3697: a sortable table's header row, as Billing Events draws it — no band, a hairline under it. */
 const sortableHeaderRowStyle: React.CSSProperties = { textAlign: 'left', borderBottom: `1px solid ${LIST_DIVIDER_COLOR}` };
-const td: React.CSSProperties = listCellStyle;
+const plainTd: React.CSSProperties = listCellStyle;
+const themedTd: React.CSSProperties = { ...listCellStyle, ...listCellTextStyle };
 
-/**
- * #2855 — a draft row is a form row: its cells sit at the top, so a taller
- * cell (the Product dropdown with its Promotions underneath) does not centre
- * every other column against its whole height.
- */
-const draftTd: React.CSSProperties = { ...listCellStyle, verticalAlign: 'top' };
 
 /**
  * #2855 — every other draft cell takes one control's height and centres its
