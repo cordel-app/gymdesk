@@ -21,6 +21,9 @@ import { closeDelivery, closeDeliveryOnCancel, loadDeliveryHistory, openDelivery
 import { expireCarts } from './cart-expiry';
 import { MEMBER_PURCHASE_SNAPSHOTS_SQL, memberPurchaseSnapshotParams } from './purchase-snapshots';
 import { Router } from 'express';
+import { attachProductTranslations } from './product-translations';
+import { currentRequestLocale } from '../infra/requestChannel';
+import { BASE_LOCALE } from '../infra/locale';
 import { db } from '../infra/db';
 import { refuseWhilePurchasePending } from './pending-purchase-guard';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
@@ -174,7 +177,10 @@ memberProductPurchasesRouter.get('/catalogue', async (req, res, next) => {
   const memberId = memberIdOf(req);
   try {
     if (!(await loadMember(gymId, memberId))) return res.status(404).json({ error: 'Member not found' });
-    res.json({ items: await staffCatalogue(gymId, memberId) });
+    // #4363: each option carries its Name in the staff member's language
+    // (`display_name`, the translation else the base name), as the plan list does.
+    const items = await attachProductTranslations('product', await staffCatalogue(gymId, memberId), currentRequestLocale() ?? BASE_LOCALE);
+    res.json({ items });
   } catch (err) { next(err); }
 });
 

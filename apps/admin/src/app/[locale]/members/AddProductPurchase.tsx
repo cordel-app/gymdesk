@@ -31,7 +31,7 @@ import {
 } from '@/lib/directAdjustment';
 import { promotionBenefitDescription } from '@/lib/promotionSelection';
 import {
-  hasPromotionBlock, purchaseErrorKey, requiringPromotions, showsAssigneeSelector,
+  hasPromotionBlock, localizedOptionName, purchaseErrorKey, requiringPromotions, showsAssigneeSelector,
   type EligibleAssignee, type RequiredProduct, type PurchasableProductOption, type PurchaseQuote,
 } from './purchasedProductsView';
 
@@ -360,7 +360,7 @@ export function addProductDraftCells(
         <span data-product-thumbnail>
           <MemberAvatar
             key={product.id}
-            name={product.name}
+            name={localizedOptionName(product)}
             imageUrl={product.image_url ?? null}
             size={PRODUCT_SELECT_THUMBNAIL_SIZE}
           />
@@ -377,7 +377,7 @@ export function addProductDraftCells(
         <option value="">{t('add_product_select_placeholder')}</option>
         {(f.catalogue ?? []).map((p) => (
           <option key={p.id} value={p.id}>
-            {p.name} · {p.price_incl_tax != null ? money(p.price_incl_tax, p.currency) : '—'} · {p.recurring ? t('add_product_recurring') : t('add_product_one_time')}
+            {localizedOptionName(p)} · {p.price_incl_tax != null ? money(p.price_incl_tax, p.currency) : '—'} · {p.recurring ? t('add_product_recurring') : t('add_product_one_time')}
           </option>
         ))}
       </select>
