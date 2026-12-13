@@ -477,3 +477,22 @@ export function pendingPurchaseCancelId(
   if (item.status !== 'pending_payment' || item.source === 'recurring') return null;
   return item.purchase_id ?? null;
 }
+
+/**
+ * #4364 — what clicking a Product's thumbnail in the Member's Products tab opens:
+ * the Product's full-size image (the thumbnail as the fallback) with its
+ * description beneath it, or `null` when the row has no image, so the row draws
+ * its plain placeholder and never a clickable thumbnail that opens an empty viewer.
+ * A blank description is `null` and the modal omits it.
+ */
+export function productImageTarget(item: {
+  product_name: string;
+  product_image_url?: string | null;
+  product_image_thumbnail_url?: string | null;
+  product_description?: string | null;
+}): { name: string; imageUrl: string; description: string | null } | null {
+  const imageUrl = item.product_image_url?.trim() || item.product_image_thumbnail_url?.trim() || null;
+  if (!imageUrl) return null;
+  const description = item.product_description?.trim() ? item.product_description : null;
+  return { name: item.product_name, imageUrl, description };
+}

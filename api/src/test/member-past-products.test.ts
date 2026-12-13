@@ -88,3 +88,35 @@ describe('GET /members/:id/products — Past Products (#3847)', () => {
     });
   });
 });
+
+describe('GET /members/:id/products — the Product description the thumbnail modal shows (#4364)', () => {
+  beforeAll(async () => {
+    await db.query(`UPDATE products SET description = 'A locker for the month', image_url = 'https://img.test/locker.webp' WHERE id = ?`, [productId]);
+    await db.query(
+      `INSERT INTO product_translations (product_id, locale, name, description) VALUES (?, 'es', 'Taquilla', 'Una taquilla para el mes')`,
+      [productId]);
+  });
+
+  const current = async (locale?: string) => {
+    const req = auth(request.get(`/members/${memberId}/products`));
+    const res = await (locale ? req.set('x-locale', locale) : req);
+    expect(res.status).toBe(200);
+    return (res.body.items as any[]).find((i) => i.id === ids.current);
+  };
+
+  it('reports the description in the request locale, with the image', async () => {
+    expect(await current('es')).toMatchObject({
+      product_description: 'Una taquilla para el mes', product_image_url: 'https://img.test/locker.webp',
+    });
+  });
+
+  it('falls back to the base description for a locale with no translation', async () => {
+    expect((await current('ca')).product_description).toBe('A locker for the month');
+    expect((await current('en')).product_description).toBe('A locker for the month');
+  });
+
+  it('falls back to the base description when the translation is blank', async () => {
+    await db.query(`UPDATE product_translations SET description = '' WHERE product_id = ? AND locale = 'es'`, [productId]);
+    expect((await current('es')).product_description).toBe('A locker for the month');
+  });
+});
