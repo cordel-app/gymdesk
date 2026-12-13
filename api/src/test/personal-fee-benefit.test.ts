@@ -167,14 +167,17 @@ describe('PUT /user-memberships/:id/fee-benefit', () => {
     expect((await getAssignment(gymId, umId)).body.membership_fee).toBe(100);
   });
 
-  it('rejects a percentage outside 0..100, a missing one, and an action it does not offer', async () => {
+  it('rejects a percentage outside 0..100, a missing value, and an action it does not offer', async () => {
+    // #4338 widened the benefit to the Direct Adjustment's five actions (waive and fixed_price
+    // are valid now); a fixed amount still needs its value.
     for (const body of [
       { action: 'percentage_discount', value: 101 },
       { action: 'percentage_discount', value: -1 },
       { action: 'percentage_discount' },
       { action: 'percentage_discount', value: '' },
-      { action: 'waive' },
-      { action: 'fixed_price', value: 10 },
+      { action: 'fixed_price' },
+      { action: 'fixed_discount', value: -5 },
+      { action: 'bogus' },
       {},
     ]) {
       expect((await putFeeBenefit(gymId, umId, body)).status).toBe(400);
