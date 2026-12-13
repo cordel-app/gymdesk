@@ -7,7 +7,7 @@ import { activePlanConflict, conflictChoiceBody, type ActivePlanConflict, type C
 import { ReplacePlanDialog } from '@/components/ReplacePlanDialog';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { RequiredProductsItems } from '../members/AddProductPurchase';
-import type { RequiredProduct } from '../members/purchasedProductsView';
+import { localizedOptionName, type RequiredProduct } from '../members/purchasedProductsView';
 import { planRequiredProductsOf, withoutRequiringPromotions } from '@/lib/planRequiredProducts';
 import {
   cardHintStyle,
@@ -37,6 +37,8 @@ import {
 export interface AssignablePlan {
   id: number;
   name: string;
+  /** #4363: the Name in the staff member's language (`GET /membership-plans`' `display_name`). */
+  display_name?: string | null;
   member_limit: '1' | '2' | 'family';
   /** #1659: a Draft plan is listed (with its status) but cannot be assigned until it is Active. */
   lifecycle_status?: string;
@@ -293,9 +295,10 @@ export function AssignPlanToMembersEditor({ plan: fixedPlan, planOptions, initia
             <option value="">{t('members.assign_new_plan_pick_plan')}</option>
             {(planOptions ?? []).map((p) => {
               const notAssignable = p.lifecycle_status != null && p.lifecycle_status !== 'active';
+              const label = localizedOptionName(p);
               return (
                 <option key={p.id} value={p.id} disabled={notAssignable}>
-                  {notAssignable ? `${p.name} (${t('status.draft')})` : p.name}
+                  {notAssignable ? `${label} (${t('status.draft')})` : label}
                 </option>
               );
             })}

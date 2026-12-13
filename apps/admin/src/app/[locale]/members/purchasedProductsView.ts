@@ -183,10 +183,17 @@ export function billingEventPath(locale: string, item: Pick<PurchasedProduct, 'b
 
 /* ── #1521 stage 2: the Add Product form ─────────────────────────────────── */
 
+/** #4363: the label an Admin selector shows for a Plan or Product: the API's localized Name, else the base one. */
+export function localizedOptionName(o: { name: string; display_name?: string | null }): string {
+  return o.display_name?.trim() ? o.display_name : o.name;
+}
+
 /** One Product the staff selector offers, as `GET …/product-purchases/catalogue` answers it. */
 export interface PurchasableProductOption {
   id: number;
   name: string;
+  /** #4363: the Name in the staff member's language (the translation, else `name`). */
+  display_name?: string | null;
   type: string;
   billing_frequency: string | null;
   currency: string;

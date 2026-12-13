@@ -175,6 +175,23 @@ describe('who is offered what (#1521 decisions 1 and 3)', () => {
     expect((byId.get(none) as any).image_url).toBeNull();
   });
 
+  it('#4363 — names each Product in the staff member’s language, falling back to the base name', async () => {
+    const m = await member();
+    const translated = await product({ name: 'Locker Rental EN' });
+    const untranslated = await product({ name: 'Towel EN' });
+    await db.query(
+      `INSERT INTO product_translations (product_id, locale, name, description) VALUES (?, 'es', 'Alquiler de taquilla', NULL)`,
+      [translated]);
+    const es = await auth(request.get(`${base(m)}/catalogue`)).set('x-locale', 'es');
+    const esById = new Map(es.body.items.map((i: any) => [i.id, i]));
+    expect((esById.get(translated) as any).display_name).toBe('Alquiler de taquilla');
+    expect((esById.get(translated) as any).name).toBe('Locker Rental EN');
+    expect((esById.get(untranslated) as any).display_name).toBe('Towel EN');
+    const ca = await auth(request.get(`${base(m)}/catalogue`)).set('x-locale', 'ca');
+    const caById = new Map(ca.body.items.map((i: any) => [i.id, i]));
+    expect((caById.get(translated) as any).display_name).toBe('Locker Rental EN');
+  });
+
   it('is scoped to the caller’s gym', async () => {
     const other = await createTestGym('Staff Purchase Other Gym');
     const { insertId: foreign } = await db.query(

@@ -234,3 +234,13 @@ describe('purchaseLifecycleStatus (#4164)', () => {
     expect(purchaseLifecycleStatus({ status: 'to_be_canceled', source: 'recurring', billing_frequency: 'month' })).toBe('to_be_canceled');
   });
 });
+
+describe('#4363 — a selector option shows its localized name', () => {
+  it('prefers the API’s display_name and falls back to the base name', async () => {
+    const { localizedOptionName } = await import('@/app/[locale]/members/purchasedProductsView');
+    expect(localizedOptionName({ name: 'Locker EN', display_name: 'Taquilla' })).toBe('Taquilla');
+    expect(localizedOptionName({ name: 'Locker EN', display_name: null })).toBe('Locker EN');
+    expect(localizedOptionName({ name: 'Locker EN', display_name: '  ' })).toBe('Locker EN');
+    expect(localizedOptionName({ name: 'Locker EN' })).toBe('Locker EN');
+  });
+});
