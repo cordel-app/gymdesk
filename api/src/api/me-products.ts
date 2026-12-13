@@ -1,3 +1,4 @@
+import type { DirectAdjustment } from '../domain/lineDirectAdjustment';
 import { startCheckoutDeadline } from './checkout-deadline';
 import { resolvePayerFor } from './payer-resolution';
 import { expireCarts } from './cart-expiry';
@@ -331,6 +332,8 @@ export interface StartPurchaseInput {
    * price after Promotions. Only the staff route ever passes it.
    */
   directDiscountPercent?: number | null;
+  /** #4339 — the staff Direct Adjustment; takes precedence over `directDiscountPercent`. Staff only. */
+  directAdjustment?: DirectAdjustment | null;
   /** #3020 stage 5 — how many (a Sessions Product: packages); absent = 1. The charge is the unit price times it. */
   quantity?: number;
   /**
@@ -479,7 +482,9 @@ async function resolvePurchase(input: StartPurchaseInput, ignoreDraftId?: number
       duration_cycles: o.duration_cycles,
       stackable: o.stackable,
     })),
-    directDiscountPercent: input.directDiscountPercent ?? null,
+    ...(input.directAdjustment !== undefined
+      ? { directAdjustment: input.directAdjustment }
+      : { directDiscountPercent: input.directDiscountPercent ?? null }),
   });
   if (!priced.ok) throw new PricingRefused(priced.refusal);
   const price = priced.price;
@@ -536,6 +541,7 @@ export async function writeDraftPurchase(
           currency: snapshot.currency, taxRatePercent: snapshot.tax_rate_percent,
     listPrice: price.list_price, directDiscountPercent: price.direct_discount_percent,
     directDiscountAmount: price.direct_discount_amount,
+    directAdjustmentAction: price.direct_adjustment_action, directAdjustmentValue: price.direct_adjustment_value,
     // #1693: the validity agreed now; a staff draft's `/pay` re-resolves it anyway.
     validityDays: row.validity_days == null ? null : Number(row.validity_days),
     origin: originOf(!!input.staff), assignedMemberId, createdBy: actorName,
@@ -689,6 +695,7 @@ export async function startProductPurchase(
           currency: snapshot.currency, taxRatePercent: snapshot.tax_rate_percent,
           listPrice: price.list_price, directDiscountPercent: price.direct_discount_percent,
           directDiscountAmount: price.direct_discount_amount,
+    directAdjustmentAction: price.direct_adjustment_action, directAdjustmentValue: price.direct_adjustment_value,
           validityDays: row.validity_days == null ? null : Number(row.validity_days),
           origin: originOf(!!input.staff), assignedMemberId, createdBy: actorName,
           paymentRequestId: null, billingEventId: Number(billingEventId), cartId,
@@ -804,6 +811,7 @@ export async function startProductPurchase(
           currency: snapshot.currency, taxRatePercent: snapshot.tax_rate_percent,
         listPrice: price.list_price, directDiscountPercent: price.direct_discount_percent,
         directDiscountAmount: price.direct_discount_amount,
+    directAdjustmentAction: price.direct_adjustment_action, directAdjustmentValue: price.direct_adjustment_value,
         // #1693: the validity agreed at purchase time.
         validityDays: row.validity_days == null ? null : Number(row.validity_days),
         origin: originOf(!!input.staff), assignedMemberId, createdBy: actorName,

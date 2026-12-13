@@ -16,6 +16,7 @@
  *
  * The body names a Product, its Promotions and who it is for — never a price or a discount.
  */
+import { namesDirectAdjustment } from '../domain/lineDirectAdjustment';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { expireCarts } from './cart-expiry';
 import rateLimit from 'express-rate-limit';
@@ -142,7 +143,7 @@ meCartRouter.post('/purchases', async (req: Request, res: Response, next: NextFu
   const body = req.body ?? {};
   const productId = Number(body.product_id);
   if (!Number.isInteger(productId) || productId <= 0) return res.status(400).json({ error: 'product_id must be a positive integer' });
-  if (body.direct_discount_percent != null && body.direct_discount_percent !== '' && Number(body.direct_discount_percent) !== 0) {
+  if (namesDirectAdjustment(body)) {
     return res.status(403).json({ error: 'direct_discount_not_allowed', message: 'A direct discount can only be applied by an Admin' });
   }
   const promotionIds = body.promotion_ids == null ? [] : parseIds(body.promotion_ids);

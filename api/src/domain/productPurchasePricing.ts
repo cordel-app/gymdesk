@@ -12,15 +12,20 @@
 //  - **Stacking is the Promotion's own flag.** Two or more are accepted only
 //    when every one is `stackable` (the flag Membership Plan Promotions already
 //    carry); a single Promotion is never refused for it.
-//  - **A purchase never reaches zero.** This flow buys by paying, and there is
-//    no free-grant path (#1118), so a discount that would bring the final price
-//    to €0.00 or below is refused rather than clamped.
+//  - **A discount never reaches zero.** This flow buys by paying, so a
+//    percentage or Fixed Discount that would bring the final price to €0.00 or
+//    below is refused rather than clamped. #4339: a Waive or a Fixed Price is the
+//    one exception (an explicit price, lowest wins), and a €0.00 purchase
+//    completes through #3082's path.
 //
 // A direct discount is **not** a Promotion and is never reported as one: it has
 // its own percentage and amount on the result and on the stored snapshot.
 
 import { toProductBenefit } from './productBenefitActions';
 import { promotionalPrice } from './memberProductPromotion';
+import {
+  applyDirectAdjustment, legacyDirectDiscountPercent, type DirectAdjustment, type DirectAdjustmentAction,
+} from './lineDirectAdjustment';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -50,7 +55,12 @@ export interface PurchasePrice {
   list_price: number;
   promotions: PromotionPriceStep[];
   after_promotions: number;
+  /** #4339 — the line's Direct Adjustment (`lineDirectAdjustment.ts`); `null` for none. */
+  direct_adjustment_action: DirectAdjustmentAction | null;
+  direct_adjustment_value: number | null;
+  /** The legacy percentage, still reported (and written) for a `percentage_discount` only. */
   direct_discount_percent: number | null;
+  /** What the adjustment took off the price after Promotions; `null` when it took nothing. */
   direct_discount_amount: number | null;
   final_price: number;
 }
@@ -101,6 +111,8 @@ export function parseDirectDiscountPercent(raw: unknown): { percent: number | nu
 export function priceProductPurchase(input: {
   listPrice: number | null;
   promotions?: readonly PricedPromotion[];
+  /** #4339 — the Direct Adjustment; takes precedence over the legacy `directDiscountPercent`. */
+  directAdjustment?: DirectAdjustment | null;
   directDiscountPercent?: number | null;
 }): PricingResult {
   const list = input.listPrice;
@@ -139,14 +151,26 @@ export function priceProductPurchase(input: {
     running = next!;
   }
 
-  const pct = input.directDiscountPercent ?? null;
+  // #4339: the Direct Adjustment, applied last (`lineDirectAdjustment.ts`). A percentage or a
+  // Fixed Discount stacks and may not take the price to €0.00 or below (this flow buys by paying,
+  // #1521); a Fixed Price is the lower of it and the running price, and Waive / a Fixed Price of
+  // €0.00 may make the purchase free (#3082's path completes it with no payment).
+  const adjustment: DirectAdjustment | null = input.directAdjustment !== undefined
+    ? input.directAdjustment
+    : (input.directDiscountPercent != null ? { action: 'percentage_discount', value: input.directDiscountPercent } : null);
   let discountAmount: number | null = null;
   let final = running;
-  if (pct != null) {
-    if (!(pct > 0 && pct < 100)) return { ok: false, refusal: 'invalid_direct_discount' };
-    discountAmount = round2(running * pct / 100);
-    final = round2(running - discountAmount);
-    if (!(final > 0) || !(discountAmount > 0)) return { ok: false, refusal: 'final_price_not_positive' };
+  if (adjustment) {
+    if (adjustment.action === 'percentage_discount'
+      && !(adjustment.value != null && adjustment.value > 0 && adjustment.value < 100)) {
+      return { ok: false, refusal: 'invalid_direct_discount' };
+    }
+    const applied = applyDirectAdjustment(running, adjustment);
+    final = applied.amount;
+    discountAmount = applied.amountOff > 0 ? applied.amountOff : null;
+    if ((adjustment.action === 'percentage_discount' || adjustment.action === 'fixed_discount') && !(final > 0)) {
+      return { ok: false, refusal: 'final_price_not_positive' };
+    }
   }
 
   return {
@@ -155,7 +179,9 @@ export function priceProductPurchase(input: {
       list_price: round2(list),
       promotions: steps,
       after_promotions: running,
-      direct_discount_percent: pct,
+      direct_adjustment_action: adjustment?.action ?? null,
+      direct_adjustment_value: adjustment?.value ?? null,
+      direct_discount_percent: legacyDirectDiscountPercent(adjustment),
       direct_discount_amount: discountAmount,
       final_price: final,
     },
