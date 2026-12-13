@@ -75,7 +75,49 @@ export const billingEventsExpandedCellStyle: React.CSSProperties = {
 /** A hairline inside the expanded content (its own tables' rows). */
 export const billingEventsInnerDivider = `1px solid ${LIST_DIVIDER_COLOR}`;
 
-/** A column title inside the expanded content (lines, transactions). */
+// #4359 — the expanded content's own text roles. A `<button>` does not inherit
+// its colour from the page, so every text the expansion draws names one of
+// these rather than relying on inheritance (a section heading rendered in the
+// browser's default black on a dark Theme's recessed surface).
+
+/** A primary value in the expanded content: Cell Text Color, else Typography's Body Text Color. */
+export const BILLING_EVENTS_TEXT = 'var(--gd-cell-text, var(--gd-color-body, #333333))';
+
+/** A failure (a failure reason, a provider error code): the Theme's Status Error colour. */
+export const BILLING_EVENTS_ERROR_TEXT = 'var(--gd-status-error, #c0392b)';
+
+/** The expanded content's block: every inherited text reads in the primary role. */
+export const billingEventsExpandedBodyStyle: React.CSSProperties = {
+  padding: '12px 16px 16px', color: BILLING_EVENTS_TEXT,
+};
+
+/** A collapsible section's heading and its disclosure arrow. */
+export const billingEventsSectionToggleStyle: React.CSSProperties = {
+  display: 'flex', alignItems: 'center', gap: 6, background: 'none', border: 'none', padding: 0,
+  cursor: 'pointer', fontWeight: 600, fontSize: 13, fontFamily: 'inherit', color: BILLING_EVENTS_TEXT,
+};
+
+/** A detail's label (Details section): the muted role. */
+export const billingEventsDetailLabelStyle: React.CSSProperties = {
+  color: BILLING_EVENTS_MUTED_TEXT, fontSize: 12,
+};
+
+/** A detail's value (Details section): the primary role. */
+export const billingEventsDetailValueStyle: React.CSSProperties = {
+  color: BILLING_EVENTS_TEXT, fontSize: 13, fontWeight: 500,
+};
+
+/** A column title inside the expanded content (lines, transactions, documents). */
 export const billingEventsInnerHeaderCellStyle: React.CSSProperties = {
-  padding: '4px 10px', textAlign: 'left', fontWeight: 600, color: 'var(--gd-cell-text, inherit)',
+  padding: '4px 10px', textAlign: 'left', fontWeight: 600, color: BILLING_EVENTS_TEXT,
+};
+
+/** A value cell inside the expanded content's own tables. */
+export const billingEventsInnerCellStyle: React.CSSProperties = {
+  padding: '6px 10px', color: BILLING_EVENTS_TEXT,
+};
+
+/** Secondary text inside the expanded content (a promotion, a reference, a note). */
+export const billingEventsInnerMutedTextStyle: React.CSSProperties = {
+  color: BILLING_EVENTS_MUTED_TEXT, fontSize: 12,
 };

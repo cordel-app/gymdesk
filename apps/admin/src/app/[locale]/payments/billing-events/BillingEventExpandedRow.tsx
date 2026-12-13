@@ -21,8 +21,10 @@ import { NormalizedPaymentStatusBadge } from './BillingEventShared';
 import { refreshStatusErrorKey, refreshStatusPath } from './paymentStatusRefresh';
 import { formErrorStyle, secondaryBtnSmall } from '@/components/formChrome';
 import {
-  BILLING_EVENTS_MUTED_TEXT, BILLING_EVENTS_TABLE_COLUMNS, billingEventsExpandedCellStyle,
-  billingEventsInnerDivider, billingEventsInnerHeaderCellStyle,
+  BILLING_EVENTS_ERROR_TEXT, BILLING_EVENTS_MUTED_TEXT, BILLING_EVENTS_TABLE_COLUMNS,
+  billingEventsDetailLabelStyle, billingEventsDetailValueStyle, billingEventsExpandedBodyStyle,
+  billingEventsExpandedCellStyle, billingEventsInnerCellStyle, billingEventsInnerDivider,
+  billingEventsInnerHeaderCellStyle, billingEventsSectionToggleStyle,
 } from './billingEventTableChrome';
 
 export interface Transaction {
@@ -161,8 +163,10 @@ export function StatusBadge({ status, label }: { status: string; label: string }
 
 // ── Expanded row: Details + Manual payment card + Transactions ────────────────
 
-const detailLabelStyle: React.CSSProperties = { color: BILLING_EVENTS_MUTED_TEXT, fontSize: 12 };
-const detailValueStyle: React.CSSProperties = { fontSize: 13, fontWeight: 500 };
+const detailLabelStyle = billingEventsDetailLabelStyle;
+const detailValueStyle = billingEventsDetailValueStyle;
+/** A value cell of the expanded content's own tables (#4359). */
+const cell = billingEventsInnerCellStyle;
 
 export function CollapsibleSection({ title, defaultOpen, actions, open: controlledOpen, onOpenChange, children }: {
   title: string;
@@ -185,7 +189,7 @@ export function CollapsibleSection({ title, defaultOpen, actions, open: controll
           type="button"
           aria-expanded={open}
           onClick={toggle}
-          style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontWeight: 600, fontSize: 13 }}
+          style={billingEventsSectionToggleStyle}
         >
           <span aria-hidden>{open ? '▾' : '▸'}</span>
           {title}
@@ -303,7 +307,7 @@ export function ExpandedRow({
   }
 
   const body = (
-      <div style={{ padding: '12px 16px 16px' }}>
+      <div style={billingEventsExpandedBodyStyle}>
         {/* ── Details (read-only) ── */}
         {details && (
           <CollapsibleSection title={t('billing_events_page.details_heading')} defaultOpen={false}>
@@ -346,7 +350,7 @@ export function ExpandedRow({
               <DetailField label={t('billing_events_page.det_receipt')}>{details.receipt_number ?? '—'}</DetailField>
               {details.failure_reason && (
                 <DetailField label={t('billing_events_page.det_failure_reason')}>
-                  <span style={{ color: '#991b1b' }}>{details.failure_reason}</span>
+                  <span style={{ color: BILLING_EVENTS_ERROR_TEXT }}>{details.failure_reason}</span>
                 </DetailField>
               )}
               {details.notes && (
@@ -378,7 +382,7 @@ export function ExpandedRow({
               <tbody>
                 {details.lines.map((l) => (
                   <tr key={l.id} style={{ borderBottom: billingEventsInnerDivider }}>
-                    <td style={{ padding: '6px 10px' }}>
+                    <td style={cell}>
                       {l.item_name}
                       {(l.reasons ?? []).length === 0
                         ? l.promotion_name && <span style={{ color: BILLING_EVENTS_MUTED_TEXT }}> ({l.promotion_name})</span>
@@ -390,14 +394,14 @@ export function ExpandedRow({
                             </span>
                           ))}
                     </td>
-                    <td style={{ padding: '6px 10px' }}>
+                    <td style={cell}>
                       {(() => { const key = lineSourceLabelKey(l.source); return key ? t(`billing_events_page.${key}`) : '—'; })()}
                     </td>
-                    <td style={{ padding: '6px 10px', fontVariantNumeric: 'tabular-nums' }}>{l.quantity}</td>
-                    <td style={{ padding: '6px 10px', fontVariantNumeric: 'tabular-nums' }}>
+                    <td style={{ ...cell, fontVariantNumeric: 'tabular-nums' }}>{l.quantity}</td>
+                    <td style={{ ...cell, fontVariantNumeric: 'tabular-nums' }}>
                       {l.unit_amount != null ? `${fmtAmount(l.unit_amount)} ${details.currency ?? ''}` : '—'}
                     </td>
-                    <td style={{ padding: '6px 10px', fontVariantNumeric: 'tabular-nums' }}>
+                    <td style={{ ...cell, fontVariantNumeric: 'tabular-nums' }}>
                       {l.amount != null ? `${fmtAmount(l.amount)} ${details.currency ?? ''}` : '—'}
                     </td>
                   </tr>
@@ -440,9 +444,9 @@ export function ExpandedRow({
             <tbody>
               {rows?.map((tx) => (
                 <tr key={tx.id} style={{ borderBottom: billingEventsInnerDivider }}>
-                  <td style={{ padding: '6px 10px', whiteSpace: 'nowrap' }}>{fmtDate(tx.created_at, gymFmt)}</td>
-                  <td style={{ padding: '6px 10px', whiteSpace: 'nowrap' }}>{fmtDateTime(tx.updated_at ?? tx.created_at, gymFmt)}</td>
-                  <td style={{ padding: '6px 10px' }}>
+                  <td style={{ ...cell, whiteSpace: 'nowrap' }}>{fmtDate(tx.created_at, gymFmt)}</td>
+                  <td style={{ ...cell, whiteSpace: 'nowrap' }}>{fmtDateTime(tx.updated_at ?? tx.created_at, gymFmt)}</td>
+                  <td style={cell}>
                     {tx.transaction_type === 'refund' && (
                       <span style={{ marginRight: 6, padding: '1px 6px', borderRadius: 10, fontSize: 11, fontWeight: 600, background: '#ede9fe', color: '#5b21b6' }}>
                         {t('billing_events_page.tx_refund')}
@@ -455,31 +459,31 @@ export function ExpandedRow({
                     )}
                     {(() => { const k = transactionStatusLabelKey(tx.status); return k ? t(k) : tx.status; })()}
                   </td>
-                  <td style={{ padding: '6px 10px' }}>
+                  <td style={cell}>
                     {tx.provider_status ?? '—'}{tx.normalized_payment_status && tx.normalized_payment_status !== 'error' ? ` (${tx.normalized_payment_status})` : ''}
                     {/* #4140: the provider answered the call with an explicit error. */}
                     {tx.normalized_payment_status === 'error' && (
                       <span style={{ marginLeft: 6 }}><NormalizedPaymentStatusBadge status="error" t={t} /></span>
                     )}
                   </td>
-                  <td style={{ padding: '6px 10px', fontVariantNumeric: 'tabular-nums' }}>
+                  <td style={{ ...cell, fontVariantNumeric: 'tabular-nums' }}>
                     {tx.transaction_type === 'refund' ? '−' : ''}{fmtAmount(tx.amount)} {tx.currency ?? ''}
                   </td>
-                  <td style={{ padding: '6px 10px' }}>{tx.source ?? '—'}</td>
-                  <td style={{ padding: '6px 10px' }}>{paymentActorLabel(tx, t as (k: string) => string)}</td>
-                  <td style={{ padding: '6px 10px', fontVariantNumeric: 'tabular-nums' }}>{tx.transaction_type === 'refund' ? '—' : (tx.attempt ?? '—')}</td>
-                  <td style={{ padding: '6px 10px' }}>{tx.payment_method_name ?? '—'}</td>
-                  <td style={{ padding: '6px 10px' }}>
+                  <td style={cell}>{tx.source ?? '—'}</td>
+                  <td style={cell}>{paymentActorLabel(tx, t as (k: string) => string)}</td>
+                  <td style={{ ...cell, fontVariantNumeric: 'tabular-nums' }}>{tx.transaction_type === 'refund' ? '—' : (tx.attempt ?? '—')}</td>
+                  <td style={cell}>{tx.payment_method_name ?? '—'}</td>
+                  <td style={cell}>
                     {tx.card_brand && tx.card_last4 ? `${tx.card_brand} ···${tx.card_last4}` : '—'}
                   </td>
-                  <td style={{ padding: '6px 10px', color: BILLING_EVENTS_MUTED_TEXT, fontFamily: 'monospace', fontSize: 12 }}>
+                  <td style={{ ...cell, color: BILLING_EVENTS_MUTED_TEXT, fontFamily: 'monospace', fontSize: 12 }}>
                     {(tx.transaction_type === 'refund' ? tx.provider_refund_ref : tx.provider_ref) ?? '—'}
                   </td>
-                  <td style={{ padding: '6px 10px', color: tx.failure_code ? '#991b1b' : BILLING_EVENTS_MUTED_TEXT }}>
+                  <td style={{ ...cell, color: tx.failure_code ? BILLING_EVENTS_ERROR_TEXT : BILLING_EVENTS_MUTED_TEXT }}>
                     {[tx.failure_code, tx.failure_message].filter(Boolean).join(': ') || tx.notes || '—'}
                   </td>
                   {showTxActions && (
-                    <td style={{ padding: '6px 10px', whiteSpace: 'nowrap' }}>
+                    <td style={{ ...cell, whiteSpace: 'nowrap' }}>
                       {tx.can_refresh_status ? refreshButton(tx.id) : null}
                     </td>
                   )}

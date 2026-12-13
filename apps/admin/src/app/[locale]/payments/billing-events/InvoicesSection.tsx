@@ -32,15 +32,19 @@ import {
 } from './receiptsInvoicesView';
 import { listNameBadgeStyle } from '@/components/listChrome';
 import { useBillingEventDocumentsChanged } from './documentsChanged';
+import {
+  BILLING_EVENTS_ERROR_TEXT, BILLING_EVENTS_MUTED_TEXT, billingEventsInnerCellStyle,
+  billingEventsInnerDivider, billingEventsInnerHeaderCellStyle,
+} from './billingEventTableChrome';
 
-const cell: React.CSSProperties = { padding: '6px 10px', verticalAlign: 'top' };
+const cell: React.CSSProperties = { ...billingEventsInnerCellStyle, verticalAlign: 'top' };
 
 function RecordStatus({ r, t, gymFmt }: { r: VerifactuRecordView; t: ReturnType<typeof useTranslations>; gymFmt: GymFormatSettings }) {
   const response = verifactuResponseText(r);
   return (
     <div>
       <StatusBadge status={verifactuBadgeTone(r.submission_status)} label={t(`billing_events_page.${verifactuStatusKey(r.submission_status)}` as any)} />
-      <div style={{ fontSize: 12, color: '#6b7280', marginTop: 4 }}>
+      <div style={{ fontSize: 12, color: BILLING_EVENTS_MUTED_TEXT, marginTop: 4 }}>
         {r.invoice_kind && <>{t('billing_events_page.vf_invoice_kind', { kind: r.invoice_kind })}{' · '}</>}
         {t('billing_events_page.vf_record', { id: r.id, seq: r.chain_seq })}
         {' · '}{t('billing_events_page.vf_attempts', { count: r.submission_attempts })}
@@ -50,10 +54,10 @@ function RecordStatus({ r, t, gymFmt }: { r: VerifactuRecordView; t: ReturnType<
         )}
       </div>
       {r.aeat_csv && (
-        <div style={{ fontSize: 12, color: '#6b7280' }}>{t('billing_events_page.vf_csv', { csv: r.aeat_csv })}</div>
+        <div style={{ fontSize: 12, color: BILLING_EVENTS_MUTED_TEXT }}>{t('billing_events_page.vf_csv', { csv: r.aeat_csv })}</div>
       )}
       {response && (
-        <div style={{ fontSize: 12, color: r.submission_status === 'rejected' ? '#991b1b' : '#6b7280' }}>
+        <div style={{ fontSize: 12, color: r.submission_status === 'rejected' ? BILLING_EVENTS_ERROR_TEXT : BILLING_EVENTS_MUTED_TEXT }}>
           {t('billing_events_page.vf_last_response', { text: response })}
         </div>
       )}
@@ -146,21 +150,21 @@ export function ReceiptsInvoicesSection({
     <CollapsibleSection title={t('billing_events_page.invoices_heading')} defaultOpen={false}
       open={open} onOpenChange={setOpen}>
       {receiptPending && (
-        <p style={{ margin: '0 0 12px', color: '#6b7280', fontSize: 13 }} role="status">
+        <p style={{ margin: '0 0 12px', color: BILLING_EVENTS_MUTED_TEXT, fontSize: 13 }} role="status">
           {t('billing_events_page.receipt_pending_hint')}
         </p>
       )}
       {invoices == null ? (
-        <p style={{ margin: '0 0 16px', color: '#6b7280', fontSize: 13 }}>{t('billing_events_page.loading')}</p>
+        <p style={{ margin: '0 0 16px', color: BILLING_EVENTS_MUTED_TEXT, fontSize: 13 }}>{t('billing_events_page.loading')}</p>
       ) : documents.length === 0 ? (
-        <p style={{ margin: '0 0 16px', color: '#6b7280', fontSize: 13 }}>{t('billing_events_page.invoices_empty')}</p>
+        <p style={{ margin: '0 0 16px', color: BILLING_EVENTS_MUTED_TEXT, fontSize: 13 }}>{t('billing_events_page.invoices_empty')}</p>
       ) : (
         <div style={{ marginBottom: 16, overflowX: 'auto' }}>
           <table style={{ borderCollapse: 'collapse', fontSize: 13, width: '100%' }}>
             <thead>
-              <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
+              <tr style={{ borderBottom: billingEventsInnerDivider }}>
                 {COLUMNS.map((k) => (
-                  <th key={k} style={{ padding: '4px 10px', textAlign: 'left', fontWeight: 600, color: '#374151' }}>
+                  <th key={k} style={billingEventsInnerHeaderCellStyle}>
                     {t(`billing_events_page.${k}`)}
                   </th>
                 ))}
@@ -172,7 +176,7 @@ export function ReceiptsInvoicesSection({
                 const statusKey = documentStatusKey(doc.status);
                 return (
                   <React.Fragment key={doc.key}>
-                    <tr style={{ borderBottom: '1px solid #f3f4f6' }}>
+                    <tr style={{ borderBottom: billingEventsInnerDivider }}>
                       <td style={cell}>
                         {/* #3298: the concrete document type as a chip, never a generic "Invoice". */}
                         <span style={listNameBadgeStyle}>
@@ -182,7 +186,7 @@ export function ReceiptsInvoicesSection({
                       <td style={cell}>
                         {doc.number ?? '—'}
                         {doc.links.map((link) => (
-                          <div key={`${link.key}-${link.number}`} style={{ fontSize: 12, color: '#6b7280', marginTop: 4 }}>
+                          <div key={`${link.key}-${link.number}`} style={{ fontSize: 12, color: BILLING_EVENTS_MUTED_TEXT, marginTop: 4 }}>
                             {t(`billing_events_page.${link.key}` as any, { number: link.number })}
                           </div>
                         ))}
@@ -192,7 +196,7 @@ export function ReceiptsInvoicesSection({
                         <StatusBadge status={doc.status === 'issued' ? 'recorded' : 'pending'}
                           label={statusKey ? t(`billing_events_page.${statusKey}` as any) : doc.status} />
                         {doc.replacedByNumber && (
-                          <div style={{ fontSize: 12, color: '#6b7280', marginTop: 4 }}>
+                          <div style={{ fontSize: 12, color: BILLING_EVENTS_MUTED_TEXT, marginTop: 4 }}>
                             {t('billing_events_page.doc_replaced_by', { number: doc.replacedByNumber })}
                           </div>
                         )}
@@ -214,7 +218,7 @@ export function ReceiptsInvoicesSection({
                               </div>
                             )}
                           </>
-                        ) : <span style={{ color: '#6b7280' }}>{t('billing_events_page.vf_none')}</span>}
+                        ) : <span style={{ color: BILLING_EVENTS_MUTED_TEXT }}>{t('billing_events_page.vf_none')}</span>}
                       </td>
                       <td style={cell}>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -232,7 +236,7 @@ export function ReceiptsInvoicesSection({
                     </tr>
                     {inv && cancelling === inv.id && (
                       <tr>
-                        <td colSpan={COLUMNS.length} style={{ padding: '6px 10px' }}>
+                        <td colSpan={COLUMNS.length} style={cell}>
                           <div style={innerCardStyle}>
                             <p style={{ margin: '0 0 8px', fontSize: 13 }}>{t('billing_events_page.vf_cancel_explain')}</p>
                             <label style={formFieldLabelStyle} htmlFor={`vf-cancel-${inv.id}`}>
