@@ -51,6 +51,7 @@ describe('migration 237 and the writers', () => {
     expect(draft).toContain('mandatory');
     expect(plans).toContain('parsePlanBenefitMandatoryInput');
     // Duplicate's SELECT names the column (#2490 stage 3 put the Direct Discount beside it).
-    expect(plans).toMatch(/mandatory(, (b\.)?direct_discount_percent)?\$\{sessionFrequency/);
+    // #4338 added the Direct Adjustment pair after it.
+    expect(plans).toMatch(/mandatory(, (b\.)?direct_discount_percent,\s*(b\.)?direct_adjustment_action, (b\.)?direct_adjustment_value)?\$\{sessionFrequency/);
   });
 });
