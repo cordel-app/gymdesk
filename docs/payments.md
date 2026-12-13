@@ -309,8 +309,9 @@ is measured against 7/30 of its price and the proration is never reported as a d
 Summary's *Total discounts* and the review's `financial_summary.initial_discounts` both use it). A
 recurring Product line with a direct discount states its **list** price as its regular price and the
 direct discount as a reason of its own (`manual_adjustment`, `direct_discount`): the loaders hand
-the engine the line's `list_price` and `direct_discount_percent` beside the frozen `unit_price`
-(`SimulationService.listUnitPrice` / `directDiscountPercent`), and the charge is still computed from
+the engine the line's `list_price` and the percentage of its Direct Adjustment pair (a
+`percentage_discount`; the `direct_discount_percent` column was dropped by #4339 stage 3) beside the
+frozen `unit_price` (`SimulationService.listUnitPrice` / `directDiscountPercent`), and the charge is still computed from
 the frozen unit price exactly as before, so no amount moves. A replacement version that only grows a
 line's quantity scales that line's regular price with its charge, so both describe the added units.
 Example: two €30 lockers, a 50% Promotion and a 10% direct discount, 7 of 30 days: €14.00 before
@@ -1044,14 +1045,15 @@ Displays (stage 2) quote one fee each: the Assigned Plan card draws one fee row 
 scope and the count beside one fee's price; neither multiplies anything.
 
 **A Direct Discount per Membership Fee line (#2945, migration 429).** On a `per_member` snapshot
-each beneficiary row may carry its own `fee_direct_discount_percent`: NULL (every row before the
-ticket) follows the assignment's Personal Membership Fee Benefit (#772), a percentage replaces it
+each beneficiary row may carry its own fee discount (since #4338 the pair
+`fee_direct_adjustment_action` / `_value`; #4338 stage 3 dropped `fee_direct_discount_percent`):
+NULL (every row before the ticket) follows the assignment's Personal Membership Fee Benefit (#772), a percentage replaces it
 for that one fee, and `0` is no discount. `domain/feeMemberDiscounts.ts` is the rule; the engine's
 Membership Fee line then prices each fee unit with its own benefit (`unitAmounts`) and charges
 their sum, so a governing Promotion and the plan's durations apply to every fee as before and only
 the last, personal step differs. With no own discount the line is the pre-#2945 arithmetic to the
-cent. The value is written by `PUT /user-memberships/:id/fee-benefit` with `member_discounts`
-(a Draft directly, a running plan through a new version like every other edit) and is copied with
+cent. The value is written by `PUT /user-memberships/:id/fee-benefit` with `member_adjustments`
+(#4338; the retired `member_discounts` is a 400) (a Draft directly, a running plan through a new version like every other edit) and is copied with
 the beneficiary row when a snapshot is copied. A `per_family` plan has one fee and keeps the
 shared benefit alone.
 
