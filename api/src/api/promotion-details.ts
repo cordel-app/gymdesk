@@ -3,6 +3,8 @@ import { staffOnlyMandatoryConflictBody } from '../domain/promotionEnrollment';
 import { conflictsFromPromotionLines } from './promotion-enrollment-guard';
 import { nameSimulatedEvents } from './billing-event-name';
 import { db } from '../infra/db';
+import { defaultPromotionConflictBody, parseDefaultPlanIds } from '../domain/promotionDefaultApplication';
+import { findDefaultConflicts } from './promotion-default-application';
 import { getTenantContext, requireRole } from '../infra/tenantContext';
 import {
   benefitTableForCategory,
@@ -47,13 +49,14 @@ promotionDetailsRouter.get('/plans', async (req, res) => {
   const { gymId } = getTenantContext(req);
   const promotionId = (req.params as any).id;
   const { rows } = await db.query(
-    `SELECT p.id, p.name FROM promotion_membership_plans pmp
+    `SELECT p.id, p.name, pmp.apply_by_default FROM promotion_membership_plans pmp
      JOIN membership_plans p ON p.id = pmp.membership_plan_id
      WHERE pmp.promotion_id = ? AND pmp.gym_id = ?
      ORDER BY p.name ASC`,
     [promotionId, gymId],
   );
-  res.json(rows);
+  // #4331: each association's own Apply by default flag.
+  res.json(rows.map((r: any) => ({ id: r.id, name: r.name, apply_by_default: Number(r.apply_by_default) === 1 })));
 });
 
 // #554 ("Suitable Membership Plans"): every *newly added* plan id must be an
@@ -67,11 +70,21 @@ promotionDetailsRouter.get('/plans', async (req, res) => {
 // of this promotion or drop a pre-existing association (Historical
 // Integrity in the ticket). Explicitly unchecking a plan — active or not —
 // is still the only way to remove its association.
+//
+// #4331: `default_plan_ids` names the associations configured to Apply by
+// default. Absent keeps each kept association's stored flag; every id must be
+// one of `membership_plan_ids`. A default that does not stack with another
+// active Promotion applied by default to the same Plan is refused with
+// `409 default_promotion_conflict` and nothing is written — judged inside the
+// transaction with the Plans' rows locked, so two concurrent saves cannot both
+// leave a conflicting default.
 promotionDetailsRouter.put('/plans', requireRole('admin'), async (req, res, next) => {
   const { gymId } = getTenantContext(req);
   const promotionId = parseInt((req.params as any).id, 10);
   const { membership_plan_ids } = req.body;
   if (!Array.isArray(membership_plan_ids)) return res.status(400).json({ error: 'membership_plan_ids must be an array' });
+  const parsedDefaults = parseDefaultPlanIds(req.body.default_plan_ids);
+  if (!parsedDefaults.ok) return res.status(400).json({ error: parsedDefaults.error });
 
   const requestedIds: number[] = [];
   for (const raw of membership_plan_ids) {
@@ -82,14 +95,22 @@ promotionDetailsRouter.put('/plans', requireRole('admin'), async (req, res, next
   // Duplicate associations are prevented by deduping the request itself
   // (the table also has a unique (promotion_id, membership_plan_id) index).
   const dedupedIds = Array.from(new Set(requestedIds));
+  if (parsedDefaults.value && parsedDefaults.value.some((id) => !dedupedIds.includes(id))) {
+    return res.status(400).json({ error: 'default_plan_ids must be a subset of membership_plan_ids' });
+  }
 
-  if (!(await verifyPromotion(gymId, promotionId))) return res.status(404).json({ error: 'Promotion not found' });
+  const { rows: promoRows } = await db.query<{ id: number; stackable: any }>(
+    'SELECT id, stackable FROM promotions WHERE id = ? AND gym_id = ?', [promotionId, gymId]);
+  if (promoRows.length === 0) return res.status(404).json({ error: 'Promotion not found' });
 
   const { rows: currentRows } = await db.query(
-    'SELECT membership_plan_id FROM promotion_membership_plans WHERE promotion_id = ? AND gym_id = ?',
+    'SELECT membership_plan_id, apply_by_default FROM promotion_membership_plans WHERE promotion_id = ? AND gym_id = ?',
     [promotionId, gymId],
   );
   const currentIds = new Set<number>(currentRows.map((r: any) => r.membership_plan_id));
+  const defaultIds = parsedDefaults.value ?? currentRows
+    .filter((r: any) => Number(r.apply_by_default) === 1 && dedupedIds.includes(Number(r.membership_plan_id)))
+    .map((r: any) => Number(r.membership_plan_id));
   const newIds = dedupedIds.filter((id) => !currentIds.has(id));
 
   if (newIds.length > 0) {
@@ -105,16 +126,21 @@ promotionDetailsRouter.put('/plans', requireRole('admin'), async (req, res, next
   }
 
   try {
-    await db.transaction(async (tx) => {
+    const conflicts = await db.transaction(async (tx) => {
+      const found = await findDefaultConflicts(
+        tx, gymId, { id: promotionId, stackable: !!Number(promoRows[0].stackable) }, defaultIds, { lock: true });
+      if (found.length > 0) return found;
       await tx.query('DELETE FROM promotion_membership_plans WHERE promotion_id = ? AND gym_id = ?', [promotionId, gymId]);
       for (const planId of dedupedIds) {
         await tx.query(
-          'INSERT INTO promotion_membership_plans (gym_id, promotion_id, membership_plan_id) VALUES (?, ?, ?)',
-          [gymId, promotionId, planId],
+          'INSERT INTO promotion_membership_plans (gym_id, promotion_id, membership_plan_id, apply_by_default) VALUES (?, ?, ?, ?)',
+          [gymId, promotionId, planId, defaultIds.includes(planId) ? 1 : 0],
         );
       }
+      return [];
     });
-    res.json({ promotion_id: promotionId, membership_plan_ids: dedupedIds });
+    if (conflicts.length > 0) return res.status(409).json(defaultPromotionConflictBody(conflicts));
+    res.json({ promotion_id: promotionId, membership_plan_ids: dedupedIds, default_plan_ids: defaultIds });
   } catch (err) { next(err); }
 });
 

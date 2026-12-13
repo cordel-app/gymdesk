@@ -835,6 +835,9 @@ export function AssignedPlanConfiguration({
               row.member_name ? `${row.product_name} — ${row.member_name}` : row.product_name);
           }}
           renderRowAction={() => null}
+          // #4337: the three Product sections below carry the Included column (#4158), so the
+          // fee grid keeps that column too, empty, or its columns sit at other positions (#916).
+          renderIncluded={() => null}
         />
       {editing === 'fee_benefit' && (
         <>

@@ -19,6 +19,8 @@ export interface AssignablePromotion {
   fee_benefit_action: string | null;
   fee_benefit_value: number | string | null;
   fee_benefit_duration_months: number | null;
+  /** #4331: configured to Apply by default for the Plan the list is narrowed to. */
+  apply_by_default?: boolean;
   /** The owner may take it (#2809); absent when no owner is chosen yet. */
   member_eligible?: boolean;
   ineligible_reason?: string | null;
