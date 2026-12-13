@@ -147,17 +147,18 @@ describe('Assigned Plan configuration: editing rules (#635 §10)', () => {
     expect(src).not.toContain('charge_benefit');
   });
 
-  it("edits the Personal Membership Fee Benefit as the fee row's Direct Discount (%) (#772, #2835)", () => {
+  it("edits the Personal Membership Fee Benefit as the fee row's Direct Adjustment (#772, #2835, #4338)", () => {
     expect(src).toContain('section_membership_fee_benefit');
-    // No separate form: the fee row's own cell becomes the input.
+    // No separate form: the fee row's own cells become the selector and the value input.
     expect(src).not.toContain('label_personal_fee_benefit');
-    expect(src).toContain('discountInput(feeDiscount, setFeeDiscount');
+    expect(src).toContain('renderDirectAdjustment={(row, idx) => feeAdjustmentCell(row, idx, adjustmentSelect)}');
+    expect(src).toContain('renderDirectDiscountPercent={(row, idx) => feeAdjustmentCell(row, idx, adjustmentValueInput)}');
   });
 
   it('saves the Personal Membership Fee Benefit to its own endpoint (#772)', () => {
-    expect(src).toContain('/user-memberships/${assignedPlanId}/fee-benefit');
-    // Replace-all through the one payload rule (`no_benefit` sends no percentage).
-    expect(src).toContain('feeDiscountPayload(feeDiscount)');
+    expect(src).toContain('apiFetch(endpoints.feeBenefit');
+    // Replace-all through the one payload rule (`no_benefit` sends no value).
+    expect(src).toContain('feeAdjustmentPayload(feeAdjustments[0] ?? sharedFeeAdjustment)');
   });
 
   it('is rendered by the Assigned Plans expanded row, from the assignment snapshot', () => {

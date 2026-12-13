@@ -65,6 +65,9 @@ export interface AssignedPlanSnapshotBenefit {
   mandatory?: boolean;
   /** #2490 stage 3 — the line's own Direct Discount (%), `null` for none. */
   direct_discount_percent?: number | null;
+  /** #4338 — the line's Direct Adjustment (`no_adjustment` for none) and its value. */
+  direct_adjustment_action?: string | null;
+  direct_adjustment_value?: number | string | null;
   /**
    * #924 stage 1 — what the line costs before and after its own treatment, VAT
    * included, as the server computed it from the **frozen** price (§17). The
@@ -118,7 +121,7 @@ export interface AssignedPlanSnapshot {
 }
 
 /** #772 — the options the Assigned Plan's Membership Fee Benefit section offers. */
-export type PersonalFeeBenefitAction = 'no_benefit' | 'percentage_discount';
+export type PersonalFeeBenefitAction = 'no_benefit' | 'percentage_discount' | 'waive' | 'fixed_discount' | 'fixed_price';
 
 export interface PersonalFeeBenefit {
   action: PersonalFeeBenefitAction;

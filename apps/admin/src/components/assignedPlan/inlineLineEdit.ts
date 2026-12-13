@@ -1,8 +1,8 @@
 // #2835 stage 1 — the Assigned Plan breakdown edited in place.
 //
 // Pressing a section's Edit no longer swaps its grid for a different form: the
-// same rows stay in the same columns, the Direct Discount (%) cell becomes an
-// input and an Optional line gains a ✕. What a section's draft *is* lives here
+// same rows stay in the same columns, the Direct Adjustment and Adjustment Value
+// cells become controls (#4338 stage 2) and an Optional line gains a ✕. What a section's draft *is* lives here
 // so the grid and the payload cannot disagree: each entry pairs the row the
 // grid draws with the row the section's replace-all `PUT` sends.
 //
@@ -11,6 +11,9 @@
 // business logic in the frontend).
 
 import type { ProductBenefitRow } from '@/lib/benefitEditing';
+import {
+  NO_ADJUSTMENT, adjustmentDraftFrom, isValidAdjustmentDraft, type AdjustmentDraft,
+} from '@/lib/directAdjustment';
 
 export interface LineEntry<L = unknown> {
   /** The snapshot line the row belongs to (its thumbnail, its detail modal). */
@@ -36,7 +39,13 @@ export function pairLineEntries<L>(
   }
   return views.map((v, i) => ({
     line: v.line,
-    view: { ...v.row, direct_discount_percent: drafts[i].direct_discount_percent ?? null },
+    view: {
+      ...v.row,
+      ...(drafts[i].direct_adjustment_action !== undefined && {
+        direct_adjustment_action: drafts[i].direct_adjustment_action,
+        direct_adjustment_value: drafts[i].direct_adjustment_value ?? null,
+      }),
+    },
     draft: drafts[i],
   }));
 }
@@ -46,15 +55,25 @@ export function canRemoveLine(row: Pick<ProductBenefitRow, 'mandatory'>): boolea
   return row.mandatory === false;
 }
 
-/** The entry at `index` with its Direct Discount (%) set, on both halves. */
-export function withEntryDiscount<L>(entries: LineEntry<L>[], index: number, value: string): LineEntry<L>[] {
-  return entries.map((e, i) => (i === index
-    ? {
-      ...e,
-      view: { ...e.view, direct_discount_percent: value },
-      draft: { ...e.draft, direct_discount_percent: value },
-    }
-    : e));
+/** A row's Direct Adjustment as a draft (#4338 stage 2), a legacy percentage included. */
+export function rowAdjustment(row: ProductBenefitRow): AdjustmentDraft {
+  return adjustmentDraftFrom(row.direct_adjustment_action, row.direct_adjustment_value, row.direct_discount_percent);
+}
+
+/**
+ * #4338 stage 2 — the entry at `index` with its Direct Adjustment set, on both halves. The draft row
+ * then carries the pair (and no legacy percentage), which is what its section's `PUT` sends.
+ */
+export function withEntryAdjustment<L>(entries: LineEntry<L>[], index: number, adj: AdjustmentDraft): LineEntry<L>[] {
+  const fields = {
+    direct_adjustment_action: adj.action === '' ? NO_ADJUSTMENT : adj.action,
+    direct_adjustment_value: adj.value === '' ? null : adj.value,
+  };
+  return entries.map((e, i) => {
+    if (i !== index) return e;
+    const { direct_discount_percent: _drop, ...draft } = e.draft;
+    return { ...e, view: { ...e.view, ...fields }, draft: { ...draft, ...fields } };
+  });
 }
 
 /** The entries without the one at `index` — refused for a Mandatory line. */
@@ -64,32 +83,7 @@ export function withoutEntry<L>(entries: LineEntry<L>[], index: number): LineEnt
   return entries.filter((_, i) => i !== index);
 }
 
-/**
- * Whether a typed Direct Discount (%) is one the server takes: empty (none) or
- * a number from 0 to 100. Mirrors `benefitConfigError()`'s percentage rule
- * (`api/src/domain/productBenefitActions.ts`), which stays the authority.
- */
-export function isValidDiscountPercent(raw: string | number | null | undefined): boolean {
-  if (raw == null || raw === '') return true;
-  const n = Number(raw);
-  return Number.isFinite(n) && n >= 0 && n <= 100;
-}
-
-/**
- * The Membership Fee's Direct Discount is its Personal Membership Fee Benefit
- * (#772): a percentage on every cycle. Empty or 0 is no benefit; anything else
- * is `percentage_discount` at that value. `null` for a value the server would
- * refuse, so the page reports it instead of sending it.
- */
-export function feeDiscountPayload(
-  raw: string,
-): { action: 'no_benefit' | 'percentage_discount'; value: number | null } | null {
-  if (!isValidDiscountPercent(raw)) return null;
-  const n = raw === '' ? 0 : Number(raw);
-  return n > 0 ? { action: 'percentage_discount', value: n } : { action: 'no_benefit', value: null };
-}
-
-/** The fee's agreed benefit as the Direct Discount (%) cell reads it. */
-export function feeDiscountValue(benefit: { action: string; value: number | null }): string {
-  return benefit.action === 'percentage_discount' && benefit.value != null ? String(benefit.value) : '';
+/** Whether every edited line's adjustment may be sent (`isValidAdjustmentDraft()`). */
+export function entriesAdjustmentsValid<L>(entries: LineEntry<L>[]): boolean {
+  return entries.every((e) => e.draft.direct_adjustment_action === undefined || isValidAdjustmentDraft(rowAdjustment(e.draft)));
 }

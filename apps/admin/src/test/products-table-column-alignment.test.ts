@@ -10,7 +10,7 @@ const TABLE = readFileSync(join(__dirname, '..', 'app', '[locale]', 'members', '
 
 const EXPECTED_ORDER = [
   'product', 'type', 'frequency', 'quantity', 'assigned_to', 'date', 'end_date', 'price', 'promotion',
-  'promotion_benefit', 'discount', 'final', 'payment_status', 'status',
+  'promotion_benefit', 'adjustment', 'discount', 'final', 'payment_status', 'status',
 ];
 
 describe('#2786 draft row cells follow the columns by key', () => {

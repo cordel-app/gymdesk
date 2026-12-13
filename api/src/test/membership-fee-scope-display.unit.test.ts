@@ -6,8 +6,9 @@
 // In the API suite for #1009's reason: CI runs `npm test` in `api/` only.
 import { describe, expect, it } from 'vitest';
 import {
-  feeMemberDiscountsPayload, feeRowDiscountText, feeRowFinalPrice, membershipFeeRowSlots,
+  feeRowAdjustment, feeRowFinalPrice, membershipFeeRowSlots,
 } from '../../../apps/admin/src/lib/membershipFeeRows';
+import { feeMemberAdjustmentsPayload } from '../../../apps/admin/src/lib/directAdjustment';
 import { planFeeScopeNote } from '../../../apps/member/src/lib/memberProducts';
 import { membershipFeeUnits } from '../domain/membershipFeeScope';
 
@@ -16,7 +17,7 @@ const people = (n: number) => Array.from({ length: n }, (_, i) => ({ member_id: 
 describe('Admin — Membership Fee rows by scope', () => {
   it.each([1, 2, 3])('per_family with %i beneficiaries is one Family row', (n) => {
     expect(membershipFeeRowSlots('per_family', people(n)))
-      .toEqual([{ member_id: null, member_name: null, family: true, own_discount: null }]);
+      .toEqual([{ member_id: null, member_name: null, family: true, own_adjustment: null }]);
   });
 
   it.each([1, 2, 3])('per_member with %i beneficiaries is one row each, naming them', (n) => {
@@ -34,7 +35,7 @@ describe('Admin — Membership Fee rows by scope', () => {
   });
 
   it('a per_member plan covering nobody still owes one fee: one row with no member', () => {
-    expect(membershipFeeRowSlots('per_member', [])).toEqual([{ member_id: null, member_name: null, family: false, own_discount: null }]);
+    expect(membershipFeeRowSlots('per_member', [])).toEqual([{ member_id: null, member_name: null, family: false, own_adjustment: null }]);
   });
 
   it('an unknown or absent scope reads as the default, per_family', () => {
@@ -58,17 +59,21 @@ describe('Members App — the scope note beside a held plan', () => {
 });
 
 // #2945 — each per-member fee row reads, prices and saves its own Direct Discount.
-describe('Admin — per-member fee row discounts (#2945)', () => {
+describe('Admin — per-member fee row adjustments (#2945, #4338 stage 2)', () => {
   const ben = [
     { member_id: 1, name: 'Xavier', fee_direct_discount_percent: '50.00' },
     { member_id: 2, name: 'Test1', fee_direct_discount_percent: null },
+    { member_id: 3, name: 'Test2', fee_direct_adjustment_action: 'fixed_price', fee_direct_adjustment_value: '20.00' },
+    { member_id: 4, name: 'Test3', fee_direct_adjustment_action: 'no_adjustment', fee_direct_adjustment_value: null },
   ];
   const slots = membershipFeeRowSlots('per_member', ben);
+  const shared = { action: 'percentage_discount' as const, value: '10' };
 
-  it('a row reads its own discount, else the shared one', () => {
-    expect(slots.map((s) => s.own_discount)).toEqual([50, null]);
-    expect(slots.map((s) => feeRowDiscountText(s, '10'))).toEqual(['50', '10']);
-    expect(feeRowDiscountText({ ...slots[0], own_discount: 0 }, '10')).toBe('');
+  it('a row reads its own adjustment (a legacy percentage included), else the shared one', () => {
+    expect(slots.map((s) => feeRowAdjustment(s, shared))).toEqual([
+      { action: 'percentage_discount', value: '50' }, shared,
+      { action: 'fixed_price', value: '20' }, { action: '', value: '' },
+    ]);
   });
 
   it('a row with its own discount reads its own server price', () => {
@@ -76,10 +81,14 @@ describe('Admin — per-member fee row discounts (#2945)', () => {
     expect(feeRowFinalPrice(slots[1], 40, { 1: 25 })).toBe(40);
   });
 
-  it('Save sends only the rows that changed, each with its own value', () => {
-    expect(feeMemberDiscountsPayload(slots, ['50', '10'], ['25', '10'])).toEqual([{ member_id: 1, percent: 25 }]);
-    expect(feeMemberDiscountsPayload(slots, ['50', '10'], ['50', ''])).toEqual([{ member_id: 2, percent: 0 }]);
-    expect(feeMemberDiscountsPayload(slots, ['50', '10'], ['50', '10'])).toEqual([]);
-    expect(feeMemberDiscountsPayload(membershipFeeRowSlots('per_family', ben), [''], ['5'])).toBeNull();
+  it('Save sends only the rows that changed, each with its own pair', () => {
+    const initial = slots.map((s) => feeRowAdjustment(s, shared));
+    const typed = [...initial];
+    typed[1] = { action: 'waive', value: '' };
+    expect(feeMemberAdjustmentsPayload(slots, initial, typed)).toEqual([
+      { member_id: 2, direct_adjustment_action: 'waive', direct_adjustment_value: null },
+    ]);
+    expect(feeMemberAdjustmentsPayload(slots, initial, initial)).toEqual([]);
+    expect(feeMemberAdjustmentsPayload(membershipFeeRowSlots('per_family', ben), [shared], [shared])).toBeNull();
   });
 });

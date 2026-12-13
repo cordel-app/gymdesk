@@ -11,6 +11,7 @@
  * component does, so the gym's formatter stays the one place those are applied.
  */
 
+import { adjustmentDraftFrom, type AdjustmentDraft } from '@/lib/directAdjustment';
 import { PRODUCT_TYPES } from '../financials/products/productProfile';
 
 /** The Promotion a purchase was made under, as the API reports the snapshot. */
@@ -57,8 +58,11 @@ export interface PurchasedProduct {
   promotion: PurchasedProductPromotion | null;
   /** Every Promotion applied, in the order they were applied (the API's `promotions`). */
   promotions?: PurchasedProductPromotion[];
-  /** #1640 — the Admin's direct discount percentage, if one was applied. */
+  /** #1640 — the Admin's direct discount percentage, if one was applied (legacy, still reported). */
   direct_discount_percent?: number | null;
+  /** #4339 — the purchase's or line's Direct Adjustment (`null` for none) and its value. */
+  direct_adjustment_action?: string | null;
+  direct_adjustment_value?: number | null;
   /** #1521 — the VAT percentage the purchase was charged under, if stored. */
   tax_rate_percent?: number | null;
   /** #1521 — the purchase's payment request status, if it has one. */
@@ -128,6 +132,13 @@ export function formatAppliedTax(percent: number | null | undefined): string | n
   if (percent == null || !Number.isFinite(Number(percent))) return null;
   const n = Number(percent);
   return `${Number.isInteger(n) ? n : Number(n.toFixed(2))}%`;
+}
+
+/** #4339 stage 2 — a purchase's or line's Direct Adjustment as a draft (a legacy percentage read as one). */
+export function purchaseAdjustment(
+  item: Pick<PurchasedProduct, 'direct_adjustment_action' | 'direct_adjustment_value' | 'direct_discount_percent'>,
+): AdjustmentDraft {
+  return adjustmentDraftFrom(item.direct_adjustment_action, item.direct_adjustment_value, item.direct_discount_percent);
 }
 
 /** `10` → `10%`; `null` when the purchase carries no direct discount. */
@@ -281,7 +292,7 @@ export interface PurchaseQuote {
 
 /** The error codes the purchase routes answer with, each with a locale key suffix. */
 const PURCHASE_ERROR_CODES = [
-  'promotions_not_stackable', 'promotion_not_applicable', 'invalid_direct_discount',
+  'promotions_not_stackable', 'promotion_not_applicable', 'invalid_direct_discount', 'invalid_direct_adjustment',
   'final_price_not_positive', 'purchase_pending',
   'duplicate_submission', 'in_flight', 'direct_discount_not_allowed', 'duplicate_promotion',
   'nothing_to_pay', 'draft_expired',

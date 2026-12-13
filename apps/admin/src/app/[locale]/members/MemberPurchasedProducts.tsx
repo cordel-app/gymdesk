@@ -45,6 +45,7 @@ import { usePurchaseCancelImmediately } from './usePurchaseCancelImmediately';
 import { ItemOriginChip } from '@/components/ItemOriginChip';
 import { itemOriginKey } from '@/lib/itemOrigin';
 import { CardDetailRow } from '@/components/CardDetailRow';
+import { adjustmentOptionKey, adjustmentValueText } from '@/lib/directAdjustment';
 import { primaryBtnSmall } from '@/components/ui';
 import { formatGymDate, formatGymDateOnly, type GymFormatSettings } from '@/lib/gymFormat';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
@@ -69,7 +70,7 @@ import {
   billingEventPath,
   orderPurchasesForTable,
   formatAppliedTax,
-  formatDirectDiscount,
+  purchaseAdjustment,
   productTypeLabelKey,
   hasBillingEvent,
   paymentStatusKey,
@@ -273,7 +274,7 @@ export function MemberPurchasedProducts({
         productId: item.product_id,
         quantity: item.quantity ?? 1,
         promotionIds: (item.promotions ?? []).map((p) => p.promotion_id),
-        directDiscountPercent: item.direct_discount_percent ?? null,
+        directAdjustment: purchaseAdjustment(item),
         assignedMemberId: item.assigned_member_id ?? null,
       },
     });
@@ -436,10 +437,17 @@ export function MemberPurchasedProducts({
         : dash),
     },
     {
-      key: 'discount',
-      header: t('purchase_col_direct_discount'),
+      // #4339 stage 2 — the Direct Adjustment, between Promotion Benefit and its Adjustment Value.
+      key: 'adjustment',
+      header: t('purchase_col_direct_adjustment'),
       mobile: 'secondary',
-      render: (item) => formatDirectDiscount(item.direct_discount_percent) ?? dash,
+      render: (item) => adjustmentLabel(item, t) ?? dash,
+    },
+    {
+      key: 'discount',
+      header: t('purchase_col_adjustment_value'),
+      mobile: 'secondary',
+      render: (item) => adjustmentValueText(purchaseAdjustment(item), (n) => money(n, item.currency)) ?? dash,
     },
     {
       key: 'final',
@@ -606,7 +614,7 @@ export function MemberPurchasedProducts({
       product: c.product,
       frequency: c.frequency,
       quantity: <span data-edit-product-quantity><EditQuantityField form={editForm} label={t('draft_line_quantity')} /></span>,
-      price: c.price, tax: c.tax, promotion: c.promotion, promotion_benefit: benefit, discount: c.discount, final: c.final,
+      price: c.price, tax: c.tax, promotion: c.promotion, promotion_benefit: benefit, adjustment: c.adjustment, discount: c.discount, final: c.final,
       // #3732 — the Assigned to member is editable on the line, with the add path's selector.
       ...(editForm.showAssignee ? { assigned_to: c.assigned_to } : {}),
     };
@@ -947,7 +955,8 @@ function PurchaseFacts({
         label={t('purchase_col_applied_promotion')}
         value={item.promotion ? promotionLabel(item.promotion) : dash}
       />
-      <CardDetailRow label={t('purchase_col_direct_discount')} value={formatDirectDiscount(item.direct_discount_percent) ?? dash} />
+      <CardDetailRow label={t('purchase_col_direct_adjustment')} value={adjustmentLabel(item, t) ?? dash} />
+      <CardDetailRow label={t('purchase_col_adjustment_value')} value={adjustmentValueText(purchaseAdjustment(item), (n) => money(n, item.currency)) ?? dash} />
       <CardDetailRow label={t('purchase_col_final_price_incl_vat')} value={<PriceCell item={item} which="final" />} />
       <CardDetailRow
         label={t('purchase_col_payment_status')}
@@ -972,6 +981,12 @@ function PurchaseFacts({
  * the amounts beside a treatment are written the same way it is. The currency
  * code is shown only where it is not the euro these screens assume.
  */
+/** #4339 stage 2 — the Direct Adjustment's label, or `null` (the cell reads `—`) for none. */
+function adjustmentLabel(item: PurchasedProduct, t: (key: any) => string): string | null {
+  const adj = purchaseAdjustment(item);
+  return adj.action === '' ? null : t(adjustmentOptionKey(adj.action));
+}
+
 function money(amount: number | null | undefined, currency: string): string {
   if (amount == null || !Number.isFinite(Number(amount))) return '—';
   const value = Number(amount).toFixed(2);

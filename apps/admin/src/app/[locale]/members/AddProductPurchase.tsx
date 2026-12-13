@@ -25,9 +25,13 @@ import { ProfessionalServiceImageModal } from '@/components/professionalServices
 import { billingFrequencyLabel } from '@/lib/billingFrequency';
 import { PromotionPicker } from '@/components/PromotionPicker';
 import { MemberAvatar } from '@/components/MemberAvatar';
+import {
+  DIRECT_ADJUSTMENT_CHOICES, NO_ADJUSTMENT_DRAFT, adjustmentOptionKey, adjustmentRequestFields, adjustmentTakesValue,
+  adjustmentValueIsAmount, adjustmentValueText, isValidAdjustmentDraft, withAdjustmentAction, type AdjustmentDraft,
+} from '@/lib/directAdjustment';
 import { promotionBenefitDescription } from '@/lib/promotionSelection';
 import {
-  hasPromotionBlock, parseDiscountInput, purchaseErrorKey, requiringPromotions, showsAssigneeSelector,
+  hasPromotionBlock, purchaseErrorKey, requiringPromotions, showsAssigneeSelector,
   type EligibleAssignee, type RequiredProduct, type PurchasableProductOption, type PurchaseQuote,
 } from './purchasedProductsView';
 
@@ -54,7 +58,7 @@ type Outcome =
 
 /**
  * #2856 — the form opened from a Draft line's `⋮ → Edit`: the Product is fixed,
- * and its quantity, direct discount and Promotions start as the line holds them.
+ * and its quantity, Direct Adjustment and Promotions start as the line holds them.
  * Saving sends them to `PUT …/product-purchases/recurring/:lineId`, which
  * changes that line of the same Draft and nothing else.
  */
@@ -65,7 +69,8 @@ export interface DraftLineEdit {
   productId: number;
   quantity: number;
   promotionIds: number[];
-  directDiscountPercent: number | null;
+  /** #4339 stage 2 — the line's Direct Adjustment as it holds it (`lib/directAdjustment.ts`). */
+  directAdjustment: AdjustmentDraft;
   /** #3732 — who the line is for now; preselected in the *Assigned to* selector. */
   assignedMemberId?: number | null;
 }
@@ -100,7 +105,8 @@ export function useAddProductForm({
   const [assignedMemberId, setAssignedMemberId] = useState<number>(memberId);
   const [productId, setProductId] = useState<number | null>(null);
   const [promotionIds, setPromotionIds] = useState<number[]>([]);
-  const [discount, setDiscount] = useState('');
+  // #4339 stage 2 — the Direct Adjustment (Gym Manager only): an action and its value as typed.
+  const [adjustment, setAdjustment] = useState<AdjustmentDraft>(NO_ADJUSTMENT_DRAFT);
   const [quantity, setQuantity] = useState('1');
   const [quote, setQuote] = useState<PurchaseQuote | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -116,7 +122,10 @@ export function useAddProductForm({
   const [frequencyPrompt, setFrequencyPrompt] = useState<FrequencyPrompt | null>(null);
 
   const product = useMemo(() => catalogue?.find((p) => p.id === productId) ?? null, [catalogue, productId]);
-  const discountValue = parseDiscountInput(discount);
+  const adjustmentValid = isValidAdjustmentDraft(adjustment);
+  // What a request carries: the pair for a Gym Manager, nothing for anyone else (the API then keeps
+  // what is stored, and a new line gets none).
+  const adjustmentFields = isAdmin ? adjustmentRequestFields(adjustment) : {};
 
   function describe(err: any): string {
     const code = purchaseErrorKey(err?.body?.error ?? err?.message);
@@ -126,14 +135,14 @@ export function useAddProductForm({
   useEffect(() => {
     if (!enabled) {
       // A closed form starts fresh the next time it opens.
-      setProductId(null); setPromotionIds([]); setDiscount(''); setQuote(null); setError(null); setOutcome(null);
+      setProductId(null); setPromotionIds([]); setAdjustment(NO_ADJUSTMENT_DRAFT); setQuote(null); setError(null); setOutcome(null);
       setAssignedMemberId(memberId); setQuantity('1'); setDialogConfirmedKey(null);
       return;
     }
     if (edit) {
       setProductId(edit.productId);
       setPromotionIds(edit.promotionIds);
-      setDiscount(edit.directDiscountPercent != null ? String(edit.directDiscountPercent) : '');
+      setAdjustment(edit.directAdjustment);
       setQuantity(String(edit.quantity));
       setAssignedMemberId(edit.assignedMemberId ?? memberId);
       // The selection the line already holds needs no fresh confirmation of its required Products.
@@ -153,19 +162,19 @@ export function useAddProductForm({
   // The server's quote, re-asked on every change while nothing is created yet.
   useEffect(() => {
     setQuote(null);
-    if (!enabled || outcome || productId == null || Number.isNaN(discountValue)) return;
+    if (!enabled || outcome || productId == null || !adjustmentValid) return;
     let cancelled = false;
     const handle = setTimeout(() => {
       apiFetch<PurchaseQuote>(`${base}/quote`, {
         method: 'POST',
-        body: JSON.stringify({ product_id: productId, promotion_ids: promotionIds, direct_discount_percent: discountValue }),
+        body: JSON.stringify({ product_id: productId, promotion_ids: promotionIds, ...adjustmentFields }),
       })
         .then((q) => { if (!cancelled) { setQuote(q); setError(null); } })
         .catch((err) => { if (!cancelled) { setQuote(null); setError(describe(err)); } });
     }, 250);
     return () => { cancelled = true; clearTimeout(handle); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [productId, promotionIds.join(','), discount, outcome]);
+  }, [productId, promotionIds.join(','), adjustment.action, adjustment.value, outcome]);
 
   function pickProduct(id: number | null) {
     setProductId(id);
@@ -182,7 +191,7 @@ export function useAddProductForm({
     setDialogConfirmedKey(selectionKey);
     // #3236: confirming saves at once — the required Products are added and the Promotion
     // applied without a separate Save. An unsavable form (bad quantity or discount) only confirms.
-    if (quantityValid && !Number.isNaN(discountValue)) {
+    if (quantityValid && adjustmentValid) {
       if (edit) void saveEdit(true);
       else void create(false, true);
     }
@@ -221,8 +230,8 @@ export function useAddProductForm({
           ...(showAssignee ? { assigned_member_id: assignedMemberId } : {}),
           // #3168: confirmed in the dialog, the Promotion's required Products are added with the edit.
           ...(requiredProducts.length > 0 && (requiredConfirmed || dialogConfirmedKey === selectionKey) ? { confirm_required_products: true } : {}),
-          // The direct discount is the Admin's alone; anyone else leaves it as stored.
-          ...(isAdmin ? { direct_discount_percent: discountValue } : oneTime ? { direct_discount_percent: edit.directDiscountPercent } : {}),
+          // The Direct Adjustment is the Gym Manager's alone; anyone else leaves it as stored.
+          ...adjustmentFields,
         }),
       });
       // The edited line is listed with its new figures; the form closes.
@@ -245,7 +254,7 @@ export function useAddProductForm({
       const res = await apiFetch<any>(base, {
         method: 'POST',
         body: JSON.stringify({
-          product_id: productId, promotion_ids: promotionIds, direct_discount_percent: discountValue,
+          product_id: productId, promotion_ids: promotionIds, ...adjustmentFields,
           ...(showAssignee ? { assigned_member_id: assignedMemberId } : {}),
           ...(product.recurring ? { quantity: quantityValue } : { draft: true, quantity: quantityValue }),
           ...(confirmBillingFrequency ? { confirm_billing_frequency: true } : {}),
@@ -280,12 +289,12 @@ export function useAddProductForm({
     }
   }
 
-  const canCreate = !busy && !outcome && !requiredPending && productId != null && quote != null && !Number.isNaN(discountValue)
+  const canCreate = !busy && !outcome && !requiredPending && productId != null && quote != null && adjustmentValid
     && quantityValid;
   return {
     edit, quantity, setQuantity, quantityValid, quantityMax,
     t, tFreq, isAdmin, embedded, recurringOnly, onClose,
-    catalogue, productId, product, promotionIds, discount, setDiscount, quote, error, busy, outcome,
+    catalogue, productId, product, promotionIds, adjustment, setAdjustment, quote, error, busy, outcome,
     requiredProducts, requiredPending, selectionKey, setConfirmedKey, confirmRequired, cancelRequired, togglePromotion,
     frequencyPrompt, setFrequencyPrompt, pickProduct, create, canCreate,
     assignees, assignedMemberId, setAssignedMemberId, showAssignee,
@@ -405,21 +414,43 @@ export function addProductDraftCells(
     price: product?.price_incl_tax != null ? money(product.price_incl_tax, product.currency) : '—',
     tax: quote && quote.tax_rate_percent != null ? `${quote.tax_rate_percent}%` : '—',
     promotion: quote && quote.promotions.length > 0 ? quote.promotions.map((p) => p.promotion_name).join(', ') : '—',
+    // #4339 stage 2 — the Direct Adjustment and its Adjustment Value: controls for a Gym Manager
+    // (the value enabled only for % Discount, Fixed Discount and Fixed Price), values for everyone else.
+    adjustment: f.isAdmin ? (
+      <select
+        id={f.edit ? 'edit-product-adjustment' : 'add-product-adjustment'}
+        aria-label={t('purchase_col_direct_adjustment')}
+        style={{ ...formControlStyle, maxWidth: '100%' }}
+        value={f.adjustment.action}
+        disabled={!product || !!f.outcome || f.busy}
+        onChange={(e) => f.setAdjustment(withAdjustmentAction(f.adjustment, e.target.value))}
+        title={t('add_product_direct_adjustment_help')}
+        data-direct-adjustment
+      >
+        {DIRECT_ADJUSTMENT_CHOICES.map((c) => (
+          <option key={c || 'none'} value={c}>{c === '' ? '—' : t(adjustmentOptionKey(c) as any)}</option>
+        ))}
+      </select>
+    ) : (f.adjustment.action === '' ? '—' : t(adjustmentOptionKey(f.adjustment.action) as any)),
     discount: f.isAdmin ? (
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
       <input
-        id="add-product-discount"
-        aria-label={t('add_product_direct_discount')}
-        style={{ ...formControlStyle, width: 72 }}
+        id={f.edit ? 'edit-product-adjustment-value' : 'add-product-adjustment-value'}
+        aria-label={t('purchase_col_adjustment_value')}
+        style={{ ...formControlStyle, width: 80, opacity: adjustmentTakesValue(f.adjustment.action) ? 1 : 0.5 }}
         inputMode="decimal"
-        value={f.discount}
-        disabled={!product || !!f.outcome}
-        onChange={(e) => f.setDiscount(e.target.value)}
-        title={t('add_product_direct_discount_help')}
+        value={f.adjustment.value}
+        disabled={!product || !!f.outcome || f.busy || !adjustmentTakesValue(f.adjustment.action)}
+        onChange={(e) => f.setAdjustment({ ...f.adjustment, value: e.target.value })}
+        data-adjustment-value
       />
-      <span aria-hidden="true" data-direct-discount-percent>%</span>
+      {adjustmentTakesValue(f.adjustment.action) && (
+        <span aria-hidden="true" data-adjustment-value-unit>
+          {adjustmentValueIsAmount(f.adjustment.action) ? (!product?.currency || product.currency === 'EUR' ? '€' : product.currency) : '%'}
+        </span>
+      )}
       </span>
-    ) : '—',
+    ) : (adjustmentValueText(f.adjustment, (n) => money(n, product?.currency)) ?? '—'),
     final: <span style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{quote ? money(quote.final_price, quote.currency) : '—'}</span>,
   };
 }
@@ -559,10 +590,16 @@ export function AddProductPurchase(props: Parameters<typeof useAddProductForm>[0
           </div>
         )}
         {form.isAdmin && (
-          <div style={{ flex: '0 0 110px' }}>
-            <label style={formFieldLabelStyle} htmlFor="add-product-discount">{t('add_product_direct_discount')}</label>
-            {cells.discount}
-          </div>
+          <>
+            <div style={{ flex: '0 0 150px' }}>
+              <label style={formFieldLabelStyle} htmlFor={form.edit ? 'edit-product-adjustment' : 'add-product-adjustment'}>{t('purchase_col_direct_adjustment')}</label>
+              {cells.adjustment}
+            </div>
+            <div style={{ flex: '0 0 130px' }}>
+              <label style={formFieldLabelStyle} htmlFor={form.edit ? 'edit-product-adjustment-value' : 'add-product-adjustment-value'}>{t('purchase_col_adjustment_value')}</label>
+              {cells.discount}
+            </div>
+          </>
         )}
         <div style={{ flex: '1 1 130px', minWidth: 0 }} data-purchase-vat>
           <div style={formFieldLabelStyle}>{t('quote_vat')}</div>

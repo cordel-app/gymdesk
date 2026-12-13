@@ -125,6 +125,14 @@ export interface ProductBenefitRow {
    */
   direct_discount_percent?: number | string | null;
   /**
+   * #4338 stage 2 — the line's Direct Adjustment (`lib/directAdjustment.ts`): the action as the API
+   * reports it (`no_adjustment` / `null` for none) and its value. Optional under the same rule: a
+   * draft row that carries no `direct_adjustment_action` submits none, so the API keeps what is
+   * stored, and a row that carries it submits the pair (and no legacy percentage).
+   */
+  direct_adjustment_action?: string | null;
+  direct_adjustment_value?: number | string | null;
+  /**
    * #916 — what the row costs, VAT included, as the server computed it
    * (`domain/planBenefitPrices.ts` over `applyLineBenefit()`): the Product
    * Item's own unit price, the same price after this row's treatment, and the
@@ -318,7 +326,11 @@ export const toBenefitItems = (draft: ProductBenefitRow[]) =>
     // #1184: and a Plan benefit's Mandatory flag, under the same rule.
     if (b.mandatory !== undefined) line.mandatory = b.mandatory;
     // #2490 stage 3: and its Direct Discount, under the same rule.
-    if (b.direct_discount_percent !== undefined) {
+    if (b.direct_adjustment_action !== undefined) {
+      // #4338 stage 2: the pair replaces the legacy percentage on the wire.
+      line.direct_adjustment_action = b.direct_adjustment_action ?? 'no_adjustment';
+      line.direct_adjustment_value = b.direct_adjustment_value === '' ? null : (b.direct_adjustment_value ?? null);
+    } else if (b.direct_discount_percent !== undefined) {
       line.direct_discount_percent = b.direct_discount_percent === '' ? null : b.direct_discount_percent;
     }
     if (b.action === undefined) return line;

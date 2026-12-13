@@ -318,7 +318,13 @@ export function discountEntries(l: InitialPaymentLike['lines'][number]): Discoun
       if (durationKey) return { key: durationKey, values: { name: r.name, count: r.duration!.count }, typeKey, separator: ' ' };
       return { text: r.name, typeKey, separator: ' ' };
     }
+    // #4338 / #4339 stage 2 — a Direct Adjustment names itself; the fixed amounts are not repeated
+    // here because a recurring line's reason may hold the line's net basis rather than the figure staff typed.
+    const directKey = r.code ? DIRECT_ADJUSTMENT_REASON_KEYS[r.code] : undefined;
+    if (directKey) return { key: directKey, typeKey, separator: ' ' };
     if (r.action === 'waive') return { key: 'checkout_reason_detail_waive', typeKey, separator: ' ' };
+    if (r.action === 'fixed_price') return { key: 'checkout_reason_detail_fixed_price', typeKey, separator: ' ' };
+    if (r.action === 'fixed_discount') return { key: 'checkout_reason_detail_fixed_discount', typeKey, separator: ' ' };
     if (r.action === 'percentage_discount' && r.value != null) {
       return {
         key: r.code === 'direct_discount' ? 'checkout_discount_direct_percent' : 'checkout_discount_percent',
@@ -328,6 +334,16 @@ export function discountEntries(l: InitialPaymentLike['lines'][number]): Discoun
     return { key: 'checkout_discount_direct', typeKey, separator: ' ' };
   });
 }
+
+/**
+ * #4338 / #4339 stage 2 — the label of a Direct Adjustment reason other than a percentage (which keeps
+ * `checkout_discount_direct_percent` with its figure), by the code the engine records (`members` namespace).
+ */
+export const DIRECT_ADJUSTMENT_REASON_KEYS: Record<string, string> = {
+  direct_waive: 'checkout_reason_direct_waive',
+  direct_fixed_discount: 'checkout_reason_direct_fixed_discount',
+  direct_fixed_price: 'checkout_reason_direct_fixed_price',
+};
 
 /** #3284 stage 2 — the reason code of the staff Initial Payment waive (`initialPaymentWaiver.ts`). */
 export const INITIAL_PAYMENT_WAIVE_CODE = 'initial_payment_waive';

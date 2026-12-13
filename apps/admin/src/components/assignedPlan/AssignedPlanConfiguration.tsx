@@ -46,7 +46,7 @@ import { SectionEditButton } from '@/components/SectionEditButton';
 import { memberAllocations, splitLineAmount } from '@/lib/planUnitAssignees';
 import { planAccessLabel, type PlanAccessEntry } from '@/lib/planAccess';
 import {
-  feeMemberDiscountsPayload, feeRowDiscountText, feeRowFinalPrice, membershipFeeRowSlots, type FeeBeneficiary,
+  feeRowAdjustment, feeRowFinalPrice, membershipFeeRowSlots, type FeeBeneficiary,
 } from '@/lib/membershipFeeRows';
 import { membershipFeeScopeLabelKey } from '@/lib/membershipFeeScope';
 import { primaryBtnSmall } from '@/components/ui';
@@ -65,13 +65,19 @@ import {
 import {
   LineEntry,
   canRemoveLine,
-  feeDiscountPayload,
-  feeDiscountValue,
-  isValidDiscountPercent,
+  entriesAdjustmentsValid,
   pairLineEntries,
-  withEntryDiscount,
+  rowAdjustment,
+  withEntryAdjustment,
 } from './inlineLineEdit';
-import { clampBenefitValue, saveBenefitSection } from '@/lib/benefitEditing';
+import { saveBenefitSection } from '@/lib/benefitEditing';
+import {
+  DIRECT_ADJUSTMENT_CHOICES, NO_ADJUSTMENT, adjustmentOptionKey, adjustmentTakesValue, adjustmentValueIsAmount,
+  feeAdjustmentDraft, feeAdjustmentPayload, feeMemberAdjustmentsPayload, isValidAdjustmentDraft, withAdjustmentAction,
+  type AdjustmentDraft,
+} from '@/lib/directAdjustment';
+import { useGym } from '@/context/GymContext';
+import { gymRoles } from '@/config/permissions';
 import { billingDurationPayload, durationFormError } from '@/lib/durationEditing';
 import { configurationEndpoints, withoutCadence } from './configurationEndpoints';
 import {
@@ -201,6 +207,15 @@ function fmtMoney(v: number | string | null) {
 
 const numField = (v: number | null) => (v != null ? String(v) : '');
 
+/** #4338 stage 2 — a frozen line's Direct Adjustment (`lib/directAdjustment.ts`). */
+function adjustmentDraftOf(b: AssignedPlanSnapshotBenefit): AdjustmentDraft {
+  return rowAdjustment({
+    direct_adjustment_action: b.direct_adjustment_action ?? null,
+    direct_adjustment_value: b.direct_adjustment_value ?? null,
+    direct_discount_percent: b.direct_discount_percent ?? null,
+  } as ProductBenefitRow);
+}
+
 /**
  * A frozen benefit line as the shared editor's draft row. The snapshot keeps
  * the item's name and frequency as they were agreed, so the picker shows what
@@ -224,7 +239,15 @@ function toDraftRow(b: AssignedPlanSnapshotBenefit): ProductBenefitRow {
     // #2624 stage 2: whether the line may be removed, and its own Direct
     // Discount, the one thing staff change on an agreed line (§5).
     mandatory: b.mandatory !== false,
-    direct_discount_percent: b.direct_discount_percent ?? null,
+    // #4338 stage 2: the line's Direct Adjustment as the server reports it (a legacy percentage
+    // read as one), so an unedited line round-trips the stored pair and never clears it.
+    ...(() => {
+      const adj = adjustmentDraftOf(b);
+      return {
+        direct_adjustment_action: adj.action === '' ? NO_ADJUSTMENT : adj.action,
+        direct_adjustment_value: adj.value === '' ? null : adj.value,
+      };
+    })(),
     // #2657 stage 3: a line held per member keeps its member, so its own Direct
     // Discount and ✕ edit that member's line alone.
     ...(b.assigned_member_id != null && {
@@ -349,6 +372,7 @@ export function AssignedPlanConfiguration({
   const feePromotionText = (l: FeePromotionLabel) => (l.kind === 'period'
     ? t(`timeline_${l.periodStatus}` as any)
     : benefitTreatmentLabel(tp as any, 'promotion', { action: l.action, value: l.value } as any));
+  const sharedFeeAdjustment = feeAdjustmentDraft(snapshot.personal_fee_benefit);
   // #2626 — the Membership Fee as one row of the shared Product grid. The
   // Benefit column is the Personal Membership Fee Benefit (#772, the direct
   // benefit agreed with this member); the Promotions touching the fee and their
@@ -363,11 +387,12 @@ export function AssignedPlanConfiguration({
       snapshot.recurring_billing_interval, snapshot.recurring_billing_unit,
     ),
     product_status: 'active',
-    action: snapshot.personal_fee_benefit.action,
-    value: snapshot.personal_fee_benefit.value,
-    // #2835: the fee's Direct Discount (%) is that same benefit's percentage,
-    // the one figure staff edit on the fee in place.
-    direct_discount_percent: feeDiscountValue(snapshot.personal_fee_benefit) || null,
+    // #4338 stage 2: the fee has no Plan Benefit of its own; the Personal Membership Fee Benefit
+    // (#772) is its Direct Adjustment, the one thing staff edit on the fee in place.
+    action: 'no_benefit',
+    value: null,
+    direct_adjustment_action: sharedFeeAdjustment.action === '' ? NO_ADJUSTMENT : sharedFeeAdjustment.action,
+    direct_adjustment_value: sharedFeeAdjustment.value === '' ? null : sharedFeeAdjustment.value,
     mandatory: true,
     applied_tax_percent: feeTaxPercent,
     applied_promotions: feePromotionColumns.names,
@@ -388,15 +413,15 @@ export function AssignedPlanConfiguration({
   // #2834 stage 2 (#2800's rule) — `per_family`: one fee row, Member column *Family*;
   // `per_member`: one fee row per beneficiary, naming that beneficiary. Each row is one
   // fee at the server's price; the engine is what multiplies the charge.
-  // #2945 — each row reads its own Direct Discount and the fee priced with it.
+  // #2945 — each row reads its own Direct Adjustment and the fee priced with it.
   const feeSlots = membershipFeeRowSlots(feeScope, beneficiaries);
-  const sharedDiscountText = feeDiscountValue(snapshot.personal_fee_benefit);
   const feeRows: ProductBenefitRow[] = feeSlots.map((slot) => {
-    const text = feeRowDiscountText(slot, sharedDiscountText);
+    const adj = feeRowAdjustment(slot, sharedFeeAdjustment);
     return {
       ...feeRow,
       member_name: slot.family ? t('fee_member_family') : slot.member_name,
-      direct_discount_percent: text === '' ? null : Number(text),
+      direct_adjustment_action: adj.action === '' ? NO_ADJUSTMENT : adj.action,
+      direct_adjustment_value: adj.value === '' ? null : adj.value,
       final_price_incl_tax: feeRowFinalPrice(slot, currentFee, currentFeeByMember),
     };
   });
@@ -441,15 +466,19 @@ export function AssignedPlanConfiguration({
 
   const [editing, setEditing] = useState<'billing' | 'fee_benefit' | BenefitSection | null>(null);
   const [durationForm, setDurationForm] = useState<DurationForm | null>(null);
-  // #2835: the fee's Direct Discount (%) as typed in its own cell. #2945: one per fee row, so a
+  // #2835: the fee's Direct Adjustment as chosen in its own cells. #2945: one per fee row, so a
   // per-member plan's rows are edited independently.
-  const [feeDiscounts, setFeeDiscounts] = useState<string[]>([]);
+  const [feeAdjustments, setFeeAdjustments] = useState<AdjustmentDraft[]>([]);
   // #2835: the open section's rows, each the drawn row beside the row its
   // replace-all `PUT` sends (`inlineLineEdit.ts`).
   const [lineEntries, setLineEntries] = useState<LineEntry<AssignedPlanSnapshotBenefit>[]>([]);
   const [saving, setSaving] = useState(false);
 
   const editable = cardEditing && canWrite && EDITABLE_STATUSES.includes(planStatus);
+  // #4338 stage 2 — only a Gym Manager changes a Direct Adjustment; every other profile reads it,
+  // In Cart included. The API refuses the change too (`403 direct_adjustment_admin_only`).
+  const { activeGym, isSuperadmin } = useGym();
+  const isGymManager = isSuperadmin || (activeGym != null && gymRoles(activeGym).includes('admin'));
   const editTitle = canWrite ? undefined : readOnlyTitle;
 
   // Leaving the card's Edit mode closes every section editor with it (#897), and
@@ -476,7 +505,7 @@ export function AssignedPlanConfiguration({
   }
 
   function openFeeBenefitEdit() {
-    setFeeDiscounts(feeSlots.map((slot) => feeRowDiscountText(slot, sharedDiscountText)));
+    setFeeAdjustments(feeSlots.map((slot) => feeRowAdjustment(slot, sharedFeeAdjustment)));
     setEditing('fee_benefit');
   }
 
@@ -536,7 +565,7 @@ export function AssignedPlanConfiguration({
   function cancelEdit() {
     setEditing(null);
     setDurationForm(null);
-    setFeeDiscounts([]);
+    setFeeAdjustments([]);
     setLineEntries([]);
   }
 
@@ -566,24 +595,21 @@ export function AssignedPlanConfiguration({
   }
 
   async function saveFeeBenefit() {
-    // #2835: the fee's Direct Discount (%) is its Personal Membership Fee
-    // Benefit (#772). Replace-all: empty or 0 is `no_benefit`, which the server
-    // stores with no percentage rather than remembering the last one.
-    // #2945: a per-member plan's rows each carry their own discount; only the rows staff changed
+    // #2835 / #4338 stage 2: the fee's Direct Adjustment is its Personal Membership Fee Benefit
+    // (#772). Replace-all: none is `no_benefit`, which the server stores with no value.
+    // #2945: a per-member plan's rows each carry their own adjustment; only the rows staff changed
     // are sent, so an untouched one keeps what it stores.
-    if (feeDiscounts.some((v) => !isValidDiscountPercent(v))) {
-      toast(t('direct_discount_invalid'));
+    if (feeAdjustments.some((a) => !isValidAdjustmentDraft(a))) {
+      toast(t('direct_adjustment_invalid'));
       return;
     }
-    const memberDiscounts = feeMemberDiscountsPayload(
-      feeSlots, feeSlots.map((slot) => feeRowDiscountText(slot, sharedDiscountText)), feeDiscounts,
+    const memberAdjustments = feeMemberAdjustmentsPayload(
+      feeSlots, feeSlots.map((slot) => feeRowAdjustment(slot, sharedFeeAdjustment)), feeAdjustments,
     );
-    const payload = memberDiscounts ? { member_discounts: memberDiscounts } : feeDiscountPayload(feeDiscounts[0] ?? '');
-    if (!payload) {
-      toast(t('direct_discount_invalid'));
-      return;
-    }
-    if (memberDiscounts && memberDiscounts.length === 0) {
+    const payload = memberAdjustments
+      ? { member_adjustments: memberAdjustments }
+      : feeAdjustmentPayload(feeAdjustments[0] ?? sharedFeeAdjustment);
+    if (memberAdjustments && memberAdjustments.length === 0) {
       cancelEdit();
       return;
     }
@@ -603,8 +629,8 @@ export function AssignedPlanConfiguration({
   }
 
   async function saveBenefits(endpoint: string, section: BenefitSection) {
-    if (lineEntries.some((e) => !isValidDiscountPercent(e.draft.direct_discount_percent))) {
-      toast(t('direct_discount_invalid'));
+    if (!entriesAdjustmentsValid(lineEntries)) {
+      toast(t('direct_adjustment_invalid'));
       return;
     }
     setSaving(true);
@@ -662,20 +688,59 @@ export function AssignedPlanConfiguration({
     );
   }
 
-  // #2835 — the one inline control a line offers: its Direct Discount (%).
-  // The value is clamped to the percentage's own range as it is typed, as the
-  // shared editor did; the server still validates it (`benefitConfigError()`).
-  function discountInput(value: string, onChange: (v: string) => void, product: string) {
+  // #4338 stage 2 — the two inline controls a line offers a Gym Manager: its Direct Adjustment
+  // and its Adjustment Value, enabled only for % Discount, Fixed Discount and Fixed Price. Both wear
+  // the Theme's input chrome (`formControlStyle`). The server still validates the value.
+  function adjustmentSelect(adj: AdjustmentDraft, onChange: (a: AdjustmentDraft) => void, product: string) {
     return (
-      <input
-        type="number" min="0" max="100" step="0.01"
-        value={value}
-        onChange={(e) => onChange(clampBenefitValue('percentage_discount', e.target.value) as string)}
+      <select
+        value={adj.action}
+        onChange={(e) => onChange(withAdjustmentAction(adj, e.target.value))}
         disabled={saving}
-        aria-label={`${t('col_direct_discount_percent')} — ${product}`}
-        style={{ ...inputSt, width: 80, padding: '4px 6px', textAlign: 'right' }}
-      />
+        aria-label={`${t('col_direct_adjustment')} — ${product}`}
+        data-direct-adjustment
+        style={{ ...inputSt, width: '100%', padding: '4px 6px' }}
+      >
+        {DIRECT_ADJUSTMENT_CHOICES.map((c) => (
+          <option key={c || 'none'} value={c}>{c === '' ? '—' : t(adjustmentOptionKey(c) as any)}</option>
+        ))}
+      </select>
     );
+  }
+
+  function adjustmentValueInput(adj: AdjustmentDraft, onChange: (a: AdjustmentDraft) => void, product: string) {
+    const enabled = adjustmentTakesValue(adj.action);
+    return (
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+        <input
+          type="number" min="0" max={adj.action === 'percentage_discount' ? '100' : undefined} step="0.01"
+          value={adj.value}
+          onChange={(e) => onChange({ ...adj, value: e.target.value })}
+          disabled={saving || !enabled}
+          aria-label={`${t('col_adjustment_value')} — ${product}`}
+          data-adjustment-value
+          style={{ ...inputSt, width: 80, padding: '4px 6px', textAlign: 'right', opacity: enabled ? 1 : 0.5 }}
+        />
+        {enabled && (
+          <span aria-hidden="true">{adjustmentValueIsAmount(adj.action) ? t('adjustment_value_amount_suffix') : '%'}</span>
+        )}
+      </span>
+    );
+  }
+
+  /**
+   * #4338 stage 2 — a fee grid cell while the fee is edited by a Gym Manager: its own control on a
+   * fee row (#2945: one per row), `—` on an access row; otherwise the read-only value.
+   */
+  function feeAdjustmentCell(
+    row: ProductBenefitRow, idx: number,
+    control: (adj: AdjustmentDraft, onChange: (a: AdjustmentDraft) => void, product: string) => React.ReactNode,
+  ): React.ReactNode | undefined {
+    if (editing !== 'fee_benefit' || !isGymManager) return undefined;
+    if (row.product_type !== 'membership_fee') return '—';
+    if (idx >= feeAdjustments.length) return undefined;
+    return control(feeAdjustments[idx], (a) => setFeeAdjustments((cur) => cur.map((x, i) => (i === idx ? a : x))),
+      row.member_name ? `${row.product_name} — ${row.member_name}` : row.product_name);
   }
 
   // #2677 — the open section's Save/Cancel closes that section: it is rendered
@@ -825,15 +890,8 @@ export function AssignedPlanConfiguration({
           showBreakdown
           showMember
           showDirectDiscount
-          renderDirectDiscountPercent={(row, idx) => {
-            if (editing !== 'fee_benefit') return undefined;
-            // Only the fee row carries a discount; an access row stays a value.
-            if (row.product_type !== 'membership_fee') return '—';
-            // #2945: every fee row has its own input; a per-member plan's rows are independent.
-            if (idx >= feeDiscounts.length) return undefined;
-            return discountInput(feeDiscounts[idx], (v: string) => setFeeDiscounts((cur) => cur.map((x, i) => (i === idx ? v : x))),
-              row.member_name ? `${row.product_name} — ${row.member_name}` : row.product_name);
-          }}
+          renderDirectAdjustment={(row, idx) => feeAdjustmentCell(row, idx, adjustmentSelect)}
+          renderDirectDiscountPercent={(row, idx) => feeAdjustmentCell(row, idx, adjustmentValueInput)}
           renderRowAction={() => null}
           // #4337: the three Product sections below carry the Included column (#4158), so the
           // fee grid keeps that column too, empty, or its columns sit at other positions (#916).
@@ -893,12 +951,11 @@ export function AssignedPlanConfiguration({
                 showMember
                 showLineMandatory
                 showDirectDiscount
-                renderDirectDiscountPercent={(row, idx) => (sectionEditing
-                  ? discountInput(
-                    String(row.direct_discount_percent ?? ''),
-                    (v) => setLineEntries((prev) => withEntryDiscount(prev, idx, v)),
-                    row.product_name,
-                  )
+                renderDirectAdjustment={(row, idx) => (sectionEditing && isGymManager && idx < lineEntries.length
+                  ? adjustmentSelect(rowAdjustment(row), (a) => setLineEntries((prev) => withEntryAdjustment(prev, idx, a)), row.product_name)
+                  : undefined)}
+                renderDirectDiscountPercent={(row, idx) => (sectionEditing && isGymManager && idx < lineEntries.length
+                  ? adjustmentValueInput(rowAdjustment(row), (a) => setLineEntries((prev) => withEntryAdjustment(prev, idx, a)), row.product_name)
                   : undefined)}
                 renderRowAction={() => null}
                 renderIncluded={(row, idx) => {
