@@ -27,6 +27,8 @@ export interface MemberPlanOfferPromotion {
   image_full_url?: string | null;
   /** #4200 stage 3 — the Products the Promotion requires (its mandatory grants); absent from an older API. */
   required_products?: Array<{ product_id: number; section: string; name: string }>;
+  /** #4331 — the gym configured it to apply by default for this plan; absent from an older API. */
+  apply_by_default?: boolean;
 }
 
 /** One Plan benefit line, as `GET /me/membership-plans` reports it. */
@@ -92,12 +94,20 @@ export interface MemberPlanOverviewData {
     required_by_promotion_ids?: number[];
     /** #4200 stage 3 — the plan does not include it: the applied Promotion brings it. */
     promotion_only?: boolean;
+    /** #4329 — a One per Member Product: one item per beneficiary; absent on an older API. */
+    one_per_member?: boolean;
+    /** #4329 — on a per-member item, the beneficiary it is for, and whether they already hold it. */
+    member_id?: number;
+    member_name?: string;
+    already_owned?: boolean;
   }>;
   /** #4200 stage 2 — the Membership Fee item; `null` for a plan with no fee, absent on an older API. */
   membership_fee?: {
     price: number; scope: 'per_family' | 'per_member'; first_charge: MemberPlanFirstCharge | null;
     /** #4255 — the fees the previewed beneficiaries owe and their total; absent on an older API. */
     units?: number; line_price?: number;
+    /** #4329 — the Pay Beforehand lump the first charge collects; absent on an older API. */
+    prepayment?: MemberPlanFeePrepayment | null;
   } | null;
   /** #4200 stage 2 — the centers the Membership Fee gives access to; absent on an older API. */
   center_access?: MemberPlanCenterAccess;
@@ -126,6 +136,15 @@ export interface MemberPlanFirstCharge {
     /** #4255 — how long the Promotion lasts; absent on an older API and for a Plan benefit. */
     duration?: { count: number; unit: string } | null;
   }>;
+}
+
+/** #4329 — a Membership Fee's prepayment, as the server reports it (`feePrepaymentOf()` on the API). */
+export interface MemberPlanFeePrepayment {
+  source: 'promotion' | 'plan';
+  periods: number;
+  cadence: { interval: number; unit: string } | null;
+  groups: Array<{ periods: number; amount: number }>;
+  total: number;
 }
 
 /** #4200 stage 2 — the plan's center access, as the server reports it. */
@@ -510,9 +529,53 @@ export function permanentBenefitStruckPrice(
  * plan's one fee from an older API that reports none. Nothing is multiplied here.
  */
 export function membershipFeeItemPrice(
-  fee: Pick<NonNullable<MemberPlanOverviewData['membership_fee']>, 'price' | 'line_price'>,
+  fee: Pick<NonNullable<MemberPlanOverviewData['membership_fee']>, 'price' | 'line_price' | 'prepayment'>,
 ): number {
+  // #4329 — a prepayment shows its whole total (the server's), not one period's fee.
+  if (fee.prepayment && fee.prepayment.total > 0) return fee.prepayment.total;
   return fee.line_price ?? fee.price;
+}
+
+/**
+ * #4329 — the smaller line under the Membership Fee: *3 months pre-payment (3 × €200.00)*.
+ * The period unit is the prepayment's own cadence, else the plan's (a Promotion's lump is
+ * counted in calendar months when the engine names no cadence). Groups at different prices are
+ * listed in order. `null` when the fee collects no prepayment. Amounts are the server's.
+ */
+export function feePrepaymentNote(
+  prepayment: MemberPlanFeePrepayment | null | undefined,
+  plan: { billing_interval: number | null; billing_unit: string | null },
+): { key: string; periods: number; unitKey: string; groups: Array<{ periods: number; amount: number }> } | null {
+  if (!prepayment || !(prepayment.periods > 0) || prepayment.groups.length === 0) return null;
+  const unit = prepayment.cadence
+    ? planDurationUnit({ billing_interval: prepayment.cadence.interval, billing_unit: prepayment.cadence.unit })
+    : prepayment.source === 'promotion' ? 'month' : planDurationUnit(plan);
+  return {
+    key: 'membership.plan_fee_prepayment',
+    periods: prepayment.periods,
+    unitKey: `membership.plan_ov_unit_${unit}`,
+    groups: prepayment.groups,
+  };
+}
+
+/**
+ * #4329 — the notes under a per-member One per Member item: who it is for, then *Already owned*
+ * when that member holds it (the server's `already_owned`). Empty for every other item.
+ */
+export function perMemberItemNotes(
+  p: Pick<MemberPlanOverviewData['products'][number], 'member_id' | 'member_name' | 'already_owned'>,
+): Array<{ key: string; values?: Record<string, string> }> {
+  if (p.member_id == null) return [];
+  const notes: Array<{ key: string; values?: Record<string, string> }> = [];
+  if (p.member_name) notes.push({ key: 'membership.plan_item_for_member', values: { name: p.member_name } });
+  if (p.already_owned) notes.push({ key: 'membership.plan_item_already_owned' });
+  return notes;
+}
+
+/** #4329 — the overview shows a Product per member, so a change of beneficiaries re-quotes it. */
+export function overviewDependsOnBeneficiaries(o: Pick<MemberPlanOverviewData, 'products' | 'membership_fee'> | null | undefined): boolean {
+  if (!o) return false;
+  return o.membership_fee?.scope === 'per_member' || o.products.some((p) => p.one_per_member === true);
 }
 
 /** #4255 — how many fees the Membership Fee item stands for (1 from an older API). */
@@ -618,4 +681,22 @@ export function promotionsRequiringProduct(
 /** #4200 stage 3 — the assign body's confirmation: sent when the applied Promotion requires Products. */
 export function confirmsRequiredProducts(promotion: Pick<MemberPlanOfferPromotion, 'required_products'> | null | undefined): boolean {
   return (promotion?.required_products ?? []).length > 0;
+}
+
+/**
+ * #4331 — the Promotion an Add Plan card starts with applied: the first one the
+ * gym configured to apply by default for the plan (the catalogue's order), the
+ * card applying one Promotion per plan. A default that would first ask the
+ * member to add Products it requires (#4225) is left for the member to apply.
+ * `null` when there is none. Applied once per plan; a removal is never undone.
+ */
+export function defaultPlanPromotionId(
+  plan: Pick<MemberPlanOffer, 'promotions' | 'benefits'>, selectedKeys: ReadonlySet<string>,
+): number | null {
+  for (const p of plan.promotions) {
+    if (!p.apply_by_default) continue;
+    if (promotionRequirementChanges(plan.benefits, p, selectedKeys).names.length > 0) continue;
+    return p.id;
+  }
+  return null;
 }

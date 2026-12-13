@@ -68,6 +68,34 @@ export interface MemberPlanOverviewProduct {
    * confirming adds it to the plan as an optional line (#3651's `ensurePlanPromotionRequiredLines()`).
    */
   promotion_only: boolean;
+  /**
+   * #4329 — the Product is One per Member (#3629, always Individual since #3689): one unit per
+   * beneficiary, so `withPerMemberProducts()` splits it into one item per previewed member.
+   */
+  one_per_member: boolean;
+  /** #4329 — on a per-member item, the beneficiary it is for; absent on every other item. */
+  member_id?: number;
+  member_name?: string;
+  /**
+   * #4329 — that beneficiary already holds the Product (`memberHoldsProduct()`, the rule that
+   * marks a Draft's line `already_owned`, #3629 stage 3), so the item is shown at €0.00.
+   */
+  already_owned?: boolean;
+}
+
+/**
+ * #4329 — a Membership Fee's Pay Beforehand lump as the first charge collects it: from a
+ * Promotion (`prepaid_breakdown`, #3960) or the Plan's own Pre-paid Duration (`prepaid_periods`,
+ * #946) — the engine reports exactly one of the two on the line, so the lump is never counted
+ * twice. `groups` are the prepaid periods by price, for all the fees owed (`units`); `total` is
+ * their sum. Nothing is priced here.
+ */
+export interface MemberPlanFeePrepayment {
+  source: 'promotion' | 'plan';
+  periods: number;
+  cadence: { interval: number; unit: string } | null;
+  groups: Array<{ periods: number; amount: number }>;
+  total: number;
 }
 
 /** #4200 stage 2 — one item's line on the first simulated billing event. */
@@ -97,6 +125,8 @@ export interface MemberPlanOverviewFee {
   /** `per_family` (one fee) or `per_member` (one per beneficiary), the plan's own scope. */
   scope: 'per_family' | 'per_member';
   first_charge: MemberPlanFirstCharge | null;
+  /** #4329 — the Pay Beforehand lump the first charge collects, or `null` when it collects none. */
+  prepayment: MemberPlanFeePrepayment | null;
 }
 
 /** #4200 stage 2 — the centers the Membership Fee gives access to (the plan's center access). */
@@ -224,6 +254,86 @@ export function firstChargeOf(line: any | null | undefined): MemberPlanFirstChar
 }
 
 /**
+ * #4329 — the prepayment a Membership Fee line of the first simulated date collects, read from
+ * the engine's own fields: a Promotion's `prepaid_breakdown` (per one fee, so multiplied by the
+ * fees owed), else the Plan's `prepaid_periods` (the line's prepaid stretch, `fee_split.prepaid`
+ * when the charge also carries a prorated stretch, else its whole charge, already for every fee).
+ */
+export function feePrepaymentOf(line: any | null | undefined, units = 1): MemberPlanFeePrepayment | null {
+  if (!line) return null;
+  const cadence = line.prepaid_cadence && Number(line.prepaid_cadence.interval) > 0 && line.prepaid_cadence.unit
+    ? { interval: num(line.prepaid_cadence.interval), unit: String(line.prepaid_cadence.unit) } : null;
+  const breakdown: any[] = Array.isArray(line.prepaid_breakdown) ? line.prepaid_breakdown : [];
+  const u = units > 0 ? units : 1;
+  let source: MemberPlanFeePrepayment['source'];
+  let groups: MemberPlanFeePrepayment['groups'];
+  if (breakdown.length > 0) {
+    source = 'promotion';
+    groups = breakdown
+      .filter((g) => num(g?.periods) > 0)
+      .map((g) => ({ periods: num(g.periods), amount: round2(num(g.amount) * u) }));
+  } else if (num(line.prepaid_periods) > 0) {
+    source = 'plan';
+    const periods = num(line.prepaid_periods);
+    const lump = line.fee_split?.prepaid ? num(line.fee_split.prepaid.amount) : num(line.actual_charge);
+    groups = [{ periods, amount: round2(lump / periods) }];
+  } else {
+    return null;
+  }
+  // Neighbours at one price read as one group ("3 × €200.00").
+  const merged: MemberPlanFeePrepayment['groups'] = [];
+  for (const g of groups) {
+    const last = merged[merged.length - 1];
+    if (last && last.amount === g.amount) last.periods += g.periods;
+    else merged.push({ ...g });
+  }
+  if (merged.length === 0) return null;
+  const periods = merged.reduce((n, g) => n + g.periods, 0);
+  const total = source === 'plan' && !breakdown.length
+    ? round2(line.fee_split?.prepaid ? num(line.fee_split.prepaid.amount) : num(line.actual_charge))
+    : round2(merged.reduce((n, g) => n + g.periods * g.amount, 0));
+  return { source, periods, cadence, groups: merged, total };
+}
+
+/** #4329 — one previewed beneficiary, and the One per Member Products they already hold. */
+export interface PreviewBeneficiary {
+  member_id: number;
+  name: string;
+  owned_product_ids: ReadonlySet<number>;
+}
+
+/**
+ * #4329 — a One per Member Product shown as one item per beneficiary (one unit each, #3629
+ * stage 2), the beneficiary who already holds it at €0.00 with `already_owned` (#3629 stage 3's
+ * rule, per member: one owner never makes the line free for another). The other members keep the
+ * Product's own unit price. A preview that names no beneficiary is returned unchanged.
+ */
+export function withPerMemberProducts(
+  overview: MemberPlanOverview, beneficiaries: readonly PreviewBeneficiary[],
+): MemberPlanOverview {
+  if (beneficiaries.length === 0 || !overview.products.some((p) => p.one_per_member)) return overview;
+  const products: MemberPlanOverviewProduct[] = [];
+  for (const p of overview.products) {
+    if (!p.one_per_member) { products.push(p); continue; }
+    for (const b of beneficiaries) {
+      const owned = b.owned_product_ids.has(p.product_id);
+      products.push({
+        ...p,
+        quantity: 1,
+        original_line_price_incl_tax: p.original_price_incl_tax,
+        final_price_incl_tax: owned ? 0 : p.final_price_incl_tax,
+        final_line_price_incl_tax: owned ? 0 : p.final_price_incl_tax,
+        first_charge: owned ? null : p.first_charge,
+        member_id: b.member_id,
+        member_name: b.name,
+        already_owned: owned,
+      });
+    }
+  }
+  return { ...overview, products };
+}
+
+/**
  * #4255 — `beneficiaries` is how many members the preview covers (the Add Plan
  * card's ticked count, 1 when not named); it must match the units `enrichPlan()`
  * simulated the fee with, so the fee's figures and the simulation agree.
@@ -266,6 +376,7 @@ export function buildMemberPlanOverview(enriched: any, startsAt: string, benefic
         first_charge: null,
         required_by_promotion_ids: [],
         promotion_only: false,
+        one_per_member: r.product_one_per_member === true || Number(r.product_one_per_member) === 1,
       });
       const last = products[products.length - 1];
       last.declined = !last.mandatory && declinedKeys.has(`${section}:${last.product_id}`);
@@ -290,6 +401,7 @@ export function buildMemberPlanOverview(enriched: any, startsAt: string, benefic
     line_price: round2(feePrice * feeUnits),
     scope: feeScope,
     first_charge: firstChargeOf(firstDateLines.find((l) => l.kind === 'membership_fee')),
+    prepayment: feePrepaymentOf(firstDateLines.find((l) => l.kind === 'membership_fee'), feeUnits),
   };
   const centerAccess: MemberPlanCenterAccess = {
     mode: String(enriched.center_access_mode ?? 'specific_centers'),
@@ -386,6 +498,7 @@ export function withPromotionRequiredProducts(
       first_charge: first,
       required_by_promotion_ids: r.required_by.map((p) => p.id),
       promotion_only: true,
+      one_per_member: false,
     });
   }
   return { ...overview, products };
