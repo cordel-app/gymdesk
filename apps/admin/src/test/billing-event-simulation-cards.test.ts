@@ -167,11 +167,23 @@ describe('#955 — the presentation is one component, in the Example Timeline’
   it('introduces no colour of its own for a billing state', () => {
     // The only literals left are the muted greys the section already used; the
     // tones — and every hex that carries a billing meaning — stay the timeline's.
-    const timelineHexes = ['#f0fdf4', '#fefce8', '#f9fafb', '#166534', '#854d0e'];
-    for (const hex of timelineHexes) {
-      expect(timelineSrc).toContain(hex);
-      expect(componentSrc).not.toContain(hex);
+    const toneValues = ['--gd-status-success', '--gd-status-warning', 'LIST_SURFACE_BACKGROUND'];
+    for (const value of toneValues) {
+      expect(timelineSrc).toContain(value);
+      expect(componentSrc).not.toContain(value);
     }
+  });
+
+  it('#4336: the tones and cells follow the Theme, with no fixed light hex outside a var() fallback', () => {
+    const block = timelineSrc.slice(
+      timelineSrc.indexOf('export const TIMELINE_TONE_BACKGROUND'),
+      timelineSrc.indexOf('export const TIMELINE_CYCLE_LINE'),
+    );
+    const bareHexes = block.replace(/var\(--[\w-]+,\s*#[0-9a-fA-F]{3,8}\)/g, '').match(/#[0-9a-fA-F]{3,8}\b/g);
+    expect(bareHexes).toBeNull();
+    expect(block).toContain('--gd-cell-text');
+    expect(block).toContain('--gd-cell-muted-text');
+    expect(block).toContain('LIST_DIVIDER_COLOR');
   });
 
   it('#3045: the main table has exactly Date, Name, Status and Amount, with Status as a chip, and every row says Simulated', () => {
