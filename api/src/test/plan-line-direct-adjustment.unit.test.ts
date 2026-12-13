@@ -15,7 +15,7 @@ const TODAY = '2026-11-01';
 const line = (over: Partial<SimulationPlanBenefit>): SimulationPlanBenefit => ({
   productId: 1, name: 'Locker', category: 'periodical', billingFrequency: 'month',
   unitPrice: 20, quantity: 1, sessionFrequency: null,
-  benefit: { action: 'no_benefit', value: null }, directDiscountPercent: null, ...over,
+  benefit: { action: 'no_benefit', value: null }, directAdjustment: null, ...over,
 });
 
 const assignment = (planBenefits: SimulationPlanBenefit[], extra: Partial<SimulationAssignment> = {}): SimulationAssignment => ({
@@ -73,11 +73,12 @@ describe('a plan line with each Direct Adjustment', () => {
     expect(l.benefits).toEqual([expect.objectContaining({ source: 'personal', action: 'waive', code: 'direct_waive' })]);
   });
 
-  it('a legacy percentage keeps its meaning, and an explicit pair overrides it', () => {
-    expect(linesOf(assignment([line({ directDiscountPercent: 25 })]), 'Locker')[0].actual_charge).toBe(15);
+  it('a percentage is the pair\'s alone (#4338 stage 3: no legacy percentage to fall back to)', () => {
     expect(linesOf(assignment([line({ directAdjustment: { action: 'percentage_discount', value: 25 } })]), 'Locker')[0].actual_charge).toBe(15);
-    expect(linesOf(assignment([line({ directDiscountPercent: 25, directAdjustment: null })]), 'Locker')[0].actual_charge).toBe(20);
-    expect(planLineAdjustment({ directDiscountPercent: 25 })).toEqual({ action: 'percentage_discount', value: 25 });
+    expect(linesOf(assignment([line({ directAdjustment: null })]), 'Locker')[0].actual_charge).toBe(20);
+    expect(planLineAdjustment({ directAdjustment: { action: 'percentage_discount', value: 25 } }))
+      .toEqual({ action: 'percentage_discount', value: 25 });
+    expect(planLineAdjustment({ directAdjustment: null })).toBeNull();
   });
 
   it('a one-off line takes it too', () => {

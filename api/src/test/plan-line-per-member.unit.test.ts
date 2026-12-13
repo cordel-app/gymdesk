@@ -33,7 +33,7 @@ function assignment(over: Partial<SimulationAssignment> = {}): SimulationAssignm
 function line(over: Partial<SimulationPlanBenefit> = {}): SimulationPlanBenefit {
   return {
     productId: 7, name: 'Locker', category: 'periodical', billingFrequency: 'month', unitPrice: 20,
-    quantity: 1, sessionFrequency: null, benefit: NO_PRODUCT_BENEFIT, directDiscountPercent: null, ...over,
+    quantity: 1, sessionFrequency: null, benefit: NO_PRODUCT_BENEFIT, directAdjustment: null, ...over,
   };
 }
 
@@ -96,7 +96,7 @@ describe('billing split lines like the merged line', () => {
 
   it('applies each member\'s own Direct Discount to their line only', () => {
     const r = run(assignment({
-      planBenefits: [line({ assignedMemberId: 10, directDiscountPercent: 50 }), line({ assignedMemberId: 11 })],
+      planBenefits: [line({ assignedMemberId: 10, directAdjustment: { action: 'percentage_discount', value: 50 } }), line({ assignedMemberId: 11 })],
     }));
     const first = productLines(r).filter((l) => l.date === START);
     expect(first.find((l) => l.assigned_member_id === 10)?.actual_charge).toBe(10);

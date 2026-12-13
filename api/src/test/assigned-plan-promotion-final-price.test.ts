@@ -144,8 +144,8 @@ describe('Assigned Plan line Final Price includes the Promotion Benefit (#2624 s
     const planId = await createPlan();
     const pass = await createProduct(`apfp-pass-${uniq()}`, 40);
     await db.query(
-      `INSERT INTO membership_plan_oneoff (gym_id, membership_plan_id, product_id, quantity, direct_discount_percent)
-       VALUES (?, ?, ?, 1, 10)`,
+      `INSERT INTO membership_plan_oneoff (gym_id, membership_plan_id, product_id, quantity, direct_adjustment_action, direct_adjustment_value)
+       VALUES (?, ?, ?, 1, 'percentage_discount', 10)`,
       [gymId, planId, pass],
     );
     const promotionId = await createPromotion(planId, 'APFP Quarter Pass');

@@ -59,8 +59,8 @@ async function planWithTwoTreatments(productName: string): Promise<number> {
   await db.query(`INSERT INTO billing_policies (gym_id, membership_plan_id, recurring_billing_interval, recurring_billing_unit)
      VALUES (?, ?, 1, 'month')`, [gymId, insertId]);
   await db.query(
-    `INSERT INTO membership_plan_oneoff (gym_id, membership_plan_id, product_id, quantity, action, value, direct_discount_percent)
-     VALUES (?, ?, ?, 1, 'percentage_discount', 20, 10)`, [gymId, insertId, productId]);
+    `INSERT INTO membership_plan_oneoff (gym_id, membership_plan_id, product_id, quantity, action, value, direct_adjustment_action, direct_adjustment_value)
+     VALUES (?, ?, ?, 1, 'percentage_discount', 20, 'percentage_discount', 10)`, [gymId, insertId, productId]);
   return insertId;
 }
 

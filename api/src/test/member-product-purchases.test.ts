@@ -195,10 +195,10 @@ describe('the price: stacked Promotions then the Admin’s direct discount (deci
     await grant(b, p, 'oneoff', 'fixed_discount', 10);
 
     const res = await auth(request.post(`${base(m)}/quote`))
-      .send({ product_id: p, promotion_ids: [a, b], direct_discount_percent: 10 });
+      .send({ product_id: p, promotion_ids: [a, b], direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10 });
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
-      list_price: 100, after_promotions: 40, direct_discount_percent: 10,
+      list_price: 100, after_promotions: 40, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10,
       direct_discount_amount: 4, final_price: 36,
     });
     expect(res.body.promotions.map((s: any) => [s.regular_amount, s.final_amount])).toEqual([[100, 50], [50, 40]]);
@@ -264,14 +264,14 @@ describe('the price: stacked Promotions then the Admin’s direct discount (deci
        VALUES (?, 'Pass', 'fee', 'once', 'active', 'public', 0, 'EUR', '100.00', 'inclusive')`, [fdGym]);
     const as = (r: any) => r.set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', fdGym);
 
-    const res = await as(request.post(`${base(m)}/quote`)).send({ product_id: p, direct_discount_percent: 10 });
+    const res = await as(request.post(`${base(m)}/quote`)).send({ product_id: p, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10 });
     expect(res.status).toBe(403);
     expect(res.body.error).toBe('direct_discount_not_allowed');
     // The same role may still quote and buy without one.
     const ok = await as(request.post(`${base(m)}/quote`)).send({ product_id: p });
     expect(ok.status).toBe(200);
     expect(ok.body.final_price).toBe(100);
-    const buy = await as(request.post(base(m))).send({ product_id: p, direct_discount_percent: 10 });
+    const buy = await as(request.post(base(m))).send({ product_id: p, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10 });
     expect(buy.status).toBe(403);
   });
 
@@ -279,10 +279,18 @@ describe('the price: stacked Promotions then the Admin’s direct discount (deci
     const m = await member();
     const p = await product({ name: 'Day Pass 5' });
     for (const bad of [100, 120, -5, 'abc']) {
-      const res = await auth(request.post(`${base(m)}/quote`)).send({ product_id: p, direct_discount_percent: bad });
+      const res = await auth(request.post(`${base(m)}/quote`)).send({ product_id: p, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: bad });
       expect(res.status).toBe(400);
-      expect(res.body.error).toBe('invalid_direct_discount');
+      expect(['invalid_direct_discount', 'invalid_direct_adjustment']).toContain(res.body.error);
     }
+  });
+
+  it('refuses the retired direct_discount_percent field (#4339 stage 3)', async () => {
+    const m = await member();
+    const p = await product({ name: 'Day Pass 5b' });
+    const res = await auth(request.post(`${base(m)}/quote`)).send({ product_id: p, direct_discount_percent: 10 });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('invalid_direct_adjustment');
   });
 });
 
@@ -293,7 +301,7 @@ describe('a one-time purchase (#1521)', () => {
     const a = await promotion({ name: 'Half 6' });
     await grant(a, p, 'oneoff', 'percentage_discount', 50);
 
-    const res = await auth(request.post(base(m))).send({ product_id: p, promotion_ids: [a], direct_discount_percent: 20 });
+    const res = await auth(request.post(base(m))).send({ product_id: p, promotion_ids: [a], direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 20 });
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({ kind: 'one_time', amount: 40 });
 
@@ -308,7 +316,7 @@ describe('a one-time purchase (#1521)', () => {
     // A later price change moves nothing about it.
     await db.query('UPDATE products SET amount = ? WHERE id = ?', ['999.00', p]);
     const read = await auth(request.get(`/members/${m}/products`));
-    expect(read.body.items[0]).toMatchObject({ regular_amount: 100, amount: 40, direct_discount_percent: 20 });
+    expect(read.body.items[0]).toMatchObject({ regular_amount: 100, amount: 40, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 20 });
     expect(read.body.items[0].promotions).toHaveLength(1);
   });
 
@@ -463,7 +471,7 @@ describe('a recurring purchase is a Draft ProductSet, activated only by Save & P
   it('applies the direct discount to the line and keeps the list price beside it', async () => {
     const m = await member();
     const weekly = await product({ name: 'Weekly 2', frequency: 'month', amount: '20.00', type: 'service' });
-    const buy = await auth(request.post(base(m))).send({ product_id: weekly, direct_discount_percent: 25 });
+    const buy = await auth(request.post(base(m))).send({ product_id: weekly, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 25 });
     expect(buy.status).toBe(201);
     const { rows } = await db.query<any>(
       `SELECT unit_price, list_unit_price, direct_discount_percent FROM ${TEST_RECURRING_LINES} AS legacy WHERE product_set_id = ?`,
@@ -579,7 +587,7 @@ describe('#2576 — a recurring line reads back with its Promotion and final pri
     const item = await product({ name: 'Locker Rental 2576', frequency: 'month', amount: '20.00', type: 'service' });
     const promo = await promotion({ name: 'Rec 2576' });
     await grant(promo, item, 'periodical', 'percentage_discount', 50);
-    const ok = await auth(request.post(base(m))).send({ product_id: item, promotion_ids: [promo], direct_discount_percent: 10 });
+    const ok = await auth(request.post(base(m))).send({ product_id: item, promotion_ids: [promo], direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10 });
     expect(ok.status).toBe(201);
     const list = await auth(request.get(`/members/${m}/products`));
     expect(list.status).toBe(200);

@@ -56,8 +56,8 @@ describe('Direct Adjustment inline (#4338 stage 2)', () => {
     expect(rowAdjustment(e[1].draft)).toEqual({ action: 'percentage_discount', value: '10' });
   });
 
-  it('sends the pair, never the legacy percentage, once an adjustment is chosen', () => {
-    const legacy = pairLineEntries([{ line: 'a', row: row({ direct_discount_percent: 15 }) }], [row({ direct_discount_percent: 15 })]);
+  it('sends the pair once an adjustment is chosen', () => {
+    const legacy = pairLineEntries([{ line: 'a', row: row() }], [row()]);
     const e = withEntryAdjustment(legacy, 0, { action: 'waive', value: '' });
     expect(toBenefitItems([e[0].draft])[0]).toEqual({
       product_id: 1, quantity: 1, direct_adjustment_action: 'waive', direct_adjustment_value: null,
@@ -66,8 +66,10 @@ describe('Direct Adjustment inline (#4338 stage 2)', () => {
     expect(toBenefitItems([none[0].draft])[0]).toMatchObject({ direct_adjustment_action: 'no_adjustment', direct_adjustment_value: null });
   });
 
-  it('reads a legacy percentage as a % Discount', () => {
-    expect(rowAdjustment(row({ direct_discount_percent: 20 }))).toEqual({ action: 'percentage_discount', value: '20' });
+  it('reads only the stored pair (#4338 stage 3: no legacy percentage)', () => {
+    expect(rowAdjustment(row({ direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 20 })))
+      .toEqual({ action: 'percentage_discount', value: '20' });
+    expect(rowAdjustment(row({ direct_adjustment_action: null }))).toEqual({ action: '', value: '' });
   });
 
   it('refuses rows that do not pair one to one', () => {

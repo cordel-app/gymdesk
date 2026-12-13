@@ -24,7 +24,9 @@ export interface OptionalPlanOffer {
   action: ProductBenefitRow['action'];
   value: number | null;
   frequency?: ProductBenefitRow['frequency'];
-  direct_discount_percent?: number | null;
+  /** #4338 — the Plan line's Direct Adjustment pair, carried onto the line the toggle adds. */
+  direct_adjustment_action?: string | null;
+  direct_adjustment_value?: number | null;
   original_price_incl_tax: number | null;
   original_line_price_incl_tax: number | null;
 }
@@ -42,7 +44,8 @@ export function offerViewRow(offer: OptionalPlanOffer): ProductBenefitRow {
     value: offer.value,
     ...(offer.frequency !== undefined && { frequency: offer.frequency }),
     mandatory: false,
-    direct_discount_percent: offer.direct_discount_percent ?? null,
+    direct_adjustment_action: offer.direct_adjustment_action ?? null,
+    direct_adjustment_value: offer.direct_adjustment_value ?? null,
     original_price_incl_tax: offer.original_price_incl_tax,
     original_line_price_incl_tax: offer.original_line_price_incl_tax,
     final_price_incl_tax: 0,
@@ -94,7 +97,8 @@ export function withOptionalProduct(drafts: ProductBenefitRow[], offer: Optional
     value: offer.value,
     ...(offer.frequency !== undefined && { frequency: offer.frequency }),
     mandatory: false,
-    direct_discount_percent: offer.direct_discount_percent ?? null,
+    direct_adjustment_action: offer.direct_adjustment_action ?? null,
+    direct_adjustment_value: offer.direct_adjustment_value ?? null,
   } as ProductBenefitRow];
 }
 

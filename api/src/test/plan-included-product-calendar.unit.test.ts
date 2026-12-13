@@ -13,7 +13,7 @@ import { calendarAnchorOnOrBefore } from '../domain/calendarSchedule';
 const START = '2026-11-19';
 const included = (billingFrequency: string, name: string, unitPrice: number) => ({
   productId: Math.round(unitPrice), name, category: 'periodical' as const, billingFrequency, unitPrice, quantity: 1,
-  sessionFrequency: null, benefit: { action: 'no_benefit', value: null }, directDiscountPercent: null, assignedMemberId: null,
+  sessionFrequency: null, benefit: { action: 'no_benefit', value: null }, directAdjustment: null, assignedMemberId: null,
 });
 
 const forecast = (interval: number, unit: 'month' | 'week') => {

@@ -314,7 +314,7 @@ describe('who names a context', () => {
     // An agreed line's treatment is read-only; only its Direct Discount (%)
     // and an Optional line's removal are edited, on the read-only grid itself.
     expect(assignedPlanSrc).not.toContain('<ProductBenefitEditor');
-    expect(assignedPlanSrc).toContain('renderDirectDiscountPercent=');
+    expect(assignedPlanSrc).toContain('renderAdjustmentValue=');
   });
 
   it("the Assigned Plan's read-only sections do, to *show* what was agreed (#924)", () => {

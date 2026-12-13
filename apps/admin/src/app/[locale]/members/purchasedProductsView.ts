@@ -58,8 +58,6 @@ export interface PurchasedProduct {
   promotion: PurchasedProductPromotion | null;
   /** Every Promotion applied, in the order they were applied (the API's `promotions`). */
   promotions?: PurchasedProductPromotion[];
-  /** #1640 — the Admin's direct discount percentage, if one was applied (legacy, still reported). */
-  direct_discount_percent?: number | null;
   /** #4339 — the purchase's or line's Direct Adjustment (`null` for none) and its value. */
   direct_adjustment_action?: string | null;
   direct_adjustment_value?: number | null;
@@ -134,11 +132,11 @@ export function formatAppliedTax(percent: number | null | undefined): string | n
   return `${Number.isInteger(n) ? n : Number(n.toFixed(2))}%`;
 }
 
-/** #4339 stage 2 — a purchase's or line's Direct Adjustment as a draft (a legacy percentage read as one). */
+/** #4339 stage 2 — a purchase's or line's Direct Adjustment as a draft. */
 export function purchaseAdjustment(
-  item: Pick<PurchasedProduct, 'direct_adjustment_action' | 'direct_adjustment_value' | 'direct_discount_percent'>,
+  item: Pick<PurchasedProduct, 'direct_adjustment_action' | 'direct_adjustment_value'>,
 ): AdjustmentDraft {
-  return adjustmentDraftFrom(item.direct_adjustment_action, item.direct_adjustment_value, item.direct_discount_percent);
+  return adjustmentDraftFrom(item.direct_adjustment_action, item.direct_adjustment_value);
 }
 
 /** `10` → `10%`; `null` when the purchase carries no direct discount. */
@@ -282,7 +280,9 @@ export interface PurchaseQuote {
     promotion_id: number; promotion_name: string; regular_amount: number; final_amount: number;
   }>;
   after_promotions: number;
-  direct_discount_percent: number | null;
+  /** #4339 — the quote's Direct Adjustment (`null` for none). */
+  direct_adjustment_action?: string | null;
+  direct_adjustment_value?: number | null;
   direct_discount_amount: number | null;
   final_price: number;
   /** #1656 — the server's VAT breakdown of the final price; null with no tax rate. */

@@ -44,10 +44,10 @@ describe('the selector (§ options)', () => {
 });
 
 describe('reading and sending a pair', () => {
-  it('reads the stored pair, none and a legacy percentage', () => {
+  it('reads the stored pair and none', () => {
     expect(adjustmentDraftFrom('fixed_discount', '5.00')).toEqual({ action: 'fixed_discount', value: '5' });
     expect(adjustmentDraftFrom('no_adjustment', null)).toEqual({ action: '', value: '' });
-    expect(adjustmentDraftFrom(null, null, '12.5')).toEqual({ action: 'percentage_discount', value: '12.5' });
+    expect(adjustmentDraftFrom(null, null)).toEqual({ action: '', value: '' });
     expect(adjustmentDraftFrom('waive', '3')).toEqual({ action: 'waive', value: '' });
   });
 
@@ -85,7 +85,7 @@ describe('the Membership Fee', () => {
   });
 
   it('reads a per-member row: NULL follows the shared benefit, no_adjustment is none', () => {
-    expect(feeMemberAdjustmentDraft(null, null, null)).toBeNull();
+    expect(feeMemberAdjustmentDraft(null, null)).toBeNull();
     expect(feeMemberAdjustmentDraft('no_adjustment', null)).toEqual({ action: '', value: '' });
     expect(feeMemberAdjustmentDraft('fixed_discount', '4')).toEqual({ action: 'fixed_discount', value: '4' });
     const slots = membershipFeeRowSlots('per_member', [

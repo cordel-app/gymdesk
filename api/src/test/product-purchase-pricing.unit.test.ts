@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   discountedUnitPrice,
-  parseDirectDiscountPercent,
   priceProductPurchase,
   type PricedPromotion,
 } from '../domain/productPurchasePricing';
@@ -20,15 +19,15 @@ describe('priceProductPurchase', () => {
   });
 
   it('applies the direct discount to the VAT-inclusive price and reports both figures', () => {
-    const r = priceProductPurchase({ listPrice: 121, promotions: [], directDiscountPercent: 10 });
-    expect(r).toMatchObject({ ok: true, price: { direct_discount_percent: 10, direct_discount_amount: 12.1, final_price: 108.9 } });
+    const r = priceProductPurchase({ listPrice: 121, promotions: [], directAdjustment: { action: 'percentage_discount', value: 10 } });
+    expect(r).toMatchObject({ ok: true, price: { direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10, direct_discount_amount: 12.1, final_price: 108.9 } });
   });
 
   it('applies promotions in order to the running price, then the direct discount last', () => {
     const r = priceProductPurchase({
       listPrice: 100,
       promotions: [promo(1, 'percentage_discount', 50), promo(2, 'fixed_discount', 10)],
-      directDiscountPercent: 10,
+      directAdjustment: { action: 'percentage_discount', value: 10 },
     });
     if (!r.ok) throw new Error(r.refusal);
     expect(r.price.promotions.map((s) => [s.regular_amount, s.final_amount])).toEqual([[100, 50], [50, 40]]);
@@ -60,7 +59,7 @@ describe('priceProductPurchase', () => {
   it('prices a waived Product at zero (#3082) and refuses a direct discount on top of it', () => {
     const r = priceProductPurchase({ listPrice: 100, promotions: [promo(1, 'waive', null)] });
     expect(r.ok && r.price.final_price).toBe(0);
-    expect(priceProductPurchase({ listPrice: 100, promotions: [promo(1, 'waive', null)], directDiscountPercent: 10 }))
+    expect(priceProductPurchase({ listPrice: 100, promotions: [promo(1, 'waive', null)], directAdjustment: { action: 'percentage_discount', value: 10 } }))
       .toEqual({ ok: false, refusal: 'final_price_not_positive' });
   });
 
@@ -76,27 +75,14 @@ describe('priceProductPurchase', () => {
   });
 
   it('refuses a discount that brings the price to zero or below, instead of clamping', () => {
-    expect(priceProductPurchase({ listPrice: 0.01, directDiscountPercent: 60 }))
+    expect(priceProductPurchase({ listPrice: 0.01, directAdjustment: { action: 'percentage_discount', value: 60 } }))
       .toEqual({ ok: false, refusal: 'final_price_not_positive' });
-    expect(priceProductPurchase({ listPrice: 100, directDiscountPercent: 100 }))
+    expect(priceProductPurchase({ listPrice: 100, directAdjustment: { action: 'percentage_discount', value: 100 } }))
       .toEqual({ ok: false, refusal: 'invalid_direct_discount' });
   });
 
   it('has no price to quote for an unpriced Product', () => {
     expect(priceProductPurchase({ listPrice: null })).toEqual({ ok: false, refusal: 'no_price' });
-  });
-});
-
-describe('parseDirectDiscountPercent', () => {
-  it('accepts nothing, or a percentage strictly between 0 and 100 with at most two decimals', () => {
-    for (const none of [undefined, null, '', 0, '0']) expect(parseDirectDiscountPercent(none)).toEqual({ percent: null });
-    expect(parseDirectDiscountPercent(12.5)).toEqual({ percent: 12.5 });
-    expect(parseDirectDiscountPercent('15')).toEqual({ percent: 15 });
-  });
-  it('refuses anything else, never coercing it', () => {
-    for (const bad of [-5, 100, 120, 'abc', 10.123, NaN]) {
-      expect(parseDirectDiscountPercent(bad)).toEqual({ error: 'invalid_direct_discount' });
-    }
   });
 });
 

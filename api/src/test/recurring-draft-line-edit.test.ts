@@ -158,7 +158,7 @@ describe('editing a Draft line (#2856)', () => {
     const row = (await listed(m)).find((i) => i.product_id === towel);
     expect(row).toMatchObject({ status: 'in_cart', source: 'recurring', draft_line_id: l.id });
 
-    const edit = await auth(request.put(line(m, l.id))).send({ quantity: 2, promotion_ids: [b], direct_discount_percent: 10 });
+    const edit = await auth(request.put(line(m, l.id))).send({ quantity: 2, promotion_ids: [b], direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10 });
     expect(edit.status).toBe(200);
     expect(edit.body.product_set_id).toBe(draftId);
     expect(await setsOf(m)).toBe(1);
@@ -166,7 +166,7 @@ describe('editing a Draft line (#2856)', () => {
     const [after] = await openLines(draftId);
     expect(Number(after.quantity)).toBe(2);
     const { rows: priced } = await db.query<any>(
-      'SELECT unit_price, list_price, direct_discount_percent FROM product_periodical_snapshots WHERE source_id = ?', [after.id]);
+      `SELECT unit_price, list_price, IF(direct_adjustment_action = 'percentage_discount', direct_adjustment_value, NULL) AS direct_discount_percent FROM product_periodical_snapshots WHERE source_id = ?`, [after.id]);
     expect([Number(priced[0].unit_price), Number(priced[0].list_price), Number(priced[0].direct_discount_percent)]).toEqual([18, 20, 10]);
 
     // Only the final selection is on the line, as a reference with no snapshot yet.
@@ -181,7 +181,7 @@ describe('editing a Draft line (#2856)', () => {
     expect(Number(grants[0].n)).toBe(0);
 
     // Removing every Promotion and the discount works too, still on the same Draft.
-    const clear = await auth(request.put(line(m, after.id))).send({ promotion_ids: [], direct_discount_percent: null });
+    const clear = await auth(request.put(line(m, after.id))).send({ promotion_ids: [], direct_adjustment_action: null });
     expect(clear.status).toBe(200);
     expect(await applications(draftId)).toHaveLength(0);
     const again = await auth(request.put(line(m, after.id))).send({ promotion_ids: [b] });

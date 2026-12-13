@@ -51,7 +51,7 @@ async function product(gym: string, opts: { name: string; amount?: string; frequ
 }
 
 const draftColumns = async (purchaseId: number) => (await db.query<any>(
-  `SELECT unit_price, list_price, direct_adjustment_action, direct_adjustment_value, direct_discount_percent, direct_discount_amount
+  `SELECT unit_price, list_price, direct_adjustment_action, direct_adjustment_value, IF(direct_adjustment_action = 'percentage_discount', direct_adjustment_value, NULL) AS direct_discount_percent, direct_discount_amount
      FROM product_oneoff_snapshots WHERE source_id = ?`, [purchaseId])).rows[0];
 
 beforeAll(async () => {
@@ -152,7 +152,7 @@ describe('a recurring Product line (#4339)', () => {
       .send({ product_id: p, direct_adjustment_action: 'fixed_discount', direct_adjustment_value: 5 });
     expect(buy.status).toBe(201);
     const { rows } = await db.query<any>(
-      `SELECT s.unit_price, s.list_price, s.direct_adjustment_action, s.direct_adjustment_value, s.direct_discount_percent
+      `SELECT s.unit_price, s.list_price, s.direct_adjustment_action, s.direct_adjustment_value, IF(s.direct_adjustment_action = 'percentage_discount', s.direct_adjustment_value, NULL) AS direct_discount_percent
          FROM product_set_periodical_snapshots lnk JOIN product_periodical_snapshots s ON s.id = lnk.product_periodical_snapshot_id
         WHERE lnk.product_set_id = ?`, [buy.body.product_set_id]);
     expect(rows).toEqual([expect.objectContaining({
@@ -178,15 +178,15 @@ describe('a recurring Product line (#4339)', () => {
   it('edits the adjustment on the Draft line and clears it on an explicit none', async () => {
     const m = await member(gymId);
     const p = await product(gymId, { name: `Locker ${uniq()}`, amount: '20.00', frequency: 'month', type: 'service' });
-    const buy = await auth(request.post(base(m))).send({ product_id: p, direct_discount_percent: 25 });
+    const buy = await auth(request.post(base(m))).send({ product_id: p, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 25 });
     const lineId = Number((await db.query<any>(
       `SELECT s.source_id FROM product_set_periodical_snapshots lnk JOIN product_periodical_snapshots s ON s.id = lnk.product_periodical_snapshot_id
         WHERE lnk.product_set_id = ?`, [buy.body.product_set_id])).rows[0].source_id);
     const stored = async () => (await db.query<any>(
-      `SELECT s.unit_price, s.direct_adjustment_action, s.direct_discount_percent FROM product_set_periodical_snapshots lnk
+      `SELECT s.unit_price, s.direct_adjustment_action, IF(s.direct_adjustment_action = 'percentage_discount', s.direct_adjustment_value, NULL) AS direct_discount_percent FROM product_set_periodical_snapshots lnk
          JOIN product_periodical_snapshots s ON s.id = lnk.product_periodical_snapshot_id WHERE lnk.product_set_id = ?`,
       [buy.body.product_set_id])).rows[0];
-    // The legacy percentage is stored as a percentage_discount.
+    // A percentage is frozen on the unit price (#1521) and stored as the pair.
     expect(await stored()).toMatchObject({ unit_price: '15.00', direct_adjustment_action: 'percentage_discount', direct_discount_percent: '25.00' });
 
     const edit = await auth(request.put(`${base(m)}/recurring/${lineId}`))

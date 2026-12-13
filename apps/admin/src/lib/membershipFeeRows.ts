@@ -15,8 +15,6 @@ import { feeMemberAdjustmentDraft, type AdjustmentDraft } from './directAdjustme
 export interface FeeBeneficiary {
   member_id: number | string;
   name?: string | null;
-  /** #2945 — this beneficiary's own fee Direct Discount (%); null follows the shared benefit (legacy). */
-  fee_direct_discount_percent?: number | string | null;
   /** #4338 — this beneficiary's own fee Direct Adjustment; NULL follows the shared benefit, `no_adjustment` is none. */
   fee_direct_adjustment_action?: string | null;
   fee_direct_adjustment_value?: number | string | null;
@@ -44,7 +42,7 @@ export function membershipFeeRowSlots(
     member_id: Number(b.member_id),
     member_name: b.name ?? null,
     family: false,
-    own_adjustment: feeMemberAdjustmentDraft(b.fee_direct_adjustment_action, b.fee_direct_adjustment_value, b.fee_direct_discount_percent),
+    own_adjustment: feeMemberAdjustmentDraft(b.fee_direct_adjustment_action, b.fee_direct_adjustment_value),
   }));
 }
 

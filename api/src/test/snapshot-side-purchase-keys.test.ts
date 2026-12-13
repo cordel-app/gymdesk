@@ -47,7 +47,7 @@ function purchase(memberId: number, productId: number, productType: string, stat
   return {
     gymId, memberId, productId, status, productName: 'Thing', productType, billingFrequency: 'once',
     units: productType === 'sessions' ? 5 : null, amount: 10, currency: 'EUR', taxRatePercent: null,
-    listPrice: null, directDiscountPercent: null, directDiscountAmount: null, validityDays: null,
+    listPrice: null, directDiscountAmount: null, validityDays: null,
     origin: 'admin', assignedMemberId: null, createdBy: 'T', paymentRequestId: null, billingEventId: null,
   };
 }

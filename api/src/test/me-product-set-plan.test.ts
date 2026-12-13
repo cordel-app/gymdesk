@@ -163,7 +163,7 @@ describe('POST /me/product-sets/:id/plans', () => {
     expect(add.status).toBe(200);
     // The towel: 2 units at the frozen 10.00 with a 25% Direct Discount; the insurance waived.
     await db.query(
-      `UPDATE plan_periodical_snapshots SET quantity = 2, direct_discount_percent = 25
+      `UPDATE plan_periodical_snapshots SET quantity = 2, direct_adjustment_action = 'percentage_discount', direct_adjustment_value = 25
         WHERE plan_snapshot_id = ? AND product_id = ?`, [add.body.plan_snapshot_id, towel]);
     await db.query(
       `UPDATE plan_periodical_snapshots SET \`action\` = 'waive', \`value\` = NULL

@@ -12,7 +12,10 @@
 const purchaseArm = (table: string, junction: string, snapshotCol: string, setJunction: string) => `
   SELECT s.source_id AS id, s.gym_id, s.member_id, s.product_id, s.status, s.product_name, s.product_type,
          s.billing_frequency, s.units, ROUND(s.unit_price * s.quantity, 2) AS amount, s.unit_price AS unit_amount, s.quantity, s.currency, s.tax_rate_percent, s.purchased_at,
-         s.valid_until, s.cancelled_on, s.validity_days, s.origin, s.list_price, s.direct_discount_percent,
+         s.valid_until, s.cancelled_on, s.validity_days, s.origin, s.list_price,
+         -- #4338/#4339 stage 3: the legacy percentage, read off the pair for legacy-shaped assertions.
+         IF(s.direct_adjustment_action = 'percentage_discount', s.direct_adjustment_value, NULL) AS direct_discount_percent,
+         s.direct_adjustment_action, s.direct_adjustment_value,
          s.direct_discount_amount, s.assigned_member_id,
          (SELECT MIN(sj.product_set_id) FROM ${setJunction} sj WHERE sj.${snapshotCol} = s.id) AS product_set_id,
          s.created_at, s.created_by,
@@ -46,6 +49,8 @@ export const TEST_RECURRING_LINES = `(
            WHERE lk.product_periodical_snapshot_id = s.id) AS product_set_id, s.product_id, s.quantity, s.starts_at, s.ends_at,
          s.product_name AS item_name, s.product_type AS item_type, s.unit_price,
          s.billing_frequency AS item_billing_frequency, s.currency, s.schedule_id,
-         s.list_price AS list_unit_price, s.direct_discount_percent, s.assigned_member_id, s.line_ref, s.origin,
+         s.list_price AS list_unit_price,
+         IF(s.direct_adjustment_action = 'percentage_discount', s.direct_adjustment_value, NULL) AS direct_discount_percent,
+         s.direct_adjustment_action, s.direct_adjustment_value, s.assigned_member_id, s.line_ref, s.origin,
          s.copied_from_periodical_snapshot_id, s.created_at
     FROM product_periodical_snapshots s WHERE s.source_id IS NOT NULL)`;

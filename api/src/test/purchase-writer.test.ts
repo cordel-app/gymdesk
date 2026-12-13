@@ -102,7 +102,7 @@ const EVENT_JUNCTION = {
 
 /** The purchase's snapshot, and whether a row for it sits in the other snapshot table. */
 async function pair(purchaseId: number, type: 'sessions' | 'fee') {
-  const cols = `status, member_id, product_id, list_price, direct_discount_percent, direct_discount_amount,
+  const cols = `status, member_id, product_id, list_price, direct_adjustment_action, direct_adjustment_value, direct_discount_amount,
     tax_rate_percent, validity_days, DATE_FORMAT(valid_until, '%Y-%m-%d') AS valid_until,
     DATE_FORMAT(cancelled_on, '%Y-%m-%d') AS cancelled_on, purchased_at, assigned_member_id, product_name,
     product_type, units, currency, created_by, modified_by`;
@@ -178,7 +178,7 @@ describe('one writer for a one-time purchase (#2126 stage 5b)', () => {
       await grant(promo, p, type === 'sessions' ? 'session' : 'oneoff', 'percentage_discount', 50);
 
       // Save as draft: no payment, no event, Promotions frozen under the snapshot.
-      const saved = await auth(request.post(base(m))).send({ product_id: p, promotion_ids: [promo], direct_discount_percent: 10, draft: true });
+      const saved = await auth(request.post(base(m))).send({ product_id: p, promotion_ids: [promo], direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10, draft: true });
       expect(saved.status).toBe(201);
       const draftId = Number(saved.body.purchaseId);
       expectWritten(await pair(draftId, type));

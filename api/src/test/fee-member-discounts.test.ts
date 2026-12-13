@@ -71,22 +71,23 @@ afterAll(async () => {
   await db.end();
 });
 
-describe('PUT /user-memberships/:id/fee-benefit — member_discounts', () => {
+describe('PUT /user-memberships/:id/fee-benefit — member_adjustments', () => {
   it('stores a discount per beneficiary; editing one leaves the other untouched', async () => {
     const a = await assignment('per_member');
     const first = await request.put(`/user-memberships/${a.umId}/fee-benefit`).set(headers())
-      .send({ member_discounts: [{ member_id: a.owner, percent: 50 }, { member_id: a.other, percent: 25 }] });
+      .send({ member_adjustments: [{ member_id: a.owner, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 50 }, { member_id: a.other, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 25 }] });
     expect(first.status).toBe(200);
 
     const second = await request.put(`/user-memberships/${a.umId}/fee-benefit`).set(headers())
-      .send({ member_discounts: [{ member_id: a.owner, percent: 10 }] });
+      .send({ member_adjustments: [{ member_id: a.owner, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10 }] });
     expect(second.status).toBe(200);
 
     const detail = await request.get(`/user-memberships/${a.umId}`).set(headers());
     expect(detail.status).toBe(200);
     const byId = new Map<number, any>(detail.body.members.map((m: any) => [Number(m.member_id), m]));
-    expect(Number(byId.get(a.owner).fee_direct_discount_percent)).toBe(10);
-    expect(Number(byId.get(a.other).fee_direct_discount_percent)).toBe(25);
+    expect(byId.get(a.owner)).toMatchObject({ fee_direct_adjustment_action: 'percentage_discount' });
+    expect(Number(byId.get(a.owner).fee_direct_adjustment_value)).toBe(10);
+    expect(Number(byId.get(a.other).fee_direct_adjustment_value)).toBe(25);
     // Each row's fee for the current cycle, priced with its own discount.
     expect(detail.body.membership_fee_by_member[String(a.owner)]).toBe(45);
     expect(detail.body.membership_fee_by_member[String(a.other)]).toBe(37.5);
@@ -101,7 +102,7 @@ describe('PUT /user-memberships/:id/fee-benefit — member_discounts', () => {
       .send({ action: 'percentage_discount', value: 20 });
     expect(shared.status).toBe(200);
     const own = await request.put(`/user-memberships/${a.umId}/fee-benefit`).set(headers())
-      .send({ member_discounts: [{ member_id: a.other, percent: 50 }] });
+      .send({ member_adjustments: [{ member_id: a.other, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 50 }] });
     expect(own.status).toBe(200);
     const line = await feeLine(a.setId);
     expect(Number(line.quantity)).toBe(2);
@@ -109,12 +110,12 @@ describe('PUT /user-memberships/:id/fee-benefit — member_discounts', () => {
 
     // 0 means no discount for that fee (it no longer follows the shared 20%).
     await request.put(`/user-memberships/${a.umId}/fee-benefit`).set(headers())
-      .send({ member_discounts: [{ member_id: a.other, percent: 0 }] });
+      .send({ member_adjustments: [{ member_id: a.other, direct_adjustment_action: 'no_adjustment' }] });
     expect(Number((await feeLine(a.setId)).actual_charge)).toBe(90);
 
     // null returns it to the shared benefit: 40 + 40.
     await request.put(`/user-memberships/${a.umId}/fee-benefit`).set(headers())
-      .send({ member_discounts: [{ member_id: a.other, percent: null }] });
+      .send({ member_adjustments: [{ member_id: a.other, direct_adjustment_action: null }] });
     expect(Number((await feeLine(a.setId)).actual_charge)).toBe(80);
   });
 
@@ -128,28 +129,32 @@ describe('PUT /user-memberships/:id/fee-benefit — member_discounts', () => {
     const a = await assignment('per_member');
     const stranger = await member('Stranger');
     const notBen = await request.put(`/user-memberships/${a.umId}/fee-benefit`).set(headers())
-      .send({ member_discounts: [{ member_id: stranger, percent: 10 }] });
+      .send({ member_adjustments: [{ member_id: stranger, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10 }] });
     expect(notBen.status).toBe(400);
     const bad = await request.put(`/user-memberships/${a.umId}/fee-benefit`).set(headers())
-      .send({ member_discounts: [{ member_id: a.owner, percent: 120 }] });
+      .send({ member_adjustments: [{ member_id: a.owner, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 120 }] });
     expect(bad.status).toBe(400);
     const { rows } = await db.query<any>(
-      'SELECT fee_direct_discount_percent FROM plan_snapshot_beneficiaries WHERE plan_snapshot_id = ?', [a.snapshotId]);
-    expect(rows.every((r: any) => r.fee_direct_discount_percent == null)).toBe(true);
+      'SELECT fee_direct_adjustment_action FROM plan_snapshot_beneficiaries WHERE plan_snapshot_id = ?', [a.snapshotId]);
+    expect(rows.every((r: any) => r.fee_direct_adjustment_action == null)).toBe(true);
+    // #4338 stage 3: the retired percentage-only list is refused, not ignored.
+    const retired = await request.put(`/user-memberships/${a.umId}/fee-benefit`).set(headers())
+      .send({ member_discounts: [{ member_id: a.owner, percent: 10 }] });
+    expect(retired.status).toBe(400);
 
     const fam = await assignment('per_family');
     const famRes = await request.put(`/user-memberships/${fam.umId}/fee-benefit`).set(headers())
-      .send({ member_discounts: [{ member_id: fam.owner, percent: 10 }] });
+      .send({ member_adjustments: [{ member_id: fam.owner, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10 }] });
     expect(famRes.status).toBe(400);
   });
 
   it('is tenant-isolated and requires authentication', async () => {
     const a = await assignment('per_member');
     const cross = await request.put(`/user-memberships/${a.umId}/fee-benefit`).set(headers(otherGymId))
-      .send({ member_discounts: [{ member_id: a.owner, percent: 10 }] });
+      .send({ member_adjustments: [{ member_id: a.owner, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10 }] });
     expect([403, 404]).toContain(cross.status);
     const anon = await request.put(`/user-memberships/${a.umId}/fee-benefit`)
-      .send({ member_discounts: [{ member_id: a.owner, percent: 10 }] });
+      .send({ member_adjustments: [{ member_id: a.owner, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10 }] });
     expect(anon.status).toBe(401);
   });
 });

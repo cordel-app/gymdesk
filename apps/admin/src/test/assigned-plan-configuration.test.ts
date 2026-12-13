@@ -104,7 +104,7 @@ describe('Assigned Plan: One-off / Session / Period Benefits (#635 §3–§5/§9
   it('edits each section in place on the shared grid, never a second form (#2835)', () => {
     expect(src).not.toContain('ProductBenefitEditor');
     expect(src).toContain("from '@/components/ProductBenefits'");
-    expect(src).toContain('renderDirectDiscountPercent=');
+    expect(src).toContain('renderAdjustmentValue=');
     expect(src).toContain('renderRowAction=');
     expect(src).toContain('canRemoveLine(');
   });
@@ -152,7 +152,7 @@ describe('Assigned Plan configuration: editing rules (#635 §10)', () => {
     // No separate form: the fee row's own cells become the selector and the value input.
     expect(src).not.toContain('label_personal_fee_benefit');
     expect(src).toContain('renderDirectAdjustment={(row, idx) => feeAdjustmentCell(row, idx, adjustmentSelect)}');
-    expect(src).toContain('renderDirectDiscountPercent={(row, idx) => feeAdjustmentCell(row, idx, adjustmentValueInput)}');
+    expect(src).toContain('renderAdjustmentValue={(row, idx) => feeAdjustmentCell(row, idx, adjustmentValueInput)}');
   });
 
   it('saves the Personal Membership Fee Benefit to its own endpoint (#772)', () => {

@@ -42,7 +42,7 @@ async function promotion(productId: number, stackable = 1): Promise<number> {
 async function buy(memberId: number, productId: number, promotionIds: number[]) {
   return db.transaction(async (tx) => {
     const out = await startRecurringPurchaseDraft(tx, {
-      gymId, memberId, productId, promotionIds, directDiscountPercent: null, actor, today: TODAY });
+      gymId, memberId, productId, promotionIds, actor, today: TODAY });
     if (out.kind !== 'ok') throw new Error(out.kind);
     return out;
   });

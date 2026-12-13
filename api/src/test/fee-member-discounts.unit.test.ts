@@ -30,12 +30,12 @@ describe('feeUnitBenefits', () => {
 describe('parseFeeMemberDiscounts', () => {
   it('reads the SQL list back', () => {
     expect(parseFeeMemberDiscounts(null)).toBeNull();
-    // #4338: `action:value:legacy` per member, `|`-separated; a legacy-only row reads its percentage.
-    expect(parseFeeMemberDiscounts('::')).toEqual([null]);
-    expect(parseFeeMemberDiscounts('::50.00|::|::0.00')).toEqual([
+    // #4338: `action:value` per member, `|`-separated (stage 3: no legacy percentage part).
+    expect(parseFeeMemberDiscounts(':')).toEqual([null]);
+    expect(parseFeeMemberDiscounts('percentage_discount:50.00|:|no_adjustment:')).toEqual([
       { action: 'percentage_discount', value: 50 }, null, NO_PERSONAL_FEE_BENEFIT,
     ]);
-    expect(parseFeeMemberDiscounts('fixed_price:30.00:|waive::|no_adjustment::')).toEqual([
+    expect(parseFeeMemberDiscounts('fixed_price:30.00|waive:|no_adjustment:')).toEqual([
       { action: 'fixed_price', value: 30 }, { action: 'waive', value: null }, NO_PERSONAL_FEE_BENEFIT,
     ]);
   });
@@ -44,13 +44,17 @@ describe('parseFeeMemberDiscounts', () => {
 describe('parseFeeMemberDiscountsInput', () => {
   it('absent keeps; values and nulls are read; anything else is an error', () => {
     expect(parseFeeMemberDiscountsInput({})).toEqual({ kind: 'absent' });
-    expect(parseFeeMemberDiscountsInput({ member_discounts: [{ member_id: 3, percent: '12.5' }, { member_id: 4, percent: null }] }))
+    const pct = (member_id: number, v: unknown) => ({ member_id, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: v });
+    expect(parseFeeMemberDiscountsInput({ member_adjustments: [pct(3, '12.5'), { member_id: 4, direct_adjustment_action: null }] }))
       .toEqual({ kind: 'value', value: [{ memberId: 3, benefit: { action: 'percentage_discount', value: 12.5 } }, { memberId: 4, benefit: null }] });
-    expect(parseFeeMemberDiscountsInput({ member_discounts: 'x' }).kind).toBe('error');
-    expect(parseFeeMemberDiscountsInput({ member_discounts: [{ member_id: 0, percent: 1 }] }).kind).toBe('error');
-    expect(parseFeeMemberDiscountsInput({ member_discounts: [{ member_id: 1, percent: -1 }] }).kind).toBe('error');
-    expect(parseFeeMemberDiscountsInput({ member_discounts: [{ member_id: 1, percent: true }] }).kind).toBe('error');
-    expect(parseFeeMemberDiscountsInput({ member_discounts: [{ member_id: 1, percent: 1 }, { member_id: 1, percent: 2 }] }).kind).toBe('error');
+    expect(parseFeeMemberDiscountsInput({ member_adjustments: 'x' }).kind).toBe('error');
+    expect(parseFeeMemberDiscountsInput({ member_adjustments: [pct(0, 1)] }).kind).toBe('error');
+    expect(parseFeeMemberDiscountsInput({ member_adjustments: [pct(1, -1)] }).kind).toBe('error');
+    expect(parseFeeMemberDiscountsInput({ member_adjustments: [pct(1, 1), pct(1, 2)] }).kind).toBe('error');
+  });
+
+  it('refuses the retired percentage-only member_discounts (#4338 stage 3)', () => {
+    expect(parseFeeMemberDiscountsInput({ member_discounts: [{ member_id: 3, percent: 10 }] }).kind).toBe('error');
   });
 });
 

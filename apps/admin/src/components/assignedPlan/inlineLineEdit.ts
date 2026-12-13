@@ -55,14 +55,14 @@ export function canRemoveLine(row: Pick<ProductBenefitRow, 'mandatory'>): boolea
   return row.mandatory === false;
 }
 
-/** A row's Direct Adjustment as a draft (#4338 stage 2), a legacy percentage included. */
+/** A row's Direct Adjustment as a draft (#4338 stage 2). */
 export function rowAdjustment(row: ProductBenefitRow): AdjustmentDraft {
-  return adjustmentDraftFrom(row.direct_adjustment_action, row.direct_adjustment_value, row.direct_discount_percent);
+  return adjustmentDraftFrom(row.direct_adjustment_action, row.direct_adjustment_value);
 }
 
 /**
  * #4338 stage 2 — the entry at `index` with its Direct Adjustment set, on both halves. The draft row
- * then carries the pair (and no legacy percentage), which is what its section's `PUT` sends.
+ * then carries the pair, which is what its section's `PUT` sends.
  */
 export function withEntryAdjustment<L>(entries: LineEntry<L>[], index: number, adj: AdjustmentDraft): LineEntry<L>[] {
   const fields = {
@@ -71,8 +71,7 @@ export function withEntryAdjustment<L>(entries: LineEntry<L>[], index: number, a
   };
   return entries.map((e, i) => {
     if (i !== index) return e;
-    const { direct_discount_percent: _drop, ...draft } = e.draft;
-    return { ...e, view: { ...e.view, ...fields }, draft: { ...draft, ...fields } };
+    return { ...e, view: { ...e.view, ...fields }, draft: { ...e.draft, ...fields } };
   });
 }
 

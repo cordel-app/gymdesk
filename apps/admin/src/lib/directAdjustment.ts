@@ -48,17 +48,10 @@ const numText = (v: unknown): string => {
   return Number.isFinite(n) ? String(n) : '';
 };
 
-/**
- * A stored pair as a draft. `action` is the API's word (`no_adjustment` or `null` for none); a row
- * with no action but a legacy `direct_discount_percent` reads as that percentage, as the API reads it.
- */
-export function adjustmentDraftFrom(action: unknown, value: unknown, legacyPercent?: unknown): AdjustmentDraft {
+/** A stored pair as a draft. `action` is the API's word (`no_adjustment` or `null` for none). */
+export function adjustmentDraftFrom(action: unknown, value: unknown): AdjustmentDraft {
   if (isDirectAdjustmentAction(action)) {
     return { action, value: action === 'waive' ? '' : numText(value) };
-  }
-  const pct = Number(legacyPercent);
-  if (legacyPercent != null && legacyPercent !== '' && Number.isFinite(pct) && pct > 0) {
-    return { action: 'percentage_discount', value: String(pct) };
   }
   return NO_ADJUSTMENT_DRAFT;
 }
@@ -134,13 +127,9 @@ export function feeAdjustmentPayload(draft: AdjustmentDraft): { action: string; 
  * #2945 — a per-member fee row's own stored pair as a draft, or `null` when the row follows the
  * shared benefit (its stored action is NULL). `no_adjustment` is that member's explicit "none".
  */
-export function feeMemberAdjustmentDraft(action: unknown, value: unknown, legacyPercent?: unknown): AdjustmentDraft | null {
+export function feeMemberAdjustmentDraft(action: unknown, value: unknown): AdjustmentDraft | null {
   if (action === NO_ADJUSTMENT) return NO_ADJUSTMENT_DRAFT;
   if (isDirectAdjustmentAction(action)) return adjustmentDraftFrom(action, value);
-  if (legacyPercent != null && legacyPercent !== '') {
-    const n = Number(legacyPercent);
-    if (Number.isFinite(n)) return n > 0 ? { action: 'percentage_discount', value: String(n) } : NO_ADJUSTMENT_DRAFT;
-  }
   return null;
 }
 

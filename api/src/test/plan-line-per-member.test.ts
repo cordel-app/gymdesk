@@ -60,7 +60,7 @@ async function lines(umId: number): Promise<any[]> {
 
 const shape = (ls: any[], productId: number) => ls
   .filter((l) => l.product_id === productId)
-  .map((l) => ({ member: l.assigned_member_id, quantity: l.quantity, discount: l.direct_discount_percent }))
+  .map((l) => ({ member: l.assigned_member_id, quantity: l.quantity, discount: l.direct_adjustment_action === 'percentage_discount' ? l.direct_adjustment_value : null }))
   .sort((a, b) => (a.member ?? 0) - (b.member ?? 0));
 
 beforeAll(async () => {
@@ -104,7 +104,7 @@ describe('Individual plan lines per member (#2657 stage 3)', () => {
     expect(shape(before, boxId)).toEqual([{ member: null, quantity: 1, discount: null }]);
 
     const res = await put(umId, [
-      { product_id: lockerId, assigned_member_id: owner, quantity: 1, direct_discount_percent: 50 },
+      { product_id: lockerId, assigned_member_id: owner, quantity: 1, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 50 },
       { product_id: lockerId, assigned_member_id: partner, quantity: 1 },
       { product_id: towelId, assigned_member_id: owner, quantity: 1 },
       { product_id: towelId, assigned_member_id: partner, quantity: 1 },
@@ -124,7 +124,7 @@ describe('Individual plan lines per member (#2657 stage 3)', () => {
     // Editing the partner's discount does not move the owner's.
     expect((await put(umId, [
       { product_id: lockerId, assigned_member_id: owner, quantity: 1 },
-      { product_id: lockerId, assigned_member_id: partner, quantity: 1, direct_discount_percent: 10 },
+      { product_id: lockerId, assigned_member_id: partner, quantity: 1, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10 },
       { product_id: towelId, assigned_member_id: owner, quantity: 1 },
       { product_id: towelId, assigned_member_id: partner, quantity: 1 },
       { product_id: boxId, quantity: 1 },

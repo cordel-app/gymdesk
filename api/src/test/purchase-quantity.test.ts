@@ -69,7 +69,7 @@ describe('quantity of a one-time purchase', () => {
   it('multiplies the unit price after the direct discount; a Sessions package keeps its package price', async () => {
     const m = await member();
     const res = await auth(request.post(base(m))).send({
-      product_id: await product('50.00', 'sessions', 5), draft: true, quantity: 3, direct_discount_percent: 10,
+      product_id: await product('50.00', 'sessions', 5), draft: true, quantity: 3, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10,
     });
     expect(res.status).toBe(201);
     expect(res.body.amount).toBe(135);
@@ -104,7 +104,7 @@ describe('GET /members/:id/products reports line totals and unit prices (#3359)'
   it('a quantity-2 purchase with a direct discount reads 30.00 / 27.00 with units 15.00 / 13.50', async () => {
     const m = await member();
     const saved = await auth(request.post(base(m))).send({
-      product_id: await product('15.00'), draft: true, quantity: 2, direct_discount_percent: 10,
+      product_id: await product('15.00'), draft: true, quantity: 2, direct_adjustment_action: 'percentage_discount', direct_adjustment_value: 10,
     });
     expect(saved.status).toBe(201);
     const list = await auth(request.get(`/members/${m}/products`));

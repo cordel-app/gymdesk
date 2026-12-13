@@ -85,13 +85,13 @@ describe('recurring line writer (#2126 stage 5c)', () => {
     expect(await linked(setId)).toEqual([lineId]);
 
     await db.transaction((tx) => updateRecurringLine(tx, gymId, lineId!, {
-      quantity: 3, list_unit_price: '12.50', direct_discount_percent: '20.00', unit_price: '10.00',
+      quantity: 3, list_unit_price: '12.50', direct_adjustment_action: 'percentage_discount', direct_adjustment_value: '20.00', unit_price: '10.00',
     }));
     snap = await snapshot(lineId!);
     expect(Number(snap.quantity)).toBe(3);
     expect(snap.unit_price).toBe('10.00');
     expect(snap.list_price).toBe('12.50');
-    expect(snap.direct_discount_percent).toBe('20.00');
+    expect(snap.direct_adjustment_value).toBe('20.00');
     expect(snap.modified_at).not.toBeNull();
 
     // A new version takes the lines as inherited copies, with their own ids and snapshots.
