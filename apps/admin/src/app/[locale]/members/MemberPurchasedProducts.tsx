@@ -86,6 +86,7 @@ import {
   purchaseCancelMessageKey,
   pendingPurchaseCancelId,
   pastProductsShown,
+  productImageTarget,
 } from './purchasedProductsView';
 
 export type { PurchasedProduct, PurchasedProductPromotion };
@@ -344,16 +345,23 @@ export function MemberPurchasedProducts({
       render: (item) => (
         <div style={{ minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-            {/* #3021 — the Product's thumbnail (initial placeholder with none), as when adding a Product; a click opens the Product modal. */}
-            <button
-              type="button"
-              data-product-thumbnail
-              aria-label={item.product_name}
-              onClick={(e) => { e.stopPropagation(); setImageOf(item); }}
-              style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', flexShrink: 0 }}
-            >
-              <MemberAvatar name={item.product_name} imageUrl={item.product_image_thumbnail_url ?? item.product_image_url ?? null} size={PRODUCT_SELECT_THUMBNAIL_SIZE} />
-            </button>
+            {/* #3021 — the Product's thumbnail (initial placeholder with none), as when adding a Product.
+                #4364: only a Product with an image is a button opening the image + description modal. */}
+            {productImageTarget(item) ? (
+              <button
+                type="button"
+                data-product-thumbnail
+                aria-label={item.product_name}
+                onClick={(e) => { e.stopPropagation(); setImageOf(item); }}
+                style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', flexShrink: 0 }}
+              >
+                <MemberAvatar name={item.product_name} imageUrl={item.product_image_thumbnail_url ?? item.product_image_url ?? null} size={PRODUCT_SELECT_THUMBNAIL_SIZE} />
+              </button>
+            ) : (
+              <span data-product-thumbnail-placeholder style={{ flexShrink: 0, display: 'inline-flex' }}>
+                <MemberAvatar name={item.product_name} imageUrl={null} size={PRODUCT_SELECT_THUMBNAIL_SIZE} />
+              </span>
+            )}
             <div style={{ minWidth: 0 }}>
               <div style={{ fontWeight: 500, minWidth: 0 }}>{item.product_name}</div>
             </div>
@@ -660,11 +668,10 @@ export function MemberPurchasedProducts({
   return (
     <div>
       <ProfessionalServiceImageModal
-        target={imageOf ? { name: imageOf.product_name, imageUrl: imageOf.product_image_url, description: imageOf.product_description } : null}
+        target={imageOf ? productImageTarget(imageOf) : null}
         onClose={() => setImageOf(null)}
         closeLabel={t('close')}
         noImageLabel={t('purchase_exp_image_none')}
-        noDescriptionLabel={t('purchase_exp_no_description')}
       />
       {draftError && <p role="alert" style={formErrorStyle}>{draftError}</p>}
       {cancelError && <p role="alert" style={formErrorStyle}>{cancelError}</p>}
