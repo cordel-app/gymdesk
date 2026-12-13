@@ -1,4 +1,5 @@
 import { freezePlanSnapshotNames } from './plan-snapshot-names';
+import { adjustmentInStoredBasis, toDirectAdjustment } from '../domain/lineDirectAdjustment';
 import { productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
 import { writeEventLines } from './billing-event-lines-writer';
 import { commitPendingCancellations } from './plan-pending-cancellation';
@@ -564,10 +565,12 @@ export async function loadProductSetSimulationAssignment(
   const { rows: serviceRows } = await exec.query(
     `SELECT s.source_id AS id, s.line_ref, s.product_id, s.quantity, s.starts_at, s.ends_at,
             s.product_name AS item_name, s.billing_frequency AS item_billing_frequency, s.unit_price,
-            s.list_price, s.direct_discount_percent,
+            s.list_price, s.direct_discount_percent, s.direct_adjustment_action, s.direct_adjustment_value,
+            s.tax_rate_percent, gc.tax_behavior,
             sch.anchor_date AS schedule_anchor
        FROM product_set_periodical_snapshots lnk
        JOIN product_periodical_snapshots s ON s.id = lnk.product_periodical_snapshot_id
+       LEFT JOIN products gc ON gc.id = s.product_id AND gc.gym_id = s.gym_id
        LEFT JOIN product_set_schedules sch ON sch.id = s.schedule_id
       WHERE s.gym_id = ? AND lnk.product_set_id = ? AND s.source_id IS NOT NULL
       ORDER BY s.starts_at ASC, s.source_id ASC`,
@@ -582,6 +585,10 @@ export async function loadProductSetSimulationAssignment(
     unitPrice: s.unit_price != null ? Number(s.unit_price) : 0,
     listUnitPrice: s.list_price != null ? Number(s.list_price) : null,
     directDiscountPercent: s.direct_discount_percent != null ? Number(s.direct_discount_percent) : null,
+    // #4339 — a Waive / Fixed Discount / Fixed Price, its VAT-inclusive amount in the line's stored
+    // basis (the Product's own tax behaviour, the line's frozen rate): the engine applies it per period.
+    directAdjustment: adjustmentInStoredBasis(
+      toDirectAdjustment(s.direct_adjustment_action, s.direct_adjustment_value), s.tax_behavior, s.tax_rate_percent),
     quantity: Math.max(1, Math.trunc(Number(s.quantity)) || 1),
     startsOn: toDateOnly(s.starts_at),
     endsOn: s.ends_at != null ? toDateOnly(s.ends_at) : null,

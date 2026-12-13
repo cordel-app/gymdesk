@@ -1,4 +1,5 @@
 import { db } from '../infra/db';
+import { adjustmentInStoredBasis, toDirectAdjustment } from '../domain/lineDirectAdjustment';
 import { cartExpiresInSeconds, setCartExpiresInSecondsSql } from '../domain/cartExpiry';
 import { loadRecurringLinePromotions } from './member-product-promotions';
 import { assignedMemberSql } from '../domain/productAssignee';
@@ -70,6 +71,7 @@ export interface MemberProductSetLine {
 const LINE_COLUMNS = `s.source_id AS id, s.product_id, s.quantity, s.product_name AS item_name,
   p.sharing_type AS sharing_type,
   s.product_type AS item_type, s.unit_price, s.list_price AS list_unit_price, s.direct_discount_percent,
+  s.direct_adjustment_action, s.direct_adjustment_value, s.tax_rate_percent AS line_tax_rate_percent, p.tax_behavior,
   s.billing_frequency AS item_billing_frequency, s.currency,
   s.starts_at, DATE_FORMAT(s.starts_at, '%Y-%m-%d') AS starts_on, DATE_FORMAT(s.ends_at, '%Y-%m-%d') AS ends_on,
   DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS today, COALESCE(s.line_ref, s.source_id) AS line_ref,
@@ -186,6 +188,8 @@ export async function loadMemberProductSetView(
       listUnit: r.list_unit_price == null ? unit : Number(r.list_unit_price),
       quantity: Number(r.quantity) || 1,
       pct: r.direct_discount_percent == null ? null : Number(r.direct_discount_percent),
+      adjustment: adjustmentInStoredBasis(
+        toDirectAdjustment(r.direct_adjustment_action, r.direct_adjustment_value), r.tax_behavior, r.line_tax_rate_percent),
     };
   }));
 

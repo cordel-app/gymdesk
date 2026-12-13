@@ -56,6 +56,9 @@ import { endDateOnCancel } from '../domain/productValidity';
 import { resolveTimeZone } from '../domain/homeDashboard';
 import { recurringLineCancellationEnd } from './cancellation-entitlement';
 import { AssigneeRefused, loadEligibleAssignees, resolveAssignedMember } from './product-assignee';
+import {
+  parseDirectAdjustmentInput, sameDirectAdjustment, toDirectAdjustment, type DirectAdjustment,
+} from '../domain/lineDirectAdjustment';
 import { CartCheckoutRefused, cartChargeLine, cartTotal, deleteStandaloneCartPurchases, loadCartPurchases, startCartCheckout } from './cart-checkout';
 import { chargeLineView, contractedItems, initialPaymentBreakdown } from '../domain/checkoutSummary';
 import { purchaseView } from '../domain/purchaseView';
@@ -80,22 +83,45 @@ async function loadMember(gymId: string, memberId: number) {
   return rows[0] ?? null;
 }
 
-function directDiscountFrom(req: any, res: any): { percent: number | null } | null {
-  const raw = (req.body ?? {}).direct_discount_percent;
-  const parsed = parseDirectDiscountPercent(raw);
-  if ('error' in parsed) {
-    const { status, ...body } = pricingRefusalResponse(parsed.error);
-    res.status(status).json(body);
-    return null;
+/**
+ * #4339 — the request's Direct Adjustment, judged against what the line already stores (`stored`,
+ * `null` for a new line): not mentioned keeps it, an explicit none clears it, anything invalid is a
+ * 400. Only an Admin (Gym Manager) may *change* it (`403 direct_discount_not_allowed`), so another
+ * role may still save a quantity on a line an Admin adjusted. The legacy `direct_discount_percent`
+ * alone keeps its own strict refusal (`parseDirectDiscountPercent()`).
+ */
+function directAdjustmentFrom(
+  req: any, res: any, stored: DirectAdjustment | null = null,
+): { adjustment: DirectAdjustment | null; mentioned: boolean } | null {
+  const body = req.body ?? {};
+  const has = (k: string) => Object.prototype.hasOwnProperty.call(body, k) && body[k] !== undefined;
+  let mentioned = false;
+  let next: DirectAdjustment | null = stored;
+  if (!has('direct_adjustment_action') && has('direct_discount_percent')) {
+    const parsed = parseDirectDiscountPercent(body.direct_discount_percent);
+    if ('error' in parsed) {
+      const { status, ...rest } = pricingRefusalResponse(parsed.error);
+      res.status(status).json(rest);
+      return null;
+    }
+    mentioned = true;
+    next = parsed.percent == null ? null : { action: 'percentage_discount', value: parsed.percent };
+  } else {
+    const parsed = parseDirectAdjustmentInput(body);
+    if (parsed.error) {
+      res.status(400).json({ error: 'invalid_direct_adjustment', message: parsed.error });
+      return null;
+    }
+    if (!parsed.keep) { mentioned = true; next = parsed.adjustment ?? null; }
   }
-  if (parsed.percent != null && getTenantContext(req).role !== 'admin') {
+  if (!sameDirectAdjustment(next, stored) && getTenantContext(req).role !== 'admin') {
     res.status(403).json({
       error: 'direct_discount_not_allowed',
-      message: 'A direct discount can only be applied by an Admin',
+      message: 'A direct adjustment can only be applied by an Admin',
     });
     return null;
   }
-  return parsed;
+  return { adjustment: next, mentioned };
 }
 
 function promotionIdsFrom(req: any, res: any): number[] | null {
@@ -177,7 +203,7 @@ memberProductPurchasesRouter.post('/quote', async (req, res, next) => {
     if (!(await loadMember(gymId, memberId))) return res.status(404).json({ error: 'Member not found' });
     const productId = Number((req.body ?? {}).product_id);
     if (!Number.isInteger(productId) || productId <= 0) return res.status(400).json({ error: 'product_id is required' });
-    const discount = directDiscountFrom(req, res);
+    const discount = directAdjustmentFrom(req, res);
     if (!discount) return;
     const promotionIds = promotionIdsFrom(req, res);
     if (!promotionIds) return;
@@ -194,7 +220,7 @@ memberProductPurchasesRouter.post('/quote', async (req, res, next) => {
         promotion_id: o!.promotion_id, promotion_name: o!.promotion_name, action: o!.action,
         value: o!.value, duration_cycles: o!.duration_cycles, stackable: o!.stackable,
       })),
-      directDiscountPercent: discount.percent,
+      directAdjustment: discount.adjustment,
     });
     if (!priced.ok) {
       const { status, ...body } = pricingRefusalResponse(priced.refusal);
@@ -292,7 +318,7 @@ async function createPurchase(req: any, res: any, next: any, isRequiredExtra: bo
     if (!isRequiredExtra && await refuseWhilePurchasePending(db, gymId, memberId, res)) return;
     const productId = Number((req.body ?? {}).product_id);
     if (!Number.isInteger(productId) || productId <= 0) return res.status(400).json({ error: 'product_id is required' });
-    const discount = directDiscountFrom(req, res);
+    const discount = directAdjustmentFrom(req, res);
     if (!discount) return;
     const promotionIds = promotionIdsFrom(req, res);
     if (!promotionIds) return;
@@ -331,7 +357,7 @@ async function createPurchase(req: any, res: any, next: any, isRequiredExtra: bo
           memberEmail: member.email ?? '',
           productId,
           promotionIds,
-          directDiscountPercent: discount.percent,
+          directAdjustment: discount.adjustment,
           staff: { actorName },
           assignedMemberInput,
           quantity: oneTimeQuantity,
@@ -339,7 +365,7 @@ async function createPurchase(req: any, res: any, next: any, isRequiredExtra: bo
         });
         recordAudit(req, {
           action: 'create', entityType: 'member', entityId: memberId,
-          next: { product_purchase_draft: saved.purchaseId, product_id: productId, direct_discount_percent: discount.percent, assigned_member_id: assignedMemberInput ?? null },
+          next: { product_purchase_draft: saved.purchaseId, product_id: productId, direct_adjustment: discount.adjustment, assigned_member_id: assignedMemberInput ?? null },
         });
         return res.status(201).json({ kind: 'one_time_draft', purchaseId: saved.purchaseId, amount: saved.amount, currency: saved.currency });
       }
@@ -350,14 +376,14 @@ async function createPurchase(req: any, res: any, next: any, isRequiredExtra: bo
         memberEmail: member.email ?? '',
         productId,
         promotionIds,
-        directDiscountPercent: discount.percent,
+        directAdjustment: discount.adjustment,
         staff: { actorName },
         assignedMemberInput,
         quantity: oneTimeQuantity,
       });
       recordAudit(req, {
         action: 'create', entityType: 'member', entityId: memberId,
-        next: { product_purchase: result.purchaseId, product_id: productId, direct_discount_percent: discount.percent, assigned_member_id: assignedMemberInput ?? null },
+        next: { product_purchase: result.purchaseId, product_id: productId, direct_adjustment: discount.adjustment, assigned_member_id: assignedMemberInput ?? null },
       });
       return res.status(201).json({ kind: 'one_time', ...result });
     }
@@ -377,7 +403,7 @@ async function createPurchase(req: any, res: any, next: any, isRequiredExtra: bo
         promotion_id: o!.promotion_id, promotion_name: o!.promotion_name, action: o!.action,
         value: o!.value, duration_cycles: o!.duration_cycles, stackable: o!.stackable,
       })),
-      directDiscountPercent: discount.percent,
+      directAdjustment: discount.adjustment,
     });
     if (!priced.ok) {
       const { status, ...body } = pricingRefusalResponse(priced.refusal);
@@ -404,7 +430,7 @@ async function createPurchase(req: any, res: any, next: any, isRequiredExtra: bo
     try {
       out = await db.transaction(async (tx) => {
         const r = await startRecurringPurchaseDraft(tx, {
-          gymId, memberId, productId, promotionIds, directDiscountPercent: discount.percent,
+          gymId, memberId, productId, promotionIds, directAdjustment: discount.adjustment,
           confirmFrequencyChange: (req.body ?? {}).confirm_billing_frequency === true,
           actor: { name: actorName }, today, assignedMemberId, staff: true, quantity: recurringQuantity,
         });
@@ -423,7 +449,7 @@ async function createPurchase(req: any, res: any, next: any, isRequiredExtra: bo
 
     recordAudit(req, {
       action: 'create', entityType: 'product_set', entityId: out.productSetId,
-      next: { recurring_purchase_product_id: productId, quantity: recurringQuantity, direct_discount_percent: discount.percent, assigned_member_id: assignedMemberId },
+      next: { recurring_purchase_product_id: productId, quantity: recurringQuantity, direct_adjustment: discount.adjustment, assigned_member_id: assignedMemberId },
     });
     res.status(201).json({ kind: 'recurring_draft', product_set_id: out.productSetId, price: priced.price });
   } catch (err: any) {
@@ -476,22 +502,24 @@ memberProductPurchasesRouter.put('/recurring/:lineId', requireModuleWrite('MEMBE
     if (!member) return res.status(404).json({ error: 'Member not found' });
     if (!Number.isInteger(lineId) || lineId <= 0) return res.status(404).json({ error: 'Draft line not found' });
     const body = req.body ?? {};
-    const hasDiscount = Object.prototype.hasOwnProperty.call(body, 'direct_discount_percent');
-    const discount = hasDiscount ? directDiscountFrom(req, res) : { percent: undefined as number | null | undefined };
-    if (!discount) return;
-    const hasPromotions = Object.prototype.hasOwnProperty.call(body, 'promotion_ids');
-    const promotionIds = hasPromotions ? promotionIdsFrom(req, res) : undefined;
-    if (promotionIds === null) return;
-    const quantity = body.quantity == null || body.quantity === '' ? undefined : Number(body.quantity);
-
     const { rows: lineRows } = await db.query<any>(
-      `SELECT s.product_id, ps.id AS product_set_id FROM product_sets ps
+      `SELECT s.product_id, ps.id AS product_set_id,
+              s.direct_adjustment_action, s.direct_adjustment_value, s.direct_discount_percent FROM product_sets ps
          JOIN product_set_periodical_snapshots lnk ON lnk.product_set_id = ps.id
          JOIN product_periodical_snapshots s ON s.id = lnk.product_periodical_snapshot_id
         WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ps.status = 'in_cart' AND s.source_id = ?`,
       [gymId, memberId, lineId]);
     if (!lineRows[0]) return res.status(404).json({ error: 'Draft line not found' });
     const productId = Number(lineRows[0].product_id);
+    // #4339: judged against what the line stores, so a quantity-only save by another role keeps it.
+    const stored = toDirectAdjustment(lineRows[0].direct_adjustment_action, lineRows[0].direct_adjustment_value,
+      lineRows[0].direct_discount_percent);
+    const discount = directAdjustmentFrom(req, res, stored);
+    if (!discount) return;
+    const hasPromotions = Object.prototype.hasOwnProperty.call(body, 'promotion_ids');
+    const promotionIds = hasPromotions ? promotionIdsFrom(req, res) : undefined;
+    if (promotionIds === null) return;
+    const quantity = body.quantity == null || body.quantity === '' ? undefined : Number(body.quantity);
 
     let requiredPlans: RequiredProductPlan[] = [];
     if (promotionIds && promotionIds.length > 0) {
@@ -517,7 +545,7 @@ memberProductPurchasesRouter.put('/recurring/:lineId', requireModuleWrite('MEMBE
           promotion_id: o!.promotion_id, promotion_name: o!.promotion_name, action: o!.action,
           value: o!.value, duration_cycles: o!.duration_cycles, stackable: o!.stackable,
         })),
-        directDiscountPercent: discount.percent ?? null,
+        directAdjustment: discount.adjustment,
       });
       if (!priced.ok) {
         const { status, ...rest } = pricingRefusalResponse(priced.refusal);
@@ -534,7 +562,8 @@ memberProductPurchasesRouter.put('/recurring/:lineId', requireModuleWrite('MEMBE
     try {
       out = await db.transaction(async (tx) => {
         const r = await editRecurringPurchaseLine(tx, {
-          gymId, memberId, lineId, quantity, promotionIds, directDiscountPercent: discount.percent,
+          gymId, memberId, lineId, quantity, promotionIds,
+          directAdjustment: discount.mentioned ? discount.adjustment : undefined,
           // #3732 — the Assigned to member, judged as the add path judges it; absent keeps it.
           assignedMemberInput: Object.prototype.hasOwnProperty.call(body, 'assigned_member_id') ? body.assigned_member_id : undefined,
           actor: { name: actorName },
@@ -550,7 +579,8 @@ memberProductPurchasesRouter.put('/recurring/:lineId', requireModuleWrite('MEMBE
     recordAudit(req, {
       action: 'update', entityType: 'product_set', entityId: out.productSetId,
       next: {
-        edit_recurring_line: out.lineId, quantity, promotion_ids: promotionIds, direct_discount_percent: discount.percent,
+        edit_recurring_line: out.lineId, quantity, promotion_ids: promotionIds,
+        ...(discount.mentioned ? { direct_adjustment: discount.adjustment } : {}),
         ...(Object.prototype.hasOwnProperty.call(body, 'assigned_member_id') ? { assigned_member_id: body.assigned_member_id } : {}),
       },
     });
@@ -827,11 +857,13 @@ memberProductPurchasesRouter.post('/:purchaseId/pay', requireModuleWrite('MEMBER
     }
     const { rows } = await db.query<any>(
       // #2126 stage 3c: the saved draft is read from the Product snapshot tables (`source_id` is the purchase id).
-      `SELECT id, product_id, direct_discount_percent, assigned_member_id, quantity FROM (
-         SELECT source_id AS id, product_id, direct_discount_percent, assigned_member_id, quantity, gym_id, member_id, status
+      `SELECT id, product_id, direct_discount_percent, direct_adjustment_action, direct_adjustment_value, assigned_member_id, quantity FROM (
+         SELECT source_id AS id, product_id, direct_discount_percent, direct_adjustment_action, direct_adjustment_value,
+                assigned_member_id, quantity, gym_id, member_id, status
            FROM product_session_snapshots
          UNION ALL
-         SELECT source_id AS id, product_id, direct_discount_percent, assigned_member_id, quantity, gym_id, member_id, status
+         SELECT source_id AS id, product_id, direct_discount_percent, direct_adjustment_action, direct_adjustment_value,
+                assigned_member_id, quantity, gym_id, member_id, status
            FROM product_oneoff_snapshots
        ) p WHERE id = ? AND gym_id = ? AND member_id = ? AND status = 'in_cart'`,
       [purchaseId, gymId, memberId],
@@ -846,7 +878,7 @@ memberProductPurchasesRouter.post('/:purchaseId/pay', requireModuleWrite('MEMBER
       memberEmail: member.email ?? '',
       productId: Number(draft.product_id),
       promotionIds: applied.map((p) => p.promotion_id),
-      directDiscountPercent: draft.direct_discount_percent == null ? null : Number(draft.direct_discount_percent),
+      directAdjustment: toDirectAdjustment(draft.direct_adjustment_action, draft.direct_adjustment_value, draft.direct_discount_percent),
       staff: { actorName: resolveRequestActor(tenantCtx) ?? member.name },
       fromDraftId: purchaseId,
       // #3020 stage 5: the draft's quantity carries over to the paid purchase.
@@ -893,8 +925,6 @@ memberProductPurchasesRouter.put('/:purchaseId', requireModuleWrite('MEMBERS'), 
     const member = await loadMember(gymId, memberId);
     if (!member) return res.status(404).json({ error: 'Member not found' });
     if (!Number.isInteger(purchaseId) || purchaseId <= 0) return res.status(404).json({ error: 'Draft not found' });
-    const discount = directDiscountFrom(req, res);
-    if (!discount) return;
     const promotionIds = promotionIdsFrom(req, res);
     if (!promotionIds) return;
     const expired = await expireCarts({ gymId, ownerMemberId: memberId });
@@ -902,15 +932,21 @@ memberProductPurchasesRouter.put('/:purchaseId', requireModuleWrite('MEMBERS'), 
       return res.status(410).json({ error: 'purchase_expired', message: 'This product was in the cart for more than two hours and has expired' });
     }
     const { rows } = await db.query<any>(
-      `SELECT id, product_id, assigned_member_id, quantity FROM (
-         SELECT source_id AS id, product_id, assigned_member_id, quantity, gym_id, member_id, status FROM product_session_snapshots
+      `SELECT id, product_id, assigned_member_id, quantity, direct_adjustment_action, direct_adjustment_value, direct_discount_percent FROM (
+         SELECT source_id AS id, product_id, assigned_member_id, quantity, direct_adjustment_action, direct_adjustment_value,
+                direct_discount_percent, gym_id, member_id, status FROM product_session_snapshots
          UNION ALL
-         SELECT source_id AS id, product_id, assigned_member_id, quantity, gym_id, member_id, status FROM product_oneoff_snapshots
+         SELECT source_id AS id, product_id, assigned_member_id, quantity, direct_adjustment_action, direct_adjustment_value,
+                direct_discount_percent, gym_id, member_id, status FROM product_oneoff_snapshots
        ) p WHERE id = ? AND gym_id = ? AND member_id = ? AND status = 'in_cart'`,
       [purchaseId, gymId, memberId],
     );
     const draft = rows[0];
     if (!draft) return res.status(404).json({ error: 'Draft not found' });
+    // #4339: absent keeps the stored adjustment; only an Admin may change it.
+    const discount = directAdjustmentFrom(req, res,
+      toDirectAdjustment(draft.direct_adjustment_action, draft.direct_adjustment_value, draft.direct_discount_percent));
+    if (!discount) return;
     const body = req.body ?? {};
     // #3020 stage 5: the quantity may be edited while the purchase is in the cart; absent keeps it.
     const quantity = body.quantity === undefined ? Number(draft.quantity ?? 1) : parsePurchaseQuantity(body.quantity);
@@ -931,7 +967,7 @@ memberProductPurchasesRouter.put('/:purchaseId', requireModuleWrite('MEMBERS'), 
       memberEmail: member.email ?? '',
       productId: Number(draft.product_id),
       promotionIds,
-      directDiscountPercent: discount.percent,
+      directAdjustment: discount.adjustment,
       staff: { actorName: resolveRequestActor(tenantCtx) ?? member.name },
       assignedMemberInput: body.assigned_member_id !== undefined ? body.assigned_member_id : (draft.assigned_member_id ?? null),
       quantity,
@@ -942,7 +978,7 @@ memberProductPurchasesRouter.put('/:purchaseId', requireModuleWrite('MEMBERS'), 
     recordAudit(req, {
       action: 'update', entityType: 'member', entityId: memberId,
       previous: { product_purchase_draft: purchaseId },
-      next: { product_purchase_draft: saved.purchaseId, product_id: Number(draft.product_id), direct_discount_percent: discount.percent, quantity },
+      next: { product_purchase_draft: saved.purchaseId, product_id: Number(draft.product_id), direct_adjustment: discount.adjustment, quantity },
     });
     res.json({ kind: 'one_time_draft', ...saved });
   } catch (err: any) {

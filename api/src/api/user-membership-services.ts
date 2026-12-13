@@ -1,4 +1,5 @@
 import { assignmentLineVersionId } from './assignment-config';
+import { adjustmentInStoredBasis, toDirectAdjustment } from '../domain/lineDirectAdjustment';
 import { assignmentOfLegacyIdSql, isCurrentAssignmentSnapshotSql } from '../domain/planAssignments';
 import { redirectEditToProductSet } from './assignment-edit-redirect';
 import { addService as psAddService, removeService as psRemoveService } from './product-set-draft';
@@ -78,6 +79,10 @@ const DISPLAY_SELECT = `
          ums.unit_price AS snapshot_unit_price,
          ums.list_price AS snapshot_list_price,
          ums.direct_discount_percent AS snapshot_direct_discount_percent,
+         ums.direct_adjustment_action AS snapshot_direct_adjustment_action,
+         ums.direct_adjustment_value AS snapshot_direct_adjustment_value,
+         ums.tax_rate_percent AS snapshot_tax_rate_percent,
+         gc.tax_behavior AS live_tax_behavior,
          ums.currency AS snapshot_currency,
          sch.anchor_date AS schedule_anchor,
          ${LIVE_PRODUCT_COLUMNS}
@@ -254,6 +259,10 @@ export async function loadServicesForSimulation(
       listUnitPrice: shaped.snapshot && row.snapshot_list_price != null ? Number(row.snapshot_list_price) : null,
       directDiscountPercent: shaped.snapshot && row.snapshot_direct_discount_percent != null
         ? Number(row.snapshot_direct_discount_percent) : null,
+      // #4339 — a Waive / Fixed Discount / Fixed Price, its amount in the line's stored basis.
+      directAdjustment: shaped.snapshot ? adjustmentInStoredBasis(
+        toDirectAdjustment(row.snapshot_direct_adjustment_action, row.snapshot_direct_adjustment_value),
+        row.live_tax_behavior, row.snapshot_tax_rate_percent) : null,
       quantity: shaped.quantity,
       startsOn: shaped.starts_at,
       endsOn: shaped.ends_at,

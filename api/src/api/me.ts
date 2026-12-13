@@ -1,4 +1,5 @@
 import { resolvedMembersAppFeatures } from '../domain/membersAppFeatures';
+import { namesDirectAdjustment } from '../domain/lineDirectAdjustment';
 import { storedTermsConditionsUrl } from '../domain/gymTermsConditionsUrl';
 import { holdsPlace } from '../domain/bookingStatus';
 import { effectiveEventCapacitySql } from '../domain/eventCapacity';
@@ -3700,7 +3701,7 @@ meRouter.post(
       // is an Admin's tool and a member's request naming one is refused, not
       // ignored, so a client bug cannot look like a working discount.
       const body = req.body ?? {};
-      if (body.direct_discount_percent != null && body.direct_discount_percent !== '' && Number(body.direct_discount_percent) !== 0) {
+      if (namesDirectAdjustment(body)) {
         return res.status(403).json({
           error: 'direct_discount_not_allowed',
           message: 'A direct discount can only be applied by an Admin',

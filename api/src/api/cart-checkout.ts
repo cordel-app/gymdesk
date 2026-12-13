@@ -33,6 +33,7 @@
  * The amounts are the purchases' frozen ones (`resolvePurchase()` priced each when it entered the
  * cart): a cart is paid at the price it shows, exactly as a cart Product Set's linked purchases are.
  */
+import { adjustmentBenefits, toDirectAdjustment, type DirectAdjustment } from '../domain/lineDirectAdjustment';
 import { startCheckoutDeadline } from './checkout-deadline';
 import { amountChangedBody, isStaleAmount } from '../domain/expectedCheckoutAmount';
 import { checkoutNameStillHolds, nameCheckoutFromContents, paymentDescriptionForEvent, planCheckoutPurchase, splitOffCheckout, stampEventPurchase } from './purchases';
@@ -84,6 +85,9 @@ export interface CartPurchase {
   unit_amount: number;
   quantity: number;
   list_price: number | null;
+  /** #4339 — the Direct Adjustment frozen on the purchase, and what it took off. */
+  direct_adjustment?: DirectAdjustment | null;
+  direct_discount_amount?: number | null;
   currency: string;
   tax_rate_percent: number | null;
   assigned_member_id: number | null;
@@ -110,6 +114,7 @@ export async function loadCartPurchases(exec: Conn, gymId: string, memberId: num
   // before the sweep deleted it.
   const { rows } = await exec.query<any>(
     `SELECT mp.id, mp.product_id, mp.product_name, mp.product_type, mp.amount, mp.unit_amount, mp.quantity, mp.list_price, mp.currency,
+            mp.direct_adjustment_action, mp.direct_adjustment_value, mp.direct_discount_percent, mp.direct_discount_amount,
             mp.tax_rate_percent, mp.assigned_member_id, mp.created_at, mp.purchase_id, mp.cart_expires_at
        FROM ${purchaseSnapshotsSql(
          `gym_id = ? AND member_id = ? AND status = ? AND ${lineCartLiveSql('purchase_id')}`,
@@ -144,6 +149,10 @@ function toCartPurchase(r: any): CartPurchase {
     unit_amount: Number(r.unit_amount ?? r.amount ?? 0),
     quantity: Number(r.quantity ?? 1),
     list_price: r.list_price == null ? null : Number(r.list_price),
+    ...(r.direct_adjustment_action !== undefined || r.direct_discount_percent !== undefined ? {
+      direct_adjustment: toDirectAdjustment(r.direct_adjustment_action, r.direct_adjustment_value, r.direct_discount_percent),
+      direct_discount_amount: r.direct_discount_amount == null ? null : Number(r.direct_discount_amount),
+    } : {}),
     currency: String(r.currency ?? 'EUR'),
     tax_rate_percent: r.tax_rate_percent == null ? null : Number(r.tax_rate_percent),
     assigned_member_id: r.assigned_member_id == null ? null : Number(r.assigned_member_id),
@@ -163,7 +172,7 @@ export function cartChargeLine(p: CartPurchase): { simulation: SimulationLine; l
   const simulation: SimulationLine = {
     kind: 'product', source: 'product', label: p.product_name, user_membership_id: 0, plan_name: null,
     product_id: p.product_id, quantity: p.quantity, unit_price: p.unit_amount, regular_price: p.list_price ?? p.unit_amount,
-    benefits: [], actual_charge: p.amount, price_may_change: false, prepaid_periods: null,
+    benefits: adjustmentBenefits(p), actual_charge: p.amount, price_may_change: false, prepaid_periods: null,
   };
   const line = {
     ...lineFromSimulation(simulation, { taxRatePercent: p.tax_rate_percent, taxBehavior: 'inclusive' }),
@@ -521,7 +530,8 @@ export async function loadJoinedCartPurchases(exec: Conn, gymId: string, product
     const { rows } = await exec.query<any>(
       `SELECT DISTINCT s.source_id AS id, s.id AS snapshot_id, s.member_id, s.status, s.product_id, s.product_name,
               s.product_type, s.unit_price AS amount, s.list_price, s.currency, s.tax_rate_percent,
-              s.assigned_member_id, s.created_at
+              s.assigned_member_id, s.created_at,
+              s.direct_adjustment_action, s.direct_adjustment_value, s.direct_discount_percent, s.direct_discount_amount
          FROM ${j.junction} bj
          JOIN billing_events be ON be.id = bj.billing_event_id AND be.gym_id = ? AND be.product_set_id = ?
          JOIN ${j.table} s ON s.id = bj.${j.snapshotCol} AND s.gym_id = be.gym_id
@@ -647,6 +657,7 @@ async function loadHandedOffLines(
       `SELECT s.source_id AS id, s.product_id, s.product_name, s.product_type,
               ROUND(s.unit_price * s.quantity, 2) AS amount, s.unit_price AS unit_amount, s.quantity,
               s.list_price, s.currency, s.tax_rate_percent, s.assigned_member_id, s.created_at,
+              s.direct_adjustment_action, s.direct_adjustment_value, s.direct_discount_percent, s.direct_discount_amount,
               EXISTS (SELECT 1 FROM ${j.junction} bj WHERE bj.${j.snapshotCol} = s.id) AS linked
          FROM ${j.table} s
         WHERE s.gym_id = ? AND s.member_id = ? AND s.purchase_id = ? AND s.status = ? AND s.source_id IS NOT NULL
