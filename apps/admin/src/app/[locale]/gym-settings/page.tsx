@@ -59,19 +59,28 @@ export default function GymSettingsPage() {
   useEffect(() => {
     setSaved(null);
     setForm(null);
+    // #4345: a load clears the error a previous one left, waits for an active
+    // gym (a request before it answers 401), and a superseded run's answer is
+    // dropped, so a 401 from the first mount never outlives a successful load.
+    setError(null);
+    if (!activeGym?.id) return;
+    let cancelled = false;
     (async () => {
       try {
         const res = (await apiFetch('/system/gym-settings')) as {
           welcome_message: GymWelcomeMessage; members_app_features?: MembersAppFeatureMap;
           terms_conditions_url?: string | null;
         };
+        if (cancelled) return;
         setFeatures(res.members_app_features ?? {});
         setTermsUrl(res.terms_conditions_url ?? null);
         setSaved(res.welcome_message);
       } catch (e) {
+        if (cancelled) return;
         setError(e instanceof Error ? e.message : String(e));
       }
     })();
+    return () => { cancelled = true; };
   }, [apiFetch, activeGym?.id]);
 
   async function save() {
