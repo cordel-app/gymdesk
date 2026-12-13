@@ -1,6 +1,7 @@
 'use client';
 
 import type { CSSProperties, ReactNode } from 'react';
+import { LIST_DIVIDER_COLOR, LIST_SURFACE_BACKGROUND } from './listChrome';
 
 /**
  * #818 — the Example timeline table, shared by the Promotion card and the
@@ -16,7 +17,9 @@ import type { CSSProperties, ReactNode } from 'react';
  *
  * The three tones are the ones the Promotion timeline has had since #486: green
  * for a period that charges nothing, grey for the regular ones, amber for the
- * promotional/plan-duration ones in between.
+ * promotional/plan-duration ones in between. Since #4336 they are the Theme's
+ * Status Success and Status Warning colours tinted over the table surface, and
+ * the regular row is the plain surface, so a dark Theme keeps its table.
  */
 
 export type ExampleTimelineTone = 'free' | 'benefit' | 'regular';
@@ -69,26 +72,40 @@ export interface ExampleTimelineLabels {
  * because this is the table that defined them.
  */
 export const TIMELINE_TONE_BACKGROUND: Record<ExampleTimelineTone, string> = {
-  free: '#f0fdf4',
-  benefit: '#fefce8',
-  regular: '#f9fafb',
+  free: toneTint('var(--gd-status-success, #059669)'),
+  benefit: toneTint('var(--gd-status-warning, #d97706)'),
+  regular: LIST_SURFACE_BACKGROUND,
 };
+
+/**
+ * #4336 — a tone is the Theme's own status colour laid lightly over the table's
+ * surface (the Members App's `statusPillStyle()` device), never a fixed light
+ * hex: a dark Theme's card surface stays dark and the tint stays legible on it.
+ */
+function toneTint(colour: string): string {
+  return `color-mix(in srgb, ${colour} 12%, ${LIST_SURFACE_BACKGROUND})`;
+}
 
 /** The colour the *amount* of a row in that tone reads in. */
 export const TIMELINE_TONE_TEXT: Record<ExampleTimelineTone, string> = {
-  free: '#166534',
-  benefit: '#854d0e',
-  regular: '#666',
+  free: 'var(--gd-status-success, #059669)',
+  benefit: 'var(--gd-status-warning, #d97706)',
+  regular: 'var(--gd-cell-muted-text, #555555)',
 };
 
-/** A header cell of a timeline-language table. */
+/**
+ * A header cell of a timeline-language table. #4336 — the Theme's Tables
+ * settings (Muted Cell Text, the list divider), the same `listChrome` values
+ * every other table reads, rather than card colours.
+ */
 export const timelineThStyle: CSSProperties = {
-  textAlign: 'left', padding: '6px 8px', color: 'var(--gd-text-muted, #888)', fontWeight: 600,
-  borderBottom: '1px solid var(--gd-card-border, #eee)', fontSize: 12,
+  textAlign: 'left', padding: '6px 8px', color: 'var(--gd-cell-muted-text, #555555)', fontWeight: 600,
+  borderBottom: `1px solid ${LIST_DIVIDER_COLOR}`, fontSize: 12,
 };
 /** A body cell of one — the row density every such table shares. */
 export const timelineTdStyle: CSSProperties = {
-  padding: '6px 8px', borderBottom: '1px solid var(--gd-card-border, #f5f5f5)', fontSize: 13,
+  padding: '6px 8px', borderBottom: `1px solid ${LIST_DIVIDER_COLOR}`, fontSize: 13,
+  color: 'var(--gd-cell-text, inherit)',
 };
 
 /**
