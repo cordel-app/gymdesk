@@ -279,7 +279,10 @@ describe('#4272 — permanent benefits and per-member centers', () => {
   it('keeps member names and centers out of the Membership Fee and the card summary (#4272 stage 2)', () => {
     const page = read('apps/member/src/app/[locale]/membership/page.tsx');
     const fee = page.slice(page.indexOf('function membershipFeeItem('), page.indexOf('function membershipFeeItem(') + 2500);
-    expect(fee).toContain('notes: []');
+    // #4329 — the fee's one note is its prepayment (`feePrepaymentNote()`), never a member or a center.
+    const notes = fee.slice(fee.indexOf('notes:'), fee.indexOf('adjustments:'));
+    expect(notes).toContain('feePrepaymentNote(');
+    expect(notes).not.toMatch(/member|center|beneficiar/i);
     expect(page).not.toContain('centersByMember');
     expect(page).toContain("t('membership.plan_beneficiary_access'");
   });

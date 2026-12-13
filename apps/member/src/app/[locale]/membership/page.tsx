@@ -114,6 +114,9 @@ import {
   beneficiariesReadOnly,
   membershipFeeItemPrice,
   membershipFeeItemUnits,
+  feePrepaymentNote,
+  perMemberItemNotes,
+  overviewDependsOnBeneficiaries,
   planFeeScopeLabelKey,
   adjustmentDurationNote,
   planCentersNote,
@@ -2008,7 +2011,8 @@ export default function MembershipPage() {
     if (!planCatalogue || planFamily.length === 0) return;
     for (const plan of planCatalogue) {
       if (perMemberQuoted.current.has(plan.id)) continue;
-      if (plan.overview?.membership_fee?.scope !== 'per_member') continue;
+      // #4329 — a One per Member Product is shown per ticked member too.
+      if (!overviewDependsOnBeneficiaries(plan.overview)) continue;
       perMemberQuoted.current.add(plan.id);
       const selected = beneficiariesOf(plan);
       if (selected.length > 1) requotePlan(plan, selectedPlanOptionals[plan.id] ?? [], appliedPlanPromotions[plan.id] ?? null, selected);
@@ -2153,6 +2157,8 @@ export default function MembershipPage() {
       declined.length ? `declined=${declined.join(',')}` : null,
       promotionId != null ? `promotion_id=${promotionId}` : null,
       count > 1 ? `beneficiaries=${count}` : null,
+      // #4329 — which members, so a One per Member Product is quoted per member ("Already owned").
+      offersBeneficiaryChoice(planFamily) && count > 0 ? `beneficiary_member_ids=${beneficiaries.join(',')}` : null,
     ].filter(Boolean).join('&');
     const seq = (planQuoteSeq.current[plan.id] ?? 0) + 1;
     planQuoteSeq.current[plan.id] = seq;
@@ -2187,7 +2193,7 @@ export default function MembershipPage() {
   function changePlanBeneficiaries(plan: MemberPlanOffer, next: number[]) {
     setPlanBeneficiaries((prev) => ({ ...prev, [plan.id]: next }));
     const o = overviewOverrides[plan.id] ?? plan.overview;
-    if (o?.membership_fee?.scope === 'per_member') {
+    if (overviewDependsOnBeneficiaries(o)) {
       requotePlan(plan, selectedPlanOptionals[plan.id] ?? [], appliedPlanPromotions[plan.id] ?? null, next);
     }
   }
@@ -2343,7 +2349,15 @@ export default function MembershipPage() {
       detail: [`${units} ×`, frequency].filter(Boolean).join(' · '),
       // #4272 stage 2 — no member names and no centers here: who the plan covers and the
       // centers each one reaches are the Beneficiaries list's, the plan's scope the card's Centers.
-      notes: [],
+      // #4329 — the prepayment the price collects, directly under the fee's details.
+      notes: (() => {
+        const pre = feePrepaymentNote(fee.prepayment, plan);
+        if (!pre) return [];
+        const breakdown = pre.groups.map((g) => `${g.periods} × ${money(g.amount) ?? '—'}`).join(' + ');
+        return [t(pre.key as any, {
+          count: pre.periods, unit: t(pre.unitKey as any, { count: pre.periods }), breakdown,
+        })];
+      })(),
       adjustments: [
         ...(first?.adjustments ?? []).filter((a) => a.source === 'benefit').map((a) => {
           const note = a.action ? promotionBenefitNote(a.action, a.value, forecast.currency, gymFmt) : null;
@@ -2402,14 +2416,15 @@ export default function MembershipPage() {
           const note = p.action && p.action !== 'no_benefit'
             ? promotionBenefitNote(p.action, p.value, forecast.currency, gymFmt) : null;
           return {
-            key: `${p.section}:${p.product_id}`,
+            // #4329 — a One per Member Product is one item per beneficiary.
+            key: `${p.section}:${p.product_id}${p.member_id != null ? `:${p.member_id}` : ''}`,
             name: p.name,
             price: money(p.final_line_price_incl_tax),
             // #4272 — a permanent (plan) benefit strikes the regular price through; a Promotion never.
             struck: (() => { const r = permanentBenefitStruckPrice(p); return r != null ? money(r) : null; })(),
                   // #4042 — the frequency beside the quantity; #4200: the kind only when no frequency is named.
             detail: [`${p.quantity} ×`, freq(p.frequency) ?? t(planItemProvision(p).kindKey)].filter(Boolean).join(' · '),
-            notes: [],
+            notes: perMemberItemNotes(p).map((n) => t(n.key as any, n.values)),
             adjustments: [
               ...(note ? [t('membership.plan_adj_benefit', { benefit: t(note.key as any, note.values) })] : []),
               ...promotionAdjustmentLines(p.first_charge),
