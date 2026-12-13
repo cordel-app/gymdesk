@@ -1,10 +1,12 @@
 'use client';
 
-import { SignIn } from '@clerk/nextjs';
+import { useEffect } from 'react';
+import { SignIn, useAuth } from '@clerk/nextjs';
 import { useNativeAppleSignIn } from '@/lib/useNativeAppleSignIn';
 import { useNativeGoogleSignIn } from '@/lib/useNativeGoogleSignIn';
 import { memberTheme, noticeStyle, safeArea } from '@/lib/memberChrome';
-import { useTranslations } from 'next-intl';
+import { SIGN_IN_LANDING_DELAY_MS, signInLandingPath } from '@/lib/signInLanding';
+import { useLocale, useTranslations } from 'next-intl';
 
 /**
  * What `appearance` hides in the app **when the native Google sheet is not
@@ -45,6 +47,8 @@ const NATIVE_APPLE_ELEMENTS = {
  */
 export default function SignInPage() {
   const t = useTranslations('native');
+  const locale = useLocale();
+  const { isSignedIn } = useAuth();
   const google = useNativeGoogleSignIn();
   const apple = useNativeAppleSignIn();
   const native = google.native;
@@ -52,6 +56,17 @@ export default function SignInPage() {
     ...(google.available ? {} : NO_NATIVE_GOOGLE_ELEMENTS),
     ...(apple.available ? {} : NATIVE_APPLE_ELEMENTS),
   };
+
+  // Once signed in, `<SignIn>` draws nothing and Clerk navigates away. If that has not
+  // unmounted this page in time, leave with a full page load (lib/signInLanding.ts).
+  useEffect(() => {
+    if (!isSignedIn) return;
+    const timer = setTimeout(
+      () => window.location.replace(signInLandingPath(locale, window.location.href)),
+      SIGN_IN_LANDING_DELAY_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [isSignedIn, locale]);
 
   function swapForNative(e: React.MouseEvent<HTMLDivElement>) {
     const target = e.target as HTMLElement | null;
@@ -84,6 +99,9 @@ export default function SignInPage() {
       <div style={{ display: 'contents' }} onClickCapture={swapForNative}>
         <SignIn appearance={native ? { elements: nativeElements } : undefined} />
       </div>
+      {isSignedIn && (
+        <p role="status" style={{ margin: 0, fontSize: 15, color: memberTheme.textMuted }}>{t('loading')}</p>
+      )}
       <div style={{ width: '100%', maxWidth: 400, display: 'flex', flexDirection: 'column', gap: 12 }}>
         {google.failed && (
           <p style={{ ...noticeStyle('error'), margin: 0 }}>
