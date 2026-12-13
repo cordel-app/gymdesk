@@ -103,6 +103,60 @@ export function readableEventTextColor(background: string): string {
     : EVENT_TEXT_COLORS.light;
 }
 
+/**
+ * #4358 — the share of the calendar surface laid over a coloured event's body.
+ *
+ * `CALENDAR_THEME_CSS` paints `.gd-event-colored` with the event's own colour
+ * and then a `color-mix(… var(--gd-calendar-surface-bg) 88%, transparent)`
+ * sheet over its padding box, keeping the configured colour only on the 4px
+ * left accent. So what the member reads the text against is that composite,
+ * never the configured colour itself; this constant is the CSS's 88%, and
+ * `calendar-event-display.test.ts` fails if the two drift.
+ */
+export const EVENT_SURFACE_OVERLAY_PERCENT = 88;
+
+/** The calendar surface's own fallback, as `CALENDAR_THEME_CSS` declares it. */
+export const DEFAULT_CALENDAR_SURFACE = '#ffffff';
+
+/**
+ * The interior background a coloured event is actually rendered with: the
+ * calendar surface at `EVENT_SURFACE_OVERLAY_PERCENT` composited over the
+ * event's configured colour, in sRGB as the browser composites it. An unusable
+ * surface value falls back to the CSS's own fallback (`#ffffff`), and an
+ * unusable event colour answers the surface alone.
+ */
+export function eventInteriorBackground(eventColor: string, surface: string | null | undefined): string {
+  const top = parseColor(surface ?? '') ?? (parseColor(DEFAULT_CALENDAR_SURFACE) as [number, number, number]);
+  const base = parseColor(eventColor);
+  const a = EVENT_SURFACE_OVERLAY_PERCENT / 100;
+  const mixed = base ? top.map((c, i) => c * a + base[i] * (1 - a)) : top;
+  return '#' + mixed.map((c) => Math.round(Math.min(1, Math.max(0, c)) * 255).toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * The foreground for a coloured event, scored against the interior it is
+ * rendered with (`eventInteriorBackground()`), never against the configured
+ * colour, which only paints the accent border.
+ */
+export function coloredEventTextColor(eventColor: string, surface: string | null | undefined): string {
+  return readableEventTextColor(eventInteriorBackground(eventColor, surface));
+}
+
+/**
+ * A calendar surface value as a theme writes it: a hex colour, or the
+ * `rgb()`/`rgba()` form a computed style may report (alpha ignored, since the
+ * surface is opaque by design). Anything else is `null`.
+ */
+function parseColor(value: string): [number, number, number] | null {
+  const hex = parseHex(value);
+  if (hex) return hex;
+  const m = value.trim().match(/^rgba?\(\s*(\d{1,3})\s*[ ,]\s*(\d{1,3})\s*[ ,]\s*(\d{1,3})/i);
+  if (!m) return null;
+  const rgb = [m[1], m[2], m[3]].map((n) => Number(n));
+  if (rgb.some((n) => n > 255)) return null;
+  return rgb.map((n) => n / 255) as [number, number, number];
+}
+
 function contrastRatio(a: number, b: number): number {
   const [hi, lo] = a >= b ? [a, b] : [b, a];
   return (hi + 0.05) / (lo + 0.05);

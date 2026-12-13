@@ -45,7 +45,7 @@ import {
   memberEventStatusLine,
   eventStatusChip,
   memberStatusChip,
-  readableEventTextColor,
+  coloredEventTextColor,
 } from '@/lib/calendarEventDisplay';
 
 interface ActivityType { id: number; name: string; color: string | null }
@@ -129,6 +129,7 @@ export default function MemberCalendarPage() {
   const { isLinked, loading: appLoading } = useApp();
 
   const calendarRef = useRef<InstanceType<typeof FullCalendar>>(null);
+  const calendarHostRef = useRef<HTMLDivElement>(null);
   const dblClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastClickDateRef = useRef<string | null>(null);
 
@@ -225,7 +226,12 @@ export default function MemberCalendarPage() {
       params.set('center_id', locationQueryValue(filterCenterId));
       if (filterTrainerId) params.set('trainer_membership_id', filterTrainerId);
       apiFetch<ScheduleSession[]>(`/me/schedule?${params}`)
-        .then((sessions) =>
+        .then((sessions) => {
+          // #4358: the calendar surface as this page resolves it (a Center's
+          // own Theme included), for the composite each coloured event shows.
+          const surface = calendarHostRef.current
+            ? getComputedStyle(calendarHostRef.current).getPropertyValue('--gd-calendar-surface-bg')
+            : null;
           successCb([
             // #976: the box takes the *event's* colour, never the member's
             // own booking state. An event with no colour configured gets no
@@ -243,7 +249,10 @@ export default function MemberCalendarPage() {
                   ? {
                       backgroundColor: background,
                       borderColor: background,
-                      textColor: readableEventTextColor(background),
+                      // #4358: scored against the body the member reads it
+                      // on — the calendar surface over this colour — never
+                      // against the configured colour, which is only the accent.
+                      textColor: coloredEventTextColor(background, surface),
                       classNames: ['gd-event-colored'],
                     }
                   : {}),
@@ -251,8 +260,8 @@ export default function MemberCalendarPage() {
               };
             }),
             ...holidayBackgroundEvents(holidays, info.start, info.end),
-          ]),
-        )
+          ]);
+        })
         .catch(failureCb);
     },
     [filterAtId, filterCenterId, filterTrainerId, apiFetch, holidays],
@@ -539,7 +548,7 @@ export default function MemberCalendarPage() {
 
       {/* Calendar — `gd-calendar` scopes the theme's Calendar tokens to
           FullCalendar (#559 stage 2); see CalendarThemeStyles. */}
-      <div className="gd-calendar" style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
+      <div ref={calendarHostRef} className="gd-calendar" style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
         <CalendarThemeStyles />
         <FullCalendar
           ref={calendarRef}
