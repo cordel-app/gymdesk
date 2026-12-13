@@ -15,7 +15,8 @@ import { loadPreviewPlanPromotion } from './plan-promotion-preview';
 import { loadPlanPromotionGrants } from './plan-promotion-required-lines';
 import { missingPlanPromotionProducts } from '../domain/planPromotionRequiredProducts';
 import type { SimulationPromotion } from '../domain/billingSimulation';
-import { buildMemberPlanOverview, withPromotionRequiredProducts } from '../domain/memberPlanOverview';
+import { buildMemberPlanOverview, withPerMemberProducts, withPromotionRequiredProducts } from '../domain/memberPlanOverview';
+import { loadPreviewBeneficiaries, parsePreviewBeneficiaryIds } from './plan-preview-beneficiaries';
 import { attachPlanItemAccess } from './member-plan-item-access';
 import { memberDefaultCenterId } from './plan-center-access';
 import { getRequestLocale } from '../infra/locale';
@@ -189,9 +190,13 @@ meMembershipPlansRouter.get('/', async (req, res, next) => {
       // first quote declines every optional line of the plan.
       const optionalKeys = new Set((benefitsByPlan.get(Number(plan.id)) ?? [])
         .filter((b) => !b.mandatory).map((b) => `${b.section}:${b.product_id}`));
-      const overview = await attachDefaultCenterName(await attachPlanItemAccess(fullPlan[0]
+      const built = fullPlan[0]
         ? buildMemberPlanOverview(await enrichPlan(fullPlan[0], gymId, { declined: optionalKeys }), today)
-        : null, gymId, getRequestLocale(req)), gymId, memberId, defaultCenter);
+        : null;
+      // #4329 — the first quote is for the member alone; the card re-quotes for the members it ticks.
+      const perMember = built ? withPerMemberProducts(built, await loadPreviewBeneficiaries(gymId, [memberId], built)) : null;
+      const overview = await attachDefaultCenterName(await attachPlanItemAccess(perMember,
+        gymId, getRequestLocale(req)), gymId, memberId, defaultCenter);
       const eff = await currentPlanPrice(Number(plan.id), gymId, today);
       const { effective: taxRate } = selectPlanTaxRates(taxRateRows, plan.tax_rate_id);
       const priceFields = computePriceFields({
@@ -390,6 +395,20 @@ meMembershipPlansRouter.get('/:id/overview', async (req, res, next) => {
       return res.status(400).json({ error: `beneficiaries must be an integer from 1 to ${MAX_PREVIEW_BENEFICIARIES}` });
     }
   }
+  // #4329 — which members the card ticked, so a One per Member Product is shown per member.
+  const beneficiaryIds = parsePreviewBeneficiaryIds(req.query.beneficiary_member_ids);
+  if (beneficiaryIds === null) {
+    return res.status(400).json({ error: 'beneficiary_member_ids must be a comma-separated list of member ids' });
+  }
+  if (beneficiaryIds !== undefined) {
+    if (beneficiaryIds.length > MAX_PREVIEW_BENEFICIARIES) {
+      return res.status(400).json({ error: `beneficiary_member_ids names at most ${MAX_PREVIEW_BENEFICIARIES} members` });
+    }
+    if (req.query.beneficiaries !== undefined && beneficiaries !== beneficiaryIds.length) {
+      return res.status(400).json({ error: 'beneficiaries must equal the number of beneficiary_member_ids' });
+    }
+    beneficiaries = beneficiaryIds.length;
+  }
   let promotionId: number | null = null;
   if (req.query.promotion_id !== undefined) {
     promotionId = Number(req.query.promotion_id);
@@ -404,6 +423,14 @@ meMembershipPlansRouter.get('/:id/overview', async (req, res, next) => {
       [planId, gymId],
     );
     if (!rows[0]) return res.status(404).json({ error: 'Plan not found' });
+    // #4329 — a previewed beneficiary is a member of the caller's own family (the plan choice's rule).
+    const previewIds = beneficiaryIds ?? [memberId];
+    if (beneficiaryIds !== undefined) {
+      const family = new Set(await ownerFamilyMemberIds(db, gymId, memberId));
+      if (beneficiaryIds.some((id) => !family.has(id))) {
+        return res.status(400).json({ error: 'beneficiary_member_ids may only name members of your family' });
+      }
+    }
     const today = new Date().toISOString().slice(0, 10);
     const promotions: SimulationPromotion[] = [];
     if (promotionId != null) {
@@ -415,10 +442,15 @@ meMembershipPlansRouter.get('/:id/overview', async (req, res, next) => {
     // #4200 stage 3 — the applied Promotion's required Products: reused where the plan carries
     // them, added as the Promotion's own optional items where it does not.
     const requiredGrants = promotionId != null ? await loadPlanPromotionGrants(db, gymId, [promotionId]) : [];
-    res.json({ overview: await attachDefaultCenterName(await attachPlanItemAccess(
-      withPromotionRequiredProducts(
-        buildMemberPlanOverview(await enrichPlan(rows[0], gymId, { declined, promotions, beneficiaries }), today, beneficiaries),
-        requiredGrants),
+    const built = withPromotionRequiredProducts(
+      buildMemberPlanOverview(await enrichPlan(rows[0], gymId, { declined, promotions, beneficiaries }), today, beneficiaries),
+      requiredGrants);
+    // #4329 — a One per Member Product per beneficiary, "Already owned" only where that member holds it.
+    // Without named members (an older client) the preview keeps one line per Product.
+    const overview = beneficiaryIds !== undefined
+      ? withPerMemberProducts(built, await loadPreviewBeneficiaries(gymId, previewIds, built))
+      : built;
+    res.json({ overview: await attachDefaultCenterName(await attachPlanItemAccess(overview,
       gymId, getRequestLocale(req)),
     gymId, memberId, {}) });
   } catch (err) { next(err); }

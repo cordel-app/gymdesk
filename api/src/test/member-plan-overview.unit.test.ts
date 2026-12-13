@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildMemberPlanOverview, prepaidEndDate } from '../domain/memberPlanOverview';
+import { buildMemberPlanOverview, feePrepaymentOf, prepaidEndDate, withPerMemberProducts } from '../domain/memberPlanOverview';
 
 describe('prepaidEndDate (#2426)', () => {
   const monthly = { interval: 1, unit: 'month' as const };
@@ -123,7 +123,7 @@ describe('the Membership Fee item, first charges and center access (#4200 stage 
   const o = buildMemberPlanOverview(enriched, '2026-12-09');
   it('reports the fee, its scope and its first charge with the proration basis and the promotion', () => {
     expect(o.membership_fee).toEqual({
-      price: 40, scope: 'per_member', units: 1, line_price: 40,
+      price: 40, scope: 'per_member', units: 1, line_price: 40, prepayment: null,
       first_charge: { regular_price: 40, actual_charge: 20, proration: { prorated_days: 23, period_days: 31 },
         adjustments: [{ source: 'promotion', name: 'Summer', action: 'percentage_discount', value: 50 }] },
     });
@@ -155,5 +155,61 @@ describe('the Membership Fee item, first charges and center access (#4200 stage 
   });
   it('has no fee item for a plan with no fee', () => {
     expect(buildMemberPlanOverview({ billing_event_simulation: { available: false, dates: [] } }, '2026-12-09').membership_fee).toBeNull();
+  });
+});
+
+describe('feePrepaymentOf (#4329)', () => {
+  it('reads a Promotion lump from prepaid_breakdown, for every fee owed, merging equal prices', () => {
+    const line = { kind: 'membership_fee', actual_charge: 600, prepaid_periods: null,
+      prepaid_breakdown: [{ source: 'promotion', periods: 2, amount: 100 }, { source: 'regular', periods: 1, amount: 100 }] };
+    expect(feePrepaymentOf(line, 2)).toEqual({
+      source: 'promotion', periods: 3, cadence: null, groups: [{ periods: 3, amount: 200 }], total: 600,
+    });
+  });
+  it('keeps groups at different prices apart', () => {
+    const line = { prepaid_breakdown: [{ source: 'promotion', periods: 2, amount: 50 }, { source: 'regular', periods: 1, amount: 80 }] };
+    expect(feePrepaymentOf(line)).toMatchObject({ periods: 3, total: 180, groups: [{ periods: 2, amount: 50 }, { periods: 1, amount: 80 }] });
+  });
+  it('reads the Plan Pre-paid Duration, from the prepaid part of a split first charge', () => {
+    const line = { actual_charge: 650, prepaid_periods: 3, prepaid_cadence: { interval: 1, unit: 'month' },
+      fee_split: { prorated: { amount: 50 }, prepaid: { periods: 3, amount: 600 } } };
+    expect(feePrepaymentOf(line)).toEqual({
+      source: 'plan', periods: 3, cadence: { interval: 1, unit: 'month' }, groups: [{ periods: 3, amount: 200 }], total: 600,
+    });
+  });
+  it('counts the lump once when both are reported (the Promotion one wins)', () => {
+    const line = { actual_charge: 300, prepaid_periods: 3, prepaid_breakdown: [{ source: 'promotion', periods: 3, amount: 100 }] };
+    expect(feePrepaymentOf(line)).toMatchObject({ source: 'promotion', periods: 3, total: 300 });
+  });
+  it('is null when the line collects no prepayment', () => {
+    expect(feePrepaymentOf({ actual_charge: 30, prepaid_periods: null })).toBeNull();
+    expect(feePrepaymentOf(null)).toBeNull();
+  });
+});
+
+describe('withPerMemberProducts (#4329)', () => {
+  const base = buildMemberPlanOverview({
+    oneoff_benefits: [
+      { product_id: 7, product_name: 'Locker', quantity: 1, mandatory: 1, product_one_per_member: 1,
+        product_billing_frequency: 'once', original_price_incl_tax: 15, final_price_incl_tax: 15,
+        original_line_price_incl_tax: 15, final_line_price_incl_tax: 15 },
+      { product_id: 8, product_name: 'Towel', quantity: 2, mandatory: 1, product_one_per_member: 0,
+        product_billing_frequency: 'once', original_price_incl_tax: 5, final_price_incl_tax: 5,
+        original_line_price_incl_tax: 10, final_line_price_incl_tax: 10 },
+    ],
+    billing_event_simulation: { available: false, dates: [] },
+  }, '2026-12-13');
+  it('splits a One per Member Product per beneficiary; only the owner of it reads Already owned at 0', () => {
+    const o = withPerMemberProducts(base, [
+      { member_id: 1, name: 'Ana', owned_product_ids: new Set() },
+      { member_id: 2, name: 'Ben', owned_product_ids: new Set([7]) },
+    ]);
+    const lockers = o.products.filter((p) => p.product_id === 7);
+    expect(lockers.map((p) => [p.member_id, p.already_owned, p.final_line_price_incl_tax, p.quantity]))
+      .toEqual([[1, false, 15, 1], [2, true, 0, 1]]);
+    expect(o.products.filter((p) => p.product_id === 8)).toHaveLength(1);
+  });
+  it('changes nothing with no beneficiary', () => {
+    expect(withPerMemberProducts(base, [])).toBe(base);
   });
 });
