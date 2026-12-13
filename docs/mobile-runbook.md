@@ -270,10 +270,10 @@ device), an actual push, or a device. Pro needs the same set of clients, secrets
 
 **The production app loads `pro` (2026-12-04).** The `cordel-fitness` profile names
 `https://members-fitness.cordel.tech`, and its committed app-link host follows it. Its
-`allowNavigation` also lists `improved-bison-6704.clerk.accounts.dev`, because `pro` still runs on
-a Clerk development instance; replace it with the production Frontend API host when Clerk
-Production exists. A build only loads `pro` when it is run with **`environment=pro`**
-(`gh workflow run mobile-build.yml --ref main -f environment=pro -f release=true`): the
+`allowNavigation` also lists Clerk Production's hosts, `clerk.cordel.tech` (Frontend API) and
+`accounts.cordel.tech` (account pages). The `pro` variable `MOBILE_ALLOW_NAVIGATION`, when set,
+replaces that list in a CI build, so change both together. A build only loads `pro` when it is run
+with **`environment=pro`** (`gh workflow run mobile-build.yml --ref main -f environment=pro -f release=true`): the
 environment's `CORDEL_FITNESS_MEMBERS_URL` overrides the profile, so `environment=dev
 -f app=cordel-fitness` still produces an app that loads members.vdicube.com. Before that run the
 `pro` environment needs what the build reads and `dev` already has: `GOOGLE_SERVICES_JSON_B64`,
