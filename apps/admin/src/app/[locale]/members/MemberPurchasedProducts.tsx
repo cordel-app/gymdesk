@@ -36,6 +36,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { DataTable, type Column } from '@/components/DataTable';
+import { listMutedCellTextStyle } from '@/components/listChrome';
 import { StatusBadge } from '@/components/StatusBadge';
 import { ContextMenu } from '@/components/ContextMenu';
 import { CrudModal } from '@/components/CrudModal';
@@ -49,7 +50,7 @@ import { formatGymDate, formatGymDateOnly, type GymFormatSettings } from '@/lib/
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { billingFrequencyLabel } from '@/lib/billingFrequency';
 import { benefitTreatmentLabel } from '@/components/ProductBenefits';
-import { cardMutedTextStyle, cardSectionLabelStyle, cardSubLabelStyle, formErrorStyle } from '@/components/formChrome';
+import { cardSectionLabelStyle, cardSubLabelStyle, formErrorStyle } from '@/components/formChrome';
 import { addPurchaseAction, PENDING_PURCHASE_BLOCKED_KEY } from './pendingPurchaseBlock';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useModuleAccess } from '@/lib/useModuleAccess';
@@ -329,7 +330,7 @@ export function MemberPurchasedProducts({
     const key = paymentStatusKey(item.payment_status);
     return key
       ? <StatusBadge status={key} label={t(`purchase_payment_status_${key}` as any)} />
-      : <span style={cardMutedTextStyle}>{dash}</span>;
+      : <span style={listMutedCellTextStyle}>{dash}</span>;
   };
 
   const baseColumns: Column<PurchasedProduct>[] = [
@@ -677,6 +678,8 @@ export function MemberPurchasedProducts({
           clickRowToExpand
           draftRowPosition="bottom"
           alignTop={PRODUCT_SELECT_THUMBNAIL_SIZE}
+          referenceHeader
+          themedCellText
           draftRow={adding ? (() => {
             const c = addProductDraftCells(addForm, date(new Date().toISOString(), gymFmt), { frequencyInCell: false });
             // #2538 — the benefit of each chosen Promotion, from the Promotion's own action/value/duration.
@@ -757,6 +760,8 @@ export function MemberPurchasedProducts({
               onToggleExpand={toggleExpand}
               clickRowToExpand
               alignTop={PRODUCT_SELECT_THUMBNAIL_SIZE}
+              referenceHeader
+              themedCellText
               renderExpanded={(item) => (expandedIds.has(item.id) ? (
                 <div id={`purchase-${item.id}`} style={focusId === item.id ? focusOutline : undefined}>
                   <ExpandedProductFacts item={item} gymFmt={gymFmt} />
@@ -984,7 +989,7 @@ function PriceCell({ item, which }: { item: PurchasedProduct; which: 'base' | 'f
     <span style={{ display: 'inline-flex', flexDirection: 'column', whiteSpace: 'nowrap' }}>
       <span data-price-total>{money(total, item.currency)}</span>
       {breakdown && (
-        <small data-price-breakdown style={{ ...cardMutedTextStyle, fontSize: 11 }}>
+        <small data-price-breakdown style={listMutedCellTextStyle}>
           {breakdown.quantity} × {money(breakdown.unit, item.currency)}
         </small>
       )}
