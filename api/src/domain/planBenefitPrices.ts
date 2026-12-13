@@ -31,7 +31,7 @@
 //
 // Pure — no DB, no HTTP (CLAUDE.md).
 
-import { applyLineDirectDiscount } from './lineDirectDiscount';
+import { applyDirectAdjustment, type DirectAdjustment } from './lineDirectAdjustment';
 import { ProductBenefit, applyLineBenefit } from './productBenefitActions';
 
 /**
@@ -77,18 +77,24 @@ export function planBenefitPrices(
   unitPriceInclTax: number | null | undefined,
   quantity: number,
   benefit: ProductBenefit,
-  /** #2490 stage 3 — the line's Direct Discount (%), taken off after the treatment. */
-  directDiscountPercent: number | null = null,
+  /**
+   * #2490 stage 3 / #4338 — the line's Direct Adjustment, applied after the treatment (a bare
+   * number is the legacy Direct Discount %). Amounts are VAT-inclusive, as these figures are.
+   */
+  direct: DirectAdjustment | number | null = null,
 ): PlanBenefitPrices {
   if (unitPriceInclTax == null || !Number.isFinite(unitPriceInclTax)) {
     return { ...NO_PLAN_BENEFIT_PRICES };
   }
   const unit = round2(unitPriceInclTax);
   const units = Number.isFinite(quantity) ? Math.max(0, Math.trunc(quantity)) : 0;
+  const adj: DirectAdjustment | null = typeof direct === 'number'
+    ? (direct > 0 ? { action: 'percentage_discount', value: Math.min(100, direct) } : null)
+    : direct;
   return {
     original_price_incl_tax: unit,
-    final_price_incl_tax: applyLineDirectDiscount(applyLineBenefit(unit, 1, benefit), directDiscountPercent),
+    final_price_incl_tax: applyDirectAdjustment(applyLineBenefit(unit, 1, benefit), adj, 1).amount,
     original_line_price_incl_tax: round2(unit * units),
-    final_line_price_incl_tax: applyLineDirectDiscount(applyLineBenefit(unit, units, benefit), directDiscountPercent),
+    final_line_price_incl_tax: units === 0 ? 0 : applyDirectAdjustment(applyLineBenefit(unit, units, benefit), adj, units).amount,
   };
 }

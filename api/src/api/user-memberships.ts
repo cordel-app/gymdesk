@@ -75,7 +75,7 @@ import {
   isPersonalFeeBenefitAction,
   toPersonalFeeBenefit,
 } from '../domain/personalFeeBenefit';
-import { feeUnitBenefit } from '../domain/feeMemberDiscounts';
+import { feeUnitBenefit, toFeeMemberDiscount } from '../domain/feeMemberDiscounts';
 import {
   LiveAssignment,
   activePlanConflictBody,
@@ -649,10 +649,12 @@ userMembershipsRouter.get('/:id', async (req, res) => {
   const membershipFeeByMember: Record<string, number> = {};
   if (feeRow && (um as any).membership_fee_scope === 'per_member') {
     for (const m of members as any[]) {
-      if (m.fee_direct_discount_percent == null) continue;
+      // #4338 — that fee's own Direct Adjustment (any of the five), else its legacy percentage.
+      const ownBenefit = toFeeMemberDiscount(m.fee_direct_adjustment_action, m.fee_direct_adjustment_value, m.fee_direct_discount_percent);
+      if (ownBenefit == null) continue;
       const own = feeUnitBenefit(
         toPersonalFeeBenefit(feeRow.personal_fee_benefit_action, feeRow.personal_fee_benefit_value),
-        Number(m.fee_direct_discount_percent),
+        ownBenefit,
       );
       const priced = await priceMembershipFeeOn(
         { ...feeRow, personal_fee_benefit_action: own.action, personal_fee_benefit_value: own.value },
@@ -2303,7 +2305,8 @@ userMembershipsRouter.put('/:id/beneficiaries', requireModuleWrite('PAYMENTS'), 
 // additional Members are capped by the plan's member_limit ('1' | '2' | 'family').
 
 export const MEMBERS_SELECT = `
-  SELECT umm.member_id, umm.is_owner, m.name, m.email, umm.fee_direct_discount_percent
+  SELECT umm.member_id, umm.is_owner, m.name, m.email, umm.fee_direct_discount_percent,
+         umm.fee_direct_adjustment_action, umm.fee_direct_adjustment_value
   FROM ${ASSIGNMENT_BENEFICIARIES} umm
   JOIN members m ON m.id = umm.member_id
   WHERE umm.user_membership_id = ? AND umm.gym_id = ?

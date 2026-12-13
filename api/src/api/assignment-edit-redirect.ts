@@ -53,7 +53,7 @@ function sendRefusal(res: Response, r: ReconfigureOutcome): boolean {
       res.status(400).json({ error: r.message });
       return true;
     case 'conflict':
-      res.status(409).json({ error: r.error, message: r.message });
+      res.status(r.status ?? 409).json({ error: r.error, message: r.message });
       return true;
     default:
       return false;

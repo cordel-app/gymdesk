@@ -18,27 +18,26 @@
 // amount.
 
 import { PromotionBenefitAction, applyPeriodBenefit } from './promotionBenefits';
+import { applyDirectAdjustment, type DirectAdjustment } from './lineDirectAdjustment';
 
 /**
- * The actions #772 allows: *No benefit* and *% discount*, and nothing else.
- *
- * A subset of `PromotionBenefitAction` on purpose — the stored vocabulary is
- * shared so the pair is priced by `applyPeriodBenefit()` rather than by a
- * second copy of the percentage arithmetic, while this type is what keeps the
- * *product* surface to the two options the ticket asks for. Widening it is a
- * product decision; `waive` and `fixed_price` in particular would make an
- * open-ended benefit able to zero the fee forever, which nobody has asked for.
+ * The actions the benefit may carry. #772 allowed *No benefit* and *% discount*; #4338 widened it
+ * to the Direct Adjustment's five (`domain/lineDirectAdjustment.ts`), a deliberate change to #772
+ * recorded on the issue: a Waive or Fixed Price on the fee stays for the assignment's whole life
+ * until someone edits it. A percentage and a Fixed Discount **stack** on what the Promotions and the
+ * Plan's durations left; a Fixed Price and a Waive are **lowest wins** (`applyDirectAdjustment()`).
  */
-export type PersonalFeeBenefitAction = Extract<PromotionBenefitAction, 'no_benefit' | 'percentage_discount'>;
+export type PersonalFeeBenefitAction = Extract<
+  PromotionBenefitAction, 'no_benefit' | 'percentage_discount' | 'waive' | 'fixed_discount' | 'fixed_price'>;
 
 export const PERSONAL_FEE_BENEFIT_ACTIONS: readonly PersonalFeeBenefitAction[] = [
-  'no_benefit', 'percentage_discount',
+  'no_benefit', 'waive', 'percentage_discount', 'fixed_discount', 'fixed_price',
 ];
 
 /** The benefit configured on one assignment, normalized. */
 export interface PersonalFeeBenefit {
   action: PersonalFeeBenefitAction;
-  /** The percentage, 0..100. Always null for `no_benefit`. */
+  /** The percentage (0..100) or the amount per fee period; null for `no_benefit` and `waive`. */
   value: number | null;
 }
 
@@ -50,23 +49,19 @@ export function isPersonalFeeBenefitAction(v: unknown): v is PersonalFeeBenefitA
 }
 
 /**
- * A stored `(personal_fee_benefit_action, personal_fee_benefit_value)` pair as
- * the resolver needs it.
- *
- * Defensive in the same way `toPlanDuration()` is, and for the same reason:
- * these columns carry no CHECK (migration 192 declined one on `user_memberships`,
- * and the plan snapshot that holds them now has none either), so a row
- * that somehow held an unknown action, a missing percentage or one outside
- * 0..100 must still price to something sane rather than to a negative fee. An
- * unusable pair reads as no benefit; a percentage is clamped to 0..100.
+ * A stored `(personal_fee_benefit_action, personal_fee_benefit_value)` pair as the resolver needs
+ * it. Defensive: these columns carry no CHECK, so an unknown action or an unusable value reads as
+ * no benefit; a percentage is clamped to 0..100, an amount to >= 0.
  */
 export function toPersonalFeeBenefit(
   action: unknown, value: unknown,
 ): PersonalFeeBenefit {
   if (!isPersonalFeeBenefitAction(action) || action === 'no_benefit') return NO_PERSONAL_FEE_BENEFIT;
-  const pct = Number(value);
-  if (value == null || !Number.isFinite(pct)) return NO_PERSONAL_FEE_BENEFIT;
-  return { action, value: Math.min(100, Math.max(0, pct)) };
+  if (action === 'waive') return { action, value: null };
+  const n = Number(value);
+  if (value == null || value === '' || !Number.isFinite(n)) return NO_PERSONAL_FEE_BENEFIT;
+  if (action === 'percentage_discount') return { action, value: Math.min(100, Math.max(0, n)) };
+  return { action, value: Math.max(0, Math.round(n * 100) / 100) };
 }
 
 /** Does this benefit change any amount at all? */
@@ -74,13 +69,21 @@ export function personalFeeBenefitApplies(benefit: PersonalFeeBenefit | null | u
   return benefit != null && benefit.action !== 'no_benefit';
 }
 
+/** The benefit as a Direct Adjustment (`null` for none). */
+export function feeBenefitAdjustment(benefit: PersonalFeeBenefit | null | undefined): DirectAdjustment | null {
+  if (!personalFeeBenefitApplies(benefit)) return null;
+  return { action: benefit!.action as DirectAdjustment['action'], value: benefit!.value };
+}
+
 /**
- * The benefit applied to one already-resolved amount. `no_benefit` — and a
- * 0% discount — return the amount unchanged.
+ * The benefit applied to one already-resolved amount covering `periods` fee periods (a pre-paid
+ * lump covers several; a fixed amount is per period, #4338 decision 3). `no_benefit` — and a 0%
+ * discount — return the amount unchanged.
  */
 export function applyPersonalFeeBenefit(
-  amount: number, benefit: PersonalFeeBenefit | null | undefined,
+  amount: number, benefit: PersonalFeeBenefit | null | undefined, periods = 1,
 ): number {
   if (!personalFeeBenefitApplies(benefit)) return amount;
-  return applyPeriodBenefit(amount, benefit!.action, benefit!.value);
+  if (benefit!.action === 'percentage_discount') return applyPeriodBenefit(amount, benefit!.action, benefit!.value);
+  return applyDirectAdjustment(amount, feeBenefitAdjustment(benefit), Math.max(1, Math.trunc(periods) || 1)).amount;
 }

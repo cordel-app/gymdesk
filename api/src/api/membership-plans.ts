@@ -8,7 +8,11 @@ import { RUNNING_ASSIGNMENT_STATUSES_SQL } from '../domain/assignmentStatus';
 import { planAssignabilityRefusal } from '../domain/planAssignability';
 import { ownerFamilyMemberIds } from './owner-family';
 import { nameSimulatedEvents } from './billing-event-name';
-import { parseLineDirectDiscountInput, toLineDirectDiscount } from '../domain/lineDirectDiscount';
+import { toLineDirectDiscount } from '../domain/lineDirectDiscount';
+import {
+  directAdjustmentColumns, directAdjustmentView, legacyDirectDiscountPercent, parseDirectAdjustmentInput, toDirectAdjustment,
+  type DirectAdjustment,
+} from '../domain/lineDirectAdjustment';
 import { parseCenterAccessInput, isPlanCenterAccessMode } from '../domain/planCenterAccess';
 import { ASSIGNMENT_CONFIG_JOIN, assignmentConfig } from './assignment-config';
 import { addCoverage } from './product-sets';
@@ -279,6 +283,8 @@ function planSimulationItems(
           ? toSessionBenefitFrequency(row.frequency) : null,
         benefit: toProductBenefit('plan', row.action, row.value),
         directDiscountPercent: toLineDirectDiscount(row.direct_discount_percent),
+        // #4338 — the line's Direct Adjustment; this projection is VAT-inclusive, as its amounts are.
+        directAdjustment: toDirectAdjustment((row as any).direct_adjustment_action, (row as any).direct_adjustment_value, row.direct_discount_percent),
         mandatory: row.product_mandatory === true || Number(row.product_mandatory) === 1,
       });
     }
@@ -1344,7 +1350,8 @@ membershipPlansRouter.post('/:id/duplicate', requireRole('admin'), async (req, r
         const { rows: benefits } = await tx.query(
           // #3629: a One per Member Product's line is copied as one per member.
           `SELECT b.product_id, IF(p.one_per_member = 1, ${ONE_PER_MEMBER_PLAN_QUANTITY}, b.quantity) AS quantity,
-                  b.\`action\`, b.\`value\`, b.mandatory, b.direct_discount_percent${sessionFrequency ? ', b.frequency' : ''}
+                  b.\`action\`, b.\`value\`, b.mandatory, b.direct_discount_percent,
+                  b.direct_adjustment_action, b.direct_adjustment_value${sessionFrequency ? ', b.frequency' : ''}
              FROM ${table} b
              JOIN products p ON p.id = b.product_id AND p.gym_id = b.gym_id
             WHERE b.membership_plan_id = ? AND b.gym_id = ?`,
@@ -1354,11 +1361,13 @@ membershipPlansRouter.post('/:id/duplicate', requireRole('admin'), async (req, r
           await tx.query(
             `INSERT INTO ${table}
                (gym_id, membership_plan_id, product_id, quantity, \`action\`, \`value\`,
-                mandatory, direct_discount_percent, created_by_membership_id${sessionFrequency ? ', frequency' : ''})
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?${sessionFrequency ? ', ?' : ''})`,
+                mandatory, direct_discount_percent, direct_adjustment_action, direct_adjustment_value,
+                created_by_membership_id${sessionFrequency ? ', frequency' : ''})
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${sessionFrequency ? ', ?' : ''})`,
             [
               gymId, insertId, b.product_id, b.quantity, b.action, b.value,
-              b.mandatory ? 1 : 0, b.direct_discount_percent ?? null, callerMemberId,
+              b.mandatory ? 1 : 0, b.direct_discount_percent ?? null,
+              b.direct_adjustment_action ?? null, b.direct_adjustment_value ?? null, callerMemberId,
               ...(sessionFrequency ? [b.frequency ?? null] : []),
             ],
           );
@@ -2001,6 +2010,9 @@ export async function loadPlanBenefits(
     // #2490 stage 3: and the Direct Discount as a number or `null`, not a DECIMAL string.
     (shaped as { direct_discount_percent?: number | null }).direct_discount_percent =
       toLineDirectDiscount((row as { direct_discount_percent?: unknown }).direct_discount_percent);
+    // #4338: and the Direct Adjustment pair (`no_adjustment` for none).
+    Object.assign(shaped, directAdjustmentView(toDirectAdjustment(
+      (row as any).direct_adjustment_action, (row as any).direct_adjustment_value, (row as any).direct_discount_percent)));
     return shaped;
   });
 }
@@ -2139,8 +2151,8 @@ for (const { path, category } of PLAN_BENEFIT_ROUTES) {
       // #1184 stage 2 — the line's own Mandatory Yes/No, on all three sections.
       const mandatoryInput = parsePlanBenefitMandatoryInput(item);
       if (mandatoryInput.error) return res.status(400).json({ error: mandatoryInput.error });
-      // #2490 stage 3 — the line's own Direct Discount (%), on all three sections.
-      const directInput = parseLineDirectDiscountInput(item);
+      // #2490 stage 3 / #4338 — the line's own Direct Adjustment, on all three sections.
+      const directInput = parseDirectAdjustmentInput(item);
       if (directInput.error) return res.status(400).json({ error: directInput.error });
       seen.add(productId);
       productIds.push(productId);
@@ -2151,7 +2163,7 @@ for (const { path, category } of PLAN_BENEFIT_ROUTES) {
         // quantity-only save clearing a configured Frequency.
         ...(frequency.keep ? {} : { frequency: frequency.frequency }),
         ...(mandatoryInput.keep ? {} : { mandatory: mandatoryInput.mandatory }),
-        ...(directInput.keep ? {} : { direct_discount_percent: directInput.percent }),
+        ...(directInput.keep ? {} : { direct_adjustment: directInput.adjustment ?? null }),
       });
     }
 
@@ -2223,7 +2235,8 @@ for (const { path, category } of PLAN_BENEFIT_ROUTES) {
         // `withMandatoryBenefits()` gets, so preserving an item can never
         // change what it costs.
         const { rows: stored } = await tx.query(
-          `SELECT product_id, \`action\`, \`value\`, mandatory, direct_discount_percent${isSessionSection ? ', frequency' : ''} FROM ${table}
+          `SELECT product_id, \`action\`, \`value\`, mandatory, direct_discount_percent,
+                  direct_adjustment_action, direct_adjustment_value${isSessionSection ? ', frequency' : ''} FROM ${table}
             WHERE membership_plan_id = ? AND gym_id = ? FOR UPDATE`,
           [planId, gymId],
         );
@@ -2240,8 +2253,9 @@ for (const { path, category } of PLAN_BENEFIT_ROUTES) {
           stored.map((r: any) => [Number(r.product_id), toPlanBenefitMandatory(r.mandatory)]),
         );
         // #2490 stage 3: and its Direct Discount, for the same replace-all reason.
-        const keptDirect = new Map<number, number | null>(
-          stored.map((r: any) => [Number(r.product_id), toLineDirectDiscount(r.direct_discount_percent)]),
+        const keptDirect = new Map<number, DirectAdjustment | null>(
+          stored.map((r: any) => [Number(r.product_id),
+            toDirectAdjustment(r.direct_adjustment_action, r.direct_adjustment_value, r.direct_discount_percent)]),
         );
         // #3306: the Products' own frequencies, for every line written (a mandatory
         // item re-added by `withMandatoryBenefits()` included).
@@ -2256,9 +2270,10 @@ for (const { path, category } of PLAN_BENEFIT_ROUTES) {
         }
         await tx.query(`DELETE FROM ${table} WHERE membership_plan_id = ? AND gym_id = ?`, [planId, gymId]);
         for (const item of toWrite) {
-          const directPercent = item.direct_discount_percent !== undefined
-            ? item.direct_discount_percent
+          const direct = item.direct_adjustment !== undefined
+            ? item.direct_adjustment
             : (keptDirect.get(item.product_id) ?? null);
+          const directCols = directAdjustmentColumns(direct);
           const mandatoryFlag = item.mandatory !== undefined
             ? item.mandatory
             : (keptMandatory.get(item.product_id) ?? DEFAULT_PLAN_BENEFIT_MANDATORY);
@@ -2272,11 +2287,12 @@ for (const { path, category } of PLAN_BENEFIT_ROUTES) {
           await tx.query(
             `INSERT INTO ${table}
                (gym_id, membership_plan_id, product_id, quantity, \`action\`, \`value\`,
-                mandatory, direct_discount_percent, created_by_membership_id${isSessionSection ? ', frequency' : ''})
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?${isSessionSection ? ', ?' : ''})`,
+                mandatory, direct_discount_percent, direct_adjustment_action, direct_adjustment_value,
+                created_by_membership_id${isSessionSection ? ', frequency' : ''})
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${isSessionSection ? ', ?' : ''})`,
             [
               gymId, planId, item.product_id, item.quantity, benefit.action, benefit.value,
-              mandatoryFlag ? 1 : 0, directPercent, callerMemberId,
+              mandatoryFlag ? 1 : 0, legacyDirectDiscountPercent(direct), directCols.action, directCols.value, callerMemberId,
               ...(isSessionSection ? [frequency] : []),
             ],
           );
