@@ -1055,6 +1055,29 @@ cent. The value is written by `PUT /user-memberships/:id/fee-benefit` with `memb
 the beneficiary row when a snapshot is copied. A `per_family` plan has one fee and keeps the
 shared benefit alone.
 
+**The Direct Adjustment of a plan line and of the Membership Fee (#4338 stage 1, migration 565).**
+A plan line's percentage became the five-action Direct Adjustment #4339 gave Product lines
+(`domain/lineDirectAdjustment.ts`): none, Waive, % Discount, Fixed Discount, Fixed Price, stored as
+`direct_adjustment_action` / `direct_adjustment_value` on the plan snapshot lines and the catalogue
+lines a plan freezes from. Decisions taken (each recorded on the PR):
+
+- **Stack vs lowest wins.** % Discount and Fixed Discount stack after the line's Benefit treatment
+  and every covering Promotion grant (the old order, so an existing percentage bills to the cent as
+  before); Fixed Price and Waive price the line only when lower than what the treatment and
+  Promotions give, and then the Billing Event line records only that adjustment.
+- **Amounts.** A fixed amount is VAT-inclusive and per unit; the engine loaders convert it to the
+  line's stored basis at the Product's own tax rate (`planLineAdjustmentFromRow()`), and it is per
+  billing period, prorated with the rest of a prorated first stretch.
+- **The Membership Fee.** Its adjustment is the Personal Membership Fee Benefit (#772), widened to the
+  five actions and still without an end date. A fixed amount is per fee period: a pre-paid lump is
+  priced period by period, so a Fixed Price of 30 on a 3-period lump charges 90. Its amount is in the
+  agreed fee's own figure. A `per_member` fee row takes its own pair
+  (`fee_direct_adjustment_action` / `_value`, `member_adjustments`). The Billing Event line keeps the
+  `personal_fee_benefit` reason code, with the fee's action and value beside it.
+- **Who.** Only a Gym Manager (role `admin`, a superadmin) may change an adjustment; a section or fee
+  save that names the stored value, or none, is accepted from anyone who may write the plan, so Front
+  Desk can still save quantities.
+
 ### B4b. When obligations fall: the billing calendar (#2125 M5c)
 
 Decided by Oscar on 2026-11-11 (Option B on #2125). A schedule is anchored on its
