@@ -1,6 +1,7 @@
 'use client';
 
 import { MemberSearchInput, type MemberResult } from './MemberSearchInput';
+import { bodyTextColor, cardBackgroundColor, inputFocusBorderColor, separatorColor } from '@/components/formChrome';
 
 interface Props {
   selected: MemberResult[];
@@ -39,7 +40,7 @@ export function MemberMultiSelect({ selected, onChange, capacity, disabled, over
               style={{
                 display: 'inline-flex', alignItems: 'center', gap: 6,
                 padding: '4px 8px', borderRadius: 14, fontSize: 12,
-                background: 'var(--gd-card-bg, #f0eeff)', border: '1px solid #d8d4ff', color: '#3f3a8a',
+                background: cardBackgroundColor, border: `1px solid ${separatorColor}`, color: bodyTextColor,
               }}
             >
               {m.name}
@@ -48,7 +49,7 @@ export function MemberMultiSelect({ selected, onChange, capacity, disabled, over
                   type="button"
                   onClick={() => removeMember(m.id)}
                   aria-label={`Remove ${m.name}`}
-                  style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#6c63ff', fontSize: 13, lineHeight: 1, padding: 0 }}
+                  style={{ border: 'none', background: 'none', cursor: 'pointer', color: inputFocusBorderColor, fontSize: 13, lineHeight: 1, padding: 0 }}
                 >
                   ×
                 </button>
@@ -59,7 +60,7 @@ export function MemberMultiSelect({ selected, onChange, capacity, disabled, over
       )}
       <MemberSearchInput onSelect={addMember} disabled={disabled} />
       {overCapacity && (
-        <p style={{ margin: '6px 0 0', fontSize: 12, color: '#b26a00' }}>
+        <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--gd-status-warning, #b26a00)' }}>
           ⚠ {overCapacityLabel ? overCapacityLabel(selected.length, capacity!) : `${selected.length} members assigned — capacity is ${capacity}`}
         </p>
       )}

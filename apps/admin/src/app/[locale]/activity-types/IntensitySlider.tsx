@@ -33,9 +33,9 @@ export function IntensitySlider({
           aria-valuetext={text(stop)}
           style={{ flex: 1, accentColor: primaryActionColors.background as string, cursor: 'pointer' }}
         />
-        <span style={{ minWidth: 32, textAlign: 'right', fontSize: 14, fontWeight: 600 }}>{text(stop)}</span>
+        <span style={{ minWidth: 32, textAlign: 'right', fontSize: 14, fontWeight: 600, color: 'var(--gd-color-body, #333)' }}>{text(stop)}</span>
       </div>
-      <div aria-hidden style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--gd-text-secondary, #888)', marginRight: 42 }}>
+      <div aria-hidden style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--gd-text-muted, #888)', marginRight: 42 }}>
         {INTENSITY_STOPS.map((s) => <span key={s}>{text(s)}</span>)}
       </div>
     </div>

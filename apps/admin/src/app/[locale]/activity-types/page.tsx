@@ -23,7 +23,7 @@ import { ActivityMetaIcon } from '@/components/ActivityMetaIcon';
 import { StatusBadge } from '@/components/StatusBadge';
 import { StatusFilter } from '@/components/StatusFilter';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
-import { btnSmall, cardSurfaceStyle, primaryActionColors, primaryBtnSmall, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
+import { cardSurfaceStyle, primaryActionColors, primaryBtnSmall, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
 import { CalendarSectionTabs } from '@/components/CalendarSectionTabs';
 import { MemberMultiSelect } from '../calendar/MemberMultiSelect';
 import type { MemberResult } from '../calendar/MemberSearchInput';
@@ -34,7 +34,11 @@ import { MemberAvatar } from '@/components/MemberAvatar';
 import { CardGrid, CardSquareImage } from '@/components/CardGrid';
 import { PromotionImageModal as ActivityImageModal } from '../promotions/PromotionImageModal';
 import { ExerciseViewToggle, useExerciseViewMode } from '@/components/exercises/ExerciseViewToggle';
-import { dashedAddBtnStyle, formControlStyle, inlineActionsRowStyle, rowRemoveBtnStyle, secondaryBtnSmall, inputControlColors } from '@/components/formChrome';
+import {
+  bodyTextColor, cardBackgroundColor, dashedAddBtnStyle, errorTextColor, formCheckboxLabelStyle, formControlStyle,
+  formFieldLabelStyle, formHelpTextStyle, formValueStyle, inlineActionsRowStyle, mutedTextColor, rowRemoveBtnStyle,
+  inputControlColors, secondaryBtnSmall, secondaryTextColor, separatorColor,
+} from '@/components/formChrome';
 import { bookingAccessLabelKey } from './bookingAccess';
 import { ActivityGeneralLayout } from './ActivityGeneralLayout';
 import { StatusToggle } from '@/components/StatusToggle';
@@ -1000,7 +1004,7 @@ export default function ActivityTypesPage() {
     capacity: number,
   ) {
     return (
-      <div style={{ background: 'var(--gd-card-bg, #f9f9fb)', border: '1px solid var(--gd-card-border, #eee)', borderRadius: 8, padding: '14px 16px', marginBottom: 10 }}>
+      <div style={{ background: cardBackgroundColor, border: `1px solid ${separatorColor}`, borderRadius: 8, padding: '14px 16px', marginBottom: 10, color: bodyTextColor }}>
         <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr 1fr', gap: 10, marginBottom: 10 }}>
           <div>
             <label style={inlineLabelStyle}>{ts('label_type')}</label>
@@ -1045,7 +1049,7 @@ export default function ActivityTypesPage() {
                       padding: '5px 10px', borderRadius: 6, fontSize: 13, cursor: 'pointer',
                       ...(selected
                         ? { ...primaryActionColors, border: '1px solid var(--gd-primary-btn, #6c63ff)', fontWeight: 600 }
-                        : { background: 'var(--gd-input-bg, #ffffff)', color: 'var(--gd-text, #444)', border: '1px solid var(--gd-input-border, #d1d5db)', fontWeight: 400 }),
+                        : { ...inputControlColors, borderRadius: 6, fontWeight: 400 }),
                     }}
                   >
                     {tWeekday(String(w.value))}
@@ -1094,7 +1098,7 @@ export default function ActivityTypesPage() {
         </div>
         {ruleError && <p style={errorStyle}>{ruleError}</p>}
         <div style={inlineActionsRowStyle}>
-          <button onClick={onCancel} style={btnSmall('#888')}>{ts('cancel')}</button>
+          <button onClick={onCancel} style={secondaryBtnSmall}>{ts('cancel')}</button>
           <button onClick={onSave} disabled={ruleSaving} style={primaryBtnSmall()}>
             {ruleSaving ? ts('saving') : saveLabel}
           </button>
@@ -1128,9 +1132,9 @@ export default function ActivityTypesPage() {
       <>
         <SectionHeader title={t('section_schedule')} />
         {isLoadingRules ? (
-          <p style={{ fontSize: 13, color: '#888' }}>…</p>
+          <p style={mutedTextStyle}>…</p>
         ) : rules.length === 0 && !isAdding ? (
-          <p style={{ fontSize: 13, color: '#888', fontStyle: 'italic', margin: '4px 0 10px' }}>{ts('no_rules')}</p>
+          <p style={{ ...mutedTextStyle, fontStyle: 'italic', margin: '4px 0 10px' }}>{ts('no_rules')}</p>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 10 }}>
             {rules.map((rule) =>
@@ -1156,7 +1160,7 @@ export default function ActivityTypesPage() {
                       {ruleLabel(rule)}
                     </button>
                   ) : (
-                    <span style={{ flex: 1, color: '#333' }}>{ruleLabel(rule)}</span>
+                    <span style={{ flex: 1, color: bodyTextColor }}>{ruleLabel(rule)}</span>
                   )}
                   {editing && (
                     <button type="button" onClick={() => openEditRule(rule)} style={secondaryBtnSmall}>
@@ -1236,7 +1240,7 @@ export default function ActivityTypesPage() {
     const summary = cardScheduleSummary(rulesMap.get(row.id) ?? row.schedule_rules);
     const itemStyle: React.CSSProperties = { display: 'inline-flex', gap: 4, alignItems: 'center', minWidth: 0 };
     return (
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', fontSize: 13, color: 'var(--gd-text-secondary, #666)' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', fontSize: 13, color: secondaryTextColor }}>
         <span style={itemStyle} title={t('card_duration_label')}>
           <ActivityMetaIcon name="clock" />{`${row.duration_minutes} min`}
         </span>
@@ -1280,14 +1284,14 @@ export default function ActivityTypesPage() {
           <div
             title={activityDescription(row) ?? undefined}
             style={{
-              fontSize: 13, color: '#888', display: '-webkit-box', WebkitLineClamp: 2,
+              fontSize: 13, color: secondaryTextColor, display: '-webkit-box', WebkitLineClamp: 2,
               WebkitBoxOrient: 'vertical', overflow: 'hidden',
             }}
           >
             {activityDescription(row) || '—'}
           </div>
           {meta.length > 0 && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', fontSize: 13, color: 'var(--gd-text-secondary, #666)' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', fontSize: 13, color: secondaryTextColor }}>
               {meta.map((m) => (
                 <span key={m.icon} style={{ display: 'inline-flex', gap: 4, alignItems: 'center', minWidth: 0 }}>
                   <ActivityMetaIcon name={m.icon} />{m.label}
@@ -1298,7 +1302,7 @@ export default function ActivityTypesPage() {
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <StatusBadge status={row.status} label={tStatus(row.status)} />
             {row.color && (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#888' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: mutedTextColor }}>
                 <span
                   aria-hidden
                   style={{ width: 12, height: 12, borderRadius: '50%', background: row.color, border: '1px solid rgba(0,0,0,0.15)' }}
@@ -1316,7 +1320,7 @@ export default function ActivityTypesPage() {
             style={{
               display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%',
               padding: '10px 16px', background: 'none', border: 'none', cursor: 'pointer', fontSize: 13,
-              borderTop: '1px solid var(--gd-card-border, #eee)', color: 'inherit',
+              borderTop: `1px solid ${separatorColor}`, color: 'inherit',
             }}
           >
             <span>{isExpanded ? t('hide_all_attributes') : t('show_all_attributes')}</span>
@@ -1366,7 +1370,7 @@ export default function ActivityTypesPage() {
         // #4152: derived from the two inputs above, updated as they change.
         return <>
           <span id={id} style={inlineLabelStyle}>{t(spec.labelKey as any)}</span>
-          <div aria-labelledby={id} aria-live="polite" style={{ fontSize: 14, color: 'var(--gd-text, #111)', padding: '8px 0' }}>
+          <div aria-labelledby={id} aria-live="polite" style={readOnlyValueStyle}>
             {reservedText(totalReservedMinutes(editForm.duration_minutes, editForm.buffer_minutes))}
           </div>
         </>;
@@ -1382,7 +1386,7 @@ export default function ActivityTypesPage() {
       case 'color':
         return <>{label}<div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <input id={id} type="color" value={editForm.color || '#3b82f6'} onChange={(e) => setEditForm({ ...editForm, color: e.target.value })} style={{ width: 36, height: 34, border: 'none', cursor: 'pointer', padding: 0 }} />
-          {editForm.color && <button onClick={() => setEditForm({ ...editForm, color: '' })} style={{ fontSize: 12, color: '#888', background: 'none', border: 'none', cursor: 'pointer' }}>Clear</button>}
+          {editForm.color && <button onClick={() => setEditForm({ ...editForm, color: '' })} style={{ fontSize: 12, color: mutedTextColor, background: 'none', border: 'none', cursor: 'pointer' }}>Clear</button>}
         </div></>;
       case 'default_center':
         return <>{label}<select id={id} value={editForm.default_center_id} disabled={editForm.location_type === 'online'} onChange={(e) => changeCenter(e.target.value)} style={inlineSelectStyle}>
@@ -1441,7 +1445,7 @@ export default function ActivityTypesPage() {
     return (
       <>
         <span style={inlineLabelStyle}>{t(spec.labelKey as any)}</span>
-        <div style={{ fontSize: 14, color: 'var(--gd-text, #111)', padding: '8px 0', whiteSpace: key === 'description' ? 'pre-wrap' : undefined, overflowWrap: 'anywhere' }}>{value}</div>
+        <div style={{ ...readOnlyValueStyle, whiteSpace: key === 'description' ? 'pre-wrap' : 'normal' }}>{value}</div>
       </>
     );
   }
@@ -1496,10 +1500,10 @@ export default function ActivityTypesPage() {
             )}
             {activityName(row)}
           </div>
-          <div className={CELL_CLASS.description} style={{ fontSize: 13, color: '#888', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={activityDescription(row) ?? undefined}>
+          <div className={CELL_CLASS.description} style={{ fontSize: 13, color: mutedTextColor, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={activityDescription(row) ?? undefined}>
             {activityDescription(row) ?? '—'}
           </div>
-          <div className={CELL_CLASS.color} style={{ fontSize: 13, color: '#888', display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, overflow: 'hidden' }}>
+          <div className={CELL_CLASS.color} style={{ fontSize: 13, color: mutedTextColor, display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, overflow: 'hidden' }}>
             {row.color ? (
               <>
                 <span
@@ -1512,22 +1516,22 @@ export default function ActivityTypesPage() {
               '—'
             )}
           </div>
-          <div className={CELL_CLASS.created_by} style={{ fontSize: 13, color: '#888', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <div className={CELL_CLASS.created_by} style={{ fontSize: 13, color: mutedTextColor, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {row.created_by ?? '—'}
           </div>
-          <div className={CELL_CLASS.created_at} style={{ fontSize: 13, color: '#888' }}>
+          <div className={CELL_CLASS.created_at} style={{ fontSize: 13, color: mutedTextColor }}>
             {fmtDate(row.created_at)}
           </div>
           <div className={CELL_CLASS.status}>
             <StatusBadge status={row.status} label={tStatus(row.status)} />
           </div>
-          <div className={CELL_CLASS.default_center} style={{ fontSize: 13, color: '#888', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <div className={CELL_CLASS.default_center} style={{ fontSize: 13, color: mutedTextColor, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {row.default_center_name ?? '—'}
           </div>
-          <div className={CELL_CLASS.default_trainer} style={{ fontSize: 13, color: '#888', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <div className={CELL_CLASS.default_trainer} style={{ fontSize: 13, color: mutedTextColor, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {row.default_trainer_name ?? '—'}
           </div>
-          <span className={CELL_CLASS.expand} style={{ fontSize: 14, color: '#aaa', transform: isExpanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }}>▾</span>
+          <span className={CELL_CLASS.expand} style={{ fontSize: 14, color: mutedTextColor, transform: isExpanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }}>▾</span>
           <div className={CELL_CLASS.actions} onClick={(e) => e.stopPropagation()}>
             <ContextMenu items={menuItems} ariaLabel={`Actions for ${activityName(row)}`} />
           </div>
@@ -1536,7 +1540,7 @@ export default function ActivityTypesPage() {
 
         {/* Inline edit form */}
         {isEditing && (
-          <div style={{ padding: '16px 20px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
+          <div style={{ padding: '16px 20px', borderTop: `1px solid ${separatorColor}` }}>
             {renderStatusToggle(row)}
             <SectionHeader title={t('section_general')} />
             <ActivityGeneralLayout renderField={(key, spec) => renderEditField(row, key, spec, filteredSpaces, trainerOptions)} />
@@ -1562,18 +1566,18 @@ export default function ActivityTypesPage() {
             <SectionHeader title={t('section_booking_access')} />
             <div role="radiogroup" style={{ marginBottom: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
               {(['public', 'services', 'private'] as const).map((bt) => (
-                <label key={bt} style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 14 }}>
+                <label key={bt} style={{ ...formCheckboxLabelStyle, color: bodyTextColor }}>
                   <input
                     type="radio"
                     name={`booking-type-${row.id}`}
                     checked={editForm.booking_type === bt}
                     onChange={() => setEditForm({ ...editForm, booking_type: bt, public_event: bt === 'public' })}
-                    style={{ width: 15, height: 15 }}
+                    style={choiceInputStyle}
                   />
                   {bt === 'public' ? t('label_public_event') : t(`booking_type_${bt}` as any)}
                 </label>
               ))}
-              <p style={{ fontSize: 12.5, color: '#888', margin: '4px 0 0' }}>
+              <p style={formHelpTextStyle}>
                 {editForm.booking_type === 'public' ? t('public_event_hint_public') : t(`booking_type_hint_${editForm.booking_type}` as any)}
               </p>
             </div>
@@ -1588,11 +1592,11 @@ export default function ActivityTypesPage() {
               <select
                 value={editForm.waitlist_mode}
                 onChange={(e) => setEditForm({ ...editForm, waitlist_mode: e.target.value as ActivityType['waitlist_mode'] })}
-                style={inlineSelectStyle}
+                style={waitlistSelectStyle}
               >
                 {WAITLIST_MODES.map((m) => <option key={m} value={m}>{t(`waitlist_mode_${m}` as any)}</option>)}
               </select>
-              <p style={{ fontSize: 12.5, color: '#888', margin: '4px 0 0' }}>
+              <p style={formHelpTextStyle}>
                 {t(`waitlist_mode_hint_${editForm.waitlist_mode}` as any)}
               </p>
             </div>
@@ -1600,11 +1604,11 @@ export default function ActivityTypesPage() {
               <div style={{ marginBottom: 12 }}>
                 <label style={inlineLabelStyle}>{t('label_eligible_services')}</label>
                 {selectableServices(row.id).length === 0 ? (
-                  <p style={{ fontSize: 13, color: '#888', margin: '4px 0' }}>{t('no_professional_services')}</p>
+                  <p style={{ ...mutedTextStyle, margin: '4px 0' }}>{t('no_professional_services')}</p>
                 ) : (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
                     {selectableServices(row.id).map((p) => (
-                      <label key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: p.status === 'active' ? 'pointer' : 'default', fontSize: 14 }}>
+                      <label key={p.id} style={{ ...formCheckboxLabelStyle, gap: 6, color: p.status === 'active' ? bodyTextColor : mutedTextColor, cursor: p.status === 'active' ? 'pointer' : 'not-allowed' }}>
                         <input
                           type="checkbox"
                           checked={editSelectedServices.has(p.id)}
@@ -1617,20 +1621,20 @@ export default function ActivityTypesPage() {
                             if (e.target.checked) next.add(p.id); else next.delete(p.id);
                             setEditSelectedServices(next);
                           }}
-                          style={{ width: 15, height: 15 }}
+                          style={choiceInputStyle}
                         />
                         {svcLabel(p)}{p.status !== 'active' ? ` (${tStatus('inactive')})` : ''}
                       </label>
                     ))}
                   </div>
                 )}
-                <p style={{ fontSize: 12.5, color: '#888', margin: '4px 0 0' }}>{t('eligible_services_hint')}</p>
+                <p style={formHelpTextStyle}>{t('eligible_services_hint')}</p>
               </div>
             )}
 
             {editError && <p style={errorStyle}>{editError}</p>}
             <div style={{ ...inlineActionsRowStyle, marginBottom: 16 }}>
-              <button onClick={cancelEdit} style={btnSmall('#888')}>{t('cancel')}</button>
+              <button onClick={cancelEdit} style={secondaryBtnSmall}>{t('cancel')}</button>
               <button onClick={() => handleSave(row)} disabled={editSaving} style={primaryBtnSmall()}>
                 {editSaving ? t('saving') : t('save_changes')}
               </button>
@@ -1645,7 +1649,7 @@ export default function ActivityTypesPage() {
 
         {/* Read-only expanded view */}
         {isExpanded && !isEditing && (
-          <div style={{ padding: '16px 20px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
+          <div style={{ padding: '16px 20px', borderTop: `1px solid ${separatorColor}` }}>
             {renderStatusToggle(row)}
             <SectionHeader title={t('section_general')} />
             <ActivityGeneralLayout renderField={(key, spec) => renderReadOnlyField(row, key, spec)} />
@@ -1666,13 +1670,13 @@ export default function ActivityTypesPage() {
               <div style={{ margin: '4px 0 10px' }}>
                 <span style={{ ...inlineLabelStyle, marginBottom: 6, display: 'block' }}>{t('label_eligible_services')}</span>
                 {detailCollectionState(eligibleServicesMap, row.id) === 'loading' ? (
-                  <p style={{ fontSize: 13, color: '#888', margin: 0 }}>…</p>
+                  <p style={{ ...mutedTextStyle, margin: 0 }}>…</p>
                 ) : detailCollectionState(eligibleServicesMap, row.id) === 'empty' ? (
-                  <p style={{ fontSize: 13, color: '#aaa', fontStyle: 'italic', margin: 0 }}>{t('no_eligible_services')}</p>
+                  <p style={{ ...mutedTextStyle, fontStyle: 'italic', margin: 0 }}>{t('no_eligible_services')}</p>
                 ) : (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {(eligibleServicesMap.get(row.id) ?? []).map((p) => (
-                      <span key={p.id} style={{ background: '#f0f0f0', borderRadius: 4, padding: '3px 8px', fontSize: 13 }}>{svcLabel(p)}</span>
+                      <span key={p.id} style={serviceChipStyle}>{svcLabel(p)}</span>
                     ))}
                   </div>
                 )}
@@ -1717,7 +1721,7 @@ export default function ActivityTypesPage() {
             </div>
             <div>
               <span style={inlineLabelStyle}>{t('label_total_reserved_time')}</span>
-              <div aria-live="polite" style={{ fontSize: 14, color: 'var(--gd-text, #111)', padding: '8px 0' }}>
+              <div aria-live="polite" style={readOnlyValueStyle}>
                 {reservedText(totalReservedMinutes(inlineNew.duration_minutes, inlineNew.buffer_minutes))}
               </div>
             </div>
@@ -1743,7 +1747,7 @@ export default function ActivityTypesPage() {
                   style={{ width: 36, height: 34, border: 'none', cursor: 'pointer', padding: 0 }}
                 />
                 {inlineNew.color && (
-                  <button onClick={() => setInlineNew({ ...inlineNew, color: '' })} style={{ fontSize: 12, color: '#888', background: 'none', border: 'none', cursor: 'pointer' }}>
+                  <button onClick={() => setInlineNew({ ...inlineNew, color: '' })} style={{ fontSize: 12, color: mutedTextColor, background: 'none', border: 'none', cursor: 'pointer' }}>
                     Clear
                   </button>
                 )}
@@ -1759,7 +1763,7 @@ export default function ActivityTypesPage() {
           </div>
           {inlineNew.error && <p style={errorStyle}>{inlineNew.error}</p>}
           <div style={inlineActionsRowStyle}>
-            <button onClick={() => setInlineNew(null)} style={btnSmall('#888')}>{t('cancel')}</button>
+            <button onClick={() => setInlineNew(null)} style={secondaryBtnSmall}>{t('cancel')}</button>
             <button onClick={saveInlineNew} disabled={inlineNew.saving} style={primaryBtnSmall()}>
               {inlineNew.saving ? t('saving') : t('save_changes')}
             </button>
@@ -1789,7 +1793,7 @@ export default function ActivityTypesPage() {
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
         <div>
           <h1 style={{ margin: 0 }}>{t('title')}</h1>
-          <p style={{ margin: '4px 0 0', color: '#888', fontSize: 14 }}>{t('subtitle')}</p>
+          <p style={{ margin: '4px 0 0', color: mutedTextColor, fontSize: 14 }}>{t('subtitle')}</p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <button onClick={openInlineNew} title={readOnlyTitle} style={readOnlyStyle(primaryBtnStyle(), !canWrite)} disabled={!canWrite || inlineNew !== null}>{t('add')}</button>
@@ -1804,7 +1808,7 @@ export default function ActivityTypesPage() {
           { label: t('summary_centers'), value: new Set(rows.map((r) => r.default_center_id).filter((c) => c != null)).size, color: undefined },
         ].map((c) => (
           <div key={c.label} style={{ ...cardSurfaceStyle, padding: '12px 16px' }}>
-            <div style={{ fontSize: 13, color: '#888' }}>{c.label}</div>
+            <div style={{ fontSize: 13, color: mutedTextColor }}>{c.label}</div>
             <div style={{ fontSize: 26, fontWeight: 700, color: c.color }}>{c.value}</div>
           </div>
         ))}
@@ -1852,17 +1856,17 @@ export default function ActivityTypesPage() {
       </FilterBar>
 
       {loading ? (
-        <p style={{ color: '#888' }}>{t('loading')}</p>
+        <p style={{ color: mutedTextColor }}>{t('loading')}</p>
       ) : rows.length === 0 && !inlineNew ? (
         <>
           {renderInlineNewRow()}
-          <p style={{ color: '#888' }}>{t('empty')}</p>
+          <p style={{ color: mutedTextColor }}>{t('empty')}</p>
         </>
       ) : view === 'cards' ? (
         <>
           {renderInlineNewRow()}
           {visibleRows.length === 0 ? (
-            <p style={{ color: '#888' }}>{t('empty_filtered')}</p>
+            <p style={{ color: mutedTextColor }}>{t('empty_filtered')}</p>
           ) : (
             <CardGrid>{visibleRows.map(renderRow)}</CardGrid>
           )}
@@ -1928,19 +1932,19 @@ export default function ActivityTypesPage() {
             {activityDescription(details) && (
               <>
                 <div style={detailSectionLabelStyle}>{t('label_description')}</div>
-                <p style={{ margin: 0, fontSize: 14, whiteSpace: 'pre-wrap', color: '#333' }}>{activityDescription(details)}</p>
+                <p style={{ margin: 0, fontSize: 14, whiteSpace: 'pre-wrap', color: bodyTextColor, fontFamily: 'var(--gd-font-body, inherit)' }}>{activityDescription(details)}</p>
               </>
             )}
-            <hr style={{ margin: '4px 0', borderColor: '#eee' }} />
+            <hr style={detailSeparatorStyle} />
             <div style={detailSectionLabelStyle}>{t('section_schedule')}</div>
             {(rulesMap.get(details.id) ?? []).length === 0 ? (
-              <p style={{ margin: 0, fontSize: 13, color: '#aaa', fontStyle: 'italic' }}>{ts('no_rules')}</p>
+              <p style={{ ...mutedTextStyle, fontStyle: 'italic', margin: 0 }}>{ts('no_rules')}</p>
             ) : (
-              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: '#333' }}>
+              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: bodyTextColor }}>
                 {(rulesMap.get(details.id) ?? []).map((r) => <li key={r.id}>{ruleLabel(r)}</li>)}
               </ul>
             )}
-            <hr style={{ margin: '4px 0', borderColor: '#eee' }} />
+            <hr style={detailSeparatorStyle} />
             <div style={detailSectionLabelStyle}>{t('section_booking_access')}</div>
             <ModalDetail label={t('label_public_event')} value={bookingAccessText(details)} />
             <ModalDetail label={t('label_waitlist_mode')} value={t(`waitlist_mode_${details.waitlist_mode}` as any)} />
@@ -1949,18 +1953,18 @@ export default function ActivityTypesPage() {
                 <span style={detailLabelStyle}>{t('label_eligible_services')}</span>
                 <div style={{ marginTop: 4 }}>
                   {(eligibleServicesMap.get(details.id) ?? []).length === 0 ? (
-                    <p style={{ margin: 0, fontSize: 13, color: '#aaa', fontStyle: 'italic' }}>{t('no_eligible_services')}</p>
+                    <p style={{ ...mutedTextStyle, fontStyle: 'italic', margin: 0 }}>{t('no_eligible_services')}</p>
                   ) : (
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                       {(eligibleServicesMap.get(details.id) ?? []).map((p) => (
-                        <span key={p.id} style={{ background: '#f0f0f0', borderRadius: 4, padding: '3px 8px', fontSize: 13 }}>{svcLabel(p)}</span>
+                        <span key={p.id} style={serviceChipStyle}>{svcLabel(p)}</span>
                       ))}
                     </div>
                   )}
                 </div>
               </div>
             )}
-            <hr style={{ margin: '4px 0', borderColor: '#eee' }} />
+            <hr style={detailSeparatorStyle} />
             <div style={detailSectionLabelStyle}>{t('section_metadata')}</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <ModalDetail label={t('meta_created_by')} value={details.created_by ?? '—'} />
@@ -2045,7 +2049,7 @@ export default function ActivityTypesPage() {
                 {info.map((i) => (
                   <div key={i.icon} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <ActivityMetaIcon name={i.icon} size={16} />
-                    <span style={{ color: '#888' }}>{i.label}:</span>
+                    <span style={{ color: mutedTextColor }}>{i.label}:</span>
                     <span>{i.value}</span>
                   </div>
                 ))}
@@ -2121,8 +2125,8 @@ interface OverlapConflictItem {
 
 function SectionHeader({ title }: { title: string }) {
   return (
-    <div style={{ borderBottom: '1px solid var(--gd-card-border, #eee)', margin: '16px 0 8px', paddingBottom: 4 }}>
-      <span style={{ fontSize: 12, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{title}</span>
+    <div style={{ borderBottom: `1px solid ${separatorColor}`, margin: '16px 0 8px', paddingBottom: 4 }}>
+      <span style={{ fontSize: 12, fontWeight: 600, color: mutedTextColor, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{title}</span>
     </div>
   );
 }
@@ -2130,8 +2134,8 @@ function SectionHeader({ title }: { title: string }) {
 function DetailRow({ label, value }: { label: string; value: string }) {
   return (
     <div style={{ display: 'flex', gap: 8, padding: '3px 0', fontSize: 13 }}>
-      <span style={{ width: 160, flexShrink: 0, color: '#666' }}>{label}</span>
-      <span style={{ color: '#111', flex: 1 }}>{value}</span>
+      <span style={{ width: 160, flexShrink: 0, color: secondaryTextColor }}>{label}</span>
+      <span style={{ color: bodyTextColor, flex: 1 }}>{value}</span>
     </div>
   );
 }
@@ -2140,7 +2144,7 @@ function ModalDetail({ label, value }: { label: string; value: string }) {
   return (
     <div>
       <span style={detailLabelStyle}>{label}</span>
-      <p style={{ margin: '2px 0 0', fontSize: 14 }}>{value}</p>
+      <p style={{ margin: '2px 0 0', fontSize: 14, color: bodyTextColor }}>{value}</p>
     </div>
   );
 }
@@ -2158,14 +2162,15 @@ const rowStyle: React.CSSProperties = {
 const colHeaderStyle: React.CSSProperties = {
   display: 'grid', gridTemplateColumns: LIST_GRID_COLUMNS,
   alignItems: 'center', padding: `6px ${ROW_PADDING_X}px`, gap: LIST_COLUMN_GAP,
-  fontSize: 12, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.04em',
+  fontSize: 12, fontWeight: 600, color: mutedTextColor, textTransform: 'uppercase', letterSpacing: '0.04em',
   marginBottom: 4,
 };
 
 /** A schedule rule's own row — one line per rule, its action at the far right. */
 const ruleRowStyle: React.CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 10, padding: '6px 10px',
-  background: 'var(--gd-card-bg, #f6f6f9)', borderRadius: 6, fontSize: 13,
+  background: cardBackgroundColor, border: `1px solid ${separatorColor}`, borderRadius: 6, fontSize: 13,
+  color: bodyTextColor,
 };
 
 /**
@@ -2176,32 +2181,54 @@ const ruleRowStyle: React.CSSProperties = {
  */
 const ruleRowButtonStyle: React.CSSProperties = {
   flex: 1, textAlign: 'left', background: 'none', border: 'none', padding: 0,
-  font: 'inherit', color: '#333', cursor: 'pointer',
+  font: 'inherit', color: bodyTextColor, cursor: 'pointer',
 };
 
-const inlineLabelStyle: React.CSSProperties = {
-  display: 'block', fontSize: 12.5, fontWeight: 600, color: '#555', marginBottom: 4,
+// #4357: the form's own label and control box (Global Style → Text / Inputs),
+// never a fixed grey or `#fff` / `#ccc` box.
+const inlineLabelStyle: React.CSSProperties = formFieldLabelStyle;
+const inlineInputStyle: React.CSSProperties = formControlStyle;
+const inlineSelectStyle: React.CSSProperties = formControlStyle;
+
+/**
+ * #4357: the Waitlist dropdown is as wide as its options, capped so a long
+ * option stays usable and never wider than the card on a phone.
+ */
+const waitlistSelectStyle: React.CSSProperties = {
+  ...formControlStyle,
+  width: 'auto',
+  maxWidth: 'min(100%, 360px)',
 };
 
-const inlineInputStyle: React.CSSProperties = {
-  width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc',
-  fontSize: 14, boxSizing: 'border-box', background: '#fff',
+/** #4357: a read-only General value in the box its input occupies (#929). */
+const readOnlyValueStyle: React.CSSProperties = { ...formValueStyle, whiteSpace: 'normal' };
+
+/** #4357: an empty or loading sentence, in the Theme's muted text colour. */
+const mutedTextStyle: React.CSSProperties = { fontSize: 13, color: mutedTextColor };
+
+/** #4357: an eligible Professional Service, read-only. */
+const serviceChipStyle: React.CSSProperties = {
+  background: cardBackgroundColor, color: bodyTextColor, border: `1px solid ${separatorColor}`,
+  borderRadius: 4, padding: '3px 8px', fontSize: 13,
 };
 
-const inlineSelectStyle: React.CSSProperties = {
-  ...inputControlColors,
-  width: '100%', padding: '8px 10px',
-  fontSize: 14, boxSizing: 'border-box',
+/** #4357: a radio or checkbox takes the Theme's primary button colour, as the Intensity slider does. */
+const choiceInputStyle: React.CSSProperties = {
+  width: 15, height: 15, accentColor: primaryActionColors.background as string,
+};
+
+const detailSeparatorStyle: React.CSSProperties = {
+  margin: '4px 0', border: 'none', borderTop: `1px solid ${separatorColor}`,
 };
 
 const detailLabelStyle: React.CSSProperties = {
-  fontSize: 11, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.04em',
+  fontSize: 11, fontWeight: 600, color: mutedTextColor, textTransform: 'uppercase', letterSpacing: '0.04em',
 };
 
 const detailSectionLabelStyle: React.CSSProperties = {
-  fontSize: 11, fontWeight: 700, color: '#888', textTransform: 'uppercase', letterSpacing: '0.06em',
+  fontSize: 11, fontWeight: 700, color: mutedTextColor, textTransform: 'uppercase', letterSpacing: '0.06em',
 };
 
 const errorStyle: React.CSSProperties = {
-  margin: '8px 0 0', fontSize: 13, color: '#c0392b',
+  margin: '8px 0 0', fontSize: 13, color: errorTextColor,
 };

@@ -2,6 +2,10 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useApiClient } from '@/lib/apiClient';
+import { bodyTextColor, cardBackgroundColor, inputControlColors, mutedTextColor, separatorColor } from '@/components/formChrome';
+
+/** #4357: a hovered result, tinted from the Theme's Input Focus Border Color. */
+const OPTION_HOVER_BACKGROUND = 'color-mix(in srgb, var(--gd-input-focus-border, #6c63ff) 12%, transparent)';
 
 export interface MemberResult {
   id: number;
@@ -55,17 +59,16 @@ export function MemberSearchInput({ placeholder = 'Search member…', onSelect, 
         disabled={disabled}
         style={{
           width: '100%', boxSizing: 'border-box',
-          padding: '8px 10px', borderRadius: 6,
-          border: '1px solid #d1d5db', fontSize: 13,
-          background: 'var(--gd-input-bg, #fff)',
-          color: 'var(--gd-text, inherit)',
+          padding: '8px 10px', fontSize: 13,
+          // #4357: the Theme's Inputs section, as every other control wears it.
+          ...inputControlColors,
         }}
       />
       {open && results.length > 0 && (
         <div style={{
           position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 9999,
-          background: 'var(--gd-card-bg, #fff)',
-          border: '1px solid #d1d5db', borderRadius: 6,
+          background: cardBackgroundColor, color: bodyTextColor,
+          border: `1px solid ${separatorColor}`, borderRadius: 6,
           boxShadow: '0 4px 16px rgba(0,0,0,0.12)',
           maxHeight: 240, overflowY: 'auto',
         }}>
@@ -75,13 +78,13 @@ export function MemberSearchInput({ placeholder = 'Search member…', onSelect, 
               onMouseDown={() => { onSelect(m); setQuery(''); setOpen(false); }}
               style={{
                 padding: '8px 12px', cursor: 'pointer', fontSize: 13,
-                borderBottom: '1px solid #f3f4f6',
+                borderBottom: `1px solid ${separatorColor}`,
               }}
-              onMouseEnter={(e) => (e.currentTarget.style.background = '#f5f3ff')}
+              onMouseEnter={(e) => (e.currentTarget.style.background = OPTION_HOVER_BACKGROUND)}
               onMouseLeave={(e) => (e.currentTarget.style.background = '')}
             >
               <div style={{ fontWeight: 600 }}>{m.name}</div>
-              <div style={{ fontSize: 11, color: '#6b7280' }}>{m.email}</div>
+              <div style={{ fontSize: 11, color: mutedTextColor }}>{m.email}</div>
             </div>
           ))}
         </div>
@@ -89,9 +92,9 @@ export function MemberSearchInput({ placeholder = 'Search member…', onSelect, 
       {open && results.length === 0 && query.trim() && (
         <div style={{
           position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 9999,
-          background: 'var(--gd-card-bg, #fff)',
-          border: '1px solid #d1d5db', borderRadius: 6,
-          padding: '10px 12px', fontSize: 13, color: '#6b7280',
+          background: cardBackgroundColor,
+          border: `1px solid ${separatorColor}`, borderRadius: 6,
+          padding: '10px 12px', fontSize: 13, color: mutedTextColor,
         }}>
           No members found
         </div>
