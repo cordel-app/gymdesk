@@ -2918,7 +2918,14 @@
     "item_duration_hint": "La durada és el nombre de períodes de facturació del propi Producte als quals s'aplica la promoció. Quan acaba, el Producte continua al seu preu habitual.",
     "simulation_initial_payment": "Pagament inicial",
     "image_open": "Veure la imatge de {name}",
-    "label_enrollment_status": "Estat d'inscripció"
+    "label_enrollment_status": "Estat d'inscripció",
+    "apply_by_default": "Aplicar per defecte",
+    "apply_by_default_checking": "Comprovant…",
+    "applies_by_default": "aplicada per defecte",
+    "default_conflict_title": "No es pot aplicar per defecte",
+    "default_conflict_message": "Aquesta Promoció no es pot aplicar per defecte perquè és incompatible amb les Promocions següents, ja aplicades per defecte a aquest Pla:",
+    "default_conflict_open": "Obre {name}",
+    "default_conflict_check_failed": "No s'han pogut comprovar les altres Promocions per defecte. Torna-ho a provar."
   },
   "audit": {
     "title": "Registre d'auditoria",
