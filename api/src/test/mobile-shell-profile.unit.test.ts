@@ -120,6 +120,13 @@ describe('no app identity is hard-coded (docs/mobile-app.md design rule 1)', () 
     }
   });
 
+  it('lets the production app navigate to its own site and Clerk Production, never a Clerk development instance', () => {
+    const production = JSON.parse(read('profiles/cordel-fitness.json')) as { serverUrl: string; allowNavigation: string[] };
+    expect(production.allowNavigation).toContain(new URL(production.serverUrl).hostname);
+    expect(production.allowNavigation).toContain('clerk.cordel.tech');
+    expect(production.allowNavigation.filter((host) => host.endsWith('.clerk.accounts.dev'))).toEqual([]);
+  });
+
   it('keeps the profile the only place a Firebase config or a Google client id lives', () => {
     const ignore = read('.gitignore');
     expect(ignore).toContain('profiles/*/google-services.json');
