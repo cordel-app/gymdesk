@@ -363,8 +363,9 @@ export default function HomePage() {
             <MembersSectionCard slot="next_bookings" style={styles.nextBookingCard}><p style={styles.hint}>{t('home.loading')}</p></MembersSectionCard>
           ) : nextBooking ? (
             /* #3946 — the My Bookings card (`components/BookingCard.tsx`), over the
-               Admin-configured `next_bookings` artwork: the description sits
-               under the name, and Cancel appears only once the card is expanded. */
+               Admin-configured `next_bookings` artwork; Cancel appears only once the
+               card is expanded. #4369: the event description is not drawn on the
+               card itself, only in the image preview and the detail dialog. */
             <MembersSectionCard slot="next_bookings"
               style={styles.nextBookingCardBody}
               onClick={() => setNextBookingExpanded((v) => !v)}
@@ -402,7 +403,6 @@ export default function HomePage() {
                   expanded={nextBookingExpanded}
                   name={nextBooking.class_type_name}
                   professionalService={!!nextBooking.professional_service}
-                  description={nextBooking.class_type_description}
                   meta={{
                     center: nextBooking.center_name,
                     space: nextBooking.location_type === 'online' ? t('member_schedule.location_online') : nextBooking.space_name,
