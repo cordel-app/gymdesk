@@ -20,6 +20,7 @@
  * The arithmetic of a percentage is `applyPeriodBenefit()`'s, so no second discount formula exists.
  */
 import { applyPeriodBenefit } from './promotionBenefits';
+import type { SimulationBenefit } from './billingSimulation';
 
 export const DIRECT_ADJUSTMENT_ACTIONS = ['waive', 'percentage_discount', 'fixed_discount', 'fixed_price'] as const;
 export type DirectAdjustmentAction = (typeof DIRECT_ADJUSTMENT_ACTIONS)[number];
@@ -229,3 +230,29 @@ export function namesDirectAdjustment(body: unknown): boolean {
   const action = b.direct_adjustment_action;
   return action != null && action !== '' && action !== NO_ADJUSTMENT;
 }
+
+/**
+ * The reason a priced line records for its adjustment (a `personal` benefit, read by
+ * `lineReasons()` as a `manual_adjustment` with its code), or `null` when it priced nothing: a
+ * Waive always prices the line, any other action only when it took something off. For a line the
+ * engine does not price (a one-time purchase, frozen at its final figure).
+ */
+export function directAdjustmentBenefit(
+  adj: DirectAdjustment | null, amountOff: number | null | undefined,
+): SimulationBenefit | null {
+  if (!adj) return null;
+  if (adj.action !== 'waive' && !(Number(amountOff) > 0)) return null;
+  return {
+    source: 'personal', name: null, action: adj.action, value: adj.value, period_status: null,
+    code: directAdjustmentReasonCode(adj.action),
+  };
+}
+
+/** #4339 — a one-time purchase's Direct Adjustment as its Billing Event line's reason (none when it priced nothing). */
+export function adjustmentBenefits(
+  p: { direct_adjustment?: DirectAdjustment | null; direct_discount_amount?: number | null },
+): SimulationBenefit[] {
+  const b = directAdjustmentBenefit(p.direct_adjustment ?? null, p.direct_discount_amount);
+  return b ? [b] : [];
+}
+

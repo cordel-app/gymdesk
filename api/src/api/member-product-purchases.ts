@@ -112,7 +112,7 @@ function directAdjustmentFrom(
       res.status(400).json({ error: 'invalid_direct_adjustment', message: parsed.error });
       return null;
     }
-    if (!parsed.keep) { mentioned = true; next = parsed.adjustment; }
+    if (!parsed.keep) { mentioned = true; next = parsed.adjustment ?? null; }
   }
   if (!sameDirectAdjustment(next, stored) && getTenantContext(req).role !== 'admin') {
     res.status(403).json({

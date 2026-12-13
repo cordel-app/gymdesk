@@ -64,6 +64,9 @@
 // side, `no_benefit` on the Plan side), so no existing configuration changes
 // price by a cent.
 
+import {
+  applyDirectAdjustment, adjustmentReplacesReasons, directAdjustmentReasonCode, type DirectAdjustment,
+} from './lineDirectAdjustment';
 import { applyLineDirectDiscount } from './lineDirectDiscount';
 import { feeUnitBenefits, type FeeMemberDiscount } from './feeMemberDiscounts';
 import { advanceBillingDate } from './billingDate';
@@ -207,6 +210,13 @@ export interface SimulationService {
    */
   listUnitPrice?: number | null;
   directDiscountPercent?: number | null;
+  /**
+   * #4339 — a Waive, Fixed Discount or Fixed Price frozen on the line (a percentage is
+   * `directDiscountPercent`, already frozen on `unitPrice`), its amount per unit in the basis
+   * `unitPrice` is stored in. Applied per billing period after the line's Promotions
+   * (`withServiceDirectAdjustment()`). Absent or `null` is none.
+   */
+  directAdjustment?: DirectAdjustment | null;
   quantity: number;
   startsOn: string;
   endsOn: string | null;
@@ -469,7 +479,8 @@ export interface SimulationBenefit {
    * guesses a manual adjustment from a `percentage_discount` action. #3606: `initial_payment_waive`
    * on a Draft simulation's Initial Payment line staff waived (`applyWaiversToSimulationLines()`).
    */
-  code?: 'direct_discount' | 'personal_fee_benefit' | 'initial_payment_waive' | 'already_owned' | null;
+  code?: 'direct_discount' | 'direct_waive' | 'direct_fixed_discount' | 'direct_fixed_price'
+    | 'personal_fee_benefit' | 'initial_payment_waive' | 'already_owned' | null;
   /**
    * Which period the charge fell in — only set for Membership Fee lines. A
    * Promotion's own timeline (`free_promotion`, …) for a promotion-sourced
@@ -2103,7 +2114,9 @@ function buildServiceStream(a: SimulationAssignment, service: SimulationService)
     start,
     end,
     resolve: (date, occurrence) => {
-      const resolved = resolveCoveredCharge(coverage, charged, directBenefits, date, occurrence > 0 ? occurrence - cycleShift : occurrence);
+      const covered = resolveCoveredCharge(coverage, charged, directBenefits, date, occurrence > 0 ? occurrence - cycleShift : occurrence);
+      // #4339: a fixed adjustment or a Waive, after the Promotions (lowest wins for a price).
+      const resolved = withServiceDirectAdjustment(covered, service.directAdjustment ?? null, quantity);
       if (!proration || occurrence !== 0) return resolved;
       return { ...resolved, amount: round2(resolved.amount * proration.proratedDays / proration.periodDays) };
     },
@@ -2265,6 +2278,30 @@ function withLineDirectDiscount<T extends { amount: number; benefits: Simulation
       source: 'personal', name: null, action: 'percentage_discount', value: percent, period_status: null,
       code: 'direct_discount',
     }],
+  };
+}
+
+/**
+ * #4339 — a recurring Product line's Waive, Fixed Discount or Fixed Price, applied to what the line
+ * costs after its Promotions in one period (`lineDirectAdjustment.ts`). A Fixed Discount stacks; a
+ * Fixed Price and a Waive win only when lower, and then replace the reasons the running price came
+ * from, so the line records only what priced it. A percentage is not handled here: it is frozen on
+ * the unit price (#1521) and reported through `directBenefits`. Never makes a charge promotional.
+ */
+function withServiceDirectAdjustment<T extends { amount: number; benefits: SimulationBenefit[] }>(
+  resolved: T, adj: DirectAdjustment | null, quantity: number,
+): T {
+  if (!adj || adj.action === 'percentage_discount') return resolved;
+  const applied = applyDirectAdjustment(resolved.amount, adj, quantity);
+  if (!applied.applied) return resolved;
+  const reason: SimulationBenefit = {
+    source: 'personal', name: null, action: adj.action, value: adj.value, period_status: null,
+    code: directAdjustmentReasonCode(adj.action),
+  };
+  return {
+    ...resolved,
+    amount: applied.amount,
+    benefits: adjustmentReplacesReasons(adj) ? [reason] : [...resolved.benefits, reason],
   };
 }
 
