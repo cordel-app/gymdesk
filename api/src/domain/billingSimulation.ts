@@ -67,7 +67,6 @@
 import {
   applyDirectAdjustment, adjustmentReplacesReasons, directAdjustmentReasonCode, type DirectAdjustment,
 } from './lineDirectAdjustment';
-import { applyLineDirectDiscount } from './lineDirectDiscount';
 import { feeUnitBenefits, type FeeMemberDiscount } from './feeMemberDiscounts';
 import { advanceBillingDate } from './billingDate';
 import { cadenceForFrequency } from './scheduleAllocation';
@@ -276,6 +275,14 @@ export interface SimulationPlanBenefit {
    * loader that forgot it would charge the full price for a discounted line.
    */
   directDiscountPercent: number | null;
+  /**
+   * #4338 — the line's Direct Adjustment (`lineDirectAdjustment.ts`), its amount already in the
+   * basis `unitPrice` is stored in (`adjustmentInStoredBasis()`). When present it replaces
+   * `directDiscountPercent`, which stays only for a loader written before #4338; absent falls back
+   * to that percentage. A percentage and a Fixed Discount stack after every covering grant; a
+   * Fixed Price and a Waive win only when lower and then replace the reasons.
+   */
+  directAdjustment?: DirectAdjustment | null;
   /**
    * #2657 stage 3 — the member this line is for when an Individual Product is held
    * as one line per member; `null`/absent for a Shared Product's line and a line not
@@ -960,19 +967,38 @@ function withPlanWaivers(resolved: ResolvedCharge, date: string, a: MembershipFe
 
 function withPersonalFeeBenefit(resolved: ResolvedCharge, benefit: PersonalFeeBenefit): ResolvedCharge {
   if (!personalFeeBenefitApplies(benefit)) return resolved;
+  const reason: SimulationBenefit = {
+    source: 'personal', name: null, action: benefit.action, value: benefit.value, period_status: null,
+    code: 'personal_fee_benefit',
+  };
+  if (benefit.action === 'percentage_discount') {
+    return {
+      ...resolved,
+      amount: applyPersonalFeeBenefit(resolved.amount, benefit),
+      ...(resolved.prepaidBreakdown
+        ? { prepaidBreakdown: resolved.prepaidBreakdown.map((part) => ({ ...part, amount: applyPersonalFeeBenefit(part.amount, benefit) })) }
+        : {}),
+      benefits: [...resolved.benefits, reason],
+    };
+  }
+  // #4338 — a fixed amount is per fee period: a pre-paid lump is priced period by period (its
+  // breakdown when it has one, else its period count), so the lump is the sum.
+  const breakdown = resolved.prepaidBreakdown
+    ? resolved.prepaidBreakdown.map((part) => ({ ...part, amount: applyPersonalFeeBenefit(part.amount, benefit) }))
+    : null;
+  const amount = breakdown
+    ? round2(breakdown.reduce((sum, part) => sum + part.amount, 0)
+      + applyPersonalFeeBenefit(round2(resolved.amount - resolved.prepaidBreakdown!.reduce((sum, p) => sum + p.amount, 0)), benefit))
+    : applyPersonalFeeBenefit(resolved.amount, benefit, resolved.prepaidPeriods ?? 1);
+  // A Fixed Discount, Fixed Price or Waive that takes nothing off changes nothing (lowest wins).
+  if (round2(amount) >= round2(resolved.amount)) return resolved;
+  const replaces = benefit.action === 'waive' || benefit.action === 'fixed_price';
   return {
     ...resolved,
-    amount: applyPersonalFeeBenefit(resolved.amount, benefit),
-    ...(resolved.prepaidBreakdown
-      ? { prepaidBreakdown: resolved.prepaidBreakdown.map((part) => ({ ...part, amount: applyPersonalFeeBenefit(part.amount, benefit) })) }
-      : {}),
-    benefits: [
-      ...resolved.benefits,
-      {
-        source: 'personal', name: null, action: benefit.action, value: benefit.value, period_status: null,
-        code: 'personal_fee_benefit',
-      },
-    ],
+    amount,
+    ...(breakdown ? { prepaidBreakdown: breakdown } : {}),
+    ...(replaces ? { promotional: false } : {}),
+    benefits: replaces ? [reason] : [...resolved.benefits, reason],
   };
 }
 
@@ -1754,8 +1780,8 @@ interface BillableItem {
    * on — the grant's own pair is what prices those units).
    */
   benefit: ProductBenefit;
-  /** #2490 stage 3 — the Plan line's Direct Discount (%); `null` for none and for a Promotion-only item. */
-  directDiscountPercent: number | null;
+  /** #2490 stage 3 / #4338 — the Plan line's Direct Adjustment; `null` for none and for a Promotion-only item. */
+  directAdjustment: DirectAdjustment | null;
   coverage: GrantCoverage[];
   /**
    * #2657 stage 3 — an Individual Product held as one line per member: the member,
@@ -1805,7 +1831,7 @@ function collectBillableItems(a: SimulationAssignment): BillableItem[] {
       // `null` whatever their row holds.
       sessionFrequency: benefit.category === 'session' ? benefit.sessionFrequency : null,
       benefit: benefit.benefit,
-      directDiscountPercent: benefit.directDiscountPercent ?? null,
+      directAdjustment: planLineAdjustment(benefit),
       coverage: [],
       assignedMemberId: memberId,
       // #3752: a member's line is an Individual Product's (#3750 splits nothing else), and a
@@ -1863,7 +1889,7 @@ function collectBillableItems(a: SimulationAssignment): BillableItem[] {
         // line prices at the catalogue price and the grant's own pair is what
         // changes it for the units/periods it covers.
         benefit: NO_PRODUCT_BENEFIT,
-        directDiscountPercent: null,
+        directAdjustment: null,
         coverage: [{ promo, grant }],
         assignedMemberId: null,
         unitOffset: 0,
@@ -2017,9 +2043,9 @@ function buildItemStream(a: SimulationAssignment, item: BillableItem): Stream | 
     start: a.startsAt,
     end: planStreamEnd(a),
     resolve: (date, occurrence) => {
-      const resolved = withAlreadyOwned(withLineDirectDiscount(
+      const resolved = withAlreadyOwned(withLineDirectAdjustment(
         resolveCoveredCharge(coverage, lineBase, planBenefitLines, date, occurrence > 0 ? occurrence - cycleShift : occurrence),
-        item.directDiscountPercent), item);
+        item.directAdjustment, item.quantity), item);
       if (!proration || occurrence !== 0) return resolved;
       return { ...resolved, amount: round2(resolved.amount * proration.proratedDays / proration.periodDays) };
     },
@@ -2257,28 +2283,43 @@ function allocateSessionUnits(
     }
   }
   return withAlreadyOwned(
-    withLineDirectDiscount({ amount: round2(amount), benefits, promotional }, item.directDiscountPercent), item);
+    withLineDirectAdjustment({ amount: round2(amount), benefits, promotional }, item.directAdjustment, quantity), item);
+}
+
+/** #4338 — a plan line's Direct Adjustment: its own pair, else the legacy percentage. */
+export function planLineAdjustment(
+  benefit: Pick<SimulationPlanBenefit, 'directAdjustment' | 'directDiscountPercent'>,
+): DirectAdjustment | null {
+  if (benefit.directAdjustment !== undefined) return benefit.directAdjustment;
+  const pct = benefit.directDiscountPercent;
+  return pct != null && pct > 0 ? { action: 'percentage_discount', value: Math.min(100, pct) } : null;
 }
 
 /**
- * #2490 stage 3 — the line's Direct Discount, taken off what the line costs
- * after its treatment and every covering grant (the standalone purchase's
- * order), and reported as the line's own `personal` benefit so it reads apart
- * from a Promotion. Never makes a charge promotional: like the Personal
- * Membership Fee Benefit (#772) it never ends, so it is the regular charge.
+ * #2490 stage 3 / #4338 — the plan line's Direct Adjustment, applied to what the line costs after
+ * its treatment and every covering grant (the standalone purchase's order), and reported as the
+ * line's own `personal` benefit so it reads apart from a Promotion. A percentage and a Fixed
+ * Discount stack; a Fixed Price and a Waive win only when lower, and then the line records only
+ * that adjustment (decision 7) and stops being promotional (it never ends, like #772's benefit).
+ * A fixed amount is per unit (`quantity`). Never makes a charge promotional.
  */
-function withLineDirectDiscount<T extends { amount: number; benefits: SimulationBenefit[] }>(
-  resolved: T, percent: number | null,
+function withLineDirectAdjustment<T extends { amount: number; benefits: SimulationBenefit[]; promotional?: boolean }>(
+  resolved: T, adj: DirectAdjustment | null, quantity: number,
 ): T {
-  if (percent == null || !(percent > 0)) return resolved;
-  return {
-    ...resolved,
-    amount: applyLineDirectDiscount(resolved.amount, percent),
-    benefits: [...resolved.benefits, {
-      source: 'personal', name: null, action: 'percentage_discount', value: percent, period_status: null,
-      code: 'direct_discount',
-    }],
+  if (!adj) return resolved;
+  const applied = applyDirectAdjustment(resolved.amount, adj, quantity);
+  if (!applied.applied) return resolved;
+  const reason: SimulationBenefit = {
+    source: 'personal', name: null, action: adj.action, value: adj.value, period_status: null,
+    code: directAdjustmentReasonCode(adj.action),
   };
+  if (adjustmentReplacesReasons(adj)) {
+    return {
+      ...resolved, amount: applied.amount, benefits: [reason],
+      ...('promotional' in resolved ? { promotional: false } : {}),
+    };
+  }
+  return { ...resolved, amount: applied.amount, benefits: [...resolved.benefits, reason] };
 }
 
 /**

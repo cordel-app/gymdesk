@@ -204,6 +204,8 @@ export interface PlanBenefitWrite {
    * same encoding: absent keeps what is stored, `null` clears it.
    */
   direct_discount_percent?: number | null;
+  /** #4338 — the line's Direct Adjustment the request named: absent keeps what is stored, `null` clears it. */
+  direct_adjustment?: import('./lineDirectAdjustment').DirectAdjustment | null;
   /**
    * #1184 stage 2 — the line's own Mandatory Yes/No. Absent means the request
    * named none and the line keeps what it is stored with; a mandatory *Product*

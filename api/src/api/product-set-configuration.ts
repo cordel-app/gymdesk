@@ -1,5 +1,7 @@
 import { freezePlanSnapshotNames } from './plan-snapshot-names';
-import { adjustmentInStoredBasis, toDirectAdjustment } from '../domain/lineDirectAdjustment';
+import {
+  adjustmentInStoredBasis, planLineAdjustmentColumnsSql, planLineAdjustmentFromRow, toDirectAdjustment,
+} from '../domain/lineDirectAdjustment';
 import { productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
 import { writeEventLines } from './billing-event-lines-writer';
 import { commitPendingCancellations } from './plan-pending-cancellation';
@@ -336,11 +338,12 @@ export async function snapshotProductSetFromPlan(tx: Tx, input: {
       `INSERT INTO ${target}
          (gym_id, plan_snapshot_id, product_id, quantity,
           item_name, item_type, item_billing_frequency, unit_price, currency, \`action\`, \`value\`,
-          mandatory, direct_discount_percent${sessionFrequency ? ', frequency' : ''})
+          mandatory, direct_discount_percent, direct_adjustment_action, direct_adjustment_value${sessionFrequency ? ', frequency' : ''})
        SELECT ?, ?, b.product_id, b.quantity,
               ${ITEM_NAME_EXPR}, ${ITEM_TYPE_EXPR},
               gc.billing_frequency, COALESCE(gc.amount, 0), gc.currency,
-              b.\`action\`, b.\`value\`, b.mandatory, b.direct_discount_percent${sessionFrequency ? `, ${SESSION_FREQUENCY_COPY_SQL}` : ''}
+              b.\`action\`, b.\`value\`, b.mandatory, b.direct_discount_percent,
+              b.direct_adjustment_action, b.direct_adjustment_value${sessionFrequency ? `, ${SESSION_FREQUENCY_COPY_SQL}` : ''}
          FROM ${source} b
          JOIN products gc ON gc.id = b.product_id
          LEFT JOIN charge_types ct ON ct.id = gc.charge_type_id
@@ -540,8 +543,9 @@ export async function loadProductSetSimulationAssignment(
     CATEGORIES.map((category) => `
       SELECT '${category}' AS category, product_id, quantity, item_name, item_billing_frequency,
              unit_price, \`action\`, \`value\`, direct_discount_percent, assigned_member_id, already_owned,
+             ${planLineAdjustmentColumnsSql('b')},
              ${category === 'session' ? 'frequency' : 'NULL'} AS session_frequency
-        FROM ${PLAN_LINE_TABLE[category]} WHERE gym_id = ? AND plan_snapshot_id = ?`).join(' UNION ALL '),
+        FROM ${PLAN_LINE_TABLE[category]} b WHERE b.gym_id = ? AND b.plan_snapshot_id = ?`).join(' UNION ALL '),
     CATEGORIES.flatMap(() => [gymId, primarySnapshot ?? 0]),
   );
   const planBenefits: SimulationPlanBenefit[] = (benefitRows as any[]).map((b) => ({
@@ -554,6 +558,7 @@ export async function loadProductSetSimulationAssignment(
     sessionFrequency: toSessionBenefitFrequency(b.session_frequency),
     benefit: toProductBenefit('plan', b.action, b.value),
     directDiscountPercent: toLineDirectDiscount(b.direct_discount_percent),
+    directAdjustment: planLineAdjustmentFromRow(b),
     assignedMemberId: b.assigned_member_id != null ? Number(b.assigned_member_id) : null,
     alreadyOwned: Number(b.already_owned) === 1,
   }));

@@ -56,16 +56,15 @@ function context(over: Partial<MembershipFeeContext> = {}): MembershipFeeContext
 const tenPercent = { action: 'percentage_discount', value: 10 } as const;
 
 describe('the action vocabulary', () => {
-  it('offers exactly the ticket\'s two options', () => {
-    expect([...PERSONAL_FEE_BENEFIT_ACTIONS]).toEqual(['no_benefit', 'percentage_discount']);
+  it('offers the Direct Adjustment\'s five options (#4338 widened #772\'s two)', () => {
+    expect([...PERSONAL_FEE_BENEFIT_ACTIONS]).toEqual(['no_benefit', 'waive', 'percentage_discount', 'fixed_discount', 'fixed_price']);
   });
 
-  it('rejects the Promotion actions that are not on offer here', () => {
-    for (const action of ['waive', 'fixed_discount', 'fixed_price', '', 'WAIVE', null, 7]) {
+  it('rejects anything else', () => {
+    for (const action of ['', 'WAIVE', 'included', null, 7]) {
       expect(isPersonalFeeBenefitAction(action)).toBe(false);
     }
-    expect(isPersonalFeeBenefitAction('no_benefit')).toBe(true);
-    expect(isPersonalFeeBenefitAction('percentage_discount')).toBe(true);
+    for (const action of PERSONAL_FEE_BENEFIT_ACTIONS) expect(isPersonalFeeBenefitAction(action)).toBe(true);
   });
 });
 
@@ -83,8 +82,10 @@ describe('toPersonalFeeBenefit — a stored pair the table cannot constrain', ()
     expect(toPersonalFeeBenefit('percentage_discount', 'abc')).toEqual(NO_PERSONAL_FEE_BENEFIT);
   });
 
-  it('drops an action nothing writes', () => {
-    expect(toPersonalFeeBenefit('waive', 100)).toEqual(NO_PERSONAL_FEE_BENEFIT);
+  it('drops an action nothing writes, and a fixed amount with no value', () => {
+    expect(toPersonalFeeBenefit('included', 100)).toEqual(NO_PERSONAL_FEE_BENEFIT);
+    expect(toPersonalFeeBenefit('fixed_price', null)).toEqual(NO_PERSONAL_FEE_BENEFIT);
+    expect(toPersonalFeeBenefit('waive', 100)).toEqual({ action: 'waive', value: null });
     expect(toPersonalFeeBenefit(null, 10)).toEqual(NO_PERSONAL_FEE_BENEFIT);
   });
 

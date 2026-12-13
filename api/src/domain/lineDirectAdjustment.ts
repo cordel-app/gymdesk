@@ -25,7 +25,12 @@ import type { SimulationBenefit } from './billingSimulation';
 export const DIRECT_ADJUSTMENT_ACTIONS = ['waive', 'percentage_discount', 'fixed_discount', 'fixed_price'] as const;
 export type DirectAdjustmentAction = (typeof DIRECT_ADJUSTMENT_ACTIONS)[number];
 
-/** What a request may send for "no adjustment" (the column stores NULL). */
+/**
+ * What a request may send for "no adjustment" (a line column stores NULL). #4338: on
+ * `plan_snapshot_beneficiaries.fee_direct_adjustment_action` this word *is* stored, meaning "none for
+ * this fee" as opposed to NULL "follow the shared benefit"; read that column only through
+ * `toFeeMemberDiscount()`.
+ */
 export const NO_ADJUSTMENT = 'no_adjustment';
 
 export interface DirectAdjustment {
@@ -256,3 +261,29 @@ export function adjustmentBenefits(
   return b ? [b] : [];
 }
 
+
+/**
+ * #4338 — the SQL columns a loader of plan lines (aliased `b`, carrying `product_id` and
+ * `gym_id`) selects so `planLineAdjustmentFromRow()` can put a fixed amount in the line's stored
+ * basis: the Product's tax behaviour and rate, read live as every Assigned Plan line reads its tax
+ * treatment (the snapshot never froze a rate).
+ */
+export const planLineAdjustmentColumnsSql = (b = 'b') =>
+  `${b}.direct_adjustment_action, ${b}.direct_adjustment_value, ${b}.direct_discount_percent AS adj_legacy_percent,
+   (SELECT adjp.tax_behavior FROM products adjp WHERE adjp.id = ${b}.product_id AND adjp.gym_id = ${b}.gym_id) AS adj_tax_behavior,
+   (SELECT adjr.rate_percent FROM products adjp JOIN tax_rates adjr ON adjr.id = adjp.tax_rate_id
+     WHERE adjp.id = ${b}.product_id AND adjp.gym_id = ${b}.gym_id) AS adj_tax_rate_percent`;
+
+/** A row selected with `planLineAdjustmentColumnsSql()` as the engine's adjustment (stored basis). */
+export function planLineAdjustmentFromRow(row: Record<string, unknown>): DirectAdjustment | null {
+  return adjustmentInStoredBasis(
+    toDirectAdjustment(row.direct_adjustment_action, row.direct_adjustment_value, row.adj_legacy_percent),
+    row.adj_tax_behavior as string | null, row.adj_tax_rate_percent as number | null);
+}
+
+/** #4338 — how a read reports a line's adjustment: the pair, `no_adjustment` for none. */
+export function directAdjustmentView(adj: DirectAdjustment | null): {
+  direct_adjustment_action: DirectAdjustmentAction | typeof NO_ADJUSTMENT; direct_adjustment_value: number | null;
+} {
+  return { direct_adjustment_action: adj?.action ?? NO_ADJUSTMENT, direct_adjustment_value: adj?.value ?? null };
+}

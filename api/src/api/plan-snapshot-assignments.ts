@@ -3,6 +3,7 @@ import { draftReferencePlanPromotionSql } from '../domain/draftPromotionApplicat
 import { planSnapshotInheritedSql, promotionHolderSql } from './plan-snapshot-lines';
 import { db } from '../infra/db';
 import { toPersonalFeeBenefit } from '../domain/personalFeeBenefit';
+import { planLineAdjustmentColumnsSql, planLineAdjustmentFromRow } from '../domain/lineDirectAdjustment';
 import { toPlanDuration, toPlanDurationCadence } from '../domain/planDuration';
 import { toProductBenefit } from '../domain/productBenefitActions';
 import { toSessionBenefitFrequency } from '../domain/sessionBenefitFrequency';
@@ -60,8 +61,9 @@ async function loadPlanBenefits(exec: Exec, gymId: string, planSnapshotId: numbe
     CATEGORIES.map((category) => `
       SELECT '${category}' AS category, product_id, quantity, item_name, item_billing_frequency,
              unit_price, \`action\`, \`value\`, direct_discount_percent, assigned_member_id, already_owned,
+             ${planLineAdjustmentColumnsSql('b')},
              ${category === 'session' ? 'frequency' : 'NULL'} AS session_frequency
-        FROM ${PLAN_BENEFIT_TABLE[category]} WHERE gym_id = ? AND plan_snapshot_id = ?`).join(' UNION ALL '),
+        FROM ${PLAN_BENEFIT_TABLE[category]} b WHERE b.gym_id = ? AND b.plan_snapshot_id = ?`).join(' UNION ALL '),
     CATEGORIES.flatMap(() => [gymId, planSnapshotId]),
   );
   return (rows as any[]).map((b) => ({
@@ -74,6 +76,7 @@ async function loadPlanBenefits(exec: Exec, gymId: string, planSnapshotId: numbe
     sessionFrequency: toSessionBenefitFrequency(b.session_frequency),
     benefit: toProductBenefit('plan', b.action, b.value),
     directDiscountPercent: toLineDirectDiscount(b.direct_discount_percent),
+    directAdjustment: planLineAdjustmentFromRow(b),
     assignedMemberId: b.assigned_member_id != null ? Number(b.assigned_member_id) : null,
     alreadyOwned: Number(b.already_owned) === 1,
   }));

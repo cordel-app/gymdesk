@@ -88,6 +88,8 @@ export async function tenantContext(req: Request, res: Response, next: NextFunct
       userId: req.tenantCtx.userId ?? null,
       name: resolveRequestActor(req.tenantCtx),
       source: sourceForRole(req.tenantCtx.role),
+      // #4338: only a Gym Manager changes a Direct Adjustment (checked field by field by the writers).
+      isGymManager: req.tenantCtx.isSuperadmin === true || (req.tenantCtx.roles ?? [req.tenantCtx.role]).includes('admin'),
     } : null)
   ));
 }

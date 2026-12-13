@@ -6,6 +6,9 @@ import { db, Tx } from '../infra/db';
 import { toPlanBenefitMandatory } from '../domain/planBenefitMandatory';
 import { coveredMemberCount } from '../domain/assignedBenefitQuantity';
 import { PersonalFeeBenefit, toPersonalFeeBenefit } from '../domain/personalFeeBenefit';
+import {
+  directAdjustmentView, planLineAdjustmentColumnsSql, planLineAdjustmentFromRow, toDirectAdjustment,
+} from '../domain/lineDirectAdjustment';
 import { toPlanDurationRepeats } from '../domain/planDuration';
 import { PlanBenefitPrices } from '../domain/planBenefitPrices';
 import { productBenefitPrices } from './product-benefit-pricing';
@@ -120,6 +123,9 @@ export interface AssignedPlanBenefitRow extends PlanBenefitPrices {
   mandatory: boolean;
   /** #2490 stage 3 — the line's own Direct Discount (%), `null` for none. */
   direct_discount_percent: number | null;
+  /** #4338 — the line's Direct Adjustment (`no_adjustment` for none) and its value (% or VAT-inclusive amount). */
+  direct_adjustment_action: string;
+  direct_adjustment_value: number | null;
   /** #2483 — the tax rate (%) the line is quoted at; `null` when none is configured. */
   applied_tax_percent: number | null;
   /** #2483 — what the line's own treatment took off the line total, VAT included. */
@@ -247,6 +253,8 @@ function shapeBenefit(row: any): AssignedPlanBenefitRow {
     action: benefit.action,
     value: benefit.value,
     direct_discount_percent: row.direct_discount_percent,
+    direct_adjustment_action: row.direct_adjustment_action,
+    direct_adjustment_value: row.direct_adjustment_value,
     product_amount: row.unit_price,
     product_tax_behavior: row.product_tax_behavior,
     product_tax_rate_percent: row.product_tax_rate_percent,
@@ -277,6 +285,8 @@ function shapeBenefit(row: any): AssignedPlanBenefitRow {
     mandatory: toPlanBenefitMandatory(row.mandatory),
     // #2490 stage 3 — the line's own Direct Discount (%), as agreed; `null` for none.
     direct_discount_percent: toLineDirectDiscount(row.direct_discount_percent),
+    // #4338 — the line's Direct Adjustment as agreed (VAT-inclusive amounts), `no_adjustment` for none.
+    ...directAdjustmentView(toDirectAdjustment(row.direct_adjustment_action, row.direct_adjustment_value, row.direct_discount_percent)),
     /**
      * #924 stage 1 — what this line costs before and after its own treatment,
      * VAT included, from the one module the Plan and Promotion sections price
@@ -494,6 +504,7 @@ export async function loadPlanBenefitsForSimulation(
       SELECT '${category}' AS category, um.id AS user_membership_id, b.product_id, b.quantity,
              b.item_name, b.item_billing_frequency, b.unit_price, b.\`action\`, b.\`value\`,
              b.direct_discount_percent, b.assigned_member_id, b.already_owned,
+             ${planLineAdjustmentColumnsSql('b')},
              ${category === 'session' ? 'b.frequency' : 'NULL'} AS session_frequency
       FROM ${GYM_ASSIGNMENT_ROWS_SQL} um
       JOIN ${PLAN_SNAPSHOT_TABLE_BY_CATEGORY[category]} b
@@ -519,6 +530,7 @@ export async function loadPlanBenefitsForSimulation(
       // not configure reads as the neutral default rather than pricing.
       benefit: toProductBenefit('plan', row.action, row.value),
       directDiscountPercent: toLineDirectDiscount(row.direct_discount_percent),
+      directAdjustment: planLineAdjustmentFromRow(row),
       // #2657 stage 3 — an Individual Product held per member is one line each.
       assignedMemberId: row.assigned_member_id != null ? Number(row.assigned_member_id) : null,
       // #3629 stage 3 — that member already held this One per Member Product: the line costs 0.
@@ -539,6 +551,7 @@ export async function loadPlanBenefitsForSimulation(
       SELECT '${category}' AS category, b.membership_plan_id, b.product_id, b.quantity,
              ${ITEM_NAME_EXPR} AS item_name, gc.billing_frequency, gc.amount,
              b.\`action\`, b.\`value\`, b.direct_discount_percent,
+             ${planLineAdjustmentColumnsSql('b')},
              ${category === 'session' ? 'b.frequency' : 'NULL'} AS session_frequency
       FROM ${planBenefitTableForCategory(category)} b
       JOIN products gc ON gc.id = b.product_id
@@ -559,6 +572,7 @@ export async function loadPlanBenefitsForSimulation(
       sessionFrequency: toSessionBenefitFrequency(row.session_frequency),
       benefit: toProductBenefit('plan', row.action, row.value),
       directDiscountPercent: toLineDirectDiscount(row.direct_discount_percent),
+      directAdjustment: planLineAdjustmentFromRow(row),
     });
     livePerPlan.set(row.membership_plan_id, list);
   }

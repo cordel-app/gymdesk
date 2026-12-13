@@ -103,10 +103,11 @@ export async function addPlanSnapshotToVersion(tx: Tx, input: {
     await tx.query(
       `INSERT INTO ${t.snapshot}
          (gym_id, plan_snapshot_id, product_id, quantity, item_name, item_type, item_billing_frequency,
-          unit_price, currency, \`action\`, \`value\`, mandatory, direct_discount_percent${sessionFrequency ? ', frequency' : ''})
+          unit_price, currency, \`action\`, \`value\`, mandatory, direct_discount_percent,
+          direct_adjustment_action, direct_adjustment_value${sessionFrequency ? ', frequency' : ''})
        SELECT ?, ?, b.product_id, b.quantity, ${ITEM_NAME_EXPR}, ${ITEM_TYPE_EXPR},
               gc.billing_frequency, COALESCE(gc.amount, 0), gc.currency, b.\`action\`, b.\`value\`, b.mandatory,
-              b.direct_discount_percent${sessionFrequency ? `, ${SESSION_FREQUENCY_COPY_SQL}` : ''}
+              b.direct_discount_percent, b.direct_adjustment_action, b.direct_adjustment_value${sessionFrequency ? `, ${SESSION_FREQUENCY_COPY_SQL}` : ''}
          FROM ${t.plan} b
          JOIN products gc ON gc.id = b.product_id
          LEFT JOIN charge_types ct ON ct.id = gc.charge_type_id
@@ -168,8 +169,10 @@ export async function copyPlanSnapshotToVersion(
   }
   await tx.query(
     // #2945: a beneficiary's own fee discount travels with its row.
-    `INSERT INTO plan_snapshot_beneficiaries (gym_id, plan_snapshot_id, member_id, is_owner, fee_direct_discount_percent)
-     SELECT gym_id, ?, member_id, is_owner, fee_direct_discount_percent FROM plan_snapshot_beneficiaries WHERE plan_snapshot_id = ?`,
+    `INSERT INTO plan_snapshot_beneficiaries
+       (gym_id, plan_snapshot_id, member_id, is_owner, fee_direct_discount_percent, fee_direct_adjustment_action, fee_direct_adjustment_value)
+     SELECT gym_id, ?, member_id, is_owner, fee_direct_discount_percent, fee_direct_adjustment_action, fee_direct_adjustment_value
+       FROM plan_snapshot_beneficiaries WHERE plan_snapshot_id = ?`,
     [insertId, fromSnapshotId]);
   // #3629 stage 3: a member's already-owned (zero-cost) line is part of the agreement and travels with it.
   for (const t of PLAN_TABLES) {
@@ -177,9 +180,9 @@ export async function copyPlanSnapshotToVersion(
     await tx.query(
       `INSERT INTO ${t.snapshot}
          (gym_id, plan_snapshot_id, product_id, quantity, item_name, item_type, unit_price, item_billing_frequency,
-          currency, \`action\`, \`value\`, mandatory, unit_assignees, assigned_member_id, direct_discount_percent, already_owned${extra})
+          currency, \`action\`, \`value\`, mandatory, unit_assignees, assigned_member_id, direct_discount_percent, direct_adjustment_action, direct_adjustment_value, already_owned${extra})
        SELECT gym_id, ?, product_id, quantity, item_name, item_type, unit_price, item_billing_frequency,
-              currency, \`action\`, \`value\`, mandatory, unit_assignees, assigned_member_id, direct_discount_percent, already_owned${extra}
+              currency, \`action\`, \`value\`, mandatory, unit_assignees, assigned_member_id, direct_discount_percent, direct_adjustment_action, direct_adjustment_value, already_owned${extra}
          FROM ${t.snapshot} WHERE plan_snapshot_id = ?`, [insertId, fromSnapshotId]);
   }
   // A lifecycle copy reuses its source's Promotion snapshots (the pointer above). Any other copy takes

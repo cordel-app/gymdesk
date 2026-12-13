@@ -15,7 +15,11 @@ import type { PurchaseChannel } from '../domain/purchaseChannel';
  * far from the route (`recordBillingEventAudit()`). `name` is the #1182 actor text, impersonation
  * included; `source` the audit log's own (`admin` | `employee` | `customer`).
  */
-export interface RequestActor { userId: string | null; name: string | null; source: string }
+export interface RequestActor {
+  userId: string | null; name: string | null; source: string;
+  /** #4338: whether the request acts as a Gym Manager (role `admin`, a superadmin included). */
+  isGymManager?: boolean;
+}
 
 interface RequestContext { channel: PurchaseChannel; locale: string | null; actor: RequestActor | null }
 
@@ -41,4 +45,14 @@ export function currentRequestLocale(): string | null {
 /** #3571: the current request's actor, or null outside an authenticated tenant request (a job, a webhook). */
 export function currentRequestActor(): RequestActor | null {
   return storage.getStore()?.actor ?? null;
+}
+
+/**
+ * #4338: whether the current request may change a Direct Adjustment (a Gym Manager, role `admin`).
+ * Outside a tenant request (a job, a script, a test helper calling a writer directly) nothing is
+ * being edited by a person, so the answer is `true`.
+ */
+export function currentRequestIsGymManager(): boolean {
+  const actor = storage.getStore()?.actor;
+  return actor == null ? true : actor.isGymManager === true;
 }

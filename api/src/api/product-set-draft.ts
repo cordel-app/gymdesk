@@ -1,4 +1,10 @@
-import { parseLineDirectDiscountInput } from '../domain/lineDirectDiscount';
+import {
+  directAdjustmentColumns, legacyDirectDiscountPercent, parseDirectAdjustmentInput, sameDirectAdjustment,
+  toDirectAdjustment, type DirectAdjustment,
+} from '../domain/lineDirectAdjustment';
+import { currentRequestIsGymManager } from '../infra/requestChannel';
+import { feeMemberColumns, toFeeMemberDiscount } from '../domain/feeMemberDiscounts';
+import { toPersonalFeeBenefit } from '../domain/personalFeeBenefit';
 import { setCartExpiredSql } from '../domain/cartExpiry';
 import { db, Tx } from '../infra/db';
 import { syncProductSnapshotsOfVersion } from './product-snapshot-sync';
@@ -44,7 +50,7 @@ export type DraftRefusal =
   | { kind: 'expired' }
   | { kind: 'invalid'; message: string }
   /** A 409 with a code the client recognises (#956's `active_plan_exists`). */
-  | { kind: 'conflict'; error: string; message: string };
+  | { kind: 'conflict'; error: string; message: string; /** #4338: 403 for an admin-only change; 409 otherwise. */ status?: number };
 
 export interface LockedDraft {
   id: number;
@@ -245,7 +251,8 @@ export async function writeBenefitSection(tx: Tx, draft: LockedDraft, category: 
     benefit: ProductBenefit | null;
     frequency?: SessionBenefitFrequency | null;
     mandatory?: boolean;
-    direct_discount_percent?: number | null;
+    /** #4338 — `undefined` = not named (kept), `null` = no adjustment. */
+    direct_adjustment?: DirectAdjustment | null;
   };
   const parsed: Parsed[] = [];
   for (const item of items) {
@@ -261,14 +268,14 @@ export async function writeBenefitSection(tx: Tx, draft: LockedDraft, category: 
     if ('error' in frequency && frequency.error) return { kind: 'invalid', message: frequency.error };
     const mandatoryInput = parsePlanBenefitMandatoryInput(item);
     if (mandatoryInput.error) return { kind: 'invalid', message: mandatoryInput.error };
-    const directInput = parseLineDirectDiscountInput(item);
+    const directInput = parseDirectAdjustmentInput(item);
     if (directInput.error) return { kind: 'invalid', message: directInput.error };
     parsed.push({
       product_id: productId, quantity, benefit: pair.benefit,
       ...(memberInput.keep ? {} : { member: memberInput.memberId }),
       ...(frequency.keep ? {} : { frequency: (frequency as any).frequency }),
       ...(mandatoryInput.keep ? {} : { mandatory: mandatoryInput.mandatory }),
-      ...(directInput.keep ? {} : { direct_discount_percent: directInput.percent }),
+      ...(directInput.keep ? {} : { direct_adjustment: directInput.adjustment ?? null }),
     });
   }
 
@@ -280,9 +287,10 @@ export async function writeBenefitSection(tx: Tx, draft: LockedDraft, category: 
   const { rows: currentRaw } = await tx.query<{
     id: number; product_id: number; assigned_member_id: number | null; mandatory: number; item_name: string;
     sharing_type: string | null; quantity: number; unit_assignees: unknown; one_per_member: number | null;
+    direct_adjustment_action: string | null; direct_adjustment_value: string | null; direct_discount_percent: string | null;
   }>(
     `SELECT b.id, b.product_id, b.assigned_member_id, b.mandatory, b.item_name, b.quantity, b.unit_assignees, gc.sharing_type,
-            gc.one_per_member
+            gc.one_per_member, b.direct_adjustment_action, b.direct_adjustment_value, b.direct_discount_percent
        FROM ${table} b LEFT JOIN products gc ON gc.id = b.product_id AND gc.gym_id = b.gym_id
       WHERE b.gym_id = ? AND b.plan_snapshot_id = ? ORDER BY b.id`,
     [draft.gym_id, snapshotId]);
@@ -349,6 +357,19 @@ export async function writeBenefitSection(tx: Tx, draft: LockedDraft, category: 
     resolved.map((r) => ({ product_id: r.product_id, assigned_member_id: r.memberId })),
   );
   if (individual) return { kind: 'conflict', error: 'individual_line_per_member', message: individual };
+  // #4338 (decision 5) — only a Gym Manager changes a line's Direct Adjustment. A line whose
+  // request names none keeps what is stored, so a quantity-only save by Front Desk still works;
+  // only a *change* is refused.
+  if (!currentRequestIsGymManager()) {
+    for (const r of resolved) {
+      if (r.direct_adjustment === undefined) continue;
+      const line = current.find((c) => c.product_id === r.product_id && c.assigned_member_id === r.memberId);
+      const stored = line
+        ? toDirectAdjustment(line.direct_adjustment_action, line.direct_adjustment_value, line.direct_discount_percent)
+        : null;
+      if (!sameDirectAdjustment(r.direct_adjustment, stored)) return ADJUSTMENT_ADMIN_ONLY;
+    }
+  }
 
   const attached = new Set(current.map((r) => r.product_id));
   const added = [...new Set(resolved.filter((p) => !attached.has(p.product_id)).map((p) => p.product_id))];
@@ -406,7 +427,11 @@ export async function writeBenefitSection(tx: Tx, draft: LockedDraft, category: 
     if (p.benefit) { extra.push('`action` = ?', '`value` = ?'); extraParams.push(p.benefit.action, p.benefit.value); }
     if (p.frequency !== undefined) { extra.push('frequency = ?'); extraParams.push(p.frequency); }
     if (p.mandatory !== undefined) { extra.push('mandatory = ?'); extraParams.push(p.mandatory ? 1 : 0); }
-    if (p.direct_discount_percent !== undefined) { extra.push('direct_discount_percent = ?'); extraParams.push(p.direct_discount_percent); }
+    if (p.direct_adjustment !== undefined) {
+      const cols = directAdjustmentColumns(p.direct_adjustment);
+      extra.push('direct_adjustment_action = ?', 'direct_adjustment_value = ?', 'direct_discount_percent = ?');
+      extraParams.push(cols.action, cols.value, legacyDirectDiscountPercent(p.direct_adjustment));
+    }
     if (p.lineId != null) {
       await tx.query(
         `UPDATE ${table} SET quantity = ?${extra.length ? ', ' + extra.join(', ') : ''} WHERE id = ?`,
@@ -439,6 +464,12 @@ export async function writeBenefitSection(tx: Tx, draft: LockedDraft, category: 
   await touch(tx, draft);
   return { ok: true };
 }
+
+/** #4338 — the refusal a non-Gym-Manager change of a Direct Adjustment answers. */
+const ADJUSTMENT_ADMIN_ONLY: DraftRefusal = {
+  kind: 'conflict', status: 403, error: 'direct_adjustment_admin_only',
+  message: 'Only a Gym Manager can change a Direct Adjustment.',
+};
 
 /* ── Plan snapshot fields ────────────────────────────────────────────────── */
 
@@ -593,11 +624,40 @@ export async function setFeeBenefit(tx: Tx, draft: LockedDraft, body: any, opts?
       const raw = Number(body.value);
       if (!Number.isFinite(raw) || raw < 0 || raw > 100) return { kind: 'invalid', message: 'value must be a percentage between 0 and 100' };
       value = Math.round(raw * 100) / 100;
+    } else if (action === 'fixed_discount' || action === 'fixed_price') {
+      // #4338 — an amount per fee period, in the fee's own figure (the Agreed fee's basis).
+      if (body?.value == null || body.value === '') return { kind: 'invalid', message: 'value is required for this adjustment' };
+      const raw = Number(body.value);
+      if (!Number.isFinite(raw) || raw < 0 || raw > 999999.99) return { kind: 'invalid', message: 'value must be a non-negative amount' };
+      value = Math.round(raw * 100) / 100;
     }
   }
   const target = await writeTarget(tx, draft, opts);
   if (isDraftRefusal(target)) return target;
   if (target == null) return { kind: 'invalid', message: 'This ProductSet has no plan snapshot' };
+  // #4338 (decision 5) — only a Gym Manager changes the fee's adjustment; a value equal to the
+  // stored one is not a change.
+  if (!currentRequestIsGymManager()) {
+    const { rows: stored } = await tx.query<any>(
+      'SELECT personal_fee_benefit_action, personal_fee_benefit_value FROM plan_snapshots WHERE id = ? AND gym_id = ?',
+      [target, draft.gym_id]);
+    const before = toPersonalFeeBenefit(stored[0]?.personal_fee_benefit_action, stored[0]?.personal_fee_benefit_value);
+    const after = sharedNamed ? toPersonalFeeBenefit(action, value) : before;
+    if (before.action !== after.action || (before.value ?? null) !== (after.value ?? null)) return ADJUSTMENT_ADMIN_ONLY;
+    if (memberDiscounts.kind === 'value' && memberDiscounts.value.length > 0) {
+      const { rows: ben } = await tx.query<any>(
+        `SELECT member_id, fee_direct_adjustment_action, fee_direct_adjustment_value, fee_direct_discount_percent
+           FROM plan_snapshot_beneficiaries WHERE gym_id = ? AND plan_snapshot_id = ?`, [draft.gym_id, target]);
+      for (const d of memberDiscounts.value) {
+        const row = ben.find((b: any) => Number(b.member_id) === d.memberId);
+        const was = row ? toFeeMemberDiscount(row.fee_direct_adjustment_action, row.fee_direct_adjustment_value, row.fee_direct_discount_percent) : null;
+        const same = was == null || d.benefit == null
+          ? was == null && d.benefit == null
+          : was.action === d.benefit.action && (was.value ?? null) === (d.benefit.value ?? null);
+        if (!same) return ADJUSTMENT_ADMIN_ONLY;
+      }
+    }
+  }
   if (memberDiscounts.kind === 'value' && memberDiscounts.value.length > 0) {
     const { rows: scope } = await tx.query<{ membership_fee_scope: string | null }>(
       'SELECT membership_fee_scope FROM plan_snapshots WHERE id = ? AND gym_id = ?', [target, draft.gym_id]);
@@ -623,10 +683,12 @@ export async function setFeeBenefit(tx: Tx, draft: LockedDraft, body: any, opts?
   }
   if (memberDiscounts.kind === 'value') {
     for (const d of memberDiscounts.value) {
+      const cols = feeMemberColumns(d.benefit);
       await tx.query(
-        `UPDATE plan_snapshot_beneficiaries SET fee_direct_discount_percent = ?
+        `UPDATE plan_snapshot_beneficiaries
+            SET fee_direct_adjustment_action = ?, fee_direct_adjustment_value = ?, fee_direct_discount_percent = ?
           WHERE gym_id = ? AND plan_snapshot_id = ? AND member_id = ?`,
-        [d.percent, draft.gym_id, target, d.memberId]);
+        [cols.action, cols.value, cols.legacyPercent, draft.gym_id, target, d.memberId]);
     }
   }
   await touch(tx, draft);
