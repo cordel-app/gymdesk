@@ -1,4 +1,5 @@
 import { assignedMemberSql } from '../domain/productAssignee';
+import { adjustmentInStoredBasis, applyDirectAdjustment, toDirectAdjustment, type DirectAdjustment } from '../domain/lineDirectAdjustment';
 import { IN_CART_PURCHASE_STATUS, purchaseTotal } from '../domain/memberProductPurchase';
 import { cartExpiresAtIso, setCartLiveSql } from '../domain/cartExpiry';
 import { MEMBER_PURCHASE_SNAPSHOTS_SQL, memberPurchaseSnapshotParams } from './purchase-snapshots';
@@ -344,6 +345,9 @@ export interface MemberPurchasedProduct {
   /** #1521 — an Admin's direct discount: percentage and resulting amount. */
   direct_discount_percent: number | null;
   direct_discount_amount: number | null;
+  /** #4339 — the line's Direct Adjustment as configured (`null` for none); the value is VAT-inclusive. */
+  direct_adjustment_action: string | null;
+  direct_adjustment_value: number | null;
   /**
    * #1521 — the VAT rate the purchase was charged under, as the snapshot froze
    * it (a percentage; `null` when the gym had no rate configured then).
@@ -457,7 +461,7 @@ export async function loadMemberPurchases(
             DATE_FORMAT(mp.valid_until, '%Y-%m-%d') AS valid_until,
             DATE_FORMAT(mp.cancelled_on, '%Y-%m-%d') AS cancelled_on,
             mp.tax_rate_percent, mp.list_price,
-            mp.direct_discount_percent, mp.direct_discount_amount,
+            mp.direct_discount_percent, mp.direct_discount_amount, mp.direct_adjustment_action, mp.direct_adjustment_value,
             mp.in_product_set, mp.purchase_id, mp.cart_expires_at, mp.notes AS snapshot_notes,
             pr.status AS payment_status, pr.billing_event_id AS billing_event_id,
             ${assignedMemberSql('mp', 'mp.member_id')} AS assigned_member_id,
@@ -519,6 +523,7 @@ export async function loadMemberPurchases(
       list_price: listPrice,
       direct_discount_percent: row.direct_discount_percent == null ? null : Number(row.direct_discount_percent),
       direct_discount_amount: row.direct_discount_amount == null ? null : Number(row.direct_discount_amount),
+      ...configuredAdjustment(row),
       tax_rate_percent: row.tax_rate_percent == null ? null : Number(row.tax_rate_percent),
       payment_status: row.payment_status ?? null,
       billing_event_id: row.billing_event_id == null ? null : Number(row.billing_event_id),
@@ -627,10 +632,21 @@ export async function withProductConfiguration(
  */
 export async function loadRecurringLinePromotions(
   gymId: string,
-  lines: readonly { id: number; productSetId: number; productId: number; listUnit: number; quantity: number; pct: number | null }[],
+  lines: readonly {
+    id: number; productSetId: number; productId: number; listUnit: number; quantity: number; pct: number | null;
+    /** #4339 — a Waive / Fixed Discount / Fixed Price, in the line's stored basis (a percentage is `pct`). */
+    adjustment?: DirectAdjustment | null;
+  }[],
 ): Promise<Map<number, { promotions: AppliedPromotion[]; final: number | null; finalUnit: number | null }>> {
   const out = new Map<number, { promotions: AppliedPromotion[]; final: number | null; finalUnit: number | null }>();
   if (lines.length === 0) return out;
+  // #4339: a line with a fixed adjustment has a final price of its own even with no Promotion.
+  const withFixedAdjustment = () => {
+    for (const line of lines) {
+      if (!line.adjustment || line.adjustment.action === 'percentage_discount' || out.has(line.id)) continue;
+      out.set(line.id, { promotions: [], final: null, finalUnit: null });
+    }
+  };
   const ids = lines.map((l) => l.id);
   // #3026 stage 3d-3b: the applications are their Product snapshot rows (`product_promotion_snapshots`),
   // each naming the line it is on (by the line's snapshot) and the set that owns it (`product_set_id`,
@@ -650,9 +666,10 @@ export async function loadRecurringLinePromotions(
     [gymId, ...ids],
   );
   const lineById = new Map(lines.map((l) => [l.id, l]));
+  const running = new Map<number, number>();
   const rows = (allRows as any[]).filter((r) =>
     Number(r.product_set_id) === lineById.get(Number(r.recurrent_snapshot_id))?.productSetId);
-  if (rows.length === 0) return out;
+  if (rows.length === 0) { withFixedAdjustment(); finalizeLines(); return out; }
   const appIds = rows.map((r: any) => Number(r.id));
   // #2833: a Draft's unconfirmed application holds no grant snapshot and is read from the live
   // Promotion — the one loader decides which, so this card and the billing engine agree.
@@ -666,7 +683,6 @@ export async function loadRecurringLinePromotions(
       });
     }
   }
-  const running = new Map<number, number>();
   for (const row of rows as any[]) {
     const lineId = Number(row.recurrent_snapshot_id);
     const line = lineById.get(lineId)!;
@@ -694,14 +710,23 @@ export async function loadRecurringLinePromotions(
     }));
     out.set(lineId, entry);
   }
-  for (const [lineId, entry] of out) {
-    const line = lineById.get(lineId)!;
-    const afterPromos = running.get(lineId) ?? line.listUnit;
-    const net = line.pct != null ? afterPromos * (1 - line.pct / 100) : afterPromos;
-    entry.final = Math.round(net * line.quantity * 100) / 100;
-    entry.finalUnit = Math.round(net * 100) / 100;
-  }
+  withFixedAdjustment();
+  finalizeLines();
   return out;
+
+  function finalizeLines() {
+    for (const [lineId, entry] of out) {
+      const line = lineById.get(lineId)!;
+      const afterPromos = running.get(lineId) ?? line.listUnit;
+      // #4339: a percentage is frozen as before; a fixed adjustment or a Waive applies after the
+      // Promotions, per unit (the engine's own rule, `withServiceDirectAdjustment()`).
+      const net = line.adjustment && line.adjustment.action !== 'percentage_discount'
+        ? applyDirectAdjustment(afterPromos, line.adjustment).amount
+        : line.pct != null ? afterPromos * (1 - line.pct / 100) : afterPromos;
+      entry.final = Math.round(net * line.quantity * 100) / 100;
+      entry.finalUnit = Math.round(net * 100) / 100;
+    }
+  }
 }
 
 /**
@@ -716,6 +741,12 @@ export async function loadRecurringLinePromotions(
  * equal to each version's lines by stage 2's dual-write), with the legacy line
  * id (`source_id`) still reported as each line's `id`.
  */
+/** #4339 — a row's Direct Adjustment as configured (a legacy percentage read as one). */
+function configuredAdjustment(row: any): { direct_adjustment_action: string | null; direct_adjustment_value: number | null } {
+  const adj = toDirectAdjustment(row.direct_adjustment_action, row.direct_adjustment_value, row.direct_discount_percent);
+  return { direct_adjustment_action: adj?.action ?? null, direct_adjustment_value: adj?.value ?? null };
+}
+
 async function loadRecurringPurchases(
   gymId: string,
   memberId: number,
@@ -730,7 +761,9 @@ async function loadRecurringPurchases(
   const { rows: setRows } = await db.query<any>(
     `SELECT s.source_id AS id, s.product_id, s.quantity, s.product_name AS item_name,
             s.product_type AS item_type, s.unit_price, s.list_price AS list_unit_price,
-            s.direct_discount_percent, s.billing_frequency AS item_billing_frequency,
+            s.direct_discount_percent, s.direct_adjustment_action, s.direct_adjustment_value,
+            (SELECT tb.tax_behavior FROM products tb WHERE tb.id = s.product_id AND tb.gym_id = s.gym_id) AS tax_behavior,
+            s.billing_frequency AS item_billing_frequency,
             s.currency, s.starts_at, s.ends_at, s.created_at, s.origin, s.purchase_id, s.notes AS snapshot_notes, ps.status AS set_status, ps.id AS set_id,
             (SELECT src.ends_at FROM product_periodical_snapshots src
               WHERE src.id = s.copied_from_periodical_snapshot_id) AS source_ends_at,
@@ -770,7 +803,9 @@ async function loadRecurringPurchases(
   const { rows: draftRows } = ended ? { rows: [] as any[] } : await db.query<any>(
     `SELECT s.source_id AS id, s.product_id, s.quantity, s.product_name AS item_name,
             s.product_type AS item_type, s.unit_price, s.list_price AS list_unit_price,
-            s.direct_discount_percent, s.billing_frequency AS item_billing_frequency,
+            s.direct_discount_percent, s.direct_adjustment_action, s.direct_adjustment_value,
+            (SELECT tb.tax_behavior FROM products tb WHERE tb.id = s.product_id AND tb.gym_id = s.gym_id) AS tax_behavior,
+            s.billing_frequency AS item_billing_frequency,
             s.currency, s.starts_at, s.ends_at, s.created_at, s.origin, s.purchase_id, s.notes AS snapshot_notes, ps.id AS set_id,
             COALESCE(s.tax_rate_percent, (SELECT tr.rate_percent FROM products tp JOIN tax_rates tr ON tr.id = tp.tax_rate_id
                                            WHERE tp.id = s.product_id AND tp.gym_id = s.gym_id)) AS tax_rate_percent,
@@ -801,6 +836,8 @@ async function loadRecurringPurchases(
     return {
       id: Number(r.id), productSetId: Number(r.set_id), productId: Number(r.product_id), listUnit, quantity,
       pct: r.direct_discount_percent == null ? null : Number(r.direct_discount_percent),
+      adjustment: adjustmentInStoredBasis(
+        toDirectAdjustment(r.direct_adjustment_action, r.direct_adjustment_value), r.tax_behavior, r.tax_rate_percent),
     };
   };
   // #2126 stage 5c-2c-2: a line the Draft links unchanged has the Active version's id, so the Draft's
@@ -849,6 +886,7 @@ async function loadRecurringPurchases(
         list_price: listPrice,
         direct_discount_percent: pct,
         direct_discount_amount: pct != null && listPrice != null ? Math.round(((lp ? lp.promotions[lp.promotions.length - 1].final_amount : listPrice) * pct / 100) * 100) / 100 : null,
+        ...configuredAdjustment(row),
         tax_rate_percent: row.tax_rate_percent == null ? null : Number(row.tax_rate_percent),
         payment_status: null,
         billing_event_id: null,
@@ -905,6 +943,7 @@ async function loadRecurringPurchases(
       list_price: listPrice,
       direct_discount_percent: pct,
       direct_discount_amount: pct != null && listPrice != null ? Math.round(((lp ? lp.promotions[lp.promotions.length - 1].final_amount : listPrice) * pct / 100) * 100) / 100 : null,
+        ...configuredAdjustment(row),
       tax_rate_percent: row.tax_rate_percent == null ? null : Number(row.tax_rate_percent),
       payment_status: active.payment_status ?? null,
       billing_event_id: active.billing_event_id == null ? null : Number(active.billing_event_id),

@@ -30,6 +30,28 @@ import { cloneConfiguration } from './product-set-bridge';
 import { allocateItemSchedules } from './product-set-configuration';
 import { applyPromotionToProductSet } from './membership-promotions';
 import { discountedUnitPrice } from '../domain/productPurchasePricing';
+import { directAdjustmentColumns, legacyDirectDiscountPercent, type DirectAdjustment } from '../domain/lineDirectAdjustment';
+
+/**
+ * #4339 — what a recurring line stores for its Direct Adjustment, from its list unit price. A
+ * percentage is proportional and is frozen on `unit_price` as #1521 did (with
+ * `direct_discount_percent` still written), so the charge of every existing line is unchanged. A
+ * Waive, Fixed Discount or Fixed Price keeps `unit_price` at the list price: the engine applies it
+ * per billing period, after the line's Promotions (`buildServiceStream()`), because a fixed amount
+ * stacked after a Promotion and a Fixed Price that only wins when lower cannot be baked into a price
+ * the Promotions are later applied to. `null` clears it.
+ */
+export function recurringAdjustmentPatch(list: number, adj: DirectAdjustment | null): RecurringLinePatch {
+  const cols = directAdjustmentColumns(adj);
+  const percent = legacyDirectDiscountPercent(adj);
+  return {
+    list_unit_price: adj ? list.toFixed(2) : null,
+    direct_discount_percent: percent == null ? null : percent.toFixed(2),
+    unit_price: discountedUnitPrice(list, percent).toFixed(2),
+    direct_adjustment_action: cols.action,
+    direct_adjustment_value: cols.value,
+  };
+}
 import { staffProductDraftSql } from './editable-draft';
 import { resolveAssignedMember } from './product-assignee';
 
@@ -125,7 +147,8 @@ export async function startRecurringPurchaseDraft(tx: Tx, input: {
   memberId: number;
   productId: number;
   promotionIds: readonly number[];
-  directDiscountPercent: number | null;
+  /** #4339 — the line's Direct Adjustment; `null` for none. */
+  directAdjustment: DirectAdjustment | null;
   confirmFrequencyChange?: boolean;
   actor: Actor;
   today: string;
@@ -183,19 +206,14 @@ export async function startRecurringPurchaseDraft(tx: Tx, input: {
   const added = await addService(tx, locked, { product_id: input.productId, quantity: input.quantity ?? 1, starts_at: startsAt, assigned_member_id: input.assignedMemberId ?? null }, { recurringByFrequency: true, allowRepeat: true });
   if ('kind' in added) return added;
 
-  if (input.directDiscountPercent != null) {
+  if (input.directAdjustment != null) {
     // #2126 stage 3r — the line's list price is read from its Product snapshot,
-    // which `addService()` has just written; the discount goes onto both rows
-    // through the line's one writer (stage 5c).
+    // which `addService()` has just written; the adjustment goes onto the line
+    // through its one writer (stage 5c).
     const { rows } = await tx.query<any>(
       'SELECT unit_price FROM product_periodical_snapshots WHERE source_id = ? AND gym_id = ?',
       [added.id, input.gymId]);
-    const list = Number(rows[0].unit_price);
-    await updateRecurringLine(tx, input.gymId, added.id, {
-      list_unit_price: list.toFixed(2),
-      direct_discount_percent: input.directDiscountPercent.toFixed(2),
-      unit_price: discountedUnitPrice(list, input.directDiscountPercent).toFixed(2),
-    });
+    await updateRecurringLine(tx, input.gymId, added.id, recurringAdjustmentPatch(Number(rows[0].unit_price), input.directAdjustment));
   }
 
   const refused = await applyPromotions(tx, input, draftId, added.id);
@@ -243,8 +261,8 @@ export async function editRecurringPurchaseLine(tx: Tx, input: {
   lineId: number;
   quantity?: number;
   promotionIds?: readonly number[];
-  /** `undefined` keeps the stored discount; `null` clears it. */
-  directDiscountPercent?: number | null;
+  /** #4339 — `undefined` keeps the stored adjustment; `null` clears it. */
+  directAdjustment?: DirectAdjustment | null;
   /**
    * #3732 — the member the line is for, judged by the add path's own resolver
    * (`resolveAssignedMember()`, which throws `AssigneeRefused`); `undefined` keeps it.
@@ -283,17 +301,9 @@ export async function editRecurringPurchaseLine(tx: Tx, input: {
   const patch: RecurringLinePatch = {};
   if (input.quantity !== undefined) patch.quantity = input.quantity;
   if (assignedMemberId !== undefined) patch.assigned_member_id = assignedMemberId;
-  if (input.directDiscountPercent !== undefined) {
+  if (input.directAdjustment !== undefined) {
     const list = lines[0].list_price != null ? Number(lines[0].list_price) : Number(lines[0].unit_price);
-    if (input.directDiscountPercent == null) {
-      patch.unit_price = list.toFixed(2);
-      patch.list_unit_price = null;
-      patch.direct_discount_percent = null;
-    } else {
-      patch.list_unit_price = list.toFixed(2);
-      patch.direct_discount_percent = input.directDiscountPercent.toFixed(2);
-      patch.unit_price = discountedUnitPrice(list, input.directDiscountPercent).toFixed(2);
-    }
+    Object.assign(patch, recurringAdjustmentPatch(list, input.directAdjustment));
   }
   await updateRecurringLine(tx, input.gymId, lineId, patch);
 
