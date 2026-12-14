@@ -2,8 +2,8 @@
 //
 // Pure: it decides nothing about lifecycle (the server does) and only says which
 // of the rows the configuration read returned are drawn. One version at a time:
-// as soon as a Draft (or a Pending Payment version) of the plan exists it
-// *replaces* the Active snapshot in the view — the snapshot is untouched
+// as soon as an `⋮ → Edit` Draft (or its Pending Payment version) of a plan exists it
+// *replaces* that Active snapshot in the view (#4401: never another instance of the plan) — the snapshot is untouched
 // server-side and returns when the Draft is cancelled — and the same version is
 // never listed a second time as an "in progress" entry.
 
@@ -40,12 +40,13 @@ export function visiblePlans(plans: readonly MemberPlanRow[]): VisiblePlans {
   if (inFlight.length > 0) {
     const heading = inFlight.some((p) => p.status === 'in_cart') ? 'draft' : 'active';
     // #3119: an In Cart plan is listed beside the running plans, never instead of them. Only the
-    // running plan an in-flight version re-freezes (same Membership Plan: the ⋮ → Edit Draft of
-    // #1538) is replaced in the view; every other live plan keeps its row.
-    const replacedPlanIds = new Set(inFlight.map((p) => p.membership_plan_id).filter((id) => id != null));
+    // running assignment an in-flight version is the ⋮ → Edit Draft of (#1538) is replaced in the
+    // view — named by the API's `edits_assignment_id`, never inferred from the Membership Plan:
+    // #4401, another instance of the same plan added beside it replaces nothing.
+    const replacedIds = new Set(inFlight.map((p) => p.edits_assignment_id).filter((id): id is number => id != null));
     const kept = plans.filter((p) => !isInFlightPlan(p)
       && (p.is_live || p.is_current)
-      && !(p.is_live && p.membership_plan_id != null && replacedPlanIds.has(p.membership_plan_id)));
+      && !(p.is_live && replacedIds.has(p.id)));
     const rows = plans.filter((p) => isInFlightPlan(p) && p.is_live || kept.includes(p));
     return { rows: rows.length ? rows : [...inFlight, ...cancelling], heading, showInFlightList: false };
   }
