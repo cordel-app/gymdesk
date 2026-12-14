@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
 import { cleanupTestGyms, createTestGym } from './helpers';
 import { createDraft } from '../api/product-sets';
-import { snapshotProductSetFromPlan } from '../api/product-set-configuration';
+import { addPlanSnapshotToProductSet } from '../api/product-set-configuration';
 import { applyPromotionToProductSet } from '../api/membership-promotions';
 import { primaryPlanSnapshotId } from '../api/plan-snapshot-lines';
 
@@ -51,7 +51,7 @@ describe('Plan Promotion duplicate check is scoped to the edited plan snapshot',
       const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
       if (d.kind !== 'created') throw new Error(d.kind);
       const setId = d.productSet.id;
-      await snapshotProductSetFromPlan(tx, { gymId, productSetId: setId, membershipPlanId: planId, membershipFeePrice: 30, startsAt: TODAY });
+      await addPlanSnapshotToProductSet(tx, { gymId, productSetId: setId, membershipPlanId: planId, membershipFeePrice: 30, startsAt: TODAY });
       await applyPromotionToProductSet(tx, gymId, 'T', setId, promoId);
       await expect(applyPromotionToProductSet(tx, gymId, 'T', setId, promoId)).rejects.toMatchObject({ status: 409 });
 

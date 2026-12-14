@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
 import { cleanupTestGyms, createTestGym } from './helpers';
 import { createDraft } from '../api/product-sets';
-import { snapshotProductSetFromPlan } from '../api/product-set-configuration';
+import { addPlanSnapshotToProductSet } from '../api/product-set-configuration';
 import {
   copyRecurringLines, deleteRecurringLine, insertRecurringLine, updateRecurringLine,
 } from '../api/recurring-line-writer';
@@ -46,7 +46,7 @@ async function draftSet(owner: number): Promise<number> {
   return db.transaction(async (tx) => {
     const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
     if (d.kind !== 'created') throw new Error(d.kind);
-    await snapshotProductSetFromPlan(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 20, startsAt: TODAY });
+    await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 20, startsAt: TODAY });
     return d.productSet.id;
   });
 }

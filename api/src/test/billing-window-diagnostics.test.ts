@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, request } from './helpers';
 import { createDraft } from '../api/product-sets';
-import { activateWithEvents, snapshotProductSetFromPlan } from '../api/product-set-configuration';
+import { activateWithEvents, addPlanSnapshotToProductSet } from '../api/product-set-configuration';
 
 vi.mock('@clerk/backend', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@clerk/backend')>();
@@ -48,7 +48,7 @@ async function activeSet(gymId: string, name: string): Promise<{ setId: number; 
   const setId = await db.transaction(async (tx) => {
     const d = await createDraft(tx, { gymId, ownerMemberId: memberId, membershipPlanId: planId, startsAt: TODAY, actor });
     if (d.kind !== 'created') throw new Error(`expected created, got ${d.kind}`);
-    await snapshotProductSetFromPlan(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 50, startsAt: TODAY });
+    await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 50, startsAt: TODAY });
     return d.productSet.id;
   });
   const act = await db.transaction((tx) => activateWithEvents(tx, { gymId, productSetId: setId, today: TODAY }));

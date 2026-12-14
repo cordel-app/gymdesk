@@ -42,7 +42,7 @@ describe('migration 237 and the writers', () => {
     ]);
   });
   it('is copied by the snapshot, the section edit and Duplicate', () => {
-    // #1325 PR 3e-3: the snapshot is the version's (`snapshotProductSetFromPlan`)
+    // #1325 PR 3e-3: the snapshot is the version's (`addPlanSnapshotToProductSet`)
     // and the section edit is the Draft writer's.
     const snapshot = readFileSync(join(root, 'api', 'product-set-configuration.ts'), 'utf-8');
     const draft = readFileSync(join(root, 'api', 'product-set-draft.ts'), 'utf-8');

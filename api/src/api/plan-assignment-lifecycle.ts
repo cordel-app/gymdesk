@@ -44,7 +44,7 @@ import {
 } from '../domain/assignmentStatus';
 import { currentAssignmentSnapshotSql } from '../domain/planAssignments';
 import { deleteUnlinkedPlanSnapshots } from './plan-assignment-sync';
-import { copyPlanSnapshotToVersion } from './plan-snapshot-add';
+import { editPlanSnapshotToProductSet } from './plan-snapshot-add';
 import { planSnapshotSharedSql } from './plan-snapshot-lines';
 
 /** The assignment statuses a snapshot of an Active set takes from its assignment (the sync's own list). */
@@ -145,8 +145,8 @@ export async function settleSharedPlanLifecycle(tx: Tx, gymId: string, productSe
     }
     if (Number(r.shared) === 1) {
       const original = target;
-      target = await copyPlanSnapshotToVersion(tx, gymId, original, productSetId,
-        { keepAssignment: true, link: false, reusePromotions: true });
+      target = await editPlanSnapshotToProductSet(tx, gymId, original, productSetId,
+        { link: false, reusePromotions: true });
       // The copy takes the link's place (a link is a plan's place in its set, M4b-3).
       await tx.query('UPDATE product_set_plan_snapshots SET plan_snapshot_id = ? WHERE id = ?', [target, r.link_id]);
       await moveInFlightLinks(tx, gymId, Number(r.owner_member_id), original, target, String(r.wanted_status));

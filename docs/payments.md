@@ -1136,7 +1136,8 @@ by `ensureSchedule()` and `allocateSchedule()` to every new schedule.
   and listed when either has history (past, attempted, paid) — never merged, deleted or
   duplicated. A merged schedule is deleted once no event references it. Going forward, a
   plan added to a chain that already bills a schedule of the plan's cadence adopts that
-  schedule (`adoptScheduleAsPlan()`) instead of opening a second one.
+  schedule when it bills on the cadence's calendar (`allocatePlanSchedule()`, #3280) instead
+  of opening a second one.
 - **A schedule is the owner's** (#2125 M5c-3, migration 396). `product_set_schedules`
   carries `owner_member_id` and is unique on `(owner_member_id, schedule_key)`; every reader
   finds a Product Set's schedules through its owner (`scheduleOwnerOfSetSql()`,

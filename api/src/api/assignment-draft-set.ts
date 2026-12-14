@@ -4,7 +4,7 @@ import { Tx } from '../infra/db';
 import { createDraft } from './product-sets';
 import { refreshSetCart } from './purchases';
 import { staffProductDraftSql } from './editable-draft';
-import { snapshotProductSetFromPlan } from './product-set-configuration';
+import { addPlanSnapshotToProductSet } from './product-set-configuration';
 import { syncDraftAssignment } from './product-set-projection';
 import { syncMandatoryQuantities } from './product-set-draft';
 import { cloneConfiguration } from './product-set-bridge';
@@ -104,9 +104,9 @@ export async function createDraftSetForAssignment(tx: Tx, input: DraftSetInput):
     setId = created.productSet.id;
   }
   await tx.query('UPDATE product_sets SET ends_at = ? WHERE id = ? AND gym_id = ?', [input.endsAt, setId, input.gymId]);
-  await snapshotProductSetFromPlan(tx, {
+  await addPlanSnapshotToProductSet(tx, {
     gymId: input.gymId, productSetId: setId, membershipPlanId: input.membershipPlanId,
-    membershipFeePrice: input.membershipFeePrice, startsAt: input.startsAt,
+    membershipFeePrice: input.membershipFeePrice, startsAt: input.startsAt, endsAt: input.endsAt,
     declinedBenefits: input.declinedBenefits, origin: 'admin',
   });
   // #2125 N1: the new assignment is opened on the plan snapshot just frozen; its id is that snapshot's.

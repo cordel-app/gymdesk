@@ -4,7 +4,7 @@ import { productSetOfLegacyAssignmentSql, productSetLegacyAssignmentIdSql } from
 import { db } from '../infra/db';
 import { cleanupTestGyms, createTestGym, legacyChildQuery } from './helpers';
 import { createDraft } from '../api/product-sets';
-import { activateWithEvents, snapshotProductSetFromPlan } from '../api/product-set-configuration';
+import { activateWithEvents, addPlanSnapshotToProductSet } from '../api/product-set-configuration';
 import { addCoverage } from '../api/product-sets';
 
 let gymId: string;
@@ -39,7 +39,7 @@ async function commit(owner: number, planId: number | null, fee = 30) {
     const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
     if (d.kind !== 'created') throw new Error(d.kind);
     if (planId != null) {
-      await snapshotProductSetFromPlan(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: fee, startsAt: TODAY });
+      await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: fee, startsAt: TODAY });
     }
     await addCoverage(tx, { gymId, productSetId: d.productSet.id, memberId: owner, isOwner: true });
     const out = await activateWithEvents(tx, { gymId, productSetId: d.productSet.id, today: TODAY });

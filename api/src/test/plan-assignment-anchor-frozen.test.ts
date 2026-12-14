@@ -10,7 +10,7 @@ import { findPlanAssignmentDrift } from '../api/plan-assignment-drift';
 import { nameAssignmentSnapshot, openAssignmentOnSet, planAssignmentIdOf, stampAssignmentIds } from '../api/plan-assignment-sync';
 import { copyPlanSnapshotToVersion } from '../api/plan-snapshot-add';
 import { createDraft } from '../api/product-sets';
-import { snapshotProductSetFromPlan } from '../api/product-set-configuration';
+import { addPlanSnapshotToProductSet } from '../api/product-set-configuration';
 
 let gymId: string;
 let seq = 0;
@@ -39,7 +39,7 @@ async function draftSet(): Promise<{ set: number; snapshot: number }> {
   const set = await db.transaction(async (tx) => {
     const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor: { name: 'T', type: 'staff' } });
     if (d.kind !== 'created') throw new Error(d.kind);
-    await snapshotProductSetFromPlan(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 10, startsAt: TODAY });
+    await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 10, startsAt: TODAY });
     return d.productSet.id;
   });
   const { rows } = await db.query<any>('SELECT plan_snapshot_id AS id FROM product_set_plan_snapshots WHERE product_set_id = ?', [set]);

@@ -1,123 +1,40 @@
-import { copyPlanSnapshotNames, freezePlanSnapshotNames } from './plan-snapshot-names';
-import { insertImplicitMandatoryPlanLines } from './implicit-mandatory-plan-lines';
+import { copyPlanSnapshotNames } from './plan-snapshot-names';
 import { stampAssignmentId } from './plan-assignment-sync';
 import { stampSnapshotPurchase } from './purchases';
 import type { Tx } from '../infra/db';
-import { allocatePlanSchedule } from './product-set-configuration';
+import { linkPlanSnapshotRow } from './product-set-configuration';
 import { copyProductTargetApplications } from './product-set-bridge';
 import { syncPlanSnapshot } from './plan-snapshot-sync';
 import { copyRecurringLines } from './recurring-line-writer';
-import type { CadenceUnit } from '../domain/scheduleAllocation';
-import { toPlanDurationRepeats } from '../domain/planDuration';
-import { toPlanMemberLimit } from '../domain/planBeneficiaries';
 import { promotionHolderSql } from './plan-snapshot-lines';
-import { toMembershipFeeScope } from '../domain/membershipFeeScope';
-import { effectiveSessionFrequencySql } from '../domain/sessionBenefitFrequency';
-
-// #3306: a Session Product that decides its renewal Frequency decides the copy's too.
-const SESSION_FREQUENCY_COPY_SQL = effectiveSessionFrequencySql('gc.billing_frequency', 'b.frequency');
 
 /**
- * #2125 stage 9 — a ProductSet version holding **more than one** Membership Plan: a plan beyond the
- * first is written straight into the plan snapshot tables (`addPlanSnapshotToVersion()`) and every
- * plan rides onto each successor version as an inherited copy (`copyPlanSnapshotToVersion()`).
+ * #4403 — the three Membership Plan snapshot operations of a Product Set, each explicit about what it
+ * acts on, sharing one projection and calculation downstream (every reader resolves a plan from its own
+ * snapshot):
  *
- * Oscar's rule for its calendar: everything with the same periodicity bills on the same day, so the
- * plan joins the schedule of its cadence when that schedule is on the cadence's calendar
- * (`allocatePlanSchedule()`, #3280); the engine prorates the stretch
- * from its start to that schedule's next date (`SimulationAssignment.alignTo`, stage 8).
+ * - **Add** (`addPlanSnapshotToProductSet()`, in `product-set-configuration.ts`, re-exported here):
+ *   always a new, independent snapshot of the plan being added, for the first plan of a set and for a
+ *   plan added beside others (+ Add Membership Plan → Assign Plan). It never picks a primary plan and
+ *   never updates an existing snapshot.
+ * - **Edit** (`editPlanSnapshotToProductSet()`): a complete, editable copy of a **named** source snapshot
+ *   in the destination set, keeping the assignment's anchor and recording its source
+ *   (`copied_from_plan_snapshot_id`). Never chooses a plan for being the set's primary one.
+ * - **Link** (`linkPlanSnapshotToProductSet()`): an existing snapshot reused unchanged by the
+ *   destination set (a new version keeping a plan it does not modify). No copy.
+ *
+ * Oscar's rule for a plan's calendar (#2125 stage 9): everything with the same periodicity bills on
+ * the same day, so a plan joins the schedule of its cadence when that schedule is on the cadence's
+ * calendar (`allocatePlanSchedule()`, #3280); the engine prorates the stretch from its start to that
+ * schedule's next date (`SimulationAssignment.alignTo`, stage 8).
  */
-
-const ITEM_NAME_EXPR = "COALESCE(gc.name, ct.name, CONCAT('Product #', gc.id))";
-const ITEM_TYPE_EXPR = "COALESCE(gc.type, 'other')";
+export { addPlanSnapshotToProductSet } from './product-set-configuration';
 
 const PLAN_TABLES = [
   { category: 'session', plan: 'membership_plan_session', snapshot: 'plan_session_snapshots', extra: 'frequency' },
   { category: 'oneoff', plan: 'membership_plan_oneoff', snapshot: 'plan_oneoff_snapshots', extra: null },
   { category: 'periodical', plan: 'membership_plan_periodical', snapshot: 'plan_periodical_snapshots', extra: 'schedule_id' },
 ] as const;
-
-export async function addPlanSnapshotToVersion(tx: Tx, input: {
-  gymId: string; productSetId: number; memberId: number; membershipPlanId: number;
-  membershipFeePrice: number | null; startsAt: string; actor?: string | null;
-  declinedBenefits?: Array<{ section: string; product_id: number }>;
-}): Promise<number> {
-  const { gymId, productSetId, membershipPlanId } = input;
-  const { rows: setRows } = await tx.query<any>(
-    'SELECT status FROM product_sets WHERE id = ? AND gym_id = ?', [productSetId, gymId]);
-  if (!setRows[0]) throw new Error('ProductSet not found');
-
-  const { rows: planRows } = await tx.query<any>(
-    `SELECT p.free_periods, p.paid_periods, p.bonus_periods, p.pay_beforehand_periods, p.membership_fee_scope,
-            p.member_limit, bp.recurring_billing_interval, bp.recurring_billing_unit, bp.auto_renew
-       FROM membership_plans p
-       LEFT JOIN billing_policies bp ON bp.membership_plan_id = p.id AND bp.gym_id = p.gym_id
-      WHERE p.id = ? AND p.gym_id = ?`, [membershipPlanId, gymId]);
-  const plan = planRows[0];
-  if (!plan) throw new Error('Membership Plan not found');
-
-  // #3280: the plan bills on its own cadence's calendar (`allocatePlanSchedule()`): it joins a
-  // schedule of its periodicity only when that schedule is on that calendar, never another plan's
-  // off-calendar one.
-  let scheduleId: number | null = null;
-  if (plan.recurring_billing_interval != null && plan.recurring_billing_unit != null) {
-    scheduleId = await allocatePlanSchedule(tx, {
-      gymId, productSetId, startsAt: input.startsAt,
-      cadence: { interval: Number(plan.recurring_billing_interval), unit: plan.recurring_billing_unit as CadenceUnit },
-    });
-  }
-
-  const { insertId } = await tx.query(
-    `INSERT INTO plan_snapshots
-       (gym_id, member_id, membership_plan_id, status, starts_at, schedule_id,
-        membership_fee_price, free_periods, paid_periods, bonus_periods, pay_beforehand_periods,
-        auto_renew, ends_after_cycle, recurring_billing_interval, recurring_billing_unit, membership_fee_scope, member_limit, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [gymId, input.memberId, membershipPlanId, setRows[0].status, input.startsAt, scheduleId,
-      input.membershipFeePrice ?? null, plan.free_periods ?? null, plan.paid_periods ?? null,
-      plan.bonus_periods ?? null, plan.pay_beforehand_periods ?? null,
-      toPlanDurationRepeats(plan.auto_renew ?? false) ? 1 : 0,
-      // #3726 — a snapshot frozen from a Plan that does not renew ends after one cycle.
-      plan.recurring_billing_interval != null && !toPlanDurationRepeats(plan.auto_renew ?? false) ? 1 : 0,
-      plan.recurring_billing_interval ?? null, plan.recurring_billing_unit ?? null,
-      // #2834 — the Plan's Membership Fee scope, frozen: a later edit of the Plan moves nothing.
-      toMembershipFeeScope(plan.membership_fee_scope),
-      // #2879 stage 2 — the Plan's Members per Membership, frozen.
-      toPlanMemberLimit(plan.member_limit), input.actor ?? null]);
-
-  // M6b-1: a plan added to a Product Set is a new logical assignment, anchored on this snapshot.
-  await stampAssignmentId(tx, gymId, Number(insertId));
-  // #3985: the Plan's Name and Description, in every language, frozen with it.
-  await freezePlanSnapshotNames(tx, gymId, Number(insertId), membershipPlanId);
-  // #3251 stage 2: the plan was added in the set's cart.
-  await stampSnapshotPurchase(tx, gymId, 'plan_snapshots', Number(insertId), productSetId);
-  await tx.query('INSERT IGNORE INTO product_set_plan_snapshots (product_set_id, plan_snapshot_id) VALUES (?, ?)', [productSetId, insertId]);
-  await tx.query(
-    'INSERT INTO plan_snapshot_beneficiaries (gym_id, plan_snapshot_id, member_id, is_owner) VALUES (?, ?, ?, 1)',
-    [gymId, insertId, input.memberId]);
-
-  for (const t of PLAN_TABLES) {
-    const declined = (input.declinedBenefits ?? []).filter((d) => d.section === t.category).map((d) => d.product_id);
-    const declinedClause = declined.length > 0 ? `AND b.product_id NOT IN (${declined.map(() => '?').join(',')})` : '';
-    const sessionFrequency = t.category === 'session';
-    await tx.query(
-      `INSERT INTO ${t.snapshot}
-         (gym_id, plan_snapshot_id, product_id, quantity, item_name, item_type, item_billing_frequency,
-          unit_price, currency, \`action\`, \`value\`, mandatory,
-          direct_adjustment_action, direct_adjustment_value${sessionFrequency ? ', frequency' : ''})
-       SELECT ?, ?, b.product_id, b.quantity, ${ITEM_NAME_EXPR}, ${ITEM_TYPE_EXPR},
-              gc.billing_frequency, COALESCE(gc.amount, 0), gc.currency, b.\`action\`, b.\`value\`, b.mandatory,
-              b.direct_adjustment_action, b.direct_adjustment_value${sessionFrequency ? `, ${SESSION_FREQUENCY_COPY_SQL}` : ''}
-         FROM ${t.plan} b
-         JOIN products gc ON gc.id = b.product_id
-         LEFT JOIN charge_types ct ON ct.id = gc.charge_type_id
-        WHERE b.membership_plan_id = ? AND b.gym_id = ? ${declinedClause}`,
-      [gymId, insertId, membershipPlanId, gymId, ...declined]);
-  }
-  // #3618: the Products the Plan presents implicitly (#893 mandatory ones with no stored row) too.
-  await insertImplicitMandatoryPlanLines(tx, { gymId, planSnapshotId: Number(insertId), membershipPlanId });
-  return Number(insertId);
-}
 
 /**
  * Copies one plan snapshot (and everything hanging off it: beneficiaries, included Products,
@@ -165,7 +82,7 @@ export async function copyPlanSnapshotToVersion(
   // #3251 stage 2: a copy made in a cart is the cart's; any other copy keeps its source's purchase.
   await stampSnapshotPurchase(tx, gymId, 'plan_snapshots', Number(insertId), toSetId, fromSnapshotId);
   if (opts.link !== false) {
-    await tx.query('INSERT IGNORE INTO product_set_plan_snapshots (product_set_id, plan_snapshot_id) VALUES (?, ?)', [toSetId, insertId]);
+    await linkPlanSnapshotRow(tx, toSetId, Number(insertId));
   }
   await tx.query(
     // #2945: a beneficiary's own fee discount travels with its row.
@@ -215,6 +132,41 @@ export async function copyPlanSnapshotToVersion(
 }
 
 /**
+ * #4403 — **Edit**: a complete, editable copy of the snapshot the caller names (`sourcePlanSnapshotId`) in
+ * `destinationProductSetId`. The copy keeps the source's assignment (`anchor_plan_snapshot_id`), its
+ * beneficiaries, lines, direct adjustments and Promotion applications, and records its source in
+ * `copied_from_plan_snapshot_id`. Nothing is chosen for being the set's primary plan, and the source
+ * snapshot and every other snapshot, plan or recurring Product the destination links are untouched.
+ *
+ * `link: false` leaves the junction to the caller (`ownPlanSnapshot()` re-points the link the source held,
+ * so an edited plan keeps its place in the set); `reusePromotions` points the copy at the source's
+ * Promotion snapshots instead of duplicating them (a lifecycle or price-only copy). Returns the copy's id.
+ */
+export async function editPlanSnapshotToProductSet(
+  tx: Tx, gymId: string, sourcePlanSnapshotId: number, destinationProductSetId: number,
+  opts: { link?: boolean; reusePromotions?: boolean } = {},
+): Promise<number> {
+  return copyPlanSnapshotToVersion(tx, gymId, sourcePlanSnapshotId, destinationProductSetId, {
+    keepAssignment: true, link: opts.link, reusePromotions: opts.reusePromotions,
+  });
+}
+
+/**
+ * #4403 — **Link**: `destinationProductSetId` reuses the existing snapshot `planSnapshotId` unchanged — no
+ * copy, nothing written on the snapshot — which is how a new Product Set version keeps a plan it does not
+ * modify. The snapshot must be one of the gym's; the link is appended after the set's existing ones and
+ * is idempotent.
+ */
+export async function linkPlanSnapshotToProductSet(
+  tx: Tx, gymId: string, planSnapshotId: number, destinationProductSetId: number,
+): Promise<void> {
+  const { rows } = await tx.query<{ id: number }>(
+    'SELECT id FROM plan_snapshots WHERE id = ? AND gym_id = ?', [planSnapshotId, gymId]);
+  if (!rows[0]) throw new Error('Plan snapshot not found');
+  await linkPlanSnapshotRow(tx, destinationProductSetId, planSnapshotId);
+}
+
+/**
  * #2125 stage 13 — "Add": the owner's active version A is merged into the Draft D that carries the
  * plan being added (D is in A's chain, so the schedules and the coverage are already shared).
  * Every plan of A (legacy-backed or native) becomes an inherited native snapshot of D, and A's
@@ -233,7 +185,7 @@ export async function mergeActiveVersionIntoDraft(
     [gymId, activeSetId]);
   for (const plan of plans) {
     if (plan.anchor_plan_snapshot_id != null && excluded.has(Number(plan.anchor_plan_snapshot_id))) continue;
-    await copyPlanSnapshotToVersion(tx, gymId, Number(plan.id), draftSetId);
+    await editPlanSnapshotToProductSet(tx, gymId, Number(plan.id), draftSetId);
   }
 
   // #2126 stage 5c: the recurring lines and their snapshots are copied by their one writer.

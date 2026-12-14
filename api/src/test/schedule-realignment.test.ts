@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
 import { cleanupTestGyms, createTestGym } from './helpers';
 import { createDraft } from '../api/product-sets';
-import { activateWithEvents, snapshotProductSetFromPlan } from '../api/product-set-configuration';
+import { activateWithEvents, addPlanSnapshotToProductSet } from '../api/product-set-configuration';
 import { realignSetOwnerSchedules } from '../api/schedule-realignment';
 
 let gymId: string;
@@ -48,7 +48,7 @@ async function legacyChain() {
   const setId = await db.transaction(async (tx) => {
     const d = await createDraft(tx, { gymId, ownerMemberId: memberId, membershipPlanId: planId, startsAt: START, actor });
     if (d.kind !== 'created') throw new Error(d.kind);
-    await snapshotProductSetFromPlan(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 31, startsAt: START });
+    await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 31, startsAt: START });
     return d.productSet.id;
   });
   // What a schedule created before M5c looks like: anchored on the plan's own start date.
@@ -245,7 +245,7 @@ describe('consolidating schedules of one cadence (#2125 M5c-2)', () => {
     const { insertId: s1 } = await db.query(
       `INSERT INTO product_set_schedules (gym_id, opened_by_product_set_id, owner_member_id, schedule_key, anchor_date, cadence_interval, cadence_unit)
        SELECT ?, ?, owner_member_id, 's1', ?, 1, 'month' FROM product_sets WHERE id = ?`, [gymId, setId, `${day(-60).slice(0, 8)}01`, setId]);
-    await db.transaction((tx) => snapshotProductSetFromPlan(tx, {
+    await db.transaction((tx) => addPlanSnapshotToProductSet(tx, {
       gymId, productSetId: setId, membershipPlanId: planId, membershipFeePrice: 20, startsAt: TODAY }));
 
     const { rows } = await db.query<any>('SELECT id, schedule_key FROM product_set_schedules WHERE opened_by_product_set_id = ?', [setId]);
