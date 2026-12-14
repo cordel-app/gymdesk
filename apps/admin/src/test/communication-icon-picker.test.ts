@@ -1,4 +1,4 @@
-// #3563 — the icon picker's grid: 25 cells in a fixed 5 × 5, "no icon" first,
+// #3563 — the icon picker's grid: 35 cells in a fixed 5 × 7 (#4382), "no icon" first,
 // a label key for every cell and arrow-key movement that stays in the grid.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -8,9 +8,9 @@ import {
 } from '@/lib/communicationIconPicker';
 
 describe('communication icon picker grid', () => {
-  it('is 25 cells in 5 rows of 5, the no-icon choice first', () => {
-    expect(ICON_GRID_COLUMNS * ICON_GRID_ROWS).toBe(25);
-    expect(ICON_GRID_CELLS).toHaveLength(25);
+  it('is 35 cells in 7 rows of 5, the no-icon choice first', () => {
+    expect(ICON_GRID_COLUMNS * ICON_GRID_ROWS).toBe(35);
+    expect(ICON_GRID_CELLS).toHaveLength(35);
     expect(ICON_GRID_CELLS[0]).toBeNull();
     expect(ICON_GRID_CELLS[1]).toBe('info');
   });
@@ -31,14 +31,15 @@ describe('communication icon picker grid', () => {
 
   it('moves with the arrows and Home/End without leaving the grid', () => {
     expect(moveIconGridIndex(0, 'ArrowRight')).toBe(1);
-    expect(moveIconGridIndex(24, 'ArrowRight')).toBe(0);
-    expect(moveIconGridIndex(0, 'ArrowLeft')).toBe(24);
+    expect(moveIconGridIndex(34, 'ArrowRight')).toBe(0);
+    expect(moveIconGridIndex(0, 'ArrowLeft')).toBe(34);
     expect(moveIconGridIndex(2, 'ArrowDown')).toBe(7);
-    expect(moveIconGridIndex(22, 'ArrowDown')).toBe(22);
+    expect(moveIconGridIndex(22, 'ArrowDown')).toBe(27);
+    expect(moveIconGridIndex(32, 'ArrowDown')).toBe(32);
     expect(moveIconGridIndex(7, 'ArrowUp')).toBe(2);
     expect(moveIconGridIndex(3, 'ArrowUp')).toBe(3);
     expect(moveIconGridIndex(12, 'Home')).toBe(0);
-    expect(moveIconGridIndex(12, 'End')).toBe(24);
+    expect(moveIconGridIndex(12, 'End')).toBe(34);
     expect(moveIconGridIndex(12, 'a')).toBeNull();
   });
 });

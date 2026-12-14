@@ -8,7 +8,7 @@ import { ICON_GRID_CELLS, ICON_GRID_COLUMNS, iconGridIndex, iconLabelKey, moveIc
 /**
  * #3563: the optional icon of a staff communication, placed left of the Title
  * field in every compose form. The trigger shows the chosen icon (or the "no
- * icon" symbol); it opens a fixed 5 × 5 grid of all 25 choices at once, each
+ * icon" symbol); it opens a fixed 5 × 7 grid of all 35 choices at once, each
  * cell a radio named by its tooltip and its accessible label. Arrow keys,
  * Home/End move between cells, Enter/Space choose, Escape closes.
  *

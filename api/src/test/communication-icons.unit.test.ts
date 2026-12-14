@@ -22,11 +22,16 @@ function declaredIds(src: string): string[] {
 }
 
 describe('communication icon set', () => {
-  it('is 24 unique semantic ids', () => {
-    expect(COMMUNICATION_ICONS).toHaveLength(24);
-    expect(new Set(COMMUNICATION_ICONS).size).toBe(24);
+  it('is 34 unique semantic ids, the #3563 ones first in their original order', () => {
+    expect(COMMUNICATION_ICONS).toHaveLength(34);
+    expect(new Set(COMMUNICATION_ICONS).size).toBe(34);
     expect(COMMUNICATION_ICONS[0]).toBe('info');
     expect(COMMUNICATION_ICONS[23]).toBe('yoga');
+    // #4382: ten appended, so no stored id changes meaning or position.
+    expect(COMMUNICATION_ICONS.slice(24)).toEqual([
+      'megaphone', 'fire', 'lightning', 'gift', 'party_popper', 'thumbs_up',
+      'swimming', 'weight_scale', 'sun', 'location_pin',
+    ]);
   });
 
   it('the Admin and Members App copies are identical and declare the API set in order', () => {

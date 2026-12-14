@@ -7412,7 +7412,17 @@
     "kettlebell": "Kettlebell",
     "boxing_glove": "Boxing glove",
     "bicycle": "Bicycle",
-    "yoga": "Yoga"
+    "yoga": "Yoga",
+    "megaphone": "Megaphone",
+    "fire": "Fire",
+    "lightning": "Lightning",
+    "gift": "Gift",
+    "party_popper": "Party popper",
+    "thumbs_up": "Thumbs up",
+    "swimming": "Swimming",
+    "weight_scale": "Scale",
+    "sun": "Sun",
+    "location_pin": "Location"
   },
   "gym_maintenance": {
     "title": "System under maintenance",

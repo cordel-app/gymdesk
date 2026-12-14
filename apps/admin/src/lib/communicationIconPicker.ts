@@ -1,13 +1,13 @@
 /**
- * #3563: what the communication icon picker is, without JSX — the 25 cells of its
- * fixed 5 × 5 grid (the "no icon" choice first, then the 24 icons in their declared
+ * #3563: what the communication icon picker is, without JSX — the 35 cells of its
+ * fixed 5 × 7 grid (the "no icon" choice first, then the 34 icons in their declared
  * order), the locale key that names each cell and how the arrow keys move between
  * them. The component (`components/CommunicationIconPicker.tsx`) only draws this.
  */
 import { COMMUNICATION_ICON_IDS, type CommunicationIconId } from '@/components/communicationIcons';
 
 export const ICON_GRID_COLUMNS = 5;
-export const ICON_GRID_ROWS = 5;
+export const ICON_GRID_ROWS = 7;
 
 /** The grid's cells in order; `null` is the "no icon" choice. */
 export const ICON_GRID_CELLS: ReadonlyArray<CommunicationIconId | null> = [null, ...COMMUNICATION_ICON_IDS];

@@ -7399,7 +7399,17 @@
     "kettlebell": "Pesa rusa",
     "boxing_glove": "Guante de boxeo",
     "bicycle": "Bicicleta",
-    "yoga": "Yoga"
+    "yoga": "Yoga",
+    "megaphone": "Megáfono",
+    "fire": "Fuego",
+    "lightning": "Rayo",
+    "gift": "Regalo",
+    "party_popper": "Confeti",
+    "thumbs_up": "Pulgar arriba",
+    "swimming": "Natación",
+    "weight_scale": "Báscula",
+    "sun": "Sol",
+    "location_pin": "Ubicación"
   },
   "gym_maintenance": {
     "title": "Sistema en mantenimiento",

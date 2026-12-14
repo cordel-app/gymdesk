@@ -1,6 +1,7 @@
 /**
- * #3563: the icons a staff communication may carry — 24 original, solid-fill
- * vector drawings on one 24 × 24 grid, plus the "no icon" symbol (a zero with a
+ * #3563: the icons a staff communication may carry — 34 original, solid-fill
+ * vector drawings on one 24 × 24 grid (#4382 added the last ten, appended so no
+ * stored id moves, and redrew the flexed biceps), plus the "no icon" symbol (a zero with a
  * diagonal strike-through).
  *
  * This file is copied **verbatim** into both apps (`apps/admin/src/components/`
@@ -20,6 +21,8 @@ export const COMMUNICATION_ICON_IDS = [
   'trophy', 'target', 'water_bottle', 'heart_rate', 'calendar', 'bell',
   'medal', 'stopwatch', 'stretching', 'running_shoe', 'checklist', 'star',
   'moon', 'apple', 'kettlebell', 'boxing_glove', 'bicycle', 'yoga',
+  'megaphone', 'fire', 'lightning', 'gift', 'party_popper', 'thumbs_up',
+  'swimming', 'weight_scale', 'sun', 'location_pin',
 ] as const;
 
 export type CommunicationIconId = (typeof COMMUNICATION_ICON_IDS)[number];
@@ -39,7 +42,7 @@ const NO_ICON: Drawing = [
 const DRAWINGS: Record<CommunicationIconId, Drawing> = {
   info: [{ d: 'M12 2a10 10 0 1 1 0 20a10 10 0 1 1 0-20z M10.8 10h2.4v7.5h-2.4z M12 5.8a1.5 1.5 0 1 1 0 3a1.5 1.5 0 1 1 0-3z', evenOdd: true }],
   warning: [{ d: 'M12 1.8L23.2 21.5H.8z M10.8 8.5h2.4v6.5h-2.4z M12 16.3a1.5 1.5 0 1 1 0 3a1.5 1.5 0 1 1 0-3z', evenOdd: true }],
-  flexed_biceps: [{ d: 'M3.5 21c-.3-5.6 1.4-10 4.8-12.6L9.6 3.2c.2-.8.9-1.2 1.6-1.2h3c.7 0 1.2.7 1 1.4l-.7 2.6c-.2.6-.7 1-1.3 1.1l-2 .3-.6 2.6c3.3-1.7 7.7-.9 9.3 2.3 1.9 3.9-.6 8.7-6.4 8.7z' }],
+  flexed_biceps: [{ d: 'M2 22v-4.5c.8-2.7 2.6-5.3 5.6-6.1 3-.8 5.8.2 7 2.2l.7-4.4c-1.4-.2-2.5-1.3-2.4-2.6l.3-2.6c.2-1.2 1.2-2 2.4-2h2.8c1.3 0 2.2 1.1 2.1 2.4l-.4 4.6 1.3 9.2c.3 2.2-1.4 3.8-3.6 3.8z M13.3 5.2h3.4v1.2h-3.4z M6.6 16c1.2-1.4 3-2 4.8-1.6l-.3 1.2c-1.4-.3-2.8.2-3.6 1.2z', evenOdd: true }],
   dumbbell: [{ d: 'M1 9.5h2v5H1z M3.5 6.5h3.2v11H3.5z M6.7 10.8h10.6v2.4H6.7z M17.3 6.5h3.2v11h-3.2z M21 9.5h2v5h-2z' }],
   hourglass: [{ d: 'M5.5 2h13v2.2c0 3.2-2 5.5-4.6 7.8 2.6 2.3 4.6 4.6 4.6 7.8V22h-13v-2.2c0-3.2 2-5.5 4.6-7.8C7.5 9.7 5.5 7.4 5.5 4.2z M8.6 19.5h6.8c-.4-1.8-1.7-3.2-3.4-4.6-1.7 1.4-3 2.8-3.4 4.6z', evenOdd: true }],
   trumpet: [
@@ -79,6 +82,19 @@ const DRAWINGS: Record<CommunicationIconId, Drawing> = {
     { d: 'M4.6 16l4.1-8.4h6.4l4.3 7.9-1.6.9-3.9-7.1H10l-3.8 7.6z M10.5 16.3l3-7.5 1.7.7-3 7.5z M7.5 5.2h4.2v1.7H7.5z M14.4 4.4h3v1.6h-3z' },
   ],
   yoga: [{ d: 'M12 1.8a2.3 2.3 0 1 1 0 4.6a2.3 2.3 0 1 1 0-4.6z M12 7.4c1.6 0 2.7 1.1 3 2.7l.6 3.3 3.8 2.1-.9 1.6-3.4-1.7-.2 1.8h4.6v2.3H4.5v-2.3h4.6l-.2-1.8-3.4 1.7-.9-1.6 3.8-2.1.6-3.3c.3-1.6 1.4-2.7 3-2.7z' }],
+  megaphone: [{ d: 'M2 9h4.5l10-5.5v17L6.5 15H2z M6 15.6h3.2l1.3 5.9H7.3z M18.5 10.8H22v2.4h-3.5z M18.4 6.6l3-1.8 1.2 2.1-3 1.8z M18.4 17.4l1.2-2.1 3 1.8-1.2 2.1z' }],
+  fire: [{ d: 'M12 1.5c1 3.5 6.5 6.2 6.5 12.2a6.5 6.5 0 0 1-13 0c0-2.6 1.3-4.6 2.8-6 .1 1.9.9 3.3 2.2 4-.3-3.6.3-7 1.5-10.2z M12 13c-.3 1.6-2.5 2.8-2.5 5a2.5 2.5 0 0 0 5 0c0-2.2-2.2-3.4-2.5-5z', evenOdd: true }],
+  lightning: [{ d: 'M14 1.5L4 13.5h6.5L9 22.5l11-13h-6.5z' }],
+  gift: [{ d: 'M2.5 7.5h8.3v4H2.5z M13.2 7.5h8.3v4h-8.3z M4 12.8h6.8v8.7H4z M13.2 12.8H20v8.7h-6.8z M12 7.2c-1.5-3-5.5-4.2-6.3-2.2-.7 1.7 2.3 2.4 6.3 2.2z M12 7.2c1.5-3 5.5-4.2 6.3-2.2.7 1.7-2.3 2.4-6.3 2.2z' }],
+  party_popper: [{ d: 'M2 22l5-13.5 8.5 8.5z M14 1.5h2v3.2h-2z M19.3 5.6l1.4 1.4-2.3 2.3-1.4-1.4z M18.8 12.5h3.4v2h-3.4z M10 4a1.3 1.3 0 1 1 0 2.6a1.3 1.3 0 1 1 0-2.6z M21 1.8a1.2 1.2 0 1 1 0 2.4a1.2 1.2 0 1 1 0-2.4z M10.6 11.2c.9-2.6 2.8-3.9 5.5-3.7l-.2 1.9c-1.7-.1-2.9.7-3.5 2.4z' }],
+  thumbs_up: [{ d: 'M2 10h4v11.5H2z M7.5 10.5l3.8-7.2c.4-.8 1.4-1.1 2.2-.7 1.1.5 1.6 1.8 1.3 3L13.9 9h5.6c1.5 0 2.6 1.4 2.3 2.9l-1.6 7.6c-.3 1.3-1.4 2-2.7 2H7.5z' }],
+  swimming: [{ d: 'M17.6 7a2.3 2.3 0 1 1 0 4.6a2.3 2.3 0 1 1 0-4.6z M2.5 13.4l11.2-3.4.7 2.3-11.2 3.4z M13.4 10.9L8.8 5.9l1.8-1.6 4.6 5.1z M1.5 15.8c1.7 0 1.8-1.3 3.5-1.3s1.8 1.3 3.5 1.3 1.8-1.3 3.5-1.3 1.8 1.3 3.5 1.3 1.8-1.3 3.5-1.3 1.8 1.3 3.5 1.3v2.2c-1.7 0-1.8-1.3-3.5-1.3s-1.8 1.3-3.5 1.3-1.8-1.3-3.5-1.3-1.8 1.3-3.5 1.3-1.8-1.3-3.5-1.3S3.2 18 1.5 18z M1.5 20.3c1.7 0 1.8-1.3 3.5-1.3s1.8 1.3 3.5 1.3 1.8-1.3 3.5-1.3 1.8 1.3 3.5 1.3 1.8-1.3 3.5-1.3 1.8 1.3 3.5 1.3v2.2c-1.7 0-1.8-1.3-3.5-1.3s-1.8 1.3-3.5 1.3-1.8-1.3-3.5-1.3-1.8 1.3-3.5 1.3-1.8-1.3-3.5-1.3-1.8 1.3-3.5 1.3z' }],
+  weight_scale: [
+    { d: 'M5 2.5h14a2.5 2.5 0 0 1 2.5 2.5v14a2.5 2.5 0 0 1-2.5 2.5H5A2.5 2.5 0 0 1 2.5 19V5A2.5 2.5 0 0 1 5 2.5z M7 6.8a7.5 7.5 0 0 1 10 0l-2 3.6a4.5 4.5 0 0 0-6 0z', evenOdd: true },
+    { d: 'M11.3 6.6h1.4l-.2 3.4h-1z' },
+  ],
+  sun: [{ d: 'M12 6.8a5.2 5.2 0 1 1 0 10.4a5.2 5.2 0 1 1 0-10.4z M10.9 1h2.2v3.5h-2.2z M10.9 19.5h2.2V23h-2.2z M1 10.9h3.5v2.2H1z M19.5 10.9H23v2.2h-3.5z M3.3 4.8l1.5-1.5 2.5 2.5-1.5 1.5z M19.2 3.3l1.5 1.5-2.5 2.5-1.5-1.5z M4.8 20.7l-1.5-1.5 2.5-2.5 1.5 1.5z M20.7 19.2l-1.5 1.5-2.5-2.5 1.5-1.5z' }],
+  location_pin: [{ d: 'M12 1.5a7.5 7.5 0 0 1 7.5 7.5c0 5.3-7.5 13.5-7.5 13.5S4.5 14.3 4.5 9A7.5 7.5 0 0 1 12 1.5z M12 6a3 3 0 1 0 0 6a3 3 0 1 0 0-6z', evenOdd: true }],
 };
 
 function Svg({ drawing, size, title }: { drawing: Drawing; size: number; title?: string }) {
