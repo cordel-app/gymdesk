@@ -637,7 +637,7 @@ describe('#503 stage 6: schedule filters and /me/trainers', () => {
     expect(Array.isArray(res.body)).toBe(true);
     const row = (res.body as any[]).find((t: any) => t.id === trainerMembershipId);
     expect(row).toBeDefined();
-    expect(row.name).toBe('Filter Trainer');
+    expect(row.name).toBe('Filter'); // #4372: first name only
     expect(row).not.toHaveProperty('role');
     expect(row).not.toHaveProperty('user_id');
     // #986: a coach-role login with no employment record behind it is not a

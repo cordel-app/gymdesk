@@ -142,6 +142,7 @@ import { toPersonalFeeBenefit } from '../domain/personalFeeBenefit';
 import { toPlanDuration, toPlanDurationCadence } from '../domain/planDuration';
 import { CARD_UPDATE_SOURCE } from '../domain/storedCards';
 import { assignableTrainersSql } from '../domain/trainerAssignment';
+import { memberTrainerNameSql } from '../domain/memberTrainerName';
 import {
   createCardUpdateRequest,
   loadCardRemovalBlock,
@@ -965,7 +966,7 @@ meRouter.get('/schedule', requireRole('member'), requireFeatureEnabled('calendar
               sp.name AS space_name,
               -- #3742: physical or Online, so the member sees where it is held.
               ce.location_type,
-              tm.name AS trainer_name,
+              ${memberTrainerNameSql('tm')} AS trainer_name,
               ${effectiveEventCapacitySql()} AS effective_capacity,
               COALESCE(ce.waitlist_mode, at.waitlist_mode) AS effective_waitlist_mode,
               CASE
@@ -1150,7 +1151,7 @@ meRouter.get('/trainers', requireRole('member'), requireFeatureEnabled('calendar
   const { gymId } = getTenantContext(req);
   try {
     const { rows } = await db.query(
-      assignableTrainersSql("gm.id, CONCAT(s.first_name, ' ', s.last_name) AS name"),
+      assignableTrainersSql(`gm.id, ${memberTrainerNameSql('gm')} AS name`),
       [gymId],
     );
     res.json(rows);
@@ -1605,7 +1606,7 @@ meRouter.get('/shared-training-requests', requireRole('member'), requireFeatureE
       `SELECT str.*, str.calendar_event_id AS class_session_id,
               at.name AS activity_type_name,
               ce.starts_at AS session_starts_at, ce.ends_at AS session_ends_at,
-              sp.name AS space_name, tm.name AS trainer_name
+              sp.name AS space_name, ${memberTrainerNameSql('tm')} AS trainer_name
        FROM calendar_event_shared_training_requests str
        JOIN activity_types at ON at.id = str.activity_type_id
        JOIN calendar_events ce ON ce.id = str.calendar_event_id
@@ -3263,7 +3264,7 @@ meRouter.get('/upcoming', requireRole('member'), requireFeatureEnabled('member_w
     const { rows: sessionRows } = await db.query(
       `SELECT ceb.id AS booking_id,
               ce.id AS entity_id, ${activityText(req, 'name')} AS title, sp.name AS space_name,
-              tm.name AS trainer_name, ce.starts_at, ce.ends_at
+              ${memberTrainerNameSql('tm')} AS trainer_name, ce.starts_at, ce.ends_at
        FROM calendar_event_bookings ceb
        JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
        JOIN activity_types at ON at.id = ce.activity_type_id

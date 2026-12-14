@@ -38,6 +38,7 @@
  */
 
 import type { NotificationRow } from '../infra/notifications';
+import { memberTrainerNameSql } from './memberTrainerName';
 
 /**
  * The alert type. Deliberately a third reminder value rather than a reuse of
@@ -148,7 +149,7 @@ export function reminderCandidatesSql(
   const scope = opts.gymScoped ? 'AND ce.gym_id = ?' : '';
   return `
     SELECT ce.gym_id, ceb.member_id, ce.id AS calendar_event_id, ce.title, ce.starts_at,
-           c.name AS center_name, sp.name AS space_name, tm.name AS trainer_name,
+           c.name AS center_name, sp.name AS space_name, ${memberTrainerNameSql('tm')} AS trainer_name,
            g.name AS gym_name, m.name AS member_name
       FROM calendar_event_bookings ceb
       JOIN calendar_events ce ON ce.id = ceb.calendar_event_id
