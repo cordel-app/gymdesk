@@ -15,12 +15,22 @@ export const CENTER_DESCRIPTION_MAX = 2000;
 
 const TABLE = 'center_description_translations';
 
-/** `display_description`, the request locale's text (else the base one). */
+/**
+ * `display_description`: the request locale's text, else the base (English)
+ * text, else the first other language holding one, alphabetically by locale
+ * (#4394's fallback order; a Center's base description is optional, so a Center
+ * described only in Spanish still reads in every language).
+ */
 export function centerDisplayDescriptionSql(alias: string, locale: SupportedLocale): string {
   const literal = localeLiteral(locale);
-  if (!literal) return `${alias}.description AS display_description`;
-  return `COALESCE((SELECT NULLIF(cdt.description, '') FROM ${TABLE} cdt
-            WHERE cdt.center_id = ${alias}.id AND cdt.locale = ${literal}), ${alias}.description) AS display_description`;
+  const own = literal
+    ? `(SELECT NULLIF(cdt.description, '') FROM ${TABLE} cdt
+            WHERE cdt.center_id = ${alias}.id AND cdt.locale = ${literal}), `
+    : '';
+  return `COALESCE(${own}NULLIF(${alias}.description, ''),
+            (SELECT cdf.description FROM ${TABLE} cdf
+              WHERE cdf.center_id = ${alias}.id AND cdf.description <> ''
+              ORDER BY cdf.locale LIMIT 1)) AS display_description`;
 }
 
 /** `{ locale: description }`, `NULL` when there are none (see `withCenterDescriptionTranslations`). */

@@ -32,6 +32,9 @@ import {
   CenterProfile,
   CenterStatus,
   EMPTY_VALUE,
+  centerDescriptionEditLocale,
+  centerDescriptionIn,
+  setCenterDescriptionIn,
   formatCenterField,
   formatCenterTheme,
   isCenterFormValid,
@@ -524,8 +527,8 @@ export default function CentersPage() {
             id={id}
             rows={4}
             style={{ ...inputStyle, resize: 'vertical', fontFamily: 'inherit' }}
-            value={form.description}
-            onChange={(e) => patchForm({ description: e.target.value })}
+            value={centerDescriptionIn(form, centerDescriptionEditLocale(locale))}
+            onChange={(e) => patchForm(setCenterDescriptionIn(form, centerDescriptionEditLocale(locale), e.target.value))}
           />
         );
       case 'email':

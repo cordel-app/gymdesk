@@ -393,3 +393,42 @@ describe('Centers: inline editing (#800)', () => {
     });
   });
 });
+
+// #4394 — the Description's main text box edits the profile language's text.
+import {
+  centerDescriptionEditLocale,
+  centerDescriptionIn,
+  setCenterDescriptionIn,
+} from '@/app/[locale]/centers/centerProfile';
+
+describe('Center Description edits the profile language (#4394)', () => {
+  const values = toCenterEditFormValues({
+    name: 'C', description: 'English', description_translations: { ca: 'Català' },
+    email: null, phone: null, address: null, status: 'active', theme_id: null,
+  });
+
+  it('edits the Admin locale, else the base', () => {
+    expect(centerDescriptionEditLocale('es')).toBe('es');
+    expect(centerDescriptionEditLocale('CA')).toBe('ca');
+    expect(centerDescriptionEditLocale('fr')).toBe('en');
+  });
+
+  it('loads the profile language’s own text, empty when it has none', () => {
+    expect(centerDescriptionIn(values, 'en')).toBe('English');
+    expect(centerDescriptionIn(values, 'es')).toBe('');
+    expect(centerDescriptionIn(values, 'ca')).toBe('Català');
+  });
+
+  it('a Spanish edit writes Spanish alone and the payload keeps English and Catalan', () => {
+    const next = { ...values, ...setCenterDescriptionIn(values, 'es', 'Español') };
+    const payload = toCenterUpdatePayload(next);
+    expect(payload.description).toBe('English');
+    expect(payload.description_translations).toEqual({ ca: 'Català', es: 'Español' });
+  });
+
+  it('an English edit writes the base alone', () => {
+    const next = { ...values, ...setCenterDescriptionIn(values, 'en', 'Changed') };
+    expect(next.description).toBe('Changed');
+    expect(next.description_translations).toEqual({ ca: 'Català' });
+  });
+});
