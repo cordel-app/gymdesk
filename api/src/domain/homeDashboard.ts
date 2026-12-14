@@ -101,7 +101,6 @@ export type HomeTaskKey =
   | 'events_without_trainer'
   | 'welcome_new_members'
   | 'access_to_review'
-  | 'services_not_scheduled'
   | 'prebookings_released'
   | 'prebookings_without_balance'
   | 'events_with_waitlist'

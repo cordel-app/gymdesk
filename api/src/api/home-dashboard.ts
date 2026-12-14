@@ -4,7 +4,7 @@
  *
  * Nothing here writes and nothing re-decides a business rule: active members is
  * `latestEnrollmentStatusSql()` (#809), a failed payment is a persisted `failed` status
- * (#779, #3816), a professional-service balance is `resolveMemberProfessionalServices()`
+ * (#779, #3816), a professional-service balance is the wallet (`loadMemberProfessionalServiceGrants()`)
  * (#1189). Each section is gated by the module its own management screen is
  * behind (`homeAccess()`), so Home never shows data a role cannot open.
  *
@@ -14,7 +14,6 @@
 import { loadMerchandiseAwaitingDelivery } from './merchandise-deliveries';
 import { loadPlanMerchandiseAwaitingDelivery } from './plan-merchandise-grants';
 import { effectiveEventCapacitySql } from '../domain/eventCapacity';
-import { RUNNING_ASSIGNMENT_STATUSES_SQL } from '../domain/assignmentStatus';
 import { themeHomeImageUrl } from '../domain/themeHomeImage';
 import { effectiveImageUrlSql } from '../domain/effectiveExerciseImage';
 import { isCurrentAssignmentSnapshotSql } from '../domain/planAssignments';
@@ -22,7 +21,7 @@ import { Router } from 'express';
 import { db } from '../infra/db';
 import { getTenantContext } from '../infra/tenantContext';
 import { latestEnrollmentStatusSql } from '../domain/memberEnrollment';
-import { loadMemberProfessionalServiceGrants, resolveMemberProfessionalServices } from '../domain/memberProfessionalServices';
+import { loadMemberProfessionalServiceGrants } from '../domain/memberProfessionalServices';
 import {
   dayWindow, weekWindow, recentDaysWindow, nowSql, todayInZone, resolveTimeZone, completedWeekWindows,
   attendanceKpis, FOUR_WEEKS, homeAccess, visibleTasks, listProblemBillingEvents, PROBLEM_BILLING_EVENT_LIMIT, PROBLEM_BILLING_EVENT_STATUSES,
@@ -46,7 +45,7 @@ import { NEW_MEMBERS_WINDOW_DAYS, membershipTrendMonths, type MemberSpan } from 
 export const homeDashboardRouter = Router();
 
 const SAMPLE_LIMIT = 5;
-/** Bound on members evaluated for task D: each needs a balance read. */
+/** Bound on members evaluated by the pre-booking balance task: each needs a balance read. */
 const SERVICE_TASK_MEMBER_CAP = 200;
 
 /**
@@ -200,58 +199,6 @@ async function loadProblemBillingEvents(gymId: string) {
 async function loadMandatoryProductCard(gymId: string) {
   const all = outOfDateMembers(await loadGymMandatoryProductRegister(gymId));
   return { count: all.length, items: all.slice(0, UNPAID_MANDATORY_PRODUCT_LIMIT) };
-}
-
-/** Task D: members holding plan-included service sessions with none booked ahead. */
-async function loadServicesNotScheduled(gymId: string): Promise<HomeTask> {
-  const { rows: pairs } = await db.query<{ member_id: number; member_name: string; ps_id: number; ps_name: string }>(
-    // #2125 M6b-5: the assignment is its current plan snapshot, whose session lines are the ones the
-    // wallet grants from; its members are the owner and that snapshot's beneficiaries.
-    `SELECT DISTINCT m.id AS member_id, m.name AS member_name, ps.id AS ps_id, ps.name AS ps_name
-       FROM plan_snapshots pa
-       JOIN plan_session_snapshots umss ON umss.plan_snapshot_id = pa.id AND umss.gym_id = pa.gym_id
-       JOIN product_professional_services pps ON pps.product_id = umss.product_id AND pps.gym_id = pa.gym_id
-       JOIN professional_services ps ON ps.id = pps.professional_service_id AND ps.deleted_at IS NULL
-       JOIN gym_professional_services gps
-         ON gps.professional_service_id = ps.id AND gps.gym_id = pa.gym_id AND gps.status = 'active'
-       JOIN members m ON m.gym_id = pa.gym_id AND m.deleted_at IS NULL
-        AND (m.id = pa.member_id OR EXISTS (
-              SELECT 1 FROM plan_snapshot_beneficiaries pab
-               WHERE pab.plan_snapshot_id = pa.id AND pab.gym_id = pa.gym_id AND pab.member_id = m.id))
-      WHERE pa.gym_id = ? AND pa.status IN (${RUNNING_ASSIGNMENT_STATUSES_SQL}) AND ${isCurrentAssignmentSnapshotSql('pa')}
-        AND pa.starts_at <= UTC_DATE() AND (pa.ends_at IS NULL OR pa.ends_at >= UTC_DATE())
-      ORDER BY m.name ASC
-      LIMIT ${SERVICE_TASK_MEMBER_CAP * 4}`,
-    [gymId],
-  );
-  const memberIds = [...new Set(pairs.map((p) => Number(p.member_id)))].slice(0, SERVICE_TASK_MEMBER_CAP);
-  const task: HomeTask = { key: 'services_not_scheduled', count: 0, samples: [] };
-  if (memberIds.length === 0) return task;
-
-  const { rows: future } = await db.query<{ member_id: number; professional_service_id: number }>(
-    `SELECT DISTINCT ceb.member_id, ce.professional_service_id
-       FROM calendar_event_bookings ceb
-       JOIN calendar_events ce ON ce.id = ceb.calendar_event_id AND ce.gym_id = ceb.gym_id
-      WHERE ceb.gym_id = ? AND ceb.status IN ('booked','pre_booked') AND ceb.member_id IN (${memberIds.map(() => '?').join(',')})
-        AND ce.deleted_at IS NULL AND ce.status <> 'cancelled'
-        AND ce.starts_at > UTC_TIMESTAMP() AND ce.professional_service_id IS NOT NULL`,
-    [gymId, ...memberIds],
-  );
-  const booked = new Set(future.map((f) => `${f.member_id}:${f.professional_service_id}`));
-
-  const flagged = new Map<number, { name: string; service: string }>();
-  for (const memberId of memberIds) {
-    const balances = await resolveMemberProfessionalServices(gymId, memberId);
-    const sessions = new Map(balances.map((b) => [Number(b.professional_service_id), Number(b.sessions)]));
-    for (const p of pairs.filter((x) => Number(x.member_id) === memberId)) {
-      if ((sessions.get(Number(p.ps_id)) ?? 0) > 0 && !booked.has(`${memberId}:${p.ps_id}`)) {
-        if (!flagged.has(memberId)) flagged.set(memberId, { name: p.member_name, service: p.ps_name });
-      }
-    }
-  }
-  task.count = flagged.size;
-  task.samples = [...flagged.entries()].slice(0, SAMPLE_LIMIT).map(([id, v]) => ({ id, name: v.name, detail: v.service }));
-  return task;
 }
 
 /**
@@ -534,7 +481,6 @@ homeDashboardRouter.get('/home', async (req, res, next) => {
           id: Number(r.id), name: r.name, image_url: r.image_url ?? null, image_thumbnail_url: r.image_thumbnail_url ?? null,
         })),
       });
-      tasks.push(await loadServicesNotScheduled(gymId));
       tasks.push(await loadReleasedPrebookings(gymId));
       tasks.push(await loadUnfundedPrebookings(gymId, zone));
       // #4206: Home → Merchandise, every paid Merchandise purchase still awaiting delivery

@@ -1,6 +1,6 @@
 // #2125 M6b-5: three readers that ask "which running plans does this Member hold or is covered by"
-// read the assignment from `plan_snapshots`: the Member card's Products badge, the Duo partner check
-// and Home's "services not scheduled" task. The assignment is its current snapshot (the one the
+// read the assignment from `plan_snapshots`: the Member card's Products badge and the Duo partner
+// check (Home's "services not scheduled" task was removed by #4384). The assignment is its current snapshot (the one the
 // owner's Active Product Set links) and coverage is that snapshot's own beneficiaries.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
@@ -60,12 +60,6 @@ const tabCounts = (memberId: number, gym = gymId) => auth(request.get(`/members/
 const plansBadge = async (memberId: number): Promise<number> =>
   Number(must(await tabCounts(memberId), 'tab counts').body.products_services);
 const share = (a: number, b: number) => db.transaction((tx) => membersShareCoverage(tx, gymId, a, b));
-/** The members Home's "services not scheduled" task flags, by id. */
-async function flagged(): Promise<{ count: number; ids: number[] }> {
-  const res = must(await auth(request.get('/dashboard/home')), 'home');
-  const task = (res.body.tasks as any[]).find((t) => t.key === 'services_not_scheduled');
-  return { count: Number(task?.count ?? 0), ids: ((task?.samples ?? []) as any[]).map((s) => Number(s.id)) };
-}
 
 beforeAll(async () => {
   gymId = await createTestGym('Assignment Coverage Readers Gym');
@@ -169,21 +163,16 @@ describe('two Members are linked through plan coverage (the Duo partner check)',
   });
 });
 
-describe('Home\'s "services not scheduled" task reads the plan\'s sessions from its current snapshot', () => {
-  it('flags the owner and the covered Member of a running plan with sessions, and stops when it is paused', async () => {
-    const { m, um } = await running(3, `PCR Owner ${uniq()}`);
-    const covered = await member(`PCR Covered ${uniq()}`);
-    await cover(um, covered);
-    const other = await running(0, `PCR No Sessions ${uniq()}`);
+describe('Home no longer lists members with unscheduled professional-service sessions (#4384)', () => {
+  it('omits the task while a running plan holds sessions nobody booked, and leaves the sessions intact', async () => {
+    const { m } = await running(3, `PCR Owner ${uniq()}`);
 
-    const before = await flagged();
-    expect(before.count).toBe(2);
-    expect(before.ids).toEqual(expect.arrayContaining([m, covered]));
-    expect(before.ids).not.toContain(other.m);
+    const res = must(await auth(request.get('/dashboard/home')), 'home');
+    const keys = (res.body.tasks as any[]).map((t) => t.key);
+    expect(keys).not.toContain('services_not_scheduled');
 
-    await setStatus(um, 'paused');
-    expect((await flagged()).count).toBe(0);
-    await setStatus(um, 'active');
-    expect((await flagged()).count).toBe(2);
+    const wallet = must(await auth(request.get(`/members/${m}/professional-services/wallet`)), 'wallet');
+    const entry = (wallet.body as any[]).find((s) => Number(s.professional_service_id) === serviceId);
+    expect(Number(entry?.total_items)).toBeGreaterThan(0);
   });
 });
