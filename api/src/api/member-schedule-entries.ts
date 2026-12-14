@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { localizeCatalogueNames } from './catalogue-names';
 import { db } from '../infra/db';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
@@ -63,6 +64,12 @@ import {
  * the ordinary one — it grants no unit and bypasses no booking rule.
  */
 export const memberScheduleEntriesRouter = Router({ mergeParams: true });
+
+// #4392: a Professional Service is named in the viewer's profile language (#4386's rule); only the
+// service's own name fields, so an Activity, a Center or a Member sharing its name is untouched.
+memberScheduleEntriesRouter.use(localizeCatalogueNames({
+  kinds: ['service'], fields: ['name', 'professional_service_name'], alsoStatuses: [409],
+}));
 
 function parseMemberId(req: { params: unknown }): number | null {
   const memberId = parseInt((req.params as { memberId: string }).memberId, 10);
