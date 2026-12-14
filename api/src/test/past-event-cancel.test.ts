@@ -2,7 +2,7 @@
 // no reason is required and no member is notified. Future events keep the
 // existing workflow. The rule is the event's end time, not its start.
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db } from '../infra/db';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
 
@@ -75,7 +75,8 @@ describe('POST /class-sessions/:id/cancel — past events (#1666)', () => {
     expect(noReason.status).toBe(400);
     const ok = await request.post(`/class-sessions/${id}/cancel`).set(headers()).send({ cancellation_reason: 'Ill' });
     expect(ok.status).toBe(204);
-    expect(await alerts(id)).toBe(1);
+    // sendBulkNotification() is fire-and-forget, so the row may land after the 204.
+    await vi.waitFor(async () => expect(await alerts(id)).toBe(1), { timeout: 3000, interval: 50 });
   });
 
   it('treats an event in progress as not past (start passed, end not)', async () => {
