@@ -38,9 +38,11 @@ const EXPECTED_COLUMNS = [
   'avatar', // #1376: the profile photo, first, with no title of its own
   'name',
   'email',
+  'phone', // #4396: the Member's phone, readable without expanding the row
   'document',
   'payment_status',
   'enrollment_status',
+  'access_rights', // #2550
   'actions',
 ] as const;
 
@@ -49,9 +51,11 @@ const EXPECTED_COLUMN_LABELS = [
   'col_name', // the avatar's (unrendered) key
   'col_name',
   'col_email',
+  'col_phone',
   'col_document',
   'col_payment_status',
   'col_enrollment_status',
+  'col_access_rights',
   'col_actions',
 ] as const;
 
@@ -139,7 +143,7 @@ describe('Members list: one list with Products (#928)', () => {
 
   it('gives the collapsed row exactly one cell per column', () => {
     const cells = [...collapsedRowSrc.matchAll(
-      /style=\{(?:cellStyle|nameCellStyle|mutedCellStyle|badgeCellStyle|actionsCellStyle)\}/g,
+      /style=\{(?:cellStyle|nameCellStyle|mutedCellStyle|badgeCellStyle|planStatusCellStyle|actionsCellStyle)\}/g,
     )];
     expect(cells).toHaveLength(EXPECTED_COLUMNS.length);
     // …and each of them carries its own column's mobile class (#1011 stage 2),
