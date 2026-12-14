@@ -1,5 +1,7 @@
 import { db } from '../infra/db';
 import type { BasePsTranslations } from '../domain/baseProfessionalServices';
+import { documentLineName } from '../domain/documentLineNames';
+import { BASE_LOCALE } from '../infra/locale';
 
 /**
  * #2110 — the one reader/writer of `professional_service_translations`, for a
@@ -27,12 +29,19 @@ export async function attachTranslations<R extends { id: number; name: string; d
   }
   return rows.map((r) => {
     const translations = byId.get(r.id) ?? {};
-    const shown = translations[locale];
+    // #4393: each field resolved on its own — the request (profile) language, then
+    // English, then the first other language holding a value, alphabetically —
+    // through #4176's one rule. The base columns are the English values.
+    const field = (f: 'name' | 'description') => {
+      const values: Record<string, string | null> = { [BASE_LOCALE]: r[f] };
+      for (const [l, v] of Object.entries(translations)) values[l] = v[f];
+      return documentLineName(values, locale, []);
+    };
     return {
       ...r,
       translations,
-      display_name: shown?.name || r.name,
-      display_description: shown?.description || r.description,
+      display_name: field('name') ?? r.name,
+      display_description: field('description') ?? r.description,
     };
   });
 }
