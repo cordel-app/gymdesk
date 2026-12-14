@@ -394,3 +394,13 @@ export function membershipTrendChart(
     },
   };
 }
+
+/**
+ * #4375: what the "Billing events requiring attention" card says above its rows.
+ * The subtitle (`pending_sub`) only qualifies a non-zero count; with nothing to
+ * list, the one empty-state line (`pending_empty`) is the card's only message,
+ * so the two never say the same thing twice.
+ */
+export function pendingBillingEventsText(count: number, listed: number): { subtitle: boolean; empty: boolean } {
+  return { subtitle: count > 0, empty: listed === 0 };
+}

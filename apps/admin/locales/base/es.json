@@ -6626,7 +6626,7 @@
     "members_view_all": "Todos los miembros",
     "members_plan_none": "Sin plan",
     "pending_title": "Eventos de facturación que requieren atención",
-    "pending_sub": "{count, plural, =0 {Ningún evento de facturación está vencido o fallido} one {evento de facturación está vencido o fallido} other {eventos de facturación están vencidos o fallidos}}",
+    "pending_sub": "{count, plural, one {evento de facturación está vencido o fallido} other {eventos de facturación están vencidos o fallidos}}",
     "pending_empty": "Ningún evento de facturación está vencido o fallido.",
     "mandatory_title": "Miembros sin producto obligatorio",
     "mandatory_sub": "{count, plural, =0 {Todos los miembros tienen todos los productos obligatorios} one {miembro no tiene un producto obligatorio o lo tiene caducado} other {miembros no tienen un producto obligatorio o lo tienen caducado}}",
