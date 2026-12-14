@@ -155,6 +155,16 @@ describe('Assigned Plan configuration: editing rules (#635 §10)', () => {
     expect(src).toContain('renderAdjustmentValue={(row, idx) => feeAdjustmentCell(row, idx, adjustmentValueInput)}');
   });
 
+  it('shows an unset Adjustment Value as — in muted theme text, never a disabled grey box (#4399)', () => {
+    const fn = src.slice(src.indexOf('function adjustmentValueInput('), src.indexOf('function feeAdjustmentCell('));
+    expect(fn).toContain('if (!adjustmentTakesValue(adj.action))');
+    expect(fn).toContain('style={{ color: mutedTextColor }}>—</span>');
+    // The input stays for an adjustment that takes a value, with no hard-coded dimming.
+    expect(fn).toContain('data-adjustment-value');
+    expect(fn).not.toContain('opacity');
+    expect(fn).not.toContain('!enabled');
+  });
+
   it('saves the Personal Membership Fee Benefit to its own endpoint (#772)', () => {
     expect(src).toContain('apiFetch(endpoints.feeBenefit');
     // Replace-all through the one payload rule (`no_benefit` sends no value).
