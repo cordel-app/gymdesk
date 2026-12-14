@@ -627,8 +627,9 @@ const weekGrid: React.CSSProperties = {
 const weekColumn: React.CSSProperties = { display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 6 };
 const weekPill: React.CSSProperties = { ...listNameBadgeAccentStyle, alignSelf: 'center', marginLeft: 0 };
 const noneChip: React.CSSProperties = { ...listNameBadgeStyle, alignSelf: 'center', marginLeft: 0 };
+// #4389: the slot's text follows the Theme like its card surface does.
 const weekSlot: React.CSSProperties = {
-  ...innerCardStyle, padding: '6px 8px', margin: 0, display: 'flex', flexDirection: 'column', gap: 4, cursor: 'pointer',
+  ...innerCardStyle, color: 'var(--gd-text, #1a1a1a)', padding: '6px 8px', margin: 0, display: 'flex', flexDirection: 'column', gap: 4, cursor: 'pointer',
 };
 const weekSlotLine: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 6 };
 const weekTime: React.CSSProperties = { fontSize: 13, fontWeight: 600 };

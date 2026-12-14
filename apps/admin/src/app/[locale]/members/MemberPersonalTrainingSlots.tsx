@@ -321,27 +321,34 @@ export function MemberPersonalTrainingSlots({ memberId }: { memberId: number }) 
 // #929: the card, the muted text, the column headings and the Book/Cancel pair
 // are `components/formChrome.ts`'s — what stays here is the weekly grid itself.
 const dim: React.CSSProperties = { ...cardMutedTextStyle, margin: '0 0 8px' };
-const warn: React.CSSProperties = { color: '#a06000', fontSize: 12, margin: '0 0 8px' };
+const warn: React.CSSProperties = { color: 'var(--gd-status-warning, #a06000)', fontSize: 12, margin: '0 0 8px' };
 const grid: React.CSSProperties = {
   display: 'grid', gridTemplateColumns: 'repeat(7, minmax(120px, 1fr))',
   gap: 8, overflowX: 'auto', marginBottom: 12,
 };
 const column: React.CSSProperties = { minWidth: 120 };
 const columnHeader: React.CSSProperties = { ...cardSubLabelStyle, marginBottom: 6, textAlign: 'center' };
-const emptyCell: React.CSSProperties = { color: '#ccc', fontSize: 12, textAlign: 'center', padding: '8px 0' };
-const slotCard: React.CSSProperties = { ...innerCardStyle, padding: 0, marginBottom: 6 };
-const slotCardBlocked: React.CSSProperties = { ...slotCard, background: '#fafafa', borderStyle: 'dashed' };
+const emptyCell: React.CSSProperties = { color: 'var(--gd-text-muted, #888)', fontSize: 12, textAlign: 'center', padding: '8px 0' };
+// #4389: the card, its text and the blocked variant follow the Theme — a card
+// with no free date takes the app background (never a white of its own) and a
+// dashed edge, so it stays distinct on a dark theme as on a light one.
+const slotCard: React.CSSProperties = {
+  ...innerCardStyle, padding: 0, marginBottom: 6, color: 'var(--gd-text, #1a1a1a)',
+};
+const slotCardBlocked: React.CSSProperties = {
+  ...slotCard, background: 'var(--gd-app-bg, #fafafa)', borderStyle: 'dashed',
+};
 const pickRow: React.CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 6, padding: '6px 8px 0', cursor: 'pointer',
 };
 const slotButton: React.CSSProperties = {
   display: 'block', width: '100%', textAlign: 'left', background: 'none',
-  border: 'none', padding: '2px 8px 6px', cursor: 'pointer', font: 'inherit',
+  border: 'none', padding: '2px 8px 6px', cursor: 'pointer', font: 'inherit', color: 'inherit',
 };
 const slotTime: React.CSSProperties = { fontSize: 13, fontWeight: 600 };
-const slotMeta: React.CSSProperties = { fontSize: 12, color: '#888' };
-const countFull: React.CSSProperties = { fontSize: 11, color: '#2e7d32', marginTop: 2 };
-const countPartial: React.CSSProperties = { fontSize: 11, color: '#a06000', marginTop: 2 };
+const slotMeta: React.CSSProperties = { fontSize: 12, color: 'var(--gd-text-secondary, #666)' };
+const countFull: React.CSSProperties = { fontSize: 11, color: 'var(--gd-status-success, #2e7d32)', marginTop: 2 };
+const countPartial: React.CSSProperties = { fontSize: 11, color: 'var(--gd-status-warning, #a06000)', marginTop: 2 };
 const dateList: React.CSSProperties = {
   listStyle: 'none', margin: 0, padding: '0 8px 8px', borderTop: '1px solid var(--gd-card-border, #e8e8ed)',
 };
@@ -352,6 +359,6 @@ const dateHead: React.CSSProperties = { display: 'flex', alignItems: 'center', g
 const calendarLink: React.CSSProperties = {
   display: 'inline-flex', alignItems: 'center', color: 'var(--gd-link, #555)', textDecoration: 'none',
 };
-const dateMembers: React.CSSProperties = { color: '#555', overflowWrap: 'anywhere' };
-const dateOk: React.CSSProperties = { color: '#2e7d32' };
-const dateBlocked: React.CSSProperties = { color: '#888' };
+const dateMembers: React.CSSProperties = { color: 'var(--gd-text-secondary, #555)', overflowWrap: 'anywhere' };
+const dateOk: React.CSSProperties = { color: 'var(--gd-status-success, #2e7d32)' };
+const dateBlocked: React.CSSProperties = { color: 'var(--gd-text-muted, #888)' };
