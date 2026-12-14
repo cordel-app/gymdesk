@@ -24,7 +24,16 @@ export function canConsentToPayment(termsUrl: string | null, checked: boolean): 
   return termsUrl !== null && checked;
 }
 
-/** The consent checkbox's locale key (`payment_consent` namespace). */
-export function paymentConsentCheckboxKey(recurring: boolean): 'checkbox' | 'checkbox_once' {
-  return recurring ? 'checkbox' : 'checkbox_once';
+/**
+ * #4426 — the amount the consent states for the payment being authorised now:
+ * the pending payment's own amount, always with two decimals, in the gym's
+ * number format (`12,00` / `12.00`). The `€` sign is the locale sentence's.
+ * `null` (no amount known) reads `—`, never `0,00`.
+ */
+export function paymentConsentAmount(amount: number | null | undefined, numberFormat: string = 'comma_decimal'): string {
+  if (amount == null || !Number.isFinite(amount)) return '—';
+  const [int, dec] = Math.abs(amount).toFixed(2).split('.');
+  const [group, decimal] = numberFormat === 'dot_decimal' ? [',', '.'] : ['.', ','];
+  const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, group);
+  return `${amount < 0 ? '-' : ''}${grouped}${decimal}${dec}`;
 }

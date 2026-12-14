@@ -904,12 +904,9 @@
     "pay_now": "Pagar ara"
   },
   "payment_consent": {
-    "title_once": "Autorització de pagament",
-    "body_once": "En continuar, autoritzes {gymName} a carregar {amount} {currency} una sola vegada a la targeta que introdueixis.",
-    "checkbox_once": "He llegit i accepto els <terms>Termes i Condicions</terms> d'aquest pagament.",
-    "title": "Autorització de càrrec recurrent",
-    "body": "En continuar, autoritzes {gymName} a carregar {amount} {currency} cada {interval} a la targeta que introdueixis, fins que cancel·lis la teva membresía.",
-    "checkbox": "He llegit i accepto els <terms>Termes i Condicions</terms>, inclosos els termes del càrrec recurrent.",
+    "title": "Autorització de pagament i càrrecs recurrents",
+    "body": "En continuar, autoritzes <b>{gymName}</b> a cobrar <b>{amount} €</b> corresponents a aquest pagament. Així mateix, acceptes que <b>{gymName}</b> pugui fer càrrecs periòdics pels serveis recurrents que tinguis contractats, d'acord amb les condicions, els imports i la periodicitat de cada servei.",
+    "checkbox": "He llegit i accepto els <terms>Termes i Condicions</terms>.",
     "terms_unavailable": "Aquest gimnàs encara no ha publicat els seus Termes i Condicions, per la qual cosa el pagament no es pot autoritzar aquí. Contacta amb el teu gimnàs: els termes s'han de configurar a la seva configuració.",
     "cancel": "Cancel·lar",
     "confirm": "Continuar amb el pagament →",

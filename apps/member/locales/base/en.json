@@ -904,12 +904,9 @@
     "pay_now": "Pay now"
   },
   "payment_consent": {
-    "title_once": "Payment authorisation",
-    "body_once": "By continuing, you authorise {gymName} to charge {amount} {currency} once to the card you enter.",
-    "checkbox_once": "I have read and accept the <terms>Terms & Conditions</terms> of this payment.",
-    "title": "Recurring billing authorisation",
-    "body": "By continuing, you authorise {gymName} to charge {amount} {currency} every {interval} to the card you enter, until you cancel your membership.",
-    "checkbox": "I have read and accept the <terms>Terms & Conditions</terms>, including the recurring billing terms.",
+    "title": "Payment and recurring charges authorisation",
+    "body": "By continuing, you authorise <b>{gymName}</b> to charge <b>{amount} €</b> for this payment. You also accept that <b>{gymName}</b> may make periodic charges for the recurring services you have contracted, in accordance with the terms, amounts and frequency of each service.",
+    "checkbox": "I have read and accept the <terms>Terms & Conditions</terms>.",
     "terms_unavailable": "This gym has not published its Terms & Conditions yet, so the payment cannot be authorised here. Please contact your gym: the terms must be configured in its settings.",
     "cancel": "Cancel",
     "confirm": "Continue to payment →",
