@@ -37,7 +37,7 @@ import {
 } from '@/lib/homeCardOrder';
 import { deliveredOverTotal, deliveryBadgeStatus, deliveryStatusLabelKey, isDeliveryStatus, merchandiseOriginLabelKey } from '@/lib/merchandiseDelivery';
 import {
-  HomeData, type HomeMerchandiseRow, homeMerchandiseRows, TASK_ACTION_KEY, canStartClass, withoutWelcomedMember, editClassHref, memberHref, orderedTasks, pendingEventHref, quickActionHref, taskHref, taskSampleHref, taskSampleLabel,
+  HomeData, type HomeMerchandiseRow, homeMerchandiseRows, TASK_ACTION_KEY, canStartClass, withoutWelcomedMember, editClassHref, memberHref, orderedTasks, pendingBillingEventsText, pendingEventHref, quickActionHref, taskHref, taskSampleHref, taskSampleLabel,
   type HomeTaskKey, type QuickActionKey,
 } from '@/lib/homeDashboard';
 
@@ -278,9 +278,11 @@ export default function HomePage() {
                 footer={data.problem_billing_events.count > data.problem_billing_events.events.length ? (
                   <Link href={taskHref('payments_with_issues', locale)} className="gd-home-link" style={linkStyle}>{t('pending_view_all', { count: data.problem_billing_events.count })}</Link>
                 ) : undefined}>
-                <p style={{ ...mutedTextStyle, margin: '0 0 8px' }}>{t('pending_sub', { count: data.problem_billing_events.count })}</p>
-                {data.problem_billing_events.events.length === 0 ? (
-                  <p style={{ ...mutedTextStyle, margin: '12px 0 0' }}>{t('pending_empty')}</p>
+                {pendingBillingEventsText(data.problem_billing_events.count, data.problem_billing_events.events.length).subtitle && (
+                  <p style={{ ...mutedTextStyle, margin: '0 0 8px' }}>{t('pending_sub', { count: data.problem_billing_events.count })}</p>
+                )}
+                {pendingBillingEventsText(data.problem_billing_events.count, data.problem_billing_events.events.length).empty ? (
+                  <p style={{ ...mutedTextStyle, margin: 0 }}>{t('pending_empty')}</p>
                 ) : data.problem_billing_events.events.map((e) => {
                   // #4208: each problem Billing Event on its own, labelled as the Billing Events area labels it.
                   const statusKey = billingEventStatusLabelKey({ status: e.status, event_type: '' });

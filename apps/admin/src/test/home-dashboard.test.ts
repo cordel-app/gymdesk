@@ -5,7 +5,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { DEFAULT_HOME_CARD_ORDER } from '@/lib/homeCardOrder';
 import { navigationGroups, filterNavGroups } from '@/config/navigationGroups';
-import { nextHalfHour, quickActionHref, startClassHref, editClassHref, canStartClass, taskHref, orderedTasks, memberHref, pendingEventHref, TASK_ORDER, TASK_ACTION_KEY, withoutWelcomedMember } from '@/lib/homeDashboard';
+import { nextHalfHour, quickActionHref, startClassHref, editClassHref, canStartClass, taskHref, orderedTasks, memberHref, pendingBillingEventsText, pendingEventHref, TASK_ORDER, TASK_ACTION_KEY, withoutWelcomedMember } from '@/lib/homeDashboard';
 
 const LOCALES = ['en', 'es', 'ca'].map((l) => JSON.parse(readFileSync(join(__dirname, '..', '..', 'locales', 'base', `${l}.json`), 'utf-8')));
 
@@ -151,6 +151,22 @@ describe('withoutWelcomedMember (#3800)', () => {
       for (const k of ['action_ignore', 'ignore_welcome_title', 'ignore_welcome_message', 'ignore_welcome_confirm', 'ignore_welcome_cancel', 'ignore_welcome_error']) {
         expect(typeof l.home[k]).toBe("string");
       }
+    }
+  });
+});
+
+describe('#4375 billing events requiring attention card text', () => {
+  it('shows only the empty-state line when nothing needs attention', () => {
+    expect(pendingBillingEventsText(0, 0)).toEqual({ subtitle: false, empty: true });
+  });
+  it('shows the subtitle and no empty-state line when events are listed', () => {
+    expect(pendingBillingEventsText(3, 3)).toEqual({ subtitle: true, empty: false });
+    expect(pendingBillingEventsText(25, 10)).toEqual({ subtitle: true, empty: false });
+  });
+  it('words the empty state once per locale: the subtitle has no zero branch of its own', () => {
+    for (const l of LOCALES) {
+      expect(l.home.pending_sub).not.toMatch(/=0/);
+      expect(typeof l.home.pending_empty).toBe('string');
     }
   });
 });
