@@ -1,4 +1,5 @@
 import { effectiveEventCapacitySql } from '../domain/eventCapacity';
+import { localizeCatalogueNames } from './catalogue-names';
 import { Router } from 'express';
 import { DateTime } from 'luxon';
 import { db, Tx } from '../infra/db';
@@ -68,6 +69,12 @@ import {
  * route reads it.
  */
 export const memberPersonalTrainingSlotsRouter = Router({ mergeParams: true });
+
+// #4392: a Professional Service is named in the viewer's profile language (#4386's rule); only the
+// service's own name fields, so an Activity, a Center or a Member sharing its name is untouched.
+memberPersonalTrainingSlotsRouter.use(localizeCatalogueNames({
+  kinds: ['service'], fields: ['name', 'professional_service_name'], alsoStatuses: [409],
+}));
 
 
 /** One stored row of `member_recurring_slots`, as the selection reads return it. */

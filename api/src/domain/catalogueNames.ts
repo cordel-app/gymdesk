@@ -17,7 +17,11 @@
  */
 import { documentLineName } from './documentLineNames';
 
-export type CatalogueNameKind = 'product' | 'plan';
+/**
+ * `service` (#4392) is a Professional Service: the Admin's Member → Professional Services view
+ * names one by the same rule. It is never a default kind — a route asks for it.
+ */
+export type CatalogueNameKind = 'product' | 'plan' | 'service';
 
 /** One catalogue entry: its base name and its name in every other language. */
 export interface CatalogueNameEntry {

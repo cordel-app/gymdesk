@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { localizeCatalogueNames } from './catalogue-names';
 import { PROFESSIONAL_SERVICE_ORDER_SQL } from './professional-service-display-order';
 import { db } from '../infra/db';
 import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
@@ -59,7 +60,7 @@ memberProfessionalServicesRouter.get('/', async (req, res, next) => {
  * by future bookings and `available_items` what is left to book
  * (`5 items (0 available + 5 booked)`), all from `loadServiceBalanceViews()`.
  */
-memberProfessionalServicesRouter.get('/wallet', async (req, res, next) => {
+memberProfessionalServicesRouter.get('/wallet', localizeCatalogueNames({ kinds: ['service'], fields: ['name'] }), async (req, res, next) => {
   const { gymId } = getTenantContext(req);
   const memberId = parseInt((req.params as unknown as { memberId: string }).memberId, 10);
   if (!Number.isInteger(memberId) || memberId <= 0) {
