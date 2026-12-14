@@ -40,7 +40,7 @@ import {
   EVENT_STATUS_CHIP_STYLE,
   eventBackgroundColor,
   MEMBER_META_SEPARATOR,
-  memberEventMetaLine,
+  memberEventMetaItems,
   memberEventOccupancy,
   memberEventStatusLine,
   eventStatusChip,
@@ -585,15 +585,35 @@ export default function MemberCalendarPage() {
             // has always shown: a month cell is a few pixels tall and the
             // ticket's scope is the two time-grid views.
             const timeGridView = arg.view.type === 'timeGridDay' || arg.view.type === 'timeGridWeek';
-            const metaLine = timeGridView ? memberEventMetaLine(s) : s.trainer_name;
+            // #4373: each fact wears the My Next Bookings icon beside it, and
+            // a missing one draws neither text nor icon.
+            const metaItems = memberEventMetaItems(s, { trainerOnly: !timeGridView });
             return (
               <div style={{ padding: '1px 3px', fontSize: 11, overflow: 'hidden', cursor: 'pointer' }}>
-                <div style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {arg.event.title}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 3, fontWeight: 600, overflow: 'hidden', whiteSpace: 'nowrap' }}>
+                  {s.professional_service && (
+                    <span
+                      title={tRoot('member_schedule.professional_service_required')}
+                      aria-label={tRoot('member_schedule.professional_service_required')}
+                      role="img"
+                      style={{ display: 'inline-flex', flexShrink: 0 }}
+                    >
+                      <ActivityMetaIcon name="service" size={11} />
+                    </span>
+                  )}
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{arg.event.title}</span>
                 </div>
-                {metaLine && (
-                  <div style={{ opacity: 0.85, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {metaLine}
+                {metaItems.length > 0 && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 3, opacity: 0.85, overflow: 'hidden', whiteSpace: 'nowrap' }}>
+                    {metaItems.map((item, i) => (
+                      <span
+                        key={item.icon}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 2, minWidth: 0, flexShrink: i === metaItems.length - 1 ? 1 : 0, overflow: 'hidden', marginLeft: i > 0 ? 3 : 0 }}
+                      >
+                        <ActivityMetaIcon name={item.icon} size={11} />
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{item.text}</span>
+                      </span>
+                    ))}
                   </div>
                 )}
                 <div style={{ opacity: 0.85, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
