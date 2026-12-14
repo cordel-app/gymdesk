@@ -222,7 +222,9 @@ describe('multi-service Activity', () => {
     const firstSmall = smallSlot.dates.find((d: any) => d.calendar_event_id === eventIds[0]);
     const firstLarge = largeSlot.dates.find((d: any) => d.calendar_event_id === eventIds[0]);
     expect(firstSmall.status).toBe('full');
-    expect(firstLarge.status).toBe('available');
+    // #4388: the small service's booking occupies the event, so the large one is unavailable there.
+    expect(firstLarge.status).toBe('full');
+    expect(largeSlot.dates.find((d: any) => d.calendar_event_id === eventIds[1]).status).toBe('available');
   });
 });
 
