@@ -8,8 +8,12 @@ import {
   cleanupTestGyms,
   createTestGym,
   createTestMembership,
-  request, ensureTestProductSet, legacyAssignmentQuery, getAssignmentConfig, legacyChildQuery, createTestFamily, snapshotTestAssignment } from './helpers';
+  request, ensureTestProductSet, legacyAssignmentQuery, getAssignmentConfig, legacyChildQuery, createTestFamily, snapshotTestAssignment, onDate, calendarDayFromToday } from './helpers';
 import { testAssignmentWrite } from './assignmentFixture';
+
+// #4378 — a catalogue Plan's projections join the billing calendar from today.
+const MONTHLY_CALENDAR = { interval: 1, unit: 'month' as const };
+const FOUR_WEEK_CALENDAR = { interval: 4, unit: 'week' as const };
 
 afterAll(async () => {
   await cleanupTestGyms();
@@ -1282,10 +1286,10 @@ describe('GET /membership-plans/:id/example-timeline', () => {
 
     const { rows: beforeRows } = await db.query('SELECT COUNT(*) AS n FROM billing_events');
 
-    const res = await request
+    const res = await onDate(calendarDayFromToday(MONTHLY_CALENDAR), () => request
       .get(`/membership-plans/${planId}/example-timeline`)
       .set('Authorization', TEST_AUTH_HEADER)
-      .set('x-gym-id', gymId);
+      .set('x-gym-id', gymId));
     expect(res.status).toBe(200);
     expect(res.body.available).toBe(true);
     expect(res.body.currency).toBe('EUR');
@@ -1328,10 +1332,10 @@ describe('GET /membership-plans/:id/example-timeline', () => {
       .set('x-gym-id', gymId)
       .send({ free_periods: 1, paid_periods: 2, bonus_periods: 1 });
 
-    const res = await request
+    const res = await onDate(calendarDayFromToday(MONTHLY_CALENDAR), () => request
       .get(`/membership-plans/${renewingId}/example-timeline`)
       .set('Authorization', TEST_AUTH_HEADER)
-      .set('x-gym-id', gymId);
+      .set('x-gym-id', gymId));
     expect(res.status).toBe(200);
     expect(res.body.periods.map((p: any) => p.status)).toEqual([
       'free_plan', 'pay_plan', 'pay_plan', 'bonus_plan',
@@ -2250,10 +2254,10 @@ describe('GET /membership-plans/:id/billing-event-simulation', () => {
       .send({ items: [{ product_id: locker, quantity: 1, action: 'waive' }] });
 
     const { rows: before } = await db.query('SELECT COUNT(*) AS n FROM billing_events');
-    const res = await request
+    const res = await onDate(calendarDayFromToday(FOUR_WEEK_CALENDAR), () => request
       .get(`/membership-plans/${planId}/billing-event-simulation`)
       .set('Authorization', TEST_AUTH_HEADER)
-      .set('x-gym-id', gymId);
+      .set('x-gym-id', gymId));
     expect(res.status).toBe(200);
     expect(res.body.available).toBe(true);
     expect(res.body.currency).toBe('EUR');
@@ -2296,10 +2300,10 @@ describe('GET /membership-plans/:id/billing-event-simulation', () => {
     await setPlanPrice(mandatoryGymId, mandatoryPlanId, 70);
     await setBillingPolicy(mandatoryGymId, mandatoryPlanId, 1, 'month');
 
-    const res = await request
+    const res = await onDate(calendarDayFromToday(MONTHLY_CALENDAR), () => request
       .get(`/membership-plans/${mandatoryPlanId}/billing-event-simulation`)
       .set('Authorization', TEST_AUTH_HEADER)
-      .set('x-gym-id', mandatoryGymId);
+      .set('x-gym-id', mandatoryGymId));
     expect(res.status).toBe(200);
     const line = res.body.dates[0].lines.find((l: any) => l.product_id === insuranceId);
     expect(line).toBeTruthy();

@@ -40,10 +40,11 @@
 //
 // Nothing here is persisted and nothing here charges: a Membership Plan is not
 // assigned to anybody, so the timeline is an illustration anchored on a
-// hypothetical enrollment date (today, UTC, unless the caller names one). It is
-// deliberately *not* anchored on the first of the month the way a Promotion's
-// preview is — `planDuration.ts` already refuses that snap, because a Plan's
-// durations are counted from a real assignment's `starts_at`.
+// hypothetical enrollment date (today, UTC, unless the caller names one). Since
+// #4378 that enrollment joins the gym's billing calendar exactly as a real one
+// does (#2125 M5c): a prorated stretch row from the enrollment date, then the
+// calendar's periods, with the Billing & Duration counted where the engine
+// counts it (`durationCountStart()`).
 
 import {
   ExampleTimelineResult,
@@ -60,9 +61,12 @@ import {
   classifyPlanDurationPeriod,
   planDurationContractEnd,
   planDurationWaivesFee,
-  prepaidPeriodsDueOn,
   withDurationCadence,
 } from './planDuration';
+import { alignedFeeStretch, durationCountStart, makeAlignedFeeResolver } from './billingSimulation';
+import { advanceBillingDate } from './billingDate';
+import { calendarAnchorOnOrBefore } from './calendarSchedule';
+import { NO_PERSONAL_FEE_BENEFIT } from './personalFeeBenefit';
 
 /**
  * The cadence one row spans — the Plan's stored `billing_policies` pair, which
@@ -127,6 +131,8 @@ export interface PlanExampleTimelinePeriod {
    * collects them; `null` on every other row.
    */
   prepaidPeriods: number | null;
+  /** #4378 — on the prorated stretch row of a plan joining the billing calendar mid-period. */
+  proration?: { proratedDays: number; periodDays: number };
 }
 
 export interface PlanExampleTimelineResult extends ExampleTimelineResult {
@@ -154,28 +160,64 @@ export function computePlanExampleTimeline(input: PlanExampleTimelineInput): Pla
   // counted in the same cadence the rows step by.
   const duration = cadence ? withDurationCadence(input.duration, cadence) : input.duration;
 
-  return walkExampleTimeline({
+  // #4378 — a member enrolling today joins the gym's billing calendar (`ensureSchedule()`,
+  // #2125 M5c), so the rows are the engine's: a prorated stretch from the enrollment date to the
+  // first calendar date, then one row per calendar period, each priced by the same aligned fee
+  // resolver the Billing Event Simulation beside this table (and the real first payment) uses.
+  // A plan starting on a calendar date (or on a cadence with no calendar) has no stretch and reads
+  // exactly as before.
+  const stretch = cadence
+    ? alignedFeeStretch(anchor, calendarAnchorOnOrBefore({ interval: Number(cadence.interval), unit: cadence.unit }, anchor), cadence.interval, cadence.unit)
+    : null;
+  const walkAnchor = stretch?.joinDate ?? anchor;
+  const countStart = durationCountStart(anchor, stretch, cadence, duration);
+  const resolve = makeAlignedFeeResolver(
+    priceInclTax ?? 0,
+    { startsAt: anchor, planDuration: duration, promotions: [], personalFeeBenefit: NO_PERSONAL_FEE_BENEFIT },
+    stretch,
     cadence,
-    anchorDate: anchor,
+  );
+
+  const priceFor = (startsOn: string, occurrence: number) => {
+    const resolved = resolve(startsOn, occurrence);
+    const status = (resolved.periodStatus ?? classifyPlanDurationPeriod(duration, countStart, startsOn)) as PlanDurationStatus;
+    // #946 — the Pre-paid Duration is paid, not waived, and it is paid on the first row that
+    // collects it; the engine's resolver is what says which row that is.
+    const prepaidPeriods = resolved.prepaidPeriods ?? null;
+    const waived = prepaidPeriods == null && planDurationWaivesFee(status);
+    const amount = priceInclTax == null ? null : (waived ? priceInclTax : round2(resolved.amount));
+    return { status, amount, waived, prepaidPeriods, regular: status === 'pay_regular' };
+  };
+
+  const result = walkExampleTimeline({
+    cadence,
+    anchorDate: walkAnchor,
     // #1130 — when the Plan's Auto Renew is on, the stopping rule is two
     // complete iterations of the configured cycle rather than two trailing
     // regular periods, because such a contract never reaches one. The decision
     // is the duration's (`repeats`), never re-derived here.
     cycle: timelineCycleFor(duration),
-    // #3726 — Auto Renew = No: one complete cycle, then nothing.
-    contractEnd: planDurationContractEnd(duration, anchor),
+    // #3726 — Auto Renew = No: one complete cycle, then nothing. #3774 — measured from where
+    // the engine counts the Billing & Duration.
+    contractEnd: planDurationContractEnd(duration, countStart),
     reasonWhenNoCadence: NO_CADENCE_REASON,
-    priceOn: (startsOn) => {
-      const status = classifyPlanDurationPeriod(duration, anchor, startsOn);
-      // #946 — the Pre-paid Duration is paid, not waived, and it is paid on the
-      // first of its periods. `prepaidPeriodsDueOn()` is the one place that says
-      // so; the row simply multiplies the price it was handed.
-      const prepaidPeriods = prepaidPeriodsDueOn(duration, anchor, startsOn) || null;
-      const waived = prepaidPeriods == null && planDurationWaivesFee(status);
-      const amount = prepaidPeriods != null && priceInclTax != null
-        ? round2(priceInclTax * prepaidPeriods)
-        : priceInclTax;
-      return { status, amount, waived, prepaidPeriods, regular: status === 'pay_regular' };
-    },
+    // Every row after the stretch is a later occurrence of the engine's fee stream.
+    priceOn: (startsOn) => priceFor(startsOn, stretch ? 1 : 0),
   }) as PlanExampleTimelineResult;
+
+  if (stretch && result.available) {
+    const priced = priceFor(anchor, 0);
+    result.periods.unshift({
+      period: 0,
+      status: priced.status,
+      startsOn: anchor,
+      endsOn: advanceBillingDate(stretch.joinDate, -1, 'day'),
+      amount: priced.amount,
+      waived: priced.waived,
+      prepaidPeriods: priced.prepaidPeriods,
+      proration: { proratedDays: stretch.proratedDays, periodDays: stretch.periodDays },
+    });
+    result.anchorDate = anchor;
+  }
+  return result;
 }

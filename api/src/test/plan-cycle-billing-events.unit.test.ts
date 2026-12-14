@@ -56,6 +56,9 @@ const assignedSrc = stripComments(read(ASSIGNED_CARD));
 
 const MONTH = { interval: 1, unit: 'month' as const };
 const ANCHOR = '2026-10-05';
+// #4378 — the Plan's two projections start on the monthly calendar's date, so their cycles
+// begin on the enrollment date; a plan joining the calendar mid-month is gated below.
+const PLAN_START = '2026-10-01';
 
 interface Durations { free?: number; paid?: number; bonus?: number; prepaid?: number }
 
@@ -69,7 +72,7 @@ function project(d: Durations, repeats: boolean, items: Parameters<typeof comput
     duration: duration(d, repeats),
     cadence: MONTH,
     membershipFeeInclTax: 70,
-    anchorDate: ANCHOR,
+    anchorDate: PLAN_START,
   };
   return {
     events: computePlanBillingEventSimulation({ ...shared, items }),
@@ -95,7 +98,7 @@ describe('#1130 stage 3: a repeating cycle is the projection’s horizon', () =>
     // Before the ticket the fee stream walked to `MAX_SIMULATION_MONTHS` because
     // a renewing contract has no regular charge to stop at — 36 months of a
     // 15-period cycle, which is neither one iteration nor two.
-    expect(events.horizon_date).toBe('2029-03-05');
+    expect(events.horizon_date).toBe('2029-03-01');
   });
 
   it('stops where the Membership Fee Simulation beside it stops (§3)', () => {
@@ -106,7 +109,24 @@ describe('#1130 stage 3: a repeating cycle is the projection’s horizon', () =>
       expect(lastRow.startsOn, `last fee period of ${JSON.stringify(d)}`).toBe(lastCard.date);
       // And both are the shared count's own answer, so neither can drift.
       expect(fees.periods.length).toBe(timelineCyclePeriods(events.cycle));
-      expect(timelineCycleHorizon(ANCHOR, MONTH, events.cycle)).toBe(lastCard.date);
+      expect(timelineCycleHorizon(PLAN_START, MONTH, events.cycle)).toBe(lastCard.date);
+    }
+  });
+
+  it('#4378 — still stops together when the plan joins the calendar mid-month', () => {
+    for (const d of [TICKET, { free: 3, paid: 12, bonus: 2 }, { free: 1, paid: 11 }]) {
+      const shared = {
+        planName: 'Full Access', duration: duration(d, true), cadence: MONTH,
+        membershipFeeInclTax: 70, anchorDate: ANCHOR,
+      };
+      const events = computePlanBillingEventSimulation({ ...shared, items: [] });
+      const fees = computePlanExampleTimeline({ ...shared, priceInclTax: 70 });
+      // The prorated stretch is one row and one card before the cycles, which count from the 1st.
+      expect(fees.periods[0]).toMatchObject({ period: 0, startsOn: ANCHOR, endsOn: '2026-10-31' });
+      expect(events.dates[0]).toMatchObject({ date: ANCHOR, cycle: null });
+      expect(fees.periods.length).toBe(timelineCyclePeriods(events.cycle) + 1);
+      expect(fees.periods[fees.periods.length - 1].startsOn).toBe(events.dates[events.dates.length - 1].date);
+      expect(timelineCycleHorizon('2026-11-01', MONTH, events.cycle)).toBe(events.dates[events.dates.length - 1].date);
     }
   });
 

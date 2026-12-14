@@ -137,9 +137,10 @@ describe('computePlanExampleTimeline', () => {
   // was free too (it still started inside two calendar months), which is the
   // inconsistency the ticket is about.
   it('steps 4-weekly rows by 28 days and gives Free Period = 2 exactly two free rows', () => {
-    const result = timeline({ free: 2, paid: 1 }, FOUR_WEEKLY);
+    // A date of the gym's 28-day grid (#4378), so the rows are whole 4-week periods.
+    const result = timeline({ free: 2, paid: 1 }, FOUR_WEEKLY, 60, '2026-09-07');
     expect(result.periods.slice(0, 4).map((p) => p.startsOn)).toEqual([
-      '2026-09-01', '2026-09-29', '2026-10-27', '2026-11-24',
+      '2026-09-07', '2026-10-05', '2026-11-02', '2026-11-30',
     ]);
     expect(statuses(result).slice(0, 4)).toEqual(['free_plan', 'free_plan', 'pay_plan', 'pay_regular']);
     expect(result.periods.map((p) => p.amount)).toEqual([null, null, 60, 60, 60]);
@@ -150,22 +151,29 @@ describe('computePlanExampleTimeline', () => {
   // number is a count of periods" means.
   it('gives the same statuses under Month and 4 Weeks, on different dates', () => {
     const monthly = timeline({ free: 1, paid: 2, bonus: 1 }, MONTHLY);
-    const fourWeekly = timeline({ free: 1, paid: 2, bonus: 1 }, FOUR_WEEKLY);
+    const fourWeekly = timeline({ free: 1, paid: 2, bonus: 1 }, FOUR_WEEKLY, 60, '2026-09-07');
     expect(statuses(fourWeekly)).toEqual(statuses(monthly));
     expect(monthly.periods.map((p) => p.startsOn)).toEqual([
       '2026-09-01', '2026-10-01', '2026-11-01', '2026-12-01', '2027-01-01', '2027-02-01',
     ]);
     expect(fourWeekly.periods.map((p) => p.startsOn)).toEqual([
-      '2026-09-01', '2026-09-29', '2026-10-27', '2026-11-24', '2026-12-22', '2027-01-19',
+      '2026-09-07', '2026-10-05', '2026-11-02', '2026-11-30', '2026-12-28', '2027-01-25',
     ]);
   });
 
-  it('anchors on the day it is given — never snapped to the first of the month', () => {
+  // #4378 reverses the old "never snapped to the first of the month": the enrollment joins the
+  // gym's monthly calendar exactly as a real one does (#2125 M5c), so a prorated stretch row comes
+  // first and the periods after it fall on the 1st. Joined on or after the 15th, the stretch takes
+  // the first period's treatment without consuming it, so October is still the free month.
+  it('starts on the day it is given and joins the monthly calendar with a prorated stretch', () => {
     const result = timeline({ free: 1 }, MONTHLY, 60, '2026-09-17');
     expect(result.anchorDate).toBe('2026-09-17');
-    expect(result.periods[0].startsOn).toBe('2026-09-17');
-    expect(result.periods[0].endsOn).toBe('2026-10-16');
-    expect(result.periods[1].status).toBe('pay_regular');
+    expect(result.periods[0]).toMatchObject({
+      period: 0, startsOn: '2026-09-17', endsOn: '2026-09-30', status: 'free_plan',
+      proration: { proratedDays: 14, periodDays: 30 },
+    });
+    expect(result.periods[1]).toMatchObject({ startsOn: '2026-10-01', status: 'free_plan' });
+    expect(result.periods[2]).toMatchObject({ startsOn: '2026-11-01', status: 'pay_regular', amount: 60 });
   });
 
   it('caps the table rather than rendering a Plan configured with hundreds of periods', () => {
