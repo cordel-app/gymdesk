@@ -81,23 +81,27 @@ describe('planDurationContractEnd', () => {
 describe('a catalogue Plan with Auto Renew = No', () => {
   it('with nothing configured, forecasts one monthly cycle and nothing after it', () => {
     const { events, fees } = project({}, MONTH, false);
-    expect(events.contract_end).toBe('2026-11-04');
+    // #4378 — the enrollment joins the monthly calendar; joined before the 15th, the prorated
+    // October stretch *is* the one period (#3774), so the contract ends with October.
+    expect(events.contract_end).toBe('2026-10-31');
     expect(events.dates.map((g) => g.date)).toEqual([ANCHOR]);
     expect(fees.periods.map((p) => p.startsOn)).toEqual([ANCHOR]);
     // The last row is closed: no "from X onwards" regular projection.
-    expect(fees.periods[0].endsOn).toBe('2026-11-04');
-    expect(fees.contractEnd).toBe('2026-11-04');
+    expect(fees.periods[0].endsOn).toBe('2026-10-31');
+    expect(fees.contractEnd).toBe('2026-10-31');
   });
 
   it('with configured durations, stops both simulations at the cycle end', () => {
     const { events, fees } = project({ free: 1, paid: 2, bonus: 1 }, MONTH, false);
-    expect(events.contract_end).toBe('2027-02-04');
+    // #4378 — counted from the 1st (#3774): October (prorated) free, November and December paid,
+    // January bonus.
+    expect(events.contract_end).toBe('2027-01-31');
     expect(fees.periods).toHaveLength(4);
     expect(fees.periods.every((p) => p.status !== 'pay_regular')).toBe(true);
-    expect(fees.periods[fees.periods.length - 1].endsOn).toBe('2027-02-04');
+    expect(fees.periods[fees.periods.length - 1].endsOn).toBe('2027-01-31');
     // Recurring Products do not repeat beyond the plan's cycle either.
-    expect(events.dates.every((g) => g.date <= '2027-02-04')).toBe(true);
-    expect(events.dates.map((g) => g.date)).toEqual(['2026-10-05', '2026-11-05', '2026-12-05', '2027-01-05']);
+    expect(events.dates.every((g) => g.date <= '2027-01-31')).toBe(true);
+    expect(events.dates.map((g) => g.date)).toEqual(['2026-10-05', '2026-11-01', '2026-12-01', '2027-01-01']);
   });
 
   it('with a non-monthly Billing Frequency, ends after that frequency\'s periods', () => {
@@ -111,8 +115,8 @@ describe('a catalogue Plan with Auto Renew = No', () => {
     const { events, fees } = project({ paid: 2 }, MONTH, true);
     expect(events.contract_end).toBeNull();
     expect(fees.contractEnd).toBeNull();
-    // Two complete iterations of the two-period cycle (#1130).
-    expect(fees.periods).toHaveLength(4);
+    // The prorated stretch (#4378), then two complete iterations of the two-period cycle (#1130).
+    expect(fees.periods).toHaveLength(5);
   });
 });
 

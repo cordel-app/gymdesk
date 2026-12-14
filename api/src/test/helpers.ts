@@ -3,6 +3,8 @@ import { anchorHandAssignment } from './handAnchor';
 import { legacyProductInsert } from './legacyProductFixture';
 import { app } from '../app';
 import { db } from '../infra/db';
+import { calendarAnchorOnOrBefore } from '../domain/calendarSchedule';
+import { advanceBillingDate } from '../domain/billingDate';
 import { syncPlanSnapshot } from '../api/plan-snapshot-sync';
 import { fixtureAssignments, handRow, mirrorLegacyLifecycle, splitTopLevel, testAssignmentWrite } from './assignmentFixture';
 import { ASSIGNMENT_BENEFICIARIES } from '../domain/assignmentBeneficiaries';
@@ -1260,4 +1262,33 @@ export async function baseMealId(slug: string): Promise<number> {
   const { rows } = await db.query<{ id: number }>('SELECT id FROM base_meals WHERE slug = ?', [slug]);
   if (!rows[0]) throw new Error(`no Base Meal with slug ${slug}`);
   return Number(rows[0].id);
+}
+
+/**
+ * #4378 — the first date of `cadence`'s billing calendar on or after today (UTC): the 1st for a
+ * Monthly plan, the next date of the 28-day grid for a 4-weekly one. Never before today, so a
+ * price window that starts today still covers it.
+ */
+export function calendarDayFromToday(cadence: { interval: number; unit: 'week' | 'month' }): string {
+  const today = new Date().toISOString().slice(0, 10);
+  const anchor = calendarAnchorOnOrBefore(cadence, today);
+  return anchor === today ? today : advanceBillingDate(anchor, cadence.interval, cadence.unit);
+}
+
+/**
+ * #4378 — runs `fn` with the JavaScript clock pinned to `day` (noon UTC), the database's
+ * untouched. A catalogue Plan's projections start on "today" and join the gym's billing
+ * calendar (a prorated stretch first, unless today is a calendar date), so a test asserting
+ * whole periods pins today to a calendar date: the 1st for a Monthly plan, a date of the 28-day
+ * grid for a 4-weekly one. Only `Date` is faked, so timers still run.
+ */
+export async function onDate<T>(day: string, fn: () => Promise<T>): Promise<T> {
+  const { vi } = await import('vitest');
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(`${day}T12:00:00Z`));
+  try {
+    return await fn();
+  } finally {
+    vi.useRealTimers();
+  }
 }

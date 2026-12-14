@@ -19,7 +19,9 @@ import { NO_PRODUCT_BENEFIT } from '../domain/productBenefitActions';
 
 const MONTHLY = { interval: 1, unit: 'month' as const };
 const FOUR_WEEKLY = { interval: 4, unit: 'week' as const };
-const ANCHOR = '2026-09-30';
+// #4378 — a date of the gym's 28-day grid (2026-11-02 minus 28 days), so the 4-weekly fee these
+// cases are about starts on its calendar and has no prorated stretch; the stretch is gated below.
+const ANCHOR = '2026-10-05';
 
 function item(over: Partial<PlanSimulationItem> = {}): PlanSimulationItem {
   return {
@@ -76,14 +78,14 @@ describe('computePlanBillingEventSimulation', () => {
     expect(result.dates).toEqual([]);
   });
 
-  // The ticket's own example: a 4-weekly €70 Membership Fee from 30 Sep 2026.
+  // The ticket's own example: a 4-weekly €70 Membership Fee, on a grid date.
   it('spans two complete cycles of the only recurring frequency present', () => {
     const result = simulate();
     expect(result.available).toBe(true);
-    expect(dates(result)).toEqual(['2026-09-30', '2026-10-28', '2026-11-25']);
+    expect(dates(result)).toEqual(['2026-10-05', '2026-11-02', '2026-11-30']);
     expect(result.dates.map((g) => g.total)).toEqual([70, 70, 70]);
     expect(result.total).toBe(210);
-    expect(result.horizon_date).toBe('2026-11-25');
+    expect(result.horizon_date).toBe('2026-11-30');
     expect(result.anchor_date).toBe(ANCHOR);
   });
 
@@ -93,10 +95,11 @@ describe('computePlanBillingEventSimulation', () => {
     });
     // Two complete cycles of the yearly item, so the projection runs two years —
     // and the 4-weekly fee is carried out with it rather than stopping early.
-    expect(result.horizon_date).toBe('2028-09-30');
+    expect(result.horizon_date).toBe('2028-10-05');
     expect(dates(result).length).toBeGreaterThan(26);
-    expect(labels(result, '2027-09-30')).toContain('Insurance');
-    expect(labels(result, '2028-09-30')).toContain('Insurance');
+    // A yearly item keeps its own anniversary (#3046), never a calendar grid.
+    expect(labels(result, '2027-10-05')).toContain('Insurance');
+    expect(labels(result, '2028-10-05')).toContain('Insurance');
     expect(SIMULATED_CYCLES).toBe(2);
   });
 
@@ -108,12 +111,13 @@ describe('computePlanBillingEventSimulation', () => {
         item({ productId: 4, name: 'Locker Rental', billingFrequency: 'month', unitPriceInclTax: 15 }),
       ],
     });
-    expect(labels(result, '2026-09-30')).toEqual(
+    expect(labels(result, '2026-10-05')).toEqual(
       expect.arrayContaining(['Registration Fee', 'Insurance Fee', 'Full Access', 'Locker Rental']),
     );
-    expect(result.dates[0].total).toBe(205);
+    // #4378 — the monthly Locker joins its own calendar (the 1st): 27 of October's 31 days.
+    expect(result.dates[0].total).toBe(203.06);
     // A one-off item is billed once and never repeats.
-    expect(labels(result, '2026-10-28')).toEqual(['Full Access']);
+    expect(labels(result, '2026-11-02')).toEqual(['Full Access']);
     expect(result.dates.filter((g) => g.lines.some((l) => l.label === 'Registration Fee'))).toHaveLength(1);
   });
 
@@ -129,25 +133,24 @@ describe('computePlanBillingEventSimulation', () => {
   // Different frequencies stay independent — nothing is converted to a common
   // cadence — but two that land on the same day share a group.
   it('keeps frequencies independent while still sharing a coinciding date', () => {
-    // Mid-month anchor: `advanceBillingDate` clamps a 30th through February, so a
-    // month-end anchor would legitimately drift the monthly stream off the
-    // anniversary and hide the point this case is making.
+    // A monthly plan starting on its calendar date (#4378: the 1st), so the yearly
+    // item's anniversary coincides with a monthly date.
     const result = simulate({
       cadence: MONTHLY,
-      anchorDate: '2026-09-15',
+      anchorDate: '2026-09-01',
       items: [item({ productId: 5, name: 'Insurance', billingFrequency: 'year', unitPriceInclTax: 20 })],
     });
-    expect(labels(result, '2026-09-15').sort()).toEqual(['Full Access', 'Insurance']);
-    expect(labels(result, '2026-10-15')).toEqual(['Full Access']);
+    expect(labels(result, '2026-09-01').sort()).toEqual(['Full Access', 'Insurance']);
+    expect(labels(result, '2026-10-01')).toEqual(['Full Access']);
     // The yearly item recurs on its own anniversary, not on a monthly boundary.
-    expect(labels(result, '2027-09-15').sort()).toEqual(['Full Access', 'Insurance']);
-    expect(labels(result, '2027-08-15')).toEqual(['Full Access']);
+    expect(labels(result, '2027-09-01').sort()).toEqual(['Full Access', 'Insurance']);
+    expect(labels(result, '2027-08-01')).toEqual(['Full Access']);
   });
 
   it('still shows a waived line, at €0, with its reason attached', () => {
     const result = simulate({
       items: [item({
-        productId: 6, name: 'Locker Rental', billingFrequency: 'month',
+        productId: 6, name: 'Locker Rental', billingFrequency: 'four_weeks',
         unitPriceInclTax: 15, benefit: { action: 'waive', value: null },
       })],
     });
@@ -161,7 +164,7 @@ describe('computePlanBillingEventSimulation', () => {
   it('applies a percentage discount to the whole line', () => {
     const result = simulate({
       items: [item({
-        productId: 7, name: 'Towel', billingFrequency: 'month', unitPriceInclTax: 10, quantity: 3,
+        productId: 7, name: 'Towel', billingFrequency: 'four_weeks', unitPriceInclTax: 10, quantity: 3,
         benefit: { action: 'percentage_discount', value: 50 },
       })],
     });
@@ -175,13 +178,13 @@ describe('computePlanBillingEventSimulation', () => {
   // The Plan's Billing & Duration waives the Membership Fee, and the projection
   // still reaches the first period that actually charges it.
   it('waives the fee in a Free Period and runs on to the first charged period', () => {
-    const result = simulate({ cadence: MONTHLY, duration: { free: 4, paid: 12 } });
+    const result = simulate({ cadence: MONTHLY, duration: { free: 4, paid: 12 }, anchorDate: '2026-10-01' });
     const fee = (date: string) =>
       result.dates.find((g) => g.date === date)!.lines.find((l) => l.kind === 'membership_fee')!;
-    expect(fee('2026-09-30').actual_charge).toBe(0);
-    expect(fee('2026-09-30').benefits.map((b) => b.period_status)).toEqual(['free_plan']);
-    expect(fee('2027-01-30').actual_charge).toBe(70);
-    expect(result.horizon_date).toBe('2027-01-30');
+    expect(fee('2026-10-01').actual_charge).toBe(0);
+    expect(fee('2026-10-01').benefits.map((b) => b.period_status)).toEqual(['free_plan']);
+    expect(fee('2027-02-01').actual_charge).toBe(70);
+    expect(result.horizon_date).toBe('2027-02-01');
   });
 
   it('reports the amounts as tax-inclusive and charges nothing', () => {
@@ -202,7 +205,7 @@ describe('computePlanBillingEventSimulation', () => {
         sessionFrequency: 'week', benefit: { action: 'percentage_discount', value: 50 },
       })],
     });
-    expect(dates(result)).toEqual(['2026-09-30', '2026-10-28', '2026-11-25']);
+    expect(dates(result)).toEqual(['2026-10-05', '2026-11-02', '2026-11-30']);
     for (const date of dates(result)) {
       const line = result.dates.find((g) => g.date === date)!
         .lines.find((l) => l.product_id === 9)!;
@@ -221,6 +224,6 @@ describe('computePlanBillingEventSimulation', () => {
     const sessionDates = result.dates
       .filter((g) => g.lines.some((l) => l.product_id === 9))
       .map((g) => g.date);
-    expect(sessionDates).toEqual(['2026-09-30']);
+    expect(sessionDates).toEqual(['2026-10-05']);
   });
 });

@@ -1082,7 +1082,8 @@ describe('Membership Plan Benefit prices (#916)', () => {
     const row = res.body.periodical_benefits.find((r: any) => r.product_id === itemId);
     const line = res.body.billing_event_simulation.dates
       .flatMap((g: any) => g.lines)
-      .find((l: any) => l.product_id === itemId);
+      // #4378 — a full period's line: a plan enrolled mid-month starts with a prorated stretch.
+      .find((l: any) => l.product_id === itemId && !l.proration);
     expect(line).toBeDefined();
     expect(line.regular_price).toBe(row.original_line_price_incl_tax);
     expect(line.actual_charge).toBe(row.final_line_price_incl_tax);

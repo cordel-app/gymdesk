@@ -28,8 +28,12 @@ import {
   cleanupTestGyms,
   createTestGym,
   createTestMembership,
-  request, billingEventsOfAssignment, legacyAssignmentQuery
+  request, billingEventsOfAssignment, legacyAssignmentQuery, onDate, calendarDayFromToday
 } from './helpers';
+
+// #4378 — a catalogue Plan's projections join the billing calendar from today.
+const MONTHLY_CALENDAR = { interval: 1, unit: 'month' as const };
+const FOUR_WEEK_CALENDAR = { interval: 4, unit: 'week' as const };
 
 const SECRET = 'test-billing-secret';
 
@@ -151,8 +155,10 @@ describe('GET /membership-plans/:id — the Example timeline counts the same per
   // The timeline anchors on today (it is an illustration of a hypothetical
   // enrollment), so the cases assert the statuses and the *gaps* between rows
   // rather than fixed dates.
-  const timelineFor = async (planId: number) => {
-    const res = await auth(request.get(`/membership-plans/${planId}/example-timeline`));
+  // #4378 — today is pinned to a calendar date of the plan's cadence (the 1st, or a date of the
+  // 28-day grid), where the enrollment joins its calendar with no prorated stretch.
+  const timelineFor = async (planId: number, day: string) => {
+    const res = await onDate(day, () => auth(request.get(`/membership-plans/${planId}/example-timeline`)));
     expect(res.status).toBe(200);
     return res.body;
   };
@@ -162,7 +168,7 @@ describe('GET /membership-plans/:id — the Example timeline counts the same per
 
   it('gives a 4-weekly Plan with Free Period = 2 exactly two free rows, 28 days apart', async () => {
     const planId = await createPlan({ interval: 4, unit: 'week' }, { free: 2, paid: 1 });
-    const body = await timelineFor(planId);
+    const body = await timelineFor(planId, calendarDayFromToday(FOUR_WEEK_CALENDAR));
     expect(body.available).toBe(true);
     expect(body.periods.map((p: any) => p.status)).toEqual([
       // #3726 — Auto Renew = No: one complete cycle, then nothing.
@@ -176,7 +182,7 @@ describe('GET /membership-plans/:id — the Example timeline counts the same per
 
   it('gives a monthly Plan with the same numbers the same statuses, on month boundaries', async () => {
     const planId = await createPlan({ interval: 1, unit: 'month' }, { free: 2, paid: 1 });
-    const body = await timelineFor(planId);
+    const body = await timelineFor(planId, calendarDayFromToday(MONTHLY_CALENDAR));
     expect(body.periods.map((p: any) => p.status)).toEqual([
       // #3726 — Auto Renew = No: one complete cycle, then nothing.
       'free_plan', 'free_plan', 'pay_plan',
@@ -188,7 +194,7 @@ describe('GET /membership-plans/:id — the Example timeline counts the same per
 
   it('embeds the same timeline in the plan payload, with the renamed columns', async () => {
     const planId = await createPlan({ interval: 4, unit: 'week' }, { free: 2, paid: 1 });
-    const res = await auth(request.get(`/membership-plans/${planId}`));
+    const res = await onDate(calendarDayFromToday(FOUR_WEEK_CALENDAR), () => auth(request.get(`/membership-plans/${planId}`)));
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ free_periods: 2, paid_periods: 1 });
     expect(res.body).not.toHaveProperty('free_months');

@@ -53,7 +53,9 @@ import {
   ProductFrequency,
   computeBillingSimulation,
   assignmentContractEnd,
+  assignmentDurationStart,
 } from './billingSimulation';
+import { calendarAnchorOnOrBefore } from './calendarSchedule';
 import {
   BillingEventDate,
   BillingEventLine,
@@ -196,6 +198,15 @@ export function computePlanBillingEventSimulation(
     // #4255 — unless the Members App's preview names its beneficiaries' units.
     membershipFeeUnits: Number.isInteger(input.membershipFeeUnits) && (input.membershipFeeUnits as number) > 1
       ? (input.membershipFeeUnits as number) : 1,
+    // #4378 — a member enrolling today joins the gym's billing calendar, exactly as Save & Pay
+    // opens their schedule (`ensureSchedule()`, #2125 M5c): a Monthly plan on the 1st, a 4-weekly
+    // one on the gym-wide 28-day grid, any other cadence on its own start date. So the preview
+    // charges the prorated stretch (plus any Pre-paid lump) on the start date and then follows the
+    // calendar, and an included Product on another cadence follows its own grid (#3075) — the
+    // very dates and amounts the real first payment and obligations are priced on.
+    alignTo: calendarAnchorOnOrBefore(
+      { interval: Number(cadence.interval), unit: cadence.unit }, anchor,
+    ),
   };
 
   // #1130 stage 3 — the cycle the Membership Fee Simulation above this section
@@ -204,13 +215,16 @@ export function computePlanBillingEventSimulation(
   // one is also the projection's horizon: it never reaches a regular charge, so
   // the default rule would run it to the engine's 36-month safety cap.
   const duration = assignment.planDuration;
+  // #4378 — counted from where the engine counts the Billing & Duration (#3774): the first
+  // calendar date for a plan joining the calendar mid-period, else the start date.
+  const durationStart = assignmentDurationStart(assignment);
   const cycle = timelineCycleFor(duration);
   const simulation = computeBillingSimulation({
     assignments: [assignment],
     minimumCycles: SIMULATED_CYCLES,
     // #3925 — a display projection: a covered Pre-paid period reads *Prepaid (€0.00)*.
     showPrepaidCovered: true,
-    horizonUntil: timelineCycleHorizon(anchor, duration.cadence, cycle) ?? undefined,
+    horizonUntil: timelineCycleHorizon(durationStart, duration.cadence, cycle) ?? undefined,
     maxMonths: input.maxMonths,
   });
   if (!simulation.available) return empty(NOTHING_TO_BILL_REASON);
@@ -231,7 +245,7 @@ export function computePlanBillingEventSimulation(
     cycle,
     contract_end: assignmentContractEnd(assignment),
     ...groupBillingEventsByDate(simulation, mandatoryByCharge, {
-      iterationOf: (date) => planDurationCycleIteration(duration, anchor, date),
+      iterationOf: (date) => planDurationCycleIteration(duration, durationStart, date),
     }),
   };
 }

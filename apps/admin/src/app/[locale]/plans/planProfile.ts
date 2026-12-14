@@ -558,6 +558,11 @@ export interface PlanTimelinePeriod {
    * collects the Plan's Pre-paid Duration up front; `null` on every other row.
    */
   prepaidPeriods: number | null;
+  /**
+   * #4378 — on the prorated stretch row (period 0) of a Plan enrolled between two dates of its
+   * billing calendar: the engine's days, so the row reads as the partial period it is.
+   */
+  proration?: { proratedDays: number; periodDays: number };
 }
 
 export interface PlanExampleTimeline {

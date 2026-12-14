@@ -1695,10 +1695,16 @@ export default function PlansPage() {
                 cycle: planTimelineRowCycle(
                   plan.example_timeline.periods, plan.example_timeline.cycle, i,
                 ),
-                period: row.endsOn ? String(row.period) : `${row.period}+`,
-                dates: row.endsOn
+                // #4378 — the prorated stretch to the first calendar date reads as such, with the engine's days.
+                period: row.proration
+                  ? t('plans.timeline_prorated_period')
+                  : row.endsOn ? String(row.period) : `${row.period}+`,
+                dates: (row.endsOn
                   ? `${fmtTimelineDate(row.startsOn, gymFmt)} – ${fmtTimelineDate(row.endsOn, gymFmt)}`
-                  : t('plans.timeline_dates_from', { date: fmtTimelineDate(row.startsOn, gymFmt) }),
+                  : t('plans.timeline_dates_from', { date: fmtTimelineDate(row.startsOn, gymFmt) }))
+                  + (row.proration
+                    ? ` (${t('plans.simulation_prorated', { days: row.proration.proratedDays, period: row.proration.periodDays })})`
+                    : ''),
                 status: t(`plans.${PLAN_TIMELINE_STATUS_LABEL_KEYS[row.status]}` as any),
                 billing: formatPlanTimelineBilling(
                   row,

@@ -2425,6 +2425,7 @@
     "col_billing": "Facturació",
     "timeline_example_note": "Exemple: un membre que comença el {date}",
     "timeline_dates_from": "Des del {date}",
+    "timeline_prorated_period": "Prorratejat",
     "timeline_free_benefit": "Gratuït (benefici)",
     "timeline_prepaid_benefit": "Prepagat (benefici)",
     "timeline_pay_benefit": "Pagament (benefici)",

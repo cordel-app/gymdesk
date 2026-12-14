@@ -72,7 +72,9 @@ describe('GET /me/membership-plans/:id/overview?promotion_id= (#4200)', () => {
 
     const withPromo = await overview(`?promotion_id=${promo}`);
     expect(withPromo.status).toBe(200);
-    expect(withPromo.body.overview.initial_payment).toBeCloseTo(base / 2, 2);
+    // #4378 — the quote is the prorated stretch to the 1st unless today is the 1st, and each
+    // figure is rounded to the cent on its own, so half of it can differ by one cent.
+    expect(Math.abs(withPromo.body.overview.initial_payment - base / 2)).toBeLessThanOrEqual(0.01);
 
     // The plain quote is untouched by the preview.
     const again = await overview();
