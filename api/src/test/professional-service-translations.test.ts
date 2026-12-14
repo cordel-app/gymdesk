@@ -73,4 +73,35 @@ describe('gym Professional Service translations (#2110)', () => {
     expect(copy.status).toBe(201);
     expect(copy.body.translations.es.name).toBe('Yoga-es - Copy');
   });
+  // #4393: each field falls back on its own — profile language, English, then the
+  // first other language alphabetically — and a Spanish edit leaves English alone.
+  it('resolves the description independently through English and then the first other language', async () => {
+    const name = uniq('Pilates');
+    const created = await request.post('/professional-services').set(h()).send({
+      name, description: null,
+      translations: { es: { name: 'Pilates-es', description: 'Suelo' }, ca: { name: 'Pilates-ca', description: null } },
+    });
+    const ca = await request.get(`/professional-services/${created.body.id}`).set(h()).set('x-locale', 'ca');
+    expect(ca.body.display_name).toBe('Pilates-ca');
+    // Catalan and English hold no description: the first other language (es) does.
+    expect(ca.body.display_description).toBe('Suelo');
+    const list = await request.get('/professional-services').set(h()).set('x-locale', 'es');
+    const row = list.body.find((r: any) => r.id === created.body.id);
+    expect(row.display_name).toBe('Pilates-es');
+  });
+
+  it('a Spanish edit writes the Spanish translation and keeps the English base', async () => {
+    const name = uniq('Stretch');
+    const created = await request.post('/professional-services').set(h()).send({ name, description: 'Mobility' });
+    const id = created.body.id;
+    const edited = await request.put(`/professional-services/${id}`).set(h()).set('x-locale', 'es').send({
+      name, description: 'Mobility',
+      translations: { es: { name: 'Estiramientos', description: 'Movilidad' }, ca: { name: '', description: '' } },
+    });
+    expect(edited.status).toBe(200);
+    expect(edited.body.name).toBe(name);
+    expect(edited.body.description).toBe('Mobility');
+    expect(edited.body.translations.es).toEqual({ name: 'Estiramientos', description: 'Movilidad' });
+    expect(edited.body.display_name).toBe('Estiramientos');
+  });
 });

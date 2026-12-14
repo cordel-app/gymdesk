@@ -164,3 +164,32 @@ export function applyTextValues(f: Form, field: PsTextField, values: Record<stri
   for (const l of PS_LOCALES) texts[l] = { ...texts[l], [field]: values[l] ?? '' };
   return { ...f, texts };
 }
+
+/**
+ * #4393: the language the editor's default Name and Description fields read and
+ * write — the user's profile (UI) language when the service carries it, else English,
+ * the base `name` / `description`. Editing in Spanish therefore writes the Spanish
+ * translation and leaves the English one as it is.
+ */
+export function editLocaleFor(uiLocale: string | null | undefined): Loc {
+  return (PS_LOCALES as readonly string[]).includes(uiLocale ?? '') ? (uiLocale as Loc) : 'en';
+}
+
+/**
+ * #4393: one field shown in `locale`, with the API's fallback (`attachTranslations()`,
+ * over #4176's `documentLineName()`): that language, then English, then the first
+ * other language holding a value, alphabetically. Empty when none holds one.
+ */
+export function localizedText(texts: Form['texts'], field: PsTextField, locale: string): string {
+  const usable = (l: string) => {
+    const v = (texts as Record<string, { name: string; description: string } | undefined>)[l]?.[field];
+    return typeof v === 'string' && v.trim() ? v : '';
+  };
+  const first = usable(locale) || usable('en');
+  if (first) return first;
+  for (const l of [...PS_LOCALES].sort()) {
+    const v = usable(l);
+    if (v) return v;
+  }
+  return '';
+}

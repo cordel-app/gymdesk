@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { FieldTranslationsModal, GlobeButton } from '@/components/exercises/FieldTranslationsModal';
 import { localeLabel } from '@/lib/localeLabels';
 import { useApiClient } from '@/lib/apiClient';
@@ -34,7 +34,7 @@ import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime } from '@/lib/gymFormat';
 import { SortableItems, SortableItem } from '@/components/SortableItems';
 import {
-  PS_LOCALES, PS_BOOKING_TYPES, bookingTypeLabelKey, type PsBookingType, applyTextValues, emptyForm, formErrorKey, formFor, matchesSearch, textValuesOf, textsOfRow, toPayload, type PsTextField, type Form, type Loc, type PsRow,
+  PS_LOCALES, PS_BOOKING_TYPES, bookingTypeLabelKey, type PsBookingType, applyTextValues, editLocaleFor, emptyForm, formErrorKey, formFor, localizedText, matchesSearch, textValuesOf, textsOfRow, toPayload, type PsTextField, type Form, type Loc, type PsRow,
 } from './psModel';
 
 /**
@@ -144,6 +144,10 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
   const nameRef = useRef<HTMLInputElement>(null);
   // #2331: which field's translations modal is open, and for which text source.
   const tAll = useTranslations();
+  // #4393: the profile language the read-only texts are shown in and an existing
+  // service's default Name/Description fields edit.
+  const uiLocale = useLocale();
+  const profileLoc = editLocaleFor(uiLocale);
   const [langModal, setLangModal] = useState<{ field: PsTextField; row: PsRow | null } | null>(null);
   const langLocales = PS_LOCALES.map((c) => ({ code: c, label: localeLabel(c, (key) => tAll(key as any)) }));
   const fieldLabel = (f: PsTextField) => t(f === 'name' ? 'label_name' : 'label_description');
@@ -284,6 +288,12 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
   function renderEditor() {
     if (!form) return null;
     const item = form.id == null ? null : items.find((r) => r.id === form.id) ?? null;
+    // #4393: editing an existing service reads and writes the profile language's
+    // translation (English stays as it is); creating one still fills the required
+    // English base name, the value every other language falls back to.
+    const loc: Loc = form.id == null ? 'en' : profileLoc;
+    const fallbackPlaceholder = (f: PsTextField, key: string) =>
+      (form.texts[loc][f].trim() ? '' : localizedText(form.texts, f, loc)) || t(key as any);
     return (
       <div style={inlineEditorStyle}>
         {item && renderStatusToggle(item)}
@@ -291,18 +301,18 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
         <div style={globeRow}>
           <input
             ref={nameRef}
-            style={{ ...formControlStyle, flex: 1 }} value={form.texts.en.name} maxLength={150}
-            placeholder={t('placeholder_name')}
-            onChange={(e) => setText('en', 'name', e.target.value)}
+            style={{ ...formControlStyle, flex: 1 }} value={form.texts[loc].name} maxLength={150}
+            placeholder={fallbackPlaceholder('name', 'placeholder_name')}
+            onChange={(e) => setText(loc, 'name', e.target.value)}
           />
           <GlobeButton label={t('translations_open', { field: fieldLabel('name') })} onClick={() => setLangModal({ field: 'name', row: null })} />
         </div>
         <label style={formFieldLabelStyle}>{t('label_description')}</label>
         <div style={globeRow}>
           <textarea
-            style={{ ...formControlStyle, minHeight: 64, flex: 1 }} value={form.texts.en.description} maxLength={2000}
-            placeholder={t('placeholder_description')}
-            onChange={(e) => setText('en', 'description', e.target.value)}
+            style={{ ...formControlStyle, minHeight: 64, flex: 1 }} value={form.texts[loc].description} maxLength={2000}
+            placeholder={fallbackPlaceholder('description', 'placeholder_description')}
+            onChange={(e) => setText(loc, 'description', e.target.value)}
           />
           <GlobeButton label={t('translations_open', { field: fieldLabel('description') })} onClick={() => setLangModal({ field: 'description', row: null })} />
         </div>
@@ -404,8 +414,8 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
     return (
       <div style={{ padding: '12px 20px 16px', borderTop: `1px solid ${separatorColor}` }}>
         {renderStatusToggle(item)}
-        <DetailRow role="name" label={t('label_name')} value={item.name || dash} globe={() => setLangModal({ field: 'name', row: item })} globeLabel={t('translations_open', { field: fieldLabel('name') })} />
-        <DetailRow role="description" label={t('label_description')} value={item.description || t('no_description')} globe={() => setLangModal({ field: 'description', row: item })} globeLabel={t('translations_open', { field: fieldLabel('description') })} />
+        <DetailRow role="name" label={t('label_name')} value={localizedText(textsOfRow(item), 'name', profileLoc) || dash} globe={() => setLangModal({ field: 'name', row: item })} globeLabel={t('translations_open', { field: fieldLabel('name') })} />
+        <DetailRow role="description" label={t('label_description')} value={localizedText(textsOfRow(item), 'description', profileLoc) || t('no_description')} globe={() => setLangModal({ field: 'description', row: item })} globeLabel={t('translations_open', { field: fieldLabel('description') })} />
         <DetailRow label={t('label_max_capacity')} value={capacityText(item)} />
         <DetailRow label={t('label_min_participants')} value={item.min_participants == null ? dash : String(item.min_participants)} />
         <DetailRow label={t('label_booking_type')} value={t(bookingTypeLabelKey(item.booking_type))} />
