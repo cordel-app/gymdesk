@@ -55,6 +55,7 @@ import {
   formFieldLabelStyle,
   formHelpTextStyle,
   inlineActionsRowStyle,
+  mutedTextColor,
   secondaryBtnSmall,
 } from '@/components/formChrome';
 import {
@@ -708,21 +709,23 @@ export function AssignedPlanConfiguration({
   }
 
   function adjustmentValueInput(adj: AdjustmentDraft, onChange: (a: AdjustmentDraft) => void, product: string) {
-    const enabled = adjustmentTakesValue(adj.action);
+    // #4399 — an adjustment that takes no value (none, Waive) has nothing to enter, so the cell
+    // reads `—` in the Theme's muted text, as every unset value does, never a disabled grey box.
+    if (!adjustmentTakesValue(adj.action)) {
+      return <span data-adjustment-value-unset style={{ color: mutedTextColor }}>—</span>;
+    }
     return (
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
         <input
           type="number" min="0" max={adj.action === 'percentage_discount' ? '100' : undefined} step="0.01"
           value={adj.value}
           onChange={(e) => onChange({ ...adj, value: e.target.value })}
-          disabled={saving || !enabled}
+          disabled={saving}
           aria-label={`${t('col_adjustment_value')} — ${product}`}
           data-adjustment-value
-          style={{ ...inputSt, width: 80, padding: '4px 6px', textAlign: 'right', opacity: enabled ? 1 : 0.5 }}
+          style={{ ...inputSt, width: 80, padding: '4px 6px', textAlign: 'right' }}
         />
-        {enabled && (
-          <span aria-hidden="true">{adjustmentValueIsAmount(adj.action) ? t('adjustment_value_amount_suffix') : '%'}</span>
-        )}
+        <span aria-hidden="true">{adjustmentValueIsAmount(adj.action) ? t('adjustment_value_amount_suffix') : '%'}</span>
       </span>
     );
   }
