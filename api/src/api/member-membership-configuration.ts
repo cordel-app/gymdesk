@@ -59,6 +59,19 @@ import { hasPendingPaymentPurchase } from './pending-purchase-guard';
 // forecast that projects it.
 const LIVE_STATUSES = ['in_cart', 'pending_payment', 'active', 'to_be_canceled', 'paused'] as const;
 
+/**
+ * #4401 — the running assignment an assignment's anchor snapshot was copied from: an `⋮ → Edit`
+ * Draft owns a copy of the running plan's snapshot (`createDraftSetFromActive()` /
+ * `adoptDraftForEdit()` → `ownPrimaryPlanSnapshot()`) and is then anchored on it, so the copy's
+ * `copied_from_plan_snapshot_id` names a snapshot of the edited assignment. An independent Add
+ * freezes a fresh snapshot (`addPlanSnapshotToProductSet()`, no lineage) and answers NULL. Derived
+ * from the lineage on read; nothing is stored.
+ */
+const EDITED_ASSIGNMENT_SQL = `(SELECT src.anchor_plan_snapshot_id
+    FROM plan_snapshots anc JOIN plan_snapshots src ON src.id = anc.copied_from_plan_snapshot_id
+   WHERE anc.id = um.id AND anc.gym_id = um.gym_id AND src.gym_id = anc.gym_id
+     AND src.anchor_plan_snapshot_id IS NOT NULL AND src.anchor_plan_snapshot_id <> anc.id)`;
+
 // mysql2 may return DATE columns as Date objects rather than strings depending
 // on the connection's timezone config (same note as user-memberships.ts and
 // user-membership-services.ts). Every date leaves this module as a plain
@@ -103,6 +116,7 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
             p.name AS plan_name, um.current_plan_snapshot_id,
             COALESCE(p.image_thumbnail_url, p.image_url) AS plan_image_thumbnail_url,
             ${LIFECYCLE_STATUS_SQL} AS lifecycle_status,
+            ${EDITED_ASSIGNMENT_SQL} AS edits_assignment_id,
             um.status IN (${LIVE_STATUSES.map(() => '?').join(',')}) AS is_live,
             (um.status IN ('active_cancel_at_period_end', 'to_be_reactivated', 'to_be_canceled_immediately', 'cancelled') AND um.ends_at IS NOT NULL AND um.ends_at >= UTC_DATE()) AS is_cancelled_valid,
             (um.ends_at IS NOT NULL AND um.ends_at < UTC_DATE()) AS is_past
@@ -380,6 +394,10 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
       // above is still the stored column every write path acts on, and
       // `is_live` below is still what splits Active from Past.
       lifecycle_status: p.lifecycle_status,
+      // #4401: the running assignment an `⋮ → Edit` Draft is a copy of (null for an independent
+      // Add, which freezes a fresh snapshot). Only that assignment is replaced in the Member card's
+      // view while the Draft is in flight; another instance of the same Membership Plan stays listed.
+      edits_assignment_id: p.edits_assignment_id == null ? null : Number(p.edits_assignment_id),
       membership_fee: fees.get(Number(p.id)) ?? null,
       // #958 — the Assigned Membership Plan card shows who created the
       // assignment and when, beside its dates and status. Both are the

@@ -30,6 +30,11 @@ export interface MemberPlanRow {
    * `status` above is still the stored column every write path acts on.
    */
   lifecycle_status: string;
+  /**
+   * #4401 — the running assignment this one is an `⋮ → Edit` Draft of (derived by the API from the
+   * plan snapshot's lineage), or null: an independent Add of the same Membership Plan replaces nothing.
+   */
+  edits_assignment_id?: number | null;
   membership_fee: number | null;
   /** #1191 — `linked` for a Membership owned by another covered Member. */
   assignment_relationship?: 'primary' | 'linked';
