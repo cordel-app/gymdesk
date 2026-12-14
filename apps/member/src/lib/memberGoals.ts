@@ -44,6 +44,8 @@ export interface MemberGoal extends GoalReadingSummaryFields {
   personal_goal_id: number;
   /** The **snapshot** taken when it was assigned (§8), not the catalogue's current name. */
   goal_name: string;
+  /** #4380 — the goal's name in the member's language, resolved by the API. */
+  goal_display_name?: string | null;
   goal_slug: string | null;
   /** #1873 — the Gym Goal's description, shown under the enlarged picture. */
   goal_description?: string | null;
@@ -84,9 +86,13 @@ export interface AssignableGoal {
  * (CLAUDE.md, and the defect #812 reports).
  */
 export function goalDisplayName(
-  goal: { slug?: string | null; goal_slug?: string | null; name?: string; goal_name?: string },
+  goal: { slug?: string | null; goal_slug?: string | null; name?: string; goal_name?: string; goal_display_name?: string | null },
   t: (key: string) => string,
 ): string {
+  // #4380: an assignment carries the API's name in the member's language (the
+  // goal's stored translation, the base name as fallback), which outranks the
+  // label-key rule below — that one stays for a row arriving without it.
+  if (goal.goal_display_name) return goal.goal_display_name;
   const slug = goal.goal_slug ?? goal.slug ?? null;
   const name = goal.goal_name ?? goal.name ?? '';
   const known = slug !== null && (SYSTEM_PERSONAL_GOAL_SLUGS as readonly string[]).includes(slug);

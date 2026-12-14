@@ -164,8 +164,8 @@ export function AssignedPersonalGoalsSection({
 
   /** A goal's label: a System slug's locale key, else the stored name (#947). */
   const nameOfGoal = useCallback(
-    (row: Pick<AssignedPersonalGoalRow, 'goal_slug' | 'goal_name'>) =>
-      goalDisplayName({ slug: row.goal_slug, name: row.goal_name }, 'personal', goalLabel),
+    (row: Pick<AssignedPersonalGoalRow, 'goal_slug' | 'goal_name' | 'goal_display_name'>) =>
+      goalDisplayName({ slug: row.goal_slug, name: row.goal_name, display_name: row.goal_display_name }, 'personal', goalLabel),
     [goalLabel],
   );
 

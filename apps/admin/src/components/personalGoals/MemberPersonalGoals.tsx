@@ -139,8 +139,8 @@ export function MemberPersonalGoals({ memberId, canWrite }: {
   }, [apiFetch, canWrite]);
 
   const nameOfGoal = useCallback(
-    (row: Pick<AssignedPersonalGoalRow, 'goal_slug' | 'goal_name'>) =>
-      goalDisplayName({ slug: row.goal_slug, name: row.goal_name }, 'personal', (key) => tGoals(key as any)),
+    (row: Pick<AssignedPersonalGoalRow, 'goal_slug' | 'goal_name' | 'goal_display_name'>) =>
+      goalDisplayName({ slug: row.goal_slug, name: row.goal_name, display_name: row.goal_display_name }, 'personal', (key) => tGoals(key as any)),
     [tGoals],
   );
 

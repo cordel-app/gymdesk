@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { assignedGoalDisplayNameSql, assignedGoalLocale } from '../domain/assignedGoalName';
 import { db } from '../infra/db';
 import { getTenantContext, requireFeatureWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
@@ -89,8 +90,12 @@ const requireWrite = requireFeatureWrite(GOAL_LIBRARY_FEATURE_KEYS.personal, 'NU
  * fallback (`goalDisplayName()`), and `goal_gym_id IS NULL` is what the `System`
  * badge reads. Resolving that label server-side is not an option — it is the
  * viewer's language, not the row's.
+ *
+ * #4380: `goal_display_name` is the goal's stored translation for the request
+ * locale (`domain/assignedGoalName.ts`), which a page shows ahead of both; it is
+ * a function because the locale is the request's.
  */
-const COLUMNS = `
+const columns = () => `
   mpg.id, mpg.gym_id, mpg.member_id, ${assignedGoalIdSql('mpg')} AS personal_goal_id,
   mpg.target_value, mpg.target_unit, mpg.target_type, mpg.start_date, mpg.target_date,
   mpg.end_date,
@@ -99,6 +104,7 @@ const COLUMNS = `
   mpg.created_by, mpg.modified_by, mpg.deleted_by,
   m.name AS member_name,
   COALESCE(mpg.goal_name, pg.name) AS goal_name,
+  ${assignedGoalDisplayNameSql(assignedGoalLocale())},
   pg.slug AS goal_slug, pg.gym_id AS goal_gym_id,
   pg.status AS goal_status,
   pg.description AS goal_description,
@@ -145,7 +151,7 @@ function shapeAssignment<T extends { target_value: unknown }>(row: T) {
  */
 async function loadAssignmentRow(id: unknown, gymId: string) {
   const { rows } = await db.query(
-    `SELECT ${COLUMNS} ${FROM} WHERE mpg.id = ? AND mpg.gym_id = ?`,
+    `SELECT ${columns()} ${FROM} WHERE mpg.id = ? AND mpg.gym_id = ?`,
     [id, gymId],
   );
   return rows[0] ? shapeAssignment(rows[0]) : undefined;
@@ -206,7 +212,7 @@ memberPersonalGoalsRouter.get('/', async (req, res, next) => {
     // label is a locale key the admin resolves, so there is no localized column
     // to sort on, exactly as the catalogue's own list reasons.
     const { rows } = await db.query(
-      `SELECT ${COLUMNS} ${FROM} WHERE ${where}
+      `SELECT ${columns()} ${FROM} WHERE ${where}
        ORDER BY m.name ASC, pg.name ASC, mpg.id ASC
        LIMIT ${limit} OFFSET ${offset}`,
       params,
