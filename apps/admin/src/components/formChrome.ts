@@ -218,7 +218,9 @@ export const formControlStyle: React.CSSProperties = {
  * the input background and text, a focused control shows the Input Focus Border
  * Color as its ring and a disabled one the Input Disabled Background — those two
  * are `!important` because they are states, which an inline background cannot
- * express. Checkboxes, radios, colour pickers, ranges and file inputs are
+ * express. A disabled control keeps the Input Text colour at full opacity
+ * (#4377): the browser's own disabled dimming made a locked value — a Product's
+ * Sharing type fixed to Family — unreadable under a dark theme. Checkboxes, radios, colour pickers, ranges and file inputs are
  * excluded: they are not text controls.
  */
 const TEXT_CONTROL_SELECTOR = [
@@ -240,7 +242,9 @@ ${TEXT_CONTROL_SELECTOR.map((s) => `${s}:focus-visible`).join(',\n')} {
   outline-offset: 0;
 }
 ${TEXT_CONTROL_SELECTOR.map((s) => `${s}:disabled`).join(',\n')} {
-  background-color: var(--gd-input-disabled-bg, #f9fafb) !important;
+  background-color: var(--gd-input-disabled-bg, #ffffff) !important;
+  color: var(--gd-input-text, #111827);
+  opacity: 1;
   cursor: not-allowed;
 }
 `;

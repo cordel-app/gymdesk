@@ -169,7 +169,7 @@ export const DEFAULT_ADVANCED: Record<string, string | number | boolean> = {
   inputTextColor: '#111827',
   inputFocusBorderColor: '#6c63ff',
   inputErrorBorderColor: '#dc2626',
-  inputDisabledBg: '#f9fafb',
+  inputDisabledBg: '#ffffff',
   // Feedback
   successBg: '#f0fdf4',
   warningBg: '#fffbeb',
@@ -391,6 +391,10 @@ export const ADVANCED_COLOR_SOURCES: Record<string, keyof ThemeTokens['colors']>
   toggleActiveTextColor:         'sidebarSelectedItemBackground',
   toggleInactiveTextColor:       'textColor',
   inputTextColor:                'textColor',
+  // #4377 — an unset Input Disabled Background follows Input Background, so a
+  // dark theme's disabled dropdown is not painted the light default grey under
+  // its light Input Text.
+  inputDisabledBg:               'inputBackgroundColor',
   cellTextColor:                 'textColor',
 };
 
