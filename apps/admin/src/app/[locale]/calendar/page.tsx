@@ -114,6 +114,7 @@ function CalendarPageContent() {
   const { activeCenterId } = useCenter();
   const { toast } = useToast();
   const calendarRef = useRef<InstanceType<typeof FullCalendar>>(null);
+  const calendarHostRef = useRef<HTMLDivElement>(null);
   const dblClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastClickDateStrRef = useRef<string | null>(null);
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
@@ -209,6 +210,12 @@ function CalendarPageContent() {
         apiFetch<any[]>(`/class-sessions?${params}`),
       ])
         .then(([calEvents, sessions]) => {
+          // #4374 (#4358's rule): the calendar surface as this page resolves
+          // it (a Center's own Theme included), for the composite each
+          // coloured event's body shows — its text is scored against that.
+          const surface = calendarHostRef.current
+            ? getComputedStyle(calendarHostRef.current).getPropertyValue('--gd-calendar-surface-bg')
+            : null;
           // #975 — the box takes the *event's* configured colour
           // (`COALESCE(calendar_events.color, activity_types.color)`), which is
           // the same for every viewer and for every state the event passes
@@ -226,7 +233,7 @@ function CalendarPageContent() {
             end: e.all_day ? e.ends_at : gymWallIso(e.ends_at, gymZone),
             allDay: !!e.all_day,
             editable: true,
-            ...(calendarEventPaint(e) ?? {}),
+            ...(calendarEventPaint(e, surface) ?? {}),
             extendedProps: { ...e, _type: 'event' },
           }));
           const sessionMapped = sessions.map((s) => ({
@@ -237,7 +244,7 @@ function CalendarPageContent() {
             allDay: false,
             // Sessions use a different time-change flow; disable FC drag/resize
             editable: false,
-            ...(calendarEventPaint(s) ?? {}),
+            ...(calendarEventPaint(s, surface) ?? {}),
             extendedProps: { ...s, _type: 'session' },
           }));
           const holidayBg = holidayBackgroundEvents(holidays, wallToLocalDate(info.start), wallToLocalDate(info.end));
@@ -604,7 +611,7 @@ function CalendarPageContent() {
       <div style={{ display: 'flex', flex: 1, minHeight: 0, gap: 0 }}>
         {/* Calendar — `gd-calendar` scopes the theme's Calendar tokens to
             FullCalendar (#559 stage 2); see CalendarThemeStyles. */}
-        <div className="gd-calendar" style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
+        <div ref={calendarHostRef} className="gd-calendar" style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
           <CalendarThemeStyles />
           <FullCalendar
             ref={calendarRef}
