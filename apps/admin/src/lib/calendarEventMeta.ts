@@ -100,3 +100,24 @@ export function joinMetaParts(parts: (string | null)[]): string | null {
   const present = parts.filter((p): p is string => !!p && p.trim().length > 0);
   return present.length > 0 ? present.join(META_SEPARATOR) : null;
 }
+
+/**
+ * #4373 — the trainer and the space as icon-labelled items, in the order the
+ * box draws them. Each item's `icon` names one of the shared
+ * `ActivityMetaIcon` shapes (the same drawings as the Members App's My Next
+ * Bookings), and a missing value produces no item, so no icon is ever drawn
+ * beside an empty name.
+ */
+export type CalendarEventMetaIcon = 'trainer' | 'space';
+
+export interface CalendarEventMetaItem {
+  icon: CalendarEventMetaIcon;
+  text: string;
+}
+
+export function calendarEventMetaItems(meta: CalendarEventMeta): CalendarEventMetaItem[] {
+  const items: CalendarEventMetaItem[] = [];
+  if (meta.trainer) items.push({ icon: 'trainer', text: meta.trainer });
+  if (meta.space) items.push({ icon: 'space', text: meta.space });
+  return items;
+}

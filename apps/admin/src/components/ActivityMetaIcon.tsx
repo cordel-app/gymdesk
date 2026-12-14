@@ -27,10 +27,13 @@ const PATHS: Record<ActivityMetaIconName, React.ReactNode> = {
       <path d="M16 5.5a3 3 0 0 1 0 5.5M18 20a6 6 0 0 0-3-5.2" />
     </>
   ),
+  // #4373: the Members App's My Next Bookings briefcase, drawn identically so
+  // a Professional Service reads the same in both apps
+  // (`api/src/test/calendar-event-icons.unit.test.ts`).
   service: (
     <>
-      <rect x="4" y="7" width="16" height="12" rx="2" />
-      <path d="M9 7V5h6v2M4 13h16" />
+      <rect x="3" y="8" width="18" height="12" rx="2" />
+      <path d="M9 8V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18" />
     </>
   ),
   // #4153: the card's Duration and Schedule.

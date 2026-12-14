@@ -26,7 +26,8 @@ import { weeklyToBusinessHours, closedWeekdays, closedDayClassNames, holidayBack
 import { CalendarThemeStyles } from '@/components/CalendarThemeStyles';
 import { CalendarStatusBadge } from '@/components/CalendarStatusBadge';
 import { calendarEventPaint } from '@/lib/calendarEventPaint';
-import { calendarEventMeta, calendarEventMetaLines, joinMetaParts } from '@/lib/calendarEventMeta';
+import { calendarEventMeta, calendarEventMetaItems, joinMetaParts } from '@/lib/calendarEventMeta';
+import { ActivityMetaIcon } from '@/components/ActivityMetaIcon';
 import { calendarEventServiceNames } from '@/lib/calendarEventServices';
 import { calendarEventBadgeStatus, calendarEventExecutionStatus, serviceOccupancyLabel } from '@/lib/calendarEventFullness';
 import { CalendarCenterFilter } from './CalendarCenterFilter';
@@ -700,6 +701,7 @@ function CalendarPageContent() {
                     {arg.timeText && (
                       <span style={{ flexShrink: 0, opacity: 0.9 }}>{arg.timeText}</span>
                     )}
+                    {hasServices && <ServiceIcon label={t('event_professional_services')} />}
                     <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
                       {arg.event.title}
                     </span>
@@ -721,7 +723,9 @@ function CalendarPageContent() {
                     : null)
                 : (arg.timeText || null);
               const countsLine = joinMetaParts([bookingCount, waitlistLine]);
-              const metaLines = calendarEventMetaLines(meta, 'compact');
+              // #4373: the trainer and the space each wear their My Next
+              // Bookings icon; a missing one draws neither text nor icon.
+              const metaItems = calendarEventMetaItems(meta);
               return (
                 <div style={{ padding: '2px 4px', fontSize: 12, overflow: 'hidden', cursor: 'pointer' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, overflow: 'hidden', whiteSpace: 'nowrap' }}>
@@ -736,15 +740,24 @@ function CalendarPageContent() {
                     )}
                   </div>
                   {serviceLines.map((name, i) => (
-                    <div key={`ps-${i}`} style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {name}
+                    <div key={`ps-${i}`} style={{ display: 'flex', alignItems: 'center', gap: 3, overflow: 'hidden', whiteSpace: 'nowrap' }}>
+                      <ServiceIcon label={t('event_professional_services')} />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{name}</span>
                     </div>
                   ))}
-                  {metaLines.map((line, i) => (
-                    <div key={i} style={{ opacity: 0.85, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {line}
+                  {metaItems.length > 0 && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 3, opacity: 0.85, overflow: 'hidden', whiteSpace: 'nowrap' }}>
+                      {metaItems.map((item, i) => (
+                        <span
+                          key={item.icon}
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 3, minWidth: 0, flexShrink: i === metaItems.length - 1 ? 1 : 0, overflow: 'hidden', marginLeft: i > 0 ? 4 : 0 }}
+                        >
+                          <ActivityMetaIcon name={item.icon} size={12} />
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{item.text}</span>
+                        </span>
+                      ))}
                     </div>
-                  ))}
+                  )}
                 </div>
               );
             }}
@@ -832,5 +845,14 @@ function CalendarPageContent() {
         )}
       </div>
     </div>
+  );
+}
+
+/** #4373: the briefcase a Professional Service event carries, labelled for a screen reader. */
+function ServiceIcon({ label }: { label: string }) {
+  return (
+    <span title={label} aria-label={label} role="img" style={{ display: 'inline-flex', flexShrink: 0 }}>
+      <ActivityMetaIcon name="service" size={12} />
+    </span>
   );
 }

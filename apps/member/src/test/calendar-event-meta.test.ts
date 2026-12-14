@@ -4,6 +4,7 @@ import { join } from 'path';
 import {
   MEMBER_META_SEPARATOR,
   memberEventMeta,
+  memberEventMetaItems,
   memberEventMetaLine,
 } from '../lib/calendarEventDisplay';
 
@@ -66,7 +67,7 @@ describe('The Day and Week views show both; the month cell is untouched (#981 §
   const page = stripComments(calendarPage);
 
   it('asks the module for the line in the two time-grid views', () => {
-    expect(page).toContain('memberEventMetaLine(s)');
+    expect(page).toContain('memberEventMetaItems(s, { trainerOnly: !timeGridView })');
     expect(page).toContain("arg.view.type === 'timeGridDay'");
     expect(page).toContain("arg.view.type === 'timeGridWeek'");
   });
@@ -74,12 +75,12 @@ describe('The Day and Week views show both; the month cell is untouched (#981 §
   it('keeps the month cell on the trainer-alone line it has always had', () => {
     // §1: only the Day and Week views are in scope, and a month cell is a few
     // pixels tall.
-    expect(page).toContain('timeGridView ? memberEventMetaLine(s) : s.trainer_name');
+    expect(page).toContain('trainerOnly: !timeGridView');
   });
 
   it('renders it truncated rather than overflowing the event', () => {
-    const after = calendarPage.split('{metaLine && (')[1]!.slice(0, 300);
-    expect(after).toContain("whiteSpace: 'nowrap'");
+    const after = calendarPage.split('metaItems.map(')[1]!.slice(0, 600);
+    expect(after).toContain("overflow: 'hidden'");
     expect(after).toContain("textOverflow: 'ellipsis'");
   });
 
@@ -102,5 +103,19 @@ describe('It is text, never a colour (#981 §8)', () => {
     expect(code).not.toMatch(/\bt\(/);
     expect(code).not.toContain('background');
     expect(code).not.toMatch(/<[A-Za-z]/);
+  });
+});
+
+describe('Each fact wears its icon (#4373)', () => {
+  it('pairs the trainer and the space with their icons, in order', () => {
+    expect(memberEventMetaItems({ trainer_name: ' Jane Smith ', space_name: 'Studio 2' }))
+      .toEqual([{ icon: 'trainer', text: 'Jane Smith' }, { icon: 'space', text: 'Studio 2' }]);
+  });
+
+  it('draws no icon for a missing value, and only the trainer in the month cell', () => {
+    expect(memberEventMetaItems({ trainer_name: '  ', space_name: 'Studio 2' })).toEqual([{ icon: 'space', text: 'Studio 2' }]);
+    expect(memberEventMetaItems({ trainer_name: null, space_name: null })).toEqual([]);
+    expect(memberEventMetaItems({ trainer_name: 'Jane', space_name: 'Studio 2' }, { trainerOnly: true }))
+      .toEqual([{ icon: 'trainer', text: 'Jane' }]);
   });
 });

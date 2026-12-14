@@ -4,6 +4,7 @@ import { join } from 'path';
 import {
   META_SEPARATOR,
   calendarEventMeta,
+  calendarEventMetaItems,
   calendarEventMetaLines,
   joinMetaParts,
 } from '../lib/calendarEventMeta';
@@ -107,16 +108,15 @@ describe('The Day and Week views render it, the others are untouched (#981 §1)'
 
   it('asks the module rather than reading the fields itself', () => {
     expect(page).toContain('calendarEventMeta(e)');
-    expect(page).toContain("calendarEventMetaLines(meta, 'compact')");
-    expect(page).toContain("calendarEventMetaLines(meta, 'full')");
+    expect(page).toContain('calendarEventMetaItems(meta)');
     // The page no longer picks between the two trainer columns on its own.
     expect(page).not.toContain('e.effective_trainer_name');
     expect(page).not.toContain('e.space_name');
   });
 
   it('leaves the month cell as it was — title, time and badge only', () => {
-    const month = page.split("if (viewType === 'dayGridMonth')")[1]!.split("if (viewType === 'timeGridWeek')")[0]!;
-    expect(month).not.toContain('calendarEventMetaLines');
+    const month = page.split("if (viewType === 'dayGridMonth')")[1]!.split('const timeRange')[0]!;
+    expect(month).not.toContain('calendarEventMetaItems');
     expect(month).toContain('CalendarStatusBadge');
   });
 
@@ -127,15 +127,10 @@ describe('The Day and Week views render it, the others are untouched (#981 §1)'
   });
 
   it('truncates rather than overflowing the event', () => {
-    const lines = calendarPage.split('\n').filter((l) => l.includes('metaLines') || l.includes("'compact')"));
-    expect(lines.length).toBeGreaterThan(0);
-    // Every meta line is rendered inside a nowrap/ellipsis div — the block
-    // immediately after each `.map(` call.
-    for (const marker of ["calendarEventMetaLines(meta, 'compact').map", 'metaLines.map']) {
-      const after = calendarPage.split(marker)[1]!.slice(0, 300);
-      expect(after, marker).toContain("whiteSpace: 'nowrap'");
-      expect(after, marker).toContain("textOverflow: 'ellipsis'");
-    }
+    const after = calendarPage.split('metaItems.map(')[1]!.slice(0, 600);
+    expect(after).toContain("overflow: 'hidden'");
+    expect(after).toContain("textOverflow: 'ellipsis'");
+    expect(after).toContain('<ActivityMetaIcon name={item.icon}');
   });
 });
 
@@ -160,5 +155,18 @@ describe('It is text, never a colour (#981 §8)', () => {
     expect(code).not.toContain('useState');
     expect(code).not.toContain("from 'react'");
     expect(code).not.toContain('import');
+  });
+});
+
+describe('Each fact wears its icon (#4373)', () => {
+  it('pairs the trainer and the space with their icons, in order', () => {
+    expect(calendarEventMetaItems({ trainer: 'Jane Smith', space: 'Studio 2' }))
+      .toEqual([{ icon: 'trainer', text: 'Jane Smith' }, { icon: 'space', text: 'Studio 2' }]);
+  });
+
+  it('draws no icon for a missing value', () => {
+    expect(calendarEventMetaItems({ trainer: null, space: 'Studio 2' })).toEqual([{ icon: 'space', text: 'Studio 2' }]);
+    expect(calendarEventMetaItems({ trainer: 'Jane Smith', space: null })).toEqual([{ icon: 'trainer', text: 'Jane Smith' }]);
+    expect(calendarEventMetaItems({ trainer: null, space: null })).toEqual([]);
   });
 });

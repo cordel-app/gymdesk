@@ -303,6 +303,30 @@ export function memberEventMetaLine(session: MemberEventMetaSource): string | nu
   return parts.length > 0 ? parts.join(MEMBER_META_SEPARATOR) : null;
 }
 
+/**
+ * #4373 — the trainer and the space as icon-labelled items, in the order the
+ * event box draws them, each naming one of `ActivityMetaIcon`'s shapes (the
+ * icons My Next Bookings already uses). A missing value is no item, so no
+ * icon is drawn beside an empty name.
+ */
+export type MemberEventMetaIcon = 'trainer' | 'space';
+
+export interface MemberEventMetaItem {
+  icon: MemberEventMetaIcon;
+  text: string;
+}
+
+export function memberEventMetaItems(
+  session: MemberEventMetaSource,
+  options: { trainerOnly?: boolean } = {},
+): MemberEventMetaItem[] {
+  const { trainer, space } = memberEventMeta(session);
+  const items: MemberEventMetaItem[] = [];
+  if (trainer) items.push({ icon: 'trainer', text: trainer });
+  if (space && !options.trainerOnly) items.push({ icon: 'space', text: space });
+  return items;
+}
+
 export const EVENT_STATUS_CHIP_STYLE = {
   background: 'rgba(0,0,0,0.22)',
   color: 'inherit',
