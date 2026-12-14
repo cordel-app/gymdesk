@@ -37,7 +37,7 @@ export interface CalendarEventPaintSource {
 export interface CalendarEventPaint {
   backgroundColor: string;
   borderColor: string;
-  /** Scored against the background, never assumed — see below. */
+  /** Scored against the rendered interior, never assumed — see below. */
   textColor: string;
   classNames: string[];
 }
@@ -119,6 +119,64 @@ export function readableEventTextColor(background: string): string {
 }
 
 /**
+ * #4374 — the share of the calendar surface laid over a coloured event's body
+ * (#4358's rule, on the Admin calendar).
+ *
+ * `CALENDAR_THEME_CSS` paints `.gd-event-colored` with the event's own colour
+ * and then a `color-mix(… var(--gd-calendar-surface-bg) 88%, transparent)`
+ * sheet over its padding box, keeping the configured colour only on the 4px
+ * left accent. So what staff read the text against is that composite, never
+ * the configured colour itself; this constant is the CSS's 88%, and
+ * `calendar-event-paint.test.ts` fails if the two drift.
+ */
+export const EVENT_SURFACE_OVERLAY_PERCENT = 88;
+
+/** The calendar surface's own fallback, as `CALENDAR_THEME_CSS` declares it. */
+export const DEFAULT_CALENDAR_SURFACE = '#ffffff';
+
+/**
+ * A calendar surface value as a theme writes it: a hex colour, or the
+ * `rgb()`/`rgba()` form a computed style may report (alpha ignored, since the
+ * surface is opaque by design). Anything else is `null`.
+ */
+function parseColor(raw: unknown): [number, number, number] | null {
+  const hex = normalizeHex(raw);
+  if (hex) return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+  if (typeof raw !== 'string') return null;
+  const m = raw.trim().match(/^rgba?\(\s*(\d{1,3})\s*[ ,]\s*(\d{1,3})\s*[ ,]\s*(\d{1,3})/i);
+  if (!m) return null;
+  const rgb = [m[1], m[2], m[3]].map(Number);
+  if (rgb.some((n) => n > 255)) return null;
+  return rgb as [number, number, number];
+}
+
+/**
+ * The interior background a coloured event is actually rendered with: the
+ * calendar surface at `EVENT_SURFACE_OVERLAY_PERCENT` composited over the
+ * event's configured colour, in sRGB as the browser composites it. An unusable
+ * surface value falls back to the CSS's own fallback (`#ffffff`), and an
+ * unusable event colour answers the surface alone. The same arithmetic as the
+ * Members App's `eventInteriorBackground()` (#4358), so equal rendered
+ * backgrounds get equal answers in both apps.
+ */
+export function eventInteriorBackground(eventColor: string, surface: string | null | undefined): string {
+  const top = parseColor(surface) ?? (parseColor(DEFAULT_CALENDAR_SURFACE) as [number, number, number]);
+  const base = parseColor(eventColor);
+  const a = EVENT_SURFACE_OVERLAY_PERCENT / 100;
+  const mixed = base ? top.map((c, i) => c * a + base[i] * (1 - a)) : top;
+  return '#' + mixed.map((c) => Math.round(Math.min(255, Math.max(0, c))).toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * The foreground for a coloured event, scored against the interior it is
+ * rendered with (`eventInteriorBackground()`), never against the configured
+ * colour, which only paints the accent border.
+ */
+export function coloredEventTextColor(eventColor: string, surface: string | null | undefined): string {
+  return readableEventTextColor(eventInteriorBackground(eventColor, surface));
+}
+
+/**
  * The inline paint for one calendar event, or `null` for "leave it to the
  * theme".
  *
@@ -127,17 +185,25 @@ export function readableEventTextColor(background: string): string {
  * fine for FullCalendar but makes the "no inline style" rule unreadable, and
  * a literal fallback hue here would override a gym's Theme.
  *
- * The border takes the background rather than a derived shade: the event box
- * is one solid colour in this app, and a second derived hue would be a colour
- * decision nobody configured.
+ * The border takes the background rather than a derived shade: the configured
+ * colour is what the 4px left accent shows, and a second derived hue would be
+ * a colour decision nobody configured.
+ *
+ * `surface` is the calendar surface as the page resolves it
+ * (`--gd-calendar-surface-bg` read off the calendar element, a Center's own
+ * Theme included): the text is scored against the body the CSS composites from
+ * it (#4374), never against the configured colour.
  */
-export function calendarEventPaint(event: CalendarEventPaintSource): CalendarEventPaint | null {
+export function calendarEventPaint(
+  event: CalendarEventPaintSource,
+  surface?: string | null,
+): CalendarEventPaint | null {
   const background = eventBackgroundColor(event);
   if (!background) return null;
   return {
     backgroundColor: background,
     borderColor: background,
-    textColor: readableEventTextColor(background),
+    textColor: coloredEventTextColor(background, surface),
     classNames: [COLORED_EVENT_CLASS],
   };
 }

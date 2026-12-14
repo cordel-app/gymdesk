@@ -3,11 +3,15 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
   COLORED_EVENT_CLASS,
+  EVENT_SURFACE_OVERLAY_PERCENT,
   EVENT_TEXT_COLORS,
   calendarEventPaint,
+  coloredEventTextColor,
   eventBackgroundColor,
+  eventInteriorBackground,
   readableEventTextColor,
 } from '../lib/calendarEventPaint';
+import * as memberDisplay from '../../../member/src/lib/calendarEventDisplay';
 import { AA_NON_TEXT_RATIO, contrastRatio } from '../lib/calendarContrast';
 import { CALENDAR_THEME_CSS } from '../components/CalendarThemeStyles';
 
@@ -156,5 +160,79 @@ describe('An inline colour keeps the hover and focus affordances', () => {
   it('leaves an uncoloured event on the theme tokens', () => {
     expect(RULES).toContain('--fc-event-bg-color: var(--gd-calendar-event-bg,');
     expect(stripComments(calendarPage)).toContain('calendarEventPaint(');
+  });
+});
+
+// #4374 — #4358's rule on the Admin calendar. A coloured event's body is the
+// calendar surface laid over the configured colour; the configured colour
+// survives only as the left accent. The foreground is scored against the body.
+describe('A coloured event\u2019s text reads against its rendered interior (#4374)', () => {
+  it('composites the surface at the CSS\u2019s share over the event colour', () => {
+    expect(eventInteriorBackground('#000000', '#ffffff')).toBe('#e0e0e0');
+    expect(eventInteriorBackground('#ffffff', '#000000')).toBe('#1f1f1f');
+    expect(eventInteriorBackground('#000000', ' rgb(255, 255, 255)')).toBe('#e0e0e0');
+  });
+
+  it('falls back to the CSS\u2019s own white surface for an unusable value', () => {
+    for (const surface of ['', null, undefined, 'var(--x)']) {
+      expect(eventInteriorBackground('#000000', surface)).toBe('#e0e0e0');
+    }
+  });
+
+  it('keeps the share in step with CALENDAR_THEME_CSS', () => {
+    const rule = CALENDAR_THEME_CSS.slice(CALENDAR_THEME_CSS.indexOf('.gd-event-colored:not(.fc-bg-event) {'));
+    expect(rule).toContain(`var(--gd-calendar-surface-bg, #ffffff) ${EVENT_SURFACE_OVERLAY_PERCENT}%, transparent`);
+  });
+
+  it('picks dark text for a dark blue or brown event on a light surface, which the raw colour would not', () => {
+    for (const color of ['#1e3a8a', '#1a237e', '#795548', '#5d4037', '#111827']) {
+      expect(readableEventTextColor(color)).toBe(EVENT_TEXT_COLORS.light);
+      expect(coloredEventTextColor(color, '#ffffff')).toBe(EVENT_TEXT_COLORS.dark);
+    }
+  });
+
+  it('picks white text for any event colour on a dark surface', () => {
+    for (const color of ['#fde68a', '#ffffff', '#22c55e', '#111827']) {
+      expect(coloredEventTextColor(color, '#111827')).toBe(EVENT_TEXT_COLORS.light);
+    }
+  });
+
+  it('paints the accent with the configured colour and the text for the interior', () => {
+    const paint = calendarEventPaint({ color: '#1e3a8a' }, '#ffffff')!;
+    expect(paint.backgroundColor).toBe('#1e3a8a');
+    expect(paint.borderColor).toBe('#1e3a8a');
+    expect(paint.textColor).toBe(EVENT_TEXT_COLORS.dark);
+    expect(calendarEventPaint({ color: '#1e3a8a' }, '#0f172a')!.textColor).toBe(EVENT_TEXT_COLORS.light);
+    // No surface resolved yet reads as the CSS's own white.
+    expect(calendarEventPaint({ color: '#1e3a8a' })!.textColor).toBe(EVENT_TEXT_COLORS.dark);
+  });
+
+  it('readable text clears 4.5:1 against the interior for representative colours and surfaces', () => {
+    for (const surface of ['#ffffff', '#f3f4f6', '#1f2937', '#000000']) {
+      for (const color of ['#000000', '#ffffff', '#3b82f6', '#1e3a8a', '#795548', '#fde68a', '#6c63ff', '#22c55e']) {
+        const interior = eventInteriorBackground(color, surface);
+        expect(contrastRatio(interior, coloredEventTextColor(color, surface)), `${color} on ${surface}`)
+          .toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it('gives the same answer as the Members App for the same rendered background', () => {
+    expect(EVENT_SURFACE_OVERLAY_PERCENT).toBe(memberDisplay.EVENT_SURFACE_OVERLAY_PERCENT);
+    expect(EVENT_TEXT_COLORS).toEqual(memberDisplay.EVENT_TEXT_COLORS);
+    for (const surface of ['#ffffff', '#f3f4f6', 'rgb(31, 41, 55)', '#000000', '']) {
+      for (const color of ['#000000', '#ffffff', '#3b82f6', '#795548', '#fde68a', '#6c63ff']) {
+        expect(eventInteriorBackground(color, surface)).toBe(memberDisplay.eventInteriorBackground(color, surface));
+        expect(coloredEventTextColor(color, surface)).toBe(memberDisplay.coloredEventTextColor(color, surface));
+      }
+    }
+  });
+
+  it('the page reads the surface off the calendar element and hands it to the paint', () => {
+    const page = readFileSync(join(__dirname, '../app/[locale]/calendar/page.tsx'), 'utf8');
+    expect(page).toContain("getPropertyValue('--gd-calendar-surface-bg')");
+    expect(page).toContain('calendarEventPaint(e, surface)');
+    expect(page).toContain('calendarEventPaint(s, surface)');
+    expect(page).toContain('ref={calendarHostRef} className="gd-calendar"');
   });
 });
