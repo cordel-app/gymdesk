@@ -16,6 +16,7 @@
 // role, whatever its Members write access), and every answer is re-resolved
 // server-side from the Product's id, so the UI is never the enforcement.
 
+import { localizeCatalogueNames } from './catalogue-names';
 import { lockPurchase, updatePurchase } from './purchase-writer';
 import { closeDelivery, closeDeliveryOnCancel, loadDeliveryHistory, openDeliveryRemaining, recordDelivery } from './merchandise-deliveries';
 import { expireCarts } from './cart-expiry';
@@ -698,7 +699,7 @@ memberProductPurchasesRouter.get('/recurring/:lineId/cancellation-preview', requ
  * would charge, line by line, and what it contracts. Read-only — no Billing Event, payment request
  * or purchase is written (bar #2962's expiry, which every cart read applies).
  */
-memberProductPurchasesRouter.get('/cart-summary', async (req, res, next) => {
+memberProductPurchasesRouter.get('/cart-summary', localizeCatalogueNames(), async (req, res, next) => {
   const { gymId } = getTenantContext(req);
   const memberId = memberIdOf(req);
   try {

@@ -1,3 +1,4 @@
+import { localizeCatalogueNames } from './catalogue-names';
 import { Router } from 'express';
 import { staffOnlyPromotionIds } from './promotion-enrollment-guard';
 import { setCartExpiredSql } from '../domain/cartExpiry';
@@ -143,7 +144,7 @@ async function attachDefaultCenterName<T extends { center_access: { mode: string
   return overview;
 }
 
-meMembershipPlansRouter.get('/', async (req, res, next) => {
+meMembershipPlansRouter.get('/', localizeCatalogueNames(), async (req, res, next) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   try {
@@ -373,7 +374,7 @@ export function parseIds(raw: unknown): number[] | null {
 /** #4255 — the largest beneficiary count a preview takes (a family is never larger). */
 const MAX_PREVIEW_BENEFICIARIES = 50;
 
-meMembershipPlansRouter.get('/:id/overview', async (req, res, next) => {
+meMembershipPlansRouter.get('/:id/overview', localizeCatalogueNames(), async (req, res, next) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   const planId = Number(req.params.id);
