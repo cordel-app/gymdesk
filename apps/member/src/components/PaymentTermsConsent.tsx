@@ -4,22 +4,21 @@
 // with the gym's Terms & Conditions as a link (lib/paymentTerms.ts decides). The
 // two consent modals (My Products, the cart) render this rather than their own
 // checkbox, so the link and the unavailable state cannot differ between them.
+// #4426: one checkbox sentence; the statement above it says what is authorised.
 
 import type { CSSProperties } from 'react';
 import { useTranslations } from 'next-intl';
 import { memberTheme, noticeStyle } from '@/lib/memberChrome';
-import { paymentConsentCheckboxKey } from '@/lib/paymentTerms';
 
 interface Props {
   termsUrl: string | null;
-  recurring: boolean;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled: boolean;
   labelStyle: CSSProperties;
 }
 
-export default function PaymentTermsConsent({ termsUrl, recurring, checked, onChange, disabled, labelStyle }: Props) {
+export default function PaymentTermsConsent({ termsUrl, checked, onChange, disabled, labelStyle }: Props) {
   const t = useTranslations('payment_consent');
   if (!termsUrl) {
     return (
@@ -38,7 +37,7 @@ export default function PaymentTermsConsent({ termsUrl, recurring, checked, onCh
         style={{ marginRight: 8 }}
       />
       <span>
-        {t.rich(paymentConsentCheckboxKey(recurring), {
+        {t.rich('checkbox', {
           terms: (chunks) => (
             <a
               href={termsUrl}

@@ -1,7 +1,8 @@
 'use client';
 
 import PaymentTermsConsent from '@/components/PaymentTermsConsent';
-import { canConsentToPayment } from '@/lib/paymentTerms';
+import PaymentConsentStatement from '@/components/PaymentConsentStatement';
+import { canConsentToPayment, paymentConsentAmount } from '@/lib/paymentTerms';
 
 import { formatGymDateOnly, formatGymTime } from '@/lib/gymFormat';
 import { formatDraftRemaining, isDraftWarning, isExpiredDraft, showsDraftExactTime } from '@/lib/draftCountdown';
@@ -839,29 +840,22 @@ export default function MembershipPage() {
     && membership?.membership_fee != null
     && membership.membership_fee > 0;
 
-  // Resolve amount and interval shown in the consent modal
+  // Resolve the amount shown in the consent modal.
   // #1108 stage 2: the plan awaiting its first payment is what Pay now is
   // for while one exists — `POST /me/payment-requests` picks it ahead of an
   // active plan for the same reason.
   // #2746 stage 3: a cart awaiting payment is paid as one, for its initial event's amount.
+  // #4426: the consent states this amount as the payment authorised now and,
+  // separately, a general authorisation for contracted recurring services — it
+  // never attaches a plan's cadence to it.
   const pendingCartAmount = cartPhase(setView, appMember?.id ?? null) === 'pending_payment' ? cartPendingAmount(setView) : null;
-  const consentAmount = pendingCartAmount != null
-    ? pendingCartAmount.toFixed(2)
+  const consentAmountValue: number | null = pendingCartAmount != null
+    ? pendingCartAmount
     : pendingRequest
-    ? parseFloat(pendingRequest.amount).toFixed(2)
-    : pendingMembership?.membership_fee != null ? pendingMembership.membership_fee.toFixed(2)
-    : membership?.membership_fee != null ? membership.membership_fee.toFixed(2) : '';
-  const consentCurrency = pendingRequest?.currency ?? 'EUR';
-  // The plan awaiting payment is what the POST charges while one exists, so its
-  // cadence is what the member is told — never the active plan's (#1081).
-  const consentInterval = pendingRequest
-    ? (pendingRequest.billing_interval ?? pendingMembership?.billing_interval ?? membership?.billing_interval ?? null)
-    : (pendingMembership ? pendingMembership.billing_interval ?? null : membership?.billing_interval ?? null);
-  const consentUnit = pendingRequest
-    ? (pendingRequest.billing_unit ?? pendingMembership?.billing_unit ?? membership?.billing_unit ?? null)
-    : (pendingMembership ? pendingMembership.billing_unit ?? null : membership?.billing_unit ?? null);
-  // No cadence means a single payment: say so, never "every —".
-  const consentRecurring = consentInterval != null && consentUnit != null;
+    ? parseFloat(pendingRequest.amount)
+    : pendingMembership?.membership_fee != null ? pendingMembership.membership_fee
+    : membership?.membership_fee != null ? membership.membership_fee : null;
+  const consentAmount = paymentConsentAmount(consentAmountValue, gymFmt.number_format);
 
   async function handleConsentConfirm() {
     // #4191: no consent without the gym's Terms & Conditions to read.
@@ -1069,7 +1063,7 @@ export default function MembershipPage() {
             <button type="button" style={primaryButtonStyle} disabled={commitBusy || submitting}
               onClick={() => void savedPay.begin({
                 path: '/me/payment-requests',
-                amountLabel: consentAmount === '' ? '' : (money(parseFloat(consentAmount)) ?? ''),
+                amountLabel: consentAmountValue == null ? '' : (money(consentAmountValue) ?? ''),
                 hosted: openConsent,
               })}>
               {t('membership.pending_plan_pay')}
@@ -2953,24 +2947,9 @@ export default function MembershipPage() {
           {consentOpen && (
             <div style={styles.overlay} onClick={() => !submitting && setConsentOpen(false)}>
               <div style={styles.modal} onClick={(e) => e.stopPropagation()}>
-                <h2 style={styles.modalTitle}>{t(consentRecurring ? 'payment_consent.title' : 'payment_consent.title_once')}</h2>
-                <p style={styles.modalBody}>
-                  {consentRecurring
-                      ? t('payment_consent.body', {
-                          gymName: gymName ?? '—',
-                          amount: consentAmount,
-                          currency: consentCurrency,
-                          interval: formatInterval(consentInterval as number, consentUnit as string, (k) => t(k as any)),
-                        })
-                      : t('payment_consent.body_once', {
-                          gymName: gymName ?? '—',
-                          amount: consentAmount,
-                          currency: consentCurrency,
-                        })}
-                </p>
+                <PaymentConsentStatement gymName={gymName} amount={consentAmount} titleStyle={styles.modalTitle} bodyStyle={styles.modalBody} />
                 <PaymentTermsConsent
                   termsUrl={termsConditionsUrl}
-                  recurring={!!consentRecurring}
                   checked={consentChecked}
                   onChange={setConsentChecked}
                   disabled={submitting}
