@@ -22,6 +22,8 @@ export const COMMUNICATION_ICONS = [
   'trophy', 'target', 'water_bottle', 'heart_rate', 'calendar', 'bell',
   'medal', 'stopwatch', 'stretching', 'running_shoe', 'checklist', 'star',
   'moon', 'apple', 'kettlebell', 'boxing_glove', 'bicycle', 'yoga',
+  'megaphone', 'fire', 'lightning', 'gift', 'party_popper', 'thumbs_up',
+  'swimming', 'weight_scale', 'sun', 'location_pin',
 ] as const;
 
 export type CommunicationIcon = (typeof COMMUNICATION_ICONS)[number];
@@ -40,6 +42,8 @@ export const COMMUNICATION_ICON_EMOJI: Record<CommunicationIcon, string> = {
   trophy: '🏆', target: '🎯', water_bottle: '💧', heart_rate: '❤️', calendar: '📅', bell: '🔔',
   medal: '🏅', stopwatch: '⏱️', stretching: '🤸', running_shoe: '👟', checklist: '✅', star: '⭐',
   moon: '🌙', apple: '🍎', kettlebell: '🏋️‍♀️', boxing_glove: '🥊', bicycle: '🚴', yoga: '🧘',
+  megaphone: '📣', fire: '🔥', lightning: '⚡', gift: '🎁', party_popper: '🎉', thumbs_up: '👍',
+  swimming: '🏊', weight_scale: '⚖️', sun: '☀️', location_pin: '📍',
 };
 
 export function isCommunicationIcon(value: unknown): value is CommunicationIcon {

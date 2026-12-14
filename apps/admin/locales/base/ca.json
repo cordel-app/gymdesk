@@ -7426,7 +7426,17 @@
     "kettlebell": "Kettlebell",
     "boxing_glove": "Guant de boxa",
     "bicycle": "Bicicleta",
-    "yoga": "Ioga"
+    "yoga": "Ioga",
+    "megaphone": "Megàfon",
+    "fire": "Foc",
+    "lightning": "Llamp",
+    "gift": "Regal",
+    "party_popper": "Confeti",
+    "thumbs_up": "Polze amunt",
+    "swimming": "Natació",
+    "weight_scale": "Bàscula",
+    "sun": "Sol",
+    "location_pin": "Ubicació"
   },
   "gym_maintenance": {
     "title": "Sistema en manteniment",
