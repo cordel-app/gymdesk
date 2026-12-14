@@ -471,11 +471,13 @@ export function createGoalLibraryRouter(kind: GoalLibraryKind): Router {
       const { gymId } = getTenantContext(req);
       const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
       try {
-        const rows = await listBasePersonalGoalsForGym(gymId, q || undefined);
+        const rows = await listBasePersonalGoalsForGym(gymId, q || undefined, getRequestLocale(req));
         res.json(rows.map((r) => ({
           id: r.id,
           name: r.name,
           description: r.description,
+          display_name: r.display_name ?? r.name,
+          display_description: r.display_description ?? r.description,
           target_value: r.target_value === null ? null : Number(r.target_value),
           target_unit: r.target_unit,
           target_type: r.target_type,

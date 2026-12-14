@@ -33,6 +33,8 @@ import {
   nutritionGoalImageFolderKeys,
 } from '../domain/nutritionGoalImages';
 import { gymStorageFolderPrefix } from './member-image-storage';
+import { localizedGoalExprs } from '../domain/nutritionGoalTranslations';
+import type { SupportedLocale } from '../infra/locale';
 
 export interface BasePersonalGoalRow {
   id: number;
@@ -47,6 +49,9 @@ export interface BasePersonalGoalRow {
 
 export interface ImportableBasePersonalGoal extends BasePersonalGoalRow {
   slug: string | null;
+  /** #4379: present only when the list was read for a locale. */
+  display_name?: string;
+  display_description?: string | null;
   imported: boolean;
   imported_personal_goal_id: number | null;
 }
@@ -140,21 +145,37 @@ export async function insertPersonalGoalFromTemplate(
   return true;
 }
 
-/** The live templates and, for the given gym, which are already a goal of it (any status). */
-export async function listBasePersonalGoalsForGym(gymId: string, q?: string): Promise<ImportableBasePersonalGoal[]> {
+/**
+ * The live templates and, for the given gym, which are already a goal of it (any status).
+ *
+ * #4379: with a `locale` each row also carries `display_name` / `display_description`
+ * resolved for it (#1719's rule: the translation, else the base value), the list is
+ * ordered by what is shown, and `q` matches the base text **or any** stored
+ * translation (#967 §7). The base `name` / `description` stay the template's own,
+ * so `importBasePersonalGoals()` (which passes no locale) copies the same data.
+ */
+export async function listBasePersonalGoalsForGym(
+  gymId: string,
+  q?: string,
+  locale?: SupportedLocale,
+): Promise<ImportableBasePersonalGoal[]> {
   const params: unknown[] = [gymId];
   let where = 'b.deleted_at IS NULL';
   if (q) {
-    where += ' AND (b.name LIKE ? OR b.description LIKE ?)';
-    params.push(`%${q}%`, `%${q}%`);
+    const pattern = `%${q}%`;
+    where += ` AND (b.name LIKE ? OR b.description LIKE ? OR EXISTS (
+      SELECT 1 FROM base_personal_goal_translations bt
+       WHERE bt.base_personal_goal_id = b.id AND (bt.name LIKE ? OR bt.description LIKE ?)))`;
+    params.push(pattern, pattern, pattern, pattern);
   }
+  const display = locale ? `, ${localizedGoalExprs('b', locale, 'base_personal')}` : '';
   const { rows } = await db.query<any>(
-    `SELECT b.*,
+    `SELECT b.*${display},
        (SELECT g.id FROM personal_goals g WHERE g.gym_id = ? AND g.base_personal_goal_id = b.id LIMIT 1)
          AS imported_personal_goal_id
      FROM base_personal_goals b
      WHERE ${where}
-     ORDER BY b.name, b.id`,
+     ORDER BY ${locale ? 'display_name' : 'b.name'}, b.id`,
     params,
   );
   return rows.map((r: any) => ({
