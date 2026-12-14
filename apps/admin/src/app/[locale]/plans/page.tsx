@@ -21,7 +21,7 @@ import { FilterBar, FilterField, filterButtonStyle, filterControlStyle } from '@
 import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
 import { appendListSortParams, nextSort, type ListSort } from '@/lib/listSort';
 import { ContextMenu, ContextMenuItem } from '@/components/ContextMenu';
-import { btnStyle, btnSmall, cardSurfaceStyle, readOnlyStyle } from '@/components/ui';
+import { btnStyle, btnSmall, cardSurfaceStyle, primaryBtnSmall, readOnlyStyle } from '@/components/ui';
 import { SectionEditButton } from '@/components/SectionEditButton';
 import { CardSectionHeader, cardSectionTitleStyle } from '@/components/CardSectionHeader';
 import {
@@ -1213,7 +1213,7 @@ export default function PlansPage() {
                   onClick={() => setApplyPricingFor(plan)}
                   disabled={!canWrite}
                   title={readOnlyTitle}
-                  style={readOnlyStyle(btnSmall(), !canWrite)}
+                  style={readOnlyStyle(primaryBtnSmall(), !canWrite)}
                 >
                   {t('plans.apply_price_to_assigned')}
                 </button>
