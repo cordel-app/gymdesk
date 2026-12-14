@@ -1,3 +1,4 @@
+import { localizeCatalogueNames } from './catalogue-names';
 import { namesDirectAdjustment } from '../domain/lineDirectAdjustment';
 import { assignmentOfLegacyIdSql, productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
 import { savedMethodChoiceOfCaller } from './saved-method-payment';
@@ -166,7 +167,7 @@ productSetsRouter.get('/', async (req, res) => {
   res.json(rows.map(shape));
 });
 
-productSetsRouter.get('/:id', async (req, res) => {
+productSetsRouter.get('/:id', localizeCatalogueNames(), async (req, res) => {
   const { gymId } = getTenantContext(req);
   const set = await loadSet(gymId, req.params.id);
   if (!set) return res.status(404).json({ error: 'ProductSet not found' });
@@ -891,7 +892,7 @@ async function reviewHandler(req: any, res: any, next: any) {
     });
   } catch (err) { next(err); }
 }
-productSetsRouter.get('/:id/review', reviewHandler);
+productSetsRouter.get('/:id/review', localizeCatalogueNames(), reviewHandler);
 
 /**
  * #3358 stage 2 — the recurring Product lines a cart cancels today instead of at their End Date: the
@@ -1065,7 +1066,7 @@ meProductSetsRouter.post('/draft', async (req, res, next) => {
  * removed, and the Draft's server-side countdown. Read-only; never named by
  * the request.
  */
-meProductSetsRouter.get('/:id', async (req, res, next) => {
+meProductSetsRouter.get('/:id', localizeCatalogueNames(), async (req, res, next) => {
   try {
     const owned = await readableSet(req, res);
     if (!owned) return;
@@ -1165,7 +1166,7 @@ async function readableSet(req: any, res: any): Promise<{ memberId: number; set:
   return null;
 }
 
-meProductSetsRouter.get('/:id/review', async (req, res, next) => {
+meProductSetsRouter.get('/:id/review', localizeCatalogueNames(), async (req, res, next) => {
   if (!(await ownedSet(req, res))) return;
   return reviewHandler(req, res, next);
 });
