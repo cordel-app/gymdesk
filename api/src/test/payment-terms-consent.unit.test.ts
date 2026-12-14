@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
-  canConsentToPayment, paymentConsentCheckboxKey, paymentTermsUrl,
+  canConsentToPayment, paymentTermsUrl,
 } from '../../../apps/member/src/lib/paymentTerms';
 import { isValidTermsConditionsUrl } from '../domain/gymTermsConditionsUrl';
 
@@ -45,11 +45,6 @@ describe('#4191 when the member may continue', () => {
     expect(canConsentToPayment(null, true)).toBe(false);
     expect(canConsentToPayment(null, false)).toBe(false);
   });
-
-  it('keeps the recurring and one-off wording apart', () => {
-    expect(paymentConsentCheckboxKey(true)).toBe('checkbox');
-    expect(paymentConsentCheckboxKey(false)).toBe('checkbox_once');
-  });
 });
 
 describe('#4191 wiring', () => {
@@ -73,11 +68,10 @@ describe('#4191 wiring', () => {
     expect(component).toContain('href={termsUrl}');
   });
 
-  it('every locale marks the link in both checkbox sentences and explains the unavailable state', () => {
+  it('every locale marks the link in the checkbox sentence and explains the unavailable state', () => {
     for (const loc of ['en', 'es', 'ca']) {
       const json = JSON.parse(readFileSync(join(MEMBER, 'locales', 'base', `${loc}.json`), 'utf-8'));
       const ns = json.payment_consent;
-      expect(ns.checkbox_once).toMatch(/<terms>.+<\/terms>/);
       expect(ns.checkbox).toMatch(/<terms>.+<\/terms>/);
       expect(typeof ns.terms_unavailable).toBe('string');
     }

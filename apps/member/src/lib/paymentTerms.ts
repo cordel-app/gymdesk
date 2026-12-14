@@ -6,6 +6,8 @@
 // app links to it, and decides which locale key the consent shows. Nothing here
 // invents a URL: a gym with none configured gets no link and no way to consent.
 
+import { DEFAULT_GYM_FORMAT, formatGymAmount } from './gymFormat';
+
 /** The URL the consent links to, or `null` when the gym has none usable. */
 export function paymentTermsUrl(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
@@ -24,7 +26,15 @@ export function canConsentToPayment(termsUrl: string | null, checked: boolean): 
   return termsUrl !== null && checked;
 }
 
-/** The consent checkbox's locale key (`payment_consent` namespace). */
-export function paymentConsentCheckboxKey(recurring: boolean): 'checkbox' | 'checkbox_once' {
-  return recurring ? 'checkbox' : 'checkbox_once';
+/**
+ * #4426 — the amount the consent states for the payment being authorised now:
+ * the pending payment's own amount, always with two decimals, in the gym's
+ * number format (`12,00` / `12.00`). The `€` sign is the locale sentence's.
+ * `null` (no amount known) reads `—`, never `0,00`.
+ */
+export function paymentConsentAmount(amount: number | null | undefined, numberFormat: string = 'comma_decimal'): string {
+  if (amount == null || !Number.isFinite(amount)) return '—';
+  // The gym's one amount formatter (#1246), without its currency symbol: the
+  // `€` is part of the locale sentence.
+  return formatGymAmount(amount, { ...DEFAULT_GYM_FORMAT, number_format: numberFormat, currency: '' }).trimEnd();
 }

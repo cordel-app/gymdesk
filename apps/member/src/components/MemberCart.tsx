@@ -1,7 +1,8 @@
 'use client';
 
 import PaymentTermsConsent from '@/components/PaymentTermsConsent';
-import { canConsentToPayment } from '@/lib/paymentTerms';
+import PaymentConsentStatement from '@/components/PaymentConsentStatement';
+import { canConsentToPayment, paymentConsentAmount } from '@/lib/paymentTerms';
 
 // #2973 stage 6 — THE member cart. Home and My Products both mount this one
 // component, so the card (status, total, Summary, items, beneficiaries, the
@@ -97,10 +98,6 @@ const modalTitle: CSSProperties = { margin: '0 0 12px', fontSize: 18, fontWeight
 const PENDING_PURCHASE_LOOKUP_LIMIT = 20;
 const checkLabel: CSSProperties = { display: 'flex', alignItems: 'flex-start', fontSize: 13, color: memberTheme.text, cursor: 'pointer', marginBottom: 16 };
 
-function formatInterval(interval: number, unit: string, t: (k: string) => string): string {
-  return `${interval} ${t(`billing_unit.${unit}_${interval === 1 ? 'one' : 'other'}`)}`;
-}
-
 export interface MemberCartProps {
   /** Re-read the cart when this changes (the host's own reload counter). */
   refreshKey?: unknown;
@@ -142,7 +139,6 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout, container
   const [consentChecked, setConsentChecked] = useState(false);
   const [consentSubmitting, setConsentSubmitting] = useState(false);
   const [consentError, setConsentError] = useState<string | null>(null);
-  const [consentCadence, setConsentCadence] = useState<{ interval: number | null; unit: string | null }>({ interval: null, unit: null });
   // #3498 stage 2: Billing Events staff sent with Pay now, each its own card with Pay / Cancel.
   const [eventPayments, setEventPayments] = useState<MemberEventPayment[]>([]);
   const [consentEvent, setConsentEvent] = useState<MemberEventPayment | null>(null);
@@ -376,21 +372,14 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout, container
     }
   }
 
-  async function openConsent(ev: MemberEventPayment | null = null, purchase: PurchaseHistoryItem | null = null) {
+  function openConsent(ev: MemberEventPayment | null = null, purchase: PurchaseHistoryItem | null = null) {
     setConsentEvent(ev);
     setConsentPurchase(purchase);
     setConsentChecked(false);
     setConsentError(null);
     setConsentOpen(true);
-    // An event payment is one charge of an amount already decided: no cadence to state.
-    // #4120: so is a one-time purchase awaiting payment.
-    if (ev || purchase) { setConsentCadence({ interval: null, unit: null }); return; }
-    // The cadence the member is told is the plan awaiting payment's (#1081); none = a single payment.
-    try {
-      const m = await apiFetch<{ membership?: any; pending_membership?: any }>('/me/membership');
-      const src = m.pending_membership ?? m.membership;
-      setConsentCadence({ interval: src?.billing_interval ?? null, unit: src?.billing_unit ?? null });
-    } catch { setConsentCadence({ interval: null, unit: null }); }
+    // #4426: the consent states this payment's amount and, separately, a general
+    // authorisation for contracted recurring services — never a cadence.
   }
 
   /**
@@ -402,7 +391,7 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout, container
     void savedPay.begin({
       path: purchase ? purchasePayPath(purchase.id) : ev ? eventPaymentPath(ev, 'pay') : '/me/payment-requests',
       amountLabel: money(amount) ?? '',
-      hosted: () => { void openConsent(ev, purchase); },
+      hosted: () => { openConsent(ev, purchase); },
     });
   }
 
@@ -652,8 +641,7 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout, container
   }
 
   const pendingAmount = consentPurchase ? purchaseTotal(consentPurchase) : consentEvent ? consentEvent.amount : cartPendingAmount(view);
-  const consentAmount = pendingAmount != null ? pendingAmount.toFixed(2) : '';
-  const recurring = consentCadence.interval != null && consentCadence.unit != null;
+  const consentAmount = paymentConsentAmount(pendingAmount, gymFmt.number_format);
 
   return (
     <div data-cart style={containerStyle}>
@@ -746,20 +734,9 @@ export function MemberCart({ refreshKey, onChanged, onPendingCheckout, container
       {consentOpen && (
         <div style={overlay} onClick={() => !consentSubmitting && setConsentOpen(false)}>
           <div style={modal} onClick={(e) => e.stopPropagation()}>
-            <h2 style={modalTitle}>{t(recurring ? 'payment_consent.title' : 'payment_consent.title_once')}</h2>
-            <p style={modalBody}>
-              {recurring
-                ? t('payment_consent.body', {
-                  gymName: gymName ?? '—',
-                  amount: consentAmount,
-                  currency: 'EUR',
-                  interval: formatInterval(consentCadence.interval as number, consentCadence.unit as string, (k) => t(k as any)),
-                })
-                : t('payment_consent.body_once', { gymName: gymName ?? '—', amount: consentAmount, currency: 'EUR' })}
-            </p>
+            <PaymentConsentStatement gymName={gymName} amount={consentAmount} titleStyle={modalTitle} bodyStyle={modalBody} />
             <PaymentTermsConsent
               termsUrl={termsConditionsUrl}
-              recurring={recurring}
               checked={consentChecked}
               onChange={setConsentChecked}
               disabled={consentSubmitting}
