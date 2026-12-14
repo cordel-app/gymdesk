@@ -9,7 +9,7 @@ import { localizePlanNames } from './product-translations';
  * fallback, and `plan_snapshot_translations`, migration 539). The one writer and the one reader:
  *
  * - `freezePlanSnapshotNames()` copies the Plan's current values onto a snapshot written from it
- *   (`snapshotProductSetFromPlan()`, `addPlanSnapshotToVersion()`), replacing what it held;
+ *   (`addPlanSnapshotToProductSet()`), replacing what it held;
  * - `copyPlanSnapshotNames()` gives a snapshot copy its source's translations
  *   (`copyPlanSnapshotToVersion()` copies the two columns in its own INSERT … SELECT);
  * - `localizeSnapshotPlanNames()` writes the snapshot's name (and description, where the row

@@ -3,7 +3,7 @@ import { productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
 import { db } from '../infra/db';
 import { cleanupTestGyms, createTestGym, legacyChildQuery } from './helpers';
 import { createDraft, addCoverage } from '../api/product-sets';
-import { activateWithEvents, snapshotProductSetFromPlan } from '../api/product-set-configuration';
+import { activateWithEvents, addPlanSnapshotToProductSet } from '../api/product-set-configuration';
 import { ensureRecurringDraft } from '../api/recurring-purchase-draft';
 import { applyPromotionToProductSet } from '../api/membership-promotions';
 import { findPlanAssignmentDrift } from '../api/plan-assignment-drift';
@@ -45,7 +45,7 @@ async function commit(owner: number, promotionIds: number[]): Promise<number> {
   return db.transaction(async (tx) => {
     const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
     if (d.kind !== 'created') throw new Error(d.kind);
-    await snapshotProductSetFromPlan(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 30, startsAt: TODAY });
+    await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 30, startsAt: TODAY });
     for (const p of promotionIds) await applyPromotionToProductSet(tx, gymId, 'T', d.productSet.id, p);
     await addCoverage(tx, { gymId, productSetId: d.productSet.id, memberId: owner, isOwner: true });
     const out = await activateWithEvents(tx, { gymId, productSetId: d.productSet.id, today: TODAY });

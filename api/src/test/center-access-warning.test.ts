@@ -4,7 +4,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
-import { addPlanSnapshotToVersion } from '../api/plan-snapshot-add';
+import { addPlanSnapshotToProductSet } from '../api/plan-snapshot-add';
 import {
   TEST_AUTH_HEADER, cleanupTestGyms, createTestDraftAssignment, createTestGym, createTestMembership, request,
 } from './helpers';
@@ -83,7 +83,7 @@ describe('center access warning on Save & Pay (#3358 stage 3)', () => {
   it('a plan the Draft itself adds keeps the center it grants', async () => {
     const { memberId, setId } = await scenario([c2], null);
     const added = await planFor([c2]);
-    await db.transaction((tx) => addPlanSnapshotToVersion(tx, {
+    await db.transaction((tx) => addPlanSnapshotToProductSet(tx, {
       gymId, productSetId: setId, memberId, membershipPlanId: added, membershipFeePrice: 10,
       startsAt: new Date().toISOString().slice(0, 10),
     }));

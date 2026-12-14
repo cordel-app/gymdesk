@@ -7,7 +7,7 @@ import {
   TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request,
 } from './helpers';
 import { createDraft } from '../api/product-sets';
-import { planScheduledEvents, snapshotProductSetFromPlan } from '../api/product-set-configuration';
+import { planScheduledEvents, addPlanSnapshotToProductSet } from '../api/product-set-configuration';
 import { loadProductSetSimulationAssignments } from '../api/plan-snapshot-assignments';
 import { loadMemberProductSetView } from '../api/me-product-set-lines';
 
@@ -46,7 +46,7 @@ async function version(owner: number, planId: number, fee: number, extra = 0) {
   const setId = await db.transaction(async (tx) => {
     const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: NEXT_FIRST, actor });
     if (d.kind !== 'created') throw new Error(`expected created, got ${d.kind}`);
-    await snapshotProductSetFromPlan(tx, {
+    await addPlanSnapshotToProductSet(tx, {
       gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: fee, startsAt: NEXT_FIRST,
     });
     return d.productSet.id;

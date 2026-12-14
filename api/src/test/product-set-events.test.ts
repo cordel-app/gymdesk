@@ -4,7 +4,7 @@ import { cleanupTestGyms, createTestGym } from './helpers';
 import { createDraft } from '../api/product-sets';
 import {
   activateWithEvents, addProductSetService, ensureSchedule, loadProductSetSimulationAssignment,
-  materialiseScheduledEvents, snapshotProductSetFromPlan,
+  materialiseScheduledEvents, addPlanSnapshotToProductSet,
 } from '../api/product-set-configuration';
 import { allocateSchedule, cadenceForFrequency } from '../domain/scheduleAllocation';
 import { linesMatchTotal } from '../domain/billingEventLines';
@@ -55,7 +55,7 @@ async function newVersion(owner: number, planId: number | null, startsAt = TODAY
     const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt, actor });
     if (d.kind !== 'created') throw new Error(`expected created, got ${d.kind}`);
     if (planId != null) {
-      await snapshotProductSetFromPlan(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: fee, startsAt });
+      await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: fee, startsAt });
     }
     return d.productSet;
   });

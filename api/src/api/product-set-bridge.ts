@@ -61,10 +61,12 @@ export async function cloneConfiguration(tx: Tx, gymId: string, fromSetId: numbe
   // It stays immutable to both sets; the first writer that edits one plan owns it for the new version
   // (`ownPlanSnapshot()`, M4b-2), which is when, and only when, a copy is made. The predecessor's order
   // is kept so its primary plan is the new version's primary (the first link).
-  await tx.query(
-    `INSERT IGNORE INTO product_set_plan_snapshots (product_set_id, plan_snapshot_id)
-     SELECT ?, psj.plan_snapshot_id FROM product_set_plan_snapshots psj JOIN plan_snapshots s ON s.id = psj.plan_snapshot_id
-      WHERE s.gym_id = ? AND psj.product_set_id = ? AND psj.entitlement_only = 0 ORDER BY psj.id`, [toSetId, gymId, fromSetId]);
+  // #4403: each one through the explicit Link operation, in the predecessor's order.
+  const { rows: plans } = await tx.query<{ plan_snapshot_id: number }>(
+    `SELECT psj.plan_snapshot_id FROM product_set_plan_snapshots psj JOIN plan_snapshots s ON s.id = psj.plan_snapshot_id
+      WHERE s.gym_id = ? AND psj.product_set_id = ? AND psj.entitlement_only = 0 ORDER BY psj.id`, [gymId, fromSetId]);
+  const { linkPlanSnapshotToProductSet } = await import('./plan-snapshot-add');
+  for (const plan of plans) await linkPlanSnapshotToProductSet(tx, gymId, Number(plan.plan_snapshot_id), toSetId);
 
   // #2126 stage 5c-2c-2: the recurring lines are linked the same way — an unchanged line is the
   // predecessor's line, keeping its id, `line_ref`, schedule and assignee — and a writer that changes one

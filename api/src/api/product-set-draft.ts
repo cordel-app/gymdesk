@@ -1049,7 +1049,7 @@ export async function setPlanBeneficiaries(
  * the Members App, beside the recurring Products already on it, so one Draft is
  * one purchase. It is the member path's own steps (`POST /me/membership-plans/
  * :id/assign`) on an existing Draft instead of a new one: the plan frozen onto
- * the version (`snapshotProductSetFromPlan()`, at the Draft's own start), the
+ * the version (`addPlanSnapshotToProductSet()`, at the Draft's own start), the
  * owner covered, each Promotion applied with its own snapshot. The caller has
  * already judged the plan, the Promotions and the declined benefits with the
  * same validations. Since #3312 a Draft that already carries a plan (the
@@ -1099,8 +1099,8 @@ export async function addMemberPlanToDraft(tx: Tx, draft: LockedDraft, input: {
   }
   await tx.query('UPDATE product_sets SET membership_plan_id = ? WHERE id = ? AND gym_id = ?',
     [input.membershipPlanId, draft.id, draft.gym_id]);
-  const { snapshotProductSetFromPlan } = await import('./product-set-configuration');
-  await snapshotProductSetFromPlan(tx, {
+  const { addPlanSnapshotToProductSet } = await import('./product-set-configuration');
+  await addPlanSnapshotToProductSet(tx, {
     gymId: draft.gym_id, productSetId: draft.id, membershipPlanId: input.membershipPlanId,
     membershipFeePrice: input.membershipFeePrice, startsAt: draft.starts_at,
     declinedBenefits: input.declinedBenefits, origin: 'members_app',
@@ -1152,7 +1152,7 @@ export async function removeMemberPlanFromDraft(tx: Tx, draft: LockedDraft, plan
 
 /**
  * Adds a further Membership Plan to a Draft that is the member's cart, as a **plan snapshot of its
- * own** (`addPlanSnapshotToVersion()`), with no assignment id of its own (the owner's #2125 decision:
+ * own** (`addPlanSnapshotToProductSet()`), with no assignment id of its own (the owner's #2125 decision:
  * a set holds several plans, each addressed by its snapshot id). Every plan, product, beneficiary
  * and Promotion already on the Draft is left exactly as it is; nothing is priced or charged here.
  * The caller has judged the plan (`planAssignabilityError()`), its price and the declined benefits.
@@ -1163,10 +1163,10 @@ export async function addStaffPlanToDraft(tx: Tx, draft: LockedDraft, input: {
   /** #2966 stage 6: the judged beneficiaries (caller: `judgeMemberBeneficiaries()`); absent = `ownerIsBeneficiary`. */
   beneficiaryIds?: readonly number[];
 }): Promise<{ ok: true; plan_snapshot_id: number } | DraftRefusal> {
-  const { addPlanSnapshotToVersion } = await import('./plan-snapshot-add');
+  const { addPlanSnapshotToProductSet } = await import('./product-set-configuration');
   const first = await primaryPlanSnapshotId(tx, draft.gym_id, draft.id);
-  const snapshotId = await addPlanSnapshotToVersion(tx, {
-    gymId: draft.gym_id, productSetId: draft.id, memberId: draft.owner_member_id,
+  const snapshotId = await addPlanSnapshotToProductSet(tx, {
+    gymId: draft.gym_id, productSetId: draft.id,
     membershipPlanId: input.membershipPlanId, membershipFeePrice: input.membershipFeePrice,
     startsAt: input.startsAt, actor: input.actor, declinedBenefits: input.declinedBenefits,
   });

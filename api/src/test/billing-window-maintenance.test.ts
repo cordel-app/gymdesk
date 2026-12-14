@@ -5,7 +5,7 @@ import { db } from '../infra/db';
 import { cleanupTestGyms, createTestGym, request } from './helpers';
 import { createDraft } from '../api/product-sets';
 import {
-  activateWithEvents, addProductSetService, ensureSchedule, materialiseScheduledEvents, snapshotProductSetFromPlan,
+  activateWithEvents, addProductSetService, ensureSchedule, materialiseScheduledEvents, addPlanSnapshotToProductSet,
 } from '../api/product-set-configuration';
 import { allocateSchedule, cadenceForFrequency } from '../domain/scheduleAllocation';
 
@@ -47,7 +47,7 @@ async function planVersion(planId: number, price: number) {
   return db.transaction(async (tx) => {
     const d = await createDraft(tx, { gymId, ownerMemberId: await member(), membershipPlanId: planId, startsAt: TODAY, actor });
     if (d.kind !== 'created') throw new Error(`expected created, got ${d.kind}`);
-    await snapshotProductSetFromPlan(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: price, startsAt: TODAY });
+    await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: price, startsAt: TODAY });
     return d.productSet;
   });
 }

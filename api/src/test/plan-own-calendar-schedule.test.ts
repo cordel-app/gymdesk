@@ -3,10 +3,9 @@ import { db } from '../infra/db';
 import { cleanupTestGyms, createTestGym } from './helpers';
 import { addCoverage, createDraft } from '../api/product-sets';
 import {
-  activateWithEvents, planScheduledEvents, snapshotProductSetFromPlan,
+  activateWithEvents, planScheduledEvents, addPlanSnapshotToProductSet,
 } from '../api/product-set-configuration';
 import { ensureRecurringDraft } from '../api/recurring-purchase-draft';
-import { addPlanSnapshotToVersion } from '../api/plan-snapshot-add';
 import { advanceBillingDate } from '../domain/billingDate';
 import { calendarAnchorOnOrBefore, isOnCalendarGrid } from '../domain/calendarSchedule';
 import { daysBetween, daysInMonthOf } from '../domain/proration';
@@ -70,7 +69,7 @@ async function establishedOffGridVersion(owner: number, planId: number, fee: num
   return db.transaction(async (tx) => {
     const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: OFF_GRID_ANCHOR, actor });
     if (d.kind !== 'created') throw new Error(d.kind);
-    await snapshotProductSetFromPlan(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: fee, startsAt: OFF_GRID_ANCHOR });
+    await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: fee, startsAt: OFF_GRID_ANCHOR });
     await addCoverage(tx, { gymId, productSetId: d.productSet.id, memberId: owner, isOwner: true });
     const { rows } = await tx.query<any>(
       `SELECT s.schedule_id FROM product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
@@ -107,7 +106,7 @@ describe('a Membership Plan added beside an off-calendar plan (#3280)', () => {
     const { draftId, snapshotId } = await db.transaction(async (tx) => {
       const out = await ensureRecurringDraft(tx, { gymId, memberId: owner, actor, today: TODAY });
       if (out.kind !== 'ok') throw new Error(out.kind);
-      const id = await addPlanSnapshotToVersion(tx, {
+      const id = await addPlanSnapshotToProductSet(tx, {
         gymId, productSetId: out.productSetId, memberId: owner, membershipPlanId: second,
         membershipFeePrice: 31, startsAt: JOIN_START,
       });
@@ -153,7 +152,7 @@ describe('a Membership Plan added beside an off-calendar plan (#3280)', () => {
     const snapshotId = await db.transaction(async (tx) => {
       const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: second, startsAt: JOIN_START, actor });
       if (d.kind !== 'created') throw new Error(d.kind);
-      await snapshotProductSetFromPlan(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: second, membershipFeePrice: 31, startsAt: JOIN_START });
+      await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: second, membershipFeePrice: 31, startsAt: JOIN_START });
       const { rows } = await tx.query<any>(
         'SELECT plan_snapshot_id FROM product_set_plan_snapshots WHERE product_set_id = ?', [d.productSet.id]);
       return Number(rows[0].plan_snapshot_id);
@@ -181,7 +180,7 @@ describe('a Membership Plan added beside an off-calendar plan (#3280)', () => {
     const { draftId, snapshotId } = await db.transaction(async (tx) => {
       const out = await ensureRecurringDraft(tx, { gymId, memberId: owner, actor, today: TODAY });
       if (out.kind !== 'ok') throw new Error(out.kind);
-      const id = await addPlanSnapshotToVersion(tx, {
+      const id = await addPlanSnapshotToProductSet(tx, {
         gymId, productSetId: out.productSetId, memberId: owner, membershipPlanId: second,
         membershipFeePrice: 31, startsAt: JOIN_START,
       });

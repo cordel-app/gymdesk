@@ -13,7 +13,7 @@ import { deleteUnlinkedPlanSnapshots, openAssignmentOnSet } from '../api/plan-as
 import { copyPlanSnapshotToVersion } from '../api/plan-snapshot-add';
 import { discardDraftSet, ownPlanSnapshot } from '../api/plan-snapshot-ownership';
 import { createDraft } from '../api/product-sets';
-import { snapshotProductSetFromPlan } from '../api/product-set-configuration';
+import { addPlanSnapshotToProductSet } from '../api/product-set-configuration';
 import { CANCELS_AT_PERIOD_END_STATUS } from '../domain/assignmentStatus';
 import { testAssignmentWrite } from './assignmentFixture';
 
@@ -62,7 +62,7 @@ async function draftSet(owner?: number, opts: { open?: boolean } = {}): Promise<
   const set = await db.transaction(async (tx) => {
     const d = await createDraft(tx, { gymId, ownerMemberId: o, membershipPlanId: planId, startsAt: TODAY, actor: { name: 'T', type: 'staff' } });
     if (d.kind !== 'created') throw new Error(d.kind);
-    await snapshotProductSetFromPlan(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 10, startsAt: TODAY });
+    await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 10, startsAt: TODAY });
     // #2125 N2: a snapshot names no assignment until one is opened on it.
     if (opts.open !== false) await openAssignmentOnSet(tx, gymId, d.productSet.id);
     return d.productSet.id;
