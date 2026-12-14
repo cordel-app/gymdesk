@@ -16,6 +16,7 @@
  *
  * The body names a Product, its Promotions and who it is for — never a price or a discount.
  */
+import { localizeCatalogueNames } from './catalogue-names';
 import { namesDirectAdjustment } from '../domain/lineDirectAdjustment';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { expireCarts } from './cart-expiry';
@@ -85,7 +86,7 @@ async function cartBody(gymId: string, memberId: number) {
   };
 }
 
-meCartRouter.get('/purchases', async (req: Request, res: Response, next: NextFunction) => {
+meCartRouter.get('/purchases', localizeCatalogueNames(), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { gymId, memberId } = await memberOf(req);
     await expireCarts({ gymId, ownerMemberId: memberId });
@@ -99,7 +100,7 @@ meCartRouter.get('/purchases', async (req: Request, res: Response, next: NextFun
  * `POST /checkout` charges (`cartChargeLine()`), reported in the review's shape so the one Members App
  * Summary draws both. Nothing is priced here.
  */
-meCartRouter.get('/summary', async (req: Request, res: Response, next: NextFunction) => {
+meCartRouter.get('/summary', localizeCatalogueNames(), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { gymId, memberId } = await memberOf(req);
     await expireCarts({ gymId, ownerMemberId: memberId });

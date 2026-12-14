@@ -1,3 +1,4 @@
+import { localizeCatalogueNames } from './catalogue-names';
 import { memberInviteMetadata } from '../domain/memberInviteTarget';
 import { listItems, resolveInviteConflict } from '../domain/clerkInviteConflict';
 import {
@@ -310,7 +311,7 @@ for (const [action, value] of [['grant', 'granted'], ['revoke', 'revoked']] as c
  * gym that has since switched Products off still has to be able to see what its
  * members were charged.
  */
-membersRouter.get('/:id/products', async (req, res, next) => {
+membersRouter.get('/:id/products', localizeCatalogueNames(), async (req, res, next) => {
   const { gymId } = getTenantContext(req);
   const memberId = Number(req.params.id);
   if (!Number.isInteger(memberId) || memberId <= 0) {

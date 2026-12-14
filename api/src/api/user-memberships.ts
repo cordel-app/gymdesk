@@ -1,3 +1,4 @@
+import { localizeCatalogueNames } from './catalogue-names';
 import { localizeSnapshotPlanNames } from './plan-snapshot-names';
 import { primaryPlanSnapshotId, promotionHolderSql, setOwnerIsBeneficiary } from './plan-snapshot-lines';
 import { planAssignabilityRefusal, type PlanAssignmentChannel } from '../domain/planAssignability';
@@ -604,7 +605,7 @@ async function assignedPlanEffectivePrice(gymId: string, planId: number | null, 
   };
 }
 
-userMembershipsRouter.get('/:id', async (req, res) => {
+userMembershipsRouter.get('/:id', localizeCatalogueNames({ kinds: ['product'] }), async (req, res) => {
   const { gymId } = getTenantContext(req);
   const { rows: rawRows } = await db.query(`${LIST_SELECT} WHERE um.id = ? AND um.gym_id = ?`, [gymId, req.params.id, gymId]);
   if (rawRows.length === 0) return res.status(404).json({ error: 'Membership not found' });

@@ -1,3 +1,4 @@
+import { localizeCatalogueNames } from './catalogue-names';
 import { PLAN_NAME_SEARCH_SQL, parsePlanNameSearch, planNameLikePattern } from '../domain/planNameSearch';
 import { inactiveProductsBody, isActivation } from '../domain/productDependencyStatus';
 import { planBlockingProducts } from './product-dependency-status';
@@ -629,7 +630,7 @@ export function parsePlanStatusFilter(raw: unknown): string[] {
   return [...new Set(raw.split(',').map((v) => v.trim()).filter(Boolean))];
 }
 
-membershipPlansRouter.get('/', async (req, res) => {
+membershipPlansRouter.get('/', localizeCatalogueNames({ kinds: ['product'], fields: ['product_name'] }), async (req, res) => {
   const { gymId } = getTenantContext(req);
   const status = req.query.lifecycle_status as string | undefined;
   // #3818: the Members page's plan picker asks for `lifecycle_status=active`
@@ -670,7 +671,7 @@ membershipPlansRouter.get('/', async (req, res) => {
   res.json(enriched);
 });
 
-membershipPlansRouter.get('/:id', async (req, res) => {
+membershipPlansRouter.get('/:id', localizeCatalogueNames({ kinds: ['product'], fields: ['product_name'] }), async (req, res) => {
   const { gymId } = getTenantContext(req);
   const { rows } = await db.query<PlanRow>(
     `SELECT mp.*
