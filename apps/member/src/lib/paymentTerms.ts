@@ -6,6 +6,8 @@
 // app links to it, and decides which locale key the consent shows. Nothing here
 // invents a URL: a gym with none configured gets no link and no way to consent.
 
+import { DEFAULT_GYM_FORMAT, formatGymAmount } from './gymFormat';
+
 /** The URL the consent links to, or `null` when the gym has none usable. */
 export function paymentTermsUrl(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
@@ -32,8 +34,7 @@ export function canConsentToPayment(termsUrl: string | null, checked: boolean): 
  */
 export function paymentConsentAmount(amount: number | null | undefined, numberFormat: string = 'comma_decimal'): string {
   if (amount == null || !Number.isFinite(amount)) return '—';
-  const [int, dec] = Math.abs(amount).toFixed(2).split('.');
-  const [group, decimal] = numberFormat === 'dot_decimal' ? [',', '.'] : ['.', ','];
-  const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, group);
-  return `${amount < 0 ? '-' : ''}${grouped}${decimal}${dec}`;
+  // The gym's one amount formatter (#1246), without its currency symbol: the
+  // `€` is part of the locale sentence.
+  return formatGymAmount(amount, { ...DEFAULT_GYM_FORMAT, number_format: numberFormat, currency: '' }).trimEnd();
 }
