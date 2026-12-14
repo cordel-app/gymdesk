@@ -334,3 +334,19 @@ describe('A Theme change moves every primary action (#954 §6, expected result)'
     }
   });
 });
+
+// #4398 — Plans' "Apply new price to assigned plans" read `btnSmall()`, whose
+// background is `--brand` (the Sidebar Selected Item Background) with a
+// hardcoded white text, so the Primary Button theme settings never reached it.
+describe('Plans: Apply new price to assigned plans follows the Primary Button (#4398)', () => {
+  const plansSrc = read(join(SRC, 'app', '[locale]', 'plans', 'page.tsx'));
+
+  it('is styled by primaryBtnSmall(), keeping the read-only gate', () => {
+    const label = plansSrc.indexOf("t('plans.apply_price_to_assigned')");
+    expect(label).toBeGreaterThan(-1);
+    const button = plansSrc.slice(plansSrc.lastIndexOf('<button', label), label);
+    expect(button).toContain('readOnlyStyle(primaryBtnSmall(), !canWrite)');
+    expect(button).toContain('disabled={!canWrite}');
+    expect(button).not.toMatch(/[(\s]btnSmall\(\)/);
+  });
+});
