@@ -154,6 +154,9 @@ describe('Charge Benefits are retired (#635 stage 4)', () => {
     expect(res.body.available).toBe(true);
     for (const period of res.body.periods) {
       expect(Object.keys(period)).not.toContain('lines');
+      // #4378 — the prorated stretch to the first calendar date (when today is not one) is a
+      // share of the fee; every full period is the fee alone.
+      if (period.proration) continue;
       expect(period.amount == null || period.amount === 55).toBe(true);
     }
     expect(res.body.periods.some((p: any) => p.amount === 55)).toBe(true);

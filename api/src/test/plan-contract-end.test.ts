@@ -12,6 +12,8 @@ import {
   createTestMembership,
   request,
   activateAssignment,
+  onDate,
+  calendarDayFromToday,
 } from './helpers';
 
 afterAll(async () => {
@@ -121,8 +123,10 @@ describe('#3726 — non-renewing Plans end after one complete cycle', () => {
 
   it('the catalogue Plan simulates one Billing Frequency period when nothing is configured', async () => {
     const planId = await createPlan(gymId, { autoRenew: false });
-    const res = await request.get(`/membership-plans/${planId}`)
-      .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
+    // #4378 — on the monthly calendar's date, so the one period is a whole month with no stretch.
+    const res = await onDate(calendarDayFromToday({ interval: 1, unit: 'month' }), () => request
+      .get(`/membership-plans/${planId}`)
+      .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId));
     expect(res.status).toBe(200);
     const timeline = res.body.example_timeline;
     expect(timeline.periods).toHaveLength(1);
