@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
 import { cleanupTestGyms, createTestGym } from './helpers';
 import { createDraft } from '../api/product-sets';
-import { snapshotProductSetFromPlan } from '../api/product-set-configuration';
+import { addPlanSnapshotToProductSet } from '../api/product-set-configuration';
 import { realignOwnerSchedules } from '../api/schedule-realignment';
 
 let gymId: string;
@@ -38,7 +38,7 @@ async function chainWithPlan(memberId: number, planId: number): Promise<number> 
   return db.transaction(async (tx) => {
     const d = await createDraft(tx, { gymId, ownerMemberId: memberId, membershipPlanId: planId, startsAt: TODAY, actor });
     if (d.kind !== 'created') throw new Error(d.kind);
-    await snapshotProductSetFromPlan(tx, {
+    await addPlanSnapshotToProductSet(tx, {
       gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 20, startsAt: TODAY });
     return d.productSet.id;
   });

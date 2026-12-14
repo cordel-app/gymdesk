@@ -2,7 +2,6 @@ import { freezePlanSnapshotNames } from './plan-snapshot-names';
 import {
   adjustmentInStoredBasis, directAdjustmentPercent, planLineAdjustmentColumnsSql, planLineAdjustmentFromRow, toDirectAdjustment,
 } from '../domain/lineDirectAdjustment';
-import { productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
 import { writeEventLines } from './billing-event-lines-writer';
 import { commitPendingCancellations } from './plan-pending-cancellation';
 import { commitPendingReactivations } from './plan-pending-reactivation';
@@ -131,32 +130,6 @@ export async function ensureSchedule(tx: Tx, input: {
 }
 
 /**
- * #2125 M5c-2 — a chain that has no `plan` schedule yet but already bills
- * another schedule that is the same schedule as the plan's would be (the same
- * cadence on one billing calendar, `findScheduleWithIdentity()`: a recurring
- * Product bought before the plan) makes that schedule the plan's, by renaming
- * its key, rather than opening a second schedule billing on the same dates.
- * Nothing moves: every line keeps the schedule it bills on.
- */
-async function adoptScheduleAsPlan(tx: Tx, input: {
-  gymId: string; productSetId: number; anchorDate: string; cadenceInterval: number; cadenceUnit: string;
-}): Promise<void> {
-  const { rows } = await tx.query<any>(
-    `SELECT id, schedule_key, anchor_date, cadence_interval, cadence_unit
-       FROM product_set_schedules WHERE ${scheduleOwnerOfSetSql()} AND gym_id = ? ORDER BY id FOR UPDATE`,
-    [input.productSetId, input.gymId]);
-  if (rows.some((r: any) => String(r.schedule_key) === PLAN_SCHEDULE_KEY)) return;
-  const cadence = { interval: input.cadenceInterval, unit: input.cadenceUnit };
-  const match = findScheduleWithIdentity(rows.map((r: any) => ({
-    id: Number(r.id), key: String(r.schedule_key), anchorDate: toDateOnly(r.anchor_date),
-    cadence: { interval: Number(r.cadence_interval), unit: String(r.cadence_unit) },
-  })), { cadence, anchorDate: calendarAnchorOnOrBefore(cadence, input.anchorDate) });
-  if (match) {
-    await tx.query('UPDATE product_set_schedules SET schedule_key = ? WHERE id = ?', [PLAN_SCHEDULE_KEY, match.id]);
-  }
-}
-
-/**
  * #3280 — the schedule a Membership Plan newly added to a version bills on: the calendar of the
  * plan's **own** cadence (monthly on the 1st, the 4-week grid, Mondays, a yearly plan on its own
  * anniversary), never another plan's off-calendar schedule the owner happens to hold with the same
@@ -212,26 +185,38 @@ export async function allocatePlanSchedule(tx: Tx, input: {
 /* ── Writing a version's configuration ───────────────────────────────────── */
 
 /**
- * Freezes a Membership Plan's configuration onto a ProductSet version: the plan
- * snapshot (fee, Billing & Duration, auto renew), the `plan` schedule carrying
- * the plan's cadence, and a copy of each benefit line keyed to the version. The
- * statement shapes mirror `snapshotAssignedPlan()`'s, so a line carries the same
- * frozen name, type, price, treatment and mandatory flag.
+ * #4403 — **Add**: the one operation that puts a Membership Plan into a Product Set. It always
+ * creates a new, independent plan snapshot for that plan (fee, Billing & Duration, auto renew, the
+ * plan's schedule on its own cadence's calendar, its included Products, the owner as beneficiary) and
+ * links it to `productSetId`, whether the set was just created or already holds plans (an In Cart set).
+ * It never looks for the set's primary plan and never updates an existing snapshot, so adding a plan
+ * cannot re-freeze or move another plan of the set: the first plan of a set and a plan added beside
+ * others are written by the same statements and carry the same information. The other two operations
+ * are `editPlanSnapshotToProductSet()` (a copy of a named snapshot) and `linkPlanSnapshotToProductSet()`
+ * (an unchanged snapshot reused), in `plan-snapshot-add.ts`. Returns the new snapshot's id.
  */
-export async function snapshotProductSetFromPlan(tx: Tx, input: {
+export async function addPlanSnapshotToProductSet(tx: Tx, input: {
   gymId: string;
   productSetId: number;
   membershipPlanId: number;
   membershipFeePrice: number | null;
   startsAt: string;
+  /** The plan's end date; `null` (open-ended) when the caller does not say. */
+  endsAt?: string | null;
   declinedBenefits?: Array<{ section: string; product_id: number }>;
   /** #1883 — who added the plan; NULL (unknown) when the caller does not say. */
   origin?: ItemOrigin | null;
-}): Promise<void> {
+  /** Who added the plan; the set's own creator when the caller does not say. */
+  actor?: string | null;
+  /** The snapshot's member; always the set's owner (kept for the callers that name it). */
+  memberId?: number;
+}): Promise<number> {
   const { gymId, productSetId, membershipPlanId } = input;
-  const { rows: setRows } = await tx.query<{ id: number }>(
-    'SELECT id FROM product_sets WHERE id = ? AND gym_id = ?', [productSetId, gymId]);
-  if (!setRows[0]) throw new Error('ProductSet not found');
+  const { rows: setInfo } = await tx.query<any>(
+    'SELECT owner_member_id, status, created_by FROM product_sets WHERE id = ? AND gym_id = ?',
+    [productSetId, gymId]);
+  const set = setInfo[0];
+  if (!set) throw new Error('ProductSet not found');
 
   const { rows: planRows } = await tx.query(
     `SELECT p.free_periods, p.paid_periods, p.bonus_periods, p.pay_beforehand_periods, p.membership_fee_scope,
@@ -241,84 +226,53 @@ export async function snapshotProductSetFromPlan(tx: Tx, input: {
       WHERE p.id = ? AND p.gym_id = ?`,
     [membershipPlanId, gymId],
   );
-  const plan = planRows[0] ?? {};
+  const plan = planRows[0];
+  if (!plan) throw new Error('Membership Plan not found');
 
+  // #3280: the plan bills on its own cadence's calendar (`allocatePlanSchedule()`): it joins a
+  // schedule of its periodicity only when that schedule is on that calendar, never another plan's
+  // off-calendar one.
   let scheduleId: number | null = null;
-  // #3280: a version being re-snapshotted keeps its plan's established schedule; a plan frozen onto
-  // the version for the first time follows its own cadence's calendar (`allocatePlanSchedule()`).
-  const resnapshot = await primaryPlanSnapshotId(tx, gymId, productSetId);
   if (plan.recurring_billing_interval != null && plan.recurring_billing_unit != null) {
-    if (resnapshot != null) {
-      await adoptScheduleAsPlan(tx, {
-        gymId, productSetId, anchorDate: input.startsAt,
-        cadenceInterval: Number(plan.recurring_billing_interval), cadenceUnit: String(plan.recurring_billing_unit),
-      });
-      scheduleId = await ensureSchedule(tx, {
-        gymId, productSetId, key: PLAN_SCHEDULE_KEY, anchorDate: input.startsAt,
-        cadenceInterval: Number(plan.recurring_billing_interval), cadenceUnit: String(plan.recurring_billing_unit),
-      });
-    } else {
-      scheduleId = await allocatePlanSchedule(tx, {
-        gymId, productSetId, startsAt: input.startsAt,
-        cadence: { interval: Number(plan.recurring_billing_interval), unit: String(plan.recurring_billing_unit) as CadenceUnit },
-      });
-    }
+    scheduleId = await allocatePlanSchedule(tx, {
+      gymId, productSetId, startsAt: input.startsAt,
+      cadence: { interval: Number(plan.recurring_billing_interval), unit: String(plan.recurring_billing_unit) as CadenceUnit },
+    });
   }
 
-  // #2125 stage 17: the plan snapshot is written directly (it is the plan's configuration). A version
-  // being re-snapshotted updates its primary snapshot; otherwise the snapshot is created.
-  const { rows: setInfo } = await tx.query<any>(
-    `SELECT ps.owner_member_id, ps.status, ps.starts_at, ps.ends_at,
-            ${productSetLegacyAssignmentIdSql()} AS user_membership_id, ps.created_by
-       FROM product_sets ps WHERE ps.id = ? AND ps.gym_id = ?`,
-    [productSetId, gymId]);
-  const set = setInfo[0];
-  const values = [
-    scheduleId, input.membershipFeePrice ?? null,
-    plan.free_periods ?? null, plan.paid_periods ?? null, plan.bonus_periods ?? null,
-    plan.pay_beforehand_periods ?? null,
-    toPlanDurationRepeats(plan.auto_renew ?? false) ? 1 : 0,
-    // #3726 — a snapshot frozen from a Plan that does not renew ends after one cycle.
-    plan.recurring_billing_interval != null && !toPlanDurationRepeats(plan.auto_renew ?? false) ? 1 : 0,
-    plan.recurring_billing_interval ?? null, plan.recurring_billing_unit ?? null,
-    input.origin ?? null,
-    // #2834 — the Plan's Membership Fee scope, frozen onto the snapshot.
-    toMembershipFeeScope(plan.membership_fee_scope),
-    // #2879 stage 2 — the Plan's Members per Membership, frozen: staff may change it on a Draft.
-    toPlanMemberLimit(plan.member_limit),
-  ];
-  let snapshotId = resnapshot;
-  if (snapshotId != null) {
-    await tx.query(
-      `UPDATE plan_snapshots SET schedule_id = ?, membership_fee_price = ?, free_periods = ?, paid_periods = ?,
-              bonus_periods = ?, pay_beforehand_periods = ?, auto_renew = ?, ends_after_cycle = ?, recurring_billing_interval = ?,
-              recurring_billing_unit = ?, origin = ?, membership_fee_scope = ?, member_limit = ?, membership_plan_id = ?,
-              modified_at = UTC_TIMESTAMP()
-        WHERE id = ?`, [...values, membershipPlanId, snapshotId]);
-    // #3985: a re-snapshot takes the Plan's Name and Description as they stand now.
-    await freezePlanSnapshotNames(tx, gymId, snapshotId, membershipPlanId);
-  } else {
-    const { insertId } = await tx.query(
-      `INSERT INTO plan_snapshots
-         (gym_id, member_id, membership_plan_id, status, starts_at, ends_at,
-          schedule_id, membership_fee_price, free_periods, paid_periods, bonus_periods, pay_beforehand_periods,
-          auto_renew, ends_after_cycle, recurring_billing_interval, recurring_billing_unit, origin, membership_fee_scope,
-          member_limit, anchor_plan_snapshot_id, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [gymId, set.owner_member_id, membershipPlanId, set.status, toDateOnly(set.starts_at),
-        set.ends_at != null ? toDateOnly(set.ends_at) : null, ...values, set.user_membership_id ?? null,
-        set.created_by ?? null]);
-    snapshotId = Number(insertId);
-    await tx.query('INSERT IGNORE INTO product_set_plan_snapshots (product_set_id, plan_snapshot_id) VALUES (?, ?)', [productSetId, snapshotId]);
-    await stampAssignmentId(tx, gymId, snapshotId);
-    // #3985: the Plan's Name and Description, in every language, frozen with it.
-    await freezePlanSnapshotNames(tx, gymId, snapshotId, membershipPlanId);
-    // #3251 stage 2: the plan is frozen in the set's cart (none for a version that is not a checkout).
-    await stampSnapshotPurchase(tx, gymId, 'plan_snapshots', snapshotId, productSetId);
-    await tx.query(
-      'INSERT INTO plan_snapshot_beneficiaries (gym_id, plan_snapshot_id, member_id, is_owner) VALUES (?, ?, ?, 1)',
-      [gymId, snapshotId, set.owner_member_id]);
-  }
+  const repeats = toPlanDurationRepeats(plan.auto_renew ?? false);
+  const { insertId } = await tx.query(
+    `INSERT INTO plan_snapshots
+       (gym_id, member_id, membership_plan_id, status, starts_at, ends_at,
+        schedule_id, membership_fee_price, free_periods, paid_periods, bonus_periods, pay_beforehand_periods,
+        auto_renew, ends_after_cycle, recurring_billing_interval, recurring_billing_unit, origin, membership_fee_scope,
+        member_limit, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [gymId, Number(set.owner_member_id), membershipPlanId, set.status, input.startsAt, input.endsAt ?? null,
+      scheduleId, input.membershipFeePrice ?? null,
+      plan.free_periods ?? null, plan.paid_periods ?? null, plan.bonus_periods ?? null,
+      plan.pay_beforehand_periods ?? null,
+      repeats ? 1 : 0,
+      // #3726 — a snapshot frozen from a Plan that does not renew ends after one cycle.
+      plan.recurring_billing_interval != null && !repeats ? 1 : 0,
+      plan.recurring_billing_interval ?? null, plan.recurring_billing_unit ?? null,
+      input.origin ?? null,
+      // #2834 — the Plan's Membership Fee scope, frozen onto the snapshot.
+      toMembershipFeeScope(plan.membership_fee_scope),
+      // #2879 stage 2 — the Plan's Members per Membership, frozen: staff may change it on a Draft.
+      toPlanMemberLimit(plan.member_limit),
+      input.actor ?? set.created_by ?? null]);
+  const snapshotId = Number(insertId);
+  await linkPlanSnapshotRow(tx, productSetId, snapshotId);
+  // #2125 N2: a new snapshot names no assignment until one is opened on it (`openAssignmentOnSet()`).
+  await stampAssignmentId(tx, gymId, snapshotId);
+  // #3985: the Plan's Name and Description, in every language, frozen with it.
+  await freezePlanSnapshotNames(tx, gymId, snapshotId, membershipPlanId);
+  // #3251 stage 2: the plan is added in the set's cart (none for a version that is not a checkout).
+  await stampSnapshotPurchase(tx, gymId, 'plan_snapshots', snapshotId, productSetId);
+  await tx.query(
+    'INSERT INTO plan_snapshot_beneficiaries (gym_id, plan_snapshot_id, member_id, is_owner) VALUES (?, ?, ?, 1)',
+    [gymId, snapshotId, Number(set.owner_member_id)]);
   // Coverage and Promotion applications follow the version.
   await syncPlanSnapshot(tx, gymId, productSetId);
   for (const category of CATEGORIES) {
@@ -329,10 +283,8 @@ export async function snapshotProductSetFromPlan(tx: Tx, input: {
       .filter((d) => d.section === category).map((d) => d.product_id);
     const declinedClause = declined.length > 0
       ? `AND b.product_id NOT IN (${declined.map(() => '?').join(',')})` : '';
-    // A recurring line of the plan's own cadence joins the `plan` schedule; any
-    // other cadence is allocated its own schedule by the writer that adds the
-    // item (`allocateSchedule()`), so this copy leaves `schedule_id` NULL and the
-    // generator treats a NULL as the plan schedule.
+    // A recurring line is given its schedule by `allocateItemSchedules()` below: one on the plan's own
+    // cadence joins the plan's schedule, any other cadence its own.
     await tx.query(
       `INSERT INTO ${target}
          (gym_id, plan_snapshot_id, product_id, quantity,
@@ -354,6 +306,19 @@ export async function snapshotProductSetFromPlan(tx: Tx, input: {
   await insertImplicitMandatoryPlanLines(tx, { gymId, planSnapshotId: snapshotId, membershipPlanId });
   await allocateItemSchedules(tx, gymId, productSetId);
   await syncPlanSnapshot(tx, gymId, productSetId);
+  return snapshotId;
+}
+
+/**
+ * The one statement that links a plan snapshot to a Product Set (appended after its existing links,
+ * so the set's first link stays its primary plan). Idempotent: a link that exists is left as it is.
+ */
+export async function linkPlanSnapshotRow(
+  tx: Tx, productSetId: number, planSnapshotId: number, opts: { entitlementOnly?: boolean } = {},
+): Promise<void> {
+  await tx.query(
+    'INSERT IGNORE INTO product_set_plan_snapshots (product_set_id, plan_snapshot_id, entitlement_only) VALUES (?, ?, ?)',
+    [productSetId, planSnapshotId, opts.entitlementOnly === true ? 1 : 0]);
 }
 
 

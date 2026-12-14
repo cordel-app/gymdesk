@@ -6,7 +6,7 @@ import { db } from '../infra/db';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
 import { createDraft } from '../api/product-sets';
 import {
-  addProductSetService, ensureSchedule, materialiseScheduledEvents, snapshotProductSetFromPlan,
+  addProductSetService, ensureSchedule, materialiseScheduledEvents, addPlanSnapshotToProductSet,
 } from '../api/product-set-configuration';
 import { lineSource } from '../domain/billingEventLines';
 
@@ -77,7 +77,7 @@ describe('persisted Billing Event Lines carry their source (#3254)', () => {
     const setId = await db.transaction(async (tx) => {
       const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
       if (d.kind !== 'created') throw new Error(`expected created, got ${d.kind}`);
-      await snapshotProductSetFromPlan(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 50, startsAt: TODAY });
+      await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 50, startsAt: TODAY });
       const scheduleId = await ensureSchedule(tx, {
         gymId, productSetId: d.productSet.id, key: 'plan', anchorDate: TODAY, cadenceInterval: 1, cadenceUnit: 'month',
       });

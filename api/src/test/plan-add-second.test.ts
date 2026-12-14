@@ -2,9 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
 import { cleanupTestGyms, createTestGym } from './helpers';
 import { createDraft, addCoverage } from '../api/product-sets';
-import { activateWithEvents, snapshotProductSetFromPlan } from '../api/product-set-configuration';
+import { activateWithEvents, addPlanSnapshotToProductSet } from '../api/product-set-configuration';
 import { ensureRecurringDraft } from '../api/recurring-purchase-draft';
-import { addPlanSnapshotToVersion } from '../api/plan-snapshot-add';
 import { planSnapshotInheritedSql } from '../api/plan-snapshot-lines';
 
 // #2125 stage 9 — a version holds a second Membership Plan: it survives sync and cloning, and
@@ -38,7 +37,7 @@ async function activeVersion(owner: number, planId: number, fee: number): Promis
   return db.transaction(async (tx) => {
     const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
     if (d.kind !== 'created') throw new Error(d.kind);
-    await snapshotProductSetFromPlan(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: fee, startsAt: TODAY });
+    await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: fee, startsAt: TODAY });
     await addCoverage(tx, { gymId, productSetId: d.productSet.id, memberId: owner, isOwner: true });
     const out = await activateWithEvents(tx, { gymId, productSetId: d.productSet.id, today: TODAY });
     if (out.kind !== 'ok') throw new Error(out.kind);
@@ -69,7 +68,7 @@ describe('adding a second Membership Plan to an active version', () => {
     const v2 = await db.transaction(async (tx) => {
       const out = await ensureRecurringDraft(tx, { gymId, memberId: owner, actor, today: TODAY });
       if (out.kind !== 'ok') throw new Error(out.kind);
-      await addPlanSnapshotToVersion(tx, {
+      await addPlanSnapshotToProductSet(tx, {
         gymId, productSetId: out.productSetId, memberId: owner, membershipPlanId: second,
         membershipFeePrice: 30, startsAt: JOIN_START,
       });
@@ -109,7 +108,7 @@ describe('adding a second Membership Plan to an active version', () => {
     const v2 = await db.transaction(async (tx) => {
       const out = await ensureRecurringDraft(tx, { gymId, memberId: owner, actor, today: TODAY });
       if (out.kind !== 'ok') throw new Error(out.kind);
-      await addPlanSnapshotToVersion(tx, { gymId, productSetId: out.productSetId, memberId: owner, membershipPlanId: second, membershipFeePrice: 20, startsAt: TODAY });
+      await addPlanSnapshotToProductSet(tx, { gymId, productSetId: out.productSetId, memberId: owner, membershipPlanId: second, membershipFeePrice: 20, startsAt: TODAY });
       const act = await activateWithEvents(tx, { gymId, productSetId: out.productSetId, today: TODAY });
       if (act.kind !== 'ok') throw new Error(act.kind);
       return out.productSetId;

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
 import { TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
 import { createDraft, addCoverage } from '../api/product-sets';
-import { activateWithEvents, snapshotProductSetFromPlan } from '../api/product-set-configuration';
+import { activateWithEvents, addPlanSnapshotToProductSet } from '../api/product-set-configuration';
 
 // #3090 stage 4 (§5): GET /members/:id/personal-training-slots reports, per Professional
 // Service, the sessions per week the member's own plans include, which the Professional
@@ -55,7 +55,7 @@ async function activePlan(owner: number, lines: Array<[number, number, string | 
   await db.transaction(async (tx) => {
     const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: Number(planId), startsAt: TODAY, actor });
     if (d.kind !== 'created') throw new Error(d.kind);
-    await snapshotProductSetFromPlan(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: Number(planId), membershipFeePrice: 50, startsAt: TODAY });
+    await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: Number(planId), membershipFeePrice: 50, startsAt: TODAY });
     await addCoverage(tx, { gymId, productSetId: d.productSet.id, memberId: owner, isOwner: true });
     const out = await activateWithEvents(tx, { gymId, productSetId: d.productSet.id, today: TODAY });
     if (out.kind !== 'ok') throw new Error(out.kind);

@@ -38,7 +38,7 @@ import { loadProductSetSimulationAssignments } from './plan-snapshot-assignments
 import { computeAssignmentBillingEventSimulation } from '../domain/assignmentBillingEventSimulation';
 import type { SimulationAssignment } from '../domain/billingSimulation';
 import {
-  activateWithEvents, loadProductSetSimulationAssignment, snapshotProductSetFromPlan,
+  activateWithEvents, loadProductSetSimulationAssignment, addPlanSnapshotToProductSet,
 } from './product-set-configuration';
 import {
   createProductSetCheckout, ensureInitialEvent, commitCharge, loadEditLock,
@@ -242,7 +242,7 @@ productSetsRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, res) => 
     const draft = await createDraft(tx, { gymId, ownerMemberId: memberId, membershipPlanId: planId, startsAt: starts_at, actor: actorOf(req) });
     if (draft.kind !== 'created') return draft;
     if (planId !== null) {
-      await snapshotProductSetFromPlan(tx, {
+      await addPlanSnapshotToProductSet(tx, {
         gymId, productSetId: draft.productSet.id, membershipPlanId: planId,
         membershipFeePrice: fee, startsAt: starts_at, declinedBenefits: declined, origin: 'admin',
       });

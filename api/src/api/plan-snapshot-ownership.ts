@@ -16,7 +16,7 @@
 import type { Tx } from '../infra/db';
 import { assignmentPlanSnapshotId } from './assignment-config';
 import { deleteUnlinkedPlanSnapshots } from './plan-assignment-sync';
-import { copyPlanSnapshotToVersion } from './plan-snapshot-add';
+import { editPlanSnapshotToProductSet } from './plan-snapshot-add';
 import { isPlanSnapshotShared, planSnapshotOfAssignment, primaryPlanSnapshotId } from './plan-snapshot-lines';
 import { productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
 
@@ -33,8 +33,8 @@ export async function ownPlanSnapshot(
 
   // The set stops using the shared snapshot and takes a copy of it (kept as the same assignment's
   // contract), in the place the shared one held: the link is re-pointed, never re-created.
-  const copyId = await copyPlanSnapshotToVersion(tx, gymId, planSnapshotId, productSetId,
-    { keepAssignment: true, link: false, reusePromotions: opts.reusePromotions === true });
+  const copyId = await editPlanSnapshotToProductSet(tx, gymId, planSnapshotId, productSetId,
+    { link: false, reusePromotions: opts.reusePromotions === true });
   await tx.query('UPDATE product_set_plan_snapshots SET plan_snapshot_id = ? WHERE product_set_id = ? AND plan_snapshot_id = ?',
     [copyId, productSetId, planSnapshotId]);
   return copyId;

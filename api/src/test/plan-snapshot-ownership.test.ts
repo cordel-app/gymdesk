@@ -10,7 +10,7 @@ import { productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
 import { db } from '../infra/db';
 import { cleanupTestGyms, createTestGym } from './helpers';
 import { createDraft } from '../api/product-sets';
-import { activateWithEvents, snapshotProductSetFromPlan } from '../api/product-set-configuration';
+import { activateWithEvents, addPlanSnapshotToProductSet } from '../api/product-set-configuration';
 import { addCoverage } from '../api/product-sets';
 import { cloneConfiguration } from '../api/product-set-bridge';
 import { primaryPlanSnapshotId, primaryPlanSnapshotSql } from '../api/plan-snapshot-lines';
@@ -54,7 +54,7 @@ async function twoSets(): Promise<{ a: number; b: number; snapshot: number }> {
   const a = await db.transaction(async (tx) => {
     const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
     if (d.kind !== 'created') throw new Error(d.kind);
-    await snapshotProductSetFromPlan(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 20, startsAt: TODAY });
+    await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 20, startsAt: TODAY });
     await tx.query("UPDATE product_sets SET status = 'superseded' WHERE id = ?", [d.productSet.id]);
     return d.productSet.id;
   });
@@ -340,7 +340,7 @@ describe('activating a version that reuses the plan unchanged keeps its assignme
     const a = await db.transaction(async (tx) => {
       const d = await createDraft(tx, { gymId, ownerMemberId: owner, membershipPlanId: planId, startsAt: TODAY, actor });
       if (d.kind !== 'created') throw new Error(d.kind);
-      await snapshotProductSetFromPlan(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 20, startsAt: TODAY });
+      await addPlanSnapshotToProductSet(tx, { gymId, productSetId: d.productSet.id, membershipPlanId: planId, membershipFeePrice: 20, startsAt: TODAY });
       await addCoverage(tx, { gymId, productSetId: d.productSet.id, memberId: owner, isOwner: true });
       const out = await activateWithEvents(tx, { gymId, productSetId: d.productSet.id, today: TODAY });
       if (out.kind !== 'ok') throw new Error(out.kind);
