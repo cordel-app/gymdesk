@@ -30,6 +30,12 @@ import { MemberAvatar } from '@/components/MemberAvatar';
 import { MemberImageField } from '@/components/MemberImageField';
 import { CardGrid, CardSquareImage } from '@/components/CardGrid';
 import { ExerciseViewToggle, useExerciseViewMode } from '@/components/exercises/ExerciseViewToggle';
+import { MultilingualTextControl } from '@/components/MultilingualTextControl';
+import {
+  localizedText, profileEditLocale, profileFallbackText, rowTextValues, textValues, toMultilingualTexts,
+  toTranslationsPayload, withBaseFromLocale,
+  type MultilingualField, type MultilingualTexts, type TextTranslations,
+} from '@/lib/multilingualText';
 
 // #801: a Space has no ACTIVITIES section. The Space form used to carry a
 // checkbox list writing `PUT /spaces/:id/activity-types`; both the section and
@@ -45,6 +51,8 @@ interface Space {
   gym_id: string;
   name: string;
   description: string | null;
+  /** #4395: the other languages' Name and Description; `name`/`description` are the base (English) text. */
+  translations?: TextTranslations | null;
   /** #3737: null = Unlimited. */
   capacity: number | null;
   status: 'active' | 'inactive' | 'under_maintenance' | 'deleted';
@@ -69,8 +77,7 @@ interface Center { id: number; name: string }
 const STATUSES = ['active', 'inactive', 'under_maintenance'] as const;
 
 const emptyEditForm = {
-  name: '',
-  description: '',
+  texts: toMultilingualTexts('', '', null) as MultilingualTexts,
   capacity: '',
   unlimited: false,
   status: 'active' as Space['status'],
@@ -83,8 +90,7 @@ const emptyEditForm = {
 type EditForm = typeof emptyEditForm;
 
 type InlineNew = {
-  name: string;
-  description: string;
+  texts: MultilingualTexts;
   capacity: string;
   unlimited: boolean;
   center_id: string;
@@ -150,6 +156,23 @@ export default function SpacesPage() {
   const gymFmt = useGymFormatSettings();
   const tStatus = useTranslations('status');
   const locale = useLocale();
+  // #4395: Name and Description show the staff member's language (else English,
+  // else the first language with text); the forms edit that language and the
+  // globe opens every language.
+  const textLocale = profileEditLocale(locale);
+  const spaceName = (row: Pick<Space, 'name' | 'description' | 'translations'>) =>
+    localizedText(rowTextValues(row, 'name'), locale) || row.name;
+  const spaceDescription = (row: Pick<Space, 'name' | 'description' | 'translations'>) =>
+    localizedText(rowTextValues(row, 'description'), locale) || null;
+  const textLabels = (field: MultilingualField) => {
+    const name = t(field === 'name' ? 'label_name' : 'label_description');
+    return {
+      field: name, open: t('translations_open', { field: name }), title: t('translations_title', { field: name }),
+      save: t('translations_save'), cancel: t('translations_cancel'), close: t('translations_close'),
+    };
+  };
+  const fallbackFor = (texts: MultilingualTexts, field: MultilingualField) =>
+    profileFallbackText(textValues(texts, field), textLocale);
   const router = useRouter();
   const { apiFetch } = useApiClient();
   const { activeGymId, activeGym, loading: gymLoading, isSuperadmin } = useGym();
@@ -235,7 +258,7 @@ export default function SpacesPage() {
 
   function openInlineNew() {
     const defaultCenterId = centers.length === 1 ? String(centers[0].id) : '';
-    setInlineNew({ name: '', description: '', capacity: '', unlimited: false, center_id: defaultCenterId, saving: false, error: null });
+    setInlineNew({ texts: toMultilingualTexts('', '', null), capacity: '', unlimited: false, center_id: defaultCenterId, saving: false, error: null });
     setTimeout(() => newNameRef.current?.focus(), 50);
   }
 
@@ -245,7 +268,10 @@ export default function SpacesPage() {
 
   async function saveInlineNew() {
     if (!inlineNew || !activeGymId) return;
-    if (!inlineNew.name.trim()) {
+    // #4395: the base text is required and every language's fallback, so a
+    // create typed in another language fills it from that language's text.
+    const texts = withBaseFromLocale(inlineNew.texts, textLocale);
+    if (!texts.name.trim()) {
       setInlineNew({ ...inlineNew, error: t('error_required') });
       return;
     }
@@ -263,8 +289,9 @@ export default function SpacesPage() {
       await apiFetch<Space>('/spaces', {
         method: 'POST',
         body: JSON.stringify({
-          name: inlineNew.name.trim(),
-          description: inlineNew.description.trim() || null,
+          name: texts.name.trim(),
+          description: texts.description.trim() || null,
+          translations: toTranslationsPayload(texts.tr),
           capacity: cap,
           ...(inlineNew.center_id ? { center_id: parseInt(inlineNew.center_id, 10) } : {}),
         }),
@@ -281,8 +308,7 @@ export default function SpacesPage() {
   function openEdit(space: Space) {
     setEditingId(space.id);
     setEditForm({
-      name: space.name,
-      description: space.description ?? '',
+      texts: toMultilingualTexts(space.name, space.description, space.translations),
       ...spaceCapacityFormValues(space.capacity),
       status: space.status,
       center_id: space.center_id ? String(space.center_id) : '',
@@ -300,7 +326,7 @@ export default function SpacesPage() {
   }
 
   async function handleSave(space: Space) {
-    if (!editForm.name.trim()) { setEditError(t('error_required')); return; }
+    if (!editForm.texts.name.trim()) { setEditError(t('error_required')); return; }
     const cap = spaceCapacityPayload(editForm.unlimited, editForm.capacity);
     if (cap === 'invalid') { setEditError(t('error_capacity')); return; }
     setEditSaving(true); setEditError(null);
@@ -308,8 +334,9 @@ export default function SpacesPage() {
       await apiFetch(`/spaces/${space.id}`, {
         method: 'PUT',
         body: JSON.stringify({
-          name: editForm.name.trim(),
-          description: editForm.description.trim() || null,
+          name: editForm.texts.name.trim(),
+          description: editForm.texts.description.trim() || null,
+          translations: toTranslationsPayload(editForm.texts.tr),
           capacity: cap,
           status: editForm.status,
           center_id: editForm.center_id ? parseInt(editForm.center_id, 10) : null,
@@ -408,20 +435,22 @@ export default function SpacesPage() {
           <div style={{ display: 'grid', gridTemplateColumns: isMultiCenter ? '1fr 1fr 120px 1fr' : '1fr 1fr 120px', gap: 12, marginBottom: 12 }}>
             <div>
               <label style={inlineLabelStyle}>{t('label_name')} *</label>
-              <input
-                ref={newNameRef}
-                value={inlineNew.name}
-                onChange={(e) => setInlineNew({ ...inlineNew, name: e.target.value })}
-                placeholder={t('placeholder_name')}
-                style={inlineInputStyle}
+              <MultilingualTextControl
+                id="space-new-name" field="name" texts={inlineNew.texts} textLocale={textLocale}
+                onChange={(texts) => setInlineNew({ ...inlineNew, texts })}
+                labels={textLabels('name')} inputRef={newNameRef}
+                placeholder={fallbackFor(inlineNew.texts, 'name') ?? t('placeholder_name')}
+                inputStyle={inlineInputStyle}
               />
             </div>
             <div>
               <label style={inlineLabelStyle}>{t('label_description')}</label>
-              <input
-                value={inlineNew.description}
-                onChange={(e) => setInlineNew({ ...inlineNew, description: e.target.value })}
-                style={inlineInputStyle}
+              <MultilingualTextControl
+                id="space-new-description" field="description" texts={inlineNew.texts} textLocale={textLocale}
+                onChange={(texts) => setInlineNew({ ...inlineNew, texts })}
+                labels={textLabels('description')} rows={1}
+                placeholder={fallbackFor(inlineNew.texts, 'description')}
+                inputStyle={inlineInputStyle}
               />
             </div>
             <div>
@@ -483,8 +512,10 @@ export default function SpacesPage() {
     const isExpanded = expanded.has(space.id);
     const isEditing = editingId === space.id;
 
-    const descText = space.description
-      ? space.description.length > 70 ? space.description.slice(0, 70) + '…' : space.description
+    const name = spaceName(space);
+    const description = spaceDescription(space);
+    const descText = description
+      ? description.length > 70 ? description.slice(0, 70) + '…' : description
       : '—';
 
     const menuItems: ContextMenuItem[] = [
@@ -499,16 +530,16 @@ export default function SpacesPage() {
         {view === 'cards' ? (
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             {space.image_url && (
-              <CardSquareImage src={space.image_url} alt={space.name} version={space.modified_at} placeholder={null} />
+              <CardSquareImage src={space.image_url} alt={name} version={space.modified_at} placeholder={null} />
             )}
             <div
               style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 8, cursor: isEditing ? 'default' : 'pointer' }}
               onClick={() => { if (!isEditing) toggleExpand(space.id); }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <div style={{ flex: 1, minWidth: 0, fontWeight: 600, fontSize: 16, overflowWrap: 'anywhere' }}>{space.name}</div>
+                <div style={{ flex: 1, minWidth: 0, fontWeight: 600, fontSize: 16, overflowWrap: 'anywhere' }}>{name}</div>
                 <div onClick={(e) => e.stopPropagation()}>
-                  <ContextMenu items={menuItems} ariaLabel={`Actions for ${space.name}`} />
+                  <ContextMenu items={menuItems} ariaLabel={`Actions for ${name}`} />
                 </div>
               </div>
               {space.center_name && <div style={{ fontSize: 13, color: '#888' }}>{space.center_name}</div>}
@@ -520,12 +551,12 @@ export default function SpacesPage() {
         ) : (
         /* Collapsed row */
         <div className={LIST_GRID_ROW_CLASS} style={rowStyle} onClick={() => toggleExpand(space.id)}>
-          <div className={CELL_CLASS.name} title={space.name} style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className={CELL_CLASS.name} title={name} style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 10 }}>
             {/* No image → no thumbnail at all, not an empty placeholder (#2260). */}
             {(space.image_thumbnail_url ?? space.image_url) && (
-              <MemberAvatar name={space.name} imageUrl={space.image_thumbnail_url ?? space.image_url ?? null} stamp={space.modified_at} size={36} />
+              <MemberAvatar name={name} imageUrl={space.image_thumbnail_url ?? space.image_url ?? null} stamp={space.modified_at} size={36} />
             )}
-            <span style={{ fontWeight: 600, fontSize: 15, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{space.name}</span>
+            <span style={{ fontWeight: 600, fontSize: 15, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
           </div>
           <div className={CELL_CLASS.description} style={{ fontSize: 13, color: '#666', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {descText}
@@ -544,7 +575,7 @@ export default function SpacesPage() {
           </div>
           <span className={CELL_CLASS.expand} style={{ fontSize: 14, color: '#aaa', transform: isExpanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }}>▾</span>
           <div className={CELL_CLASS.actions} onClick={(e) => e.stopPropagation()}>
-            <ContextMenu items={menuItems} ariaLabel={`Actions for ${space.name}`} />
+            <ContextMenu items={menuItems} ariaLabel={`Actions for ${name}`} />
           </div>
         </div>
         )}
@@ -558,11 +589,12 @@ export default function SpacesPage() {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div>
                 <label style={inlineLabelStyle}>{t('label_name')} *</label>
-                <input
-                  value={editForm.name}
-                  onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
-                  autoFocus
-                  style={inlineInputStyle}
+                <MultilingualTextControl
+                  id={`space-${space.id}-name`} field="name" texts={editForm.texts} textLocale={textLocale}
+                  onChange={(texts) => setEditForm({ ...editForm, texts })}
+                  labels={textLabels('name')} autoFocus
+                  placeholder={fallbackFor(editForm.texts, 'name')}
+                  inputStyle={inlineInputStyle}
                 />
               </div>
               <div>
@@ -586,11 +618,12 @@ export default function SpacesPage() {
               </div>
               <div style={{ gridColumn: '1 / -1' }}>
                 <label style={inlineLabelStyle}>{t('label_description')}</label>
-                <textarea
-                  value={editForm.description}
-                  onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
-                  rows={2}
-                  style={{ ...inlineInputStyle, resize: 'vertical' }}
+                <MultilingualTextControl
+                  id={`space-${space.id}-description`} field="description" texts={editForm.texts} textLocale={textLocale}
+                  onChange={(texts) => setEditForm({ ...editForm, texts })}
+                  labels={textLabels('description')} rows={2}
+                  placeholder={fallbackFor(editForm.texts, 'description')}
+                  inputStyle={inlineInputStyle}
                 />
               </div>
               <div>
@@ -670,7 +703,7 @@ export default function SpacesPage() {
           <div style={{ padding: '0 20px 16px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
             {renderStatusToggle(space)}
             <SectionHeader title={t('section_general')} themed />
-            <DetailRow label={t('label_description')} value={space.description ?? '—'} />
+            <DetailRow label={t('label_description')} value={spaceDescription(space) ?? '—'} />
             <DetailRow label={t('label_center')} value={space.center_name ?? '—'} />
             <DetailRow label={t('label_capacity')} value={spaceCapacityLabel(space.capacity, t('capacity_unlimited'))} />
 
@@ -693,11 +726,9 @@ export default function SpacesPage() {
   const visibleSpaces = spaces.filter((s) => {
     if (!search) return true;
     const q = search.toLowerCase();
-    return (
-      s.name.toLowerCase().includes(q) ||
-      (s.description ?? '').toLowerCase().includes(q) ||
-      (s.center_name ?? '').toLowerCase().includes(q)
-    );
+    // #4395: a Space is found by its name or description in any language.
+    const texts = [s.name, s.description, ...Object.values(s.translations ?? {}).flatMap((v) => [v?.name, v?.description])];
+    return [...texts, s.center_name].some((x) => (x ?? '').toLowerCase().includes(q));
   });
 
   return (
@@ -797,11 +828,11 @@ export default function SpacesPage() {
             <div style={detailSectionLabelStyle}>{t('section_general')}</div>
             <div>
               <span style={detailLabelStyle}>{t('details_name')}</span>
-              <p style={{ margin: '2px 0 0', fontSize: 15, fontWeight: 500 }}>{details.name}</p>
+              <p style={{ margin: '2px 0 0', fontSize: 15, fontWeight: 500 }}>{spaceName(details)}</p>
             </div>
             <div>
               <span style={detailLabelStyle}>{t('details_description')}</span>
-              <p style={{ margin: '2px 0 0', fontSize: 14, whiteSpace: 'pre-wrap' }}>{details.description ?? '—'}</p>
+              <p style={{ margin: '2px 0 0', fontSize: 14, whiteSpace: 'pre-wrap' }}>{spaceDescription(details) ?? '—'}</p>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div>

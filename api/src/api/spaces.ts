@@ -10,6 +10,11 @@ import {
   gymStorageFolderPrefix, isMemberImageRefusal, memberImageBodyParser, memberImageUploadRateLimit,
   parseMemberImageRequest, STORAGE_NOT_INITIALIZED,
 } from './member-image-storage';
+import { getRequestLocale } from '../infra/locale';
+import { parseSpaceTranslations, type SpaceTranslations } from '../domain/spaceTranslations';
+import {
+  attachProductTranslations, clearedLocales, copyProductTranslations, writeProductTranslations,
+} from './product-translations';
 import {
   SPACE_IMAGE_COLUMNS, clearSpaceImage, migrateSpaceImageOnRename, storeSpaceImage,
 } from './space-image-storage';
@@ -29,6 +34,25 @@ const SELECT = `
 // not reintroduce a Space-side Activity relation here.
 export const spacesRouter = Router();
 
+/**
+ * #4395: every answer carries the Space's `translations` map and its
+ * `display_name` / `display_description` in the request's language (each
+ * field falling back to the base one on its own). `name` / `description` stay
+ * the base (English) value the edit form submits back.
+ */
+function withTranslations<R extends { id: number; description: string | null }>(req: Request, rows: R[]) {
+  return attachProductTranslations('space', rows, getRequestLocale(req));
+}
+
+/** `undefined` when the body carries no `translations` (keep them), else the parsed map or a 400. */
+function readTranslations(body: any):
+  | { value: SpaceTranslations; cleared: string[] } | { error: string } | undefined {
+  if (body?.translations === undefined) return undefined;
+  const parsed = parseSpaceTranslations(body.translations);
+  if ('error' in parsed) return parsed;
+  return { value: parsed.value, cleared: clearedLocales(body.translations, parsed.value) };
+}
+
 spacesRouter.get('/', async (req, res) => {
   const { gymId } = getTenantContext(req);
   const { status, center_id, search, sort } = req.query as Record<string, string | undefined>;
@@ -42,9 +66,12 @@ spacesRouter.get('/', async (req, res) => {
   if (status) { where.push('s.status = ?'); params.push(status); }
   if (center_id) { where.push('s.center_id = ?'); params.push(center_id); }
   if (search) {
-    where.push('(s.name LIKE ? OR s.description LIKE ? OR c.name LIKE ?)');
+    // #4395: a Space is found by its name or description in any language.
+    where.push(`(s.name LIKE ? OR s.description LIKE ? OR c.name LIKE ?
+      OR EXISTS (SELECT 1 FROM space_translations st
+                  WHERE st.space_id = s.id AND (st.name LIKE ? OR st.description LIKE ?)))`);
     const like = `%${search}%`;
-    params.push(like, like, like);
+    params.push(like, like, like, like, like);
   }
 
   const ORDER_MAP: Record<string, string> = {
@@ -60,7 +87,7 @@ spacesRouter.get('/', async (req, res) => {
     `${SELECT} WHERE ${where.join(' AND ')} ORDER BY ${orderBy}`,
     params,
   );
-  res.json(rows);
+  res.json(await withTranslations(req, rows));
 });
 
 spacesRouter.get('/:id', async (req, res) => {
@@ -70,7 +97,7 @@ spacesRouter.get('/:id', async (req, res) => {
     [req.params.id, gymId],
   );
   if (!rows[0]) return res.status(404).json({ error: 'Space not found' });
-  res.json(rows[0]);
+  res.json((await withTranslations(req, rows))[0]);
 });
 
 spacesRouter.post('/', requireRole('admin'), async (req, res, next) => {
@@ -85,9 +112,11 @@ spacesRouter.post('/', requireRole('admin'), async (req, res, next) => {
   if (status && !STATUSES.includes(status)) return res.status(400).json({ error: `status must be one of: ${STATUSES.join(', ')}` });
   const maxGroups = max_concurrent_groups != null ? parseInt(max_concurrent_groups, 10) : 1;
   if (isNaN(maxGroups) || maxGroups < 1) return res.status(400).json({ error: 'max_concurrent_groups must be a positive integer' });
+  const translations = readTranslations(req.body);
+  if (translations && 'error' in translations) return res.status(400).json({ error: translations.error });
   try {
     const resolvedCenterId = await resolveCenterId(gymId, req, center_id);
-    const row = await insertAndFetch(
+    const created = await insertAndFetch(
       `INSERT INTO spaces
         (name, description, capacity, status, gym_id, center_id, notes, opening_time, closing_time,
          max_concurrent_groups, created_by)
@@ -100,6 +129,8 @@ spacesRouter.post('/', requireRole('admin'), async (req, res, next) => {
       `${SELECT} WHERE s.id = ?`,
       (id) => [id],
     );
+    if (translations) await writeProductTranslations('space', db, created.id, translations.value);
+    const [row] = await withTranslations(req, [created]);
     recordAudit(req, { action: 'create', entityType: 'space', entityId: String(row.id) });
     res.status(201).json(row);
   } catch (err: any) {
@@ -118,6 +149,9 @@ spacesRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
   if (status && !STATUSES.includes(status)) return res.status(400).json({ error: `status must be one of: ${STATUSES.join(', ')}` });
   const maxGroups = max_concurrent_groups != null ? parseInt(max_concurrent_groups, 10) : null;
   if (maxGroups !== null && (isNaN(maxGroups) || maxGroups < 1)) return res.status(400).json({ error: 'max_concurrent_groups must be a positive integer' });
+  // #4395: absent keeps the stored translations; a language given blank is cleared.
+  const translations = readTranslations(req.body);
+  if (translations && 'error' in translations) return res.status(400).json({ error: translations.error });
   try {
     const { rowCount } = await db.query(
       `UPDATE spaces SET
@@ -148,6 +182,9 @@ spacesRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
       ],
     );
     if (rowCount === 0) return res.status(404).json({ error: 'Space not found' });
+    if (translations) {
+      await writeProductTranslations('space', db, req.params.id as string, translations.value, translations.cleared);
+    }
     // #2260: the image key carries the Space's name, so a rename moves it.
     {
       const { rows: imgRows } = await db.query(
@@ -157,8 +194,12 @@ spacesRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
       }
     }
     const { rows } = await db.query(`${SELECT} WHERE s.id = ? AND s.gym_id = ?`, [req.params.id, gymId]);
-    recordAudit(req, { action: 'update', entityType: 'space', entityId: req.params.id });
-    res.json(rows[0]);
+    const [row] = await withTranslations(req, rows);
+    recordAudit(req, {
+      action: 'update', entityType: 'space', entityId: req.params.id,
+      ...(translations ? { next: { translations: translations.value } } : {}),
+    });
+    res.json(row);
   } catch (err: any) {
     handleDupEntry(err, res, next, 'A space with this name already exists.');
   }
@@ -183,9 +224,9 @@ async function loadSpaceForImage(req: Request, res: Response, requirePrefix: boo
   return { gymId, prefix, space: rows[0] };
 }
 
-async function readSpaceForImageAnswer(gymId: string, id: number | string) {
+async function readSpaceForImageAnswer(req: Request, gymId: string, id: number | string) {
   const { rows } = await db.query(`${SELECT} WHERE s.id = ? AND s.gym_id = ?`, [id, gymId]);
-  return rows[0];
+  return (await withTranslations(req, rows))[0];
 }
 
 spacesRouter.post('/:id/image', requireRole('admin'), memberImageUploadRateLimit, memberImageBodyParser, async (req, res, next) => {
@@ -204,7 +245,7 @@ spacesRouter.post('/:id/image', requireRole('admin'), memberImageUploadRateLimit
       action: 'update', entityType: 'space', entityId: String(space.id), entityName: space.name,
       previous: { image_url: space.image_url }, next: { image_url: stored.image_url },
     });
-    res.json(await readSpaceForImageAnswer(gymId, space.id));
+    res.json(await readSpaceForImageAnswer(req, gymId, space.id));
   } catch (err) { next(err); }
 });
 
@@ -218,7 +259,7 @@ spacesRouter.delete('/:id/image', requireRole('admin'), async (req, res, next) =
       action: 'update', entityType: 'space', entityId: String(space.id), entityName: space.name,
       previous: { image_url: space.image_url }, next: { image_url: null },
     });
-    res.json(await readSpaceForImageAnswer(gymId, space.id));
+    res.json(await readSpaceForImageAnswer(req, gymId, space.id));
   } catch (err) { next(err); }
 });
 
@@ -231,7 +272,7 @@ spacesRouter.post('/:id/duplicate', requireRole('admin'), async (req, res, next)
   if (!original) return res.status(404).json({ error: 'Space not found' });
 
   try {
-    const row = await insertAndFetch(
+    const created = await insertAndFetch(
       `INSERT INTO spaces
         (name, description, capacity, status, gym_id, center_id, notes, opening_time, closing_time,
          created_by)
@@ -245,6 +286,9 @@ spacesRouter.post('/:id/duplicate', requireRole('admin'), async (req, res, next)
       `${SELECT} WHERE s.id = ?`,
       (id) => [id],
     );
+    // #4395: a copy keeps the original's translations.
+    await copyProductTranslations('space', 'space', db, spaceId, created.id);
+    const [row] = await withTranslations(req, [created]);
 
     recordAudit(req, { action: 'create', entityType: 'space', entityId: String(row.id) });
     res.status(201).json(row);

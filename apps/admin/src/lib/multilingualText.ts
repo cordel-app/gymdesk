@@ -97,3 +97,43 @@ export function rowTextValues(
 ): Record<MultilingualLocale, string> {
   return textValues(toMultilingualTexts(row.name, row.description, row.translations), field);
 }
+
+/**
+ * #4395: the language a profile-language form edits — the staff member's own
+ * whether or not it has text yet (English when the profile language is not
+ * one of the three), never a fallback language. A Space's form writes the
+ * text the user types into this language and leaves every other one alone.
+ */
+export function profileEditLocale(profileLocale: string): MultilingualLocale {
+  return asMultilingualLocale(profileLocale) ?? MULTILINGUAL_BASE_LOCALE;
+}
+
+/**
+ * #4395: what a profile-language control shows *behind* an empty value — the
+ * text a reader of `locale` would see in its place (English, else the first
+ * language with text). `undefined` when the edited language has text, or for
+ * English, whose empty value is a real (required) blank.
+ */
+export function profileFallbackText(values: Partial<Record<string, string | null | undefined>>, locale: MultilingualLocale): string | undefined {
+  const has = (l: string) => typeof values[l] === 'string' && (values[l] as string).trim() !== '';
+  if (locale === MULTILINGUAL_BASE_LOCALE || has(locale)) return undefined;
+  if (has(MULTILINGUAL_BASE_LOCALE)) return values[MULTILINGUAL_BASE_LOCALE] as string;
+  const first = [...MULTILINGUAL_LOCALES].filter((l) => l !== locale).sort().find(has);
+  return first ? values[first] as string : undefined;
+}
+
+/**
+ * #4395: a new record's base (English) Name and Description are required by
+ * the API and are every language's fallback, so a create typed in another
+ * language also fills an empty base field from that language's text. An edit
+ * never calls this: it leaves the base text alone.
+ */
+export function withBaseFromLocale(v: MultilingualTexts, locale: MultilingualLocale): MultilingualTexts {
+  if (locale === MULTILINGUAL_BASE_LOCALE) return v;
+  const tr = v.tr[locale as MultilingualTranslationLocale];
+  return {
+    ...v,
+    name: v.name.trim() ? v.name : tr.name,
+    description: v.description.trim() ? v.description : tr.description,
+  };
+}
