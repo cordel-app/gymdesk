@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { assignedGoalDisplayNameSql, assignedGoalLocale } from '../domain/assignedGoalName';
 import { db } from '../infra/db';
 import { getTenantContext, requireRole } from '../infra/tenantContext';
 import { requireFeatureEnabled } from '../infra/featureFlags';
@@ -82,13 +83,17 @@ mePersonalGoalsRouter.use(
  *
  * The actor pair is deliberately **not** projected: who recorded a goal is an
  * administrative fact, and the member's own screen shows the goal.
+ *
+ * #4380: `goal_display_name` is the goal's stored translation in the member's
+ * language (`domain/assignedGoalName.ts`), shown ahead of both.
  */
-const COLUMNS = `
+const columns = () => `
   mpg.id, ${assignedGoalIdSql('mpg')} AS personal_goal_id,
   mpg.target_value, mpg.target_unit, mpg.target_type,
   mpg.start_date, mpg.target_date, mpg.end_date,
   mpg.status, mpg.notes, mpg.created_at, mpg.deleted_at,
   COALESCE(mpg.goal_name, pg.name) AS goal_name,
+  ${assignedGoalDisplayNameSql(assignedGoalLocale())},
   pg.slug AS goal_slug, pg.description AS goal_description,
   pg.image_url AS goal_image_url, pg.image_thumbnail_url AS goal_image_thumbnail_url
 `;
@@ -118,7 +123,7 @@ function shape(row: any) {
  */
 async function loadOwn(id: unknown, gymId: string, memberId: number) {
   const { rows } = await db.query(
-    `SELECT ${COLUMNS} ${FROM} WHERE mpg.id = ? AND mpg.gym_id = ? AND mpg.member_id = ?`,
+    `SELECT ${columns()} ${FROM} WHERE mpg.id = ? AND mpg.gym_id = ? AND mpg.member_id = ?`,
     [id, gymId, memberId],
   );
   return rows[0] ? withReadingSummary(shape(rows[0]), gymId) : undefined;
@@ -145,7 +150,7 @@ mePersonalGoalsRouter.get('/', async (req, res, next) => {
     try { memberId = await resolveMemberId(gymId, ctx); } catch { return res.json({ goals: [], past_goals: [] }); }
 
     const { rows } = await db.query(
-      `SELECT ${COLUMNS} ${FROM}
+      `SELECT ${columns()} ${FROM}
        WHERE mpg.gym_id = ? AND mpg.member_id = ?
        ORDER BY mpg.created_at DESC, mpg.id DESC`,
       [gymId, memberId],

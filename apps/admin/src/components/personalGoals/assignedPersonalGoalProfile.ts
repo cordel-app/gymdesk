@@ -68,6 +68,8 @@ export interface AssignedPersonalGoalRow extends GoalReadingSummaryFields {
   member_name: string;
   /** The catalogue row's **stored** name — the fallback `goalDisplayName()` uses. */
   goal_name: string;
+  /** #4380 — the goal's name in the viewer's language, resolved by the API (absent on an older response). */
+  goal_display_name?: string | null;
   /** Non-null only for one of migration 206's seeded System goals. */
   goal_slug: string | null;
   /** `null` = a System goal, administered from Cordel (#947 §5). */
