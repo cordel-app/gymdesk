@@ -10,11 +10,12 @@ import {
 } from '@/components/formChrome';
 import { listNameBadgeAccentStyle } from '@/components/listChrome';
 import { MemberAvatar } from '@/components/MemberAvatar';
+import { YesNoToggle } from '@/components/YesNoToggle';
 import { memberImagePreviewSrc } from '@/components/MemberImageField';
 import { SAFE_IMAGE_SRC } from '@/lib/exerciseImageUpload';
 import { overlayStyle, modalStyle } from '@/components/ui';
 
-interface FamilyMember { member_id: number; name: string; email: string; is_owner: boolean;
+interface FamilyMember { member_id: number; name: string; email: string; is_owner: boolean; is_viewer?: boolean;
   image_url?: string | null; image_thumbnail_url?: string | null; modified_at?: string | null }
 interface Family { id: number; name: string; owner_member_id: number | null; members: FamilyMember[] }
 interface Candidate { id: number; name: string }
@@ -98,10 +99,19 @@ export function MemberFamily({ memberId, canWrite }: { memberId: number | string
   // #2670: every member belongs to a family, so a member alone in theirs can neither be
   // removed from it nor dissolve it (the server answers 409 family_required).
   const alone = family.members.length <= 1;
+  // #4405: staff give or remove the #4309 Viewer role of a non-owner member; the
+  // server (`PUT …/family/members/:id/viewer`) decides who may hold it.
+  const hasOthers = family.members.some((m) => !m.is_owner);
+  function setViewer(m: FamilyMember, next: boolean) {
+    run(() => apiFetch<{ family: Family | null }>(`${base}/members/${m.member_id}/viewer`, {
+      method: 'PUT', body: JSON.stringify({ is_viewer: next }),
+    }));
+  }
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div style={{ fontWeight: 600 }}>{family.name}</div>
       {owner && <p style={cardMutedTextStyle}>{t('members.family_payer_note', { name: owner.name })}</p>}
+      {hasOthers && <p style={cardMutedTextStyle}>{t('members.family_viewer_help')}</p>}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         {family.members.map((m) => (
           <div key={m.member_id} style={{ ...innerCardStyle, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -115,8 +125,19 @@ export function MemberFamily({ memberId, canWrite }: { memberId: number | string
             )}
             <span style={{ fontWeight: 500 }}>{m.name}</span>
             {m.is_owner && <span style={listNameBadgeAccentStyle}>{t('members.family_owner_badge')}</span>}
+            {!m.is_owner && m.is_viewer && !canWrite && <span style={listNameBadgeAccentStyle}>{t('members.family_viewer')}</span>}
             <span style={cardMutedTextStyle}>{m.email}</span>
-            <span style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <span style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              {canWrite && !m.is_owner && (
+                <YesNoToggle
+                  checked={m.is_viewer === true}
+                  onChange={(next) => setViewer(m, next)}
+                  yesLabel={t('members.family_viewer_yes')}
+                  noLabel={t('members.family_viewer_no')}
+                  ariaLabel={t('members.family_viewer_toggle', { name: m.name })}
+                  disabled={busy}
+                />
+              )}
               <a href={`/${locale}/members?member=${m.member_id}`} style={{ ...secondaryBtnSmall, textDecoration: 'none', display: 'inline-block' }}>
                 {t('members.family_view')}
               </a>

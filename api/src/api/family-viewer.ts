@@ -2,20 +2,32 @@ import { db } from '../infra/db';
 import { viewerChangeRefusal, type ViewerChangeRefusal } from '../domain/familyViewer';
 
 /**
+ * Who sets a Viewer role: the Family Owner themselves (Members App → Family, #4309), or
+ * staff acting on the family of `familyMemberId` (Admin → Member → Family, #4405).
+ */
+export type ViewerChangeBy =
+  | { kind: 'owner'; callerMemberId: number }
+  | { kind: 'staff'; familyMemberId: number };
+
+/**
  * #4309 — the one writer of `family_members.is_viewer`: the Family Owner gives or
- * removes another member's Viewer role from Members App → Family. The caller is never
- * named by the request; the family is the caller's own, so another family's member is
- * a 404. The family row records who changed it (`families` carries the audit, the
- * membership row being its parent's, `domain/auditInventory.ts`).
+ * removes another member's Viewer role from Members App → Family, and since #4405 staff
+ * do the same from the Admin's Family tab. The family is the owner's own (or, for
+ * staff, the named member's), so another family's member is a 404. The family row
+ * records who changed it (`families` carries the audit, the membership row being its
+ * parent's, `domain/auditInventory.ts`).
  */
 export async function setFamilyViewer(
-  gymId: string, callerMemberId: number, targetMemberId: number, isViewer: boolean, actor: string | null,
+  gymId: string, by: ViewerChangeBy, targetMemberId: number, isViewer: boolean, actor: string | null,
 ): Promise<{ ok: true; familyId: number; previous: boolean } | { ok: false; refusal: ViewerChangeRefusal }> {
+  const staff = by.kind === 'staff';
+  const anchorId = by.kind === 'owner' ? by.callerMemberId : by.familyMemberId;
+  const callerMemberId = by.kind === 'owner' ? by.callerMemberId : null;
   return db.transaction(async (tx) => {
     const { rows: mine } = await tx.query<{ family_id: number }>(
-      'SELECT family_id FROM family_members WHERE member_id = ? AND gym_id = ?', [callerMemberId, gymId]);
+      'SELECT family_id FROM family_members WHERE member_id = ? AND gym_id = ?', [anchorId, gymId]);
     if (mine.length === 0) {
-      return { ok: false as const, refusal: viewerChangeRefusal(callerMemberId, null, [], targetMemberId)! };
+      return { ok: false as const, refusal: viewerChangeRefusal(callerMemberId, null, [], targetMemberId, { staff })! };
     }
     const familyId = Number(mine[0].family_id);
     // Lock the family so an owner change cannot interleave with the flag write.
@@ -28,7 +40,8 @@ export async function setFamilyViewer(
       [familyId, gymId]);
     const owner = members.find((m) => Number(m.is_owner) === 1);
     const refusal = viewerChangeRefusal(
-      callerMemberId, owner ? Number(owner.member_id) : null, members.map((m) => Number(m.member_id)), targetMemberId);
+      callerMemberId, owner ? Number(owner.member_id) : null, members.map((m) => Number(m.member_id)), targetMemberId,
+      { staff });
     if (refusal) return { ok: false as const, refusal };
     const target = members.find((m) => Number(m.member_id) === targetMemberId)!;
     const previous = Number(target.is_viewer) === 1;

@@ -1323,7 +1323,7 @@ meRouter.put('/family/members/:memberId/viewer', requireRole('member'), async (r
   if (!parsed.ok) return res.status(400).json({ error: parsed.error });
   try {
     const memberId = await resolveMemberId(ctx.gymId, ctx);
-    const out = await setFamilyViewer(ctx.gymId, memberId, targetId, parsed.isViewer, resolveRequestActor(ctx));
+    const out = await setFamilyViewer(ctx.gymId, { kind: 'owner', callerMemberId: memberId }, targetId, parsed.isViewer, resolveRequestActor(ctx));
     if (!out.ok) return res.status(out.refusal.status).json({ error: out.refusal.code, message: out.refusal.message });
     if (out.previous !== parsed.isViewer) {
       recordAudit(req, {

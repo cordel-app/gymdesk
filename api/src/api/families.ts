@@ -7,6 +7,8 @@ import { PAYER_CHANGE_MESSAGES } from '../domain/familyPayerChange';
 import { checkFamilyPayerChange } from './family-payer-change';
 import { createSoloFamily } from './family-membership';
 import { repointFamilyLedger } from './family-wallet';
+import { isFamilyViewer, parseViewerInput } from '../domain/familyViewer';
+import { setFamilyViewer } from './family-viewer';
 
 /**
  * #2123 stage 1: Family, a first-class entity independent of Product Sets. Mounted at
@@ -63,8 +65,8 @@ async function familySize(q: Q, gymId: string, familyId: number) {
 }
 
 async function shape(q: Q, gymId: string, family: { id: number; name: string }) {
-  const { rows: members } = await q.query<{ member_id: number; name: string; email: string; is_owner: number; image_url: string | null; image_thumbnail_url: string | null; modified_at: string | null }>(
-    `SELECT fm.member_id, m.name, m.email, fm.is_owner, m.image_url, m.image_thumbnail_url, m.modified_at
+  const { rows: members } = await q.query<{ member_id: number; name: string; email: string; is_owner: number; is_viewer: number; image_url: string | null; image_thumbnail_url: string | null; modified_at: string | null }>(
+    `SELECT fm.member_id, m.name, m.email, fm.is_owner, fm.is_viewer, m.image_url, m.image_thumbnail_url, m.modified_at
        FROM family_members fm JOIN members m ON m.id = fm.member_id
       WHERE fm.family_id = ? AND fm.gym_id = ?
       ORDER BY fm.is_owner DESC, m.name ASC`, [family.id, gymId]);
@@ -75,7 +77,7 @@ async function shape(q: Q, gymId: string, family: { id: number; name: string }) 
     owner_member_id: owner?.member_id ?? null,
     // The owner is the payer of family purchases once payer resolution lands (stage 2).
     payer_member_id: owner?.member_id ?? null,
-    members: members.map((m) => ({ member_id: m.member_id, name: m.name, email: m.email, is_owner: m.is_owner === 1, image_url: m.image_url, image_thumbnail_url: m.image_thumbnail_url, modified_at: m.modified_at })),
+    members: members.map((m) => ({ member_id: m.member_id, name: m.name, email: m.email, is_owner: m.is_owner === 1, is_viewer: isFamilyViewer(m), image_url: m.image_url, image_thumbnail_url: m.image_thumbnail_url, modified_at: m.modified_at })),
   };
 }
 
@@ -204,6 +206,37 @@ familiesRouter.put('/owner', requireModuleWrite('MEMBERS'), handle(async (req, r
   });
   recordAudit(req, { action: 'change_owner', entityType: 'family', entityId: next.id, previous, next });
   res.json({ family: next });
+}));
+
+/**
+ * PUT /members/:memberId/family/members/:otherId/viewer — #4405. Staff give
+ * (`{ is_viewer: true }`) or remove (`false`) the #4309 Viewer role of a non-owner
+ * member of `:memberId`'s family, through the one writer the Members App's owner
+ * route uses. It changes no owner, payer or payment responsibility. Audited against
+ * the family as the owner's change is.
+ */
+familiesRouter.put('/members/:otherId/viewer', requireModuleWrite('MEMBERS'), handle(async (req, res) => {
+  const ctx = getTenantContext(req);
+  const { gymId } = ctx;
+  const memberId = Number((req.params as any).memberId);
+  const otherId = Number((req.params as any).otherId);
+  if (!Number.isInteger(memberId) || memberId <= 0 || !Number.isInteger(otherId) || otherId <= 0) {
+    throw new FamilyError(400, 'invalid_member_id', 'Invalid member id');
+  }
+  const parsed = parseViewerInput(req.body);
+  if (!parsed.ok) throw new FamilyError(400, 'invalid_body', parsed.error);
+  const member = await loadMember(db, gymId, memberId);
+  if (!member) throw new FamilyError(404, 'member_not_found', 'Member not found');
+  const out = await setFamilyViewer(gymId, { kind: 'staff', familyMemberId: memberId }, otherId, parsed.isViewer, resolveRequestActor(ctx));
+  if (!out.ok) throw new FamilyError(out.refusal.status, out.refusal.code, out.refusal.message);
+  if (out.previous !== parsed.isViewer) {
+    recordAudit(req, {
+      action: parsed.isViewer ? 'grant_viewer' : 'remove_viewer', entityType: 'family', entityId: out.familyId,
+      previous: { member_id: otherId, is_viewer: out.previous }, next: { member_id: otherId, is_viewer: parsed.isViewer },
+    });
+  }
+  const family = await familyOf(db, gymId, memberId);
+  res.json({ family: family ? await shape(db, gymId, family) : null });
 }));
 
 familiesRouter.delete('/members/:otherId', requireModuleWrite('MEMBERS'), handle(async (req, res) => {

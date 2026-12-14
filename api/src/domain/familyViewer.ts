@@ -38,14 +38,16 @@ export type ViewerChangeRefusal =
   | { status: 400; code: 'owner_cannot_be_viewer'; message: string };
 
 /**
- * Whether the caller may set `targetMemberId`'s Viewer role: only the Family Owner,
- * only for another member of their own Family. `familyMemberIds` are the caller's
- * Family's members (the caller included).
+ * Whether the caller may set `targetMemberId`'s Viewer role: the Family Owner (from the
+ * Members App), or staff (#4405, `staff: true`, the Admin's Family tab, already gated by
+ * MEMBERS write), only for a non-owner member of that Family. `familyMemberIds` are the
+ * Family's members (the caller included, for the owner).
  */
 export function viewerChangeRefusal(
-  callerMemberId: number, familyOwnerMemberId: number | null, familyMemberIds: number[], targetMemberId: number,
+  callerMemberId: number | null, familyOwnerMemberId: number | null, familyMemberIds: number[], targetMemberId: number,
+  opts: { staff?: boolean } = {},
 ): ViewerChangeRefusal | null {
-  if (familyOwnerMemberId == null || familyOwnerMemberId !== callerMemberId) {
+  if (!opts.staff && (familyOwnerMemberId == null || familyOwnerMemberId !== callerMemberId)) {
     return { status: 403, code: 'family_owner_only', message: 'Only the Family Owner can manage Viewers' };
   }
   if (!familyMemberIds.includes(targetMemberId)) {
