@@ -364,3 +364,98 @@ describe('DELETE /spaces/:id (soft delete)', () => {
     expect(del2.status).toBe(404);
   });
 });
+
+// ─── #4395: translatable Name and Description ─────────────────────────────────
+
+describe('Space translations (#4395)', () => {
+  const auth = () => ({ Authorization: TEST_AUTH_HEADER, 'x-gym-id': gymId });
+
+  it('creates a space with translations and reports them, localized per field', async () => {
+    const created = await request.post('/spaces').set(auth()).send({
+      name: 'Main Hall', description: 'The big room', capacity: 30, center_id: centerId,
+      translations: { es: { name: 'Sala principal', description: '' }, ca: { name: '', description: 'La sala gran' } },
+    });
+    expect(created.status).toBe(201);
+    expect(created.body.translations).toEqual({
+      es: { name: 'Sala principal', description: null },
+      ca: { name: null, description: 'La sala gran' },
+    });
+
+    const es = await request.get(`/spaces/${created.body.id}`).set(auth()).set('x-locale', 'es');
+    expect(es.body.name).toBe('Main Hall');
+    expect(es.body.display_name).toBe('Sala principal');
+    expect(es.body.display_description).toBe('The big room');
+
+    const ca = await request.get(`/spaces/${created.body.id}`).set(auth()).set('x-locale', 'ca');
+    expect(ca.body.display_name).toBe('Main Hall');
+    expect(ca.body.display_description).toBe('La sala gran');
+  });
+
+  it('a missing description falls back to English, then the first other language alphabetically', async () => {
+    const created = await request.post('/spaces').set(auth()).send({
+      name: 'Yard', capacity: 8, center_id: centerId,
+      translations: { es: { name: 'Patio', description: 'Patio exterior' }, ca: { name: 'Pati', description: 'Pati exterior' } },
+    });
+    const en = await request.get(`/spaces/${created.body.id}`).set(auth()).set('x-locale', 'en');
+    expect(en.body.display_name).toBe('Yard');
+    expect(en.body.display_description).toBe('Pati exterior');
+  });
+
+  it('a Spanish edit updates Spanish only and keeps English and Catalan', async () => {
+    const created = await request.post('/spaces').set(auth()).send({
+      name: 'Pool', description: 'Indoor pool', capacity: 10, center_id: centerId,
+      translations: { ca: { name: 'Piscina', description: 'Piscina coberta' } },
+    });
+    const id = created.body.id;
+    const res = await request.put(`/spaces/${id}`).set(auth()).send({
+      name: 'Pool', description: 'Indoor pool',
+      translations: {
+        es: { name: 'Piscina climatizada', description: 'Piscina interior' },
+        ca: { name: 'Piscina', description: 'Piscina coberta' },
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.name).toBe('Pool');
+    expect(res.body.description).toBe('Indoor pool');
+    expect(res.body.translations.es).toEqual({ name: 'Piscina climatizada', description: 'Piscina interior' });
+    expect(res.body.translations.ca).toEqual({ name: 'Piscina', description: 'Piscina coberta' });
+  });
+
+  it('a PUT without translations keeps them; a language sent blank clears it', async () => {
+    const created = await request.post('/spaces').set(auth()).send({
+      name: 'Gym Floor', capacity: 40, center_id: centerId,
+      translations: { es: { name: 'Sala de máquinas' }, ca: { name: 'Sala de màquines' } },
+    });
+    const id = created.body.id;
+    const keep = await request.put(`/spaces/${id}`).set(auth()).send({ capacity: 45 });
+    expect(Object.keys(keep.body.translations).sort()).toEqual(['ca', 'es']);
+    const clear = await request.put(`/spaces/${id}`).set(auth()).send({
+      translations: { es: { name: 'Sala de máquinas' }, ca: { name: '', description: '' } },
+    });
+    expect(Object.keys(clear.body.translations)).toEqual(['es']);
+  });
+
+  it('refuses an unknown locale or a non-string name', async () => {
+    const bad = await request.post('/spaces').set(auth()).send({
+      name: 'X', capacity: 5, center_id: centerId, translations: { fr: { name: 'Salle' } },
+    });
+    expect(bad.status).toBe(400);
+    const bad2 = await request.post('/spaces').set(auth()).send({
+      name: 'Y', capacity: 5, center_id: centerId, translations: { es: { name: 7 } },
+    });
+    expect(bad2.status).toBe(400);
+  });
+
+  it('finds a space by a translated name and a duplicate keeps the translations', async () => {
+    const created = await request.post('/spaces').set(auth()).send({
+      name: 'Roof Terrace', capacity: 15, center_id: centerId,
+      translations: { es: { name: 'Terraza superior' } },
+    });
+    const found = await request.get('/spaces?search=Terraza').set(auth());
+    expect(found.body.map((s: any) => s.id)).toContain(created.body.id);
+
+    const dup = await request.post(`/spaces/${created.body.id}/duplicate`).set(auth());
+    expect(dup.status).toBe(201);
+    expect(dup.body.translations.es.name).toBe('Terraza superior');
+  });
+});

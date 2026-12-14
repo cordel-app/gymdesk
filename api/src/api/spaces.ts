@@ -10,7 +10,8 @@ import {
   gymStorageFolderPrefix, isMemberImageRefusal, memberImageBodyParser, memberImageUploadRateLimit,
   parseMemberImageRequest, STORAGE_NOT_INITIALIZED,
 } from './member-image-storage';
-import { getRequestLocale } from '../infra/locale';
+import { BASE_LOCALE, getRequestLocale } from '../infra/locale';
+import { documentLineName } from '../domain/documentLineNames';
 import { parseSpaceTranslations, type SpaceTranslations } from '../domain/spaceTranslations';
 import {
   attachProductTranslations, clearedLocales, copyProductTranslations, writeProductTranslations,
@@ -40,8 +41,19 @@ export const spacesRouter = Router();
  * field falling back to the base one on its own). `name` / `description` stay
  * the base (English) value the edit form submits back.
  */
-function withTranslations<R extends { id: number; description: string | null }>(req: Request, rows: R[]) {
-  return attachProductTranslations('space', rows, getRequestLocale(req));
+async function withTranslations<R extends { id: number; name: string; description: string | null }>(req: Request, rows: R[]) {
+  const locale = getRequestLocale(req);
+  const attached = await attachProductTranslations('space', rows, locale);
+  // The request's language, else English (the base text), else the first other
+  // language holding a value, alphabetically — #4176's rule, field by field.
+  const pick = (r: (typeof attached)[number], field: 'name' | 'description') => documentLineName(
+    {
+      [BASE_LOCALE]: r[field],
+      ...Object.fromEntries(Object.entries(r.translations).map(([l, v]) => [l, (v as any)?.[field] ?? null])),
+    },
+    locale, [],
+  );
+  return attached.map((r) => ({ ...r, display_name: pick(r, 'name') ?? r.name, display_description: pick(r, 'description') }));
 }
 
 /** `undefined` when the body carries no `translations` (keep them), else the parsed map or a 400. */

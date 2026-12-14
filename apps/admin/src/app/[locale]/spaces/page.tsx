@@ -53,6 +53,9 @@ interface Space {
   description: string | null;
   /** #4395: the other languages' Name and Description; `name`/`description` are the base (English) text. */
   translations?: TextTranslations | null;
+  /** #4395: the API's Name / Description in the request's language (profile, English, then the first other alphabetically). */
+  display_name?: string | null;
+  display_description?: string | null;
   /** #3737: null = Unlimited. */
   capacity: number | null;
   status: 'active' | 'inactive' | 'under_maintenance' | 'deleted';
@@ -160,10 +163,11 @@ export default function SpacesPage() {
   // else the first language with text); the forms edit that language and the
   // globe opens every language.
   const textLocale = profileEditLocale(locale);
-  const spaceName = (row: Pick<Space, 'name' | 'description' | 'translations'>) =>
-    localizedText(rowTextValues(row, 'name'), locale) || row.name;
-  const spaceDescription = (row: Pick<Space, 'name' | 'description' | 'translations'>) =>
-    localizedText(rowTextValues(row, 'description'), locale) || null;
+  const spaceName = (row: Pick<Space, 'name' | 'description' | 'translations' | 'display_name'>) =>
+    row.display_name || localizedText(rowTextValues(row, 'name'), locale) || row.name;
+  const spaceDescription = (row: Pick<Space, 'name' | 'description' | 'translations' | 'display_description'>) =>
+    row.display_description !== undefined ? row.display_description || null
+      : localizedText(rowTextValues(row, 'description'), locale) || null;
   const textLabels = (field: MultilingualField) => {
     const name = t(field === 'name' ? 'label_name' : 'label_description');
     return {
