@@ -70,23 +70,23 @@ beforeAll(async () => {
 });
 
 describe('waiting list per Professional Service', () => {
-  it('keeps the chosen service on the waitlist row and promotes only an entry whose service has room', async () => {
+  // #4388: two services never hold places on one event at once, so a request for
+  // the other service waits until the occupying one is fully released.
+  it('keeps the chosen service on the waitlist row and promotes only an entry that can take the place', async () => {
     const s = await createSession();
-    const [a1, a2, b1, b2] = [await createMember(), await createMember(), await createMember(), await createMember()];
+    const [a1, a2, b1] = [await createMember(), await createMember(), await createMember()];
     const bookedA = await book(a1, s, svcA);
-    const bookedB = await book(b1, s, svcB);
     expect(bookedA.body.status).toBe('booked');
-    expect(bookedB.body.status).toBe('booked');
+    const waitB = await book(b1, s, svcB, true);
     const waitA = await book(a2, s, svcA, true);
-    const waitB = await book(b2, s, svcB, true);
-    expect(waitA.body.status).toBe('waitlisted');
+    expect(waitB.body.status).toBe('waitlisted');
     expect((await status(waitA.body.id)).professional_service_id).toBe(svcA);
     expect((await status(waitB.body.id)).professional_service_id).toBe(svcB);
 
-    // The first in the queue asked for A, but B's place is the one that frees up.
-    const cancel = await request.delete(`/bookings/${bookedB.body.id}`).set(headers());
+    // B is first in the queue and free once A's only booking leaves.
+    const cancel = await request.delete(`/bookings/${bookedA.body.id}`).set(headers());
     expect(cancel.status).toBeLessThan(300);
-    expect((await status(waitA.body.id)).status).toBe('waitlisted');
     expect((await status(waitB.body.id)).status).toBe('booked');
+    expect((await status(waitA.body.id)).status).toBe('waitlisted');
   });
 });

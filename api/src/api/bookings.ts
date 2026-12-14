@@ -8,10 +8,10 @@ import { recordAudit } from '../infra/audit';
 import { sendNotification } from '../infra/notifications';
 import { resolveRequestActor, SYSTEM_ACTOR } from '../domain/auditActor';
 import { isLateCancellation, reasonForAttendance } from '../domain/serviceConsumption';
-import { isServiceFull } from '../domain/serviceCapacity';
+import { isServiceFull, isBlockedByOtherService } from '../domain/serviceCapacity';
 import { bookingEntitlementStateSql } from '../domain/prebooking';
 import { PLACE_HOLDING_STATUSES_SQL, holdsPlace } from '../domain/bookingStatus';
-import { loadServiceOccupancy } from './service-capacity';
+import { loadServiceOccupancy, loadOccupyingServiceIds } from './service-capacity';
 // Late-imported by callers to avoid a cycle (package-credits imports registerBookingAccessHook).
 let serviceConsumptionModule: typeof import('./service-consumption') | null = null;
 async function serviceConsumption() {
@@ -221,13 +221,22 @@ export async function bookMemberOnSession(
     // capacity stays the ceiling; a full service is a full session for the
     // member who asked for it, and booking another service does not touch it.
     let serviceFull = false;
+    // #4388: the services of one occurrence are mutually exclusive. While another
+    // service holds a place here, this one is unavailable whatever room it or the
+    // event has left — a request for it waits on the list (when open) and is
+    // never booked directly, not even with staff's over-capacity `force`.
+    let otherServiceOccupies = false;
     if (chosenServiceId != null) {
       const svc = await loadServiceOccupancy(tx, gymId, Number(session[0].id), chosenServiceId, Number(session[0].effective_capacity));
       serviceFull = isServiceFull(svc.occupied, svc.capacity);
+      otherServiceOccupies = isBlockedByOtherService(
+        await loadOccupyingServiceIds(tx, gymId, Number(session[0].id)), chosenServiceId,
+      );
+      if (otherServiceOccupies) serviceFull = true;
     }
     const overCapacity = booked >= Number(session[0].effective_capacity) || serviceFull;
 
-    if (!overCapacity || force) {
+    if (!overCapacity || (force && !otherServiceOccupies)) {
       const { insertId } = await tx.query(
         `INSERT INTO calendar_event_bookings (gym_id, center_id, member_id, calendar_event_id, status, booked_at, created_by, professional_service_id, negative_balance_ok)
          VALUES (?, ?, ?, ?, 'booked', UTC_TIMESTAMP(), ?, ?, ?)`,
@@ -363,6 +372,10 @@ export async function cancelBooking(
     // the member chose, so a freed place goes to the first entry that can use
     // it: one with no service (the event's own capacity) or whose service has
     // room now. A full service's queue is skipped, never emptied.
+    // #4388: the occurrence row is locked before the queue is judged, as the
+    // booking path locks it, so a promotion and a concurrent booking of another
+    // service cannot both take a place.
+    await tx.query('SELECT id FROM calendar_events WHERE id = ? FOR UPDATE', [b.calendar_event_id]);
     const { rows: queue } = await tx.query(
       `SELECT id, member_id, waitlist_position, professional_service_id FROM calendar_event_bookings
        WHERE calendar_event_id = ? AND status = 'waitlisted'
@@ -375,8 +388,13 @@ export async function cancelBooking(
       [b.calendar_event_id],
     );
     const waitRows: any[] = [];
+    // #4388: a queued request for another service waits until every place-holding
+    // booking of the occupying service is released; a partially vacated service
+    // still occupies the event. A skipped entry keeps its position.
+    const occupying = await loadOccupyingServiceIds(tx, gymId, Number(b.calendar_event_id));
     for (const w of queue as any[]) {
       if (w.professional_service_id != null) {
+        if (isBlockedByOtherService(occupying, Number(w.professional_service_id))) continue;
         const svc = await loadServiceOccupancy(tx, gymId, Number(b.calendar_event_id), Number(w.professional_service_id), Number(capRows[0].effective_capacity));
         if (isServiceFull(svc.occupied, svc.capacity)) continue;
       }

@@ -110,7 +110,16 @@ export interface SlotOccurrenceRow {
    */
   service_max_capacity?: number | string | null;
   service_booked_count?: number | string;
+  /**
+   * #4388: place-holding bookings on the occurrence that name a different
+   * Professional Service. Any of them makes this row's service unavailable there
+   * (`isBlockedByOtherService()`), whatever room it has.
+   */
+  other_service_booked_count?: number | string;
 }
+
+const otherServiceOccupies = (row: SlotOccurrenceRow): boolean =>
+  row.other_service_booked_count != null && Number(row.other_service_booked_count) > 0;
 
 /** #3895 stage 1: one candidate row's identity — an occurrence offered under one service. */
 export function occurrenceServiceKey(row: Pick<SlotOccurrenceRow, 'calendar_event_id' | 'professional_service_id'>): string {
@@ -279,6 +288,7 @@ export function expectedSlotDates(
  * reads `full` from). `null` when the event has no capacity (unbounded).
  */
 export function occurrenceFreePlaces(row: SlotOccurrenceRow): number | null {
+  if (otherServiceOccupies(row)) return 0;
   if (row.effective_capacity == null) return null;
   const capacity = Number(row.effective_capacity);
   if (!Number.isFinite(capacity)) return null;
@@ -297,6 +307,7 @@ function dateStatus(row: SlotOccurrenceRow): SlotDateStatus {
   // the date is not owed a "your session was cancelled" alert for it afterwards.
   if (Number(row.member_cancelled) === 1 || row.member_cancelled === true) return 'member_cancelled';
   if (row.status !== 'scheduled') return 'not_scheduled';
+  if (otherServiceOccupies(row)) return 'full';
   // A missing capacity means "not limited here" rather than "no seats": both
   // ce.capacity and at.max_capacity being null is a data state the booking
   // path treats as unbounded (NaN >= NaN is false in bookMemberOnSession's

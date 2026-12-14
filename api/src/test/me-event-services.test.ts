@@ -84,7 +84,8 @@ describe('professional_services on the member reads (#2500)', () => {
     expect(list.map((s) => [s.id, s.capacity]).sort()).toEqual([[duo, 2], [single, 1]].sort());
     // #2903: booked and remaining are the service's own, never the event's 10 places.
     expect(list.find((s) => s.id === duo)).toMatchObject({ capacity: 2, occupied: 1, remaining: 1 });
-    expect(list.find((s) => s.id === single)).toMatchObject({ capacity: 1, occupied: 0, remaining: 1 });
+    // #4388: the Duo booking occupies the event, so the other service has no place left.
+    expect(list.find((s) => s.id === single)).toMatchObject({ capacity: 1, occupied: 0, remaining: 0 });
     expect(list.find((s) => s.id === duo)).toMatchObject({ description: 'About', image_url: 'https://img.test/x.webp' });
   };
 

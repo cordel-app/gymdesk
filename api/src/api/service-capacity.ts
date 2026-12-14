@@ -10,7 +10,7 @@
  */
 import { effectiveEventCapacitySql } from '../domain/eventCapacity';
 import type { Tx } from '../infra/db';
-import { serviceCapacityView, effectiveServiceCapacity, type ServiceCapacityView } from '../domain/serviceCapacity';
+import { serviceCapacityView, effectiveServiceCapacity, isBlockedByOtherService, type ServiceCapacityView } from '../domain/serviceCapacity';
 
 interface Queryable { query: Tx['query'] }
 
@@ -61,6 +61,9 @@ export async function loadServiceCapacityViews(
 
   for (const ev of events as any[]) {
     const source = (ev.own_list ? own : inherited).filter((r: any) => Number(r.event_id) === Number(ev.id));
+    const occupying = (counts as any[])
+      .filter((r) => Number(r.event_id) === Number(ev.id) && Number(r.n) > 0)
+      .map((r) => Number(r.service_id));
     const views = source
       .map((s: any) => {
         const k = key(ev.id, s.id);
@@ -68,6 +71,7 @@ export async function loadServiceCapacityViews(
           { id: s.id, name: s.name },
           { serviceMax: s.max_capacity == null ? null : Number(s.max_capacity), eventCapacity: Number(ev.event_capacity) },
           occupiedOf.get(k) ?? 0,
+          isBlockedByOtherService(occupying, Number(s.id)),
         );
       })
       .sort((a: ServiceCapacityView, b: ServiceCapacityView) => a.name.localeCompare(b.name));
@@ -99,6 +103,24 @@ export async function loadServiceOccupancy(
     eventCapacity,
   });
   return { capacity, occupied: Number(cnt[0].n) };
+}
+
+/**
+ * #4388 — the Professional Services the occurrence's place-holding bookings name,
+ * read inside the booking or promotion transaction that holds the occurrence row
+ * `FOR UPDATE` (which is what keeps two services from being booked at once).
+ * Decided by `isBlockedByOtherService()`.
+ */
+export async function loadOccupyingServiceIds(
+  q: Queryable, gymId: string, eventId: number,
+): Promise<number[]> {
+  const { rows } = await q.query(
+    `SELECT DISTINCT professional_service_id AS id FROM calendar_event_bookings
+      WHERE gym_id = ? AND calendar_event_id = ? AND professional_service_id IS NOT NULL
+        AND status IN ('booked','pre_booked')`,
+    [gymId, eventId],
+  );
+  return rows.map((r: any) => Number(r.id));
 }
 
 /** #2500 — what a member is shown of one Professional Service an occurrence accepts. */

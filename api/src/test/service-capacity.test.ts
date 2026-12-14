@@ -140,38 +140,43 @@ describe('service capacity: configuration (#2499)', () => {
 });
 
 describe('service capacity: booking', () => {
-  it('lets two services share one slot without consuming each other', async () => {
+  // #4388: services on one event are mutually exclusive, so the one that holds a
+  // place makes the others unavailable (no waitlist here: the refusal is service_full).
+  it('an occupied service makes the other one unavailable on the same event', async () => {
     const sessionId = await createSession();
     const m1 = await createMember();
     const m2 = await createMember();
 
     expect((await book(m1, sessionId, single)).status).toBe(201);
     let body = await detail(sessionId);
-    expect(svc(body, single)).toMatchObject({ occupied: 1, capacity: 1, remaining: 0, status: 'full' });
-    expect(svc(body, duo)).toMatchObject({ occupied: 0, capacity: 2, status: 'available' });
+    expect(svc(body, single)).toMatchObject({ occupied: 1, capacity: 1, remaining: 0, status: 'full', blocked_by_other_service: false });
+    expect(svc(body, duo)).toMatchObject({ occupied: 0, capacity: 2, remaining: 0, status: 'full', blocked_by_other_service: true });
 
-    expect((await book(m2, sessionId, duo)).status).toBe(201);
-    body = await detail(sessionId);
-    expect(svc(body, duo)).toMatchObject({ occupied: 1, capacity: 2, remaining: 1, status: 'incomplete' });
+    const refused = await book(m2, sessionId, duo);
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('service_full');
   });
 
-  it('refuses a booking on a full service and lets unrelated members fill the other places', async () => {
+  it('refuses a booking on a full service and lets same-service members fill its places', async () => {
     const sessionId = await createSession();
-    const [a, b, c, d] = [await createMember(), await createMember(), await createMember(), await createMember()];
+    const [a, b, c] = [await createMember(), await createMember(), await createMember()];
 
-    expect((await book(a, sessionId, single)).status).toBe(201);
-    const full = await book(b, sessionId, single);
-    expect(full.status).toBe(409);
-    expect(full.body.code).toBe('service_full');
-
+    expect((await book(a, sessionId, duo)).status).toBe(201);
     expect((await book(b, sessionId, duo)).status).toBe(201);
-    expect((await book(c, sessionId, duo)).status).toBe(201);
-    const over = await book(d, sessionId, duo);
+    const over = await book(c, sessionId, duo);
     expect(over.status).toBe(409);
     expect(over.body.code).toBe('service_full');
 
-    const body = await detail(sessionId);
+    let body = await detail(sessionId);
     expect(svc(body, duo)).toMatchObject({ occupied: 2, status: 'full' });
+
+    const s2 = await createSession();
+    expect((await book(a, s2, single)).status).toBe(201);
+    const full = await book(b, s2, single);
+    expect(full.status).toBe(409);
+    expect(full.body.code).toBe('service_full');
+    body = await detail(s2);
+    expect(svc(body, single)).toMatchObject({ occupied: 1, status: 'full' });
   });
 
   it('stays within the event capacity ceiling', async () => {

@@ -167,6 +167,10 @@ async function loadCandidateOccurrences(
             (SELECT COUNT(*) FROM calendar_event_bookings cebs
               WHERE cebs.calendar_event_id = ce.id AND cebs.status IN ('booked','pre_booked')
                 AND cebs.professional_service_id = ps.id) AS service_booked_count,
+            (SELECT COUNT(*) FROM calendar_event_bookings cebo
+              WHERE cebo.calendar_event_id = ce.id AND cebo.status IN ('booked','pre_booked')
+                AND cebo.professional_service_id IS NOT NULL
+                AND cebo.professional_service_id <> ps.id) AS other_service_booked_count,
             EXISTS (SELECT 1 FROM calendar_event_bookings ceb2
                      WHERE ceb2.calendar_event_id = ce.id AND ceb2.member_id = ?
                        AND ceb2.status IN ('booked','pre_booked','waitlisted')) AS member_booked,
