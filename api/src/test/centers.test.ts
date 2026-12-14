@@ -649,6 +649,34 @@ describe('Center description and its translations (#3342)', () => {
     expect((await get(created.body.id)).body.description).toBe('Stays');
   });
 
+  it('reads a missing language as English, then the first other language alphabetically (#4394)', async () => {
+    // Described only in Spanish and Catalan: no English base text.
+    const created = await post({ name: 'No English', description_translations: { es: 'Solo español', ca: 'Només català' } });
+    expect(created.status).toBe(201);
+    expect(created.body.description).toBeNull();
+    expect((await get(created.body.id, 'es')).body.display_description).toBe('Solo español');
+    // English has no text: the first other language alphabetically (ca < es).
+    expect((await get(created.body.id, 'en')).body.display_description).toBe('Només català');
+  });
+
+  it('a Spanish-profile edit updates the Spanish text and leaves English and Catalan unchanged (#4394)', async () => {
+    const created = await post({
+      name: 'Profile Edit', description: 'English text',
+      description_translations: { es: 'Texto viejo', ca: 'Text català' },
+    });
+    // What the Admin form sends after typing in the Spanish-profile text box: the base
+    // column and every other language exactly as loaded, Spanish replaced.
+    const res = await put(created.body.id, {
+      description: 'English text',
+      description_translations: { es: 'Texto nuevo', ca: 'Text català' },
+    });
+    expect(res.status).toBe(200);
+    const es = await get(created.body.id, 'es');
+    expect(es.body.description).toBe('English text');
+    expect(es.body.description_translations).toEqual({ es: 'Texto nuevo', ca: 'Text català' });
+    expect(es.body.display_description).toBe('Texto nuevo');
+  });
+
   it('does not write another gym’s center translations', async () => {
     const created = await post({ name: 'Mine', description_translations: { es: 'Mío' } });
     const res = await request.put(`/centers/${created.body.id}`)

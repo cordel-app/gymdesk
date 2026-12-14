@@ -209,3 +209,35 @@ export function toCenterUpdatePayload(values: CenterEditFormValues) {
 export function isCenterFormValid(values: CenterEditFormValues): boolean {
   return values.name.trim().length > 0;
 }
+
+/**
+ * #4394 — the Description's main text box edits the **profile language**: the
+ * Admin's own locale when it is a named one, else the base (English). Typing in
+ * it writes that language's text alone, so editing with a Spanish profile
+ * creates or updates the Spanish translation and never touches the English base
+ * column or another language.
+ */
+export const CENTER_DESCRIPTION_BASE_LOCALE = 'en';
+const CENTER_DESCRIPTION_LOCALES = ['en', 'es', 'ca'] as const;
+
+export function centerDescriptionEditLocale(profileLocale: string): string {
+  const tag = (profileLocale ?? '').trim().toLowerCase();
+  return (CENTER_DESCRIPTION_LOCALES as readonly string[]).includes(tag) ? tag : CENTER_DESCRIPTION_BASE_LOCALE;
+}
+
+/** The form's Description text in one language ('' when that language has none). */
+export function centerDescriptionIn(values: CenterEditFormValues, locale: string): string {
+  return locale === CENTER_DESCRIPTION_BASE_LOCALE
+    ? values.description
+    : values.description_translations[locale] ?? '';
+}
+
+/** The form patch for typing into the main text box in `locale`; nothing else moves. */
+export function setCenterDescriptionIn(
+  values: CenterEditFormValues, locale: string, text: string,
+): Pick<CenterEditFormValues, 'description' | 'description_translations'> {
+  if (locale === CENTER_DESCRIPTION_BASE_LOCALE) {
+    return { description: text, description_translations: values.description_translations };
+  }
+  return { description: values.description, description_translations: { ...values.description_translations, [locale]: text } };
+}
