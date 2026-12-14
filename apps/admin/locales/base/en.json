@@ -2447,6 +2447,7 @@
     "col_billing": "Billing",
     "timeline_example_note": "Example: a member starting on {date}",
     "timeline_dates_from": "From {date}",
+    "timeline_prorated_period": "Prorated",
     "timeline_free_benefit": "Free (benefit)",
     "timeline_prepaid_benefit": "Prepaid (benefit)",
     "timeline_pay_benefit": "Pay (benefit)",

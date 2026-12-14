@@ -2425,6 +2425,7 @@
     "col_billing": "Facturación",
     "timeline_example_note": "Ejemplo: un miembro que empieza el {date}",
     "timeline_dates_from": "Desde el {date}",
+    "timeline_prorated_period": "Prorrateado",
     "timeline_free_benefit": "Gratuito (beneficio)",
     "timeline_prepaid_benefit": "Prepagado (beneficio)",
     "timeline_pay_benefit": "Pago (beneficio)",
