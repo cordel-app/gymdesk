@@ -106,6 +106,33 @@ describe('Import System Personal Goals', () => {
     expect(filtered.body.map((r: any) => r.id)).toEqual([baseB]);
   });
 
+  it('shows each template in the request locale and searches the localized text (#4379)', async () => {
+    const es = await request.get('/personal-goals/base').set({ ...auth(gymId), 'x-locale': 'es' });
+    expect(es.status).toBe(200);
+    expect(es.body.find((r: any) => r.id === baseA)).toMatchObject({
+      name: NAME_A, description: 'Template description',
+      display_name: `${NAME_A} ES`, display_description: 'Descripción',
+    });
+
+    // A locale with no translation falls back to the base text.
+    const ca = await request.get('/personal-goals/base').set({ ...auth(gymId), 'x-locale': 'ca' });
+    expect(ca.body.find((r: any) => r.id === baseA)).toMatchObject({ display_name: NAME_A, display_description: 'Template description' });
+
+    const search = await request.get(`/personal-goals/base?q=${encodeURIComponent('Beta ES')}`).set({ ...auth(gymId), 'x-locale': 'es' });
+    expect(search.body.map((r: any) => r.id)).toEqual([baseB]);
+  });
+
+  it('imports the base data whatever locale the picker showed (#4379)', async () => {
+    const fresh = await createTestGym('Import Goals Locale Gym');
+    await createTestMembership(fresh, 'admin');
+    const res = await request.post('/personal-goals/import').set({ ...auth(fresh), 'x-locale': 'es' }).send({ base_personal_goal_ids: [baseB] });
+    expect(res.status).toBe(200);
+    const { rows } = await db.query<any>('SELECT name, description FROM personal_goals WHERE gym_id = ?', [fresh]);
+    expect(rows).toEqual([{ name: NAME_B, description: 'Template description' }]);
+    const { rows: base } = await db.query<any>('SELECT name FROM base_personal_goals WHERE id = ?', [baseB]);
+    expect(base[0].name).toBe(NAME_B);
+  });
+
   it('validates the import body', async () => {
     for (const body of [{}, { base_personal_goal_ids: [] }, { base_personal_goal_ids: ['a'] }, { base_personal_goal_ids: [0] }]) {
       const res = await request.post('/personal-goals/import').set(auth(gymId)).send(body);

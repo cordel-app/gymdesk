@@ -21,8 +21,23 @@ export interface BasePersonalGoalOption {
   id: number;
   name: string;
   description: string | null;
+  /** #4379: name and description in the request's (profile) language, base value as fallback. */
+  display_name?: string;
+  display_description?: string | null;
   imported: boolean;
   imported_personal_goal_id: number | null;
+}
+
+/** #4379: what the picker shows — the localized text the API resolved, else the base value. */
+export function importGoalName(row: Pick<BasePersonalGoalOption, 'name' | 'display_name'>): string {
+  return row.display_name || row.name;
+}
+
+export function importGoalDescription(
+  row: Pick<BasePersonalGoalOption, 'description' | 'display_description'>,
+): string | null {
+  const text = row.display_description ?? row.description;
+  return text && text.trim() ? text : null;
 }
 
 export interface ImportPersonalGoalsResult {
@@ -192,7 +207,12 @@ export function ImportSystemPersonalGoalsModal({ open, onCancel, onImported }: P
                 disabled={row.imported || importing}
                 onChange={() => toggle(row.id)}
               />
-              <span style={{ flex: 1, fontSize: 14, fontWeight: 500 }}>{row.name}</span>
+              <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                <span style={{ fontSize: 14, fontWeight: 500 }}>{importGoalName(row)}</span>
+                {importGoalDescription(row) && (
+                  <span style={{ fontSize: 12, color: mutedTextColor }}>{importGoalDescription(row)}</span>
+                )}
+              </span>
               {row.imported && (
                 <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 7px', borderRadius: 4, background: 'color-mix(in srgb, var(--gd-status-info, #1a6da8) 12%, var(--gd-card-bg, #ffffff))', color: 'var(--gd-status-info, #1a6da8)' }}>
                   {t('import_already_imported')}
