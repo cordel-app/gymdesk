@@ -2,7 +2,8 @@
 // typing into that one control and the translations modal reach the payload.
 import { describe, expect, it } from 'vitest';
 import {
-  applyTextValues, localizedText, pickTextLocale, setTextValue, textValues, toMultilingualTexts, toTranslationsPayload,
+  applyTextValues, localizedText, pickTextLocale, profileEditLocale, profileFallbackText, setTextValue, textValues,
+  toMultilingualTexts, toTranslationsPayload, withBaseFromLocale,
 } from '../lib/multilingualText';
 import { toPlanGeneralFormValues, toPlanGeneralUpdatePayload } from '../app/[locale]/plans/planProfile';
 
@@ -48,5 +49,37 @@ describe('editing one language', () => {
     const body = toPlanGeneralUpdatePayload(values);
     expect(body.name).toBe('Unlimited');
     expect(body.translations).toEqual({ es: { name: '', description: null }, ca: { name: 'Il·limitat', description: null } });
+  });
+});
+
+// #4395 — a Space's form edits the profile language, never a fallback one.
+describe('profile-language editing (#4395)', () => {
+  it('edits the profile language whether or not it has text', () => {
+    expect(profileEditLocale('es')).toBe('es');
+    expect(profileEditLocale('ca')).toBe('ca');
+    expect(profileEditLocale('fr')).toBe('en');
+  });
+
+  it('shows the English text behind an empty profile-language value, else the first alphabetically', () => {
+    expect(profileFallbackText({ en: 'Pool', es: '', ca: 'Piscina' }, 'es')).toBe('Pool');
+    expect(profileFallbackText({ en: '', es: '', ca: 'Piscina' }, 'es')).toBe('Piscina');
+    expect(profileFallbackText({ en: 'Pool', es: 'Piscina', ca: '' }, 'es')).toBeUndefined();
+    expect(profileFallbackText({ en: '', es: 'Piscina', ca: '' }, 'en')).toBeUndefined();
+  });
+
+  it('typing with a Spanish profile writes Spanish and leaves English alone', () => {
+    const texts = toMultilingualTexts('Pool', 'Indoor', { ca: { name: 'Piscina', description: null } });
+    const next = setTextValue(texts, 'name', 'es', 'Piscina climatizada');
+    expect(next.name).toBe('Pool');
+    expect(next.tr.es.name).toBe('Piscina climatizada');
+    expect(next.tr.ca.name).toBe('Piscina');
+  });
+
+  it('a create typed in Spanish fills the empty base text from it', () => {
+    const typed = setTextValue(toMultilingualTexts('', '', null), 'name', 'es', 'Sala');
+    const ready = withBaseFromLocale(typed, 'es');
+    expect(ready.name).toBe('Sala');
+    expect(ready.tr.es.name).toBe('Sala');
+    expect(withBaseFromLocale(toMultilingualTexts('Hall', '', { es: { name: 'Sala', description: null } }), 'es').name).toBe('Hall');
   });
 });

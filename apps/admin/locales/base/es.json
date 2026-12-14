@@ -4815,7 +4815,12 @@
     "image_error_too_large": "La imagen es demasiado grande.",
     "image_error_upload_failed": "No se pudo subir la imagen.",
     "image_error_remove_failed": "No se pudo quitar la imagen.",
-    "filter_search": "Buscar"
+    "filter_search": "Buscar",
+    "translations_open": "Abrir traducciones de {field}",
+    "translations_title": "Traducciones: {field}",
+    "translations_save": "Guardar",
+    "translations_cancel": "Cancelar",
+    "translations_close": "Cerrar"
   },
   "meals_catalog": {
     "title": "Comidas",

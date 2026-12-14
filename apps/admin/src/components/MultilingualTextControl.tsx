@@ -21,7 +21,7 @@ import {
  * Presentational: the caller holds the texts and resolves the labels.
  */
 export function MultilingualTextControl({
-  id, field, texts, textLocale, onChange, labels, autoFocus, inputRef, inputStyle, rows = 3, onKeyDown,
+  id, field, texts, textLocale, onChange, labels, autoFocus, inputRef, inputStyle, rows = 3, onKeyDown, placeholder,
 }: {
   id: string;
   field: MultilingualField;
@@ -34,6 +34,8 @@ export function MultilingualTextControl({
   inputStyle: React.CSSProperties;
   rows?: number;
   onKeyDown?: (e: React.KeyboardEvent) => void;
+  /** #4395: shown while the edited language is empty (the text a reader would fall back to). */
+  placeholder?: string;
 }) {
   const tCommon = useTranslations();
   const [open, setOpen] = useState(false);
@@ -43,10 +45,10 @@ export function MultilingualTextControl({
     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 4 }}>
       {field === 'name' ? (
         <input id={id} ref={inputRef} value={value} onChange={(e) => set(e.target.value)} autoFocus={autoFocus}
-          onKeyDown={onKeyDown} lang={textLocale} aria-label={labels.field} style={{ ...inputStyle, flex: 1 }} />
+          onKeyDown={onKeyDown} lang={textLocale} aria-label={labels.field} placeholder={placeholder} style={{ ...inputStyle, flex: 1 }} />
       ) : (
         <textarea id={id} rows={rows} value={value} onChange={(e) => set(e.target.value)}
-          lang={textLocale} aria-label={labels.field} style={{ ...inputStyle, flex: 1, resize: 'vertical', fontFamily: 'inherit' }} />
+          lang={textLocale} aria-label={labels.field} placeholder={placeholder} style={{ ...inputStyle, flex: 1, resize: 'vertical', fontFamily: 'inherit' }} />
       )}
       <GlobeButton label={labels.open} onClick={() => setOpen(true)} />
       <FieldTranslationsModal

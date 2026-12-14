@@ -20,9 +20,13 @@ import { parsePsTranslations, type BasePsTranslations } from '../domain/baseProf
  * 550) are kinds `activity` and `calendar_event`. A Calendar Event's base name is
  * its `title` column, so that kind reads and reports the title
  * (`display_title`); the junction's `name` column translates it.
+ *
+ * #4395: a Space's Name and Description (`space_translations`, migration 567)
+ * are kind `space`, written from `parseSpaceTranslations()`, whose Name may be
+ * absent where a language carries only a Description.
  */
 type Tx = { query: (sql: string, params?: any[]) => Promise<any> };
-export type ProductTranslationKind = 'product' | 'base' | 'plan' | 'activity' | 'calendar_event';
+export type ProductTranslationKind = 'product' | 'base' | 'plan' | 'activity' | 'calendar_event' | 'space';
 
 /** `nameField` is the row's base name column (`name` unless stated); its localized value is `display_<nameField>`. */
 const TABLES: Record<ProductTranslationKind, { table: string; fk: string; nameField?: 'title' }> = {
@@ -31,6 +35,8 @@ const TABLES: Record<ProductTranslationKind, { table: string; fk: string; nameFi
   plan: { table: 'membership_plan_translations', fk: 'membership_plan_id' },
   activity: { table: 'activity_type_translations', fk: 'activity_type_id' },
   calendar_event: { table: 'calendar_event_translations', fk: 'calendar_event_id', nameField: 'title' },
+  // #4395: a Space's Name and Description (migration 567); its junction's `name` may be NULL.
+  space: { table: 'space_translations', fk: 'space_id' },
 };
 
 /**
@@ -90,7 +96,8 @@ export async function attachProductTranslations<R extends { id: number; descript
 
 /** Upserts the locales given; `cleared` lists locales the caller blanked, which lose their row. */
 export async function writeProductTranslations(
-  kind: ProductTranslationKind, tx: Tx, id: number | string, t: BasePsTranslations, cleared: string[] = [],
+  kind: ProductTranslationKind, tx: Tx, id: number | string,
+  t: Record<string, { name: string | null; description: string | null }>, cleared: string[] = [],
 ) {
   const { table, fk } = TABLES[kind];
   for (const [locale, v] of Object.entries(t)) {
@@ -109,13 +116,13 @@ export async function writeProductTranslations(
 }
 
 /** The locales a request blanked out (present in the body, absent from the parsed value). */
-export function clearedLocales(body: unknown, parsed: BasePsTranslations): string[] {
+export function clearedLocales(body: unknown, parsed: Record<string, unknown>): string[] {
   return Object.keys((body ?? {}) as object).filter((l) => !(l in parsed));
 }
 
 /** Copies a template's translations onto a gym Product (Import) or a Product's onto its copy (Duplicate). */
 export async function copyProductTranslations(
-  from: ProductTranslationKind, to: 'product' | 'plan' | 'activity', tx: Tx, fromId: number | string, toId: number | string, replace = false,
+  from: ProductTranslationKind, to: 'product' | 'plan' | 'activity' | 'space', tx: Tx, fromId: number | string, toId: number | string, replace = false,
 ) {
   const src = TABLES[from];
   const dst = TABLES[to];

@@ -74,6 +74,7 @@ export const AUDIT_INVENTORY: Readonly<Record<string, readonly [AuditClass, stri
   "membership_plan_translations": ["parent", "membership_plans"],
   "activity_type_translations": ["parent", "activity_types"],
   "calendar_event_translations": ["parent", "calendar_events"],
+  "space_translations": ["parent", "spaces"],
   "gym_memberships": ["technical", "login grant; the actor is recorded on the staff / member row that caused it"],
   "member_device_tokens": ["technical", "push registration of an installation, upserted by the app"],
   "merchandise_delivery_entries": ["ledger", "Merchandise Delivery History (#4206): append-only delivery and closure entries, created_by only"],

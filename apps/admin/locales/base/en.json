@@ -4828,7 +4828,12 @@
     "image_error_too_large": "The image is too large.",
     "image_error_upload_failed": "Failed to upload the image.",
     "image_error_remove_failed": "Failed to remove the image.",
-    "filter_search": "Search"
+    "filter_search": "Search",
+    "translations_open": "Open translations for {field}",
+    "translations_title": "Translations: {field}",
+    "translations_save": "Save",
+    "translations_cancel": "Cancel",
+    "translations_close": "Close"
   },
   "meals_catalog": {
     "title": "Meals",
