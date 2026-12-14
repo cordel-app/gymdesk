@@ -122,6 +122,8 @@ const LIST_COLUMNS: ListColumn[] = [
   { key: 'avatar', labelKey: 'col_name'/* header is blank */, width: 44, mobile: 'keep' },
   { key: 'name', labelKey: 'col_name', width: 180, grow: 2, mobile: 'name' },
   { key: 'email', labelKey: 'col_email', width: 200, mobile: 'secondary' },
+  // #4396: the Member's phone, readable without expanding the row.
+  { key: 'phone', labelKey: 'col_phone', width: 140, mobile: 'secondary' },
   { key: 'document', labelKey: 'col_document', width: 150, mobile: 'secondary' },
   { key: 'payment_status', labelKey: 'col_payment_status', width: 110, mobile: 'secondary' },
   // #2803: wide enough for the longest plan status ("Cancels at End Date" and
@@ -835,6 +837,8 @@ export default function MembersPage() {
           {/* The track is fixed now, so an over-long address ellipsises inside
               its own column; `title` keeps the whole of it reachable. */}
           <div className={CELL_CLASS.email} style={cellStyle} title={m.email}>{m.email}</div>
+          {/* #4396: the stored phone exactly as entered; none reads as the list's dash. */}
+          <div className={CELL_CLASS.phone} style={cellStyle} title={m.phone || undefined}>{m.phone || '—'}</div>
           <div className={CELL_CLASS.document} style={mutedCellStyle}>{m.nif_nie_passport || '—'}</div>
           <div className={CELL_CLASS.payment_status} style={badgeCellStyle}>
             {m.payment_status
