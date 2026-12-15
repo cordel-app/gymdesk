@@ -98,9 +98,11 @@ describe('#1011 — Admin list columns declare their mobile behaviour', () => {
     // the declaration raises it: the twentieth is Cordel → Mobile builds (#1077),
     // the twenty-first Cordel → Base Nutrition Plan Templates (#3333 stage 2),
     // the twenty-second Cordel → Base Meals (#3328 stage 3), the twenty-third
-    // Cordel → Payment Methods (#3372).
+    // Cordel → Payment Methods (#3372). Since #4433 Cordel → Base Nutrition
+    // Plan Templates renders the gym list's own declaration
+    // (`NutritionPlanTemplateRows.tsx`), so the two lists count once.
     expect(declarations.flatMap((d) => d.arrays).filter((a) => a.shape === 'grid'))
-      .toHaveLength(23);
+      .toHaveLength(22);
   });
 
   it('gives every column a mobile behaviour', () => {
