@@ -1,4 +1,4 @@
-import { planDescriptionSql, planNameSql } from '../domain/planDisplayName';
+import { planDescriptionSql, planFallbackName, planNameSql, translationNames } from '../domain/planDisplayName';
 import { localizeCatalogueNames } from './catalogue-names';
 import { PLAN_NAME_SEARCH_SQL, parsePlanNameSearch, planNameLikePattern } from '../domain/planNameSearch';
 import { inactiveProductsBody, isActivation } from '../domain/productDependencyStatus';
@@ -697,16 +697,15 @@ async function getDefaultTaxRateId(gymId: string): Promise<number | null> {
 membershipPlansRouter.post('/', requireRole('admin'), async (req, res, next) => {
   const { gymId } = getTenantContext(req);
   const { name, description, lifecycle_status, enrollment_status, member_limit, tax_rate_id, tax_behavior } = req.body;
-  if (!name?.trim()) return res.status(400).json({ error: 'name is required' });
+  if (name !== undefined && name !== null && typeof name !== 'string') {
+    return res.status(400).json({ error: 'name must be a string' });
+  }
   if (member_limit !== undefined && !VALID_MEMBER_LIMIT.includes(member_limit)) {
     return res.status(400).json({ error: 'member_limit must be one of: 1, 2, family' });
   }
   if (tax_behavior !== undefined && !VALID_TAX_BEHAVIORS.includes(tax_behavior)) {
     return res.status(400).json({ error: `tax_behavior must be one of: ${VALID_TAX_BEHAVIORS.join(', ')}` });
   }
-  const taxRateErr = await validateTaxRateId(gymId, tax_rate_id);
-  if (taxRateErr) return res.status(400).json({ error: taxRateErr });
-  const resolvedTaxRateId = tax_rate_id != null ? Number(tax_rate_id) : await getDefaultTaxRateId(gymId);
   // #3983: Name and Description in the other languages (Products' `translations` payload).
   let translations: Record<string, { name: string; description: string | null }> = {};
   if (req.body.translations !== undefined) {
@@ -714,6 +713,15 @@ membershipPlansRouter.post('/', requireRole('admin'), async (req, res, next) => 
     if ('error' in p) return res.status(400).json({ error: p.error });
     translations = p.value;
   }
+  // #4362 stage 3 (Option A on #4397): the base (English) Name may stay empty when
+  // another language names the plan; a plan named in no language is refused.
+  const baseName = typeof name === 'string' ? name.trim() : '';
+  if (planFallbackName(baseName, translationNames(translations)) === null) {
+    return res.status(400).json({ error: 'name is required' });
+  }
+  const taxRateErr = await validateTaxRateId(gymId, tax_rate_id);
+  if (taxRateErr) return res.status(400).json({ error: taxRateErr });
+  const resolvedTaxRateId = tax_rate_id != null ? Number(tax_rate_id) : await getDefaultTaxRateId(gymId);
   // #2834 — the Membership Fee scope; a new plan defaults to one fee per assignment.
   const feeScope = parseMembershipFeeScopeInput(req.body);
   if (feeScope.kind === 'error') return res.status(400).json({ error: feeScope.error });
@@ -747,7 +755,7 @@ membershipPlansRouter.post('/', requireRole('admin'), async (req, res, next) => 
          (gym_id, name, description, lifecycle_status, enrollment_status, member_limit, tax_rate_id, tax_behavior,
           membership_fee_scope, center_access_mode, recommended, created_by, position)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [gymId, name.trim(), description ?? null,
+        [gymId, baseName, description ?? null,
          lifecycle_status ?? 'draft', enrollment_status ?? 'staff_only', member_limit ?? '1',
          resolvedTaxRateId, tax_behavior || 'inclusive',
          feeScope.kind === 'value' ? feeScope.value : DEFAULT_MEMBERSHIP_FEE_SCOPE, centerAccessMode,
@@ -951,6 +959,15 @@ membershipPlansRouter.put('/:id', requireRole('admin'), async (req, res, next) =
     );
       if (translations && (rowCount ?? 0) > 0) {
         await writeProductTranslations('plan', tx, Number(req.params.id), translations, cleared);
+      }
+      // #4362 stage 3: the base (English) Name may be emptied while another language
+      // still names the plan; a save that leaves it named in no language is refused.
+      if ((rowCount ?? 0) > 0) {
+        const { rows: named } = await tx.query<{ n: string | null }>(
+          `SELECT ${planNameSql('mp')} AS n FROM membership_plans mp WHERE mp.id = ? AND mp.gym_id = ?`,
+          [req.params.id, gymId],
+        );
+        if (!named[0]?.n) throw Object.assign(new Error('name is required'), { status: 400 });
       }
       return rowCount;
     });
@@ -1311,7 +1328,7 @@ membershipPlansRouter.post('/:id/duplicate', requireRole('admin'), async (req, r
          (gym_id, name, description, lifecycle_status, enrollment_status, member_limit, tax_rate_id, tax_behavior,
           membership_fee_scope, free_periods, paid_periods, bonus_periods, pay_beforehand_periods, created_by, position)
          VALUES (?, ?, ?, 'draft', 'staff_only', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [gymId, `${orig.name} (Copy)`, orig.description ?? null, orig.member_limit, orig.tax_rate_id, orig.tax_behavior,
+        [gymId, orig.name?.trim() ? `${orig.name} (Copy)` : '', orig.description ?? null, orig.member_limit, orig.tax_rate_id, orig.tax_behavior,
          // #2834 — the Membership Fee scope is part of the Plan's pricing.
          toMembershipFeeScope(orig.membership_fee_scope),
          // #635: Billing & Duration is part of the plan's commercial config, so
@@ -1321,6 +1338,15 @@ membershipPlansRouter.post('/:id/duplicate', requireRole('admin'), async (req, r
       );
       // #3983: the copy keeps the source's translations.
       await copyProductTranslations('plan', 'plan', tx, orig.id, insertId);
+      // #4362 stage 3: a plan with no English name is told from its copy by the
+      // names it has, so each language's name carries the suffix instead.
+      if (!orig.name?.trim()) {
+        await tx.query(
+          `UPDATE membership_plan_translations SET name = CONCAT(name, ' (Copy)')
+            WHERE membership_plan_id = ? AND TRIM(COALESCE(name, '')) <> ''`,
+          [insertId],
+        );
+      }
 
       // Copy billing policy
       const { rows: bp } = await tx.query(

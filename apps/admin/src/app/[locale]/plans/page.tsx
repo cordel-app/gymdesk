@@ -38,9 +38,9 @@ import { SortableItems, SortableItem } from '@/components/SortableItems';
 import { FieldTranslationsModal, GlobeButton } from '@/components/exercises/FieldTranslationsModal';
 import { localeLabel } from '@/lib/localeLabels';
 import {
-  MULTILINGUAL_LOCALES, applyTextValues, localizedText, pickTextLocale, profileEditLocale, profileFallbackText,
+  MULTILINGUAL_LOCALES, applyTextValues, localizedText, profileEditLocale, profileFallbackText,
   rowTextValues, setTextValue,
-  textValues, toMultilingualTexts, toTranslationsPayload,
+  hasTextInAnyLanguage, textValues, toMultilingualTexts, toTranslationsPayload,
   type MultilingualField, type MultilingualLocale, type MultilingualTexts,
 } from '@/lib/multilingualText';
 import { PlanCenterAccessFields } from './PlanCenterAccessFields';
@@ -436,19 +436,15 @@ export default function PlansPage() {
   const newNameRef = useRef<HTMLInputElement>(null);
 
   // #3983: Name and Description are multilingual; the globe opens every language.
-  // #4362: the edit form's main control edits the staff member's own language
-  // (`profileEditLocale()`); the create form still opens on `pickTextLocale()`
-  // until the base Name may be empty (the issue's later stage).
+  // #4362: both the edit and the create form's main controls edit the staff
+  // member's own language (`profileEditLocale()`); a create with a Spanish
+  // profile writes Spanish and leaves English empty (stage 3).
   const [editTextLocale, setEditTextLocale] = useState<Record<MultilingualField, MultilingualLocale>>({ name: 'en', description: 'en' });
   const [newTextLocale, setNewTextLocale] = useState<Record<MultilingualField, MultilingualLocale>>({ name: 'en', description: 'en' });
   const [langModal, setLangModal] = useState<{ field: MultilingualField; target: 'edit' | 'new' } | null>(null);
   const langLocales = MULTILINGUAL_LOCALES.map((c) => ({ code: c, label: localeLabel(c, (key) => t(key as any)) }));
   const textFieldLabel = (f: MultilingualField) => t(f === 'name' ? 'plans.col_name' : 'plans.col_description');
   const planName = (plan: Plan) => localizedText(rowTextValues(plan, 'name'), locale) || plan.name;
-  const textLocalesFor = (texts: MultilingualTexts): Record<MultilingualField, MultilingualLocale> => ({
-    name: pickTextLocale(textValues(texts, 'name'), locale),
-    description: pickTextLocale(textValues(texts, 'description'), locale),
-  });
 
   // Confirm delete
   const [deleting, setDeleting] = useState<Plan | null>(null);
@@ -731,7 +727,8 @@ export default function PlansPage() {
   function openInlineNew() {
     const fresh = emptyInlineNew();
     setInlineNew(fresh);
-    setNewTextLocale(textLocalesFor(fresh));
+    const createLocale = profileEditLocale(locale);
+    setNewTextLocale({ name: createLocale, description: createLocale });
     setTimeout(() => newNameRef.current?.focus(), 50);
   }
 
@@ -741,7 +738,7 @@ export default function PlansPage() {
 
   async function saveInlineNew() {
     if (!inlineNew) return;
-    if (!inlineNew.name.trim()) { setInlineNew({ ...inlineNew, error: t('plans.error_required') }); return; }
+    if (!hasTextInAnyLanguage(inlineNew, 'name')) { setInlineNew({ ...inlineNew, error: t('plans.error_required') }); return; }
     const location = planCreationLocationPayload(inlineNew.location);
     if ('errorKey' in location) { setInlineNew({ ...inlineNew, error: t(location.errorKey) }); return; }
     setInlineNew({ ...inlineNew, saving: true, error: null });

@@ -46,7 +46,7 @@ beforeAll(async () => {
   await createTestMembership(gymId, 'member', memberUser);
   esName = uniq('Ilimitado');
   caName = uniq('Il·limitat');
-  // `membership_plans_gym_name_unique` still allows one empty base name per gym (stage 3 changes it).
+  // Since stage 3 (migration 568) a gym may hold several plans with no English name.
   spanishAndCatalan = await plan({ es: esName, ca: caName });
   spanishOnly = spanishAndCatalan;
 });

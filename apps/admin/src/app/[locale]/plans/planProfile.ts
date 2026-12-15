@@ -1,5 +1,5 @@
 import { customOrderReorderable } from '@/lib/displayOrder';
-import { localizedText, rowTextValues, toMultilingualTexts, toTranslationsPayload, type MultilingualTexts, type TextTranslations } from '@/lib/multilingualText';
+import { hasTextInAnyLanguage, localizedText, rowTextValues, toMultilingualTexts, toTranslationsPayload, type MultilingualTexts, type TextTranslations } from '@/lib/multilingualText';
 import type { CSSProperties } from 'react';
 import {
   BillingEventSimulationBenefit,
@@ -352,9 +352,12 @@ export function toPlanGeneralUpdatePayload(values: PlanGeneralFormValues) {
   };
 }
 
-/** The one validation rule the form applies client-side: a Plan must keep a name. */
+/**
+ * The one validation rule the form applies client-side: a Plan must keep a name
+ * in at least one language (#4362 stage 3: English may be empty, the API's rule).
+ */
 export function isPlanGeneralFormValid(values: PlanGeneralFormValues): boolean {
-  return values.name.trim().length > 0;
+  return hasTextInAnyLanguage(values, 'name');
 }
 
 /**
