@@ -16,6 +16,7 @@ import { isCurrentAssignmentSnapshotSql } from '../domain/planAssignments';
 import { buildPaymentsTimeline } from '../domain/paymentsTimeline';
 import { buildMonthlyBillingChart, chartMonths, type ChartForecastPoint } from '../domain/monthlyBillingChart';
 import { loadForecastObligationsUntil, loadTimelineEventInputs } from './payments-timeline';
+import { planNameSql } from '../domain/planDisplayName';
 
 export const financialsDashboardRouter = Router();
 
@@ -74,15 +75,15 @@ financialsDashboardRouter.get('/membership-plans', async (req, res) => {
 
   const { rows } = await db.query<MembershipPlanCard & { assigned_members: number | string }>(
     `SELECT p.id,
-            p.name,
+            ${planNameSql('p')} AS name,
             p.lifecycle_status,
             COUNT(pa.id) AS assigned_members
        FROM membership_plans p
        ${ASSIGNED_JOIN}
       WHERE p.gym_id = ? AND p.deleted_at IS NULL
-      GROUP BY p.id, p.name, p.lifecycle_status
+      GROUP BY p.id, p.lifecycle_status
      HAVING p.lifecycle_status = 'active' OR COUNT(pa.id) > 0
-      ORDER BY p.name ASC`,
+      ORDER BY name ASC`,
     [gymId],
   );
 

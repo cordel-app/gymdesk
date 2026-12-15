@@ -9,6 +9,7 @@ import { recurringLineInheritedSql } from './recurring-line-sharing';
 import { chargeableSetPurchases } from './set-purchases';
 import { initialEventName, purchaseEventName, scheduledEventName, simulatedEventNames } from '../domain/billingEventName';
 import { currentRequestLocale } from '../infra/requestChannel';
+import { planNameSql } from '../domain/planDisplayName';
 
 type Exec = { query: Tx['query'] };
 
@@ -35,7 +36,7 @@ export async function initialEventNameFor(
   // The version's billable plans, each with whether it carries over from the predecessor
   // and whether it is an edited copy of one it carried (a modification).
   const { rows: plans } = await exec.query<any>(
-    `SELECT s.id, mp.name AS plan_name, s.copied_from_plan_snapshot_id,
+    `SELECT s.id, ${planNameSql('mp')} AS plan_name, s.copied_from_plan_snapshot_id,
             ${planSnapshotInheritedSql('s', 'psj.product_set_id')} AS inherited
        FROM product_set_plan_snapshots psj
        JOIN plan_snapshots s ON s.id = psj.plan_snapshot_id

@@ -1,3 +1,4 @@
+import { planNameSql } from '../domain/planDisplayName';
 import { localizeCatalogueNames } from './catalogue-names';
 import { localizeSnapshotPlanNames } from './plan-snapshot-names';
 import { primaryPlanSnapshotId, promotionHolderSql, setOwnerIsBeneficiary } from './plan-snapshot-lines';
@@ -258,7 +259,7 @@ export const LIST_SELECT = `
          m.name AS member_name,
          m.email AS member_email,
          m.nif_nie_passport AS member_nif_nie_passport,
-         p.name AS plan_name,
+         ${planNameSql('p')} AS plan_name,
          p.member_limit AS plan_member_limit,
          ${LIFECYCLE_STATUS_SQL} AS lifecycle_status
   FROM ${ASSIGNMENT_HISTORY_ROWS_SQL} um

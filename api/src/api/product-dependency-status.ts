@@ -7,6 +7,7 @@ import { db } from '../infra/db';
 import {
   blockingProducts, type BlockingProduct, type ConfiguredProductRow,
 } from '../domain/productDependencyStatus';
+import { planNameSql } from '../domain/planDisplayName';
 
 type Exec = { query: typeof db.query };
 
@@ -47,7 +48,7 @@ export async function deactivateDependentsOfProduct(
   tx: Exec, gymId: string, productId: number, actor: string | null,
 ): Promise<{ plans: DeactivatedEntity[]; promotions: DeactivatedEntity[] }> {
   const { rows: plans } = await tx.query(
-    `SELECT mp.id, mp.name, mp.lifecycle_status AS previous_status
+    `SELECT mp.id, ${planNameSql('mp')} AS name, mp.lifecycle_status AS previous_status
        FROM membership_plans mp
       WHERE mp.gym_id = ? AND mp.deleted_at IS NULL AND mp.lifecycle_status <> 'inactive' AND (
             EXISTS (SELECT 1 FROM membership_plan_session x WHERE x.membership_plan_id = mp.id AND x.product_id = ?)

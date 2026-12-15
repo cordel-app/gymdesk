@@ -2,6 +2,7 @@ import { db, type Tx } from '../infra/db';
 import { currentRequestLocale } from '../infra/requestChannel';
 import { TRANSLATABLE_LOCALES } from '../infra/locale';
 import { localizePlanNames } from './product-translations';
+import { snapshotPlanDescriptionSql, snapshotPlanNameSql } from '../domain/planDisplayName';
 
 /**
  * #3985 — a plan snapshot's own copy of its Membership Plan's Name and Description, in every
@@ -14,7 +15,8 @@ import { localizePlanNames } from './product-translations';
  *   (`copyPlanSnapshotToVersion()` copies the two columns in its own INSERT … SELECT);
  * - `localizeSnapshotPlanNames()` writes the snapshot's name (and description, where the row
  *   carries one) into an assignment read's own `plan_name` / `plan_description`, in the request's
- *   language: that locale's stored translation, else the base (English) value — #3983's fallback.
+ *   language: that locale's stored translation, else the snapshot's fallback name (English, else
+ *   the first language alphabetically, #4362 stage 2's `snapshotPlanNameSql()`).
  *
  * A later edit of the Plan therefore moves nothing a snapshot shows. A row whose snapshot holds no
  * frozen name (a hand-written test snapshot, a Plan missing at backfill) keeps #3983's live read.
@@ -62,7 +64,8 @@ export async function localizeSnapshotPlanNames<R extends SnapshotNamed>(
   const frozen = new Map<number, { name: string; description: string | null }>();
   if (ids.length > 0) {
     const { rows: snaps } = await db.query<any>(
-      `SELECT s.id, s.plan_name, s.plan_description, t.name AS t_name, t.description AS t_description
+      `SELECT s.id, ${snapshotPlanNameSql('s')} AS plan_name, ${snapshotPlanDescriptionSql('s')} AS plan_description,
+              t.name AS t_name, t.description AS t_description
          FROM plan_snapshots s
          LEFT JOIN plan_snapshot_translations t ON t.plan_snapshot_id = s.id AND t.locale = ?
         WHERE s.id IN (${ids.map(() => '?').join(',')}) AND s.plan_name IS NOT NULL`,

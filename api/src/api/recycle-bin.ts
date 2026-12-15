@@ -6,6 +6,7 @@ import { localizedExerciseNameSql } from '../domain/exerciseTranslations';
 import { SupportedLocale, getRequestLocale } from '../infra/locale';
 import { resolveRequestActor, restoredAuditSet } from '../domain/auditActor';
 import { deletableProductSql } from '../domain/productDeletion';
+import { planDescriptionSql, planNameSql } from '../domain/planDisplayName';
 
 export const recycleBinRouter = Router();
 
@@ -75,7 +76,7 @@ function branchFor(type: EntityType, gymId: string, locale: SupportedLocale): Un
       };
     case 'membership_plan':
       return {
-        sql: `SELECT 'membership_plan' AS entity_type, mp.id, mp.name, mp.description,
+        sql: `SELECT 'membership_plan' AS entity_type, mp.id, ${planNameSql('mp')} AS name, ${planDescriptionSql('mp')} AS description,
                ${actors('mp')}
              FROM membership_plans mp
              WHERE mp.gym_id = ? AND mp.deleted_at IS NOT NULL`,
@@ -267,7 +268,7 @@ async function fetchDeletedEntity(type: EntityType, id: string, gymId: string, l
              WHERE m.id = ? AND m.gym_id = ? AND m.deleted_at IS NOT NULL`;
       break;
     case 'membership_plan':
-      sql = `SELECT mp.id, mp.name, mp.description, mp.lifecycle_status, mp.enrollment_status,
+      sql = `SELECT mp.id, ${planNameSql('mp')} AS name, ${planDescriptionSql('mp')} AS description, mp.lifecycle_status, mp.enrollment_status,
                     mp.created_at, mp.created_by, mp.modified_at, mp.modified_by, mp.deleted_at, mp.deleted_by
              FROM membership_plans mp
              WHERE mp.id = ? AND mp.gym_id = ? AND mp.deleted_at IS NOT NULL`;

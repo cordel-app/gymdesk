@@ -18,6 +18,7 @@ import { membershipFeeUnitsSql } from '../domain/membershipFeeScope';
 import { feeMemberDiscountsSql, parseFeeMemberDiscounts } from '../domain/feeMemberDiscounts';
 import { loadLivePromotionGrants } from './assigned-plan-snapshot';
 import { toMembershipFeeDurationUnit } from '../domain/membershipFeeBenefitWindow';
+import { planNameSql } from '../domain/planDisplayName';
 
 /**
  * #2125 stage 6 — the engine's input for a ProductSet version that holds **N** Membership
@@ -182,7 +183,7 @@ export async function loadProductSetSimulationAssignments(
 const PLAN_ROW_SELECT = `SELECT s.id, s.schedule_id, COALESCE(cf.anchor_plan_snapshot_id, cf.id, s.anchor_plan_snapshot_id, s.id) AS plan_instance_key, s.membership_plan_id, s.starts_at, s.ends_at, s.previous_end_date, s.membership_fee_price,
             s.free_periods, s.paid_periods, s.bonus_periods, s.pay_beforehand_periods, s.auto_renew, s.ends_after_cycle,
             s.personal_fee_benefit_action, s.personal_fee_benefit_value,
-            mp.name AS plan_name, sch.cadence_interval, sch.cadence_unit, sch.anchor_date,
+            ${planNameSql('mp')} AS plan_name, sch.cadence_interval, sch.cadence_unit, sch.anchor_date,
             ${membershipFeeUnitsSql('s')} AS membership_fee_units,
             ${feeMemberDiscountsSql('s')} AS fee_member_discounts
        FROM product_set_plan_snapshots psj

@@ -17,6 +17,7 @@ import {
   catalogueNameMap, localizeCatalogueNamesInPayload,
   type CatalogueNameEntry, type CatalogueNameKind,
 } from '../domain/catalogueNames';
+import { planFallbackName } from '../domain/planDisplayName';
 
 async function loadEntries(gymId: string, kinds: readonly CatalogueNameKind[]): Promise<CatalogueNameEntry[]> {
   const entries: CatalogueNameEntry[] = [];
@@ -36,6 +37,11 @@ async function loadEntries(gymId: string, kinds: readonly CatalogueNameKind[]): 
         entries.push(e);
       }
       if (r.locale) (e.translations as Record<string, string>)[r.locale] = r.t_name;
+    }
+    // #4362 stage 2: a plan with no English name is reported by every reader under its fallback
+    // name (`planNameSql()`), so that string is the key its localized name is found by.
+    if (kind === 'plan') {
+      for (const e of byId.values()) e.base = planFallbackName(e.base, e.translations) ?? '';
     }
   };
   if (kinds.includes('product')) await read('product', 'products', 'product_translations', 'product_id');

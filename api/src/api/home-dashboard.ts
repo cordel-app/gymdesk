@@ -41,6 +41,7 @@ import { loadRequiredServices } from './activity-eligibility';
 import { DateTime } from 'luxon';
 import { memberLeaveDate, memberPlanLeaveDateSql } from '../domain/memberLeaveDate';
 import { NEW_MEMBERS_WINDOW_DAYS, membershipTrendMonths, type MemberSpan } from '../domain/membershipTrends';
+import { planNameSql } from '../domain/planDisplayName';
 
 export const homeDashboardRouter = Router();
 
@@ -53,7 +54,7 @@ const SERVICE_TASK_MEMBER_CAP = 200;
  * #2125 M6b-8: an assignment is its current plan snapshot, and `anchor_plan_snapshot_id` (the id of its first
  * snapshot) orders assignments by when they were created.
  */
-const MEMBER_PLAN_NAMES_SQL = `(SELECT GROUP_CONCAT(mp.name ORDER BY pa.anchor_plan_snapshot_id DESC SEPARATOR ', ')
+const MEMBER_PLAN_NAMES_SQL = `(SELECT GROUP_CONCAT(${planNameSql('mp')} ORDER BY pa.anchor_plan_snapshot_id DESC SEPARATOR ', ')
           FROM plan_snapshots pa
           JOIN membership_plans mp ON mp.id = pa.membership_plan_id
          WHERE pa.member_id = m.id AND pa.gym_id = m.gym_id

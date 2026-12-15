@@ -25,6 +25,7 @@ import { CART_EXPIRES_AT_SQL, cartClockSql, purchaseCartExpiredSql } from '../do
 import { currentRequestChannel, currentRequestLocale } from '../infra/requestChannel';
 import { canonicalPurchaseName, contentsPurchaseName, type PurchaseContents } from '../domain/purchaseName';
 import { DEFAULT_GYM_LOCALIZATION } from '../domain/gymLocalization';
+import { planNameSql } from '../domain/planDisplayName';
 
 type Conn = Pick<Tx, 'query'>;
 
@@ -135,7 +136,7 @@ export async function loadPurchaseContents(
   const setId = opts.productSetId ?? null;
   if (setId != null) {
     const { rows: plans } = await exec.query<{ name: string; status: string; carried: number }>(
-      `SELECT COALESCE(mp.name, '') AS name, s.status,
+      `SELECT COALESCE(${planNameSql('mp')}, '') AS name, s.status,
               EXISTS (SELECT 1 FROM product_sets cur JOIN product_set_plan_snapshots pj ON pj.product_set_id = cur.previous_product_set_id
                        WHERE cur.id = j.product_set_id AND pj.plan_snapshot_id = s.id) AS carried
          FROM product_set_plan_snapshots j

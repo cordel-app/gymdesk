@@ -9,6 +9,7 @@ import { JobReport, finishJobRun, startJobRun } from '../infra/job-run-log';
 import { jobRunOptionsFromHeaders, type JobRunOptions } from '../domain/jobDiagnostics';
 import { buildJobMetrics } from '../domain/jobRuns';
 import { settlePrebookings } from './prebookings';
+import { planNameSql } from '../domain/planDisplayName';
 
 /**
  * #1227 stage 2: the nightly renewal of Membership Plan Session Benefit
@@ -70,7 +71,7 @@ async function selectRenewingLines(today: string, gymId: string | null): Promise
               WHERE par.plan_session_snapshot_id = umss.id) AS last_renewal_date,
             umss.item_name,
             COALESCE(umss.assigned_member_id, pa.member_id) AS member_id, m.name AS member_name,
-            pa.membership_plan_id, mp.name AS plan_name
+            pa.membership_plan_id, ${planNameSql('mp')} AS plan_name
        FROM plan_snapshots pa
        JOIN plan_session_snapshots umss
          ON umss.plan_snapshot_id = pa.id AND umss.gym_id = pa.gym_id

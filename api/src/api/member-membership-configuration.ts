@@ -18,6 +18,7 @@ import { ASSIGNMENT_HISTORY_ROWS_SQL, assignmentOfAnchorSql, productSetLegacyAss
 import { purchaseView } from '../domain/purchaseView';
 import { visiblePaidCartSql } from '../domain/paidCartVisibility';
 import { hasPendingPaymentPurchase } from './pending-purchase-guard';
+import { planNameSql } from '../domain/planDisplayName';
 
 /**
  * #634 (stage 3) — the Member's Membership configuration, read in one call.
@@ -113,7 +114,7 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
             um.closed_at, um.created_at, um.created_by,
             um.modified_at, um.modified_by, um.deleted_at, um.deleted_by,
             um.member_id AS owner_member_id,
-            p.name AS plan_name, um.current_plan_snapshot_id,
+            ${planNameSql('p')} AS plan_name, um.current_plan_snapshot_id,
             COALESCE(p.image_thumbnail_url, p.image_url) AS plan_image_thumbnail_url,
             ${LIFECYCLE_STATUS_SQL} AS lifecycle_status,
             ${EDITED_ASSIGNMENT_SQL} AS edits_assignment_id,
@@ -172,7 +173,7 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
             ${setCartExpiredSql('ps')} AS expired,
             ${setCartExpiresInSecondsSql('ps')} AS expires_in_seconds,
             ${pendingPaymentExpiresInSecondsSql('ps')} AS payment_expires_in_seconds,
-            mp.name AS plan_name, ${primaryPlanSnapshotSql('ps.id', 'ps.gym_id')} AS current_plan_snapshot_id,
+            ${planNameSql('mp')} AS plan_name, ${primaryPlanSnapshotSql('ps.id', 'ps.gym_id')} AS current_plan_snapshot_id,
             pu.id AS purchase_id, pu.name AS purchase_name, pu.status AS purchase_status,
             (SELECT be.amount FROM billing_events be
               WHERE be.product_set_id = ps.id AND be.event_type = 'payment_recorded' AND be.cancelled_at IS NULL
@@ -195,7 +196,7 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
   const addedBySet = new Map<number, any[]>();
   if (inFlightIds.length > 0) {
     const { rows: addedRowsRaw } = await db.query<any>(
-      `SELECT pp.product_set_id, s.id AS plan_snapshot_id, s.membership_plan_id, s.starts_at, mp.name AS plan_name
+      `SELECT pp.product_set_id, s.id AS plan_snapshot_id, s.membership_plan_id, s.starts_at, ${planNameSql('mp')} AS plan_name
          FROM product_set_plan_snapshots pp
          JOIN plan_snapshots s ON s.id = pp.plan_snapshot_id AND s.gym_id = ?
          LEFT JOIN membership_plans mp ON mp.id = s.membership_plan_id
@@ -250,7 +251,7 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
   // payment: the Product Set is kept as `cancelled` and, having never been linked
   // to an assignment, is not one of `plans`. The Member card lists it under Past.
   const { rows: cancelledSetsRaw } = await db.query<any>(
-    `SELECT ps.id, ps.membership_plan_id, mp.name AS plan_name, ps.starts_at, ps.cancelled_at, ps.cancelled_by,
+    `SELECT ps.id, ps.membership_plan_id, ${planNameSql('mp')} AS plan_name, ps.starts_at, ps.cancelled_at, ps.cancelled_by,
             ${primaryPlanSnapshotSql('ps.id', 'ps.gym_id')} AS current_plan_snapshot_id,
             (SELECT be.amount FROM billing_events be
               WHERE be.product_set_id = ps.id AND be.event_type = 'payment_recorded'
@@ -275,7 +276,7 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
             ps.activated_at, ps.superseded_at,
             ${setCartExpiredSql('ps')} AS expired,
             ${setCartExpiresInSecondsSql('ps')} AS expires_in_seconds,
-            mp.name AS plan_name, mp.lifecycle_status AS plan_status, pa.ends_at AS ends_at,
+            ${planNameSql('mp')} AS plan_name, mp.lifecycle_status AS plan_status, pa.ends_at AS ends_at,
             ${primaryPlanSnapshotSql('ps.id', 'ps.gym_id')} AS current_plan_snapshot_id
        FROM product_sets ps
        LEFT JOIN membership_plans mp ON mp.id = ps.membership_plan_id
