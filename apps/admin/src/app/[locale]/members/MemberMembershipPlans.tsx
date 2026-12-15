@@ -64,10 +64,9 @@ import { AssignedPlanDetailsDialog } from '@/components/assignedPlan/AssignedPla
 import { cardSubLabelStyle } from '@/components/formChrome';
 import { primaryBtnSmall } from '@/components/ui';
 import type { MemberPlanRow, ProductSetRow } from './membershipConfiguration';
-import { addedCartPlans, addedPlanEditTarget, addedPlanRemovePath, canEditLivePlan, pastPlans, pendingPaymentPlanSets, planImmediateCancellationAction, planReactivationAction, visiblePlans } from './membershipPlansView';
+import { addedCartPlans, addedPlanRemovePath, canConfigureInCartPlan, canEditLivePlan, pastPlans, pendingPaymentPlanSets, planImmediateCancellationAction, planReactivationAction, visiblePlans } from './membershipPlansView';
 import { PendingPaymentPlans } from './PendingPaymentPlans';
 import { focusPlanGrantFromSearch } from '@/lib/merchandiseDelivery';
-import { AddedCartPlanEditor } from './AddedCartPlanEditor';
 
 
 interface Props {
@@ -219,7 +218,8 @@ export function MemberMembershipPlans({
     const lifecycleItems: ContextMenuItem[] = canWrite && plan.is_live && plan.assignment_relationship !== 'linked'
       ? [
         // #1725: a Draft is configured in place — the row's own Edit opens it.
-        ...(plan.status === 'in_cart'
+        // #4434: never on a plan added beside the cart's own (`canConfigureInCartPlan()`).
+        ...(canConfigureInCartPlan(plan)
           ? [{ label: t('action_edit_plan'), onClick: () => helpers.startEdit(plan.id) }]
           : []),
         ...(canEditLivePlan(plan)
@@ -275,15 +275,9 @@ export function MemberMembershipPlans({
       {/* #1703: an in-flight (Draft) plan carries no sub-label; the status badge says it. */}
       {visible.heading !== 'draft' && <div style={subLabel}>{t('membership_plans_active')}</div>}
       <PendingPaymentPlans sets={pendingSets} spaced={visible.rows.length > 0 || addedSets.length > 0} />
-      <PendingPaymentPlans sets={addedSets} spaced={visible.rows.length > 0} status="in_cart" onRemove={canWrite ? removeAddedPlan : undefined}
-        renderEditor={(row) => {
-          // #2966 stage 10: an added plan's configuration, edited by its plan snapshot.
-          const target = addedPlanEditTarget(row);
-          return target && (
-            <AddedCartPlanEditor {...target} canWrite={canWrite} onChanged={onChanged} />
-          );
-        }}
-      />
+      {/* #4434: a plan staff assign is always an Assigned Plan row of the table below; this lists
+          only a plan the member added to their own cart in the Members App, which has no assignment. */}
+      <PendingPaymentPlans sets={addedSets} spaced={visible.rows.length > 0} status="in_cart" onRemove={canWrite ? removeAddedPlan : undefined} />
       {(visible.rows.length > 0 || (pendingSets.length === 0 && addedSets.length === 0)) && (
         <AssignedPlansTable
           rows={visible.rows}
@@ -294,7 +288,8 @@ export function MemberMembershipPlans({
           embedded
           viewAsMemberId={memberId}
           rowActions={rowActions}
-          openInEditId={newDraftId}
+          // #4434: a plan just added beside the cart's own is not opened in Edit mode.
+          openInEditId={visible.rows.some((r) => r.id === newDraftId && r.added_to_cart) ? null : newDraftId}
           focusPlan={focusPlan}
         />
       )}

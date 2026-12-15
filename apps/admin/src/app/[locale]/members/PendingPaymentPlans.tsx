@@ -16,10 +16,10 @@
 // #2966 stage 8: an added cart plan's row lists the Promotions applied to it
 // (`addedPlanPromotionNames()`), as the list's accent badges.
 //
-// #2966 stage 10: an in-cart row offers Edit beside Remove, which opens that plan's
-// configuration editor under the row (`renderEditor`, the caller's); one at a time.
+// #4434: no in-cart row offers an Edit (#2966 stage 10's editor is gone): a plan staff assign is an
+// Assigned Plan row, and a plan the member added in the Members App is not configured from here.
 
-import React, { useState } from 'react';
+import React from 'react';
 import { useTranslations } from 'next-intl';
 import { StatusBadge } from '@/components/StatusBadge';
 import { listCellStyle, listNameBadgeAccentStyle, listRowDividerStyle, listSurfaceStyle } from '@/components/listChrome';
@@ -29,19 +29,16 @@ import { secondaryBtnSmall } from '@/components/formChrome';
 import type { ProductSetRow } from './membershipConfiguration';
 import { addedPlanPromotionNames } from './membershipPlansView';
 
-export function PendingPaymentPlans({ sets, spaced, status = 'pending_payment', onRemove, renderEditor }: {
+export function PendingPaymentPlans({ sets, spaced, status = 'pending_payment', onRemove }: {
   sets: ProductSetRow[];
   spaced: boolean;
   status?: 'pending_payment' | 'cancelled' | 'in_cart';
   /** #2966 stage 5 — offered on an in-cart row only; the caller owns the request. */
   onRemove?: (row: ProductSetRow) => void;
-  /** #2966 stage 10 — the editor drawn under an in-cart row whose Edit is open; absent offers no Edit. */
-  renderEditor?: (row: ProductSetRow) => React.ReactNode;
 }) {
   const t = useTranslations('members');
   const tStatus = useTranslations('status');
   const gymFmt = useGymFormatSettings();
-  const [editingId, setEditingId] = useState<number | null>(null);
   if (sets.length === 0) return null;
   return (
     <div
@@ -73,21 +70,10 @@ export function PendingPaymentPlans({ sets, spaced, status = 'pending_payment', 
             : ps.starts_at && <span>{formatGymDateOnly(ps.starts_at, gymFmt)}</span>}
           {ps.amount_due != null && <span>{formatGymAmount(ps.amount_due, gymFmt)}</span>}
           <StatusBadge status={status} label={tStatus(status as never)} />
-          {status === 'in_cart' && renderEditor && (
-            <button
-              type="button" style={secondaryBtnSmall} aria-expanded={editingId === ps.id}
-              onClick={() => setEditingId(editingId === ps.id ? null : ps.id)}
-            >
-              {editingId === ps.id ? t('added_plan_edit_done') : t('added_plan_edit')}
-            </button>
-          )}
           {status === 'in_cart' && onRemove && (
             <button type="button" style={secondaryBtnSmall} onClick={() => onRemove(ps)}>{t('added_plan_remove')}</button>
           )}
         </div>
-        {status === 'in_cart' && renderEditor && editingId === ps.id && (
-          <div style={{ ...listCellStyle, ...listRowDividerStyle }}>{renderEditor(ps)}</div>
-        )}
         </React.Fragment>
       ))}
     </div>
