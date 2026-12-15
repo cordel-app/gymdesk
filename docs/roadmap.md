@@ -40,6 +40,7 @@ Every open issue, with what has merged and what is left. An issue appears once, 
 
 
 **Members & Goals**
+- [#4451](https://github.com/cordel-app/gymdesk/issues/4451) Member First Name / Last Name, Clerk sync, required Members App fields. Stage 1 (data model, migration and the members API) in review; the Admin form, the Clerk sync and the Members App's required fields are left.
 - [#1229](https://github.com/cordel-app/gymdesk/issues/1229) Personal Goals: absolute vs relative targets. PR #1280 open (Maintenance relative, negative relative targets allowed, baseline fixed).
 
 **Platform**
