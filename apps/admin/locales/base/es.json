@@ -75,12 +75,6 @@
     "base_meals": "Comidas base",
     "gym_settings": "Ajustes del gimnasio"
   },
-  "dashboard": {
-    "title": "Panel",
-    "api_online": "API en línea",
-    "api_offline": "API fuera de línea",
-    "total_members": "Total de miembros"
-  },
   "members": {
     "title": "Miembros",
     "add": "+ Añadir miembro",

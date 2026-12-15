@@ -19,7 +19,7 @@ import { blockingNoAdminAccess } from '@/lib/adminAccess';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { isSignedIn, isLoaded } = useAuth();
+  const { isSignedIn } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { activeGym, isSuperadmin, gyms, loaded, loading } = useGym();
   const { isImpersonating } = useImpersonation();
@@ -32,7 +32,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isAuthPage = /\/(sign-in|sign-up)/.test(pathname);
   // The public privacy policy renders bare, like sign-in: visitors are usually signed out.
   const isPublicPage = /^\/[a-z]{2}\/privacy$/.test(pathname);
-  const isHomePage = /^\/[a-z]{2}$/.test(pathname);
 
   useEffect(() => {
     const el = topBarRef.current;
@@ -51,7 +50,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => document.body.classList.remove('sidebar-drawer-open');
   }, [sidebarOpen]);
 
-  if (isAuthPage || isPublicPage || (isHomePage && (!isLoaded || !isSignedIn))) {
+  if (isAuthPage || isPublicPage) {
     return <>{children}</>;
   }
 
