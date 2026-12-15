@@ -9,7 +9,7 @@
  * the column goes with no backfill: everything it said is already in the rows it sat on.
  *
  * Deploy with the API (the previous API writes and reads the flag). Guarded through `hasColumn`, so a
- * re-run is a no-op. `down` re-adds the flag and sets it on each set's primary plan row (its first
+ * re-run is a no-op (the DDL waits at most 30 s for its metadata lock). `down` re-adds the flag and sets it on each set's primary plan row (its first
  * non-entitlement row) where the set carries that row's assignment — the closest the previous API's
  * readers can get; a superseded set the bridge had unlinked comes back linked, which those readers
  * only ever looked at through the owner's latest set.
@@ -19,14 +19,21 @@ const TABLE = 'product_set_plan_snapshots';
 const COLUMN = 'projects_assignment';
 
 exports.up = async (knex) => {
-  if (await knex.schema.hasColumn(TABLE, COLUMN)) {
+  if (!(await knex.schema.hasColumn(TABLE, COLUMN))) return;
+  await knex.raw('SET SESSION lock_wait_timeout = 30');
+  try {
     await knex.raw(`ALTER TABLE ${TABLE} DROP COLUMN ${COLUMN}`);
+  } finally {
+    await knex.raw('SET SESSION lock_wait_timeout = DEFAULT');
   }
 };
 
 exports.down = async (knex) => {
-  if (await knex.schema.hasColumn(TABLE, COLUMN)) return;
-  await knex.raw(`ALTER TABLE ${TABLE} ADD COLUMN ${COLUMN} TINYINT(1) NOT NULL DEFAULT 0`);
+  if (!(await knex.schema.hasColumn(TABLE, COLUMN))) {
+    await knex.raw(`ALTER TABLE ${TABLE} ADD COLUMN ${COLUMN} TINYINT(1) NOT NULL DEFAULT 0`);
+  }
+  // The backfill always runs, so a re-run after a failure midway finishes it.
+  await knex.raw(`UPDATE ${TABLE} SET ${COLUMN} = 0 WHERE ${COLUMN} = 1`);
   await knex.raw(`
     UPDATE ${TABLE} j
       JOIN product_sets ps ON ps.id = j.product_set_id

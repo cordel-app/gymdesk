@@ -167,16 +167,43 @@ export const GYM_ASSIGNMENT_ROWS_SQL = `(
  * `setAlias` carries the assignment its plan snapshot names (`anchor_plan_snapshot_id`). A Product Set
  * carries the assignment of every plan snapshot it links, entitlement-only rows excepted (a plan carried
  * to its last paid day is not one of the set's plans); a set that is not yet Active (In Cart, Pending
- * Payment) does not carry a snapshot it merely shares with another Product Set, because that snapshot
- * is the running version's (a plain Draft linking the running plan unchanged). The relation is read
+ * Payment) does not carry an assignment another Product Set already holds — a snapshot it shares with
+ * that set (a plain Draft linking the running plan unchanged) or a copy of one (a Draft that edited the
+ * running plan, which opens its own assignment when it is activated) — because that assignment is the
+ * running version's until this one is Active. The relation is read
  * off the data the set already holds: there is no flag and no primary assignment
  * (`projects_assignment` was dropped by migration 572).
  */
 export const setCarriesAssignmentRowSql = (jAlias: string, setAlias: string): string =>
-  `(${jAlias}.entitlement_only = 0 AND NOT (${setAlias}.status IN ('in_cart', 'pending_payment') AND EXISTS (
-      SELECT 1 FROM product_set_plan_snapshots ${jAlias}_sh
-       WHERE ${jAlias}_sh.plan_snapshot_id = ${jAlias}.plan_snapshot_id
-         AND ${jAlias}_sh.product_set_id <> ${jAlias}.product_set_id)))`;
+  `(${jAlias}.entitlement_only = 0 AND NOT (${setAlias}.status IN ('in_cart', 'pending_payment')
+      AND ${assignmentHeldElsewhereSql(jAlias)}))`;
+
+/**
+ * #4471 stage 1 — predicate: the assignment the plan snapshot of `product_set_plan_snapshots` row
+ * `jAlias` names is also held by another Product Set (it links that snapshot, or another snapshot of
+ * the same assignment).
+ */
+const assignmentHeldElsewhereSql = (jAlias: string): string =>
+  `EXISTS (
+      SELECT 1 FROM plan_snapshots ${jAlias}_own
+        JOIN plan_snapshots ${jAlias}_oth ON ${jAlias}_oth.anchor_plan_snapshot_id = ${jAlias}_own.anchor_plan_snapshot_id
+        JOIN product_set_plan_snapshots ${jAlias}_sh ON ${jAlias}_sh.plan_snapshot_id = ${jAlias}_oth.id
+       WHERE ${jAlias}_own.id = ${jAlias}.plan_snapshot_id
+         AND ${jAlias}_sh.product_set_id <> ${jAlias}.product_set_id)`;
+
+/**
+ * #4471 stage 1 — the assignment the Product Set `alias` opened on its primary plan itself: that plan's
+ * anchor when no other Product Set holds the assignment, else NULL. For the projection, which runs as
+ * the set becomes Active and must tell the version's own Draft assignment (activated in place) from a
+ * predecessor's assignment the version links or copied (continued, or superseded by a new one).
+ */
+export const productSetOwnPrimaryAssignmentSql = (alias = 'ps'): string =>
+  `(SELECT pso_s.anchor_plan_snapshot_id FROM product_set_plan_snapshots pso_j
+      JOIN plan_snapshots pso_s ON pso_s.id = pso_j.plan_snapshot_id
+     WHERE pso_j.product_set_id = ${alias}.id AND pso_j.entitlement_only = 0
+       AND NOT ${assignmentHeldElsewhereSql('pso_j')}
+       AND pso_j.id = (SELECT MIN(pso_p.id) FROM product_set_plan_snapshots pso_p
+                        WHERE pso_p.product_set_id = ${alias}.id AND pso_p.entitlement_only = 0))`
 
 /**
  * #4471 stage 1 — the assignment of the Product Set `alias`'s primary plan snapshot (its first

@@ -384,9 +384,12 @@ export async function reconfigureProjected(
   const edited = await input.mutate(tx, locked);
   if ('kind' in edited) return edited;
 
-  // The new version takes over the same assignment (it is the same contract): it links the
-  // assignment's snapshot, and carries it once it is Active (#4471 stage 1, `setCarriesAssignmentRowSql()`).
-  const out = await activateWithEvents(tx, { gymId: input.gymId, productSetId: draftId, today: todayUtc(), actor: input.actor.name });
+  // The new version takes over the same assignment (it is the same contract), named explicitly at
+  // activation (#4471 stage 1): its snapshot may be a copy, which alone would open a new assignment.
+  const out = await activateWithEvents(tx, {
+    gymId: input.gymId, productSetId: draftId, today: todayUtc(), actor: input.actor.name,
+    continuesAssignmentId: set.linked,
+  });
   if (out.kind !== 'ok') return { kind: 'not_a_draft', status: out.kind };
   return { kind: 'ok', productSetId: draftId };
 }
