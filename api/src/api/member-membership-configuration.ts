@@ -14,7 +14,7 @@ import { ownerInCartSetId, pendingCancellationEndDates } from './plan-pending-ca
 import { CANCELLED_PLAN_SET_SQL } from './cancelled-plan-sets';
 import { MEMBER_MEMBERSHIP_SQL, assignmentRelationship } from '../domain/assignmentRelationship';
 import { primaryPlanSnapshotSql, promotionHolderSql } from './plan-snapshot-lines';
-import { ASSIGNMENT_HISTORY_ROWS_SQL, assignmentOfAnchorSql, productSetLegacyAssignmentIdSql, productSetAssignmentSql } from '../domain/planAssignments';
+import { ASSIGNMENT_HISTORY_ROWS_SQL, addedToCartSql, assignmentOfAnchorSql, productSetLegacyAssignmentIdSql, productSetAssignmentSql } from '../domain/planAssignments';
 import { purchaseView } from '../domain/purchaseView';
 import { visiblePaidCartSql } from '../domain/paidCartVisibility';
 import { hasPendingPaymentPurchase } from './pending-purchase-guard';
@@ -120,11 +120,7 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
             um.status IN (${LIVE_STATUSES.map(() => '?').join(',')}) AS is_live,
             (um.status IN ('active_cancel_at_period_end', 'to_be_reactivated', 'to_be_canceled_immediately', 'cancelled') AND um.ends_at IS NOT NULL AND um.ends_at >= UTC_DATE()) AS is_cancelled_valid,
             (um.ends_at IS NOT NULL AND um.ends_at < UTC_DATE()) AS is_past,
-            -- #4434: a plan staff added beside the cart's own (an assignment its In Cart set does not
-            -- project): listed as a row like any other, its configuration is not edited from the row.
-            (um.status IN ('in_cart', 'pending_payment') AND NOT EXISTS (
-               SELECT 1 FROM product_set_plan_snapshots acj
-                WHERE acj.plan_snapshot_id = um.current_plan_snapshot_id AND acj.projects_assignment = 1)) AS added_to_cart
+            ${addedToCartSql('um')} AS added_to_cart
      FROM ${ASSIGNMENT_HISTORY_ROWS_SQL} um
      LEFT JOIN membership_plans p ON p.id = um.membership_plan_id
      WHERE um.gym_id = ? AND ${MEMBER_MEMBERSHIP_SQL}

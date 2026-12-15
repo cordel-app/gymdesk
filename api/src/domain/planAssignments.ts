@@ -202,3 +202,14 @@ export const productSetLegacyAssignmentIdSql = (alias = 'ps'): string => product
 export const ANCHOR_PLAN_SNAPSHOT_VALUE_SQL =
   `(SELECT pa_req.id FROM plan_snapshots pa_req
      WHERE pa_req.id = ? AND pa_req.gym_id = ? AND pa_req.anchor_plan_snapshot_id = pa_req.id)`;
+
+/**
+ * #4434 — whether the assignment row `alias` (shaped like `ASSIGNMENT_HISTORY_ROWS_SQL`, with its
+ * `status` and `current_plan_snapshot_id`) is a plan staff added beside an In Cart set's own: In Cart or
+ * Pending Payment, and no Product Set projects it (`projects_assignment`). Such a plan follows its
+ * cart's checkout and is not configured, saved or paid on its own.
+ */
+export const addedToCartSql = (alias = 'um'): string =>
+  `(${alias}.status IN ('in_cart', 'pending_payment') AND NOT EXISTS (
+     SELECT 1 FROM product_set_plan_snapshots acj
+      WHERE acj.plan_snapshot_id = ${alias}.current_plan_snapshot_id AND acj.projects_assignment = 1))`;
