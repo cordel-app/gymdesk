@@ -233,6 +233,25 @@
     "delete_account_error": "No se ha podido eliminar tu cuenta. No se ha cambiado nada. Inténtalo más tarde.",
     "delete_account_error_staff": "Esta cuenta de acceso también se usa para gestionar un gimnasio, así que no se puede eliminar aquí. Contacta con tu gimnasio."
   },
+  "profile_completion": {
+    "title": "Completa tu perfil",
+    "intro": "Tu gimnasio necesita estos datos antes de que puedas usar la app. Todos los campos marcados con * son obligatorios.",
+    "first_name": "Nombre",
+    "last_name": "Apellidos",
+    "email": "Email",
+    "phone": "Teléfono",
+    "document_id": "NIF / NIE / pasaporte",
+    "gender": "Género",
+    "gender_choose": "Elige…",
+    "emergency_contact": "Contacto de emergencia",
+    "emergency_contact_hint": "Nombre y teléfono de la persona a quien avisar en caso de emergencia.",
+    "required": "Este campo es obligatorio.",
+    "error_document_id": "Este NIF, NIE o número de pasaporte no es válido.",
+    "error_invalid": "Este valor no es válido.",
+    "save": "Guardar y continuar",
+    "saving": "Guardando…",
+    "error": "No se ha podido guardar tu perfil. Inténtalo de nuevo."
+  },
   "packages": {
     "title": "Mis bonos",
     "loading": "Cargando…",

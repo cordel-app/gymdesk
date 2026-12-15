@@ -34,6 +34,17 @@ export interface MemberProfile {
   /** #1449: the 256 × 256 thumbnail the avatar draws; falls back to `image_url`. */
   image_thumbnail_url?: string | null;
   modified_at?: string | null;
+  /** #4451: the name as its two fields (`name` is their composition). */
+  first_name?: string | null;
+  last_name?: string | null;
+  gender?: string | null;
+  nif_nie_passport?: string | null;
+  emergency_contact?: string | null;
+  /**
+   * #4451 stage 4: the required profile fields the Member has not filled in yet,
+   * as the API decides them. `ProfileCompletionGate` is the one consumer.
+   */
+  profile_missing_fields?: string[];
 }
 
 export interface MemberCenter {

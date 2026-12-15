@@ -19,7 +19,9 @@ import { recordPaymentAttempt } from './payment-attempt';
 import { parseNutritionPlanDate, planEffectiveOnSql } from '../domain/nutritionPlanDates';
 import { resolveRequestActor } from '../domain/auditActor';
 import { recordAudit } from '../infra/audit';
-import { reconcileMemberClerkName } from '../infra/clerk-name-sync';
+import { MARK_CLERK_NAME_SYNC_PENDING_SQL, reconcileMemberClerkName } from '../infra/clerk-name-sync';
+import { missingMemberProfileFields, parseMemberProfileCompletion, MEMBER_PHONE_MAX_LENGTH } from '../domain/memberProfileCompletion';
+import { maskDocumentId } from '../domain/documentId';
 import { CartCheckoutRefused as HandOffRefused, payHandedOffPurchase, retryPurchaseCheckout } from './cart-checkout';
 import { savedMethodChoiceOfCaller, savedMethodView } from './saved-method-payment';
 import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, OWNED_ASSIGNMENTS_FROM_SQL, OWNED_ASSIGNMENT_IS_CURRENT_SQL, OWNED_ASSIGNMENT_ROWS_SQL, assignmentOfLegacyIdSql, assignmentCoversMemberSql, entitlingAssignmentSql } from '../domain/planAssignments';
@@ -718,7 +720,13 @@ meLinkRouter.post('/', async (req: Request, res: Response, next: NextFunction) =
  * column is untouched.
  */
 function shapeMemberProfile<T extends { preferred_locale?: unknown }>(row: T) {
-  return { ...row, preferred_locale: toMemberPreferredLocale(row.preferred_locale) };
+  return {
+    ...row,
+    preferred_locale: toMemberPreferredLocale(row.preferred_locale),
+    // #4451 stage 4: the required personal fields the Member still has to fill in;
+    // the Members App holds every page behind the completion form while it is non-empty.
+    profile_missing_fields: missingMemberProfileFields(row as Record<string, unknown>),
+  };
 }
 
 /**
@@ -773,6 +781,14 @@ meRouter.patch('/profile', requireRole('member'), async (req: Request, res: Resp
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
   const { phone } = req.body as { phone?: string };
+  // #4451 stage 4: Phone is a required profile field — a Member can change it but
+  // never clear it. Absent keeps what is stored.
+  if (phone !== undefined && (typeof phone !== 'string' || phone.trim().length === 0)) {
+    return res.status(400).json({ error: 'phone is required', code: 'missing', fields: ['phone'] });
+  }
+  if (typeof phone === 'string' && phone.trim().length > MEMBER_PHONE_MAX_LENGTH) {
+    return res.status(400).json({ error: `phone must be at most ${MEMBER_PHONE_MAX_LENGTH} characters`, code: 'invalid', fields: ['phone'] });
+  }
   // #1039: the member's own default language. `parseMemberPreferredLocaleInput()`
   // is the only place the value is judged (and the only place that knows which
   // locales exist), so an unsupported tag is a 400 here rather than a coerced
@@ -793,7 +809,7 @@ meRouter.patch('/profile', requireRole('member'), async (req: Request, res: Resp
               modified_at = UTC_TIMESTAMP(), modified_by = ?
        WHERE gym_id = ? AND id = ? AND deleted_at IS NULL`,
       [
-        phone ?? null,
+        typeof phone === 'string' ? phone.trim() : null,
         localeInput.keep ? 0 : 1,
         localeInput.locale ?? null,
         resolveRequestActor(ctx),
@@ -804,6 +820,59 @@ meRouter.patch('/profile', requireRole('member'), async (req: Request, res: Resp
     if (rowCount === 0) return res.status(404).json({ error: 'Member not found' });
     res.json(await loadMemberProfile(gymId, memberId));
   } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * #4451 stage 4: the Member completes their own profile — First / Last Name,
+ * Phone, NIF/NIE/Passport, Gender and Emergency contact, every one required
+ * (`domain/memberProfileCompletion.ts` judges the body; Email is their Clerk
+ * identity and Password is Clerk's, so neither is written here). The answer is
+ * `GET /me/profile`'s shape, whose `profile_missing_fields` is then empty. A name
+ * change reaches a linked Clerk user like every other name writer: marked pending
+ * in the same statement, pushed after the commit, never failing the save.
+ */
+meRouter.put('/profile/completion', requireRole('member'), async (req: Request, res: Response, next: NextFunction) => {
+  const ctx = getTenantContext(req);
+  const { gymId } = ctx;
+  const parsed = parseMemberProfileCompletion((req.body ?? {}) as Record<string, unknown>);
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error, code: parsed.code, fields: parsed.fields });
+  const { value } = parsed;
+  try {
+    const memberId = await resolveMemberId(gymId, ctx);
+    const previous = await loadMemberProfile(gymId, memberId);
+    if (!previous) return res.status(404).json({ error: 'Member not found' });
+    const nameColumns = memberNameColumns(value.name);
+    const nameChanged = previous.name !== nameColumns.name
+      || (previous.first_name ?? null) !== nameColumns.first_name
+      || (previous.last_name ?? null) !== nameColumns.last_name;
+    const { rowCount } = await db.query(
+      `UPDATE members SET
+          name = ?, first_name = ?, last_name = ?,
+          ${nameChanged ? `${MARK_CLERK_NAME_SYNC_PENDING_SQL},` : ''}
+          phone = ?, nif_nie_passport = ?, gender = ?, emergency_contact = ?,
+          modified_at = UTC_TIMESTAMP(), modified_by = ?
+       WHERE gym_id = ? AND id = ? AND deleted_at IS NULL`,
+      [
+        nameColumns.name, nameColumns.first_name, nameColumns.last_name,
+        value.phone, value.nif_nie_passport, value.gender, value.emergency_contact,
+        resolveRequestActor(ctx),
+        gymId, memberId,
+      ],
+    );
+    if (rowCount === 0) return res.status(404).json({ error: 'Member not found' });
+    await reconcileMemberClerkName(gymId, memberId);
+    const profile = await loadMemberProfile(gymId, memberId);
+    // #513: the document number never reaches audit_logs unmasked.
+    const audited = (row: Record<string, any>) => ({
+      name: row.name, first_name: row.first_name, last_name: row.last_name, phone: row.phone,
+      nif_nie_passport: maskDocumentId(row.nif_nie_passport), gender: row.gender, emergency_contact: row.emergency_contact,
+    });
+    recordAudit(req, { action: 'update', entityType: 'member', entityId: memberId, previous: audited(previous), next: audited(profile ?? {}) });
+    res.json(profile);
+  } catch (err: any) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
     next(err);
   }
 });

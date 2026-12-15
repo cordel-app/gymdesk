@@ -233,6 +233,25 @@
     "delete_account_error": "No s'ha pogut eliminar el teu compte. No s'ha canviat res. Torna-ho a provar més tard.",
     "delete_account_error_staff": "Aquest compte d'accés també s'utilitza per gestionar un gimnàs, així que no es pot eliminar aquí. Contacta amb el teu gimnàs."
   },
+  "profile_completion": {
+    "title": "Completa el teu perfil",
+    "intro": "El teu gimnàs necessita aquestes dades abans que puguis fer servir l'app. Tots els camps marcats amb * són obligatoris.",
+    "first_name": "Nom",
+    "last_name": "Cognoms",
+    "email": "Correu electrònic",
+    "phone": "Telèfon",
+    "document_id": "NIF / NIE / passaport",
+    "gender": "Gènere",
+    "gender_choose": "Tria…",
+    "emergency_contact": "Contacte d'emergència",
+    "emergency_contact_hint": "Nom i telèfon de la persona a qui avisar en cas d'emergència.",
+    "required": "Aquest camp és obligatori.",
+    "error_document_id": "Aquest NIF, NIE o número de passaport no és vàlid.",
+    "error_invalid": "Aquest valor no és vàlid.",
+    "save": "Desar i continuar",
+    "saving": "Desant…",
+    "error": "No s'ha pogut desar el teu perfil. Torna-ho a provar."
+  },
   "packages": {
     "title": "Els meus bons",
     "loading": "Carregant…",

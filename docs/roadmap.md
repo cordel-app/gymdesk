@@ -6,7 +6,7 @@ The record of how each ticket landed is `docs/changelog.md` — one entry per sh
 
 ## Status (2026-12-15)
 
-**`pro` is live.** The first real gym (EFORGE) has run on `pro` since 2026-12-12. Since then only critical fixes go to `pro`; everything else ships to `dev` and waits for the next agreed `pro` deploy. GitHub shows **13 open issues**: 5 are `pro` launch steps done by hand, 3 are the mobile epic, 5 are product tickets opened on 2026-12-15.
+**`pro` is live.** The first real gym (EFORGE) has run on `pro` since 2026-12-12. Since then only critical fixes go to `pro`; everything else ships to `dev` and waits for the next agreed `pro` deploy. GitHub shows **12 open issues**: 5 are `pro` launch steps done by hand, 3 are the mobile epic, 4 are product tickets opened on 2026-12-15.
 
 | Area | State | Since October (see `docs/changelog.md`) | Open |
 |---|---|---|---|
@@ -15,7 +15,7 @@ The record of how each ticket landed is `docs/changelog.md` — one entry per sh
 | Billing, payments & fiscal documents | Live (real money not yet verified on `pro`) | Persisted Billing Event status, Pay now, refunds and Refund Receipts, saved-card payments, cancel in every state, VERI*FACTU (records, AEAT submission, Anulación, F3 replacement), invoices per line tax, Payment Provider commission settings (stored only) | #3902 (live Monei check), #4453 (Payments Dashboard KPIs), #4454 (Payment Providers theme) |
 | Products & Promotions | Live | Merchandise delivery, One per Member / One-time purchase, Online products, Mandatory Products register, Apply by default, Public/Staff Only Promotions | — |
 | Calendar, bookings & Professional Services | Live | Family wallets, reservations, Pre-booked status, recurring slots with schedule rules, Buffer Time, holidays in schedules, Online events | — |
-| Members (admin) | Live | Families and Viewer role, Access Rights lock-out, account links for existing Clerk accounts, Default Payment Method | #4451 (First/Last Name) |
+| Members (admin) | Live | Families and Viewer role, Access Rights lock-out, account links for existing Clerk accounts, Default Payment Method, First / Last Name synced with Clerk (#4451) | — |
 | Members App (web) | Live | Cart and checkout, Purchases and Payments tabs, Add Plan overview, past plans, device-clock event times, gym feature toggles | — (#4452 shipped; its Clerk template and device checks are `docs/go-to-production.md` items) |
 | Mobile app | Android on Google Play (build 52); iOS approval pending | Sign in with Apple, Xcode 27 builds, account deletion in-app | #1077, #1075, #1078 |
 | Nutrition & Goals | Live | Base Meals, template imports, immutable active plans with versions | — |
@@ -35,7 +35,6 @@ Every open issue, with what is left. An issue appears once.
 
 **Product**
 - [#4435](https://github.com/cordel-app/gymdesk/issues/4435) Live Final Price while editing a manual adjustment. PR #4457 open.
-- [#4451](https://github.com/cordel-app/gymdesk/issues/4451) Member First Name / Last Name, synced with Clerk, required Members App profile fields. Stage 1 (data model, migration 569 and the members API, PR #4460) and stage 2 (the Admin Profile, Edit and Add forms) and stage 3 (Clerk `firstName` / `lastName` sync, migration 571) merged; the Members App's required fields are left.
 - [#4453](https://github.com/cordel-app/gymdesk/issues/4453) Payments Dashboard money KPIs, drill-down, member debt ranking.
 - [#4454](https://github.com/cordel-app/gymdesk/issues/4454) Cordel → Payment Providers follows the theme.
 - [#4456](https://github.com/cordel-app/gymdesk/issues/4456) Membership Plan thumbnail when adding a plan to a Member.
@@ -104,4 +103,4 @@ Everything since September 2026 ran as individual issues rather than phases; `do
 
 - **Make `pro` safe to change** before the next non-critical deploy: the Launch blockers in `docs/go-to-production.md` (missing variables, environment protection, a database backup before migrations, a `pro` deploy only from a green commit, the live payment check).
 - **iOS approval** closes the mobile epic.
-- **Product tickets** (#4435, #4451–#4456) are independent of each other; #4451 carries a migration and touches Clerk, so it is the one to plan first.
+- **Product tickets** (#4435, #4452–#4456) are independent of each other.
