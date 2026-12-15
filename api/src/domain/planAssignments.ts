@@ -66,7 +66,7 @@ export const assignmentOfLegacyIdSql = (legacyIdExpr: string, alias = 'pa'): str
 /**
  * #2125 M6b-37 — predicate: the `plan_snapshots` row `alias` is the current snapshot of the
  * assignment an anchor names (`plan_snapshots.anchor_plan_snapshot_id`, the id of its first snapshot). For a
- * reader that already holds the anchor (since N3b, `productSetAssignmentSql()` of a Product Set):
+ * reader that already holds the anchor (since N3b, `productSetPrimaryAssignmentSql()` of a Product Set):
  * it asks the assignment by its own identity rather than through the assignment id
  * (`assignmentOfLegacyIdSql()`), which is how a Product Set's readers stop reading
  * `product_sets.user_membership_id` before that column is dropped.
@@ -163,35 +163,53 @@ export const GYM_ASSIGNMENT_ROWS_SQL = `(
      AND ${OWNED_ASSIGNMENT_IS_CURRENT_SQL})`;
 
 /**
- * #2125 N3b (migration 471) — the assignment a Product Set `alias` projects: the anchor
- * (`anchor_plan_snapshot_id`) of the plan snapshot(s) its junction rows flag `projects_assignment`.
- * NULL for a set linked to no assignment (a plain Draft that links the running plan's snapshot
- * unchanged, a Pending Payment or cancelled set, a superseded set the bridge unlinked). The flag is
- * written only by `linkProductSetToAssignment()` (`plan-assignment-sync.ts`); `product_sets` has no
- * column for it since migration 471. `alias` is a `product_sets` row.
+ * #4471 stage 1 — predicate: the `product_set_plan_snapshots` row `jAlias` of the Product Set
+ * `setAlias` carries the assignment its plan snapshot names (`anchor_plan_snapshot_id`). A Product Set
+ * carries the assignment of every plan snapshot it links, entitlement-only rows excepted (a plan carried
+ * to its last paid day is not one of the set's plans); a set that is not yet Active (In Cart, Pending
+ * Payment) does not carry a snapshot it merely shares with another Product Set, because that snapshot
+ * is the running version's (a plain Draft linking the running plan unchanged). The relation is read
+ * off the data the set already holds: there is no flag and no primary assignment
+ * (`projects_assignment` was dropped by migration 572).
  */
-export const productSetAssignmentSql = (alias = 'ps'): string =>
-  `(SELECT MIN(psa_s.anchor_plan_snapshot_id) FROM product_set_plan_snapshots psa_j
-      JOIN plan_snapshots psa_s ON psa_s.id = psa_j.plan_snapshot_id
-     WHERE psa_j.product_set_id = ${alias}.id AND psa_j.projects_assignment = 1)`;
+export const setCarriesAssignmentRowSql = (jAlias: string, setAlias: string): string =>
+  `(${jAlias}.entitlement_only = 0 AND NOT (${setAlias}.status IN ('in_cart', 'pending_payment') AND EXISTS (
+      SELECT 1 FROM product_set_plan_snapshots ${jAlias}_sh
+       WHERE ${jAlias}_sh.plan_snapshot_id = ${jAlias}.plan_snapshot_id
+         AND ${jAlias}_sh.product_set_id <> ${jAlias}.product_set_id)))`;
 
 /**
- * #2125 M6b-41 — predicate: the Product Set `alias` is linked to the assignment an assignment id
- * (`anchor_plan_snapshot_id`) names; since N3b, a junction row of the set flagged
- * `projects_assignment` whose snapshot names it. For the lookups that are handed an assignment id and
- * want the sets linked to it; `legacyIdExpr` is a column or a `?`.
+ * #4471 stage 1 — the assignment of the Product Set `alias`'s primary plan snapshot (its first
+ * non-entitlement row, the plan `product_sets.membership_plan_id` names), when the set carries it
+ * (`setCarriesAssignmentRowSql()`); NULL otherwise. For the readers that still read one assignment per
+ * Product Set — the structural primary plan that `product_sets.membership_plan_id` already names, which
+ * the later stages of #4471 retire. A lookup handed an assignment id uses
+ * `productSetOfLegacyAssignmentSql()` instead, which matches any plan of the set.
+ */
+export const productSetPrimaryAssignmentSql = (alias = 'ps'): string =>
+  `(SELECT psa_s.anchor_plan_snapshot_id FROM product_set_plan_snapshots psa_j
+      JOIN plan_snapshots psa_s ON psa_s.id = psa_j.plan_snapshot_id
+     WHERE psa_j.product_set_id = ${alias}.id AND ${setCarriesAssignmentRowSql('psa_j', alias)}
+       AND psa_j.id = (SELECT MIN(psp_j.id) FROM product_set_plan_snapshots psp_j
+                        WHERE psp_j.product_set_id = ${alias}.id AND psp_j.entitlement_only = 0))`;
+
+/**
+ * Predicate: the Product Set `alias` carries the assignment an assignment id
+ * (`anchor_plan_snapshot_id`) names, on any of its plans (#4471 stage 1: explicit identity, no
+ * primary row). For the lookups that are handed an assignment id and want the sets carrying it;
+ * `legacyIdExpr` is a column or a `?`.
  */
 export const productSetOfLegacyAssignmentSql = (legacyIdExpr: string, alias = 'ps'): string =>
   `EXISTS (SELECT 1 FROM product_set_plan_snapshots psl_j
              JOIN plan_snapshots psl_s ON psl_s.id = psl_j.plan_snapshot_id
-            WHERE psl_j.product_set_id = ${alias}.id AND psl_j.projects_assignment = 1
+            WHERE psl_j.product_set_id = ${alias}.id AND ${setCarriesAssignmentRowSql('psl_j', alias)}
               AND psl_s.anchor_plan_snapshot_id = ${legacyIdExpr})`;
 
 /**
- * #2125 M6b-42 — the assignment id of the assignment the Product Set `alias` is linked to; since N3b
- * `productSetAssignmentSql()` itself (the assignment id is the anchor's own id since N1).
+ * #2125 M6b-42 — the assignment id of the Product Set `alias`'s primary plan; since #4471 stage 1
+ * `productSetPrimaryAssignmentSql()` itself (the assignment id is the anchor's own id since N1).
  */
-export const productSetLegacyAssignmentIdSql = (alias = 'ps'): string => productSetAssignmentSql(alias);
+export const productSetLegacyAssignmentIdSql = (alias = 'ps'): string => productSetPrimaryAssignmentSql(alias);
 
 /**
  * #2125 N3a — the value a new `payment_requests.anchor_plan_snapshot_id` is written with: the anchor
@@ -206,10 +224,15 @@ export const ANCHOR_PLAN_SNAPSHOT_VALUE_SQL =
 /**
  * #4434 — whether the assignment row `alias` (shaped like `ASSIGNMENT_HISTORY_ROWS_SQL`, with its
  * `status` and `current_plan_snapshot_id`) is a plan staff added beside an In Cart set's own: In Cart or
- * Pending Payment, and no Product Set projects it (`projects_assignment`). Such a plan follows its
- * cart's checkout and is not configured, saved or paid on its own.
+ * Pending Payment, and no Product Set holds its current snapshot as the set's primary plan
+ * (`productSetPrimaryAssignmentSql()`, #4471 stage 1). Such a plan follows its cart's checkout and is
+ * not configured, saved or paid on its own; #4471 stage 2 makes it an ordinary plan of the cart.
  */
 export const addedToCartSql = (alias = 'um'): string =>
   `(${alias}.status IN ('in_cart', 'pending_payment') AND NOT EXISTS (
      SELECT 1 FROM product_set_plan_snapshots acj
-      WHERE acj.plan_snapshot_id = ${alias}.current_plan_snapshot_id AND acj.projects_assignment = 1))`;
+       JOIN product_sets acp ON acp.id = acj.product_set_id
+      WHERE acj.plan_snapshot_id = ${alias}.current_plan_snapshot_id
+        AND ${setCarriesAssignmentRowSql('acj', 'acp')}
+        AND acj.id = (SELECT MIN(acf.id) FROM product_set_plan_snapshots acf
+                       WHERE acf.product_set_id = acj.product_set_id AND acf.entitlement_only = 0)))`;

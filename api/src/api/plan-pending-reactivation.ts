@@ -4,8 +4,6 @@ import {
 } from '../domain/assignmentStatus';
 import { assignmentOfLegacyIdSql } from '../domain/planAssignments';
 import { unmarkPlanForCancellation } from './plan-pending-cancellation';
-import { linkProductSetToAssignment } from './plan-assignment-sync';
-import { productSetAssignmentSql } from '../domain/planAssignments';
 import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
 
 /**
@@ -177,13 +175,8 @@ export async function commitPendingReactivations(
       WHERE j.product_set_id = ? AND j.entitlement_only = 0 ORDER BY j.id LIMIT 1`, [input.productSetId]);
   await tx.query('UPDATE product_sets SET membership_plan_id = ? WHERE id = ? AND gym_id = ?',
     [first[0]?.membership_plan_id ?? null, input.productSetId, input.gymId]);
-  // A reactivated plan that is now the set's primary plan is the assignment the set projects: link it,
-  // so the projection continues that assignment in place (no new assignment, no superseded copy).
-  const primaryUm = first[0]?.um_id != null ? Number(first[0].um_id) : null;
-  if (primaryUm != null && marked.some((m) => Number(m.id) === primaryUm)) {
-    const { rows: linked } = await tx.query<{ um: number | null }>(
-      `SELECT ${productSetAssignmentSql('ps')} AS um FROM product_sets ps WHERE ps.id = ?`, [input.productSetId]);
-    if (linked[0]?.um == null) await linkProductSetToAssignment(tx, input.gymId, input.productSetId, primaryUm);
-  }
+  // #4471 stage 1: a reactivated plan that is now the set's primary plan is carried by the set
+  // through the snapshot it links (`setCarriesAssignmentRowSql()`), so the projection continues that
+  // assignment in place (no new assignment, no superseded copy); there is no link to write.
   return marked.length;
 }

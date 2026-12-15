@@ -73,26 +73,19 @@ export async function stampAssignmentId(exec: Exec, gymId: string, planSnapshotI
 
 
 /**
- * #2125 N3b (migration 471) — links the Product Set to the assignment `assignmentId` (an anchor id), or
- * unlinks it (`null`). The link is the `projects_assignment` flag of the set's own
- * `product_set_plan_snapshots` rows whose snapshot names that assignment; `product_sets` carries no
- * column for it (it replaced `product_sets.plan_assignment_id`, migrations 432 → 471). Readers ask
- * `productSetAssignmentSql()`. The set must already link a snapshot naming the assignment
- * (`nameAssignmentSnapshot()` names its primary first, a clone links its predecessor's): a link with
- * nothing to stand on throws rather than being dropped, since an unlinked set reads as a plain Draft.
+ * #4471 stage 1 — a Product Set carries the assignment of every plan snapshot it links
+ * (`setCarriesAssignmentRowSql()`), so linking a set to an assignment is linking a snapshot that names
+ * it; there is no flag to write (`projects_assignment`, migration 471, dropped by 572). This refuses a
+ * set that links no plan snapshot of the assignment, which a writer that means to link the two would
+ * otherwise leave silently unlinked.
  */
-export async function linkProductSetToAssignment(
-  exec: Exec, gymId: string, productSetId: number, assignmentId: number | null,
+async function assertSetLinksAssignment(
+  exec: Exec, gymId: string, productSetId: number, assignmentId: number,
 ): Promise<void> {
-  await exec.query(
-    `UPDATE product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
-        SET j.projects_assignment = IF(s.anchor_plan_snapshot_id <=> ?, 1, 0)
-      WHERE j.product_set_id = ? AND s.gym_id = ?`,
-    [assignmentId ?? -1, productSetId, gymId]);
-  if (assignmentId == null) return;
   const { rows } = await exec.query<{ n: number }>(
-    'SELECT COUNT(*) AS n FROM product_set_plan_snapshots WHERE product_set_id = ? AND projects_assignment = 1',
-    [productSetId]);
+    `SELECT COUNT(*) AS n FROM product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
+      WHERE j.product_set_id = ? AND s.gym_id = ? AND s.anchor_plan_snapshot_id = ?`,
+    [productSetId, gymId, assignmentId]);
   if (Number(rows[0]?.n ?? 0) === 0) {
     throw new Error(`Product Set ${productSetId} links no plan snapshot of assignment ${assignmentId}; it cannot be linked to it`);
   }
@@ -106,7 +99,7 @@ export async function linkProductSetToAssignment(
  * from `product_sets.user_membership_id`; since M6b-44 the sync reads the set's anchor, which only
  * exists once a snapshot names the assignment, so a link to an assignment no snapshot names yet (a new
  * Draft assignment, one the projection opens) is named here. A snapshot another Product Set links is
- * left alone, as the sync always left it, and the set is then linked (`linkProductSetToAssignment()`).
+ * left alone, as the sync always left it, and the set must then link a snapshot of the assignment (`assertSetLinksAssignment()`).
  */
 /**
  * #2125 M6b-51c-2 — the assignment-level facts a plan snapshot drops when it stops naming the
@@ -158,8 +151,8 @@ export async function openAssignmentOnSet(exec: Exec, gymId: string, productSetI
  * #4434 — opens a new assignment on a further plan snapshot of an In Cart Product Set: a plan staff
  * add to the member's cart beside the plans it already holds. Like `openAssignmentOnSet()` the
  * assignment's id is the snapshot's own (it anchors itself), so the plan is an ordinary Assigned Plan
- * row on the Member card; unlike it, the set's link to the assignment it projects
- * (`projects_assignment`) is left as it was, because the set keeps projecting its first plan. The
+ * row on the Member card; unlike it, the set's primary plan (`product_sets.membership_plan_id`) stays the
+ * set's first plan (#4471 stage 2 retires that distinction). The
  * snapshot must be the set's own and name no assignment yet (a fresh `addPlanSnapshotToProductSet()`).
  * Its lifecycle then follows the set (`syncAddedPlanAssignments()`).
  */
@@ -191,8 +184,8 @@ const ADDED_PLAN_STATUS_FOR_SET: Record<string, string> = {
  * #4434 — keeps the lifecycle of the assignments opened on a set's further plans
  * (`openAssignmentOnSnapshot()`) in step with the set while it is a checkout: In Cart, then Pending
  * Payment at Save & Pay, back to In Cart when the checkout returns to the cart, Active when it is paid
- * and Cancelled when the checkout is cancelled. The set's first plan has its own writers (the commit,
- * the projection); this touches only an assignment the set does not project, that anchors a snapshot
+ * and Cancelled when the checkout is cancelled. The set's primary plan has its own writers (the commit,
+ * the projection); this touches only an assignment on a further plan of the set, that anchors a snapshot
  * only this set links, and that is still In Cart or Pending Payment — so a running plan is never moved.
  */
 export async function syncAddedPlanAssignments(exec: Exec, gymId: string, productSetId: number): Promise<void> {
@@ -201,7 +194,9 @@ export async function syncAddedPlanAssignments(exec: Exec, gymId: string, produc
        FROM product_set_plan_snapshots j
        JOIN plan_snapshots s ON s.id = j.plan_snapshot_id AND s.gym_id = ?
        JOIN product_sets ps ON ps.id = j.product_set_id AND ps.gym_id = s.gym_id
-      WHERE j.product_set_id = ? AND j.entitlement_only = 0 AND j.projects_assignment = 0
+      WHERE j.product_set_id = ? AND j.entitlement_only = 0
+        AND j.id <> (SELECT MIN(pj.id) FROM product_set_plan_snapshots pj
+                      WHERE pj.product_set_id = j.product_set_id AND pj.entitlement_only = 0)
         AND s.anchor_plan_snapshot_id = s.id
         AND s.assignment_status IN ('in_cart', 'pending_payment')
         AND NOT ${planSnapshotSharedSql('s.id', 'j.product_set_id')}`,
@@ -235,7 +230,7 @@ export async function nameAssignmentSnapshot(
       [userMembershipId, primary, gymId, userMembershipId]);
     await stampAssignmentIds(exec, gymId, [primary]);
   }
-  await linkProductSetToAssignment(exec, gymId, productSetId, userMembershipId);
+  await assertSetLinksAssignment(exec, gymId, productSetId, userMembershipId);
 }
 
 /**

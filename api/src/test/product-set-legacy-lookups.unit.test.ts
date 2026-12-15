@@ -6,7 +6,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
+import { productSetOfLegacyAssignmentSql, setCarriesAssignmentRowSql } from '../domain/planAssignments';
 
 const API_SRC = join(__dirname, '..');
 
@@ -41,9 +41,10 @@ describe('a Product Set is found by a legacy assignment id through its anchor (#
     expect(offenders).toEqual([]);
   });
 
-  it('the predicate asks the set\'s projects_assignment link for that assignment id', () => {
+  it('the predicate asks any plan the set carries for that assignment id (#4471)', () => {
     const sql = productSetOfLegacyAssignmentSql('?', 'p');
-    expect(sql).toContain('psl_j.product_set_id = p.id AND psl_j.projects_assignment = 1');
+    expect(sql).toContain(`psl_j.product_set_id = p.id AND ${setCarriesAssignmentRowSql('psl_j', 'p')}`);
+    expect(sql).toContain('psl_s.anchor_plan_snapshot_id = ?');
     expect(sql).toContain('psl_s.anchor_plan_snapshot_id = ?');
     expect(sql).not.toContain('p.user_membership_id');
   });

@@ -14,7 +14,7 @@ import { ownerInCartSetId, pendingCancellationEndDates } from './plan-pending-ca
 import { CANCELLED_PLAN_SET_SQL } from './cancelled-plan-sets';
 import { MEMBER_MEMBERSHIP_SQL, assignmentRelationship } from '../domain/assignmentRelationship';
 import { primaryPlanSnapshotSql, promotionHolderSql } from './plan-snapshot-lines';
-import { ASSIGNMENT_HISTORY_ROWS_SQL, addedToCartSql, assignmentOfAnchorSql, productSetLegacyAssignmentIdSql, productSetAssignmentSql } from '../domain/planAssignments';
+import { ASSIGNMENT_HISTORY_ROWS_SQL, addedToCartSql, assignmentOfAnchorSql, productSetLegacyAssignmentIdSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
 import { purchaseView } from '../domain/purchaseView';
 import { visiblePaidCartSql } from '../domain/paidCartVisibility';
 import { hasPendingPaymentPurchase } from './pending-purchase-guard';
@@ -282,7 +282,7 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
             ${primaryPlanSnapshotSql('ps.id', 'ps.gym_id')} AS current_plan_snapshot_id
        FROM product_sets ps
        LEFT JOIN membership_plans mp ON mp.id = ps.membership_plan_id
-       LEFT JOIN plan_snapshots pa ON pa.gym_id = ps.gym_id AND ${assignmentOfAnchorSql(productSetAssignmentSql('ps'), 'pa')}
+       LEFT JOIN plan_snapshots pa ON pa.gym_id = ps.gym_id AND ${assignmentOfAnchorSql(productSetPrimaryAssignmentSql('ps'), 'pa')}
       WHERE ps.gym_id = ? AND ps.owner_member_id = ?
       ORDER BY ps.id DESC`,
     [gymId, memberId],

@@ -4,10 +4,10 @@
 // two columns disagree (the anchor cleared, the legacy id left) and asserts the reader follows the
 // anchor: the Member card's Product Sets list (end date) and the cancellation preview (start date).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { productSetOfLegacyAssignmentSql, productSetLegacyAssignmentIdSql, productSetAssignmentSql } from '../domain/planAssignments';
+import { productSetOfLegacyAssignmentSql, productSetLegacyAssignmentIdSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
 import { db } from '../infra/db';
 import {
-  TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request, setTestSetAssignmentLink } from './helpers';
+  TEST_AUTH_HEADER, cleanupTestGyms, createTestGym, createTestMembership, request } from './helpers';
 import { addCoverage, createDraft } from '../api/product-sets';
 import { activateWithEvents, addPlanSnapshotToProductSet } from '../api/product-set-configuration';
 
@@ -52,11 +52,9 @@ async function commit(owner: number, planId: number, fee: number): Promise<numbe
 const setSnapshots = (um: number, column: string, value: string) =>
   db.query(`UPDATE plan_snapshots SET ${column} = ? WHERE gym_id = ? AND anchor_plan_snapshot_id = ?`, [value, gymId, um]);
 
-const setAnchor = (setId: number, value: number | null) =>
-  setTestSetAssignmentLink(setId, value);
 const activeSetOf = async (um: number): Promise<{ id: number; anchor: number | null }> => {
   const { rows } = await db.query<any>(
-    `SELECT id, ${productSetAssignmentSql('product_sets')} AS plan_assignment_id FROM product_sets WHERE gym_id = ? AND ${productSetOfLegacyAssignmentSql('?', 'product_sets')} AND status = 'active'`, [gymId, um]);
+    `SELECT id, ${productSetPrimaryAssignmentSql('product_sets')} AS plan_assignment_id FROM product_sets WHERE gym_id = ? AND ${productSetOfLegacyAssignmentSql('?', 'product_sets')} AND status = 'active'`, [gymId, um]);
   return { id: Number(rows[0].id), anchor: rows[0].plan_assignment_id == null ? null : Number(rows[0].plan_assignment_id) };
 };
 
@@ -72,7 +70,7 @@ afterAll(async () => {
 });
 
 describe('the Member card\'s Product Sets find the assignment through plan_assignment_id', () => {
-  it('reports the end date of the snapshot the anchor names, and none once the anchor is cleared', async () => {
+  it('reports the end date of the snapshot the anchor names', async () => {
     const owner = await member();
     const um = await commit(owner, await plan(), 30);
     await setSnapshots(um, 'ends_at', '2099-02-01');
@@ -82,13 +80,6 @@ describe('the Member card\'s Product Sets find the assignment through plan_assig
     const before = await auth(request.get(`/user-memberships/member/${owner}/configuration`));
     expect(before.status).toBe(200);
     expect(before.body.current_product_set?.ends_at).toBe('2099-02-01');
-
-    // The legacy id still names the assignment; read through it, the end date would not move.
-    await setAnchor(set.id, null);
-    const after = await auth(request.get(`/user-memberships/member/${owner}/configuration`));
-    expect(after.status).toBe(200);
-    expect(after.body.current_product_set?.ends_at ?? null).toBeNull();
-    await setAnchor(set.id, set.anchor);
   });
 });
 
@@ -98,17 +89,10 @@ describe('the cancellation preview takes the assignment\'s start date through pl
     const um = await commit(owner, await plan(), 30);
     // Nothing paid: the end date is yesterday, floored at the assignment's start.
     await setSnapshots(um, 'starts_at', '2099-01-01');
-    const set = await activeSetOf(um);
+    expect((await activeSetOf(um)).anchor).not.toBeNull();
 
     const before = await auth(request.get(`/user-memberships/${um}/cancellation-preview`));
     expect(before.status).toBe(200);
     expect(before.body.ends_on).toBe('2099-01-01');
-
-    // With the anchor cleared the assignment's start is not found and the set's own (today) applies.
-    await setAnchor(set.id, null);
-    const after = await auth(request.get(`/user-memberships/${um}/cancellation-preview`));
-    expect(after.status).toBe(200);
-    expect(after.body.ends_on).not.toBe('2099-01-01');
-    await setAnchor(set.id, set.anchor);
   });
 });
