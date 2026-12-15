@@ -913,6 +913,14 @@ when a gym asks for its own app. Tick items off in the PR that completes them.
       do not trigger a universal link at all. A Clerk invitation email always links to Clerk's own
       domain, so its tap opens the browser; `/link` then offers *Open in the app* (set GitHub variable
       `MOBILE_APP_SCHEME` to the profile's custom URL scheme, `com.cordel.fitness`).
+- [ ] #4452: change the Clerk *Invitation* template (dev first, then pro; check the pro Clerk plan
+      allows customised templates) so a **member** invitation's button is
+      `https://<members host>/{locale}/link#{{action_url}}` (locale from the existing `lang`
+      conditionals; members are `member_invite` / `gym_signup` in public metadata, staff `gym_invite`
+      keeps Clerk's own URL). Run `docs/mobile-runbook.md` rows 11a/11c.
+- [ ] #4452: set GitHub variables `MOBILE_APP_STORE_ID` (`6845627368`) and `MOBILE_PLAY_STORE_URL`
+      (`https://play.google.com/store/apps/details?id=com.cordel.fitness`) in `dev` and `pro`, and
+      confirm the App Store listing answers before relying on Safari's banner.
 - [ ] Push: set `FCM_SERVICE_ACCOUNTS` in the production API environment (#1072 — a JSON object
       keyed by app id; set it **base64-encoded** in GitHub, since `deploy.yml` writes the API's
       environment as one `KEY=value` line each into an env file, #1192) and `MOBILE_DEFAULT_APP_ID` if the

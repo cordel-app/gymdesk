@@ -491,6 +491,19 @@ shows **Open in the app** / **Continue in the browser** to a phone's browser hol
 (`NEXT_PUBLIC_MOBILE_APP_SCHEME`, no offer when unset). Own-domain email links (sending the
 invitation ourselves with `notify: false`) are the alternative if one tap fewer is wanted.
 
+**#4452: the email now links to our domain.** The Clerk *Invitation* template's button (members
+only) is `https://<members host>/{locale}/link#{{action_url}}`. `/link` is an app path, so the tap
+opens the app; the page reads the fragment (`lib/invitationRedirect.ts`), follows it only when it is
+this deployment's own Clerk Frontend API host (from the publishable key) and its
+`/v1/tickets/accept` path, and Clerk redirects back to `/link?__clerk_ticket=…` inside the WebView
+(the Clerk host is in `allowNavigation`). In a browser it is the previous flow, and *Open in the
+app* stays the fallback for a link the app did not catch (an in-app mail browser, Outlook's Safe
+Links). The Members **website** also offers the app (#4452 part 2): Apple's Smart App Banner on an
+iPhone (`metadata.itunes`, `NEXT_PUBLIC_MOBILE_APP_STORE_ID`) and an Android strip
+(`components/AppBanner.tsx` over `lib/appBanner.ts`, `NEXT_PUBLIC_MOBILE_PLAY_STORE_URL`, the
+manifest's `related_applications` for `getInstalledRelatedApps()`), never on a computer, inside the
+app, on `/link`, sign-in or a payment return page; store ids and URLs are GitHub variables.
+
 ### WP5 — Production and publication (#1077)
 See `docs/go-to-production.md` §6.
 

@@ -1322,5 +1322,12 @@
     "center": "{name}",
     "center_default": "{name} (la meva ubicació)",
     "showing": "Mostrant: {location}"
+  },
+  "app_banner": {
+    "label": "Descarrega l'app",
+    "text": "El teu gimnàs funciona millor a l'app.",
+    "open": "Obre a l'app",
+    "get": "Disponible a Google Play",
+    "dismiss": "Tanca"
   }
 }

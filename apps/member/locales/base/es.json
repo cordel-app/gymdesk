@@ -1322,5 +1322,12 @@
     "center": "{name}",
     "center_default": "{name} (mi ubicación)",
     "showing": "Mostrando: {location}"
+  },
+  "app_banner": {
+    "label": "Descarga la app",
+    "text": "Tu gimnasio funciona mejor en la app.",
+    "open": "Abrir en la app",
+    "get": "Disponible en Google Play",
+    "dismiss": "Cerrar"
   }
 }

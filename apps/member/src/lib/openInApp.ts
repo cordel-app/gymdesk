@@ -41,12 +41,21 @@ export interface OpenInAppInput {
   hasTicket: boolean;
 }
 
+/**
+ * The configured scheme when it is one, else `null`. A scheme is
+ * `[a-z][a-z0-9+.-]*` (RFC 3986): anything else is configuration that would
+ * build a URL the browser reads as a path, not an app. Shared with the
+ * Members website's app banner (#4452, `lib/appBanner.ts`).
+ */
+export function validAppScheme(scheme: string | null | undefined): string | null {
+  const value = (scheme ?? '').trim();
+  return value && /^[a-z][a-z0-9+.-]*$/i.test(value) ? value : null;
+}
+
 /** The scheme to open, or `null` when the offer must not be shown. */
 export function openInAppScheme(input: OpenInAppInput): string | null {
-  const scheme = (input.scheme ?? '').trim();
-  // A scheme is `[a-z][a-z0-9+.-]*` (RFC 3986): anything else is configuration
-  // that would build a URL the browser reads as a path, not an app.
-  if (!scheme || !/^[a-z][a-z0-9+.-]*$/i.test(scheme)) return null;
+  const scheme = validAppScheme(input.scheme);
+  if (!scheme) return null;
   if (input.native || !input.hasTicket) return null;
   return isMobileBrowser(input.userAgent) ? scheme : null;
 }

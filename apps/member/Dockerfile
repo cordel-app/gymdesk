@@ -29,6 +29,13 @@ ENV NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID=$NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID \
 # Empty by default: no scheme, no offer, the page behaves as before.
 ARG NEXT_PUBLIC_MOBILE_APP_SCHEME=
 ENV NEXT_PUBLIC_MOBILE_APP_SCHEME=$NEXT_PUBLIC_MOBILE_APP_SCHEME
+# #4452: the store listings the Members website's app banners point at (the
+# App Store id for Safari's Smart App Banner, the Play listing for Android's).
+# Empty by default: no id or URL, no banner.
+ARG NEXT_PUBLIC_MOBILE_APP_STORE_ID=
+ARG NEXT_PUBLIC_MOBILE_PLAY_STORE_URL=
+ENV NEXT_PUBLIC_MOBILE_APP_STORE_ID=$NEXT_PUBLIC_MOBILE_APP_STORE_ID \
+    NEXT_PUBLIC_MOBILE_PLAY_STORE_URL=$NEXT_PUBLIC_MOBILE_PLAY_STORE_URL
 # #1075: turns the native Sign in with Apple button on (iOS only). Off by
 # default: a build without the capability on its App ID must not show it.
 ARG NEXT_PUBLIC_APPLE_SIGN_IN=

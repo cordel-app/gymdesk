@@ -18,6 +18,8 @@ import { PullToRefresh } from '@/components/PullToRefresh';
 import { PaymentGatewayWarning } from '@/components/PaymentGatewayWarning';
 import { memberTheme, safeArea } from '@/lib/memberChrome';
 import { publicAppTitle } from '@/lib/appTitle';
+import { appStoreItunes } from '@/lib/appBanner';
+import { AppBanner } from '@/components/AppBanner';
 
 // #1114 — the browser title names the application and the environment
 // (`(Dev) Members - Cordel.tech Fitness`), and `lib/appTitle.ts` is the one
@@ -61,6 +63,10 @@ export const metadata: Metadata = {
     // its value from `lib/memberChrome.ts` instead (#983).
     'theme-color': '#18181b',
   },
+  // #4452: Apple's Smart App Banner on an iPhone's Safari (Safari decides Open
+  // or Get). The App Store id is configuration; unset, no tag. The `/link`,
+  // sign-in and payment-return segments set it back to `null`.
+  itunes: appStoreItunes(process.env.NEXT_PUBLIC_MOBILE_APP_STORE_ID),
 };
 
 const clerkLocalizations = { en: enUS, es: esES, ca: caES } as const;
@@ -105,6 +111,8 @@ export default async function LocaleLayout({
                     <MembersBackground />
                     <AdminBar />
                     <TopBar />
+                    {/* #4452: Android browsers' Open / Get the app strip. */}
+                    <AppBanner />
                     <GymSwitcher />
                     {/* #3512: asked once per sign-in; blocks nothing. */}
                     <PaymentGatewayWarning />
