@@ -57,6 +57,12 @@ async function plan(limit: string): Promise<number> {
 }
 
 async function assign(planId: number, beneficiaries: number[]): Promise<number> {
+  // #4434: a plan assigned while the owner's cart holds one joins that cart beside it; each test here
+  // starts from no open cart, so the previous test's Draft is discarded first.
+  const cfg = await as(request.get(`/user-memberships/member/${owner}/configuration`));
+  for (const p of (cfg.body.plans ?? []) as any[]) {
+    if (p.status === 'in_cart' && !p.added_to_cart) await as(request.delete(`/user-memberships/${p.id}/draft`));
+  }
   const res = await as(request.post(`/membership-plans/${planId}/assign`)).send({
     owner_member_id: owner, beneficiary_member_ids: beneficiaries, starts_at: today(), promotion_ids: [],
   });

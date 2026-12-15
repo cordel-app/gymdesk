@@ -1,12 +1,12 @@
 import { calendarAnchorOnOrBefore } from '../domain/calendarSchedule';
-import { openAssignmentOnSet } from './plan-assignment-sync';
+import { openAssignmentOnSet, openAssignmentOnSnapshot } from './plan-assignment-sync';
 import { Tx } from '../infra/db';
 import { createDraft } from './product-sets';
 import { refreshSetCart } from './purchases';
 import { staffProductDraftSql } from './editable-draft';
 import { addPlanSnapshotToProductSet } from './product-set-configuration';
 import { syncDraftAssignment } from './product-set-projection';
-import { syncMandatoryQuantities } from './product-set-draft';
+import { addStaffPlanToDraft, isRefusal, lockDraft, removeStaffPlanFromDraft, syncMandatoryQuantities } from './product-set-draft';
 import { cloneConfiguration } from './product-set-bridge';
 import { ownAssignmentPlanSnapshot, ownAssignmentSnapshot, ownPrimaryPlanSnapshot, discardDraftSet } from './plan-snapshot-ownership';
 import { planSnapshotOfAssignment, primaryPlanSnapshotSql } from './plan-snapshot-lines';
@@ -124,6 +124,79 @@ export async function createDraftSetForAssignment(tx: Tx, input: DraftSetInput):
   await linkCancellingPlans(tx, input.gymId, setId);
   await syncDraftAssignment(tx, input.gymId, setId);
   return { setId, assignmentId };
+}
+
+/**
+ * #4434 — the owner's In Cart Product Set that already holds a Membership Plan (a plan staff assigned,
+ * an `⋮ → Edit` Draft, or the running plans a product cart carries), locked. A Membership Plan staff
+ * assign then joins that cart as an assignment of its own (`addPlanAssignmentToCart()`) instead of
+ * replacing anything in it; `null` when there is none, and the plan opens (or adopts) a cart as before
+ * (`createDraftSetForAssignment()`). A plan carried for entitlement only is not one of its plans.
+ */
+export async function ownerCartHoldingPlans(tx: Tx, gymId: string, ownerMemberId: number): Promise<number | null> {
+  const { rows } = await tx.query<{ id: number }>(
+    `SELECT ps.id FROM product_sets ps
+      WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ${staffProductDraftSql('ps')}
+        AND EXISTS (SELECT 1 FROM product_set_plan_snapshots cj
+                     WHERE cj.product_set_id = ps.id AND cj.entitlement_only = 0)
+      ORDER BY ps.id DESC LIMIT 1
+      FOR UPDATE`,
+    [gymId, ownerMemberId],
+  );
+  return rows[0] ? Number(rows[0].id) : null;
+}
+
+/**
+ * #4434 — adds a Membership Plan staff assign to the owner's In Cart Product Set as a further plan
+ * snapshot (`addStaffPlanToDraft()`, everything already in the cart preserved) and opens an
+ * assignment on it (`openAssignmentOnSnapshot()`), so the plan is an Assigned Plan row of its own,
+ * In Cart, exactly as a plan assigned with no cart is. The beneficiaries are the judged ones.
+ * Throws `409`/`410` (rolling the caller's transaction back) when the cart can no longer be edited.
+ */
+export async function addPlanAssignmentToCart(
+  tx: Tx, input: DraftSetInput & { cartSetId: number; beneficiaryIds: readonly number[] },
+): Promise<{ setId: number; assignmentId: number }> {
+  const locked = await lockDraft(tx, input.gymId, input.cartSetId);
+  if (isRefusal(locked)) {
+    const status = locked.kind === 'expired' ? 410 : 409;
+    throw Object.assign(new Error('This member\'s cart can no longer be edited'),
+      { status, code: locked.kind === 'expired' ? 'draft_expired' : 'in_flight', productSetId: input.cartSetId });
+  }
+  const added = await addStaffPlanToDraft(tx, locked, {
+    membershipPlanId: input.membershipPlanId, membershipFeePrice: input.membershipFeePrice,
+    startsAt: input.startsAt, ownerIsBeneficiary: input.beneficiaryIds.includes(input.ownerMemberId),
+    declinedBenefits: input.declinedBenefits ?? [], actor: input.actor.name,
+    beneficiaryIds: input.beneficiaryIds, origin: 'admin',
+  });
+  if (!('ok' in added)) {
+    throw Object.assign(new Error('message' in added ? added.message : 'The plan could not be added to the cart'), { status: 409 });
+  }
+  const assignmentId = await openAssignmentOnSnapshot(tx, input.gymId, locked.id, added.plan_snapshot_id);
+  await tx.query(
+    `UPDATE plan_snapshots SET base_price = ?, discount_reason = ?, discount_expires_at = ?
+      WHERE id = ? AND gym_id = ?`,
+    [input.basePrice, input.discountReason, input.discountExpiresAt, added.plan_snapshot_id, input.gymId],
+  );
+  return { setId: locked.id, assignmentId };
+}
+
+/**
+ * #4434 — discards an In Cart assignment that is a further plan of its cart
+ * (`addPlanAssignmentToCart()`): its plan snapshot is taken off the cart (`removeStaffPlanFromDraft()`)
+ * and everything else in the cart stays. Answers `false` for an assignment that is not one, which the
+ * caller discards with its whole Draft version (`deleteLinkedDraftSet()`) as before.
+ */
+export async function discardAddedPlanAssignment(tx: Tx, gymId: string, assignmentId: number): Promise<boolean> {
+  const { rows } = await tx.query<{ id: number }>(
+    `SELECT j.product_set_id AS id FROM product_set_plan_snapshots j
+       JOIN product_sets ps ON ps.id = j.product_set_id AND ps.gym_id = ? AND ps.status = 'in_cart'
+      WHERE j.plan_snapshot_id = ? AND j.entitlement_only = 0 AND j.projects_assignment = 0`,
+    [gymId, assignmentId]);
+  if (!rows[0]) return false;
+  const locked = await lockDraft(tx, gymId, Number(rows[0].id));
+  if (isRefusal(locked)) return false;
+  const removed = await removeStaffPlanFromDraft(tx, locked, assignmentId);
+  return 'ok' in removed;
 }
 
 /** The Draft version an assignment is linked to, locked; `null` for a legacy Draft with none. */
