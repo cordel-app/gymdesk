@@ -2,7 +2,6 @@
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
-import { formActionsRowStyle, inputControlColors, secondaryBtnStyle } from '@/components/formChrome';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useApiClient } from '@/lib/apiClient';
 import { formatGymDate, type GymFormatSettings } from '@/lib/gymFormat';
@@ -14,32 +13,27 @@ import { CrudModal } from '@/components/CrudModal';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { StatusBadge } from '@/components/StatusBadge';
-import { StatusToggle } from '@/components/StatusToggle';
 import { StatusFilter } from '@/components/StatusFilter';
 import { ContextMenu, type ContextMenuItem } from '@/components/ContextMenu';
-import { SourceChip } from '@/components/SourceChip';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import { CardGrid } from '@/components/CardGrid';
 import { ExerciseViewToggle, useExerciseViewMode } from '@/components/exercises/ExerciseViewToggle';
-import { cardSurfaceStyle, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
+import { primaryBtnStyle, readOnlyStyle } from '@/components/ui';
+import type { Hierarchy } from './NutritionPlanTree';
+import { useWorkoutTemplateLocales } from '../../workout-templates/WorkoutTemplateTextFields';
 import {
-  LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, type ListGridColumn,
-  listCellClasses, listScrollerClass,
-} from '@/components/listChrome';
-import { NutritionPlanTree, Hierarchy } from './NutritionPlanTree';
-import { WorkoutTemplateTextFields, useWorkoutTemplateLocales } from '../../workout-templates/WorkoutTemplateTextFields';
-import type { WorkoutTemplateLocales } from '../../workout-templates/workoutTemplateTranslations';
-import { MemberNotesField } from '@/components/MemberNotesField';
+  NutritionPlanTemplateListFrame, NutritionPlanTemplateNewCard, NutritionPlanTemplateRow,
+} from './NutritionPlanTemplateRows';
 import { AssignNutritionPlanDialog, AssignedNutritionPlan } from '../AssignNutritionPlanDialog';
 import { ImportNutritionPlanTemplatesModal, type ImportTemplatesResult } from './ImportNutritionPlanTemplatesModal';
 import { NutritionPlanTemplateCard } from './NutritionPlanTemplateCard';
 import {
-  EMPTY_TEMPLATE_FORM, NUM_DAYS_OPTIONS, canResyncWithSystem, templateFormFromRow,
+  EMPTY_TEMPLATE_FORM, canResyncWithSystem, templateFormFromRow,
   templatePayload, templateSource, toNumDays, type TemplateForm,
-  DEFAULT_NUTRITION_PLAN_TEMPLATE_SORT, nutritionPlanTemplateColumnSortKey, type NutritionPlanTemplateSortKey,
+  DEFAULT_NUTRITION_PLAN_TEMPLATE_SORT, type NutritionPlanTemplateSortKey,
 } from './nutritionPlanTemplateList';
 import { appendListSortParams, nextSort, type ListSort } from '@/lib/listSort';
-import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
+import { SortableHeaderLabel } from '@/components/SortableHeader';
 
 export interface NutritionPlanTemplate {
   id: number;
@@ -83,63 +77,6 @@ interface CreatedByOption { name: string }
 const STATUSES = ['active', 'inactive', 'draft'] as const;
 const LIMIT = 20;
 const emptyForm: TemplateForm = EMPTY_TEMPLATE_FORM;
-
-// ─── List columns ─────────────────────────────────────────────────────────────
-
-/**
- * #1011 stage 4 — the row is laid out from one declaration rather than from
- * per-cell `flex`/`maxWidth` guesses (#637's shape, which stage 3's eight card
- * lists already adopted). The name cell was `flexShrink: 0` and the description
- * `flex: 1`, so on a narrow viewport the description was taken to zero and the
- * rest of the row overflowed — the defect one cell over from the ticket's own
- * screenshot.
- *
- * This list carries no header band, so there is nothing for the tracks to fall
- * out of line *with* — adding one would be a desktop change §4 rules out — but
- * the row still needs each cell to say what it is on a phone. The template's
- * name is the row's identity and its status is the one state worth seeing
- * without tapping; the description, the author and the date are read in the
- * expanded tree.
- */
-interface ListColumn extends ListGridColumn {
-  /** Header label, a key in the `nutrition_plan_templates` namespace. Absent = no title. */
-  labelKey?: string;
-  /** Fixed track width in px — also the minimum for a flexible column. */
-  width: number;
-  /** Set on a flexible column: it becomes minmax(width, growfr). */
-  grow?: number;
-}
-
-// #3333 stage 2: the Exercises list's columns, with Days in place of Primary Muscles.
-const LIST_COLUMNS: ListColumn[] = [
-  { key: 'name', labelKey: 'col_name', width: 140, grow: 2, mobile: 'name' },
-  { key: 'description', labelKey: 'col_description', width: 160, grow: 3, mobile: 'secondary' },
-  { key: 'days', labelKey: 'col_days', width: 60, mobile: 'secondary' },
-  { key: 'created_at', labelKey: 'col_created_at', width: 90, mobile: 'secondary' },
-  { key: 'created_by', labelKey: 'col_created_by', width: 120, mobile: 'secondary' },
-  { key: 'source', labelKey: 'col_source', width: 110, mobile: 'secondary' },
-  { key: 'status', labelKey: 'col_status', width: 80, mobile: 'keep' },
-  // The chevron is the row's own affordance rather than a value, so it stays.
-  { key: 'expand', width: 13, mobile: 'keep' },
-  { key: 'actions', width: 32, mobile: 'actions' },
-];
-
-/** The mobile class a column's header cell and its row cells share (#1011). */
-const CELL_CLASS = listCellClasses(LIST_COLUMNS);
-
-const LIST_COLUMN_GAP = 12;
-/** This list's own horizontal inset — a card row. */
-const ROW_PADDING_X = 20;
-
-const LIST_GRID_COLUMNS = LIST_COLUMNS
-  .map((c) => (c.grow ? `minmax(${c.width}px, ${c.grow}fr)` : `${c.width}px`))
-  .join(' ');
-
-/** Tracks + gaps + a row's horizontal padding: below this the list scrolls. */
-const LIST_MIN_WIDTH =
-  LIST_COLUMNS.reduce((sum, c) => sum + c.width, 0)
-  + LIST_COLUMN_GAP * (LIST_COLUMNS.length - 1)
-  + ROW_PADDING_X * 2;
 
 export default function NutritionPlanTemplatesPage() {
   const t = useTranslations();
@@ -584,39 +521,24 @@ export default function NutritionPlanTemplatesPage() {
           ))}
         </CardGrid>
       ) : (
-        /* The header band and the cards share LIST_GRID_COLUMNS and scroll
-           together, so a narrow viewport scrolls the list instead of the page (#1011). */
-        <div className={listScrollerClass('collapse')} style={{ overflowX: 'auto' }}>
-        <div className={LIST_MIN_WIDTH_CLASS} style={{ minWidth: LIST_MIN_WIDTH }}>
-        <div className={LIST_GRID_ROW_CLASS} style={headerBandStyle}>
-          {LIST_COLUMNS.map((col) => {
-            const sortKey = nutritionPlanTemplateColumnSortKey(col.key, 'gym');
-            return (
-              <span key={col.key} className={CELL_CLASS[col.key]} role="columnheader" aria-sort={headerAriaSort(sort, sortKey)}>
-                {col.labelKey
-                  ? <SortableHeaderLabel label={t(`nutrition_plan_templates.${col.labelKey}`)} sortKey={sortKey} sort={sort} onSort={toggleSort} />
-                  : null}
-              </span>
-            );
-          })}
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <NutritionPlanTemplateListFrame scope="gym" sort={sort} onSort={toggleSort}>
           {pendingNew && (
-            <PendingNewCard
+            <NutritionPlanTemplateNewCard
               form={pendingNewForm}
+              statuses={STATUSES}
               textLocales={textLocales}
               error={pendingNewError}
               saving={pendingNewSaving}
-              t={t}
               onFormChange={setPendingNewForm}
               onSave={savePendingNew}
               onCancel={cancelPendingNew}
             />
           )}
           {rows.map((row) => (
-            <TemplateCard
+            <NutritionPlanTemplateRow
               key={row.id}
               template={row}
+              statuses={STATUSES}
               expanded={expanded.has(row.id)}
               editing={editingId === row.id}
               editForm={editForm}
@@ -626,7 +548,6 @@ export default function NutritionPlanTemplatesPage() {
               hierarchy={hierarchies[row.id] ?? null}
               hierLoading={hierLoading.has(row.id)}
               canWrite={!!canWrite}
-              t={t}
               menuItems={templateMenuItems(row)}
               onToggleExpand={() => toggleExpand(row)}
               onEditFormChange={(f) => setEditForm(f)}
@@ -638,9 +559,7 @@ export default function NutritionPlanTemplatesPage() {
               readOnlyTitle={readOnlyTitle}
             />
           ))}
-        </div>
-        </div>
-        </div>
+        </NutritionPlanTemplateListFrame>
       )}
 
       {/* Pagination */}
@@ -698,214 +617,6 @@ export default function NutritionPlanTemplatesPage() {
   );
 }
 
-/* ---- TemplateCard ---- */
-
-type EditForm = TemplateForm;
-
-function TemplateCard({
-  template, expanded, editing, editForm, editError, editSaving,
-  hierarchy, hierLoading, canWrite, t, menuItems,
-  onToggleExpand,
-  onEditFormChange, onSave, onCancel, onChanged, textLocales,
-  onStatusChange, statusSaving = false, readOnlyTitle,
-}: {
-  template: NutritionPlanTemplate;
-  /** #4014: the languages the globes offer; `null` renders no globe. */
-  textLocales: WorkoutTemplateLocales | null;
-  expanded: boolean;
-  editing: boolean;
-  editForm: EditForm;
-  editError: string | null;
-  editSaving: boolean;
-  hierarchy: Hierarchy | null;
-  hierLoading: boolean;
-  canWrite: boolean;
-  t: ReturnType<typeof useTranslations>;
-  menuItems: ContextMenuItem[];
-  onToggleExpand: () => void;
-  onEditFormChange: (f: EditForm) => void;
-  onSave: () => void;
-  onCancel: () => void;
-  onChanged: () => void;
-  /**
-   * #4257 stage 4: persists a status chosen on the read-only card (the page's
-   * status-only `PUT`). In Edit mode the toggle sets the draft the Save sends.
-   */
-  onStatusChange: (next: NutritionPlanTemplate['status']) => void;
-  /** A status-only save is in flight for this row. */
-  statusSaving?: boolean;
-  /** Why the toggle is disabled for a read-only role. */
-  readOnlyTitle?: string;
-}) {
-  const gymFmt = useGymFormatSettings();
-  const system = templateSource(template) === 'system';
-  // #4257 stage 4: the expanded card's one Status control, in its top-right
-  // corner, in place of the Edit form's Status dropdown.
-  const statusToggle = (
-    <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-      <StatusToggle
-        tone="theme"
-        ariaLabel={t('nutrition_plan_templates.label_status')}
-        options={STATUSES.map((s) => ({ value: s, label: t(`status.${s}`) }))}
-        value={editing ? editForm.status : template.status}
-        onChange={(next) => {
-          if (editing) onEditFormChange({ ...editForm, status: next });
-          else onStatusChange(next as NutritionPlanTemplate['status']);
-        }}
-        disabled={!canWrite || statusSaving || (editing && editSaving)}
-        title={!canWrite ? readOnlyTitle : undefined}
-      />
-    </div>
-  );
-
-  return (
-    <div style={cardStyle(editing)}>
-      {/* Edit mode header */}
-      {editing ? (
-        <div style={{ padding: '16px 16px 0' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {statusToggle}
-            <WorkoutTemplateTextFields
-              texts={editForm}
-              onChange={(next) => onEditFormChange({ ...editForm, ...next })}
-              locales={textLocales}
-              autoFocus
-              multilineDescription
-            />
-            {editError && <p style={{ color: '#c00', fontSize: 13, margin: 0 }}>{editError}</p>}
-            <MemberNotesField
-              texts={editForm}
-              onChange={(next) => onEditFormChange({ ...editForm, ...next })}
-              locales={textLocales}
-              label={t('nutrition_plan_templates.label_member_notes')}
-            />
-            <NumDaysField value={editForm.num_days} t={t} onChange={(n) => onEditFormChange({ ...editForm, num_days: n })} />
-          </div>
-        </div>
-      ) : (
-        <div
-          onClick={onToggleExpand}
-          className={LIST_GRID_ROW_CLASS}
-          style={headerRowStyle}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onToggleExpand(); }}
-        >
-          <span className={CELL_CLASS.name} title={template.display_name ?? template.name} style={nameCellStyle}>{template.display_name ?? template.name}</span>
-          <span className={CELL_CLASS.description} style={descCellStyle}>{(template.display_description ?? template.description) || '—'}</span>
-          <span className={CELL_CLASS.days} style={{ fontSize: 13, color: 'var(--gd-text-secondary, #555)' }}>{toNumDays(template.num_days)}</span>
-          <span className={CELL_CLASS.created_at} style={{ fontSize: 13, color: 'var(--gd-text-secondary, #666)', whiteSpace: 'nowrap' }}>
-            {formatDate(template.created_at, gymFmt)}
-          </span>
-          <span className={CELL_CLASS.created_by} style={{ fontSize: 13, color: 'var(--gd-text-secondary, #666)', whiteSpace: 'nowrap', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {template.created_by ?? '—'}
-          </span>
-          <span className={CELL_CLASS.source}>
-            <SourceChip system={system} label={system ? t('nutrition_plan_templates.source_system') : t('nutrition_plan_templates.source_custom')} />
-          </span>
-          <span className={CELL_CLASS.status}>
-            <StatusBadge status={template.status} label={t(`status.${template.status}`)} />
-          </span>
-          <span className={CELL_CLASS.expand} style={{ fontSize: 13, color: 'var(--gd-text-muted, #aaa)', display: 'inline-block', transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s', userSelect: 'none' }}>▾</span>
-          <span className={CELL_CLASS.actions} onClick={(e) => e.stopPropagation()}>
-            <ContextMenu ariaLabel={t('nutrition_plan_templates.col_actions')} items={menuItems} />
-          </span>
-        </div>
-      )}
-
-      {/* Expanded nutrition tree */}
-      {expanded && (
-        <>
-          <div style={{ borderTop: '1px solid var(--gd-card-border, #ececf0)' }} />
-          {!editing && <div style={{ padding: '12px 20px 0' }}>{statusToggle}</div>}
-          {hierLoading || !hierarchy ? (
-            <p style={{ color: 'var(--gd-text-muted, #888)', fontSize: 14, padding: '12px 20px 12px 44px', margin: 0 }}>
-              {t('nutrition_plan_templates.loading')}
-            </p>
-          ) : (
-            <NutritionPlanTree
-              templateId={template.id}
-              hierarchy={hierarchy}
-              // #3482: outside Edit mode the whole plan is read-only, not only its buttons.
-              canWrite={canWrite && editing}
-              onChanged={onChanged}
-            />
-          )}
-        </>
-      )}
-
-      {/* Save / Cancel footer (edit mode) */}
-      {editing && (
-        <div style={editorActionsRowStyle}>
-          <button onClick={onCancel} style={secondaryBtnStyle}>{t('nutrition_plan_templates.cancel')}</button>
-          <button onClick={onSave} disabled={editSaving} style={primaryBtnStyle()}>
-            {editSaving ? t('nutrition_plan_templates.saving') : t('nutrition_plan_templates.save_changes')}
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ---- PendingNewCard ---- */
-
-function PendingNewCard({
-  form, error, saving, t, onFormChange, onSave, onCancel, textLocales,
-}: {
-  form: TemplateForm;
-  /** #4014: the languages the globes offer; `null` renders no globe. */
-  textLocales: WorkoutTemplateLocales | null;
-  error: string | null;
-  saving: boolean;
-  t: ReturnType<typeof useTranslations>;
-  onFormChange: (f: TemplateForm) => void;
-  onSave: () => void;
-  onCancel: () => void;
-}) {
-  return (
-    <div style={{ ...cardSurfaceStyle, border: '1.5px solid var(--gd-input-focus-border, #4b45c6)', overflow: 'hidden' }}>
-      <div style={{ padding: '16px 16px 0' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <WorkoutTemplateTextFields
-            texts={form}
-            onChange={(next) => onFormChange({ ...form, ...next })}
-            locales={textLocales}
-            autoFocus
-            multilineDescription
-            onKeyDown={(e) => { if (e.key === 'Enter') onSave(); if (e.key === 'Escape') onCancel(); }}
-          />
-          {error && <p style={{ color: '#c00', fontSize: 13, margin: 0 }}>{error}</p>}
-          <MemberNotesField
-            texts={form}
-            onChange={(next) => onFormChange({ ...form, ...next })}
-            locales={textLocales}
-            label={t('nutrition_plan_templates.label_member_notes')}
-          />
-          <div>
-            <label style={inlineLabelStyle}>{t('nutrition_plan_templates.label_status')}</label>
-            <select
-              value={form.status}
-              onChange={(e) => onFormChange({ ...form, status: e.target.value })}
-              style={{ ...inlineInputStyle, width: 'auto' }}
-            >
-              {(['active', 'inactive', 'draft'] as const).map((s) => (
-                <option key={s} value={s}>{t(`status.${s}`)}</option>
-              ))}
-            </select>
-          </div>
-          <NumDaysField value={form.num_days} t={t} onChange={(n) => onFormChange({ ...form, num_days: n })} />
-        </div>
-      </div>
-      <div style={editorActionsRowStyle}>
-        <button onClick={onCancel} style={secondaryBtnStyle}>{t('nutrition_plan_templates.cancel')}</button>
-        <button onClick={onSave} disabled={saving} style={primaryBtnStyle()}>
-          {saving ? t('nutrition_plan_templates.saving') : t('nutrition_plan_templates.save_changes')}
-        </button>
-      </div>
-    </div>
-  );
-}
-
 /* ---- DetailsDialog ---- */
 
 function DetailsDialog({
@@ -952,21 +663,6 @@ function DetailsDialog({
   );
 }
 
-/** #3333: the template's number of days — a choice of 0..7, so an out-of-range value cannot be entered. */
-function NumDaysField({ value, t, onChange }: {
-  value: number;
-  t: ReturnType<typeof useTranslations>;
-  onChange: (n: number) => void;
-}) {
-  return (
-    <div>
-      <label style={inlineLabelStyle}>{t('nutrition_plan_templates.label_num_days')}</label>
-      <select value={value} onChange={(e) => onChange(Number(e.target.value))} style={{ ...inlineInputStyle, width: 'auto' }}>
-        {NUM_DAYS_OPTIONS.map((n) => <option key={n} value={n}>{n}</option>)}
-      </select>
-    </div>
-  );
-}
 
 function DetailRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -981,36 +677,7 @@ function formatDate(value: string, settings: GymFormatSettings): string {
   return formatGymDate(value, settings);
 }
 
-const headerBandStyle: React.CSSProperties = {
-  display: 'grid', gridTemplateColumns: LIST_GRID_COLUMNS,
-  alignItems: 'center', padding: `8px ${ROW_PADDING_X}px`, gap: LIST_COLUMN_GAP,
-  // #3697: the Billing Events header's type and hairline.
-  ...sortableHeaderBandStyle,
-};
 const pagerStyle = (disabled: boolean): React.CSSProperties => ({
   background: 'var(--gd-card-bg, #fff)', border: '1px solid var(--gd-input-border, #ccc)', borderRadius: 6, padding: '4px 12px',
   cursor: disabled ? 'default' : 'pointer', color: disabled ? 'var(--gd-text-muted, #bbb)' : 'var(--gd-text-secondary, #333)', fontSize: 16,
 });
-const cardStyle = (editing: boolean): React.CSSProperties => ({
-  ...cardSurfaceStyle,
-  ...(editing ? { border: '1.5px solid var(--gd-input-focus-border, #4b45c6)' } : {}),
-  overflow: 'hidden',
-});
-const headerRowStyle: React.CSSProperties = {
-  display: 'grid', gridTemplateColumns: LIST_GRID_COLUMNS,
-  alignItems: 'center', gap: LIST_COLUMN_GAP, padding: `12px ${ROW_PADDING_X}px`,
-  cursor: 'pointer', userSelect: 'none',
-};
-const nameCellStyle: React.CSSProperties = {
-  fontWeight: 600, fontSize: 15, minWidth: 0,
-  overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-};
-const descCellStyle: React.CSSProperties = {
-  color: 'var(--gd-text-muted, #888)', fontSize: 13.5, minWidth: 0,
-  overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-};
-const inlineLabelStyle: React.CSSProperties = { display: 'block', fontSize: 12.5, fontWeight: 600, color: 'var(--gd-text-secondary, #555)', marginBottom: 4 };
-const inlineInputStyle: React.CSSProperties = { ...inputControlColors, width: '100%', padding: '8px 10px', fontSize: 14, boxSizing: 'border-box' };
-// #3473: the editor's Cancel/Save pair is the app's card-level action row (Cancel, then Save,
-// left-aligned), padded to the card's own inset.
-const editorActionsRowStyle: React.CSSProperties = { ...formActionsRowStyle, alignItems: 'center', marginTop: 12, padding: '12px 16px 14px' };

@@ -346,7 +346,13 @@ describe('the flex-row lists stage 4 converted are on it', () => {
     { name: 'Payment Providers', src: readPage('cordel', 'payment-providers'), headerBand: true },
     { name: 'Themes', src: readPage('themes'), headerBand: false },
     { name: 'Nutrition Plans', src: readPage('nutrition', 'nutrition-plans'), headerBand: false },
-    { name: 'Nutrition Plan Templates', src: readPage('nutrition', 'nutrition-plan-templates'), headerBand: false },
+    // #4433: the declaration and the row moved beside the page, shared with Cordel's Base list.
+    {
+      name: 'Nutrition Plan Templates',
+      src: readPage('nutrition', 'nutrition-plan-templates')
+        + stripComments(readFileSync(join(APP_DIR, 'nutrition', 'nutrition-plan-templates', 'NutritionPlanTemplateRows.tsx'), 'utf-8')),
+      headerBand: false,
+    },
   ];
 
   const each = PAGES.map((p) => [p.name, p] as [string, Stage4Page]);
