@@ -390,8 +390,8 @@ membersRouter.get('/:id/clerk-status', async (req, res, next) => {
     enrolled: !!clerk_user_id,
     account_exists: accountExists,
     invitation_state: reconciled.state,
-    // #4451 stage 3: true while Clerk has not confirmed the Member's First / Last Name.
-    clerk_name_sync_pending: nameSync === 'pending',
+    // #4451 stage 3: for a linked Member, true while Clerk has not confirmed their First / Last Name.
+    ...(clerk_user_id ? { clerk_name_sync_pending: nameSync === 'pending' } : {}),
     // #3859: the Clerk account links staff created, as history (never the secret).
     ...(await loadAccountLinkHistory(gymId, String(req.params.id))),
   };
