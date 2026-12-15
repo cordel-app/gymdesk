@@ -6,12 +6,12 @@ The record of how each ticket landed is `docs/changelog.md` — one entry per sh
 
 ## Status (2026-12-15)
 
-**`pro` is live.** The first real gym (EFORGE) has run on `pro` since 2026-12-12. Since then only critical fixes go to `pro`; everything else ships to `dev` and waits for the next agreed `pro` deploy. GitHub shows **12 open issues**: 5 are `pro` launch steps done by hand, 3 are the mobile epic, 4 are product tickets opened on 2026-12-15.
+**`pro` is live.** The first real gym (EFORGE) has run on `pro` since 2026-12-12. Since then only critical fixes go to `pro`; everything else ships to `dev` and waits for the next agreed `pro` deploy. GitHub shows **11 open issues**: 5 are `pro` launch steps done by hand, 3 are the mobile epic, 3 are product tickets opened on 2026-12-15.
 
 | Area | State | Since October (see `docs/changelog.md`) | Open |
 |---|---|---|---|
 | Platform: gyms, centers, staff, roles, flags, audit, Clerk, deploy | Live on `pro` | Multiple profiles per staff member, gym Maintenance status, Terms & Conditions URL, Default Language, tab-level feature flags, system jobs with Debug/Sandbox runs, Cordel Export/Import, Member mode for superadmins, member self-deletion | `pro` hardening (#3898, #3901; Launch blockers in `docs/go-to-production.md`) |
-| Membership Plans, assignments & Product Sets | Live | `user_memberships` replaced by plan snapshots (#2125 finished), several plans per member with Add/Replace, carts and purchases, families and payers, pending cancellation and reactivation, per-member fee scope, Direct Adjustments | #4435 (live Final Price, PR #4457), #4456 (plan thumbnail) |
+| Membership Plans, assignments & Product Sets | Live | `user_memberships` replaced by plan snapshots (#2125 finished), several plans per member with Add/Replace, carts and purchases, families and payers, pending cancellation and reactivation, per-member fee scope, Direct Adjustments | #4435 (live Final Price, PR #4457) |
 | Billing, payments & fiscal documents | Live (real money not yet verified on `pro`) | Persisted Billing Event status, Pay now, refunds and Refund Receipts, saved-card payments, cancel in every state, VERI*FACTU (records, AEAT submission, Anulación, F3 replacement), invoices per line tax, Payment Provider commission settings (stored only) | #3902 (live Monei check), #4453 (Payments Dashboard KPIs), #4454 (Payment Providers theme) |
 | Products & Promotions | Live | Merchandise delivery, One per Member / One-time purchase, Online products, Mandatory Products register, Apply by default, Public/Staff Only Promotions | — |
 | Calendar, bookings & Professional Services | Live | Family wallets, reservations, Pre-booked status, recurring slots with schedule rules, Buffer Time, holidays in schedules, Online events | — |
@@ -37,7 +37,6 @@ Every open issue, with what is left. An issue appears once.
 - [#4435](https://github.com/cordel-app/gymdesk/issues/4435) Live Final Price while editing a manual adjustment. PR #4457 open.
 - [#4453](https://github.com/cordel-app/gymdesk/issues/4453) Payments Dashboard money KPIs, drill-down, member debt ranking.
 - [#4454](https://github.com/cordel-app/gymdesk/issues/4454) Cordel → Payment Providers follows the theme.
-- [#4456](https://github.com/cordel-app/gymdesk/issues/4456) Membership Plan thumbnail when adding a plan to a Member.
 
 **Mobile app**
 - [#1077](https://github.com/cordel-app/gymdesk/issues/1077) WP5 release: Android is on Google Play. App Review refused iOS 1.0.0 (build 52) over the Sign in with Apple button; the fix is merged (#4313) and the iOS approval is pending.
@@ -103,4 +102,4 @@ Everything since September 2026 ran as individual issues rather than phases; `do
 
 - **Make `pro` safe to change** before the next non-critical deploy: the Launch blockers in `docs/go-to-production.md` (missing variables, environment protection, a database backup before migrations, a `pro` deploy only from a green commit, the live payment check).
 - **iOS approval** closes the mobile epic.
-- **Product tickets** (#4435, #4452–#4456) are independent of each other.
+- **Product tickets** (#4435, #4453, #4454) are independent of each other.

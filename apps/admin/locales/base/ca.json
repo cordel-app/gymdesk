@@ -6125,7 +6125,8 @@
     "direct_adjustment_fixed_discount": "Descompte fix",
     "direct_adjustment_fixed_price": "Preu fix",
     "direct_adjustment_invalid": "Revisa el valor de l'ajust: un percentatge de 0 a 100 o un import de 0 o més.",
-    "adjustment_value_amount_suffix": "€"
+    "adjustment_value_amount_suffix": "€",
+    "open_plan_image": "Obre la imatge de {plan}"
   },
   "taxes": {
     "filter_name": "Nom",

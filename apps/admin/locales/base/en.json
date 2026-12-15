@@ -6111,7 +6111,8 @@
     "direct_adjustment_fixed_discount": "Fixed Discount",
     "direct_adjustment_fixed_price": "Fixed Price",
     "direct_adjustment_invalid": "Check the Adjustment Value: a percentage from 0 to 100, or an amount of 0 or more.",
-    "adjustment_value_amount_suffix": "€"
+    "adjustment_value_amount_suffix": "€",
+    "open_plan_image": "Open the image of {plan}"
   },
   "taxes": {
     "filter_name": "Name",
