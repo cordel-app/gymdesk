@@ -35,6 +35,7 @@ import { loadMemberTabCounts } from './member-tab-counts';
 import { createAccountLink, loadAccountLinkHistory } from './member-account-links';
 import { gymDefaultMemberLocale } from './gym-localization';
 import { newMemberPreferredLocale } from '../domain/memberPreferredLocale';
+import { memberNameColumns, parseMemberNameInput, storedMemberName } from '../domain/memberName';
 // A Member's profile image (#1374): the key and the bytes are
 // `domain/memberImages.ts`'s, the upload, the clear, the sweep and the rename
 // migration are `member-image-storage.ts`'s, shared with the Member's own
@@ -408,10 +409,16 @@ membersRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =>
   const tenantCtx = getTenantContext(req);
   const { gymId } = tenantCtx;
   const {
-    name, email, phone, center_ids, default_center_id, nif_nie_passport,
+    email, phone, center_ids, default_center_id, nif_nie_passport,
     date_of_birth, gender, address, emergency_contact, notes, welcomed,
   } = req.body;
-  if (!name || !email) return res.status(400).json({ error: 'name and email are required' });
+  // #4451: First Name + Last Name (a legacy `name` is split by the migration rule).
+  const parsedName = parseMemberNameInput(req.body ?? {});
+  if (parsedName.kind === 'error') return res.status(400).json({ error: parsedName.error });
+  if (parsedName.kind === 'absent' || !email) {
+    return res.status(400).json({ error: 'first_name and email are required' });
+  }
+  const nameColumns = memberNameColumns(parsedName.value);
   // #4026: the Add form carries the whole Profile, Welcomed included; absent is not welcomed.
   if (welcomed !== undefined && typeof welcomed !== 'boolean') {
     return res.status(400).json({ error: 'welcomed must be a boolean' });
@@ -435,17 +442,17 @@ membersRouter.post('/', requireModuleWrite('MEMBERS'), async (req, res, next) =>
   try {
     const insertId = await db.transaction(async (tx) => {
       const { insertId } = await tx.query(
-        `INSERT INTO members (name, email, phone, gym_id, created_by, nif_nie_passport, location_type,
+        `INSERT INTO members (name, first_name, last_name, email, phone, gym_id, created_by, nif_nie_passport, location_type,
                               date_of_birth, gender, address, emergency_contact, notes, preferred_locale, welcomed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${welcomed === true ? 'UTC_TIMESTAMP()' : 'NULL'})`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${welcomed === true ? 'UTC_TIMESTAMP()' : 'NULL'})`,
         [
-          name, email, phone ?? null, gymId, resolveRequestActor(tenantCtx), docCheck.normalized, location.value,
+          nameColumns.name, nameColumns.first_name, nameColumns.last_name, email, phone ?? null, gymId, resolveRequestActor(tenantCtx), docCheck.normalized, location.value,
           date_of_birth || null, gender || null, address || null, emergency_contact || null, notes || null,
           language.locale,
         ],
       );
       // #2670: every Member belongs to a Family — a new one owns a family of their own.
-      await createSoloFamily(tx, gymId, insertId, String(name), resolveRequestActor(tenantCtx));
+      await createSoloFamily(tx, gymId, insertId, nameColumns.name, resolveRequestActor(tenantCtx));
       for (const centerId of centers.ids) {
         await tx.query(
           `INSERT INTO member_centers (gym_id, member_id, center_id, is_default, assigned_at, created_by)
@@ -467,15 +474,28 @@ membersRouter.put('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) 
   const tenantCtx = getTenantContext(req);
   const { gymId } = tenantCtx;
   // email is intentionally excluded — Clerk sync is out of scope (#346 §5.1)
-  const { name, phone, date_of_birth, gender, address, emergency_contact, notes, nif_nie_passport } = req.body;
+  const { phone, date_of_birth, gender, address, emergency_contact, notes, nif_nie_passport } = req.body;
 
   const docCheck = validateDocumentId(nif_nie_passport);
   if (!docCheck.valid) return res.status(400).json({ error: docCheck.message });
 
   try {
+    // #4451: a field the body does not mention keeps what is stored; the three
+    // name columns are always written together, so `name` never drifts.
+    const { rows: current } = await db.query(
+      `SELECT name, first_name, last_name FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL`,
+      [req.params.id, gymId],
+    );
+    if (current.length === 0) return res.status(404).json({ error: 'Member not found' });
+    const parsedName = parseMemberNameInput(req.body ?? {}, storedMemberName(current[0]));
+    if (parsedName.kind === 'error') return res.status(400).json({ error: parsedName.error });
+    const nameColumns = parsedName.kind === 'set' ? memberNameColumns(parsedName.value) : null;
+
     const { rowCount } = await db.query(
       `UPDATE members SET
         name              = COALESCE(?, name),
+        first_name        = IF(?, ?, first_name),
+        last_name         = IF(?, ?, last_name),
         phone             = ?,
         date_of_birth     = ?,
         gender            = ?,
@@ -487,7 +507,9 @@ membersRouter.put('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) 
         modified_by       = ?
        WHERE id = ? AND gym_id = ? AND deleted_at IS NULL`,
       [
-        name ?? null,
+        nameColumns?.name ?? null,
+        nameColumns !== null, nameColumns?.first_name ?? null,
+        nameColumns !== null, nameColumns?.last_name ?? null,
         phone ?? null,
         date_of_birth ?? null,
         gender ?? null,
