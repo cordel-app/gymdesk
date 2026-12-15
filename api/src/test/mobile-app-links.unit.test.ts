@@ -33,8 +33,9 @@ function read(...parts: string[]): string {
 /** The one module that decides which URLs of the Members App open the app. */
 const ASSOCIATIONS = read(MEMBER, 'src/lib/appAssociations.ts');
 
-/** The path segment the whole rule is derived from, read from that module. */
-const SEGMENT = /APP_LINK_PATH_SEGMENT = '([^']+)'/.exec(ASSOCIATIONS)?.[1];
+/** The path segments the whole rule is derived from, read from that module (#4431). */
+const SEGMENTS = [...(/APP_LINK_PATH_SEGMENTS = \[([^\]]+)\]/.exec(ASSOCIATIONS)?.[1] ?? '').matchAll(/'([^']+)'/g)]
+  .map((m) => m[1]);
 
 const MANIFEST = read(MOBILE, 'android/app/src/main/AndroidManifest.xml');
 const ENTITLEMENTS = read(MOBILE, 'ios/App/App/App.entitlements');
@@ -139,19 +140,23 @@ describe('the app declares the domain the files grant it (#1076)', () => {
     expect(MANIFEST).not.toContain(new URL(PROFILE.serverUrl).hostname);
   });
 
-  it('claims the invitation path and not the whole domain, on both platforms', () => {
-    expect(SEGMENT).toBe('link');
+  it('claims the closed list and not the whole domain, on both platforms (#4431)', () => {
+    expect(SEGMENTS).toEqual(['link', 'training', 'calendar', 'nutrition', 'goals', 'notifications']);
     // One declaration, two syntaxes — `apps/mobile` cannot import the module,
-    // so this is what keeps the Android pattern equal to the Apple component.
-    expect(ASSOCIATIONS).toContain(`APPLE_APP_LINK_COMPONENT = \`/*/\${APP_LINK_PATH_SEGMENT}\``);
-    expect(ASSOCIATIONS).toContain(
-      `ANDROID_APP_LINK_PATH_PATTERN = \`/.*/\${APP_LINK_PATH_SEGMENT}\``,
-    );
-    expect(MANIFEST).toContain(`<data android:pathPattern="/.*/${SEGMENT}" />`);
+    // so this is what keeps the Android patterns equal to the Apple components.
+    expect(ASSOCIATIONS).toContain('APP_LINK_PATH_SEGMENTS.map((segment) => `/*/${segment}`)');
+    expect(ASSOCIATIONS).toContain('APP_LINK_PATH_SEGMENTS.map((segment) => `/.*/${segment}`)');
+    const filter = (/<intent-filter android:autoVerify="true">[\s\S]*?<\/intent-filter>/.exec(MANIFEST) as RegExpMatchArray)[0];
+    const claimed = [...filter.matchAll(/android:pathPattern="([^"]+)"/g)].map((m) => m[1]);
+    expect(claimed).toEqual(SEGMENTS.map((segment) => `/.*/${segment}`));
     // A filter over the whole domain would swallow the OAuth and Clerk
-    // redirects a sign-in bounces through.
+    // redirects a sign-in bounces through, and the payment return.
     expect(MANIFEST).not.toContain('android:pathPattern="/.*"');
     expect(MANIFEST).not.toContain('android:pathPrefix="/"');
+    for (const forbidden of ['sign-in', 'payment']) {
+      expect(SEGMENTS).not.toContain(forbidden);
+      expect(MANIFEST).not.toContain(`/${forbidden}`);
+    }
   });
 
   it('keeps the custom URL scheme beside it, for a link a universal link misses', () => {

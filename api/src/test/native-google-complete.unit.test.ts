@@ -21,9 +21,10 @@ describe('#1285 native Google sign-in finishes what Clerk starts', () => {
     expect(hook).toMatch(/handleGoogleOneTapCallback\(resource,/);
   });
 
-  it('lands on the locale\'s home for both a sign-in and a transfer to sign-up', () => {
-    expect(hook).toContain('signInFallbackRedirectUrl: `/${locale}`');
-    expect(hook).toContain('signUpFallbackRedirectUrl: `/${locale}`');
+  it('lands on the requested deep link, else the locale\'s home, for a sign-in and a sign-up (#4431)', () => {
+    expect(hook).toContain('const landing = signInLandingPath(locale, window.location.href);');
+    expect(hook).toContain('signInFallbackRedirectUrl: landing');
+    expect(hook).toContain('signUpFallbackRedirectUrl: landing');
   });
 
   it('clears the Google session before asking for a new token', () => {

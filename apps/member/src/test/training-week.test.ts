@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { stepWeek, addDays, canShowNextWeek, mondayIndex, shiftWeek, shiftWeekWithin, swipeWeekDelta, weekDates, weekdayOf, weekStart } from '../lib/trainingWeek';
+import { stepWeek, addDays, canShowNextWeek, mondayIndex, parseTrainingDateParam, shiftWeek, shiftWeekWithin, swipeWeekDelta, weekDates, weekdayOf, weekStart } from '../lib/trainingWeek';
 
 describe('trainingWeek (#1370 stage 2)', () => {
   it('builds Monday-first weeks and numbers weekdays 0=Sunday', () => {
@@ -51,5 +51,24 @@ describe('stepWeek (#1816)', () => {
   });
   it('crosses month and year boundaries', () => {
     expect(stepWeek('2026-01-01', -1, today)).toBe('2025-12-22');
+  });
+});
+
+describe('parseTrainingDateParam() (#4431)', () => {
+  it('reads a real calendar date', () => {
+    expect(parseTrainingDateParam('2026-12-15')).toBe('2026-12-15');
+    expect(parseTrainingDateParam(' 2024-02-29 ')).toBe('2024-02-29');
+  });
+
+  it('answers null — today — for a missing or invalid date', () => {
+    expect(parseTrainingDateParam(null)).toBeNull();
+    expect(parseTrainingDateParam(undefined)).toBeNull();
+    expect(parseTrainingDateParam('')).toBeNull();
+    expect(parseTrainingDateParam('2026-12-1')).toBeNull();
+    expect(parseTrainingDateParam('15/12/2026')).toBeNull();
+    expect(parseTrainingDateParam('2026-13-01')).toBeNull();
+    expect(parseTrainingDateParam('2026-02-30')).toBeNull();
+    expect(parseTrainingDateParam('2025-02-29')).toBeNull();
+    expect(parseTrainingDateParam('2026-12-15T10:00')).toBeNull();
   });
 });

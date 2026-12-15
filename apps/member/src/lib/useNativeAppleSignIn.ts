@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useClerk } from '@clerk/nextjs';
 import { useLocale } from 'next-intl';
+import { signInLandingPath } from '@/lib/signInLanding';
 import { appleIdToken, appleNativeConfig, googleSignInNonce, isAppleSheetCancelled, isSignUpRestricted, nativePlatform, signInErrorDetail } from '@/lib/native';
 import { signInWithAppleToken } from '@/lib/nativeSignIn';
 import { loadSocialLogin } from '@/lib/nativePlugins';
@@ -63,7 +64,7 @@ export function useNativeAppleSignIn() {
       const token = appleIdToken(result);
       // No token means the member dismissed the sheet — nothing happened.
       if (!token) return;
-      await signInWithAppleToken(clerk, token, () => window.location.assign(`/${locale}`));
+      await signInWithAppleToken(clerk, token, () => window.location.assign(signInLandingPath(locale, window.location.href)));
     } catch (err) {
       // A dismissed sheet arrives as error 1001: nothing happened, so no notice.
       if (isAppleSheetCancelled(err)) return;

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useClerk } from '@clerk/nextjs';
 import { useLocale } from 'next-intl';
+import { signInLandingPath } from '@/lib/signInLanding';
 import { googleIdToken, googleNativeConfig, googleSignInNonce, nativePlatform, signInErrorDetail } from '@/lib/native';
 import { loadSocialLogin } from '@/lib/nativePlugins';
 import { useIsNative } from '@/lib/useIsNative';
@@ -92,9 +93,12 @@ export function useNativeGoogleSignIn() {
       // The callback sets the session, completes a transfer to sign-up the way
       // Clerk's own Google button does, and lands on the Members App's home.
       const resource = await (clerk as any).authenticateWithGoogleOneTap({ token });
+      // #4431: a deep link a signed-out member opened (`?redirect_url=…`) is
+      // where they land, else home — `signInLandingPath()` decides both.
+      const landing = signInLandingPath(locale, window.location.href);
       await (clerk as any).handleGoogleOneTapCallback(resource, {
-        signInFallbackRedirectUrl: `/${locale}`,
-        signUpFallbackRedirectUrl: `/${locale}`,
+        signInFallbackRedirectUrl: landing,
+        signUpFallbackRedirectUrl: landing,
       });
     } catch (err) {
       // #1285: the notice is the same for every cause, so the cause is logged

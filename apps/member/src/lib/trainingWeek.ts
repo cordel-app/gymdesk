@@ -132,3 +132,22 @@ export function monthCardLabel(selectedDate: string, today: string): { current: 
     mmyyyy: `${selectedDate.slice(5, 7)}/${selectedDate.slice(0, 4)}`,
   };
 }
+
+/**
+ * The day a My Training link asks for (#4431): `?date=YYYY-MM-DD`, a real
+ * calendar date, else `null` — and `null` means today, as the page always did.
+ *
+ * A link opens the member's **own** training for that day (each member sees
+ * their plan), so the date is the only thing a link carries: no plan or workout
+ * id. `2026-02-30` and `2026-13-01` are refused rather than rolled over, since a
+ * link that silently opens another day is worse than one that opens today.
+ */
+export function parseTrainingDateParam(value: string | null | undefined): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return null;
+  const [y, m, d] = trimmed.split('-').map(Number);
+  const utc = new Date(Date.UTC(y, m - 1, d));
+  if (utc.getUTCFullYear() !== y || utc.getUTCMonth() !== m - 1 || utc.getUTCDate() !== d) return null;
+  return trimmed;
+}
