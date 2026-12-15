@@ -1,3 +1,4 @@
+import { MEMBER_NAME_MAX_LENGTH, memberNameColumns, splitMemberName, type MemberName } from '../domain/memberName';
 import { resolvedMembersAppFeatures } from '../domain/membersAppFeatures';
 import { namesDirectAdjustment } from '../domain/lineDirectAdjustment';
 import { storedTermsConditionsUrl } from '../domain/gymTermsConditionsUrl';
@@ -526,8 +527,19 @@ async function createSelfRegisteredMember(
   signup: { name?: string; locale?: string },
   clerkUser: { firstName?: string | null; lastName?: string | null },
 ): Promise<Record<string, unknown> | null> {
-  const clerkName = [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(' ');
-  const name = (signup.name?.trim() || clerkName || email).slice(0, 255);
+  // #4451: the website's own name, split by the migration rule; else Clerk's own
+  // First and Last Name as they are; else the email as a First Name.
+  const parts: MemberName = signup.name?.trim()
+    ? splitMemberName(signup.name)
+    : clerkUser.firstName?.trim()
+      ? { first_name: clerkUser.firstName.trim(), last_name: clerkUser.lastName?.trim() ?? '' }
+      : splitMemberName(email);
+  const firstName = parts.first_name.slice(0, MEMBER_NAME_MAX_LENGTH);
+  const nameColumns = memberNameColumns({
+    first_name: firstName,
+    last_name: parts.last_name.slice(0, Math.max(0, MEMBER_NAME_MAX_LENGTH - firstName.length - 1)),
+  });
+  const name = nameColumns.name;
   // An unsupported or malformed `locale` in the metadata names no language (it is
   // server-set, so it is never a client's 400 to answer).
   const named = newMemberPreferredLocale({ preferred_locale: signup.locale }, null);
@@ -540,9 +552,9 @@ async function createSelfRegisteredMember(
         // creator recorded is their own name.
         // #4218: the language the website registration named explicitly, else the
         // gym's Default Language (NULL when the gym configured none).
-        `INSERT INTO members (name, email, gym_id, clerk_user_id, enrolled_at, created_by, preferred_locale)
-         VALUES (?, ?, ?, ?, UTC_TIMESTAMP(), ?, ?)`,
-        [name, email, gymId, userId, name, language],
+        `INSERT INTO members (name, first_name, last_name, email, gym_id, clerk_user_id, enrolled_at, created_by, preferred_locale)
+         VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?, ?)`,
+        [name, nameColumns.first_name, nameColumns.last_name, email, gymId, userId, name, language],
       );
       // #2670: every Member belongs to a Family — a new one owns a family of their own.
       await createSoloFamily(tx, gymId, insertId, name, name);

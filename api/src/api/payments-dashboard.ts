@@ -2,9 +2,9 @@
  * #674: Payments → Dashboard.
  *
  * Read-only aggregation over the Payments domain. Nothing here writes, and no
- * Billing Event or payment-processing behaviour changes — the four cards only
- * count what `billing_events` (past rows and persisted scheduled ones)
- * (future, projected rows) already record.
+ * Billing Event or payment-processing behaviour changes — the cards (#4453: three
+ * money KPIs) and the member debt ranking only sum what `billing_events` (past
+ * rows and persisted scheduled ones) already record.
  *
  * Mounted under its own `payments.dashboard` feature flag rather than a sibling
  * page's flag, so the Dashboard survives Transactions or Billing Events being
@@ -14,29 +14,39 @@ import { Router } from 'express';
 import { db } from '../infra/db';
 import { getTenantContext } from '../infra/tenantContext';
 import { advanceBillingDate } from './billing';
-import { ASSIGNMENT_CADENCE } from './assigned-plan-snapshot';
-import { loadFailedPaymentsAttention } from './payments';
-import { onScheduleSql } from '../domain/billingEventPersistedStatus';
+import { EVENT_LIST_DATE_SQL } from '../domain/billingEventListFilters';
+import { NON_OBLIGATION_EVENT_TYPES } from '../domain/billingEventStatus';
+import { PROBLEM_BILLING_EVENT_STATUSES } from '../domain/homeDashboard';
+import { MEMBER_DEBT_RANKING_LIMIT, type MemberDebtInputRow, rankMemberDebt } from '../domain/memberDebtRanking';
 
 export const paymentsDashboardRouter = Router();
 
+/** #4453: one KPI card's figures — money first, the Billing Event count beside it. */
+export interface DashboardKpi {
+  /** Sum in euros, two decimals. */
+  amount: number;
+  count: number;
+}
+
 export interface PaymentsDashboardSummary {
-  /** First day of the current calendar month, YYYY-MM-DD (UTC). */
-  current_month_start: string;
-  /** Last day of the current calendar month, YYYY-MM-DD (UTC). */
-  current_month_end: string;
-  /** First day of the previous calendar month, YYYY-MM-DD (UTC). */
+  /** First / last day of the next calendar month, YYYY-MM-DD (UTC). */
+  next_month_start: string;
+  next_month_end: string;
+  /** First / last day of the previous calendar month, YYYY-MM-DD (UTC). */
   previous_month_start: string;
-  /** Last day of the previous calendar month, YYYY-MM-DD (UTC). */
   previous_month_end: string;
-  scheduled_this_month: number;
-  total_last_month: number;
-  failed_last_month: number;
-  successful_last_month: number;
-  /** #779: failed Billing Events still awaiting a staff decision, all-time. */
-  awaiting_action_count: number;
-  /** #779: when the oldest of them was created (ISO, UTC); null when none. */
-  awaiting_action_oldest_at: string | null;
+  /** #4453: Billing Events still `scheduled` whose billing date falls next month. */
+  scheduled_next_month: DashboardKpi;
+  /** #4453: obligations whose persisted status is `failed` or `overdue`, any date. */
+  failed_overdue: DashboardKpi;
+  /** #4453: events billed last month and collected — money actually received. */
+  successful_previous_month: DashboardKpi;
+  /** #4453: the Billing Events list statuses each card opens with (`status=`). */
+  drilldown_statuses: {
+    scheduled_next_month: string[];
+    failed_overdue: string[];
+    successful_previous_month: string[];
+  };
 }
 
 export interface MonthWindows {
@@ -47,6 +57,8 @@ export interface MonthWindows {
   previousMonthEnd: string;
   /** Exclusive upper bound for "this month" — the first day of next month. */
   nextMonthStart: string;
+  /** #4453: the last day of next month. */
+  nextMonthEnd: string;
 }
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -78,24 +90,49 @@ export function monthWindows(today: string): MonthWindows {
     previousMonthStart: iso(previousMonthStart),
     previousMonthEnd: iso(dayBefore(currentMonthStart)),
     nextMonthStart: iso(nextMonthStart),
+    nextMonthEnd: iso(dayBefore(new Date(Date.UTC(y, m + 2, 1)))),
   };
 }
 
 /**
+ * #4453: the statuses each card opens the Billing Events list with. The list
+ * filters by the status it *shows* (`shownBillingEventStatus()`), so a collected
+ * event later refunded reads `partially_refunded` / `refunded` there and the
+ * successful card's list names those too.
+ */
+export const DRILLDOWN_STATUSES = {
+  scheduled_next_month: ['scheduled'],
+  failed_overdue: [...PROBLEM_BILLING_EVENT_STATUSES],
+  successful_previous_month: ['paid', 'partially_refunded', 'refunded'],
+};
+
+const NON_OBLIGATION_SQL = NON_OBLIGATION_EVENT_TYPES.map((t) => `'${t}'`).join(', ');
+const PROBLEM_STATUSES_SQL = PROBLEM_BILLING_EVENT_STATUSES.map((s) => `'${s}'`).join(', ');
+
+const kpi = (row: { amount: string | number | null; cnt: string | number | null } | undefined): DashboardKpi => ({
+  amount: Math.round(Number(row?.amount ?? 0) * 100) / 100,
+  count: Number(row?.cnt ?? 0),
+});
+
+/**
  * GET /payments/dashboard/summary
  *
- * The four cards of the issue, in one round trip:
+ * #4453: the three financial cards, in one round trip. Each is a sum and a count
+ * over persisted Billing Events — the rows the Billing Events list shows — so a
+ * card and the list it opens agree:
  *
- * | Card                        | Source                                            |
- * |-----------------------------|---------------------------------------------------|
- * | Scheduled this month        | projected billing dates falling in this month      |
- * | Total last month            | every `billing_events` row created last month      |
- * | Failed last month           | …of those, the ones whose status is failed         |
- * | Successful last month       | …of those, the ones whose status is paid           |
+ * | Card                    | Events                                                   | Amount                    |
+ * |-------------------------|----------------------------------------------------------|---------------------------|
+ * | Scheduled next month    | `status = 'scheduled'`, billing date in next month       | the event's amount        |
+ * | Failed / Overdue        | `status` failed or overdue, any date                     | the event's amount (owed) |
+ * | Successful last month   | `status = 'paid'`, list date in last month               | completed payments        |
  *
- * "Total" counts every ledger row, which is exactly what the Billing Events
- * page lists — so it is not necessarily `failed + successful`: an `adjustment`
- * or a `status_changed` row is neither.
+ * Every card is an obligation only (never a one-time purchase or a card
+ * verification, `NON_OBLIGATION_EVENT_TYPES`); a cancelled event carries status
+ * `cancelled` and so is in none. The date a row is placed in is the date the list
+ * filters by (`EVENT_LIST_DATE_SQL`: the billing date, else the creation day).
+ * The forecast is not counted: the list does not show it, and the persisted
+ * window already holds the next obligations (#3445).
  */
 paymentsDashboardRouter.get('/summary', async (req, res, next) => {
   const { gymId } = getTenantContext(req);
@@ -103,66 +140,82 @@ paymentsDashboardRouter.get('/summary', async (req, res, next) => {
   try {
     const w = monthWindows(new Date().toISOString().slice(0, 10));
 
-    // ── Cards 2-4: last month's ledger rows ──
-    //
-    // #3816 stage 4: a Billing Event's status is persisted (`billing_events.status`),
-    // so the cards count it rather than re-deriving it from the latest attempt.
-    const { rows: lastMonth } = await db.query<{ status: string | null; cnt: number | string }>(
-      `SELECT be.status, COUNT(*) AS cnt
+    const { rows } = await db.query<{ card: string; amount: string | null; cnt: string | number }>(
+      `SELECT 'scheduled' AS card, SUM(be.amount) AS amount, COUNT(*) AS cnt
          FROM billing_events be
-        WHERE be.gym_id = ?
-          AND be.created_at >= ?
-          AND be.created_at < ?
-          -- #1325 PR 2: a one-off purchase and a card verification are
-          -- ledger rows, not membership/ProductSet obligations, and are
-          -- not counted in the billing cards.
-          AND be.event_type NOT IN ('product_purchase', 'card_verification')
-          -- #1325: a persisted, not-yet-executed obligation is not a ledger row yet.
-          AND NOT ${onScheduleSql('be')}
-          -- #2480: a cancelled event is neither collected nor owed.
-          AND (be.status IS NULL OR be.status <> 'cancelled')
-        GROUP BY be.status`,
-      [gymId, w.previousMonthStart, w.currentMonthStart],
+        WHERE be.gym_id = ? AND be.status = 'scheduled'
+          AND be.event_type NOT IN (${NON_OBLIGATION_SQL})
+          AND ${EVENT_LIST_DATE_SQL} >= ? AND ${EVENT_LIST_DATE_SQL} <= ?
+       UNION ALL
+       SELECT 'problem', SUM(be.amount), COUNT(*)
+         FROM billing_events be
+        WHERE be.gym_id = ? AND be.status IN (${PROBLEM_STATUSES_SQL})
+          AND be.event_type NOT IN (${NON_OBLIGATION_SQL})
+       UNION ALL
+       -- Money received: the completed payment attempts (never a refund or a waiver).
+       SELECT 'successful',
+              SUM((SELECT COALESCE(SUM(pr.amount), 0) FROM payment_requests pr
+                    WHERE pr.billing_event_id = be.id AND pr.status = 'completed'
+                      AND COALESCE(pr.transaction_type, 'payment') <> 'refund'
+                      AND COALESCE(pr.method, 'provider') <> 'waive')),
+              COUNT(*)
+         FROM billing_events be
+        WHERE be.gym_id = ? AND be.status = 'paid'
+          AND be.event_type NOT IN (${NON_OBLIGATION_SQL})
+          AND ${EVENT_LIST_DATE_SQL} >= ? AND ${EVENT_LIST_DATE_SQL} <= ?`,
+      [
+        gymId, w.nextMonthStart, w.nextMonthEnd,
+        gymId,
+        gymId, w.previousMonthStart, w.previousMonthEnd,
+      ],
     );
-
-    let totalLastMonth = 0;
-    let failedLastMonth = 0;
-    let successfulLastMonth = 0;
-    for (const row of lastMonth) {
-      const count = Number(row.cnt);
-      totalLastMonth += count;
-      if (row.status === 'failed') failedLastMonth += count;
-      else if (row.status === 'paid') successfulLastMonth += count;
-    }
-
-    // ── Card 1: billing events scheduled for this month ──
-    //
-    // #1325: a ProductSet's obligations are persisted, so the card counts the
-    // rows themselves — due today or later this month, still `scheduled` (#3816).
-    const { rows: persisted } = await db.query<{ n: number }>(
-      `SELECT COUNT(*) AS n FROM billing_events
-        WHERE gym_id = ? AND status = 'scheduled' AND billing_date >= ? AND billing_date <= ?`,
-      [gymId, w.today, w.currentMonthEnd],
-    );
-    const scheduledThisMonth = Number(persisted[0]?.n ?? 0);
-
-    // ── Card 5 (#779): failed payments awaiting action — a to-do, not a
-    // monthly statistic, so it is not bounded by either month window.
-    const attention = await loadFailedPaymentsAttention(gymId);
+    const byCard = new Map(rows.map((r) => [r.card, r]));
 
     const summary: PaymentsDashboardSummary = {
-      current_month_start: w.currentMonthStart,
-      current_month_end: w.currentMonthEnd,
+      next_month_start: w.nextMonthStart,
+      next_month_end: w.nextMonthEnd,
       previous_month_start: w.previousMonthStart,
       previous_month_end: w.previousMonthEnd,
-      scheduled_this_month: scheduledThisMonth,
-      total_last_month: totalLastMonth,
-      failed_last_month: failedLastMonth,
-      successful_last_month: successfulLastMonth,
-      awaiting_action_count: attention.count,
-      awaiting_action_oldest_at: attention.oldest_created_at,
+      scheduled_next_month: kpi(byCard.get('scheduled')),
+      failed_overdue: kpi(byCard.get('problem')),
+      successful_previous_month: kpi(byCard.get('successful')),
+      drilldown_statuses: DRILLDOWN_STATUSES,
     };
     res.json(summary);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /payments/dashboard/member-debt
+ *
+ * #4453: the Members owing `failed` or `overdue` obligations, highest amount
+ * first (`rankMemberDebt()`), with their thumbnail and phone, from one query (no
+ * per-member read). Members of this gym only, soft-deleted ones left out — the
+ * ranking is people staff can chase, Home's rule (#4208).
+ */
+paymentsDashboardRouter.get('/member-debt', async (req, res, next) => {
+  const { gymId } = getTenantContext(req);
+
+  try {
+    const { rows } = await db.query<MemberDebtInputRow>(
+      `SELECT be.id AS billing_event_id, be.member_id, be.event_type, be.status,
+              be.billing_date, be.created_at, be.attempt_count, be.amount,
+              m.name AS member_name, m.phone AS member_phone,
+              COALESCE(m.image_thumbnail_url, m.image_url) AS member_image_url
+         FROM billing_events be
+         JOIN members m ON m.id = be.member_id AND m.gym_id = be.gym_id AND m.deleted_at IS NULL
+        WHERE be.gym_id = ? AND be.status IN (${PROBLEM_STATUSES_SQL})
+          AND be.event_type NOT IN (${NON_OBLIGATION_SQL})`,
+      [gymId],
+    );
+    const ranked = rankMemberDebt(rows);
+    res.json({
+      members: ranked.slice(0, MEMBER_DEBT_RANKING_LIMIT),
+      total_members: ranked.length,
+      statuses: [...PROBLEM_BILLING_EVENT_STATUSES],
+    });
   } catch (err) {
     next(err);
   }

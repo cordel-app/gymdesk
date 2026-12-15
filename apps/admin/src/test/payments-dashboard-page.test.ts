@@ -85,19 +85,25 @@ describe('Payments → Dashboard page (#674)', () => {
 
   it('labels each card with the period the API counted over, not a browser-derived month', () => {
     expect(pageSrc).toContain("timeZone: 'UTC'");
-    expect(pageSrc).toContain('summary.current_month_start');
+    expect(pageSrc).toContain('summary.next_month_start');
     expect(pageSrc).toContain('summary.previous_month_start');
   });
 
-  it('renders all four cards of the ticket', () => {
-    for (const key of [
-      'scheduled_this_month',
-      'total_last_month',
-      'failed_last_month',
-      'successful_last_month',
-    ]) {
+  it('renders the three money cards of #4453, and no action-queue or count-only card', () => {
+    for (const key of ['scheduled_next_month', 'failed_overdue', 'successful_previous_month']) {
       expect(pageSrc).toContain(`summary.${key}`);
     }
+    for (const gone of ['total_last_month', 'awaiting_action', 'scheduled_this_month']) {
+      expect(pageSrc).not.toContain(gone);
+    }
+  });
+
+  it('links every card, every drillable bar and every debt row to the Billing Events list (#4453)', () => {
+    expect(pageSrc).toContain('billingEventsHref(locale');
+    expect(pageSrc).toContain('onBarClick=');
+    expect(pageSrc).toContain('isMonthDrillable(row)');
+    expect(pageSrc).toContain('memberDebtHref(locale, m, debt.statuses)');
+    expect(pageSrc).toContain("'/payments/dashboard/member-debt'");
   });
 });
 
@@ -109,9 +115,10 @@ describe('Payments → Dashboard translations (#674)', () => {
 
   it('defines every key the page asks for', () => {
     const expected = [
-      'title', 'subtitle', 'billing_events', 'billing_events_unit',
-      'card_scheduled_this_month', 'card_total_last_month',
-      'card_failed_last_month', 'card_successful_last_month',
+      'title', 'subtitle', 'billing_events', 'billing_events_count',
+      'card_scheduled_next_month', 'card_failed_overdue', 'card_successful_previous_month',
+      'period_outstanding', 'member_debt', 'member_debt_hint', 'member_debt_empty',
+      'member_debt_unnamed', 'member_debt_open', 'member_debt_more',
       'loading', 'empty', 'error_generic',
     ];
     const enKeys = namespaceKeys(locales.en);
