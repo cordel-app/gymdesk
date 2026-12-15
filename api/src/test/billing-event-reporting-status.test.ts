@@ -101,21 +101,13 @@ describe('the failed-payments badge', () => {
 });
 
 describe('the Payments dashboard', () => {
-  it('counts last month’s rows by their persisted status: a waiver is not a successful payment', async () => {
-    const firstOfMonth = `${today.slice(0, 7)}-01`;
-    const lastMonth = new Date(`${firstOfMonth}T00:00:00Z`);
-    lastMonth.setUTCDate(10);
-    lastMonth.setUTCMonth(lastMonth.getUTCMonth() - 1);
-    const at = lastMonth.toISOString().slice(0, 19).replace('T', ' ');
-    // Naming `status` keeps the hand-stored `waived` from being re-synced by the test fixture.
-    await db.query('UPDATE billing_events SET created_at = ?, status = status WHERE id IN (?, ?, ?)',
-      [at, failedId, waivedId, storedWaivedId]);
-
+  // #4453: the money cards read the persisted status: a waiver (computed or stored)
+  // is neither owed nor a successful payment.
+  it('counts only the persisted failed obligation as failed / overdue, and no waiver as collected', async () => {
     const res = await asStaff('/payments/dashboard/summary');
     expect(res.status).toBe(200);
-    expect(res.body.failed_last_month).toBe(1);
-    expect(res.body.successful_last_month).toBe(0);
-    expect(res.body.total_last_month).toBe(3);
+    expect(res.body.failed_overdue.count).toBe(1);
+    expect(res.body.successful_previous_month.count).toBe(0);
   });
 });
 

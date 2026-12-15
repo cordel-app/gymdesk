@@ -5,6 +5,7 @@ import { join } from 'path';
 // #3639 — the sidebar no longer shows the red failed-payments count beside
 // Payments & Billing → Billing Events. The Billing Events page, its filters and
 // the dashboard's failed-payments card (which links to the same queue) stay.
+// #4453 replaced that card with Failed / Overdue, which opens the list too.
 
 const src = (rel: string) => readFileSync(join(__dirname, '..', rel), 'utf8');
 
@@ -18,9 +19,8 @@ describe('#3639 sidebar failed-payments badge', () => {
     expect(src('components/NavGroup.tsx')).not.toMatch(/badge/i);
   });
 
-  it('the dashboard still links to the failed-payments queue', () => {
-    expect(src('app/[locale]/payments/dashboard/page.tsx')).toMatch(/failedPaymentsQueueHref\(locale\)/);
-    expect(src('lib/failedPaymentsAttention.ts'))
-      .toMatch(/payments\/billing-events\?status=failed&order=asc/);
+  it('the dashboard links its Failed / Overdue card to the Billing Events list (#4453)', () => {
+    expect(src('app/[locale]/payments/dashboard/page.tsx'))
+      .toMatch(/status: summary\.drilldown_statuses\.failed_overdue/);
   });
 });

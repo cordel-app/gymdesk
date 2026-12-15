@@ -19,6 +19,12 @@ export interface ChartBar {
   valueLabel?: string;
   /** The tooltip's first line. Defaults to the category. */
   label?: string;
+  /**
+   * #4453 — the bar can be clicked: its index is handed to `BarChart`'s
+   * `onBarClick`. Only a bar marked so carries the index, so the overlaid line,
+   * the background and a bar with nothing behind it never navigate.
+   */
+  clickable?: boolean;
 }
 
 /**
@@ -156,8 +162,9 @@ export function barChartOption(input: BarChartInput, theme: ChartTheme): ChartOp
           fontSize: grouped ? 10 : 11,
           formatter: (params: unknown) => (params as { data?: { valueLabel?: string } }).data?.valueLabel ?? '',
         },
-        data: group.bars.map((bar) => ({
+        data: group.bars.map((bar, barIndex) => ({
           value: bar.value,
+          ...(bar.clickable ? { x: barIndex } : {}),
           valueLabel: bar.valueLabel,
           tipLabel: bar.label ?? bar.category,
           ...(withLegend ? { tipHeading: group.name } : {}),

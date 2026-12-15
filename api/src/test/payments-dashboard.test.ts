@@ -1,10 +1,10 @@
-// Tests for payments-dashboard.ts router (#674)
+// Tests for payments-dashboard.ts router (#674, #4453)
 //
-// GET /payments/dashboard/summary returns the four cards of the Payments
-// Dashboard in one round trip: Scheduled this month (projected from
-// `user_memberships.next_billing_date`) plus Total / Failed / Successful last
-// month (counted off the `billing_events` ledger, with each event's status
-// derived from its latest linked `payment_requests` row).
+// GET /payments/dashboard/summary returns the Payments Dashboard's three money
+// cards in one round trip (#4453): scheduled next month, failed / overdue, and
+// collected last month — each a sum and a count over the persisted Billing
+// Events the Billing Events list shows. GET /payments/dashboard/member-debt
+// ranks the members owing failed or overdue obligations.
 //
 // Every scenario gets its own gym so the counts asserted are exact — the cards
 // are gym-wide totals, not a filtered list.
@@ -22,25 +22,21 @@ import {
 
 const PATH = '/payments/dashboard/summary';
 
+interface Kpi { amount: number; count: number }
 interface Summary {
-  current_month_start: string;
-  current_month_end: string;
+  next_month_start: string;
+  next_month_end: string;
   previous_month_start: string;
   previous_month_end: string;
-  scheduled_this_month: number;
-  total_last_month: number;
-  failed_last_month: number;
-  successful_last_month: number;
+  scheduled_next_month: Kpi;
+  failed_overdue: Kpi;
+  successful_previous_month: Kpi;
+  drilldown_statuses: Record<'scheduled_next_month' | 'failed_overdue' | 'successful_previous_month', string[]>;
 }
 
 // The month boundaries are computed the same way the router computes them
 // rather than hardcoded, so the file keeps passing in every calendar month.
 const W = monthWindows(new Date().toISOString().slice(0, 10));
-
-/** A DATETIME comfortably inside the previous calendar month. */
-const lastMonthAt = (time = '12:00:00') => `${W.previousMonthStart.slice(0, 8)}15 ${time}`;
-/** The first instant of the current month — always in the past, never "last month". */
-const thisMonthAt = () => `${W.currentMonthStart} 00:00:00`;
 
 let gymId: string;
 
@@ -70,22 +66,6 @@ async function createPlan(gym: string): Promise<number> {
   return insertId;
 }
 
-/** A plan plus the billing policy the scheduled-dates projection joins on. */
-async function createPlanWithPolicy(
-  gym: string,
-  interval = 1,
-  unit: 'day' | 'week' | 'month' | 'year' = 'month',
-): Promise<number> {
-  const planId = await createPlan(gym);
-  await db.query(
-    `INSERT INTO billing_policies
-       (gym_id, membership_plan_id, recurring_billing_interval, recurring_billing_unit)
-     VALUES (?, ?, ?, ?)`,
-    [gym, planId, interval, unit],
-  );
-  return planId;
-}
-
 async function createUserMembership(
   gym: string,
   memberId: number,
@@ -101,48 +81,6 @@ async function createUserMembership(
   );
   // #1325 PR 3c: what is scheduled is the member's ProductSet's persisted event.
   if (nextBillingDate && status === 'active') await seedScheduledEvent(gym, memberId, insertId, nextBillingDate, 49);
-  return insertId;
-}
-
-/** One `billing_events` ledger row, with its creation time pinned. */
-async function insertEvent(
-  gym: string,
-  eventType:
-    | 'charge_created'
-    | 'payment_recorded'
-    | 'status_changed'
-    | 'adjustment'
-    | 'recurring_payment'
-    | 'failed_billing',
-  createdAt: string,
-  memberId: number | null = null,
-): Promise<number> {
-  const { insertId } = await db.query(
-    `INSERT INTO billing_events (gym_id, member_id, product_set_id, event_type, charge_type_id, source, actor_user_id, amount, created_at)
-     VALUES (?, ?, ?, ?, ?, 'system', NULL, '49.00', ?)`,
-    [gym, memberId, await ensureTestProductSet(gym, memberId), eventType, await getChargeTypeId(), createdAt],
-  );
-  return insertId;
-}
-
-/** A Payment Transaction linked to a Billing Event — what the status derives from. */
-async function insertTransaction(
-  gym: string,
-  billingEventId: number,
-  memberId: number,
-  userMembershipId: number,
-  status: 'pending' | 'completed' | 'failed' | 'expired',
-  createdAt: string,
-): Promise<number> {
-  const { insertId } = await db.query(
-    `INSERT INTO payment_requests
-       (gym_id, anchor_plan_snapshot_id, member_id, amount, currency, charge_type_id,
-        status, provider, provider_order, page_token, page_token_expires,
-        source, billing_event_id, created_at)
-     VALUES (?, ?, ?, '49.00', 'EUR', ?, ?, 'monei', UUID(), UUID(),
-             DATE_ADD(NOW(), INTERVAL 10 MINUTE), 'billing_run', ?, ?)`,
-    [gym, userMembershipId, memberId, await getChargeTypeId(), status, billingEventId, createdAt],
-  );
   return insertId;
 }
 
@@ -205,7 +143,7 @@ describe('GET /payments/dashboard/summary — auth', () => {
     await createTestMembership(gym, 'accountant');
     const res = await get(gym);
     expect(res.status).toBe(200);
-    expect(typeof res.body.total_last_month).toBe('number');
+    expect(typeof res.body.failed_overdue.amount).toBe('number');
   });
 });
 
@@ -252,206 +190,198 @@ describe('GET /payments/dashboard/summary — feature flag', () => {
 
 // ── Happy path ───────────────────────────────────────────────────────────────
 
-describe('GET /payments/dashboard/summary — last month cards', () => {
+// ── #4453: the three money cards ─────────────────────────────────────────────
+
+/** A DATE comfortably inside next calendar month. */
+const nextMonthDay = () => `${W.nextMonthStart.slice(0, 8)}15`;
+/** A DATE comfortably inside the previous calendar month. */
+const lastMonthDay = () => `${W.previousMonthStart.slice(0, 8)}15`;
+
+/** An obligation with its billing date and amount pinned; the fixture syncs its status. */
+async function insertObligation(
+  gym: string, memberId: number, billingDate: string, amount: string,
+  opts: { eventType?: string; overdue?: boolean; cancelled?: boolean } = {},
+): Promise<number> {
+  const { insertId } = await db.query(
+    `INSERT INTO billing_events (gym_id, member_id, product_set_id, event_type, charge_type_id, source, amount,
+                                 billing_date, overdue_at, cancelled_at)
+     VALUES (?, ?, ?, ?, ?, 'system', ?, ?, ${opts.overdue ? 'NOW()' : 'NULL'}, ${opts.cancelled ? 'NOW()' : 'NULL'})`,
+    [gym, memberId, opts.eventType === 'product_purchase' ? null : await ensureTestProductSet(gym, memberId),
+      opts.eventType ?? 'charge_created', await getChargeTypeId(), amount, billingDate],
+  );
+  return Number(insertId);
+}
+
+async function insertAttempt(
+  gym: string, eventId: number, memberId: number, userMembershipId: number,
+  status: 'completed' | 'failed' | 'pending', amount: string,
+): Promise<void> {
+  await db.query(
+    `INSERT INTO payment_requests
+       (gym_id, anchor_plan_snapshot_id, member_id, amount, currency, charge_type_id,
+        status, provider, provider_order, page_token, page_token_expires, source, billing_event_id)
+     VALUES (?, ?, ?, ?, 'EUR', ?, ?, 'monei', UUID(), UUID(), DATE_ADD(NOW(), INTERVAL 10 MINUTE), 'billing_run', ?)`,
+    [gym, userMembershipId, memberId, amount, await getChargeTypeId(), status, eventId],
+  );
+}
+
+async function persistedStatus(eventId: number): Promise<string | null> {
+  const { rows } = await db.query<{ status: string | null }>('SELECT status FROM billing_events WHERE id = ?', [eventId]);
+  return rows[0]?.status ?? null;
+}
+
+describe('GET /payments/dashboard/summary — money cards (#4453)', () => {
   let gym: string;
+  let ids: Record<string, number>;
 
-  // Five ledger rows dated in the previous calendar month, one dated in the
-  // current one:
-  //   recurring_payment, no transaction              → paid
-  //   charge_created + latest transaction 'failed'   → failed
-  //   failed_billing, no transaction                 → failed
-  //   charge_created + latest transaction 'completed'→ paid
-  //   status_changed, no transaction                 → recorded (neither card)
-  //   recurring_payment dated THIS month             → out of every card
+  // In one gym:
+  //   scheduled next month: 30.00 + 20.50               → 50.50 over 2
+  //   scheduled this month and two months out           → not next month
+  //   failed (any date) 40.00 + overdue 9.99            → 49.99 over 2
+  //   cancelled failed event, failed one-time purchase  → in no card
+  //   paid last month: collected 25.00 and 15.00         → 40.00 over 2
+  //   paid this month                                    → not last month
   beforeAll(async () => {
-    gym = await freshGym('PD Last Month Gym');
+    gym = await freshGym('PD Money Gym');
     const { memberId, userMembershipId } = await createBillableMember(gym);
-
-    await insertEvent(gym, 'recurring_payment', lastMonthAt(), memberId);
-
-    const failedTx = await insertEvent(gym, 'charge_created', lastMonthAt(), memberId);
-    await insertTransaction(gym, failedTx, memberId, userMembershipId, 'failed', lastMonthAt('12:05:00'));
-
-    await insertEvent(gym, 'failed_billing', lastMonthAt(), memberId);
-
-    const paidTx = await insertEvent(gym, 'charge_created', lastMonthAt(), memberId);
-    await insertTransaction(gym, paidTx, memberId, userMembershipId, 'completed', lastMonthAt('12:05:00'));
-
-    await insertEvent(gym, 'status_changed', lastMonthAt(), memberId);
-
-    await insertEvent(gym, 'recurring_payment', thisMonthAt(), memberId);
+    ids = {
+      next1: await insertObligation(gym, memberId, nextMonthDay(), '30.00'),
+      next2: await insertObligation(gym, memberId, W.nextMonthEnd, '20.50'),
+      thisMonth: await insertObligation(gym, memberId, W.currentMonthEnd, '99.00'),
+      later: await insertObligation(gym, memberId, `${monthWindows(W.nextMonthEnd).nextMonthStart.slice(0, 8)}10`, '99.00'),
+      failed: await insertObligation(gym, memberId, lastMonthDay(), '40.00'),
+      overdue: await insertObligation(gym, memberId, lastMonthDay(), '9.99', { overdue: true }),
+      cancelled: await insertObligation(gym, memberId, lastMonthDay(), '77.00', { cancelled: true }),
+      purchase: await insertObligation(gym, memberId, lastMonthDay(), '66.00', { eventType: 'product_purchase' }),
+      paid1: await insertObligation(gym, memberId, lastMonthDay(), '25.00'),
+      paid2: await insertObligation(gym, memberId, W.previousMonthStart, '15.00'),
+      paidNow: await insertObligation(gym, memberId, W.currentMonthStart, '88.00'),
+    };
+    await insertAttempt(gym, ids.failed, memberId, userMembershipId, 'failed', '40.00');
+    await insertAttempt(gym, ids.cancelled, memberId, userMembershipId, 'failed', '77.00');
+    await insertAttempt(gym, ids.purchase, memberId, userMembershipId, 'failed', '66.00');
+    await insertAttempt(gym, ids.paid1, memberId, userMembershipId, 'failed', '25.00');
+    await insertAttempt(gym, ids.paid1, memberId, userMembershipId, 'completed', '25.00');
+    await insertAttempt(gym, ids.paid2, memberId, userMembershipId, 'completed', '15.00');
+    await insertAttempt(gym, ids.paidNow, memberId, userMembershipId, 'completed', '88.00');
   });
 
-  it('reports the calendar windows the cards are counted over', async () => {
+  it('seeds the statuses the cards read', async () => {
+    expect(await persistedStatus(ids.next1)).toBe('scheduled');
+    expect(await persistedStatus(ids.failed)).toBe('failed');
+    expect(await persistedStatus(ids.overdue)).toBe('overdue');
+    expect(await persistedStatus(ids.paid1)).toBe('paid');
+  });
+
+  it('reports the next and previous calendar months it counted over', async () => {
     const body = await summary(gym);
-    expect(body.current_month_start).toBe(W.currentMonthStart);
-    expect(body.current_month_end).toBe(W.currentMonthEnd);
+    expect(body.next_month_start).toBe(W.nextMonthStart);
+    expect(body.next_month_end).toBe(W.nextMonthEnd);
     expect(body.previous_month_start).toBe(W.previousMonthStart);
     expect(body.previous_month_end).toBe(W.previousMonthEnd);
-    // The windows are whole calendar months that touch without overlapping.
-    expect(body.previous_month_start < body.previous_month_end).toBe(true);
-    expect(body.previous_month_end < body.current_month_start).toBe(true);
-    expect(body.current_month_start.endsWith('-01')).toBe(true);
-    expect(body.previous_month_start.endsWith('-01')).toBe(true);
   });
 
-  it('counts failed and successful events by their derived status', async () => {
-    const body = await summary(gym);
-    // failed: the 'failed' transaction + the failed_billing row with no transaction
-    expect(body.failed_last_month).toBe(2);
-    // paid: the recurring_payment row + the 'completed' transaction
-    expect(body.successful_last_month).toBe(2);
+  it('sums the obligations still scheduled next month, and counts them', async () => {
+    expect((await summary(gym)).scheduled_next_month).toEqual({ amount: 50.5, count: 2 });
   });
 
-  it('counts every ledger row in the total, not just failed + successful', async () => {
-    const body = await summary(gym);
-    expect(body.total_last_month).toBe(5);
-    expect(body.total_last_month).toBeGreaterThan(
-      body.failed_last_month + body.successful_last_month,
-    );
+  it('sums every failed or overdue obligation, never a cancelled one or a purchase', async () => {
+    expect((await summary(gym)).failed_overdue).toEqual({ amount: 49.99, count: 2 });
   });
 
-  it('excludes a ledger row created this month from every last-month card', async () => {
+  it('sums the money collected on last month\'s paid events', async () => {
+    expect((await summary(gym)).successful_previous_month).toEqual({ amount: 40, count: 2 });
+  });
+
+  it('names the statuses each card opens the Billing Events list with', async () => {
     const body = await summary(gym);
-    // Six rows exist in this gym; the sixth is dated this month.
-    const { rows } = await db.query<{ n: number }>(
-      'SELECT COUNT(*) AS n FROM billing_events WHERE gym_id = ?',
-      [gym],
-    );
-    expect(Number(rows[0].n)).toBe(6);
-    expect(body.total_last_month).toBe(5);
+    expect(body.drilldown_statuses.scheduled_next_month).toEqual(['scheduled']);
+    expect([...body.drilldown_statuses.failed_overdue].sort()).toEqual(['failed', 'overdue']);
+    expect(body.drilldown_statuses.successful_previous_month).toContain('paid');
+  });
+
+  it('reconciles with the Billing Events list it opens', async () => {
+    const list = async (q: string) => {
+      const res = await request.get(`/payments/billing-events?${q}&limit=100`)
+        .set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gym);
+      expect(res.status).toBe(200);
+      return res.body.items as { amount: string }[];
+    };
+    const body = await summary(gym);
+    const scheduled = await list(`from=${W.nextMonthStart}&to=${W.nextMonthEnd}&status=scheduled`);
+    expect(scheduled.length).toBe(body.scheduled_next_month.count);
+    const problems = await list('status=failed,overdue');
+    // The list also shows the failed one-time purchase; the card counts obligations only.
+    expect(problems.length).toBe(body.failed_overdue.count + 1);
+    const paid = await list(`from=${W.previousMonthStart}&to=${W.previousMonthEnd}&status=${body.drilldown_statuses.successful_previous_month.join(',')}`);
+    expect(paid.length).toBe(body.successful_previous_month.count);
+  });
+
+  it('answers zeroes for a gym with nothing billed', async () => {
+    const body = await summary(await freshGym('PD Empty Gym'));
+    expect(body.scheduled_next_month).toEqual({ amount: 0, count: 0 });
+    expect(body.failed_overdue).toEqual({ amount: 0, count: 0 });
+    expect(body.successful_previous_month).toEqual({ amount: 0, count: 0 });
+  });
+
+  it("never counts another gym's events", async () => {
+    const other = await freshGym('PD Money Other Gym');
+    const body = await summary(other);
+    expect(body.failed_overdue.count).toBe(0);
+    expect(body.successful_previous_month.count).toBe(0);
   });
 });
 
-// ── Key invariants ───────────────────────────────────────────────────────────
+// ── #4453: the member debt ranking ───────────────────────────────────────────
 
-describe('GET /payments/dashboard/summary — status derivation invariants', () => {
-  it('lets the latest transaction win: a retried failed_billing counts as successful', async () => {
-    const gym = await freshGym('PD Retry Gym');
-    const { memberId, userMembershipId } = await createBillableMember(gym);
-    const eventId = await insertEvent(gym, 'failed_billing', lastMonthAt(), memberId);
-    await insertTransaction(gym, eventId, memberId, userMembershipId, 'failed', lastMonthAt('09:00:00'));
-    await insertTransaction(gym, eventId, memberId, userMembershipId, 'completed', lastMonthAt('18:00:00'));
+describe('GET /payments/dashboard/member-debt (#4453)', () => {
+  const DEBT = '/payments/dashboard/member-debt';
+  const debt = (gym: string) => request.get(DEBT).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gym);
 
-    const body = await summary(gym);
-    expect(body.total_last_month).toBe(1);
-    expect(body.failed_last_month).toBe(0);
-    expect(body.successful_last_month).toBe(1);
+  it('ranks members by what their failed and overdue obligations add up to', async () => {
+    const gym = await freshGym('PD Debt Gym');
+    const a = await createBillableMember(gym);
+    const b = await createBillableMember(gym);
+    const c = await createBillableMember(gym);
+    await db.query(`UPDATE members SET name = 'Ann Debt', phone = '600111222', image_thumbnail_url = 'https://x/a.webp' WHERE id = ?`, [a.memberId]);
+    await db.query(`UPDATE members SET name = 'Bob Debt' WHERE id = ?`, [b.memberId]);
+
+    const fa = await insertObligation(gym, a.memberId, lastMonthDay(), '10.00');
+    await insertAttempt(gym, fa, a.memberId, a.userMembershipId, 'failed', '10.00');
+    await insertObligation(gym, a.memberId, lastMonthDay(), '5.50', { overdue: true });
+    const fb = await insertObligation(gym, b.memberId, lastMonthDay(), '30.00');
+    await insertAttempt(gym, fb, b.memberId, b.userMembershipId, 'failed', '30.00');
+    // c only owes a scheduled event and a paid one: not in the ranking.
+    await insertObligation(gym, c.memberId, nextMonthDay(), '50.00');
+    const pc = await insertObligation(gym, c.memberId, lastMonthDay(), '50.00');
+    await insertAttempt(gym, pc, c.memberId, c.userMembershipId, 'completed', '50.00');
+
+    const res = await debt(gym);
+    expect(res.status).toBe(200);
+    expect(res.body.total_members).toBe(2);
+    expect(res.body.members.map((m: any) => [m.member_id, m.amount, m.event_count])).toEqual([
+      [b.memberId, 30, 1],
+      [a.memberId, 15.5, 2],
+    ]);
+    expect(res.body.members[1]).toMatchObject({ member_name: 'Ann Debt', phone: '600111222', image_url: 'https://x/a.webp' });
   });
 
-  it('counts an expired transaction as failed, like a rejected one', async () => {
-    const gym = await freshGym('PD Expired Gym');
-    const { memberId, userMembershipId } = await createBillableMember(gym);
-    const eventId = await insertEvent(gym, 'charge_created', lastMonthAt(), memberId);
-    await insertTransaction(gym, eventId, memberId, userMembershipId, 'expired', lastMonthAt('13:00:00'));
-
-    const body = await summary(gym);
-    expect(body.failed_last_month).toBe(1);
-    expect(body.successful_last_month).toBe(0);
+  it('leaves out a soft-deleted member and another gym\'s members', async () => {
+    const gym = await freshGym('PD Debt Deleted Gym');
+    const m = await createBillableMember(gym);
+    const f = await insertObligation(gym, m.memberId, lastMonthDay(), '10.00');
+    await insertAttempt(gym, f, m.memberId, m.userMembershipId, 'failed', '10.00');
+    expect((await debt(gym)).body.total_members).toBe(1);
+    expect((await debt(await freshGym('PD Debt Other Gym'))).body.members).toEqual([]);
+    await db.query('UPDATE members SET deleted_at = NOW() WHERE id = ?', [m.memberId]);
+    expect((await debt(gym)).body.members).toEqual([]);
   });
 
-  it('puts status_changed and adjustment rows in the total but in neither bucket', async () => {
-    const gym = await freshGym('PD Recorded Gym');
-    const memberId = await createMember(gym);
-    await insertEvent(gym, 'status_changed', lastMonthAt(), memberId);
-    await insertEvent(gym, 'adjustment', lastMonthAt(), memberId);
-
-    const body = await summary(gym);
-    expect(body.total_last_month).toBe(2);
-    expect(body.failed_last_month).toBe(0);
-    expect(body.successful_last_month).toBe(0);
-  });
-
-  it('counts an event whose only transaction is still pending in neither bucket', async () => {
-    const gym = await freshGym('PD Pending Gym');
-    const { memberId, userMembershipId } = await createBillableMember(gym);
-    const eventId = await insertEvent(gym, 'recurring_payment', lastMonthAt(), memberId);
-    await insertTransaction(gym, eventId, memberId, userMembershipId, 'pending', lastMonthAt('13:00:00'));
-
-    const body = await summary(gym);
-    expect(body.total_last_month).toBe(1);
-    expect(body.failed_last_month).toBe(0);
-    // The pending transaction overrides the event type's own "paid" fallback.
-    expect(body.successful_last_month).toBe(0);
-  });
-});
-
-// ── Scheduled this month ─────────────────────────────────────────────────────
-
-describe('GET /payments/dashboard/summary — scheduled this month', () => {
-  it('counts an active membership whose next billing date still falls this month', async () => {
-    const gym = await freshGym('PD Scheduled Gym');
-    const memberId = await createMember(gym);
-    const planId = await createPlanWithPolicy(gym, 1, 'month');
-    // The last day of this month is always today or later, so this case does
-    // not depend on which day of the month the suite happens to run.
-    await createUserMembership(gym, memberId, planId, W.currentMonthEnd);
-
-    const body = await summary(gym);
-    expect(body.scheduled_this_month).toBe(1);
-  });
-
-  it('contributes 0 for a membership whose next billing date has already passed', async () => {
-    const gym = await freshGym('PD Overdue Gym');
-    const memberId = await createMember(gym);
-    // A yearly interval, so the overdue date does not project forward into the
-    // current month and accidentally count.
-    const planId = await createPlanWithPolicy(gym, 1, 'year');
-    await createUserMembership(gym, memberId, planId, `${W.previousMonthStart.slice(0, 8)}10`);
-
-    const body = await summary(gym);
-    expect(body.scheduled_this_month).toBe(0);
-  });
-
-  it('ignores a membership that is not active, and one with no billing date', async () => {
-    const gym = await freshGym('PD Inactive Gym');
-    const planId = await createPlanWithPolicy(gym, 1, 'month');
-    await createUserMembership(gym, await createMember(gym), planId, W.currentMonthEnd, 'cancelled');
-    await createUserMembership(gym, await createMember(gym), planId, W.currentMonthEnd, 'paused');
-    await createUserMembership(gym, await createMember(gym), planId, null, 'active');
-
-    const body = await summary(gym);
-    expect(body.scheduled_this_month).toBe(0);
-  });
-
-  it('counts each active membership separately', async () => {
-    const gym = await freshGym('PD Multi Scheduled Gym');
-    const planId = await createPlanWithPolicy(gym, 1, 'month');
-    await createUserMembership(gym, await createMember(gym), planId, W.currentMonthEnd);
-    await createUserMembership(gym, await createMember(gym), planId, W.currentMonthEnd);
-
-    const body = await summary(gym);
-    expect(body.scheduled_this_month).toBe(2);
-  });
-});
-
-// ── Tenant isolation ─────────────────────────────────────────────────────────
-
-describe('GET /payments/dashboard/summary — tenant isolation', () => {
-  it("never counts another gym's ledger rows or scheduled memberships", async () => {
-    const gymA = await freshGym('PD Tenant A');
-    const gymB = await freshGym('PD Tenant B');
-
-    const { memberId, userMembershipId } = await createBillableMember(gymA);
-    const eventId = await insertEvent(gymA, 'charge_created', lastMonthAt(), memberId);
-    await insertTransaction(gymA, eventId, memberId, userMembershipId, 'failed', lastMonthAt('13:00:00'));
-    await insertEvent(gymA, 'recurring_payment', lastMonthAt(), memberId);
-
-    const planA = await createPlanWithPolicy(gymA, 1, 'month');
-    await createUserMembership(gymA, await createMember(gymA), planA, W.currentMonthEnd);
-
-    const fromA = await summary(gymA);
-    expect(fromA.total_last_month).toBe(2);
-    expect(fromA.failed_last_month).toBe(1);
-    expect(fromA.successful_last_month).toBe(1);
-    expect(fromA.scheduled_this_month).toBe(1);
-
-    // Gym B has none of it, even though the rows exist in the same tables.
-    const fromB = await summary(gymB);
-    expect(fromB.total_last_month).toBe(0);
-    expect(fromB.failed_last_month).toBe(0);
-    expect(fromB.successful_last_month).toBe(0);
-    expect(fromB.scheduled_this_month).toBe(0);
+  it('is behind the same PAYMENTS access as the summary', async () => {
+    const gym = await createTestGym('PD Debt Nutritionist Gym');
+    await createTestMembership(gym, 'nutritionist');
+    expect((await debt(gym)).status).toBe(403);
+    expect((await request.get(DEBT).set('x-gym-id', gym)).status).toBe(401);
   });
 });
 
@@ -469,6 +399,7 @@ describe('monthWindows()', () => {
       previousMonthStart: '2026-02-01',
       previousMonthEnd: '2026-02-28',
       nextMonthStart: '2026-04-01',
+      nextMonthEnd: '2026-04-30',
     });
   });
 
@@ -484,6 +415,7 @@ describe('monthWindows()', () => {
     const w = monthWindows('2026-12-31');
     expect(w.currentMonthEnd).toBe('2026-12-31');
     expect(w.nextMonthStart).toBe('2027-01-01');
+    expect(w.nextMonthEnd).toBe('2027-01-31');
     expect(w.previousMonthStart).toBe('2026-11-01');
     expect(w.previousMonthEnd).toBe('2026-11-30');
   });

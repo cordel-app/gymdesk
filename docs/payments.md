@@ -1358,7 +1358,7 @@ a `completed` transaction. There is no status column.
 |---|---|
 | `GET /payments/billing-events/attention` | `{ count, oldest_created_at }` (`loadFailedPaymentsAttention()` in `api/src/api/payments.ts`) |
 | Sidebar | A red count badge next to **Payments** and **Billing Events**, hidden at zero, polled every 60 s while that entry is visible |
-| Payments dashboard | A *Failed Payments Awaiting Action* card with the oldest failure's date (`awaiting_action_count` / `awaiting_action_oldest_at` on the summary) — all-time, unlike the monthly cards |
+| Payments dashboard | Since #4453 a *Total Failed / Overdue Billing Events* card (`failed_overdue` on the summary: the amount and count of obligations whose persisted status is `failed` or `overdue`, all-time) and a member debt ranking (`GET /payments/dashboard/member-debt`); the *Failed Payments Awaiting Action* card is gone |
 | Both link to | `payments/billing-events?status=failed&order=asc`: the list is the queue, oldest first |
 
 > **Decisions (2026-09-27, #779)** — change them here if they turn out wrong:
@@ -1938,7 +1938,7 @@ each pricing every projected date through the same resolver the run uses:
 | Surface | File |
 |---|---|
 | `GET /payments/billing-events` — a rolling 5-date window per active assignment, `type: 'virtual'`, `status: 'scheduled'`, each amount priced for its own date | `api/src/api/payments.ts:310-395` |
-| `GET /payments/dashboard/summary` — `scheduled_this_month` | `api/src/api/payments-dashboard.ts` |
+| `GET /payments/dashboard/summary` — `scheduled_next_month` (#4453: persisted `scheduled` obligations billed next month; the forecast is not counted) | `api/src/api/payments-dashboard.ts` |
 | `GET /me/membership` — `upcoming_payments` | `api/src/api/me.ts:1453` |
 | `GET /me/billing-event-forecast` — the member's own Billing Event Forecast, one group per future billing date (#1123) | `api/src/api/me-billing-forecast.ts` |
 
@@ -2225,7 +2225,7 @@ Stated in full in `docs/constraints/billing-and-payments.md` and `docs/constrain
 | A red workflow + GitHub notification on `failed > 0`, an unreadable body, or a non-2xx | `.github/workflows/billing-run.yml` (#778) |
 | One row per run with counters and status | `billing_run_log` (#780) |
 | Staff ledger with a `failed` filter, and per-event transactions | Payments → Billing Events |
-| Monthly counters | `GET /payments/dashboard/summary` (#674) |
+| Money cards: scheduled next month, failed / overdue, collected last month | `GET /payments/dashboard/summary` (#674, #4453) |
 | Per-member badge | `GET /members` → `payment_status` |
 | When each nightly run last **completed**, and whether that is overdue | `GET /health/runs` (#782) — unauthenticated, read by two Grafana Cloud alert rules (below, #872) |
 | Users being answered **HTTP 429** by the API, and Clerk's Backend API rate-limiting the API | Two Grafana Cloud rules in folder **Gymdesk**, group `api-availability` (every 1 min, created 2026-10-11 by hand like the freshness ones): *users are getting 429 from the API* (`warning`, Loki `sum(count_over_time({service_name="fitness-api"} \|~ "statusCode\\\\?\":429" [5m])) or vector(0)` > 0) and *Clerk is rate-limiting the API* (`critical`, `\|= "ClerkAPIResponseError: Too Many Requests"` > 0). Both `No data → OK`, `keep_firing_for 10m`, routed to `gymdesk-dev`. |

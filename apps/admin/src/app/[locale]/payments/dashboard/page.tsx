@@ -1,21 +1,26 @@
 'use client';
 
 /**
- * #674: Payments → Dashboard — four counters over the gym's Billing Events.
+ * #674: Payments → Dashboard. Since #4453 its cards are money: what is scheduled
+ * next month, what is failed or overdue, and what was collected last month — each
+ * the amount first and the Billing Event count beneath it, and each a link to the
+ * Billing Events list filtered to exactly the events it adds up.
  *
  * Read-only: the page never writes, so there are no write controls to gate and
  * no Billing Event behaviour is touched. Gated by the `payments.dashboard`
  * feature flag — the sidebar hides the entry and the API 403s, and this page
  * bounces a direct URL so the Dashboard is genuinely unreachable when it is off.
  *
- * #4220: below the counters, the 18-month monthly billing chart (#3576, moved here
+ * #4220: below the cards, the 18-month monthly billing chart (#3576, moved here
  * from Finance → Dashboard) with a trend line over its bars. It keeps its own read
  * and its own permission — `GET /financials/dashboard/monthly-billing`, FINANCIALS
  * read and the `financials` flag — so it is drawn only for a user who could see it
- * before the move.
+ * before the move. #4453: a bar opens that month in the Billing Events list.
+ *
+ * #4453: under it, the member debt ranking (`GET /payments/dashboard/member-debt`).
  */
 
-import { formatGymDate } from '@/lib/gymFormat';
+import { formatGymAmount } from '@/lib/gymFormat';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { useEffect, useMemo, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
@@ -27,24 +32,42 @@ import { useImpersonation } from '@/context/ImpersonationContext';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { useToast } from '@/components/Toast';
 import { cardSurfaceStyle } from '@/components/ui';
+import { MemberAvatar } from '@/components/MemberAvatar';
 import Link from 'next/link';
-import { failedPaymentsQueueHref } from '@/lib/failedPaymentsAttention';
 import { BarChart } from '@gymdesk/charts';
 import {
   type MonthlyBillingChart, euroAxisLabel, monthlyBillingBars, monthlyBillingTrendLine,
 } from './monthlyBillingView';
+import {
+  billingEventsHref, debtBarPercent, isMonthDrillable, memberDebtHref, monthDrilldownHref,
+} from './dashboardDrilldown';
+
+interface DashboardKpi { amount: number; count: number }
 
 interface PaymentsDashboardSummary {
-  current_month_start: string;
-  current_month_end: string;
+  next_month_start: string;
+  next_month_end: string;
   previous_month_start: string;
   previous_month_end: string;
-  scheduled_this_month: number;
-  total_last_month: number;
-  failed_last_month: number;
-  successful_last_month: number;
-  awaiting_action_count: number;
-  awaiting_action_oldest_at: string | null;
+  scheduled_next_month: DashboardKpi;
+  failed_overdue: DashboardKpi;
+  successful_previous_month: DashboardKpi;
+  drilldown_statuses: Record<'scheduled_next_month' | 'failed_overdue' | 'successful_previous_month', string[]>;
+}
+
+interface MemberDebtEntry {
+  member_id: number;
+  member_name: string | null;
+  phone: string | null;
+  image_url: string | null;
+  amount: number;
+  event_count: number;
+}
+
+interface MemberDebtRanking {
+  members: MemberDebtEntry[];
+  total_members: number;
+  statuses: string[];
 }
 
 export default function PaymentsDashboard() {
@@ -60,6 +83,7 @@ export default function PaymentsDashboard() {
   const { toast } = useToast();
 
   const [summary, setSummary] = useState<PaymentsDashboardSummary | null>(null);
+  const [debt, setDebt] = useState<MemberDebtRanking | null>(null);
   const [loading, setLoading] = useState(true);
   const [billing, setBilling] = useState<MonthlyBillingChart | null>(null);
 
@@ -85,13 +109,15 @@ export default function PaymentsDashboard() {
     if (!activeGymId) { setLoading(false); return; }
     setLoading(true);
     try {
-      const [counts, chart] = await Promise.all([
+      const [counts, ranking, chart] = await Promise.all([
         apiFetch<PaymentsDashboardSummary>('/payments/dashboard/summary'),
+        apiFetch<MemberDebtRanking>('/payments/dashboard/member-debt'),
         showBillingChart
           ? apiFetch<MonthlyBillingChart>('/financials/dashboard/monthly-billing')
           : Promise.resolve(null),
       ]);
       setSummary(counts);
+      setDebt(ranking);
       setBilling(chart);
     } catch (err: any) {
       toast(err.message ?? t('error_generic'));
@@ -100,7 +126,7 @@ export default function PaymentsDashboard() {
     }
   }
 
-  // "September 2026" in the active locale, from the period the API reports —
+  // "January 2027" in the active locale, from the period the API reports —
   // the card's period label must be the window the numbers were counted over,
   // never a month re-derived in the browser's own time zone.
   const monthLabel = useMemo(() => {
@@ -108,25 +134,33 @@ export default function PaymentsDashboard() {
     return (isoDate: string | undefined) => (isoDate ? fmt.format(new Date(`${isoDate}T00:00:00Z`)) : '');
   }, [locale]);
 
-  // #779: the one card that is a to-do rather than a monthly statistic — its
-  // period line is the age of the oldest unresolved failure, and it opens the
-  // failed list oldest first, like the sidebar badge.
   const gymFmt = useGymFormatSettings();
-  const oldestLabel = useMemo(() => {
-    return (iso: string | null) => (iso ? t('awaiting_action_oldest', { date: formatGymDate(iso, gymFmt) }) : t('awaiting_action_none'));
-  }, [gymFmt, t]);
 
   const cards = summary ? [
-    { key: 'scheduled_this_month', value: summary.scheduled_this_month, period: monthLabel(summary.current_month_start) },
-    { key: 'total_last_month', value: summary.total_last_month, period: monthLabel(summary.previous_month_start) },
-    { key: 'failed_last_month', value: summary.failed_last_month, period: monthLabel(summary.previous_month_start) },
-    { key: 'successful_last_month', value: summary.successful_last_month, period: monthLabel(summary.previous_month_start) },
     {
-      key: 'awaiting_action', value: summary.awaiting_action_count,
-      period: oldestLabel(summary.awaiting_action_oldest_at),
-      href: failedPaymentsQueueHref(locale), unit: t('awaiting_action_unit'),
+      key: 'scheduled_next_month', kpi: summary.scheduled_next_month,
+      period: monthLabel(summary.next_month_start),
+      href: billingEventsHref(locale, {
+        from: summary.next_month_start, to: summary.next_month_end,
+        status: summary.drilldown_statuses.scheduled_next_month,
+      }),
     },
-  ] as { key: string; value: number; period: string; href?: string; unit?: string }[] : [];
+    {
+      key: 'failed_overdue', kpi: summary.failed_overdue,
+      period: t('period_outstanding'),
+      href: billingEventsHref(locale, { status: summary.drilldown_statuses.failed_overdue }),
+    },
+    {
+      key: 'successful_previous_month', kpi: summary.successful_previous_month,
+      period: monthLabel(summary.previous_month_start),
+      href: billingEventsHref(locale, {
+        from: summary.previous_month_start, to: summary.previous_month_end,
+        status: summary.drilldown_statuses.successful_previous_month,
+      }),
+    },
+  ] : [];
+
+  const maxDebt = debt?.members[0]?.amount ?? 0;
 
   return (
     <div>
@@ -136,30 +170,27 @@ export default function PaymentsDashboard() {
       <h2 style={sectionTitleStyle}>{t('billing_events')}</h2>
 
       {loading ? (
-        <p style={{ color: 'var(--gd-text-muted, #6b7280)', fontSize: 14 }}>{t('loading')}</p>
+        <p style={mutedStyle}>{t('loading')}</p>
       ) : !summary ? (
-        <p style={{ color: 'var(--gd-text-muted, #6b7280)', fontSize: 14 }}>{t('empty')}</p>
+        <p style={mutedStyle}>{t('empty')}</p>
       ) : (
         <div style={gridStyle}>
-          {cards.map((card) => {
-            const body = (<>
+          {cards.map((card) => (
+            <Link key={card.key} href={card.href} style={{ ...cardStyle, display: 'block', textDecoration: 'none' }}>
               <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--gd-text, #1a1a2e)', wordBreak: 'break-word' }}>
                 {t(`card_${card.key}`)}
               </div>
-              <div style={{ fontSize: 13, color: 'var(--gd-text-muted, #6b7280)', marginTop: 6, textTransform: card.href ? 'none' : 'capitalize' }}>
+              <div style={{ fontSize: 13, color: 'var(--gd-text-muted, #6b7280)', marginTop: 6, textTransform: 'capitalize' }}>
                 {card.period}
               </div>
-              <div style={{ fontSize: 36, fontWeight: 700, color: 'var(--gd-text, #1a1a2e)', marginTop: 16, lineHeight: 1.1 }}>
-                {card.value}
+              <div style={{ fontSize: 32, fontWeight: 700, color: 'var(--gd-text, #1a1a2e)', marginTop: 16, lineHeight: 1.1, wordBreak: 'break-word' }}>
+                {formatGymAmount(card.kpi.amount, gymFmt)}
               </div>
-              <div style={{ fontSize: 13, color: 'var(--gd-text-muted, #6b7280)', marginTop: 4 }}>{card.unit ?? t('billing_events_unit')}</div>
-            </>);
-            return card.href ? (
-              <Link key={card.key} href={card.href} style={{ ...cardStyle, display: 'block', textDecoration: 'none' }}>{body}</Link>
-            ) : (
-              <div key={card.key} style={cardStyle}>{body}</div>
-            );
-          })}
+              <div style={{ fontSize: 13, color: 'var(--gd-text-muted, #6b7280)', marginTop: 4 }}>
+                {t('billing_events_count', { count: card.kpi.count })}
+              </div>
+            </Link>
+          ))}
         </div>
       )}
 
@@ -168,7 +199,7 @@ export default function PaymentsDashboard() {
         <div style={cardStyle}>
           <p style={{ margin: '0 0 12px', color: 'var(--gd-text-muted, #6b7280)', fontSize: 13 }}>{t('monthly_billing_hint')}</p>
           {loading || !billing ? (
-            <p style={{ color: 'var(--gd-text-muted, #6b7280)', fontSize: 14 }}>{t('loading')}</p>
+            <p style={mutedStyle}>{t('loading')}</p>
           ) : (
             <BarChart
               bars={monthlyBillingBars(billing, gymFmt)}
@@ -178,10 +209,59 @@ export default function PaymentsDashboard() {
               labelPosition="insideTop"
               ariaLabel={t('monthly_billing')}
               valueAxisFormatter={(v) => euroAxisLabel(v, gymFmt)}
+              onBarClick={(index) => {
+                const row = billing.months[index];
+                if (row && isMonthDrillable(row)) router.push(monthDrilldownHref(locale, row, billing.today));
+              }}
             />
           )}
         </div>
       </>)}
+
+      <h2 style={{ ...sectionTitleStyle, marginTop: 24 }}>{t('member_debt')}</h2>
+      <div style={cardStyle}>
+        <p style={{ margin: '0 0 12px', color: 'var(--gd-text-muted, #6b7280)', fontSize: 13 }}>{t('member_debt_hint')}</p>
+        {loading || !debt ? (
+          <p style={mutedStyle}>{t('loading')}</p>
+        ) : debt.members.length === 0 ? (
+          <p style={mutedStyle}>{t('member_debt_empty')}</p>
+        ) : (<>
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 12 }}>
+            {debt.members.map((m) => {
+              const name = m.member_name ?? t('member_debt_unnamed');
+              return (
+                <li key={m.member_id} style={debtRowStyle}>
+                  <MemberAvatar name={name} imageUrl={m.image_url} size={36} />
+                  <div style={{ minWidth: 0, flex: '0 1 200px' }}>
+                    <div style={{ fontWeight: 600, color: 'var(--gd-text, #1a1a2e)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={name}>
+                      {name}
+                    </div>
+                    <div style={{ fontSize: 13, color: 'var(--gd-text-muted, #6b7280)' }}>{m.phone || '—'}</div>
+                  </div>
+                  <Link
+                    href={memberDebtHref(locale, m, debt.statuses)}
+                    aria-label={t('member_debt_open', { name, amount: formatGymAmount(m.amount, gymFmt) })}
+                    style={{ flex: '1 1 160px', minWidth: 120, textDecoration: 'none', color: 'inherit' }}
+                  >
+                    <div style={debtTrackStyle}>
+                      <div style={{ ...debtBarStyle, width: `${debtBarPercent(m.amount, maxDebt)}%` }} />
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginTop: 4, fontSize: 13 }}>
+                      <span style={{ fontWeight: 600, color: 'var(--gd-text, #1a1a2e)' }}>{formatGymAmount(m.amount, gymFmt)}</span>
+                      <span style={{ color: 'var(--gd-text-muted, #6b7280)' }}>{t('billing_events_count', { count: m.event_count })}</span>
+                    </div>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+          {debt.total_members > debt.members.length && (
+            <p style={{ ...mutedStyle, margin: '12px 0 0' }}>
+              {t('member_debt_more', { shown: debt.members.length, total: debt.total_members })}
+            </p>
+          )}
+        </>)}
+      </div>
     </div>
   );
 }
@@ -193,9 +273,24 @@ const sectionTitleStyle: React.CSSProperties = {
   textTransform: 'uppercase', letterSpacing: '0.04em',
 };
 
+const mutedStyle: React.CSSProperties = { color: 'var(--gd-text-muted, #6b7280)', fontSize: 14 };
+
 const gridStyle: React.CSSProperties = {
   display: 'grid', gap: 16,
   gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
 };
 
 const cardStyle: React.CSSProperties = { ...cardSurfaceStyle, padding: '20px 22px' };
+
+const debtRowStyle: React.CSSProperties = {
+  display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap',
+};
+
+// The bar takes the Theme's primary colour over a neutral track, like the charts' first series.
+const debtTrackStyle: React.CSSProperties = {
+  height: 10, borderRadius: 5, background: 'rgba(0,0,0,0.08)', overflow: 'hidden',
+};
+
+const debtBarStyle: React.CSSProperties = {
+  height: '100%', borderRadius: 5, background: 'var(--gd-primary-btn, var(--brand, #4f46e5))',
+};

@@ -10,7 +10,7 @@ import { type BarChartInput, type ChartBar, type ChartBarGroup, barChartOption }
  * exact value printed above each one. Props in, `EChartCanvas` out, like `LineChart`.
  */
 export function BarChart({
-  bars, groups, height, ariaLabel, yRange, valueAxisFormatter, labelPosition, line, barsName, xMarker, showValueLabels, style,
+  bars, groups, height, ariaLabel, yRange, valueAxisFormatter, labelPosition, line, barsName, xMarker, showValueLabels, style, onBarClick,
 }: {
   bars: ChartBar[];
   /** #3600 — side-by-side series per category, with a legend. */
@@ -26,6 +26,8 @@ export function BarChart({
   xMarker?: BarChartInput['xMarker'];
   showValueLabels?: boolean;
   style?: CSSProperties;
+  /** #4453 — called with the index of a clicked bar marked `clickable`. */
+  onBarClick?: (index: number) => void;
 }) {
   const build = useCallback(
     (theme: ChartTheme) => barChartOption(
@@ -36,5 +38,5 @@ export function BarChart({
       JSON.stringify(line), barsName, JSON.stringify(xMarker), showValueLabels,
     ],
   );
-  return <EChartCanvas build={build} height={height} ariaLabel={ariaLabel} style={style} />;
+  return <EChartCanvas build={build} height={height} ariaLabel={ariaLabel} style={style} onPointClick={onBarClick} />;
 }

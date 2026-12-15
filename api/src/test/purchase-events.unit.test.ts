@@ -45,7 +45,10 @@ describe('one-off purchase and card verification events (#1325 PR 2)', () => {
   });
 
   it('the revenue cards and the attention queue leave both out', () => {
-    expect(src('api', 'payments-dashboard.ts')).toContain("NOT IN ('product_purchase', 'card_verification')");
+    // #4453: the dashboard spells the list from `NON_OBLIGATION_EVENT_TYPES` in every card's query.
+    const dashboard = src('api', 'payments-dashboard.ts');
+    expect(dashboard).toContain('NON_OBLIGATION_EVENT_TYPES.map(');
+    expect(dashboard.match(/event_type NOT IN \(\$\{NON_OBLIGATION_SQL\}\)/g)?.length).toBe(4);
     expect(src('api', 'payments.ts')).toContain("NOT IN ('product_purchase', 'card_verification')");
   });
 
