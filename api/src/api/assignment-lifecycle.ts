@@ -8,6 +8,7 @@ import { buildJobMetrics } from '../domain/jobRuns';
 import { jobRunOptionsFromHeaders, type JobRunOptions } from '../domain/jobDiagnostics';
 import { recordStatusChange } from './billing-events';
 import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
+import { planNameSql } from '../domain/planDisplayName';
 
 /**
  * #2659 stage 2: the scheduled sweep that ends a plan cancelled at its period
@@ -133,7 +134,7 @@ async function diagnosticRun(req: Request, res: Response, options: JobRunOptions
     const scope = options.gymId ? 'AND pa.gym_id = ?' : '';
     const scopeParams = options.gymId ? [options.gymId] : [];
     const select = `SELECT pa.anchor_plan_snapshot_id AS id, pa.gym_id, g.name AS gym_name,
-                           pa.member_id, m.name AS member_name, pa.membership_plan_id, mp.name AS plan_name,
+                           pa.member_id, m.name AS member_name, pa.membership_plan_id, ${planNameSql('mp')} AS plan_name,
                            pa.status, DATE_FORMAT(pa.ends_at, '%Y-%m-%d') AS ends_at,
                            (${cancelAtPeriodEndDueSql('pa')}) AS due
                       FROM plan_snapshots pa

@@ -15,6 +15,7 @@ import { loadPlanAccessEntries } from './plan-center-access';
 import type { PlanAccessEntry } from '../domain/planAccessBenefit';
 import { toProductBenefit } from '../domain/productBenefitActions';
 import { loadPlanPromotionsForView, withPromotionDescriptions, type PlanViewPromotion } from './cart-promotion-terms';
+import { planDescriptionSql, planNameSql } from '../domain/planDisplayName';
 
 /**
  * #2496 stage 2 — the member's own view of one Product Set version, read from
@@ -246,7 +247,7 @@ export async function loadMemberProductSetView(
   // never reads a plan from another version. Entitlement-only links (#2659
   // stage 3: a plan that cancels on its end date) are listed too, flagged.
   const { rows: planRows } = await db.query<any>(
-    `SELECT s.id AS plan_snapshot_id, s.membership_plan_id, mp.name AS plan_name, mp.description AS plan_description,
+    `SELECT s.id AS plan_snapshot_id, s.membership_plan_id, ${planNameSql('mp')} AS plan_name, ${planDescriptionSql('mp')} AS plan_description,
             mp.image_url AS plan_image_url, mp.image_thumbnail_url AS plan_image_thumbnail_url,
             COALESCE(s.recurring_billing_interval, bp.recurring_billing_interval) AS billing_interval,
             COALESCE(s.recurring_billing_unit, bp.recurring_billing_unit) AS billing_unit,

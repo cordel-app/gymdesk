@@ -14,7 +14,9 @@ describe('pickTextLocale', () => {
   it('falls back to English, then to the first language with text', () => {
     expect(pickTextLocale({ en: 'Unlimited', es: '', ca: 'Il·limitat' }, 'es')).toBe('en');
     expect(pickTextLocale({ en: '', es: '', ca: 'Només matins' }, 'es')).toBe('ca');
-    expect(pickTextLocale({ en: ' ', es: 'Sólo mañanas', ca: 'Només matins' }, 'fr')).toBe('es');
+    // #4362 stage 2: the first language with text in alphabetical order.
+    expect(pickTextLocale({ en: ' ', es: 'Sólo mañanas', ca: 'Només matins' }, 'fr')).toBe('ca');
+    expect(pickTextLocale({ en: '', es: 'Sólo mañanas', ca: '' }, 'en')).toBe('es');
   });
   it('starts an empty form on the base language, the one the API requires', () => {
     expect(pickTextLocale({ en: '', es: '', ca: '' }, 'ca')).toBe('en');

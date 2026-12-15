@@ -73,6 +73,7 @@ import { loadAppliedPromotionLists } from './member-product-promotions';
 import { withPromotionDescriptions } from './cart-promotion-terms';
 import { purchaseView } from '../domain/purchaseView';
 import { syncBillingEventStatusesForRequests } from './billing-event-persisted-status';
+import { planNameSql } from '../domain/planDisplayName';
 
 /**
  * #1325 PR 2d — the ProductSet-keyed commercial API.
@@ -231,7 +232,7 @@ productSetsRouter.post('/', requireModuleWrite('PAYMENTS'), async (req, res) => 
       ownUmId != null ? { excludeUserMembershipId: ownUmId } : {});
     if (conflicts.length > 0) {
       const { rows: planRows } = await db.query<{ name: string }>(
-        'SELECT name FROM membership_plans WHERE id = ? AND gym_id = ?', [planId, gymId]);
+        `SELECT ${planNameSql('mp')} AS name FROM membership_plans mp WHERE mp.id = ? AND mp.gym_id = ?`, [planId, gymId]);
       return res.status(409).json(activePlanConflictBody(conflicts, planRows[0]?.name ?? null));
     }
   }
@@ -828,23 +829,23 @@ async function reviewHandler(req: any, res: any, next: any) {
     // #3007 stage 2(b): the plans the owner marked as pending cancellation are part of what this commit
     // does; nothing is charged for them.
     const { rows: cancelling } = await db.query<any>(
-      `SELECT pa.anchor_plan_snapshot_id AS user_membership_id, mp.name AS plan_name
+      `SELECT pa.anchor_plan_snapshot_id AS user_membership_id, ${planNameSql('mp')} AS plan_name
          FROM plan_snapshots pa LEFT JOIN membership_plans mp ON mp.id = pa.membership_plan_id
         WHERE pa.gym_id = ? AND pa.member_id = ? AND pa.status = 'to_be_canceled' AND pa.anchor_plan_snapshot_id IS NOT NULL
-        GROUP BY pa.anchor_plan_snapshot_id, mp.name`,
+        GROUP BY pa.anchor_plan_snapshot_id, mp.id`,
       [gymId, Number(set.owner_member_id)]);
     const { rows: reactivating } = await db.query<any>(
-      `SELECT pa.anchor_plan_snapshot_id AS user_membership_id, mp.name AS plan_name
+      `SELECT pa.anchor_plan_snapshot_id AS user_membership_id, ${planNameSql('mp')} AS plan_name
          FROM plan_snapshots pa LEFT JOIN membership_plans mp ON mp.id = pa.membership_plan_id
         WHERE pa.gym_id = ? AND pa.member_id = ? AND pa.status = 'to_be_reactivated' AND pa.anchor_plan_snapshot_id IS NOT NULL
-        GROUP BY pa.anchor_plan_snapshot_id, mp.name`,
+        GROUP BY pa.anchor_plan_snapshot_id, mp.id`,
       [gymId, Number(set.owner_member_id)]);
     // #3358: and the plans it cancels today instead of at their period end.
     const { rows: cancellingNow } = await db.query<any>(
-      `SELECT pa.anchor_plan_snapshot_id AS user_membership_id, mp.name AS plan_name
+      `SELECT pa.anchor_plan_snapshot_id AS user_membership_id, ${planNameSql('mp')} AS plan_name
          FROM plan_snapshots pa LEFT JOIN membership_plans mp ON mp.id = pa.membership_plan_id
         WHERE pa.gym_id = ? AND pa.member_id = ? AND pa.status = 'to_be_canceled_immediately' AND pa.anchor_plan_snapshot_id IS NOT NULL
-        GROUP BY pa.anchor_plan_snapshot_id, mp.name`,
+        GROUP BY pa.anchor_plan_snapshot_id, mp.id`,
       [gymId, Number(set.owner_member_id)]);
     // #3358 stage 2 — and the recurring Product lines this commit cancels today instead of at their
     // End Date: the Draft's own copy of a line whose end date it brought forward (its source's is

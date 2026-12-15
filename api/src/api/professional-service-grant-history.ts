@@ -7,6 +7,7 @@ import { RUNNING_ASSIGNMENT_STATUSES_SQL } from '../domain/assignmentStatus';
 import { initialSessionAllowanceSql } from '../domain/sessionBenefitFrequency';
 import { planSessionLinesFromSql } from '../domain/memberProfessionalServices';
 import { BalanceHistoryEntry, GrantHistoryReason } from '../domain/professionalServiceAdjustments';
+import { planNameSql } from '../domain/planDisplayName';
 
 /**
  * #3734: the grants of a family wallet's balance for one Professional Service, as history
@@ -84,7 +85,7 @@ export async function loadGrantHistory(
   const { rows: allowances } = await db.query(
     `SELECT pa.starts_at AS at,
             ${initialSessionAllowanceSql('pa.starts_at', 'umss.frequency', 'umss.quantity')} AS quantity,
-            (SELECT mp.name FROM membership_plans mp WHERE mp.id = pa.membership_plan_id) AS source_name,
+            (SELECT ${planNameSql('mp')} FROM membership_plans mp WHERE mp.id = pa.membership_plan_id) AS source_name,
             pa.created_by AS actor, umm.member_id
      ${planSessionLinesFromSql(IN)}
        AND ps.id = ? AND pa.status IN (${RUNNING_ASSIGNMENT_STATUSES_SQL})`,
@@ -111,7 +112,7 @@ export async function loadGrantHistory(
 
   // #1227 stage 2: each renewal the nightly run wrote (its own `created_by`, `System`).
   const { rows: renewals } = await db.query(
-    `SELECT par.renewal_date AS at, par.quantity, mp.name AS source_name, par.created_by AS actor
+    `SELECT par.renewal_date AS at, par.quantity, ${planNameSql('mp')} AS source_name, par.created_by AS actor
        FROM plan_allowance_renewals par
        JOIN plan_session_snapshots umss ON umss.id = par.plan_session_snapshot_id
        JOIN plan_snapshots pa ON pa.id = umss.plan_snapshot_id AND pa.gym_id = par.gym_id

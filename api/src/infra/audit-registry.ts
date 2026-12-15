@@ -1,5 +1,6 @@
 import { db } from './db';
 import { assignmentOfLegacyIdSql } from '../domain/planAssignments';
+import { planNameSql } from '../domain/planDisplayName';
 
 export const AUDIT_ACTIONS: string[] = [
   'create', 'update', 'delete', 'soft_delete', 'append',
@@ -125,7 +126,7 @@ export const AUDIT_ENTITY_REGISTRY: Record<string, EntityMeta> = {
     kind: 'composed', label: 'Memberships',
     resolve: async (id) => {
       const { rows } = await db.query<{ member_name: string; plan_name: string }>(
-        `SELECT m.name AS member_name, mp.name AS plan_name
+        `SELECT m.name AS member_name, ${planNameSql('mp')} AS plan_name
          FROM plan_snapshots pa
          JOIN members m ON m.id = pa.member_id
          LEFT JOIN membership_plans mp ON mp.id = pa.membership_plan_id

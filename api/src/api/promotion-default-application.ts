@@ -8,6 +8,7 @@ import {
   type OtherDefault,
   type PlanDefaultConflict,
 } from '../domain/promotionDefaultApplication';
+import { planNameSql } from '../domain/planDisplayName';
 
 type Exec = Pick<Tx, 'query'>;
 
@@ -25,7 +26,7 @@ export async function findDefaultConflicts(
   if (ids.length === 0) return [];
   const marks = ids.map(() => '?').join(',');
   const { rows: plans } = await exec.query<{ id: number; name: string }>(
-    `SELECT id, name FROM membership_plans WHERE gym_id = ? AND id IN (${marks}) ORDER BY id ASC${opts.lock ? ' FOR UPDATE' : ''}`,
+    `SELECT mp.id, ${planNameSql('mp')} AS name FROM membership_plans mp WHERE mp.gym_id = ? AND mp.id IN (${marks}) ORDER BY mp.id ASC${opts.lock ? ' FOR UPDATE' : ''}`,
     [gymId, ...ids],
   );
   const { rows } = await exec.query<OtherDefault & { membership_plan_id: number; stackable: any }>(

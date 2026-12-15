@@ -50,6 +50,7 @@ import { onScheduleSql } from '../domain/billingEventPersistedStatus';
 import {
   FOUR_WEEK_GRID_CADENCE, SessionScheduleCandidate, fourWeekGridScheduleKey, isFourWeekCadence, sessionLineScheduleKey,
 } from '../domain/sessionAllowanceSchedule';
+import { planNameSql } from '../domain/planDisplayName';
 
 // #3306: a Session Product that decides its renewal Frequency decides the copy's too.
 const SESSION_FREQUENCY_COPY_SQL = effectiveSessionFrequencySql('gc.billing_frequency', 'b.frequency');
@@ -470,7 +471,7 @@ export async function loadProductSetSimulationAssignment(
 ): Promise<SimulationAssignment | null> {
   const { rows } = await exec.query(
     `SELECT ps.id, ps.owner_member_id, ps.membership_plan_id, ps.starts_at, ps.ends_at,
-            mp.name AS plan_name,
+            ${planNameSql('mp')} AS plan_name,
             snap.membership_fee_price, snap.free_periods, snap.paid_periods, snap.bonus_periods,
             snap.pay_beforehand_periods, snap.auto_renew, snap.ends_after_cycle,
             snap.personal_fee_benefit_action, snap.personal_fee_benefit_value,

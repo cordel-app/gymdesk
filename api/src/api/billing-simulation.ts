@@ -28,6 +28,7 @@ import {
 import { ASSIGNMENT_CONFIG_JOIN, assignmentConfig } from './assignment-config';
 import { membershipFeeUnitsSql } from '../domain/membershipFeeScope';
 import { feeMemberDiscountsSql, parseFeeMemberDiscounts } from '../domain/feeMemberDiscounts';
+import { planNameSql } from '../domain/planDisplayName';
 
 /**
  * #629 (stage 1) — Billing Simulation.
@@ -190,7 +191,7 @@ export async function loadSimulationAssignments(
             ${assignmentConfig('membership_fee_price')} AS membership_fee_price, ${assignmentConfig('base_price')} AS base_price,
             ${assignmentConfig('free_periods')} AS free_periods, ${assignmentConfig('paid_periods')} AS paid_periods, ${assignmentConfig('bonus_periods')} AS bonus_periods, ${assignmentConfig('pay_beforehand_periods')} AS pay_beforehand_periods,
             ${assignmentConfig('personal_fee_benefit_action')} AS personal_fee_benefit_action, ${assignmentConfig('personal_fee_benefit_value')} AS personal_fee_benefit_value,
-            p.name AS plan_name,
+            ${planNameSql('p')} AS plan_name,
             asch.anchor_date AS schedule_anchor,
             p.free_periods AS plan_free_periods,
             p.paid_periods AS plan_paid_periods,

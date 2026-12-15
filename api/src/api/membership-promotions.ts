@@ -41,6 +41,7 @@ import {
   CATALOGUE_MEMBERSHIP_FEE_DURATION_UNIT, toMembershipFeeDurationUnit, type MembershipFeeDurationUnit,
 } from '../domain/membershipFeeBenefitWindow';
 import { promotionWindowSql } from '../domain/promotionWindow';
+import { planNameSql } from '../domain/planDisplayName';
 
 /**
  * P4.4: apply/revoke promotions on a user_membership.
@@ -1138,12 +1139,12 @@ async function loadIncludedPlans(
   const ids = [...new Set(promotionIds)];
   if (ids.length === 0) return byPromotion;
   const { rows } = await db.query<any>(
-    `SELECT pmp.promotion_id, mp.id, mp.name
+    `SELECT pmp.promotion_id, mp.id, ${planNameSql('mp')} AS name
        FROM promotion_membership_plans pmp
        JOIN membership_plans mp ON mp.id = pmp.membership_plan_id AND mp.gym_id = pmp.gym_id
       WHERE pmp.gym_id = ? AND pmp.promotion_id IN (${ids.map(() => '?').join(',')})
         AND mp.deleted_at IS NULL
-      ORDER BY mp.name ASC, mp.id ASC`,
+      ORDER BY name ASC, mp.id ASC`,
     [gymId, ...ids],
   );
   for (const row of rows) {

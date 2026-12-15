@@ -19,6 +19,7 @@
  * Every filter narrows and they combine with AND; an absent one does nothing.
  */
 import { billingEventListFilterSql, likeContains } from './billingEventListFilters';
+import { planNameSql } from './planDisplayName';
 
 export const PURCHASE_LIST_STATUSES = ['in_cart', 'pending_payment', 'completed', 'cancelled'] as const;
 export type PurchaseListStatus = (typeof PURCHASE_LIST_STATUSES)[number];
@@ -71,11 +72,12 @@ export function purchaseListFilterSql(f: PurchaseListFilter): { clauses: string[
       OR EXISTS (SELECT 1 FROM plan_snapshots ps
                    LEFT JOIN membership_plans mp ON mp.id = ps.membership_plan_id AND mp.gym_id = ps.gym_id
                   WHERE ps.purchase_id = p.id AND ps.gym_id = p.gym_id AND (
-                    mp.name LIKE ?
+                    ${planNameSql('mp')} LIKE ?
+                    OR EXISTS (SELECT 1 FROM membership_plan_translations mpt WHERE mpt.membership_plan_id = mp.id AND mpt.name LIKE ?)
                     OR EXISTS (SELECT 1 FROM plan_session_snapshots l WHERE l.plan_snapshot_id = ps.id AND l.item_name LIKE ?)
                     OR EXISTS (SELECT 1 FROM plan_oneoff_snapshots l WHERE l.plan_snapshot_id = ps.id AND l.item_name LIKE ?)
                     OR EXISTS (SELECT 1 FROM plan_periodical_snapshots l WHERE l.plan_snapshot_id = ps.id AND l.item_name LIKE ?))))`);
-    params.push(...ev.params, like, like, like, like, like, like, like);
+    params.push(...ev.params, like, like, like, like, like, like, like, like);
   }
 
   const processedBy = f.processed_by?.trim();
