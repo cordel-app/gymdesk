@@ -21,7 +21,7 @@ import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { DetailsModalField as ModalField, DetailsModalSection as ModalSection } from '@/components/DetailsModalFields';
 import { FieldTranslationsModal, GlobeButton } from '@/components/exercises/FieldTranslationsModal';
 import { localeLabel } from '@/lib/localeLabels';
-import { pickTextLocale, setTextValue, textValues, type MultilingualLocale } from '@/lib/multilingualText';
+import { pickTextLocale, profileEditLocale, profileFallbackText, setTextValue, textValues, type MultilingualLocale } from '@/lib/multilingualText';
 import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
 import { StatusFilter } from '@/components/StatusFilter';
 import { StatusToggle } from '@/components/StatusToggle';
@@ -509,7 +509,10 @@ export default function ProductsPage() {
     setEditingId(item.id);
     const form = toProductFormValues(item);
     setEditForm(form);
-    setEditTextLocale(textLocalesFor(form));
+    // #4397: an edit writes the staff member's own language, whether or not it
+    // has text yet, and never the fallback the read-only card shows.
+    const editLocale = profileEditLocale(locale);
+    setEditTextLocale({ name: editLocale, description: editLocale });
     setEditError(null);
     setExpanded((prev) => new Set([...prev, item.id]));
     // The row exists in List view by now: bring it into view even when it was
@@ -750,6 +753,9 @@ export default function ProductsPage() {
     setForm: (patch: Partial<ProductFormValues>) => void,
     openTranslations: (field: ProductTextField) => void,
     textLocale: ProductTextLocales,
+    // #4397: the edit form shows, behind an empty profile-language value, the
+    // text a reader sees in its place; the create form passes false.
+    showFallback = false,
   ): React.ReactNode {
   // #2948: Session note and retired-frequency notice off the form's own
   // live values, so both forms say the same thing as the user types.
@@ -763,6 +769,7 @@ export default function ProductsPage() {
               value={textValues(form, 'name')[textLocale.name]}
               onChange={(e) => setForm(setTextValue(form, 'name', textLocale.name, e.target.value))}
               lang={textLocale.name}
+              placeholder={showFallback ? profileFallbackText(textValues(form, 'name'), textLocale.name) : undefined}
               autoFocus
               style={{ ...formControlStyle, flex: 1 }}
             />
@@ -786,6 +793,7 @@ export default function ProductsPage() {
               value={textValues(form, 'description')[textLocale.description]}
               onChange={(e) => setForm(setTextValue(form, 'description', textLocale.description, e.target.value))}
               lang={textLocale.description}
+              placeholder={showFallback ? profileFallbackText(textValues(form, 'description'), textLocale.description) : undefined}
               rows={2}
               style={{ ...productTextareaStyle, flex: 1 }}
             />
@@ -1186,6 +1194,7 @@ export default function ProductsPage() {
                 (patch) => setEditForm((f) => f && { ...f, ...patch }),
                 (textField) => setLangModal({ field: textField, item }),
                 editTextLocale,
+                true,
               )}
               renderValue={renderReadOnlyValue}
             />
