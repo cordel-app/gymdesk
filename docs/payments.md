@@ -2178,7 +2178,7 @@ run skips a card-less assignment *silently*); the provider call, insert and read
 
 ### Money rules
 
-Stated in full in `CLAUDE.md`; linked here so one page can point at all of them.
+Stated in full in `docs/constraints/billing-and-payments.md` and `docs/constraints/plans-and-products.md`; linked here so one page can point at all of them.
 
 - **Minor units at the provider boundary only** (#773, `docs/decisions.md` §17). Every
   caller of `createPaymentRequest()` and `executeRecurring()` converts through `toMinorUnits()`; everything on our side —
