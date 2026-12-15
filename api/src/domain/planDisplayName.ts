@@ -43,6 +43,15 @@ export function planDisplayName(
   return (locale ? usable(translations[locale]) : null) ?? planFallbackName(base, translations);
 }
 
+/** The `name` of each language of a `translations` payload, the shape `planFallbackName()` reads. */
+export function translationNames(
+  translations: Readonly<Record<string, { name?: string | null } | null | undefined>>,
+): Record<string, string | null> {
+  const out: Record<string, string | null> = {};
+  for (const [locale, t] of Object.entries(translations)) out[locale] = t?.name ?? null;
+  return out;
+}
+
 type Field = 'name' | 'description';
 
 function fallbackSql(alias: string, field: Field, tTable: string, fk: string, baseColumn: string = field): string {

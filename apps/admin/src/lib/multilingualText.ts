@@ -125,6 +125,15 @@ export function profileFallbackText(values: Partial<Record<string, string | null
 }
 
 /**
+ * #4362 stage 3: whether one field holds text in any language. A Membership
+ * Plan's base (English) Name may be empty, so its forms require a Name in at
+ * least one language rather than in English.
+ */
+export function hasTextInAnyLanguage(v: MultilingualTexts, field: MultilingualField): boolean {
+  return Object.values(textValues(v, field)).some((t) => t.trim() !== '');
+}
+
+/**
  * #4395: a new record's base (English) Name and Description are required by
  * the API and are every language's fallback, so a create typed in another
  * language also fills an empty base field from that language's text. An edit
