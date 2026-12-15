@@ -131,7 +131,9 @@ describe('Members: PROFILE in the expanded card (#797)', () => {
 describe('Members: the Profile field definition is shared (#797)', () => {
   it('covers every field the ticket lists', () => {
     expect(MEMBER_PROFILE_FIELDS.map((f) => f.key)).toEqual([
-      'name',
+      // #4451 — the name is two fields.
+      'first_name',
+      'last_name',
       'phone',
       'date_of_birth',
       'gender',
@@ -170,8 +172,8 @@ describe('Members: the Profile field definition is shared (#797)', () => {
     }
   });
 
-  it('uses a read-only label for Name, not the Edit form\'s required marker', () => {
-    const nameField = MEMBER_PROFILE_FIELDS.find((f) => f.key === 'name')!;
+  it('uses a read-only label for First Name, not the Edit form\'s required marker', () => {
+    const nameField = MEMBER_PROFILE_FIELDS.find((f) => f.key === 'first_name')!;
     for (const code of LOCALE_CODES) {
       const members = loadLocale(code).members as Record<string, string>;
       expect(members[nameField.labelKey]).not.toContain('*');
@@ -183,7 +185,9 @@ describe('Members: Profile value formatting (#797)', () => {
   it('maps a persisted Member onto the Edit form\'s values', () => {
     expect(
       toMemberEditFormValues({
-        name: 'Test1',
+        name: 'Test1 Surname',
+        first_name: 'Test1',
+        last_name: null,
         phone: null,
         date_of_birth: '1990-05-04T00:00:00.000Z',
         gender: 'female',
@@ -194,7 +198,8 @@ describe('Members: Profile value formatting (#797)', () => {
         is_new_member: true,
       }),
     ).toEqual({
-      name: 'Test1',
+      first_name: 'Test1',
+      last_name: '',
       phone: '',
       date_of_birth: '1990-05-04',
       gender: 'female',

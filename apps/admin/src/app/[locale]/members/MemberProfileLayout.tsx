@@ -79,7 +79,7 @@ export function MemberProfileLayout({
    */
   paymentMethod?: { label: string; content: React.ReactNode } | null;
   /**
-   * #3980 — the Member's email, beside the Name in both modes. It is a value the
+   * #3980 — the Member's email, after the name in both modes. It is a value the
    * layout draws itself, never a form field: `PUT /members/:id` does not write the
    * email, so the Edit form must not offer a control for it.
    */
@@ -114,7 +114,8 @@ export function MemberProfileLayout({
               </>
             )}
           </div>
-          {field.key === 'name' && email && (
+          {/* #4451: the Email follows the name's two fields (First Name, Last Name). */}
+          {field.key === 'last_name' && email && (
             <div data-testid="member-profile-email">
               <label style={profileFieldLabelStyle}>{email.label}</label>
               <p style={{ ...profileValueStyle, overflowWrap: 'anywhere' }}>{email.value}</p>

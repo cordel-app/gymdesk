@@ -19,6 +19,8 @@ import {
   listTruncatedCellStyle, listMutedCellTextStyle
 } from '@/components/listChrome';
 import { primaryBtnStyle } from '@/components/ui';
+import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
+import { formatGymDateTime } from '@/lib/gymFormat';
 import { ContextMenu, ContextMenuItem } from '@/components/ContextMenu';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { MemberExpandedRow } from './MemberExpandedRow';
@@ -34,7 +36,9 @@ import { MemberImageField } from '@/components/MemberImageField';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import {
   emptyMemberEditForm,
+  MEMBER_ADD_NAME_FIELDS,
   MEMBER_ADD_PROFILE_FIELDS,
+  memberFirstNameMissing,
   toMemberEditFormValues,
   toMemberProfileBody,
   type MemberEditFormValues,
@@ -74,6 +78,7 @@ interface Member extends MemberProfile {
   /** #3832: `physical` or `online`; an Online Member holds no center. */
   location_type?: string | null;
   email: string;
+  created_at: string;
   clerk_user_id: string | null;
   invitation_id: string | null;
   account_status: 'active' | 'invited' | 'not_enrolled';
@@ -93,10 +98,9 @@ const ACCESS_RIGHTS = ['granted', 'to_be_reviewed', 'revoked'] as const;
 // ─── List columns (#928, the #637/#724 column rule) ──────────────────────────
 // The column titles and every collapsed row are laid out from this one
 // definition, so a long name or a long email can never push a row's values out
-// of line with its header. Every column is a fixed track except the name, which
-// is the only one allowed to absorb the leftover width; when the viewport is
-// narrower than the sum of the tracks the list scrolls horizontally instead of
-// dropping or squeezing columns.
+// of line with its header. Tracks have deliberate widths: the name cannot take
+// over the viewport, while email has enough room to remain useful. When the
+// viewport is narrower than their sum the list scrolls horizontally.
 //
 // Same columns, same order and same values as the `DataTable` this replaces —
 // #928 is presentation only.
@@ -104,10 +108,8 @@ const ACCESS_RIGHTS = ['granted', 'to_be_reviewed', 'revoked'] as const;
 interface ListColumn extends ListGridColumn {
   /** Column title, a key in the `members` namespace. */
   labelKey: string;
-  /** Fixed track width in px — also the minimum for the flexible column. */
+  /** Fixed track width in px. */
   width: number;
-  /** Set on the one flexible column: it becomes minmax(width, growfr). */
-  grow?: number;
 }
 
 // #1011 stage 2: `mobile` says what each column is on a phone, in the one
@@ -120,8 +122,9 @@ interface ListColumn extends ListGridColumn {
 const LIST_COLUMNS: ListColumn[] = [
   // #1376: the profile photo, first; it has no title and stays beside the name on a phone.
   { key: 'avatar', labelKey: 'col_name'/* header is blank */, width: 44, mobile: 'keep' },
-  { key: 'name', labelKey: 'col_name', width: 180, grow: 2, mobile: 'name' },
-  { key: 'email', labelKey: 'col_email', width: 200, mobile: 'secondary' },
+  { key: 'name', labelKey: 'col_name', width: 240, mobile: 'name' },
+  { key: 'email', labelKey: 'col_email', width: 280, mobile: 'secondary' },
+  { key: 'created_at', labelKey: 'col_created_at', width: 170, mobile: 'secondary' },
   // #4396: the Member's phone, readable without expanding the row.
   { key: 'phone', labelKey: 'col_phone', width: 140, mobile: 'secondary' },
   { key: 'document', labelKey: 'col_document', width: 150, mobile: 'secondary' },
@@ -141,9 +144,7 @@ const CELL_CLASS = listCellClasses(LIST_COLUMNS);
 
 const LIST_COLUMN_GAP = 10;
 
-const LIST_GRID_COLUMNS = LIST_COLUMNS
-  .map((c) => (c.grow ? `minmax(${c.width}px, ${c.grow}fr)` : `${c.width}px`))
-  .join(' ');
+const LIST_GRID_COLUMNS = LIST_COLUMNS.map((c) => `${c.width}px`).join(' ');
 
 /** Tracks + gaps + a row's horizontal padding: below this the list scrolls. */
 const LIST_MIN_WIDTH =
@@ -157,6 +158,7 @@ export default function MembersPage() {
   const router = useRouter();
   const pathname = usePathname();
   const { apiFetch, uploadFetch } = useApiClient();
+  const gymFormat = useGymFormatSettings();
   const { activeGymId, activeGym, isSuperadmin, loading: gymLoading } = useGym();
   const { centers } = useCenter();
   const { toast } = useToast();
@@ -466,7 +468,7 @@ export default function MembersPage() {
   }
 
   async function handleAdd() {
-    if (!form.name.trim() || !form.email.trim()) {
+    if (memberFirstNameMissing(form) || !form.email.trim()) {
       setError(t('members.error_required'));
       return;
     }
@@ -589,7 +591,7 @@ export default function MembersPage() {
    * Cancel there leaves the editor and every other unsaved edit as they were.
    */
   async function saveEdit(confirmed = false) {
-    if (!editForm.name.trim()) { setEditError(t('members.error_required')); return; }
+    if (memberFirstNameMissing(editForm)) { setEditError(t('members.error_first_name_required')); return; }
     const editedIsOnline = isOnlineMember(members.find((x) => x.id === editingId));
     if (showCenters && !editedIsOnline) {
       if (editDefaultCenterId == null) { setEditError(t('members.error_no_default_center')); return; }
@@ -837,6 +839,9 @@ export default function MembersPage() {
           {/* The track is fixed now, so an over-long address ellipsises inside
               its own column; `title` keeps the whole of it reachable. */}
           <div className={CELL_CLASS.email} style={cellStyle} title={m.email}>{m.email}</div>
+          <div className={CELL_CLASS.created_at} style={mutedCellStyle} title={formatGymDateTime(m.created_at, gymFormat)}>
+            {formatGymDateTime(m.created_at, gymFormat)}
+          </div>
           {/* #4396: the stored phone exactly as entered; none reads as the list's dash. */}
           <div className={CELL_CLASS.phone} style={cellStyle} title={m.phone || undefined}>{m.phone || '—'}</div>
           <div className={CELL_CLASS.document} style={mutedCellStyle}>{m.nif_nie_passport || '—'}</div>
@@ -1067,10 +1072,17 @@ export default function MembersPage() {
             </div>
 
             <div style={profileGridStyle}>
-              <div>
-                <label style={profileFieldLabelStyle}>{t('members.label_name')}</label>
-                <input style={formControlStyle} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t('members.placeholder_name')} autoFocus />
-              </div>
+              {/* #4451: First Name and Last Name, with the Edit form's own controls. */}
+              {MEMBER_ADD_NAME_FIELDS.map((field) => (
+                <div key={field.key}>
+                  <label style={profileFieldLabelStyle}>{t(`members.${field.editLabelKey}`)}</label>
+                  <MemberProfileFieldControl
+                    field={field}
+                    form={form}
+                    onChange={(next) => setForm({ ...form, ...next })}
+                  />
+                </div>
+              ))}
               <div>
                 <label style={profileFieldLabelStyle}>{t('members.label_email')}</label>
                 <input style={formControlStyle} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder={t('members.placeholder_email')} />
