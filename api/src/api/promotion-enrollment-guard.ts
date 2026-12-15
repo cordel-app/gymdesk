@@ -10,6 +10,7 @@ import {
   type PromotionEnrollmentLine,
   type StaffOnlyMandatoryConflict,
 } from '../domain/promotionEnrollment';
+import { productNameSql } from '../domain/productDisplayName';
 
 const GRANT_TABLES = ['promotion_session', 'promotion_oneoff', 'promotion_periodical'] as const;
 type GrantTable = (typeof GRANT_TABLES)[number];
@@ -21,7 +22,7 @@ async function loadLines(gymId: string, where: 'promotion' | 'product', id: numb
   const arms = GRANT_TABLES.map((table) => `
     SELECT '${table}' AS grant_table, p.id AS promotion_id, p.name AS promotion_name,
            p.applies_to AS promotion_applies_to, p.enrollment_status AS promotion_enrollment_status,
-           b.product_id, pr.name AS product_name, pr.enrollment_status AS product_enrollment_status,
+           b.product_id, ${productNameSql('pr')} AS product_name, pr.enrollment_status AS product_enrollment_status,
            b.requirement
       FROM ${table} b
       JOIN promotions p ON p.id = b.promotion_id AND p.gym_id = b.gym_id
@@ -63,7 +64,7 @@ export async function conflictsFromPromotionLines(
   const before = await loadLines(gymId, 'promotion', promotionId);
   const ids = [...new Set(items.map((i) => i.product_id))];
   const { rows: products } = await db.query<any>(
-    `SELECT id, name, enrollment_status FROM products WHERE gym_id = ? AND id IN (${ids.map(() => '?').join(',')})`,
+    `SELECT p.id, ${productNameSql('p')} AS name, p.enrollment_status FROM products p WHERE p.gym_id = ? AND p.id IN (${ids.map(() => '?').join(',')})`,
     [gymId, ...ids],
   );
   const byId = new Map(products.map((p: any) => [Number(p.id), p]));

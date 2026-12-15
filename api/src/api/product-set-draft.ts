@@ -30,6 +30,7 @@ import { insertSiblingLine, memberGroupsOf, splitPlanLines, syncPlanLineAllocati
 import { loadPlanAssigneeContext } from './plan-unit-assignees';
 import { parsePlanLineMemberInput, planLineKey } from '../domain/planLineAllocation';
 import { isOnePerMemberFlag } from '../domain/planBenefitOnePerMember';
+import { productItemNameSql } from '../domain/productDisplayName';
 
 /**
  * #1325 PR 4 — editing a Draft ProductSet's configuration.
@@ -105,7 +106,7 @@ async function touch(tx: Tx, draft: LockedDraft) {
   await syncProductSnapshotsOfVersion(tx, draft.gym_id, draft.id);
 }
 
-const ITEM_NAME_EXPR = "COALESCE(gc.name, ct.name, CONCAT('Product #', gc.id))";
+const ITEM_NAME_EXPR = productItemNameSql();
 const ITEM_TYPE_EXPR = "COALESCE(gc.type, 'other')";
 
 /**

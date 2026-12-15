@@ -16,6 +16,7 @@ import { purchaseValidityState } from '../domain/productValidity';
 import {
   buildRegister, planLineCoverage, type CoverageKind, type CoverageSource, type RegisterRow,
 } from '../domain/mandatoryProductRegister';
+import { productNameSql } from '../domain/productDisplayName';
 
 export interface RegisterProductInfo {
   id: number; name: string; billing_frequency: string | null; validity_days: number | null;
@@ -113,7 +114,7 @@ export async function loadGymMandatoryProductRegister(gymId: string): Promise<Ma
 /** The register for `memberRows`; `narrow` filters the source queries to those members. */
 async function loadRegisterFor(gymId: string, memberRows: any[], narrow: boolean): Promise<MandatoryRegisterRow[]> {
   const { rows: productRows } = await db.query<any>(
-    `SELECT id, name, billing_frequency, validity_days, image_url, image_thumbnail_url
+    `SELECT id, ${productNameSql('products')} AS name, billing_frequency, validity_days, image_url, image_thumbnail_url
        FROM products
       WHERE gym_id = ? AND mandatory = 1 AND status = 'active' AND deleted_at IS NULL`,
     [gymId],

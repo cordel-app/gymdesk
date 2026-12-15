@@ -11,6 +11,7 @@ import type { Tx } from '../infra/db';
 import { isCurrentAssignmentSnapshotSql } from '../domain/planAssignments';
 import { PLAN_LINE_TABLE } from './plan-snapshot-lines';
 import { MEMBER_PURCHASE_SNAPSHOTS_SQL, memberPurchaseSnapshotParams } from './purchase-snapshots';
+import { productNameSql } from '../domain/productDisplayName';
 
 type Queryable = Pick<Tx, 'query'>;
 
@@ -129,7 +130,7 @@ export async function planOnePerMemberConflicts(
 ): Promise<PlanOnePerMemberConflict[]> {
   const { rows } = await q.query<any>(
     // #2125 M6b-9: the assignment's plan is its current snapshot (a Draft's own, before it commits).
-    `SELECT DISTINCT b.member_id, p.id AS product_id, p.name AS product_name
+    `SELECT DISTINCT b.member_id, p.id AS product_id, ${productNameSql('p')} AS product_name
        FROM plan_snapshots pa
        JOIN plan_snapshot_beneficiaries b ON b.plan_snapshot_id = pa.id
        JOIN (${PLAN_LINES_SQL}) l ON l.plan_snapshot_id = pa.id

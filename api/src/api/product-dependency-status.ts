@@ -8,11 +8,12 @@ import {
   blockingProducts, type BlockingProduct, type ConfiguredProductRow,
 } from '../domain/productDependencyStatus';
 import { planNameSql } from '../domain/planDisplayName';
+import { productNameSql } from '../domain/productDisplayName';
 
 type Exec = { query: typeof db.query };
 
 const PLAN_PRODUCTS_SQL = `
-  SELECT p.id, p.name, p.status, p.deleted_at
+  SELECT p.id, ${productNameSql('p')} AS name, p.status, p.deleted_at
     FROM products p
    WHERE p.gym_id = ? AND p.id IN (
      SELECT product_id FROM membership_plan_session WHERE membership_plan_id = ?
@@ -20,7 +21,7 @@ const PLAN_PRODUCTS_SQL = `
      UNION SELECT product_id FROM membership_plan_periodical WHERE membership_plan_id = ?)`;
 
 const PROMOTION_PRODUCTS_SQL = `
-  SELECT p.id, p.name, p.status, p.deleted_at
+  SELECT p.id, ${productNameSql('p')} AS name, p.status, p.deleted_at
     FROM products p
    WHERE p.gym_id = ? AND p.id IN (
      SELECT product_id FROM promotion_session WHERE promotion_id = ?

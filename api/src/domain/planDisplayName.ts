@@ -52,9 +52,15 @@ export function translationNames(
   return out;
 }
 
-type Field = 'name' | 'description';
+export type TranslatedField = 'name' | 'description';
+type Field = TranslatedField;
 
-function fallbackSql(alias: string, field: Field, tTable: string, fk: string, baseColumn: string = field): string {
+/**
+ * The fallback SQL for any catalogue entity whose base (English) column may be empty and whose
+ * other languages live in a `(fk, locale)` translation junction: English, else the first
+ * translation holding a value by locale. #4397 stage 2 reuses it for Products.
+ */
+export function translatedFallbackSql(alias: string, field: Field, tTable: string, fk: string, baseColumn: string = field): string {
   const empty = field === 'name' ? `''` : 'NULL';
   // A LEFT JOIN that matched no row reads NULL, never the empty name of a real row.
   return `IF(${alias}.id IS NULL, NULL, COALESCE(NULLIF(TRIM(${alias}.${baseColumn}), ''),
@@ -66,20 +72,20 @@ function fallbackSql(alias: string, field: Field, tTable: string, fk: string, ba
 
 /** A Membership Plan's fallback name, for `membership_plans <alias>`: `''` for a plan with no name in any language, NULL with no row. */
 export function planNameSql(alias = 'mp'): string {
-  return fallbackSql(alias, 'name', 'membership_plan_translations', 'membership_plan_id');
+  return translatedFallbackSql(alias, 'name', 'membership_plan_translations', 'membership_plan_id');
 }
 
 /** A Membership Plan's fallback description, for `membership_plans <alias>`; NULL when none. */
 export function planDescriptionSql(alias = 'mp'): string {
-  return fallbackSql(alias, 'description', 'membership_plan_translations', 'membership_plan_id');
+  return translatedFallbackSql(alias, 'description', 'membership_plan_translations', 'membership_plan_id');
 }
 
 /** A plan snapshot's frozen fallback name (`plan_snapshots <alias>`, #3985); NULL when it froze none. */
 export function snapshotPlanNameSql(alias = 's'): string {
-  return `IF(${alias}.plan_name IS NULL, NULL, ${fallbackSql(alias, 'name', 'plan_snapshot_translations', 'plan_snapshot_id', 'plan_name')})`;
+  return `IF(${alias}.plan_name IS NULL, NULL, ${translatedFallbackSql(alias, 'name', 'plan_snapshot_translations', 'plan_snapshot_id', 'plan_name')})`;
 }
 
 /** A plan snapshot's frozen fallback description. */
 export function snapshotPlanDescriptionSql(alias = 's'): string {
-  return `IF(${alias}.plan_name IS NULL, NULL, ${fallbackSql(alias, 'description', 'plan_snapshot_translations', 'plan_snapshot_id', 'plan_description')})`;
+  return `IF(${alias}.plan_name IS NULL, NULL, ${translatedFallbackSql(alias, 'description', 'plan_snapshot_translations', 'plan_snapshot_id', 'plan_description')})`;
 }

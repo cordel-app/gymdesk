@@ -42,6 +42,7 @@ import {
 } from '../domain/membershipFeeBenefitWindow';
 import { promotionWindowSql } from '../domain/promotionWindow';
 import { planNameSql } from '../domain/planDisplayName';
+import { productItemNameSql } from '../domain/productDisplayName';
 
 /**
  * P4.4: apply/revoke promotions on a user_membership.
@@ -994,7 +995,7 @@ async function loadAppliedPromotionGrants(
   const { rows } = await db.query(
     PROMOTION_GRANT_SNAPSHOTS.map(({ category, source }) => `
       SELECT '${category}' AS category, b.promotion_id, b.product_id, b.quantity,
-             COALESCE(gc.name, ct.name, CONCAT('Product #', gc.id)) AS item_name,
+             ${productItemNameSql()} AS item_name,
              gc.billing_frequency AS item_billing_frequency, COALESCE(gc.amount, 0) AS unit_price,
              b.\`action\`, b.\`value\`, gc.tax_behavior, tr.rate_percent AS tax_rate_percent
       FROM ${source} b

@@ -1,6 +1,7 @@
 import type { Tx } from '../infra/db';
 import { isPlanSnapshotShared, primaryPlanSnapshotId } from './plan-snapshot-lines';
 import { draftReferencePlanPromotionSql } from '../domain/draftPromotionApplication';
+import { productItemNameSql } from '../domain/productDisplayName';
 
 /**
  * #3026 stage 3a — a Membership Plan Promotion application is written onto the plan snapshot it
@@ -173,7 +174,7 @@ async function confirmSnapshotReferences(
         `INSERT INTO ${target}
            (gym_id, plan_promotion_snapshot_id, product_id, product_name, quantity, item_type,
             item_billing_frequency, unit_price, currency, \`action\`, \`value\`, requirement)
-         SELECT ?, ?, b.product_id, COALESCE(gc.name, ct.name, CONCAT('Product #', gc.id)), b.quantity,
+         SELECT ?, ?, b.product_id, ${productItemNameSql()}, b.quantity,
                 COALESCE(gc.type, 'other'), gc.billing_frequency, COALESCE(gc.amount, 0), gc.currency,
                 b.\`action\`, b.\`value\`, b.requirement
            FROM ${source} b

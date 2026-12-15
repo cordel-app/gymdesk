@@ -36,6 +36,7 @@ import {
   computePromotionBillingEventSimulation,
 } from '../domain/promotionBillingEventSimulation';
 import { planNameSql } from '../domain/planDisplayName';
+import { productNameSql } from '../domain/productDisplayName';
 
 export const promotionDetailsRouter = Router({ mergeParams: true });
 
@@ -272,7 +273,7 @@ export function selectProductBenefits(table: string): string {
   // the active catalogue, since a Promotion may still carry (and still grant) an
   // item that has since been deactivated — the same reason #915 joins them on
   // the Plan side.
-  return `SELECT b.*, gc.name AS product_name, gc.type AS product_type,
+  return `SELECT b.*, ${productNameSql('gc')} AS product_name, gc.type AS product_type,
                  gc.billing_frequency AS product_billing_frequency, gc.status AS product_status,
                  gc.sharing_type AS product_sharing_type,
                  gc.amount AS product_amount, gc.tax_behavior AS product_tax_behavior,

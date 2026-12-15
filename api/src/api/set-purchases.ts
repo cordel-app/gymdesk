@@ -34,6 +34,7 @@ import { PURCHASE_EVENT_JUNCTIONS } from './snapshot-junction-sync';
 import type { SimulationLine } from '../domain/billingSimulation';
 import type { BillingEventLineRow } from '../domain/billingEventLines';
 import { lineFromSimulation } from '../domain/billingEventLines';
+import { productDescriptionSql } from '../domain/productDisplayName';
 
 type Conn = Pick<Tx, 'query'>;
 
@@ -81,7 +82,7 @@ export async function loadSetPurchases(exec: Conn, gymId: string, productSetId: 
               s.units, s.status, ROUND(s.unit_price * s.quantity, 2) AS amount, s.unit_price AS unit_amount, s.quantity, s.list_price, s.currency, s.tax_rate_percent,
               s.direct_adjustment_action, s.direct_adjustment_value, s.direct_discount_amount,
               s.assigned_member_id, s.validity_days, s.billing_frequency, s.created_at,
-              p.description, p.image_url, p.image_thumbnail_url
+              ${productDescriptionSql('p')} AS description, p.image_url, p.image_thumbnail_url
          FROM ${arm.setJunction} j
          JOIN ${arm.table} s ON s.id = j.${arm.snapshotCol} AND s.gym_id = ?
          LEFT JOIN products p ON p.id = s.product_id AND p.gym_id = s.gym_id

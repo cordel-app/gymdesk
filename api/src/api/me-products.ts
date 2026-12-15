@@ -80,6 +80,7 @@ import {
 import { productPurchaseEventNameFor } from './billing-event-name';
 import { recordBillingEventCreatedAudit } from './billing-event-audit';
 import { checkoutStartsRecurringSequence } from './checkout-tokenisation';
+import { productDescriptionSql, productNameSql } from '../domain/productDisplayName';
 
 /**
  * A catalogue row plus what this member has done about it (stage 2, §6) and
@@ -116,7 +117,7 @@ function professionalServiceFilterSql(ids: number[]): string {
 
 /** The columns both reads project — the catalogue's own, plus its tax rate. */
 export const PRODUCT_COLUMNS = `
-  p.id, p.name, p.description, p.type, p.units,
+  p.id, ${productNameSql('p')} AS name, ${productDescriptionSql('p')} AS description, p.type, p.units,
   p.billing_frequency, p.amount, p.currency, p.charge_type_id,
   p.tax_behavior, p.validity_days, p.image_url, p.image_thumbnail_url, p.sharing_type,
   p.one_time_purchase, p.one_per_member,

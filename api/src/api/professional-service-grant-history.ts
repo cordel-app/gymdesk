@@ -8,6 +8,7 @@ import { initialSessionAllowanceSql } from '../domain/sessionBenefitFrequency';
 import { planSessionLinesFromSql } from '../domain/memberProfessionalServices';
 import { BalanceHistoryEntry, GrantHistoryReason } from '../domain/professionalServiceAdjustments';
 import { planNameSql } from '../domain/planDisplayName';
+import { productNameSql } from '../domain/productDisplayName';
 
 /**
  * #3734: the grants of a family wallet's balance for one Professional Service, as history
@@ -48,7 +49,7 @@ export async function loadGrantHistory(
   // A purchased class package: the sessions it was bought with.
   const { rows: packages } = await db.query(
     `SELECT ucp.purchased_at AS at, cp.number_of_sessions AS quantity,
-            COALESCE(gc.name, cp.name) AS source_name, ucp.created_by AS actor, ucp.member_id
+            COALESCE(NULLIF(${productNameSql('gc')}, ''), cp.name) AS source_name, ucp.created_by AS actor, ucp.member_id
        FROM user_class_packages ucp
        JOIN class_packages cp ON cp.id = ucp.class_package_id
        JOIN products gc
@@ -64,7 +65,7 @@ export async function loadGrantHistory(
   // A recurring Sessions Product line of the plan's Product Set, from the day it started.
   const { rows: lines } = await db.query(
     `SELECT umsv.starts_at AS at, umsv.quantity * COALESCE(gc.units, 1) AS quantity,
-            gc.name AS source_name, umsv.created_by AS actor, pa.member_id
+            ${productNameSql('gc')} AS source_name, umsv.created_by AS actor, pa.member_id
        FROM plan_snapshots pa
        JOIN product_set_periodical_snapshots umsvl
          ON umsvl.product_set_id = ${assignmentLineVersionId('pa.anchor_plan_snapshot_id')}

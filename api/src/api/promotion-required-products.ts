@@ -8,6 +8,7 @@ import {
   type PromotionGrantRef,
   type RequiredProduct,
 } from '../domain/promotionRequiredProducts';
+import { productDescriptionSql, productNameSql } from '../domain/productDisplayName';
 
 const GRANT_TABLES = ['promotion_session', 'promotion_oneoff', 'promotion_periodical'] as const;
 
@@ -45,8 +46,8 @@ export async function loadMissingMandatoryProducts(
   const grants: PromotionGrantRef[] = [];
   for (const table of GRANT_TABLES) {
     const { rows } = await db.query<any>(
-      `SELECT b.promotion_id, b.product_id, pr.name AS product_name, b.requirement,
-              pr.description AS product_description, pr.image_url AS product_image_url,
+      `SELECT b.promotion_id, b.product_id, ${productNameSql('pr')} AS product_name, b.requirement,
+              ${productDescriptionSql('pr')} AS product_description, pr.image_url AS product_image_url,
               pr.image_thumbnail_url AS product_image_thumbnail_url,
               p.name AS promotion_name, p.description AS promotion_description,
               p.image_url AS promotion_image_url, p.image_thumbnail_url AS promotion_image_thumbnail_url
