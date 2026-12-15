@@ -35,7 +35,7 @@ Every open issue, with what is left. An issue appears once.
 
 **Product**
 - [#4435](https://github.com/cordel-app/gymdesk/issues/4435) Live Final Price while editing a manual adjustment. PR #4457 open.
-- [#4451](https://github.com/cordel-app/gymdesk/issues/4451) Member First Name / Last Name, synced with Clerk, required Members App profile fields. Stage 1 (data model, migration 569 and the members API, PR #4460) merged; the Admin form, the Clerk sync and the Members App's required fields are left.
+- [#4451](https://github.com/cordel-app/gymdesk/issues/4451) Member First Name / Last Name, synced with Clerk, required Members App profile fields. Stage 1 (data model, migration 569 and the members API, PR #4460) and stage 2 (the Admin Profile, Edit and Add forms) merged; the Clerk sync and the Members App's required fields are left.
 - [#4453](https://github.com/cordel-app/gymdesk/issues/4453) Payments Dashboard money KPIs, drill-down, member debt ranking.
 - [#4454](https://github.com/cordel-app/gymdesk/issues/4454) Cordel → Payment Providers follows the theme.
 - [#4455](https://github.com/cordel-app/gymdesk/issues/4455) Payment Provider commission fields (stored only, not applied).

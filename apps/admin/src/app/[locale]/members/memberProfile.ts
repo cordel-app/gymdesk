@@ -13,7 +13,8 @@
  */
 import { DEFAULT_GYM_FORMAT, formatGymDateOnly, type GymFormatSettings } from '@/lib/gymFormat';
 export type MemberProfileFieldKey =
-  | 'name'
+  | 'first_name'
+  | 'last_name'
   | 'phone'
   | 'date_of_birth'
   | 'gender'
@@ -41,7 +42,7 @@ export interface MemberProfileFieldSpec {
   labelKey: string;
   /**
    * How the same field is labelled in the Edit form. It is not always `labelKey`:
-   * the form marks required fields (`label_name` is "Name *"), which would be
+   * the form marks required fields (`label_first_name` is "First Name *"), which would be
    * nonsense next to a value you cannot change.
    */
   editLabelKey: string;
@@ -63,7 +64,21 @@ export interface MemberProfileFieldSpec {
 }
 
 export const MEMBER_PROFILE_FIELDS: readonly MemberProfileFieldSpec[] = [
-  { key: 'name', labelKey: 'col_name', editLabelKey: 'label_name' },
+  // #4451 stage 2 — the Member's name is two fields, First Name and Last Name.
+  // The composed full name (`members.name`, `First Last`) is the API's
+  // (`domain/memberName.ts`), never assembled here; lists and headers show it.
+  {
+    key: 'first_name',
+    labelKey: 'col_first_name',
+    editLabelKey: 'label_first_name',
+    placeholderKey: 'placeholder_first_name',
+  },
+  {
+    key: 'last_name',
+    labelKey: 'col_last_name',
+    editLabelKey: 'label_last_name',
+    placeholderKey: 'placeholder_last_name',
+  },
   { key: 'phone', labelKey: 'label_phone', editLabelKey: 'label_phone', placeholderKey: 'placeholder_phone' },
   { key: 'date_of_birth', labelKey: 'label_date_of_birth', editLabelKey: 'label_date_of_birth', kind: 'date' },
   { key: 'gender', labelKey: 'label_gender', editLabelKey: 'label_gender', kind: 'gender' },
@@ -114,11 +129,12 @@ export const MEMBER_EDITABLE_PROFILE_FIELDS: readonly MemberEditableFieldSpec[] 
 
 /**
  * The persisted Profile, exactly as `GET /members` and `GET /members/:id` return
- * it. `name` is the one NOT NULL column of the set; every other field is
- * optional and may come back null.
+ * it. `name` is the composed full name the server writes beside the two name
+ * fields (#4451) — read-only here, shown by lists and headers; every editable
+ * field may come back null (an empty Last Name is stored as NULL).
  */
 export type MemberProfile =
-  { [K in Exclude<MemberEditableFieldKey, 'name'>]: string | null }
+  { [K in MemberEditableFieldKey]: string | null }
   & { name: string }
   /**
    * #927 — calculated by the server on every read (`GET /members`,
@@ -225,7 +241,8 @@ export function memberGenderLabelKey(value: string | null | undefined): string |
  */
 export function toMemberProfileBody(form: MemberEditFormValues): Record<MemberEditableFieldKey, string | null> {
   return {
-    name: form.name.trim(),
+    first_name: form.first_name.trim(),
+    last_name: form.last_name.trim() || null,
     phone: form.phone.trim() || null,
     date_of_birth: form.date_of_birth || null,
     gender: form.gender || null,
@@ -236,6 +253,18 @@ export function toMemberProfileBody(form: MemberEditFormValues): Record<MemberEd
   };
 }
 
-/** #4026 — the Add Member form's fields after Name and Email, in the Profile's order. */
+/** #4451 — the two fields a Member's name is made of; the Profile's first row. */
+export const MEMBER_NAME_FIELD_KEYS: readonly MemberEditableFieldKey[] = ['first_name', 'last_name'];
+
+/** #4451 — the Add Member form's name fields, ahead of the Email. */
+export const MEMBER_ADD_NAME_FIELDS: readonly MemberEditableFieldSpec[] =
+  MEMBER_EDITABLE_PROFILE_FIELDS.filter((f) => MEMBER_NAME_FIELD_KEYS.includes(f.key));
+
+/** #4026 — the Add Member form's fields after the name and Email, in the Profile's order. */
 export const MEMBER_ADD_PROFILE_FIELDS: readonly MemberEditableFieldSpec[] =
-  MEMBER_EDITABLE_PROFILE_FIELDS.filter((f) => f.key !== 'name');
+  MEMBER_EDITABLE_PROFILE_FIELDS.filter((f) => !MEMBER_NAME_FIELD_KEYS.includes(f.key));
+
+/** #4451 — the one name field a Member must have; Save is refused without it. */
+export function memberFirstNameMissing(form: Pick<MemberEditFormValues, 'first_name'>): boolean {
+  return form.first_name.trim().length === 0;
+}

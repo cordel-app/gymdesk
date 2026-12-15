@@ -121,11 +121,13 @@ describe('Members: the field declaration carries both modes\' labels (#882)', ()
     }
   });
 
-  it('marks Name as required only in the Edit form\'s label', () => {
-    const name = MEMBER_PROFILE_FIELDS.find((f) => f.key === 'name')!;
+  it('marks First Name as required only in the Edit form\'s label, and Last Name as optional', () => {
+    const first = MEMBER_PROFILE_FIELDS.find((f) => f.key === 'first_name')!;
+    const last = MEMBER_PROFILE_FIELDS.find((f) => f.key === 'last_name')!;
     const members = JSON.parse(readFileSync(join(LOCALES_DIR, 'en.json'), 'utf-8')).members as Record<string, string>;
-    expect(members[name.editLabelKey]).toContain('*');
-    expect(members[name.labelKey]).not.toContain('*');
+    expect(members[first.editLabelKey]).toContain('*');
+    expect(members[first.labelKey]).not.toContain('*');
+    expect(members[last.editLabelKey]).not.toContain('*');
   });
 
   it('takes each mode\'s label from the declaration rather than the JSX', () => {
