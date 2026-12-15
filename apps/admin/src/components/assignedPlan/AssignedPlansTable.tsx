@@ -63,6 +63,10 @@ import {
   ACTIVE_PLANS_DEFAULT_SORT, sortAssignedPlans, type AssignedPlanSort, type AssignedPlanSortKey,
 } from '@/components/assignedPlan/assignedPlanSort';
 import { nextSort } from '@/lib/listSort';
+import { MemberAvatar } from '@/components/MemberAvatar';
+import { PRODUCT_SELECT_THUMBNAIL_SIZE } from '@/app/[locale]/members/AddProductPurchase';
+import { assignedPlanImage, type AssignedPlanImage } from '@/components/assignedPlan/assignedPlanImage';
+import { AssignedPlanImageViewer } from '@/components/assignedPlan/AssignedPlanImageViewer';
 
 /**
  * #4258: the member-scoped list's column widths, declared once. Active Plans and
@@ -108,6 +112,10 @@ export interface AssignedPlanTableRow {
   assignment_relationship?: 'primary' | 'linked';
   member_name?: string | null;
   member_nif_nie_passport?: string | null;
+  /** #4456 — the catalogue Plan and its images, read by the `member` scope's thumbnail. */
+  membership_plan_id?: number | null;
+  plan_image_url?: string | null;
+  plan_image_thumbnail_url?: string | null;
 }
 
 /** starts_at / ends_at are stored calendar days: never moved across a time zone. */
@@ -165,6 +173,8 @@ export function AssignedPlansTable<T extends AssignedPlanTableRow>({
   const { canWrite: canWritePayments, readOnlyTitle } = useModuleAccess('PAYMENTS');
   const focusedRowRef = useRef<number | null>(null);
   const [sort, setSort] = useState<AssignedPlanSort>(defaultSort);
+  // #4456: the Plan whose image the standard Plan image modal shows, if any.
+  const [imageOf, setImageOf] = useState<AssignedPlanImage | null>(null);
   const sortedRows = useMemo(
     () => (scope === 'member'
       ? sortAssignedPlans(rows, sort, {
@@ -283,6 +293,29 @@ export function AssignedPlansTable<T extends AssignedPlanTableRow>({
     </span>
   );
 
+  // #4456: on a Member's list the Plan's circular thumbnail sits left of its name, sized and
+  // cropped as the Products tab's (#3021), and opens the standard Plan image modal. A Plan with no
+  // image keeps the name alone — no placeholder.
+  const memberPlanCell = (row: T) => {
+    const image = assignedPlanImage(row);
+    const name = <div style={{ fontWeight: 500, minWidth: 0 }}>{row.plan_name ?? '—'}</div>;
+    if (!image) return name;
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+        <button
+          type="button"
+          data-plan-thumbnail
+          aria-label={t('open_plan_image', { plan: row.plan_name ?? '' })}
+          onClick={(e) => { e.stopPropagation(); setImageOf(image); }}
+          style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', flexShrink: 0, display: 'inline-flex' }}
+        >
+          <MemberAvatar name={image.name} imageUrl={image.thumbnailUrl} size={PRODUCT_SELECT_THUMBNAIL_SIZE} />
+        </button>
+        {name}
+      </div>
+    );
+  };
+
   // Two complete declarations rather than one built conditionally: #1011's gate
   // reads the literal array, and exactly one column of it may say
   // `mobile: 'name'`.
@@ -316,7 +349,7 @@ export function AssignedPlansTable<T extends AssignedPlanTableRow>({
       sortKey: 'plan',
       width: MEMBER_PLAN_COLUMN_WIDTHS.plan,
       title: (row) => row.plan_name ?? undefined,
-      render: (row) => <div style={{ fontWeight: 500 }}>{row.plan_name ?? '—'}</div>,
+      render: (row) => memberPlanCell(row),
     },
     { header: t('col_relationship'), mobile: 'secondary', sortKey: 'relationship', width: MEMBER_PLAN_COLUMN_WIDTHS.relationship, render: relationshipCell },
     { header: t('col_starts_at'), mobile: 'secondary', sortKey: 'starts_at', width: MEMBER_PLAN_COLUMN_WIDTHS.starts_at, render: startsCell },
@@ -326,6 +359,8 @@ export function AssignedPlansTable<T extends AssignedPlanTableRow>({
   ];
 
   return (
+    <>
+    {scope === 'member' && <AssignedPlanImageViewer image={imageOf} onClose={() => setImageOf(null)} />}
     <DataTable
       columns={scope === 'member' ? memberColumns : gymColumns}
       referenceHeader={referenceHeader}
@@ -361,5 +396,6 @@ export function AssignedPlansTable<T extends AssignedPlanTableRow>({
         </div>
       )}
     />
+    </>
   );
 }

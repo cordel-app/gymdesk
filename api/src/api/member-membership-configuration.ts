@@ -116,6 +116,7 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
             um.member_id AS owner_member_id,
             ${planNameSql('p')} AS plan_name, um.current_plan_snapshot_id,
             COALESCE(p.image_thumbnail_url, p.image_url) AS plan_image_thumbnail_url,
+            p.image_url AS plan_image_url,
             ${LIFECYCLE_STATUS_SQL} AS lifecycle_status,
             ${EDITED_ASSIGNMENT_SQL} AS edits_assignment_id,
             um.status IN (${LIVE_STATUSES.map(() => '?').join(',')}) AS is_live,
@@ -388,6 +389,8 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
       plan_name: p.plan_name,
       // #4283: the Membership Plan's thumbnail, for the Deactivate member review.
       plan_image_thumbnail_url: p.plan_image_thumbnail_url ?? null,
+      // #4456: the original image, which the Plan image modal opens (the thumbnail stays the row's).
+      plan_image_url: p.plan_image_url ?? null,
       status: p.status,
       // #1051 — the Member's plans are shown with the Assigned Plans page's own
       // table, so they carry the same date-aware projection of `status` that

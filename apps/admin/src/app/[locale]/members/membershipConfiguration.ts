@@ -21,6 +21,8 @@ export interface MemberPlanRow {
   plan_name: string | null;
   /** #4283 — the Membership Plan's thumbnail (its full image when it has none). */
   plan_image_thumbnail_url?: string | null;
+  /** #4456 — the Membership Plan's original image, which the Plan image modal opens. */
+  plan_image_url?: string | null;
   status: string;
   /**
    * #1051 — the date-aware projection of `status` the Assigned Plans page's

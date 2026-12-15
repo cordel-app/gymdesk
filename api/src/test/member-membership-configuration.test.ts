@@ -302,6 +302,24 @@ describe('GET /user-memberships/member/:memberId/configuration — happy path', 
     expect(byId.get(c)).toBeNull();
   });
 
+  it("reports each plan's original image beside its thumbnail, for the Plan image modal (#4456)", async () => {
+    const memberId = await createMember(gymId);
+    const withThumb = await createPlan(gymId, `Orig ${uniq()}`);
+    const noImage = await createPlan(gymId, `NoOrig ${uniq()}`);
+    await db.query('UPDATE membership_plans SET image_url = ?, image_thumbnail_url = ? WHERE id = ?',
+      ['https://cdn.test/o.webp', 'https://cdn.test/o-thumbnail.webp', withThumb]);
+    const a = await createAssignment(gymId, memberId, withThumb, { status: 'active' });
+    const b = await createAssignment(gymId, memberId, noImage, { status: 'active' });
+
+    const res = await getConfiguration(gymId, memberId);
+    expect(res.status).toBe(200);
+    const byId = new Map<number, any>(res.body.plans.map((p: any) => [p.id, p]));
+    expect(byId.get(a)).toMatchObject({
+      plan_image_url: 'https://cdn.test/o.webp', plan_image_thumbnail_url: 'https://cdn.test/o-thumbnail.webp',
+    });
+    expect(byId.get(b)).toMatchObject({ plan_image_url: null, plan_image_thumbnail_url: null });
+  });
+
   it('returns the plan and its services, and never its promotions (#931)', async () => {
     const memberId = await createMember(gymId);
     const planId = await createPlan(gymId, 'Shape Standard');

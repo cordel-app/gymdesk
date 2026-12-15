@@ -6098,7 +6098,8 @@
     "direct_adjustment_fixed_discount": "Descuento fijo",
     "direct_adjustment_fixed_price": "Precio fijo",
     "direct_adjustment_invalid": "Revisa el valor del ajuste: un porcentaje de 0 a 100 o un importe de 0 o más.",
-    "adjustment_value_amount_suffix": "€"
+    "adjustment_value_amount_suffix": "€",
+    "open_plan_image": "Abrir la imagen de {plan}"
   },
   "taxes": {
     "filter_name": "Nombre",

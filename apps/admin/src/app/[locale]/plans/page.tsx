@@ -30,8 +30,7 @@ import {
 } from '@/components/listChrome';
 import { AssignPlanToMembersEditor } from './AssignPlanToMembersEditor';
 import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
-import { PlanImageDetails } from './PlanImageDetails';
-import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
+import { PlanImageModal } from './PlanImageModal';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import { PlanCard } from './PlanCard';
 import { SortableItems, SortableItem } from '@/components/SortableItems';
@@ -2207,15 +2206,11 @@ export default function PlansPage() {
       />
 
 
-      <ProfessionalServiceImageModal
-        target={imageOf ? { name: imageOf.name, imageUrl: imageOf.image_url, description: imageOf.description, version: imageOf.modified_at } : null}
+      <PlanImageModal
+        target={imageOf ? { name: imageOf.name, imageUrl: imageOf.image_url ?? null, version: imageOf.modified_at } : null}
+        plan={imageOf}
         onClose={() => setImageOf(null)}
-        closeLabel={t('plans.details_close')}
-        noImageLabel={t('plans.image_none')}
-        noDescriptionLabel={t('plans.viewer_no_description')}
-      >
-        {imageOf && <PlanImageDetails plan={imageOf} />}
-      </ProfessionalServiceImageModal>
+      />
     </div>
   );
 }
