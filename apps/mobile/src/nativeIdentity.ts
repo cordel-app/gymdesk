@@ -131,7 +131,7 @@ export interface AndroidIdentity {
   /**
    * The host the App Links `intent-filter` accepts (#1076). The *paths* it
    * claims are the manifest's own, declared once in the Members App
-   * (`ANDROID_APP_LINK_PATH_PATTERN`) and asserted against the manifest by
+   * (`ANDROID_APP_LINK_PATH_PATTERNS`, #4431) and asserted against the manifest by
    * `api/src/test/mobile-app-links.unit.test.ts`, because a path is a property
    * of that app's URL space rather than of this profile.
    */

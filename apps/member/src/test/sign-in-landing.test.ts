@@ -17,6 +17,19 @@ describe('signInLandingPath', () => {
       .toBe('/en/link?gym_id=g1&account_link=s3cret');
   });
 
+  it('keeps a deep link the member opened signed out, query included (#4431)', () => {
+    const back = `${ORIGIN}/ca/training?date=2026-12-15`;
+    expect(signInLandingPath('en', `${ORIGIN}/en/sign-in?redirect_url=${encodeURIComponent(back)}`))
+      .toBe('/ca/training?date=2026-12-15');
+  });
+
+  it('is where the native Google and Apple sign-ins land too (#4431)', () => {
+    for (const hook of ['useNativeGoogleSignIn.ts', 'useNativeAppleSignIn.ts']) {
+      const source = readFileSync(resolve(__dirname, '../lib', hook), 'utf8');
+      expect(source).toContain('signInLandingPath(locale, window.location.href)');
+    }
+  });
+
   it.each([
     'https://evil.example/en',
     '//evil.example/en',
