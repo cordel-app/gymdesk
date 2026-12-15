@@ -188,7 +188,7 @@ export async function startRecurringPurchaseDraft(tx: Tx, input: {
            JOIN product_periodical_snapshots s ON s.id = lnk.product_periodical_snapshot_id
            JOIN products p ON p.id = s.product_id AND p.gym_id = s.gym_id
           WHERE s.gym_id = ? AND lnk.product_set_id = ? AND s.ends_at IS NULL AND s.billing_frequency IS NOT NULL
-          ORDER BY p.name`,
+          ORDER BY name`,
         [input.gymId, draftId]);
       const { rows: inRows } = await tx.query<any>(
         `SELECT ${itemSql} FROM products p WHERE p.id = ? AND p.gym_id = ?`, [input.productId, input.gymId]);
