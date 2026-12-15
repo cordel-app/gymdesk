@@ -36,7 +36,9 @@ import { MemberImageField } from '@/components/MemberImageField';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import {
   emptyMemberEditForm,
+  MEMBER_ADD_NAME_FIELDS,
   MEMBER_ADD_PROFILE_FIELDS,
+  memberFirstNameMissing,
   toMemberEditFormValues,
   toMemberProfileBody,
   type MemberEditFormValues,
@@ -466,7 +468,7 @@ export default function MembersPage() {
   }
 
   async function handleAdd() {
-    if (!form.name.trim() || !form.email.trim()) {
+    if (memberFirstNameMissing(form) || !form.email.trim()) {
       setError(t('members.error_required'));
       return;
     }
@@ -589,7 +591,7 @@ export default function MembersPage() {
    * Cancel there leaves the editor and every other unsaved edit as they were.
    */
   async function saveEdit(confirmed = false) {
-    if (!editForm.name.trim()) { setEditError(t('members.error_required')); return; }
+    if (memberFirstNameMissing(editForm)) { setEditError(t('members.error_first_name_required')); return; }
     const editedIsOnline = isOnlineMember(members.find((x) => x.id === editingId));
     if (showCenters && !editedIsOnline) {
       if (editDefaultCenterId == null) { setEditError(t('members.error_no_default_center')); return; }
@@ -1070,10 +1072,17 @@ export default function MembersPage() {
             </div>
 
             <div style={profileGridStyle}>
-              <div>
-                <label style={profileFieldLabelStyle}>{t('members.label_name')}</label>
-                <input style={formControlStyle} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t('members.placeholder_name')} autoFocus />
-              </div>
+              {/* #4451: First Name and Last Name, with the Edit form's own controls. */}
+              {MEMBER_ADD_NAME_FIELDS.map((field) => (
+                <div key={field.key}>
+                  <label style={profileFieldLabelStyle}>{t(`members.${field.editLabelKey}`)}</label>
+                  <MemberProfileFieldControl
+                    field={field}
+                    form={form}
+                    onChange={(next) => setForm({ ...form, ...next })}
+                  />
+                </div>
+              ))}
               <div>
                 <label style={profileFieldLabelStyle}>{t('members.label_email')}</label>
                 <input style={formControlStyle} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder={t('members.placeholder_email')} />
