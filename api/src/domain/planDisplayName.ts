@@ -45,10 +45,10 @@ export function planDisplayName(
 
 type Field = 'name' | 'description';
 
-function fallbackSql(alias: string, field: Field, tTable: string, fk: string): string {
+function fallbackSql(alias: string, field: Field, tTable: string, fk: string, baseColumn: string = field): string {
   const empty = field === 'name' ? `''` : 'NULL';
   // A LEFT JOIN that matched no row reads NULL, never the empty name of a real row.
-  return `IF(${alias}.id IS NULL, NULL, COALESCE(NULLIF(TRIM(${alias}.${field}), ''),
+  return `IF(${alias}.id IS NULL, NULL, COALESCE(NULLIF(TRIM(${alias}.${baseColumn}), ''),
     (SELECT pdn_t.${field} FROM ${tTable} pdn_t
       WHERE pdn_t.${fk} = ${alias}.id AND TRIM(COALESCE(pdn_t.${field}, '')) <> ''
       ORDER BY pdn_t.locale LIMIT 1),
@@ -67,10 +67,10 @@ export function planDescriptionSql(alias = 'mp'): string {
 
 /** A plan snapshot's frozen fallback name (`plan_snapshots <alias>`, #3985); NULL when it froze none. */
 export function snapshotPlanNameSql(alias = 's'): string {
-  return `IF(${alias}.plan_name IS NULL, NULL, ${fallbackSql(alias, 'name', 'plan_snapshot_translations', 'plan_snapshot_id')})`;
+  return `IF(${alias}.plan_name IS NULL, NULL, ${fallbackSql(alias, 'name', 'plan_snapshot_translations', 'plan_snapshot_id', 'plan_name')})`;
 }
 
 /** A plan snapshot's frozen fallback description. */
 export function snapshotPlanDescriptionSql(alias = 's'): string {
-  return `IF(${alias}.plan_name IS NULL, NULL, ${fallbackSql(alias, 'description', 'plan_snapshot_translations', 'plan_snapshot_id')})`;
+  return `IF(${alias}.plan_name IS NULL, NULL, ${fallbackSql(alias, 'description', 'plan_snapshot_translations', 'plan_snapshot_id', 'plan_description')})`;
 }
