@@ -2,14 +2,14 @@ import { settlePlanMerchandiseOnCancel } from './plan-merchandise-grants';
 import { Tx } from '../infra/db';
 import { syncPlanSnapshot } from './plan-snapshot-sync';
 import {
-  linkProductSetToAssignment, lockAssignmentRecord, openAssignmentOnSet, writeAssignmentPurchasedAt,
+  lockAssignmentRecord, openAssignmentOnSet, writeAssignmentPurchasedAt,
 } from './plan-assignment-sync';
 import { primaryPlanSnapshotId } from './plan-snapshot-lines';
 import { SYSTEM_ACTOR } from '../domain/auditActor';
 import { supersedeApplications } from './one-active-plan';
 import { CANCELS_AT_PERIOD_END_STATUS, cancellationStatusFor } from '../domain/assignmentStatus';
 import { linkCancellingPlan } from './entitlement-plan-links';
-import { assignmentOfLegacyIdSql, productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
+import { assignmentOfLegacyIdSql, productSetLegacyAssignmentIdSql, productSetOwnPrimaryAssignmentSql } from '../domain/planAssignments';
 import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
 
 /**
@@ -102,7 +102,7 @@ export async function closeAssignment(
 const SET_SELECT = `
   SELECT ps.id, ps.gym_id, ps.owner_member_id, ps.previous_product_set_id,
          ps.membership_plan_id, ps.starts_at, ps.ends_at,
-         ${productSetLegacyAssignmentIdSql('ps')} AS user_membership_id,
+         ${productSetOwnPrimaryAssignmentSql('ps')} AS user_membership_id,
          ps.created_by,
          snap.membership_fee_price, snap.free_periods, snap.paid_periods, snap.bonus_periods,
          snap.pay_beforehand_periods, snap.auto_renew,
@@ -141,11 +141,18 @@ async function reusesPredecessorsContract(
 /** Projects the (just activated) version onto its operational assignment. */
 export async function projectActiveProductSet(
   tx: Tx, gymId: string, productSetId: number, actorArg?: string | null,
+  /**
+   * #4471 stage 1 — the assignment this version is explicitly the new version of (the bridge's
+   * in-place edit of a running plan, whose Draft may have copied the plan's snapshot). Without it the
+   * version continues only its own Draft assignment or a predecessor's plan it links unchanged.
+   */
+  continuesAssignmentId?: number | null,
 ): Promise<number | null> {
   // #1182: who made the move. Left out means the system did (webhook, run).
   const actor = actorArg === undefined ? SYSTEM_ACTOR : actorArg;
   const set = await loadSet(tx, gymId, productSetId);
   if (!set) return null;
+  if (set.user_membership_id == null && continuesAssignmentId != null) set.user_membership_id = continuesAssignmentId;
 
   // The assignment of the version this one replaced, if any.
   let previousUmId: number | null = set.user_membership_id != null ? Number(set.user_membership_id) : null;
@@ -173,7 +180,6 @@ export async function projectActiveProductSet(
       // only; linked here because its snapshot does not say it is cancelling until the sync.
       if (closedAs === CANCELS_AT_PERIOD_END_STATUS) await linkCancellingPlan(tx, gymId, productSetId, previousUmId);
     }
-    await linkProductSetToAssignment(tx, gymId, productSetId, null);
     return null;
   }
 
@@ -196,7 +202,6 @@ export async function projectActiveProductSet(
       status: 'active', actor,
       notFrom: ['active_cancel_at_period_end', 'cancelled', 'expired', 'superseded'],
     });
-    if (continuedUmId != null) await linkProductSetToAssignment(tx, gymId, productSetId, umId);
     // #2125 M6b-51c-1: the purchase time is the plan snapshot's own.
     await writeAssignmentPurchasedAt(tx, gymId, umId, 'fill');
     return umId;

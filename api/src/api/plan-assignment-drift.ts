@@ -69,24 +69,9 @@ export async function findPlanAssignmentDrift(exec: Exec, gymId?: string): Promi
       WHERE pr.anchor_plan_snapshot_id IS NOT NULL AND a.anchor_id IS NULL${scope('pr')}
       ORDER BY pr.id`);
 
-  // #2125 N3b: a Product Set's link to an assignment is the `projects_assignment` flag of its
-  // junction rows (migration 471). Every flagged row names the same assignment, which is an anchor of
-  // the set's gym; a flagged row naming none, two flagged assignments, or a flag on a missing anchor
-  // is the drift this reports (`linkProductSetToAssignment()` writes none of them).
-  await add('product_set_assignment_mismatch',
-    'A Product Set whose projects_assignment junction rows do not name exactly one assignment anchor of its gym.',
-    `SELECT ps.id AS product_set_id, ps.gym_id, ps.status,
-            COUNT(DISTINCT s.anchor_plan_snapshot_id) AS assignments,
-            SUM(s.anchor_plan_snapshot_id IS NULL) AS unnamed, SUM(a.anchor_id IS NULL) AS missing_anchor
-       FROM product_sets ps
-       JOIN product_set_plan_snapshots j ON j.product_set_id = ps.id AND j.projects_assignment = 1
-       JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
-       LEFT JOIN ${ANCHORS_SQL} a ON a.gym_id = ps.gym_id AND a.anchor_id = s.anchor_plan_snapshot_id
-      WHERE 1 = 1${scope('ps')}
-      GROUP BY ps.id, ps.gym_id, ps.status
-     HAVING COUNT(DISTINCT s.anchor_plan_snapshot_id) <> 1 OR SUM(s.anchor_plan_snapshot_id IS NULL) > 0
-         OR SUM(a.anchor_id IS NULL) > 0
-      ORDER BY ps.id`);
+  // #4471 stage 1: a Product Set carries the assignments of the plan snapshots it links
+  // (`setCarriesAssignmentRowSql()`); there is no stored link left to drift, so N3b's
+  // `product_set_assignment_mismatch` is retired with the `projects_assignment` flag (migration 572).
 
   // #2125 N3d — an assignment's identity is its anchor, and every anchor stands for one assignment
   // that is really there. Three ways that can fail, none reachable through the writers:

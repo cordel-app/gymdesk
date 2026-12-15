@@ -5,7 +5,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { assignmentOfAnchorSql, isCurrentAssignmentSnapshotSql } from '../domain/planAssignments';
+import { assignmentOfAnchorSql, isCurrentAssignmentSnapshotSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
 import { assignmentLineVersionId, assignmentVersionId } from '../api/assignment-config';
 
 const API_SRC = join(__dirname, '..');
@@ -26,7 +26,7 @@ function sourceFiles(dir: string, found: string[] = []): string[] {
 /** `assignmentOfLegacyIdSql('<alias>.user_membership_id'…)` where the alias is a Product Set's. */
 const SET_LEGACY_LOOKUP = /assignmentOfLegacyIdSql\(\s*'(?:ps|p9|p|set|prev)\.user_membership_id'/;
 
-describe('a Product Set finds its assignment through its projects_assignment link (#2125 M6b-37, N3b)', () => {
+describe('a Product Set finds its assignment through the plans it carries (#2125 M6b-37, #4471)', () => {
   it('no production file looks a Product Set\'s assignment up by its user_membership_id', () => {
     const offenders = sourceFiles(API_SRC)
       .filter((f) => SET_LEGACY_LOOKUP.test(readFileSync(f, 'utf8')))
@@ -36,9 +36,9 @@ describe('a Product Set finds its assignment through its projects_assignment lin
 
   it('the moved readers ask the anchor', () => {
     for (const [file, expr] of [
-      ['api/product-set-bridge.ts', "assignmentOfAnchorSql(productSetAssignmentSql('ps'), 'pa')"],
-      ['api/member-membership-configuration.ts', "assignmentOfAnchorSql(productSetAssignmentSql('ps'), 'pa')"],
-      ['api/assignment-config.ts', "assignmentOfAnchorSql(productSetAssignmentSql('p9'), 'u9')"],
+      ['api/product-set-bridge.ts', "assignmentOfAnchorSql(productSetPrimaryAssignmentSql('ps'), 'pa')"],
+      ['api/member-membership-configuration.ts', "assignmentOfAnchorSql(productSetPrimaryAssignmentSql('ps'), 'pa')"],
+      ['api/assignment-config.ts', "assignmentOfAnchorSql(productSetPrimaryAssignmentSql('p9'), 'u9')"],
     ] as const) {
       expect(readFileSync(join(API_SRC, file), 'utf8')).toContain(expr);
     }
@@ -53,7 +53,7 @@ describe('a Product Set finds its assignment through its projects_assignment lin
   it('assignmentVersionId() and assignmentLineVersionId() pick the set by its anchor', () => {
     for (const sql of [assignmentVersionId('?'), assignmentLineVersionId('?')]) {
       expect(sql).not.toMatch(/p9\.user_membership_id/);
-      expect(sql).toContain('psa_j.product_set_id = p9.id AND psa_j.projects_assignment = 1');
+      expect(sql).toContain(productSetPrimaryAssignmentSql('p9'));
       expect(sql).toMatch(/\.anchor_plan_snapshot_id = \?/);
     }
   });
