@@ -20,16 +20,17 @@
  *
  * **Which paths open the app is one declaration, in two syntaxes.** An
  * invitation is `/{locale}/link?gym_id=…&__clerk_ticket=…`
- * (`api/src/api/members.ts`, `public-registrations.ts`), so
- * `APP_LINK_PATH_SEGMENT` is the whole rule and the Apple component and the
- * Android `pathPattern` are *derived* from it. The native half cannot import
+ * (`api/src/api/members.ts`, `public-registrations.ts`), and since #4431 the
+ * Training, Calendar, Nutrition, Goals and Alerts screens open the app too, so
+ * `APP_LINK_PATH_SEGMENTS` is the whole rule and the Apple components and the
+ * Android `pathPattern`s are *derived* from it. The native half cannot import
  * this module (`apps/mobile` is another workspace, and the Android manifest is
  * XML), so `api/src/test/mobile-app-links.unit.test.ts` fails the build when
  * the committed manifest stops matching what this file publishes — a mismatch
  * is otherwise invisible until an Android link opens the browser while the same
  * link opens the app on iOS.
  *
- * **The app claims the invitation path and nothing else.** A `"/": "/*"` would
+ * **The app claims that closed list and nothing else.** A `"/": "/*"` would
  * hand the shell every URL on the domain, including the OAuth and Clerk
  * redirects a sign-in bounces through, and a link the app swallows at the wrong
  * moment has no way back to the browser.
@@ -61,25 +62,32 @@
  */
 
 /**
- * The path segment an invitation link ends on, under its own locale segment.
+ * The path segments that open the app, each under its own locale segment —
+ * the **closed list** (#4431). `link` is the invitation (#1076); the rest are
+ * the screens a gym may link a member to from WhatsApp, an email or its website
+ * (`/{locale}/training?date=YYYY-MM-DD` opens that day's training).
  *
- * Kept as the segment rather than as a pattern because each platform spells the
- * wildcard differently and both are derived from it below.
+ * Kept as segments rather than patterns because each platform spells the
+ * wildcard differently and both are derived from this list below. `sign-in`
+ * and `payment` are deliberately absent: the app must never take over a
+ * sign-in redirect or the hosted payment page's return.
  */
-export const APP_LINK_PATH_SEGMENT = 'link';
+export const APP_LINK_PATH_SEGMENTS = ['link', 'training', 'calendar', 'nutrition', 'goals', 'notifications'] as const;
+
+export type AppLinkPathSegment = (typeof APP_LINK_PATH_SEGMENTS)[number];
 
 /**
- * The Apple `components` entry for an invitation link.
+ * The Apple `components` entries, one per listed segment.
  *
  * `*` matches the locale segment the link was written in (`/en/link`,
- * `/es/link`, …). No `"?"` component is declared, so any query matches — the
- * query is what carries `gym_id` and `__clerk_ticket`, and it varies per
- * invitation.
+ * `/es/training`, …). No `"?"` component is declared, so any query matches — the
+ * query is what carries an invitation's `gym_id` and `__clerk_ticket`, or the
+ * training link's `date`.
  */
-export const APPLE_APP_LINK_COMPONENT = `/*/${APP_LINK_PATH_SEGMENT}`;
+export const APPLE_APP_LINK_COMPONENTS: readonly string[] = APP_LINK_PATH_SEGMENTS.map((segment) => `/*/${segment}`);
 
-/** The same rule in Android's `pathPattern` syntax (`.*` where Apple has `*`). */
-export const ANDROID_APP_LINK_PATH_PATTERN = `/.*/${APP_LINK_PATH_SEGMENT}`;
+/** The same rule in Android's `pathPattern` syntax (`.*` where Apple has `*`), one per segment. */
+export const ANDROID_APP_LINK_PATH_PATTERNS: readonly string[] = APP_LINK_PATH_SEGMENTS.map((segment) => `/.*/${segment}`);
 
 /** The relation an App Links statement grants — Android's one spelling of it. */
 export const ANDROID_APP_LINK_RELATION = 'delegate_permission/common.handle_all_urls';
@@ -256,12 +264,10 @@ export function appleAppSiteAssociation(
     .filter((id): id is string => id !== null)
     .map((id) => ({
       appIDs: [id],
-      components: [
-        {
-          '/': APPLE_APP_LINK_COMPONENT,
-          comment: 'invitation link',
-        },
-      ],
+      components: APP_LINK_PATH_SEGMENTS.map((segment, i) => ({
+        '/': APPLE_APP_LINK_COMPONENTS[i],
+        comment: segment === 'link' ? 'invitation link' : `${segment} link`,
+      })),
     }));
   if (details.length === 0) return null;
   return { applinks: { apps: [], details } };
@@ -274,7 +280,7 @@ export function appleAppSiteAssociation(
  * `handle_all_urls` is the only relation Android defines for this, and the
  * paths an app actually claims are the manifest's `intent-filter` — this file
  * grants the app the domain and says nothing about paths, which is why
- * `ANDROID_APP_LINK_PATH_PATTERN` has to be asserted against the manifest
+ * `ANDROID_APP_LINK_PATH_PATTERNS` have to be asserted against the manifest
  * instead.
  */
 export function androidAssetLinks(

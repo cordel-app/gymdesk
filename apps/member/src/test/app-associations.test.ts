@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ANDROID_APP_LINK_PATH_PATTERN,
+  ANDROID_APP_LINK_PATH_PATTERNS,
   ANDROID_APP_LINK_RELATION,
-  APPLE_APP_LINK_COMPONENT,
-  APP_LINK_PATH_SEGMENT,
+  APPLE_APP_LINK_COMPONENTS,
+  APP_LINK_PATH_SEGMENTS,
   androidAssetLinks,
   appleAppId,
   appleAppSiteAssociation,
@@ -166,7 +166,7 @@ describe('normalizing a SHA-256 certificate fingerprint', () => {
 describe('the Apple association document', () => {
   const { apps } = parseAppAssociations(BOTH);
 
-  it('claims the invitation path and nothing else', () => {
+  it('claims the closed list of paths and nothing else (#4431)', () => {
     const doc = appleAppSiteAssociation(apps);
     expect(doc).toEqual({
       applinks: {
@@ -174,15 +174,25 @@ describe('the Apple association document', () => {
         details: [
           {
             appIDs: ['ABCDE12345.com.cordel.fitness'],
-            components: [{ '/': '/*/link', comment: 'invitation link' }],
+            components: [
+              { '/': '/*/link', comment: 'invitation link' },
+              { '/': '/*/training', comment: 'training link' },
+              { '/': '/*/calendar', comment: 'calendar link' },
+              { '/': '/*/nutrition', comment: 'nutrition link' },
+              { '/': '/*/goals', comment: 'goals link' },
+              { '/': '/*/notifications', comment: 'notifications link' },
+            ],
           },
         ],
       },
     });
     // The locale segment is the wildcard, and the query — `gym_id` and
-    // `__clerk_ticket` — is unconstrained, because it varies per invitation.
-    expect(APPLE_APP_LINK_COMPONENT).toBe(`/*/${APP_LINK_PATH_SEGMENT}`);
+    // `__clerk_ticket`, or a training `date` — is unconstrained.
+    expect(APPLE_APP_LINK_COMPONENTS).toEqual(APP_LINK_PATH_SEGMENTS.map((s) => `/*/${s}`));
     expect(JSON.stringify(doc)).not.toContain('"/*"');
+    // Never a sign-in redirect or the payment return.
+    expect(JSON.stringify(doc)).not.toContain('sign-in');
+    expect(JSON.stringify(doc)).not.toContain('payment');
   });
 
   it('is absent rather than empty when no app has a Team ID', () => {
@@ -234,6 +244,6 @@ describe('the Android App Links statements', () => {
   });
 
   it('spells the same path rule in Android’s own syntax', () => {
-    expect(ANDROID_APP_LINK_PATH_PATTERN).toBe(`/.*/${APP_LINK_PATH_SEGMENT}`);
+    expect(ANDROID_APP_LINK_PATH_PATTERNS).toEqual(APP_LINK_PATH_SEGMENTS.map((s) => `/.*/${s}`));
   });
 });
