@@ -2,7 +2,7 @@
 
 What the product does, stated for a person. One entry per business rule: the rule in one sentence, the ticket that decided it, one to three sentences on the behaviour, and the module or route that enforces it, so a reader can go from the sentence to the code.
 
-This file is a **view** of the Hard constraints in `CLAUDE.md`, which is the agent's rulebook and carries the reasoning, the rejected alternatives and the implementation detail behind every entry here. The two are kept in step by the Finishing-a-task checklist: a ticket that adds or changes a constraint about product behaviour adds or changes the matching entry below. Where this file and `CLAUDE.md` disagree, `CLAUDE.md` is right and this file has a bug.
+This file is a **view** of the hard constraints in `docs/constraints/` (indexed in `CLAUDE.md`), which are the agent's rulebook and carries the reasoning, the rejected alternatives and the implementation detail behind every entry here. The two are kept in step by the Finishing-a-task checklist: a ticket that adds or changes a constraint about product behaviour adds or changes the matching entry below. Where this file and `docs/constraints/` disagree, `docs/constraints/` is right and this file has a bug.
 
 Three documents sit beside it: `docs/payments.md` (the first-payment and recurring-charge processes end to end), `docs/mobile-app.md` (the plan and design rules of the store app) and `docs/decisions.md` (the settled architectural choices). The current state of each area and the open issues are in `docs/roadmap.md`; the per-ticket history is `docs/changelog.md`.
 
@@ -760,7 +760,7 @@ Conventions in the entries: a **Membership Plan** is the gym's catalogue offer; 
 
 ## Not in this file
 
-Constraints that are purely about how the code is organised stay in `CLAUDE.md` alone: where a new status or notification type must be declared, which component renders what, the shared form and list chrome, test gates, naming of identifiers, and the "one place decides it" structure behind most of the entries above. They change how a feature is built, not what a gym or a member sees.
+Constraints that are purely about how the code is organised stay in `docs/constraints/` alone: where a new status or notification type must be declared, which component renders what, the shared form and list chrome, test gates, naming of identifiers, and the "one place decides it" structure behind most of the entries above. They change how a feature is built, not what a gym or a member sees.
 - **A Section Card can glow, and a Visual Style only fills in what a gym has not set** (#1321 stage 2). A gym chooses a glow (none, subtle, strong) and its colour (the primary button colour until picked), and a style (clean, outlined, glass); a style supplies default values for the shadow, border thickness and glow, but never replaces a setting the gym chose itself, and *clean* is the card as it already looked. Enforced in `apps/member/src/lib/membersAppTokens.ts` (`CARD_STYLE_DEFAULTS`, `cardBoxShadow()`) and validated in `api/src/domain/membersAppTokens.ts`.
 - **A Section Card can give touch feedback, on interactive cards only** (#1321 stage 3). A gym chooses a touch effect (none, press / scale, ripple, highlight, lift); it only applies to cards that can be tapped, keeps tapping and navigation exactly as they were, is a separate choice from how the card looks, and with reduced motion on shows a brightness change instead of movement. Enforced in `apps/member/src/lib/cardTouch.ts` and validated in `api/src/domain/membersAppTokens.ts`.
 

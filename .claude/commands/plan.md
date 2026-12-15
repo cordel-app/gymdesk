@@ -34,7 +34,7 @@ Read the GitHub issue body (use `gh issue view <N>`) and the relevant sections o
 - [ ] `docs/roadmap.md` — does the ticket close or advance an *Open work* item? (yes/no)
 - [ ] `docs/architecture.md` — new tables/routers? (yes/no)
 - [ ] `docs/feature-patterns.md` — new pattern? (yes/no)
-- [ ] `CLAUDE.md` — new hard constraint? (yes/no)
+- [ ] `docs/constraints/<area>.md` — new or changed hard constraint? (yes/no)
 - [ ] `docs/rules.md` — if yes, and the constraint is product behaviour: its plain entry
 
 ### Open questions (if any)
