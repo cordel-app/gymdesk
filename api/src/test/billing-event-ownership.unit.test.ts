@@ -1,6 +1,7 @@
 // #1325 PR 3d — a Billing Event's assignment is its ProductSet chain's, and
 // `domain/billingEventOwnership.ts` is the one place that is spelled.
 import { describe, expect, it } from 'vitest';
+import { productSetPrimaryAssignmentSql } from '../domain/planAssignments';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { eventAssignmentSql, eventsOfAssignmentParams, eventsOfAssignmentSql } from '../domain/billingEventOwnership';
@@ -20,7 +21,7 @@ describe('billingEventOwnership', () => {
     expect(sql).toContain('x.product_set_id');
     expect(sql).toContain('p2.owner_member_id = p1.owner_member_id');
     expect(sql).not.toContain('root_product_set_id');
-    expect(sql).toContain('psa_j.product_set_id = p2.id AND psa_j.projects_assignment = 1) IS NOT NULL');
+    expect(sql).toContain(`${productSetPrimaryAssignmentSql('p2')} IS NOT NULL`);
     expect(sql).toContain('anc.anchor_plan_snapshot_id');
     expect(sql).not.toContain('user_membership_id IS NOT NULL');
     expect(sql).toMatch(/ORDER BY p2\.id DESC\s+LIMIT 1/);
@@ -31,7 +32,7 @@ describe('billingEventOwnership', () => {
     expect((sql.match(/\?/g) ?? []).length).toBe(3);
     expect(eventsOfAssignmentParams('g', 7)).toEqual(['g', 'g', 7]);
     // #2125 M6b-38: through the set's anchor, never the column the re-key drops.
-    expect(sql).toContain('psa_j.product_set_id = p2.id AND psa_j.projects_assignment = 1');
+    expect(sql).toContain(productSetPrimaryAssignmentSql('p2'));
     expect(sql).not.toMatch(/p2\.user_membership_id/);
   });
 

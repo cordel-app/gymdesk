@@ -11,7 +11,7 @@ import { cloneConfiguration } from './product-set-bridge';
 import { ownAssignmentPlanSnapshot, ownAssignmentSnapshot, ownPrimaryPlanSnapshot, discardDraftSet } from './plan-snapshot-ownership';
 import { planSnapshotOfAssignment, primaryPlanSnapshotSql } from './plan-snapshot-lines';
 import { linkCancellingPlans } from './entitlement-plan-links';
-import { productSetOfLegacyAssignmentSql, productSetAssignmentSql } from '../domain/planAssignments';
+import { productSetOfLegacyAssignmentSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
 
 /**
  * #1325 PR 3e — the Draft assignment of the Admin is created **set-first**.
@@ -61,7 +61,7 @@ export async function createDraftSetForAssignment(tx: Tx, input: DraftSetInput):
   const { rows: stale } = await tx.query<{ id: number; user_membership_id: number }>(
     // #2125 M6b-51d-3: read and locked on the stale Draft's anchor (the set's link), not `user_memberships`.
     `SELECT ps.id, a.anchor_plan_snapshot_id AS user_membership_id
-       FROM product_sets ps JOIN plan_snapshots a ON a.id = ${productSetAssignmentSql('ps')} AND a.gym_id = ps.gym_id
+       FROM product_sets ps JOIN plan_snapshots a ON a.id = ${productSetPrimaryAssignmentSql('ps')} AND a.gym_id = ps.gym_id
       WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ps.status = 'in_cart'
         AND a.assignment_status = 'in_cart' FOR UPDATE`,
     [input.gymId, input.ownerMemberId],
@@ -77,7 +77,7 @@ export async function createDraftSetForAssignment(tx: Tx, input: DraftSetInput):
   const { rows: cart } = await tx.query<{ id: number }>(
     `SELECT ps.id FROM product_sets ps
       WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ${staffProductDraftSql('ps')}
-        AND ${productSetAssignmentSql('ps')} IS NULL
+        AND ${productSetPrimaryAssignmentSql('ps')} IS NULL
         AND NOT EXISTS (SELECT 1 FROM product_set_plan_snapshots cj
                          WHERE cj.product_set_id = ps.id AND cj.entitlement_only = 0)
       FOR UPDATE`,
@@ -190,7 +190,9 @@ export async function discardAddedPlanAssignment(tx: Tx, gymId: string, assignme
   const { rows } = await tx.query<{ id: number }>(
     `SELECT j.product_set_id AS id FROM product_set_plan_snapshots j
        JOIN product_sets ps ON ps.id = j.product_set_id AND ps.gym_id = ? AND ps.status = 'in_cart'
-      WHERE j.plan_snapshot_id = ? AND j.entitlement_only = 0 AND j.projects_assignment = 0`,
+      WHERE j.plan_snapshot_id = ? AND j.entitlement_only = 0
+        AND j.id <> (SELECT MIN(pj.id) FROM product_set_plan_snapshots pj
+                      WHERE pj.product_set_id = j.product_set_id AND pj.entitlement_only = 0)`,
     [gymId, assignmentId]);
   if (!rows[0]) return false;
   const locked = await lockDraft(tx, gymId, Number(rows[0].id));
@@ -332,7 +334,7 @@ export async function createDraftSetFromActive(tx: Tx, input: {
   const { rows: cart } = await tx.query<{ id: number }>(
     `SELECT ps.id FROM product_sets ps
       WHERE ps.gym_id = ? AND ps.owner_member_id = ? AND ${staffProductDraftSql('ps')}
-        AND ${productSetAssignmentSql('ps')} IS NULL
+        AND ${productSetPrimaryAssignmentSql('ps')} IS NULL
         AND NOT EXISTS (SELECT 1 FROM product_set_plan_snapshots cj
                          WHERE cj.product_set_id = ps.id AND cj.entitlement_only = 0)
       FOR UPDATE`,
@@ -386,7 +388,7 @@ export async function adoptDraftForEdit(tx: Tx, input: {
   // #3274: adopting the plain Draft is a change of its cart, so the cart's clock moves on.
   const { rows: plain } = await tx.query(
     `SELECT ps.id FROM product_sets ps
-      WHERE ps.id = ? AND ps.gym_id = ? AND ps.status = 'in_cart' AND ${productSetAssignmentSql('ps')} IS NULL`,
+      WHERE ps.id = ? AND ps.gym_id = ? AND ps.status = 'in_cart' AND ${productSetPrimaryAssignmentSql('ps')} IS NULL`,
     [input.draftSetId, input.gymId]);
   if (plain[0]) await refreshSetCart(tx, input.gymId, input.draftSetId);
   await ownPrimaryPlanSnapshot(tx, input.gymId, input.draftSetId);

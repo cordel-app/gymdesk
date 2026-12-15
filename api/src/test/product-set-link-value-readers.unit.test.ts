@@ -14,7 +14,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
+import { productSetLegacyAssignmentIdSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
 
 const API_SRC = join(__dirname, '..');
 
@@ -85,7 +85,7 @@ describe('a Product Set link value is read through its anchor (#2125 M6b-42)', (
 
   it('the helper reads the anchor snapshot\'s legacy id', () => {
     const sql = productSetLegacyAssignmentIdSql('p');
-    expect(sql).toContain('psa_j.product_set_id = p.id AND psa_j.projects_assignment = 1');
+    expect(sql).toBe(productSetPrimaryAssignmentSql('p'));
     expect(sql).toContain('psa_s.anchor_plan_snapshot_id');
     expect(sql).not.toContain('p.user_membership_id');
   });

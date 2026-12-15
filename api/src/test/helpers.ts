@@ -162,31 +162,26 @@ async function latestLinkedSet(umId: number): Promise<number | null> {
 }
 
 /**
- * #2125 N3b — links a fixture's Product Set to the assignment `anchorId` (or unlinks it, `null`) the way
- * `linkProductSetToAssignment()` does: the `projects_assignment` flag of the set's junction rows whose
- * snapshot names it. A fixture that links a set to an assignment none of whose snapshots the set links
- * (the old column allowed it) gets the assignment's anchor snapshot linked to the set first.
+ * #4471 stage 1 — links a fixture's Product Set to the assignment `anchorId` the way the real writers
+ * do: a Product Set carries the assignment of every plan snapshot it links
+ * (`setCarriesAssignmentRowSql()`), so a set that links no snapshot of the assignment yet (the old
+ * column allowed it) gets the assignment's anchor snapshot linked, unless `linkAnchor` is false.
  */
 export async function setTestSetAssignmentLink(
-  setId: number, anchorId: number | null, opts: { linkAnchor?: boolean } = {},
+  setId: number, anchorId: number, opts: { linkAnchor?: boolean } = {},
 ): Promise<void> {
-  await db.query(
-    `UPDATE product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
-        SET j.projects_assignment = IF(s.anchor_plan_snapshot_id <=> ?, 1, 0) WHERE j.product_set_id = ?`,
-    [anchorId ?? -1, setId]);
-  if (anchorId == null) return;
   const { rows } = await db.query<{ n: number }>(
-    'SELECT COUNT(*) AS n FROM product_set_plan_snapshots WHERE product_set_id = ? AND projects_assignment = 1', [setId]);
+    `SELECT COUNT(*) AS n FROM product_set_plan_snapshots j JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
+      WHERE j.product_set_id = ? AND s.anchor_plan_snapshot_id = ?`, [setId, anchorId]);
   if (Number(rows[0].n) > 0 || opts.linkAnchor === false) return;
   const { rows: anchor } = await db.query<{ id: number }>(
     'SELECT id FROM plan_snapshots WHERE id = ? AND anchor_plan_snapshot_id = id', [anchorId]);
   if (!anchor[0]) return;
   await db.query(
-    `INSERT INTO product_set_plan_snapshots (product_set_id, plan_snapshot_id, projects_assignment) VALUES (?, ?, 1)
-     ON DUPLICATE KEY UPDATE projects_assignment = 1`, [setId, anchorId]);
+    'INSERT IGNORE INTO product_set_plan_snapshots (product_set_id, plan_snapshot_id) VALUES (?, ?)', [setId, anchorId]);
 }
 
-/** Flags only: a config holder's set is linked to the assignment through the snapshots it links, never by adding one. */
+/** A config holder's set carries the assignment through the snapshots it links, never by adding one. */
 async function relinkTestSet(setId: number, umId: number): Promise<void> {
   await setTestSetAssignmentLink(setId, umId, { linkAnchor: false });
 }
@@ -1194,7 +1189,7 @@ export async function createTestFamily(gymId: string, ownerId: number, otherIds:
 
 /**
  * #2125 M6b-42 — links a Product Set to a hand-inserted assignment the way the real writers do: the
- * set's `projects_assignment` junction flag (#2125 N3b) on the snapshots naming that assignment. When no snapshot names it yet, the set's own first plan snapshot is named (as the
+ * set links a plan snapshot naming that assignment (#4471 stage 1). When no snapshot names it yet, the set's own first plan snapshot is named (as the
  * snapshot sync does for a Draft), else `snapshotTestAssignment()` gives it one.
  */
 export async function linkTestSetToAssignment(productSetId: number, umId: number): Promise<void> {
