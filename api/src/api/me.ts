@@ -19,6 +19,7 @@ import { recordPaymentAttempt } from './payment-attempt';
 import { parseNutritionPlanDate, planEffectiveOnSql } from '../domain/nutritionPlanDates';
 import { resolveRequestActor } from '../domain/auditActor';
 import { recordAudit } from '../infra/audit';
+import { reconcileMemberClerkName } from '../infra/clerk-name-sync';
 import { CartCheckoutRefused as HandOffRefused, payHandedOffPurchase, retryPurchaseCheckout } from './cart-checkout';
 import { savedMethodChoiceOfCaller, savedMethodView } from './saved-method-payment';
 import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, OWNED_ASSIGNMENTS_FROM_SQL, OWNED_ASSIGNMENT_IS_CURRENT_SQL, OWNED_ASSIGNMENT_ROWS_SQL, assignmentOfLegacyIdSql, assignmentCoversMemberSql, entitlingAssignmentSql } from '../domain/planAssignments';
@@ -552,8 +553,10 @@ async function createSelfRegisteredMember(
         // creator recorded is their own name.
         // #4218: the language the website registration named explicitly, else the
         // gym's Default Language (NULL when the gym configured none).
-        `INSERT INTO members (name, first_name, last_name, email, gym_id, clerk_user_id, enrolled_at, created_by, preferred_locale)
-         VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?, ?)`,
+        // #4451 stage 3: linked at birth, so its First / Last Name is owed to Clerk.
+        `INSERT INTO members (name, first_name, last_name, email, gym_id, clerk_user_id, enrolled_at, created_by, preferred_locale,
+                              clerk_name_sync_pending)
+         VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?, ?, 1)`,
         [name, nameColumns.first_name, nameColumns.last_name, email, gymId, userId, name, language],
       );
       // #2670: every Member belongs to a Family — a new one owns a family of their own.
@@ -564,6 +567,7 @@ async function createSelfRegisteredMember(
       );
       return insertId;
     });
+    await reconcileMemberClerkName(gymId, insertId);
     const { rows } = await db.query('SELECT * FROM members WHERE id = ? AND gym_id = ?', [insertId, gymId]);
     return rows[0];
   } catch (err: any) {
@@ -591,6 +595,8 @@ async function linkThroughAccountLink(
     const status = result.refusal === 'clerk_account_linked_elsewhere' ? 409 : ACCOUNT_LINK_REFUSAL_STATUS[result.refusal];
     return res.status(status).json({ code: result.refusal, error: ACCOUNT_LINK_REFUSAL_MESSAGES[result.refusal] });
   }
+  // #4451 stage 3: a fresh link owes the Clerk user the Member's First / Last Name.
+  await reconcileMemberClerkName(gymId, result.memberId);
   const { rows: linked } = await db.query('SELECT * FROM members WHERE id = ? AND gym_id = ?', [result.memberId, gymId]);
   return res.json({ ...linked[0], already_linked: result.already_linked });
 }
@@ -676,7 +682,10 @@ meLinkRouter.post('/', async (req: Request, res: Response, next: NextFunction) =
     // Link the Clerk user and create membership in a transaction
     await db.transaction(async (tx) => {
       await tx.query(
-        'UPDATE members SET clerk_user_id = ?, invitation_id = NULL, enrolled_at = COALESCE(enrolled_at, UTC_TIMESTAMP()) WHERE id = ?',
+        // #4451 stage 3: the Member's First / Last Name is owed to the newly linked Clerk user.
+        `UPDATE members SET clerk_user_id = ?, invitation_id = NULL, enrolled_at = COALESCE(enrolled_at, UTC_TIMESTAMP()),
+                clerk_name_sync_pending = 1
+          WHERE id = ?`,
         [userId, member.id],
       );
       // INSERT IGNORE = the old ON CONFLICT DO NOTHING (row may exist from a retry)
@@ -685,6 +694,10 @@ meLinkRouter.post('/', async (req: Request, res: Response, next: NextFunction) =
         [userId, gymId],
       );
     });
+
+    // #4451 stage 3: the Clerk user takes the name staff gave the Member, as First / Last
+    // Name. A Clerk failure does not fail the link: the row stays pending and is retried.
+    await reconcileMemberClerkName(gymId, member.id);
 
     if (invitedMemberId) {
       clerkClient.users.updateUserMetadata(userId, { publicMetadata: { member_invite: null } })
@@ -747,6 +760,9 @@ meRouter.get('/profile', requireRole('member'), async (req: Request, res: Respon
     const memberId = await resolveMemberId(gymId, ctx);
     const profile = await loadMemberProfile(gymId, memberId);
     if (!profile) return res.status(404).json({ error: 'Member not found' });
+    // #4451 stage 3: retry a Clerk name sync that failed, without holding up the read
+    // (it never throws, and does nothing unless the row is pending).
+    if (profile.clerk_name_sync_pending) void reconcileMemberClerkName(gymId, memberId);
     res.json(profile);
   } catch (err) {
     next(err);

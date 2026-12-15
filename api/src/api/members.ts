@@ -36,6 +36,7 @@ import { createAccountLink, loadAccountLinkHistory } from './member-account-link
 import { gymDefaultMemberLocale } from './gym-localization';
 import { newMemberPreferredLocale } from '../domain/memberPreferredLocale';
 import { memberNameColumns, parseMemberNameInput, storedMemberName } from '../domain/memberName';
+import { reconcileMemberClerkName } from '../infra/clerk-name-sync';
 // A Member's profile image (#1374): the key and the bytes are
 // `domain/memberImages.ts`'s, the upload, the clear, the sweep and the rename
 // migration are `member-image-storage.ts`'s, shared with the Member's own
@@ -378,6 +379,8 @@ membersRouter.get('/:id/clerk-status', async (req, res, next) => {
       ORDER BY recurring DESC LIMIT 1`,
     [gymId, req.params.id],
   );
+  // #4451 stage 3: staff opening a linked Member retries a Clerk name sync that failed.
+  const nameSync = clerk_user_id ? await reconcileMemberClerkName(gymId, String(req.params.id)) : 'none';
   const dates = {
     has_payment_token: !!tokenRows[0],
     recurring_payments_enabled: !!Number(tokenRows[0]?.recurring ?? 0),
@@ -387,6 +390,8 @@ membersRouter.get('/:id/clerk-status', async (req, res, next) => {
     enrolled: !!clerk_user_id,
     account_exists: accountExists,
     invitation_state: reconciled.state,
+    // #4451 stage 3: true while Clerk has not confirmed the Member's First / Last Name.
+    clerk_name_sync_pending: nameSync === 'pending',
     // #3859: the Clerk account links staff created, as history (never the secret).
     ...(await loadAccountLinkHistory(gymId, String(req.params.id))),
   };
@@ -496,6 +501,7 @@ membersRouter.put('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) 
         name              = COALESCE(?, name),
         first_name        = IF(?, ?, first_name),
         last_name         = IF(?, ?, last_name),
+        clerk_name_sync_pending = IF(? AND clerk_user_id IS NOT NULL, 1, clerk_name_sync_pending),
         phone             = ?,
         date_of_birth     = ?,
         gender            = ?,
@@ -510,6 +516,7 @@ membersRouter.put('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) 
         nameColumns?.name ?? null,
         nameColumns !== null, nameColumns?.first_name ?? null,
         nameColumns !== null, nameColumns?.last_name ?? null,
+        nameColumns !== null,
         phone ?? null,
         date_of_birth ?? null,
         gender ?? null,
@@ -522,6 +529,9 @@ membersRouter.put('/:id', requireModuleWrite('MEMBERS'), async (req, res, next) 
       ],
     );
     if (rowCount === 0) return res.status(404).json({ error: 'Member not found' });
+    // #4451 stage 3: a linked Member's name reaches their Clerk user — after the save
+    // has committed, never failing it (a Clerk failure stays pending and is retried).
+    await reconcileMemberClerkName(gymId, String(req.params.id));
     const { rows } = await db.query(
       'SELECT * FROM members WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
       [req.params.id, gymId],
