@@ -1348,10 +1348,12 @@ describe('GET /membership-plans/:id/example-timeline', () => {
   });
 
   it('embeds the same projection on GET /membership-plans/:id as example_timeline', async () => {
-    const res = await request
+    // Pinned to a monthly calendar date like the tests above (#4378): on any
+    // other day the preview opens with a prorated stretch row.
+    const res = await onDate(calendarDayFromToday(MONTHLY_CALENDAR), () => request
       .get(`/membership-plans/${planId}`)
       .set('Authorization', TEST_AUTH_HEADER)
-      .set('x-gym-id', gymId);
+      .set('x-gym-id', gymId));
     expect(res.status).toBe(200);
     expect(res.body.example_timeline.available).toBe(true);
     expect(res.body.example_timeline.periods).toHaveLength(4);
