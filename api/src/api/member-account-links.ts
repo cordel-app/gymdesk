@@ -124,7 +124,9 @@ export async function redeemAccountLink(
       if (verdict.already_linked) return { ok: true, memberId: member.id, already_linked: true };
 
       await tx.query(
-        `UPDATE members SET clerk_user_id = ?, invitation_id = NULL, enrolled_at = COALESCE(enrolled_at, UTC_TIMESTAMP())
+        // #4451 stage 3: the Member's First / Last Name is owed to the newly linked Clerk user.
+        `UPDATE members SET clerk_user_id = ?, invitation_id = NULL, enrolled_at = COALESCE(enrolled_at, UTC_TIMESTAMP()),
+                clerk_name_sync_pending = 1
           WHERE id = ? AND gym_id = ? AND clerk_user_id IS NULL`,
         [callerUserId, member.id, gymId],
       );

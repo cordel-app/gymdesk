@@ -111,6 +111,6 @@ export function classifyAccount(user: ClerkUserLike, links: AccountLinks, now = 
  */
 export async function unlinkClerkAccount(userId: string): Promise<{ memberships: number; members: number }> {
   const { rowCount: memberships } = await db.query('DELETE FROM gym_memberships WHERE user_id = ?', [userId]);
-  const { rowCount: members } = await db.query('UPDATE members SET clerk_user_id = NULL WHERE clerk_user_id = ?', [userId]);
+  const { rowCount: members } = await db.query('UPDATE members SET clerk_user_id = NULL, clerk_name_sync_pending = 0 WHERE clerk_user_id = ?', [userId]);
   return { memberships: memberships ?? 0, members: members ?? 0 };
 }
