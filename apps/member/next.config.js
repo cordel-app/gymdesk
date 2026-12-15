@@ -35,6 +35,9 @@ const nextConfig = {
         destination: '/api/well-known/apple-app-site-association',
       },
       { source: '/.well-known/assetlinks.json', destination: '/api/well-known/assetlinks' },
+      // #4452 — the PWA manifest is built from configuration (the Play listing
+      // for `related_applications`), so it is a route rather than a public file.
+      { source: '/manifest.json', destination: '/api/manifest' },
     ];
   },
 };

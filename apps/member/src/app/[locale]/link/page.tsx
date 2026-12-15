@@ -9,6 +9,7 @@ import { unregisterPushToken } from '@/lib/nativePush';
 import { memberTheme, primaryButtonStyle, secondaryButtonStyle } from '@/lib/memberChrome';
 import { isNative } from '@/lib/native';
 import { openInAppScheme, openInAppUrl } from '@/lib/openInApp';
+import { invitationRedirectUrl } from '@/lib/invitationRedirect';
 import { accountLinkFailure, accountLinkSignInPath, accountLinkToken, type AccountLinkFailure } from '@/lib/accountLink';
 
 const ACTIVE_GYM_KEY = 'activeGymId';
@@ -85,10 +86,26 @@ export default function LinkPage() {
   }
 
   useEffect(() => {
-    if (!isLoaded) return;
     if (ranRef.current) return;
 
     const ticket = searchParams.get('__clerk_ticket');
+
+    // #4452: the invitation email links here with Clerk's invitation URL in the
+    // fragment (`/link#<url>`), so a tap opens the app; forward it to Clerk,
+    // which redirects back to `/link?__clerk_ticket=…`. Only this deployment's
+    // own Clerk ticket-accept URL is followed (no open redirect). Clerk need not
+    // be loaded for this, and a URL that already carries a ticket is past it.
+    if (!ticket) {
+      const forward = invitationRedirectUrl(window.location.hash, process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
+      if (forward) {
+        ranRef.current = true;
+        setPhase('linking');
+        window.location.replace(forward);
+        return;
+      }
+    }
+
+    if (!isLoaded) return;
 
     // The offer comes first because a ticket is single-use: redeeming it here
     // would hand the app a spent invitation. `isNative()` is asked inside the

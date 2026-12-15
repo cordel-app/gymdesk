@@ -1322,5 +1322,12 @@
     "center": "{name}",
     "center_default": "{name} (my location)",
     "showing": "Showing: {location}"
+  },
+  "app_banner": {
+    "label": "Get the app",
+    "text": "Your gym works best in the app.",
+    "open": "Open in the app",
+    "get": "Get it on Google Play",
+    "dismiss": "Dismiss"
   }
 }
