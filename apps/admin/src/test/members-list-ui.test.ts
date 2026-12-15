@@ -33,14 +33,14 @@ const DATA_TABLE_PATH = join(SRC, 'components', 'DataTable.tsx');
 const LOCALES_DIR = join(SRC, '..', 'locales', 'base');
 const LOCALE_CODES = ['en', 'es', 'ca'] as const;
 
-/** The columns the list had before #928, in order (§3 keeps every one). */
+/** The columns the list had before #928 (§3 keeps every one), in #4469's order. */
 const EXPECTED_COLUMNS = [
   'avatar', // #1376: the profile photo, first, with no title of its own
   'name',
   'email',
-  'created_at',
   'phone', // #4396: the Member's phone, readable without expanding the row
   'document',
+  'created_at', // #4469: immediately before the payment status
   'payment_status',
   'enrollment_status',
   'access_rights', // #2550
@@ -52,9 +52,9 @@ const EXPECTED_COLUMN_LABELS = [
   'col_name', // the avatar's (unrendered) key
   'col_name',
   'col_email',
-  'col_created_at',
   'col_phone',
   'col_document',
+  'col_created_at',
   'col_payment_status',
   'col_enrollment_status',
   'col_access_rights',
@@ -68,6 +68,7 @@ const EXPECTED_FILTERS = [
   'filter_center',
   'filter_payment_status',
   'filter_enrollment_status',
+  'filter_access_rights', // #2551
   // #1367: where the Home dashboard's "Welcome new members" task lands.
   'filter_welcomed',
 ] as const;
@@ -115,11 +116,31 @@ describe('Members list: one list with Products (#928)', () => {
     const declared = [...pageSrc.matchAll(/\{ key: '([a-z_]+)', labelKey: '(col_[a-z_]+)'/g)];
     expect(declared.map((m) => m[1])).toEqual([...EXPECTED_COLUMNS]);
     expect(declared.map((m) => m[2])).toEqual([...EXPECTED_COLUMN_LABELS]);
-    // Tracks are fixed so the name stays compact and email has a predictable width.
-    expect(pageSrc).not.toMatch(/grow: \\d+/);
-    expect(pageSrc).toMatch(/\\{ key: 'name', labelKey: 'col_name', width: 240, mobile: 'name' \\}/);
-    expect(pageSrc).toMatch(/\\{ key: 'email', labelKey: 'col_email', width: 280, mobile: 'secondary' \\}/);
-    expect(pageSrc).toMatch(/\\{ key: 'created_at', labelKey: 'col_created_at', width: 170, mobile: 'secondary' \\}/);
+    // #4469: every track keeps a minimum, and the flexible ones share the rest
+    // of the width — the name a little more than its own width, never most of it.
+    expect(pageSrc).toMatch(/\{ key: 'name', labelKey: 'col_name', width: 240, share: 2\.8, mobile: 'name' \}/);
+    expect(pageSrc).toMatch(/\{ key: 'email', labelKey: 'col_email', width: 280, share: 3, mobile: 'secondary' \}/);
+    expect(pageSrc).toMatch(/\{ key: 'created_at', labelKey: 'col_created_at', width: 170, share: 1\.7, mobile: 'secondary' \}/);
+    // The avatar and the ⋮ menu are fixed, so the actions stay last and flush right.
+    expect(pageSrc).toMatch(/\{ key: 'avatar', labelKey: 'col_name', width: 44, mobile: 'keep' \}/);
+    expect(pageSrc).toMatch(/\{ key: 'actions', labelKey: 'col_actions', width: 84, mobile: 'actions' \}/);
+  });
+
+  it('collapsed row cells follow the declared column order (#4469)', () => {
+    const cells = [...collapsedRowSrc.matchAll(/className=\{CELL_CLASS\.([a-z_]+)\}/g)].map((m) => m[1]);
+    expect(cells).toEqual([...EXPECTED_COLUMNS]);
+  });
+
+  it('fills the content width: flexible tracks are minmax(min, fr), the rest fixed (#4469)', () => {
+    expect(pageSrc).toMatch(/c\.share \? `minmax\(\$\{c\.width\}px, \$\{c\.share\}fr\)` : `\$\{c\.width\}px`/);
+    // The name's share of the flexible width stays below a quarter of it.
+    const shares = [...pageSrc.matchAll(/\{ key: '([a-z_]+)', labelKey: 'col_[a-z_]+', width: \d+, share: ([\d.]+)/g)]
+      .map((m) => [m[1], Number(m[2])] as const);
+    const total = shares.reduce((sum, [, s]) => sum + s, 0);
+    const name = shares.find(([k]) => k === 'name')?.[1] ?? 0;
+    const email = shares.find(([k]) => k === 'email')?.[1] ?? 0;
+    expect(name / total).toBeLessThan(0.25);
+    expect(email).toBeGreaterThanOrEqual(name);
   });
 
   it('derives the grid template and the scroll threshold from that one list', () => {
@@ -157,7 +178,8 @@ describe('Members list: one list with Products (#928)', () => {
   });
 
   it('keeps a long value inside its own column', () => {
-    expect(pageSrc).toMatch(/const cellStyle: React\.CSSProperties = \{\s*\n\s*minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',/);
+    expect(pageSrc).toMatch(/const cellStyle: React\.CSSProperties = listTruncatedCellStyle;/);
+    expect(listChromeSrc).toMatch(/export const listTruncatedCellStyle: React\.CSSProperties = \{\s*\n\s*minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',/);
     // No cell may reintroduce a content-sized track of its own.
     expect(collapsedRowSrc).not.toMatch(/minWidth: \d/);
     expect(collapsedRowSrc).not.toMatch(/flexShrink/);
@@ -238,7 +260,7 @@ describe('Members list: one list with Products (#928)', () => {
     expect([...pageSrc.matchAll(/<FilterField /g)]).toHaveLength(EXPECTED_FILTERS.length);
   });
 
-  it('gives all six controls the same height, border and type size', () => {
+  it('gives every control the same height, border and type size', () => {
     const controls = [...filterBarUsageSrc.matchAll(
       /style=\{(?:\{ \.\.\.filterControlStyle|filterControlStyle\})/g,
     )];
