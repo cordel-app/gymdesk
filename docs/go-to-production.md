@@ -1,69 +1,66 @@
 # Go-to-production requirements
 
-**Status (2026-12-04): `pro` is deployed and holds no gym yet.** The API, the admin, the
-members app and the payment page run on the `pro` hosts (`corback01`, `corfront01`) and
-answer at `fitness.cordel.tech` (admin), `members-fitness.cordel.tech`,
-`pay-fitness.cordel.tech` and `static-fitness.cordel.tech` (media). The database was
-migrated from zero and holds the Base catalogues moved from `dev` and nothing else: no
-gym, no member. `pro` signs in through a separate Clerk
-**Development** application ("Cordel Fitness Pro", no users shared with `dev`) until the
-Production instance exists (§2), so **no real gym is onboarded yet**: users do not carry
-over from a Development instance. `admin.vdicube.com` / `members.vdicube.com` stay the
-`dev` environment.
+**Status (2026-12-15): `pro` is live with its first gym (EFORGE, since 2026-12-12).** The API,
+the admin, the members app and the payment page run on the `pro` hosts (`corback01`,
+`corfront01`) and answer at `fitness.cordel.tech` (admin), `members-fitness.cordel.tech`,
+`pay-fitness.cordel.tech` and `static-fitness.cordel.tech` (media).
+`admin.vdicube.com` / `members.vdicube.com` stay the `dev` environment.
 
-This file is the single checklist of what must be true before the first real gym is
-onboarded. Add an item here whenever a ticket defers something "until production".
-Tick items off in the PR that completes them.
+**How to read this file.** Section 0 is the only list to steer by: what must still be true
+for `pro` to be safe. Sections 1–6 are the detailed checklists by area; an open item there
+that is not repeated in section 0 is an improvement, not a blocker. Section 7 is about
+migrations that rewrite existing data: `pro` ran migrations 1–551 on an empty database on
+2026-12-03, so an item there about a migration up to 551 applies to `dev` only, while an
+item about a later migration applies to `pro` as well.
 
-## 0. First PRO deployment
+When a ticket defers something, add it to the section of its area; add it to section 0
+only if `pro` cannot run safely without it. Tick items off in the PR that completes them.
 
-`pro` starts with an **empty database**, so every item below that is about a migration's
-order, a backfill, a settle run or a one-time sweep of existing rows or objects does not
-apply to this first deployment: all migrations run from the first to the latest on empty
-tables. Those items matter again only for a database that already holds data. What the
-first deployment needs, in order:
+## 0. Launch blockers
 
-- [x] **Runner labels** (2026-12-03). The deploy jobs ask for `[self-hosted, corback, pro]`
-      and `[self-hosted, corfront, pro]`; the `pro` runners carry `corback` / `corfront`
-      beside their own `corback01` / `corfront01`.
-- [x] **TLS: one-level host names** (2026-12-03). The hosts are proxied by Cloudflare,
-      whose free certificate covers `*.cordel.tech` and not a two-level name, so
-      `members.fitness.` / `pay.fitness.` / `static.fitness.cordel.tech` failed the TLS
-      handshake. They are `members-fitness.cordel.tech`, `pay-fitness.cordel.tech` and
-      `static-fitness.cordel.tech`; the `pro` variables name them.
-- [ ] **Clerk Production** (§2): instance, DNS records, `pk_live_…` / `sk_live_…` in the
-      `pro` environment, webhook endpoint `https://fitness.cordel.tech/api/webhooks/clerk`.
-      Until then `pro` uses its own Clerk Development application (2026-12-03), configured
-      as `dev`'s: invite-only, the webhook endpoint, the invitation template, the session
-      lifetime.
-- [x] **The four quadlet units exist on the `pro` hosts and name the `:pro` image tag**
-      (`Image=ghcr.io/<owner>/fitness-{api,admin,members,pay}:pro`). `dev` builds and
-      pulls `:latest`, `pro` builds and pulls `:pro`; a `pro` deploy refuses a unit that
-      names another tag.
-- [ ] **Protect the `pro` GitHub environment**: required reviewers and deployments limited
-      to `main` (it has no protection rule today).
-- [ ] **Variables still missing in `pro`** (`APP_BRAND_NAME` and
-      `VERIFACTU_ENVIRONMENT=production` were set on 2026-12-03; keep `APP_ENV_LABEL` unset):
-      the five `VERIFACTU_SOFTWARE_*`,
-      the secret `COMPLIANCE_CREDENTIALS_ENCRYPTION_KEY`, `TZ`, and the hop counts
-      (`TRUST_PROXY_HOPS`, `PAYMENT_WEBHOOK_RELAY_HOPS`, `INTERNAL_RUN_RELAY_HOPS`,
-      `PUBLIC_REGISTRATION_RELAY_HOPS`) for the proxies in front of `pro`.
-- [x] **Runner smoke test on `pro`** for both hosts (`runner-smoke.yml`, with the DDL
-      check on corback), then deploy in this order: API (runs the migrations), payment,
-      admin, members. Done 2026-12-03: 551 migrations from zero, nothing refused by
-      HeatWave. Still to confirm: the API's logs reach Grafana Cloud Loki from `pro`.
-- [ ] **Initial data**: two superadmins (§3), the Base catalogues moved from `dev` with
-      Cordel → Export / Import, the `cordel/` tree in the `pro` bucket, the first gym.
-      Done 2026-12-04: the superadmins and every catalogue but the Base Themes (the import
-      refuses them, `A theme with this name already exists`: `pro` holds the ten seeded
-      themes under other ids). The import needs more than the default
-      `API_RATE_LIMIT_MAX` (500 requests per person per 15 minutes) for the 877 Base
-      Exercises; it was raised for the run and removed afterwards. Left: the first gym.
-- [ ] **Scheduled jobs against `pro`**: the six scheduled workflows run against `dev`
-      and `pro` on their schedule (#3901). Left: dispatch each once by hand against `pro`
-      and read its counters, and the Grafana contact point for `pro`.
-- [ ] **A real payment on the live Monei account** (§5): charge, webhook, refund, card
-      verification and the receipt.
+Checked against GitHub on 2026-12-15.
+
+- [ ] **Variables missing in the `pro` environment** (#3898): `TZ`, the five
+      `VERIFACTU_SOFTWARE_*`, the secret `COMPLIANCE_CREDENTIALS_ENCRYPTION_KEY`, and the
+      hop counts `TRUST_PROXY_HOPS`, `PAYMENT_WEBHOOK_RELAY_HOPS`, `INTERNAL_RUN_RELAY_HOPS`,
+      `PUBLIC_REGISTRATION_RELAY_HOPS`. None is set. Without the hop counts every rate limit
+      keyed by address keys on the relay, so one client can spend everyone's budget; without
+      the VERI*FACTU identification and the encryption key no invoice record is submitted to
+      the AEAT. Keep `APP_ENV_LABEL` unset.
+- [ ] **Required reviewers on the `pro` environment.** It has a branch policy (only `main`
+      deploys); it has no required-reviewers rule, so anyone who can run a workflow can deploy
+      to `pro`.
+- [ ] **A database backup before every `pro` migration.** `deploy.yml` runs
+      `knex migrate:latest` and backs up only the quadlet unit. Take a HeatWave backup (or add
+      a backup step to the workflow for `pro`) before a deploy that carries a migration.
+- [ ] **A `pro` deploy only from a commit whose CI is green.** A `pro` deploy is a manual
+      `workflow_dispatch` that rebuilds the images from the commit it is run on (tag `:pro`;
+      the admin and members images carry each environment's build-time values, so `pro`
+      never reuses `dev`'s image), and nothing checks that commit's CI. Check `ci.yml` is
+      green on it before dispatching, or make the workflow refuse otherwise. (`dev` deploys on
+      every push to `main` in parallel with `ci.yml`, so a commit that fails its tests still
+      reaches `dev`.)
+- [ ] **A real payment on the live Monei account** (#3902, §5): charge, webhook, refund, card
+      verification and the receipt. Needs an explicit go: it moves real money.
+- [ ] **Scheduled jobs against `pro`** (#3901): dispatch each of the six once by hand and
+      read its counters, and the Grafana contact point for `pro` alerts.
+- [ ] **`pro` API logs reach Grafana Cloud Loki** (#3899).
+- [ ] **Clerk Production confirmed** (#3897, §2): the mobile profile and
+      `MOBILE_ALLOW_NAVIGATION` already name the Production hosts (#4383). Confirm the `pro`
+      keys are `pk_live_…` / `sk_live_…` and the webhook endpoint is
+      `https://fitness.cordel.tech/api/webhooks/clerk`, then close #3897.
+- [ ] **Base Themes on `pro`.** Cordel → Export / Import refused them (`A theme with this name
+      already exists`); since #3917 stage 3 the transfer matches by slug, so re-run the import.
+- [ ] **Secrets on the command line.** The API's unit passes each variable as an
+      `Environment=` line, which journald records in `_CMDLINE` and ships to Loki (§1).
+      Accepted by the owner for `dev`; decide again for `pro`'s live keys.
+- [ ] **Data migrations after 551 that rewrite existing rows** (§7): run each one's
+      follow-up on `pro` if `pro` has received that migration, e.g. #4206 stage 3
+      (migration 558, `npm run merchandise:grant-plans`), and the #3952 time-zone check.
+
+Done for the first deployment (2026-12-03 → 2026-12-12): runner labels, one-level host
+names for TLS, the four quadlet units on the `:pro` tag, the runner smoke test, migrations
+1–551 from zero, the two superadmins, every Base catalogue but the Base Themes, the first gym.
 
 ## 1. Environment and secrets
 
@@ -986,9 +983,10 @@ when a gym asks for its own app. Tick items off in the PR that completes them.
 ## 7. Only for a database that already holds data
 
 These items are about the order or the maintenance window of a migration, a backfill, a
-settle run, or a one-time sweep of rows or bucket objects that already exist. `pro` starts
-with an empty database and an empty bucket, so none of them applies to its first deployment
-(section 0). They are kept, unchanged, for an environment that is migrated with data in it.
+settle run, or a one-time sweep of rows or bucket objects that already exist. `pro` ran
+migrations 1–551 on an empty database and an empty bucket, so an item about a migration up
+to 551 applies to `dev` only. An item about a later migration applies to `pro` too, now that
+it holds a gym's data.
 
 - [ ] **#3952: check the database's own time zone on each environment that already holds data.** `SELECT @@global.time_zone, @@system_time_zone;` If it is UTC (OCI HeatWave's default) nothing was ever shifted and nothing is to do. If it is not, `billing_events` / `payment_requests` rows created before the #3952 deploy by a path relying on the column default hold the server's local time, and their `expires_at` is off by the same offset: list the open checkouts (`SELECT id, created_at, expires_at FROM billing_events WHERE expires_at IS NOT NULL AND cancelled_at IS NULL`) and decide a targeted repair in its own ticket; never shift every row.
 - [ ] **After deploying #4206 stage 3 (migration 558), run `npm run merchandise:grant-plans` on each environment that already holds data** (from the VPS, as the compiled `node dist/scripts/grant-plan-merchandise.js`): first with no flag (a dry run listing the grants each Active Product Set would get), then with `--execute`. It gives the plans already running their Merchandise delivery grants (Pending, no history); repeatable, a second run grants nothing.

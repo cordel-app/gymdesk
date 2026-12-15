@@ -4,52 +4,47 @@ What the product does today, what is still open, and the decisions that shape th
 
 The record of how each ticket landed is `docs/changelog.md` — one entry per shipped ticket, by month. Nothing in this file is a diary: the Status table below is rewritten by area when an area's open item closes, never appended to.
 
-## Status (2026-10-09)
+## Status (2026-12-15)
 
-Derived from the GitHub issue state on that date: **1,310 issues closed, 11 open** (4 of those 17 are work already merged whose issue stays open for a later stage or a deployment step — they are named under *Open work*).
+**`pro` is live.** The first real gym (EFORGE) has run on `pro` since 2026-12-12. Since then only critical fixes go to `pro`; everything else ships to `dev` and waits for the next agreed `pro` deploy. GitHub shows **15 open issues**: 5 are `pro` launch steps done by hand, 3 are the mobile epic, 7 are product tickets opened on 2026-12-15.
 
-| Area | State | Shipped | Open |
+| Area | State | Since October (see `docs/changelog.md`) | Open |
 |---|---|---|---|
-| Platform: gyms, centers, staff, roles, feature flags, audit log, Clerk, deploy & relays | Complete | Multi-tenant model, Centers, 7-role permission matrix with per-feature overrides, audit log with entity registry, Clerk invitations and orphan cleanup, Podman deploy with GitHub-sourced env, the four webhook/run relays through the admin app, Grafana logs and run-health alerts, gym Time & Localization settings (stages 1–6, every date/time/number through one formatter) | #1182 stage 2 (audit actor columns on ~18 tables, split into one PR per actor shape), #1323 (`docs/rules.md`, the product's rules stated for a person) |
-| Membership Plans, Assigned Plans & billing | Complete, being refined | Plans with Billing & Duration, frozen Assigned Plan snapshots, Draft → Pending Payment → Active with Save & Pay, one plan per member with explicit replacement, Membership Fee and Billing Event simulations on all three cards, nightly run with dunning and gapless receipts, MONEI first payment and recurring charges, card replacement as a verification, cash payments | #1240 (Draft editing: PRs 1–2 merged; Effective Price VAT question open), #1288 stages 2+ (member-side plan configuration; stage 1 merged), #1304 (Billing Events details and table; shared plan with #1288 awaiting confirmation), #1191 (linked plans of a multi-member Membership; PR #1221 open) |
-| Products & Promotions | Complete | Products with four billing frequencies, Mandatory and Sessions-package pricing, Base Products imported by choice (none at gym creation), Promotions with Applies To, Requirement, periodic Duration, lifecycle expiry sweep, Billing Event Simulation, Promotions applied to a member's purchase | #1121 stages 3–5 (stages 1–2 merged: catalogue and one-off purchase in the Members App) |
-| Calendar, bookings & Professional Services | Complete | Activity Types and occurrences with per-occurrence Trainer, Space, Waitlist and Eligible Services, derived execution status, reactivation, 2-hour reminders, 24-hour cancellation window, Professional-Service eligibility gate, four-source session balance and the consumption ledger, refused bookings routed to the Products that unlock them | #1227 (member wallets: stage 1 PR #1279 open; stage 2 renewals) |
-| Members (admin) | Complete | Tabbed Member card, Assigned Plans list shared with the Assigned Plans page, Payment Status across every billable concept, Access Rights, Clerk status dates, New Member rule, Products & Services tab | #1231 (Progress tab with per-exercise readings; decisions taken on the thread, not started) |
-| Members App (web) | Complete, growing | Themed from one declaration, dashboard tiles, My Products & Services with the Payments card and the past plans, Add Plan with Promotions and declined benefits, Calendar with booking status text, My Goals with readings and charts, My Nutrition, Profile with language preference and in-app account deletion, avatar menu with confirmed Log out | #1224 (My Training Plan / My Progress tabs; plan revised, awaiting approval), #1288 stages 2+, #1121 stages 3–5 |
-| Mobile app (Capacitor shell) | WP1–WP4 done, WP5 in progress | Push tokens and FCM delivery, native detection and Google sign-in, the `apps/mobile` shell with one profile per app, universal links, CI debug builds listed in Cordel → Mobile builds, a signed Android release (AAB) job, simulator/emulator pass on both platforms | #1077 (production credentials, store submission, release — none of its three criteria met), #1075 (Sign in with Apple: code merged behind a flag; blocked on the Apple Developer account), #1078 (epic) |
-| Nutrition & Goals | Complete | Nutrition Library with three catalogues and food images, Nutrition Plan Templates and assigned plans, Personal Goals with targets, images, per-gym activation and duplicate, Assigned Personal Goals with readings, initial-reading periods, progress and charts, member-managed My Goals | #1229 (absolute vs relative targets; PR #1280 open) |
-| Training & exercises | Complete | Base Exercise catalogue imported from the Free Exercise DB, server-side filters on all three exercise screens, one Exercise editor for both pages, image and video media with ownership rules, Workout and Training Plan Templates, Assigned Training Plans, block result units | #1224 (its exercise result-type migration) |
-| Payments app & hosted page | Complete | Isolated `fitness-pay` container, Monei iframe page, locale-less return URLs, webhook relay | #1081 (repository half merged; the acceptance criterion needs a deployed environment) |
+| Platform: gyms, centers, staff, roles, flags, audit, Clerk, deploy | Live on `pro` | Multiple profiles per staff member, gym Maintenance status, Terms & Conditions URL, Default Language, tab-level feature flags, system jobs with Debug/Sandbox runs, Cordel Export/Import, Member mode for superadmins, member self-deletion | `pro` hardening (#3898, #3901; Launch blockers in `docs/go-to-production.md`) |
+| Membership Plans, assignments & Product Sets | Live | `user_memberships` replaced by plan snapshots (#2125 finished), several plans per member with Add/Replace, carts and purchases, families and payers, pending cancellation and reactivation, per-member fee scope, Direct Adjustments | #4435 (live Final Price, PR #4457), #4456 (plan thumbnail) |
+| Billing, payments & fiscal documents | Live (real money not yet verified on `pro`) | Persisted Billing Event status, Pay now, refunds and Refund Receipts, saved-card payments, cancel in every state, VERI*FACTU (records, AEAT submission, Anulación, F3 replacement), invoices per line tax | #3902 (live Monei check), #4453 (Payments Dashboard KPIs), #4455 (provider commissions), #4454 (Payment Providers theme) |
+| Products & Promotions | Live | Merchandise delivery, One per Member / One-time purchase, Online products, Mandatory Products register, Apply by default, Public/Staff Only Promotions | — |
+| Calendar, bookings & Professional Services | Live | Family wallets, reservations, Pre-booked status, recurring slots with schedule rules, Buffer Time, holidays in schedules, Online events | — |
+| Members (admin) | Live | Families and Viewer role, Access Rights lock-out, account links for existing Clerk accounts, Default Payment Method | #4451 (First/Last Name) |
+| Members App (web) | Live | Cart and checkout, Purchases and Payments tabs, Add Plan overview, past plans, device-clock event times, gym feature toggles | #4452 (website sign-up opens the app) |
+| Mobile app | Android on Google Play (build 52); iOS approval pending | Sign in with Apple, Xcode 27 builds, account deletion in-app | #1077, #1075, #1078 |
+| Nutrition & Goals | Live | Base Meals, template imports, immutable active plans with versions | — |
+| Training & exercises | Live | Template imports with cascading Exercises, MOV/WebM video upload, standalone exercises, staff Progress tab | — |
+| Docs & process | — | Hard constraints moved to `docs/constraints/` (2026-12-15) | — |
 
-## Open work (2026-10-09)
+## Open work (2026-12-15)
 
-Every open issue, with what has merged and what is left. An issue appears once, under the area it changes most.
+Every open issue, with what is left. An issue appears once.
 
-**Billing & Assigned Plans**
-- [#1288](https://github.com/cordel-app/gymdesk/issues/1288) Members App — select, configure and pay for a Membership Plan. Stage 1 merged (#1318): Save & Pay writes only the initial pending Billing Event plus its checkout, and a member never replaces a plan from the app. The owner's revised lifecycle decision (2026-10-09) governs the remaining stages and #1304.
-- [#1304](https://github.com/cordel-app/gymdesk/issues/1304) Billing Events details and a simpler table. No code yet; the shared plan with #1288 is on the thread awaiting confirmation.
-- [#1240](https://github.com/cordel-app/gymdesk/issues/1240) Draft Assigned Plans fully editable, UI aligned with Membership Plans. PR 1 (#1307, hard-delete Cancel and the Cancel/Save/Save & Pay row) and PR 2 (#1320, Members section side by side) merged; most of the layout alignment landed under #1243. Open question: whether Effective Price should show a VAT-inclusive figure.
-- [#1191](https://github.com/cordel-app/gymdesk/issues/1191) Linked Assigned Plans of a multi-member Membership. PR #1221 open.
+**`pro` launch (manual owner steps, not for the routines)**
+- [#3897](https://github.com/cordel-app/gymdesk/issues/3897) Clerk Production instance. The mobile profile and `MOBILE_ALLOW_NAVIGATION` already name the Production hosts (#4383), and the dev application is described as retired there. Left: confirm `pro`'s keys are `pk_live_…` / `sk_live_…`, then close.
+- [#3898](https://github.com/cordel-app/gymdesk/issues/3898) Variables still missing in the `pro` environment: `TZ`, the five `VERIFACTU_SOFTWARE_*`, `COMPLIANCE_CREDENTIALS_ENCRYPTION_KEY`, the four relay hop counts. Checked 2026-12-15: none of them is set.
+- [#3899](https://github.com/cordel-app/gymdesk/issues/3899) First deployment. Left: confirm `pro` API logs reach Grafana Cloud Loki.
+- [#3901](https://github.com/cordel-app/gymdesk/issues/3901) Scheduled jobs against `pro`. Left: one manual dispatch of each, and the Grafana contact point.
+- [#3902](https://github.com/cordel-app/gymdesk/issues/3902) A real payment end to end on the live Monei account.
 
-**Products & Members App**
-- [#1121](https://github.com/cordel-app/gymdesk/issues/1121) Additional Products & Services in the Members App. Stage 1 (#1156, the catalogue) and stage 2 (#1159, buying a one-off Product) merged; a recurring purchase and the later stages are open.
-- [#1224](https://github.com/cordel-app/gymdesk/issues/1224) My Training Plan and My Progress tabs in the Members App. The owner's answers add a migration (an exercise's own result type) and an Admin change; the revised plan is on the thread awaiting approval.
+**Product**
+- [#4435](https://github.com/cordel-app/gymdesk/issues/4435) Live Final Price while editing a manual adjustment. PR #4457 open.
+- [#4451](https://github.com/cordel-app/gymdesk/issues/4451) Member First Name / Last Name, synced with Clerk, required Members App profile fields. Stage 1 (data model, migration 569 and the members API, PR #4460) merged; the Admin form, the Clerk sync and the Members App's required fields are left.
+- [#4452](https://github.com/cordel-app/gymdesk/issues/4452) Website sign-up opens the app signed in; Open/Get the app banner.
+- [#4453](https://github.com/cordel-app/gymdesk/issues/4453) Payments Dashboard money KPIs, drill-down, member debt ranking.
+- [#4454](https://github.com/cordel-app/gymdesk/issues/4454) Cordel → Payment Providers follows the theme.
+- [#4455](https://github.com/cordel-app/gymdesk/issues/4455) Payment Provider commission fields (stored only, not applied).
+- [#4456](https://github.com/cordel-app/gymdesk/issues/4456) Membership Plan thumbnail when adding a plan to a Member.
 
-**Calendar & Professional Services**
-- [#1227](https://github.com/cordel-app/gymdesk/issues/1227) Professional Services member wallets. Stage 1 (visible balance, transaction history, staff adjustment) has merged; stage 2 (nightly renewal of plan Session Benefit allowances, grant entries in the history) is in review. Nothing is left after it.
-
-
-**Members & Goals**
-- [#4451](https://github.com/cordel-app/gymdesk/issues/4451) Member First Name / Last Name, Clerk sync, required Members App fields. Stage 1 (data model, migration and the members API) in review; the Admin form, the Clerk sync and the Members App's required fields are left.
-- [#1229](https://github.com/cordel-app/gymdesk/issues/1229) Personal Goals: absolute vs relative targets. PR #1280 open (Maintenance relative, negative relative targets allowed, baseline fixed).
-
-**Platform**
-- [#1323](https://github.com/cordel-app/gymdesk/issues/1323) `docs/rules.md`: the business rules that today live only in `CLAUDE.md`, one plain entry per rule with its ticket and the module that enforces it. Opened 2026-10-09 as the second half of the status review's item 13 (#1322 was the first); the file is written (188 entries, 16 sections); PR #1324 open.
-- [#1081](https://github.com/cordel-app/gymdesk/issues/1081) Payment return pages follow the member's locale. Repository half merged (#1139) with a test gate; the acceptance check needs the deployed `PAYMENT_OK_URL`/`PAYMENT_KO_URL` to be set locale-less.
-
-**Mobile app** — see the work-package table below.
-- [#1077](https://github.com/cordel-app/gymdesk/issues/1077) WP5: the tooling landed (CI builds, Cordel → Mobile builds, the simulator findings fixed, a signed Android release job that waits on the upload key and the Play account); production credentials, store submission and a release are not done.
-- [#1075](https://github.com/cordel-app/gymdesk/issues/1075) WP3b: Sign in with Apple is merged behind `NEXT_PUBLIC_APPLE_SIGN_IN` (#1261) and the relay-email link works (#1209); verifying it needs the Apple Developer account.
+**Mobile app**
+- [#1077](https://github.com/cordel-app/gymdesk/issues/1077) WP5 release: Android is on Google Play. App Review refused iOS 1.0.0 (build 52) over the Sign in with Apple button; the fix is merged (#4313) and the iOS approval is pending.
+- [#1075](https://github.com/cordel-app/gymdesk/issues/1075) Sign in with Apple: shipped as Clerk's own button (#4313); closes with the iOS approval.
 - [#1078](https://github.com/cordel-app/gymdesk/issues/1078) The epic; closes with WP5.
 
 ## Decisions
@@ -101,24 +96,14 @@ The original phase plan, derived from the target ER model, is complete. One line
 | Member app follow-ups | #105–#107 | 2026-07-19 | Home dashboard, class packages, profile — the gaps found by spike #85 |
 | 8 — MONEI payments | #179–#185, #204, #205, #306 | 2026-08-17 → 2026-09-03 | Provider abstraction, payment requests and webhooks, the isolated `fitness-pay` page, recurring MIT run, cash payments and receipts, IP allowlist. Process documentation: `docs/payments.md` (#791). Old Stripe tickets #42–#44 superseded. |
 
-Everything since (September–October 2026: the Assigned Plan snapshot, Draft/Pending states, Products, Professional Services, Personal Goals, the Members App theme, the mobile app, the relays) ran as individual issues rather than phases; `docs/changelog.md` lists them and the Status table above says where each area stands.
+Everything since September 2026 ran as individual issues rather than phases; `docs/changelog.md` lists them and the Status table above says where each area stands.
 
-## Mobile app (Capacitor shell, planned 2026-10-04)
+## Mobile app (Capacitor shell)
 
-**Status (2026-10-09): WP1–WP4 done; WP5 in progress; nothing published.** Epic: [#1078](https://github.com/cordel-app/gymdesk/issues/1078). The Members App as an iOS/Android store app. **Stage 1 is one generic app ("Cordel Fitness")**; per-gym apps are a later stage on request and are designed for now. Plan, spike findings and design rules: `docs/mobile-app.md`; day-to-day operation: `docs/mobile-runbook.md`; decision: `docs/decisions.md` #18.
+**Status (2026-12-15): Android on Google Play (production track, build 52); iOS approval pending after App Review refused build 52 (fixed in #4313).** Epic: [#1078](https://github.com/cordel-app/gymdesk/issues/1078). Stage 1 is one generic app ("Cordel Fitness"); per-gym apps are a later stage on request. Plan and design rules: `docs/mobile-app.md`; operation: `docs/mobile-runbook.md`; decision: `docs/decisions.md` #18. WP1–WP4 (#1072, #1073, #1074, #1076) are done; WP3b (#1075, Sign in with Apple) and WP5 (#1077, release) close with the iOS approval.
 
-| Work package | Scope | State |
-|---|---|---|
-| WP1 [#1072](https://github.com/cordel-app/gymdesk/issues/1072) | `member_device_tokens` migration (with `app_id`), `POST`/`DELETE /me/devices`, FCM send from `sendNotification()` | **Done** 2026-10-05 |
-| WP2 [#1073](https://github.com/cordel-app/gymdesk/issues/1073) | `apps/member`: `isNative()`, safe areas, `public/manifest.json`, native Google button, push registration, deep links | **Done** 2026-10-05 |
-| WP3 [#1074](https://github.com/cordel-app/gymdesk/issues/1074) | `apps/mobile` Capacitor shell (iOS first, then Android), one profile per app | **Done** 2026-10-05 |
-| WP3b [#1075](https://github.com/cordel-app/gymdesk/issues/1075) | Sign in with Apple (iOS), relay-email linking | Code merged behind a flag; **blocked** on the Apple Developer account |
-| WP4 [#1076](https://github.com/cordel-app/gymdesk/issues/1076) | Universal links / app links (invitation links open the app) | **Done** 2026-10-06 (code); verification needs the Team ID and Android fingerprints on a device |
-| WP5 [#1077](https://github.com/cordel-app/gymdesk/issues/1077) | Production Clerk/Google/Apple credentials, own mail domain, store listings, TestFlight/Play internal track | **In progress**: CI debug builds, the signed Android release job, Cordel → Mobile builds and the simulator/emulator pass are done; credentials, submission and release are not |
+## Critical path (2026-12-15)
 
-## Critical path (2026-10-09)
-
-- **Billing lifecycle**: the owner's 2026-10-09 decision on #1288 (Save & Pay creates only the initial Billing Event; the webhook activates in one idempotent commit) is the one rule #1288's remaining stages and #1304 both implement. #1304 cannot start until that shared plan is confirmed; #1240's last question (Effective Price) sits behind it.
-- **Members App growth**: #1224 (training and progress tabs) needs its plan approved and carries a migration; #1231 (the admin Progress tab) reads the same exercise logs, so the two should land in that order.
-- **Mobile release**: #1075 and #1077 are blocked on accounts rather than code — the Apple Developer account, production Clerk/Google/Firebase credentials and the store listings. Nothing in the repository unblocks them.
-- **Independent**: #1227, #1229, #1191 (PRs open) and #1121's later stages have no dependency on the above.
+- **Make `pro` safe to change** before the next non-critical deploy: the Launch blockers in `docs/go-to-production.md` (missing variables, environment protection, a database backup before migrations, a `pro` deploy only from a green commit, the live payment check).
+- **iOS approval** closes the mobile epic.
+- **Product tickets** (#4435, #4451–#4456) are independent of each other; #4451 carries a migration and touches Clerk, so it is the one to plan first.

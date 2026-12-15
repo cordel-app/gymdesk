@@ -15,12 +15,24 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { StatusFilter } from '@/components/StatusFilter';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import { sortableHeaderBandStyle } from '@/components/SortableHeader';
-import { btnSmall, cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle } from '@/components/ui';
+import { cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle } from '@/components/ui';
 import {
   LIST_GRID_ROW_CLASS, LIST_MIN_WIDTH_CLASS, type ListGridColumn,
   listCellClasses, listScrollerClass,
 } from '@/components/listChrome';
-import { inlineActionsRowStyle, inputControlColors } from '@/components/formChrome';
+import {
+  bodyTextColor,
+  cardBackgroundColor,
+  errorTextColor,
+  formFieldLabelStyle,
+  inlineActionsRowStyle,
+  inputControlColors,
+  mutedTextColor,
+  secondaryBtnSmall,
+  secondaryTextColor,
+  separatorColor,
+  themedCheckboxStyle,
+} from '@/components/formChrome';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDate, type GymFormatSettings } from '@/lib/gymFormat';
 
@@ -321,7 +333,7 @@ export default function CordelPaymentProvidersPage() {
       <div style={{ ...cardStyle, marginBottom: 12 }}>
         <div style={{ padding: '14px 20px' }}>
           <SectionHeader title={t('section_deployment')} />
-          <p style={{ margin: '0 0 8px', fontSize: 13, color: '#666' }}>{t('deployment_note')}</p>
+          <p style={{ margin: '0 0 8px', fontSize: 13, color: mutedTextColor }}>{t('deployment_note')}</p>
           <DetailRow label={t('label_provider_key')} value={deployment.provider_key} />
           <DetailRow label={t('label_environment')} value={deployment.environment ?? '—'} />
           <DetailRow
@@ -374,6 +386,7 @@ export default function CordelPaymentProvidersPage() {
             <label style={{ ...inlineLabelStyle, display: 'flex', alignItems: 'center', gap: 8, marginBottom: 0 }}>
               <input
                 type="checkbox"
+                style={themedCheckboxStyle}
                 checked={inlineNew.is_default}
                 onChange={(e) => setInlineNew({ ...inlineNew, is_default: e.target.checked })}
               />
@@ -382,7 +395,7 @@ export default function CordelPaymentProvidersPage() {
           </div>
           {inlineNew.error && <p style={errorStyle}>{inlineNew.error}</p>}
           <div style={inlineActionsRowStyle}>
-            <button onClick={() => setInlineNew(null)} style={btnSmall('#888')}>{t('cancel')}</button>
+            <button onClick={() => setInlineNew(null)} style={secondaryBtnSmall}>{t('cancel')}</button>
             <button onClick={saveInlineNew} disabled={inlineNew.saving} style={primaryBtnSmall()}>
               {inlineNew.saving ? t('saving') : t('save_changes')}
             </button>
@@ -410,12 +423,12 @@ export default function CordelPaymentProvidersPage() {
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{provider.name}</span>
             {provider.is_default && <span style={defaultBadgeStyle}>{t('badge_default')}</span>}
           </div>
-          <div className={CELL_CLASS.provider_key} style={{ fontSize: 13, color: '#666', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{provider.provider_key}</div>
-          <div className={CELL_CLASS.gyms} style={{ fontSize: 13, color: '#888' }}>{provider.gym_count}</div>
+          <div className={CELL_CLASS.provider_key} style={{ fontSize: 13, color: secondaryTextColor, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{provider.provider_key}</div>
+          <div className={CELL_CLASS.gyms} style={{ fontSize: 13, color: secondaryTextColor }}>{provider.gym_count}</div>
           <div className={CELL_CLASS.status}>
-            <StatusBadge status={provider.status} label={tStatus(provider.status)} />
+            <StatusBadge themed status={provider.status} label={tStatus(provider.status)} />
           </div>
-          <span className={CELL_CLASS.expand} style={{ fontSize: 14, color: '#aaa', transform: isExpanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }}>▾</span>
+          <span className={CELL_CLASS.expand} style={{ fontSize: 14, color: mutedTextColor, transform: isExpanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }}>▾</span>
           <div className={CELL_CLASS.actions} onClick={(e) => e.stopPropagation()}>
             <ContextMenu items={menuItems} ariaLabel={`Actions for ${provider.name}`} />
           </div>
@@ -423,7 +436,7 @@ export default function CordelPaymentProvidersPage() {
 
         {/* Inline edit */}
         {isEditing && editForm && (
-          <div style={{ padding: '16px 20px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
+          <div style={{ padding: '16px 20px', borderTop: `1px solid ${separatorColor}` }}>
             {editImpact?.id === provider.id && editImpact.usageCount > 0 && (
               <div style={warningStyle}>
                 <strong>{t('warning_shared_title')}</strong>
@@ -472,6 +485,7 @@ export default function CordelPaymentProvidersPage() {
                 <label style={{ ...inlineLabelStyle, display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
                   <input
                     type="checkbox"
+                    style={themedCheckboxStyle}
                     checked={editForm.is_default}
                     disabled={provider.is_default}
                     title={provider.is_default ? t('hint_default_locked') : undefined}
@@ -493,7 +507,7 @@ export default function CordelPaymentProvidersPage() {
 
             {editError && <p style={errorStyle}>{editError}</p>}
             <div style={{ ...inlineActionsRowStyle, marginTop: 16 }}>
-              <button onClick={cancelEdit} style={btnSmall('#888')}>{t('cancel')}</button>
+              <button onClick={cancelEdit} style={secondaryBtnSmall}>{t('cancel')}</button>
               <button onClick={() => handleSave(provider)} disabled={editSaving} style={primaryBtnSmall()}>
                 {editSaving ? t('saving') : t('save_changes')}
               </button>
@@ -503,7 +517,7 @@ export default function CordelPaymentProvidersPage() {
 
         {/* Read-only expanded */}
         {isExpanded && !isEditing && (
-          <div style={{ padding: '0 20px 16px', borderTop: '1px solid var(--gd-card-border, #eee)' }}>
+          <div style={{ padding: '0 20px 16px', borderTop: `1px solid ${separatorColor}` }}>
             <SectionHeader title={t('section_general')} />
             <DetailRow label={t('label_provider_key')} value={provider.provider_key} />
             <DetailRow label={t('label_description')} value={provider.description ?? '—'} />
@@ -512,7 +526,7 @@ export default function CordelPaymentProvidersPage() {
 
             <SectionHeader title={t('section_usage')} />
             <DetailRow label={t('label_gym_count')} value={String(provider.gym_count)} />
-            <p style={{ margin: '4px 0 0', fontSize: 13, color: '#666' }}>{t('usage_note')}</p>
+            <p style={{ margin: '4px 0 0', fontSize: 13, color: mutedTextColor }}>{t('usage_note')}</p>
           </div>
         )}
       </div>
@@ -548,11 +562,11 @@ export default function CordelPaymentProvidersPage() {
       </FilterBar>
 
       {loading ? (
-        <p style={{ color: '#888' }}>{t('loading')}</p>
+        <p style={{ color: mutedTextColor }}>{t('loading')}</p>
       ) : providers.length === 0 && !inlineNew ? (
         <>
           {renderInlineNewRow()}
-          <p style={{ color: '#888' }}>{t('empty')}</p>
+          <p style={{ color: mutedTextColor }}>{t('empty')}</p>
         </>
       ) : (
         /* The header band and the cards share LIST_GRID_COLUMNS and scroll
@@ -613,7 +627,7 @@ export default function CordelPaymentProvidersPage() {
               <div>
                 <span style={detailLabelStyle}>{t('label_status')}</span>
                 <div style={{ marginTop: 4 }}>
-                  <StatusBadge status={details.status} label={tStatus(details.status)} />
+                  <StatusBadge themed status={details.status} label={tStatus(details.status)} />
                 </div>
               </div>
               <div>
@@ -623,12 +637,12 @@ export default function CordelPaymentProvidersPage() {
             </div>
             <div>
               <span style={detailLabelStyle}>{t('label_description')}</span>
-              <p style={{ margin: '2px 0 0', fontSize: 14, whiteSpace: 'pre-wrap', color: details.description ? '#333' : '#aaa' }}>
+              <p style={{ margin: '2px 0 0', fontSize: 14, whiteSpace: 'pre-wrap', color: details.description ? bodyTextColor : mutedTextColor }}>
                 {details.description ?? '—'}
               </p>
             </div>
 
-            <hr style={{ margin: '4px 0', borderColor: '#eee' }} />
+            <hr style={{ margin: '4px 0', border: 'none', borderTop: `1px solid ${separatorColor}` }} />
             <div style={detailSectionLabelStyle}>Audit</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div>
@@ -671,8 +685,8 @@ export default function CordelPaymentProvidersPage() {
 
 function SectionHeader({ title }: { title: string }) {
   return (
-    <div style={{ borderBottom: '1px solid var(--gd-card-border, #eee)', margin: '16px 0 8px', paddingBottom: 4 }}>
-      <span style={{ fontSize: 12, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{title}</span>
+    <div style={{ borderBottom: `1px solid ${separatorColor}`, margin: '16px 0 8px', paddingBottom: 4 }}>
+      <span style={{ fontSize: 12, fontWeight: 600, color: mutedTextColor, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{title}</span>
     </div>
   );
 }
@@ -680,8 +694,8 @@ function SectionHeader({ title }: { title: string }) {
 function DetailRow({ label, value }: { label: string; value: string }) {
   return (
     <div style={{ display: 'flex', gap: 8, padding: '3px 0', fontSize: 13 }}>
-      <span style={{ width: 200, flexShrink: 0, color: '#666' }}>{label}</span>
-      <span style={{ color: '#111', flex: 1, wordBreak: 'break-all' }}>{value}</span>
+      <span style={{ width: 200, flexShrink: 0, color: mutedTextColor }}>{label}</span>
+      <span style={{ color: bodyTextColor, flex: 1, wordBreak: 'break-all' }}>{value}</span>
     </div>
   );
 }
@@ -704,9 +718,7 @@ const colHeaderStyle: React.CSSProperties = {
   ...sortableHeaderBandStyle,
 };
 
-const inlineLabelStyle: React.CSSProperties = {
-  display: 'block', fontSize: 12.5, fontWeight: 600, color: '#555', marginBottom: 4,
-};
+const inlineLabelStyle: React.CSSProperties = formFieldLabelStyle;
 
 const inlineInputStyle: React.CSSProperties = {
   ...inputControlColors,
@@ -717,21 +729,30 @@ const inlineInputStyle: React.CSSProperties = {
 const inlineSelectStyle: React.CSSProperties = { ...inlineInputStyle };
 
 const detailLabelStyle: React.CSSProperties = {
-  fontSize: 11, fontWeight: 600, color: '#888', textTransform: 'uppercase', letterSpacing: '0.04em',
+  fontSize: 11, fontWeight: 600, color: mutedTextColor, textTransform: 'uppercase', letterSpacing: '0.04em',
 };
 
 const detailSectionLabelStyle: React.CSSProperties = {
-  fontSize: 11, fontWeight: 700, color: '#888', textTransform: 'uppercase', letterSpacing: '0.06em',
+  fontSize: 11, fontWeight: 700, color: mutedTextColor, textTransform: 'uppercase', letterSpacing: '0.06em',
 };
 
-const errorStyle: React.CSSProperties = { margin: '8px 0 0', fontSize: 13, color: '#c0392b' };
+const errorStyle: React.CSSProperties = { margin: '8px 0 0', fontSize: 13, color: errorTextColor };
+
+// #4454: the warning and the Default badge are the Theme's Status Warning and
+// Status Success colours, tinted over the card background, so both stay
+// legible on a dark Theme.
+const WARNING_TONE = 'var(--gd-status-warning, #8a6d3b)';
+const SUCCESS_TONE = 'var(--gd-status-success, #2d6a4f)';
+function themeTint(color: string, percent: number): string {
+  return `color-mix(in srgb, ${color} ${percent}%, ${cardBackgroundColor})`;
+}
 
 const warningStyle: React.CSSProperties = {
-  margin: '0 0 12px', padding: '10px 12px', border: '1px solid #f0c36d', borderRadius: 8,
-  background: '#fdf6e3', fontSize: 13, color: '#8a6d3b',
+  margin: '0 0 12px', padding: '10px 12px', border: `1px solid ${themeTint(WARNING_TONE, 45)}`, borderRadius: 8,
+  background: themeTint(WARNING_TONE, 12), fontSize: 13, color: WARNING_TONE,
 };
 
 const defaultBadgeStyle: React.CSSProperties = {
-  fontSize: 11, fontWeight: 700, color: '#2d6a4f', background: '#d8f3dc', borderRadius: 4,
+  fontSize: 11, fontWeight: 700, color: SUCCESS_TONE, background: themeTint(SUCCESS_TONE, 16), borderRadius: 4,
   padding: '2px 6px', textTransform: 'uppercase', letterSpacing: '0.04em', flexShrink: 0,
 };

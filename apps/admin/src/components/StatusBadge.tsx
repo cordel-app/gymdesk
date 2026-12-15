@@ -72,8 +72,29 @@ export function statusColors(status: string): { bg: string; fg: string } {
   return COLORS[status] ?? DEFAULT;
 }
 
-export function StatusBadge({ status, label }: { status: string; label: string }) {
-  const c = statusColors(status);
+/**
+ * #4454 — the same palette expressed in the Theme's semantic status colours
+ * (Global Style → Status: Success, Warning, Error, Info), each tone tinted over
+ * the card background the way the app tints a status, so a badge stays legible
+ * on a dark Theme. Every status keeps the tone its fixed pair above gives it;
+ * a grey, blue-grey or purple one reads in the muted text colour. Opt-in
+ * (`themed`), so no other screen's badge changes.
+ */
+const THEMED_TONE_BY_FG: Record<string, string> = {
+  '#1e7e40': 'var(--gd-status-success, #1e7e40)',
+  '#b26a00': 'var(--gd-status-warning, #b26a00)',
+  '#c0392b': 'var(--gd-status-error, #c0392b)',
+  '#1a56a8': 'var(--gd-status-info, #1a56a8)',
+};
+const THEMED_NEUTRAL_TONE = 'var(--gd-text-muted, #666666)';
+
+export function themedStatusColors(status: string): { bg: string; fg: string } {
+  const fg = THEMED_TONE_BY_FG[statusColors(status).fg] ?? THEMED_NEUTRAL_TONE;
+  return { fg, bg: `color-mix(in srgb, ${fg} 14%, var(--gd-card-bg, #ffffff))` };
+}
+
+export function StatusBadge({ status, label, themed = false }: { status: string; label: string; themed?: boolean }) {
+  const c = themed ? themedStatusColors(status) : statusColors(status);
   return (
     <span style={{
       background: c.bg,

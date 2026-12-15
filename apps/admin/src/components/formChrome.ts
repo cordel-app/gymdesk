@@ -289,6 +289,14 @@ export const itemDescriptionTextStyle: React.CSSProperties = {
   color: 'var(--gd-color-body, #374151)',
 };
 
+/**
+ * #4454 — a checkbox or radio ticked in the Theme's primary action colour
+ * rather than the browser's own blue. Spread onto the `<input>` itself.
+ */
+export const themedCheckboxStyle: React.CSSProperties = {
+  accentColor: 'var(--gd-primary-btn, #6c63ff)',
+};
+
 /** A checkbox or radio and its label, on one line. */
 export const formCheckboxLabelStyle: React.CSSProperties = {
   display: 'flex',

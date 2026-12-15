@@ -2,7 +2,7 @@
 // Value is enabled, how a stored pair reads and what a save sends (the API stays the authority).
 import { describe, expect, it } from 'vitest';
 import {
-  DIRECT_ADJUSTMENT_CHOICES, adjustmentDraftFrom, adjustmentOptionKey, adjustmentRequestFields, adjustmentTakesValue,
+  DIRECT_ADJUSTMENT_CHOICES, feeBenefitRequest, adjustmentDraftFrom, adjustmentOptionKey, adjustmentRequestFields, adjustmentTakesValue,
   adjustmentValueText, feeAdjustmentDraft, feeAdjustmentPayload, feeMemberAdjustmentDraft, feeMemberAdjustmentsPayload,
   isValidAdjustmentDraft, withAdjustmentAction,
 } from '@/lib/directAdjustment';
@@ -121,5 +121,28 @@ describe('Billing Event line reasons', () => {
       for (const k of ['checkout_reason_direct_waive', 'checkout_reason_direct_fixed_price', 'checkout_reason_direct_fixed_discount',
         'checkout_reason_detail_fixed_price', 'checkout_reason_detail_fixed_discount']) expect(loc.members[k]).toBeTruthy();
     }
+  });
+});
+
+// #4435 — Save and the live Final Price preview send one body, decided by `feeBenefitRequest()`.
+describe('feeBenefitRequest', () => {
+  const none = { action: '' as const, value: '' };
+  it('sends the shared benefit for a per-family fee row', () => {
+    expect(feeBenefitRequest([{ member_id: null }], [none], [{ action: 'percentage_discount', value: '20' }], none))
+      .toEqual({ action: 'percentage_discount', value: 20 });
+    expect(feeBenefitRequest([{ member_id: null }], [none], [{ action: 'fixed_discount', value: '5' }], none))
+      .toEqual({ action: 'fixed_discount', value: 5 });
+    expect(feeBenefitRequest([{ member_id: null }], [none], [none], none)).toEqual({ action: 'no_benefit', value: null });
+  });
+  it('sends only the changed rows of a per-member fee, and unchanged when none changed', () => {
+    const rows = [{ member_id: 1 }, { member_id: 2 }];
+    expect(feeBenefitRequest(rows, [none, none], [none, none], none)).toBe('unchanged');
+    expect(feeBenefitRequest(rows, [none, none], [none, { action: 'fixed_price', value: '20' }], none)).toEqual({
+      member_adjustments: [{ member_id: 2, direct_adjustment_action: 'fixed_price', direct_adjustment_value: 20 }],
+    });
+  });
+  it('sends nothing while a value is invalid', () => {
+    expect(feeBenefitRequest([{ member_id: null }], [none], [{ action: 'percentage_discount', value: '' }], none)).toBe('invalid');
+    expect(feeBenefitRequest([{ member_id: null }], [none], [{ action: 'percentage_discount', value: '120' }], none)).toBe('invalid');
   });
 });

@@ -20,6 +20,11 @@ export type BenefitSectionKey = 'oneoff' | 'session' | 'periodical';
 export interface ConfigurationEndpoints {
   billingDuration: string;
   feeBenefit: string;
+  /**
+   * #4435 — the read-only live Final Price of the fee rows while their adjustment is edited, or null
+   * where none is offered (a plan added to a cart keeps showing its stored price until Save).
+   */
+  feeBenefitPreview: string | null;
   benefits: (section: BenefitSectionKey, assignmentEndpoint: string) => string;
   /** Whether the Billing frequency (interval and unit) is edited beside the durations. */
   cadenceEditable: boolean;
@@ -31,6 +36,7 @@ export function configurationEndpoints(target: ConfigurationTarget): Configurati
     return {
       billingDuration: `${base}/billing-duration`,
       feeBenefit: `${base}/fee-benefit`,
+      feeBenefitPreview: null,
       benefits: (section) => `${base}/benefits/${section}`,
       cadenceEditable: false,
     };
@@ -39,6 +45,7 @@ export function configurationEndpoints(target: ConfigurationTarget): Configurati
   return {
     billingDuration: `${base}/billing-duration`,
     feeBenefit: `${base}/fee-benefit`,
+    feeBenefitPreview: `${base}/fee-benefit/preview`,
     benefits: (_section, assignmentEndpoint) => `${base}/${assignmentEndpoint}`,
     cadenceEditable: true,
   };
