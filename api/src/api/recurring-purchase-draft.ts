@@ -52,6 +52,7 @@ export function recurringAdjustmentPatch(list: number, adj: DirectAdjustment | n
 }
 import { staffProductDraftSql } from './editable-draft';
 import { resolveAssignedMember } from './product-assignee';
+import { productDescriptionSql, productNameSql } from '../domain/productDisplayName';
 
 const dateOnly = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10);
 
@@ -177,7 +178,7 @@ export async function startRecurringPurchaseDraft(tx: Tx, input: {
       'SELECT billing_frequency FROM products WHERE id = ? AND gym_id = ?', [input.productId, input.gymId]);
     const incoming = prod[0]?.billing_frequency == null ? null : String(prod[0].billing_frequency);
     if (incoming && existing.length > 0 && !existing.includes(incoming)) {
-      const itemSql = `p.id AS product_id, p.name, p.billing_frequency, p.description, p.image_url, p.image_thumbnail_url`;
+      const itemSql = `p.id AS product_id, ${productNameSql('p')} AS name, p.billing_frequency, ${productDescriptionSql('p')} AS description, p.image_url, p.image_thumbnail_url`;
       const shape = (r: any): FrequencyItem => ({
         product_id: Number(r.product_id), name: String(r.name), billing_frequency: r.billing_frequency ?? null,
         description: r.description ?? null, image_url: r.image_url ?? null, image_thumbnail_url: r.image_thumbnail_url ?? null,

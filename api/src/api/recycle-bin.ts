@@ -7,6 +7,7 @@ import { SupportedLocale, getRequestLocale } from '../infra/locale';
 import { resolveRequestActor, restoredAuditSet } from '../domain/auditActor';
 import { deletableProductSql } from '../domain/productDeletion';
 import { planDescriptionSql, planNameSql } from '../domain/planDisplayName';
+import { productDescriptionSql, productNameSql } from '../domain/productDisplayName';
 
 export const recycleBinRouter = Router();
 
@@ -108,7 +109,7 @@ function branchFor(type: EntityType, gymId: string, locale: SupportedLocale): Un
       };
     case 'product':
       return {
-        sql: `SELECT 'product' AS entity_type, gc.id, gc.name, gc.description,
+        sql: `SELECT 'product' AS entity_type, gc.id, ${productNameSql('gc')} AS name, ${productDescriptionSql('gc')} AS description,
                ${actors('gc')}
              FROM products gc
              WHERE gc.gym_id = ? AND ${deletableProductSql('gc')} AND gc.deleted_at IS NOT NULL`,

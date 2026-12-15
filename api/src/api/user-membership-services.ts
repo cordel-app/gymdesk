@@ -9,6 +9,7 @@ import { getTenantContext, requireModuleWrite } from '../infra/tenantContext';
 import { recordAudit } from '../infra/audit';
 import { classifyProduct } from '../domain/productClassification';
 import { SimulationService, ProductFrequency } from '../domain/billingSimulation';
+import { productNameSql } from '../domain/productDisplayName';
 
 /**
  * #631 — Additional Periodic Services on an Assigned Plan.
@@ -51,7 +52,7 @@ const DUPLICATE_ERROR = 'This service is already attached to the Assigned Plan f
 // (the FK has no ON DELETE CASCADE for the same reason). Its retired state is
 // reported on the row instead, so the UI can flag it.
 const LIVE_PRODUCT_COLUMNS = `
-         gc.name AS product_name,
+         ${productNameSql('gc')} AS product_name,
          gc.type AS product_type,
          gc.status AS product_status,
          gc.deleted_at AS product_deleted_at,

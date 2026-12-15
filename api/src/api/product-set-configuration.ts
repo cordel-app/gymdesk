@@ -51,6 +51,7 @@ import {
   FOUR_WEEK_GRID_CADENCE, SessionScheduleCandidate, fourWeekGridScheduleKey, isFourWeekCadence, sessionLineScheduleKey,
 } from '../domain/sessionAllowanceSchedule';
 import { planNameSql } from '../domain/planDisplayName';
+import { productItemNameSql } from '../domain/productDisplayName';
 
 // #3306: a Session Product that decides its renewal Frequency decides the copy's too.
 const SESSION_FREQUENCY_COPY_SQL = effectiveSessionFrequencySql('gc.billing_frequency', 'b.frequency');
@@ -71,7 +72,7 @@ const SESSION_FREQUENCY_COPY_SQL = effectiveSessionFrequencySql('gc.billing_freq
 
 const CATEGORIES: ProductBenefitCategory[] = ['session', 'oneoff', 'periodical'];
 
-const ITEM_NAME_EXPR = "COALESCE(gc.name, ct.name, CONCAT('Product #', gc.id))";
+const ITEM_NAME_EXPR = productItemNameSql();
 const ITEM_TYPE_EXPR = "COALESCE(gc.type, 'other')";
 
 const toDateOnly = (v: unknown): string =>

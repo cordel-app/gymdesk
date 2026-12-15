@@ -1,5 +1,6 @@
 import type { Tx } from '../infra/db';
 import { draftReferenceApplicationSql } from '../domain/draftPromotionApplication';
+import { productItemNameSql } from '../domain/productDisplayName';
 
 type Conn = Pick<Tx, 'query'>;
 
@@ -196,7 +197,7 @@ export async function confirmProductPromotionReferences(
         `INSERT INTO product_promotion_grant_snapshots
            (gym_id, product_promotion_snapshot_id, grant_kind, source_id, product_id, product_name, quantity,
             item_type, item_billing_frequency, unit_price, currency, \`action\`, \`value\`, requirement)
-         SELECT ?, ?, '${kind}', NULL, b.product_id, COALESCE(gc.name, ct.name, CONCAT('Product #', gc.id)),
+         SELECT ?, ?, '${kind}', NULL, b.product_id, ${productItemNameSql()},
                 b.quantity, COALESCE(gc.type, 'other'), gc.billing_frequency, COALESCE(gc.amount, 0), gc.currency,
                 b.\`action\`, b.\`value\`, b.requirement
            FROM ${source} b

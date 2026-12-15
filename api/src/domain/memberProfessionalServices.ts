@@ -6,6 +6,7 @@ import { applyAdjustmentsToGrants, netAdjustments, MANUAL_ADJUSTMENT_KIND, MANUA
 import { entitlingAssignmentSql, isCurrentAssignmentSnapshotSql } from './planAssignments';
 import { promotionHolderSql } from '../api/plan-snapshot-lines';
 import { initialSessionAllowanceSql } from './sessionBenefitFrequency';
+import { productNameSql } from './productDisplayName';
 
 /**
  * #647 stage 1: "which Professional Services does this Member have sessions
@@ -265,7 +266,7 @@ export async function loadMemberProfessionalServiceGrants(
             'class_package' AS kind,
             ucp.id          AS reference_id,
             gc.id           AS product_id,
-            gc.name         AS product_name,
+            ${productNameSql('gc')}         AS product_name,
             ucp.sessions_remaining AS sessions,
             ucp.member_id   AS holder_member_id
      FROM user_class_packages ucp
@@ -294,7 +295,7 @@ export async function loadMemberProfessionalServiceGrants(
             'promotion_session' AS kind,
             COALESCE(pps.source_id, pps.id) AS reference_id,
             gc.id               AS product_id,
-            gc.name             AS product_name,
+            ${productNameSql('gc')}             AS product_name,
             psn.quantity        AS sessions,
             pa.member_id        AS holder_member_id
      FROM plan_snapshots pa
@@ -328,7 +329,7 @@ export async function loadMemberProfessionalServiceGrants(
             'membership_service'  AS kind,
             umsv.source_id        AS reference_id,
             gc.id                 AS product_id,
-            gc.name               AS product_name,
+            ${productNameSql('gc')}               AS product_name,
             umsv.quantity * COALESCE(gc.units, 1) AS sessions,
             pa.member_id          AS holder_member_id,
             LEAST(COALESCE(umsv.ends_at, pa.ends_at), COALESCE(pa.ends_at, umsv.ends_at)) AS renews_until
@@ -388,7 +389,7 @@ export async function loadMemberProfessionalServiceGrants(
             'plan_session'    AS kind,
             umss.id           AS reference_id,
             gc.id             AS product_id,
-            gc.name           AS product_name,
+            ${productNameSql('gc')}           AS product_name,
             ${initialSessionAllowanceSql('pa.starts_at', 'umss.frequency', 'umss.quantity')}
               + COALESCE((SELECT SUM(par.quantity) FROM plan_allowance_renewals par
                                       WHERE par.plan_session_snapshot_id = umss.id), 0) AS sessions,

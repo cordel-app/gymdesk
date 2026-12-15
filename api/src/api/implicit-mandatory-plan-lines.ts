@@ -25,6 +25,7 @@ import { productSessionFrequency } from '../domain/sessionBenefitFrequency';
 import { planBenefitTableForCategory } from '../domain/productClassification';
 import { PLAN_LINE_TABLE, PLAN_LINE_CATEGORIES } from './plan-snapshot-lines';
 import { isOnlinePlan, mandatoryForPlanLocationSql } from '../domain/planProductLocation';
+import { productNameSql } from '../domain/productDisplayName';
 
 interface CandidateRow extends MandatoryProduct {
   currency: string | null;
@@ -37,7 +38,7 @@ interface CandidateRow extends MandatoryProduct {
  */
 async function loadCandidates(tx: Tx, gymId: string, online: boolean): Promise<CandidateRow[]> {
   const { rows } = await tx.query<CandidateRow>(
-    `SELECT gc.id, gc.name, gc.type, gc.billing_frequency, gc.status, gc.mandatory,
+    `SELECT gc.id, NULLIF(${productNameSql('gc')}, '') AS name, gc.type, gc.billing_frequency, gc.status, gc.mandatory,
             gc.online_product, gc.mandatory_online,
             gc.amount, gc.currency, ct.name AS charge_type_name
        FROM products gc

@@ -9,6 +9,7 @@ import {
 } from '../domain/declinedPlanBenefits';
 import { toPlanBenefitMandatory } from '../domain/planBenefitMandatory';
 import { ALL_OPTIONAL_DECLINED, allOptionalDeclined } from '../domain/optionalPlanProducts';
+import { productNameSql } from '../domain/productDisplayName';
 
 const PLAN_TABLES: Array<[PlanBenefitLine['section'], string]> = [
   ['session', 'membership_plan_session'],
@@ -62,7 +63,7 @@ export async function loadNamedPlanBenefitLines(
   const marks = planIds.map(() => '?').join(',');
   for (const [section, table] of PLAN_TABLES) {
     const { rows } = await db.query(
-      `SELECT b.membership_plan_id, b.product_id, b.mandatory, p.name AS product_name
+      `SELECT b.membership_plan_id, b.product_id, b.mandatory, ${productNameSql('p')} AS product_name
          FROM ${table} b
          JOIN products p ON p.id = b.product_id AND p.gym_id = b.gym_id
         WHERE b.gym_id = ? AND b.membership_plan_id IN (${marks})

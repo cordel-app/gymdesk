@@ -40,7 +40,8 @@ async function loadEntries(gymId: string, kinds: readonly CatalogueNameKind[]): 
     }
     // #4362 stage 2: a plan with no English name is reported by every reader under its fallback
     // name (`planNameSql()`), so that string is the key its localized name is found by.
-    if (kind === 'plan') {
+    // #4397 stage 2: a Product with no English name likewise (`productNameSql()`).
+    if (kind === 'plan' || kind === 'product') {
       for (const e of byId.values()) e.base = planFallbackName(e.base, e.translations) ?? '';
     }
   };
