@@ -176,20 +176,24 @@ export const GYM_ASSIGNMENT_ROWS_SQL = `(
  */
 export const setCarriesAssignmentRowSql = (jAlias: string, setAlias: string): string =>
   `(${jAlias}.entitlement_only = 0 AND NOT (${setAlias}.status IN ('in_cart', 'pending_payment')
-      AND ${assignmentHeldElsewhereSql(jAlias)}))`;
+      AND ${assignmentHeldElsewhereSql(jAlias, setAlias)}))`;
 
 /**
  * #4471 stage 1 — predicate: the assignment the plan snapshot of `product_set_plan_snapshots` row
- * `jAlias` names is also held by another Product Set (it links that snapshot, or another snapshot of
- * the same assignment).
+ * `jAlias` of the set `setAlias` names is also held, as one of its plans, by the running version of
+ * it: an Active Product Set or the set's own predecessor that links that snapshot, or another
+ * snapshot of the same assignment, not for entitlement only (a plan cancelling at its period end that
+ * a cart reactivates is the cart's). Superseded history further back holds nothing.
  */
-const assignmentHeldElsewhereSql = (jAlias: string): string =>
+const assignmentHeldElsewhereSql = (jAlias: string, setAlias: string): string =>
   `EXISTS (
       SELECT 1 FROM plan_snapshots ${jAlias}_own
         JOIN plan_snapshots ${jAlias}_oth ON ${jAlias}_oth.anchor_plan_snapshot_id = ${jAlias}_own.anchor_plan_snapshot_id
         JOIN product_set_plan_snapshots ${jAlias}_sh ON ${jAlias}_sh.plan_snapshot_id = ${jAlias}_oth.id
+        JOIN product_sets ${jAlias}_hs ON ${jAlias}_hs.id = ${jAlias}_sh.product_set_id
        WHERE ${jAlias}_own.id = ${jAlias}.plan_snapshot_id
-         AND ${jAlias}_sh.product_set_id <> ${jAlias}.product_set_id)`;
+         AND ${jAlias}_sh.product_set_id <> ${jAlias}.product_set_id AND ${jAlias}_sh.entitlement_only = 0
+         AND (${jAlias}_hs.status = 'active' OR ${jAlias}_hs.id <=> ${setAlias}.previous_product_set_id))`
 
 /**
  * #4471 stage 1 — the assignment the Product Set `alias` opened on its primary plan itself: that plan's
@@ -201,7 +205,7 @@ export const productSetOwnPrimaryAssignmentSql = (alias = 'ps'): string =>
   `(SELECT pso_s.anchor_plan_snapshot_id FROM product_set_plan_snapshots pso_j
       JOIN plan_snapshots pso_s ON pso_s.id = pso_j.plan_snapshot_id
      WHERE pso_j.product_set_id = ${alias}.id AND pso_j.entitlement_only = 0
-       AND NOT ${assignmentHeldElsewhereSql('pso_j')}
+       AND NOT ${assignmentHeldElsewhereSql('pso_j', alias)}
        AND pso_j.id = (SELECT MIN(pso_p.id) FROM product_set_plan_snapshots pso_p
                         WHERE pso_p.product_set_id = ${alias}.id AND pso_p.entitlement_only = 0))`
 
@@ -210,8 +214,7 @@ export const productSetOwnPrimaryAssignmentSql = (alias = 'ps'): string =>
  * non-entitlement row, the plan `product_sets.membership_plan_id` names), when the set carries it
  * (`setCarriesAssignmentRowSql()`); NULL otherwise. For the readers that still read one assignment per
  * Product Set — the structural primary plan that `product_sets.membership_plan_id` already names, which
- * the later stages of #4471 retire. A lookup handed an assignment id uses
- * `productSetOfLegacyAssignmentSql()` instead, which matches any plan of the set.
+ * the later stages of #4471 retire.
  */
 export const productSetPrimaryAssignmentSql = (alias = 'ps'): string =>
   `(SELECT psa_s.anchor_plan_snapshot_id FROM product_set_plan_snapshots psa_j
@@ -221,16 +224,14 @@ export const productSetPrimaryAssignmentSql = (alias = 'ps'): string =>
                         WHERE psp_j.product_set_id = ${alias}.id AND psp_j.entitlement_only = 0))`;
 
 /**
- * Predicate: the Product Set `alias` carries the assignment an assignment id
- * (`anchor_plan_snapshot_id`) names, on any of its plans (#4471 stage 1: explicit identity, no
- * primary row). For the lookups that are handed an assignment id and want the sets carrying it;
- * `legacyIdExpr` is a column or a `?`.
+ * #2125 M6b-41 / #4471 stage 1 — predicate: the Product Set `alias` carries the assignment an
+ * assignment id (`anchor_plan_snapshot_id`) names on its primary plan (`productSetPrimaryAssignmentSql()`).
+ * For the lookups that are handed an assignment id and want the set that is that assignment's version;
+ * `legacyIdExpr` is a column or a `?`. A further plan of a set is not found here: the callers still
+ * edit, cancel or reactivate the whole set they find, which #4471 stage 3 makes per assignment.
  */
 export const productSetOfLegacyAssignmentSql = (legacyIdExpr: string, alias = 'ps'): string =>
-  `EXISTS (SELECT 1 FROM product_set_plan_snapshots psl_j
-             JOIN plan_snapshots psl_s ON psl_s.id = psl_j.plan_snapshot_id
-            WHERE psl_j.product_set_id = ${alias}.id AND ${setCarriesAssignmentRowSql('psl_j', alias)}
-              AND psl_s.anchor_plan_snapshot_id = ${legacyIdExpr})`;
+  `${productSetPrimaryAssignmentSql(alias)} = ${legacyIdExpr}`
 
 /**
  * #2125 M6b-42 — the assignment id of the Product Set `alias`'s primary plan; since #4471 stage 1

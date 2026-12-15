@@ -1,12 +1,11 @@
 /**
  * #2125 M6b-36 / #4471 stage 1 — a Product Set carries the assignment of every plan snapshot it links
  * (`setCarriesAssignmentRowSql()`): there is no stored link (`projects_assignment` was dropped by
- * migration 572) and no assignment is primary by a marker. A lookup handed an assignment id finds the
- * sets through any of their plans (`productSetOfLegacyAssignmentSql()`); the readers that still want
- * one assignment per set read the set's primary plan (`productSetPrimaryAssignmentSql()`).
+ * migration 572) and no assignment is primary by a marker. The readers that still want one assignment
+ * per set read the set's primary plan (`productSetPrimaryAssignmentSql()`) until #4471 stage 3.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { productSetPrimaryAssignmentSql, productSetOfLegacyAssignmentSql, productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
+import { productSetPrimaryAssignmentSql, productSetOfLegacyAssignmentSql, productSetLegacyAssignmentIdSql, setCarriesAssignmentRowSql } from '../domain/planAssignments';
 import { db } from '../infra/db';
 import { cleanupTestGyms, createTestGym, createTestMembership, request, TEST_AUTH_HEADER } from './helpers';
 import { createDraft, addCoverage } from '../api/product-sets';
@@ -59,9 +58,13 @@ async function setOf(setId: number): Promise<{ um: number | null; key: number | 
   const n = (v: unknown) => (v == null ? null : Number(v));
   return { um: n(rows[0].user_membership_id), key: n(rows[0].plan_assignment_id) };
 }
+/** The sets carrying assignment `um` on any of their plans (`setCarriesAssignmentRowSql()`). */
 async function setsCarrying(um: number): Promise<number[]> {
   const { rows } = await db.query<any>(
-    `SELECT id FROM product_sets WHERE gym_id = ? AND ${productSetOfLegacyAssignmentSql('?', 'product_sets')} ORDER BY id`, [gymId, um]);
+    `SELECT DISTINCT ps.id FROM product_sets ps
+       JOIN product_set_plan_snapshots j ON j.product_set_id = ps.id
+       JOIN plan_snapshots s ON s.id = j.plan_snapshot_id
+      WHERE ps.gym_id = ? AND s.anchor_plan_snapshot_id = ? AND ${setCarriesAssignmentRowSql('j', 'ps')} ORDER BY ps.id`, [gymId, um]);
   return rows.map((r: any) => Number(r.id));
 }
 /** Adds a further plan to the In Cart Draft `setId` and opens its own assignment on it. */
