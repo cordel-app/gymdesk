@@ -13,10 +13,12 @@ import { HEALTH_RUNS_RELAY_PATH } from '@/lib/healthRunsRelay';
 // #1175: the one route shape gym websites post sign-ups to, declared beside
 // the relay for the same reason.
 import { isPublicRegistrationRelayPath } from '@/lib/publicRegistrationRelay';
+// #4473: the site root and a bare `/{locale}` go straight to that locale's Home.
+import { ADMIN_DEFAULT_LOCALE, ADMIN_LOCALES, localizedHomePath } from '@/lib/rootRedirect';
 
 const handleI18nRouting = createIntlMiddleware({
-  locales: ['en', 'es', 'ca'],
-  defaultLocale: 'en',
+  locales: [...ADMIN_LOCALES],
+  defaultLocale: ADMIN_DEFAULT_LOCALE,
 });
 
 const isPublicRoute = createRouteMatcher([
@@ -57,10 +59,32 @@ export default clerkMiddleware(async (auth, req) => {
   ) {
     return NextResponse.next();
   }
+  // #4473: a bare `/{locale}` is not a page; it is that locale's Home. Same
+  // host, query kept. Before `auth.protect()`, so a signed-out visitor is
+  // judged on Home (protected → sign-in) rather than on the root.
+  const home = localizedHomePath(req.nextUrl.pathname);
+  if (home) {
+    const target = req.nextUrl.clone();
+    target.pathname = home;
+    return NextResponse.redirect(target);
+  }
   if (!isPublicRoute(req)) {
     await auth.protect();
   }
-  return handleI18nRouting(req) ?? NextResponse.next();
+  const response = handleI18nRouting(req) ?? NextResponse.next();
+  // #4473: on `/` next-intl negotiates the locale and redirects to the bare
+  // `/{locale}`; point that redirect at Home instead, so it is one hop, and
+  // keep everything else it set (its locale cookie included).
+  const location = response.headers.get('location');
+  if (location) {
+    const target = new URL(location, req.url);
+    const localizedHome = localizedHomePath(target.pathname);
+    if (localizedHome) {
+      target.pathname = localizedHome;
+      response.headers.set('location', target.toString());
+    }
+  }
+  return response;
 });
 
 export const config = {

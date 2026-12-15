@@ -75,12 +75,6 @@
     "base_meals": "Comidas base",
     "gym_settings": "Ajustes del gimnasio"
   },
-  "dashboard": {
-    "title": "Panel",
-    "api_online": "API en línea",
-    "api_offline": "API fuera de línea",
-    "total_members": "Total de miembros"
-  },
   "members": {
     "title": "Miembros",
     "add": "+ Añadir miembro",
@@ -2348,7 +2342,7 @@
     "viewer_no": "No",
     "viewer_no_products": "No hay Productos incluidos.",
     "viewer_no_description": "Sin descripción.",
-    "add": "+ Añadir cuota",
+    "add": "+ Añadir plan",
     "loading": "Cargando…",
     "empty": "Aún no hay cuotas.",
     "col_name": "Nombre",
@@ -2362,7 +2356,7 @@
     "details": "Detalles",
     "edit": "Editar",
     "delete": "Eliminar",
-    "modal_add": "Añadir cuota",
+    "modal_add": "Añadir plan",
     "modal_edit": "Editar cuota",
     "details_title": "Detalles de la cuota",
     "details_close": "Cerrar",
