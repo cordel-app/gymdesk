@@ -51,6 +51,10 @@ export interface ThemeTokens {
     dangerButton?: string;
     dangerButtonText?: string;
     dangerButtonBorder?: string;
+    // #4476 — the Tertiary Button (dashed auxiliary actions); optional likewise.
+    tertiaryButton?: string;
+    tertiaryButtonText?: string;
+    tertiaryButtonBorder?: string;
     // Status
     statusSuccess: string;
     statusWarning: string;
@@ -406,10 +410,16 @@ export const ADVANCED_COLOR_SOURCES: Record<string, keyof ThemeTokens['colors']>
  * border), a Secondary Button's the Input Border every Cancel already wore, a
  * Danger Button the Status Error colour the destructive actions were filled
  * with, its text white, and its border its own background.
+ *
+ * #4476 — the Tertiary Button, the dashed `+ Add …` auxiliary action: unset,
+ * its background is the Card Background it sits on (it drew none), its text the
+ * Secondary Button Text and its border the Input Border its dashed hairline
+ * already wore. The border is always dashed; only its colour is a setting.
  */
 export const BUTTON_COLOR_KEYS = [
   'primaryButtonBorder', 'secondaryButtonBorder',
   'dangerButton', 'dangerButtonText', 'dangerButtonBorder',
+  'tertiaryButton', 'tertiaryButtonText', 'tertiaryButtonBorder',
 ] as const;
 export type ButtonColorKey = typeof BUTTON_COLOR_KEYS[number];
 
@@ -419,6 +429,9 @@ export const BUTTON_COLOR_SOURCES: Record<ButtonColorKey, keyof ThemeTokens['col
   dangerButton:          'statusError',
   dangerButtonText:      null,
   dangerButtonBorder:    'dangerButton',
+  tertiaryButton:        'cardBackground',
+  tertiaryButtonText:    'secondaryButtonText',
+  tertiaryButtonBorder:  'inputBorderColor',
 };
 
 /** What a button colour with no usable value and no source resolves to. */
@@ -428,15 +441,21 @@ export const BUTTON_COLOR_DEFAULTS: Record<ButtonColorKey, string> = {
   dangerButton:          '#dc2626',
   dangerButtonText:      '#ffffff',
   dangerButtonBorder:    '#dc2626',
+  tertiaryButton:        '#ffffff',
+  tertiaryButtonText:    '#374151',
+  tertiaryButtonBorder:  '#c8c8d0',
 };
 
-/** #4237 — the CSS variable each button colour writes (applyTokens). */
+/** #4237 / #4476 — the CSS variable each button colour writes (applyTokens). */
 export const BUTTON_COLOR_VARS: Record<ButtonColorKey, string> = {
   primaryButtonBorder:   '--gd-primary-btn-border',
   secondaryButtonBorder: '--gd-secondary-btn-border',
   dangerButton:          '--gd-danger-btn',
   dangerButtonText:      '--gd-danger-btn-text',
   dangerButtonBorder:    '--gd-danger-btn-border',
+  tertiaryButton:        '--gd-tertiary-btn',
+  tertiaryButtonText:    '--gd-tertiary-btn-text',
+  tertiaryButtonBorder:  '--gd-tertiary-btn-border',
 };
 
 export function isButtonColorKey(key: string): key is ButtonColorKey {

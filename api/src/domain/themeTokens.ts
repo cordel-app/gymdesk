@@ -96,13 +96,15 @@ export const CALENDAR_COLOR_FIELDS = [
   'calendarNavButtonBackground', 'calendarNavButtonText',
 ];
 
-// #4237 — each button's Border Color and the Danger Button's three colours.
-// Not in defaultTokens(): a new theme stores none, so each keeps following its
-// source colour (apps/admin/src/lib/themeTokens.ts, BUTTON_COLOR_SOURCES) until
-// an administrator sets it.
+// #4237 — each button's Border Color and the Danger Button's three colours;
+// #4476 — the Tertiary Button's three (its dashed border style is fixed, not a
+// setting). Not in defaultTokens(): a new theme stores none, so each keeps
+// following its source colour (apps/admin/src/lib/themeTokens.ts,
+// BUTTON_COLOR_SOURCES) until an administrator sets it.
 export const BUTTON_COLOR_FIELDS = [
   'primaryButtonBorder', 'secondaryButtonBorder',
   'dangerButton', 'dangerButtonText', 'dangerButtonBorder',
+  'tertiaryButton', 'tertiaryButtonText', 'tertiaryButtonBorder',
 ];
 
 export const MOTIVATIONAL_SENTENCE_MAX = 200;

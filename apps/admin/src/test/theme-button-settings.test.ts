@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { readFileSync } from 'fs';
+import { readFileSync, readdirSync, statSync } from 'fs';
 import { join } from 'path';
 import { COLOR_GROUPS } from '../components/ThemeTokensEditor';
 import {
@@ -16,8 +16,12 @@ import {
   destructiveActionColors,
   primaryActionColors,
   secondaryActionColors,
+  tertiaryActionColors,
 } from '../components/ui';
-import { secondaryBtnSmall, secondaryBtnStyle } from '../components/formChrome';
+import {
+  dashedAddBtnStyle, secondaryBtnSmall, secondaryBtnStyle, tertiaryBtnSmall, tertiaryBtnStyle,
+} from '../components/formChrome';
+import { treeAddBtnStyle } from '../components/workoutChrome';
 
 // #4237 — Global Style → Buttons: Primary, Secondary and Danger Button, each
 // with its background, text and Border Color.
@@ -37,7 +41,7 @@ describe('Button settings (#4237)', () => {
   });
   afterEach(() => { delete (globalThis as any).document; });
 
-  it('shows three button sections in order, each with background, text and Border Color', () => {
+  it('shows four button sections in order, each with background, text and Border Color', () => {
     const buttons = COLOR_GROUPS.find((g) => g.groupKey === 'group_buttons')!;
     expect(buttons.fields.map((f) => [f.subgroup, f.key])).toEqual([
       ['primary_button', 'primaryButton'],
@@ -49,6 +53,9 @@ describe('Button settings (#4237)', () => {
       ['danger_button', 'dangerButton'],
       ['danger_button', 'dangerButtonText'],
       ['danger_button', 'dangerButtonBorder'],
+      ['tertiary_button', 'tertiaryButton'],
+      ['tertiary_button', 'tertiaryButtonText'],
+      ['tertiary_button', 'tertiaryButtonBorder'],
     ]);
   });
 
@@ -59,6 +66,19 @@ describe('Button settings (#4237)', () => {
     expect(resolveColorValue(legacy, 'dangerButton')).toBe('#aa0000');
     expect(resolveColorValue(legacy, 'dangerButtonText')).toBe('#ffffff');
     expect(resolveColorValue(legacy, 'dangerButtonBorder')).toBe('#aa0000');
+  });
+
+  it('#4476 — an unset Tertiary Button follows the card it sits on, the Secondary text and the Input Border', () => {
+    const legacy = withColors({
+      cardBackground: '#202030', secondaryButtonText: '#eeeeee', inputBorderColor: '#123456',
+    });
+    expect(resolveColorValue(legacy, 'tertiaryButton')).toBe('#202030');
+    expect(resolveColorValue(legacy, 'tertiaryButtonText')).toBe('#eeeeee');
+    expect(resolveColorValue(legacy, 'tertiaryButtonBorder')).toBe('#123456');
+    const themed = withColors({ tertiaryButton: '#010203', tertiaryButtonText: '#040506', tertiaryButtonBorder: '#070809' });
+    expect(resolveColorValue(themed, 'tertiaryButton')).toBe('#010203');
+    expect(resolveColorValue(themed, 'tertiaryButtonText')).toBe('#040506');
+    expect(resolveColorValue(themed, 'tertiaryButtonBorder')).toBe('#070809');
   });
 
   it('uses a configured colour, and the Danger border follows the configured Danger background', () => {
@@ -78,6 +98,42 @@ describe('Button settings (#4237)', () => {
     expect(written['--gd-danger-btn-text']).toBe('#ffffff');
   });
 
+  it('#4476 — writes the three Tertiary Button variables', () => {
+    applyTokens(withColors({ tertiaryButton: '#0a0a0a', tertiaryButtonText: '#0b0b0b', tertiaryButtonBorder: '#0c0c0c' }));
+    expect(written['--gd-tertiary-btn']).toBe('#0a0a0a');
+    expect(written['--gd-tertiary-btn-text']).toBe('#0b0b0b');
+    expect(written['--gd-tertiary-btn-border']).toBe('#0c0c0c');
+  });
+
+  it('#4476 — every tertiary helper wears the Tertiary Button and is always dashed', () => {
+    expect(tertiaryActionColors.background).toContain('--gd-tertiary-btn,');
+    expect(tertiaryActionColors.color).toContain('--gd-tertiary-btn-text');
+    expect(String(tertiaryActionColors.border)).toMatch(/^1px dashed var\(--gd-tertiary-btn-border,/);
+    for (const style of [tertiaryBtnStyle, tertiaryBtnSmall, dashedAddBtnStyle, treeAddBtnStyle]) {
+      expect(style.background).toBe(tertiaryActionColors.background);
+      expect(style.color).toBe(tertiaryActionColors.color);
+      expect(style.border).toBe(tertiaryActionColors.border);
+    }
+    // Regular and small share the Secondary Button's geometry.
+    expect(tertiaryBtnStyle.padding).toBe(secondaryBtnStyle.padding);
+    expect(tertiaryBtnSmall.padding).toBe(secondaryBtnSmall.padding);
+  });
+
+  it('#4476 — no screen spells a dashed button border of its own', () => {
+    const root = join(__dirname, '..');
+    const offenders: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const full = join(dir, name);
+        if (statSync(full).isDirectory()) { if (name !== 'test') walk(full); continue; }
+        if (!/\.tsx?$/.test(name) || full.endsWith(join('components', 'ui.tsx'))) continue;
+        if (/border[A-Za-z]*:\s*['"`][^'"`]*dashed/.test(readFileSync(full, 'utf8'))) offenders.push(full);
+      }
+    };
+    walk(root);
+    expect(offenders).toEqual([]);
+  });
+
   it('every button helper reads its settings', () => {
     expect(String(primaryActionColors.boxShadow)).toContain('--gd-primary-btn-border');
     expect(String(secondaryActionColors.border)).toContain('--gd-secondary-btn-border');
@@ -95,6 +151,7 @@ describe('Button settings (#4237)', () => {
       'label_primary_btn_border', 'label_secondary_btn_border',
       'label_danger_btn', 'label_danger_btn_text', 'label_danger_btn_border',
       'adv_subgroup_primary_button', 'adv_subgroup_secondary_button', 'adv_subgroup_danger_button',
+      'label_tertiary_btn', 'label_tertiary_btn_text', 'label_tertiary_btn_border', 'adv_subgroup_tertiary_button',
     ];
     for (const locale of ['en', 'es', 'ca']) {
       const messages = JSON.parse(readFileSync(join(__dirname, `../../locales/base/${locale}.json`), 'utf8'));

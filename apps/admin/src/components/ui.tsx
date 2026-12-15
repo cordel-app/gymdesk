@@ -89,6 +89,21 @@ export const secondaryActionColors: Pick<React.CSSProperties, 'background' | 'co
 };
 
 /**
+ * #4476 — a tertiary action's themed colours: the dashed `+ Add …` / auxiliary
+ * affordance. `applyTokens` writes `--gd-tertiary-btn`, `--gd-tertiary-btn-text`
+ * and `--gd-tertiary-btn-border` from the Theme's Tertiary Button settings
+ * (unset: the Card Background it sits on, the Secondary Button Text and the
+ * Input Border). The border is **always dashed** — its style is not a setting,
+ * only its colour is. Before the Theme has loaded the background falls back to
+ * transparent, which is what these buttons drew before the setting existed.
+ */
+export const tertiaryActionColors: Pick<React.CSSProperties, 'background' | 'color' | 'border'> = {
+  background: 'var(--gd-tertiary-btn, transparent)',
+  color: 'var(--gd-tertiary-btn-text, #374151)',
+  border: '1px dashed var(--gd-tertiary-btn-border, #c8c8d0)',
+};
+
+/**
  * #4230 / #4237 — a destructive action that commits (Delete, Remove, Revoke,
  * a destructive confirmation): the Theme's Danger Button. Unset, its
  * background is the Status Error colour, its text white and its border its own
