@@ -38,7 +38,8 @@ import { SortableItems, SortableItem } from '@/components/SortableItems';
 import { FieldTranslationsModal, GlobeButton } from '@/components/exercises/FieldTranslationsModal';
 import { localeLabel } from '@/lib/localeLabels';
 import {
-  MULTILINGUAL_LOCALES, applyTextValues, localizedText, pickTextLocale, rowTextValues, setTextValue,
+  MULTILINGUAL_LOCALES, applyTextValues, localizedText, pickTextLocale, profileEditLocale, profileFallbackText,
+  rowTextValues, setTextValue,
   textValues, toMultilingualTexts, toTranslationsPayload,
   type MultilingualField, type MultilingualLocale, type MultilingualTexts,
 } from '@/lib/multilingualText';
@@ -434,9 +435,10 @@ export default function PlansPage() {
   const [inlineNew, setInlineNew] = useState<InlineNew | null>(null);
   const newNameRef = useRef<HTMLInputElement>(null);
 
-  // #3983: Name and Description are multilingual. The main control edits the
-  // language `pickTextLocale()` chose when the form opened (the staff member's,
-  // else English, else the first with text); the globe opens every language.
+  // #3983: Name and Description are multilingual; the globe opens every language.
+  // #4362: the edit form's main control edits the staff member's own language
+  // (`profileEditLocale()`); the create form still opens on `pickTextLocale()`
+  // until the base Name may be empty (the issue's later stage).
   const [editTextLocale, setEditTextLocale] = useState<Record<MultilingualField, MultilingualLocale>>({ name: 'en', description: 'en' });
   const [newTextLocale, setNewTextLocale] = useState<Record<MultilingualField, MultilingualLocale>>({ name: 'en', description: 'en' });
   const [langModal, setLangModal] = useState<{ field: MultilingualField; target: 'edit' | 'new' } | null>(null);
@@ -635,7 +637,10 @@ export default function PlansPage() {
     setEditingId(plan.id);
     setExpanded((prev) => new Set(prev).add(plan.id));
     setEditForm(toPlanGeneralFormValues(plan));
-    setEditTextLocale(textLocalesFor(toPlanGeneralFormValues(plan)));
+    // #4362: an edit writes the staff member's own language, whether or not it
+    // has text yet, and never the fallback the read-only card shows.
+    const editLocale = profileEditLocale(locale);
+    setEditTextLocale({ name: editLocale, description: editLocale });
     setEditError(null);
     if (fromCards) {
       setTimeout(() => {
@@ -1100,6 +1105,8 @@ export default function PlansPage() {
           onChange: (next) => setEditForm({ ...editForm, ...next }),
           onOpenTranslations: () => setLangModal({ field: field.key as MultilingualField, target: 'edit' }),
           autoFocus: field.key === 'name',
+          // #4362: an empty profile-language value shows what a reader sees in its place.
+          placeholder: profileFallbackText(textValues(editForm, field.key), editTextLocale[field.key]),
         });
       case 'enrollment_status':
         return (
