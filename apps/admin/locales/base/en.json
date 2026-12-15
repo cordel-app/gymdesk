@@ -75,12 +75,6 @@
     "base_meals": "Base Meals",
     "gym_settings": "Gym Settings"
   },
-  "dashboard": {
-    "title": "Dashboard",
-    "api_online": "API online",
-    "api_offline": "API offline",
-    "total_members": "Total Members"
-  },
   "members": {
     "title": "Members",
     "add": "+ Add Member",
