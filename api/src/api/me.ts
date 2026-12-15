@@ -685,8 +685,8 @@ meLinkRouter.post('/', async (req: Request, res: Response, next: NextFunction) =
         // #4451 stage 3: the Member's First / Last Name is owed to the newly linked Clerk user.
         `UPDATE members SET clerk_user_id = ?, invitation_id = NULL, enrolled_at = COALESCE(enrolled_at, UTC_TIMESTAMP()),
                 clerk_name_sync_pending = 1
-          WHERE id = ?`,
-        [userId, member.id],
+          WHERE id = ? AND gym_id = ?`,
+        [userId, member.id, gymId],
       );
       // INSERT IGNORE = the old ON CONFLICT DO NOTHING (row may exist from a retry)
       await tx.query(
