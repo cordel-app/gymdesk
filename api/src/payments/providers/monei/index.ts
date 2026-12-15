@@ -40,6 +40,10 @@ export class MoneiProvider implements PaymentProvider {
       // Lets Monei return paymentToken + sequenceId on the first CIT webhook
       // so the nightly MIT run (#184) has a token to charge.
       generatePaymentToken: true,
+      // #4437: MONEI returns a `sequenceId` only for the first payment of a sequence, so a
+      // Members App payer with no stored credentials has this payment open it (the token alone
+      // cannot be charged by `executeRecurring()`). A payer who holds both gets no new sequence.
+      ...(params.startRecurringSequence ? { sequence: { type: 'recurring' as const } } : {}),
     });
 
     if (!payment.id) {

@@ -402,8 +402,8 @@ async function deliverWebhook(orderId: string, status: 'SUCCEEDED' | 'FAILED') {
       id: chargeId,
       orderId,
       status,
-      // A purchase may come back with a reusable token; nothing must store it
-      // (a one-off authorises one charge, #788 is where a card comes from).
+      // A Members App first payment opens the payer's recurring sequence (#4437),
+      // so MONEI answers it with a token and a sequence id.
       paymentToken: `tok_${uniq()}`,
       sequenceId: `seq_${uniq()}`,
       paymentMethod: { card: { last4: '4242', brand: 'visa' } },
@@ -639,11 +639,12 @@ describe('the payment decides whether the member holds it (#1121 stage 2 §6, #1
     expect(events[0].request_id).toBe(pending.payment_request_id);
     expect(Number(events[0].amount)).toBe(10);
 
-    // A one-off purchase authorises one charge: no card is stored from it.
+    // #4437: a Members App first payment opened the payer's recurring sequence,
+    // so the card it returned is stored (token and sequence id).
     const { rows: cards } = await db.query<any>(
       'SELECT id FROM payment_methods WHERE gym_id = ?', [gid],
     );
-    expect(cards).toHaveLength(0);
+    expect(cards).toHaveLength(1);
 
     // Monei retries: the second delivery changes nothing and writes no second
     // Billing Event.
