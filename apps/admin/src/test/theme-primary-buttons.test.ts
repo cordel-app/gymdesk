@@ -157,12 +157,11 @@ const COMPONENTS = join(SRC, 'components');
  * form's `Upload Image` / `Upload Video` were the only lilac left in that view,
  * so they now take `primaryBtnSmall()` and are asserted as themed below
  * (`exercise-form-actions.test.ts` covers the rest of the form). The generic
- * `ImageUploadField`, which the Exercise form does not render, is unchanged and
- * stays on this list.
+ * `ImageUploadField`, which the Exercise form does not render, stayed on this
+ * list until #4432 themed it with the Nutrition Library it serves, so the list
+ * is empty now: a picker added to it is a decision someone makes again.
  */
-const FILE_PICKERS = [
-  join(COMPONENTS, 'ImageUploadField.tsx'),
-];
+const FILE_PICKERS: string[] = [];
 
 /** The exercise media picker (#968, now the four gender-specific controls of #1420) on the Theme's Primary Button pair. */
 const THEMED_EXERCISE_PICKERS = [
@@ -254,7 +253,11 @@ describe('No primary action in the Admin app is hardcoded lilac (#954 §1, §2)'
       expect(src, `${path} does not use the shared primary helper`).toContain('style={primaryBtnSmall()}');
       expect(src, `${path} lost its neutral Remove button`).toContain("btnSmall('#888')");
     }
-    expect(read(join(COMPONENTS, 'ImageUploadField.tsx'))).toContain("btnSmall('#888')");
+    // #4432: the generic picker is on the Theme too — primary Upload, secondary Remove.
+    const picker = read(join(COMPONENTS, 'ImageUploadField.tsx'));
+    expect(picker).not.toContain('#6c63ff');
+    expect(picker).toContain('style={primaryBtnSmall()}');
+    expect(picker).toContain('style={secondaryBtnSmall}');
     // A modal's Cancel is the Theme's Secondary Button (#4262), never primary,
     // and a destructive action still red.
     expect(read(join(COMPONENTS, 'CrudModal.tsx'))).toContain('style={secondaryBtnStyle}');

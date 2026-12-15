@@ -39,11 +39,9 @@ describe('admin modals follow Global Style', () => {
     const offenders = sources(SRC)
       .filter((file) => /\bbtnStyle\('#(aaa|888)'\)/.test(readFileSync(file, 'utf8')))
       .map((file) => relative(SRC, file));
-    // Not modal actions, so out of #4262's scope: the Audit Log pager and the
-    // two Nutrition Library pages' Clear filters.
+    // Not a modal action, so out of #4262's scope: the Audit Log pager. The two
+    // Nutrition Library pages' Clear filters took the secondary button in #4432.
     expect(offenders).toEqual([
-      'app/[locale]/cordel/nutrition-library/page.tsx',
-      'app/[locale]/nutrition/nutrition-library/page.tsx',
       'components/AuditLogView.tsx',
     ]);
   });

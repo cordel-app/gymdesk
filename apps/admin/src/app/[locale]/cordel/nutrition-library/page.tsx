@@ -28,7 +28,21 @@ import {
   toNutritionItemFormValues,
   trimmedDescriptionTranslations,
 } from '@/components/nutritionLibrary/nutritionItemProfile';
-import { btnStyle, btnSmall, primaryBtnSmall, cardSurfaceStyle } from '@/components/ui';
+import { primaryBtnStyle, primaryBtnSmall } from '@/components/ui';
+import {
+  nutritionCardStyle as cardStyle,
+  nutritionCategoryChipStyle as categoryChipStyle,
+  nutritionCheckboxLabelStyle,
+  nutritionErrorTextStyle,
+  nutritionFieldLabelStyle as inlineLabelStyle,
+  nutritionHintTextStyle,
+  nutritionImageFrameStyle as imageFrameStyle,
+  nutritionInputStyle as inlineInputStyle,
+  nutritionNoImageTextStyle,
+  nutritionQualityChipStyle as qualityChipStyle,
+  nutritionSearchInputStyle as searchInputStyle,
+} from '@/components/nutritionLibrary/nutritionLibraryChrome';
+
 // #947: the Base library is three tabs too, and they are the same three — the tab
 // declaration and the goal sections are shared with the gym-facing library, so the
 // pair cannot drift (§2). What this page supplies is the platform context: the
@@ -36,7 +50,7 @@ import { btnStyle, btnSmall, primaryBtnSmall, cardSurfaceStyle } from '@/compone
 import { LibraryTabs } from '@/components/goalLibrary/LibraryTabs';
 import { GoalLibrarySection } from '@/components/goalLibrary/GoalLibrarySection';
 import { LIBRARY_TABS, LibraryTabId, isGoalTab } from '@/components/goalLibrary/goalProfile';
-import { inlineActionsRowStyle } from '@/components/formChrome';
+import { inlineActionsRowStyle, secondaryBtnSmall, secondaryBtnStyle } from '@/components/formChrome';
 
 interface Category { id: number; slug: string }
 interface NutritionalQuality { id: number; slug: string }
@@ -357,7 +371,7 @@ export default function CordelNutritionLibraryPage() {
     return (
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         {all.map((o) => (
-          <label key={o.id} style={qualityCheckboxLabel(selected.includes(o.id))}>
+          <label key={o.id} style={nutritionCheckboxLabelStyle(selected.includes(o.id))}>
             <input
               type="checkbox"
               checked={selected.includes(o.id)}
@@ -442,7 +456,7 @@ export default function CordelNutritionLibraryPage() {
                     style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
                   />
                 ) : (
-                  <span style={{ color: '#9ca3af', fontSize: 12, textAlign: 'center', padding: 8 }}>{t('no_image')}</span>
+                  <span style={nutritionNoImageTextStyle}>{t('no_image')}</span>
                 )}
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxWidth: 360 }}>
@@ -454,24 +468,24 @@ export default function CordelNutritionLibraryPage() {
                 >
                   {uploadingId === item.id ? t('uploading') : t('upload_image')}
                 </button>
-                <p style={{ margin: 0, fontSize: 12, color: '#888' }}>
+                <p style={nutritionHintTextStyle}>
                   {t('image_hint')}
                 </p>
                 {imageError?.id === item.id && (
-                  <p style={{ margin: 0, fontSize: 12.5, color: '#c0392b' }}>{imageError.message}</p>
+                  <p style={{ ...nutritionErrorTextStyle, margin: 0, fontSize: 12.5 }}>{imageError.message}</p>
                 )}
               </div>
             </div>
           ) : (
-            <p style={{ margin: 0, fontSize: 12, color: '#888' }}>
+            <p style={nutritionHintTextStyle}>
               {t('image_after_create')}
             </p>
           )}
         </div>
-        {error && <p style={{ color: '#c0392b', fontSize: 13, margin: '0 0 8px' }}>{error}</p>}
+        {error && <p style={nutritionErrorTextStyle}>{error}</p>}
         <div style={inlineActionsRowStyle}>
-          <button onClick={onCancel} style={btnSmall('#888')}>{t('cancel')}</button>
-          <button onClick={onSave} disabled={saving} style={btnSmall()}>{saving ? t('saving') : saveLabel}</button>
+          <button onClick={onCancel} style={secondaryBtnSmall}>{t('cancel')}</button>
+          <button onClick={onSave} disabled={saving} style={primaryBtnSmall()}>{saving ? t('saving') : saveLabel}</button>
         </div>
       </div>
     );
@@ -502,7 +516,7 @@ export default function CordelNutritionLibraryPage() {
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
           {item.qualities.map((q) => <span key={q.id} style={qualityChipStyle}>{qualityLabel(q.slug)}</span>)}
         </div>
-      ) : <span style={{ color: 'var(--text-muted, #9ca3af)', fontSize: 13 }}>—</span>,
+      ) : <span style={{ color: 'var(--gd-text-muted, #9ca3af)', fontSize: 13 }}>—</span>,
     },
     { header: t('col_status'), width: 100, mobile: 'keep', render: (item) => <StatusBadge status={item.status} label={item.status === 'deleted' ? t('status_deleted') : t('status_active')} /> },
     {
@@ -532,7 +546,7 @@ export default function CordelNutritionLibraryPage() {
         <h1 style={{ margin: 0 }}>{tCommon('nav.base_nutrition_library')}</h1>
         {/* The Foods tab's own `+ Add`; the goals tab renders its own (§7). */}
         {tab === 'foods' && (
-          <button style={btnStyle()} onClick={openInlineNew} disabled={creating}>{t('add_new')}</button>
+          <button style={primaryBtnStyle()} onClick={openInlineNew} disabled={creating}>{t('add_new')}</button>
         )}
       </div>
 
@@ -580,7 +594,7 @@ export default function CordelNutritionLibraryPage() {
           {t('show_deleted')}
         </label>
         {activeFilterCount > 0 && (
-          <button onClick={clearFilters} style={{ ...btnStyle('#888'), padding: '8px 14px' }}>{t('clear_filters')}</button>
+          <button onClick={clearFilters} style={{ ...secondaryBtnStyle, padding: '8px 14px' }}>{t('clear_filters')}</button>
         )}
       </div>
 
@@ -688,77 +702,3 @@ function trimmedTranslations(translations: Record<string, string>): Record<strin
  */
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
-
-/**
- * A 1:1 frame for the food image. The checkerboard is what makes a transparent
- * background legible as transparency rather than as white, and `objectFit:
- * contain` keeps the square undistorted whatever the frame's size.
- */
-const imageFrameStyle: React.CSSProperties = {
-  width: 160,
-  height: 160,
-  flexShrink: 0,
-  borderRadius: 8,
-  border: '1px solid var(--card-border, #e5e7eb)',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  overflow: 'hidden',
-  backgroundColor: '#fff',
-  backgroundImage:
-    'linear-gradient(45deg, #eee 25%, transparent 25%), linear-gradient(-45deg, #eee 25%, transparent 25%),'
-    + ' linear-gradient(45deg, transparent 75%, #eee 75%), linear-gradient(-45deg, transparent 75%, #eee 75%)',
-  backgroundSize: '16px 16px',
-  backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0px',
-};
-
-const searchInputStyle: React.CSSProperties = {
-  padding: '9px 12px', borderRadius: 6, border: '1px solid #ccc', fontSize: 14, minWidth: 220,
-};
-
-const qualityChipStyle: React.CSSProperties = {
-  background: 'var(--badge-bg, #eff6ff)',
-  border: '1px solid var(--badge-border, #bfdbfe)',
-  color: 'var(--badge-text, #1d4ed8)',
-  borderRadius: 12,
-  padding: '2px 10px',
-  fontSize: 12,
-  fontWeight: 500,
-};
-
-const categoryChipStyle: React.CSSProperties = {
-  background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 12,
-  padding: '2px 10px', fontSize: 12, fontWeight: 500, color: '#15803d',
-};
-
-function qualityCheckboxLabel(checked: boolean): React.CSSProperties {
-  return {
-    display: 'flex',
-    alignItems: 'center',
-    padding: '4px 12px',
-    borderRadius: 12,
-    border: `1px solid ${checked ? 'var(--badge-border, #bfdbfe)' : 'var(--card-border, #e5e7eb)'}`,
-    background: checked ? 'var(--badge-bg, #eff6ff)' : 'transparent',
-    color: checked ? 'var(--badge-text, #1d4ed8)' : 'inherit',
-    cursor: 'pointer',
-    fontSize: 13,
-    fontWeight: 500,
-    userSelect: 'none',
-  };
-}
-
-const cardStyle = (highlighted: boolean): React.CSSProperties => ({
-  ...cardSurfaceStyle,
-  ...(highlighted ? { border: '1.5px solid #4b45c6' } : {}),
-  overflow: 'hidden',
-  marginBottom: 12,
-});
-
-const inlineLabelStyle: React.CSSProperties = {
-  display: 'block', fontSize: 12.5, fontWeight: 600, color: '#555', marginBottom: 4,
-};
-
-const inlineInputStyle: React.CSSProperties = {
-  width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc',
-  fontSize: 14, boxSizing: 'border-box', background: '#fff',
-};

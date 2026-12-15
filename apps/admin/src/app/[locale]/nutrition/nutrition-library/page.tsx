@@ -26,7 +26,18 @@ import {
   toNutritionItemFormValues,
   trimmedDescriptionTranslations,
 } from '@/components/nutritionLibrary/nutritionItemProfile';
-import { btnStyle, btnSmall, cardSurfaceStyle, readOnlyStyle } from '@/components/ui';
+import { primaryBtnStyle, primaryBtnSmall, readOnlyStyle } from '@/components/ui';
+import {
+  nutritionCardStyle as cardStyle,
+  nutritionCategoryChipStyle as categoryChipStyle,
+  nutritionCheckboxLabelStyle,
+  nutritionErrorTextStyle,
+  nutritionFieldLabelStyle as inlineLabelStyle,
+  nutritionInputStyle as inlineInputStyle,
+  nutritionQualityChipStyle as qualityChipStyle,
+  nutritionSearchInputStyle as searchInputStyle,
+} from '@/components/nutritionLibrary/nutritionLibraryChrome';
+
 // #947: the library is tabbed — Foods (this page's own body) and Nutrition Goals.
 // Which tabs exist and their order are declared once, in `goalProfile.ts`, and
 // shared with Cordel's Base library; the goal section is one component serving
@@ -44,7 +55,7 @@ import { GoalLibrarySection } from '@/components/goalLibrary/GoalLibrarySection'
 import { LIBRARY_TABS, LibraryTabId, isGoalTab } from '@/components/goalLibrary/goalProfile';
 import { useFlaggedTabs } from '@/lib/useFlaggedTabs';
 import { resolveFlaggedTab } from '@/lib/featureFlagAccess';
-import { formHelpTextStyle, inlineActionsRowStyle, cardMutedTextStyle } from '@/components/formChrome';
+import { formHelpTextStyle, inlineActionsRowStyle, cardMutedTextStyle, secondaryBtnSmall, secondaryBtnStyle } from '@/components/formChrome';
 
 interface Category { id: number; slug: string }
 interface NutritionalQuality { id: number; slug: string }
@@ -299,7 +310,7 @@ export default function NutritionLibraryPage() {
     return (
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         {allCategories.map((c) => (
-          <label key={c.id} style={chipCheckboxLabel(selected.includes(c.id))}>
+          <label key={c.id} style={nutritionCheckboxLabelStyle(selected.includes(c.id))}>
             <input
               type="checkbox"
               checked={selected.includes(c.id)}
@@ -317,7 +328,7 @@ export default function NutritionLibraryPage() {
     return (
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         {allQualities.map((q) => (
-          <label key={q.id} style={chipCheckboxLabel(selected.includes(q.id))}>
+          <label key={q.id} style={nutritionCheckboxLabelStyle(selected.includes(q.id))}>
             <input
               type="checkbox"
               checked={selected.includes(q.id)}
@@ -404,10 +415,10 @@ export default function NutritionLibraryPage() {
           <label style={inlineLabelStyle}>{t('nutrition_library.nutritional_qualities_label')}</label>
           {renderQualityCheckboxes(form.qualityIds, (ids) => setForm({ ...form, qualityIds: ids }))}
         </div>
-        {error && <p style={{ color: '#c0392b', fontSize: 13, margin: '0 0 8px' }}>{error}</p>}
+        {error && <p style={nutritionErrorTextStyle}>{error}</p>}
         <div style={inlineActionsRowStyle}>
-          <button onClick={onCancel} style={btnSmall('#888')}>{t('nutrition_library.cancel')}</button>
-          <button onClick={onSave} disabled={saving} style={btnSmall()}>
+          <button onClick={onCancel} style={secondaryBtnSmall}>{t('nutrition_library.cancel')}</button>
+          <button onClick={onSave} disabled={saving} style={primaryBtnSmall()}>
             {saving ? t('nutrition_library.saving') : saveLabel}
           </button>
         </div>
@@ -441,7 +452,7 @@ export default function NutritionLibraryPage() {
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
           {item.qualities.map((q) => <span key={q.id} style={qualityChipStyle}>{qualityLabel(q.slug)}</span>)}
         </div>
-      ) : <span style={{ color: 'var(--text-muted, #9ca3af)', fontSize: 13 }}>—</span>,
+      ) : <span style={{ color: 'var(--gd-text-muted, #9ca3af)', fontSize: 13 }}>—</span>,
     },
     { header: t('nutrition_library.col_status'), width: 100, mobile: 'keep', render: (item) => <StatusBadge status={item.status} label={item.status === 'deleted' ? t('nutrition_library.status_deleted') : t('nutrition_library.status_active')} /> },
     {
@@ -475,7 +486,7 @@ export default function NutritionLibraryPage() {
         {/* The Foods tab's own `+ Add` (§7). The goals tab renders its own, which
             is why this one is absent rather than relabelled while it is open. */}
         {activeTab === 'foods' && (
-          <button style={readOnlyStyle(btnStyle(), !canWrite)} onClick={openInlineNew} disabled={!canWrite || creating} title={readOnlyTitle}>{t('nutrition_library.add_new')}</button>
+          <button style={readOnlyStyle(primaryBtnStyle(), !canWrite)} onClick={openInlineNew} disabled={!canWrite || creating} title={readOnlyTitle}>{t('nutrition_library.add_new')}</button>
         )}
       </div>
 
@@ -528,7 +539,7 @@ export default function NutritionLibraryPage() {
           {t('nutrition_library.show_deleted')}
         </label>
         {activeFilterCount > 0 && (
-          <button onClick={clearFilters} style={{ ...btnStyle('#888'), padding: '8px 14px' }}>{t('nutrition_library.clear_filters')}</button>
+          <button onClick={clearFilters} style={{ ...secondaryBtnStyle, padding: '8px 14px' }}>{t('nutrition_library.clear_filters')}</button>
         )}
       </div>
 
@@ -562,7 +573,7 @@ export default function NutritionLibraryPage() {
               onOpenTranslations={(field) => setLangModal({ field, item })}
               extraRows={
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                  <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted, #888)' }}>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--gd-text-muted, #888)' }}>
                     {t('nutrition_library.ownership')}
                   </span>
                   <span>{item.gym_id === null ? t('nutrition_library.ownership_base') : t('nutrition_library.ownership_gym')}</span>
@@ -613,43 +624,3 @@ export default function NutritionLibraryPage() {
     </div>
   );
 }
-
-const searchInputStyle: React.CSSProperties = {
-  padding: '9px 12px', borderRadius: 6, border: '1px solid #ccc', fontSize: 14, minWidth: 220,
-};
-
-const qualityChipStyle: React.CSSProperties = {
-  background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 20,
-  padding: '2px 10px', fontSize: 12, fontWeight: 500, color: '#1d4ed8',
-};
-
-const categoryChipStyle: React.CSSProperties = {
-  background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 20,
-  padding: '2px 10px', fontSize: 12, fontWeight: 500, color: '#15803d',
-};
-
-function chipCheckboxLabel(checked: boolean): React.CSSProperties {
-  return {
-    display: 'flex', alignItems: 'center', padding: '4px 12px', borderRadius: 12,
-    border: `1px solid ${checked ? '#bfdbfe' : '#e5e7eb'}`,
-    background: checked ? '#eff6ff' : 'transparent',
-    color: checked ? '#1d4ed8' : 'inherit',
-    cursor: 'pointer', fontSize: 13, fontWeight: 500, userSelect: 'none',
-  };
-}
-
-const cardStyle = (highlighted: boolean): React.CSSProperties => ({
-  ...cardSurfaceStyle,
-  ...(highlighted ? { border: '1.5px solid #4b45c6' } : {}),
-  overflow: 'hidden',
-  marginBottom: 12,
-});
-
-const inlineLabelStyle: React.CSSProperties = {
-  display: 'block', fontSize: 12.5, fontWeight: 600, color: '#555', marginBottom: 4,
-};
-
-const inlineInputStyle: React.CSSProperties = {
-  width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #ccc',
-  fontSize: 14, boxSizing: 'border-box', background: '#fff',
-};

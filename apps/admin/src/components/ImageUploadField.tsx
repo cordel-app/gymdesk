@@ -5,7 +5,8 @@ import { useTranslations } from 'next-intl';
 import { useApiClient } from '@/lib/apiClient';
 import { useGym } from '@/context/GymContext';
 import { gymStorageBlock } from '@/lib/gymStorageReadiness';
-import { btnSmall } from './ui';
+import { primaryBtnSmall } from './ui';
+import { errorTextColor, imageTransparencyFrameStyle, secondaryBtnSmall } from './formChrome';
 
 /**
  * #417 stages 2-3: generic per-gym image upload widget backed by
@@ -69,13 +70,15 @@ export function ImageUploadField({ uploadPath, value, onChange, disabled }: Imag
     <div>
       {value && (
         <div style={{ marginBottom: 8 }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={value} alt="" style={{ maxWidth: 160, maxHeight: 120, borderRadius: 6, border: '1px solid #ddd', display: 'block', objectFit: 'contain' }} />
+          <div style={imageTransparencyFrameStyle}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={value} alt="" style={{ width: '100%', height: '100%', display: 'block', objectFit: 'contain' }} />
+          </div>
         </div>
       )}
 
       {(notConfigured || notInitialized) && (
-        <p style={{ margin: '0 0 8px', fontSize: 12, color: '#c0392b' }}>
+        <p style={{ margin: '0 0 8px', fontSize: 12, color: errorTextColor }}>
           {notConfigured ? t('image_not_configured') : t('image_not_initialized')}
         </p>
       )}
@@ -93,17 +96,17 @@ export function ImageUploadField({ uploadPath, value, onChange, disabled }: Imag
           type="button"
           onClick={() => inputRef.current?.click()}
           disabled={uploadBlocked || uploading}
-          style={btnSmall('#6c63ff')}
+          style={primaryBtnSmall()}
         >
           {uploading ? t('image_uploading') : value ? t('image_replace') : t('image_upload')}
         </button>
         {value && (
-          <button type="button" onClick={() => onChange(null)} disabled={disabled || uploading} style={btnSmall('#888')}>
+          <button type="button" onClick={() => onChange(null)} disabled={disabled || uploading} style={secondaryBtnSmall}>
             {t('image_remove')}
           </button>
         )}
       </div>
-      {error && <p style={{ margin: '6px 0 0', fontSize: 12, color: '#c0392b' }}>{error}</p>}
+      {error && <p style={{ margin: '6px 0 0', fontSize: 12, color: errorTextColor }}>{error}</p>}
     </div>
   );
 }

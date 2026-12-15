@@ -42,7 +42,7 @@ export function NutritionItemDetailsModal({ item, scope = 'gym', onClose }: {
   return (
     <div style={overlayStyle} onClick={onClose}>
       <div style={{ ...modalStyle, width: 520, maxHeight: '90vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
-        <h2 style={{ margin: '0 0 20px' }}>{t('details')}</h2>
+        <h2 style={{ margin: '0 0 20px', color: 'var(--gd-color-h2, inherit)' }}>{t('details')}</h2>
 
         {/* The full value, never the truncated one the list header may show (§10, §11). */}
         <Field label={t('label_name')} value={displayValue(item.display_name || item.name)} />

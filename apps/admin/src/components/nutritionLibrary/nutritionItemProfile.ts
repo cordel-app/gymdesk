@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { nutritionToggleChipStyle } from './nutritionLibraryChrome';
 import { DEFAULT_GYM_FORMAT, formatGymDateTime, type GymFormatSettings } from '../../lib/gymFormat';
 
 /**
@@ -128,23 +129,12 @@ export function formatTimestamp(
 
 /**
  * The chip look of an assigned / unassigned category or quality — the same
- * selected blue the Edit form's checkboxes use (§5, §6), so the read-only row
+ * selected state the Edit form's toggles use (§5, §6), so the read-only row
  * and the form read as the same control without one of them being clickable.
+ * #4432: it is the Nutrition Library chrome's one toggle chip, on the Theme.
  */
 export function taxonomyChipStyle(assigned: boolean): CSSProperties {
-  return {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    padding: '4px 12px',
-    borderRadius: 12,
-    border: `1px solid ${assigned ? 'var(--badge-border, #bfdbfe)' : 'var(--card-border, #e5e7eb)'}`,
-    background: assigned ? 'var(--badge-bg, #eff6ff)' : 'transparent',
-    color: assigned ? 'var(--badge-text, #1d4ed8)' : 'var(--text-muted, #6b7280)',
-    fontSize: 13,
-    fontWeight: 500,
-    userSelect: 'none',
-  };
+  return nutritionToggleChipStyle(assigned);
 }
 
 /** The `description_translations` payload: trimmed, blank locales dropped (they fall back). */

@@ -1,6 +1,7 @@
 'use client';
 
-import { itemNameTextStyle, itemDescriptionTextStyle } from '@/components/formChrome';
+import { bodyTextColor, itemNameTextStyle, itemDescriptionTextStyle, mutedTextColor } from '@/components/formChrome';
+import { nutritionImageFrameStyle as imageFrameStyle, nutritionNoImageTextStyle } from './nutritionLibraryChrome';
 import React from 'react';
 import { useTranslations } from 'next-intl';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -113,7 +114,7 @@ export function NutritionItemReadOnlyView({
               style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
             />
           ) : (
-            <span style={{ color: 'var(--text-muted, #9ca3af)', fontSize: 12, textAlign: 'center', padding: 8 }}>
+            <span style={nutritionNoImageTextStyle}>
               {t('no_image')}
             </span>
           )}
@@ -126,7 +127,7 @@ export function NutritionItemReadOnlyView({
 function Section({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-      <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted, #888)' }}>{label}</span>
+      <span style={{ fontSize: 12, fontWeight: 600, color: mutedTextColor }}>{label}</span>
       {children}
     </div>
   );
@@ -155,27 +156,4 @@ function TaxonomyChips({ all, assigned, labelFor }: {
   );
 }
 
-const valueStyle: React.CSSProperties = { color: 'var(--gd-text, #333)' };
-
-/**
- * A 1:1 frame for the food image. The checkerboard is what makes a transparent
- * background legible as transparency rather than as white, and `objectFit:
- * contain` keeps the square undistorted whatever the frame's size.
- */
-const imageFrameStyle: React.CSSProperties = {
-  width: 160,
-  height: 160,
-  flexShrink: 0,
-  borderRadius: 8,
-  border: '1px solid var(--card-border, #e5e7eb)',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  overflow: 'hidden',
-  backgroundColor: '#fff',
-  backgroundImage:
-    'linear-gradient(45deg, #eee 25%, transparent 25%), linear-gradient(-45deg, #eee 25%, transparent 25%),'
-    + ' linear-gradient(45deg, transparent 75%, #eee 75%), linear-gradient(-45deg, transparent 75%, #eee 75%)',
-  backgroundSize: '16px 16px',
-  backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0px',
-};
+const valueStyle: React.CSSProperties = { color: bodyTextColor };
