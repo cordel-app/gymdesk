@@ -6,6 +6,8 @@ import { CARD_UPDATE_SOURCE, isApprovedCardVerification } from '../domain/stored
 import { classifyProviderStatus, normaliseProviderStatus } from '../domain/providerPaymentStatus';
 import { PRODUCT_PURCHASE_SOURCE } from '../domain/memberProductPurchase';
 import { recordedPayer } from '../domain/payerResolution';
+import { hasRecurringCredentials } from '../domain/checkoutTokenisation';
+import { loadStoredCredentials } from './checkout-tokenisation';
 import { db, type Tx } from '../infra/db';
 import { getPaymentProvider } from '../payments';
 import type { WebhookPayload } from '../payments/types';
@@ -200,6 +202,18 @@ async function settleInTransaction(
       || ((pr.status === 'expired' || pr.status === 'expired_24h' || pr.status === 'cancelled') && payload.status === 'completed');
 
     if (!settleable) {
+      // #4437: a payment settled from a read-back that carried no token (the confirm route can win
+      // the race with the webhook) still has its card stored from the later delivery that does —
+      // but only while the payer holds no complete credentials, so a replayed old delivery never
+      // overwrites a card stored since. A card verification keeps its own path (#788).
+      if (pr.status === 'completed' && payload.status === 'completed' && pr.source !== CARD_UPDATE_SOURCE
+          && payload.paymentToken && payload.sequenceId) {
+        const payerId = recordedPayer(pr);
+        if (payerId != null && !hasRecurringCredentials(await loadStoredCredentials(tx, pr.gym_id, payerId))) {
+          await storeCard(tx, pr, payload);
+          log.info({ ...ctx, paymentRequestId: pr.id }, 'Payment settlement: card stored from a later delivery');
+        }
+      }
       log.info({ ...ctx, status: pr.status }, 'Payment settlement: already processed, skipping');
       return { kind: 'already_processed', status: pr.status };
     }
@@ -247,8 +261,10 @@ async function settleInTransaction(
 
     if (payload.status === 'completed' && pr.source === PRODUCT_PURCHASE_SOURCE) {
       // #1121 stage 2: a Product the member bought settles no membership
-      // cycle — it stamps no billing date, clears no dunning counter and
-      // stores no card (a one-off authorises one charge).
+      // cycle — it stamps no billing date and clears no dunning counter.
+      // #4437: it stores the payer's card only when the payment opened their
+      // recurring sequence (a Members App first payment, `startRecurringSequence`):
+      // MONEI returns a `sequenceId` for nothing else.
       await tx.query(
         `UPDATE payment_requests
          SET status = 'completed', provider_ref = ?, provider_status = COALESCE(?, provider_status), completed_at = UTC_TIMESTAMP(),
@@ -256,6 +272,10 @@ async function settleInTransaction(
          WHERE id = ?`,
         [payload.providerRef, normaliseProviderStatus(payload.providerStatus ?? null), SYSTEM_ACTOR, pr.id],
       );
+
+      if (payload.paymentToken && payload.sequenceId) {
+        await storeCard(tx, pr, payload);
+      }
 
       // The purchase's `product_purchase` Billing Event was written with the
       // request (#1325 PR 2); a request that predates that gets one here so
