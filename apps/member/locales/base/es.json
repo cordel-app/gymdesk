@@ -620,7 +620,6 @@
     "summary_none": "Todavía no has añadido nada.",
     "summary_initial_payment": "Pago inicial",
     "summary_nothing_due": "Hoy no hay nada que pagar.",
-    "summary_line_regular": "Precio habitual {amount}",
     "summary_line_allowance": "{quantity, plural, one {# sesión} other {# sesiones}} = {perRenewal} por {frequency} en este periodo de facturación {period}",
     "summary_allowance_frequency_week": "semana",
     "summary_allowance_frequency_four_weeks": "4 semanas",

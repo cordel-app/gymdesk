@@ -146,7 +146,7 @@ describe('reviewLineReasons (#3434)', () => {
       'summary_reason_direct_percent', 'summary_reason_discount', 'summary_reason_duration_once', 'summary_reason_promotion',
       'summary_reason_promotion_benefit_free', 'summary_reason_promotion_benefit_percent', 'summary_reason_promotion_benefit_fixed_discount',
       'summary_reason_promotion_benefit_fixed_price', 'summary_reason_promotion_benefit_discount', 'summary_reason_type_proration',
-      'summary_reason_proration', 'summary_line_regular',
+      'summary_reason_proration',
     ];
     for (const locale of ['en', 'es', 'ca']) {
       const messages = JSON.parse(readFileSync(join(__dirname, `../../../apps/member/locales/base/${locale}.json`), 'utf8'));
@@ -208,6 +208,18 @@ describe('Initial Payment reasons (#4371)', () => {
     for (const locale of ['en', 'es', 'ca']) {
       const messages = JSON.parse(readFileSync(join(__dirname, `../../../apps/member/locales/base/${locale}.json`), 'utf8'));
       expect(messages.membership.summary_line_discount).toBeUndefined();
+    }
+  });
+
+  // #4436 — the original price is shown once per item: struck through beside the amount due,
+  // never repeated as a "Regular price" line under the item's name.
+  it('the Summary no longer repeats the regular price under an item', () => {
+    const src = readFileSync(join(__dirname, '../../../apps/member/src/components/CartSummary.tsx'), 'utf8');
+    expect(src).not.toMatch(/summary_line_regular/);
+    expect(src).toMatch(/data-summary-line-regular/);
+    for (const locale of ['en', 'es', 'ca']) {
+      const messages = JSON.parse(readFileSync(join(__dirname, `../../../apps/member/locales/base/${locale}.json`), 'utf8'));
+      expect(messages.membership.summary_line_regular).toBeUndefined();
     }
   });
 });
