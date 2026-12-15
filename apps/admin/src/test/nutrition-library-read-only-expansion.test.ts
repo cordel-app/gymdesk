@@ -141,11 +141,11 @@ describe('categories and qualities (§5, §6)', () => {
     expect(readOnlyView).toMatch(/all\.map\(\(option\) => \{/);
   });
 
-  it('gives an assigned chip the Edit form\'s selected blue, and an unassigned one the plain border', () => {
+  it('gives an assigned chip the Edit form\'s selected state, and an unassigned one the plain border', () => {
     const assigned = taxonomyChipStyle(true);
     const unassigned = taxonomyChipStyle(false);
-    expect(assigned.background).toContain('#eff6ff');
-    expect(assigned.color).toContain('#1d4ed8');
+    // #4432: the selected state is a tint of the Theme's primary action colour.
+    expect(assigned.background).toContain('--gd-primary-btn');
     expect(unassigned.background).toBe('transparent');
     expect(assigned.border).not.toBe(unassigned.border);
     // A chip is a span, never a control: no cursor, nothing to click.

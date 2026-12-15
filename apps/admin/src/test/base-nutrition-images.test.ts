@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { imageTransparencyFrameStyle } from '@/components/formChrome';
 
 // #715 — the image on a Base Nutrition Library food card (Cordel → Base
 // Nutrition Library).
@@ -59,10 +60,13 @@ describe('Base Nutrition Library images (#715)', () => {
 
   it('keeps the image square and preserves its transparency', () => {
     expect(pageSrc).toContain("objectFit: 'contain'");
-    expect(pageSrc).toMatch(/imageFrameStyle: React\.CSSProperties = \{[\s\S]*?width: 160,[\s\S]*?height: 160,/);
+    // #4432: the frame is the shared, themed one (`formChrome`), imported by name.
+    expect(pageSrc).toContain('nutritionImageFrameStyle as imageFrameStyle');
+    expect(imageTransparencyFrameStyle.width).toBe(160);
+    expect(imageTransparencyFrameStyle.height).toBe(160);
     // The checkerboard is what makes a transparent background read as
     // transparent rather than as white.
-    expect(pageSrc).toMatch(/backgroundImage:[\s\S]*?linear-gradient/);
+    expect(String(imageTransparencyFrameStyle.backgroundImage)).toContain('linear-gradient');
   });
 
   it('shows the preview first with Upload Image directly below it', () => {

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { modalStyle, overlayStyle, primaryBtnStyle } from '@/components/ui';
-import { modalActionsRowStyle, secondaryBtnStyle } from '@/components/formChrome';
+import { bodyTextColor, formControlStyle, formFieldLabelStyle, modalActionsRowStyle, secondaryBtnStyle } from '@/components/formChrome';
 
 /** One language row of the modal; `code` is the locale, `label` its resolved name. */
 export interface TranslationLocale { code: string; label: string }
@@ -29,7 +29,9 @@ export function GlobeButton({ label, onClick }: { label: string; onClick: () => 
   );
 }
 
-const inputSt: React.CSSProperties = { width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid var(--gd-input-border, #ccc)', background: 'var(--gd-input-bg, #fff)', fontSize: 14, boxSizing: 'border-box', fontFamily: 'inherit' };
+// #4432 — the Theme's Inputs section (`formControlStyle`): background, text,
+// border, border width and radius, with focus and disabled from `FORM_CONTROL_THEME_CSS`.
+const inputSt: React.CSSProperties = { ...formControlStyle, fontFamily: 'inherit' };
 
 export function FieldTranslationsModal({
   open, title, locales, values, multiline, readOnly, saveLabel, cancelLabel, closeLabel, emptyLabel, onSave, onClose,
@@ -54,12 +56,12 @@ export function FieldTranslationsModal({
   return (
     <div style={overlayStyle} onClick={onClose}>
       <div style={{ ...modalStyle, maxWidth: 560, width: 'calc(100% - 32px)', maxHeight: '90vh', overflowY: 'auto' }} role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
-        <h2 style={{ margin: '0 0 16px', fontSize: 18 }}>{title}</h2>
+        <h2 style={{ margin: '0 0 16px', fontSize: 18, color: 'var(--gd-color-h2, inherit)' }}>{title}</h2>
         {locales.map((l) => (
           <div key={l.code} style={{ marginBottom: 12 }}>
-            <label htmlFor={`ftm-${l.code}`} style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>{l.label}</label>
+            <label htmlFor={`ftm-${l.code}`} style={{ ...formFieldLabelStyle, fontSize: 12 }}>{l.label}</label>
             {readOnly ? (
-              <p style={{ margin: 0, fontSize: 14, whiteSpace: 'pre-wrap' }}>{draft[l.code]?.trim() ? draft[l.code] : emptyLabel}</p>
+              <p style={{ margin: 0, fontSize: 14, whiteSpace: 'pre-wrap', color: bodyTextColor }}>{draft[l.code]?.trim() ? draft[l.code] : emptyLabel}</p>
             ) : multiline ? (
               <textarea id={`ftm-${l.code}`} rows={4} value={draft[l.code] ?? ''} onChange={(e) => setDraft({ ...draft, [l.code]: e.target.value })} style={{ ...inputSt, resize: 'vertical' }} />
             ) : (

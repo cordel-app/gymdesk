@@ -472,3 +472,27 @@ export const cardExpandToggleStyle: React.CSSProperties = {
 export const cardExpandCaretStyle: React.CSSProperties = {
   color: 'var(--gd-text-muted, #888)', fontSize: 11,
 };
+
+/**
+ * #4432 — a 1:1 frame for an uploaded image. The checkerboard is what makes a transparent
+ * background legible as transparency rather than as the card colour; it is
+ * drawn in the Theme's card border over the card background, and `objectFit:
+ * contain` keeps the square undistorted whatever the frame's size.
+ */
+export const imageTransparencyFrameStyle: React.CSSProperties = {
+  width: 160,
+  height: 160,
+  flexShrink: 0,
+  borderRadius: 8,
+  border: '1px solid var(--gd-card-border, #e5e7eb)',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  overflow: 'hidden',
+  backgroundColor: 'var(--gd-card-bg, #ffffff)',
+  backgroundImage:
+    'linear-gradient(45deg, var(--gd-card-border, #eee) 25%, transparent 25%), linear-gradient(-45deg, var(--gd-card-border, #eee) 25%, transparent 25%),'
+    + ' linear-gradient(45deg, transparent 75%, var(--gd-card-border, #eee) 75%), linear-gradient(-45deg, transparent 75%, var(--gd-card-border, #eee) 75%)',
+  backgroundSize: '16px 16px',
+  backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0px',
+};
