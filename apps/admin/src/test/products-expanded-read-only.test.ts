@@ -385,7 +385,8 @@ describe('nothing about the item itself changed (#974 §6)', () => {
     // #2948: the payload is built once, beside the form, for POST and PUT.
     expect(pageSrc).toContain('body: JSON.stringify(toProductPayload(editForm, SESSION_TYPE))');
     for (const line of [
-      "name: form.name.trim() || undefined,",
+      // #4397 stage 3: an emptied English Name is sent as '' (another language may name it).
+      "name: form.name.trim(),",
       "mandatory: form.mandatory && !form.online_product,",
       "professional_service_ids:",
     ]) {

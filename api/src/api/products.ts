@@ -16,6 +16,8 @@ import { classifyProduct } from '../domain/productClassification';
 import { getRequestLocale } from '../infra/locale';
 import { attachProductTranslations, clearedLocales, copyProductTranslations, parseProductTranslations, writeProductTranslations } from './product-translations';
 import { productFrequencyWriteError } from '../domain/productFrequency';
+import { productFallbackName, productNameSql } from '../domain/productDisplayName';
+import { translationNames } from '../domain/planDisplayName';
 import { decideProductValidityDays, productValidityDaysAllowed } from '../domain/productValidity';
 import { PRODUCT_SHARING_TYPES } from '../domain/baseProducts';
 import { importBaseProducts, listBaseProductsForGym } from './gym-default-products';
@@ -420,7 +422,9 @@ productsRouter.post('/', requireRole('admin'), async (req, res, next) => {
     mandatory, sharing_type, one_time_purchase, one_per_member, online_product, mandatory_online,
   } = req.body;
 
-  if (!name?.trim()) return res.status(400).json({ error: 'name is required' });
+  if (name !== undefined && name !== null && typeof name !== 'string') {
+    return res.status(400).json({ error: 'name must be a string' });
+  }
   if (!type || !VALID_TYPES.includes(type)) return res.status(400).json({ error: `type must be one of: ${VALID_TYPES.join(', ')}` });
   // #821: a new item has no stored frequency to carry through, so a legacy
   // value ('week') is refused here as flatly as an unknown one.
@@ -462,6 +466,12 @@ productsRouter.post('/', requireRole('admin'), async (req, res, next) => {
     if ('error' in p) return res.status(400).json({ error: p.error });
     translations = p.value;
   }
+  // #4397 stage 3 (Option A): the base (English) Name may stay empty when another
+  // language names the Product; a Product named in no language is refused.
+  const baseName = typeof name === 'string' ? name.trim() : '';
+  if (productFallbackName(baseName, translationNames(translations)) === null) {
+    return res.status(400).json({ error: 'name is required' });
+  }
 
   try {
     const taxRateErr = await validateTaxRateId(gymId, tax_rate_id);
@@ -492,7 +502,7 @@ productsRouter.post('/', requireRole('admin'), async (req, res, next) => {
          VALUES (?, ?, ?, ?, ?, ?, 'EUR', ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           gymId,
-          name.trim(),
+          baseName,
           type,
           units != null ? Number(units) : null,
           description?.trim() || null,
@@ -532,8 +542,8 @@ productsRouter.post('/', requireRole('admin'), async (req, res, next) => {
       action: 'create',
       entityType: 'product',
       entityId: String(insertId),
-      entityName: name.trim(),
-      next: { name: name.trim(), type, units, amount, billing_frequency, status, enrollment_status, tax_rate_id, tax_behavior, professional_service_ids, mandatory: onlineFlags.value.mandatory ? 1 : 0, online_product: onlineFlags.value.online_product ? 1 : 0, mandatory_online: onlineFlags.value.mandatory_online ? 1 : 0 },
+      entityName: productFallbackName(baseName, translationNames(translations)) ?? '',
+      next: { name: baseName, type, units, amount, billing_frequency, status, enrollment_status, tax_rate_id, tax_behavior, professional_service_ids, mandatory: onlineFlags.value.mandatory ? 1 : 0, online_product: onlineFlags.value.online_product ? 1 : 0, mandatory_online: onlineFlags.value.mandatory_online ? 1 : 0 },
     });
     res.status(201).json((await shapeRows(req, [rows[0]], psMap))[0]);
   } catch (err: any) {
@@ -554,7 +564,10 @@ productsRouter.post('/:id/duplicate', requireRole('admin'), async (req, res, nex
     );
     if (origRows.length === 0) return res.status(404).json({ error: 'Not found' });
     const orig = origRows[0];
-    const name = `Copy of ${orig.name ?? ''}`.trim();
+    // #4397 stage 3: a Product with no English name keeps it empty on the copy;
+    // its other languages' names carry the prefix instead (below).
+    const hasBaseName = Boolean(orig.name?.trim());
+    const name = hasBaseName ? `Copy of ${orig.name}`.trim() : '';
 
     // #546 requirement 11: copy the source item's linked Professional
     // Services onto the duplicate. `orig` was already fetched scoped to
@@ -623,6 +636,13 @@ productsRouter.post('/:id/duplicate', requireRole('admin'), async (req, res, nex
       }
       // #2254: the copy keeps the source's translations.
       await copyProductTranslations('product', 'product', tx, orig.id, insertId);
+      if (!hasBaseName) {
+        await tx.query(
+          `UPDATE product_translations SET name = CONCAT('Copy of ', name)
+            WHERE product_id = ? AND TRIM(COALESCE(name, '')) <> ''`,
+          [insertId],
+        );
+      }
       return { insertId };
     });
     const { rows } = await db.query(`${SELECT} WHERE gc.id = ?`, [insertId]);
@@ -885,6 +905,16 @@ productsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
       }
       if (translations && (rowCount ?? 0) > 0) {
         await writeProductTranslations('product', tx, Number(req.params.id), translations, cleared);
+      }
+      // #4397 stage 3: the base (English) Name may be emptied while another language
+      // still names the Product; a save that leaves it named in no language is refused.
+      // A System Product's name is frozen (and its Charge Type names it), so it is not asked.
+      if ((rowCount ?? 0) > 0 && !isSystem) {
+        const { rows: named } = await tx.query<{ n: string | null }>(
+          `SELECT ${productNameSql('p')} AS n FROM products p WHERE p.id = ? AND p.gym_id = ?`,
+          [req.params.id, gymId],
+        );
+        if (!named[0]?.n) throw Object.assign(new Error('name is required'), { status: 400 });
       }
       return { rowCount };
     });
