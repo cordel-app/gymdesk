@@ -5011,8 +5011,6 @@
     "error_num_days": "Los días deben ser un número entero entre 0 y 7.",
     "base_title": "Plantillas base de plan nutricional",
     "base_empty": "Aún no hay plantillas base de plan nutricional.",
-    "base_modal_add": "Nueva plantilla base de plan nutricional",
-    "base_modal_edit": "Editar plantilla base de plan nutricional",
     "create": "Crear",
     "created": "Plantilla creada.",
     "updated": "Plantilla actualizada.",

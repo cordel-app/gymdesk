@@ -5024,8 +5024,6 @@
     "error_num_days": "Days must be a whole number between 0 and 7.",
     "base_title": "Base Nutrition Plan Templates",
     "base_empty": "No base nutrition plan templates yet.",
-    "base_modal_add": "New Base Nutrition Plan Template",
-    "base_modal_edit": "Edit Base Nutrition Plan Template",
     "create": "Create",
     "created": "Template created.",
     "updated": "Template updated.",

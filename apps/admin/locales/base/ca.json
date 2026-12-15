@@ -5038,8 +5038,6 @@
     "error_num_days": "Els dies han de ser un nombre enter entre 0 i 7.",
     "base_title": "Plantilles base de pla nutricional",
     "base_empty": "Encara no hi ha plantilles base de pla nutricional.",
-    "base_modal_add": "Nova plantilla base de pla nutricional",
-    "base_modal_edit": "Editar plantilla base de pla nutricional",
     "create": "Crear",
     "created": "Plantilla creada.",
     "updated": "Plantilla actualitzada.",

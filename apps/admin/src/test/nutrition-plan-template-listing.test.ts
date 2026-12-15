@@ -13,6 +13,8 @@ import {
 const APP = join(__dirname, '..', 'app', '[locale]');
 const gymPage = readFileSync(join(APP, 'nutrition', 'nutrition-plan-templates', 'page.tsx'), 'utf-8');
 const basePage = readFileSync(join(APP, 'cordel', 'nutrition-plan-templates', 'page.tsx'), 'utf-8');
+// #4433: the columns, the row and its inline forms, shared by both lists.
+const rowsModule = readFileSync(join(APP, 'nutrition', 'nutrition-plan-templates', 'NutritionPlanTemplateRows.tsx'), 'utf-8');
 const modal = readFileSync(join(APP, 'nutrition', 'nutrition-plan-templates', 'ImportNutritionPlanTemplatesModal.tsx'), 'utf-8');
 const exercisesPage = readFileSync(join(APP, 'exercises', 'page.tsx'), 'utf-8');
 
@@ -97,10 +99,11 @@ describe('the pages', () => {
   });
 
   it('both lists show Days in place of Primary Muscles, and a Source column', () => {
+    expect(rowsModule).toContain("labelKey: 'col_days'");
+    expect(rowsModule).toContain("labelKey: 'col_source'");
+    expect(rowsModule).not.toContain('primary_muscles');
     for (const src of [gymPage, basePage]) {
-      expect(src).toContain("labelKey: 'col_days'");
-      expect(src).toContain("labelKey: 'col_source'");
-      expect(src).not.toContain('primary_muscles');
+      expect(src).toContain('<NutritionPlanTemplateListFrame');
       expect(src).toContain('<ExerciseViewToggle');
     }
   });
@@ -113,6 +116,6 @@ describe('the pages', () => {
 
   it('Exercises and Nutrition Plan Templates draw the one Source chip', () => {
     expect(exercisesPage).toContain('<SourceChip');
-    expect(gymPage).toContain('<SourceChip');
+    expect(rowsModule).toContain('<SourceChip');
   });
 });

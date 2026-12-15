@@ -41,8 +41,11 @@ describe('food details modal', () => {
   it('Base and Gym templates render the one tree, so the one modal', () => {
     const cordel = readFileSync(join(SRC, 'app', '[locale]', 'cordel', 'nutrition-plan-templates', 'page.tsx'), 'utf-8');
     const gym = readFileSync(join(SRC, 'app', '[locale]', 'nutrition', 'nutrition-plan-templates', 'page.tsx'), 'utf-8');
-    expect(cordel).toContain('<NutritionPlanTree');
-    expect(gym).toContain('<NutritionPlanTree');
+    // #4433: both render the one row, which renders the one tree.
+    const rows = readFileSync(join(SRC, 'app', '[locale]', 'nutrition', 'nutrition-plan-templates', 'NutritionPlanTemplateRows.tsx'), 'utf-8');
+    expect(rows).toContain('<NutritionPlanTree');
+    expect(cordel).toContain('<NutritionPlanTemplateRow');
+    expect(gym).toContain('<NutritionPlanTemplateRow');
   });
 
   it('has its title in every locale', () => {

@@ -16,26 +16,28 @@ function source(rel: string): string {
 
 describe('#4257 Nutrition Plan Templates — Status is the top-right toggle', () => {
   const page = source('nutrition/nutrition-plan-templates/page.tsx');
+  // #4433: the expanded card and its toggle are shared with the Base list.
+  const rows = source('nutrition/nutrition-plan-templates/NutritionPlanTemplateRows.tsx');
 
   it('draws the shared StatusToggle in Edit mode and on the read-only expanded card, never both', () => {
-    expect(page).toContain("import { StatusToggle } from '@/components/StatusToggle';");
-    expect(page).toContain('{statusToggle}');
-    expect(page).toContain("{!editing && <div style={{ padding: '12px 20px 0' }}>{statusToggle}</div>}");
+    expect(rows).toContain("import { StatusToggle } from '@/components/StatusToggle';");
+    expect(rows).toContain('{statusToggle}');
+    expect(rows).toContain("{!editing && <div style={{ padding: '12px 20px 0' }}>{statusToggle}</div>}");
   });
 
   it('sets the draft while editing and otherwise persists a status-only PUT', () => {
-    expect(page).toContain('if (editing) onEditFormChange({ ...editForm, status: next });');
+    expect(rows).toContain('if (editing) onEditFormChange({ ...editForm, status: next });');
     expect(page).toContain("apiFetch(`/nutrition-plan-templates/${id}`, { method: 'PUT', body: JSON.stringify({ status: next }) })");
     expect(page).toContain('onStatusChange={(next) => persistStatus(row.id, next)}');
   });
 
   it('offers the three statuses and no Edit-form Status dropdown remains', () => {
     expect(page).toContain("const STATUSES = ['active', 'inactive', 'draft'] as const;");
-    expect(page).not.toMatch(/value=\{editForm\.status\}/);
+    expect(rows).not.toMatch(/<select[^>]*value=\{editForm\.status\}/);
   });
 
   it('respects write permission', () => {
-    expect(page).toContain('disabled={!canWrite || statusSaving || (editing && editSaving)}');
+    expect(rows).toContain('disabled={!canWrite || statusSaving || (editing && editSaving)}');
     expect(page).toContain('readOnlyTitle={readOnlyTitle}');
   });
 });
@@ -44,13 +46,14 @@ describe('#4257 Base Nutrition Plan Templates — Status is the top-right toggle
   const page = source('cordel/nutrition-plan-templates/page.tsx');
 
   it('draws the shared StatusToggle on the expanded card and persists a status-only PUT', () => {
-    expect(page).toContain("import { StatusToggle } from '@/components/StatusToggle';");
-    expect(page).toContain('onChange={(next) => persistStatus(tpl.id, next)}');
+    // #4433: through the gym list's own row.
+    expect(page).toContain('<NutritionPlanTemplateRow');
+    expect(page).toContain('onStatusChange={(next) => persistStatus(tpl.id, next)}');
     expect(page).toContain("apiFetch(`${API_BASE}/${id}`, { method: 'PUT', body: JSON.stringify({ status: next }) })");
   });
 
-  it('keeps the Status field in the create form only, never in the Edit modal', () => {
-    expect(page).toContain('{formFields(form, setForm, true)}');
-    expect(page).toContain('{formFields(editForm, setEditForm, false)}');
+  it('keeps the Status field in the create card only, never in the inline Edit form (#4433)', () => {
+    expect(page).toContain('<NutritionPlanTemplateNewCard');
+    expect(page).not.toContain('CrudModal');
   });
 });
