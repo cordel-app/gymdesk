@@ -98,18 +98,24 @@ const ACCESS_RIGHTS = ['granted', 'to_be_reviewed', 'revoked'] as const;
 // ─── List columns (#928, the #637/#724 column rule) ──────────────────────────
 // The column titles and every collapsed row are laid out from this one
 // definition, so a long name or a long email can never push a row's values out
-// of line with its header. Tracks have deliberate widths: the name cannot take
-// over the viewport, while email has enough room to remain useful. When the
-// viewport is narrower than their sum the list scrolls horizontally.
+// of line with its header. Every track has a deliberate minimum: the name
+// cannot take over the viewport, while email has enough room to remain useful.
+// When the viewport is narrower than their sum the list scrolls horizontally.
 //
-// Same columns, same order and same values as the `DataTable` this replaces —
-// #928 is presentation only.
+// #4469: above that minimum the list fills the content width. A column with a
+// `share` is `minmax(width, share·fr)`, so the extra space is handed out in
+// proportion to the shares — roughly each column's own width, with the name and
+// the email given a little more — and no single column runs away with it. The
+// avatar and the actions keep a fixed track, so the ⋮ menu stays the rightmost
+// column, flush with the list's right edge.
 
 interface ListColumn extends ListGridColumn {
   /** Column title, a key in the `members` namespace. */
   labelKey: string;
-  /** Fixed track width in px. */
+  /** Minimum track width in px (the whole track, for a fixed column). */
   width: number;
+  /** #4469: the column's share of the width above the minimum (`fr`); none = fixed. */
+  share?: number;
 }
 
 // #1011 stage 2: `mobile` says what each column is on a phone, in the one
@@ -122,20 +128,21 @@ interface ListColumn extends ListGridColumn {
 const LIST_COLUMNS: ListColumn[] = [
   // #1376: the profile photo, first; it has no title and stays beside the name on a phone.
   { key: 'avatar', labelKey: 'col_name'/* header is blank */, width: 44, mobile: 'keep' },
-  { key: 'name', labelKey: 'col_name', width: 240, mobile: 'name' },
-  { key: 'email', labelKey: 'col_email', width: 280, mobile: 'secondary' },
-  { key: 'created_at', labelKey: 'col_created_at', width: 170, mobile: 'secondary' },
+  { key: 'name', labelKey: 'col_name', width: 240, share: 2.8, mobile: 'name' },
+  { key: 'email', labelKey: 'col_email', width: 280, share: 3, mobile: 'secondary' },
   // #4396: the Member's phone, readable without expanding the row.
-  { key: 'phone', labelKey: 'col_phone', width: 140, mobile: 'secondary' },
-  { key: 'document', labelKey: 'col_document', width: 150, mobile: 'secondary' },
-  { key: 'payment_status', labelKey: 'col_payment_status', width: 110, mobile: 'secondary' },
+  { key: 'phone', labelKey: 'col_phone', width: 140, share: 1.4, mobile: 'secondary' },
+  { key: 'document', labelKey: 'col_document', width: 150, share: 1.5, mobile: 'secondary' },
+  // #4469: immediately before the payment status.
+  { key: 'created_at', labelKey: 'col_created_at', width: 170, share: 1.7, mobile: 'secondary' },
+  { key: 'payment_status', labelKey: 'col_payment_status', width: 110, share: 1.1, mobile: 'secondary' },
   // #2803: wide enough for the longest plan status ("Cancels at End Date" and
   // its translations), which a 110px track pushed into the next column.
-  { key: 'enrollment_status', labelKey: 'col_enrollment_status', width: 220, mobile: 'keep' },
+  { key: 'enrollment_status', labelKey: 'col_enrollment_status', width: 220, share: 2.2, mobile: 'keep' },
   // #2550: the Member's access rights, a column rather than a chip by the name.
-  { key: 'access_rights', labelKey: 'col_access_rights', width: 110, mobile: 'secondary' },
+  { key: 'access_rights', labelKey: 'col_access_rights', width: 110, share: 1.1, mobile: 'secondary' },
   // Wide enough for the longest translated title ("ACCIONES") next to the
-  // chevron and the ⋮ menu the cell also holds.
+  // chevron and the ⋮ menu the cell also holds. Fixed, and last (#4469).
   { key: 'actions', labelKey: 'col_actions', width: 84, mobile: 'actions' },
 ];
 
@@ -144,7 +151,9 @@ const CELL_CLASS = listCellClasses(LIST_COLUMNS);
 
 const LIST_COLUMN_GAP = 10;
 
-const LIST_GRID_COLUMNS = LIST_COLUMNS.map((c) => `${c.width}px`).join(' ');
+const LIST_GRID_COLUMNS = LIST_COLUMNS.map((c) => (
+  c.share ? `minmax(${c.width}px, ${c.share}fr)` : `${c.width}px`
+)).join(' ');
 
 /** Tracks + gaps + a row's horizontal padding: below this the list scrolls. */
 const LIST_MIN_WIDTH =
@@ -836,15 +845,15 @@ export default function MembersPage() {
               <span style={listNameBadgeAccentStyle}>{t('members.new_member_badge')}</span>
             )}
           </div>
-          {/* The track is fixed now, so an over-long address ellipsises inside
-              its own column; `title` keeps the whole of it reachable. */}
+          {/* The track has a width of its own, so an over-long address ellipsises
+              inside its column; `title` keeps the whole of it reachable. */}
           <div className={CELL_CLASS.email} style={cellStyle} title={m.email}>{m.email}</div>
-          <div className={CELL_CLASS.created_at} style={mutedCellStyle} title={formatGymDateTime(m.created_at, gymFormat)}>
-            {formatGymDateTime(m.created_at, gymFormat)}
-          </div>
           {/* #4396: the stored phone exactly as entered; none reads as the list's dash. */}
           <div className={CELL_CLASS.phone} style={cellStyle} title={m.phone || undefined}>{m.phone || '—'}</div>
           <div className={CELL_CLASS.document} style={mutedCellStyle}>{m.nif_nie_passport || '—'}</div>
+          <div className={CELL_CLASS.created_at} style={mutedCellStyle} title={formatGymDateTime(m.created_at, gymFormat)}>
+            {formatGymDateTime(m.created_at, gymFormat)}
+          </div>
           <div className={CELL_CLASS.payment_status} style={badgeCellStyle}>
             {m.payment_status
               ? <StatusBadge status={m.payment_status} label={t(`members.payment_status_${m.payment_status}`) || m.payment_status} />
@@ -1159,7 +1168,7 @@ export default function MembersPage() {
             <div className={LIST_MIN_WIDTH_CLASS} style={{ minWidth: LIST_MIN_WIDTH }}>
               <div className={LIST_GRID_ROW_CLASS} style={colHeaderStyle}>
                 {LIST_COLUMNS.map((col) => (
-                  <div key={col.key} className={CELL_CLASS[col.key]} style={cellStyle}>
+                  <div key={col.key} className={CELL_CLASS[col.key]} style={col.key === 'actions' ? actionsHeaderCellStyle : cellStyle}>
                     {col.key === 'avatar' ? null : t(`members.${col.labelKey}`)}
                   </div>
                 ))}
@@ -1279,6 +1288,8 @@ const mutedCellStyle: React.CSSProperties = { ...cellStyle, ...listMutedCellText
 const badgeCellStyle: React.CSSProperties = { minWidth: 0, display: 'flex', alignItems: 'center' };
 /** #2803: the plan status badge never spills into the column beside it. */
 const planStatusCellStyle: React.CSSProperties = { ...badgeCellStyle, overflow: 'hidden' };
+/** #4469: the actions title sits over the ⋮ menu, against the list's right edge. */
+const actionsHeaderCellStyle: React.CSSProperties = { ...cellStyle, textAlign: 'right' };
 const actionsCellStyle: React.CSSProperties = {
   minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6,
 };
