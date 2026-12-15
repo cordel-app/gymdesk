@@ -119,7 +119,12 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
             ${EDITED_ASSIGNMENT_SQL} AS edits_assignment_id,
             um.status IN (${LIVE_STATUSES.map(() => '?').join(',')}) AS is_live,
             (um.status IN ('active_cancel_at_period_end', 'to_be_reactivated', 'to_be_canceled_immediately', 'cancelled') AND um.ends_at IS NOT NULL AND um.ends_at >= UTC_DATE()) AS is_cancelled_valid,
-            (um.ends_at IS NOT NULL AND um.ends_at < UTC_DATE()) AS is_past
+            (um.ends_at IS NOT NULL AND um.ends_at < UTC_DATE()) AS is_past,
+            -- #4434: a plan staff added beside the cart's own (an assignment its In Cart set does not
+            -- project): listed as a row like any other, its configuration is not edited from the row.
+            (um.status IN ('in_cart', 'pending_payment') AND NOT EXISTS (
+               SELECT 1 FROM product_set_plan_snapshots acj
+                WHERE acj.plan_snapshot_id = um.current_plan_snapshot_id AND acj.projects_assignment = 1)) AS added_to_cart
      FROM ${ASSIGNMENT_HISTORY_ROWS_SQL} um
      LEFT JOIN membership_plans p ON p.id = um.membership_plan_id
      WHERE um.gym_id = ? AND ${MEMBER_MEMBERSHIP_SQL}
@@ -423,6 +428,7 @@ memberMembershipConfigurationRouter.get('/', async (req, res) => {
       // the same contract as `linked`; the owner sees `primary`.
       assignment_relationship: assignmentRelationship(memberId, p.owner_member_id),
       is_live: Number(p.is_live) === 1,
+      added_to_cart: Number(p.added_to_cart) === 1,
       // #2549 — a cancelled plan is still valid until its effective end date (`ends_at`, the last
       // paid day, #1196): the Active/Past split reads this, the stored `status` is unchanged.
       is_current: Number(p.is_live) === 1 || Number(p.is_cancelled_valid) === 1,

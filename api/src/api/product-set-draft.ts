@@ -1162,6 +1162,8 @@ export async function addStaffPlanToDraft(tx: Tx, draft: LockedDraft, input: {
   declinedBenefits: Array<{ section: string; product_id: number }>; actor: string | null;
   /** #2966 stage 6: the judged beneficiaries (caller: `judgeMemberBeneficiaries()`); absent = `ownerIsBeneficiary`. */
   beneficiaryIds?: readonly number[];
+  /** #4434: the channel the plan was added from, frozen on its snapshot as the Admin's assignment does. */
+  origin?: 'admin' | null;
 }): Promise<{ ok: true; plan_snapshot_id: number } | DraftRefusal> {
   const { addPlanSnapshotToProductSet } = await import('./product-set-configuration');
   const first = await primaryPlanSnapshotId(tx, draft.gym_id, draft.id);
@@ -1169,6 +1171,7 @@ export async function addStaffPlanToDraft(tx: Tx, draft: LockedDraft, input: {
     gymId: draft.gym_id, productSetId: draft.id,
     membershipPlanId: input.membershipPlanId, membershipFeePrice: input.membershipFeePrice,
     startsAt: input.startsAt, actor: input.actor, declinedBenefits: input.declinedBenefits,
+    origin: input.origin ?? null,
   });
   if (first == null) {
     // A cart with no plan yet: this plan is its first, so the set names it.
