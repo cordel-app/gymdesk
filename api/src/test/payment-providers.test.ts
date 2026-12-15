@@ -409,6 +409,140 @@ describe('PUT /platform/payment-providers/:id', () => {
   });
 });
 
+// ─── Commissions (#4455) ──────────────────────────────────────────────────────
+
+describe('Payment Provider commissions (#4455)', () => {
+  async function putProvider(id: number, body: Record<string, unknown>) {
+    return request
+      .put(`/platform/payment-providers/${id}`)
+      .set('Authorization', TEST_AUTH_HEADER)
+      .send(body);
+  }
+
+  it('defaults every commission to 0 when a provider is created without them', async () => {
+    const res = await createProvider({ name: `PP No Fees ${SUFFIX}`, provider_key: 'monei' });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      provider_fixed_fee: 0,
+      provider_percentage_fee: 0,
+      cordel_percentage_fee: 0,
+    });
+  });
+
+  it('existing providers read 0 for every commission (the seeded row was never given one)', async () => {
+    const { rows } = await db.query<any>(
+      'SELECT provider_fixed_fee, provider_percentage_fee, cordel_percentage_fee FROM payment_providers WHERE id = ?',
+      [seeded.id],
+    );
+    expect(rows[0]).toEqual({
+      provider_fixed_fee: '0.00', provider_percentage_fee: '0.00', cordel_percentage_fee: '0.00',
+    });
+  });
+
+  it('creates a provider with commissions and reads them back as numbers', async () => {
+    const res = await createProvider({
+      name: `PP Fees ${SUFFIX}`,
+      provider_key: 'monei',
+      provider_fixed_fee: 0.25,
+      provider_percentage_fee: '1.4',
+      cordel_percentage_fee: 0.5,
+    });
+    expect(res.status).toBe(201);
+
+    const read = await request
+      .get(`/platform/payment-providers/${res.body.id}`)
+      .set('Authorization', TEST_AUTH_HEADER);
+    expect(read.status).toBe(200);
+    expect(read.body).toMatchObject({
+      provider_fixed_fee: 0.25,
+      provider_percentage_fee: 1.4,
+      cordel_percentage_fee: 0.5,
+    });
+  });
+
+  it('updates the commissions and keeps them when another setting is edited', async () => {
+    const id = await createSupportedProvider('Fees Edit');
+
+    const set = await putProvider(id, {
+      provider_fixed_fee: 0.3, provider_percentage_fee: 2.9, cordel_percentage_fee: 1,
+    });
+    expect(set.status).toBe(200);
+    expect(set.body).toMatchObject({
+      provider_fixed_fee: 0.3, provider_percentage_fee: 2.9, cordel_percentage_fee: 1,
+    });
+
+    // The editor's own PUT body before this ticket: none of the three fields.
+    const rename = await putProvider(id, {
+      name: `PP Fees Edit Renamed ${SUFFIX}`, provider_key: 'monei', description: null, status: 'active',
+    });
+    expect(rename.status).toBe(200);
+    expect(rename.body).toMatchObject({
+      provider_fixed_fee: 0.3, provider_percentage_fee: 2.9, cordel_percentage_fee: 1,
+    });
+
+    // One commission alone moves only itself.
+    const one = await putProvider(id, { cordel_percentage_fee: 0 });
+    expect(one.status).toBe(200);
+    expect(one.body).toMatchObject({
+      provider_fixed_fee: 0.3, provider_percentage_fee: 2.9, cordel_percentage_fee: 0,
+    });
+  });
+
+  it('accepts the bounds: a 0 fee and 100 percent', async () => {
+    const id = await createSupportedProvider('Fees Bounds');
+    const res = await putProvider(id, {
+      provider_fixed_fee: 0, provider_percentage_fee: 100, cordel_percentage_fee: 100,
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ provider_percentage_fee: 100, cordel_percentage_fee: 100 });
+  });
+
+  it.each([
+    ['provider_fixed_fee', -0.01],
+    ['provider_fixed_fee', 'abc'],
+    ['provider_fixed_fee', null],
+    ['provider_fixed_fee', 0.255],
+    ['provider_percentage_fee', -1],
+    ['provider_percentage_fee', 100.01],
+    ['provider_percentage_fee', ''],
+    ['cordel_percentage_fee', 101],
+    ['cordel_percentage_fee', 1.234],
+    ['cordel_percentage_fee', true],
+  ])('refuses %s = %j with 400 on create and on update, leaving the stored value', async (field, value) => {
+    const created = await createProvider({
+      name: `PP Bad ${field} ${String(value)} ${SUFFIX}`, provider_key: 'monei', [field]: value,
+    });
+    expect(created.status).toBe(400);
+    expect(created.body.error).toContain(field);
+
+    const id = await createSupportedProvider(`Bad Update ${field} ${String(value)}`, { [field]: 1 });
+    const updated = await putProvider(id, { [field]: value });
+    expect(updated.status).toBe(400);
+    expect(updated.body.error).toContain(field);
+
+    const read = await request
+      .get(`/platform/payment-providers/${id}`)
+      .set('Authorization', TEST_AUTH_HEADER);
+    expect(read.body[field]).toBe(1);
+  });
+
+  it('refuses the commissions to a non-superadmin with 403', async () => {
+    const id = await createSupportedProvider('Fees Forbidden');
+    mockGetUser.mockResolvedValue({
+      publicMetadata: {},
+      fullName: 'Plain User',
+      firstName: 'Plain',
+      lastName: 'User',
+      emailAddresses: [],
+      primaryEmailAddressId: null,
+    });
+    const res = await putProvider(id, { provider_fixed_fee: 9 });
+    expect(res.status).toBe(403);
+    const { rows } = await db.query<any>('SELECT provider_fixed_fee FROM payment_providers WHERE id = ?', [id]);
+    expect(rows[0].provider_fixed_fee).toBe('0.00');
+  });
+});
+
 // ─── DELETE /:id ──────────────────────────────────────────────────────────────
 
 describe('DELETE /platform/payment-providers/:id', () => {

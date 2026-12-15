@@ -724,6 +724,7 @@ Conventions in the entries: a **Membership Plan** is the gym's catalogue offer; 
 - **Every amount is a euro figure, and only the payment provider sees cents** (#773). Fees, Billing Events, payment requests and everything the apps show are decimal euros; the one conversion to minor units (2999 for €29.99) happens at the moment a charge or a checkout is sent to the provider, and nowhere else. Enforced in `api/src/payments/money.ts`.
 
 - **Which payment provider a gym uses is a catalogue choice; how to talk to it is deployment configuration** (#636). Every gym names a payment provider from the platform's catalogue (Monei today, with a default for new gyms), and the provider's keys, webhook secret, hosted-page address and return addresses are environment settings of the deployment — no credential is ever stored in the database or shown in an app. Enforced in `api/src/payments/index.ts`.
+- **A payment provider's commissions are recorded, not applied** (#4455). Each payment provider in Cordel holds the provider's fixed fee and percentage fee per transaction and Cordel's own percentage fee (all 0 unless set; the fee can't be negative, the percentages lie between 0 and 100, and at most two decimals are kept). No payment, charge, report or export uses them yet. Enforced in `api/src/api/payment-providers.ts`.
 
 ## Webhooks, scheduled runs and relays
 
