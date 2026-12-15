@@ -176,7 +176,7 @@ Routers are mounted with `requireModuleAccess(module)` (non-NONE, non-R_OWN gate
 
 | Domain (router) | Module gate | Write guard | Notes |
 |---|---|---|---|
-| Members (`members`) | MEMBERS | `requireModuleWrite('MEMBERS')` | Soft-delete + `/restore`; DELETE = `requireRole('admin')`. `POST`/`DELETE /:id/image` (#1374) take the same write guard. |
+| Members (`members`) | MEMBERS | `requireModuleWrite('MEMBERS')` | Soft-delete + `/restore`; DELETE = `requireRole('admin')`. `POST`/`DELETE /:id/image` (#1374) take the same write guard. `first_name` / `last_name` (#4451, migration 569) are the name; `name` is their composed full name, written beside them by every writer through `domain/memberName.ts`. |
 | Staff app access (`staff.ts` `/:id/access`) | ORGANIZATION | `requireRole('admin')` | Grant/resend/revoke a Staff record's login; also fired implicitly by Staff create/update/deactivate/delete. |
 | Spaces, Specialities, Activity types, Class packages, Events, Trainers, Professional Services | ORGANIZATION | `requireRole('admin')` or `requireModuleWrite('ORGANIZATION')` | Admin-only writes. |
 | Class sessions (`class-sessions`) | TRAINING | `requireModuleWrite('TRAINING')` | `POST /:id/cancel` also write-gated. `PUT /:id/sharing-authorized` requireModuleWrite. |
