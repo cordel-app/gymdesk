@@ -25,3 +25,10 @@ describe('configurationEndpoints', () => {
       .toEqual({ paid_periods: 3 });
   });
 });
+
+describe('#4435 — the fee preview endpoint', () => {
+  it('is offered for an assignment and not for a plan added to a cart', () => {
+    expect(configurationEndpoints({ kind: 'assignment', assignedPlanId: 7 }).feeBenefitPreview).toBe('/user-memberships/7/fee-benefit/preview');
+    expect(configurationEndpoints({ kind: 'cart_plan', productSetId: 12, planSnapshotId: 345 }).feeBenefitPreview).toBeNull();
+  });
+});
