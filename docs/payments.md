@@ -786,6 +786,25 @@ The `completed` transaction (`payment-settlement.ts`, the `completed` branch):
    upsert (`ON DUPLICATE KEY UPDATE` on `(gym_id, member_id, provider)`, stamping
    `updated_at`).
 
+**A first Members App payment opens the payer's recurring sequence (#4437).** MONEI returns a
+`sequenceId` only for the first payment of a sequence, so every hosted checkout the member starts
+in the Members App (`POST /me/payment-requests`, the Product Set Pay, `POST /me/cart/checkout`, a
+one-time purchase, a handed-off or retried purchase, a Billing Event's Pay now) asks
+`checkoutStartsRecurringSequence()` (`api/src/api/checkout-tokenisation.ts`, over
+`domain/checkoutTokenisation.ts`): when the request's channel is `members_app` and the payer (the
+member the completed request stores the card on) holds no `payment_methods` row with both a token
+and a sequence id, `createPaymentRequest()` is sent `startRecurringSequence: true` and MONEI is asked
+for `sequence: { type: 'recurring' }` beside `generatePaymentToken: true`. It is still the cart's one
+real payment — no verification, no extra charge. A payer who already holds both opens no new
+sequence, and every later recurring charge is `executeRecurring()` with the stored pair, unchanged.
+The completion stores the pair (step 4) on a `product_purchase` request too, which until then stored
+none; a completion that carried no token, settled first (the confirm route's read-back can win the
+race), has the card stored from a later delivery that carries both, only while the payer still holds
+no complete credentials, so a replayed old delivery never overwrites a newer card. The card
+verification banner (#788) is unchanged and keeps its own sequence. Decisions taken: a staff-raised
+hosted link opens no sequence (its page promises no recurring charge; only the Members App's consent,
+#4426, authorises one).
+
 Nothing stamps a billing date (#1325 PR 3c retired `next_billing_date` with #790's
 `stampFirstNextBillingDate()`): the schedule is the ProductSet's persisted events, generated
 from today onwards when the version is activated (step 6 below), so a back-dated assignment
