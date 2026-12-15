@@ -190,7 +190,8 @@ const assignmentHeldElsewhereSql = (jAlias: string, setAlias: string): string =>
       SELECT 1 FROM plan_snapshots ${jAlias}_own
         JOIN plan_snapshots ${jAlias}_oth ON ${jAlias}_oth.anchor_plan_snapshot_id = ${jAlias}_own.anchor_plan_snapshot_id
         JOIN product_set_plan_snapshots ${jAlias}_sh ON ${jAlias}_sh.plan_snapshot_id = ${jAlias}_oth.id
-        JOIN product_sets ${jAlias}_hs ON ${jAlias}_hs.id = ${jAlias}_sh.product_set_id
+        /* a derived table, so a statement that updates product_sets may use this (MySQL error 1093) */
+        JOIN (SELECT id, status FROM product_sets) ${jAlias}_hs ON ${jAlias}_hs.id = ${jAlias}_sh.product_set_id
        WHERE ${jAlias}_own.id = ${jAlias}.plan_snapshot_id
          AND ${jAlias}_sh.product_set_id <> ${jAlias}.product_set_id AND ${jAlias}_sh.entitlement_only = 0
          AND (${jAlias}_hs.status = 'active' OR ${jAlias}_hs.id <=> ${setAlias}.previous_product_set_id))`
