@@ -76,12 +76,6 @@
     "base_meals": "Àpats base",
     "gym_settings": "Configuració del gimnàs"
   },
-  "dashboard": {
-    "title": "Tauler",
-    "api_online": "API en línia",
-    "api_offline": "API fora de línia",
-    "total_members": "Total de membres"
-  },
   "members": {
     "title": "Membres",
     "add": "+ Afegir membre",
