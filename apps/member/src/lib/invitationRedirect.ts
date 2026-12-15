@@ -55,8 +55,17 @@ function unescapeFragment(raw: string): string {
       return '';
     }
   }
-  return value.replace(/&amp;/gi, '&').replace(/&#x3D;|&#61;/gi, '=').replace(/&#x2F;|&#47;/gi, '/');
+  // One pass, so an entity is decoded exactly once: `&amp;#x3D;` stays `&#x3D;`.
+  return value.replace(/&(amp|#x3D|#61|#x2F|#47);/gi, (_match, entity: string) => HTML_ENTITIES[entity.toLowerCase()]);
 }
+
+const HTML_ENTITIES: Record<string, string> = {
+  amp: '&',
+  '#x3d': '=',
+  '#61': '=',
+  '#x2f': '/',
+  '#47': '/',
+};
 
 /**
  * The Clerk invitation URL to follow, from `/link`'s fragment, or `null` when

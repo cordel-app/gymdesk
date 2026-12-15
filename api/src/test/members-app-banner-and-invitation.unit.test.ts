@@ -44,6 +44,13 @@ describe("/link follows only this deployment's Clerk invitation URL", () => {
     expect(invitationRedirectUrl(`#${encodeURIComponent(INVITE)}`, PK)).toBe(new URL(INVITE).toString());
     expect(invitationRedirectUrl(`#${INVITE.replace(/&/g, '&amp;')}`, PK)).toBe(new URL(INVITE).toString());
   });
+  it('decodes an HTML entity once, never twice', () => {
+    // `&amp;#x3D;` is the escaped text `&#x3D;`, not `=`.
+    const url = invitationRedirectUrl(`#https://${HOST}${CLERK_TICKET_ACCEPT_PATH}?ticket=a&amp;#x3D;b`, PK);
+    expect(url).not.toBeNull();
+    // Decoded twice it would read `ticket=a=b`; decoded once the ticket is `a`.
+    expect(new URL(url!).searchParams.get('ticket')).toBe('a');
+  });
   it('ignores another host, an open-redirect attempt or another path', () => {
     expect(invitationRedirectUrl(`#https://evil.example.com${CLERK_TICKET_ACCEPT_PATH}?ticket=x`, PK)).toBeNull();
     expect(invitationRedirectUrl(`#https://${HOST}.evil.example.com${CLERK_TICKET_ACCEPT_PATH}?ticket=x`, PK)).toBeNull();
