@@ -38,6 +38,7 @@ const EXPECTED_COLUMNS = [
   'avatar', // #1376: the profile photo, first, with no title of its own
   'name',
   'email',
+  'created_at',
   'phone', // #4396: the Member's phone, readable without expanding the row
   'document',
   'payment_status',
@@ -51,6 +52,7 @@ const EXPECTED_COLUMN_LABELS = [
   'col_name', // the avatar's (unrendered) key
   'col_name',
   'col_email',
+  'col_created_at',
   'col_phone',
   'col_document',
   'col_payment_status',
@@ -113,16 +115,15 @@ describe('Members list: one list with Products (#928)', () => {
     const declared = [...pageSrc.matchAll(/\{ key: '([a-z_]+)', labelKey: '(col_[a-z_]+)'/g)];
     expect(declared.map((m) => m[1])).toEqual([...EXPECTED_COLUMNS]);
     expect(declared.map((m) => m[2])).toEqual([...EXPECTED_COLUMN_LABELS]);
-    // Exactly one flexible track: the name column absorbs the leftover width.
-    expect([...pageSrc.matchAll(/grow: \d+/g)]).toHaveLength(1);
-    // #1011 stage 2 added `mobile` to the same declaration — the column still
-    // carries its own width and grow, so #928's grid is unchanged above the
-    // breakpoint and what a phone shows is read from here rather than guessed.
-    expect(pageSrc).toMatch(/\{ key: 'name', labelKey: 'col_name', width: \d+, grow: \d+, mobile: 'name' \}/);
+    // Tracks are fixed so the name stays compact and email has a predictable width.
+    expect(pageSrc).not.toMatch(/grow: \\d+/);
+    expect(pageSrc).toMatch(/\\{ key: 'name', labelKey: 'col_name', width: 240, mobile: 'name' \\}/);
+    expect(pageSrc).toMatch(/\\{ key: 'email', labelKey: 'col_email', width: 280, mobile: 'secondary' \\}/);
+    expect(pageSrc).toMatch(/\\{ key: 'created_at', labelKey: 'col_created_at', width: 170, mobile: 'secondary' \\}/);
   });
 
   it('derives the grid template and the scroll threshold from that one list', () => {
-    expect(pageSrc).toMatch(/const LIST_GRID_COLUMNS = LIST_COLUMNS\s*\n\s*\.map\(/);
+    expect(pageSrc).toMatch(/const LIST_GRID_COLUMNS = LIST_COLUMNS\.map\(/);
     expect(pageSrc).toMatch(/const LIST_MIN_WIDTH =\s*\n\s*LIST_COLUMNS\.reduce\(/);
     // The rows' inset is the header's inset, from the shared chrome.
     expect(pageSrc).toMatch(/\+ LIST_PADDING_X \* 2/);
