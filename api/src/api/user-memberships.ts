@@ -24,6 +24,7 @@ import { Router } from 'express';
 import { selectPlanTaxRates } from '../domain/planTaxRate';
 import { computePriceFields } from './products';
 import { db, Tx } from '../infra/db';
+import { currentRequestIsGymManager } from '../infra/requestChannel';
 import { getTenantContext, requireRole, requireModuleWrite } from '../infra/tenantContext';
 import { parseQuery, z } from '../infra/validate';
 import { recordStatusChange, sourceForRole } from './billing-events';
@@ -51,6 +52,8 @@ import {
   currentMembershipFees,
   loadFeeAssignment,
   priceMembershipFeeOn,
+  type DueMembershipFee,
+  type FeeAssignmentRow,
 } from './membership-fee-pricing';
 import { assignedPlanFeeTimeline, assignedPlanFeeTimelineById } from './assigned-plan-fee-timeline';
 import { assignedPlanBillingForecast } from './assigned-plan-billing-forecast';
@@ -75,9 +78,13 @@ import {
   PERSONAL_FEE_BENEFIT_ACTIONS,
   PersonalFeeBenefitAction,
   isPersonalFeeBenefitAction,
+  parsePersonalFeeBenefitInput,
   toPersonalFeeBenefit,
+  type PersonalFeeBenefit,
 } from '../domain/personalFeeBenefit';
-import { feeUnitBenefit, toFeeMemberDiscount } from '../domain/feeMemberDiscounts';
+import {
+  feeUnitBenefit, parseFeeMemberDiscountsInput, toFeeMemberDiscount, type FeeMemberDiscount,
+} from '../domain/feeMemberDiscounts';
 import {
   LiveAssignment,
   activePlanConflictBody,
@@ -607,6 +614,46 @@ async function assignedPlanEffectivePrice(gymId: string, planId: number | null, 
   };
 }
 
+/**
+ * The Membership Fee rows of an assignment for its current cycle: the shared fee and, on a
+ * `per_member` plan, each beneficiary whose fee carries its own Direct Adjustment (#2945, #4338),
+ * keyed by member id (a member following the shared benefit is absent and reads the shared fee).
+ * Every figure is `priceMembershipFeeOn()`'s, the resolver the nightly run charges with.
+ *
+ * #4435 — `GET /:id` prices the stored benefits; `POST /:id/fee-benefit/preview` passes the benefits
+ * being edited as `overrides`, so the live Final Price and the one read back after Save are this one
+ * computation over the same inputs. Nothing here writes.
+ */
+async function priceCurrentFeeRows(
+  feeRow: FeeAssignmentRow,
+  scope: string | null | undefined,
+  members: { member_id: number | string; fee_direct_adjustment_action: unknown; fee_direct_adjustment_value: unknown }[],
+  overrides: { shared?: PersonalFeeBenefit; members?: Map<number, FeeMemberDiscount> } = {},
+): Promise<{ priced: DueMembershipFee; byMember: Record<string, number> }> {
+  const cycle = currentCycleDate(feeRow);
+  const shared = overrides.shared
+    ?? toPersonalFeeBenefit(feeRow.personal_fee_benefit_action, feeRow.personal_fee_benefit_value);
+  const base: FeeAssignmentRow = { ...feeRow, personal_fee_benefit_action: shared.action, personal_fee_benefit_value: shared.value };
+  const priced = await priceMembershipFeeOn(base, cycle);
+  const byMember: Record<string, number> = {};
+  if (scope === 'per_member') {
+    for (const m of members) {
+      const memberId = Number(m.member_id);
+      // #4338 — that fee's own Direct Adjustment (any of the five); an override replaces the stored one.
+      const ownBenefit = overrides.members?.has(memberId)
+        ? overrides.members.get(memberId) ?? null
+        : toFeeMemberDiscount(m.fee_direct_adjustment_action, m.fee_direct_adjustment_value);
+      if (ownBenefit == null) continue;
+      const own = feeUnitBenefit(shared, ownBenefit);
+      const ownPriced = await priceMembershipFeeOn(
+        { ...feeRow, personal_fee_benefit_action: own.action, personal_fee_benefit_value: own.value }, cycle,
+      );
+      byMember[String(memberId)] = ownPriced.amount;
+    }
+  }
+  return { priced, byMember };
+}
+
 userMembershipsRouter.get('/:id', localizeCatalogueNames({ kinds: ['product'] }), async (req, res) => {
   const { gymId } = getTenantContext(req);
   const { rows: rawRows } = await db.query(`${LIST_SELECT} WHERE um.id = ? AND um.gym_id = ?`, [gymId, req.params.id, gymId]);
@@ -638,7 +685,10 @@ userMembershipsRouter.get('/:id', localizeCatalogueNames({ kinds: ['product'] })
   // cycle from here on will (#924 stage 3). Loading it twice is two queries for
   // one question.
   const feeRow = await loadFeeAssignment(gymId, Number(um.id));
-  const pricedFee = feeRow ? await priceMembershipFeeOn(feeRow, currentCycleDate(feeRow)) : null;
+  const feeRows = feeRow
+    ? await priceCurrentFeeRows(feeRow, (um as any).membership_fee_scope, members as any[])
+    : null;
+  const pricedFee = feeRows?.priced ?? null;
   const membershipFee = pricedFee ? pricedFee.amount : null;
   // #3753 — the Promotions that priced that same cycle, as the resolver applied them (a Free or
   // Bonus promotional period's waiver included, which no configured fee benefit names), so the
@@ -646,26 +696,7 @@ userMembershipsRouter.get('/:id', localizeCatalogueNames({ kinds: ['product'] })
   const membershipFeePromotions = (pricedFee?.promotionBenefits ?? []).map((b) => ({
     name: b.name, action: b.action, value: b.value, period_status: b.period_status ?? null,
   }));
-  // #2945 — a beneficiary whose fee carries its own Direct Discount: that fee for the current
-  // cycle, priced by the same resolver with that discount in place of the shared benefit. Keyed
-  // by member id; a member following the shared benefit is absent and reads `membership_fee`.
-  const membershipFeeByMember: Record<string, number> = {};
-  if (feeRow && (um as any).membership_fee_scope === 'per_member') {
-    for (const m of members as any[]) {
-      // #4338 — that fee's own Direct Adjustment (any of the five).
-      const ownBenefit = toFeeMemberDiscount(m.fee_direct_adjustment_action, m.fee_direct_adjustment_value);
-      if (ownBenefit == null) continue;
-      const own = feeUnitBenefit(
-        toPersonalFeeBenefit(feeRow.personal_fee_benefit_action, feeRow.personal_fee_benefit_value),
-        ownBenefit,
-      );
-      const priced = await priceMembershipFeeOn(
-        { ...feeRow, personal_fee_benefit_action: own.action, personal_fee_benefit_value: own.value },
-        currentCycleDate(feeRow),
-      );
-      membershipFeeByMember[String(m.member_id)] = priced.amount;
-    }
-  }
+  const membershipFeeByMember: Record<string, number> = feeRows?.byMember ?? {};
   // #3960 stage 4 — an unpaid plan's two projections start at its own start (its initial cash flow).
   const exampleTimeline = feeRow ? await assignedPlanFeeTimeline(gymId, feeRow, { status: um.status }) : null;
   // #924 stage 4 (§8) — the Billing Event Forecast: every line this assignment
@@ -2154,6 +2185,54 @@ userMembershipsRouter.put('/:id/fee-benefit', requireModuleWrite('PAYMENTS'), as
   if (!closed) return res.status(404).json({ error: 'Membership not found' });
   return res.status(400).json({ error: `Cannot edit the configuration of a membership with status '${closed.status}'` });
 
+});
+
+/**
+ * #4435 — the live Final Price of the Membership Fee rows while their Direct Adjustment is being
+ * edited. Takes `PUT /:id/fee-benefit`'s own body (the shared `{ action, value }` and/or
+ * `member_adjustments`), judged by the same two parsers, and answers the current-cycle fee priced
+ * with those benefits in place of the stored ones — `membership_fee` and `membership_fee_by_member`
+ * exactly as `GET /:id` reports them, through the same `priceCurrentFeeRows()` — so the figure shown
+ * while editing is the one read back after Save. Writes nothing: no version, no snapshot, no audit.
+ * Gated like the write (PAYMENTS write, a Gym Manager, #4338).
+ */
+userMembershipsRouter.post('/:id/fee-benefit/preview', requireModuleWrite('PAYMENTS'), async (req, res, next) => {
+  const { gymId } = getTenantContext(req);
+  try {
+    if (!currentRequestIsGymManager()) {
+      return res.status(403).json({ error: 'direct_adjustment_admin_only', message: 'Only a Gym Manager can change a Direct Adjustment.' });
+    }
+    const shared = parsePersonalFeeBenefitInput(req.body);
+    if (shared.kind === 'error') return res.status(400).json({ error: shared.error });
+    const memberAdjustments = parseFeeMemberDiscountsInput(req.body);
+    if (memberAdjustments.kind === 'error') return res.status(400).json({ error: memberAdjustments.error });
+    const feeRow = await loadFeeAssignment(gymId, Number(req.params.id));
+    if (!feeRow) return res.status(404).json({ error: 'Membership not found' });
+    const { rows: scopeRows } = await db.query<{ membership_fee_scope: string | null }>(
+      `SELECT ${assignmentConfig('membership_fee_scope')} AS membership_fee_scope
+         FROM ${GYM_ASSIGNMENT_ROWS_SQL} um${ASSIGNMENT_CONFIG_JOIN()} WHERE um.id = ?`,
+      [gymId, req.params.id],
+    );
+    const scope = scopeRows[0]?.membership_fee_scope ?? null;
+    const { rows: members } = await db.query<any>(MEMBERS_SELECT, [req.params.id, gymId]);
+    let memberOverrides: Map<number, FeeMemberDiscount> | undefined;
+    if (memberAdjustments.kind === 'value' && memberAdjustments.value.length > 0) {
+      if (scope !== 'per_member') {
+        return res.status(400).json({ error: 'Only a plan charged per member has a Membership Fee per member' });
+      }
+      const known = new Set(members.map((m: any) => Number(m.member_id)));
+      const unknown = memberAdjustments.value.map((d) => d.memberId).filter((id) => !known.has(id));
+      if (unknown.length > 0) {
+        return res.status(400).json({ error: `member_adjustments names members who are not beneficiaries of this plan: ${unknown.join(', ')}` });
+      }
+      memberOverrides = new Map(memberAdjustments.value.map((d) => [d.memberId, d.benefit]));
+    }
+    const { priced, byMember } = await priceCurrentFeeRows(feeRow, scope, members, {
+      shared: shared.kind === 'value' ? shared.benefit : undefined,
+      members: memberOverrides,
+    });
+    res.json({ membership_fee: priced.amount, membership_fee_by_member: byMember });
+  } catch (err) { next(err); }
 });
 
 // One route per benefit kind, with the replace-all `{ items: [{ product_id,

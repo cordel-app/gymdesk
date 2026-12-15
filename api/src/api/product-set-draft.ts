@@ -14,7 +14,7 @@ import { classifyProduct, isRecurringFrequency, ProductBenefitCategory } from '.
 import { ProductBenefit, parseProductBenefitInput } from '../domain/productBenefitActions';
 import { SessionBenefitFrequency, parseSessionBenefitFrequencyInput } from '../domain/sessionBenefitFrequency';
 import { parsePlanBenefitMandatoryInput } from '../domain/planBenefitMandatory';
-import { isPersonalFeeBenefitAction, PERSONAL_FEE_BENEFIT_ACTIONS } from '../domain/personalFeeBenefit';
+import { parsePersonalFeeBenefitInput, PERSONAL_FEE_BENEFIT_ACTIONS } from '../domain/personalFeeBenefit';
 import { parseFeeMemberDiscountsInput } from '../domain/feeMemberDiscounts';
 import { isAcceptedPlanCadence, describeAcceptedPlanCadences } from '../domain/planBillingFrequency';
 import { touchDraft } from './product-sets';
@@ -610,29 +610,15 @@ export async function setFeeBenefit(tx: Tx, draft: LockedDraft, body: any, opts?
   // names only `member_adjustments` leaves the shared benefit (#772) as it is.
   const memberDiscounts = parseFeeMemberDiscountsInput(body);
   if (memberDiscounts.kind === 'error') return { kind: 'invalid', message: memberDiscounts.error };
-  const sharedNamed = body?.action !== undefined;
+  // #4435 — the shared benefit is judged by the one parser the live preview also reads.
+  const shared = parsePersonalFeeBenefitInput(body);
+  if (shared.kind === 'error') return { kind: 'invalid', message: shared.error };
+  const sharedNamed = shared.kind === 'value';
   if (!sharedNamed && memberDiscounts.kind === 'absent') {
     return { kind: 'invalid', message: `action must be one of: ${PERSONAL_FEE_BENEFIT_ACTIONS.join(', ')}` };
   }
-  const action = body?.action;
-  let value: number | null = null;
-  if (sharedNamed) {
-    if (!isPersonalFeeBenefitAction(action)) {
-      return { kind: 'invalid', message: `action must be one of: ${PERSONAL_FEE_BENEFIT_ACTIONS.join(', ')}` };
-    }
-    if (action === 'percentage_discount') {
-      if (body?.value == null || body.value === '') return { kind: 'invalid', message: 'value is required for a percentage discount' };
-      const raw = Number(body.value);
-      if (!Number.isFinite(raw) || raw < 0 || raw > 100) return { kind: 'invalid', message: 'value must be a percentage between 0 and 100' };
-      value = Math.round(raw * 100) / 100;
-    } else if (action === 'fixed_discount' || action === 'fixed_price') {
-      // #4338 — an amount per fee period, in the fee's own figure (the Agreed fee's basis).
-      if (body?.value == null || body.value === '') return { kind: 'invalid', message: 'value is required for this adjustment' };
-      const raw = Number(body.value);
-      if (!Number.isFinite(raw) || raw < 0 || raw > 999999.99) return { kind: 'invalid', message: 'value must be a non-negative amount' };
-      value = Math.round(raw * 100) / 100;
-    }
-  }
+  const action = sharedNamed ? shared.benefit.action : undefined;
+  const value: number | null = sharedNamed ? shared.benefit.value : null;
   const target = await writeTarget(tx, draft, opts);
   if (isDraftRefusal(target)) return target;
   if (target == null) return { kind: 'invalid', message: 'This ProductSet has no plan snapshot' };
