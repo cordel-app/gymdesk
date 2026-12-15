@@ -87,3 +87,39 @@ export function applyPersonalFeeBenefit(
   if (benefit!.action === 'percentage_discount') return applyPeriodBenefit(amount, benefit!.action, benefit!.value);
   return applyDirectAdjustment(amount, feeBenefitAdjustment(benefit), Math.max(1, Math.trunc(periods) || 1)).amount;
 }
+
+/** A request's shared Personal Membership Fee Benefit (`{ action, value }`). */
+export type PersonalFeeBenefitInput =
+  | { kind: 'absent' }
+  | { kind: 'value'; benefit: PersonalFeeBenefit }
+  | { kind: 'error'; error: string };
+
+/**
+ * #4435 — the one judgement of a request's shared benefit, read by `PUT …/fee-benefit` (the writer)
+ * and `POST …/fee-benefit/preview` (the live Final Price), so the preview prices exactly what a save
+ * would store. Absent when `action` is not named; an unknown action, a missing value or one out of
+ * range is an error, never a coercion. A percentage is 0..100, an amount 0..999999.99 per fee period,
+ * both rounded to the cent as stored.
+ */
+export function parsePersonalFeeBenefitInput(body: unknown): PersonalFeeBenefitInput {
+  const b = (body != null && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+  if (b.action === undefined) return { kind: 'absent' };
+  const action = b.action;
+  if (!isPersonalFeeBenefitAction(action)) {
+    return { kind: 'error', error: `action must be one of: ${PERSONAL_FEE_BENEFIT_ACTIONS.join(', ')}` };
+  }
+  if (action === 'percentage_discount') {
+    if (b.value == null || b.value === '') return { kind: 'error', error: 'value is required for a percentage discount' };
+    const raw = Number(b.value);
+    if (!Number.isFinite(raw) || raw < 0 || raw > 100) return { kind: 'error', error: 'value must be a percentage between 0 and 100' };
+    return { kind: 'value', benefit: { action, value: Math.round(raw * 100) / 100 } };
+  }
+  if (action === 'fixed_discount' || action === 'fixed_price') {
+    // #4338 — an amount per fee period, in the fee's own figure (the Agreed fee's basis).
+    if (b.value == null || b.value === '') return { kind: 'error', error: 'value is required for this adjustment' };
+    const raw = Number(b.value);
+    if (!Number.isFinite(raw) || raw < 0 || raw > 999999.99) return { kind: 'error', error: 'value must be a non-negative amount' };
+    return { kind: 'value', benefit: { action, value: Math.round(raw * 100) / 100 } };
+  }
+  return { kind: 'value', benefit: { action, value: null } };
+}

@@ -156,3 +156,20 @@ export function feeMemberAdjustmentsPayload(
 
 /** The `manual_adjustment` reason codes a Direct Adjustment records on a Billing Event line. */
 export const DIRECT_ADJUSTMENT_REASON_CODES = ['direct_discount', 'direct_waive', 'direct_fixed_discount', 'direct_fixed_price'] as const;
+
+/**
+ * #4435 — what the fee editor sends, decided once for its two requests: `PUT …/fee-benefit` on Save
+ * and `POST …/fee-benefit/preview` while the adjustment is being typed, so the live Final Price is
+ * priced from exactly the body Save would store. `invalid` when a row's value cannot be sent (no
+ * request), `unchanged` when a per-member plan has no row changed (Save just closes, the stored
+ * prices stand). Otherwise the body: the changed `member_adjustments` of a per-member plan, else the
+ * shared benefit.
+ */
+export function feeBenefitRequest(
+  rows: { member_id: number | null }[], initial: AdjustmentDraft[], typed: AdjustmentDraft[], shared: AdjustmentDraft,
+): 'invalid' | 'unchanged' | Record<string, unknown> {
+  if (typed.some((a) => !isValidAdjustmentDraft(a))) return 'invalid';
+  const memberAdjustments = feeMemberAdjustmentsPayload(rows, initial, typed);
+  if (memberAdjustments) return memberAdjustments.length === 0 ? 'unchanged' : { member_adjustments: memberAdjustments };
+  return feeAdjustmentPayload(typed[0] ?? shared);
+}
