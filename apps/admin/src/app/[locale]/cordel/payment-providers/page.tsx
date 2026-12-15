@@ -34,7 +34,7 @@ import {
   themedCheckboxStyle,
 } from '@/components/formChrome';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
-import { formatGymDate, type GymFormatSettings } from '@/lib/gymFormat';
+import { formatGymAmount, formatGymDate, formatGymNumber, type GymFormatSettings } from '@/lib/gymFormat';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -49,6 +49,10 @@ interface PaymentProvider {
   description: string | null;
   is_default: boolean;
   status: ProviderStatus;
+  /** #4455: configuration only — no payment reads these yet. */
+  provider_fixed_fee: number;
+  provider_percentage_fee: number;
+  cordel_percentage_fee: number;
   gym_count: number;
   created_at: string;
   created_by: string | null;
@@ -69,13 +73,46 @@ interface Deployment {
 
 interface GymReference { id: string; name: string }
 
+/**
+ * #4455: the three commission settings, held as the inputs' own text. The API
+ * validates them (non-negative, percentages within 0–100, at most 2 decimals)
+ * and its refusal is shown as the form's error, so the rule lives in one place.
+ */
+const COMMISSION_FIELDS = ['provider_fixed_fee', 'provider_percentage_fee', 'cordel_percentage_fee'] as const;
+type CommissionField = typeof COMMISSION_FIELDS[number];
+type CommissionForm = Record<CommissionField, string>;
+
+const EMPTY_COMMISSIONS: CommissionForm = {
+  provider_fixed_fee: '0', provider_percentage_fee: '0', cordel_percentage_fee: '0',
+};
+
+function commissionForm(provider: PaymentProvider): CommissionForm {
+  return {
+    provider_fixed_fee: String(provider.provider_fixed_fee),
+    provider_percentage_fee: String(provider.provider_percentage_fee),
+    cordel_percentage_fee: String(provider.cordel_percentage_fee),
+  };
+}
+
+function commissionBody(form: CommissionForm): Record<CommissionField, string> {
+  return {
+    provider_fixed_fee: form.provider_fixed_fee.trim(),
+    provider_percentage_fee: form.provider_percentage_fee.trim(),
+    cordel_percentage_fee: form.cordel_percentage_fee.trim(),
+  };
+}
+
+function fmtPercent(value: number, s: GymFormatSettings) {
+  return `${formatGymNumber(value, s)} %`;
+}
+
 type EditForm = {
   name: string;
   provider_key: string;
   description: string;
   status: ProviderStatus;
   is_default: boolean;
-};
+} & CommissionForm;
 
 type InlineNew = {
   name: string;
@@ -84,7 +121,7 @@ type InlineNew = {
   is_default: boolean;
   saving: boolean;
   error: string | null;
-};
+} & CommissionForm;
 
 function fmtDate(iso: string | null, s: GymFormatSettings) {
   if (!iso) return '—';
@@ -218,6 +255,7 @@ export default function CordelPaymentProvidersPage() {
       is_default: providers.length === 0,
       saving: false,
       error: null,
+      ...EMPTY_COMMISSIONS,
     });
     setTimeout(() => newNameRef.current?.focus(), 50);
   }
@@ -234,6 +272,7 @@ export default function CordelPaymentProvidersPage() {
           provider_key: inlineNew.provider_key,
           description: inlineNew.description.trim() || null,
           is_default: inlineNew.is_default,
+          ...commissionBody(inlineNew),
         }),
       });
       setInlineNew(null);
@@ -253,6 +292,7 @@ export default function CordelPaymentProvidersPage() {
       description: provider.description ?? '',
       status: provider.status,
       is_default: provider.is_default,
+      ...commissionForm(provider),
     });
     setEditError(null);
     setEditImpact(null);
@@ -293,6 +333,7 @@ export default function CordelPaymentProvidersPage() {
           provider_key: editForm.provider_key,
           description: editForm.description.trim() || null,
           status: editForm.status,
+          ...commissionBody(editForm),
           // Only ever sent when turning this row into the default: the API
           // refuses to clear the flag (another provider has to take it over).
           ...(editForm.is_default && !provider.is_default ? { is_default: true } : {}),
@@ -349,6 +390,38 @@ export default function CordelPaymentProvidersPage() {
     );
   }
 
+  /** #4455: the Commissions inputs, shared by the new-provider row and the edit form. */
+  function renderCommissionInputs(form: CommissionForm, onChange: (field: CommissionField, value: string) => void) {
+    const labels: Record<CommissionField, string> = {
+      provider_fixed_fee: `${t('label_provider_fixed_fee')} (${fmt.currency === 'EUR' ? '€' : fmt.currency})`,
+      provider_percentage_fee: `${t('label_provider_percentage_fee')} (%)`,
+      cordel_percentage_fee: `${t('label_cordel_percentage_fee')} (%)`,
+    };
+    return (
+      <div style={{ gridColumn: '1 / -1' }}>
+        <div style={{ ...detailSectionLabelStyle, margin: '4px 0 8px' }}>{t('section_commissions')}</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+          {COMMISSION_FIELDS.map((field) => (
+            <div key={field}>
+              <label style={inlineLabelStyle} htmlFor={`commission-${field}`}>{labels[field]}</label>
+              <input
+                id={`commission-${field}`}
+                type="number"
+                inputMode="decimal"
+                min={0}
+                max={field === 'provider_fixed_fee' ? undefined : 100}
+                step="0.01"
+                value={form[field]}
+                onChange={(e) => onChange(field, e.target.value)}
+                style={inlineInputStyle}
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   function renderInlineNewRow() {
     if (!inlineNew) return null;
     return (
@@ -392,6 +465,7 @@ export default function CordelPaymentProvidersPage() {
               />
               {t('label_is_default')}
             </label>
+            {renderCommissionInputs(inlineNew, (field, value) => setInlineNew({ ...inlineNew, [field]: value }))}
           </div>
           {inlineNew.error && <p style={errorStyle}>{inlineNew.error}</p>}
           <div style={inlineActionsRowStyle}>
@@ -503,6 +577,7 @@ export default function CordelPaymentProvidersPage() {
                   style={{ ...inlineInputStyle, resize: 'vertical' }}
                 />
               </div>
+              {renderCommissionInputs(editForm, (field, value) => setEditForm({ ...editForm, [field]: value }))}
             </div>
 
             {editError && <p style={errorStyle}>{editError}</p>}
@@ -523,6 +598,12 @@ export default function CordelPaymentProvidersPage() {
             <DetailRow label={t('label_description')} value={provider.description ?? '—'} />
             <DetailRow label={t('label_status')} value={tStatus(provider.status)} />
             <DetailRow label={t('label_is_default')} value={provider.is_default ? t('yes') : t('no')} />
+
+            <SectionHeader title={t('section_commissions')} />
+            <DetailRow label={t('label_provider_fixed_fee')} value={formatGymAmount(provider.provider_fixed_fee, fmt)} />
+            <DetailRow label={t('label_provider_percentage_fee')} value={fmtPercent(provider.provider_percentage_fee, fmt)} />
+            <DetailRow label={t('label_cordel_percentage_fee')} value={fmtPercent(provider.cordel_percentage_fee, fmt)} />
+            <p style={{ margin: '4px 0 0', fontSize: 13, color: mutedTextColor }}>{t('commissions_note')}</p>
 
             <SectionHeader title={t('section_usage')} />
             <DetailRow label={t('label_gym_count')} value={String(provider.gym_count)} />
@@ -640,6 +721,22 @@ export default function CordelPaymentProvidersPage() {
               <p style={{ margin: '2px 0 0', fontSize: 14, whiteSpace: 'pre-wrap', color: details.description ? bodyTextColor : mutedTextColor }}>
                 {details.description ?? '—'}
               </p>
+            </div>
+
+            <div style={detailSectionLabelStyle}>{t('section_commissions')}</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div>
+                <span style={detailLabelStyle}>{t('label_provider_fixed_fee')}</span>
+                <p style={{ margin: '2px 0 0', fontSize: 14 }}>{formatGymAmount(details.provider_fixed_fee, fmt)}</p>
+              </div>
+              <div>
+                <span style={detailLabelStyle}>{t('label_provider_percentage_fee')}</span>
+                <p style={{ margin: '2px 0 0', fontSize: 14 }}>{fmtPercent(details.provider_percentage_fee, fmt)}</p>
+              </div>
+              <div>
+                <span style={detailLabelStyle}>{t('label_cordel_percentage_fee')}</span>
+                <p style={{ margin: '2px 0 0', fontSize: 14 }}>{fmtPercent(details.cordel_percentage_fee, fmt)}</p>
+              </div>
             </div>
 
             <hr style={{ margin: '4px 0', border: 'none', borderTop: `1px solid ${separatorColor}` }} />

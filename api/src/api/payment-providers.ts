@@ -41,6 +41,9 @@ export interface ProviderRow {
   description: string | null;
   is_default: number;
   status: string;
+  provider_fixed_fee: string | number;
+  provider_percentage_fee: string | number;
+  cordel_percentage_fee: string | number;
   created_at: string;
   created_by: string | null;
   modified_at: string | null;
@@ -56,6 +59,10 @@ export function shapeProvider(row: ProviderRow) {
     ...rest,
     is_default: !!row.is_default,
     gym_count: Number(row.gym_count),
+    // mysql2 answers a DECIMAL as a string; the API answers numbers.
+    provider_fixed_fee: Number(row.provider_fixed_fee),
+    provider_percentage_fee: Number(row.provider_percentage_fee),
+    cordel_percentage_fee: Number(row.cordel_percentage_fee),
   };
 }
 
@@ -108,6 +115,57 @@ function readDescription(value: unknown): { value: string | null } | { error: st
     return { error: `description must be at most ${MAX_DESCRIPTION_LENGTH} characters` };
   }
   return { value: trimmed };
+}
+
+// ─── Commissions (#4455) ─────────────────────────────────────────────────────
+
+/**
+ * #4455: the three commission settings a provider carries — configuration only,
+ * read by no payment, charge, refund, settlement or report. Each is a number
+ * (or a numeric string) with at most two decimals, the precision its DECIMAL
+ * column stores: a value with more is refused rather than rounded. The fee is a
+ * non-negative amount in euros, each percentage lies within 0–100.
+ */
+export const COMMISSION_FIELDS = {
+  provider_fixed_fee: { max: 99_999_999.99, kind: 'amount' },
+  provider_percentage_fee: { max: 100, kind: 'percentage' },
+  cordel_percentage_fee: { max: 100, kind: 'percentage' },
+} as const;
+export type CommissionField = keyof typeof COMMISSION_FIELDS;
+const COMMISSION_FIELD_NAMES = Object.keys(COMMISSION_FIELDS) as CommissionField[];
+
+const TWO_DECIMALS = /^\d+(\.\d{1,2})?$/;
+
+export function readCommission(field: CommissionField, value: unknown): { value: number } | { error: string } {
+  const { max, kind } = COMMISSION_FIELDS[field];
+  const range = kind === 'amount' ? 'a non-negative amount' : 'a percentage between 0 and 100';
+  const text = typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : null;
+  if (text === null || text === '' || (typeof value === 'number' && !Number.isFinite(value))) {
+    return { error: `${field} must be ${range}` };
+  }
+  if (text.startsWith('-')) return { error: `${field} must be ${range}` };
+  if (!TWO_DECIMALS.test(text)) return { error: `${field} must be ${range} with at most 2 decimals` };
+  const parsed = Number(text);
+  if (parsed > max) return { error: `${field} must be ${range}` };
+  return { value: parsed };
+}
+
+/** The commission fields present in `input`, validated; absent ones are left out. */
+function readCommissions(input: Record<string, any>):
+  { values: Partial<Record<CommissionField, number>> } | { error: string } {
+  const values: Partial<Record<CommissionField, number>> = {};
+  for (const field of COMMISSION_FIELD_NAMES) {
+    if (input[field] === undefined) continue;
+    const result = readCommission(field, input[field]);
+    if ('error' in result) return { error: result.error };
+    values[field] = result.value;
+  }
+  return { values };
+}
+
+function hasAnyProviderField(input: Record<string, any>): boolean {
+  return ['name', 'provider_key', 'description', 'status', 'is_default', ...COMMISSION_FIELD_NAMES]
+    .some((field) => input[field] !== undefined);
 }
 
 // ─── Deployment status (replaces the retired Finance page's env panel) ───────
@@ -187,6 +245,11 @@ export async function createPaymentProvider(
     return refusal(400, { error: `status must be one of: ${STATUSES.join(', ')}` });
   }
 
+  // #4455: an omitted commission is the column's own default, 0.
+  const commissions = readCommissions(input ?? {});
+  if ('error' in commissions) return refusal(400, { error: commissions.error });
+  const fees = commissions.values;
+
   // An inactive provider must not be the default: every new gym is
   // pre-populated with it, and a gym's provider has to be one staff can
   // transact through.
@@ -205,9 +268,14 @@ export async function createPaymentProvider(
       const slug = opts.slug ?? await allocateGlobalSlug('payment_providers', nameResult.value, tx);
       const { insertId } = await tx.query(
         `INSERT INTO payment_providers
-           (name, slug, provider_key, description, is_default, status, created_at, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)`,
-        [nameResult.value, slug, provider_key, descriptionResult.value, wantsDefault ? 1 : 0, nextStatus, actor],
+           (name, slug, provider_key, description, is_default, status,
+            provider_fixed_fee, provider_percentage_fee, cordel_percentage_fee, created_at, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)`,
+        [
+          nameResult.value, slug, provider_key, descriptionResult.value, wantsDefault ? 1 : 0, nextStatus,
+          fees.provider_fixed_fee ?? 0, fees.provider_percentage_fee ?? 0, fees.cordel_percentage_fee ?? 0,
+          actor,
+        ],
       );
       return insertId;
     });
@@ -240,10 +308,7 @@ export async function updatePaymentProvider(
   input: Record<string, any>,
 ): Promise<PaymentProviderWriteResult> {
   const { name, provider_key, description, status, is_default } = input ?? {};
-  if (
-    name === undefined && provider_key === undefined && description === undefined
-    && status === undefined && is_default === undefined
-  ) {
+  if (!hasAnyProviderField(input ?? {})) {
     return { ok: false, status: 400, body: { error: 'At least one field must be provided' } };
   }
 
@@ -294,6 +359,16 @@ export async function updatePaymentProvider(
     return refusal(400, { error: 'Only an active payment provider can be the default' });
   }
 
+  // #4455: a commission the request leaves out keeps its stored value, so
+  // editing any other setting never resets one.
+  const commissions = readCommissions(input ?? {});
+  if ('error' in commissions) return refusal(400, { error: commissions.error });
+  const nextFees = {
+    provider_fixed_fee: commissions.values.provider_fixed_fee ?? existing.provider_fixed_fee,
+    provider_percentage_fee: commissions.values.provider_percentage_fee ?? existing.provider_percentage_fee,
+    cordel_percentage_fee: commissions.values.cordel_percentage_fee ?? existing.cordel_percentage_fee,
+  };
+
   // A provider gyms already use cannot go inactive: their field would point at
   // something staff can no longer transact through.
   if (nextStatus === 'inactive' && existing.status === 'active') {
@@ -319,10 +394,17 @@ export async function updatePaymentProvider(
            description      = ?,
            is_default       = ?,
            status           = ?,
+           provider_fixed_fee      = ?,
+           provider_percentage_fee = ?,
+           cordel_percentage_fee   = ?,
            modified_at      = UTC_TIMESTAMP(),
            modified_by      = ?
          WHERE id = ? AND deleted_at IS NULL`,
-        [nextName, nextProviderKey, nextDescription, nextIsDefault ? 1 : 0, nextStatus, actor, existing.id],
+        [
+          nextName, nextProviderKey, nextDescription, nextIsDefault ? 1 : 0, nextStatus,
+          nextFees.provider_fixed_fee, nextFees.provider_percentage_fee, nextFees.cordel_percentage_fee,
+          actor, existing.id,
+        ],
       );
     });
   } catch (err: any) {
@@ -339,11 +421,7 @@ export async function updatePaymentProvider(
 }
 
 paymentProvidersRouter.put('/:id', requireSuperadmin, async (req, res) => {
-  const { name, provider_key, description, status, is_default } = req.body ?? {};
-  if (
-    name === undefined && provider_key === undefined && description === undefined
-    && status === undefined && is_default === undefined
-  ) {
+  if (!hasAnyProviderField(req.body ?? {})) {
     return res.status(400).json({ error: 'At least one field must be provided' });
   }
   const existing = await loadProvider(req.params.id);
