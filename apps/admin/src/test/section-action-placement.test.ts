@@ -125,7 +125,7 @@ describe('Membership Plans: every subsection action is beside its title (#963)',
     // Styling and behaviour are unchanged: the existing neutral Cancel and the
     // existing themed Save, with each section's own label and `saving` flag.
     expect(plansSrc).toContain("<button onClick={onCancel} style={btnSmall('#888')}>{t('plans.cancel')}</button>");
-    expect(plansSrc).toContain('<button onClick={onSave} disabled={saving} style={btnSmall()}>');
+    expect(plansSrc).toContain('<button onClick={onSave} disabled={saving} style={primaryBtnSmall()}>');
     expect(plansSrc).toContain("{saving ? t('plans.saving') : saveLabel}");
     // Every section-level editor says `Save` (#2484).
     expect(plansSrc.match(/saveLabel: t\('plans\.save'\),/g) ?? []).toHaveLength(4);
