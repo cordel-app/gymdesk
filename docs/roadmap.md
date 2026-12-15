@@ -37,6 +37,7 @@ Every open issue, with what is left. An issue appears once.
 - [#4435](https://github.com/cordel-app/gymdesk/issues/4435) Live Final Price while editing a manual adjustment. PR #4457 open.
 - [#4453](https://github.com/cordel-app/gymdesk/issues/4453) Payments Dashboard money KPIs, drill-down, member debt ranking.
 - [#4454](https://github.com/cordel-app/gymdesk/issues/4454) Cordel → Payment Providers follows the theme.
+- [#4471](https://github.com/cordel-app/gymdesk/issues/4471) Remove the primary-assignment `projects_assignment` flag (staged plan on the issue). Stage 1 (drop the flag, resolve a set's assignments by identity) PR open; left: stage 2 (no added plan in a cart), stage 3 (Draft and Active-set editing per assignment), stage 4 (billing, scheduled events and cancellation per assignment).
 
 **Mobile app**
 - [#1077](https://github.com/cordel-app/gymdesk/issues/1077) WP5 release: Android is on Google Play. App Review refused iOS 1.0.0 (build 52) over the Sign in with Apple button; the fix is merged (#4313) and the iOS approval is pending.
