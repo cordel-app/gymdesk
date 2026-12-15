@@ -233,6 +233,25 @@
     "delete_account_error": "Your account could not be deleted. Nothing was changed. Try again later.",
     "delete_account_error_staff": "This sign-in account is also used to manage a gym, so it cannot be deleted here. Contact your gym."
   },
+  "profile_completion": {
+    "title": "Complete your profile",
+    "intro": "Your gym needs these details before you can use the app. Every field marked * is required.",
+    "first_name": "First name",
+    "last_name": "Last name",
+    "email": "Email",
+    "phone": "Phone",
+    "document_id": "NIF / NIE / passport",
+    "gender": "Gender",
+    "gender_choose": "Choose…",
+    "emergency_contact": "Emergency contact",
+    "emergency_contact_hint": "Name and phone of the person to contact in an emergency.",
+    "required": "This field is required.",
+    "error_document_id": "This NIF, NIE or passport number is not valid.",
+    "error_invalid": "This value is not valid.",
+    "save": "Save and continue",
+    "saving": "Saving…",
+    "error": "Your profile could not be saved. Try again."
+  },
   "packages": {
     "title": "My packages",
     "loading": "Loading…",

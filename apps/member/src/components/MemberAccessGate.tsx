@@ -8,6 +8,7 @@ import { DEFAULT_GYM_FORMAT, formatGymDateTime } from '@/lib/gymFormat';
 import { maintenanceFormatSettings } from '@/lib/gymMaintenance';
 import { memberTheme, primaryButtonStyle, sectionCardStyle } from '@/lib/memberChrome';
 import { LogoutConfirmDialog } from './LogoutConfirmDialog';
+import { ProfileCompletionGate } from './ProfileCompletionGate';
 
 /**
  * #2681 — what a member whose Access Rights are `revoked` sees instead of any
@@ -54,7 +55,8 @@ export function MemberAccessGate({ children }: { children: ReactNode }) {
     );
   }
 
-  if (!accessRevoked) return <>{children}</>;
+  // #4451 stage 4: a Member with a required profile field still empty completes it first.
+  if (!accessRevoked) return <ProfileCompletionGate>{children}</ProfileCompletionGate>;
 
   const key = accessRevokedMessageKey(accessRevoked);
   return (
