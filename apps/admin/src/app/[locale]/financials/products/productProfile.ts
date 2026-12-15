@@ -1,4 +1,4 @@
-import { MULTILINGUAL_LOCALES, MULTILINGUAL_TRANSLATION_LOCALES, localizedText, rowTextValues, type MultilingualLocale } from '@/lib/multilingualText';
+import { MULTILINGUAL_LOCALES, MULTILINGUAL_TRANSLATION_LOCALES, hasTextInAnyLanguage, localizedText, rowTextValues, type MultilingualLocale } from '@/lib/multilingualText';
 
 /**
  * #974 — one definition of a Product's own fields, and of the sections
@@ -444,9 +444,11 @@ export function newProductFormValues(defaultTaxRateId = ''): ProductFormValues {
  * #2948: the one client-side check both the create card and the inline editor
  * run before saving — the locale key of the first problem, or null. A System
  * row's name is frozen (and not submitted), so it is not required there.
+ * #4397 stage 3: a Name is required in any language, not specifically in
+ * English (the API's rule: the base Name may stay empty).
  */
 export function productFormErrorKey(form: ProductFormValues, { isSystem }: { isSystem: boolean }): string | null {
-  if (!isSystem && !form.name.trim()) return 'error_name_required';
+  if (!isSystem && !hasTextInAnyLanguage(form, 'name')) return 'error_name_required';
   if (!form.type) return 'error_type_required';
   if (form.units !== '') {
     const n = Number(form.units);
@@ -477,7 +479,9 @@ export function billingFrequencyChange(billingFrequency: string): Pick<ProductFo
  */
 export function toProductPayload(form: ProductFormValues, sessionType: string) {
   return {
-    name: form.name.trim() || undefined,
+    // #4397 stage 3: an emptied English Name is sent as '' (the API keeps it when
+    // another language names the Product); a System row's name is ignored by the API.
+    name: form.name.trim(),
     type: form.type || undefined,
     units: form.units !== '' ? parseInt(form.units, 10) : null,
     description: form.description.trim() || null,

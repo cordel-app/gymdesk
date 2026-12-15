@@ -21,7 +21,7 @@ import { ViewAuditLogButton } from '@/components/ViewAuditLogButton';
 import { DetailsModalField as ModalField, DetailsModalSection as ModalSection } from '@/components/DetailsModalFields';
 import { FieldTranslationsModal, GlobeButton } from '@/components/exercises/FieldTranslationsModal';
 import { localeLabel } from '@/lib/localeLabels';
-import { pickTextLocale, profileEditLocale, profileFallbackText, setTextValue, textValues, type MultilingualLocale } from '@/lib/multilingualText';
+import { profileEditLocale, profileFallbackText, setTextValue, textValues, type MultilingualLocale } from '@/lib/multilingualText';
 import { ProfessionalServiceImageModal } from '@/components/professionalServices/ProfessionalServiceImageModal';
 import { StatusFilter } from '@/components/StatusFilter';
 import { StatusToggle } from '@/components/StatusToggle';
@@ -272,15 +272,11 @@ export default function ProductsPage() {
   const langLocales = PRODUCT_TEXT_LOCALES.map((c) => ({ code: c, label: localeLabel(c, (key) => tAll(key as any)) }));
   const textFieldLabel = (f: ProductTextField) => t(f === 'name' ? 'label_name' : 'label_description');
   // #3988: Name and Description read and open in the staff member's language
-  // (`pickTextLocale()`: theirs, else English, else the first with text), as
+  // (`shownProductText()`); the edit and create forms edit their own language (`profileEditLocale()`, #4397), as
   // Membership Plans do (#3983). The main control edits the language chosen when
   // the form opened; the globe still opens every language.
   const shownName = (item: Product) => shownProductText(item, 'name', locale) || item.name;
   const shownDescription = (item: Product) => shownProductText(item, 'description', locale) || null;
-  const textLocalesFor = (form: ProductFormValues): ProductTextLocales => ({
-    name: pickTextLocale(textValues(form, 'name'), locale),
-    description: pickTextLocale(textValues(form, 'description'), locale),
-  });
   const [editTextLocale, setEditTextLocale] = useState<ProductTextLocales>({ name: 'en', description: 'en' });
   const [newTextLocale, setNewTextLocale] = useState<ProductTextLocales>({ name: 'en', description: 'en' });
   const globeRowStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 4 };
@@ -448,7 +444,10 @@ export default function ProductsPage() {
 
   function openInlineNew() {
     const fresh = newProductFormValues(defaultTaxRateId());
-    setNewTextLocale(textLocalesFor(fresh));
+    // #4397 stage 3: the create form edits the staff member's own language, as
+    // Edit does; a create with a Spanish profile writes Spanish and leaves English empty.
+    const createLocale = profileEditLocale(locale);
+    setNewTextLocale({ name: createLocale, description: createLocale });
     setInlineNew({ ...fresh, image: null, saving: false, error: null });
   }
 
