@@ -134,7 +134,7 @@ export function CartSummary({ review, defaultOpen = false }: { review: MemberSet
               const reasons = reviewLineAllReasons(l);
               const allowance = reviewLineSessionAllowance(l);
               const facts = [
-                l.regular_unit_price != null ? t('membership.summary_line_regular', { amount: money(l.regular_unit_price) }) : null,
+                // #4436 — no separate regular-price fact: the struck-through amount beside the amount due says it once.
                 // #2883 — a Membership Fee collecting a Pre-paid Duration says how many periods it covers.
                 prepaidKey ? t(`payments.${prepaidKey}` as any, { count: l.prepaid_periods as number }) : null,
               ].filter(Boolean) as string[];

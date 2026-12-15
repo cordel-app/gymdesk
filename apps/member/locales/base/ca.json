@@ -620,7 +620,6 @@
     "summary_none": "Encara no has afegit res.",
     "summary_initial_payment": "Pagament inicial",
     "summary_nothing_due": "Avui no hi ha res a pagar.",
-    "summary_line_regular": "Preu habitual {amount}",
     "summary_line_allowance": "{quantity, plural, one {# sessió} other {# sessions}} = {perRenewal} per {frequency} en aquest període de facturació {period}",
     "summary_allowance_frequency_week": "setmana",
     "summary_allowance_frequency_four_weeks": "4 setmanes",

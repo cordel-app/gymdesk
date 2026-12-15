@@ -620,7 +620,6 @@
     "summary_none": "Nothing added yet.",
     "summary_initial_payment": "Initial payment",
     "summary_nothing_due": "Nothing is due today.",
-    "summary_line_regular": "Regular {amount}",
     "summary_line_allowance": "{quantity, plural, one {# session} other {# sessions}} = {perRenewal} per {frequency} across this {period} billing period",
     "summary_allowance_frequency_week": "week",
     "summary_allowance_frequency_four_weeks": "4 weeks",
