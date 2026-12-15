@@ -74,7 +74,7 @@ import {
 import { saveBenefitSection } from '@/lib/benefitEditing';
 import {
   DIRECT_ADJUSTMENT_CHOICES, NO_ADJUSTMENT, adjustmentOptionKey, adjustmentTakesValue, adjustmentValueIsAmount,
-  feeAdjustmentDraft, feeAdjustmentPayload, feeMemberAdjustmentsPayload, isValidAdjustmentDraft, withAdjustmentAction,
+  feeAdjustmentDraft, feeBenefitRequest, withAdjustmentAction,
   type AdjustmentDraft,
 } from '@/lib/directAdjustment';
 import { useGym } from '@/context/GymContext';
@@ -207,6 +207,15 @@ function fmtMoney(v: number | string | null) {
 }
 
 const numField = (v: number | null) => (v != null ? String(v) : '');
+
+/** #4435 — `POST …/fee-benefit/preview`'s answer, the fee rows' figures as `GET /user-memberships/:id` reports them. */
+interface FeeBenefitPreview {
+  membership_fee: number | null;
+  membership_fee_by_member: Record<string, number> | null;
+}
+
+/** How long typing pauses before the preview is asked for. */
+const FEE_PREVIEW_DEBOUNCE_MS = 300;
 
 /** #4338 stage 2 — a frozen line's Direct Adjustment (`lib/directAdjustment.ts`). */
 function adjustmentDraftOf(b: AssignedPlanSnapshotBenefit): AdjustmentDraft {
@@ -373,6 +382,10 @@ export function AssignedPlanConfiguration({
     ? t(`timeline_${l.periodStatus}` as any)
     : benefitTreatmentLabel(tp as any, 'promotion', { action: l.action, value: l.value } as any));
   const sharedFeeAdjustment = feeAdjustmentDraft(snapshot.personal_fee_benefit);
+  // #4435 — the fee rows' Final Price for the adjustment being typed, from
+  // `POST …/fee-benefit/preview`; null shows the stored price (not editing, nothing changed, an
+  // invalid value, or a target with no preview). Never persisted: Save is still the only write.
+  const [feePreview, setFeePreview] = useState<FeeBenefitPreview | null>(null);
   // #2626 — the Membership Fee as one row of the shared Product grid. The
   // Benefit column is the Personal Membership Fee Benefit (#772, the direct
   // benefit agreed with this member); the Promotions touching the fee and their
@@ -402,7 +415,7 @@ export function AssignedPlanConfiguration({
       ? prepaidBreakdownLabel(feePrepaidBreakdown, tFreq as never, (amount) => fmtMoney(amount)) : null,
     direct_discount_line_incl_tax: null,
     original_price_incl_tax: feeInclTax ?? (snapshot.membership_fee_price != null ? Number(snapshot.membership_fee_price) : null),
-    final_price_incl_tax: currentFee,
+    final_price_incl_tax: feePreview ? feePreview.membership_fee : currentFee,
     // #3093: a pre-paid duration charges several periods up front, so the Base Price says
     // how many it is multiplied by (display only; the Final Price is the engine's).
     original_price_note: Number(snapshot.pay_beforehand_periods) > 1
@@ -415,6 +428,7 @@ export function AssignedPlanConfiguration({
   // fee at the server's price; the engine is what multiplies the charge.
   // #2945 — each row reads its own Direct Adjustment and the fee priced with it.
   const feeSlots = membershipFeeRowSlots(feeScope, beneficiaries);
+  const initialFeeAdjustments = feeSlots.map((slot) => feeRowAdjustment(slot, sharedFeeAdjustment));
   const feeRows: ProductBenefitRow[] = feeSlots.map((slot) => {
     const adj = feeRowAdjustment(slot, sharedFeeAdjustment);
     return {
@@ -422,7 +436,10 @@ export function AssignedPlanConfiguration({
       member_name: slot.family ? t('fee_member_family') : slot.member_name,
       direct_adjustment_action: adj.action === '' ? NO_ADJUSTMENT : adj.action,
       direct_adjustment_value: adj.value === '' ? null : adj.value,
-      final_price_incl_tax: feeRowFinalPrice(slot, currentFee, currentFeeByMember),
+      // #4435 — while the adjustment is edited, the server's preview of the typed one.
+      final_price_incl_tax: feePreview
+        ? feeRowFinalPrice(slot, feePreview.membership_fee, feePreview.membership_fee_by_member)
+        : feeRowFinalPrice(slot, currentFee, currentFeeByMember),
     };
   });
   // #2802 — the access the plan grants (its centers, On-line), one row per beneficiary at
@@ -492,6 +509,24 @@ export function AssignedPlanConfiguration({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cardEditing]);
 
+  // #4435 — recalculate the fee rows' Final Price as the adjustment is typed: the same body Save
+  // would send (`feeBenefitRequest()`), priced by the server's resolver, debounced, the latest
+  // answer winning. Nothing is written; Cancel clears it and the stored price shows again.
+  const feePreviewKey = editing === 'fee_benefit' ? JSON.stringify(feeAdjustments) : null;
+  useEffect(() => {
+    if (feePreviewKey == null || endpoints.feeBenefitPreview == null) return;
+    const payload = feeBenefitRequest(feeSlots, initialFeeAdjustments, feeAdjustments, sharedFeeAdjustment);
+    if (payload === 'invalid' || payload === 'unchanged') { setFeePreview(null); return; }
+    let stale = false;
+    const timer = setTimeout(() => {
+      apiFetch<FeeBenefitPreview>(endpoints.feeBenefitPreview!, { method: 'POST', body: JSON.stringify(payload) })
+        .then((res) => { if (!stale) setFeePreview(res); })
+        .catch(() => { if (!stale) setFeePreview(null); });
+    }, FEE_PREVIEW_DEBOUNCE_MS);
+    return () => { stale = true; clearTimeout(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [feePreviewKey, endpoints.feeBenefitPreview]);
+
   function openDurationEdit() {
     setDurationForm({
       free_periods: numField(snapshot.free_periods),
@@ -505,7 +540,7 @@ export function AssignedPlanConfiguration({
   }
 
   function openFeeBenefitEdit() {
-    setFeeAdjustments(feeSlots.map((slot) => feeRowAdjustment(slot, sharedFeeAdjustment)));
+    setFeeAdjustments(initialFeeAdjustments);
     setEditing('fee_benefit');
   }
 
@@ -566,6 +601,7 @@ export function AssignedPlanConfiguration({
     setEditing(null);
     setDurationForm(null);
     setFeeAdjustments([]);
+    setFeePreview(null);
     setLineEntries([]);
   }
 
@@ -599,17 +635,12 @@ export function AssignedPlanConfiguration({
     // (#772). Replace-all: none is `no_benefit`, which the server stores with no value.
     // #2945: a per-member plan's rows each carry their own adjustment; only the rows staff changed
     // are sent, so an untouched one keeps what it stores.
-    if (feeAdjustments.some((a) => !isValidAdjustmentDraft(a))) {
+    const payload = feeBenefitRequest(feeSlots, initialFeeAdjustments, feeAdjustments, sharedFeeAdjustment);
+    if (payload === 'invalid') {
       toast(t('direct_adjustment_invalid'));
       return;
     }
-    const memberAdjustments = feeMemberAdjustmentsPayload(
-      feeSlots, feeSlots.map((slot) => feeRowAdjustment(slot, sharedFeeAdjustment)), feeAdjustments,
-    );
-    const payload = memberAdjustments
-      ? { member_adjustments: memberAdjustments }
-      : feeAdjustmentPayload(feeAdjustments[0] ?? sharedFeeAdjustment);
-    if (memberAdjustments && memberAdjustments.length === 0) {
+    if (payload === 'unchanged') {
       cancelEdit();
       return;
     }
