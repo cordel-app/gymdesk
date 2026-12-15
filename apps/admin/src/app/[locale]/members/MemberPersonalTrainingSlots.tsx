@@ -208,7 +208,7 @@ export function MemberPersonalTrainingSlots({ memberId }: { memberId: number }) 
                     const isOpen = expanded === key;
                     const isPicked = slot.selected;
                     return (
-                      <div key={key} style={slot.available_count > 0 ? slotCard : slotCardBlocked}>
+                      <div key={key} style={slotCard}>
                         <div style={pickRow}>
                           <span style={slotTime}>
                             {isPicked ? '✓ ' : ''}{slot.start_time}–{slot.end_time}
@@ -329,14 +329,10 @@ const grid: React.CSSProperties = {
 const column: React.CSSProperties = { minWidth: 120 };
 const columnHeader: React.CSSProperties = { ...cardSubLabelStyle, marginBottom: 6, textAlign: 'center' };
 const emptyCell: React.CSSProperties = { color: 'var(--gd-text-muted, #888)', fontSize: 12, textAlign: 'center', padding: '8px 0' };
-// #4389: the card, its text and the blocked variant follow the Theme — a card
-// with no free date takes the app background (never a white of its own) and a
-// dashed edge, so it stays distinct on a dark theme as on a light one.
+// #4389: the card and its text follow the Theme. #4474: every slot card has this
+// one style, whether it has free dates or none — the counts say which.
 const slotCard: React.CSSProperties = {
   ...innerCardStyle, padding: 0, marginBottom: 6, color: 'var(--gd-text, #1a1a1a)',
-};
-const slotCardBlocked: React.CSSProperties = {
-  ...slotCard, background: 'var(--gd-app-bg, #fafafa)', borderStyle: 'dashed',
 };
 const pickRow: React.CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 6, padding: '6px 8px 0', cursor: 'pointer',

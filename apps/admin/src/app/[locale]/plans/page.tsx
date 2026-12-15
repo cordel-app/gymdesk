@@ -21,7 +21,7 @@ import { FilterBar, FilterField, filterButtonStyle, filterControlStyle } from '@
 import { SortableHeaderLabel, headerAriaSort, sortableHeaderBandStyle } from '@/components/SortableHeader';
 import { appendListSortParams, nextSort, type ListSort } from '@/lib/listSort';
 import { ContextMenu, ContextMenuItem } from '@/components/ContextMenu';
-import { btnStyle, btnSmall, cardSurfaceStyle, primaryBtnSmall, readOnlyStyle } from '@/components/ui';
+import { btnSmall, cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
 import { SectionEditButton } from '@/components/SectionEditButton';
 import { CardSectionHeader, cardSectionTitleStyle } from '@/components/CardSectionHeader';
 import {
@@ -1051,7 +1051,7 @@ export default function PlansPage() {
     return (
       <div style={{ ...inlineActionsRowStyle, marginTop: 12 }}>
         <button onClick={onCancel} style={btnSmall('#888')}>{t('plans.cancel')}</button>
-        <button onClick={onSave} disabled={saving} style={btnSmall()}>
+        <button onClick={onSave} disabled={saving} style={primaryBtnSmall()}>
           {saving ? t('plans.saving') : saveLabel}
         </button>
       </div>
@@ -1809,7 +1809,7 @@ export default function PlansPage() {
             {editError && <p style={{ color: 'var(--gd-status-error, #c0392b)', fontSize: 13, margin: '0 0 8px' }}>{editError}</p>}
             <div style={formActionsRowStyle}>
               <button onClick={cancelEdit} style={btnSmall('#888')}>{t('plans.cancel')}</button>
-              <button onClick={() => handleInlineSave(plan)} disabled={editSaving} style={btnSmall()}>
+              <button onClick={() => handleInlineSave(plan)} disabled={editSaving} style={primaryBtnSmall()}>
                 {editSaving ? t('plans.saving') : t('plans.save_changes')}
               </button>
             </div>
@@ -1895,7 +1895,7 @@ export default function PlansPage() {
           {inlineNew.error && <p style={{ color: 'var(--gd-status-error, #c0392b)', fontSize: 13, margin: '0 0 8px' }}>{inlineNew.error}</p>}
           <div style={inlineActionsRowStyle}>
             <button onClick={cancelInlineNew} style={btnSmall('#888')}>{t('plans.cancel')}</button>
-            <button onClick={saveInlineNew} disabled={inlineNew.saving} style={btnSmall()}>
+            <button onClick={saveInlineNew} disabled={inlineNew.saving} style={primaryBtnSmall()}>
               {inlineNew.saving ? t('plans.saving') : t('plans.save_changes')}
             </button>
           </div>
@@ -1947,7 +1947,7 @@ export default function PlansPage() {
             <button type="button" onClick={() => setSort(DEFAULT_PLAN_SORT)} style={secondaryBtnSmall}>{t('plans.custom_order')}</button>
           )}
           <PlanViewToggle value={viewMode} onChange={setViewMode} />
-          <button onClick={openInlineNew} title={readOnlyTitle} style={readOnlyStyle(btnStyle(), !canWrite)} disabled={!canWrite || inlineNew !== null}>{t('plans.add')}</button>
+          <button onClick={openInlineNew} title={readOnlyTitle} style={readOnlyStyle(primaryBtnStyle(), !canWrite)} disabled={!canWrite || inlineNew !== null}>{t('plans.add')}</button>
         </div>
       </div>
 

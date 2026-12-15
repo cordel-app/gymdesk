@@ -353,3 +353,49 @@ describe('Plans: Apply new price to assigned plans follows the Primary Button (#
     expect(button).not.toMatch(/[(\s]btnSmall\(\)/);
   });
 });
+
+// #4472 — Plans' `+ Add` and every Save changes / Save on the page read
+// `btnStyle()` / `btnSmall()`, whose text is a hardcoded white and whose
+// background is `--brand`, so a Theme whose Primary Button Text is black still
+// rendered them white. They now spread the Primary Button helpers; Cancel stays
+// on its own grey.
+describe('Plans: Add and Save actions follow the Primary Button (#4472)', () => {
+  const plansSrc = read(join(SRC, 'app', '[locale]', 'plans', 'page.tsx'));
+
+  function buttonsLabelled(fragment: string): string[] {
+    const out: string[] = [];
+    let at = plansSrc.indexOf(fragment);
+    while (at > -1) {
+      out.push(plansSrc.slice(plansSrc.lastIndexOf('<button', at), at));
+      at = plansSrc.indexOf(fragment, at + 1);
+    }
+    return out;
+  }
+
+  it('styles + Add with primaryBtnStyle(), keeping the read-only gate', () => {
+    const [button] = buttonsLabelled("{t('plans.add')}");
+    expect(button).toBeDefined();
+    expect(button).toContain('readOnlyStyle(primaryBtnStyle(), !canWrite)');
+  });
+
+  it('styles every Save button with primaryBtnSmall()', () => {
+    // The inline edit and inline create rows say "Save changes" while saving
+    // toggles to "Saving…"; the section editors share one helper.
+    const saves = buttonsLabelled("? t('plans.saving')");
+    expect(saves.length).toBeGreaterThanOrEqual(3);
+    for (const button of saves) {
+      expect(button).toContain('primaryBtnSmall()');
+    }
+  });
+
+  it('leaves no primary action on the hardcoded-white helpers', () => {
+    expect(plansSrc).not.toMatch(/[(\s]btnSmall\(\)/);
+    expect(plansSrc).not.toMatch(/[(\s]btnStyle\(/);
+  });
+
+  it('labels the Spanish Add action "Añadir plan"', () => {
+    const es = JSON.parse(readFileSync(join(SRC, '..', 'locales', 'base', 'es.json'), 'utf-8'));
+    expect(es.plans.add).toBe('+ Añadir plan');
+    expect(es.plans.modal_add).toBe('Añadir plan');
+  });
+});
