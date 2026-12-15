@@ -187,11 +187,12 @@ describe('GET /payments/billing-events/attention — awaiting action', () => {
     expect(await failedListTotal(gym)).toBe((await attention(gym)).count);
   });
 
-  it('is carried on the Payments Dashboard summary too', async () => {
+  // #4453: the dashboard's awaiting-action card is gone; the summary no longer carries the pair.
+  it('is no longer carried on the Payments Dashboard summary', async () => {
     const res = await get(gym, '/payments/dashboard/summary');
     expect(res.status).toBe(200);
-    expect(res.body.awaiting_action_count).toBe(3);
-    expect(res.body.awaiting_action_oldest_at).toBe('2026-08-02T03:00:00.000Z');
+    expect(res.body).not.toHaveProperty('awaiting_action_count');
+    expect(res.body).not.toHaveProperty('awaiting_action_oldest_at');
   });
 });
 
