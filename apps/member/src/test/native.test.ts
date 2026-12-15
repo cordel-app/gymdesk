@@ -319,7 +319,10 @@ describe('which sign-in button renders', () => {
 
   it('hands Clerk the native token rather than a redirect', () => {
     expect(hook).toContain('authenticateWithGoogleOneTap');
-    expect(hook).not.toContain('window.location');
+    // No navigation of its own: the hook reads the current URL only to pick the
+    // landing page a deep link asked for (#4431), and never redirects to Google.
+    expect(hook).not.toMatch(/window\.location\.(assign|replace)\(|window\.location(\.href)?\s*=[^=]/);
+    expect(hook).toContain('signInLandingPath(locale, window.location.href)');
   });
 });
 

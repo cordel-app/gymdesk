@@ -432,9 +432,11 @@ app declares the domain. Each half is one place.
   *Associated Domains* in Xcode instead would carry one gym's host into every other profile's
   build.
 - **Which paths open the app is one declaration, spelled in two syntaxes.** An invitation is
-  `/{locale}/link?gym_id=…&__clerk_ticket=…`, so `APP_LINK_PATH_SEGMENT` is the whole rule and the
-  Apple component (`/*/link`) and the Android `pathPattern` (`/.*/link`) are derived from it. The
-  app claims that path and **not** the whole domain: a filter over `/*` would swallow the OAuth
+  `/{locale}/link?gym_id=…&__clerk_ticket=…`, and since #4431 the Training (`?date=YYYY-MM-DD`),
+  Calendar, Nutrition, Goals and Alerts screens open the app too, so `APP_LINK_PATH_SEGMENTS` (a
+  closed list) is the whole rule and the Apple components (`/*/<segment>`) and the Android
+  `pathPattern`s (`/.*/<segment>`) are derived from it. The app claims those paths, never `sign-in`
+  or `payment`, and **not** the whole domain: a filter over `/*` would swallow the OAuth
   and Clerk redirects a sign-in bounces through, and a link the app takes at the wrong moment has
   no way back to the browser. `apps/mobile` cannot import that module (another workspace, and the
   manifest is XML), so `api/src/test/mobile-app-links.unit.test.ts` fails the build when the

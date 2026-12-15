@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useApp } from '@/context/AppContext';
@@ -14,6 +14,7 @@ import { BlockExerciseCarousel } from '@/components/BlockExerciseCarousel';
 import { StandaloneExercises } from '@/components/StandaloneExercises';
 import { WorkoutThumbnail } from '@/components/WorkoutThumbnail';
 import { ExpandableNotes } from '@/components/ExpandableNotes';
+import { TrainingDateFromLink } from '@/components/TrainingDateFromLink';
 import { groupWorkoutsByPlan, workoutBlockCounter, workoutNotes } from '@/lib/trainingWorkoutHeading';
 import { ExerciseDetailsDialog } from '@/components/ExerciseDetailsDialog';
 import { ExerciseVideoViewer } from '@/components/ExerciseMediaViewer';
@@ -105,6 +106,18 @@ export default function TrainingPage() {
   // #1370 stage 2: the selected day is a date; the gym's today replaces the device clock once the API answers.
   const [today, setToday] = useState<string>(deviceToday());
   const [selectedDate, setSelectedDate] = useState<string>(deviceToday());
+  // #4431: a link's `?date=` chose the day, so the gym's today must not move it.
+  // The reader remounts when the loading screen gives way to the page, so a date
+  // already applied is not applied again over a day the member picked since.
+  const dateFromLink = useRef<string | null>(null);
+  function selectLinkedDate(date: string) {
+    if (dateFromLink.current === date) return;
+    dateFromLink.current = date;
+    setSelectedDate(date);
+  }
+  const linkedDateReader = (
+    <Suspense fallback={null}><TrainingDateFromLink onDate={selectLinkedDate} /></Suspense>
+  );
   const [progress, setProgress] = useState<TrainingProgress>(EMPTY_PROGRESS);
   // #1879: the day and week cards follow the selected date; #3401: so does the month card,
   // reading today's month from `summary`.
@@ -169,7 +182,7 @@ export default function TrainingPage() {
       setProgress(p);
       if (p.today && p.today !== today) {
         // First answer: adopt the gym's today, and move the selection with it when it was still on the device's.
-        if (selectedDate === today) setSelectedDate(p.today);
+        if (selectedDate === today && dateFromLink.current === null) setSelectedDate(p.today);
         setToday(p.today);
       }
       const anchor = p.today ?? today;
@@ -262,11 +275,12 @@ export default function TrainingPage() {
   }, [plans, selectedWeekday, selectedDate]);
 
   if (loading) {
-    return <main style={styles.container}><p style={styles.hint}>{t('training.loading')}</p></main>;
+    return <main style={styles.container}>{linkedDateReader}<p style={styles.hint}>{t('training.loading')}</p></main>;
   }
 
   return (
     <main style={styles.container} onTouchStart={(e) => setTouchStart({ x: e.touches[0].clientX, y: e.touches[0].clientY })} onTouchEnd={onTouchEnd}>
+      {linkedDateReader}
 
       <div role="tablist" style={styles.tabs}>
         {visibleTabs.map((id) => (

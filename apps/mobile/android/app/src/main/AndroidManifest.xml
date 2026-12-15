@@ -46,16 +46,18 @@
               `https://<host>/.well-known/assetlinks.json` at install time and
               open the link without asking; the host is
               `@string/app_link_host`, written from the app profile by
-              `npm run profile:apply` (design rule 1), and the path is the
-              Members App's own invitation route — `/{locale}/link`, declared
-              once in `apps/member/src/lib/appAssociations.ts` and asserted
+              `npm run profile:apply` (design rule 1), and the paths are the
+              Members App's closed list (#4431) — `/{locale}/link` (the
+              invitation), `training`, `calendar`, `nutrition`, `goals` and
+              `notifications` — declared once in `apps/member/src/lib/appAssociations.ts` and asserted
               against this file by
               `api/src/test/mobile-app-links.unit.test.ts`, since the two
               platforms spell the same rule differently and a drift would open
               the app on iOS and the browser on Android.
 
-              Only that path is claimed: a filter over the whole domain would
-              swallow the OAuth and Clerk redirects a sign-in bounces through.
+              Only those paths are claimed, never `sign-in` or `payment`: a
+              filter over the whole domain would swallow the OAuth and Clerk
+              redirects a sign-in bounces through and the payment return.
               Verification failing (no `assetlinks.json` yet, a debug build
               signed with another certificate) costs the app the link and
               nothing else — the browser opens it and the invitation still
@@ -68,6 +70,11 @@
                 <data android:scheme="https" />
                 <data android:host="@string/app_link_host" />
                 <data android:pathPattern="/.*/link" />
+                <data android:pathPattern="/.*/training" />
+                <data android:pathPattern="/.*/calendar" />
+                <data android:pathPattern="/.*/nutrition" />
+                <data android:pathPattern="/.*/goals" />
+                <data android:pathPattern="/.*/notifications" />
             </intent-filter>
 
         </activity>
