@@ -41,6 +41,7 @@ import {
 } from '../domain/memberPlanCatalogue';
 import { assignmentCoversMemberSql, isCurrentAssignmentSnapshotSql, productSetAssignmentSql } from '../domain/planAssignments';
 import { promotionWindowSql } from '../domain/promotionWindow';
+import { planDescriptionSql, planNameSql } from '../domain/planDisplayName';
 
 /**
  * #1122 §1–§6 — the Members App's **Add Plan**.
@@ -151,7 +152,7 @@ meMembershipPlansRouter.get('/', localizeCatalogueNames(), async (req, res, next
     const memberId = await resolveMemberId(gymId, ctx);
     const today = new Date().toISOString().slice(0, 10);
     const { rows: plans } = await db.query<PlanRow>(
-      `SELECT mp.id, mp.name, mp.description, mp.member_limit, mp.image_url, mp.image_thumbnail_url, mp.recommended, mp.tax_rate_id, mp.tax_behavior,
+      `SELECT mp.id, ${planNameSql('mp')} AS name, ${planDescriptionSql('mp')} AS description, mp.member_limit, mp.image_url, mp.image_thumbnail_url, mp.recommended, mp.tax_rate_id, mp.tax_behavior,
               bp.recurring_billing_interval AS billing_interval,
               bp.recurring_billing_unit AS billing_unit
          FROM membership_plans mp
@@ -550,7 +551,7 @@ meMembershipPlansRouter.post('/:id/assign', async (req, res, next) => {
     const status = 'in_cart';
 
     const { rows: planNameRows } = await db.query<{ name: string }>(
-      'SELECT name FROM membership_plans WHERE id = ?', [planId]);
+      `SELECT ${planNameSql('mp')} AS name FROM membership_plans mp WHERE mp.id = ?`, [planId]);
     const body = {
       id: setId, status, starts_at: created.startsAt, plan_name: planNameRows[0]?.name ?? null,
     };

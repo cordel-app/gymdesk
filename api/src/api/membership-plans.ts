@@ -1,3 +1,4 @@
+import { planDescriptionSql, planNameSql } from '../domain/planDisplayName';
 import { localizeCatalogueNames } from './catalogue-names';
 import { PLAN_NAME_SEARCH_SQL, parsePlanNameSearch, planNameLikePattern } from '../domain/planNameSearch';
 import { inactiveProductsBody, isActivation } from '../domain/productDependencyStatus';
@@ -601,8 +602,8 @@ const PLAN_SORT = {
   columns: {
     // #3989: the order staff set by dragging; the list's default.
     position: 'mp.position',
-    name: 'mp.name',
-    description: 'mp.description',
+    name: planNameSql('mp'),
+    description: planDescriptionSql('mp'),
     created_by: 'mp.created_by',
     created_at: 'mp.created_at',
     status: 'mp.lifecycle_status',
@@ -1084,7 +1085,8 @@ membershipPlansRouter.post('/:id/assign', requireRole('admin'), async (req, res,
   const { rows: planRows } = await db.query(
     // `name` is only wording — it is what #956's replacement warning calls the
     // Plan being assigned.
-    'SELECT id, name, member_limit, lifecycle_status, enrollment_status FROM membership_plans WHERE id = ? AND gym_id = ? AND deleted_at IS NULL',
+    `SELECT mp.id, ${planNameSql('mp')} AS name, mp.member_limit, mp.lifecycle_status, mp.enrollment_status
+       FROM membership_plans mp WHERE mp.id = ? AND mp.gym_id = ? AND mp.deleted_at IS NULL`,
     [req.params.id, gymId],
   );
   if (planRows.length === 0) return res.status(404).json({ error: 'Plan not found' });

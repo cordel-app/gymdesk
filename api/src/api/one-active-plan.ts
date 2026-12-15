@@ -8,6 +8,7 @@ import {
 import { ASSIGNMENT_BENEFICIARIES } from '../domain/assignmentBeneficiaries';
 import { lockAssignmentsCovering } from './plan-assignment-sync';
 import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
+import { planNameSql } from '../domain/planDisplayName';
 
 /**
  * #956 — the one enforcement point for "a member holds at most one Membership
@@ -61,8 +62,8 @@ export async function findLiveAssignmentsForMembers(
   const planNames = new Map<number, string>();
   if (planIds.length > 0) {
     const { rows: planRows } = await tx.query<{ id: number; name: string }>(
-      `SELECT id, name FROM membership_plans
-       WHERE gym_id = ? AND id IN (${planIds.map(() => '?').join(',')})`,
+      `SELECT mp.id, ${planNameSql('mp')} AS name FROM membership_plans mp
+       WHERE mp.gym_id = ? AND mp.id IN (${planIds.map(() => '?').join(',')})`,
       [gymId, ...planIds],
     );
     for (const plan of planRows) planNames.set(plan.id, plan.name);
@@ -174,7 +175,7 @@ export async function supersedeLiveAssignments(
  */
 export async function membershipPlanName(gymId: string, planId: number): Promise<string | null> {
   const { rows } = await db.query<{ name: string }>(
-    'SELECT name FROM membership_plans WHERE id = ? AND gym_id = ?',
+    `SELECT ${planNameSql('mp')} AS name FROM membership_plans mp WHERE mp.id = ? AND mp.gym_id = ?`,
     [planId, gymId],
   );
   return rows[0]?.name ?? null;

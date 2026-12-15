@@ -1,4 +1,5 @@
 import { db } from '../infra/db';
+import { planNameSql } from './planDisplayName';
 
 /**
  * #62: generic dependency lookup for shared catalog entities. Each entity
@@ -97,7 +98,7 @@ registerReferenceResolver('exercise', (gymId, entityId, limit) => resolveWithQue
  * purchases are history and are left out: a delete never touches them. Each
  * reference carries its `kind`, because a Plan and a Promotion can share an id. */
 const PRODUCT_REFERENCES_SQL = `
-  SELECT 'membership_plan' AS kind, mp.id, mp.name, mp.lifecycle_status AS status
+  SELECT 'membership_plan' AS kind, mp.id, ${planNameSql('mp')} AS name, mp.lifecycle_status AS status
     FROM membership_plans mp
    WHERE mp.gym_id = ? AND mp.deleted_at IS NULL AND (
          EXISTS (SELECT 1 FROM membership_plan_session x WHERE x.membership_plan_id = mp.id AND x.product_id = ?)

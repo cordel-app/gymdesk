@@ -82,7 +82,9 @@ export function pickTextLocale(values: Partial<Record<string, string | null | un
   const profile = asMultilingualLocale(profileLocale);
   if (profile && has(profile)) return profile;
   if (has(MULTILINGUAL_BASE_LOCALE)) return MULTILINGUAL_BASE_LOCALE;
-  return MULTILINGUAL_LOCALES.find(has) ?? MULTILINGUAL_BASE_LOCALE;
+  // #4362 stage 2: then the first language with text in alphabetical order, the order every
+  // API reader resolves a Plan's or Product's name by (`domain/planDisplayName.ts`).
+  return [...MULTILINGUAL_LOCALES].sort().find(has) ?? MULTILINGUAL_BASE_LOCALE;
 }
 
 /** The text a read-only surface shows for one field, by `pickTextLocale()`; '' when none. */

@@ -35,6 +35,7 @@ import {
   PromotionSimulationGrant,
   computePromotionBillingEventSimulation,
 } from '../domain/promotionBillingEventSimulation';
+import { planNameSql } from '../domain/planDisplayName';
 
 export const promotionDetailsRouter = Router({ mergeParams: true });
 
@@ -49,10 +50,10 @@ promotionDetailsRouter.get('/plans', async (req, res) => {
   const { gymId } = getTenantContext(req);
   const promotionId = (req.params as any).id;
   const { rows } = await db.query(
-    `SELECT p.id, p.name, pmp.apply_by_default FROM promotion_membership_plans pmp
+    `SELECT p.id, ${planNameSql('p')} AS name, pmp.apply_by_default FROM promotion_membership_plans pmp
      JOIN membership_plans p ON p.id = pmp.membership_plan_id
      WHERE pmp.promotion_id = ? AND pmp.gym_id = ?
-     ORDER BY p.name ASC`,
+     ORDER BY name ASC`,
     [promotionId, gymId],
   );
   // #4331: each association's own Apply by default flag.

@@ -31,6 +31,7 @@ import { applyInitialPaymentWaivers, applyWaiversToSimulationLines, initialPayme
 import { loadInitialPaymentWaivers } from './initial-payment-waivers';
 import { recordBillingEventCreatedAudit } from './billing-event-audit';
 import { onScheduleSql } from '../domain/billingEventPersistedStatus';
+import { checkoutStartsRecurringSequence } from './checkout-tokenisation';
 
 /**
  * #1325 PR 2d — the editing lock's SQL half, and the checkout of a ProductSet.
@@ -519,6 +520,8 @@ export async function createProductSetCheckout(input: {
     okUrl: process.env.PAYMENT_OK_URL ?? '',
     koUrl: process.env.PAYMENT_KO_URL ?? '',
     notificationUrl: process.env.PAYMENT_NOTIFICATION_URL ?? '',
+    // #4437: the request is recorded on the owner (no `payer_member_id`), so the card is theirs.
+    startRecurringSequence: await checkoutStartsRecurringSequence(db, input.gymId, input.memberId),
   });
 
   const out = await db.transaction(async (tx) => {

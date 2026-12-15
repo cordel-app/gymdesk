@@ -79,6 +79,7 @@ import {
 } from './member-product-promotions';
 import { productPurchaseEventNameFor } from './billing-event-name';
 import { recordBillingEventCreatedAudit } from './billing-event-audit';
+import { checkoutStartsRecurringSequence } from './checkout-tokenisation';
 
 /**
  * A catalogue row plus what this member has done about it (stage 2, §6) and
@@ -723,6 +724,9 @@ export async function startProductPurchase(
   const pageToken = crypto.randomUUID();
   const pageTokenExpires = new Date(Date.now() + 10 * 60 * 1000);
 
+  // #2123: the Family Owner pays a family member's purchase.
+  const payer = await resolvePayerFor(db, input.gymId, input.memberId);
+
   const provider = getPaymentProvider();
   const result = await provider.createPaymentRequest({
     orderId,
@@ -736,10 +740,9 @@ export async function startProductPurchase(
     okUrl: withPurposeParam(process.env.PAYMENT_OK_URL ?? '', 'product_purchase'),
     koUrl: withPurposeParam(process.env.PAYMENT_KO_URL ?? '', 'product_purchase'),
     notificationUrl: process.env.PAYMENT_NOTIFICATION_URL ?? '',
+    // #4437: a Members App purchase by a payer with no stored credentials opens their sequence.
+    startRecurringSequence: await checkoutStartsRecurringSequence(db, input.gymId, payer.payerMemberId),
   });
-
-  // #2123: the Family Owner pays a family member's purchase (no card is stored from one).
-  const payer = await resolvePayerFor(db, input.gymId, input.memberId);
 
   try {
     const purchaseId = await db.transaction(async (tx) => {

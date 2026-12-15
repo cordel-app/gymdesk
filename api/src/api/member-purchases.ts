@@ -21,6 +21,7 @@ import { db } from '../infra/db';
 import { loadRefundSummaries } from './billing-event-refunds';
 import { shownBillingEventStatus } from '../domain/billingEventPersistedStatus';
 import { purchasePayment, type PurchaseAttempt, type PurchasePayment } from '../domain/purchasePayment';
+import { planNameSql } from '../domain/planDisplayName';
 
 export const MEMBER_PURCHASES_MAX_LIMIT = 200;
 export const MEMBER_PURCHASES_DEFAULT_LIMIT = 50;
@@ -239,7 +240,7 @@ async function handedOffTotals(gymId: string, ids: number[]): Promise<Map<number
 async function loadPlans(gymId: string, ids: number[], inIds: string): Promise<Map<number, PurchasePlan[]>> {
   const out = new Map<number, PurchasePlan[]>();
   const { rows: planRows } = await db.query<any>(
-    `SELECT ps.id, ps.purchase_id, ps.membership_plan_id, mp.name AS plan_name, ps.status, ps.starts_at
+    `SELECT ps.id, ps.purchase_id, ps.membership_plan_id, ${planNameSql('mp')} AS plan_name, ps.status, ps.starts_at
        FROM plan_snapshots ps
        LEFT JOIN membership_plans mp ON mp.id = ps.membership_plan_id AND mp.gym_id = ps.gym_id
       WHERE ps.gym_id = ? AND ps.purchase_id IN (${inIds})

@@ -78,6 +78,7 @@ import { createSoloFamily } from './family-membership';
 import { cancelGroupPartners, cancelPartnerBookings, membersShareCoverage } from './duo-booking';
 import { FAMILY_GROUP_MESSAGES, isFamilyGroupService, judgeFamilyParticipants, parseBookerAttends } from '../domain/familyGroupBooking';
 import { loadServiceCapacityViews } from './service-capacity';
+import { planDescriptionSql, planNameSql } from '../domain/planDisplayName';
 import { ACTIVE_REMINDER_ONLY_SQL } from '../domain/bookingReminders';
 import { notificationCategory } from '../domain/notificationCategory';
 import { ALERT_WINDOW_SQL } from '../domain/memberAlertWindow';
@@ -155,6 +156,7 @@ import { NUTRITION_GOAL_IMAGE_JOIN_SQL } from './nutrition-goal-illustration';
 import { memberLocationOptions, memberLocationScope } from './plan-center-access';
 import { locationFilterSql } from '../domain/memberLocationScope';
 import { gymDefaultMemberLocale } from './gym-localization';
+import { checkoutStartsRecurringSequence } from './checkout-tokenisation';
 
 const clerkClient = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY! });
 
@@ -2485,7 +2487,7 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
                 p.paid_periods AS plan_paid_periods,
                 p.bonus_periods AS plan_bonus_periods,
                 p.pay_beforehand_periods AS plan_pay_beforehand_periods,
-                p.name AS plan_name, p.description AS plan_description, um.current_plan_snapshot_id,
+                ${planNameSql('p')} AS plan_name, ${planDescriptionSql('p')} AS plan_description, um.current_plan_snapshot_id,
                 ${ASSIGNMENT_CADENCE.interval()} AS billing_interval,
                 ${ASSIGNMENT_CADENCE.unit()} AS billing_unit,
                 ${ASSIGNMENT_AUTO_RENEW()} AS duration_repeats,
@@ -2516,7 +2518,7 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
       // its first payment never had an assignment, so the history above cannot
       // see it; the kept `cancelled` Product Set is what it reads as instead.
       const { rows: cancelledSetRowsRaw } = await db.query<any>(
-        `SELECT ps.id, ps.membership_plan_id, mp.name AS plan_name, ps.starts_at, ps.cancelled_at,
+        `SELECT ps.id, ps.membership_plan_id, ${planNameSql('mp')} AS plan_name, ps.starts_at, ps.cancelled_at,
                 ${primaryPlanSnapshotSql('ps.id', 'ps.gym_id')} AS current_plan_snapshot_id
            FROM product_sets ps
            LEFT JOIN membership_plans mp ON mp.id = ps.membership_plan_id
@@ -2539,7 +2541,7 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
     // under the Admin's own status (`in_cart`), never as the member's plan — the
     // ordering and filter above still decide `membership` without them.
     const { rows: draftRowsRaw } = await db.query<any>(
-      `SELECT um.id, um.membership_plan_id, p.name AS plan_name, um.status, um.current_plan_snapshot_id,
+      `SELECT um.id, um.membership_plan_id, ${planNameSql('p')} AS plan_name, um.status, um.current_plan_snapshot_id,
               ${LIFECYCLE_STATUS_SQL} AS lifecycle_status,
               um.starts_at, um.ends_at, um.closed_at
          FROM ${OWNED_ASSIGNMENT_ROWS_SQL} um
@@ -2555,7 +2557,7 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
     // member's plan (it is filtered out above), but it is what *Pay now* is
     // for, so the page is told about it beside the current one.
     const { rows: pendingRowsRaw } = await db.query<any>(
-      `SELECT um.id, um.starts_at, mp.name AS plan_name, um.current_plan_snapshot_id,
+      `SELECT um.id, um.starts_at, ${planNameSql('mp')} AS plan_name, um.current_plan_snapshot_id,
               ${ASSIGNMENT_CADENCE.interval()} AS billing_interval,
               ${ASSIGNMENT_CADENCE.unit()} AS billing_unit
          FROM ${OWNED_ASSIGNMENT_ROWS_SQL} um${ASSIGNMENT_CONFIG_JOIN()}
@@ -2595,7 +2597,7 @@ meRouter.get('/membership', requireRole('member'), requireFeatureEnabled('member
       // member — a plan saved and awaiting its first payment — and its figure is
       // the initial obligation Save & Pay already wrote.
       const { rows: setRowsRaw } = await db.query<any>(
-        `SELECT ps.id, ps.starts_at, ps.previous_product_set_id, mp.name AS plan_name, pss.id AS current_plan_snapshot_id,
+        `SELECT ps.id, ps.starts_at, ps.previous_product_set_id, ${planNameSql('mp')} AS plan_name, pss.id AS current_plan_snapshot_id,
                 (SELECT be.amount FROM billing_events be
                   WHERE be.product_set_id = ps.id AND be.event_type = 'payment_recorded' AND be.cancelled_at IS NULL
                   ORDER BY be.id DESC LIMIT 1) AS fee,
@@ -3097,6 +3099,8 @@ meRouter.post('/payment-requests', requireRole('member'), memberPaymentRateLimit
       okUrl: process.env.PAYMENT_OK_URL ?? '',
       koUrl: process.env.PAYMENT_KO_URL ?? '',
       notificationUrl: process.env.PAYMENT_NOTIFICATION_URL ?? '',
+      // #4437: the member pays for themselves here (a family member is refused above).
+      startRecurringSequence: await checkoutStartsRecurringSequence(db, gymId, payer.payerMemberId),
     });
 
     req.log.info({ orderId, providerOrderId: result.providerOrderId }, 'Provider API call succeeded');

@@ -63,6 +63,7 @@ import { loadPaymentActivity } from './payment-activity';
 import { paymentTransactionActor } from '../domain/paymentActors';
 import { isRefreshableTransaction, refreshableLatestTransactionId, refreshStatusAction, type RefreshStatusAction } from '../domain/paymentStatusRefresh';
 import { refreshPaymentStatus, refreshableTransactionOfEvent } from './payment-status-refresh';
+import { planNameSql } from '../domain/planDisplayName';
 
 /**
  * #129: Payments module — operational payment actions over billing_events.
@@ -487,7 +488,7 @@ paymentsRouter.get('/billing-events', async (req, res, next) => {
               EXISTS (SELECT 1 FROM invoices i WHERE i.billing_event_id = be.id AND i.gym_id = be.gym_id
                         AND i.invoice_type = 'full' AND i.related_invoice_id IS NULL AND i.status = 'issued') AS has_full_invoice,
               ${eventAssignmentSql()} AS user_membership_id,
-              COALESCE(mp.name, mpp.name) AS plan_name,
+              COALESCE(${planNameSql('mp')}, ${planNameSql('mpp')}) AS plan_name,
               be.name AS event_name, be.purchase_id,
               be.created_at, be.amount, be.event_type, NULL AS currency,
               be.created_by AS be_created_by, be.modified_at, be.modified_by,
@@ -814,7 +815,7 @@ paymentsRouter.get('/billing-events/:id/transactions', async (req, res, next) =>
               pr.created_by, pr.modified_at, pr.modified_by, pr.updated_at,
               rr.id AS refund_receipt_id, rr.receipt_number AS refund_receipt_number,
               m.name AS member_name,
-              mp.name AS plan_name,
+              ${planNameSql('mp')} AS plan_name,
               pm.card_brand, pm.card_last4
        FROM payment_requests pr
        LEFT JOIN members m ON m.id = pr.member_id
@@ -871,7 +872,7 @@ paymentsRouter.get('/billing-events/:id', async (req, res, next) => {
                 ORDER BY pr.created_at DESC, pr.id DESC LIMIT 1) AS payment_method_name,
               ct.code AS charge_type_code,
               m.name AS member_name,
-              mp.name AS plan_name,
+              ${planNameSql('mp')} AS plan_name,
               pa.status AS membership_status,
               (SELECT pr.status FROM payment_requests pr
                 WHERE pr.billing_event_id = be.id

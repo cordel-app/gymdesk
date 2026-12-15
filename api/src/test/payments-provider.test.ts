@@ -340,6 +340,37 @@ describe('MoneiProvider.createCardVerificationRequest()', () => {
   });
 });
 
+describe('MoneiProvider.createPaymentRequest() (#4437)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const params = {
+    orderId: 'o-p', amount: 2500, currency: 'EUR', description: 'Cart', memberEmail: 'm@test.com',
+    okUrl: 'https://ok', koUrl: 'https://ko', notificationUrl: 'https://cb',
+  };
+  async function sentBody(extra: object): Promise<any> {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      id: 'pay_p', status: 'PENDING', nextAction: { redirectUrl: 'https://pay.test' },
+    }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { MoneiProvider } = await import('../payments/providers/monei');
+    await new MoneiProvider('k', 's').createPaymentRequest({ ...params, ...extra });
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    return JSON.parse(String(init.body));
+  }
+
+  it('opens a recurring sequence on a first payment, still charging its real amount', async () => {
+    const body = await sentBody({ startRecurringSequence: true });
+    expect(body).toMatchObject({ amount: 2500, generatePaymentToken: true, sequence: { type: 'recurring' } });
+    expect(body.transactionType).toBeUndefined();
+  });
+
+  it('opens no sequence when the payer already holds one', async () => {
+    const body = await sentBody({ startRecurringSequence: false });
+    expect(body).toMatchObject({ amount: 2500, generatePaymentToken: true });
+    expect(body.sequence).toBeUndefined();
+    expect((await sentBody({})).sequence).toBeUndefined();
+  });
+});
+
 describe('MoneiProvider.confirmWithSavedMethod() (#4124)', () => {
   afterEach(() => vi.unstubAllGlobals());
   const answer = (body: object) => vi.fn(async () => new Response(JSON.stringify(body), { status: 200 }));

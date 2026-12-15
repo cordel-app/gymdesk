@@ -16,6 +16,7 @@
 import type { Tx } from '../infra/db';
 import { BASE_LOCALE, SUPPORTED_LOCALES } from '../infra/locale';
 import { documentLineName } from '../domain/documentLineNames';
+import { planFallbackName } from '../domain/planDisplayName';
 
 export interface DocumentLineRow {
   kind: string | null;
@@ -88,8 +89,15 @@ export async function localizeDocumentLineNames(
       }
     }
     for (const s of snaps) {
-      if (s.plan_name != null) planNames.push({ base: s.plan_name, names: frozen.get(Number(s.id)) ?? {} });
-      else if (s.live_name != null) planNames.push({ base: s.live_name, names: live.get(Number(s.membership_plan_id)) ?? {} });
+      // #4362 stage 2: the line was written with the plan's fallback name (English, else the first
+      // language alphabetically), so that is the string it is matched by.
+      if (s.plan_name != null) {
+        const names = frozen.get(Number(s.id)) ?? {};
+        planNames.push({ base: planFallbackName(s.plan_name, names) ?? s.plan_name, names });
+      } else if (s.live_name != null) {
+        const names = live.get(Number(s.membership_plan_id)) ?? {};
+        planNames.push({ base: planFallbackName(s.live_name, names) ?? s.live_name, names });
+      }
     }
   }
 
