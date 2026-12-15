@@ -44,8 +44,8 @@ describe('after saving a new Member (#3980)', () => {
 
 describe('the Profile shows the email read-only in both modes (#3980)', () => {
   it('is drawn by the shared layout as a value, never an input', () => {
-    expect(layoutSrc).toMatch(/field\.key === 'name' && email && \(/);
-    const block = layoutSrc.slice(layoutSrc.indexOf("field.key === 'name' && email"), layoutSrc.indexOf('</React.Fragment>'));
+    expect(layoutSrc).toMatch(/field\.key === 'last_name' && email && \(/);
+    const block = layoutSrc.slice(layoutSrc.indexOf("field.key === 'last_name' && email"), layoutSrc.indexOf('</React.Fragment>'));
     expect(block).not.toContain('<input');
     expect(block).toContain('{email.value}');
   });

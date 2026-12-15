@@ -49,7 +49,7 @@ export function MemberEditForm({
   onSave, onCancel,
 }: {
   form: MemberEditFormValues;
-  /** #3980 — the Member's saved email, shown read-only beside the Name (never submitted). */
+  /** #3980 — the Member's saved email, shown read-only after the name (never submitted). */
   email?: string | null;
   /**
    * #1374 — the Member's profile image. Not form state: the control uploads
@@ -285,7 +285,7 @@ export function MemberProfileFieldControl({
         value={value}
         onChange={(e) => update(e.target.value)}
         placeholder={placeholder}
-        autoFocus={field.key === 'name'}
+        autoFocus={field.key === 'first_name'}
       />
       {field.key === 'nif_nie_passport' && documentIdShowsError(value) ? (
         <p style={formFieldErrorStyle}>{t('error_document_invalid')}</p>
