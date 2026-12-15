@@ -50,6 +50,7 @@ import { recordProviderCallError } from './provider-call-error';
 import { classifyProviderStatus, normaliseProviderStatus } from '../domain/providerPaymentStatus';
 import { payNowDefaultMethodCode } from '../domain/billingEventPayNow';
 import type { ExecuteRecurringResult } from '../payments/types';
+import { checkoutStartsRecurringSequence } from './checkout-tokenisation';
 
 export interface PayNowFailure { status: number; error: string; message?: string }
 
@@ -585,6 +586,8 @@ export async function payNowMembersApp(
     okUrl: process.env.PAYMENT_OK_URL ?? '',
     koUrl: process.env.PAYMENT_KO_URL ?? '',
     notificationUrl: process.env.PAYMENT_NOTIFICATION_URL ?? '',
+    // #4437: the member's own Pay (a Members App request) opens the payer's sequence when needed.
+    startRecurringSequence: await checkoutStartsRecurringSequence(db, gymId, payer.payerMemberId),
   });
 
   // Phase 3 — record the checkout, re-checked under the lock.

@@ -10,6 +10,13 @@ export interface CreatePaymentRequestParams {
   okUrl: string;
   koUrl: string;
   notificationUrl: string;
+  /**
+   * #4437 — create this payment as the first of the payer's recurring sequence, so the completed
+   * payment carries the `sequenceId` the nightly run's `executeRecurring()` needs beside the
+   * reusable token. It is still this payment's one real charge. Decided only by
+   * `checkoutStartsRecurringSequence()` (`api/checkout-tokenisation.ts`).
+   */
+  startRecurringSequence?: boolean;
 }
 
 /**

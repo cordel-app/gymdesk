@@ -69,6 +69,7 @@ import { classifyProviderStatus, normaliseProviderStatus } from '../domain/provi
 import { completeProductPurchase, completeUnpaidPurchases, cancelProductPurchase } from './me-products';
 import { ensurePaidEventDocumentsLater } from './paid-event-documents';
 import { syncBillingEventStatusesForRequests } from './billing-event-persisted-status';
+import { checkoutStartsRecurringSequence } from './checkout-tokenisation';
 
 type Conn = Pick<Tx, 'query'>;
 
@@ -316,6 +317,8 @@ export async function startCartCheckout(input: {
       okUrl: withPurposeParam(process.env.PAYMENT_OK_URL ?? '', 'product_purchase'),
       koUrl: withPurposeParam(process.env.PAYMENT_KO_URL ?? '', 'product_purchase'),
       notificationUrl: process.env.PAYMENT_NOTIFICATION_URL ?? '',
+      // #4437: a Members App checkout by a payer with no stored credentials opens their sequence.
+      startRecurringSequence: await checkoutStartsRecurringSequence(db, gymId, payer.payerMemberId),
     })
     : null;
 
@@ -715,6 +718,7 @@ export async function payHandedOffPurchase(input: {
     okUrl: withPurposeParam(process.env.PAYMENT_OK_URL ?? '', 'product_purchase'),
     koUrl: withPurposeParam(process.env.PAYMENT_KO_URL ?? '', 'product_purchase'),
     notificationUrl: process.env.PAYMENT_NOTIFICATION_URL ?? '',
+    startRecurringSequence: await checkoutStartsRecurringSequence(db, gymId, payer.payerMemberId),
   });
 
   const written = await db.transaction(async (tx) => {
@@ -815,6 +819,7 @@ export async function retryPurchaseCheckout(input: {
     okUrl: withPurposeParam(process.env.PAYMENT_OK_URL ?? '', 'product_purchase'),
     koUrl: withPurposeParam(process.env.PAYMENT_KO_URL ?? '', 'product_purchase'),
     notificationUrl: process.env.PAYMENT_NOTIFICATION_URL ?? '',
+    startRecurringSequence: await checkoutStartsRecurringSequence(db, gymId, payer.payerMemberId),
   });
 
   const written = await db.transaction(async (tx) => {

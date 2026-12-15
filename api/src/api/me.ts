@@ -156,6 +156,7 @@ import { NUTRITION_GOAL_IMAGE_JOIN_SQL } from './nutrition-goal-illustration';
 import { memberLocationOptions, memberLocationScope } from './plan-center-access';
 import { locationFilterSql } from '../domain/memberLocationScope';
 import { gymDefaultMemberLocale } from './gym-localization';
+import { checkoutStartsRecurringSequence } from './checkout-tokenisation';
 
 const clerkClient = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY! });
 
@@ -3098,6 +3099,8 @@ meRouter.post('/payment-requests', requireRole('member'), memberPaymentRateLimit
       okUrl: process.env.PAYMENT_OK_URL ?? '',
       koUrl: process.env.PAYMENT_KO_URL ?? '',
       notificationUrl: process.env.PAYMENT_NOTIFICATION_URL ?? '',
+      // #4437: the member pays for themselves here (a family member is refused above).
+      startRecurringSequence: await checkoutStartsRecurringSequence(db, gymId, payer.payerMemberId),
     });
 
     req.log.info({ orderId, providerOrderId: result.providerOrderId }, 'Provider API call succeeded');

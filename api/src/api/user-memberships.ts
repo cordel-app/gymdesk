@@ -11,9 +11,9 @@ import { eventsOfAssignmentParams, eventsOfAssignmentSql } from '../domain/billi
 import { loadDerivedBilling, withDerivedBilling } from './derived-billing';
 import { redirectEditToProductSet, redirectRetireToProductSet } from './assignment-edit-redirect';
 import { lockEditableDraft } from './editable-draft';
-import { adoptDraftForEdit, createDraftSetForAssignment, createDraftSetFromActive, deleteLinkedDraftSet, writeDiscountOnVersion, writeDraftAssignmentDates } from './assignment-draft-set';
+import { adoptDraftForEdit, createDraftSetForAssignment, createDraftSetFromActive, deleteLinkedDraftSet, discardAddedPlanAssignment, writeDiscountOnVersion, writeDraftAssignmentDates } from './assignment-draft-set';
 import { ASSIGNMENT_CONFIG_JOIN, assignmentConfig, assignmentPlanSnapshotId, assignmentVersionId, withAssignmentConfig } from './assignment-config';
-import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, ASSIGNMENT_HISTORY_ROWS_SQL, assignmentOfLegacyIdSql, GYM_ASSIGNMENT_ROWS_SQL, isCurrentAssignmentSnapshotSql, productSetAssignmentSql } from '../domain/planAssignments';
+import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, ASSIGNMENT_HISTORY_ROWS_SQL, addedToCartSql, assignmentOfLegacyIdSql, GYM_ASSIGNMENT_ROWS_SQL, isCurrentAssignmentSnapshotSql, productSetAssignmentSql } from '../domain/planAssignments';
 import { lockAssignmentRecord, writeAssignmentReplacement } from './plan-assignment-sync';
 import { loadAssignmentAssigneeOptions, parseSection as parseUnitSection, writeUnitAssignees } from './plan-unit-assignees';
 import { projectedSetFor, pendingSetIdForAssignment, linkInitialPaymentToSet, openInitialEventForAssignment, productSetIdForAssignment } from './product-set-bridge';
@@ -261,7 +261,8 @@ export const LIST_SELECT = `
          m.nif_nie_passport AS member_nif_nie_passport,
          ${planNameSql('p')} AS plan_name,
          p.member_limit AS plan_member_limit,
-         ${LIFECYCLE_STATUS_SQL} AS lifecycle_status
+         ${LIFECYCLE_STATUS_SQL} AS lifecycle_status,
+         ${addedToCartSql('um')} AS added_to_cart
   FROM ${ASSIGNMENT_HISTORY_ROWS_SQL} um
   JOIN members m ON m.id = um.member_id
   LEFT JOIN membership_plans p ON p.id = um.membership_plan_id
@@ -1176,7 +1177,11 @@ userMembershipsRouter.delete('/:id/draft', requireModuleWrite('PAYMENTS'), async
       if (rows[0].status !== ASSIGNMENT_CREATION_STATUS) return { kind: 'not_draft', status: rows[0].status as string } as const;
       // #1325 PR 3e: the Draft's version goes with it — left behind it would be
       // the owner's one in-flight version and lock them out of another.
-      await deleteLinkedDraftSet(tx, gymId, Number(req.params.id));
+      // #4434: a plan added beside the cart's others leaves the cart alone; the cart's own plan
+      // takes its Draft version with it, as before.
+      if (!(await discardAddedPlanAssignment(tx, gymId, Number(req.params.id)))) {
+        await deleteLinkedDraftSet(tx, gymId, Number(req.params.id));
+      }
       return { kind: 'deleted', previous: rows[0] } as const;
     });
     if (outcome.kind === 'not_found') return res.status(404).json({ error: 'Membership not found' });

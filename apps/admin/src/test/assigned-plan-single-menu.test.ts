@@ -12,7 +12,8 @@ const body = read('components/assignedPlan/AssignedPlanExpandedRow.tsx');
 
 describe('#1725 single plan menu', () => {
   it('offers Edit on a Draft from the row menu through the table helper', () => {
-    expect(section).toMatch(/plan\.status === 'in_cart'[\s\S]{0,200}helpers\.startEdit\(plan\.id\)/);
+    // #4434: the Draft's own plan only (`canConfigureInCartPlan()`), never one added beside it.
+    expect(section).toMatch(/canConfigureInCartPlan\(plan\)[\s\S]{0,200}helpers\.startEdit\(plan\.id\)/);
     expect(table).toContain('rowActions(row, { startEdit })');
   });
   it('the table asks the body to enter Edit mode with a token', () => {

@@ -227,38 +227,8 @@ export function AssignPlanToMembersEditor({ plan: fixedPlan, planOptions, initia
       setRequired(null);
       onAssigned(typeof created?.id === 'number' ? { id: created.id } : undefined);
     } catch (err: any) {
-      // #2966 stage 3: the owner already has a cart (Draft) — the plan joins it as a snapshot.
-      const setId = err?.status === 409 && err?.body?.code === 'in_flight' ? Number(err.body.product_set_id) : NaN;
-      if (Number.isInteger(setId) && setId > 0 && plan) {
-        try {
-          await apiFetch(`/product-sets/${setId}/plans`, {
-            method: 'POST',
-            body: JSON.stringify({
-              membership_plan_id: plan.id,
-              starts_at: startsAt,
-              owner_is_beneficiary: selectedIds.includes(ownerId),
-              // #2966 stage 6: the beneficiaries picked here cover the added plan too, and the
-              // selected Promotions are applied to the added plan (stage 7).
-              beneficiary_member_ids: selectedIds,
-              promotion_ids: selectedPromotionIds,
-              ...OPTIONAL_PRODUCTS_START_OFF,
-              ...(confirmRequired ? { confirm_required_products: true } : {}),
-            }),
-          });
-          setConflict(null);
-          setRequired(null);
-          onAssigned(undefined);
-        } catch (addErr: any) {
-          setConflict(null);
-          const products = confirmRequired ? null : planRequiredProductsOf(addErr);
-          if (products) { setRequired({ products, replacement: confirmReplacement }); return; }
-          setRequired(null);
-          setError(apiErrorMessage(addErr) ?? t('plans.error_generic'));
-        } finally {
-          setSaving(false);
-        }
-        return;
-      }
+      // #4434: one path whatever the cart holds — the assignment route itself adds the plan to the
+      // owner's In Cart Product Set as an assignment of its own, so there is no fallback here.
       const products = confirmRequired ? null : planRequiredProductsOf(err);
       if (products) {
         setConflict(null);

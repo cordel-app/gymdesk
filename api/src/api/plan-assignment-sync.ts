@@ -19,6 +19,7 @@ import type { Tx } from '../infra/db';
 import { isPlanSnapshotShared, planSnapshotSharedSql, primaryPlanSnapshotId } from './plan-snapshot-lines';
 import { assignmentOfLegacyIdSql } from '../domain/planAssignments';
 import { ASSIGNMENT_BENEFICIARIES } from '../domain/assignmentBeneficiaries';
+import { writeAssignmentLifecycle } from './assignment-lifecycle-writer';
 
 type Exec = { query: Tx['query'] };
 
@@ -151,6 +152,69 @@ export async function openAssignmentOnSet(exec: Exec, gymId: string, productSetI
   }
   await nameAssignmentSnapshot(exec, gymId, productSetId, primary);
   return primary;
+}
+
+/**
+ * #4434 — opens a new assignment on a further plan snapshot of an In Cart Product Set: a plan staff
+ * add to the member's cart beside the plans it already holds. Like `openAssignmentOnSet()` the
+ * assignment's id is the snapshot's own (it anchors itself), so the plan is an ordinary Assigned Plan
+ * row on the Member card; unlike it, the set's link to the assignment it projects
+ * (`projects_assignment`) is left as it was, because the set keeps projecting its first plan. The
+ * snapshot must be the set's own and name no assignment yet (a fresh `addPlanSnapshotToProductSet()`).
+ * Its lifecycle then follows the set (`syncAddedPlanAssignments()`).
+ */
+export async function openAssignmentOnSnapshot(
+  exec: Exec, gymId: string, productSetId: number, planSnapshotId: number,
+): Promise<number> {
+  if (await isPlanSnapshotShared(exec, productSetId, planSnapshotId)) {
+    throw new Error(`plan snapshot ${planSnapshotId} is shared with another Product Set; it cannot open an assignment`);
+  }
+  const { rowCount } = await exec.query(
+    `UPDATE plan_snapshots s
+       JOIN product_set_plan_snapshots j ON j.plan_snapshot_id = s.id AND j.product_set_id = ? AND j.entitlement_only = 0
+        SET s.anchor_plan_snapshot_id = s.id
+      WHERE s.id = ? AND s.gym_id = ? AND s.anchor_plan_snapshot_id IS NULL`,
+    [productSetId, planSnapshotId, gymId]);
+  if ((rowCount ?? 0) === 0) {
+    throw new Error(`plan snapshot ${planSnapshotId} is not an unnamed plan of Product Set ${productSetId}`);
+  }
+  await stampAssignmentIds(exec, gymId, [planSnapshotId]);
+  return planSnapshotId;
+}
+
+/** The set statuses an added plan's assignment follows, and the assignment status each one means. */
+const ADDED_PLAN_STATUS_FOR_SET: Record<string, string> = {
+  in_cart: 'in_cart', pending_payment: 'pending_payment', active: 'active', cancelled: 'cancelled',
+};
+
+/**
+ * #4434 — keeps the lifecycle of the assignments opened on a set's further plans
+ * (`openAssignmentOnSnapshot()`) in step with the set while it is a checkout: In Cart, then Pending
+ * Payment at Save & Pay, back to In Cart when the checkout returns to the cart, Active when it is paid
+ * and Cancelled when the checkout is cancelled. The set's first plan has its own writers (the commit,
+ * the projection); this touches only an assignment the set does not project, that anchors a snapshot
+ * only this set links, and that is still In Cart or Pending Payment — so a running plan is never moved.
+ */
+export async function syncAddedPlanAssignments(exec: Exec, gymId: string, productSetId: number): Promise<void> {
+  const { rows } = await exec.query<{ id: number; set_status: string }>(
+    `SELECT s.id, ps.status AS set_status
+       FROM product_set_plan_snapshots j
+       JOIN plan_snapshots s ON s.id = j.plan_snapshot_id AND s.gym_id = ?
+       JOIN product_sets ps ON ps.id = j.product_set_id AND ps.gym_id = s.gym_id
+      WHERE j.product_set_id = ? AND j.entitlement_only = 0 AND j.projects_assignment = 0
+        AND s.anchor_plan_snapshot_id = s.id
+        AND s.assignment_status IN ('in_cart', 'pending_payment')
+        AND NOT ${planSnapshotSharedSql('s.id', 'j.product_set_id')}`,
+    [gymId, productSetId]);
+  for (const r of rows) {
+    const target = ADDED_PLAN_STATUS_FOR_SET[String(r.set_status)];
+    if (!target) continue;
+    await writeAssignmentLifecycle(exec, gymId, Number(r.id), {
+      status: target, from: ['in_cart', 'pending_payment'],
+      ...(target === 'cancelled' ? { closedAt: 'keep_or_now' as const } : {}),
+    });
+    if (target === 'active') await writeAssignmentPurchasedAt(exec, gymId, Number(r.id), 'fill');
+  }
 }
 
 export async function nameAssignmentSnapshot(

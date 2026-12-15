@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { addedCartPlans, addedPlanPromotionNames, addedPlanEditTarget, addedPlanRemovePath, pendingPaymentPlanSets, planImmediateCancellationAction, planReactivationAction, visiblePlans } from '../app/[locale]/members/membershipPlansView';
+import { addedCartPlans, addedPlanPromotionNames, canConfigureInCartPlan, addedPlanRemovePath, pendingPaymentPlanSets, planImmediateCancellationAction, planReactivationAction, visiblePlans } from '../app/[locale]/members/membershipPlansView';
 
 const plan = (id: number, status: string, is_live = true, membership_plan_id = id, edits_assignment_id: number | null = null) =>
   ({ id, status, is_live, membership_plan_id, edits_assignment_id } as any);
@@ -173,14 +173,15 @@ describe('#3114 planReactivationAction — Reactivate on a plan cancelling at it
   });
 });
 
-describe('#2966 stage 10 addedPlanEditTarget', () => {
-  it('takes an in-cart added row apart into the cart and the plan snapshot', () => {
-    expect(addedPlanEditTarget({ id: 12 * 1_000_000 + 345, status: 'in_cart' })).toEqual({ productSetId: 12, planSnapshotId: 345 });
+describe('#4434 canConfigureInCartPlan', () => {
+  it('offers Edit on the cart\'s own In Cart plan only', () => {
+    expect(canConfigureInCartPlan({ status: 'in_cart', added_to_cart: false })).toBe(true);
+    expect(canConfigureInCartPlan({ status: 'in_cart' })).toBe(true);
   });
-  it('offers no editor for a row awaiting payment or a malformed id', () => {
-    expect(addedPlanEditTarget({ id: 12 * 1_000_000 + 345, status: 'pending_payment' })).toBeNull();
-    expect(addedPlanEditTarget({ id: 345, status: 'in_cart' })).toBeNull();
-    expect(addedPlanEditTarget({ id: 12 * 1_000_000, status: 'in_cart' })).toBeNull();
+  it('never on a plan added beside the cart\'s own, nor on a plan past the cart', () => {
+    expect(canConfigureInCartPlan({ status: 'in_cart', added_to_cart: true })).toBe(false);
+    expect(canConfigureInCartPlan({ status: 'pending_payment', added_to_cart: false })).toBe(false);
+    expect(canConfigureInCartPlan({ status: 'active', added_to_cart: false })).toBe(false);
   });
 });
 
