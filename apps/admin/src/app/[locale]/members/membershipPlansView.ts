@@ -155,15 +155,13 @@ export function addedPlanRemovePath(row: { id: number; status?: string | null })
 }
 
 /**
- * #2966 stage 10 — which cart plan an added row's editor reads and writes, taken apart from the row
- * id as `addedPlanRemovePath()` does. Only a Draft (`in_cart`) row is edited; the server still judges
- * whether the plan takes an edit (`editable` on `GET /product-sets/:id/plans/:planSnapshotId`).
+ * #4434 — whether a plan row's `⋮` offers Edit on an In Cart plan (#1725: a Draft is configured in
+ * place). A plan staff added to a cart that already held one (`added_to_cart`) is an ordinary row of
+ * the table but is never configured from it: its Billing & Duration and the rest of the Assigned Plan
+ * configuration are what it was assigned with.
  */
-export function addedPlanEditTarget(row: { id: number; status?: string | null }): { productSetId: number; planSnapshotId: number } | null {
-  if (row.status !== 'in_cart') return null;
-  const productSetId = Math.floor(row.id / 1_000_000);
-  const planSnapshotId = row.id % 1_000_000;
-  return productSetId > 0 && planSnapshotId > 0 ? { productSetId, planSnapshotId } : null;
+export function canConfigureInCartPlan(p: Pick<MemberPlanRow, 'status' | 'added_to_cart'>): boolean {
+  return p.status === 'in_cart' && p.added_to_cart !== true;
 }
 
 const uniqueById = <T extends { id: number }>(rows: readonly T[]): T[] => {

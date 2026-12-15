@@ -20,7 +20,7 @@ import { primaryPlanSnapshotId, setOwnerIsBeneficiary } from './plan-snapshot-li
 import { beneficiarySelectionError, parseBeneficiaryIds, requiredBeneficiaryCount } from '../domain/planBeneficiaries';
 import { refreshPlanPriceReference, repriceOnVersion } from './assignment-reprice';
 import type { PlanRepriceBlocker } from '../domain/planRepriceBlocker';
-import { createDraftSetForAssignment } from './assignment-draft-set';
+import { addPlanAssignmentToCart, createDraftSetForAssignment, ownerCartHoldingPlans } from './assignment-draft-set';
 import { syncMandatoryQuantities } from './product-set-draft';
 import { ensurePlanPromotionRequiredLines } from './plan-promotion-required-lines';
 import { syncDraftAssignment } from './product-set-projection';
@@ -33,7 +33,7 @@ import { recordAudit } from '../infra/audit';
 import { handleDupEntry } from '../infra/db-helpers';
 import { ASSIGNMENT_CREATION_STATUS, currentPlanPrice, parsePromotionIds, snapshotFeeForAssignment, LIST_SELECT as MEMBERSHIP_LIST_SELECT, MEMBERS_SELECT as MEMBERSHIP_MEMBERS_SELECT } from './user-memberships';
 import { recordStatusChange, sourceForRole } from './billing-events';
-import { applyPromotionToMembership, validatePromotionSelection } from './membership-promotions';
+import { applyPromotionToMembership, applyPromotionToProductSet, validatePromotionSelection } from './membership-promotions';
 import { resolveDeclinedBenefits, recordDeclinedBenefitsAudit } from './declined-plan-benefits';
 import { computePriceFields, validateTaxRateId } from './products';
 import { selectPlanTaxRates } from '../domain/planTaxRate';
@@ -1176,6 +1176,40 @@ membershipPlansRouter.post('/:id/assign', requireRole('admin'), async (req, res,
   // selected member, and that one assignment is committed, or not, as a whole.
   try {
     const outcome = await db.transaction(async (tx) => {
+      // #4434: an owner whose In Cart Product Set already holds a plan keeps it; the new plan joins that
+      // cart as an assignment of its own, an Assigned Plan row like any other, and nothing in the cart
+      // is replaced. The selected Promotions are applied onto that plan's own snapshot in this
+      // transaction, as the cart's own plan route applies them.
+      const cartSetId = await ownerCartHoldingPlans(tx, gymId, ownerId);
+      if (cartSetId != null) {
+        const uniquePromotionIds = [...new Set(promotionIds)];
+        const { setId, assignmentId } = await addPlanAssignmentToCart(tx, {
+          gymId, ownerMemberId: ownerId, cartSetId,
+          membershipPlanId: Number(req.params.id),
+          startsAt: String(starts_at).slice(0, 10), endsAt: null,
+          membershipFeePrice: eff.plan_price_id != null ? eff.price : null,
+          basePrice: eff.base_price ?? null,
+          discountReason: null, discountExpiresAt: null,
+          declinedBenefits: declinedResult.declined,
+          actor: { name: actorText },
+          beneficiaryIds,
+        });
+        await recordStatusChange(tx, {
+          gymId, userMembershipId: assignmentId, memberId: ownerId,
+          previousStatus: null, newStatus: ASSIGNMENT_CREATION_STATUS,
+          source: sourceForRole(role), actorUserId: userId,
+        });
+        await ensurePlanPromotionRequiredLines(tx, {
+          gymId, planSnapshotId: assignmentId, promotionIds: uniquePromotionIds,
+          confirmed: req.body?.confirm_required_products === true,
+        });
+        for (const promotionId of uniquePromotionIds) {
+          await applyPromotionToProductSet(tx, gymId, actorText, setId, promotionId, { planSnapshotId: assignmentId });
+        }
+        await syncMandatoryQuantities(tx, gymId, setId);
+        await syncDraftAssignment(tx, gymId, setId);
+        return { kind: 'added_to_cart' as const, insertId: assignmentId };
+      }
       // #635 stage 2 — the commercial configuration (Billing & Duration,
       // cadence, regular fee, and the three benefit sections) is frozen onto
       // the assignment here, so every assignment entry point captures the same
@@ -1228,8 +1262,11 @@ membershipPlansRouter.post('/:id/assign', requireRole('admin'), async (req, res,
     // commits (each apply runs its own transaction). The selection was
     // validated above, so a failure here means a Promotion changed in between —
     // surfaced rather than assigning the plan without what was asked for.
-    for (const promotionId of [...new Set(promotionIds)]) {
-      await applyPromotionToMembership(gymId, userId, sourceForRole(role), insertId, promotionId, actorText);
+    // #4434: a plan added to the cart had its Promotions applied inside the transaction above.
+    if (outcome.kind === 'created') {
+      for (const promotionId of [...new Set(promotionIds)]) {
+        await applyPromotionToMembership(gymId, userId, sourceForRole(role), insertId, promotionId, actorText);
+      }
     }
 
     const { rows } = await db.query(`${MEMBERSHIP_LIST_SELECT} WHERE um.id = ?`, [gymId, insertId]);
