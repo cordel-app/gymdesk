@@ -33,6 +33,14 @@ describe('Professional Services schedule cards follow the active Theme (#4389)',
     const src = read('src/app/[locale]/members/MemberPersonalTrainingSlots.tsx');
     expect(src).toMatch(/const slotCard[^;]*color: 'var\(--gd-text,/);
     expect(src).toMatch(/const slotButton[^;]*color: 'inherit'/);
-    expect(src).toMatch(/const slotCardBlocked[^;]*background: 'var\(--gd-app-bg,/);
+  });
+
+  // #4474 — a slot with no free date used to draw a dashed card on the app
+  // background; every slot card now has the one standard `slotCard` style.
+  it('draws every slot card with the standard slotCard style, free dates or none', () => {
+    const src = stripComments(read('src/app/[locale]/members/MemberPersonalTrainingSlots.tsx'));
+    expect(src).not.toMatch(/slotCardBlocked/);
+    expect(src).not.toMatch(/available_count\s*>\s*0\s*\?\s*slotCard/);
+    expect(src).toMatch(/style=\{slotCard\}/);
   });
 });
