@@ -42,6 +42,7 @@ import {
   shapePromotionOffer,
 } from '../domain/memberProductPromotion';
 import { promotionWindowSql } from '../domain/promotionWindow';
+import { productDescriptionSql } from '../domain/productDisplayName';
 
 /** A catalogue row as the offer query needs it: its category and its price. */
 export interface OfferableProduct {
@@ -598,7 +599,7 @@ export async function withProductConfiguration(
   const ids = [...new Set(items.map((i) => i.product_id).filter((id) => Number.isInteger(id) && id > 0))];
   if (ids.length === 0) return items;
   const { rows } = await db.query<any>(
-    `SELECT id, ${localizedTranslationSql('product', 'description', 'products.id', currentRequestLocale(), 'description')} AS description, mandatory, one_time_purchase, one_per_member, sharing_type, image_url, image_thumbnail_url
+    `SELECT id, ${localizedTranslationSql('product', 'description', 'products.id', currentRequestLocale(), productDescriptionSql('products'))} AS description, mandatory, one_time_purchase, one_per_member, sharing_type, image_url, image_thumbnail_url
        FROM products WHERE gym_id = ? AND id IN (${ids.map(() => '?').join(',')})`,
     [gymId, ...ids],
   );

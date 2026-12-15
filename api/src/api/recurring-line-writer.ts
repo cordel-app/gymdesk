@@ -16,10 +16,11 @@ import { moveProductApplicationsToLine } from './product-promotion-writer';
 import type { Tx } from '../infra/db';
 import { stampSnapshotPurchase } from './purchases';
 import { isRecurringLineIdShared, recurringLineSharedSql, SharedRecurringLineError } from './recurring-line-sharing';
+import { productItemNameSql, productNameSql } from '../domain/productDisplayName';
 
 type Conn = Pick<Tx, 'query'>;
 
-const ITEM_NAME_EXPR = "COALESCE(gc.name, ct.name, CONCAT('Product #', gc.id))";
+const ITEM_NAME_EXPR = productItemNameSql();
 const ITEM_TYPE_EXPR = "COALESCE(gc.type, 'other')";
 
 async function utcNow(tx: Conn): Promise<string> {
@@ -147,7 +148,7 @@ async function copyLine(
         billing_frequency, quantity, currency, unit_price, list_price,
         direct_adjustment_action, direct_adjustment_value, starts_at, ends_at,
         origin, schedule_id, line_ref, created_at, assigned_member_id, tax_rate_percent, notes)
-     SELECT ps.gym_id, ps.owner_member_id, p.id, NULL, ps.status, ?, COALESCE(?, p.name), COALESCE(?, p.type),
+     SELECT ps.gym_id, ps.owner_member_id, p.id, NULL, ps.status, ?, COALESCE(?, NULLIF(${productNameSql('p')}, '')), COALESCE(?, p.type),
             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT tax_rate_percent FROM (SELECT tax_rate_percent FROM product_periodical_snapshots WHERE id = ?) t), ?
        FROM product_sets ps JOIN products p ON p.id = ?
       WHERE ps.id = ? AND ps.gym_id = ?`,

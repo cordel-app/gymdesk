@@ -99,6 +99,7 @@ import { parsePlanRecommendedInput } from '../domain/planRecommended';
 import { parseListSort } from '../domain/listSort';
 import { emptySpecificCentersRefused, parsePlanCreationLocation, parsePlanLocationFilter, planLocationChangeError, planLocationFilterSql } from '../domain/planLocation';
 import { isOnePerMemberFlag, planBenefitQuantity, ONE_PER_MEMBER_PLAN_QUANTITY } from '../domain/planBenefitOnePerMember';
+import { productNameSql } from '../domain/productDisplayName';
 
 interface PlanRow {
   id: number;
@@ -376,7 +377,7 @@ export async function enrichPlan(
     // up from the catalogue entry. Every implicit item is by definition active
     // and non-deleted, which is exactly what this query already selects.
     db.query<ProductRow>(
-      `SELECT gc.id, gc.gym_id, gc.name, gc.type, gc.amount, gc.currency, gc.billing_frequency,
+      `SELECT gc.id, gc.gym_id, ${productNameSql('gc')} AS name, gc.type, gc.amount, gc.currency, gc.billing_frequency,
               gc.status, gc.availability, gc.enrollment_status, gc.is_system, gc.mandatory,
               gc.one_per_member, gc.sharing_type, gc.tax_behavior, tr.rate_percent AS tax_rate_percent,
               gc.online_product, gc.mandatory_online,
@@ -2026,7 +2027,7 @@ function selectPlanProductBenefits(table: string): string {
   // up a configured line without a second round trip — and from the benefit
   // row's own join rather than the active catalogue, since a Plan may still
   // carry (and still bill) an item that has since been deactivated.
-  return `SELECT b.*, gc.name AS product_name, gc.type AS product_type,
+  return `SELECT b.*, ${productNameSql('gc')} AS product_name, gc.type AS product_type,
                  gc.billing_frequency AS product_billing_frequency, gc.status AS product_status,
                  gc.mandatory AS product_mandatory,
                  gc.one_per_member AS product_one_per_member,
@@ -2091,7 +2092,7 @@ async function loadMandatoryProducts(gymId: string, online: boolean): Promise<Ma
     // #916: the price columns come along, so an implicit row quotes its
     // Original and Final Price like a stored one instead of reading "—".
     // #3744 stage 2: an Online plan's candidates are the `mandatory_online` ones.
-    `SELECT gc.id, gc.name, gc.type, gc.billing_frequency, gc.status, gc.mandatory, gc.one_per_member,
+    `SELECT gc.id, ${productNameSql('gc')} AS name, gc.type, gc.billing_frequency, gc.status, gc.mandatory, gc.one_per_member,
             gc.online_product, gc.mandatory_online,
             gc.sharing_type, gc.amount, gc.tax_behavior, tr.rate_percent AS tax_rate_percent
        FROM products gc

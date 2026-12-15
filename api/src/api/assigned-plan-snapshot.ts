@@ -29,6 +29,7 @@ import type {
   SimulationGrant,
   SimulationPlanBenefit,
 } from '../domain/billingSimulation';
+import { productDescriptionSql, productItemNameSql } from '../domain/productDisplayName';
 
 /**
  * #635 stage 2 — the Assigned Membership Plan's own snapshot of the commercial
@@ -70,7 +71,7 @@ import type {
  * both are resolved here and in migration 174's backfill with the identical
  * fallback.
  */
-const ITEM_NAME_EXPR = "COALESCE(gc.name, ct.name, CONCAT('Product #', gc.id))";
+const ITEM_NAME_EXPR = productItemNameSql();
 const ITEM_TYPE_EXPR = "COALESCE(gc.type, 'other')";
 
 /**
@@ -229,7 +230,7 @@ function selectSnapshotSection(table: string, byPlanSnapshot = false): string {
                  tr.rate_percent AS product_tax_rate_percent,
                  gc.image_url AS product_image_url,
                  gc.image_thumbnail_url AS product_image_thumbnail_url,
-                 gc.description AS product_description,
+                 ${productDescriptionSql('gc')} AS product_description,
                  gc.sharing_type AS product_sharing_type
           FROM (SELECT ? AS um_id, ? AS gym_id) prm
           JOIN ${table} b ON b.gym_id = prm.gym_id
@@ -595,7 +596,7 @@ export async function loadLivePromotionGrants(
   const { rows } = await exec.query(
     CATEGORIES.map((category) => `
       SELECT '${category}' AS category, b.promotion_id, b.product_id, b.quantity,
-             COALESCE(gc.name, ct.name, CONCAT('Product #', gc.id)) AS product_name,
+             ${productItemNameSql()} AS product_name,
              gc.billing_frequency, gc.amount, b.\`action\`, b.\`value\`
         FROM ${LIVE_PROMOTION_GRANT_TABLE[category]} b
         JOIN products gc ON gc.id = b.product_id

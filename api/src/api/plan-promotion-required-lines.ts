@@ -21,6 +21,7 @@ import {
   type PlanRequiredProduct,
 } from '../domain/planPromotionRequiredProducts';
 import { PLAN_LINE_TABLE, PLAN_LINE_CATEGORIES } from './plan-snapshot-lines';
+import { productDescriptionSql, productNameSql } from '../domain/productDisplayName';
 
 type Exec = { query: Tx['query'] };
 
@@ -37,8 +38,8 @@ export async function loadPlanPromotionGrants(exec: Exec, gymId: string, promoti
   const grants: PlanPromotionGrantRef[] = [];
   for (const category of PLAN_LINE_CATEGORIES) {
     const { rows } = await exec.query<any>(
-      `SELECT b.promotion_id, b.product_id, b.quantity, b.requirement, pr.name AS product_name,
-              pr.one_per_member, pr.description AS product_description, pr.image_url AS product_image_url,
+      `SELECT b.promotion_id, b.product_id, b.quantity, b.requirement, ${productNameSql('pr')} AS product_name,
+              pr.one_per_member, ${productDescriptionSql('pr')} AS product_description, pr.image_url AS product_image_url,
               pr.image_thumbnail_url AS product_image_thumbnail_url, pr.billing_frequency AS product_billing_frequency,
               p.name AS promotion_name, p.description AS promotion_description,
               p.image_url AS promotion_image_url, p.image_thumbnail_url AS promotion_image_thumbnail_url
@@ -87,7 +88,7 @@ export async function loadMissingPlanPromotionProducts(
 async function insertRequiredPlanLines(tx: Tx, gymId: string, planSnapshotId: number, products: readonly PlanRequiredProduct[]) {
   for (const product of products) {
     const { rows } = await tx.query<any>(
-      `SELECT gc.id, gc.name, gc.type, gc.billing_frequency, gc.amount, gc.currency, gc.status, ct.name AS charge_type_name
+      `SELECT gc.id, NULLIF(${productNameSql('gc')}, '') AS name, gc.type, gc.billing_frequency, gc.amount, gc.currency, gc.status, ct.name AS charge_type_name
          FROM products gc LEFT JOIN charge_types ct ON ct.id = gc.charge_type_id
         WHERE gc.id = ? AND gc.gym_id = ? AND gc.deleted_at IS NULL`,
       [product.id, gymId]);

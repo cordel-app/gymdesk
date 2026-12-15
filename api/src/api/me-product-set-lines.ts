@@ -16,6 +16,7 @@ import type { PlanAccessEntry } from '../domain/planAccessBenefit';
 import { toProductBenefit } from '../domain/productBenefitActions';
 import { loadPlanPromotionsForView, withPromotionDescriptions, type PlanViewPromotion } from './cart-promotion-terms';
 import { planDescriptionSql, planNameSql } from '../domain/planDisplayName';
+import { productDescriptionSql } from '../domain/productDisplayName';
 
 /**
  * #2496 stage 2 — the member's own view of one Product Set version, read from
@@ -75,7 +76,7 @@ const LINE_COLUMNS = `s.source_id AS id, s.product_id, s.quantity, s.product_nam
   s.billing_frequency AS item_billing_frequency, s.currency,
   s.starts_at, DATE_FORMAT(s.starts_at, '%Y-%m-%d') AS starts_on, DATE_FORMAT(s.ends_at, '%Y-%m-%d') AS ends_on,
   DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS today, COALESCE(s.line_ref, s.source_id) AS line_ref,
-  p.description, p.image_url, p.image_thumbnail_url`;
+  ${productDescriptionSql('p')} AS description, p.image_url, p.image_thumbnail_url`;
 
 async function linesOf(gymId: string, setId: number, ownerSql: string): Promise<any[]> {
   const { rows } = await db.query<any>(
