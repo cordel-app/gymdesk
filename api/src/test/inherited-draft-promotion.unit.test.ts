@@ -17,7 +17,7 @@ describe('Promotions only on lines added in the Draft (#1863)', () => {
     expect(src).toMatch(/linkRecurringLines\(/);
     const writer = read('../api/recurring-line-writer.ts');
     expect(writer).not.toMatch(/INSERT INTO member_products_recurrent_snapshot/);
-    expect(writer).toMatch(/ps\.status, \?, COALESCE\(\?, p\.name\)/);
+    expect(writer).toMatch(/ps\.status, \?, COALESCE\(\?, NULLIF\(\$\{productNameSql\('p'\)\}, ''\)\)/);
     expect(read('../api/recurring-line-sharing.ts')).toMatch(/copied_from_periodical_snapshot_id IS NOT NULL/);
   });
 
