@@ -11,6 +11,7 @@
 
 import { OFFERED_PRODUCT_FREQUENCIES, type OfferedProductFrequency } from './productFrequency';
 import type { DefaultGymProduct } from './defaultGymProducts';
+import { normalizeProductSharingType } from './productSharingType';
 
 export const BASE_PRODUCT_TYPES = ['fee', 'sessions'] as const;
 export const BASE_PRODUCT_STATUSES = ['active', 'inactive'] as const;
@@ -166,9 +167,14 @@ export function parseBaseProductInput(
     }
     out.sharing_type = src.sharing_type;
   }
-  // #3689: One per Member is always Individual — normalized, not refused, so
-  // an existing template holding both is put right on its next save.
-  if (out.one_per_member) out.sharing_type = 'individual';
+  // #4493 stage 3: a sessions template carries no sharing type of its own —
+  // an explicit Individual is refused, as on a gym Product.
+  if (out.type === 'sessions' && !out.one_per_member && has('sharing_type') && src.sharing_type === 'individual') {
+    return { error: "A sessions product has no sharing type of its own: it follows the Sharing Type of the professional service each booking is made through" };
+  }
+  // #3689: One per Member is always Individual, any other sessions template
+  // Family — normalized, so an existing template is put right on its next save.
+  out.sharing_type = normalizeProductSharingType(out.sharing_type, { onePerMember: out.one_per_member, type: out.type });
   if (has('validity_days')) {
     const days = positiveInt(src.validity_days);
     if (days === undefined) return { error: 'validity_days must be a positive integer' };

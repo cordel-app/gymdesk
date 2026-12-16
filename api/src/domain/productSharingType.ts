@@ -3,12 +3,18 @@
  * stored value stays `'shared'`, so nothing that already acts on it (#2609's
  * assignee rule, #2609 stage 3's per-unit distribution) moves.
  *
- * A Product linked to one or more Professional Services is always Family, and
- * this module is the one place that decides it for a write: what the row's
- * `sharing_type` becomes given what the request asked for and how many
- * Professional Services the Product will be linked to once the write commits.
- * Unlinking never changes it back (§2.6) — that is simply the absence of a
- * rule when `linkedServiceCount` is 0.
+ * #4493 stage 3: a **sessions** Product carries no sharing type of its own.
+ * How a family's attendance spends its units is the Sharing Type of the
+ * Professional Service each booking is made through (`sharesFamilyUnit()`,
+ * `serviceSharingType.ts`), so the Product's column is not configuration: it
+ * is held at Family (the units sit in the family's one wallet, #2670) and only
+ * One per Member (#3689) makes it Individual. An explicit `individual` on a
+ * sessions Product is refused, never coerced. This retires #2662's "a linked
+ * Product is Family" rule, which only ever covered sessions Products.
+ *
+ * This module is the one place that decides the value for a write: what the
+ * row's `sharing_type` becomes given the Product's type, what the request
+ * asked for and how many Professional Services it will be linked to.
  *
  * #3689: a One per Member Product is always Individual — one unit per member
  * cannot be shared by a family. The value is normalized, never refused, so an
@@ -16,7 +22,7 @@
  * one combination that cannot be normalized is One per Member plus a
  * Professional Service link (which requires Family), and that is refused.
  */
-import { PRODUCT_SHARING_TYPES } from './baseProducts';
+import type { PRODUCT_SHARING_TYPES } from './baseProducts';
 
 export type ProductSharingTypeValue = (typeof PRODUCT_SHARING_TYPES)[number];
 
@@ -25,32 +31,40 @@ export const FAMILY_SHARING_TYPE: ProductSharingTypeValue = 'shared';
 
 export type SharingTypeDecision =
   | { ok: true; value: ProductSharingTypeValue | null }
-  | { ok: false; error: string; code: 'sharing_type_family_required' | 'one_per_member_requires_individual' };
+  | { ok: false; error: string; code: 'sharing_type_follows_service' | 'one_per_member_requires_individual' };
 
 /** The stored value the UI calls Individual. */
 export const INDIVIDUAL_SHARING_TYPE: ProductSharingTypeValue = 'individual';
 
+/** #4493 stage 3: the Product type whose sharing follows the Professional Service. */
+export const SESSIONS_PRODUCT_TYPE = 'sessions';
+
 /**
- * #3689: the sharing type a Product holds once One per Member is applied —
- * Individual whenever the flag is on, otherwise what it already holds. Used by
- * the writers that copy a Product rather than judge a request (Base Product
- * parse, Import, Duplicate, Resync).
+ * The sharing type a Product holds once its rules are applied, for the
+ * writers that copy a Product rather than judge a request (Base Product parse,
+ * Import, Duplicate, Resync): Individual whenever One per Member is on
+ * (#3689), Family for any other sessions Product (#4493 stage 3), otherwise
+ * what it already holds.
  */
-export function normalizeSharingTypeForOnePerMember<T extends string | null | undefined>(
+export function normalizeProductSharingType<T extends string | null | undefined>(
   sharingType: T,
-  onePerMember: unknown,
+  rules: { onePerMember: unknown; type: string | null | undefined },
 ): T | ProductSharingTypeValue {
-  return onePerMember ? INDIVIDUAL_SHARING_TYPE : sharingType;
+  if (rules.onePerMember) return INDIVIDUAL_SHARING_TYPE;
+  if (rules.type === SESSIONS_PRODUCT_TYPE) return FAMILY_SHARING_TYPE;
+  return sharingType;
 }
 
 /**
  * `requested` is the request's value (absent/null keeps what is stored);
  * `value: null` means "leave the column alone". An explicit `individual` on a
- * Product that keeps a link is refused, never coerced, so a direct API request
- * cannot bypass the rule and is told why.
+ * sessions Product that is not One per Member is refused, never coerced, so a
+ * direct API request cannot bypass the rule and is told why.
  */
 export function decideProductSharingType(input: {
   requested: string | null | undefined;
+  /** The Product's type once the write commits. */
+  type: string | null | undefined;
   linkedServiceCount: number;
   /** #3689: whether the Product is One per Member once the write commits. */
   onePerMember?: boolean;
@@ -66,12 +80,12 @@ export function decideProductSharingType(input: {
     }
     return { ok: true, value: INDIVIDUAL_SHARING_TYPE };
   }
-  if (input.linkedServiceCount > 0) {
-    if (requested === 'individual') {
+  if (input.type === SESSIONS_PRODUCT_TYPE) {
+    if (requested === INDIVIDUAL_SHARING_TYPE) {
       return {
         ok: false,
-        code: 'sharing_type_family_required',
-        error: 'A product linked to a professional service must have sharing type Family (shared)',
+        code: 'sharing_type_follows_service',
+        error: "A sessions product has no sharing type of its own: it follows the Sharing Type of the professional service each booking is made through",
       };
     }
     return { ok: true, value: FAMILY_SHARING_TYPE };

@@ -76,7 +76,8 @@ import {
   productFormErrorKey,
   toProductPayload,
   effectiveSharingType,
-  sharingTypeLockedToFamily,
+  sharingTypeFollowsService,
+  productSharingLabelKey,
   sharingTypeLockedToIndividual,
   onePerMemberChange,
   onlineProductChange,
@@ -877,20 +878,27 @@ export default function ProductsPage() {
             </ProductFlagRow>
             <div>
               <label style={formFieldLabelStyle}>{t('sharing_type')}</label>
-              <select
-                style={formControlStyle}
-                value={effectiveSharingType(form)}
-                disabled={sharingTypeLockedToFamily(form) || sharingTypeLockedToIndividual(form)}
-                onChange={(e) => setForm({ sharing_type: e.target.value as 'individual' | 'shared' })}
-              >
-                <option value="individual">{t('sharing_individual')}</option>
-                <option value="shared">{t('sharing_shared')}</option>
-              </select>
-              {sharingTypeLockedToFamily(form) && (
-                <div style={formHelpTextStyle}>{t('sharing_family_required')}</div>
-              )}
-              {!sharingTypeLockedToFamily(form) && sharingTypeLockedToIndividual(form) && (
-                <div style={formHelpTextStyle}>{t('sharing_individual_required')}</div>
+              {/* #4493 stage 3: a sessions Product's sharing is each Professional Service's — no select. */}
+              {sharingTypeFollowsService(form) ? (
+                <>
+                  <div style={productValueStyle}>{t('sharing_by_service')}</div>
+                  <div style={formHelpTextStyle}>{t('sharing_follows_service_help')}</div>
+                </>
+              ) : (
+                <>
+                  <select
+                    style={formControlStyle}
+                    value={effectiveSharingType(form)}
+                    disabled={sharingTypeLockedToIndividual(form)}
+                    onChange={(e) => setForm({ sharing_type: e.target.value as 'individual' | 'shared' })}
+                  >
+                    <option value="individual">{t('sharing_individual')}</option>
+                    <option value="shared">{t('sharing_shared')}</option>
+                  </select>
+                  {sharingTypeLockedToIndividual(form) && (
+                    <div style={formHelpTextStyle}>{t('sharing_individual_required')}</div>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -1070,7 +1078,7 @@ export default function ProductsPage() {
               ))}
               <div>
                 <label style={formFieldLabelStyle}>{t('sharing_type')}</label>
-                <div style={productValueStyle}>{item.sharing_type === 'shared' ? t('sharing_shared') : t('sharing_individual')}</div>
+                <div style={productValueStyle}>{t(productSharingLabelKey(item) ?? (item.sharing_type === 'shared' ? 'sharing_shared' : 'sharing_individual'))}</div>
               </div>
             </div>
           );

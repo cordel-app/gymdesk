@@ -1,5 +1,7 @@
-// #2662: a Product linked to one or more Professional Services is always Family
-// (stored `sharing_type = 'shared'`), enforced by the API.
+// #4493 stage 3: a sessions Product has no sharing type of its own — its
+// sharing follows each Professional Service's Sharing Type — so the API holds
+// it at Family (stored `shared`, #2662's label) and refuses Individual, linked
+// or not; One per Member (#3689) keeps Individual. Other types keep their own.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../infra/db';
@@ -22,7 +24,7 @@ async function createProfessionalService(gymId: string, name: string): Promise<n
   return insertId;
 }
 
-describe('Product sharing type and Professional Service links (#2662)', () => {
+describe('A sessions Product carries no sharing type of its own (#4493 stage 3)', () => {
   let gymId: string;
   let psId: number;
   const post = (body: object) =>
@@ -36,60 +38,69 @@ describe('Product sharing type and Professional Service links (#2662)', () => {
     psId = await createProfessionalService(gymId, 'Personal Training');
   });
 
-  it('creates a linked Product as Family when no sharing type is sent', async () => {
+  it('creates a linked sessions Product as Family when no sharing type is sent', async () => {
     const res = await post({ name: 'PT Pack A', type: 'sessions', units: 5, professional_service_ids: [psId] });
     expect(res.status).toBe(201);
     expect(res.body.sharing_type).toBe('shared');
   });
 
-  it('refuses to create a linked Product as Individual', async () => {
-    const res = await post({
-      name: 'PT Pack B', type: 'sessions', units: 5, professional_service_ids: [psId], sharing_type: 'individual',
-    });
-    expect(res.status).toBe(400);
-    expect(res.body.code).toBe('sharing_type_family_required');
-    const { rows } = await db.query('SELECT id FROM products WHERE gym_id = ? AND name = ?', [gymId, 'PT Pack B']);
-    expect(rows).toHaveLength(0);
-  });
-
-  it('keeps an unlinked Product Individual', async () => {
-    const res = await post({ name: 'Locker', type: 'service' });
+  it('creates an unlinked sessions Product as Family too', async () => {
+    const res = await post({ name: 'PT Pack U', type: 'sessions', units: 5 });
     expect(res.status).toBe(201);
-    expect(res.body.sharing_type).toBe('individual');
-  });
-
-  it('linking a Professional Service to an Individual Product makes it Family', async () => {
-    const created = await post({ name: 'PT Pack C', type: 'sessions', units: 5 });
-    expect(created.body.sharing_type).toBe('individual');
-    const res = await put(created.body.id, { professional_service_ids: [psId] });
-    expect(res.status).toBe(200);
     expect(res.body.sharing_type).toBe('shared');
   });
 
-  it('refuses Individual while a link remains, even when the request leaves the links alone', async () => {
-    const created = await post({ name: 'PT Pack D', type: 'sessions', units: 5, professional_service_ids: [psId] });
-    const res = await put(created.body.id, { sharing_type: 'individual' });
-    expect(res.status).toBe(400);
-    expect(res.body.code).toBe('sharing_type_family_required');
-    const { rows } = await db.query<{ sharing_type: string }>(
-      'SELECT sharing_type FROM products WHERE id = ?', [created.body.id]);
-    expect(rows[0].sharing_type).toBe('shared');
+  it('refuses Individual on a sessions Product, linked or not, and writes nothing', async () => {
+    for (const [name, links] of [['PT Pack B', [psId]], ['PT Pack B2', []]] as const) {
+      const res = await post({ name, type: 'sessions', units: 5, professional_service_ids: links, sharing_type: 'individual' });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('sharing_type_follows_service');
+      const { rows } = await db.query('SELECT id FROM products WHERE gym_id = ? AND name = ?', [gymId, name]);
+      expect(rows).toHaveLength(0);
+    }
   });
 
-  it('unlinking keeps Family, and Individual is allowed once nothing is linked', async () => {
+  it('keeps another type configurable', async () => {
+    const res = await post({ name: 'Locker', type: 'service' });
+    expect(res.status).toBe(201);
+    expect(res.body.sharing_type).toBe('individual');
+    const shared = await put(res.body.id, { sharing_type: 'shared' });
+    expect(shared.status).toBe(200);
+    expect(shared.body.sharing_type).toBe('shared');
+  });
+
+  it('refuses Individual on an edit, even after the last link is removed', async () => {
     const created = await post({ name: 'PT Pack E', type: 'sessions', units: 5, professional_service_ids: [psId] });
     const unlinked = await put(created.body.id, { professional_service_ids: [] });
     expect(unlinked.status).toBe(200);
     expect(unlinked.body.sharing_type).toBe('shared');
     const back = await put(created.body.id, { sharing_type: 'individual' });
-    expect(back.status).toBe(200);
-    expect(back.body.sharing_type).toBe('individual');
+    expect(back.status).toBe(400);
+    expect(back.body.code).toBe('sharing_type_follows_service');
+    const { rows } = await db.query<{ sharing_type: string }>('SELECT sharing_type FROM products WHERE id = ?', [created.body.id]);
+    expect(rows[0].sharing_type).toBe('shared');
   });
 
-  it('an unrelated edit of a linked Product keeps it Family', async () => {
-    const created = await post({ name: 'PT Pack F', type: 'sessions', units: 5, professional_service_ids: [psId] });
+  it('an unrelated edit puts a legacy Individual sessions Product right', async () => {
+    const created = await post({ name: 'PT Pack F', type: 'sessions', units: 5 });
+    await db.query("UPDATE products SET sharing_type = 'individual' WHERE id = ?", [created.body.id]);
     const res = await put(created.body.id, { description: 'Five sessions' });
     expect(res.status).toBe(200);
     expect(res.body.sharing_type).toBe('shared');
+  });
+
+  it('a One per Member sessions Product stays Individual (#3689)', async () => {
+    const res = await post({ name: 'PT Pack O', type: 'sessions', units: 1, one_per_member: true });
+    expect(res.status).toBe(201);
+    expect(res.body.sharing_type).toBe('individual');
+  });
+
+  it("another gym's admin cannot edit the Product", async () => {
+    const created = await post({ name: 'PT Pack T', type: 'sessions', units: 5 });
+    const otherGym = await createTestGym('Sharing Type Other Gym');
+    await createTestMembership(otherGym, 'admin');
+    const res = await request.put(`/products/${created.body.id}`).set('Authorization', TEST_AUTH_HEADER)
+      .set('x-gym-id', otherGym).send({ description: 'x' });
+    expect(res.status).toBe(404);
   });
 });

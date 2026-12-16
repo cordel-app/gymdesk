@@ -22,6 +22,7 @@
 import { db } from '../infra/db';
 import { type DefaultGymProduct } from '../domain/defaultGymProducts';
 import { toDefaultGymProduct, type BaseProductRow } from '../domain/baseProducts';
+import { normalizeProductSharingType } from '../domain/productSharingType';
 // #3990: a seeded or imported Product goes after the gym's last one.
 import { NEXT_PRODUCT_POSITION_SQL } from './product-display-order';
 
@@ -73,8 +74,9 @@ function configurationValues(product: DefaultGymProduct) {
  */
 function templateExtras(template: BaseProductRow) {
   return [
-    // #3689: a One per Member Product is always Individual.
-    template.sharing_type === 'shared' && !template.one_per_member ? 'shared' : 'individual',
+    // #3689: a One per Member Product is always Individual; #4493 stage 3: any
+    // other sessions Product is Family.
+    normalizeProductSharingType(template.sharing_type === 'shared' ? 'shared' : 'individual', { onePerMember: template.one_per_member, type: template.type }),
     template.one_per_member ? 1 : 0,
     template.description ?? null,
     template.notes ?? null,
