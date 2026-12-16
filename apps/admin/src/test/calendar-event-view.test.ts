@@ -128,8 +128,10 @@ describe('both panels render the shared layout', () => {
     expect(read('ClassSessionDetailPanel.tsx')).not.toMatch(/^function DetailRow/m);
   });
 
+  // #4544: the custom panel configures its own Waitlist *setting* (as an
+  // occurrence's Edit details does), but still lists no enrolled or queued members.
   it('the custom panel offers no enrolment or waiting list', () => {
-    expect(read('EventDetailsPanel.tsx')).not.toMatch(/waitlist|Enrolled members/i);
+    expect(read('EventDetailsPanel.tsx')).not.toMatch(/Enrolled members|'waitlisted'|waitlist_position|MemberSearchInput/i);
   });
 });
 
