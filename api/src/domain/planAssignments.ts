@@ -261,6 +261,18 @@ export const productSetCarryingAssignmentSql = (legacyIdExpr: string, alias = 'p
               AND ${setCarriesAssignmentRowSql('pcy_j', alias)})`;
 
 /**
+ * #4471 stage 4 — every assignment the Product Set `alias` carries (`setCarriesAssignmentRowSql()`), as
+ * a subquery of assignment ids (`anchor_plan_snapshot_id`) for `x IN ${...}`. For the readers that act
+ * on the whole set's money and so on all of its plans alike — the set's derived billing values, the
+ * pause the nightly run writes after failed days — with no plan of the set treated as the primary one.
+ */
+export const productSetCarriedAssignmentsSql = (alias = 'ps'): string =>
+  `(SELECT pcd_s.anchor_plan_snapshot_id FROM product_set_plan_snapshots pcd_j
+      JOIN plan_snapshots pcd_s ON pcd_s.id = pcd_j.plan_snapshot_id
+     WHERE pcd_j.product_set_id = ${alias}.id AND pcd_s.anchor_plan_snapshot_id IS NOT NULL
+       AND ${setCarriesAssignmentRowSql('pcd_j', alias)})`;
+
+/**
  * #4401 / #4471 stage 3 — the running assignment the assignment whose anchor snapshot is `anchorExpr`
  * edits: an `⋮ → Edit` Draft owns a copy of the edited assignment's snapshot and is anchored on it, so
  * the copy's `copied_from_plan_snapshot_id` names a snapshot of the edited assignment. NULL for an
