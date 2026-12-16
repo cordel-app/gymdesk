@@ -264,6 +264,21 @@ export const productSetCarriedAssignmentsSql = (alias = 'ps'): string =>
        AND ${setCarriesAssignmentRowSql('pcd_j', alias)})`;
 
 /**
+ * #4471 stage 9 — the first assignment the Product Set `alias` carries (`productSetCarriedAssignmentsSql()`),
+ * in the order the set links its plans; NULL when it carries none. Read over **every** plan of the set,
+ * never its first one: a member's cart links the running plan unchanged first (a shared link, carried by
+ * the Active set) and carries a plan staff assigned into it after it (#4434). For the readers that ask
+ * whether an In Cart set holds an assignment staff opened (`linked_user_membership_id`, read by
+ * `awaitsStaffSetup()` and the recurring-products Draft reuse) and need a value, not a predicate.
+ */
+export const productSetFirstCarriedAssignmentSql = (alias = 'ps'): string =>
+  `(SELECT pfc_s.anchor_plan_snapshot_id FROM product_set_plan_snapshots pfc_j
+      JOIN plan_snapshots pfc_s ON pfc_s.id = pfc_j.plan_snapshot_id
+     WHERE pfc_j.product_set_id = ${alias}.id AND pfc_s.anchor_plan_snapshot_id IS NOT NULL
+       AND ${setCarriesAssignmentRowSql('pfc_j', alias)}
+     ORDER BY pfc_j.id LIMIT 1)`;
+
+/**
  * #4471 stage 7 — predicate: the Product Set `alias` carries no assignment at all
  * (`productSetCarriedAssignmentsSql()` is empty) — a plain set of Products, or a Draft that only links
  * plans another version holds. Read over **every** plan of the set, never its first one, so a set whose

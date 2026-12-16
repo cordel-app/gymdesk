@@ -1,6 +1,6 @@
 import { localizeCatalogueNames } from './catalogue-names';
 import { namesDirectAdjustment } from '../domain/lineDirectAdjustment';
-import { productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
+import { productSetFirstCarriedAssignmentSql, productSetLegacyAssignmentIdSql } from '../domain/planAssignments';
 import { savedMethodChoiceOfCaller } from './saved-method-payment';
 import { loadPendingInitialPayment } from './pending-initial-payment';
 import { centerAccessWarnings } from './plan-center-access';
@@ -112,7 +112,7 @@ async function loadSet(gymId: string, id: unknown) {
   const numeric = Number(id);
   if (!Number.isInteger(numeric) || numeric <= 0) return null;
   const { rows } = await db.query<any>(
-    `SELECT ps.*, ${productSetLegacyAssignmentIdSql()} AS linked_user_membership_id,
+    `SELECT ps.*, ${productSetFirstCarriedAssignmentSql()} AS linked_user_membership_id,
             (SELECT pu.channel FROM purchases pu WHERE pu.id = ps.purchase_id) AS cart_channel,
             (SELECT pu.name FROM purchases pu WHERE pu.id = ps.purchase_id) AS purchase_name,
             (SELECT pu.status FROM purchases pu WHERE pu.id = ps.purchase_id) AS purchase_status,
