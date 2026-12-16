@@ -78,9 +78,15 @@ beforeAll(async () => {
     for (const q of qualIds) await db.query('INSERT INTO nutrition_library_item_qualities (item_id, quality_id) VALUES (?, ?)', [insertId, q]);
   }
   // A Base food listed to the gym as a System row: its platform actor is masked.
+  // Its id is reserved from the gym table's sequence, as the Base create route
+  // does, so it can never share an id (and junction rows) with a gym food.
   const { insertId: systemId } = await db.query(
-    "INSERT INTO base_nutrition_library_items (name, slug, created_at, created_by) VALUES (?, ?, '2025-06-01 10:00:00', 'Aaron Platform')",
-    [`${TAG_4490} Delta`, `${TAG_4490}-delta`],
+    "INSERT INTO nutrition_library_items (gym_id, name, status, created_by) VALUES (NULL, CONCAT('__reserved_id_', UUID()), 'deleted', 'System')",
+  );
+  await db.query('DELETE FROM nutrition_library_items WHERE id = ?', [systemId]);
+  await db.query(
+    "INSERT INTO base_nutrition_library_items (id, name, slug, created_at, created_by) VALUES (?, ?, ?, '2025-06-01 10:00:00', 'Aaron Platform')",
+    [systemId, `${TAG_4490} Delta`, `${TAG_4490}-delta`],
   );
   baseFoodIds.push(systemId);
   await db.query('INSERT INTO base_nutrition_library_item_categories (item_id, category_id) VALUES (?, ?)', [systemId, cats[2].id]);
