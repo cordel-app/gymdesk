@@ -36,7 +36,8 @@ import { bookingControlsCollapsible, showBookingControls } from '@/lib/bookingCa
 
 interface Session {
   id: number;
-  activity_type_id: number;
+  // #4496: null for an ad-hoc event, which is named by its own title.
+  activity_type_id: number | null;
   class_type_name: string;
   class_type_description: string | null;
   /** #1880 — the event's own image, else the Activity Type's (as the Calendar sheet shows). */

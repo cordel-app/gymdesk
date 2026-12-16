@@ -58,7 +58,8 @@ type WaitlistStatus = 'disabled' | 'open' | 'closed';
 
 interface ScheduleSession {
   id: number;
-  activity_type_id: number;
+  // #4496: null for an ad-hoc event, which is named by its own title.
+  activity_type_id: number | null;
   class_type_name: string;
   /** #1637 — the activity's description and image (event override, else the Activity Type's). */
   class_type_description?: string | null;

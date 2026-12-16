@@ -6,7 +6,8 @@
  *
  * Which list applies is `loadRequiredServices()`'s rule (#980 stage 3): the
  * occurrence's own rows when `eligible_services_override` is set, else its
- * Activity Type's.
+ * Activity Type's. An ad-hoc event (#4496) has no Activity Type, so only its
+ * own list can apply.
  */
 import { effectiveEventCapacitySql } from '../domain/eventCapacity';
 import type { Tx } from '../infra/db';
@@ -27,7 +28,8 @@ export async function loadServiceCapacityViews(
     `SELECT ce.id, ce.eligible_services_override AS own_list,
             ${effectiveEventCapacitySql()} AS event_capacity
        FROM calendar_events ce
-       JOIN activity_types at ON at.id = ce.activity_type_id
+       -- #4496: an ad-hoc event (no Activity Type) offers its own services too.
+       LEFT JOIN activity_types at ON at.id = ce.activity_type_id
       WHERE ce.gym_id = ? AND ce.id IN (${ph})`,
     [gymId, ...eventIds],
   );

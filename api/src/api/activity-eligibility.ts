@@ -63,7 +63,7 @@ const OCCURRENCE_REQUIRED_SQL = `
 export async function loadRequiredServices(
   q: Tx,
   gymId: string,
-  activityTypeId: number,
+  activityTypeId: number | null,
   calendarEventId?: number,
 ): Promise<RequiredProfessionalService[]> {
   if (calendarEventId != null) {
@@ -76,6 +76,8 @@ export async function loadRequiredServices(
       return rows;
     }
   }
+  // #4496: an ad-hoc event has no Activity Type to inherit a list from.
+  if (activityTypeId == null) return [];
   const { rows } = await q.query<RequiredProfessionalService>(ACTIVITY_REQUIRED_SQL, [activityTypeId, gymId]);
   return rows;
 }
@@ -98,9 +100,19 @@ export async function resolveActivityTypeEligibility(
   q: Tx,
   gymId: string,
   memberId: number,
-  activityTypeId: number,
+  activityTypeId: number | null,
   opts: EligibilityOptions = {},
 ): Promise<ServiceEligibility> {
+  // #4496: an ad-hoc event (no Activity Type) is judged by its own service list
+  // alone. It has no `public_event` flag, and an unknown Activity Type passing
+  // below must not open it: with a list of its own, the member needs a balance
+  // on one of its services exactly as on an Activity occurrence.
+  if (activityTypeId == null) {
+    const required = await loadRequiredServices(q, gymId, null, opts.calendarEventId);
+    if (required.length === 0) return decideServiceEligibility(required, []);
+    const services = opts.memberServices ?? await resolveMemberProfessionalServices(gymId, memberId);
+    return decideServiceEligibility(required, services);
+  }
   const { rows: atRows } = await q.query(
     'SELECT public_event FROM activity_types WHERE id = ? AND gym_id = ?',
     [activityTypeId, gymId],
@@ -129,7 +141,7 @@ export async function isActivityTypeEligibleForMember(
   q: Tx,
   gymId: string,
   memberId: number,
-  activityTypeId: number,
+  activityTypeId: number | null,
   opts: EligibilityOptions = {},
 ): Promise<boolean> {
   return (await resolveActivityTypeEligibility(q, gymId, memberId, activityTypeId, opts)).eligible;
@@ -209,7 +221,7 @@ export async function resolveStaffServiceChoice(
   tx: Tx,
   gymId: string,
   memberId: number,
-  activityTypeId: number,
+  activityTypeId: number | null,
   calendarEventId: number,
   requested: number | null,
 ): Promise<{ serviceId: number | null; negativeBalanceOk: boolean }> {

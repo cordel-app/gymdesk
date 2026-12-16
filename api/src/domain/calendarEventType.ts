@@ -35,3 +35,13 @@ export function parseEventServiceIds(value: unknown): { ids: number[] } | { erro
   }
   return { ids };
 }
+
+/**
+ * #4496: whether a booking may be made on an ad-hoc event (one with no Activity
+ * Type). Only a Professional Services Based event takes bookings — it is judged by
+ * its own service list, capacity and balances like an Activity occurrence; a
+ * Public, Private or untyped ad-hoc entry stays a calendar entry nobody books.
+ */
+export function isAdHocBookable(eventType: unknown): boolean {
+  return eventType === 'professional_services';
+}
