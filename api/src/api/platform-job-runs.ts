@@ -9,7 +9,8 @@
  * list (`domain/jobRuns.ts` decides the shape and judges the filters). Nothing is
  * written here and nothing is copied between tables: each invocation has exactly
  * one row, in the table its job already writes. These jobs are system-wide, so no
- * `gym_id` is involved. The two nightly logs hold no HTTP status, which reads `null`.
+ * `gym_id` is involved. `billing_run_log` holds no HTTP status, which reads `null`
+ * (`recurring_booking_run_log` does since #4521).
  */
 import { Router, Request, Response, NextFunction } from 'express';
 import { requireSuperadmin } from '../infra/tenantContext';
@@ -34,9 +35,10 @@ const SOURCES_SQL = `
   UNION ALL
   SELECT 'recurring_booking_run_log', id, 'recurring_bookings', status,
          NULL, NULL, NULL,
-         started_at, finished_at, NULL, NULL,
+         started_at, finished_at, http_status, NULL,
          JSON_OBJECT('run_date', run_date, 'processed', processed, 'created', created,
-                     'skipped', skipped, 'failed', failed, 'notified', notified)
+                     'updated', updated, 'skipped', skipped, 'failed', failed,
+                     'notified', notified, 'skipped_reason', skipped_reason)
     FROM recurring_booking_run_log
   UNION ALL
   SELECT 'job_run_log', id, job, status, run_mode, gym_scope_id, gym_scope_name,
