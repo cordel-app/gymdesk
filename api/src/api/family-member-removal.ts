@@ -94,7 +94,7 @@ export async function loadFamilyMemberRemoval(
 /** The API's shape of an analysis (snake_case, the fields the Admin's modals draw). */
 export function removalAnalysisJson(a: RemovalAnalysis) {
   const plan = (p: RemovalPlan) => ({
-    plan_assignment_id: p.assignmentId, product_set_id: p.productSetId, membership_plan_id: p.membershipPlanId,
+    anchor_plan_snapshot_id: p.assignmentId, product_set_id: p.productSetId, membership_plan_id: p.membershipPlanId,
     name: p.name, image_thumbnail_url: p.imageThumbnailUrl, beneficiary_member_ids: [...p.beneficiaryIds],
   });
   const product = (l: RemovalProductLine) => ({

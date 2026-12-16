@@ -106,21 +106,21 @@ describe('Remove member — shared plan or shared product', () => {
     expect(r.member_id).toBe(leaver);
     expect(r.can_remove).toBe(false);
     expect(r.blocking.plans).toEqual([expect.objectContaining({
-      plan_assignment_id: duo, name: 'Duo', image_thumbnail_url: 'https://img/Duo.jpg',
+      anchor_plan_snapshot_id: duo, name: 'Duo', image_thumbnail_url: 'https://img/Duo.jpg',
     })]);
     expect(r.blocking.products).toEqual([expect.objectContaining({
       line_id: familyLine, name: 'Family towels', image_thumbnail_url: 'https://img/Family towels.jpg',
     })]);
-    expect(r.moving.plans.map((p: any) => p.plan_assignment_id)).toEqual([single]);
+    expect(r.moving.plans.map((p: any) => p.anchor_plan_snapshot_id)).toEqual([single]);
     expect(r.moving.products.map((p: any) => p.line_id)).toEqual([line]);
-    expect(r.moving.plans.map((p: any) => p.plan_assignment_id)).not.toContain(otherPlan);
+    expect(r.moving.plans.map((p: any) => p.anchor_plan_snapshot_id)).not.toContain(otherPlan);
   });
 
   it('the removal is refused with what blocks it, and the family is unchanged', async () => {
     const res = await api(gymId).del(`/members/${owner}/family/members/${leaver}`);
     expect(res.status).toBe(409);
     expect(res.body.code).toBe('removal_blocked');
-    expect(res.body.blocking.plans.map((p: any) => p.plan_assignment_id)).toEqual([duo]);
+    expect(res.body.blocking.plans.map((p: any) => p.anchor_plan_snapshot_id)).toEqual([duo]);
     expect(res.body.blocking.products.map((p: any) => p.line_id)).toEqual([familyLine]);
     expect(await familyMemberIds(familyId)).toEqual([owner, leaver, kid].sort((a, b) => a - b));
   });
@@ -130,7 +130,7 @@ describe('Remove member — shared plan or shared product', () => {
     expect(res.status).toBe(200);
     expect(res.body.removal.can_remove).toBe(false);
     expect(res.body.removal.blocking.plans).toEqual([]);
-    expect(res.body.removal.moving.plans.map((p: any) => p.plan_assignment_id)).toEqual([otherPlan]);
+    expect(res.body.removal.moving.plans.map((p: any) => p.anchor_plan_snapshot_id)).toEqual([otherPlan]);
   });
 
   it('the owner is never removable', async () => {
@@ -155,7 +155,7 @@ describe('Remove member — nothing shared', () => {
     expect(preview.status).toBe(200);
     expect(preview.body.removal.can_remove).toBe(true);
     expect(preview.body.removal.blocking).toEqual({ plans: [], products: [] });
-    expect(preview.body.removal.moving.plans.map((p: any) => p.plan_assignment_id)).toEqual([single]);
+    expect(preview.body.removal.moving.plans.map((p: any) => p.anchor_plan_snapshot_id)).toEqual([single]);
     expect(preview.body.removal.moving.products).toEqual([]);
 
     const res = await api(gymId).del(`/members/${owner}/family/members/${leaver}`);
