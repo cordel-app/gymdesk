@@ -64,7 +64,7 @@ describe('Export / Import of Base Professional Services (#2952 stage 3)', () => 
     const created = await request.post('/platform/transfer/base_professional_services').set(H)
       .send({
         slug: SLUG, name: `Transfer Service ${STAMP}`, description: 'One', max_capacity: 4, min_participants: 2,
-        booking_type: 'family_only', translations: { es: { name: `Servicio ${STAMP}`, description: null } },
+        booking_type: 'family_only', sharing_type: 'individual', translations: { es: { name: `Servicio ${STAMP}`, description: null } },
         id: 999999, is_system: 0, system_key: 'personal_training', gym_id: gymId,
       });
     expect(created.status).toBe(201);
@@ -77,6 +77,7 @@ describe('Export / Import of Base Professional Services (#2952 stage 3)', () => 
     expect(e.max_capacity).toBe(4);
     expect(e.min_participants).toBe(2);
     expect(e.booking_type).toBe('family_only');
+    expect(e.sharing_type).toBe('individual');
     expect(e.translations.es.name).toBe(`Servicio ${STAMP}`);
     const row = await db.query<{ gym_id: number | null }>('SELECT gym_id FROM professional_services WHERE id = ?', [e.id]);
     expect(row.rows[0].gym_id).toBeNull();
@@ -87,7 +88,7 @@ describe('Export / Import of Base Professional Services (#2952 stage 3)', () => 
     expect(res.status).toBe(200);
     const mine = res.body.entities.find((x: any) => x.slug === SLUG);
     expect(Object.keys(mine.data).sort())
-      .toEqual(['booking_type', 'description', 'max_capacity', 'min_participants', 'name', 'translations']);
+      .toEqual(['booking_type', 'description', 'max_capacity', 'min_participants', 'name', 'sharing_type', 'translations']);
     expect(mine.data.translations.es.name).toBe(`Servicio ${STAMP}`);
     expect(mine.images).toEqual({ image: null });
   });

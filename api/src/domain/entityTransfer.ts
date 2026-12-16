@@ -186,7 +186,7 @@ export function parseSlugTransferRecord(
  * (`gym_professional_services`), which are the platform's and each gym's own.
  */
 export const BASE_PROFESSIONAL_SERVICE_TRANSFER_FIELDS = [
-  'name', 'description', 'max_capacity', 'min_participants', 'booking_type', 'translations',
+  'name', 'description', 'max_capacity', 'min_participants', 'booking_type', 'sharing_type', 'translations',
 ] as const;
 
 /**

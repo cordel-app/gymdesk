@@ -381,7 +381,7 @@ platformTransferRouter.post(
 platformTransferRouter.get('/base_professional_services', requireSuperadmin, async (_req, res, next) => {
   try {
     const { rows } = await db.query<any>(
-      `SELECT id, slug, name, description, max_capacity, min_participants, booking_type, image_url
+      `SELECT id, slug, name, description, max_capacity, min_participants, booking_type, sharing_type, image_url
          FROM professional_services
         WHERE gym_id IS NULL AND deleted_at IS NULL
         ORDER BY slug ASC`,
@@ -397,6 +397,7 @@ platformTransferRouter.get('/base_professional_services', requireSuperadmin, asy
           max_capacity: s.max_capacity,
           min_participants: s.min_participants,
           booking_type: s.booking_type,
+          sharing_type: s.sharing_type,
           translations: s.translations,
         },
         images: { image: s.image_url ?? null },

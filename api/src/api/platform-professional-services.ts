@@ -1,4 +1,5 @@
 import { DEFAULT_SERVICE_BOOKING_TYPE, parseServiceBookingType, type ServiceBookingType } from '../domain/serviceBookingType';
+import { DEFAULT_SERVICE_SHARING_TYPE, parseServiceSharingType, type ServiceSharingType } from '../domain/serviceSharingType';
 import { Request, Router } from 'express';
 import { db } from '../infra/db';
 import { allocateProfessionalServiceSlug } from './entity-slugs';
@@ -46,6 +47,7 @@ interface Row {
   max_capacity: number | null;
   min_participants: number | null;
   booking_type: ServiceBookingType;
+  sharing_type: ServiceSharingType;
   image_url: string | null;
   image_thumbnail_url: string | null;
   created_at: string;
@@ -58,7 +60,7 @@ const shape = attachTranslations;
 
 async function loadOne(id: unknown, locale: string) {
   const { rows } = await db.query<Row>(
-    `SELECT ps.id, ps.name, ps.description, ps.is_system, ps.system_key, ps.max_capacity, ps.min_participants, ps.booking_type, ps.slug, ps.image_url, ps.image_thumbnail_url,
+    `SELECT ps.id, ps.name, ps.description, ps.is_system, ps.system_key, ps.max_capacity, ps.min_participants, ps.booking_type, ps.sharing_type, ps.slug, ps.image_url, ps.image_thumbnail_url,
             ps.created_at, ps.created_by, ps.modified_at, ps.modified_by
        FROM professional_services ps WHERE ps.id = ? AND ${BASE_WHERE}`,
     [id],
@@ -78,7 +80,7 @@ platformProfessionalServicesRouter.get('/', requireSuperadmin, async (req, res, 
       params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
     }
     const { rows } = await db.query<Row>(
-      `SELECT ps.id, ps.name, ps.description, ps.is_system, ps.system_key, ps.max_capacity, ps.min_participants, ps.booking_type, ps.slug, ps.image_url, ps.image_thumbnail_url,
+      `SELECT ps.id, ps.name, ps.description, ps.is_system, ps.system_key, ps.max_capacity, ps.min_participants, ps.booking_type, ps.sharing_type, ps.slug, ps.image_url, ps.image_thumbnail_url,
               ps.created_at, ps.created_by, ps.modified_at, ps.modified_by
          FROM professional_services ps WHERE ${where} ORDER BY ps.name ASC`,
       params,
@@ -137,6 +139,11 @@ export async function createBaseProfessionalService(
     ? { value: DEFAULT_SERVICE_BOOKING_TYPE }
     : parseServiceBookingType(body.booking_type);
   if ('error' in bookingType) return refuse(400, { error: bookingType.error });
+  // #4493: required; a request that does not name it takes the default (Family).
+  const sharingType = body.sharing_type === undefined
+    ? { value: DEFAULT_SERVICE_SHARING_TYPE }
+    : parseServiceSharingType(body.sharing_type);
+  if ('error' in sharingType) return refuse(400, { error: sharingType.error });
   // #2441: English (the base name) is the only required language.
   const translations = body.translations === undefined ? { value: {} } : parsePsTranslations(body.translations, { requireAll: false });
   if ('error' in translations) return refuse(400, { error: translations.error });
@@ -147,9 +154,9 @@ export async function createBaseProfessionalService(
       const slug = opts.slug ?? await allocateProfessionalServiceSlug(null, { name: name.value }, tx);
       const { insertId } = await tx.query(
         `INSERT INTO professional_services
-           (gym_id, name, slug, description, is_system, system_key, max_capacity, min_participants, booking_type, created_by)
-         VALUES (NULL, ?, ?, ?, 1, NULL, ?, ?, ?, ?)`,
-        [name.value, slug, description.value, capacity.value, minParticipants.value, bookingType.value, actor],
+           (gym_id, name, slug, description, is_system, system_key, max_capacity, min_participants, booking_type, sharing_type, created_by)
+         VALUES (NULL, ?, ?, ?, 1, NULL, ?, ?, ?, ?, ?)`,
+        [name.value, slug, description.value, capacity.value, minParticipants.value, bookingType.value, sharingType.value, actor],
       );
       await writeTranslations(tx, insertId, translations.value);
       // A Base service no gym could see would be pointless: give every existing
@@ -212,6 +219,12 @@ export async function updateBaseProfessionalService(
     if ('error' in p) return refuse(400, { error: p.error });
     bookingType = p.value;
   }
+  let sharingType = existing.sharing_type;
+  if (body.sharing_type !== undefined) {
+    const p = parseServiceSharingType(body.sharing_type);
+    if ('error' in p) return refuse(400, { error: p.error });
+    sharingType = p.value;
+  }
   let translations: BasePsTranslations | null = null;
   let clearedLocales: string[] = [];
   if (body.translations !== undefined) {
@@ -226,9 +239,9 @@ export async function updateBaseProfessionalService(
     await db.transaction(async (tx) => {
       await tx.query(
         `UPDATE professional_services
-            SET name = ?, description = ?, max_capacity = ?, min_participants = ?, booking_type = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
+            SET name = ?, description = ?, max_capacity = ?, min_participants = ?, booking_type = ?, sharing_type = ?, modified_at = UTC_TIMESTAMP(), modified_by = ?
           WHERE id = ? AND gym_id IS NULL AND deleted_at IS NULL`,
-        [name, description, capacity, minParticipants, bookingType, actor, existing.id],
+        [name, description, capacity, minParticipants, bookingType, sharingType, actor, existing.id],
       );
       if (translations) await writeTranslations(tx, existing.id, translations);
       await deleteTranslations(tx, existing.id, clearedLocales);

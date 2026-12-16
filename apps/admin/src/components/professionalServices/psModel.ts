@@ -23,6 +23,21 @@ export function bookingTypeLabelKey(value: string | null | undefined): `booking_
   return `booking_type_${v}`;
 }
 
+/**
+ * #4493: a service's Sharing Type, mirroring `SERVICE_SHARING_TYPES` in
+ * `api/src/domain/serviceSharingType.ts` (and its CHECK). Configuration only
+ * until #4493 stage 2 makes the balance read it.
+ */
+export const PS_SHARING_TYPES = ['individual', 'family'] as const;
+export type PsSharingType = typeof PS_SHARING_TYPES[number];
+export const DEFAULT_PS_SHARING_TYPE: PsSharingType = 'family';
+
+/** The locale key a Sharing Type reads under; an unknown stored value falls back to the default's. */
+export function sharingTypeLabelKey(value: string | null | undefined): `sharing_type_${PsSharingType}` {
+  const v = (PS_SHARING_TYPES as readonly string[]).includes(value ?? '') ? (value as PsSharingType) : DEFAULT_PS_SHARING_TYPE;
+  return `sharing_type_${v}`;
+}
+
 export const PS_LOCALES = MULTILINGUAL_LOCALES;
 export type Loc = typeof PS_LOCALES[number];
 
@@ -33,6 +48,7 @@ export interface PsRow {
   max_capacity: number | null;
   min_participants?: number | null;
   booking_type?: PsBookingType;
+  sharing_type?: PsSharingType;
   /** #2951: the persistent slug, shown read-only in Details and nowhere else. */
   slug?: string | null;
   image_url?: string | null;
@@ -57,6 +73,7 @@ export interface Form {
   unlimited: boolean;
   min_participants: string;
   booking_type: PsBookingType;
+  sharing_type: PsSharingType;
   texts: Record<Loc, { name: string; description: string }>;
 }
 
@@ -67,6 +84,7 @@ export function emptyForm(): Form {
     unlimited: true,
     min_participants: '',
     booking_type: DEFAULT_PS_BOOKING_TYPE,
+    sharing_type: DEFAULT_PS_SHARING_TYPE,
     texts: { en: { name: '', description: '' }, es: { name: '', description: '' }, ca: { name: '', description: '' } },
   };
 }
@@ -79,6 +97,7 @@ export function formFor(s: PsRow): Form {
     unlimited: s.max_capacity == null,
     min_participants: s.min_participants == null ? '' : String(s.min_participants),
     booking_type: (PS_BOOKING_TYPES as readonly string[]).includes(s.booking_type ?? '') ? s.booking_type! : DEFAULT_PS_BOOKING_TYPE,
+    sharing_type: (PS_SHARING_TYPES as readonly string[]).includes(s.sharing_type ?? '') ? s.sharing_type! : DEFAULT_PS_SHARING_TYPE,
     texts: {
       en: { name: s.name, description: s.description ?? '' },
       es: { name: tr.es?.name ?? '', description: tr.es?.description ?? '' },
@@ -132,6 +151,7 @@ export function toPayload(f: Form) {
     max_capacity: cap === '' ? null : Number(cap),
     min_participants: min === '' ? null : Number(min),
     booking_type: f.booking_type,
+    sharing_type: f.sharing_type,
     translations: { es: tr('es'), ca: tr('ca') },
   };
 }
