@@ -28,6 +28,7 @@ import {
 import { resolveDeclinedBenefits, loadNamedPlanBenefitLines } from './declined-plan-benefits';
 import { validatePromotionSelection } from './membership-promotions';
 import { ownerFamilyMemberIds } from './owner-family';
+import { PROMOTION_ORDER_SQL } from './promotion-display-order';
 import { toPlanMemberLimit } from '../domain/planBeneficiaries';
 import { judgeMemberBeneficiaries } from './member-plan-beneficiaries';
 import { ensureRecurringDraft } from './recurring-purchase-draft';
@@ -111,7 +112,7 @@ async function loadCompatiblePromotions(gymId: string, planIds: number[], isNewM
         AND p.enrollment_status = 'public'
         AND ${promotionWindowSql('p')}
         AND pmp.membership_plan_id IN (${marks})
-      ORDER BY p.name ASC`,
+      ORDER BY ${PROMOTION_ORDER_SQL('p')}`,
     [gymId, PLAN_PROMOTION_TARGET, ...planIds],
   );
   const byPlan = new Map<number, PromotionRow[]>();

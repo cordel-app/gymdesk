@@ -9,6 +9,7 @@ import {
   type PlanDefaultConflict,
 } from '../domain/promotionDefaultApplication';
 import { planNameSql } from '../domain/planDisplayName';
+import { PROMOTION_ORDER_SQL } from './promotion-display-order';
 
 type Exec = Pick<Tx, 'query'>;
 
@@ -35,7 +36,7 @@ export async function findDefaultConflicts(
        JOIN promotions p ON p.id = pmp.promotion_id AND p.gym_id = pmp.gym_id
       WHERE pmp.gym_id = ? AND pmp.apply_by_default = 1 AND pmp.membership_plan_id IN (${marks})
         AND pmp.promotion_id <> ? AND p.lifecycle_status = 'active' AND p.applies_to = 'membership_plan'
-      ORDER BY p.name ASC, p.id ASC`,
+      ORDER BY ${PROMOTION_ORDER_SQL('p')}`,
     [gymId, ...ids, candidate.id],
   );
   const conflicts: PlanDefaultConflict[] = [];

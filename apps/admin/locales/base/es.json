@@ -2961,7 +2961,8 @@
     "default_conflict_title": "No se puede aplicar por defecto",
     "default_conflict_message": "Esta Promoción no se puede aplicar por defecto porque es incompatible con las siguientes Promociones, ya aplicadas por defecto a este Plan:",
     "default_conflict_open": "Abrir {name}",
-    "default_conflict_check_failed": "No se han podido comprobar las otras Promociones por defecto. Inténtalo de nuevo."
+    "default_conflict_check_failed": "No se han podido comprobar las otras Promociones por defecto. Inténtalo de nuevo.",
+    "drag_to_reorder": "Arrastra para reordenar"
   },
   "audit": {
     "title": "Registro de auditoría",
