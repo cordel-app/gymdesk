@@ -52,7 +52,9 @@ export function assignedPlanActionKeys(
   // #4434: a plan added beside its In Cart set's own follows that cart: it is not configured from
   // its row, and it is saved, paid or recorded only with the cart's own checkout.
   if (addedToCart) return ['details', 'view_billing_events'];
-  if (EDITABLE_STATUSES.includes(status) && !(editing && status === 'in_cart')) keys.push('edit');
+  // #4478: an active plan offers no Edit, whatever its Product Set's status; only a body
+  // already in Edit mode keeps the item, as Done Editing, so it can still be left.
+  if (EDITABLE_STATUSES.includes(status) && !(editing && status === 'in_cart') && !(status === 'active' && !editing)) keys.push('edit');
   keys.push('details', 'view_billing_events');
   if (status === 'in_cart' && !embedded) keys.push('save_and_pay');
   if (status === 'pending_payment') keys.push('record_cash_payment', 'send_payment_link');

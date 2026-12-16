@@ -53,7 +53,7 @@ describe('the menu no longer manages the status', () => {
   it('keeps the other actions', () => {
     expect(assignedPlanActionKeys('pending_payment')).toContain('send_payment_link');
     expect(assignedPlanActionKeys('in_cart')).toContain('save_and_pay');
-    expect(assignedPlanActionKeys('active')).toEqual(['edit', 'details', 'view_billing_events']);
+    expect(assignedPlanActionKeys('active')).toEqual(['details', 'view_billing_events']);
   });
   it('the table declares no label for the removed items', () => {
     expect(table).not.toContain("'action_pause'");
