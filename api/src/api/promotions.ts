@@ -12,7 +12,7 @@ import {
 import {
   clearPromotionImage, migratePromotionImageOnRename, PROMOTION_IMAGE_COLUMNS, storePromotionImage,
 } from './promotion-image-storage';
-import { insertAndFetch } from '../infra/db-helpers';
+import { nextPromotionPosition, PROMOTION_ORDER_SQL, reorderPromotions } from './promotion-display-order';
 import { isNewMember, isNewMemberForNewAssignment } from './new-member-eligibility';
 import { computePromotionTimeline, promotionCashFlow, validatePayBeforehandMonths } from '../domain/promotionTimeline';
 import { PromotionBenefitAction } from '../domain/promotionBenefits';
@@ -44,14 +44,6 @@ const MEMBERSHIP_FEE_ACTIONS: PromotionBenefitAction[] = ['no_benefit', 'waive',
 // Promotion's status may be. `deleted` is still absent on purpose — it is
 // reached only through DELETE and restored only through the Recycle Bin.
 const LIFECYCLE_STATUSES = PROMOTION_LIFECYCLE_STATUSES;
-
-const SORT_COLUMNS: Record<string, string> = {
-  name: 'p.name',
-  created_at: 'p.created_at',
-  starts_at: 'p.starts_at',
-  ends_at: 'p.ends_at',
-  lifecycle_status: 'p.lifecycle_status',
-};
 
 export const promotionsRouter = Router();
 
@@ -95,10 +87,6 @@ promotionsRouter.get('/', async (req, res, next) => {
   if (forAssignmentId !== null && forMemberId === null) {
     return res.status(400).json({ error: 'for_user_membership_id requires for_member_id' });
   }
-  const sortKey = typeof req.query.sort === 'string' && req.query.sort in SORT_COLUMNS
-    ? req.query.sort : 'starts_at';
-  const dir = req.query.dir === 'asc' ? 'ASC' : 'DESC';
-
   const where: string[] = ['p.gym_id = ?', "p.lifecycle_status != 'deleted'"];
   const params: any[] = [gymId];
 
@@ -152,7 +140,7 @@ promotionsRouter.get('/', async (req, res, next) => {
        LEFT JOIN promotion_membership_fee_benefits mfb
          ON mfb.promotion_id = p.id AND mfb.gym_id = p.gym_id
        WHERE ${where.join(' AND ')}
-       ORDER BY ${SORT_COLUMNS[sortKey]} ${dir}`,
+       ORDER BY ${PROMOTION_ORDER_SQL('p')}`,
       [...(membershipPlanId !== null ? [membershipPlanId] : []), ...params],
     );
     // #4331: narrowed to a Plan, each row says whether it applies by default for it.
@@ -325,41 +313,73 @@ promotionsRouter.post('/', requireRole('admin'), async (req, res, next) => {
   const pbErr = validatePayBeforehandMonths(paid_months ?? 0, pay_beforehand_months ?? 0);
   if (pbErr) return res.status(400).json({ error: pbErr });
   try {
-    const row = await insertAndFetch(
-      `INSERT INTO promotions
-         (gym_id, name, description, starts_at, ends_at, stackable, only_applicable_for_new_members,
-          applies_to, lifecycle_status, enrollment_status, created_by, free_months, paid_months, bonus_months,
-          pay_beforehand_months)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ${reconciledLifecycleStatusSql('?', '?')}, ?, ?, ?, ?, ?, ?)`,
-      [
-        gymId, name.trim(), description ?? null,
-        new Date(starts_at), new Date(ends_at),
-        stackable ? 1 : 0,
-        // #633: defaults to true when the caller omits it (or sends null) — an
-        // API client that predates the flag creates promotions restricted to
-        // new members, the same value the migration backfilled onto existing rows.
-        (only_applicable_for_new_members ?? true) ? 1 : 0,
-        // #926: omitted means a Membership Plan Promotion — what every
-        // Promotion was before the column existed, and the column's own DEFAULT.
-        applies_to ?? DEFAULT_PROMOTION_TARGET,
-        // #3751: the date-driven status is decided from the End Date being
-        // saved, so a Promotion created with a past End Date is Expired at once
-        // and one created as Expired with a future End Date is Active.
-        ...reconciledLifecycleStatusParams(lifecycle_status ?? 'active', new Date(ends_at)),
-        // #3620: omitted means Public — what every Promotion was before the column existed.
-        enrollment_status ?? DEFAULT_PROMOTION_ENROLLMENT_STATUS,
-        actor,
-        free_months ?? null,
-        paid_months ?? null,
-        bonus_months ?? null,
-        pay_beforehand_months ?? 0,
-      ],
-      'SELECT * FROM promotions WHERE id = ?',
-      (id) => [id],
-    );
+    const promotionId = await db.transaction(async (tx) => {
+      // #4491: a new Promotion goes after the gym's last one.
+      const position = await nextPromotionPosition(tx, gymId);
+      const { insertId } = await tx.query(
+        `INSERT INTO promotions
+           (gym_id, name, description, starts_at, ends_at, stackable, only_applicable_for_new_members,
+            applies_to, lifecycle_status, enrollment_status, created_by, free_months, paid_months, bonus_months,
+            pay_beforehand_months, position)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ${reconciledLifecycleStatusSql('?', '?')}, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          gymId, name.trim(), description ?? null,
+          new Date(starts_at), new Date(ends_at),
+          stackable ? 1 : 0,
+          // #633: defaults to true when the caller omits it (or sends null) — an
+          // API client that predates the flag creates promotions restricted to
+          // new members, the same value the migration backfilled onto existing rows.
+          (only_applicable_for_new_members ?? true) ? 1 : 0,
+          // #926: omitted means a Membership Plan Promotion — what every
+          // Promotion was before the column existed, and the column's own DEFAULT.
+          applies_to ?? DEFAULT_PROMOTION_TARGET,
+          // #3751: the date-driven status is decided from the End Date being
+          // saved, so a Promotion created with a past End Date is Expired at once
+          // and one created as Expired with a future End Date is Active.
+          ...reconciledLifecycleStatusParams(lifecycle_status ?? 'active', new Date(ends_at)),
+          // #3620: omitted means Public — what every Promotion was before the column existed.
+          enrollment_status ?? DEFAULT_PROMOTION_ENROLLMENT_STATUS,
+          actor,
+          free_months ?? null,
+          paid_months ?? null,
+          bonus_months ?? null,
+          pay_beforehand_months ?? 0,
+          position,
+        ],
+      );
+      return insertId;
+    });
+    const { rows: created } = await db.query<any>('SELECT * FROM promotions WHERE id = ?', [promotionId]);
+    const row = created[0];
     recordAudit(req, { action: 'create', entityType: 'promotion', entityId: row.id, entityName: row.name, next: row });
     res.status(201).json(row);
   } catch (e) { next(e); }
+});
+
+// ─── Display order (#4491) ───────────────────────────────────────────────────
+
+/**
+ * #4491: staff drag a Promotion to a new place in the Promotions section.
+ * `order` is the ids of the Promotions the page shows, in their new order (a
+ * filtered view sends only what it shows); `reorderPositions()` writes that
+ * order into the slots those Promotions already hold, so one the view hides
+ * never moves. Registered before `PUT /:id`, which would read `order` as an
+ * id. Answers the gym's Promotions' `{ id, position }` in the new order.
+ */
+promotionsRouter.put('/order', requireRole('admin'), async (req, res, next) => {
+  const { gymId } = getTenantContext(req);
+  try {
+    const result = await db.transaction((tx) => reorderPromotions(tx, gymId, req.body?.order));
+    if (result.kind === 'error') return res.status(400).json({ error: result.error });
+    const { rows } = await db.query<{ id: number; position: number }>(
+      `SELECT id, position FROM promotions p
+        WHERE p.gym_id = ? AND p.lifecycle_status != 'deleted' ORDER BY ${PROMOTION_ORDER_SQL('p')}`,
+      [gymId],
+    );
+    res.json(rows);
+  } catch (err) {
+    next(err);
+  }
 });
 
 promotionsRouter.put('/:id', requireRole('admin'), async (req, res, next) => {
@@ -584,8 +604,8 @@ promotionsRouter.post('/:id/duplicate', requireRole('admin'), async (req, res, n
         `INSERT INTO promotions
            (gym_id, name, description, starts_at, ends_at, stackable, only_applicable_for_new_members,
             applies_to, lifecycle_status, enrollment_status, created_by, free_months, paid_months,
-            bonus_months, pay_beforehand_months)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            bonus_months, pay_beforehand_months, position)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           gymId, copyName, src.description, src.starts_at, src.ends_at,
           src.stackable, src.only_applicable_for_new_members,
@@ -595,6 +615,8 @@ promotionsRouter.post('/:id/duplicate', requireRole('admin'), async (req, res, n
           src.applies_to,
           src.lifecycle_status, src.enrollment_status, actor,
           src.free_months, src.paid_months, src.bonus_months, src.pay_beforehand_months,
+          // #4491: the copy goes after the gym's last Promotion.
+          await nextPromotionPosition(tx, gymId),
         ],
       );
       newId = insertId;

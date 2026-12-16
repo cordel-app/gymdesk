@@ -35,6 +35,7 @@ import { MemberAvatar } from '@/components/MemberAvatar';
 import { StatusFilter } from '@/components/StatusFilter';
 import { FilterBar, FilterField, filterControlStyle } from '@/components/FilterBar';
 import { sortableHeaderBandStyle } from '@/components/SortableHeader';
+import { SortableItems, SortableItem } from '@/components/SortableItems';
 import { btnSmall, cardSurfaceStyle, primaryBtnSmall, primaryBtnStyle, readOnlyStyle } from '@/components/ui';
 import { SectionEditButton } from '@/components/SectionEditButton';
 import { CardSectionHeader } from '@/components/CardSectionHeader';
@@ -94,6 +95,9 @@ interface ListColumn extends ListGridColumn {
 }
 
 const LIST_COLUMNS: ListColumn[] = [
+  // #4491: the dotted grip staff drag a Promotion by. The list is shown in the
+  // order they set, so no header sorts it.
+  { key: 'drag', width: 18, mobile: 'keep' },
   { key: 'name', labelKey: 'col_name', width: 140, grow: 2, mobile: 'name' },
   { key: 'description', labelKey: 'col_description', width: 160, grow: 3, mobile: 'secondary' },
   { key: 'created_by', labelKey: 'col_created_by', width: 120, mobile: 'secondary' },
@@ -2074,13 +2078,14 @@ export default function PromotionsPage() {
 
   // The closed card. The expanded body below it is the list row's own
   // (renderExpandedSection), so the two views cannot drift.
-  function renderCardHeader(promo: Promo, isExpanded: boolean, menuItems: ContextMenuItem[]) {
+  function renderCardHeader(promo: Promo, isExpanded: boolean, menuItems: ContextMenuItem[], dragHandle: React.ReactNode) {
     const image = promo.image_url;
     return (
       <div style={{ display: 'flex', flexDirection: 'column' }}>
         {image && imageButton(promo, <CardSquareImage src={image} alt={promo.name} version={promo.modified_at} placeholder={null} />, { width: '100%' })}
         <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {dragHandle}
             {!image && <MemberAvatar name={promo.name} imageUrl={null} stamp={promo.modified_at} size={40} />}
             <div style={{ flex: 1, minWidth: 0, fontWeight: 600, fontSize: 16, overflowWrap: 'anywhere' }}>{promo.name}</div>
             <div onClick={(e) => e.stopPropagation()}>
@@ -2118,7 +2123,7 @@ export default function PromotionsPage() {
     );
   }
 
-  function renderRow(promo: Promo) {
+  function renderRow(promo: Promo, dragHandle: React.ReactNode = null) {
     const isExpanded = editingId === promo.id || expandedId === promo.id;
 
     // #627 + #897: the context-menu Edit action is the single entry point into
@@ -2141,8 +2146,9 @@ export default function PromotionsPage() {
 
     return (
       <div key={promo.id} id={`promotion-card-${promo.id}`} style={cardSt}>
-        {view === 'cards' ? renderCardHeader(promo, isExpanded, menuItems) : (
+        {view === 'cards' ? renderCardHeader(promo, isExpanded, menuItems, dragHandle) : (
         <div className={LIST_GRID_ROW_CLASS} style={rowSt} onClick={() => toggleExpand(promo.id)}>
+          <div className={CELL_CLASS.drag} onClick={(e) => e.stopPropagation()}>{dragHandle}</div>
           <div className={CELL_CLASS.name} title={promo.name} style={{ fontWeight: 600, fontSize: 15, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {(promo.image_thumbnail_url || promo.image_url) && (
               <span style={{ display: 'inline-flex', verticalAlign: 'middle', marginRight: 8 }}>
@@ -2176,6 +2182,30 @@ export default function PromotionsPage() {
       </div>
     );
   }
+
+  // ─── Display order (#4491) ─────────────────────────────────────────────────
+  // The order staff set by dragging, persisted by the API and read wherever
+  // Promotions are offered to apply (the Admin's pickers, the Members App). The
+  // page shows the new order at once and re-reads the list if the save is
+  // refused. A filtered view sends only the rows it shows; the API reorders
+  // them inside their own slots.
+  const reorderable = canWrite;
+  async function handleReorder(orderedIds: number[]) {
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    setRows(orderedIds.map((id) => byId.get(id)!).filter(Boolean));
+    try {
+      await apiFetch('/promotions/order', { method: 'PUT', body: JSON.stringify({ order: orderedIds }) });
+    } catch (err: any) {
+      toast(err.message ?? t('error_generic'));
+      await load();
+    }
+  }
+  const rowIds = rows.map((r) => r.id);
+  const renderSortableRow = (promo: Promo) => (
+    <SortableItem key={promo.id} id={promo.id} enabled={reorderable} label={t('drag_to_reorder')} style={{ minWidth: 0 }}>
+      {(handle) => renderRow(promo, handle)}
+    </SortableItem>
+  );
 
   function renderNewRow() {
     return (
@@ -2248,7 +2278,9 @@ export default function PromotionsPage() {
           {(rows.length > 0 || hasNewRow) && view === 'cards' && (
             <>
               {hasNewRow && renderNewRow()}
-              <CardGrid>{rows.map(renderRow)}</CardGrid>
+              <SortableItems ids={rowIds} layout="grid" onReorder={handleReorder}>
+                <CardGrid>{rows.map(renderSortableRow)}</CardGrid>
+              </SortableItems>
             </>
           )}
           {(rows.length > 0 || hasNewRow) && view === 'list' && (
@@ -2259,7 +2291,9 @@ export default function PromotionsPage() {
               <div className={LIST_MIN_WIDTH_CLASS} style={{ minWidth: LIST_MIN_WIDTH }}>
                 {renderHeader()}
                 {hasNewRow && renderNewRow()}
-                {rows.map(renderRow)}
+                <SortableItems ids={rowIds} layout="list" onReorder={handleReorder}>
+                  {rows.map(renderSortableRow)}
+                </SortableItems>
               </div>
             </div>
           )}

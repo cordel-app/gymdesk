@@ -9,6 +9,8 @@ import { createSoloFamily } from './family-membership';
 import { repointFamilyLedger } from './family-wallet';
 import { isFamilyViewer, parseViewerInput } from '../domain/familyViewer';
 import { setFamilyViewer } from './family-viewer';
+import { loadFamilyMemberRemoval, removalAnalysisJson } from './family-member-removal';
+import { REMOVAL_BLOCKED_MESSAGE } from '../domain/familyMemberRemoval';
 
 /**
  * #2123 stage 1: Family, a first-class entity independent of Product Sets. Mounted at
@@ -24,11 +26,17 @@ import { setFamilyViewer } from './family-viewer';
  *
  * #4486: a family cannot be dissolved — there is no `DELETE /` here. Staff split a family
  * by removing its members one by one.
+ *
+ * #4483 stage 1: a non-owner included in a shared plan or a shared recurring Product of the
+ * family cannot be removed (409 `removal_blocked`, `GET /members/:otherId/removal` previews it).
  */
 export const familiesRouter = Router({ mergeParams: true });
 
 class FamilyError extends Error {
-  constructor(public status: number, public code: string, message: string, public memberIds?: number[]) { super(message); }
+  constructor(
+    public status: number, public code: string, message: string, public memberIds?: number[],
+    public extra?: Record<string, unknown>,
+  ) { super(message); }
 }
 
 /** #2123 stage 4: refuse a change of payer that would strand a billable obligation. */
@@ -86,7 +94,7 @@ async function shape(q: Q, gymId: string, family: { id: number; name: string }) 
 function handle(fn: (req: Request, res: Response) => Promise<unknown>) {
   return async (req: Request, res: Response, next: NextFunction) => {
     try { await fn(req, res); } catch (err) {
-      if (err instanceof FamilyError) return res.status(err.status).json({ error: err.message, code: err.code, ...(err.memberIds ? { member_ids: err.memberIds } : {}) });
+      if (err instanceof FamilyError) return res.status(err.status).json({ error: err.message, code: err.code, ...(err.memberIds ? { member_ids: err.memberIds } : {}), ...(err.extra ?? {}) });
       next(err);
     }
   };
@@ -241,6 +249,25 @@ familiesRouter.put('/members/:otherId/viewer', requireModuleWrite('MEMBERS'), ha
   res.json({ family: family ? await shape(db, gymId, family) : null });
 }));
 
+/**
+ * GET /members/:memberId/family/members/:otherId/removal — #4483 stage 1. What removing the
+ * non-owner `:otherId` from `:memberId`'s family would block (a shared plan or a shared
+ * recurring Product they are included in) and what it would move with them (their individual
+ * plans and standalone recurring Products held in another member's set). Read-only; the
+ * Admin's Remove member modals draw it. `can_remove` is false for the owner too.
+ */
+familiesRouter.get('/members/:otherId/removal', handle(async (req, res) => {
+  const { gymId } = getTenantContext(req);
+  const family = await familyOf(db, gymId, Number((req.params as any).memberId));
+  if (!family) throw new FamilyError(404, 'family_not_found', 'The member does not belong to a family');
+  const current = await shape(db, gymId, family);
+  const otherId = Number((req.params as any).otherId);
+  const target = current.members.find((m) => m.member_id === otherId);
+  if (!target) throw new FamilyError(404, 'not_a_family_member', 'The member does not belong to this family');
+  const analysis = removalAnalysisJson(await loadFamilyMemberRemoval(db, gymId, family.id, otherId));
+  res.json({ removal: { member_id: otherId, ...analysis, can_remove: analysis.can_remove && !target.is_owner && current.members.length > 1 } });
+}));
+
 familiesRouter.delete('/members/:otherId', requireModuleWrite('MEMBERS'), handle(async (req, res) => {
   const ctx = getTenantContext(req);
   const { gymId } = ctx;
@@ -257,6 +284,12 @@ familiesRouter.delete('/members/:otherId', requireModuleWrite('MEMBERS'), handle
         'Change the family owner before removing the current owner');
     }
     if (prev.members.length === 1) throw new FamilyError(409, 'family_required', FAMILY_REQUIRED);
+    // #4483 stage 1: a member included in a shared plan or a shared recurring Product of the family
+    // is not separated from it; the refusal names what blocks, for the Admin's modal.
+    const removal = removalAnalysisJson(await loadFamilyMemberRemoval(tx, gymId, family.id, otherId));
+    if (!removal.can_remove) {
+      throw new FamilyError(409, 'removal_blocked', REMOVAL_BLOCKED_MESSAGE, undefined, { blocking: removal.blocking });
+    }
     await assertPayerChangeSafe(tx, gymId, new Map([[otherId, otherId]]));
     await tx.query('DELETE FROM family_members WHERE family_id = ? AND gym_id = ? AND member_id = ?', [family.id, gymId, otherId]);
     await createSoloFamily(tx, gymId, otherId, target.name, actor);

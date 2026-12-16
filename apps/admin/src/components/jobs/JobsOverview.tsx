@@ -5,9 +5,13 @@ import { useApiClient } from '@/lib/apiClient';
 import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime } from '@/lib/gymFormat';
 import { primaryBtnSmall } from '@/components/ui';
-import { secondaryBtnSmall, secondaryTextColor, mutedTextColor } from '@/components/formChrome';
+import { secondaryBtnSmall } from '@/components/formChrome';
 import { FilterField, filterControlStyle } from '@/components/FilterBar';
-import { sortableHeaderBandStyle } from '@/components/SortableHeader';
+import {
+  JOBS_ERROR_TEXT, JOBS_MUTED_TEXT, JOBS_SUCCESS_TEXT, jobsCellStyle, jobsChevronCellStyle,
+  jobsExpandedBodyStyle, jobsExpandedCellStyle, jobsHeaderCellStyle, jobsHeaderRowStyle, jobsMutedCellStyle,
+  jobsRowStyle, jobsTableStyle, onRowKey,
+} from './jobsTableChrome';
 import type { JobRunMode } from '@/lib/jobReport';
 import {
   type JobRun, type SystemJobOverview, jobDescriptionKey, jobLabelKey, manualRunErrorKey, scheduleLabel,
@@ -20,7 +24,8 @@ import { JobRunLog } from './JobRunLog';
  * it through the API (`POST …/jobs/:job/run`). Whether a job may be started is the API's
  * answer; the client holds no secret and decides nothing.
  */
-const GRID = 'minmax(180px, 1.2fr) minmax(220px, 2fr) minmax(170px, 1.1fr) minmax(150px, 1fr) minmax(260px, auto)';
+/** The chevron, Name, Description, Schedule, Last run and Play columns. */
+const COLUMNS = 6;
 
 /** #3808: the selector's value for every gym; any other value is a gym id. */
 const ALL_GYMS = '';
@@ -90,8 +95,8 @@ export function JobsOverview({ t }: { t: (k: string, v?: any) => string }) {
     });
   }
 
-  if (failed) return <p role="alert" style={{ color: '#b42318' }}>{t('load_failed')}</p>;
-  if (!items) return <p style={{ color: mutedTextColor }}>{t('loading')}</p>;
+  if (failed) return <p role="alert" style={{ color: JOBS_ERROR_TEXT, fontSize: 14 }}>{t('load_failed')}</p>;
+  if (!items) return <p style={{ color: JOBS_MUTED_TEXT, fontSize: 14 }}>{t('loading')}</p>;
 
   return (
     <div style={{ overflowX: 'auto' }}>
@@ -107,93 +112,108 @@ export function JobsOverview({ t }: { t: (k: string, v?: any) => string }) {
             {gyms.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
           </select>
         </FilterField>
-        <span style={{ color: mutedTextColor, fontSize: 12.5, maxWidth: 320 }}>{t('gym_scope_hint')}</span>
+        <span style={{ color: JOBS_MUTED_TEXT, fontSize: 12.5, maxWidth: 320 }}>{t('gym_scope_hint')}</span>
       </div>
-      <div style={{ minWidth: 980 }}>
-        <div role="row" style={{
-          // #3932: the Nutrition Plan Templates header band over this list's grid.
-          display: 'grid', gridTemplateColumns: GRID, gap: 10, padding: '8px 14px',
-          ...sortableHeaderBandStyle,
-        }}>
-          <span>{t('col_name')}</span>
-          <span>{t('col_description')}</span>
-          <span>{t('col_schedule')}</span>
-          <span>{t('col_last_run')}</span>
-          <span style={{ textAlign: 'right' }}>{t('col_play')}</span>
-        </div>
-        {items.map((item) => {
-          const expanded = open.has(item.job);
-          const descKey = jobDescriptionKey(item.job);
-          const busy = running.has(item.job) || item.running;
-          const run = item.latest_run;
-          const started = run ? formatGymDateTime(run.started_at, fmt) : '';
-          const fb = feedback[item.job];
-          const label = t(jobLabelKey(item.job));
-          return (
-            <div key={item.job} style={{ borderBottom: '1px solid #eee' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: GRID, alignItems: 'center', gap: 10, padding: '8px 14px' }}>
-                <button
-                  type="button"
-                  onClick={() => toggle(item.job)}
+      {/* #4489: the Billing Events table — its surface, header, cells, dividers and expanded row. */}
+      <table style={{ ...jobsTableStyle, minWidth: 980 }}>
+        <thead>
+          <tr style={jobsHeaderRowStyle}>
+            <th style={{ ...jobsHeaderCellStyle, width: 32 }} />
+            <th style={jobsHeaderCellStyle}>{t('col_name')}</th>
+            <th style={jobsHeaderCellStyle}>{t('col_description')}</th>
+            <th style={jobsHeaderCellStyle}>{t('col_schedule')}</th>
+            <th style={jobsHeaderCellStyle}>{t('col_last_run')}</th>
+            <th style={{ ...jobsHeaderCellStyle, textAlign: 'right' }}>{t('col_play')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item) => {
+            const expanded = open.has(item.job);
+            const descKey = jobDescriptionKey(item.job);
+            const busy = running.has(item.job) || item.running;
+            const run = item.latest_run;
+            const started = run ? formatGymDateTime(run.started_at, fmt) : '';
+            const fb = feedback[item.job];
+            const label = t(jobLabelKey(item.job));
+            const onToggle = () => toggle(item.job);
+            return (
+              <React.Fragment key={item.job}>
+                <tr
+                  style={jobsRowStyle(expanded)}
+                  onClick={onToggle}
+                  onKeyDown={onRowKey(onToggle)}
+                  tabIndex={0}
                   aria-expanded={expanded}
-                  style={{ all: 'unset', cursor: 'pointer', fontWeight: 600 }}
                 >
-                  <span aria-hidden="true">{expanded ? '▾' : '▸'} </span>{label}
-                </button>
-                <span style={{ color: mutedTextColor, fontSize: 12.5 }}>{descKey ? t(descKey) : ''}</span>
-                <span style={{ color: secondaryTextColor, fontSize: 13 }}>{scheduleLabel(item.schedule, t)}</span>
-                <span style={{ color: secondaryTextColor, fontSize: 13 }}>{run ? started : t('never_run')}</span>
-                <span style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-                  {/* #3808: every job shows [Sandbox ▶] [Debug ▶] ▶. Sandbox and Debug are offered
-                      only by a job whose diagnostic path exists; ▶ is the plain run of all gyms. */}
-                  {(['sandbox', 'debug'] as const).map((mode) => {
-                    const offered = item.manual && item.diagnostics;
-                    const off = !offered || busy;
-                    const title = !item.manual ? t('run_not_manual')
-                      : !item.diagnostics ? t('run_error_diagnostics_not_supported')
-                      : busy ? t('running') : t(`run_${mode}_title`);
-                    return (
+                  <td style={jobsChevronCellStyle} aria-hidden="true">{expanded ? '▾' : '▸'}</td>
+                  <td style={{ ...jobsCellStyle, fontWeight: 500, whiteSpace: 'nowrap' }}>{label}</td>
+                  <td style={jobsMutedCellStyle}>{descKey ? t(descKey) : ''}</td>
+                  <td style={jobsCellStyle}>{scheduleLabel(item.schedule, t)}</td>
+                  <td style={{ ...jobsCellStyle, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                    {run ? started : <span style={{ color: JOBS_MUTED_TEXT }}>{t('never_run')}</span>}
+                  </td>
+                  <td style={jobsCellStyle} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                    <span style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                      {/* #3808: every job shows [Sandbox ▶] [Debug ▶] ▶. Sandbox and Debug are offered
+                          only by a job whose diagnostic path exists; ▶ is the plain run of all gyms. */}
+                      {(['sandbox', 'debug'] as const).map((mode) => {
+                        const offered = item.manual && item.diagnostics;
+                        const off = !offered || busy;
+                        const title = !item.manual ? t('run_not_manual')
+                          : !item.diagnostics ? t('run_error_diagnostics_not_supported')
+                          : busy ? t('running') : t(`run_${mode}_title`);
+                        return (
+                          <button
+                            key={mode}
+                            type="button"
+                            style={{ ...secondaryBtnSmall, opacity: off ? 0.5 : 1, cursor: off ? 'not-allowed' : 'pointer' }}
+                            disabled={off}
+                            aria-label={t(`run_${mode}_aria`, { job: label })}
+                            title={title}
+                            onClick={() => runNow(item.job, mode)}
+                          >
+                            {t(`run_${mode}`)} <span aria-hidden="true">▶</span>
+                          </button>
+                        );
+                      })}
                       <button
-                        key={mode}
                         type="button"
-                        style={{ ...secondaryBtnSmall, opacity: off ? 0.5 : 1, cursor: off ? 'not-allowed' : 'pointer' }}
-                        disabled={off}
-                        aria-label={t(`run_${mode}_aria`, { job: label })}
-                        title={title}
-                        onClick={() => runNow(item.job, mode)}
+                        style={{ ...primaryBtnSmall(), opacity: !item.manual || busy ? 0.5 : 1, cursor: !item.manual || busy ? 'not-allowed' : 'pointer' }}
+                        disabled={!item.manual || busy}
+                        aria-label={t('run_now_aria', { job: label })}
+                        title={item.manual ? (busy ? t('running') : t('run_now_title')) : t('run_not_manual')}
+                        onClick={() => runNow(item.job)}
                       >
-                        {t(`run_${mode}`)} <span aria-hidden="true">▶</span>
+                        {busy ? '…' : <span aria-hidden="true">▶</span>}
                       </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    style={{ ...primaryBtnSmall(), opacity: !item.manual || busy ? 0.5 : 1, cursor: !item.manual || busy ? 'not-allowed' : 'pointer' }}
-                    disabled={!item.manual || busy}
-                    aria-label={t('run_now_aria', { job: label })}
-                    title={item.manual ? (busy ? t('running') : t('run_now_title')) : t('run_not_manual')}
-                    onClick={() => runNow(item.job)}
-                  >
-                    {busy ? '…' : <span aria-hidden="true">▶</span>}
-                  </button>
-                </span>
-              </div>
-              {fb && (
-                <p role={fb.tone === 'bad' ? 'alert' : 'status'} style={{
-                  margin: '0 14px 8px 38px', fontSize: 13, color: fb.tone === 'bad' ? '#b42318' : '#067647',
-                }}>{t(fb.key)}</p>
-              )}
-              {expanded && (
-                <div style={{ padding: '0 14px 14px 38px', fontSize: 13.5 }}>
-                  {run
-                    ? <JobRunLog run={run} t={t} started={started} />
-                    : <p style={{ margin: 0, color: mutedTextColor }}>{t('never_run_log')}</p>}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+                    </span>
+                  </td>
+                </tr>
+                {fb && (
+                  <tr>
+                    <td colSpan={COLUMNS} style={{ padding: '0 16px 10px 48px' }}>
+                      <p role={fb.tone === 'bad' ? 'alert' : 'status'} style={{
+                        margin: 0, fontSize: 13, color: fb.tone === 'bad' ? JOBS_ERROR_TEXT : JOBS_SUCCESS_TEXT,
+                      }}>{t(fb.key)}</p>
+                    </td>
+                  </tr>
+                )}
+                {expanded && (
+                  <tr>
+                    <td colSpan={COLUMNS} style={jobsExpandedCellStyle}>
+                      <div style={jobsExpandedBodyStyle}>
+                        {run
+                          ? <JobRunLog run={run} t={t} started={started} />
+                          : <p style={{ margin: 0, color: JOBS_MUTED_TEXT }}>{t('never_run_log')}</p>}
+                      </div>
+                    </td>
+                  </tr>
+                )}
+              </React.Fragment>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }

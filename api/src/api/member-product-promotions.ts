@@ -134,7 +134,7 @@ export async function loadPromotionOffersDetailed(
   const params: unknown[] = [];
   for (const [category, items] of byCategory) {
     arms.push(`
-      SELECT p.id AS promotion_id, p.name AS promotion_name, b.product_id,
+      SELECT p.id AS promotion_id, p.name AS promotion_name, p.position AS promotion_position, b.product_id,
              b.\`action\`, b.\`value\`, b.quantity,
              p.only_applicable_for_new_members, p.stackable,
              p.image_url AS promotion_image_url, p.image_thumbnail_url AS promotion_image_thumbnail_url,
@@ -150,7 +150,8 @@ export async function loadPromotionOffersDetailed(
   }
 
   const { rows } = await db.query<any>(
-    `${arms.join(' UNION ALL ')} ORDER BY promotion_name ASC, promotion_id ASC`,
+    // #4491: in the order staff set in the Promotions section.
+    `${arms.join(' UNION ALL ')} ORDER BY promotion_position ASC, promotion_id ASC`,
     params,
   );
   if (rows.length === 0) return { offers, skipped };
