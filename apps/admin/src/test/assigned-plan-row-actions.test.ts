@@ -26,8 +26,12 @@ describe('#4073 which actions a row offers', () => {
     );
   });
   it('offers no status move on an active or paused plan (#4257 stage 6: the toggle\'s)', () => {
-    expect(assignedPlanActionKeys('active')).toEqual(['edit', 'details', 'view_billing_events']);
+    expect(assignedPlanActionKeys('active')).toEqual(['details', 'view_billing_events']);
     expect(assignedPlanActionKeys('paused')).toEqual(['edit', 'details', 'view_billing_events']);
+  });
+  it('offers no Edit on an active plan, in or out of the Member card (#4478)', () => {
+    expect(assignedPlanActionKeys('active')).not.toContain('edit');
+    expect(assignedPlanActionKeys('active', { embedded: true })).not.toContain('edit');
   });
   it('offers only Details and Billing Events on a cancelled plan', () => {
     expect(assignedPlanActionKeys('cancelled')).toEqual(['details', 'view_billing_events']);

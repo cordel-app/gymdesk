@@ -51,7 +51,9 @@ export function assignedPlanActionKeys(
   const keys: AssignedPlanActionKey[] = [];
   // #4471 stage 2: every plan of a cart is an ordinary assignment, so a plan staff added beside
   // the cart's first one offers exactly what that one does.
-  if (EDITABLE_STATUSES.includes(status) && !(editing && status === 'in_cart')) keys.push('edit');
+  // #4478: an active plan offers no Edit, whatever its Product Set's status; only a body
+  // already in Edit mode keeps the item, as Done Editing, so it can still be left.
+  if (EDITABLE_STATUSES.includes(status) && !(editing && status === 'in_cart') && !(status === 'active' && !editing)) keys.push('edit');
   keys.push('details', 'view_billing_events');
   if (status === 'in_cart' && !embedded) keys.push('save_and_pay');
   if (status === 'pending_payment') keys.push('record_cash_payment', 'send_payment_link');

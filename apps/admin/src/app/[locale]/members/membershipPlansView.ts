@@ -59,12 +59,13 @@ export function visiblePlans(plans: readonly MemberPlanRow[]): VisiblePlans {
  * own, running plan can start a replacement Draft: a Draft or a Pending Payment
  * version is already the in-flight version (it is configured in place), a plan
  * covered through someone else's Membership is read-only (#1191) and a plan with
- * no Membership Plan has nothing to re-freeze.
+ * no Membership Plan has nothing to re-freeze. #4478: an active plan offers no
+ * Edit either, whether its Product Set is In Cart or Active.
  */
 export function canEditLivePlan(
   p: Pick<MemberPlanRow, 'status' | 'is_live' | 'assignment_relationship' | 'membership_plan_id'>,
 ): boolean {
-  return p.is_live && !isInFlightPlan(p) && p.assignment_relationship !== 'linked' && p.membership_plan_id != null;
+  return p.is_live && p.status !== 'active' && !isInFlightPlan(p) && p.assignment_relationship !== 'linked' && p.membership_plan_id != null;
 }
 
 /**
