@@ -7,6 +7,7 @@ import { recordAudit } from '../infra/audit';
 import { handleDupEntry } from '../infra/db-helpers';
 import { parseMaxCapacity, parseMinParticipants, minParticipantsError, parsePsTranslations } from '../domain/baseProfessionalServices';
 import { DEFAULT_SERVICE_BOOKING_TYPE, parseServiceBookingType } from '../domain/serviceBookingType';
+import { DEFAULT_SERVICE_SHARING_TYPE, parseServiceSharingType } from '../domain/serviceSharingType';
 import { getRequestLocale } from '../infra/locale';
 import { attachTranslations, copyTranslations, deleteTranslations, writeTranslations } from './professional-service-translations';
 import {
@@ -36,6 +37,7 @@ const SELECT = `
     ps.max_capacity,
     ps.min_participants,
     ps.booking_type,
+    ps.sharing_type,
     ps.slug,
     ps.image_url,
     ps.image_thumbnail_url,
@@ -95,7 +97,7 @@ professionalServicesRouter.get('/base', requireRole('admin'), async (req, res, n
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   try {
     const params: unknown[] = [gymId];
-    let sql = `SELECT b.id, b.name, b.description, b.max_capacity, b.min_participants, b.booking_type,
+    let sql = `SELECT b.id, b.name, b.description, b.max_capacity, b.min_participants, b.booking_type, b.sharing_type,
                       c.id AS imported_professional_service_id
                  FROM professional_services b
                  LEFT JOIN professional_services c
@@ -111,6 +113,7 @@ professionalServicesRouter.get('/base', requireRole('admin'), async (req, res, n
       max_capacity: r.max_capacity,
       min_participants: r.min_participants,
       booking_type: r.booking_type,
+      sharing_type: r.sharing_type,
       imported: r.imported_professional_service_id !== null,
       imported_professional_service_id: r.imported_professional_service_id,
     })));
@@ -137,7 +140,7 @@ professionalServicesRouter.post('/import', requireRole('admin'), async (req, res
     const prefix = await gymStorageFolderPrefix(gymId);
     for (const baseId of [...new Set<number>(ids)]) {
       const { rows } = await db.query(
-        `SELECT id, name, slug, description, max_capacity, min_participants, booking_type, image_url, image_thumbnail_url FROM professional_services
+        `SELECT id, name, slug, description, max_capacity, min_participants, booking_type, sharing_type, image_url, image_thumbnail_url FROM professional_services
           WHERE id = ? AND gym_id IS NULL AND deleted_at IS NULL`,
         [baseId],
       );
@@ -155,9 +158,9 @@ professionalServicesRouter.post('/import', requireRole('admin'), async (req, res
           const slug = await allocateProfessionalServiceSlug(gymId, { name: base.name, carried: base.slug }, tx);
           const { insertId: serviceId } = await tx.query(
             `INSERT INTO professional_services
-               (gym_id, name, slug, description, is_system, system_key, max_capacity, min_participants, booking_type, base_professional_service_id, created_by, position)
-             VALUES (?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?, ?)`,
-            [gymId, base.name, slug, base.description, base.max_capacity, base.min_participants, base.booking_type, base.id, actor,
+               (gym_id, name, slug, description, is_system, system_key, max_capacity, min_participants, booking_type, sharing_type, base_professional_service_id, created_by, position)
+             VALUES (?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?)`,
+            [gymId, base.name, slug, base.description, base.max_capacity, base.min_participants, base.booking_type, base.sharing_type, base.id, actor,
               await nextProfessionalServicePosition(tx, gymId)],
           );
           await tx.query(
@@ -221,6 +224,11 @@ professionalServicesRouter.post('/', requireRole('admin'), async (req, res, next
     ? { value: DEFAULT_SERVICE_BOOKING_TYPE }
     : parseServiceBookingType(req.body.booking_type);
   if ('error' in bookingType) return res.status(400).json({ error: bookingType.error });
+  // #4493: required; a request that does not name it takes the default (Family, today's balance rule).
+  const sharingType = req.body.sharing_type === undefined
+    ? { value: DEFAULT_SERVICE_SHARING_TYPE }
+    : parseServiceSharingType(req.body.sharing_type);
+  if ('error' in sharingType) return res.status(400).json({ error: sharingType.error });
   // #2110: a gym's own service carries the same per-locale name/description as a
   // Base one; a locale left out or blank simply falls back to the base text.
   let translations: Record<string, { name: string; description: string | null }> = {};
@@ -235,9 +243,9 @@ professionalServicesRouter.post('/', requireRole('admin'), async (req, res, next
       const slug = await allocateProfessionalServiceSlug(gymId, { name: name.trim() }, tx);
       const { insertId: serviceId } = await tx.query(
         `INSERT INTO professional_services
-           (gym_id, name, slug, description, is_system, system_key, max_capacity, min_participants, booking_type, created_by, position)
-         VALUES (?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?)`,
-        [gymId, name.trim(), slug, description?.trim() || null, capacity.value, minParticipants.value, bookingType.value, actor,
+           (gym_id, name, slug, description, is_system, system_key, max_capacity, min_participants, booking_type, sharing_type, created_by, position)
+         VALUES (?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?, ?)`,
+        [gymId, name.trim(), slug, description?.trim() || null, capacity.value, minParticipants.value, bookingType.value, sharingType.value, actor,
           await nextProfessionalServicePosition(tx, gymId)],
       );
       await writeTranslations(tx, serviceId, translations);
@@ -255,7 +263,7 @@ professionalServicesRouter.post('/', requireRole('admin'), async (req, res, next
       entityType: 'professional_service',
       entityId: String(insertId),
       entityName: name.trim(),
-      next: { name: name.trim(), description: description ?? null, max_capacity: capacity.value, min_participants: minParticipants.value, booking_type: bookingType.value },
+      next: { name: name.trim(), description: description ?? null, max_capacity: capacity.value, min_participants: minParticipants.value, booking_type: bookingType.value, sharing_type: sharingType.value },
     });
     res.status(201).json(await shapeOne(req, rows[0]));
   } catch (err: any) {
@@ -308,6 +316,10 @@ professionalServicesRouter.put('/:id', requireRole('admin'), async (req, res, ne
   const bookingTypeGiven = req.body.booking_type !== undefined;
   const bookingType = bookingTypeGiven ? parseServiceBookingType(req.body.booking_type) : { value: null };
   if ('error' in bookingType) return res.status(400).json({ error: bookingType.error });
+  // #4493: absent keeps the stored Sharing Type; anything but a known value is a 400.
+  const sharingTypeGiven = req.body.sharing_type !== undefined;
+  const sharingType = sharingTypeGiven ? parseServiceSharingType(req.body.sharing_type) : { value: null };
+  if ('error' in sharingType) return res.status(400).json({ error: sharingType.error });
   // Absent keeps the stored translations; a locale given blank clears it (#2110).
   let translations: Record<string, { name: string; description: string | null }> | null = null;
   let clearedLocales: string[] = [];
@@ -341,10 +353,11 @@ professionalServicesRouter.put('/:id', requireRole('admin'), async (req, res, ne
            max_capacity            = IF(?, ?, max_capacity),
            min_participants        = IF(?, ?, min_participants),
            booking_type            = IF(?, ?, booking_type),
+           sharing_type            = IF(?, ?, sharing_type),
            modified_at             = UTC_TIMESTAMP(),
            modified_by             = ?
          WHERE id = ? AND gym_id = ? AND is_system = 0 AND deleted_at IS NULL`,
-        [name?.trim() ?? null, description ?? null, capacityGiven ? 1 : 0, capacity.value, minGiven ? 1 : 0, minParticipants.value, bookingTypeGiven ? 1 : 0, bookingType.value, actor, req.params.id, gymId],
+        [name?.trim() ?? null, description ?? null, capacityGiven ? 1 : 0, capacity.value, minGiven ? 1 : 0, minParticipants.value, bookingTypeGiven ? 1 : 0, bookingType.value, sharingTypeGiven ? 1 : 0, sharingType.value, actor, req.params.id, gymId],
       );
       if (translations) {
         await writeTranslations(tx, existing[0].id, translations);
@@ -365,6 +378,7 @@ professionalServicesRouter.put('/:id', requireRole('admin'), async (req, res, ne
         ...(capacityGiven ? { max_capacity: capacity.value } : {}),
         ...(minGiven ? { min_participants: minParticipants.value } : {}),
         ...(bookingTypeGiven ? { booking_type: bookingType.value } : {}),
+        ...(sharingTypeGiven ? { sharing_type: sharingType.value } : {}),
         ...(translations ? { translations } : {}),
       },
     });
@@ -507,7 +521,7 @@ professionalServicesRouter.post('/:id/duplicate', requireRole('admin'), async (r
   const actor = resolveRequestActor(ctx);
   try {
     const { rows: source } = await db.query(
-      `SELECT id, name, description, max_capacity, min_participants, booking_type, image_url, image_thumbnail_url FROM professional_services
+      `SELECT id, name, description, max_capacity, min_participants, booking_type, sharing_type, image_url, image_thumbnail_url FROM professional_services
        WHERE id = ? AND (gym_id IS NULL OR gym_id = ?) AND deleted_at IS NULL`,
       [req.params.id, gymId],
     );
@@ -520,11 +534,11 @@ professionalServicesRouter.post('/:id/duplicate', requireRole('admin'), async (r
       const slug = await allocateProfessionalServiceSlug(gymId, { name: newName }, tx);
       const { insertId: serviceId } = await tx.query(
         `INSERT INTO professional_services
-           (gym_id, name, slug, description, is_system, system_key, max_capacity, min_participants, booking_type, image_url, image_thumbnail_url, created_by, position)
-         VALUES (?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?)`,
+           (gym_id, name, slug, description, is_system, system_key, max_capacity, min_participants, booking_type, sharing_type, image_url, image_thumbnail_url, created_by, position)
+         VALUES (?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?)`,
         // #2010: the copy inherits the source's image *references*. No object is
         // copied or re-processed, so one object may be referenced by several rows.
-        [gymId, newName, slug, src.description, src.max_capacity, src.min_participants, src.booking_type, src.image_url ?? null, src.image_thumbnail_url ?? null, actor,
+        [gymId, newName, slug, src.description, src.max_capacity, src.min_participants, src.booking_type, src.sharing_type, src.image_url ?? null, src.image_thumbnail_url ?? null, actor,
           await nextProfessionalServicePosition(tx, gymId)],
       );
       await tx.query(

@@ -34,7 +34,7 @@ import { useGymFormatSettings } from '@/lib/useGymFormatSettings';
 import { formatGymDateTime } from '@/lib/gymFormat';
 import { SortableItems, SortableItem } from '@/components/SortableItems';
 import {
-  PS_LOCALES, PS_BOOKING_TYPES, bookingTypeLabelKey, type PsBookingType, applyTextValues, editLocaleFor, emptyForm, formErrorKey, formFor, localizedText, matchesSearch, textValuesOf, textsOfRow, toPayload, type PsTextField, type Form, type Loc, type PsRow,
+  PS_LOCALES, PS_BOOKING_TYPES, bookingTypeLabelKey, type PsBookingType, PS_SHARING_TYPES, sharingTypeLabelKey, type PsSharingType, applyTextValues, editLocaleFor, emptyForm, formErrorKey, formFor, localizedText, matchesSearch, textValuesOf, textsOfRow, toPayload, type PsTextField, type Form, type Loc, type PsRow,
 } from './psModel';
 
 /**
@@ -344,6 +344,14 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
           {PS_BOOKING_TYPES.map((v) => <option key={v} value={v}>{t(bookingTypeLabelKey(v))}</option>)}
         </select>
         <div style={formHelpTextStyle}>{t('booking_type_help')}</div>
+        <label style={formFieldLabelStyle} htmlFor="ps-sharing-type">{t('label_sharing_type')} *</label>
+        <select
+          id="ps-sharing-type" style={formControlStyle} value={form.sharing_type}
+          onChange={(e) => setForm({ ...form, sharing_type: e.target.value as PsSharingType })}
+        >
+          {PS_SHARING_TYPES.map((v) => <option key={v} value={v}>{t(sharingTypeLabelKey(v))}</option>)}
+        </select>
+        <div style={formHelpTextStyle}>{t('sharing_type_help')}</div>
         {item && (
           <>
             <div style={{ ...cardSectionLabelStyle, margin: '12px 0 8px' }}>{t('section_media')}</div>
@@ -419,6 +427,7 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
         <DetailRow label={t('label_max_capacity')} value={capacityText(item)} />
         <DetailRow label={t('label_min_participants')} value={item.min_participants == null ? dash : String(item.min_participants)} />
         <DetailRow label={t('label_booking_type')} value={t(bookingTypeLabelKey(item.booking_type))} />
+        <DetailRow label={t('label_sharing_type')} value={t(sharingTypeLabelKey(item.sharing_type))} />
         {/* Same order as the editor: texts, capacity, then Media (#2241). */}
         <div style={{ ...cardSectionLabelStyle, margin: '12px 0 8px' }}>{t('section_media')}</div>
         {item.image_url ? (
@@ -646,6 +655,7 @@ export function ProfessionalServicesView(cfg: ProfessionalServicesConfig) {
             <ModalField label={t('label_description')} value={details.description || t('no_description')} />
             <ModalField label={t('label_max_capacity')} value={capacityText(details)} />
             <ModalField label={t('label_booking_type')} value={t(bookingTypeLabelKey(details.booking_type))} />
+            <ModalField label={t('label_sharing_type')} value={t(sharingTypeLabelKey(details.sharing_type))} />
             {details.status && <ModalField label={t('label_status')} value={tStatus(details.status)} />}
             {/* #2951 §8: the persistent slug is read-only and shown here only — never on the card or in Edit. */}
             <ModalField label={t('details_slug')} value={details.slug || dash} />
