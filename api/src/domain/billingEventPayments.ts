@@ -1,8 +1,8 @@
 import { resolvePayerFor } from '../api/payer-resolution';
 import { recordPaymentAttempt } from '../api/payment-attempt';
 import { SYSTEM_ACTOR } from './auditActor';
-import { eventAssignmentSql } from './billingEventOwnership';
-import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, assignmentOfLegacyIdSql } from './planAssignments';
+import { eventAssignmentSql, eventCarriedAssignmentsSql } from './billingEventOwnership';
+import { ANCHOR_PLAN_SNAPSHOT_VALUE_SQL, assignmentOfAnchorSql, assignmentOfLegacyIdSql } from './planAssignments';
 import { chargeGuard } from './chargeGuard';
 import { providerErrorStatusOf } from './providerCallError';
 import { AttemptMethod, ManualPaymentMethod } from './paymentAttemptMethod';
@@ -369,31 +369,40 @@ export async function retryBillingEventPayment(
 
   let membershipPaused = false;
   await db.transaction((tx) => closeScheduledEvent(tx, event, succeeded ? 'paid' : 'failed', actor));
-  if (succeeded) {
-  } else if (event.membership_status === 'active' && event.user_membership_id) {
-    // Q3: two consecutive rejections pause the assigned plan. The status flip
+  if (!succeeded) {
+    // Q3: two consecutive rejections pause the assigned plans. The status flip
     // goes through the same append-only ledger row every other transition
     // writes (`recordStatusChange`), so the pause is explicable from the ledger.
+    // #4471 stage 6: the event is the money of every plan its set carries
+    // (`eventCarriedAssignmentsSql()`), so each of them that is `active` is
+    // paused, as the nightly run's pause after failed days does (stage 4) — not
+    // only one plan the event happened to name.
     await db.transaction(async (tx) => {
-      // #2125 M6b-47: the assignment's status is read off its current snapshot
-      // (`assignmentOfLegacyIdSql()`), never from `user_memberships`; the pause is written on the
+      // #2125 M6b-47: each assignment's status is read off its current snapshot
+      // (`assignmentOfAnchorSql()`), never from `user_memberships`; the pause is written on the
       // anchor (`writeAssignmentLifecycle()`), guarded on `active`, which serialises two pauses.
       const { rows: current } = await tx.query<{ id: number; member_id: number; status: string }>(
-        `SELECT pa.anchor_plan_snapshot_id AS id, pa.member_id, pa.status FROM plan_snapshots pa
-          WHERE pa.gym_id = ? AND ${assignmentOfLegacyIdSql('?', 'pa')}`,
-        [gymId, event.user_membership_id],
+        `SELECT pa.anchor_plan_snapshot_id AS id, pa.member_id, pa.status
+           FROM billing_events be JOIN plan_snapshots pa ON pa.gym_id = be.gym_id
+            AND pa.anchor_plan_snapshot_id IN ${eventCarriedAssignmentsSql('be')}
+            AND ${assignmentOfAnchorSql('pa.anchor_plan_snapshot_id', 'pa')}
+          WHERE be.id = ? AND be.gym_id = ?
+          ORDER BY pa.anchor_plan_snapshot_id`,
+        [event.id, gymId],
       );
-      if (current.length === 0 || current[0].status !== 'active') return;
-      const rowCount = await writeAssignmentLifecycle(tx, gymId, Number(current[0].id), {
-        status: 'paused', from: 'active', actor,
-      });
-      if (rowCount === 0) return;
-      await recordStatusChange(tx, {
-        gymId, userMembershipId: current[0].id, memberId: current[0].member_id,
-        previousStatus: current[0].status, newStatus: 'paused',
-        source: actorSource, actorUserId,
-      });
-      membershipPaused = true;
+      for (const um of current) {
+        if (um.status !== 'active') continue;
+        const rowCount = await writeAssignmentLifecycle(tx, gymId, Number(um.id), {
+          status: 'paused', from: 'active', actor,
+        });
+        if (rowCount === 0) continue;
+        await recordStatusChange(tx, {
+          gymId, userMembershipId: Number(um.id), memberId: Number(um.member_id),
+          previousStatus: um.status, newStatus: 'paused',
+          source: actorSource, actorUserId,
+        });
+        membershipPaused = true;
+      }
     });
   }
 

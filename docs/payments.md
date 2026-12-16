@@ -1336,8 +1336,13 @@ Event and are implemented in `api/src/domain/billingEventPayments.ts`:
 | Gate | `requireModuleWrite('PAYMENTS')` | same |
 | Provider | up to **2** sequential `executeRecurring()` calls | none |
 | Writes | one `payment_requests` row per attempt (`source 'retry'`, incrementing `attempt`) | one `completed` row (`source 'manual'`, `provider 'manual'`) |
-| On failure | both rejected ⇒ the assignment is paused via `recordStatusChange` | n/a |
+| On failure | both rejected ⇒ every `active` plan the event's set carries is paused via `recordStatusChange` (`eventCarriedAssignmentsSql()`, #4471 stage 6: the event is the whole set's money, as for the nightly run's pause) | n/a |
 | On success | `settleCycleAfterPayment()` — advances `next_billing_date` (only while it is today or earlier) **and** clears the dunning pair, in one transaction | same |
+
+A payment request raised on a Billing Event names the event's assignment (`eventAssignmentSql()`)
+only when the set carries exactly one plan; on a set carrying several it names none
+(`anchor_plan_snapshot_id` NULL, #4471 stage 6), and its settlement commits each plan of the
+event's own set (`assignmentsPaidBy()` in `payment-settlement.ts`) before the set is activated.
 
 Both are refused unless `deriveBillingEventStatus()` says `failed`
 (`isPaymentActionable()`), and both **never append a second Billing Event** — a Billing
