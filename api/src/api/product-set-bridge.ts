@@ -19,7 +19,8 @@ import { closeAssignment, syncDraftAssignment } from './product-set-projection';
 import type { BlockingEvent } from '../domain/billingEventEditLock';
 import { scheduleOwnerOfSetSql } from '../domain/scheduleOwner';
 import { linkCancellingPlan, linkCancellingPlans } from './entitlement-plan-links';
-import { assignmentOfAnchorSql, assignmentOfLegacyIdSql, productSetCarryingAssignmentSql, productSetOfLegacyAssignmentSql, productSetPrimaryAssignmentSql } from '../domain/planAssignments';
+import { assignmentOfAnchorSql, assignmentOfLegacyIdSql, productSetCarryingAssignmentSql, productSetOfLegacyAssignmentSql } from '../domain/planAssignments';
+import { primaryPlanSnapshotSql } from './plan-snapshot-lines';
 import { removePlanPromotion } from './plan-promotion-writer';
 import { copyProductApplications, removeProductPromotion } from './product-promotion-writer';
 import { syncBillingEventStatuses } from './billing-event-persisted-status';
@@ -324,14 +325,17 @@ export interface ActiveSetOfAssignment {
  * #2125 stage 21 / #4471 stage 3 — the Active Product Set that carries an assignment on *any* of its plans
  * (`productSetCarryingAssignmentSql()`), locked: the set an edit of that assignment is a new version of.
  * There is no primary assignment here; `primary` only says whether the assignment is the set's first
- * plan, whose dates are the version's own.
+ * plan, whose dates are the version's own — read off that plan's snapshot (`primaryPlanSnapshotSql()`,
+ * the plan `product_sets.membership_plan_id` names), never through a primary-assignment reader (#4471
+ * stage 11).
  */
 export async function activeSetCarryingAssignment(
   tx: Tx, gymId: string, userMembershipId: number,
 ): Promise<ActiveSetOfAssignment | null> {
   const { rows } = await tx.query<any>(
     `SELECT ps.id, ps.owner_member_id, ps.membership_plan_id, ps.starts_at, ps.ends_at,
-            (${productSetPrimaryAssignmentSql('ps')} <=> ?) AS is_primary
+            ((SELECT fp_s.anchor_plan_snapshot_id FROM plan_snapshots fp_s
+                WHERE fp_s.id = ${primaryPlanSnapshotSql('ps.id', 'ps.gym_id')}) <=> ?) AS is_primary
        FROM product_sets ps
       WHERE ps.gym_id = ? AND ps.status = 'active' AND ${productSetCarryingAssignmentSql('?')}
       ORDER BY ps.id DESC LIMIT 1 FOR UPDATE`, [userMembershipId, gymId, userMembershipId]);
