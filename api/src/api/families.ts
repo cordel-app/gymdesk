@@ -30,6 +30,8 @@ import { MoveRefusal, moveRemovedMemberItems } from './family-member-move';
  *
  * #4483 stage 1: a non-owner included in a shared plan or a shared recurring Product of the
  * family cannot be removed (409 `removal_blocked`, `GET /members/:otherId/removal` previews it).
+ * #4483 stage 2: a removal moves the member's individual plans and recurring Products to an
+ * Active Product Set of their own (`moveRemovedMemberItems()`), in the same transaction.
  */
 export const familiesRouter = Router({ mergeParams: true });
 

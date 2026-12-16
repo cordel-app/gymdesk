@@ -24,10 +24,10 @@ const START = '2026-10-01';
 const del = (p: string) => request.delete(p).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
 const get = (p: string) => request.get(p).set('Authorization', TEST_AUTH_HEADER).set('x-gym-id', gymId);
 
-async function member(name: string): Promise<number> {
+async function member(name: string, card = true): Promise<number> {
   const { insertId } = await db.query('INSERT INTO members (gym_id, name, email) VALUES (?, ?, ?)',
     [gymId, name, `mv-${uniq()}@test.com`]);
-  await db.query(
+  if (card) await db.query(
     `INSERT INTO payment_methods (gym_id, member_id, provider, payment_token, sequence_id) VALUES (?, ?, 'monei', 'tok', 'seq')`,
     [gymId, insertId]);
   return Number(insertId);
@@ -89,9 +89,9 @@ async function futureEvents(memberId: number, after: string) {
  * An owner paying, in one Active set, for a plan that covers the leaver alone, a recurring Product
  * assigned to the leaver and one assigned to themself, with the future events materialised.
  */
-async function family(today: string) {
+async function family(today: string, opts: { leaverCard?: boolean } = {}) {
   const owner = await member('Owner');
-  const leaver = await member('Leaver');
+  const leaver = await member('Leaver', opts.leaverCard ?? true);
   const familyId = await createTestFamily(gymId, owner, [leaver]);
   const planId = await plan(30);
   const um = await createTestDraftAssignment(gymId, owner, planId, { startsAt: START });
@@ -257,6 +257,18 @@ describe('Remove member — individual items move to the departing member', () =
       expect(ownerAfter.filter((e) => ownerBefore.some((b) => b.date === e.date && b.items === e.items))).toEqual([]);
       expect(leaverAfter.map((e) => [e.date, e.items])).toEqual(ownerBefore.map((e) => [e.date, e.items]));
       expect(leaverAfter.every((e) => e.memberId === leaver && e.setId === leaverNext)).toBe(true);
+    });
+  });
+
+  it('is refused when the member would now owe recurring charges and has no stored card, and nothing moves', async () => {
+    await onDate(MID_MONTH, async () => {
+      const f = await family(MID_MONTH, { leaverCard: false });
+      const res = await del(`/members/${f.owner}/family/members/${f.leaver}`);
+      expect(res.status, JSON.stringify(res.body)).toBe(409);
+      expect(res.body.code).toBe('payer_without_card');
+      expect(await activeSetOf(f.owner)).toBe(f.setId);
+      expect(await activeSetOf(f.leaver)).toBeNull();
+      expect((await futureEvents(f.owner, MID_MONTH))[0].items).toContain('Locker');
     });
   });
 
