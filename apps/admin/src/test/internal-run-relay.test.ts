@@ -32,6 +32,8 @@ describe('the allowlist', () => {
       '/billing/maintain-window',
       // #3804: the daily alerts retention cleanup.
       '/alerts-retention/run',
+      // #4498: the calendar event cleanup.
+      '/calendar-event-cleanup/run',
     ]);
   });
 
