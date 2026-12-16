@@ -4,7 +4,7 @@
  * `api/family-payer-change.ts`.
  *
  * A change moves the payer of some beneficiaries (a new owner takes over every member, a
- * removed member pays for themself, a dissolved family returns each member to themself).
+ * removed member pays for themself).
  * It is refused when
  *  - a payment of an affected beneficiary is in flight (its outcome is unknown, and the
  *    charge guard would otherwise see two payers for one obligation), or

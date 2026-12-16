@@ -5,7 +5,7 @@ import { Tx } from '../infra/db';
  * Member with no other family is the owner of a family of their own (the "solo family").
  *
  * This is the one place a solo family is created: on member creation (both writers of
- * `members`), when a member is removed from a family, and when a family is dissolved.
+ * `members`) and when a member is removed from a family.
  * The owner of a solo family is the member, so payer resolution (#2123 stage 2) answers
  * the member themself exactly as it did when they had no family.
  */

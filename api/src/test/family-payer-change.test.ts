@@ -87,16 +87,6 @@ describe('family payer change guard', () => {
     expect(res.body.code).toBe('payer_without_card');
   });
 
-  it('refuses dissolving while a member would be left unable to pay', async () => {
-    const owner = await member('O5', true);
-    const kid = await member('K5');
-    await makeFamily(owner, kid);
-    await scheduledEvent(kid);
-    const res = await api.del(`/members/${owner}/family`);
-    expect(res.status).toBe(409);
-    expect(res.body.code).toBe('payer_without_card');
-  });
-
   it('refuses any change while a family member has a payment in flight', async () => {
     const owner = await member('O6', true);
     const kid = await member('K6', true);
