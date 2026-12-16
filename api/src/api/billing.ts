@@ -11,7 +11,7 @@ import { diagnoseBillingRun } from './billing-run-diagnostics';
 import { issueDueSimplifiedInvoices } from './billing-invoices';
 import { paidDocumentsSince, reconcilePaidEventDocuments } from './paid-event-documents';
 import { diagnoseBillingWindow, maintainBillingWindow } from './billing-window-maintenance';
-import { cleanupChangedCount, diagnoseBillingCleanup, runBillingCleanup } from './billing-cleanup';
+import { diagnoseBillingCleanup, runBillingCleanup } from './billing-cleanup';
 import { MANUAL_RUN_HEADER, MANUAL_RUN_HEADER_VALUE } from '../domain/systemJobs';
 
 // The date arithmetic itself lives in `domain/billingDate.ts` since #635
@@ -266,8 +266,9 @@ billingRouter.post('/run', async (req: Request, res: Response) => {
  *    a request it reports as paid is settled instead, and only one it still
  *    reports with no outcome is written off.
  *
- * `expired` stays the total, because `.github/workflows/billing-run.yml` parses
- * that field (#778); the two components are reported beside it.
+ * #4523: the answer carries each entity's five outcomes and the standard `metrics`;
+ * `Payment Requests expired` is the total `.github/workflows/billing-run.yml` parses
+ * (#778, formerly `expired`), its two components reported beside it.
  */
 billingRouter.post('/cleanup', async (req: Request, res: Response) => {
   if (!checkInternalSecret(req, res)) return;
@@ -280,9 +281,9 @@ billingRouter.post('/cleanup', async (req: Request, res: Response) => {
     try {
       const result = await diagnoseBillingCleanup(options, report, req.log);
       await report.flush();
-      const metrics = buildJobMetrics(result.updated, result.examined - result.updated);
-      await finishJobRun(diagRunId, 'completed', { httpStatus: 200, details: { ...result, metrics } });
-      req.log.info({ ...result, gym: options.gymId }, 'billing cleanup diagnostic run');
+      // #4523: the same per-entity outcomes and standard metrics as the scheduled run.
+      await finishJobRun(diagRunId, 'completed', { httpStatus: 200, details: result });
+      req.log.info({ metrics: result.metrics, mode: result.mode, gym: options.gymId }, 'billing cleanup diagnostic run');
       res.json(result);
     } catch (err) {
       await report.flush();
@@ -295,14 +296,11 @@ billingRouter.post('/cleanup', async (req: Request, res: Response) => {
 
   const jobRunId = await startJobRun('billing_cleanup');
   try {
-    // `expired` stays the total, because `.github/workflows/billing-run.yml` parses it (#778);
-    // every other count is reported beside it, never folded into it.
+    // #4523: the answer is what the run stores — each entity's five outcomes, the action
+    // counters under their entity's name (`Payment Requests expired` is the total
+    // `.github/workflows/billing-run.yml` parses, #778) and the standard `metrics`.
     const cleanupBody = await runBillingCleanup(req.log);
-    // #3009: every step selects the records it changes (its own WHERE or lookup), so the
-    // records it reports are the ones it considered; a refund the provider did not confirm
-    // was considered and left pending, which is not counted anywhere.
-    const metrics = buildJobMetrics(cleanupChangedCount(cleanupBody));
-    await finishJobRun(jobRunId, 'completed', { httpStatus: 200, details: { ...cleanupBody, metrics } });
+    await finishJobRun(jobRunId, 'completed', { httpStatus: 200, details: cleanupBody });
     res.json(cleanupBody);
   } catch (err) {
     await finishJobRun(jobRunId, 'failed', { httpStatus: 500, error: err });

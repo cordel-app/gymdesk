@@ -1407,15 +1407,17 @@ Payment Status and the refund rules see the money as collected, a cancelled even
 and a pending or failed refund changes nothing.
 
 **A pending Monei refund is settled later from Monei's own record** (#2480 follow-up).
-`POST /billing/cleanup` runs `reconcilePendingProviderRefunds()`
-(`api/src/api/billing-event-refunds.ts`): for each payment with a provider refund pending for
+`reconcilePendingProviderRefunds()` (`api/src/api/billing-event-refunds.ts`) — run by
+`POST /billing/cleanup` until #4523 removed it from that job; the 30-minute payment-transaction
+reconciliation (#4525) is to run it — handles each payment with a provider refund pending for
 more than 10 minutes, it asks Monei how much of that payment it has refunded in total
 (`getRefundedAmount()`, the payment's `refundedAmount`) and `allocateProviderRefunds()`
 (`domain/billingEventRefund.ts`) decides, oldest first, which pending refunds that covers beyond
 the completed ones: a covered refund is completed (with its Refund Receipt, #2935), one still
 uncovered after `PENDING_REFUND_FAIL_AFTER_HOURS` (24) is failed and its amount released, and
 the rest stay pending. A payment Monei cannot be asked about, or whose answer gives no total,
-is left for the next run. The cleanup response reports `refunds_completed` / `refunds_failed`.
+is left for the next run. Until #4525 ships no scheduled job runs it, so such a refund stays
+pending (its amount reserved) — a #4523 decision.
 
 > **Decisions (#2480)** — change them here if they turn out wrong:
 > - **A refund carries no `billing_event_id`.** It reaches the event through the attempt it
